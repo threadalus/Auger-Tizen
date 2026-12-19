@@ -10,7 +10,7 @@
 import { type Clock, systemClock } from "../api/clock.ts";
 import { ApiError } from "../api/errors.ts";
 import { browseCache } from "../session/browseCache.ts";
-import type { CatalogPage } from "../contracts/v2/catalog.ts";
+import type { CatalogPage, Season } from "../contracts/v2/catalog.ts";
 import { NotificationBadge, NotificationsInbox } from "./notifications.ts";
 import type { MediaRequest } from "../contracts/v2/requests.ts";
 import type { ProfileSummary } from "../contracts/v2/wire.ts";
@@ -1729,6 +1729,10 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         return details;
     };
 
+    /** On its own so the callback holds only its page; made where a page replaces another, it would keep the replaced one in memory. */
+    const seriesEpisodes = (details: DetailsState, seasons: readonly Season[], season: number | undefined, current: Extract<Route, { kind: "item" }>): SeriesEpisodes =>
+        new SeriesEpisodes(session, details.detail.id, seasons, reason => details.warmSeriesEpisodes(reason === "load"), season, current.seriesContext?.episodeId, episodeArtworkWhenKnown);
+
     const invalidateWatched = (current: Route, detail: ItemDetail): void => {
         cache.invalidate();
         // Even a lost or cancelled answer may have committed; reread covered routes on return.
@@ -2123,7 +2127,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                             series?.stop();
                             const repick = !offline && repickSeasons.delete(detail.id);
                             const season = repick ? undefined : series?.selectionChanged ? series.seasonNumber : data.contextSeason ?? series?.seasonNumber;
-                            previous.series = new SeriesEpisodes(session, detail.id, data.seasons, reason => previous.warmSeriesEpisodes(reason === "load"), season, current.seriesContext?.episodeId, episodeArtworkWhenKnown);
+                            previous.series = seriesEpisodes(previous, data.seasons, season, current);
                             previous.series.restore(repick ? undefined : series, true);
                             previous.series.start();
                         }
@@ -2138,7 +2142,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                     const visited = previous === undefined ? visitedDetails.get(current.id) : undefined;
                     if (visited !== undefined) details.restoreRating(visited);
                     const repick = repickSeasons.delete(data.detail.id);
-                    if (data.detail.type === "series") details.series = new SeriesEpisodes(session, data.detail.id, data.seasons, reason => details.warmSeriesEpisodes(reason === "load"), repick ? previous === undefined ? data.contextSeason : undefined : previous?.series?.seasonNumber ?? data.contextSeason ?? (current.seriesContext === undefined ? seriesSeasons.get(data.detail.id) : undefined), current.seriesContext?.episodeId, episodeArtworkWhenKnown);
+                    if (data.detail.type === "series") details.series = seriesEpisodes(details, data.seasons, repick ? previous === undefined ? data.contextSeason : undefined : previous?.series?.seasonNumber ?? data.contextSeason ?? (current.seriesContext === undefined ? seriesSeasons.get(data.detail.id) : undefined), current);
                     details.series?.restore(repick ? undefined : previous?.series, true);
                     details.restoreSeasonStates(previous);
                     details.focusedEpisodeId ??= current.seriesContext?.episodeId;
@@ -2371,7 +2375,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 const seasons = cache.peek(operations.listSeriesSeasons(current.id)) ?? [];
                 const details = createItemDetails(current, detail, detailArtworkQuery(imageCapability, window.devicePixelRatio));
                 details.restore(previous);
-                if (detail.type === "series") details.series = new SeriesEpisodes(session, detail.id, seasons, reason => details.warmSeriesEpisodes(reason === "load"), current.seriesContext?.seasonNumber ?? (current.seriesContext === undefined ? seriesSeasons.get(current.id) : undefined), current.seriesContext?.episodeId, episodeArtworkWhenKnown);
+                if (detail.type === "series") details.series = seriesEpisodes(details, seasons, current.seriesContext?.seasonNumber ?? (current.seriesContext === undefined ? seriesSeasons.get(current.id) : undefined), current);
                 details.series?.restore(previous?.series, false, true);
                 if (detail.type === "series") { details.focusedEpisodeId = current.seriesContext?.episodeId; details.entryEpisodeId = current.seriesContext?.episodeId; }
                 current.data = { detail, seasons, details };

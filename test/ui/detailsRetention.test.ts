@@ -197,6 +197,37 @@ test("reopening a series frees the pages of its earlier visits", async () => {
     } finally { await tv.page.context().close(); }
 });
 
+test("returning from playback frees the series page it replaces", async () => {
+    const { tv, details } = await startDetails();
+    try {
+        await routeSeries(tv, details);
+        const cdp = await tv.page.context().newCDPSession(tv.page);
+        await tv.page.locator('[data-section="recently_added"] [data-focus="series:s1"]').first().click();
+        await tv.page.locator('[data-focus="episode:ret:4"]').waitFor();
+        await tv.page.evaluate(() => { (window as unknown as { __heroes: WeakRef<Element>[] }).__heroes = []; });
+        for (let play = 1; play <= 5; play++) {
+            await tv.eventually(async () => tv.pendingReplies <= tv.fake.heldReplies, "Details reads settled");
+            await afterPaint(tv);
+            await tv.page.evaluate(() => {
+                const hero = document.querySelector(".details-hero");
+                if (hero === null) throw new Error("Details hero missing");
+                (window as unknown as { __heroes: WeakRef<Element>[] }).__heroes.push(new WeakRef(hero));
+            });
+            await tv.page.locator(".details-play").first().click();
+            await tv.eventually(() => tv.page.evaluate(count => window.browseHarness.plays.length === count, play), "playback starts");
+            await tv.page.evaluate(() => window.browseHarness.resume());
+            await tv.page.locator('[data-focus="episode:ret:4"]').waitFor();
+        }
+        await tv.eventually(async () => tv.pendingReplies <= tv.fake.heldReplies, "Details reads settled");
+        await afterPaint(tv);
+        await cdp.send("HeapProfiler.collectGarbage");
+        const alive = await tv.page.evaluate(() => (window as unknown as { __heroes: WeakRef<Element>[] }).__heroes.map(hero => hero.deref() !== undefined));
+        // The page just replaced can stay until the next one; nothing may keep the ones before it.
+        assert.deepEqual(alive.slice(0, -1), [false, false, false, false]);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
 test("popovers and failure alerts clear inert and aria-hidden from all retained Details sections on dismiss", async () => {
     const { tv, details } = await startDetails();
     try {
