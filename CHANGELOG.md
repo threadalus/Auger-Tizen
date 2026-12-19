@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.0.0] - 2026-12-19
+
+### Documentation
+
+- **Security**: State which Samsung TVs v1.0 supports ([#1157](https://github.com/threadalus/Auger-Tizen/pull/1157), [`7d8d8413`](https://github.com/threadalus/Auger-Tizen/commit/7d8d8413))
+
 ## [0.34.1] - 2026-12-19
 
 ### Fixes
