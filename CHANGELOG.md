@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.0.1] - 2026-12-19
+
+### Fixes
+
+- **Details**: Free earlier visits when a series is reopened ([#1158](https://github.com/threadalus/Auger-Tizen/pull/1158), [`2e8fcc3b`](https://github.com/threadalus/Auger-Tizen/commit/2e8fcc3b))
+
 ## [1.0.0] - 2026-12-19
 
 ### Documentation
