@@ -225,10 +225,10 @@ export class DetailsState {
     private controller: AbortController | undefined;
     private stopAuthority: (() => void) | undefined;
     private readonly session: NativeSession;
-    private readonly changed: (returnKey?: string) => void;
-    private readonly watchedChanged: (detail: ItemDetail, signal: AbortSignal) => Promise<void>;
+    private changed: (returnKey?: string) => void;
+    private watchedChanged: (detail: ItemDetail, signal: AbortSignal) => Promise<void>;
     private readonly pendingElsewhere: () => boolean;
-    private readonly quality: () => string | undefined;
+    private quality: () => string | undefined;
     private readonly capReady: (signal: AbortSignal) => Promise<void>;
     /** The open read's artwork query, so every re-read of the title returns the same image URLs. */
     private readonly artwork: Readonly<Record<string, string>>;
@@ -480,6 +480,7 @@ export class DetailsState {
     start(mode: "full" | "personal" | "playback" = "full"): void {
         if (this.controller !== undefined) return;
         this.controller = new AbortController();
+        this.adoptEpisodes();
         this.armRatingMessage();
         // The page draws again when a Not interested write for its title is answered, whichever surface sent it, while it is shown.
         this.stopNotInterested = this.notInterestedStore.subscribe(id => { if (id === this.detail.id) this.changed(); });
@@ -512,6 +513,19 @@ export class DetailsState {
         if (this.personalSupported === undefined || (this.restored && [...this.changes.values()].every(change => change.held === true))) this.loadPersonal();
         this.restored = false;
         if (this.full && this.controller !== undefined) this.descriptions?.attach(this.controller.signal);
+    }
+
+    /**
+     * Episodes pass from visit to visit, and an earlier page of the title can return, so they answer to the page on screen.
+     * Their old callbacks would hold every earlier visit's page and screen in memory.
+     */
+    private adoptEpisodes(): void {
+        for (const state of [this.nextEpisodeState, this.previousNextEpisodeState, ...this.episodeStates.values(), ...this.previousEpisodeStates.values()]) {
+            if (state === undefined) continue;
+            state.changed = key => this.episodePreferenceChanged(state, key);
+            state.watchedChanged = this.watchedChanged;
+            state.quality = this.quality;
+        }
     }
 
     private loadSupportingPreferences(): void {

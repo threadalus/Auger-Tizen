@@ -90,6 +90,24 @@ test("cached Series recovery revalidates its loaded episode owners", async () =>
     state.stop();
 });
 
+test("an episode kept between visits answers to whichever page of its series is on screen", async () => {
+    const r = await rig(); r.state.stop();
+    const detail = decodeItemDetail(r.catalog.route('GET', '/catalog/items/series%3As1', 'p-owner')?.body);
+    const draws: string[] = [];
+    const page = (name: string) => new DetailsState(detail, r.h.core.session, () => { draws.push(name); }, async () => undefined);
+    const first = page("first"), second = page("second");
+    const episode = new DetailsState(r.state.detail, r.h.core.session, () => { draws.push("stale"); }, async () => undefined);
+    first.nextEpisodeState = episode;
+    const drawn = (): string[] => { draws.length = 0; episode.select(undefined); return [...draws]; };
+    first.start("personal"); await settle();
+    assert.deepEqual(drawn(), ["first"]);
+    first.stop(); second.restore(first); second.start("personal"); await settle();
+    assert.deepEqual(drawn(), ["second"]);
+    second.stop(); first.start("personal"); await settle();
+    assert.deepEqual(drawn(), ["first"], "Back to the first page takes its episode back");
+    first.stop();
+});
+
 for (const dismiss of [false, true]) test(`a deferred episode picker cannot replace a newer ${dismiss ? "dismissal" : "menu"}`, async () => {
     const r = await rig(); r.state.stop();
     const detail = decodeItemDetail(r.catalog.route('GET', '/catalog/items/series%3As1', 'p-owner')?.body);
