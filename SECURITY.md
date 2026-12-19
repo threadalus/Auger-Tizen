@@ -3,6 +3,7 @@
 ## Supported versions
 
 Security fixes apply to the latest published release of Auger on Samsung TVs running Tizen 8.0 or later.
+Tizen 5.0 to 7.0 is experimental: those TVs get the same releases, without that promise.
 
 ## Reporting a vulnerability
 
