@@ -6,6 +6,13 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [0.34.1] - 2026-12-19
+
+### Fixes
+
+- **Playback**: Omit media token on path-referenced HLS URLs ([#1154](https://github.com/threadalus/Auger-Tizen/pull/1154), [`a3aa8f2e`](https://github.com/threadalus/Auger-Tizen/commit/a3aa8f2e))
+- **Playback**: Keep Direct Play alive when buffering replan HLS is unreadable ([#1155](https://github.com/threadalus/Auger-Tizen/pull/1155), [`8d5c045f`](https://github.com/threadalus/Auger-Tizen/commit/8d5c045f))
+
 ## [0.34.0] - 2026-12-19
 
 ### Features
