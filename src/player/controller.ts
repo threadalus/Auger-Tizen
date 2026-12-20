@@ -677,7 +677,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             clock: deps.clock,
             socket: deps.controlSocket,
             onCommand: (command) => this.handleRemoteControlCommand(command),
-            onSessionEnded: (reason) => this.handleRemoteSessionEnded(reason),
+            onSessionEnded: (reason, error) => this.handleRemoteSessionEnded(reason, error),
         });
         this.pending = transportLock(deps.avplay);
         globalThis.addEventListener?.("online", this.onConnectivity);
@@ -5078,10 +5078,11 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         this.deps.exits.onEnd("ended_by_server");
     }
 
-    private handleRemoteSessionEnded(reason: "paused_timeout"): void {
+    private handleRemoteSessionEnded(reason: "paused_timeout", error?: ApiError): void {
         const attempt = this.active();
         if (attempt === undefined) return;
         if (reason === "paused_timeout") {
+            if (error !== undefined) noteApiError(attempt.trace, error);
             this.fail(attempt, {
                 kind: "terminal",
                 reason: "playback_session_paused_timeout",
