@@ -181,6 +181,23 @@ const PLAYBACK_CASES = [
     },
   },
   {
+    name: "a final pause timeout supplies the title even when a different failure came first",
+    async run(handleRequest) {
+      const gh = fakeGitHub();
+      const timeout = {
+        ...missingSession404, kind: "terminal", fs: "reconnect", fc: "playback_session_paused_timeout", http: 410, rt: false,
+        rs: 0, rec: { n: 0, c: 1, r: "attempted" },
+        t: ["playing:ok", "progress:fallback:http_404", "reconnect:end:terminal"],
+      };
+      equal((await send(handleRequest, gh, report(timeout, "auto"))).status, 201, "pause timeout created");
+      const { title, body } = gh.created()[0].body;
+      equal(title, "Playback reconnect failed: session ended because playback stayed paused too long (HTTP 410)", "final stage and reason in title");
+      includes(body, "| First failed stage | Progress report |", "first failure stage retained");
+      includes(body, "| First failure HTTP status | 404 |", "first failure status retained");
+      includes(body, "| Final HTTP status | 410 |", "final failure status retained");
+    },
+  },
+  {
     name: "capped HLS attempt before player open shows only its own settings and plan, with an observed zero position",
     async run(handleRequest) {
       const gh = fakeGitHub();

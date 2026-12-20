@@ -12,7 +12,7 @@ Problems that also happen in the web app usually belong in [silo-server](https:/
 
 Auger can gather your TV model, firmware/Tizen version, JS heap memory and uptime, Auger version, Silo server version, source and transcoded playback stats (including subtitle mode and delivery, HDR setting, route fallback count, and native Samsung AVPlay error codes), rebuffer count, and recent redacted events automatically.
 A recovered playback report means the player’s clock advanced after the retry while playback was running.
-When the Server ends a playback session because it stayed paused too long, the issue explains the reason alongside the stage and HTTP status.
+When the Server rejects a progress update because playback stayed paused too long, the issue explains why playback ended and includes the progress-report stage and HTTP status.
 A **Buffering / Quality** report adds the quality preference, Settings bitrate cap, how the learned connection limit applied, the playing plan’s planned, source and output bitrates, the network type and browser connection class, the newest stored speed reading with its age, recent durations of stalls lasting a second or more, and each quality step-down with its reason and outcome.
 Only a step-down or buffering recovery that fails with a technical or HTTP error and ends playback is reported automatically; ordinary stalls, a successful step-down, and exhausted reconnects without an HTTP error (pure connection drops or timeouts) are reported only when you send them.
 For **Audio / Subtitles**, the report also shows the selected audio track's codec and channels as stored in the file, the audio the server planned to send, and the audio row AVPlay reports playing, each labelled separately.
