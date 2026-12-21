@@ -4,8 +4,8 @@ Decoders live in `src/contracts/v2/*.ts`, operations in `src/api/*Operations.ts`
 
 ## `SOURCE` vs retained fixture snapshot
 
-- `SOURCE` and the vendored `fixtures/` snapshot are pinned to `silo-server` commit `cdb2cc736016bf3fc5ee5f8b58459b3f8c6f6e0f` (`cdb2cc7360`); `SOURCE` can sit ahead of `fixtures/` when avoiding unrelated upstream fixture churn.
-- `settings_contract_ok.json` and `settings_rows_216.json` are generated from `contracts/settings/v1/manifest.json` (v1, revision 37, SHA-256 `774e24adede5545d806720e4c7e5d1ab04bb928c3918b870141238541bf27fce`).
+- `SOURCE` and the vendored `fixtures/` snapshot are pinned to `silo-server` commit `9eac9ae776e4de62f31cd5260a161888eca85f3a` (`9eac9ae776`); `SOURCE` can sit ahead of `fixtures/` when avoiding unrelated upstream fixture churn.
+- `settings_contract_ok.json` and `settings_rows_216.json` are generated from `contracts/settings/v1/manifest.json` (v1, revision 38, SHA-256 `d433223456b7f1b1e2f67b7b49f426fc9cca614215dd2157503ba96d4da134b6`).
 - `KEPT` fixtures in `scripts/sync-apiv2-fixtures.sh` bridge newer endpoints until the snapshot advances past them (then move them into `SELECTED`).
 - Some decoders follow `silo-server` Go handlers directly rather than `openapi.json` (e.g. `watchTogether.ts` from `internal/watchtogether/service.go` and `internal/api/handlers/watch_together.go`; 1–10 ratings from `silo-server` `a78b690f`; episode `episode_number_end` and `spanned_episodes` from `internal/apiv2/catalog_items.go` at `ff0effd07a`, which adds only those optional fields and leaves audio ordinals unchanged).
 
