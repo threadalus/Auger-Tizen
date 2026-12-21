@@ -359,8 +359,9 @@ after(async () => {
 });
 
 async function open(hidden = false, videoDir?: string): Promise<{ page: Page; logs: string[] }> {
-    const context = videoDir === undefined ? undefined : await browser.newContext({ viewport: { width: 1920, height: 1080 }, recordVideo: { dir: videoDir, size: { width: 1920, height: 1080 } } });
-    const page = context === undefined ? await browser.newPage({ viewport: { width: 1920, height: 1080 } }) : await context.newPage();
+    // Unset, Chromium on Linux takes the host's LANG, so air dates would follow whoever runs the suite.
+    const context = videoDir === undefined ? undefined : await browser.newContext({ viewport: { width: 1920, height: 1080 }, locale: "en-US", recordVideo: { dir: videoDir, size: { width: 1920, height: 1080 } } });
+    const page = context === undefined ? await browser.newPage({ viewport: { width: 1920, height: 1080 }, locale: "en-US" }) : await context.newPage();
     const logs: string[] = [];
     page.on("console", (message) => logs.push(message.text()));
     page.on("pageerror", (error) => logs.push(`pageerror: ${error.message}`));
