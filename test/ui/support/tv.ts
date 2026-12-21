@@ -125,7 +125,8 @@ export async function openTv(
     const policy = options.packaged === true ? packagePolicy() : "";
     const context = await browser.newContext({
         viewport: { width: 1920, height: 1080 },
-        ...(options.locale === undefined ? {} : { locale: options.locale }),
+        // Unset, Chromium on Linux takes the host's LANG, so dates would follow whoever runs the suite.
+        locale: options.locale ?? "en-US",
         ...(options.video === undefined ? {} : { recordVideo: { dir: options.video, size: { width: 1920, height: 1080 } } }),
     });
     const page = await context.newPage();
