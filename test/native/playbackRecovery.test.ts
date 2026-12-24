@@ -289,9 +289,10 @@ test("retired restore cannot mark a preparing user replacement started", async (
     assert.equal(r.avplay.calls.filter(c => c.startsWith("restoreAsync")).length, 1);
     held.release();
     await r.h.clock.advance(0);
-    assert.equal(r.avplay.state, "IDLE");
+    assert.equal(r.avplay.calls.at(-1)?.startsWith("restoreAsync"), true, "AVPlay takes no call until the restore answers");
     r.avplay.finishRestore();
     await r.h.clock.advance(0);
+    assert.equal(r.avplay.state, "IDLE", "the replacement opens");
     assert.equal(last(r.views).phase, "loading", "retired native callback cannot mark new preparation playing");
     await r.h.clock.advance(15000);
     assert.equal(replans(r.h).length, 2, "replacement startup watchdog remains armed");
@@ -704,19 +705,60 @@ for (const stage of ["foreground validation", "AVPlay restore"] as const) test(`
     r.controller.destroy();
 });
 
-test("a reconnect that replaces the transport of a pending restore plays without waiting for the obsolete restore", async () => {
+for (const answered of [true, false]) test(`a reconnect during a pending restore opens its replacement ${answered ? "once the restore answers" : "after 15 s without an answer"}`, async () => {
     const r = await rig();
     await play(r);
     r.controller.suspend();
     r.controller.restore();
     await r.h.clock.advance(0);
     assert.equal(r.avplay.calls.filter(call => call.startsWith("restoreAsync")).length, 1, "restore is waiting on AVPlay");
+    const opens = r.avplay.urls.length;
     r.avplay.listener?.onerror("PLAYER_ERROR_CONNECTION_FAILED");
     await r.h.clock.advance(1000);
+    assert.equal(r.avplay.calls.at(-1)?.startsWith("restoreAsync"), true, "AVPlay takes no call until the restore answers");
+    if (answered) r.avplay.finishRestore();
+    else {
+        await r.h.clock.advance(13999);
+        assert.equal(r.avplay.urls.length, opens);
+        await r.h.clock.advance(1);
+    }
     await resumePlan(r);
+    assert.equal(r.avplay.urls.length, opens + 1);
     assert.equal(r.avplay.state, "PLAYING");
     assert.equal(last(r.views).phase, "playing", "the replacement transport is not held behind the Restoring overlay");
     r.avplay.tick(13000);
+    assert.equal(last(r.views).phase, "playing");
+    r.controller.destroy();
+});
+
+test("Back during a pending restore closes AVPlay only once the restore answers", async () => {
+    const r = await rig();
+    await play(r);
+    r.controller.suspend();
+    r.controller.restore();
+    await r.h.clock.advance(0);
+    r.controller.back();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.exits, ["back"], "leaving the player does not wait");
+    assert.equal(r.avplay.calls.at(-1)?.startsWith("restoreAsync"), true, "AVPlay takes no call until the restore answers");
+    r.avplay.finishRestore();
+    await r.h.clock.advance(0);
+    assert.equal(r.avplay.calls.at(-1), "close", "the restored stream neither plays on nor is left open");
+    assert.equal(r.avplay.state, "NONE");
+    r.controller.destroy();
+});
+
+test("a restore AVPlay never answers reconnects after 15 s", async () => {
+    const r = await rig();
+    await play(r);
+    r.controller.suspend();
+    r.controller.restore();
+    await r.h.clock.advance(14999);
+    assert.equal(replans(r.h).length, 0);
+    await r.h.clock.advance(1);
+    await r.h.clock.advance(1000);
+    assert.equal(replans(r.h).length, 1);
+    await resumePlan(r);
     assert.equal(last(r.views).phase, "playing");
     r.controller.destroy();
 });

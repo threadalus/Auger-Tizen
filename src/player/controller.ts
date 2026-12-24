@@ -2753,54 +2753,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
                 }
                 return;
             }
-            let audioSelected: boolean;
-            if (attempt.trace.stage === "avplay_seek") reachedStage(attempt.trace, "avplay_seek");
-            enterStage(attempt.trace, "avplay_play");
-            try {
-                this.deps.avplay.play();
-                audioSelected = this.selectPlanAudio(plan);
-                attempt.hud.restore(this.deps.avplay, plan, attempt.request.watchParty !== true);
-                if (attempt.paused) {
-                    this.deps.avplay.pause();
-                }
-                if (attempt.rectPending) {
-                    this.setDisplayRect(attempt);
-                    attempt.rectPending = false;
-                }
-            } catch (error) {
-                const name = error instanceof Error && error.name ? error.name : "error";
-                noteAvplay(attempt, `play:${name}`);
-                this.routeFailed(attempt, "avplay_play_failed");
-                return;
-            }
-            if (!audioSelected) {
-                this.routeFailed(attempt, AUDIO_TRACK_SWITCH_FAILED);
-                return;
-            }
-            // The plan carrying the viewer's track plays; a route failure before this belongs to playback recovery.
-            // A subtitle switch still out over this stream is settled by its own answer.
-            if (!attempt.subtitles.subtitleSwitchOut) this.settleSwitch(attempt, "ok");
-            attempt.started = true;
-            attempt.presented = true;
-            this.readHUD(attempt);
-            attempt.resuming = false;
-            this.settleRemoteReanchor(true, attempt);
-            reachedStage(attempt.trace, "avplay_play");
-            enterStage(attempt.trace, "playing");
-            attempt.trace.buffering = false;
-            this.finishSkipSeek(attempt, true);
-            if (attempt.recovery?.active === true) attempt.recovery.recovered(this.deps.clock.now());
-            if (attempt.cancelTimer === undefined) {
-                this.scheduleProgress(attempt);
-            }
-            if (attempt.subtitles.alignOpenStream(plan) !== "aligned") return;
-            // Apple reads the next episode and On Deck once the item loads (PlayerViewModel.swift:6604-6607), so Show Up Next is offered from the start.
-            this.beginDiscovery(attempt);
-            this.updatePrompt(attempt);
-            this.showPlayback(attempt);
-            if (this.isSyncedWatchParty(attempt)) this.publishWatchPartySnapshot();
-            attempt.subtitles.consumePreparedChoices(plan);
-            this.runQueuedReanchor(attempt);
+            if (!this.startPlaying(attempt, plan, false)) this.routeFailed(attempt, "avplay_play_failed");
         };
         const startMs = Math.round(plan.timeline.playerStartSeconds * 1000);
         if (startMs <= 0) {
@@ -2808,6 +2761,66 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             return;
         }
         this.startResumeSeek(attempt, transport, startMs, play);
+    }
+
+    /**
+     * Plays a prepared stream, at once or (`resumed`) when the app returns after it was prepared while hidden.
+     * False when AVPlay refused to play; the caller decides how that recovers.
+     */
+    private startPlaying(attempt: Attempt, plan: PlaybackPlan, resumed: boolean): boolean {
+        let audioSelected: boolean;
+        if (attempt.trace.stage === "avplay_seek") reachedStage(attempt.trace, "avplay_seek");
+        enterStage(attempt.trace, "avplay_play");
+        try {
+            this.deps.avplay.play();
+            audioSelected = this.selectPlanAudio(plan);
+            attempt.hud.restore(this.deps.avplay, plan, attempt.request.watchParty !== true);
+            if (attempt.paused) this.deps.avplay.pause();
+            if (!resumed && attempt.rectPending) {
+                this.setDisplayRect(attempt);
+                attempt.rectPending = false;
+            }
+        } catch (error) {
+            const name = error instanceof Error && error.name ? error.name : "error";
+            noteAvplay(attempt, `play:${name}`);
+            return false;
+        }
+        if (!audioSelected) {
+            this.routeFailed(attempt, AUDIO_TRACK_SWITCH_FAILED);
+            return true;
+        }
+        // The plan carrying the viewer's track plays; a route failure before this belongs to playback recovery.
+        // A subtitle switch still out over this stream is settled by its own answer.
+        if (!attempt.subtitles.subtitleSwitchOut) this.settleSwitch(attempt, "ok");
+        attempt.started = true;
+        attempt.presented = true;
+        this.readHUD(attempt);
+        attempt.resuming = false;
+        this.settleRemoteReanchor(true, attempt);
+        reachedStage(attempt.trace, "avplay_play");
+        enterStage(attempt.trace, "playing");
+        attempt.trace.buffering = false;
+        this.finishSkipSeek(attempt, true);
+        if (attempt.recovery?.active === true) attempt.recovery.recovered(this.deps.clock.now());
+        if (resumed) this.restartProgress(attempt);
+        else if (attempt.cancelTimer === undefined) this.scheduleProgress(attempt);
+        if (attempt.subtitles.alignOpenStream(plan) !== "aligned") return true;
+        // Apple reads the next episode and On Deck once the item loads (PlayerViewModel.swift:6604-6607), so Show Up Next is offered from the start.
+        this.beginDiscovery(attempt);
+        this.updatePrompt(attempt);
+        // Hiding dropped the picture rectangle. One AVPlay refuses here is retried on the next tick.
+        if (resumed) {
+            attempt.appliedRect = undefined;
+            this.paintRect(attempt);
+        }
+        this.showPlayback(attempt);
+        if (this.isSyncedWatchParty(attempt)) {
+            this.publishWatchPartySnapshot();
+            if (resumed) this.watchPartyAdapter.notifyResyncRequired();
+        }
+        attempt.subtitles.consumePreparedChoices(plan);
+        this.runQueuedReanchor(attempt);
+        return true;
     }
 
     private startResumeSeek(attempt: Attempt, transport: number, startMs: number, onReady: () => void): void {
@@ -4185,42 +4198,9 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             this.recoverConnection(attempt);
             return;
         }
-        if (attempt.suspendedReady) {
+        if (attempt.suspendedReady && attempt.plan !== undefined) {
             attempt.suspendedReady = false;
-            try {
-                this.deps.avplay.play();
-                if (attempt.plan !== undefined && !this.selectPlanAudio(attempt.plan)) {
-                    this.routeFailed(attempt, AUDIO_TRACK_SWITCH_FAILED);
-                    return;
-                }
-                if (attempt.plan !== undefined) attempt.hud.restore(this.deps.avplay, attempt.plan, !this.isSyncedWatchParty(attempt));
-                if (attempt.paused) {
-                    this.deps.avplay.pause();
-                }
-                if (!attempt.subtitles.subtitleSwitchOut) this.settleSwitch(attempt, "ok");
-                attempt.started = true;
-                attempt.presented = true;
-                this.readHUD(attempt);
-                attempt.resuming = false;
-                this.settleRemoteReanchor(true, attempt);
-                if (attempt.recovery?.active === true) attempt.recovery.recovered(this.deps.clock.now());
-                if (attempt.plan !== undefined && attempt.subtitles.alignOpenStream(attempt.plan) !== "aligned") return;
-                attempt.appliedRect = undefined;
-                this.updatePrompt(attempt);
-                this.paintRect(attempt);
-                this.showPlayback(attempt);
-                if (attempt.plan !== undefined) attempt.subtitles.consumePreparedChoices(attempt.plan);
-                if (this.isSyncedWatchParty(attempt)) {
-                    this.publishWatchPartySnapshot();
-                    this.watchPartyAdapter.notifyResyncRequired();
-                }
-            } catch {
-                this.recoverConnection(attempt);
-                return;
-            }
-            this.restartProgress(attempt);
-            // A replacement that prepared while hidden starts here, so its queued seek runs here too.
-            this.runQueuedReanchor(attempt);
+            if (!this.startPlaying(attempt, attempt.plan, true)) this.recoverConnection(attempt);
             return;
         }
         if (attempt.deferredOpen && attempt.plan !== undefined) {
@@ -4279,8 +4259,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
 
     private warmRestore(attempt: Attempt, token: string): Promise<boolean> {
         const plan = attempt.plan;
-        const restore = this.deps.avplay.restoreAsync;
-        if (plan === undefined || restore === undefined) {
+        if (plan === undefined || this.deps.avplay.restoreAsync === undefined) {
             return Promise.resolve(false);
         }
         const url = this.urlWithToken(plan, token);
@@ -4289,7 +4268,6 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         }
         const resumeMs = Math.max(0, Math.round((attempt.sourceSeconds - plan.timeline.timelineOffsetSeconds) * 1000));
         const generation = attempt.resumeGeneration;
-        const transport = this.transport.generation;
         this.showLoading(attempt, "restoring");
         const open = {};
         attempt.restoreOpen = open;
@@ -4297,55 +4275,51 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             if (attempt.restoreOpen === open) attempt.restoreOpen = undefined;
         };
         return new Promise<boolean>((resolve) => {
-            try {
-                restore.call(this.deps.avplay, url, resumeMs, false, () => {
-                    close();
-                    if (transport !== this.transport.generation) {
-                        resolve(false);
-                        return;
-                    }
-                    if (!attempt.live || this.attempt !== attempt || attempt.hidden || attempt.resumeGeneration !== generation) {
-                        if (attempt.live && this.attempt === attempt && (attempt.hidden || attempt.restoring)) {
-                            try {
-                                this.deps.avplay.suspend?.();
-                            } catch {
-                                this.closeTransport();
-                                attempt.suspended = false;
-                            }
+            this.transport.restore(url, resumeMs, restored => {
+                close();
+                if (!restored) {
+                    resolve(false);
+                    return;
+                }
+                if (!attempt.live || this.attempt !== attempt || attempt.hidden || attempt.resumeGeneration !== generation) {
+                    if (attempt.live && this.attempt === attempt && (attempt.hidden || attempt.restoring)) {
+                        try {
+                            this.deps.avplay.suspend?.();
+                        } catch {
+                            this.closeTransport();
+                            attempt.suspended = false;
                         }
-                        resolve(false);
-                        return;
                     }
-                    attempt.suspended = false;
-                    attempt.started = true;
-                    attempt.presented = true;
-                    this.readHUD(attempt);
-                    attempt.resuming = false;
-                    try {
-                        attempt.hud.restore(this.deps.avplay, plan, attempt.request.watchParty !== true);
-                        if (attempt.sleepPauseAfterChange) {
-                            attempt.sleepPauseAfterChange = false;
-                            attempt.paused = true;
-                        }
-                        if (attempt.paused) {
-                            if (this.deps.avplay.getState() === "PLAYING") {
-                                this.deps.avplay.pause();
-                            }
-                        } else if (this.deps.avplay.getState() === "PAUSED") {
-                            this.deps.avplay.play();
-                        }
-                    } catch {
-                        // The next key tries again.
+                    resolve(false);
+                    return;
+                }
+                attempt.suspended = false;
+                attempt.started = true;
+                attempt.presented = true;
+                this.readHUD(attempt);
+                attempt.resuming = false;
+                try {
+                    attempt.hud.restore(this.deps.avplay, plan, attempt.request.watchParty !== true);
+                    if (attempt.sleepPauseAfterChange) {
+                        attempt.sleepPauseAfterChange = false;
+                        attempt.paused = true;
                     }
-                    attempt.appliedRect = undefined;
-                    this.updatePrompt(attempt);
-                    this.paintRect(attempt);
-                    this.showPlayback(attempt);
-                    resolve(true);
-                }, () => resolve(false));
-            } catch {
-                resolve(false);
-            }
+                    if (attempt.paused) {
+                        if (this.deps.avplay.getState() === "PLAYING") {
+                            this.deps.avplay.pause();
+                        }
+                    } else if (this.deps.avplay.getState() === "PAUSED") {
+                        this.deps.avplay.play();
+                    }
+                } catch {
+                    // The next key tries again.
+                }
+                attempt.appliedRect = undefined;
+                this.updatePrompt(attempt);
+                this.paintRect(attempt);
+                this.showPlayback(attempt);
+                resolve(true);
+            }, STARTUP_TIMEOUT_MS);
         }).finally(close);
     }
 
