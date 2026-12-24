@@ -67,7 +67,7 @@ export class AVPlayTransport {
         this.lock.deferredCloseGen = undefined;
     }
 
-    /** Closes the stream, after the seek or restore in flight has answered. */
+    /** Closes the stream once the seek or restore in flight settles, by its answer or its time limit. */
     close(): void {
         this.closes++;
         const pending = [this.lock.seek, this.lock.restore].filter((op): op is Promise<void> => op !== undefined);
