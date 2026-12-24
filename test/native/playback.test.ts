@@ -7787,6 +7787,31 @@ test("deferred discovery resolving during restoreAsync withholds Up Next and pre
     r.controller.destroy();
 });
 
+for (const hidden of [false, true]) test(`a film prepared ${hidden ? "while the app is hidden" : "in the foreground"} offers On Deck and reports that it played`, async () => {
+    const r = await filmRig();
+    r.controller.play(filmRequest);
+    await r.h.clock.advance(0);
+    if (hidden) r.controller.suspend();
+    r.avplay.finishPrepare();
+    await r.h.clock.advance(0);
+    r.avplay.finishSeek();
+    await r.h.clock.advance(0);
+    if (hidden) {
+        assert.equal(sectionReads(r), 0, "nothing is looked up while the app is hidden");
+        r.controller.restore();
+        await r.h.clock.advance(0);
+    }
+    r.avplay.tick(20000);
+    r.avplay.tick(21000);
+    await r.h.clock.advance(0);
+    const view = last(r.views);
+    assert.equal(view.phase === "playing" && view.episodes, true, "Show Up Next is offered from the start");
+    assert.equal(sectionReads(r), 1);
+    const trace = r.controller.incidentTrace();
+    assert.deepEqual([trace?.stage, trace?.done, trace?.shown], ["playing", "playing", true]);
+    r.controller.destroy();
+});
+
 test("transient setDisplayRect refusal during suspendedReady resume keeps playing and retries via rectPending (#759)", async () => {
     const r = await autoplayRig(true);
     r.controller.play(EPISODE);
@@ -7809,6 +7834,8 @@ test("transient setDisplayRect refusal during suspendedReady resume keeps playin
         original(x, y, w, h);
     };
 
+    // Up Next's lookup also redraws the picture, so it waits here: the retry under test is the next tick's.
+    r.h.fake.hold("/settings/values/effective?keys=playback.auto_play_next", true);
     const urlsBefore = r.avplay.urls.length;
     const rectsBefore = r.avplay.displayRects.length;
     r.controller.restore();
