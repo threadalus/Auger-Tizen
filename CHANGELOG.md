@@ -6,6 +6,23 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.0.2] - 2026-12-24
+
+### Fixes
+
+- **Playback**: Start hidden streams fully and wait for a pending restore ([#1189](https://github.com/threadalus/Auger-Tizen/pull/1189), [`492e5def`](https://github.com/threadalus/Auger-Tizen/commit/492e5def))
+
+### Refactors & Maintenance
+
+- **Review**: Check Samsung playback, remote focus and test safeguards ([#1173](https://github.com/threadalus/Auger-Tizen/pull/1173), [`a9726f50`](https://github.com/threadalus/Auger-Tizen/commit/a9726f50))
+- **Contracts**: Sync silo-server contracts to 9eac9ae776 ([#1175](https://github.com/threadalus/Auger-Tizen/pull/1175), [`29738155`](https://github.com/threadalus/Auger-Tizen/commit/29738155))
+- **Contracts**: Sync silo-server contracts to 459379d162 ([#1188](https://github.com/threadalus/Auger-Tizen/pull/1188), [`2cf5302b`](https://github.com/threadalus/Auger-Tizen/commit/2cf5302b))
+
+### Tests
+
+- **Interface**: PIN the Playwright locale so the host's LANG cannot leak into dates ([#1168](https://github.com/threadalus/Auger-Tizen/pull/1168), [`6b63adda`](https://github.com/threadalus/Auger-Tizen/commit/6b63adda))
+- **Interface**: PIN the player tests' locale so the host's LANG cannot leak into air dates ([#1169](https://github.com/threadalus/Auger-Tizen/pull/1169), [`0cd4916b`](https://github.com/threadalus/Auger-Tizen/commit/0cd4916b))
+
 ## [1.0.1] - 2026-12-19
 
 ### Fixes
