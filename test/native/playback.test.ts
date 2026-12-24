@@ -8170,6 +8170,27 @@ test("a repeat Play within five minutes reuses the full startup settings read, a
     r.controller.destroy();
 });
 
+for (const batched of [true, false]) test(`one slow settings answer does not hold up the other startup reads (${batched ? "batched" : "single"} reads)`, async () => {
+    const r = await rig();
+    const settings = new FakeSettings(r.h.fake);
+    settings.remainingRows = true;
+    settings.hdrRows = true;
+    settings.bufferingRows = true;
+    settings.supportsBatchedEffective = batched;
+    const slow = r.h.fake.hold(operations.effectiveSettings([NEXT_UP_KEY]).path);
+    r.controller.play(MOVIE);
+    await r.h.clock.advance(0);
+    const asked = new Set(r.h.fake.requests.filter(q => q.path.startsWith("/settings/values/effective?")).flatMap(q => new URL(q.path, "https://fake.invalid").searchParams.getAll("keys")));
+    for (const key of [NEXT_UP_KEY, "playback.intro_skip_mode", "playback.auto_skip_credits", "playback.buffering_quality_mode", "playback.auto_play_next", HDR_KEY, ...SEEK_KEYS, "playback.preferred_quality", BITRATE_KEY]) {
+        assert.ok(asked.has(key), `${key} is asked for while another answer is out`);
+    }
+    assert.equal(bodies(r.h, "/playback/start").length, 0, "the start still waits for every answer");
+    slow.release();
+    await r.h.clock.advance(0);
+    assert.equal(bodies(r.h, "/playback/start").length, 1);
+    r.controller.destroy();
+});
+
 test("a startup read with an unanswered request is not reused, and a player setting written meanwhile retires the cache", async () => {
     const r = await cachedRig(true);
     const settings = new FakeSettings(r.h.fake);

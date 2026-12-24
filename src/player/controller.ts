@@ -39,15 +39,13 @@ import { storedSpeed, type BufferingEvidenceTrace, type SpeedEvidence } from "./
 import { AUTO_QUALITY, DEFAULT_BUFFERING_QUALITY_MODE, type BufferingQualityMode, type ReplanRequest } from "./bufferingQuality.ts";
 import type { BufferingSnapshot } from "./bufferingSignals.ts";
 import { SeekThumbnails, type ThumbnailSheetLoader } from "./seekThumbnails.ts";
-import { AUTO_NEXT_KEY, HDR_KEY, QUALITY_KEY, BITRATE_KEY, SEEK_BACK_KEY, SEEK_FORWARD_KEY, SEEK_KEYS, profileSettings } from "../contracts/v2/settings.ts";
+import { AUTO_NEXT_KEY, type SettingValue } from "../contracts/v2/settings.ts";
 import type { SeekThumbnail } from "../contracts/v2/trickplay.ts";
 import { markerAt, type SkipMarker, type TimelineMarker } from "../contracts/v2/markers.ts";
 import { currentNetwork } from "../ui/connectionSpeed.ts";
 import { episodeDetailPresentation, type EpisodeSpoilerSettings, present } from "../ui/episodeSpoilers.ts";
 import { nextEpisode, onDeckPlays, readOnDeck } from "./nextEpisode.ts";
 import type { ResolutionCap } from "../ui/resolutionCap.ts";
-import { NEXT_UP_KEY } from "../contracts/v2/settings.ts";
-import { BUFFERING_MODE_KEY, INTRO_SKIP_KEY, CREDITS_SKIP_KEY } from "../contracts/v2/settingsRows.ts";
 import { advanceShufflePick, nextShufflePart, refreshShuffle, shufflePick, skipShuffle } from "./nextShuffle.ts";
 import type { Shuffle } from "../contracts/v2/shuffle.ts";
 import type { SubtitleAIView } from "./subtitleAI.ts";
@@ -61,7 +59,7 @@ import { PlaybackRecovery, recoveryVerdict, type RecoveryStep, type RecoveryVerd
 import { audioRow, qualityMenuLabel } from "./trackLabels.ts";
 import { HUDState } from "./hudState.ts";
 import { AudiobookSleepTimer } from "./audiobookSleepTimer.ts";
-import type { StartupSettings, StartupSettingsCache } from "./startupSettings.ts";
+import { readStartupSettings, type StartupSettings, type StartupSettingsCache } from "./startupSettings.ts";
 import { streamUrl, withMediaToken } from "./streamUrl.ts";
 import { sameDirectTransport } from "./subtitleTransportRules.ts";
 import { textIsRightToLeft } from "../i18n/direction.ts";
@@ -417,7 +415,6 @@ interface Attempt {
     skipPillShown: boolean;
     autoNextSupported: boolean;
     promptSeconds: number;
-    promptSupported: boolean;
     promptDismissed: boolean;
     promptPending: boolean;
     promptLookedUp: boolean;
@@ -503,11 +500,6 @@ interface Attempt {
     lastSeekOutcome: "not_started" | "pending" | "moved" | "failed" | undefined;
     /** What this attempt reached and where it first failed, for incident reports; never carried into a later attempt. */
     trace: AttemptTrace;
-    batchedSettings: boolean;
-    /** Every startup settings read answered, so the read may stand in for the next Play's (silo-apple e7a40904). */
-    settingsAnswered: boolean;
-    /** The server's auto-play answer at startup, for the startup cache. */
-    autoNextRead: boolean | undefined;
     serverFeatures: readonly string[];
     trickplayEnabled: boolean;
     thumbnails: SeekThumbnails | undefined;
@@ -578,15 +570,6 @@ export function endCreditsStart(markers: readonly TimelineMarker[], duration: nu
     const windowStart = duration - (episode ? Math.min(450, duration * 0.4) : Math.min(900, duration * 0.25));
     const starts = markers.filter(marker => marker.kind === "credits" && marker.startSeconds >= windowStart && marker.startSeconds < duration).map(marker => marker.startSeconds);
     return starts.length === 0 ? undefined : Math.max(...starts);
-}
-
-function startupSnapshot(attempt: Attempt): StartupSettings {
-    return {
-        batchedSettings: attempt.batchedSettings, promptSupported: attempt.promptSupported, promptSeconds: attempt.promptSeconds,
-        introMode: attempt.introMode, skipCredits: attempt.skipCredits, bufferingMode: attempt.bufferingMode,
-        autoNextSupported: attempt.autoNextSupported, autoNext: attempt.autoNextRead, hdrEnabled: attempt.hdrEnabled,
-        seekIntervals: attempt.seekIntervals, qualityPreference: attempt.qualityPreference, bandwidthCapKbps: attempt.bandwidthCapKbps,
-    };
 }
 
 /** PlayerViewModel.nextUpFinishedTitle's name: the series for an episode (falling back to episode title), else the item's own title. */
@@ -758,7 +741,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             hud: new HUDState(),
             bufferingQuality, bufferingMode: syncedWatchParty ? "never" : (this.lastBufferingMode ?? DEFAULT_BUFFERING_QUALITY_MODE), bufferingAdvertised: false, bufferingRestore: undefined, skipPillShown: false,
             autoNextSupported: false,
-            promptSeconds: 30, promptSupported: false, promptDismissed: false, promptPending: false, promptLookedUp: false, prompt: undefined,
+            promptSeconds: 30, promptDismissed: false, promptPending: false, promptLookedUp: false, prompt: undefined,
             offer: { started: false, manual: false, credits: false, creditsCountdown: undefined, creditsDeadline: undefined, cancelCreditsTimer: undefined, episodeLoading: false, deckLoading: false, episodeSettled: false, episodeFailed: false, episode: undefined, deckSettled: false, deckFailed: false, episodeWindowRetried: false, deckWindowRetried: false, deckRetried: false, episodeManualRetried: false, deckManualRetried: false, deck: [], presentationFor: undefined, pickingAnother: undefined, pickAnotherError: undefined },
             rectPending: false,
             appliedRect: undefined,
@@ -793,9 +776,6 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             lastAvplayError: undefined,
             lastSeekOutcome: undefined,
             trace: newTrace(++this.traceSeq),
-            batchedSettings: true,
-            settingsAnswered: true,
-            autoNextRead: undefined,
             serverFeatures: [],
             trickplayEnabled: false,
             thumbnails: undefined,
@@ -1672,111 +1652,25 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
 
     // --- planning ---
 
-    private async readSeekIntervals(attempt: Attempt): Promise<boolean> {
-        const call = <T>(spec: RequestSpec<T>): Promise<T> => this.deps.session.call({ ...spec, profileScoped: true, signal: attempt.signal });
-        let optionalOnly = false;
-        try {
-            let capability;
-            try {
-                capability = await call(operations.settingsCapabilities());
-            } catch (error) {
-                if (error instanceof ApiError && [403, 404, 501].includes(error.status ?? 0)) {
-                    attempt.settingsAnswered = false;
-                    return attempt.live;
-                }
-                throw error;
-            }
-            if (!attempt.live) return false;
-            attempt.batchedSettings = capability.supportsBatchedEffective;
-            if (capability.apiVersion !== 1 || capability.state !== "available" || !capability.allowed || !capability.scopes.includes("profile")) return true;
-            optionalOnly = capability.manifestRevision < 9;
-            const contract = await call(operations.settingsContract());
-            if (!attempt.live) return false;
-            if (contract.apiVersion !== 1 || contract.revision < capability.manifestRevision) throw new Error("Settings contract changed");
-            const definitions = profileSettings(contract, capability);
-            attempt.promptSupported = definitions.some(def => def.key === NEXT_UP_KEY);
-            if (attempt.promptSupported) {
-                try {
-                    const values = await call(operations.effectiveSettings([NEXT_UP_KEY]));
-                    const seconds = values.get(NEXT_UP_KEY)?.value;
-                    if (typeof seconds === "number") attempt.promptSeconds = seconds;
-                } catch { attempt.settingsAnswered = false; /* Apple's default remains usable offline. */ }
-            }
-            for (const key of [INTRO_SKIP_KEY, CREDITS_SKIP_KEY] as const) {
-                if (!definitions.some(def => def.key === key)) continue;
-                try {
-                    const values = await call(operations.effectiveSettings([key]));
-                    if (!attempt.live) return false;
-                    const value = values.get(key)?.value;
-                    if (key === INTRO_SKIP_KEY && (value === "never" || value === "ask" || value === "always")) attempt.introMode = value;
-                    if (key === CREDITS_SKIP_KEY) attempt.skipCredits = value === true;
-                } catch { attempt.settingsAnswered = false; /* Unavailable optional preferences retain manual skipping. */ }
-            }
-            if (definitions.some(def => def.key === BUFFERING_MODE_KEY)) {
-                try {
-                    const mode = (await call(operations.effectiveSettings([BUFFERING_MODE_KEY]))).get(BUFFERING_MODE_KEY)?.value;
-                    if ((mode === "never" || mode === "ask" || mode === "always") && !this.isSyncedWatchParty(attempt)) {
-                        attempt.bufferingMode = mode;
-                        this.lastBufferingMode = mode;
-                    }
-                } catch { attempt.settingsAnswered = false; /* The last mode read, else Apple's default (always), stands where the mode cannot be read. */ }
-                if (!attempt.live) return false;
-            }
-            if (definitions.some(def => def.key === AUTO_NEXT_KEY)) {
-                attempt.autoNextSupported = true;
-                const unsettled = this.flusher.unsettledValue(AUTO_NEXT_KEY);
-                if (typeof unsettled === "boolean") attempt.autoNext = unsettled;
-                const epoch = attempt.settingsEpoch;
-                try {
-                    const values = await call(operations.effectiveSettings([AUTO_NEXT_KEY]));
-                    attempt.autoNextRead = values.get(AUTO_NEXT_KEY)?.value === true;
-                    if (attempt.live) this.applyAutoNextRead(attempt, epoch, attempt.autoNextRead);
-                } catch { attempt.settingsAnswered = false; /* Unavailable autoplay preferences leave Play next manual unless an unsettled local choice stands. */ }
-            }
-            if (definitions.some(def => def.key === HDR_KEY)) {
-                try {
-                    const values = await call(operations.effectiveSettings([HDR_KEY]));
-                    if (!attempt.live) return false;
-                    attempt.hdrEnabled = values.get(HDR_KEY)?.value === true;
-                } catch {
-                    if (!attempt.live) return false;
-                    attempt.settingsAnswered = false;
-                    attempt.hdrEnabled = false;
-                }
-            }
-            if (!SEEK_KEYS.every(key => definitions.some(def => def.key === key))) return true;
-            const values = await Promise.all((capability.supportsBatchedEffective ? [SEEK_KEYS] : SEEK_KEYS.map(key => [key])).map(keys => call(operations.effectiveSettings(keys))));
-            if (!attempt.live) return false;
-            const effective = new Map(values.flatMap(values => [...values]));
-            const backward = effective.get(SEEK_BACK_KEY)?.value;
-            const forward = effective.get(SEEK_FORWARD_KEY)?.value;
-            if (typeof backward !== "number" || typeof forward !== "number") throw new Error("Missing seek intervals");
-            attempt.seekIntervals = { backward, forward };
-            return true;
-        } catch {
-            attempt.settingsAnswered = false;
-            if (optionalOnly) return attempt.live;
-            if (attempt.live) this.fail(attempt, { kind: "settings" }, false);
-            return false;
-        }
-    }
-
     /** The Info pane's catalog detail and the file's chapters, read once the plan shows its first frame. HUDState skips what it holds. */
     private readHUD(attempt: Attempt): void {
         const fileId = attempt.plan?.effectiveMediaFileId;
         if (fileId !== undefined) attempt.hud.read(this.deps.session, attempt.request.contentId, fileId, attempt.signal, () => this.showPlayback(attempt));
     }
 
-    /** A fresh cached startup read stands in for `readSeekIntervals` and the playback defaults. */
-    private adoptStartupSettings(attempt: Attempt, settings: StartupSettings): void {
-        attempt.batchedSettings = settings.batchedSettings;
-        attempt.promptSupported = settings.promptSupported;
+    /** `epoch` and `unsettled` are Auto-play's presses and unsent local write from before the read. */
+    private adoptStartupSettings(attempt: Attempt, settings: StartupSettings, epoch: number, unsettled: SettingValue | undefined): void {
         attempt.promptSeconds = settings.promptSeconds;
         attempt.introMode = settings.introMode;
         attempt.skipCredits = settings.skipCredits;
-        attempt.bufferingMode = settings.bufferingMode;
+        // A Watch Party's buffering mode is the room's.
+        if (!this.isSyncedWatchParty(attempt)) {
+            attempt.bufferingMode = settings.bufferingMode;
+            this.lastBufferingMode = settings.bufferingMode;
+        }
         attempt.autoNextSupported = settings.autoNextSupported;
-        if (settings.autoNext !== undefined) this.applyAutoNextRead(attempt, attempt.settingsEpoch, settings.autoNext);
+        if (settings.autoNextSupported && typeof unsettled === "boolean") attempt.autoNext = unsettled;
+        if (settings.autoNext !== undefined) this.applyAutoNextRead(attempt, epoch, settings.autoNext);
         attempt.hdrEnabled = settings.hdrEnabled;
         attempt.seekIntervals = settings.seekIntervals;
         attempt.qualityPreference = settings.qualityPreference;
@@ -1936,25 +1830,24 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             // PlayerViewModel.refreshSettingsFromServerIfStale (silo-apple e7a40904): a repeat Play reuses a fresh full read instead of
             // waiting on a dozen settings requests. A Watch Party's buffering mode is the room's, so it always reads.
             const cache = this.isSyncedWatchParty(attempt) ? undefined : this.deps.startupSettings;
-            const cached = cache?.fresh();
-            if (cached !== undefined) this.adoptStartupSettings(attempt, cached);
-            else {
+            const epoch = attempt.settingsEpoch;
+            const unsettled = this.flusher.unsettledValue(AUTO_NEXT_KEY);
+            let settings = cache?.fresh();
+            if (settings === undefined) {
                 const token = cache?.begin();
-                if (!await this.readSeekIntervals(attempt)) return;
-                const defaults = attempt.batchedSettings
-                    ? await session.call({ ...operations.playbackDefaults(), profileScoped: true, signal: attempt.signal })
-                    : await Promise.all([
-                        session.call({ ...operations.playbackDefaults([QUALITY_KEY]), profileScoped: true, signal: attempt.signal }),
-                        session.call({ ...operations.playbackDefaults([BITRATE_KEY]), profileScoped: true, signal: attempt.signal }),
-                    ]).then(([quality, cap]) => ({ qualityPreference: quality.qualityPreference, bandwidthCapKbps: cap.bandwidthCapKbps }));
-                if (!attempt.live) {
+                const read = await readStartupSettings(spec => {
+                    if (!attempt.live) throw abortedError();
+                    return session.call({ ...spec, profileScoped: true, signal: attempt.signal });
+                }, attempt.bufferingMode);
+                if (!attempt.live) return;
+                if (read === undefined) {
+                    this.fail(attempt, { kind: "settings" }, false);
                     return;
                 }
-                attempt.qualityPreference = defaults.qualityPreference;
-                attempt.bandwidthCapKbps = defaults.bandwidthCapKbps;
-                attempt.autoBandwidthCapKbps = defaults.bandwidthCapKbps;
-                if (token !== undefined && attempt.settingsAnswered) cache?.store(token, startupSnapshot(attempt));
+                settings = read.settings;
+                if (token !== undefined && read.complete) cache?.store(token, settings);
             }
+            this.adoptStartupSettings(attempt, settings, epoch, unsettled);
             trace.settingsRead = true;
             reachedStage(trace, "settings");
             enterStage(trace, "start");
