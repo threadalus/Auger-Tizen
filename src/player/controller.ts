@@ -31,7 +31,7 @@ import type { FileVersionTracks, PlaybackCapabilities, PlaybackDecision, Playbac
 import type { PublicStorage, RandomBytes } from "../session/deviceIdentity.ts";
 import type { NativeSession } from "../session/session.ts";
 import type { AVPlay, AVPlayListener } from "./avplay.ts";
-import { type PendingTransport, transportLock } from "./avplayTransport.ts";
+import { AVPlayTransport } from "./avplayTransport.ts";
 import { bandwidthReadings, FALLBACK_MAX_AGE_SECONDS, readingsKey } from "./bandwidthReadings.ts";
 import { BUFFERING_QUALITY_FEATURE, clientCapabilities, clientFeatures, hdrPanelFor, playbackContext, probeHdr, probeUhd, resolutionFor, type HdrPanel, type HdrProbe, type PanelResolution } from "./capabilities.ts";
 import { BufferingBridge, type BufferingNoticeView, type BufferingPillView } from "./bufferingBridge.ts";
@@ -555,7 +555,7 @@ interface Attempt {
     /** Pause or resume asked for while a local seek is settling. Applied when that seek ends. */
     pauseAfterSeek: boolean | undefined;
     queuedSeekSeconds: number | undefined;
-    /** The target of the local seek in flight; read only while `pending.seek` is set. */
+    /** The target of the local seek in flight; read only while `transport.seeking` is set. */
     seekTarget: number | undefined;
     /** The skips behind `queuedSeekSeconds`, in press order, when only skips queued it: a failed seek replays them from the real position. */
     queuedSkips: number[] | undefined;
@@ -615,7 +615,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
     private readonly readStillWatchingThreshold: () => number;
     private nextStartUnattended = false;
     private readonly stopFlusherCommit: () => void;
-    private readonly pending: PendingTransport;
+    private readonly transport: AVPlayTransport;
     private attempt: Attempt | undefined;
     private watchPartyActive = false;
     private watchPartyInPlaceCatchup = new WatchPartyInPlaceCatchup();
@@ -625,8 +625,6 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
     private watchPartyInPlaceSeeking = false;
     private watchPartyEnded = false;
     private readonly watchPartySettleCancels = new Set<() => void>();
-    /** Increases on every AVPlay open and teardown; callbacks of an older value are dropped. */
-    private transport = 0;
     private cancelStartup: (() => void) | undefined;
     private releaseStartupSeek: (() => void) | undefined;
     private shownError: PlaybackError | undefined;
@@ -679,7 +677,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             onCommand: (command) => this.handleRemoteControlCommand(command),
             onSessionEnded: (reason) => this.handleRemoteSessionEnded(reason),
         });
-        this.pending = transportLock(deps.avplay);
+        this.transport = new AVPlayTransport(deps.avplay, deps.clock);
         globalThis.addEventListener?.("online", this.onConnectivity);
         globalThis.addEventListener?.("offline", this.onConnectivity);
         this.stopAuthority = deps.session.onAuthorityChange(() => {
@@ -913,7 +911,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         if (attempt === undefined || plan === undefined) return undefined;
         const media = attempt.trace.media;
         // AVPlay answers stream info only while playing or paused, and takes no call while a seek is out. Read once per transport.
-        if (attempt.started && !attempt.busy && !attempt.hidden && !attempt.restoring && !attempt.suspended && this.pending.seek === undefined && media.observedFor !== attempt.planAttemptId) {
+        if (attempt.started && !attempt.busy && !attempt.hidden && !attempt.restoring && !attempt.suspended && this.transport.seeking === undefined && media.observedFor !== attempt.planAttemptId) {
             media.observedFor = attempt.planAttemptId;
             media.observed = readAvplayAudio(this.deps.avplay);
         }
@@ -1118,7 +1116,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             return false;
         }
         // AVPlay rejects play and pause while seekTo is outstanding. Keep the request and apply it when the seek ends.
-        if (attempt.busy && this.pending.seek !== undefined && !changeHoldsBusy(attempt)) {
+        if (attempt.busy && this.transport.seeking !== undefined && !changeHoldsBusy(attempt)) {
             attempt.pauseAfterSeek = paused;
             this.showPlayback(attempt);
             return true;
@@ -1159,7 +1157,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         this.stillWatching.recordViewerAction();
         // PlayerViewModel.queueSkipDebounce (RelativeSeek.target(current:pending:delta:)): a skip pressed while a seek is in flight adds
         // to the target already asked for, the queued one first, never to the position from before that seek.
-        const inFlight = attempt.busy && this.pending.seek !== undefined;
+        const inFlight = attempt.busy && this.transport.seeking !== undefined;
         const pending = inFlight ? attempt.queuedSeekSeconds ?? attempt.seekTarget : undefined;
         const skips = attempt.queuedSeekSeconds === undefined ? [] : attempt.queuedSkips;
         // A reanchor queued behind a subtitle switch is the newest target, so a skip adds to it (#756).
@@ -1301,7 +1299,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         const duration = plan.durationSeconds;
         const target = Math.max(0, Math.min(seconds, duration ?? Number.MAX_VALUE));
         if (attempt.busy) {
-            if (this.pending.seek !== undefined && !changeHoldsBusy(attempt) && !attempt.hidden && !attempt.restoring) {
+            if (this.transport.seeking !== undefined && !changeHoldsBusy(attempt) && !attempt.hidden && !attempt.restoring) {
                 attempt.queuedSeekSeconds = target;
                 attempt.queuedSkips = undefined;
                 attempt.queuedReanchorSeconds = undefined;
@@ -1341,14 +1339,14 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             void this.replan(attempt, plan, "seek_reanchor", target, undefined);
             return;
         }
-        const transport = this.transport;
+        const transport = this.transport.generation;
         attempt.seekTarget = target;
         let syncOutcome: boolean | undefined;
         let seekPromise: Promise<void> | undefined;
         const settled = (moved: boolean): void => {
             syncOutcome = moved;
             if (seekPromise !== undefined) this.seekOutcomes.set(seekPromise, moved);
-            if (transport !== this.transport || !attempt.live) {
+            if (transport !== this.transport.generation || !attempt.live) {
                 attempt.pauseAfterSeek = undefined;
                 attempt.queuedSeekSeconds = undefined;
                 attempt.queuedSkips = undefined;
@@ -1411,17 +1409,13 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             }
         };
         try {
-            this.seekTo(
-                Math.round((target - plan.timeline.timelineOffsetSeconds) * 1000),
-                () => settled(true),
-                () => settled(false),
-            );
-            seekPromise = this.pending.seek;
+            this.transport.seekTo(Math.round((target - plan.timeline.timelineOffsetSeconds) * 1000), settled);
+            seekPromise = this.transport.seeking;
             if (seekPromise !== undefined && syncOutcome !== undefined) this.seekOutcomes.set(seekPromise, syncOutcome);
         } catch {
             settled(false);
         }
-        if (this.attempt === attempt && attempt.live && this.pending.seek !== undefined) {
+        if (this.attempt === attempt && attempt.live && this.transport.seeking !== undefined) {
             this.showPlayback(attempt);
         }
     }
@@ -1462,11 +1456,11 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         this.capturePosition(attempt);
         if (this.isSyncedWatchParty(attempt)) this.publishWatchPartySnapshot();
         this.holdTimers(attempt);
-        const seek = this.pending.seek;
+        const seek = this.transport.seeking;
         if (seek !== undefined) {
-            const transport = this.transport;
+            const transport = this.transport.generation;
             void seek.then(() => {
-                if (this.attempt === attempt && attempt.live && transport === this.transport && (attempt.hidden || attempt.restoring)) {
+                if (this.attempt === attempt && attempt.live && transport === this.transport.generation && (attempt.hidden || attempt.restoring)) {
                     this.capturePosition(attempt);
                     if (!attempt.suspended && !attempt.suspendedReady) this.suspendTransport(attempt);
                 }
@@ -2081,11 +2075,11 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
                 const sessionId = attempt.sessionId;
                 const installationId = attempt.installationId;
                 if (sessionId === undefined || installationId === undefined) return undefined;
-                const transport = this.transport;
+                const transport = this.transport.generation;
                 enterStage(attempt.trace, REPLAN_STAGES.track_change);
                 attempt.trace.buffering = false;
                 const spec = this.buildReplanSpec(attempt, sessionId, installationId, plan, "track_change", positionSeconds, undefined, selected, attempt, undefined);
-                const isCurrent = (): boolean => attempt.live && this.attempt === attempt && attempt.sessionId === sessionId && this.transport === transport;
+                const isCurrent = (): boolean => attempt.live && this.attempt === attempt && attempt.sessionId === sessionId && this.transport.generation === transport;
                 return {
                     sessionId,
                     isCurrent,
@@ -2102,17 +2096,17 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             waitForPendingSeeks: async (bounded) => {
                 const attempt = currentAttempt();
                 if (attempt === undefined) return;
-                const transport = this.transport;
+                const transport = this.transport.generation;
                 const giveUp = bounded ? this.deps.clock.now() + STARTUP_TIMEOUT_MS : Number.POSITIVE_INFINITY;
-                for (let seek = this.pending.seek; seek !== undefined; seek = this.pending.seek) {
+                for (let seek = this.transport.seeking; seek !== undefined; seek = this.transport.seeking) {
                     if (!bounded) {
                         await seek.catch(() => undefined);
                     } else {
                         const left = giveUp - this.deps.clock.now();
-                        if (left <= 0) { this.pending.seek = undefined; break; }
+                        if (left <= 0) { this.transport.abandonSeek(); break; }
                         await Promise.race([seek.catch(() => undefined), sleep(this.deps.clock, left, attempt.signal, abortedError).catch(() => undefined)]);
                     }
-                    if (!attempt.live || this.transport !== transport) return;
+                    if (!attempt.live || this.transport.generation !== transport) return;
                 }
             },
             changed: () => {
@@ -2176,7 +2170,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             settleSwitch: (keepBusyIfSeeking, postSettle: SubtitlePostSettle) => {
                 const attempt = currentAttempt();
                 if (attempt === undefined) return;
-                if (!keepBusyIfSeeking || this.pending.seek === undefined) attempt.busy = false;
+                if (!keepBusyIfSeeking || this.transport.seeking === undefined) attempt.busy = false;
                 if (postSettle.kind === "complete_stream") {
                     this.beginCompletion(attempt);
                     return;
@@ -2282,8 +2276,8 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         if (sessionId === undefined || installationId === undefined) {
             return;
         }
-        const transport = this.transport;
-        const current = (): boolean => attempt.live && attempt.sessionId === sessionId && this.transport === transport;
+        const transport = this.transport.generation;
+        const current = (): boolean => attempt.live && attempt.sessionId === sessionId && this.transport.generation === transport;
         // The server holds a lowered plan this TV cannot play while the stream before it plays on: this replan asks for that stream's plan back (#1112).
         const restoresStream = bufferingRole === "rollback";
         enterStage(attempt.trace, REPLAN_STAGES[operation]);
@@ -2482,7 +2476,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             }
             if (attempt.change.state === "changing") {
                 attempt.changeFailure = attempt.changeFailure ?? classification;
-            } else if (this.pending.seek !== undefined && attempt.seekFailure === undefined) {
+            } else if (this.transport.seeking !== undefined && attempt.seekFailure === undefined) {
                 attempt.seekFailure = classification;
                 this.show({ phase: "loading", title: attempt.request.title });
             }
@@ -2653,11 +2647,9 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
     /** `checkedUrl`: the address `checkPlaylist` already read for this plan. */
     private async open(attempt: Attempt, plan: PlaybackPlan, checkedUrl?: string): Promise<void> {
         this.closeTransport();
-        const transport = this.transport;
-        while (this.pending.closing !== undefined || this.pending.seek !== undefined || this.pending.restore !== undefined) {
-            await (this.pending.closing ?? this.pending.seek ?? this.pending.restore);
-        }
-        if (transport !== this.transport || !attempt.live) {
+        const transport = this.transport.generation;
+        while (this.transport.pending !== undefined) await this.transport.pending;
+        if (transport !== this.transport.generation || !attempt.live) {
             return;
         }
         if (attempt.hidden || attempt.restoring) {
@@ -2678,13 +2670,13 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             try {
                 token = await this.deps.session.mediaToken(attempt.signal);
             } catch (error) {
-                if (transport === this.transport && attempt.live) {
+                if (transport === this.transport.generation && attempt.live) {
                     noteApiError(attempt.trace, error);
                     this.fail(attempt, startFailure(error), true);
                 }
                 return;
             }
-            if (transport !== this.transport || !attempt.live) return;
+            if (transport !== this.transport.generation || !attempt.live) return;
             reachedStage(attempt.trace, "media_token");
             url = withMediaToken(stream.published, token);
         }
@@ -2694,7 +2686,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         }
         enterStage(attempt.trace, "playlist_check");
         const unreadable = checkedUrl === undefined && await this.playlistUnreadable(attempt, plan, url);
-        if (transport !== this.transport || !attempt.live) return;
+        if (transport !== this.transport.generation || !attempt.live) return;
         if (unreadable) {
             traceFailure(attempt.trace, "fail", "hls_playlist_unreadable");
             this.fail(attempt, { kind: "playback_failed" }, true);
@@ -2708,9 +2700,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         const avplay = this.deps.avplay;
         try {
             enterStage(attempt.trace, "avplay_open");
-            avplay.open(url);
-            this.pending.streamGen += 1;
-            this.pending.deferredCloseGen = undefined;
+            this.transport.open(url);
             attempt.trace.opened = true;
             reachedStage(attempt.trace, "avplay_open");
             enterStage(attempt.trace, "avplay_prepare");
@@ -2720,12 +2710,12 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             this.armStartup(attempt, transport);
             avplay.prepareAsync(
                 () => {
-                    if (transport === this.transport && attempt.live) {
+                    if (transport === this.transport.generation && attempt.live) {
                         this.prepared(attempt, plan, transport);
                     }
                 },
                 (error) => {
-                    if (transport !== this.transport || !attempt.live) {
+                    if (transport !== this.transport.generation || !attempt.live) {
                         return;
                     }
                     noteAvplay(attempt, `prepareAsync:${error.name || "error"}`);
@@ -2748,7 +2738,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
     private prepared(attempt: Attempt, plan: PlaybackPlan, transport: number): void {
         reachedStage(attempt.trace, "avplay_prepare");
         const play = (): void => {
-            if (transport !== this.transport || !attempt.live) {
+            if (transport !== this.transport.generation || !attempt.live) {
                 return;
             }
             this.cancelStartup?.();
@@ -2830,17 +2820,15 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             }
         };
         try {
-            release = this.seekTo(startMs, () => {
+            release = this.transport.seekTo(startMs, moved => {
                 clearRelease();
-                onReady();
-            }, () => {
-                clearRelease();
-                if (transport === this.transport && attempt.live) {
+                if (moved) onReady();
+                else if (transport === this.transport.generation && attempt.live) {
                     noteAvplay(attempt, "seekTo:failed");
                     this.routeFailed(attempt, "avplay_resume_seek_failed");
                 }
             });
-            if (release !== undefined && transport === this.transport && attempt.live && !attempt.started) {
+            if (release !== undefined && transport === this.transport.generation && attempt.live && !attempt.started) {
                 this.releaseStartupSeek = release;
             }
         } catch (error) {
@@ -2861,7 +2849,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
 
     private listen(attempt: Attempt, transport: number): AVPlayListener {
         let advanced = false;
-        const current = (): boolean => transport === this.transport && attempt.live;
+        const current = (): boolean => transport === this.transport.generation && attempt.live;
         return {
             onbufferingstart: () => {
                 if (current()) {
@@ -2883,7 +2871,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
                 if (current() && attempt.started && (!attempt.busy || changeHoldsBusy(attempt)) && plan !== undefined) {
                     const previousSeconds = attempt.sourceSeconds;
                     attempt.sourceSeconds = milliseconds / 1000 + plan.timeline.timelineOffsetSeconds;
-                    if (!advanced && !attempt.paused && this.pending.seek === undefined && attempt.trace.stage === "playing" && attempt.sourceSeconds > previousSeconds) {
+                    if (!advanced && !attempt.paused && this.transport.seeking === undefined && attempt.trace.stage === "playing" && attempt.sourceSeconds > previousSeconds) {
                         advanced = true;
                         if (tracePlaying(attempt.trace)) {
                             attempt.trace.frozen = this.traceOf(attempt);
@@ -2972,7 +2960,6 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             attempt.paused = attempt.pauseAfterSeek;
             attempt.pauseAfterSeek = undefined;
         }
-        this.transport++;
         if (attempt !== undefined) {
             attempt.suspended = false;
             attempt.suspendedReady = false;
@@ -2985,63 +2972,13 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         this.cancelStartup = undefined;
         const releaseStartupSeek = this.releaseStartupSeek;
         this.releaseStartupSeek = undefined;
-        const pending = [this.pending.seek, this.pending.restore].filter((op): op is Promise<void> => op !== undefined);
-        if (pending.length > 0) {
-            if (releaseStartupSeek !== undefined && this.pending.seek !== undefined) {
-                const seek = this.pending.seek;
-                const waitMs = startupDue === undefined ? STARTUP_TIMEOUT_MS : Math.max(0, startupDue - this.deps.clock.now());
-                const cancel = this.deps.clock.schedule(() => { releaseStartupSeek(); }, waitMs);
-                void seek.then(cancel);
-            }
-            const closing = Promise.all(pending).then(() => this.closeAVPlay());
-            this.pending.closing = closing;
-            void closing.then(() => {
-                if (this.pending.closing === closing) {
-                    this.pending.closing = undefined;
-                }
-            });
-        } else {
-            this.closeAVPlay();
+        const seek = this.transport.seeking;
+        if (releaseStartupSeek !== undefined && seek !== undefined) {
+            const waitMs = startupDue === undefined ? STARTUP_TIMEOUT_MS : Math.max(0, startupDue - this.deps.clock.now());
+            const cancel = this.deps.clock.schedule(() => { releaseStartupSeek(); }, waitMs);
+            void seek.then(cancel);
         }
-    }
-
-    private closeAVPlay(): void {
-        try {
-            this.deps.avplay.close();
-            this.pending.deferredCloseGen = undefined;
-        } catch {
-            this.pending.deferredCloseGen = this.pending.streamGen;
-        }
-    }
-
-    private seekTo(milliseconds: number, success: () => void, error: () => void): (() => void) | undefined {
-        const transport = this.transport;
-        const streamGen = this.pending.streamGen;
-        let release: () => void = () => undefined;
-        const seek = new Promise<void>((resolve) => { release = resolve; });
-        this.pending.seek = seek;
-        let settled = false;
-        const finish = (callback?: () => void): void => {
-            if (settled) return;
-            settled = true;
-            if (this.pending.seek === seek) {
-                this.pending.seek = undefined;
-            }
-            release();
-            callback?.();
-        };
-        const onNativeCallback = (callback: () => void): void => {
-            if (!settled) finish(callback);
-            if (this.pending.deferredCloseGen === streamGen && transport !== this.transport) {
-                this.closeAVPlay();
-            }
-        };
-        try {
-            this.deps.avplay.seekTo(milliseconds, () => onNativeCallback(success), () => onNativeCallback(error));
-        } catch {
-            finish(error);
-        }
-        return settled ? undefined : () => finish();
+        this.transport.close();
     }
 
     // --- progress and stop ---
@@ -3795,7 +3732,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         if (attempt.hidden || attempt.restoring) return;
         this.cancelStartup = this.deps.clock.schedule(() => {
             this.startupDue = undefined;
-            if (transport === this.transport && !attempt.started && !attempt.hidden && attempt.live) {
+            if (transport === this.transport.generation && !attempt.started && !attempt.hidden && attempt.live) {
                 const releaseSeek = this.releaseStartupSeek;
                 this.releaseStartupSeek = undefined;
                 releaseSeek?.();
@@ -4227,13 +4164,13 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         attempt.restoring = false;
         this.controlSocket?.setVisible(true);
         if (!attempt.started && this.startupDue !== undefined) {
-            this.armStartup(attempt, this.transport, this.startupDue);
+            this.armStartup(attempt, this.transport.generation, this.startupDue);
             return;
         }
         if (attempt.suspended && attempt.plan !== undefined) {
-            const transport = this.transport;
+            const transport = this.transport.generation;
             const restored = await this.warmRestore(attempt, gate.token);
-            if (!current() || transport !== this.transport) {
+            if (!current() || transport !== this.transport.generation) {
                 return;
             }
             if (restored) {
@@ -4352,7 +4289,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         }
         const resumeMs = Math.max(0, Math.round((attempt.sourceSeconds - plan.timeline.timelineOffsetSeconds) * 1000));
         const generation = attempt.resumeGeneration;
-        const transport = this.transport;
+        const transport = this.transport.generation;
         this.showLoading(attempt, "restoring");
         const open = {};
         attempt.restoreOpen = open;
@@ -4363,7 +4300,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             try {
                 restore.call(this.deps.avplay, url, resumeMs, false, () => {
                     close();
-                    if (transport !== this.transport) {
+                    if (transport !== this.transport.generation) {
                         resolve(false);
                         return;
                     }
@@ -4546,11 +4483,11 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
                     ended: this.completion !== undefined || attempt.endedDuringChange || (watchParty && this.watchPartyEnded),
                     reconnecting: attempt.recovery?.active === true || (!currentNetwork().online && (attempt.buffering || attempt.bufferingQuality.stalled)),
                     loading: !attempt.started || attempt.restoring || attempt.suspended || attempt.suspendedReady || attempt.resuming || (attempt.busy && changeHoldsBusy(attempt) && !attempt.subtitles.isReporting),
-                    seeking: this.pending.seek !== undefined || (attempt.busy && !changeHoldsBusy(attempt)),
+                    seeking: this.transport.seeking !== undefined || (attempt.busy && !changeHoldsBusy(attempt)),
                     paused: attempt.paused,
                     stalled: attempt.bufferingQuality.stalled,
                     rebuffering: attempt.buffering,
-                }), attempt.started && !attempt.hidden && !attempt.restoring && !attempt.suspended && this.pending.seek === undefined ? currentBandwidthBps(this.deps.avplay) : undefined)),
+                }), attempt.started && !attempt.hidden && !attempt.restoring && !attempt.suspended && this.transport.seeking === undefined ? currentBandwidthBps(this.deps.avplay) : undefined)),
                 ...(watchParty ? { ...video, speeds: [] } : video),
                 speed: watchParty ? 1 : attempt.hud.speed, aspect: attempt.hud.aspect,
                 autoNext: !watchParty && attempt.autoNextSupported ? attempt.autoNext : undefined,
@@ -4990,9 +4927,9 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
                 ) {
                     return { status: "rejected", error: "seek_unavailable" };
                 }
-                const previousSeek = this.pending.seek;
+                const previousSeek = this.transport.seeking;
                 this.seekToSeconds(position);
-                const seekPromise = this.pending.seek;
+                const seekPromise = this.transport.seeking;
                 if (seekPromise !== undefined && seekPromise !== previousSeek) {
                     await seekPromise;
                     return attempt.live && this.attempt === attempt && attempt.sessionId === command.sessionId && this.seekOutcomes.get(seekPromise) === true
@@ -5294,7 +5231,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
                 break;
             case "pause":
                 this.watchPartyInPlaceCatchup.reset();
-                if (attempt.busy || this.pending.seek !== undefined) {
+                if (attempt.busy || this.transport.seeking !== undefined) {
                     throw new WatchPartyPlaybackError("not_ready");
                 }
                 try {
@@ -5369,7 +5306,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             return EMPTY_WATCH_PARTY_SNAPSHOT;
         }
         const sessionId = attempt.sessionId;
-        const seeking = this.pending.seek !== undefined || attempt.change.state === "changing" || attempt.seekReanchoring;
+        const seeking = this.transport.seeking !== undefined || attempt.change.state === "changing" || attempt.seekReanchoring;
         const buffering = attempt.buffering || !attempt.started || attempt.restoring || attempt.resuming;
         const isReady = sessionId !== undefined
             && attempt.started
@@ -5547,7 +5484,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             attempt.started
             && !attempt.busy
             && !attempt.seekReanchoring
-            && this.pending.seek === undefined
+            && this.transport.seeking === undefined
             && !attempt.resuming
             && attempt.change.state !== "changing"
             && !attempt.subtitles.subtitleSwitchOut
