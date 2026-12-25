@@ -2,6 +2,10 @@
 
 Local workflows live in `.github/workflows/*.yml` and are cross-checked against `scripts/pr-gate.py` by `scripts/test-pr-gate.py`. This file records only the external GitHub settings not stored in Git.
 
+## Documentation-only pull requests
+
+When a pull request changes only `docs/`, `.kody/`, `.out-of-scope/` or Markdown files in the repository root, the `Tizen Builds` UI shards report success without running the UI tests (`scripts/ci/only-docs-changed.sh`). Type checks, the build, native tests and packaging still run, and pushes to `main` run everything.
+
 ## External GitHub Apps
 
 - **`Kody Code Review`** (required in `scripts/pr-gate.py`) and **`Sourcery review`** (advisory) are installed GitHub Apps configured in repository settings, not workflow files. Their status context names cannot be changed from `.github/workflows/`.

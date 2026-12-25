@@ -1,0 +1,189 @@
+// One play() of the video player: everything that lives and dies with it.
+import type { operations } from "../api/operations.ts";
+import type { RequestSpec } from "../api/http.ts";
+import type { SkipMarker, TimelineMarker } from "../contracts/v2/markers.ts";
+import type { FileVersionTracks, PlaybackMutation, PlaybackPlan, StartPlaybackBody } from "../contracts/v2/playback.ts";
+import type { MessageKey } from "../i18n/translate.ts";
+import type { BufferingBridge } from "./bufferingBridge.ts";
+import type { BufferingQualityMode, ReplanRequest } from "./bufferingQuality.ts";
+import type { HdrPanel, PanelResolution } from "./capabilities.ts";
+import type { PlayRequest } from "./controller.ts";
+import type { HUDState } from "./hudState.ts";
+import type { PlaybackRecovery } from "./playbackRecovery.ts";
+import type { AttemptTrace } from "./playbackTrace.ts";
+import type { SeekThumbnails } from "./seekThumbnails.ts";
+import type { SubtitleSession } from "./subtitleSession.ts";
+import type { TrackChange } from "./subtitleTypes.ts";
+
+export type TrackInfo = { readonly state: "loading" | "failed" } | { readonly state: "ready"; readonly versions: readonly FileVersionTracks[] };
+
+/** One play(): its session, plan, transport state and what the viewer asked for. */
+export interface Attempt {
+    readonly hud: HUDState;
+    /** Lower quality when buffering: the decision controller, its pill and notice. */
+    readonly bufferingQuality: BufferingBridge;
+    /** `playback.buffering_quality_mode`; Apple's default until the profile's value is read. */
+    bufferingMode: BufferingQualityMode;
+    /** The server advertises `buffering_quality_v1`: the capability response at start, then each decision. */
+    bufferingAdvertised: boolean;
+    /** Restore quality pressed while a replan or reload is in flight; it goes out once the player can send it. */
+    bufferingRestore: ReplanRequest | undefined;
+    /** The screen is drawing a skip pill. */
+    skipPillShown: boolean;
+    autoNextSupported: boolean;
+    promptSeconds: number;
+    promptDismissed: boolean;
+    promptPending: boolean;
+    promptLookedUp: boolean;
+    prompt: { next: PlayRequest | undefined; deck: readonly PlayRequest[]; loading?: boolean; failed?: boolean } | undefined;
+    /** AVPlay refused the picture rectangle, usually during an outstanding seek. */
+    rectPending: boolean;
+    /** Last rectangle handed to AVPlay so periodic prompt ticks only resize on real changes. */
+    appliedRect: readonly [number, number, number, number] | undefined;
+    /** Discovery shared by the episodes icon and the pre-end prompt. A seek does not cancel it. */
+    offer: {
+        started: boolean;
+        manual: boolean;
+        /** Skip Credits reached EOF: Up Next stays open over playing credits with a fixed 10 s countdown (#795). */
+        credits: boolean;
+        creditsCountdown: number | undefined;
+        creditsDeadline: number | undefined;
+        cancelCreditsTimer: (() => void) | undefined;
+        episodeLoading: boolean;
+        deckLoading: boolean;
+        episodeSettled: boolean;
+        episodeFailed: boolean;
+        episode: PlayRequest | undefined;
+        deckSettled: boolean;
+        deckFailed: boolean;
+        episodeWindowRetried: boolean;
+        deckWindowRetried: boolean;
+        /** On Deck has been read again after a failure (Up Next opened, or the prompt window). */
+        deckRetried: boolean;
+        /** Opening Up Next retries each failed part once, as the prompt window does. */
+        episodeManualRetried: boolean;
+        deckManualRetried: boolean;
+        deck: PlayRequest[];
+        /** Successor whose catalog presentation was requested. Ticks must not read it again. */
+        presentationFor: string | undefined;
+        /** A Pick Another on the pre-end card that is out; it settles once its answer is applied or dropped. */
+        pickingAnother: { readonly settled: Promise<void>; readonly abort: AbortController } | undefined;
+        pickAnotherError: MessageKey | undefined;
+        /** The sleep timer ran out over this card: nothing counts down or plays on its own, and Play Now still works. */
+        sleepHeld?: true;
+    };
+    transportCommandCount: number;
+    autoNext: boolean;
+    /** Auto-play toggles advance this so an older settings read cannot overwrite them. */
+    settingsEpoch: number;
+    introMode: "never" | "ask" | "always";
+    skipCredits: boolean;
+    skippedMarkers: Set<SkipMarker>;
+    /** Where Watch Intro returns to. The player screen's skip timer decides how long it is offered, as Apple's IntroSkipPrompt does. */
+    undoSkip: number | undefined;
+    pendingSkipUndo: number | undefined;
+    readonly subtitles: SubtitleSession;
+    readonly request: PlayRequest;
+    playbackAttemptId: string;
+    /** The session's authority signal when the attempt began. */
+    readonly signal: AbortSignal;
+    live: boolean;
+    installationId: string | undefined;
+    profileId: string | undefined;
+    sessionId: string | undefined;
+    plan: PlaybackPlan | undefined;
+    planAttemptId: string;
+    /** The scrub preview's identity: it changes only when the transport is replaced, so a kept stream keeps an active scrub (#745). */
+    previewKey: string;
+    /** A seek outside the window made while a subtitle switch is out: its reanchor waits for the switch's answer (#745). */
+    queuedReanchorSeconds: number | undefined;
+    readonly attemptedKeys: string[];
+    recoveries: number;
+    sequence: number;
+    sourceSeconds: number;
+    paused: boolean;
+    qualityPreference: string;
+    bandwidthCapKbps: number | undefined;
+    autoBandwidthCapKbps: number | undefined;
+    qualityPicked: boolean;
+    seekIntervals: { readonly backward: number; readonly forward: number };
+    /** Apple's default is on. A failed read of an offered HDR key forces it off. */
+    hdrEnabled: boolean;
+    hdrPanel: HdrPanel;
+    /** Probed once per attempt, so start, every replan and a replacement start claim the same size. */
+    panelResolution: PanelResolution;
+    /** Most recent native AVPlay error code or exception name recorded during this attempt. */
+    lastAvplayError: string | undefined;
+    lastSeekOutcome: "not_started" | "pending" | "moved" | "failed" | undefined;
+    /** What this attempt reached and where it first failed, for incident reports; never carried into a later attempt. */
+    trace: AttemptTrace;
+    serverFeatures: readonly string[];
+    trickplayEnabled: boolean;
+    thumbnails: SeekThumbnails | undefined;
+    markers: { readonly fileId: string; segments: readonly TimelineMarker[] } | undefined;
+    /** The current transport is playing or paused. */
+    started: boolean;
+    /** Sleep timer expired while a busy switch blocked `applyPaused(true)`; apply once the switch settles or adopts. */
+    sleepPauseAfterChange: boolean;
+    /** A transport of this attempt has shown a frame. Stays true across reconnects. */
+    presented: boolean;
+    hidden: boolean;
+    /** suspend() succeeded from PLAYING or PAUSED, so restoreAsync is valid. */
+    suspended: boolean;
+    /** suspend() succeeded from READY, where restoreAsync is not valid. */
+    suspendedReady: boolean;
+    deferredOpen: boolean;
+    restoring: boolean;
+    /** The restoreAsync that has not answered; revalidation already cleared `restoring`. Only its own answer or the close of its transport clears it. */
+    restoreOpen: object | undefined;
+    /** The next open is a reconnect handoff and should say so. */
+    resuming: boolean;
+    recovery: PlaybackRecovery | undefined;
+    recoveryPending: boolean;
+    recoverySpec: ReturnType<typeof operations.replanPlayback> | undefined;
+    recoveryRetryAt: number;
+    cancelRecovery: (() => void) | undefined;
+    /** Identical body for an unanswered replacement start. */
+    replacementBody: StartPlaybackBody | undefined;
+    retirePredecessor: boolean;
+    resumeGeneration: number;
+    progressDue: number | undefined;
+    buffering: boolean;
+    /** A seek or replan (including a track change) is in flight. */
+    busy: boolean;
+    /** The item's versions, read once per attempt for the audio menu. */
+    tracks: TrackInfo | undefined;
+    trackRead: number;
+    change: TrackChange;
+    /** A failed route reported while a track change was pending; recovered once it settles. */
+    changeFailure: string | undefined;
+    endedDuringChange: boolean;
+    stoppedEarlyAt: number | undefined;
+    seekFailure: string | undefined;
+    seekReanchoring: boolean;
+    /** Pause or resume asked for while a local seek is settling. Applied when that seek ends. */
+    pauseAfterSeek: boolean | undefined;
+    queuedSeekSeconds: number | undefined;
+    /** The target of the local seek in flight; read only while `transport.seeking` is set. */
+    seekTarget: number | undefined;
+    /** The skips behind `queuedSeekSeconds`, in press order, when only skips queued it: a failed seek replays them from the real position. */
+    queuedSkips: number[] | undefined;
+    progress: Promise<void> | undefined;
+    cancelTimer: (() => void) | undefined;
+    stopSpec: RequestSpec<PlaybackMutation> | undefined;
+    stopped: boolean;
+    /** The advance may go on: the session stopped, or its STOP failed in a way that may clear and is left to the background (#709). */
+    ended: boolean;
+    stopRetryAt: number;
+    progressRefusal: unknown;
+}
+
+/** A track change or subtitle report holds `busy` while its replan is out; a Direct Play embedded switch never does, so a seek may hold it instead. */
+export function changeHoldsBusy(attempt: Attempt): boolean {
+    return attempt.change.state === "changing" || attempt.subtitles.holdsTransportBusy;
+}
+
+/** Auger is back on screen, but AVPlay has not answered the restore, so it takes no other call yet. */
+export function restorePending(attempt: Attempt): boolean {
+    return attempt.restoring || attempt.restoreOpen !== undefined;
+}
