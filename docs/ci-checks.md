@@ -2,6 +2,10 @@
 
 Local workflows live in `.github/workflows/*.yml` and are cross-checked against `scripts/pr-gate.py` by `scripts/test-pr-gate.py`. This file records only the external GitHub settings not stored in Git.
 
+## Reused UI results on `main`
+
+A `Tizen Builds` run for a push to `main` does not repeat a UI shard that already passed on the same tree. The shard's test step is named after the tree it ran, and `scripts/ci/ui-already-passed.sh` looks for that step in a successful run of the merged pull request. The job still reports success under its usual name. Any difference in the tree, or a failed lookup, runs the tests. Start `Tizen Builds` by hand to run every shard regardless.
+
 ## External GitHub Apps
 
 - **`Kody Code Review`** (required in `scripts/pr-gate.py`) and **`Sourcery review`** (advisory) are installed GitHub Apps configured in repository settings, not workflow files. Their status context names cannot be changed from `.github/workflows/`.

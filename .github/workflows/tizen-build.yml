@@ -43,6 +43,10 @@ jobs:
     name: Playwright UI tests (shard ${{ matrix.shard }}/3)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read # find the pull request run of a commit on main
+      pull-requests: read
     strategy:
       fail-fast: false
       matrix:
@@ -52,15 +56,35 @@ jobs:
         with:
           persist-credentials: false
 
+      # A pull request run tests the merge commit. When the squash commit on main has that same tree, its result
+      # stands and this shard does not repeat it. The UI test step's name records which tree it ran.
+      - name: Identify the tree under test
+        id: tree
+        run: echo "sha=$(git rev-parse 'HEAD^{tree}')" >> "${GITHUB_OUTPUT}"
+
+      - name: Look for a pull request run that passed this tree
+        id: earlier
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STEP: UI tests, shard ${{ matrix.shard }}/3, tree ${{ steps.tree.outputs.sha }}
+        run: scripts/ci/ui-already-passed.sh "${GITHUB_SHA}" "${STEP}" >> "${GITHUB_OUTPUT}"
+
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.earlier.outputs.passed != 'true'
         with:
           node-version: 26.11.1
           package-manager-cache: false
       - run: npm ci
+        if: steps.earlier.outputs.passed != 'true'
       - run: npx playwright install --with-deps chromium
+        if: steps.earlier.outputs.passed != 'true'
       # Some UI tests read the staged package (dist/wgt), so each shard builds it first.
       - run: npm run build
-      - run: node --test --test-concurrency=2 --test-timeout=60000 --test-shard=${{ matrix.shard }}/3 "test/ui/*.test.ts"
+        if: steps.earlier.outputs.passed != 'true'
+      - name: UI tests, shard ${{ matrix.shard }}/3, tree ${{ steps.tree.outputs.sha }}
+        if: steps.earlier.outputs.passed != 'true'
+        run: node --test --test-concurrency=2 --test-timeout=60000 --test-shard=${{ matrix.shard }}/3 "test/ui/*.test.ts"
 
   test:
     name: All build and test checks
