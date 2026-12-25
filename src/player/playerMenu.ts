@@ -518,12 +518,12 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         menuRestoreFocus = picker.origin.focusId;
     };
 
+    /** Rows the arrow keys can land on: a row the focus engine skips (a disabled Apple row) stays out unless it already holds focus. */
+    const landable = (rows: HTMLElement[]): HTMLElement[] => rows.filter(row => row === document.activeElement || row.getAttribute("data-focus-skip") !== "true");
     /**
      * Left and Right cross between a pane's columns (each a `focusSection` in SubtitlesPane and VideoPane) and land on the
      * row nearest the focused one's height, as the tvOS focus engine does. Past the last column they switch panes.
      */
-    /** Rows the arrow keys can land on: a row the focus engine skips (a disabled Apple row) stays out unless it already holds focus. */
-    const landable = (rows: HTMLElement[]): HTMLElement[] => rows.filter(row => row === document.activeElement || row.getAttribute("data-focus-skip") !== "true");
     const crossColumn = (direction: -1 | 1): boolean => {
         const from = document.activeElement;
         const own = from?.closest<HTMLElement>(".player-menu-column");

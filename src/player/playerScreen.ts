@@ -47,7 +47,6 @@ export interface PlayerScreen {
     destroy(): void;
 }
 
-
 export interface PlayerWatchPartyOptions {
     readonly hub: WatchPartyHub;
     readonly isEnded: () => boolean;
