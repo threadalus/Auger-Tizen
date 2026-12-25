@@ -51,16 +51,29 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2 # the pull request's base, to list what it changes
+
+      # A pull request that changes only documentation cannot change a UI test result. The job still reports
+      # success under its required name. Pushes to main always run the tests.
+      - name: Check whether only documentation changed
+        id: changes
+        if: github.event_name == 'pull_request'
+        run: scripts/ci/only-docs-changed.sh >> "${GITHUB_OUTPUT}"
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.changes.outputs.only_docs != 'true'
         with:
           node-version: 26.11.1
           package-manager-cache: false
       - run: npm ci
+        if: steps.changes.outputs.only_docs != 'true'
       - run: npx playwright install --with-deps chromium
+        if: steps.changes.outputs.only_docs != 'true'
       # Some UI tests read the staged package (dist/wgt), so each shard builds it first.
       - run: npm run build
+        if: steps.changes.outputs.only_docs != 'true'
       - run: node --test --test-concurrency=2 --test-timeout=60000 --test-shard=${{ matrix.shard }}/3 "test/ui/*.test.ts"
+        if: steps.changes.outputs.only_docs != 'true'
 
   test:
     name: All build and test checks
