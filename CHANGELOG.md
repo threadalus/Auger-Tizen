@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.0.3] - 2026-12-25
+
+### Performance
+
+- **Playback**: Read the startup settings at the same time ([#1190](https://github.com/threadalus/Auger-Tizen/pull/1190), [`41089b25`](https://github.com/threadalus/Auger-Tizen/commit/41089b25))
+
 ## [1.0.2] - 2026-12-24
 
 ### Fixes
