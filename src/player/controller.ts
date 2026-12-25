@@ -913,14 +913,14 @@ export class PlaybackController implements PlayerControls {
             this.showPlayback(attempt);
             return true;
         }
-        if (attempt.paused === paused) { this.showPlayback(attempt); return true; }
-        if (attempt.busy && !attempt.subtitles.isReporting && !(attempt.change.state === "changing" && attempt.change.kind === "quality")) {
-            return false;
-        }
         // The restore applies the latest intent when it answers.
         if (attempt.hidden || restorePending(attempt)) {
             attempt.paused = paused;
             return true;
+        }
+        if (attempt.paused === paused) { this.showPlayback(attempt); return true; }
+        if (attempt.busy && !attempt.subtitles.isReporting && !(attempt.change.state === "changing" && attempt.change.kind === "quality")) {
+            return false;
         }
         try {
             if (paused) {
@@ -3950,10 +3950,8 @@ export class PlaybackController implements PlayerControls {
                         try {
                             this.deps.avplay.suspend?.();
                         } catch {
-                            if (restored) {
-                                this.closeTransport();
-                                attempt.suspended = false;
-                            }
+                            // Closed instead, so nothing plays on unseen; the return reconnects.
+                            this.recoverConnection(attempt);
                         }
                     }
                     resolve(false);
