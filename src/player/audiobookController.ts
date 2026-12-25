@@ -18,20 +18,12 @@ import { AVPlayTransport } from "./avplayTransport.ts";
 import {
     AUDIOBOOK_CAPABILITIES, AUDIOBOOK_CLIENT_FEATURES, audiobookAvailableRates, audiobookPlaybackContext,
 } from "./capabilities.ts";
-import { streamUrl, withMediaToken } from "./streamUrl.ts";
+import { seekableAt, streamUrl, withMediaToken } from "./streamUrl.ts";
 
 const PROGRESS_INTERVAL_MS = 10_000;
 const STARTUP_TIMEOUT_MS = 15_000;
 const PREVIOUS_CHAPTER_RESTART_SECONDS = 3;
 const DEFAULT_SEEK_INTERVALS = { backward: 10, forward: 30 } as const;
-
-function seekableAt(plan: PlaybackPlan, seconds: number): boolean {
-    const timeline = plan.timeline;
-    return timeline.canSeekAnywhere &&
-        seconds >= timeline.timelineOffsetSeconds &&
-        (timeline.seekWindowStartSeconds === undefined || seconds >= timeline.seekWindowStartSeconds) &&
-        (timeline.seekWindowEndSeconds === undefined || seconds <= timeline.seekWindowEndSeconds);
-}
 
 export interface AudiobookPlayRequest {
     readonly contentId: string;

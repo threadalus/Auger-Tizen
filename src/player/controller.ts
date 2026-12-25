@@ -27,13 +27,14 @@ import { ApiError } from "../api/errors.ts";
 import { abortedError, type RequestSpec } from "../api/http.ts";
 import { operations } from "../api/operations.ts";
 import { CONNECTION_SPEED_FEATURE } from "../contracts/v2/connectionSpeed.ts";
-import type { FileVersionTracks, PlaybackCapabilities, PlaybackDecision, PlaybackDefaults, PlaybackMutation, PlaybackPlan, ReplanOperation, ReplanPlaybackBody, SelectedTracks, StartPlaybackBody, TrackIdentity } from "../contracts/v2/playback.ts";
+import type { PlaybackCapabilities, PlaybackDecision, PlaybackDefaults, PlaybackPlan, ReplanOperation, ReplanPlaybackBody, SelectedTracks, StartPlaybackBody } from "../contracts/v2/playback.ts";
 import type { PublicStorage, RandomBytes } from "../session/deviceIdentity.ts";
 import type { NativeSession } from "../session/session.ts";
+import { type Attempt, changeHoldsBusy, restorePending } from "./attempt.ts";
 import type { AVPlay, AVPlayListener } from "./avplay.ts";
 import { AVPlayTransport } from "./avplayTransport.ts";
 import { bandwidthReadings, FALLBACK_MAX_AGE_SECONDS, readingsKey } from "./bandwidthReadings.ts";
-import { BUFFERING_QUALITY_FEATURE, clientCapabilities, clientFeatures, hdrPanelFor, playbackContext, probeHdr, probeUhd, resolutionFor, type HdrPanel, type HdrProbe, type PanelResolution } from "./capabilities.ts";
+import { BUFFERING_QUALITY_FEATURE, clientCapabilities, clientFeatures, hdrPanelFor, playbackContext, probeHdr, probeUhd, resolutionFor } from "./capabilities.ts";
 import { BufferingBridge, type BufferingNoticeView, type BufferingPillView } from "./bufferingBridge.ts";
 import { storedSpeed, type BufferingEvidenceTrace, type SpeedEvidence } from "./bufferingEvidence.ts";
 import { AUTO_QUALITY, DEFAULT_BUFFERING_QUALITY_MODE, type BufferingQualityMode, type ReplanRequest } from "./bufferingQuality.ts";
@@ -55,12 +56,13 @@ import type { SubtitleDisplayView } from "./subtitleDisplay.ts";
 import type { SubtitleSearchView } from "./subtitleSearch.ts";
 import type { SubtitleAppearance } from "../contracts/v2/subtitles.ts";
 import type { CatalogSubtitleTrack, SubtitleIntent, SubtitlePreferences } from "../contracts/v2/preplaySubtitles.ts";
+import { type AttemptTrace, beginReconnectAttempt, captionLoadFailed, enterStage, httpCode, mediaFailed, newTrace, nextChain, noteApiError, noteAvplay, reachedStage, recordReconnectError, REPLAN_STAGES, requestSwitch, traceFailure, tracePlaying, traceStep } from "./playbackTrace.ts";
 import { PlaybackRecovery, recoveryVerdict, type RecoveryStep, type RecoveryVerdict, unanswered } from "./playbackRecovery.ts";
 import { audioRow, qualityMenuLabel } from "./trackLabels.ts";
 import { HUDState } from "./hudState.ts";
 import { AudiobookSleepTimer } from "./audiobookSleepTimer.ts";
 import { readStartupSettings, type StartupSettings, type StartupSettingsCache } from "./startupSettings.ts";
-import { streamUrl, withMediaToken } from "./streamUrl.ts";
+import { seekableAt, streamUrl, withMediaToken } from "./streamUrl.ts";
 import { sameDirectTransport } from "./subtitleTransportRules.ts";
 import { textIsRightToLeft } from "../i18n/direction.ts";
 import { UP_NEXT_PREVIEW, upNextPreviewLeft } from "./upNextPreview.ts";
@@ -69,8 +71,7 @@ import { PlayerSettingsFlusher, sessionPlayerSettingsTransport } from "./playerS
 import { DEFAULT_STILL_WATCHING_THRESHOLD, PlayerStillWatchingGuard } from "./stillWatchingGuard.ts";
 import type { DiagnosticsPlanDetails } from "../diagnostics.ts";
 import {
-    type AudioFormatEvidence, type CaptionLoadState, cleanIncidentCode, type MediaEvidence, type MediaFailure, type MediaFailureStage,
-    type MediaSwitchEvidence, type MediaSwitchResult, type PlaybackAttemptTrace, type PlaybackStage, type PlaybackTraceFailure, type TraceStepResult,
+    cleanIncidentCode, type MediaEvidence, type MediaFailure, type MediaSwitchResult, type PlaybackAttemptTrace,
 } from "../diagnosticsIncident.ts";
 import { readAvplayAudio } from "./mediaEvidence.ts";
 import {
@@ -91,25 +92,9 @@ import type {
 import { type PlaybackControlCommand, readNoticePayload, readSeekPosition } from "../contracts/v2/playbackControl.ts";
 import type { RoomSocketFactory } from "../ui/watchPartySocket.ts";
 import { PlaybackControlSocket, type PlaybackControlCommandResult } from "./playbackControlSocket.ts";
-import { WatchPartyPlaybackAdapter, type WatchPartyPlaybackHost } from "./watchPartyAdapter.ts";
-import { WatchPartyHeldSeek, WatchPartyInPlaceCatchup, WatchPartyReloadBudget } from "./watchPartyCatchup.ts";
-import {
-    CORRECTS_BY_RATE,
-    EMPTY_WATCH_PARTY_SNAPSHOT,
-    HELD_SEEK_TIMEOUT_MS,
-    IN_PLACE_SEEK_SECONDS,
-    isBeforeNaturalEnd,
-    ROOM_SEEK_POLL_MS,
-    ROOM_SEEK_SETTLE_TIMEOUT_MS,
-    samePlaybackContext,
-    seeksForDrift,
-    targetBuffered,
-    type WatchPartyPlaybackAction,
-    type WatchPartyPlaybackContext,
-    WatchPartyPlaybackError,
-    type WatchPartyPlaybackSnapshot,
-    type WatchPartySeekOrigin,
-} from "./watchPartySync.ts";
+import type { WatchPartyPlaybackAdapter } from "./watchPartyAdapter.ts";
+import { WatchPartyPlayer } from "./watchPartyPlayer.ts";
+import { EMPTY_WATCH_PARTY_SNAPSHOT, isBeforeNaturalEnd, type WatchPartyPlaybackContext } from "./watchPartySync.ts";
 
 export { orderedInventory, unsupportedFormat, type SubtitleToolAction, type TrackChange, type TrackChoice };
 
@@ -392,174 +377,12 @@ const NEXT_UP_END_SECONDS = 0.35;
 /** What a buffering replan asks for: a lower quality, the viewer's Restore quality, or the plan of the stream still playing after a lowering it cannot play. */
 type BufferingReplanRole = "lower" | "restore" | "rollback";
 
-type TrackInfo = { readonly state: "loading" | "failed" } | { readonly state: "ready"; readonly versions: readonly FileVersionTracks[] };
-
 /** Plain-text notices for the plan's degradation warnings a viewer can notice (protocol v3 §7.2). */
 const WARNING_NOTICES: Readonly<Record<string, string>> = {
     subtitle_burn_in: "Subtitles are burned into the video.",
     audio_track_unavailable: "The chosen audio track isn't in this version, so its default track is playing.",
     subtitle_track_unavailable: "The chosen subtitles aren't available in this version, so subtitles are off.",
 };
-
-interface Attempt {
-    readonly hud: HUDState;
-    /** Lower quality when buffering: the decision controller, its pill and notice. */
-    readonly bufferingQuality: BufferingBridge;
-    /** `playback.buffering_quality_mode`; Apple's default until the profile's value is read. */
-    bufferingMode: BufferingQualityMode;
-    /** The server advertises `buffering_quality_v1`: the capability response at start, then each decision. */
-    bufferingAdvertised: boolean;
-    /** Restore quality pressed while a replan or reload is in flight; it goes out once the player can send it. */
-    bufferingRestore: ReplanRequest | undefined;
-    /** The screen is drawing a skip pill. */
-    skipPillShown: boolean;
-    autoNextSupported: boolean;
-    promptSeconds: number;
-    promptDismissed: boolean;
-    promptPending: boolean;
-    promptLookedUp: boolean;
-    prompt: { next: PlayRequest | undefined; deck: readonly PlayRequest[]; loading?: boolean; failed?: boolean } | undefined;
-    /** AVPlay refused the picture rectangle, usually during an outstanding seek. */
-    rectPending: boolean;
-    /** Last rectangle handed to AVPlay so periodic prompt ticks only resize on real changes. */
-    appliedRect: readonly [number, number, number, number] | undefined;
-    /** Discovery shared by the episodes icon and the pre-end prompt. A seek does not cancel it. */
-    offer: {
-        started: boolean;
-        manual: boolean;
-        /** Skip Credits reached EOF: Up Next stays open over playing credits with a fixed 10 s countdown (#795). */
-        credits: boolean;
-        creditsCountdown: number | undefined;
-        creditsDeadline: number | undefined;
-        cancelCreditsTimer: (() => void) | undefined;
-        episodeLoading: boolean;
-        deckLoading: boolean;
-        episodeSettled: boolean;
-        episodeFailed: boolean;
-        episode: PlayRequest | undefined;
-        deckSettled: boolean;
-        deckFailed: boolean;
-        episodeWindowRetried: boolean;
-        deckWindowRetried: boolean;
-        /** On Deck has been read again after a failure (Up Next opened, or the prompt window). */
-        deckRetried: boolean;
-        /** Opening Up Next retries each failed part once, as the prompt window does. */
-        episodeManualRetried: boolean;
-        deckManualRetried: boolean;
-        deck: PlayRequest[];
-        /** Successor whose catalog presentation was requested. Ticks must not read it again. */
-        presentationFor: string | undefined;
-        /** A Pick Another on the pre-end card that is out; it settles once its answer is applied or dropped. */
-        pickingAnother: { readonly settled: Promise<void>; readonly abort: AbortController } | undefined;
-        pickAnotherError: MessageKey | undefined;
-        /** The sleep timer ran out over this card: nothing counts down or plays on its own, and Play Now still works. */
-        sleepHeld?: true;
-    };
-    transportCommandCount: number;
-    autoNext: boolean;
-    /** Auto-play toggles advance this so an older settings read cannot overwrite them. */
-    settingsEpoch: number;
-    introMode: "never" | "ask" | "always";
-    skipCredits: boolean;
-    skippedMarkers: Set<SkipMarker>;
-    /** Where Watch Intro returns to. The player screen's skip timer decides how long it is offered, as Apple's IntroSkipPrompt does. */
-    undoSkip: number | undefined;
-    pendingSkipUndo: number | undefined;
-    readonly subtitles: SubtitleSession;
-    readonly request: PlayRequest;
-    playbackAttemptId: string;
-    /** The session's authority signal when the attempt began. */
-    readonly signal: AbortSignal;
-    live: boolean;
-    installationId: string | undefined;
-    profileId: string | undefined;
-    sessionId: string | undefined;
-    plan: PlaybackPlan | undefined;
-    planAttemptId: string;
-    /** The scrub preview's identity: it changes only when the transport is replaced, so a kept stream keeps an active scrub (#745). */
-    previewKey: string;
-    /** A seek outside the window made while a subtitle switch is out: its reanchor waits for the switch's answer (#745). */
-    queuedReanchorSeconds: number | undefined;
-    readonly attemptedKeys: string[];
-    recoveries: number;
-    sequence: number;
-    sourceSeconds: number;
-    paused: boolean;
-    qualityPreference: string;
-    bandwidthCapKbps: number | undefined;
-    autoBandwidthCapKbps: number | undefined;
-    qualityPicked: boolean;
-    seekIntervals: { readonly backward: number; readonly forward: number };
-    /** Apple's default is on. A failed read of an offered HDR key forces it off. */
-    hdrEnabled: boolean;
-    hdrPanel: HdrPanel;
-    /** Probed once per attempt, so start, every replan and a replacement start claim the same size. */
-    panelResolution: PanelResolution;
-    /** Most recent native AVPlay error code or exception name recorded during this attempt. */
-    lastAvplayError: string | undefined;
-    lastSeekOutcome: "not_started" | "pending" | "moved" | "failed" | undefined;
-    /** What this attempt reached and where it first failed, for incident reports; never carried into a later attempt. */
-    trace: AttemptTrace;
-    serverFeatures: readonly string[];
-    trickplayEnabled: boolean;
-    thumbnails: SeekThumbnails | undefined;
-    markers: { readonly fileId: string; segments: readonly TimelineMarker[] } | undefined;
-    /** The current transport is playing or paused. */
-    started: boolean;
-    /** Sleep timer expired while a busy switch blocked `applyPaused(true)`; apply once the switch settles or adopts. */
-    sleepPauseAfterChange: boolean;
-    /** A transport of this attempt has shown a frame. Stays true across reconnects. */
-    presented: boolean;
-    hidden: boolean;
-    /** suspend() succeeded from PLAYING or PAUSED, so restoreAsync is valid. */
-    suspended: boolean;
-    /** suspend() succeeded from READY, where restoreAsync is not valid. */
-    suspendedReady: boolean;
-    deferredOpen: boolean;
-    restoring: boolean;
-    /** The restoreAsync that has not answered; revalidation already cleared `restoring`. Only its own answer or the close of its transport clears it. */
-    restoreOpen: object | undefined;
-    /** The next open is a reconnect handoff and should say so. */
-    resuming: boolean;
-    recovery: PlaybackRecovery | undefined;
-    recoveryPending: boolean;
-    recoverySpec: ReturnType<typeof operations.replanPlayback> | undefined;
-    recoveryRetryAt: number;
-    cancelRecovery: (() => void) | undefined;
-    /** Identical body for an unanswered replacement start. */
-    replacementBody: StartPlaybackBody | undefined;
-    retirePredecessor: boolean;
-    resumeGeneration: number;
-    progressDue: number | undefined;
-    buffering: boolean;
-    /** A seek or replan (including a track change) is in flight. */
-    busy: boolean;
-    /** The item's versions, read once per attempt for the audio menu. */
-    tracks: TrackInfo | undefined;
-    trackRead: number;
-    change: TrackChange;
-    /** A failed route reported while a track change was pending; recovered once it settles. */
-    changeFailure: string | undefined;
-    endedDuringChange: boolean;
-    stoppedEarlyAt: number | undefined;
-    seekFailure: string | undefined;
-    seekReanchoring: boolean;
-    /** Pause or resume asked for while a local seek is settling. Applied when that seek ends. */
-    pauseAfterSeek: boolean | undefined;
-    queuedSeekSeconds: number | undefined;
-    /** The target of the local seek in flight; read only while `transport.seeking` is set. */
-    seekTarget: number | undefined;
-    /** The skips behind `queuedSeekSeconds`, in press order, when only skips queued it: a failed seek replays them from the real position. */
-    queuedSkips: number[] | undefined;
-    progress: Promise<void> | undefined;
-    cancelTimer: (() => void) | undefined;
-    stopSpec: RequestSpec<PlaybackMutation> | undefined;
-    stopped: boolean;
-    /** The advance may go on: the session stopped, or its STOP failed in a way that may clear and is left to the background (#709). */
-    ended: boolean;
-    stopRetryAt: number;
-    progressRefusal: unknown;
-}
 
 /**
  * PlayerMarkerTimeline.endCreditsStart: credits that start in the file's tail finish it, as the server judges a streamed stop. The tail is
@@ -580,8 +403,9 @@ function finishedTitle(request: PlayRequest): string | undefined {
     return fallback === undefined || fallback === "" ? undefined : fallback;
 }
 
-export class PlaybackController implements PlayerControls, WatchPartyPlaybackHost {
-    readonly watchPartyAdapter: WatchPartyPlaybackAdapter = new WatchPartyPlaybackAdapter(this);
+export class PlaybackController implements PlayerControls {
+    readonly watchPartyAdapter: WatchPartyPlaybackAdapter;
+    private readonly party: WatchPartyPlayer;
     private readonly deps: PlaybackDeps;
     private readonly flusher: PlayerSettingsFlusher;
     private readonly ownsFlusher: boolean;
@@ -600,14 +424,6 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
     private readonly stopFlusherCommit: () => void;
     private readonly transport: AVPlayTransport;
     private attempt: Attempt | undefined;
-    private watchPartyActive = false;
-    private watchPartyInPlaceCatchup = new WatchPartyInPlaceCatchup();
-    private watchPartyReloadBudget = new WatchPartyReloadBudget();
-    private watchPartyHeldSeek: WatchPartyHeldSeek | undefined;
-    private cancelHeldSeekTimer: (() => void) | undefined;
-    private watchPartyInPlaceSeeking = false;
-    private watchPartyEnded = false;
-    private readonly watchPartySettleCancels = new Set<() => void>();
     private cancelStartup: (() => void) | undefined;
     private releaseStartupSeek: (() => void) | undefined;
     private shownError: PlaybackError | undefined;
@@ -661,6 +477,15 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             onSessionEnded: (reason) => this.handleRemoteSessionEnded(reason),
         });
         this.transport = new AVPlayTransport(deps.avplay, deps.clock);
+        this.party = new WatchPartyPlayer({
+            attempt: () => this.attempt,
+            failed: () => this.shownError !== undefined,
+            draw: attempt => this.showPlayback(attempt),
+            seek: (seconds, paused) => this.seekAbsolute(seconds, paused),
+            start: request => this.startPlay(request, true),
+            close: () => this.closeForRoom(),
+        }, deps.avplay, deps.clock, this.transport);
+        this.watchPartyAdapter = this.party.adapter;
         globalThis.addEventListener?.("online", this.onConnectivity);
         globalThis.addEventListener?.("offline", this.onConnectivity);
         this.stopAuthority = deps.session.onAuthorityChange(() => {
@@ -668,7 +493,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             if (attempt === undefined || (!attempt.live && this.completion === undefined)) {
                 return;
             }
-            this.resetWatchPartyState(false);
+            this.party.reset();
             this.cancelCompletion();
             this.leave(attempt, "abandon");
             this.attempt = undefined;
@@ -708,15 +533,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         if (previous !== undefined) {
             this.leave(previous, "stop");
         }
-        const syncedWatchParty = request.watchPartyContext !== undefined || (request.watchParty === true && this.watchPartyActive);
-        if (!syncedWatchParty && this.watchPartyActive) {
-            this.watchPartyAdapter.stop();
-        }
-        this.clearHeldSeekTimer();
-        this.clearWatchPartySettleCancels();
-        this.watchPartyHeldSeek = undefined;
-        this.watchPartyEnded = false;
-        this.watchPartyInPlaceSeeking = false;
+        const syncedWatchParty = this.party.attemptStarts(request);
         this.shownError = undefined;
         const bufferingQuality: BufferingBridge = new BufferingBridge(this.deps.clock, {
             issueReplan: (request, restore) => this.issueBufferingReplan(bufferingQuality, request, restore),
@@ -971,7 +788,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
     setVideo(kind: "speed" | "aspect", value: string): void {
         const attempt = this.active();
         if (attempt?.plan === undefined || attempt.busy || attempt.hidden || attempt.restoring) return;
-        if (this.isSyncedWatchParty(attempt) && kind === "speed") return;
+        if (this.party.synced(attempt) && kind === "speed") return;
         this.stillWatching.recordViewerAction();
         attempt.hud.setVideo(this.deps.avplay, attempt.plan, kind, value);
         this.showPlayback(attempt);
@@ -988,7 +805,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         // The finished card's toggle (PlayerView.autoPlayToggle) acts on the ended attempt.
         const completion = this.completion;
         const attempt = this.active() ?? (completion !== undefined && completion.attempt === this.attempt && completion.attempt.ended ? completion.attempt : undefined);
-        if (attempt === undefined || !attempt.autoNextSupported || this.isSyncedWatchParty(attempt)) return;
+        if (attempt === undefined || !attempt.autoNextSupported || this.party.synced(attempt)) return;
         // PlayerViewModel.setNextUpAutoPlayEnabled -> PlayerSettings.setAutoPlayNextEpisode -> PlayerSettingsFlusher:
         // the local value changes and the countdown updates at once, while the flusher debounces, retries transient
         // failures, and holds exhausted writes for Settings without showing an error in the player.
@@ -1019,12 +836,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         if (attempt === undefined) {
             return;
         }
-        if (this.isSyncedWatchParty(attempt)) {
-            if (this.watchPartyAdapter.context !== undefined) {
-                this.watchPartyAdapter.submit({ kind: paused ? "pause" : "play" }, paused);
-            }
-            return;
-        }
+        if (this.party.requestPause(attempt, paused)) return;
         if (this.applyPaused(attempt, paused) && !paused) {
             delete attempt.offer.sleepHeld;
         }
@@ -1047,7 +859,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
      */
     private sleepTimerDidExpire(): void {
         const attempt = this.attempt;
-        if (attempt !== undefined && this.isSyncedWatchParty(attempt)) {
+        if (attempt !== undefined && this.party.synced(attempt)) {
             this.back();
             return;
         }
@@ -1129,12 +941,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
     seekBy(seconds: number): void {
         const attempt = this.active();
         if (attempt === undefined) return;
-        if (this.isSyncedWatchParty(attempt)) {
-            if (this.watchPartyAdapter.context !== undefined) {
-                this.requestWatchPartySeek(attempt, (this.watchPartyHeldSeek?.target ?? attempt.sourceSeconds) + seconds);
-            }
-            return;
-        }
+        if (this.party.requestSkip(attempt, seconds)) return;
         this.stillWatching.recordViewerAction();
         // PlayerViewModel.queueSkipDebounce (RelativeSeek.target(current:pending:delta:)): a skip pressed while a seek is in flight adds
         // to the target already asked for, the queued one first, never to the position from before that seek.
@@ -1173,12 +980,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
 
     seekToSeconds(seconds: number): void {
         const attempt = this.active();
-        if (this.isSyncedWatchParty(attempt)) {
-            if (attempt !== undefined && this.watchPartyAdapter.context !== undefined) {
-                this.requestWatchPartySeek(attempt, seconds);
-            }
-            return;
-        }
+        if (attempt !== undefined && this.party.requestSeek(attempt, seconds)) return;
         this.stillWatching.recordViewerAction();
         this.seekAbsolute(seconds);
     }
@@ -1186,12 +988,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
     skipCredits(seconds: number): void {
         const attempt = this.active();
         if (attempt === undefined || !attempt.started || attempt.busy) return;
-        if (this.isSyncedWatchParty(attempt)) {
-            if (this.watchPartyAdapter.context !== undefined) {
-                this.requestWatchPartySeek(attempt, seconds);
-            }
-            return;
-        }
+        if (this.party.requestSeek(attempt, seconds)) return;
         this.stillWatching.recordViewerAction();
         this.performCreditsSkip(attempt, seconds);
     }
@@ -1311,7 +1108,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         } finally {
             this.suppressBufferingPlayback = false;
         }
-        if (this.isSyncedWatchParty(attempt)) this.publishWatchPartySnapshot();
+        this.party.publish(attempt);
         attempt.lastSeekOutcome = "pending";
         if (!local) {
             if (requestedPaused !== undefined) attempt.paused = requestedPaused;
@@ -1321,7 +1118,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             this.closeTransport();
             attempt.started = false;
             this.show({ phase: "loading", title: attempt.request.title });
-            if (this.isSyncedWatchParty(attempt)) this.publishWatchPartySnapshot();
+            this.party.publish(attempt);
             void this.replan(attempt, plan, "seek_reanchor", target, undefined);
             return;
         }
@@ -1340,7 +1137,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             }
             attempt.busy = false;
             attempt.lastSeekOutcome = moved ? "moved" : "failed";
-            if (this.isSyncedWatchParty(attempt)) this.publishWatchPartySnapshot();
+            this.party.publish(attempt);
             if (moved) {
                 attempt.sourceSeconds = target;
             }
@@ -1434,13 +1231,13 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         attempt.restoring = false;
         attempt.hidden = true;
         this.controlSocket?.setVisible(false);
-        if (this.isSyncedWatchParty(attempt)) attempt.paused = true;
+        if (this.party.synced(attempt)) attempt.paused = true;
         attempt.queuedSeekSeconds = undefined;
         attempt.queuedSkips = undefined;
         // A backgrounded app is paused to the buffering controller: nothing waits, prompts or lowers unseen.
         this.syncBuffering(attempt);
         this.capturePosition(attempt);
-        if (this.isSyncedWatchParty(attempt)) this.publishWatchPartySnapshot();
+        this.party.publish(attempt);
         this.holdTimers(attempt);
         // The pending restore suspends the stream itself when it answers.
         if (attempt.restoreOpen !== undefined) return;
@@ -1502,8 +1299,8 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             return;
         }
         const attempt = this.attempt;
-        const notifyExit = this.isSyncedWatchParty(attempt);
-        this.resetWatchPartyState(false);
+        const notifyExit = this.party.synced(attempt);
+        this.party.reset();
         if (attempt !== undefined) {
             this.leave(attempt, "stop");
         }
@@ -1619,9 +1416,9 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         }
         this.sleepTimer.cancel();
         const attempt = this.attempt;
-        const notifyExit = this.isSyncedWatchParty(attempt);
+        const notifyExit = this.party.synced(attempt);
         this.shownError = undefined;
-        this.resetWatchPartyState(false);
+        this.party.reset();
         if (attempt !== undefined && attempt.live) {
             this.leave(attempt, "stop");
         }
@@ -1634,7 +1431,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
     /** Stops playback without an exit callback, for a parent that is tearing the screen down. */
     destroy(): void {
         this.sleepTimer.cancel();
-        this.resetWatchPartyState(false);
+        this.party.reset();
         this.cancelCompletion();
         const attempt = this.attempt;
         if (attempt !== undefined) {
@@ -1666,7 +1463,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         attempt.introMode = settings.introMode;
         attempt.skipCredits = settings.skipCredits;
         // A Watch Party's buffering mode is the room's.
-        if (!this.isSyncedWatchParty(attempt)) {
+        if (!this.party.synced(attempt)) {
             attempt.bufferingMode = settings.bufferingMode;
             this.lastBufferingMode = settings.bufferingMode;
         }
@@ -1680,10 +1477,6 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         attempt.autoBandwidthCapKbps = settings.bandwidthCapKbps;
     }
 
-    /**
-     * The highest stored reading still current on this server and network, as Apple's start sends it.
-     * Never a probe or a read: with no reading, on a metered link or on a server without a speed test it is absent.
-     */
     private features(attempt: Attempt): readonly string[] {
         return clientFeatures(attempt.bufferingAdvertised);
     }
@@ -1779,7 +1572,11 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         }
     }
 
-    /** The estimate a start may send, and the newest stored reading as diagnostics evidence. */
+    /**
+     * The estimate a start may send, and the newest stored reading as diagnostics evidence. The estimate is the highest stored reading
+     * still current on this server and network, as Apple's start sends it. Never a probe or a read: with no reading, on a metered link
+     * or on a server without a speed test it is absent.
+     */
     private storedEstimate(capabilities: PlaybackCapabilities): { readonly kbps: number | undefined; readonly speed: SpeedEvidence } {
         if (!capabilities.features.includes(CONNECTION_SPEED_FEATURE) || capabilities.bandwidthProbeUrl === undefined) return { kbps: undefined, speed: "unsupported" };
         const network = currentNetwork();
@@ -1831,7 +1628,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             enterStage(trace, "settings");
             // PlayerViewModel.refreshSettingsFromServerIfStale (silo-apple e7a40904): a repeat Play reuses a fresh full read instead of
             // waiting on a dozen settings requests. A Watch Party's buffering mode is the room's, so it always reads.
-            const cache = this.isSyncedWatchParty(attempt) ? undefined : this.deps.startupSettings;
+            const cache = this.party.synced(attempt) ? undefined : this.deps.startupSettings;
             const epoch = attempt.settingsEpoch;
             const unsettled = this.flusher.unsettledValue(AUTO_NEXT_KEY);
             let settings = cache?.fresh();
@@ -1895,13 +1692,13 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             return;
         }
         this.syncControlSocket(attempt);
-        if (this.isSyncedWatchParty(attempt)) this.publishWatchPartySnapshot();
+        this.party.publish(attempt);
         this.scheduleProgress(attempt);
         reachedStage(trace, "start");
         enterStage(trace, "subtitles");
         attempt.trace.received = decision.plan;
         attempt.sourceSeconds = decision.plan.timeline.sourceStartSeconds;
-        if (this.isSyncedWatchParty(attempt) && decision.plan.effectiveMediaFileId !== attempt.request.fileId) {
+        if (this.party.synced(attempt) && decision.plan.effectiveMediaFileId !== attempt.request.fileId) {
             this.fail(attempt, { kind: "terminal", reason: "room_source_unavailable", message: translate("watchParty.player.versionUnavailable"), retryable: false }, true);
             return;
         }
@@ -2098,7 +1895,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
                 this.closeTransport();
                 attempt.started = false;
                 this.showLoading(attempt, undefined);
-                if (this.isSyncedWatchParty(attempt)) this.publishWatchPartySnapshot();
+                this.party.publish(attempt);
             },
             recoverConnection: () => {
                 const attempt = currentAttempt();
@@ -2277,7 +2074,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         attempt.busy = false;
         attempt.seekReanchoring = false;
         if (!attempt.hidden) this.syncControlSocket(attempt);
-        if (this.isSyncedWatchParty(attempt)) this.publishWatchPartySnapshot();
+        this.party.publish(attempt);
         if (decision.outcome === "playable") {
             if (decision.sessionId !== sessionId) {
                 this.fail(attempt, { kind: "server" }, true);
@@ -2388,7 +2185,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         if (attempt.subtitles.onRouteFailed(classification, false) === "absorbed_by_direct_switch") {
             attempt.busy = true;
             this.show({ phase: "loading", title: attempt.request.title });
-            if (this.isSyncedWatchParty(attempt)) this.publishWatchPartySnapshot();
+            this.party.publish(attempt);
             return;
         }
         this.closeTransport();
@@ -2406,7 +2203,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         }
         attempt.busy = true;
         this.show({ phase: "loading", title: attempt.request.title });
-        if (this.isSyncedWatchParty(attempt)) this.publishWatchPartySnapshot();
+        this.party.publish(attempt);
         this.clearThumbnails(attempt);
         void this.replan(attempt, plan, "failure_recovery", attempt.sourceSeconds, classification);
     }
@@ -2529,7 +2326,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         attempt.seekFailure = undefined;
         attempt.changeFailure = undefined;
         attempt.endedDuringChange = false;
-        if (this.isSyncedWatchParty(attempt)) this.publishWatchPartySnapshot();
+        this.party.publish(attempt);
         if (attempt.tracks === undefined) {
             this.readTracks(attempt);
         }
@@ -2715,10 +2512,8 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             this.paintRect(attempt);
         }
         this.showPlayback(attempt);
-        if (this.isSyncedWatchParty(attempt)) {
-            this.publishWatchPartySnapshot();
-            if (resumed) this.watchPartyAdapter.notifyResyncRequired();
-        }
+        if (resumed) this.party.resumed(attempt);
+        else this.party.publish(attempt);
         attempt.subtitles.consumePreparedChoices(plan);
         this.runQueuedReanchor(attempt);
         return true;
@@ -2769,7 +2564,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
                 if (current()) {
                     attempt.buffering = true;
                     this.showPlayback(attempt);
-                    if (this.isSyncedWatchParty(attempt)) this.publishWatchPartySnapshot();
+                    this.party.publish(attempt);
                 }
             },
             onbufferingprogress: () => undefined,
@@ -2777,7 +2572,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
                 if (current()) {
                     attempt.buffering = false;
                     this.showPlayback(attempt);
-                    if (this.isSyncedWatchParty(attempt)) this.publishWatchPartySnapshot();
+                    this.party.publish(attempt);
                 }
             },
             oncurrentplaytime: (milliseconds) => {
@@ -2793,7 +2588,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
                         }
                     }
                     const marker = markerAt(attempt.markers?.segments ?? [], attempt.sourceSeconds);
-                    if (!this.isSyncedWatchParty(attempt) && !attempt.busy && marker !== undefined && !attempt.skippedMarkers.has(marker) && ((marker.kind === "intro" && attempt.introMode === "always") || (marker.kind === "credits" && attempt.skipCredits))) {
+                    if (!this.party.synced(attempt) && !attempt.busy && marker !== undefined && !attempt.skippedMarkers.has(marker) && ((marker.kind === "intro" && attempt.introMode === "always") || (marker.kind === "credits" && attempt.skipCredits))) {
                         attempt.skippedMarkers.add(marker);
                         attempt.undoSkip = undefined;
                         // Apple offers Watch Intro after an automatic intro skip and nothing after a credits skip.
@@ -2809,18 +2604,12 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
                     }
                     this.updatePrompt(attempt);
                     this.showPlayback(attempt);
-                    if (this.isSyncedWatchParty(attempt)) {
-                        this.updateWatchPartyCatchup(attempt);
-                        this.publishWatchPartySnapshot();
-                    }
+                    this.party.ticked(attempt);
                 }
             },
             onstreamcompleted: () => {
                 if (!current() || !attempt.started) return;
-                if (this.isSyncedWatchParty(attempt)) {
-                    this.handleWatchPartyStreamCompleted(attempt);
-                    return;
-                }
+                if (this.party.streamCompleted(attempt)) return;
                 const stopped = attempt.sourceSeconds;
                 attempt.stoppedEarlyAt = stopped > 0 && isBeforeNaturalEnd(stopped, attempt.plan?.durationSeconds ?? 0) ? stopped : undefined;
                 if (attempt.busy) {
@@ -3506,8 +3295,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             return;
         }
         attempt.live = false;
-        this.clearHeldSeekTimer();
-        this.clearWatchPartySettleCancels();
+        this.party.attemptEnds();
         this.cancelCreditsCountdown(attempt, false);
         attempt.bufferingQuality.destroy();
         this.clearThumbnails(attempt);
@@ -3528,7 +3316,6 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
     }
 
     private fail(attempt: Attempt, error: PlaybackError, stopSession: boolean): void {
-        const isWatchParty = this.isSyncedWatchParty(attempt);
         const hadSession = attempt.sessionId !== undefined;
         traceFailure(attempt.trace, "end", error.kind);
         attempt.seekReanchoring = false;
@@ -3540,7 +3327,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         const exhausted = error.kind === "playback_failed";
         const retryable = exhausted || (!attempt.started && retryableStart(error) && (error.kind !== "settings" || this.nextStart !== undefined));
         this.show({ phase: "error", title: attempt.request.title, error, retryable });
-        if (isWatchParty) {
+        if (this.party.synced(attempt)) {
             const reason = error.kind === "terminal"
                 ? error.reason
                 : error.kind === "playback_failed"
@@ -3549,8 +3336,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
                         ? "start_failed"
                         : error.kind;
             const message = error.kind === "terminal" ? error.message : translate("player.error.couldNotStart");
-            this.watchPartyAdapter.update(EMPTY_WATCH_PARTY_SNAPSHOT);
-            this.watchPartyAdapter.notifyFailure(reason, message);
+            this.party.failed(attempt, reason, message);
         }
     }
 
@@ -3574,16 +3360,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
                 return;
             }
             // Ended by an administrator: leave, and never start a fresh session at this position.
-            const isWatchParty = this.isSyncedWatchParty(attempt);
-            this.resetWatchPartyState(false);
-            this.leave(attempt, "abandon");
-            this.attempt = undefined;
-            if (isWatchParty) {
-                this.watchPartyAdapter.update(EMPTY_WATCH_PARTY_SNAPSHOT);
-                this.watchPartyAdapter.playerDidExit();
-            }
-            this.show({ phase: "closed" });
-            this.deps.exits.onEnd("ended_by_server");
+            this.endedByServer(attempt, "abandon");
             return;
         }
         if (error instanceof ApiError && error.status === 404) {
@@ -3680,7 +3457,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         attempt.buffering = false;
         attempt.resuming = true;
         this.showLoading(attempt, "reconnecting");
-        if (this.isSyncedWatchParty(attempt)) this.publishWatchPartySnapshot();
+        this.party.publish(attempt);
         this.arm(attempt, false, attempt.replacementBody === undefined ? "replan" : "start");
     }
 
@@ -3703,7 +3480,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         }
         this.closeTransport();
         attempt.started = false;
-        if (this.isSyncedWatchParty(attempt)) this.publishWatchPartySnapshot();
+        this.party.publish(attempt);
         const action = recovery.retryLater(this.deps.clock.now());
         if (action.kind === "give_up") {
             enterStage(attempt.trace, "reconnect");
@@ -3738,7 +3515,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         attempt.started = false;
         attempt.resuming = true;
         this.showLoading(attempt, "reconnecting");
-        if (this.isSyncedWatchParty(attempt)) this.publishWatchPartySnapshot();
+        this.party.publish(attempt);
         this.arm(attempt, false, "start", true);
     }
 
@@ -3937,10 +3714,8 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             attempt.progressRefusal = undefined;
             attempt.replacementBody = undefined;
             attempt.resuming = true;
-            if (this.isSyncedWatchParty(attempt)) {
-                attempt.paused = true;
-                this.publishWatchPartySnapshot();
-            }
+            if (this.party.synced(attempt)) attempt.paused = true;
+            this.party.publish(attempt);
             attempt.bufferingQuality.newAttempt();
             this.adopt(attempt, decision.plan, decision.serverFeatures);
         } catch (error) {
@@ -3997,19 +3772,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
                     this.handleRemoteSessionEnded("paused_timeout");
                     return;
                 }
-                const isWatchParty = this.isSyncedWatchParty(attempt);
-                this.resetWatchPartyState(false);
-                this.leave(attempt, "abandon");
-                if (this.attempt !== attempt) {
-                    return;
-                }
-                this.attempt = undefined;
-                if (isWatchParty) {
-                    this.watchPartyAdapter.update(EMPTY_WATCH_PARTY_SNAPSHOT);
-                    this.watchPartyAdapter.playerDidExit();
-                }
-                this.show({ phase: "closed" });
-                this.deps.exits.onEnd("ended_by_server");
+                this.endedByServer(attempt, "abandon");
                 return;
             }
             case "revoked":
@@ -4035,10 +3798,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         attempt.trace.exhausted = true;
         this.shownError = error;
         this.show({ phase: "error", title: attempt.request.title, error, retryable: true });
-        if (this.isSyncedWatchParty(attempt)) {
-            this.watchPartyAdapter.update(EMPTY_WATCH_PARTY_SNAPSHOT);
-            this.watchPartyAdapter.notifyFailure("network", translate("player.error.connectionLost"));
-        }
+        this.party.failed(attempt, "network", translate("player.error.connectionLost"));
     }
 
     private async resumeVisible(attempt: Attempt): Promise<void> {
@@ -4065,7 +3825,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
                     const due = attempt.recovery.dueAt ?? this.deps.clock.now();
                     this.scheduleRecovery(attempt, Math.max(0, due - this.deps.clock.now()));
                     this.showLoading(attempt, "reconnecting");
-                    if (this.isSyncedWatchParty(attempt)) this.publishWatchPartySnapshot();
+                    this.party.publish(attempt);
                 } else {
                     this.recoverConnection(attempt);
                 }
@@ -4090,10 +3850,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             if (restored) {
                 attempt.subtitles.onWarmRestored();
                 this.restartProgress(attempt);
-                if (this.isSyncedWatchParty(attempt)) {
-                    this.publishWatchPartySnapshot();
-                    this.watchPartyAdapter.notifyResyncRequired();
-                }
+                this.party.resumed(attempt);
                 this.runQueuedReanchor(attempt);
                 return;
             }
@@ -4314,13 +4071,12 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             return;
         }
         const frozen = attempt.busy && !attempt.subtitles.isReporting;
-        const watchParty = this.isSyncedWatchParty(attempt);
+        const party = this.party.view(attempt);
+        const watchParty = party !== undefined;
         const video = videoOptions(this.deps.avplay.setSpeed !== undefined, this.deps.avplay.setDisplayMethod !== undefined, plan.streamProtocol);
-        const canSeek = this.watchPartyAdapter.canSeek;
-        const shownPosition = watchParty ? (this.watchPartyHeldSeek?.target ?? attempt.sourceSeconds) : attempt.sourceSeconds;
         const shuffle = attempt.request.shuffleId !== undefined;
         const shuffleScopeLabel = shuffle ? attempt.prompt?.next?.shuffleScopeLabel ?? attempt.request.shuffleScopeLabel : undefined;
-        const skipMarker = frozen || (watchParty && !canSeek)
+        const skipMarker = frozen || party?.canSeek === false
             ? undefined
             : markerAt(
                 (attempt.markers?.segments ?? []).filter(
@@ -4328,12 +4084,11 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
                 ),
                 attempt.sourceSeconds,
             );
-        const wpSnapshot = watchParty ? this.currentWatchPartySnapshot() : undefined;
         const promptFinished = attempt.prompt === undefined || attempt.prompt.next !== undefined || attempt.prompt.loading === true || attempt.prompt.failed === true || shuffle || !this.reachedEndCredits(attempt, plan.durationSeconds) ? undefined : finishedTitle(attempt.request);
         this.show({
             phase: attempt.paused ? "paused" : "playing",
             title: attempt.request.title,
-            positionSeconds: shownPosition,
+            positionSeconds: this.party.position(attempt),
             seriesTitle: attempt.request.seriesTitle,
             seasonNumber: attempt.request.seasonNumber,
             episodeNumber: attempt.request.episodeNumber,
@@ -4365,7 +4120,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
                 overview: attempt.hud.metadata?.overview ?? attempt.request.overview,
                 metadata: attempt.hud.metadata, metadataFailed: attempt.hud.metadataFailed,
                 stats: planStats(plan, liveStats(attempt, plan, this.deps.session.http.base.baseUrl, playbackStatus({
-                    ended: this.completion !== undefined || attempt.endedDuringChange || (watchParty && this.watchPartyEnded),
+                    ended: this.completion !== undefined || attempt.endedDuringChange || party?.playbackEnded === true,
                     reconnecting: attempt.recovery?.active === true || (!currentNetwork().online && (attempt.buffering || attempt.bufferingQuality.stalled)),
                     loading: !attempt.started || attempt.restoring || attempt.suspended || attempt.suspendedReady || attempt.resuming || (attempt.busy && changeHoldsBusy(attempt) && !attempt.subtitles.isReporting),
                     seeking: this.transport.seeking !== undefined || (attempt.busy && !changeHoldsBusy(attempt)),
@@ -4385,15 +4140,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             skipMarker,
             markers: attempt.markers?.segments,
             undoSkipSeconds: attempt.undoSkip ?? attempt.pendingSkipUndo,
-            ...(wpSnapshot === undefined ? {} : {
-                watchParty: {
-                    canPlayPause: this.watchPartyAdapter.canPlayPause,
-                    canSeek,
-                    playbackEnded: this.watchPartyEnded,
-                    isBuffering: wpSnapshot.isBuffering,
-                    isSeeking: wpSnapshot.isSeeking,
-                },
-            }),
+            ...(party === undefined ? {} : { watchParty: party }),
         });
         if (attempt.offer.credits && attempt.offer.creditsDeadline !== undefined && attempt.offer.cancelCreditsTimer === undefined && attempt.offer.creditsDeadline <= this.deps.clock.now()) {
             this.startCreditsCountdownIfNeeded(attempt);
@@ -4781,7 +4528,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             case "unpause":
             case "play_pause":
             case "seek": {
-                if (this.isSyncedWatchParty(attempt)) {
+                if (this.party.synced(attempt)) {
                     return { status: "rejected", error: "watch_party_active" };
                 }
                 if (command.name === "pause" || command.name === "unpause" || command.name === "play_pause") {
@@ -4886,17 +4633,35 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             }, !isTerminate);
             return;
         }
-        const isWatchParty = this.isSyncedWatchParty(attempt);
         this.sleepTimer.cancel();
-        this.resetWatchPartyState(false);
-        this.leave(attempt, isTerminate ? "abandon" : "stop");
+        this.endedByServer(attempt, isTerminate ? "abandon" : "stop");
+    }
+
+    /** The server ended the session: the player closes, and a room hears its member left. */
+    private endedByServer(attempt: Attempt, how: "stop" | "abandon"): void {
+        const inRoom = this.party.synced(attempt);
+        this.party.reset();
+        this.leave(attempt, how);
+        if (this.attempt !== attempt) return;
         this.attempt = undefined;
-        if (isWatchParty) {
+        if (inRoom) {
             this.watchPartyAdapter.update(EMPTY_WATCH_PARTY_SNAPSHOT);
             this.watchPartyAdapter.playerDidExit();
         }
         this.show({ phase: "closed" });
         this.deps.exits.onEnd("ended_by_server");
+    }
+
+    /** The room took its playback away: the player closes without an exit. */
+    private closeForRoom(): void {
+        this.sleepTimer.cancel();
+        this.shownError = undefined;
+        const attempt = this.attempt;
+        if (attempt === undefined || attempt.request.watchParty !== true) return;
+        this.cancelCompletion();
+        this.leave(attempt, "stop");
+        this.attempt = undefined;
+        this.show({ phase: "closed" });
     }
 
     private handleRemoteSessionEnded(reason: "paused_timeout"): void {
@@ -4910,512 +4675,6 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
                 retryable: false,
             }, false);
         }
-    }
-
-    // --- Watch Party playback host ---
-
-    private isSyncedWatchParty(attempt: Attempt | undefined): boolean {
-        return attempt !== undefined && (attempt.request.watchPartyContext !== undefined || (attempt.request.watchParty === true && this.watchPartyActive));
-    }
-
-    private clearWatchPartySettleCancels(): void {
-        const cancels = Array.from(this.watchPartySettleCancels);
-        this.watchPartySettleCancels.clear();
-        for (const cancel of cancels) cancel();
-    }
-
-    private resetWatchPartyState(clearError: boolean): void {
-        this.watchPartyActive = false;
-        this.clearHeldSeekTimer();
-        this.clearWatchPartySettleCancels();
-        this.watchPartyHeldSeek = undefined;
-        this.watchPartyInPlaceSeeking = false;
-        this.watchPartyEnded = false;
-        this.watchPartyInPlaceCatchup.reset();
-        this.watchPartyReloadBudget.reset();
-        if (clearError) this.shownError = undefined;
-    }
-
-    prepareWatchParty(context: WatchPartyPlaybackContext, adapter: WatchPartyPlaybackAdapter): void {
-        if (adapter !== this.watchPartyAdapter) return;
-        this.watchPartyActive = true;
-        this.watchPartyInPlaceCatchup.reset();
-        this.watchPartyReloadBudget.reset();
-        this.clearHeldSeekTimer();
-        this.clearWatchPartySettleCancels();
-        this.watchPartyHeldSeek = undefined;
-        this.watchPartyInPlaceSeeking = false;
-        this.watchPartyEnded = false;
-        const current = this.attempt;
-        if (
-            current !== undefined
-            && current.live
-            && current.request.watchParty === true
-            && samePlaybackContext(current.request.watchPartyContext, context)
-        ) {
-            current.paused = true;
-            this.publishWatchPartySnapshot();
-            return;
-        }
-        this.startPlay({
-            contentId: context.contentId,
-            fileId: context.fileId,
-            title: translate("watchParty.title"),
-            startSeconds: context.startPosition,
-            allowAlternateVersions: false,
-            watchParty: true,
-            watchPartyContext: context,
-        }, true);
-        this.publishWatchPartySnapshot();
-    }
-
-    stopWatchPartyPlayback(adapter: WatchPartyPlaybackAdapter): void {
-        if (adapter !== this.watchPartyAdapter) return;
-        this.sleepTimer.cancel();
-        this.resetWatchPartyState(true);
-        const attempt = this.attempt;
-        if (attempt !== undefined && attempt.request.watchParty === true) {
-            this.cancelCompletion();
-            this.leave(attempt, "stop");
-            this.attempt = undefined;
-            this.show({ phase: "closed" });
-        }
-    }
-
-    canSeekWatchPartyLocally(position: number): boolean {
-        const attempt = this.active();
-        if (attempt === undefined || !attempt.started || attempt.plan === undefined || this.watchPartyEnded) return false;
-        return seekableAt(attempt.plan, position);
-    }
-
-    watchPartyTargetReachableInPlace(position: number): boolean {
-        const attempt = this.active();
-        if (attempt === undefined || !attempt.started || attempt.plan === undefined || this.watchPartyEnded) return false;
-        return targetBuffered(position, this.currentWatchPartySnapshot().sourceTime, seekableAt(attempt.plan, position), undefined);
-    }
-
-    restoreWatchPartyPlaybackIfNeeded(position: number): void {
-        const attempt = this.attempt;
-        if (attempt === undefined || !attempt.live || !this.isSyncedWatchParty(attempt)) return;
-        if (this.currentWatchPartySnapshot().isReady || !Number.isFinite(position) || position < 0) return;
-        this.remountWatchParty(attempt, position);
-    }
-
-    cancelWatchPartyCorrection(): void {
-        if (!CORRECTS_BY_RATE) return;
-        this.watchPartyInPlaceCatchup.reset();
-    }
-
-    noteWatchPartyRoomSeekArrived(position: number): void {
-        if (this.watchPartyHeldSeek?.isAnswered(position) === true) {
-            this.watchPartyHeldSeek.seekArrived = true;
-        }
-    }
-
-    watchPartyRoomCommandStarts(position: number | undefined): void {
-        if (position !== undefined) this.watchPartyInPlaceCatchup.forgetLanding();
-        if (this.watchPartyHeldSeek?.isReleased(position) === true) {
-            this.releaseWatchPartyHeldSeek();
-        }
-    }
-
-    releaseWatchPartyHeldSeek(): void {
-        if (this.watchPartyHeldSeek === undefined) return;
-        this.watchPartyHeldSeek = undefined;
-        this.clearHeldSeekTimer();
-        const attempt = this.active();
-        if (attempt !== undefined && this.isSyncedWatchParty(attempt)) {
-            this.showPlayback(attempt);
-        }
-    }
-
-    async correctWatchPartyPlayback(
-        position: number,
-        band: number,
-        context: WatchPartyPlaybackContext,
-    ): Promise<WatchPartyPlaybackSnapshot> {
-        const attempt = this.active();
-        if (!Number.isFinite(position) || position < 0 || attempt === undefined || !this.watchPartyActive || this.watchPartyAdapter.context !== context) {
-            throw new WatchPartyPlaybackError("invalidated");
-        }
-        const local = this.currentWatchPartySnapshot().sourceTime;
-        if (!seeksForDrift(position - local, band)) {
-            if (!CORRECTS_BY_RATE) {
-                if (this.watchPartyInPlaceSeeking) return this.currentWatchPartySnapshot();
-                if (this.watchPartyHeldSeek === undefined && Math.abs(position - local) > IN_PLACE_SEEK_SECONDS && !this.watchPartyTargetReachableInPlace(position)) {
-                    return this.loadWatchPartyCorrection(position, context);
-                }
-                this.watchPartyInPlaceSeeking = true;
-                try {
-                    return await this.seekWatchPartyInPlace(position - local, context);
-                } finally {
-                    if (this.watchPartyAdapter.context === context) this.watchPartyInPlaceSeeking = false;
-                }
-            }
-            this.nudgeWatchPartyPlayback(position - local);
-            return this.currentWatchPartySnapshot();
-        }
-        if (this.watchPartyTargetReachableInPlace(position)) {
-            const led = position + this.watchPartyInPlaceCatchup.lead;
-            const target = this.watchPartyTargetReachableInPlace(led) ? led : position;
-            const generation = this.watchPartyInPlaceCatchup.generation;
-            this.watchPartyInPlaceSeeking = true;
-            try {
-                return await this.applyWatchPartyTransport({ kind: "seek", positionSeconds: target }, context, "realign");
-            } finally {
-                if (this.watchPartyAdapter.context === context) {
-                    this.watchPartyInPlaceSeeking = false;
-                    this.watchPartyInPlaceCatchup.seekFinished(this.deps.clock.now(), generation);
-                }
-            }
-        }
-        return this.loadWatchPartyCorrection(position, context);
-    }
-
-    nudgeWatchPartyPlayback(drift: number): void {
-        if (CORRECTS_BY_RATE) return;
-        const context = this.watchPartyAdapter.context;
-        if (!this.watchPartyActive || context === undefined || this.watchPartyInPlaceSeeking) return;
-        this.watchPartyInPlaceSeeking = true;
-        void this.seekWatchPartyInPlace(drift, context)
-            .catch(() => undefined)
-            .finally(() => {
-                if (this.watchPartyAdapter.context === context) this.watchPartyInPlaceSeeking = false;
-            });
-    }
-
-    async applyWatchPartyTransport(
-        action: WatchPartyPlaybackAction,
-        context: WatchPartyPlaybackContext,
-        origin: WatchPartySeekOrigin,
-    ): Promise<WatchPartyPlaybackSnapshot> {
-        const attempt = this.attempt;
-        if (
-            attempt === undefined
-            || !attempt.live
-            || !this.watchPartyActive
-            || this.watchPartyAdapter.context !== context
-            || this.currentWatchPartySnapshot().sessionId === undefined
-        ) {
-            throw new WatchPartyPlaybackError("invalidated");
-        }
-        switch (action.kind) {
-            case "play":
-                if (!attempt.started || attempt.hidden || attempt.restoring || attempt.busy) {
-                    throw new WatchPartyPlaybackError("not_ready");
-                }
-                if (this.watchPartyEnded) break;
-                try {
-                    if (this.deps.avplay.getState() === "PAUSED") this.deps.avplay.play();
-                    attempt.paused = false;
-                } catch {
-                    throw new WatchPartyPlaybackError("not_ready");
-                }
-                this.showPlayback(attempt);
-                break;
-            case "pause":
-                this.watchPartyInPlaceCatchup.reset();
-                if (attempt.busy || this.transport.seeking !== undefined) {
-                    throw new WatchPartyPlaybackError("not_ready");
-                }
-                try {
-                    if (this.deps.avplay.getState() === "PLAYING") this.deps.avplay.pause();
-                    attempt.paused = true;
-                } catch {
-                    throw new WatchPartyPlaybackError("not_ready");
-                }
-                this.showPlayback(attempt);
-                break;
-            case "seek": {
-                if (origin === "room") {
-                    this.watchPartyInPlaceCatchup.reset();
-                    this.watchPartyReloadBudget.abandon(this.deps.clock.now());
-                    this.watchPartyReloadBudget.settle();
-                } else if (origin === "realign") {
-                    this.watchPartyReloadBudget.retire(this.deps.clock.now());
-                }
-                if (!Number.isFinite(action.positionSeconds) || action.positionSeconds < 0) {
-                    throw new WatchPartyPlaybackError("not_ready");
-                }
-                const target = action.positionSeconds;
-                if (this.watchPartyEnded) {
-                    if (!this.remountWatchParty(attempt, target)) throw new WatchPartyPlaybackError("not_ready");
-                } else {
-                    const plan = attempt.plan;
-                    if (
-                        !attempt.started
-                        || plan === undefined
-                        || attempt.busy
-                        || changeHoldsBusy(attempt)
-                        || (!seekableAt(plan, target) && attempt.subtitles.subtitleSwitchOut)
-                    ) {
-                        throw new WatchPartyPlaybackError("not_ready");
-                    }
-                    if (this.watchPartyHeldSeek !== undefined && origin === "room") {
-                        const resolved = WatchPartyHeldSeek.roomSeek(target, this.watchPartyHeldSeek, attempt.sourceSeconds);
-                        if (resolved.nextHeld === undefined && this.watchPartyHeldSeek.isAnswered(target)) {
-                            this.watchPartyHeldSeek.seekArrived = true;
-                        }
-                    }
-                    attempt.lastSeekOutcome = "not_started";
-                    this.seekAbsolute(target, attempt.paused);
-                }
-                const settledAttempt = this.attempt;
-                if (settledAttempt === undefined || !settledAttempt.live) throw new WatchPartyPlaybackError("invalidated");
-                await this.waitForWatchPartySettle(settledAttempt, context);
-                if (!this.watchPartyEnded) {
-                    const outcome = settledAttempt.lastSeekOutcome;
-                    settledAttempt.lastSeekOutcome = undefined;
-                    if (outcome === "failed" || outcome === "not_started") {
-                        throw new WatchPartyPlaybackError("not_ready");
-                    }
-                }
-                if (this.watchPartyHeldSeek?.isAnswered(target) === true && origin === "room") {
-                    this.releaseWatchPartyHeldSeek();
-                }
-                break;
-            }
-        }
-        if (this.watchPartyAdapter.context !== context || this.attempt === undefined || !this.attempt.live) {
-            throw new WatchPartyPlaybackError("invalidated");
-        }
-        const snapshot = this.currentWatchPartySnapshot();
-        this.watchPartyAdapter.update(snapshot);
-        return snapshot;
-    }
-
-    private currentWatchPartySnapshot(): WatchPartyPlaybackSnapshot {
-        const attempt = this.attempt;
-        if (attempt === undefined || !attempt.live || !this.isSyncedWatchParty(attempt)) {
-            return EMPTY_WATCH_PARTY_SNAPSHOT;
-        }
-        const sessionId = attempt.sessionId;
-        const seeking = this.transport.seeking !== undefined || attempt.change.state === "changing" || attempt.seekReanchoring;
-        const buffering = attempt.buffering || !attempt.started || attempt.restoring || attempt.resuming;
-        const isReady = sessionId !== undefined
-            && attempt.started
-            && !attempt.hidden
-            && !attempt.restoring
-            && !attempt.resuming
-            && !seeking
-            && !attempt.busy
-            && !attempt.buffering
-            && !attempt.subtitles.subtitleSwitchOut;
-        return {
-            sessionId,
-            fileId: attempt.plan?.effectiveMediaFileId ?? attempt.request.fileId,
-            sourceTime: attempt.sourceSeconds,
-            duration: attempt.plan?.durationSeconds ?? 0,
-            isPlaying: attempt.started && !attempt.paused && !this.watchPartyEnded,
-            isBuffering: buffering,
-            isReady,
-            isSeeking: seeking,
-            isEnded: this.watchPartyEnded,
-        };
-    }
-
-    private publishWatchPartySnapshot(): void {
-        if (!this.watchPartyActive && !this.isSyncedWatchParty(this.attempt)) return;
-        this.watchPartyAdapter.update(this.currentWatchPartySnapshot());
-    }
-
-    private requestWatchPartySeek(attempt: Attempt, rawTarget: number): void {
-        if (attempt.plan === undefined || (!attempt.started && !this.watchPartyEnded)) return;
-        const duration = attempt.plan.durationSeconds;
-        const clamped = Math.max(0, duration !== undefined && Number.isFinite(duration) ? Math.min(rawTarget, duration) : rawTarget);
-        const outcome = this.watchPartyAdapter.submit({ kind: "seek", positionSeconds: clamped }, attempt.paused);
-        if (outcome !== "sent") return;
-        const origin = this.watchPartyHeldSeek?.origin ?? attempt.sourceSeconds;
-        this.watchPartyHeldSeek = new WatchPartyHeldSeek(clamped, origin);
-        this.armHeldSeekTimeout(attempt);
-        this.showPlayback(attempt);
-    }
-
-    private armHeldSeekTimeout(attempt: Attempt): void {
-        this.clearHeldSeekTimer();
-        this.cancelHeldSeekTimer = this.deps.clock.schedule(() => {
-            this.cancelHeldSeekTimer = undefined;
-            if (this.attempt === attempt && attempt.live) this.releaseWatchPartyHeldSeek();
-        }, HELD_SEEK_TIMEOUT_MS);
-    }
-
-    private clearHeldSeekTimer(): void {
-        this.cancelHeldSeekTimer?.();
-        this.cancelHeldSeekTimer = undefined;
-    }
-
-    private handleWatchPartyStreamCompleted(attempt: Attempt): void {
-        const duration = attempt.plan?.durationSeconds ?? 0;
-        if (isBeforeNaturalEnd(attempt.sourceSeconds, duration)) {
-            this.remountWatchParty(attempt, attempt.sourceSeconds);
-            return;
-        }
-        this.watchPartyEnded = true;
-        attempt.paused = true;
-        attempt.buffering = false;
-        try {
-            if (this.deps.avplay.getState() === "PLAYING") this.deps.avplay.pause();
-        } catch {
-            // AVPlay already paused/stopped on natural completion.
-        }
-        this.publishWatchPartySnapshot();
-        this.showPlayback(attempt);
-    }
-
-    private remountWatchParty(attempt: Attempt, positionSeconds: number): boolean {
-        const target = Math.max(0, Number.isFinite(positionSeconds) ? positionSeconds : 0);
-        const chosen = attempt.plan === undefined ? undefined : attempt.subtitles.chosenTracks(attempt.plan);
-        const subtitleTrack = chosen?.subtitle === undefined
-            ? undefined
-            : attempt.plan?.subtitle.inventory.find(entry => entry.trackId === chosen.subtitle?.id);
-        const subtitle: SubtitleIntent | undefined = chosen === undefined
-            ? attempt.request.subtitle
-            : chosen.subtitle === undefined
-                ? { kind: "off" }
-                : subtitleTrack === undefined
-                    ? attempt.request.subtitle
-                    : {
-                        kind: "track",
-                        signature: {
-                            source: subtitleTrack.source,
-                            language: subtitleTrack.language,
-                            codec: subtitleTrack.codec,
-                            label: subtitleTrack.label,
-                            forced: subtitleTrack.forced,
-                            hearingImpaired: subtitleTrack.hearingImpaired,
-                        },
-                    };
-        this.watchPartyEnded = false;
-        this.startPlay({
-            ...attempt.request,
-            startSeconds: target,
-            ...(chosen?.audio?.id === undefined ? {} : { audioTrackId: chosen.audio.id }),
-            ...(subtitle === undefined ? {} : { subtitle }),
-        }, true);
-        return true;
-    }
-
-    private async seekWatchPartyInPlace(drift: number, context: WatchPartyPlaybackContext): Promise<WatchPartyPlaybackSnapshot> {
-        const snapshot = this.currentWatchPartySnapshot();
-        const nowMs = this.deps.clock.now();
-        if (this.watchPartyHeldSeek !== undefined || this.watchPartyReloadBudget.inFlight(nowMs) || !snapshot.isPlaying || !snapshot.isReady || snapshot.isBuffering) {
-            return snapshot;
-        }
-        if (Math.abs(drift) <= IN_PLACE_SEEK_SECONDS) this.watchPartyReloadBudget.settle();
-        const roomPos = Math.max(0, snapshot.sourceTime + drift);
-        if (Math.abs(drift) > IN_PLACE_SEEK_SECONDS && !this.watchPartyTargetReachableInPlace(roomPos)) {
-            return this.loadWatchPartyCorrection(roomPos, context);
-        }
-        const led = this.watchPartyInPlaceCatchup.step(drift, snapshot.sourceTime, nowMs);
-        if (led === undefined) return snapshot;
-        const target = this.watchPartyTargetReachableInPlace(led)
-            ? led
-            : this.watchPartyTargetReachableInPlace(roomPos)
-                ? roomPos
-                : undefined;
-        if (target === undefined) return snapshot;
-        const generation = this.watchPartyInPlaceCatchup.generation;
-        try {
-            return await this.applyWatchPartyTransport({ kind: "seek", positionSeconds: target }, context, "realign");
-        } finally {
-            if (this.watchPartyAdapter.context === context) {
-                this.watchPartyInPlaceCatchup.seekFinished(this.deps.clock.now(), generation);
-            }
-        }
-    }
-
-    private async loadWatchPartyCorrection(position: number, context: WatchPartyPlaybackContext): Promise<WatchPartyPlaybackSnapshot> {
-        const nowMs = this.deps.clock.now();
-        if (!this.watchPartyReloadBudget.allowed(nowMs)) return this.currentWatchPartySnapshot();
-        const duration = this.attempt?.plan?.durationSeconds ?? 0;
-        const aim = this.watchPartyReloadBudget.begin(position, nowMs, duration);
-        const generation = this.watchPartyReloadBudget.generation;
-        const before = this.currentWatchPartySnapshot();
-        const startedAtMs = nowMs;
-        try {
-            const snapshot = await this.applyWatchPartyTransport({ kind: "seek", positionSeconds: aim }, context, "correction_load");
-            if (this.watchPartyReloadBudget.generation === generation) {
-                this.watchPartyReloadBudget.noteLoading();
-                const playedSeconds = before.isPlaying ? Math.max(0, (this.deps.clock.now() - startedAtMs) / 1000) : 0;
-                if (WatchPartyReloadBudget.moved(before.sourceTime, playedSeconds, snapshot.sourceTime, aim)) {
-                    this.watchPartyReloadBudget.noteSeekCompleted();
-                }
-            }
-            return snapshot;
-        } catch (error) {
-            if (this.watchPartyReloadBudget.generation === generation) {
-                this.watchPartyReloadBudget.abandon(this.deps.clock.now());
-            }
-            throw error;
-        }
-    }
-
-    private updateWatchPartyCatchup(attempt: Attempt): void {
-        if (!this.isSyncedWatchParty(attempt) || this.watchPartyReloadBudget.target === undefined) return;
-        const nowMs = this.deps.clock.now();
-        if (!this.watchPartyReloadBudget.inFlight(nowMs)) {
-            this.watchPartyReloadBudget.expire(nowMs);
-            return;
-        }
-        const snapshot = this.currentWatchPartySnapshot();
-        if (snapshot.isPlaying && snapshot.isReady && this.watchPartyReloadBudget.landed(snapshot.sourceTime)) {
-            this.watchPartyReloadBudget.land(nowMs);
-        }
-    }
-
-    private waitForWatchPartySettle(attempt: Attempt, context: WatchPartyPlaybackContext): Promise<void> {
-        const ready = (): boolean =>
-            attempt.started
-            && !attempt.busy
-            && !attempt.seekReanchoring
-            && this.transport.seeking === undefined
-            && !attempt.resuming
-            && attempt.change.state !== "changing"
-            && !attempt.subtitles.subtitleSwitchOut
-            && attempt.queuedReanchorSeconds === undefined;
-        if (this.attempt === attempt && attempt.live && this.watchPartyActive && this.watchPartyAdapter.context === context && !attempt.hidden && !attempt.restoring && ready()) {
-            return Promise.resolve();
-        }
-        const deadlineMs = this.deps.clock.now() + ROOM_SEEK_SETTLE_TIMEOUT_MS;
-        return new Promise<void>((resolve, reject) => {
-            let cancelTimer: (() => void) | undefined;
-            let settled = false;
-            const finish = (outcome: () => void): void => {
-                if (settled) return;
-                settled = true;
-                this.watchPartySettleCancels.delete(abort);
-                cancelTimer?.();
-                cancelTimer = undefined;
-                outcome();
-            };
-            const abort = (): void => { finish(() => reject(new WatchPartyPlaybackError("invalidated"))); };
-            const poll = (): void => {
-                cancelTimer = undefined;
-                if (
-                    this.attempt !== attempt
-                    || !attempt.live
-                    || !this.watchPartyActive
-                    || this.watchPartyAdapter.context !== context
-                    || attempt.hidden
-                    || attempt.restoring
-                    || this.shownError !== undefined
-                ) {
-                    finish(() => reject(new WatchPartyPlaybackError("invalidated")));
-                    return;
-                }
-                if (ready()) {
-                    finish(resolve);
-                    return;
-                }
-                if (this.deps.clock.now() >= deadlineMs) {
-                    finish(() => reject(new WatchPartyPlaybackError("not_ready")));
-                    return;
-                }
-                cancelTimer = this.deps.clock.schedule(poll, ROOM_SEEK_POLL_MS);
-            };
-            this.watchPartySettleCancels.add(abort);
-            cancelTimer = this.deps.clock.schedule(poll, ROOM_SEEK_POLL_MS);
-        });
     }
 
     /** RFC 4122 version 4 UUID: a valid playback_attempt_id, replan_request_id, plan_attempt_id and stop_id. */
@@ -5540,27 +4799,8 @@ function audioChoices(attempt: Attempt, plan: PlaybackPlan): TrackChoice[] {
     return (version?.audio ?? []).map((track, ordinal) => ({ id: `file:${fileId}:audio:${ordinal}`, ...audioRow(track, ordinal) }));
 }
 
-/** A track change or subtitle report holds `busy` while its replan is out; a Direct Play embedded switch never does, so a seek may hold it instead. */
-function changeHoldsBusy(attempt: Attempt): boolean {
-    return attempt.change.state === "changing" || attempt.subtitles.holdsTransportBusy;
-}
-
-/** Auger is back on screen, but AVPlay has not answered the restore, so it takes no other call yet. */
-function restorePending(attempt: Attempt): boolean {
-    return attempt.restoring || attempt.restoreOpen !== undefined;
-}
-
 function servesHls(plan: PlaybackPlan): boolean {
     return plan.delivery === "server_remux_hls" || plan.delivery === "server_transcode_hls";
-}
-
-/** Whether the plan's timeline lets AVPlay seek to `seconds` locally, without the server reanchoring. */
-function seekableAt(plan: PlaybackPlan, seconds: number): boolean {
-    const timeline = plan.timeline;
-    return timeline.canSeekAnywhere &&
-        seconds >= timeline.timelineOffsetSeconds &&
-        (timeline.seekWindowStartSeconds === undefined || seconds >= timeline.seekWindowStartSeconds) &&
-        (timeline.seekWindowEndSeconds === undefined || seconds <= timeline.seekWindowEndSeconds);
 }
 
 /**
@@ -5585,195 +4825,14 @@ function playbackWatch(watch: { readonly played: boolean; readonly isInProgress?
     };
 }
 
-/** The session itself is gone or the request was abandoned: not a track change the viewer can retry. */
 /** The server answered and refused the replan, so it holds the plan it had. A missing or unusable answer proves nothing. */
 function rejectedReplan(error: unknown): boolean {
     return error instanceof ApiError && !unanswered(error) && error.failure.kind !== "invalid_response";
 }
 
+/** The session itself is gone or the request was abandoned: not a track change the viewer can retry. */
 function sessionGone(error: unknown): boolean {
     return error instanceof ApiError && (error.aborted || error.status === 404 || error.status === 410 || error.problemId === "installation_changed");
-}
-
-/** Mutable per-attempt trace; `incidentTrace()` publishes a read-only copy. */
-interface AttemptTrace {
-    readonly seq: number;
-    chain: number;
-    /** The recovered chain as published at recovery; cleared when the next failure opens a chain. */
-    frozen: PlaybackAttemptTrace | undefined;
-    stage: PlaybackStage;
-    done: PlaybackStage | undefined;
-    first: PlaybackTraceFailure | undefined;
-    http: number | undefined;
-    decision: "adaptation_unavailable" | "unknown" | undefined;
-    firstAvplay: string | undefined;
-    lastAvplay: string | undefined;
-    resends: number;
-    fallbacks: number;
-    reconnects: number;
-    opened: boolean;
-    shown: boolean;
-    recovered: boolean;
-    exhausted: boolean;
-    timedOut: boolean;
-    settingsRead: boolean;
-    hdrProbe: HdrProbe;
-    /** The latest plan this attempt received, recorded before any check can refuse it. */
-    received: PlaybackPlan | undefined;
-    /** A buffering-quality replan is in flight. */
-    buffering: boolean;
-    readonly steps: string[];
-    /** Audio and subtitle evidence (#874); a recovered chain's freeze never holds it. */
-    readonly media: MediaTrace;
-}
-
-interface MediaTrace {
-    load: CaptionLoadState;
-    switch: MediaSwitchEvidence | undefined;
-    failure: MediaFailure | undefined;
-    failures: number;
-    observed: AudioFormatEvidence | undefined;
-    /** The transport `observed` was read from. */
-    observedFor: string | undefined;
-}
-
-const MAX_TRACE_STEPS = 24;
-
-const REPLAN_STAGES: Readonly<Record<ReplanOperation, PlaybackStage>> = {
-    failure_recovery: "recovery",
-    seek_reanchor: "seek_reanchor",
-    track_change: "track_change",
-    quality_change: "quality_change",
-};
-
-function newTrace(seq: number): AttemptTrace {
-    return {
-        seq, chain: 0, frozen: undefined, stage: "capabilities", done: undefined, first: undefined, http: undefined, decision: undefined,
-        firstAvplay: undefined, lastAvplay: undefined, resends: 0, fallbacks: 0, reconnects: 0, opened: false, shown: false, recovered: false,
-        exhausted: false, timedOut: false, settingsRead: false, hdrProbe: "unavailable", received: undefined, buffering: false, steps: [],
-        media: { load: "not_needed", switch: undefined, failure: undefined, failures: 0, observed: undefined, observedFor: undefined },
-    };
-}
-
-function requestSwitch(attempt: Attempt, kind: "audio" | "subtitle"): void {
-    attempt.trace.media.switch = { kind, result: "pending" };
-}
-
-/** Numbers a definite audio/subtitle failure and adds its step, leaving the playback stage and first failure alone. */
-function mediaFailed(attempt: Attempt, stage: MediaFailureStage, out: MediaFailure["out"], code: string | undefined, http: number | undefined, network: boolean): void {
-    const trace = attempt.trace;
-    trace.media.failures++;
-    trace.media.failure = { n: trace.media.failures, stage, out, code, http, network };
-    const result: TraceStepResult = out === "failed" ? "fail" : out === "refused" ? "refused" : "fallback";
-    trace.steps.push(code === undefined ? `${stage}:${result}` : `${stage}:${result}:${code}`);
-    if (trace.steps.length > MAX_TRACE_STEPS) trace.steps.splice(0, trace.steps.length - MAX_TRACE_STEPS);
-}
-
-/** `fallback`: the sidecar failed and AVPlay draws the embedded track instead. */
-function captionLoadFailed(attempt: Attempt, load: "failed" | "fallback", cause: Pick<MediaFailure, "http" | "network">): void {
-    attempt.trace.media.load = load;
-    mediaFailed(attempt, "caption_load", load === "failed" ? "failed" : "recovered", "caption_load_failed", cause.http, cause.network);
-}
-
-/** A failure after a recovery is independent of it: it opens the next chain, leaving the recovered one as published. */
-function nextChain(trace: AttemptTrace): void {
-    if (!trace.recovered) return;
-    trace.chain++;
-    trace.frozen = undefined;
-    trace.recovered = false;
-    trace.exhausted = false;
-    trace.timedOut = false;
-    trace.first = undefined;
-    trace.http = undefined;
-    trace.decision = undefined;
-    trace.firstAvplay = undefined;
-    trace.lastAvplay = undefined;
-    trace.resends = 0;
-    trace.fallbacks = 0;
-    trace.reconnects = 0;
-}
-
-function traceStep(trace: AttemptTrace, result: TraceStepResult, code?: string): void {
-    trace.steps.push(code === undefined ? `${trace.stage}:${result}` : `${trace.stage}:${result}:${code}`);
-    if (trace.steps.length > MAX_TRACE_STEPS) trace.steps.splice(0, trace.steps.length - MAX_TRACE_STEPS);
-}
-
-function enterStage(trace: AttemptTrace, stage: PlaybackStage): void {
-    trace.stage = stage;
-}
-
-function reachedStage(trace: AttemptTrace, stage: PlaybackStage): void {
-    trace.done = stage;
-    traceStep(trace, "ok");
-}
-
-/** Records the step and, once per chain, the first causally relevant failure. A recovery attempt clears the HTTP status, so only the ending failure's own status is final. */
-function traceFailure(trace: AttemptTrace, result: TraceStepResult, code?: string): void {
-    nextChain(trace);
-    // A playable start response settled its retries. A later stage owns its own failure.
-    if (trace.first?.stage === "start" && trace.stage !== "start" && trace.resends > 0) {
-        trace.first = undefined;
-        trace.resends = 0;
-        trace.steps.length = 0;
-    }
-    if (result === "fallback") clearRecoveryError(trace);
-    if (trace.first === undefined) trace.first = { stage: trace.stage, ...(result === "end" ? {} : { code }), buffering: trace.buffering };
-    traceStep(trace, result, code);
-}
-
-/** Returns true when this playing state recovers the chain's failure. */
-function tracePlaying(trace: AttemptTrace): boolean {
-    trace.shown = true;
-    trace.buffering = false;
-    enterStage(trace, "playing");
-    if (trace.first !== undefined && !trace.recovered) {
-        trace.recovered = true;
-        traceStep(trace, "recovered");
-        return true;
-    }
-    reachedStage(trace, "playing");
-    return false;
-}
-
-function noteAvplay(attempt: Attempt, code: string): void {
-    attempt.lastAvplayError = code;
-    nextChain(attempt.trace);
-    attempt.trace.firstAvplay ??= code;
-    attempt.trace.lastAvplay = code;
-}
-
-function clearRecoveryError(trace: AttemptTrace): void {
-    trace.http = undefined;
-    trace.timedOut = false;
-}
-
-function beginReconnectAttempt(trace: AttemptTrace): void {
-    enterStage(trace, "reconnect");
-    clearRecoveryError(trace);
-}
-
-function traceUniqueStep(trace: AttemptTrace, result: TraceStepResult, code?: string): void {
-    const step = code === undefined ? `${trace.stage}:${result}` : `${trace.stage}:${result}:${code}`;
-    if (trace.steps[trace.steps.length - 1] !== step) traceStep(trace, result, code);
-}
-
-function recordReconnectError(trace: AttemptTrace, error: unknown, verdict: RecoveryVerdict): void {
-    noteApiError(trace, error);
-    if (verdict.kind === "retry") {
-        const code = httpCode(error) ?? (error instanceof ApiError && error.failure.kind === "timeout" ? "no_response" : undefined);
-        if (code !== undefined) traceUniqueStep(trace, "retry", code);
-    }
-}
-
-/** Keeps only an HTTP status or timeout observed on the failing request; clears stale failure state from earlier attempts. */
-function noteApiError(trace: AttemptTrace, error: unknown): void {
-    nextChain(trace);
-    trace.http = error instanceof ApiError ? error.status : undefined;
-    trace.timedOut = error instanceof ApiError && error.failure.kind === "timeout";
-}
-
-function httpCode(error: unknown): string | undefined {
-    return error instanceof ApiError && error.status !== undefined ? `http_${error.status}` : undefined;
 }
 
 function traceDecision(trace: AttemptTrace, decision: PlaybackDecision): PlaybackError {
