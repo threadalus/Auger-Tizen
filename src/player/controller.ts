@@ -1101,13 +1101,14 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             this.showPlayback(attempt);
             return true;
         }
+        // The restore applies the latest intent when it answers.
+        if (attempt.hidden || restorePending(attempt)) {
+            attempt.paused = paused;
+            return true;
+        }
         if (attempt.paused === paused) { this.showPlayback(attempt); return true; }
         if (attempt.busy && !attempt.subtitles.isReporting && !(attempt.change.state === "changing" && attempt.change.kind === "quality")) {
             return false;
-        }
-        if (attempt.hidden || attempt.restoring) {
-            attempt.paused = paused;
-            return true;
         }
         try {
             if (paused) {
@@ -1287,6 +1288,11 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
             return;
         }
         if (attempt.undoSkip === target) attempt.undoSkip = undefined;
+        // AVPlay takes no seek until the restore answers: it runs then.
+        if (restorePending(attempt)) {
+            attempt.queuedReanchorSeconds = target;
+            return;
+        }
         const local = seekableAt(plan, target);
         // A reanchor closes AVPlay and would race the switch's replan: it waits for the answer, as in-window seeks need not.
         if (!local && attempt.subtitles.subtitleSwitchOut) {
@@ -1436,6 +1442,8 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         this.capturePosition(attempt);
         if (this.isSyncedWatchParty(attempt)) this.publishWatchPartySnapshot();
         this.holdTimers(attempt);
+        // The pending restore suspends the stream itself when it answers.
+        if (attempt.restoreOpen !== undefined) return;
         const seek = this.transport.seeking;
         if (seek !== undefined) {
             const transport = this.transport.generation;
@@ -3590,7 +3598,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
 
     private capturePosition(attempt: Attempt): void {
         const plan = attempt.plan;
-        if (plan === undefined || !attempt.started || attempt.busy) {
+        if (plan === undefined || !attempt.started || attempt.busy || attempt.restoreOpen !== undefined) {
             return;
         }
         try {
@@ -4086,6 +4094,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
                     this.publishWatchPartySnapshot();
                     this.watchPartyAdapter.notifyResyncRequired();
                 }
+                this.runQueuedReanchor(attempt);
                 return;
             }
             this.recoverConnection(attempt);
@@ -4150,14 +4159,14 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         }
     }
 
-    private warmRestore(attempt: Attempt, token: string): Promise<boolean> {
+    private async warmRestore(attempt: Attempt, token: string): Promise<boolean> {
         const plan = attempt.plan;
         if (plan === undefined || this.deps.avplay.restoreAsync === undefined) {
-            return Promise.resolve(false);
+            return false;
         }
         const url = this.urlWithToken(plan, token);
         if (url === undefined) {
-            return Promise.resolve(false);
+            return false;
         }
         const resumeMs = Math.max(0, Math.round((attempt.sourceSeconds - plan.timeline.timelineOffsetSeconds) * 1000));
         const generation = attempt.resumeGeneration;
@@ -4167,22 +4176,31 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
         const close = (): void => {
             if (attempt.restoreOpen === open) attempt.restoreOpen = undefined;
         };
+        const transport = this.transport.generation;
+        const current = (): boolean => attempt.live && this.attempt === attempt && !attempt.hidden && attempt.resumeGeneration === generation;
+        // An earlier restore still out suspends its stream when it answers, so this one starts from there.
+        while (this.transport.restoring !== undefined) await this.transport.restoring;
+        if (!current() || transport !== this.transport.generation) {
+            close();
+            return false;
+        }
         return new Promise<boolean>((resolve) => {
             this.transport.restore(url, resumeMs, restored => {
                 close();
-                if (!restored) {
-                    resolve(false);
-                    return;
-                }
-                if (!attempt.live || this.attempt !== attempt || attempt.hidden || attempt.resumeGeneration !== generation) {
-                    if (attempt.live && this.attempt === attempt && (attempt.hidden || attempt.restoring)) {
+                if (!current()) {
+                    // Nobody watches this restore any more, and it may have set the stream playing.
+                    if (attempt.live && this.attempt === attempt && transport === this.transport.generation) {
                         try {
                             this.deps.avplay.suspend?.();
                         } catch {
-                            this.closeTransport();
-                            attempt.suspended = false;
+                            // Closed instead, so nothing plays on unseen; the return reconnects.
+                            this.recoverConnection(attempt);
                         }
                     }
+                    resolve(false);
+                    return;
+                }
+                if (!restored) {
                     resolve(false);
                     return;
                 }
@@ -4292,7 +4310,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
     private showPlayback(attempt: Attempt): void {
         const plan = attempt.plan;
         // A late read must not draw over the Restoring overlay; the restore itself draws the view when it ends.
-        if (this.attempt !== attempt || !attempt.live || !attempt.started || plan === undefined || attempt.restoring || attempt.restoreOpen !== undefined) {
+        if (this.attempt !== attempt || !attempt.live || !attempt.started || plan === undefined || restorePending(attempt)) {
             return;
         }
         const frozen = attempt.busy && !attempt.subtitles.isReporting;
@@ -4624,7 +4642,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
     }
 
     private canApplyDisplayRect(attempt: Attempt): boolean {
-        return !attempt.hidden && !attempt.restoring && !attempt.suspended && !attempt.suspendedReady && attempt.restoreOpen === undefined;
+        return !attempt.hidden && !restorePending(attempt) && !attempt.suspended && !attempt.suspendedReady;
     }
 
     private paintRect(attempt: Attempt): void {
@@ -4767,7 +4785,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
                     return { status: "rejected", error: "watch_party_active" };
                 }
                 if (command.name === "pause" || command.name === "unpause" || command.name === "play_pause") {
-                    if (!attempt.started || attempt.busy || attempt.hidden || attempt.restoring || attempt.restoreOpen !== undefined) {
+                    if (!attempt.started || attempt.busy || attempt.hidden || restorePending(attempt)) {
                         return { status: "rejected", error: "playback_not_ready" };
                     }
                     const targetPaused = command.name === "pause"
@@ -4788,8 +4806,7 @@ export class PlaybackController implements PlayerControls, WatchPartyPlaybackHos
                     attempt.plan === undefined ||
                     attempt.busy ||
                     attempt.hidden ||
-                    attempt.restoring ||
-                    attempt.restoreOpen !== undefined ||
+                    restorePending(attempt) ||
                     (!seekableAt(attempt.plan, Math.max(0, Math.min(position, attempt.plan.durationSeconds ?? Number.MAX_VALUE))) && attempt.subtitles.subtitleSwitchOut)
                 ) {
                     return { status: "rejected", error: "seek_unavailable" };
@@ -5526,6 +5543,11 @@ function audioChoices(attempt: Attempt, plan: PlaybackPlan): TrackChoice[] {
 /** A track change or subtitle report holds `busy` while its replan is out; a Direct Play embedded switch never does, so a seek may hold it instead. */
 function changeHoldsBusy(attempt: Attempt): boolean {
     return attempt.change.state === "changing" || attempt.subtitles.holdsTransportBusy;
+}
+
+/** Auger is back on screen, but AVPlay has not answered the restore, so it takes no other call yet. */
+function restorePending(attempt: Attempt): boolean {
+    return attempt.restoring || attempt.restoreOpen !== undefined;
 }
 
 function servesHls(plan: PlaybackPlan): boolean {
