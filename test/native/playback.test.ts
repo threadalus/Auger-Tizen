@@ -8204,6 +8204,8 @@ for (const batched of [true, false]) test(`one slow settings answer does not hol
     settings.hdrRows = true;
     settings.bufferingRows = true;
     settings.supportsBatchedEffective = batched;
+    settings.profile().set("playback.preferred_quality", "1080p");
+    settings.profile().set(BITRATE_KEY, 4000);
     const slow = r.h.fake.hold(operations.effectiveSettings([NEXT_UP_KEY]).path);
     r.controller.play(MOVIE);
     await r.h.clock.advance(0);
@@ -8214,7 +8216,8 @@ for (const batched of [true, false]) test(`one slow settings answer does not hol
     assert.equal(bodies(r.h, "/playback/start").length, 0, "the start still waits for every answer");
     slow.release();
     await r.h.clock.advance(0);
-    assert.equal(bodies(r.h, "/playback/start").length, 1);
+    const start = only(bodies(r.h, "/playback/start"));
+    assert.deepEqual([start.quality_preference, start.bandwidth_cap_kbps], ["1080p", 4000]);
     r.controller.destroy();
 });
 

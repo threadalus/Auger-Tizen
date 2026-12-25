@@ -26,6 +26,7 @@ import { type RoomWebSocket } from "../../src/ui/watchPartySocket.ts";
 import { ManualClock, settle } from "./support/clock.ts";
 import { FakeAVPlay } from "./support/fakeAVPlay.ts";
 import { FakePlayback } from "./support/fakePlayback.ts";
+import { FakeSettings } from "./support/fakeSettings.ts";
 import { fixture } from "./support/fakeSilo.ts";
 import { connected, type Harness, signIn } from "./support/harness.ts";
 import { playbackCapabilities, ROOM_ID, roomAccess, roomCapabilities, unusedLobbyOperations } from "./support/watchPartyApi.ts";
@@ -1670,4 +1671,16 @@ test("codec-route failure recovery publishes unready buffering snapshot while fa
     rig.controller.destroy();
     rig.hub.stop();
     assert.equal(rig.clock.scheduled, 0);
+});
+
+test("a room's playback never lowers quality on its own, whatever the profile's buffering setting", async () => {
+    const rig = await setupParty();
+    const settings = new FakeSettings(rig.h.fake);
+    settings.bufferingRows = true;
+    settings.profile().set("playback.buffering_quality_mode", "always");
+    await mountPartyPlayback(rig);
+    assert.ok(rig.h.fake.requests.some(request => request.path.includes("playback.buffering_quality_mode")), "the profile's setting was read");
+    assert.equal(rig.controller.bufferingTrace()?.mode, "never");
+    rig.controller.destroy();
+    rig.hub.stop();
 });
