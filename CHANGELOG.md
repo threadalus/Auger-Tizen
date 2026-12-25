@@ -6,6 +6,16 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.0.4] - 2026-12-25
+
+### Fixes
+
+- **Playback**: Hold pause, seek and suspend until a restore answers ([#1194](https://github.com/threadalus/Auger-Tizen/pull/1194), [`d5920025`](https://github.com/threadalus/Auger-Tizen/commit/d5920025))
+
+### CI
+
+- **Tizen**: Skip the UI tests on documentation-only pull requests ([#1192](https://github.com/threadalus/Auger-Tizen/pull/1192), [`48f292cc`](https://github.com/threadalus/Auger-Tizen/commit/48f292cc))
+
 ## [1.0.3] - 2026-12-25
 
 ### Performance
