@@ -911,6 +911,65 @@ for (const [name, act, state, call] of [
     r.controller.destroy();
 });
 
+for (const answered of [true, false]) test(`a stream AVPlay will not suspend after a hidden restore ${answered ? "answers" : "times out"} is closed, and returning reconnects at its position`, async () => {
+    const r = await rig();
+    await play(r);
+    r.avplay.tick(32000);
+    r.controller.suspend();
+    r.controller.restore();
+    await r.h.clock.advance(0);
+    r.controller.suspend();
+    r.avplay.suspend = () => { throw new Error("refused"); };
+    if (answered) r.avplay.finishRestore();
+    else await r.h.clock.advance(15000);
+    await r.h.clock.advance(0);
+    assert.equal(r.avplay.state, "NONE", "nothing may play on behind another app");
+    assert.equal(replans(r.h).length, 0, "nothing is asked for while hidden");
+    r.controller.restore();
+    await r.h.clock.advance(1000);
+    assert.equal(replans(r.h)[0]?.position_seconds, 32);
+    await resumePlan(r);
+    assert.equal(last(r.views).phase, "playing");
+    r.controller.destroy();
+});
+
+test("a pause during a pending restore holds when an audio change is out too", async () => {
+    const r = await rig();
+    const id = await play(r);
+    const held = r.h.fake.hold(`/playback/${id}/replan`, true);
+    r.controller.selectAudio("file:42:audio:1");
+    await r.h.clock.advance(0);
+    r.controller.suspend();
+    r.controller.restore();
+    await r.h.clock.advance(0);
+    r.controller.setPaused(true);
+    r.avplay.finishRestore();
+    await r.h.clock.advance(0);
+    assert.equal(r.avplay.state, "PAUSED");
+    held.release();
+    await r.h.clock.advance(0);
+    await resumePlan(r);
+    assert.equal(r.avplay.state, "PAUSED", "the changed stream starts paused");
+    r.controller.destroy();
+});
+
+test("a second restore still waiting for the first sends nothing once the viewer leaves", async () => {
+    const r = await rig();
+    await play(r);
+    r.controller.suspend();
+    r.controller.restore();
+    await r.h.clock.advance(0);
+    r.controller.suspend();
+    r.controller.restore();
+    await r.h.clock.advance(0);
+    r.controller.back();
+    r.avplay.finishRestore();
+    await r.h.clock.advance(0);
+    assert.equal(r.avplay.calls.filter(call => call.startsWith("restoreAsync")).length, 1);
+    assert.equal(r.avplay.state, "NONE");
+    r.controller.destroy();
+});
+
 test("a restore that never answers while Auger is hidden again is suspended after 15 s, and returning resumes", async () => {
     const r = await rig();
     await play(r);
