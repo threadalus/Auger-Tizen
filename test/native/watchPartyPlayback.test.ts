@@ -699,6 +699,8 @@ test("remounts premature stream completion, stays paused on suspend/resume, retu
     assert.equal(rig.hub.playbackContext(), undefined);
     assert.equal(rig.controller.watchPartyAdapter.context, undefined);
     assert.deepEqual(rig.leftRooms, []);
+    assert.equal(rig.views.at(-1)?.phase, "closed");
+    assert.equal(rig.avplay.state, "NONE", "nothing plays on once the room has gone back to its lobby");
     rig.controller.destroy();
     rig.hub.stop();
 
@@ -1681,6 +1683,42 @@ test("a room's playback never lowers quality on its own, whatever the profile's 
     await mountPartyPlayback(rig);
     assert.ok(rig.h.fake.requests.some(request => request.path.includes("playback.buffering_quality_mode")), "the profile's setting was read");
     assert.equal(rig.controller.bufferingTrace()?.mode, "never");
+    rig.controller.destroy();
+    rig.hub.stop();
+});
+
+for (const action of ["play", "pause", "seek"] as const) test(`a room's ${action} during a pending restore waits, also when the TV reports buffering meanwhile`, async () => {
+    const rig = await setupParty();
+    const sessionId = await mountPartyPlayback(rig);
+    rig.snapshotFrames({ attached_session_id: sessionId });
+    await rig.clock.advance(0);
+    rig.controller.suspend();
+    rig.controller.restore();
+    await rig.clock.advance(0);
+    rig.avplay.listener?.onbufferingstart();
+    rig.avplay.listener?.onbufferingcomplete();
+    assert.equal(rig.controller.watchPartyAdapter.snapshot.isReady, false, "a member still restoring is not ready");
+    assert.equal(rig.controller.watchPartyAdapter.snapshot.isBuffering, true);
+    rig.sockets[rig.sockets.length - 1]!.frame({
+        type: "transport_command",
+        command: wireCommand({ commandId: `during-${action}`, action, positionSeconds: 128, playbackState: action === "play" ? "playing" : "paused", executeAt: rig.clock.now() }, rig.clock.now()),
+    });
+    await rig.clock.advance(0);
+    assert.equal(rig.avplay.calls.at(-1)?.startsWith("restoreAsync"), true, "AVPlay takes no call until the restore answers");
+    rig.controller.destroy();
+    rig.hub.stop();
+});
+
+test("the player's view says when a room's playback buffers", async () => {
+    const rig = await setupParty();
+    await mountPartyPlayback(rig);
+    const buffering = (): boolean | undefined => lastPlaybackView(rig.views).watchParty?.isBuffering;
+    assert.equal(buffering(), false);
+    assert.equal(lastPlaybackView(rig.views).watchParty?.isSeeking, false);
+    rig.avplay.listener?.onbufferingstart();
+    assert.equal(buffering(), true);
+    rig.avplay.listener?.onbufferingcomplete();
+    assert.equal(buffering(), false);
     rig.controller.destroy();
     rig.hub.stop();
 });
