@@ -3,7 +3,7 @@
 import type { Clock } from "../api/clock.ts";
 import type { SubtitleIntent } from "../contracts/v2/preplaySubtitles.ts";
 import { translate } from "../i18n/translate.ts";
-import { type Attempt, changeHoldsBusy } from "./attempt.ts";
+import { type Attempt, changeHoldsBusy, restorePending } from "./attempt.ts";
 import type { AVPlay } from "./avplay.ts";
 import type { AVPlayTransport } from "./avplayTransport.ts";
 import type { PlaybackView, PlayRequest } from "./controller.ts";
@@ -405,11 +405,11 @@ export class WatchPartyPlayer implements WatchPartyPlaybackHost {
         }
         const sessionId = attempt.sessionId;
         const seeking = this.transport.seeking !== undefined || attempt.change.state === "changing" || attempt.seekReanchoring;
-        const buffering = attempt.buffering || !attempt.started || attempt.restoring || attempt.resuming;
+        const buffering = attempt.buffering || !attempt.started || restorePending(attempt) || attempt.resuming;
         const isReady = sessionId !== undefined
             && attempt.started
             && !attempt.hidden
-            && !attempt.restoring
+            && !restorePending(attempt)
             && !attempt.resuming
             && !seeking
             && !attempt.busy

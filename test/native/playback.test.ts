@@ -276,6 +276,57 @@ test("a completed Shuffle item refreshes GET /shuffles/{id} before offering its 
     r.controller.destroy();
 });
 
+/** A Shuffle's finished card, with movie-2 announced. */
+async function finishedShuffle(beforeEnd: (r: Rig) => Promise<void> = async () => undefined): Promise<Rig> {
+    const r = await autoplayRig(true);
+    r.h.fake.script("/shuffles/sh1", shuffleAnswer(MOVIE.contentId, "movie-2"));
+    r.h.fake.script("/watch/movie-2", pickAnswer("movie-2", "Second", "43"), pickAnswer("movie-2", "Second", "43"));
+    r.server.items.set("movie-2", ["43"]);
+    scriptParts(r, [{ file_id: "42", duration_seconds: 3000 }]);
+    await playMovie(r, { ...MOVIE, shuffleId: "sh1" });
+    await beforeEnd(r);
+    r.avplay.listener?.onstreamcompleted();
+    for (let step = 0; step < 6; step++) await r.h.clock.advance(0);
+    assert.equal(completion(r).next?.contentId, "movie-2");
+    return r;
+}
+
+test("a Shuffle that cannot move on says so, counts nothing down, and Play Now asks again", async () => {
+    const r = await finishedShuffle();
+    r.h.fake.script("/shuffles/sh1/advance", problem(500, "internal_error", "Unavailable"), shuffleAnswer("movie-2", "movie-4"));
+    r.controller.playNext();
+    for (let step = 0; step < 6; step++) await r.h.clock.advance(0);
+    assert.equal(completion(r).shuffleActionError, "upNext.shuffleContinueFailed");
+    assert.equal(completion(r).next?.contentId, "movie-2", "the announced pick stays");
+    await r.h.clock.advance(30_000);
+    assert.equal(completion(r).countdown, undefined);
+    assert.equal(bodies(r.h, "/start").length, 1, "nothing starts on its own after the failure");
+    r.controller.playNext();
+    for (let step = 0; step < 6; step++) await r.h.clock.advance(0);
+    assert.equal(bodies(r.h, "/start").length, 2);
+    assert.equal(r.h.fake.requests.filter(request => request.path === "/shuffles/sh1/advance").length, 2);
+    r.controller.destroy();
+});
+
+test("the Sleep Timer running out while a Shuffle moves on keeps the next pick from starting", async () => {
+    // The movie ends a second before the timer runs out.
+    const r = await finishedShuffle(async rig => {
+        rig.controller.setSleepTimer(5);
+        await rig.h.clock.advance(299_000);
+    });
+    r.h.fake.script("/shuffles/sh1/advance", shuffleAnswer("movie-2", "movie-4"), shuffleAnswer("movie-2", "movie-4"));
+    const moving = r.h.fake.hold("/shuffles/sh1/advance", true);
+    r.controller.playNext();
+    await r.h.clock.advance(2_000);
+    moving.release();
+    await r.h.clock.advance(30_000);
+    assert.equal(bodies(r.h, "/start").length, 1, "nothing starts while the viewer sleeps");
+    r.controller.playNext();
+    for (let step = 0; step < 6; step++) await r.h.clock.advance(0);
+    assert.equal(bodies(r.h, "/start").length, 2, "Play Now still works");
+    r.controller.destroy();
+});
+
 test("Pick Another failure shows upNext.pickAnotherFailed and restarts the countdown (#778)", async () => {
     const r = await autoplayRig(true);
     r.settings.overrides.delete("playback.auto_play_next");
