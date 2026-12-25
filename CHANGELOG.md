@@ -6,6 +6,26 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.0.5] - 2026-12-25
+
+### Fixes
+
+- **Playback**: Tell a room its member is not ready until a restore answers ([#1199](https://github.com/threadalus/Auger-Tizen/pull/1199), [`fd43b117`](https://github.com/threadalus/Auger-Tizen/commit/fd43b117))
+
+### Refactors & Maintenance
+
+- **Playback**: Give Watch Party its own player class ([#1197](https://github.com/threadalus/Auger-Tizen/pull/1197), [`fe2334c8`](https://github.com/threadalus/Auger-Tizen/commit/fe2334c8))
+
+## [1.0.4] - 2026-12-25
+
+### Fixes
+
+- **Playback**: Hold pause, seek and suspend until a restore answers ([#1194](https://github.com/threadalus/Auger-Tizen/pull/1194), [`d5920025`](https://github.com/threadalus/Auger-Tizen/commit/d5920025))
+
+### CI
+
+- **Tizen**: Skip the UI tests on documentation-only pull requests ([#1192](https://github.com/threadalus/Auger-Tizen/pull/1192), [`48f292cc`](https://github.com/threadalus/Auger-Tizen/commit/48f292cc))
+
 ## [1.0.3] - 2026-12-25
 
 ### Performance

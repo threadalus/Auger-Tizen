@@ -42,3 +42,12 @@ export function withMediaToken(published: string, token: string): string {
     const fragment = hash === -1 ? "" : published.slice(hash);
     return `${head}${head.indexOf("?") === -1 ? "?" : "&"}token=${encodeURIComponent(token)}${fragment}`;
 }
+
+/** Whether the plan's timeline lets AVPlay seek to `seconds` locally, without the server reanchoring. */
+export function seekableAt(plan: PlaybackPlan, seconds: number): boolean {
+    const timeline = plan.timeline;
+    return timeline.canSeekAnywhere &&
+        seconds >= timeline.timelineOffsetSeconds &&
+        (timeline.seekWindowStartSeconds === undefined || seconds >= timeline.seekWindowStartSeconds) &&
+        (timeline.seekWindowEndSeconds === undefined || seconds <= timeline.seekWindowEndSeconds);
+}
