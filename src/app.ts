@@ -1,6 +1,7 @@
 import type { AudiobookPlayRequest } from "./player/audiobookController.ts";
 import { AudiobookHost } from "./player/audiobookHost.ts";
-import { startPlayback, type PlayerPlatform, type PlayerScreen } from "./player/playerScreen.ts";
+import type { PlayerScreen } from "./player/playerScreen.ts";
+import { startPlayback, type PlayerPlatform } from "./player/startPlayback.ts";
 import { samePlaybackContext, type WatchPartyPlaybackContext } from "./player/watchPartySync.ts";
 import { DiagnosticsCollector, type DiagnosticsDeviceInfo, type DiagnosticsIncidentRecord, diagnosticsFingerprint, sendDiagnosticsReportFor } from "./diagnostics.ts";
 import { connect, type ConnectedServer, type SessionCoreDeps } from "./session/core.ts";

@@ -3,7 +3,7 @@ import type { ConnectedServer } from "../session/core.ts";
 import { physicalKey } from "../ui/keys.ts";
 import { AudiobookController, type AudiobookPlaybackView, type AudiobookPlayRequest } from "./audiobookController.ts";
 import { type AudiobookPlayerScreen, mountAudiobookPlayerScreen } from "./audiobookPlayerScreen.ts";
-import type { PlayerPlatform } from "./playerScreen.ts";
+import type { PlayerPlatform } from "./startPlayback.ts";
 
 export interface AudiobookNowPlaying {
     readonly contentId: string;
