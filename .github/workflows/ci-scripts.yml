@@ -57,6 +57,8 @@ jobs:
           fi
       - name: Test the reused UI result lookup
         run: bash scripts/ci/ui-already-passed.test.sh
+      - name: Test the documentation-only change check
+        run: bash scripts/ci/only-docs-changed.test.sh
       - name: Test API v2 fixture sync
         run: bash scripts/sync-apiv2-fixtures.test.sh
       - name: Test parity drift report
