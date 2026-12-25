@@ -772,9 +772,10 @@ test("an obsolete restore answering does not lift the Restoring overlay of the n
     r.controller.suspend();
     r.controller.restore();
     await r.h.clock.advance(0);
-    assert.equal(r.avplay.calls.filter(call => call.startsWith("restoreAsync")).length, 2);
+    assert.equal(r.avplay.calls.filter(call => call.startsWith("restoreAsync")).length, 1, "the newer restore waits for the first to answer");
     r.avplay.finishRestore();
     await r.h.clock.advance(0);
+    assert.equal(r.avplay.calls.filter(call => call.startsWith("restoreAsync")).length, 2);
     r.avplay.tick(13000);
     await r.h.clock.advance(0);
     assert.deepEqual([last(r.views).phase, (last(r.views) as { detail?: string }).detail], ["loading", "restoring"], "the newer restore is still pending");
@@ -797,7 +798,7 @@ test("an obsolete restore cannot resume through a newer held authority check", a
     await r.h.clock.advance(0);
     r.avplay.finishRestore();
     await r.h.clock.advance(0);
-    assert.equal(r.avplay.calls.filter(call => call === "suspend").length, 3, "the obsolete auto-resume is suspended while the new gate is held");
+    assert.equal(r.avplay.calls.filter(call => call === "suspend").length, 2, "the obsolete auto-resume is suspended while the new gate is held");
     gate.release();
     await r.h.clock.advance(0);
     assert.equal(r.avplay.calls.filter(call => call.startsWith("restoreAsync")).length, 2);
@@ -879,11 +880,51 @@ test("a hidden app re-suspends an obsolete native restore callback", async () =>
     await r.h.clock.advance(0);
     assert.equal(r.avplay.calls.filter(call => call.startsWith("restoreAsync")).length, 1);
     r.controller.suspend();
+    assert.equal(r.avplay.calls.at(-1)?.startsWith("restoreAsync"), true, "AVPlay takes no call until the restore answers");
     const progress = bodies(r.h, "/progress").length;
     r.avplay.finishRestore();
     await r.h.clock.advance(60000);
-    assert.equal(r.avplay.calls.filter(call => call === "suspend").length, 3);
+    assert.equal(r.avplay.calls.filter(call => call === "suspend").length, 2);
     assert.equal(bodies(r.h, "/progress").length, progress);
+    r.controller.destroy();
+});
+
+for (const [name, act, state, call] of [
+    ["a pause", (r: Rig) => r.controller.setPaused(true), "PAUSED", "pause"],
+    ["a seek", (r: Rig) => r.controller.seekToSeconds(60), "PLAYING", "seekTo 60000"],
+    ["two skips", (r: Rig) => { r.controller.seekBy(10); r.controller.seekBy(10); }, "PLAYING", "seekTo 32500"],
+] as const) test(`${name} during a pending restore runs once the restore answers`, async () => {
+    const r = await rig();
+    await play(r);
+    r.controller.suspend();
+    r.controller.restore();
+    await r.h.clock.advance(0);
+    act(r);
+    await r.h.clock.advance(0);
+    assert.equal(r.avplay.calls.at(-1)?.startsWith("restoreAsync"), true, "AVPlay takes no call until the restore answers");
+    r.avplay.finishRestore();
+    await r.h.clock.advance(0);
+    assert.equal(r.avplay.calls.at(-1), call);
+    if (call.startsWith("seekTo")) { r.avplay.finishSeek(); await r.h.clock.advance(0); }
+    assert.equal(r.avplay.state, state);
+    assert.equal(last(r.views).phase, state === "PAUSED" ? "paused" : "playing");
+    r.controller.destroy();
+});
+
+test("a restore that never answers while Auger is hidden again is suspended after 15 s, and returning resumes", async () => {
+    const r = await rig();
+    await play(r);
+    r.controller.suspend();
+    r.controller.restore();
+    await r.h.clock.advance(0);
+    r.controller.suspend();
+    await r.h.clock.advance(14999);
+    assert.equal(r.avplay.calls.at(-1)?.startsWith("restoreAsync"), true);
+    await r.h.clock.advance(1);
+    assert.equal(r.avplay.calls.at(-1), "suspend", "nothing may play on behind another app");
+    r.controller.restore();
+    await r.h.clock.advance(0);
+    assert.equal(r.avplay.calls.filter(call => call.startsWith("restoreAsync")).length, 2);
     r.controller.destroy();
 });
 
