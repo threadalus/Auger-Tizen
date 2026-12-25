@@ -55,6 +55,8 @@ jobs:
           else
             python3 scripts/ci/check-features-issues.py
           fi
+      - name: Test the documentation-only change check
+        run: bash scripts/ci/only-docs-changed.test.sh
       - name: Test API v2 fixture sync
         run: bash scripts/sync-apiv2-fixtures.test.sh
       - name: Test parity drift report
