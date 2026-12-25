@@ -630,7 +630,6 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
             controls.subtitleAIAction("open");
             menuRestoreFocus = firstServiceableLanguage(live()?.tracks.aiMenu);
         },
-        "ai-language-back": () => closeLanguages(),
         "ai-cancel": () => controls.subtitleAIAction("cancel"),
         // SubtitleTranslateMenu.progressPanel: Dismiss is onDismiss, which closes the menu; a held failure stays for the next open.
         "ai-dismiss": () => {
