@@ -41,14 +41,14 @@ import { Skyline, type SkylineNowPlaying } from "./skyline.ts";
 import { decodeImageCapabilities, detailArtworkQuery, episodeArtworkQuery, type ImageCapabilities, homeArtworkQuery } from "../contracts/v2/images.ts";
 import { FocusHost, type FocusTarget, type Zone } from "./browseFocus.ts";
 import { type Destination, type PlayRequest, applySeriesLine, artworkUrl, destinationOf, seriesLineFor, playChoices, visibleLibraries, withStartAudioLanguage } from "./browseModel.ts";
-import { errorState, failureBody, failureState, failureText, hasData, newPages, newRoute, PAGE_SIZE, type Pages, type Route, routeView } from "./browseRoutes.ts";
+import { errorState, failureBody, failureState, failureText, hasData, newPages, newRoute, PAGE_SIZE, type BrowseRoute, type Pages, type Route, routeView } from "./browseRoutes.ts";
 import { browsableRows, shownRows } from "./recommendationsView.ts";
 import { collectionRowPreview } from "./collectionCards.ts";
 import { clearArtworkCopies, homeRows, removingDismissed, removingNotInterested, removingNotInterestedFromAll, withNotInterested, type ViewContext } from "./browseViews.ts";
 import { HomeEnrichment } from "./homeEnrichment.ts";
 import { el } from "./screen.ts";
 import { discoveryState, libraryScope, librarySectionQuery, readDiscovery, readSections, type LibraryMode, type VideoScope } from "./libraryDiscovery.ts";
-import { availablePersonalFilters, matchesPersonalFilter, personalEndCanReenter, readPersonalPage, resolvePersonalFilter, type PersonalFilter } from "./personalLists.ts";
+import { arrangeWatchlist, availablePersonalFilters, matchesPersonalFilter, personalEndCanReenter, readPersonalPage, resolvePersonalFilter, type PersonalFilter } from "./personalLists.ts";
 import type { CatalogQueryRequest } from "../contracts/v2/discovery.ts";
 import type { Arrival, FocusReader } from "./browseEnv.ts";
 import type { BrowseSignal } from "./browseSignals.ts";
@@ -80,9 +80,9 @@ import { CALENDAR_FILTER_KEY, calendarEventKeys, calendarState, calendarWeek, Ca
 import type { CalendarHandlers } from "./calendarView.ts";
 import { isSectionRoute, SectionCatalog, type SectionRoute } from "./sectionCatalog.ts";
 import { readSectionCatalog, type SectionSnapshot } from "./sectionCatalogState.ts";
-import { BrowsePrefs, browseQuery, withValidSort } from "./libraryBrowse.ts";
+import { activeFacetCount, BrowsePrefs, browseQuery, DEFAULT_FILTER, withValidSort } from "./libraryBrowse.ts";
 import { stopFeed, waitForFeedEnd } from "./catalogFeed.ts";
-import { leavePanel } from "./libraryBrowseViews.ts";
+import { BROWSE_PAGE_SIZE, leavePanel } from "./libraryBrowseViews.ts";
 import type { BrowseChange, DiscoveryState } from "./libraryDiscovery.ts";
 import { shufflePick } from "../player/nextShuffle.ts";
 import type { AudiobookPlayRequest } from "../player/audiobookController.ts";
@@ -823,7 +823,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         if (torn) return;
         shownRatingSources = sources;
         const current = top();
-        if (current?.kind === "library" && current.discovery?.mode === "Browse" && !playing) render(host.focused());
+        if (!playing && ((current?.kind === "library" && current.discovery?.mode === "Browse") || (current?.kind === "personal" && current.watchlist?.panel?.kind === "sort"))) render(host.focused());
     }, () => { ratingSourcesProbe = undefined; });
     const startShuffle = (current: Extract<Route, { kind: "library" | "libraryResults" }>): void => {
         if (torn || playing || top() !== current || shuffleStarting || !canShuffle(current)) return;
@@ -1201,12 +1201,17 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                         throw error;
                     }, 0);
                 }
-                // Apple WatchlistView, FavoritesView and HistoryViewModel: a failed later page keeps the rows and does not become the error screen.
-                if (current.kind === "personal" && (current.pages.page?.items.length ?? 0) > 0 && text !== undefined) {
-                    current.failure = current.source === "favorites" && !personalEndCanReenter(container) ? text : undefined;
-                    current.error = undefined;
-                    if (top() === current) render(host.focused());
-                    return;
+                if (current.kind === "personal" && text !== undefined) {
+                    if (current.watchlist && current.watchlist.shown !== current.watchlist.filter) {
+                        // Keep the controls available to undo a remembered sort or filter that failed on entry.
+                        current.pages.page ??= personalSnapshots.get(current)?.page;
+                    } else if ((current.pages.page?.items.length ?? 0) > 0 || current.elsewhere && current.watchlist) {
+                        // A failed later page keeps the existing rows.
+                        current.failure = current.source === "favorites" && !personalEndCanReenter(container) ? text : undefined;
+                        current.error = undefined;
+                        if (top() === current) render(host.focused());
+                        return;
+                    }
                 }
                 // TVLibraryGridViewModel.swift:337-339: a failed later Browse page keeps the grid and shows nothing; the next approach to the end reads again.
                 if (current.kind === "library" && current.discovery?.mode === "Browse" && (current.pages.page?.items.length ?? 0) > 0 && text !== undefined) {
@@ -1232,6 +1237,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 if (current.kind === "calendar") current.calendar.error = error instanceof CalendarTimezoneError ? failureState(error.message) : errorState(error);
                 if (top() === current) {
                     render();
+                    if (enterResults && inputRevision === entryRevision && current.kind === "personal" && current.watchlist && current.pages.page) host.focusDefault();
                 }
             },
         ).finally(() => {
@@ -1355,10 +1361,10 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                     shown.pendingIndex = undefined;
                     shown.elsewhere = false;
                     shown.filter = resolved;
-                    loadPersonal(shown, true, false);
+                    loadPersonal(shown, true);
                 } else if (shown.pages.page === undefined || shown.pages.page.items.length === 0) {
                     shown.elsewhere = false;
-                    loadPersonal(shown, true, false);
+                    loadPersonal(shown, true);
                 }
             }
             const shownShell = shown?.kind === "home" || shown?.kind === "for_you" || shown?.kind === "library" || shown?.kind === "personal" || shown?.kind === "calendar";
@@ -1828,22 +1834,25 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         }, quiet);
         render(host.focused());
     };
-    const loadPersonal = (current: Extract<Route, { kind: "personal" }>, quiet: boolean, append: boolean): void => {
+    const loadPersonal = (current: Extract<Route, { kind: "personal" }>, quiet: boolean, mode: "refresh" | "append" | "arrange" = "refresh"): void => {
         const previous = personalSnapshots.get(current);
+        const filter = current.watchlist?.filter;
+        const arranged = filter !== undefined && (filter.sort !== undefined || activeFacetCount(filter) > 0);
         load(current, async signal => {
             const audiobooksEnabled = audiobooksInSearch();
             const activeFilter = resolvePersonalFilter(current.filter, audiobooksEnabled);
             const filterChanged = activeFilter !== current.filter;
             current.filter = activeFilter;
             if (filterChanged) personalSnapshots.delete(current);
-            const effectiveAppend = append && !filterChanged;
+            const effectiveAppend = mode !== "refresh" && !filterChanged;
             const effectivePrevious = filterChanged ? undefined : previous;
             const otherFilters = current.source === "favorites"
                 ? availablePersonalFilters("favorites", audiobooksEnabled).filter(candidate => candidate !== activeFilter)
                 : [];
-            let elsewhere = effectiveAppend ? current.elsewhere === true : false;
-            // The personal query stays at its fenced page size. readSectionCatalog still appends that page when the end is on screen.
-            const snapshot = await readSectionCatalog(
+            let elsewhere = mode === "append" && !filterChanged && current.elsewhere === true;
+            // Reuse saved cards on a control change. Only a non-default arrangement needs every page.
+            const reuse = mode === "arrange" && previous !== undefined && (!arranged || previous.page.nextCursor === undefined);
+            const snapshot = reuse ? previous : await readSectionCatalog(
                 effectivePrevious,
                 effectiveAppend,
                 async cursor => read(hideAudiobooks(readPersonalPage(current.source, activeFilter, cursor, rawItems => {
@@ -1852,48 +1861,73 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                     }
                 }), withoutAudiobookCards), signal),
                 signal,
+                arranged ? "all" : "batch",
             );
             if (snapshot.unavailable) throw new ApiError({ kind: "http", status: 404, retryAfterSeconds: undefined });
-            return { snapshot, elsewhere };
-        }, ({ snapshot, elsewhere }) => {
+            if (!arranged || snapshot.page.items.length === 0) return { snapshot, elsewhere, page: snapshot.page };
+            // A failed catalog read can retry against the completed saved list.
+            personalSnapshots.set(current, snapshot);
+            const query = browseQuery(filter, "watchlist", BROWSE_PAGE_SIZE);
+            const matches = await readSectionCatalog(undefined, false, cursor =>
+                read(operations.queryCatalogItems(cursor === undefined ? query : { ...query, cursor }), signal), signal, "all");
+            if (matches.unavailable) throw new ApiError({ kind: "http", status: 404, retryAfterSeconds: undefined });
+            const items = arrangeWatchlist(snapshot.page.items, matches.page.items.map(card => card.id), filter);
+            return { snapshot, elsewhere: items.length === 0, page: { ...snapshot.page, items, total: items.length } };
+        }, ({ snapshot, elsewhere, page }) => {
             const focus = host.focused();
             const oldItems = current.pages.page?.items ?? [];
             const oldIndex = oldItems.findIndex(item => item.id === focus?.key);
             current.elsewhere = elsewhere;
+            if (current.watchlist !== undefined) current.watchlist.shown = current.watchlist.filter;
             current.error = undefined;
             current.pendingIndex = undefined;
             personalSnapshots.set(current, snapshot);
-            current.pages.page = snapshot.page;
+            current.pages.page = page;
             current.pages.index = 0;
-            current.pages.cursors = [undefined, snapshot.page.nextCursor];
-            if (focus?.zone === "grid" && oldIndex >= 0 && !snapshot.page.items.some(item => item.id === focus.key)) {
-                const nearby = snapshot.page.items[Math.min(oldIndex, snapshot.page.items.length - 1)];
+            current.pages.cursors = [undefined, page.nextCursor];
+            if (focus?.zone === "grid" && oldIndex >= 0 && !page.items.some(item => item.id === focus.key)) {
+                const nearby = page.items[Math.min(oldIndex, page.items.length - 1)];
                 if (nearby !== undefined) return { zone: "grid", key: nearby.id };
             }
             return focus;
         }, quiet || current.pages.page !== undefined);
     };
     const morePersonal = (current: Extract<Route, { kind: "personal" }>): void => {
-        if (torn || playing || top() !== current || foreground.busy() || cardActions.active || settingsScreen !== undefined || current.failure !== undefined || current.pages.page?.nextCursor === undefined) return;
-        loadPersonal(current, true, true);
+        if (torn || playing || top() !== current || foreground.busy() || cardActions.active || settingsScreen !== undefined || current.watchlist?.panel !== undefined || current.failure !== undefined || current.pages.page?.nextCursor === undefined) return;
+        loadPersonal(current, true, "append");
     };
     const moreBrowse = (current: Extract<Route, { kind: "library" }>): void => {
         if (torn || playing || top() !== current || foreground.busy() || cardActions.active || settingsScreen !== undefined || current.discovery?.panel !== undefined || shuffleFailure?.route === current || current.failure !== undefined || current.discovery?.snapshot?.page.nextCursor === undefined) return;
         loadBrowse(current, true, true);
     };
-    const changeBrowse = (current: Extract<Route, { kind: "library" }>, change: BrowseChange): void => {
-        const state = current.discovery;
-        if (torn || playing || top() !== current || state?.mode !== "Browse") return;
-        if (change.preserve !== undefined) { browsePrefs.setPreserve(current.library, change.preserve); if (change.preserve) browsePrefs.save(current.library, state.filter); }
+    const changeBrowse = (current: BrowseRoute, change: BrowseChange): void => {
+        const state = current.kind === "personal" ? current.watchlist : current.discovery;
+        if (torn || playing || top() !== current || state === undefined || (current.kind === "library" && current.discovery?.mode !== "Browse")) return;
+        const scope = current.kind === "personal" ? "watchlist" : current.library;
+        if (change.preserve !== undefined) { browsePrefs.setPreserve(scope, change.preserve); if (change.preserve) browsePrefs.save(scope, state.filter); }
+        if (current.kind === "personal" && change.panel?.kind === "sort") void probeRatingSources();
+        if (current.kind === "personal" && change.panel?.kind === "filter" && state.panel === undefined && !state.facetsRequested) {
+            state.facetsRequested = true;
+            void read(operations.getCatalogFilters({ source: "watchlist" }), requestsController.signal).then(filters => {
+                if (torn || current.watchlist !== state) return;
+                state.data = { filters };
+                if (!playing && top() === current && state.panel?.kind === "filter") render(host.focused());
+            }, () => { state.facetsRequested = false; });
+        }
         if ("panel" in change && change.panel === undefined && state.panel !== undefined) leavePanel(container);
         if ("panel" in change) state.panel = change.panel;
         if (change.filter !== undefined) {
-            const nextFilter = withValidSort(current.library.type, change.filter);
-            const changed = JSON.stringify(browseQuery(nextFilter, current.library, 100)) !== JSON.stringify(browseQuery(state.filter, current.library, 100));
-            state.filter = nextFilter;
-            browsePrefs.save(current.library, state.filter);
-            if (changed) {
-                state.snapshot = undefined; current.pages = newPages(); current.failure = undefined;
+            const nextFilter = scope === "watchlist" ? change.filter : withValidSort(scope.type, change.filter);
+            const changed = JSON.stringify(browseQuery(nextFilter, scope, BROWSE_PAGE_SIZE)) !== JSON.stringify(browseQuery(state.filter, scope, BROWSE_PAGE_SIZE));
+            if (changed) state.filter = nextFilter;
+            browsePrefs.save(scope, state.filter);
+            if (changed && current.kind === "personal") {
+                current.failure = undefined;
+                current.error = undefined;
+                loadPersonal(current, true, "arrange");
+            }
+            if (changed && current.kind === "library" && current.discovery !== undefined) {
+                current.discovery.snapshot = undefined; current.pages = newPages(); current.failure = undefined;
                 loadBrowse(current, true);
             }
         }
@@ -2001,7 +2035,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 loadPage(current, current.pages, current.pendingIndex ?? current.pages.index, quiet);
                 return;
             case "personal":
-                loadPersonal(current, quiet, false);
+                loadPersonal(current, quiet);
                 return;
             case "for_you":
                 presentation.ensure();
@@ -2719,7 +2753,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             const preview = (current.kind === "home" && current.data !== undefined && !view.zones.some(zone => zone.id === "empty")) || (current.kind === "for_you" && (shownRows(current)?.length ?? 0) > 0) || (current.kind === "library" && current.library.type !== "music" && (current.discovery?.mode ?? "Recommended") === "Recommended");
             // A marquee rest armed on remembered rows must not read their card once Home is empty.
             if (current.kind === "home" && !preview) homeDetails.suspend();
-            const modal = browsing && (current.discovery?.panel !== undefined || shuffleFailure?.route === current);
+            const modal = current.kind === "personal" ? current.watchlist?.panel !== undefined : browsing && (current.discovery?.panel !== undefined || shuffleFailure?.route === current);
             lastRoot = modal ? undefined : { route: current, viewName: view.name, baseZones: view.zones };
             const decorated = shell.decorate(view, selected, preview, modal ? () => { view.back?.(); } : current.kind === "personal" || isHubRoot(current) ? () => {
                 if (host.focused()?.zone === "nav") pop();
@@ -2762,6 +2796,11 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         }
         current.failure = undefined;
         current.error = undefined;
+        if (current.kind === "personal" && current.watchlist !== undefined && personalSnapshots.has(current)) {
+            loadPersonal(current, true, "arrange");
+            render({ zone: "controls", key: "sort" });
+            return;
+        }
         render();
         loadRoute(current);
     };
@@ -2922,7 +2961,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         calendar: calendarHandlers,
         browse: changeBrowse,
         more: moreBrowse,
-        preserve: (route: Extract<Route, { kind: "library" }>) => browsePrefs.preserve(route.library),
+        preserve: (route: BrowseRoute) => browsePrefs.preserve(route.kind === "personal" ? "watchlist" : route.library),
     };
 
     const readCalendarFilter = (): ReturnType<typeof storedCalendarFilter> => {
@@ -3068,7 +3107,11 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             if (source !== "history") clearPersonalRoot();
             const origin = top();
             const selected = source === "history" ? anchor : origin === undefined ? "home" : tabFocus(origin).key;
-            push(newRoute({ kind: "personal", source, anchor: selected, filter: "movie", pages: newPages(), pendingIndex: undefined }));
+            const watchlist = source === "watchlist" ? {
+                filter: browsePrefs.saved("watchlist") ?? { ...DEFAULT_FILTER, sort: undefined },
+                panel: undefined, data: undefined, facetsRequested: false,
+            } : undefined;
+            push(newRoute({ kind: "personal", source, anchor: selected, filter: "movie", pages: newPages(), pendingIndex: undefined, ...(watchlist && { watchlist }) }));
             if (origin !== undefined) origin.focus = { zone: "nav", key: selected };
         },
         switchProfile: chooseProfile,

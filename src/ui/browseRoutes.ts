@@ -23,7 +23,7 @@ import type { ErrorState } from "./errorState.ts";
 export { errorHeadline, errorMessage, errorState, failureBody, failureState, failureText, unconfirmedWriteMessage, writeFailureMessage, writeMayHaveApplied, type ErrorBody, type ErrorKind, type ErrorState } from "./errorState.ts";
 import { actionButton, errorView, failureError, heading, homeView, lines, pagedGrid, sectionTitle, statusView, type ViewContext, zoneNode } from "./browseViews.ts";
 import { el, loadingSpinner, loadingWordmark } from "./screen.ts";
-import { discoveryState, type BrowseChange, type DiscoveryState, type LibraryMode, type LibrarySource } from "./libraryDiscovery.ts";
+import { discoveryState, type BrowseChange, type BrowseState, type DiscoveryState, type LibraryMode, type LibrarySource } from "./libraryDiscovery.ts";
 import { collectionRowCards } from "./collectionCards.ts";
 import { discoveryView, resultsView } from "./libraryDiscoveryViews.ts";
 import { personalView, type PersonalFilter, type PersonalSource } from "./personalLists.ts";
@@ -55,7 +55,7 @@ export type RouteData =
     | { readonly kind: "requests"; readonly page: RequestPage; readonly anchor?: string }
     | { readonly kind: "watchParty"; readonly watchParty: WatchPartyScreen; readonly anchor?: string }
     | { readonly kind: "calendar"; readonly calendar: CalendarState }
-    | { readonly kind: "personal"; readonly source: PersonalSource; readonly anchor?: string; filter: PersonalFilter; pages: Pages; pendingIndex: number | undefined; error?: ErrorState | undefined; elsewhere?: boolean }
+    | { readonly kind: "personal"; readonly source: PersonalSource; readonly anchor?: string; filter: PersonalFilter; pages: Pages; pendingIndex: number | undefined; error?: ErrorState | undefined; elsewhere?: boolean; watchlist?: BrowseState & { shown?: BrowseState["filter"] } }
     | { readonly kind: "home"; data: { libraries: UserLibrary[]; sections: HomeSection[] } | undefined }
     | { readonly kind: "homeSection"; readonly id: string; readonly title: string; readonly continuing: boolean; pages: Pages; pendingIndex: number | undefined }
     | { readonly kind: "resume"; readonly id: string; readonly title: string; readonly episode?: true; readonly startOver?: boolean; readonly selection?: EpisodeSelection; readonly seriesLine?: SeriesLine }
@@ -115,10 +115,12 @@ export function hasData(current: Route): boolean {
     }
 }
 
+export type BrowseRoute = Extract<Route, { kind: "library" | "personal" }>;
+
 export interface RouteHandlers {
-    readonly browse: (route: Extract<Route, { kind: "library" }>, change: BrowseChange) => void;
+    readonly browse: (route: BrowseRoute, change: BrowseChange) => void;
     readonly more: (route: Extract<Route, { kind: "library" }>) => void;
-    readonly preserve: (route: Extract<Route, { kind: "library" }>) => boolean;
+    readonly preserve: (route: BrowseRoute) => boolean;
     readonly gridColumns: number;
     /** The rating sources the server shows (`GET /capabilities/ratings`); empty until it answers, so a hidden rating sort is never offered early. */
     readonly ratingSources: ReadonlySet<string>;

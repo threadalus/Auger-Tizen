@@ -87,7 +87,7 @@
 :root[dir="rtl"] .calendar-chevron svg { transform: scaleX(-1); }
 /* A view that is not mirrored yet keeps its chevrons pointing right. */
 [dir="rtl"] [dir="ltr"] .icon-forward { transform: none; }
-:root[dir="rtl"] .library-browse .icon-backward { transform: scaleX(-1); }
+:root[dir="rtl"] .browse-panel .icon-backward { transform: scaleX(-1); }
 .settings .settings-chevron { width: 12px; height: 18px; margin: 0 0 0 16px; flex-shrink: 0; opacity: .55; }
 .settings .settings-profile .settings-chevron { width: calc(12px * 17 / 18); height: 17px; opacity: .5; }
 .settings-controls .browse-button:has(.settings-row-value) { display: flex; align-items: center; gap: 16px; }
@@ -1825,11 +1825,10 @@ html[data-performance-mode] .calendar-event:focus .browse-art { box-shadow: none
 .browse-icon svg { display: block; width: 100%; height: 100%; }
 /* TVBrowseControlRow's HStack(spacing: 10) between symbol and text (TVBrowseFilterUI.swift:34, :46, :65); the panel rows' 14 is the Sort panel's. */
 .browse-controls .browse-panel-row .browse-icon, .browse-empty-actions .browse-panel-row .browse-icon { margin-inline-end: 10px; }
-/* TVBrowseControlRow keeps sortDirection in siloSecondaryText (#99EDEDED).
-   The focused pill fill is siloOnSurface (#EDEDED), so that direction disappears. */
-.browse-control-detail { margin-inline-start: 10px; color: rgba(237,237,237,.6); }
+/* TVBrowseControlRow and TVBrowseSortPanel draw the direction in the control's own colour at 0.68 (TVBrowseFilterUI.swift:44-45, :183-184 at 39fedb94). */
+.browse-control-detail { margin-inline-start: 10px; opacity: .68; }
 /* TVBrowseFilterUI.swift:51: 18pt bold monospaced. Monospaced text keeps Apple's points (see .details-track-popover). */
-.library-browse .browse-control-count { margin-inline-start: 10px; padding: 2px 8px; border-radius: 14px; background: rgba(0,0,0,.25); font-family: var(--silo-mono); font-size: 18px; font-weight: 700; }
+.browse .browse-control-count { margin-inline-start: 10px; padding: 2px 8px; border-radius: 14px; background: rgba(0,0,0,.25); font-family: var(--silo-mono); font-size: 18px; font-weight: 700; }
 .library-browse .catalog-grid { margin: 0; margin-inline-start: 80px; }
 .library-browse { font-weight: 400; }
 .library-browse * { font-family: var(--silo-font); font-weight: inherit; }
@@ -1905,15 +1904,15 @@ html[data-performance-mode] .calendar-event:focus .browse-art { box-shadow: none
 .browse-filter-panel > * { flex-shrink: 0; }
 .browse-filter-panel > .browse-panel-list { flex-shrink: 1; min-height: 0; }
 /* TVBrowseFilterUI.swift:126, :277, :493: the eyebrows and section headers are monospaced, at Apple's points. */
-.library-browse .browse-panel-eyebrow { margin: 0; padding: 0 18px 8px; font-family: ui-monospace, monospace; font-size: 18px; font-weight: 600; letter-spacing: 2px; color: rgba(237,237,237,.6); }
-.library-browse .browse-filter-panel .browse-panel-eyebrow { padding: 0 0 6px; font-size: 16px; }
+.browse .browse-panel-eyebrow { margin: 0; padding: 0 18px 8px; font-family: ui-monospace, monospace; font-size: 18px; font-weight: 600; letter-spacing: 2px; color: rgba(237,237,237,.6); }
+.browse .browse-filter-panel .browse-panel-eyebrow { padding: 0 0 6px; font-size: 16px; }
 /* SORT BY is SF Mono 18 semibold with tracking 2 (TVBrowseFilterUI.swift:126-128). SF Mono advances 0.618em and Roboto Mono 0.6em,
    so 0.33px more tracking keeps Apple's 92px line; 21px is SF Mono's line height at 18pt. */
-.library-browse .browse-sort-panel .browse-panel-eyebrow { font-family: var(--silo-mono); line-height: 21px; letter-spacing: 2.33px; }
-.library-browse .browse-panel-title { margin: 0; font-size: calc(34px * var(--silo-sf-cap-scale)); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.browse .browse-sort-panel .browse-panel-eyebrow { font-family: var(--silo-mono); line-height: 21px; letter-spacing: 2.33px; }
+.browse .browse-panel-title { margin: 0; font-size: calc(34px * var(--silo-sf-cap-scale)); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .browse-panel-divider { height: 1px; margin: 12px 0; background: rgba(255,255,255,.12); }
 .browse-panel-list { flex: 1 1 auto; overflow: hidden; padding: 4px 0; }
-.library-browse .browse-panel-section { margin: 0; padding: 20px 16px 6px; font-family: ui-monospace, monospace; font-size: 15px; font-weight: 600; letter-spacing: 2px; color: rgba(237,237,237,.6); }
+.browse .browse-panel-section { margin: 0; padding: 20px 16px 6px; font-family: ui-monospace, monospace; font-size: 15px; font-weight: 600; letter-spacing: 2px; color: rgba(237,237,237,.6); }
 .browse-panel-note { margin: 0; padding: 18px 16px; font-size: calc(24px * var(--silo-sf-cap-scale)); color: rgba(237,237,237,.6); }
 /* TVBrowsePanelRowStyle (TVBrowseFilterUI.swift:614-630): the white fill animates with easeOut(0.12). */
 .browse .browse-panel .browse-panel-row { display: flex; align-items: center; width: 100%; margin: 0 0 4px; padding: 13px 16px; border: 0; border-radius: 12px; background: transparent; color: #ededed; font-size: calc(24px * var(--silo-sf-cap-scale)); font-weight: 400; text-align: start; white-space: nowrap; transition: background-color 120ms ease-out, color 120ms ease-out; }
@@ -1933,8 +1932,7 @@ html[data-performance-mode] .calendar-event:focus .browse-art { box-shadow: none
 .browse-filter-panel [data-focus="facet-back"] .browse-icon { width: 20px; height: 20px; }
 .browse-panel-row .browse-panel-detail + .browse-icon { width: 18px; height: 18px; margin: 0; margin-inline-start: 14px; opacity: .55; }
 .browse-panel-row:focus { --icon-ink: #ededed; }
-/* TVBrowseFilterUI.swift:139-143: the current sort's direction is always siloSecondaryText, and its arrow is full strength at the row's 26pt. */
-.browse-sort-panel .browse-panel-detail { opacity: 1; color: rgba(237,237,237,.6); }
+/* TVBrowseFilterUI.swift:139-143: the current sort's arrow is full strength at the row's 26pt. */
 .browse-sort-panel .browse-panel-row .browse-panel-detail + .browse-icon { width: 26px; height: 26px; opacity: 1; }
 /* Facet summaries shrink to 80% before truncating (TVBrowseFilterUI.swift:346-347). */
 .browse-filter-panel [data-focus^="facet:"] .browse-panel-detail { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -1944,8 +1942,11 @@ html[data-performance-mode] .calendar-event:focus .browse-art { box-shadow: none
 
 /* Apple tvOS WatchlistView and FavoritesView (silo-apple 9723df0): contentTopInset 188,
    safePadding 80, title 64 bold, eight 176-point posters, column gap 40, row gap 60. */
-.personal-lists.skyline-grid .skyline-content { top: 188px; left: 80px; width: 1760px; height: 892px; }
-.personal-lists .personal-page { padding-bottom: 80px; }
+/* The 12px each side is room for a focused card or button to grow without being cut off. */
+.personal-lists.skyline-grid .skyline-content { top: 188px; left: 68px; width: 1784px; height: 892px; }
+.personal-lists .personal-page { padding: 0 12px 80px; }
+.personal-lists .browse-controls { margin: 0 0 40px; }
+.personal-page .details-failure { position: static; min-height: 400px; }
 .personal-lists .browse-title { margin: 0 0 40px; font-size: 64px; font-weight: 700; line-height: 77px; color: #ededed; }
 .personal-lists .personal-filters { position: static; display: flex; gap: 14px; width: auto; margin: 0 0 40px; }
 .personal-lists .personal-filters .browse-button { margin: 0; padding: 12px 28px; border: 1px solid rgba(255,255,255,.09); border-radius: 999px; background: rgba(255,255,255,.07); color: #ededed; font-size: 24px; font-weight: 600; line-height: 1.2; transition: transform 120ms ease-out, opacity 120ms ease-out; }
