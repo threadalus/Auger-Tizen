@@ -106,6 +106,7 @@
  "catalog.sort.resolution": "分辨率",
  "catalog.sort.rtAudienceRating": "RT观众评分",
  "catalog.sort.rtCriticRating": "RT影评人评分",
+ "catalog.sort.runtime": "时长",
  "catalog.sort.series": "系列",
  "catalog.sort.title": "标题",
  "catalog.sort.tmdbRating": "TMDB评分",

@@ -106,6 +106,7 @@
  "catalog.sort.resolution": "Resoluutio",
  "catalog.sort.rtAudienceRating": "RT-yleisöarvio",
  "catalog.sort.rtCriticRating": "RT-kriitikkoarvio",
+ "catalog.sort.runtime": "Kesto",
  "catalog.sort.series": "Sarja",
  "catalog.sort.title": "Nimi",
  "catalog.sort.tmdbRating": "TMDB-arvio",

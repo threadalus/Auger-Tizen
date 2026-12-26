@@ -106,6 +106,7 @@
  "catalog.sort.resolution": "Rozdzielczość",
  "catalog.sort.rtAudienceRating": "Ocena widzów RT",
  "catalog.sort.rtCriticRating": "Ocena krytyków RT",
+ "catalog.sort.runtime": "Czas trwania",
  "catalog.sort.series": "Seria",
  "catalog.sort.title": "Tytuł",
  "catalog.sort.tmdbRating": "Ocena TMDB",

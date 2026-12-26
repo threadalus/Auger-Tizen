@@ -106,6 +106,7 @@
  "catalog.sort.resolution": "Resolutie",
  "catalog.sort.rtAudienceRating": "RT-beoordeling publiek",
  "catalog.sort.rtCriticRating": "RT-beoordeling critici",
+ "catalog.sort.runtime": "Speelduur",
  "catalog.sort.series": "Serie",
  "catalog.sort.title": "Titel",
  "catalog.sort.tmdbRating": "TMDB-beoordeling",

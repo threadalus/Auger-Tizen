@@ -106,6 +106,7 @@
  "catalog.sort.resolution": "Oppløsning",
  "catalog.sort.rtAudienceRating": "RT-publikumsvurdering",
  "catalog.sort.rtCriticRating": "RT-kritikervurdering",
+ "catalog.sort.runtime": "Spilletid",
  "catalog.sort.series": "Serie",
  "catalog.sort.title": "Tittel",
  "catalog.sort.tmdbRating": "TMDB-vurdering",

@@ -116,7 +116,7 @@ export class DetailsState {
     series: SeriesEpisodes | undefined;
     detail: ItemDetail;
     selectedFileId: string | undefined;
-    panel: "audio" | "version" | "subtitles" | "more" | undefined;
+    panel: "audio" | "version" | "subtitles" | "more" | "synopsis" | undefined;
     get audioOpen(): boolean { return this.panel === "audio"; }
     preparingPlay = false;
     failedPlay: PlayRequest | undefined;
@@ -648,10 +648,11 @@ export class DetailsState {
     }
 
     showPanel(panel: NonNullable<DetailsState["panel"]>): void {
-        if (panel !== "more" && this.detail.type === "series" && (this.nextEpisodeFailed || this.episodePreferencesBlocked || this.nextEpisode !== undefined && playChoices(this.nextEpisode, this.nextEpisodeState?.selectedFileId, this.nextEpisodeState?.preferredQuality) === undefined)) return;
+        const needsEpisode = panel !== "more" && panel !== "synopsis" && this.detail.type === "series";
+        if (needsEpisode && (this.nextEpisodeFailed || this.episodePreferencesBlocked || this.nextEpisode !== undefined && playChoices(this.nextEpisode, this.nextEpisodeState?.selectedFileId, this.nextEpisodeState?.preferredQuality) === undefined)) return;
         this.pendingEpisodePanel = undefined;
         const id = this.playbackTargetId;
-        if (panel !== "more" && this.detail.type === "series" && this.nextEpisode === undefined && id !== undefined) {
+        if (needsEpisode && this.nextEpisode === undefined && id !== undefined) {
             this.pendingEpisodePanel = { id, panel };
             this.loadNextEpisode();
             return;

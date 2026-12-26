@@ -16,6 +16,8 @@ export interface DetailExtras {
     readonly ratings: readonly { readonly name: string; readonly display: string }[];
     /** `label` is a catalog key, so the label reads in the language shown when the page draws. */
     /** A fact is text, or a calendar date (`YYYY-MM-DD`) the screen formats in the shown language. */
+    /** The first network, for the full description. */
+    readonly network?: string | undefined;
     readonly facts: readonly ({ readonly label: MessageKey; readonly value: string } | { readonly label: MessageKey; readonly date: string })[];
 }
 
@@ -33,12 +35,14 @@ export function decodeDetailExtras(value: unknown): DetailExtras {
         if (key === "cast") integer(credit, "order", path);
         return { id: optionalString(credit, "person_id", path), name: string(credit, "name", path), role: string(credit, key === "cast" ? "character" : "job", path), photoUrl: optionalString(credit, "photo_url", path) };
     });
+    let network: string | undefined;
     const facts: ({ label: MessageKey; value: string } | { label: MessageKey; date: string })[] = [];
     for (const [key, label] of [["studios", "detail.studio"], ["networks", "detail.network"], ["countries", "detail.country"]] as const) {
         const values = entries(obj[key], `item_detail.${key}`).map((value) => {
             if (typeof value !== "string") throw new WireError(`item_detail.${key}`, "strings");
             return value;
         });
+        if (key === "networks") network = values[0];
         if (values.length > 0) facts.push({ label, value: values.slice(0, 3).join(", ") });
     }
     for (const [key, label] of [["air_date", "detail.aired"], ["release_date", "detail.released"], ["first_air_date", "detail.firstAired"], ["last_air_date", "detail.lastAired"]] as const) {
@@ -49,7 +53,7 @@ export function decodeDetailExtras(value: unknown): DetailExtras {
         facts.push({ label, date: `${match[1]}-${match[2]}-${match[3]}` });
     }
     return {
-        logoUrl: optionalString(obj, "logo_url", "item_detail"), cast: credits("cast"), crew: credits("crew"), facts,
+        logoUrl: optionalString(obj, "logo_url", "item_detail"), cast: credits("cast"), crew: credits("crew"), network, facts,
         ratings: entries(obj.ratings, "item_detail.ratings").map((value, index) => {
             const path = `item_detail.ratings[${index}]`;
             const rating = object(value, path);
