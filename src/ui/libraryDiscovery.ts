@@ -22,15 +22,18 @@ export interface DiscoveryData {
     /** Browse's facet vocabulary. */
     readonly filters: CatalogFilters | undefined;
 }
-export interface DiscoveryState {
-    mode: LibraryMode;
-    data: DiscoveryData | undefined;
+export interface BrowseState {
+    data: Pick<DiscoveryData, "filters"> | undefined;
     filter: BrowseFilter;
     panel: BrowsePanel | undefined;
+    facetsRequested: boolean;
+}
+export interface DiscoveryState extends BrowseState {
+    mode: LibraryMode;
+    data: DiscoveryData | undefined;
     snapshot: SectionSnapshot | undefined;
     emptyReason: "libraryEmpty" | "noFilterMatches";
     facets: CatalogFilters | undefined;
-    facetsRequested: boolean;
 }
 export type LibrarySource = { readonly kind: "collection"; readonly id: string; readonly groupKind: "admin" | "user_collections" } | { readonly kind: "section"; readonly id: string };
 export function discoveryState(): DiscoveryState {

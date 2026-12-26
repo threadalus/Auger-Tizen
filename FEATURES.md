@@ -112,7 +112,7 @@ File pointers are repository-relative.
 
 | Feature | Tizen | Apple TV | Android TV | Notes |
 |---|:---:|:---:|:---:|---|
-| Watchlist, Favorites, History pages | ✅ | ✅ | ✅ | Tizen and Apple: Watchlist and Favorites under For You, History in the profile menu (`src/ui/skyline.ts`). Android: `TvPersonalScreens` |
+| Watchlist, Favorites, History pages | ✅ | ✅ | ✅ | Tizen and Apple TV put Watchlist and Favorites under For You and History in the profile menu (`src/ui/skyline.ts`). Watchlist defaults to Recently Saved and offers Browse’s Sort and Filter controls. Comparing the same states on Apple TV and a signed Samsung build on a physical TV remains open. Android uses `TvPersonalScreens`. |
 | Watched / favourite / watchlist actions on details | ✅ | ✅ | ✅ | Server-confirmed readback, never auto-replayed. Android: `TvHeroToggleIconButton`. Apple: hero Watchlist button (`TVDetailActions`), Favorite/Watched in the More menu |
 | Personal star rating (half stars, movies and series) | ✅ | ✅ | ✅ | Star button between Watchlist and More on movie and series Details; Left and Right change it by half a star, Select saves (`PUT /ratings/{id}`, stars × 2) or removes (`DELETE`), Back cancels. A refused write reverts with `Couldn't Update Item`; an unanswered one is held, never re-sent (`src/ui/ratingEditor.ts`). Apple: `TVRatingActionButton`, `TVRatingEditor` |
 | External scores (IMDb, TMDB) | ✅ | ✅ | ✅ | TMDB logo and notice in Acknowledgements. Android: `TvDetailMetadata` and `TvFocusMarqueeModel` |

@@ -35,7 +35,7 @@ export type CatalogQueryRequest = Omit<CatalogLettersRequest, "type"> & {
     readonly skip_total?: boolean;
 };
 export type CatalogFiltersRequest = {
-    readonly source?: "query" | "section" | "library_collection";
+    readonly source?: "query" | "section" | "library_collection" | "watchlist";
     readonly scope?: "home" | "library";
     readonly section_id?: string;
     readonly library_id?: string;
