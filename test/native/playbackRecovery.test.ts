@@ -604,9 +604,10 @@ async function staleReplacement() {
     return { r, replacement };
 }
 
-test("Back stops a stale replacement START even when the old stream resumed", async () => {
+for (const exit of ["Back", "completion"] as const) test(`${exit} stops a stale replacement START even when the old stream resumed`, async () => {
     const { r, replacement } = await staleReplacement();
-    r.controller.back();
+    if (exit === "Back") r.controller.back();
+    else r.avplay.listener?.onstreamcompleted();
     await r.h.clock.advance(0);
     assert.equal(stops(r.h), 1);
     assert.equal(bodies(r.h, `/playback/${replacement}`)[0]?.sequence, 1);
@@ -654,6 +655,18 @@ test("authority loss discards the stale replacement START without an old-profile
     r.h.core.profiles.clear();
     await r.h.clock.advance(0);
     assert.deepEqual(r.exits, ["end:authority_changed"]);
+    assert.equal(stops(r.h), 0);
+    r.controller.destroy();
+});
+
+test("a rejected replay of a stale replacement START does not STOP under a changed installation", async () => {
+    const { r } = await staleReplacement();
+    r.h.fake.script("/playback/start", problem(409, "installation_changed", "Changed"));
+    r.avplay.listener?.onerror("PLAYER_ERROR_CONNECTION_FAILED");
+    await r.h.clock.advance(4000);
+    assert.equal(starts(r.h), 3);
+    const view = last(r.views);
+    assert.equal(view.phase === "error" && view.error.kind, "installation_changed");
     assert.equal(stops(r.h), 0);
     r.controller.destroy();
 });
