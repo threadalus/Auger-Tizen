@@ -507,3 +507,48 @@ for (const moment of ["before the first picture", "during a stall"] as const) {
         player.stop();
     });
 }
+
+for (const answer of ["ready", "unanswered"] as const) {
+    test(`a heartbeat lost while the TV prepares the stream does not open it twice when the read is ${answer}`, async () => {
+        const { player, fake, avplay, clock, requests, open } = await rig();
+        fake.script(beat, { status: 404 });
+        fake.script(read, answer === "ready" ? { status: 200, body: ready } : { status: 502 });
+        await open();
+        await clock.advance(6000);
+        assert.equal(requests(read, "GET").length, 1);
+        assert.equal(requests(beat).length, 2, "heartbeats go on");
+        assert.equal(avplay.urls.length, 1);
+        avplay.finishPrepare();
+        avplay.tick(500);
+        assert.equal(player.state.phase, "playing");
+        assert.equal(avplay.state, "PLAYING");
+        player.stop();
+    });
+}
+
+test("a source that ends during playback and names a wait is not reopened before it", async () => {
+    const { player, fake, clock, requests, play } = await rig();
+    await play();
+    fake.script(beat, ended("ingest_ended", { type: "dependency_unavailable", retry_after_seconds: 80 }));
+    await clock.advance(3000);
+    await clock.advance(79999);
+    assert.equal(requests(start).length, 1);
+    await clock.advance(1);
+    assert.equal(requests(start).length, 2);
+    player.stop();
+});
+
+test("a sign-in refresh that is briefly unavailable leaves the picture alone", async () => {
+    const { player, core, fake, avplay, clock, requests, play } = await rig();
+    await play();
+    fake.script(beat, problem(401, "authentication_required", "injected"));
+    fake.script("/auth/refresh", { status: 503 });
+    await clock.advance(3000);
+    assert.equal(core.session.signedIn, true);
+    assert.equal(player.state.phase, "playing");
+    assert.equal(avplay.state, "PLAYING");
+    await clock.advance(30000);
+    assert.equal(player.state.phase, "playing");
+    assert.ok(requests(beat).length > 1);
+    player.stop();
+});

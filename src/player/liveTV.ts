@@ -21,6 +21,8 @@ interface Grant {
     value: LiveSession;
     release: () => Promise<void>;
     since: number;
+    /** Samsung's player has been given this stream. Only a new load may open it again. */
+    loaded?: boolean;
 }
 
 // LiveTVStreamController at silo-apple 39fedb94. A lost answer replays the attempt;
@@ -136,8 +138,8 @@ export class LivePlayer {
                 if (this.grant !== grant) return;
                 if (error instanceof ApiError && error.status === 404) return this.ended(grant, endReason("expired"));
                 const trouble = failure(error);
-                // The open stream still plays. The next heartbeat asks again.
-                if (trouble.retry && this.state.phase === "playing") return this.scheduleBeat(grant);
+                // The stream still opens or plays. The next heartbeat asks again.
+                if (trouble.retry && (grant.loaded || this.state.phase === "playing")) return this.scheduleBeat(grant);
                 this.retry(trouble, () => this.read(grant));
             });
     }
@@ -147,7 +149,7 @@ export class LivePlayer {
         grant.value = value;
         this.format = value.format ?? this.format;
         if (value.state === "ended") return this.ended(grant, value.refusal ? refusal(value.refusal) : endReason(value.endReason));
-        if (heartbeat || this.state.phase === "playing") return this.scheduleBeat(grant);
+        if (heartbeat || grant.loaded || this.state.phase === "playing") return this.scheduleBeat(grant);
         if (value.state !== "ready") {
             if (this.clock.now() - grant.since > 50000) {
                 this.drop();
@@ -157,6 +159,7 @@ export class LivePlayer {
             return;
         }
         this.scheduleBeat(grant);
+        grant.loaded = true;
         void this.prepare(grant).catch(() => { if (this.grant === grant) this.finish("refused", "player.error.couldNotStart"); });
     }
 
@@ -179,7 +182,7 @@ export class LivePlayer {
             const stalled = this.state.mode === "buffering" && this.clock.now() - this.state.since >= 8000;
             // Retain the session, but fence every callback from this AVPlay load.
             this.drop(false);
-            const next = { ...grant, since: this.clock.now() };
+            const next = { ...grant, since: this.clock.now(), loaded: false };
             this.grant = next;
             if (paused) {
                 this.scheduleBeat(next);
@@ -282,7 +285,7 @@ export class LivePlayer {
             const expired = grant.value.endReason === "expired" && this.clock.now() - state.since >= grant.value.pauseLimitMs;
             return this.set({ phase: "playing", mode: expired ? "expired" : "interrupted", since: this.clock.now() });
         }
-        if (played && this.retrySince === undefined) {
+        if (played && this.retrySince === undefined && trouble.wait === undefined) {
             this.retrySince = this.clock.now();
             this.set({ phase: "starting", message: trouble.message });
             this.open();

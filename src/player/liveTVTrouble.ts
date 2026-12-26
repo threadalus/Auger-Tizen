@@ -67,6 +67,9 @@ export function failure(error: unknown): LiveTrouble {
         }
         if (error.status === 501) return { message: "error.capability_unsupported" };
     }
+    if (error instanceof SessionError && error.reason === "unavailable") {
+        return { message: "tv.live.refused.unreachable.title", retry: "network", wait: error.retryAfterSeconds };
+    }
     if (error instanceof SessionError) return { message: "tv.live.ended.signedOut" };
     return { message: "tv.live.refused.error.body" };
 }
