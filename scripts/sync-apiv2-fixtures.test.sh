@@ -25,7 +25,9 @@ fi
 client="$tmp/client"
 dest="$client/src/contracts/v2/fixtures"
 mkdir -p "$client/scripts" "$dest"
-cp "$here/sync-apiv2-fixtures.sh" "$client/scripts/"
+# KEPT may be empty, so give the copy one retained fixture of its own.
+awk '{ print } /^KEPT=\($/ { print "  retained_example" }' "$here/sync-apiv2-fixtures.sh" > "$client/scripts/sync-apiv2-fixtures.sh"
+chmod +x "$client/scripts/sync-apiv2-fixtures.sh"
 sync="$client/scripts/sync-apiv2-fixtures.sh"
 
 server="$tmp/server"
@@ -81,7 +83,7 @@ env -u SILO_SERVER_REPO "$sync" "$base" >/dev/null 2>&1 || status=$?
 [ "$status" -eq 2 ] || fail "no SILO_SERVER_REPO: expected exit 2, got $status"
 ok "requires SILO_SERVER_REPO"
 
-printf '{"categories":[]}\n' > "$dest/get_avatar_catalog_ok.json"
+printf '{"retained":true}\n' > "$dest/retained_example.json"
 printf '{"stale":true}\n' > "$dest/dropped_from_selected.json"
 printf '{"remove_failed_supported":true}\n' > "$dest/request_status_ok.json"
 printf '%s\n' "0000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" > "$client/src/contracts/v2/SOURCE"
@@ -95,8 +97,8 @@ ok "vendors every SELECTED fixture despite a listing larger than a pipe buffer"
 [ ! -e "$dest/dropped_from_selected.json" ] || fail "stale fixture was kept"
 [ -f "$dest/request_status_ok.json" ] || fail "request_status_ok was deleted before SOURCE includes it"
 [ ! -e "$dest/zz_padding_fixture_with_a_long_enough_name_0.json" ] || fail "an unselected server fixture was vendored"
-[ "$(cat "$dest/get_avatar_catalog_ok.json")" = '{"categories":[]}' ] || fail "sync replaced the newer avatar catalog"
-ok "retains the avatar catalog until the snapshot catches up"
+[ "$(cat "$dest/retained_example.json")" = '{"retained":true}' ] || fail "sync changed a KEPT fixture"
+ok "retains KEPT fixtures until they are promoted"
 ok "deletes stale fixtures and vendors nothing outside SELECTED"
 settings="$dest/settings_contract_ok.json"
 [ "$(jq -r '[.definitions[].key] | join(" ")' "$settings")" = "$(printf '%s\n' "$manifest_order" | paste -sd' ' -)" ] \
