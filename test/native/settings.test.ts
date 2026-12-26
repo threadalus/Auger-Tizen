@@ -21,6 +21,72 @@ const SEEK_FORWARD = "player.video_skip_forward_seconds" as SettingsKey;
 const AUDIOBOOK_BACK = "player.audiobook_skip_back_seconds" as SettingsKey;
 const AUDIOBOOK_FORWARD = "player.audiobook_skip_forward_seconds" as SettingsKey;
 
+test("Show Next Up Off saves only this TV's enabled flag and leaves its time intact", async () => {
+    const { state, core, fakeSettings } = await setup(true);
+    fakeSettings.revision = 33;
+    fakeSettings.remainingRows = true;
+    const device = fakeSettings.device("p-owner", core.session.http.deviceId);
+    device.set("playback.next_up_prompt_seconds", 60);
+    await state.load();
+    assert.equal(state.effective.get("playback.next_up_enabled")?.value, true);
+    await state.save("playback.next_up_prompt_seconds", false);
+    assert.equal(state.error, undefined);
+    assert.equal(device.get("playback.next_up_enabled"), false);
+    assert.equal(device.get("playback.next_up_prompt_seconds"), 60);
+    assert.equal(fakeSettings.profile().has("playback.next_up_enabled"), false);
+    state.stop();
+});
+
+test("each Show Next Up time pins On even over inherited On, then reset restores both Profile values", async () => {
+    const { state, core, fakeSettings } = await setup(true);
+    fakeSettings.revision = 33;
+    fakeSettings.remainingRows = true;
+    const device = fakeSettings.device("p-owner", core.session.http.deviceId);
+    const profile = fakeSettings.profile();
+    const seconds = "playback.next_up_prompt_seconds";
+    const enabled = "playback.next_up_enabled";
+    profile.set(seconds, 30);
+    for (const time of [0, 10, 30, 60, 120]) {
+        profile.set(enabled, true);
+        await state.load();
+        await state.save(seconds, time);
+        assert.equal(state.error, undefined);
+        assert.equal(device.get(seconds), time);
+        assert.equal(device.get(enabled), true);
+        profile.set(enabled, false);
+        await state.load();
+        assert.equal(state.effective.get(enabled)?.value, true);
+        await state.reset(seconds);
+        assert.equal(state.error, undefined);
+        assert.equal(device.has(seconds), false);
+        assert.equal(device.has(enabled), false);
+        assert.equal(state.effective.get(enabled)?.value, false);
+        assert.equal(state.effective.get(seconds)?.value, 30);
+    }
+    state.stop();
+});
+
+test("retrying Show Next Up after a failed On write keeps the confirmed time and retries only On", async () => {
+    const { state, core, fakeSettings, fake } = await setup(true);
+    fakeSettings.revision = 33;
+    fakeSettings.remainingRows = true;
+    const device = fakeSettings.device("p-owner", core.session.http.deviceId);
+    const enabled = "playback.next_up_enabled";
+    const seconds = "playback.next_up_prompt_seconds";
+    device.set(enabled, false);
+    await state.load();
+    fake.script(`/settings/values/${enabled}?scope=profile_device`, problem(503, "unavailable", "Unavailable"));
+    await state.save(seconds, 10);
+    assert.equal(state.canRetry, true);
+    assert.equal(device.get(seconds), 10);
+    assert.equal(device.get(enabled), false);
+    await state.retry();
+    assert.equal(state.error, undefined);
+    assert.equal(device.get(enabled), true);
+    assert.deepEqual(fake.requests.filter(request => request.method === "PUT").map(request => request.body?.value), [10, true, true]);
+    state.stop();
+});
+
 test("device save leaves disagreeing profile intact and clear reveals profile", async () => {
     const { state, core, fakeSettings, fake } = await setup(true);
     const device = fakeSettings.device("p-owner", core.session.http.deviceId);

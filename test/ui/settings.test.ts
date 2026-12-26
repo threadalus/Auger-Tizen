@@ -588,6 +588,36 @@ test("Show Next Up follows Apple episode order, timing choices and profile inher
         assert.equal(settings.device("p-owner", deviceId).has("playback.next_up_prompt_seconds"), false);
         assert.match(await tv.page.locator('[data-focus="next-up"]').innerText(), /30 seconds before end/);
         assert.equal(await tv.focused(), "next-up");
+        assert.equal(tv.fake.requests.some(request => request.path.includes("playback.next_up_enabled")), false);
+    } finally { await tv.page.context().close(); }
+});
+
+test("Show Next Up offers Off first on revision 33 and distinguishes Off, At end and Use Profile Setting", async () => {
+    const { tv, settings } = await setup(true);
+    settings.revision = 33;
+    settings.remainingRows = true;
+    try {
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="playback"]').click();
+        const row = tv.page.locator('[data-focus="next-up"]');
+        const label = row.locator(".settings-row-value");
+        await row.click();
+        assert.deepEqual(await tv.page.locator(".settings-modal button").allTextContents(), ["Use Profile Setting", "Off", "At end", "10 seconds before end", "30 seconds before end", "1 minute before end", "2 minutes before end"]);
+        const off = tv.page.getByRole("radio", { name: "Off", exact: true });
+        await off.click();
+        assert.equal(await label.textContent(), "Off");
+        assert.equal(await tv.focused(), "next-up");
+        await row.click();
+        assert.equal(await off.getAttribute("aria-checked"), "true");
+        await tv.page.getByRole("radio", { name: "At end", exact: true }).click();
+        assert.equal(await label.textContent(), "At end");
+        settings.profile().set("playback.next_up_enabled", false);
+        await row.click();
+        await tv.page.getByRole("button", { name: "Use Profile Setting", exact: true }).click();
+        assert.equal(await label.textContent(), "Off");
+        await row.click();
+        assert.equal(await tv.page.locator('[data-focus="reset-row"]').getAttribute("aria-checked"), "true");
+        assert.equal(await off.getAttribute("aria-checked"), "false");
     } finally { await tv.page.context().close(); }
 });
 

@@ -52,7 +52,7 @@ export interface UpNextPlayer {
     /** The sleep timer ran out: the next attempt starts paused. */
     holdNext(): void;
     resume(): void;
-    back(): void;
+    close(reason: "back" | "completed"): void;
     seek(seconds: number): void;
     leave(attempt: Attempt): void;
     /** Ends the session. A failure that may clear does not reject; `refusedLate` hears of one the server refused after that. */
@@ -117,7 +117,15 @@ export class UpNext {
 
     // --- the video ends ---
 
-    finish(attempt: Attempt, shuffleAdvance?: { readonly unattended: boolean }): void {
+    finish(attempt: Attempt): void {
+        if (attempt.promptSeconds === undefined && attempt.stoppedEarlyAt === undefined) {
+            this.player.close("completed");
+            return;
+        }
+        this.beginCompletion(attempt);
+    }
+
+    private beginCompletion(attempt: Attempt, shuffleAdvance?: { readonly unattended: boolean }): void {
         attempt.endedDuringChange = false;
         this.player.leave(attempt);
         this.nextStart = undefined;
@@ -385,11 +393,11 @@ export class UpNext {
                 // PlayerViewModel.playNextShufflePick: cancelShuffleOperations drops a pending Pick Another.
                 attempt.offer.pickingAnother?.abort.abort();
                 attempt.offer.pickingAnother = undefined;
-                this.finish(attempt, { unattended });
+                this.beginCompletion(attempt, { unattended });
                 return;
             }
             if (unattended) this.stillWatching.recordAutoAdvance();
-            this.finish(attempt);
+            this.beginCompletion(attempt);
             this.nextStart = request;
             this.nextStartUnattended = unattended;
             return;
@@ -544,7 +552,7 @@ export class UpNext {
         const signal = this.session.authoritySignal;
         // PlayerViewModel.stopShuffling: do not await delete; a failed delete leaves a shuffle the server cleans up.
         void this.session.call({ ...operations.deleteShuffle(shuffleId), profileScoped: true, signal }).catch(() => undefined);
-        this.player.back();
+        this.player.close("back");
     }
 
     keepWatching(): void {
@@ -561,7 +569,7 @@ export class UpNext {
             this.player.play(request);
             const replay = this.player.attempt();
             if (replay !== undefined) replay.promptDismissed = true;
-        } else this.player.back();
+        } else this.player.close("back");
     }
 
     /** PlayerViewModel.setNextUpAutoPlayEnabled: Off cancels the finished card's countdown, On starts it again for a pick that counts down. */
@@ -602,7 +610,7 @@ export class UpNext {
                 next: this.shownNext(prompt.next), deck: prompt.deck.map(item => this.shownNext(item) ?? item),
                 countdown: this.promptCountdown(attempt, plan),
                 // Apple's nextUpCountdownTotalSeconds: fixed 10 s over credits, HUD threshold when opened by hand, else the prompt's length.
-                countdownTotal: attempt.offer.credits ? AUTOPLAY_COUNTDOWN_SECONDS : attempt.offer.manual ? MANUAL_COUNTDOWN_THRESHOLD_SECONDS : Math.max(1, attempt.promptSeconds),
+                countdownTotal: attempt.offer.credits ? AUTOPLAY_COUNTDOWN_SECONDS : attempt.offer.manual ? MANUAL_COUNTDOWN_THRESHOLD_SECONDS : Math.max(1, attempt.promptSeconds ?? 0),
                 status: translate(!nothingNext ? (shuffle ? "upNext.headingShuffle" : "upNext.heading") : finished === undefined ? "upNext.headingNothing" : "upNext.headingFinished"),
                 ...(finished === undefined ? {} : { finishedTitle: finished }),
                 ...(attempt.request.episode === true ? { episode: true as const } : {}),
@@ -654,7 +662,7 @@ export class UpNext {
 
     /** PlayerViewModel.presentNextUpOverCredits: returns true when Up Next takes over instead of seeking to EOF. */
     private presentNextUpOverCredits(attempt: Attempt): boolean {
-        if (attempt.request.watchParty === true || attempt.ended || this.completion !== undefined || attempt.hidden || attempt.busy || !attempt.started) return false;
+        if (attempt.promptSeconds === undefined || attempt.request.watchParty === true || attempt.ended || this.completion !== undefined || attempt.hidden || attempt.busy || !attempt.started) return false;
         if (!this.episodesVisible(attempt)) return false;
         attempt.offer.credits = true;
         attempt.promptDismissed = false;
@@ -773,7 +781,7 @@ export class UpNext {
 
     private inPromptWindow(attempt: Attempt): boolean {
         const duration = attempt.plan?.durationSeconds;
-        if (duration === undefined || duration <= 0 || attempt.promptSeconds === 0) return false;
+        if (duration === undefined || duration <= 0 || !attempt.promptSeconds) return false;
         // Past the plan's duration is still the end, not before the window: AVPlay can play a little longer than the plan says.
         return duration - attempt.sourceSeconds <= attempt.promptSeconds;
     }

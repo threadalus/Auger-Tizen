@@ -706,7 +706,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                 });
             });
             if (row.member === undefined && state.scope(row.key) === "profile_device") {
-                const inherited = unsettled === undefined && state.stored(row.key)?.isSet !== true;
+                const inherited = unsettled === undefined && !state.hasDeviceOverride(row.key);
                 reset.element.setAttribute("aria-checked", String(inherited));
                 if (inherited) for (const item of controls) item.element.setAttribute("aria-checked", "false");
             }

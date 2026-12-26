@@ -4,7 +4,7 @@ import type { RequestSpec } from "../api/http.ts";
 import { operations } from "../api/operations.ts";
 import type { UserLibrary } from "../contracts/v2/catalog.ts";
 import { translate, type MessageKey } from "../i18n/translate.ts";
-import { AUDIO_KEY, AUDIOBOOK_SEEK_BACK_KEY, AUDIOBOOK_SEEK_FORWARD_KEY, BITRATE_KEY, CARD_PRESENTATION_KEY, SEEK_BACK_KEY, SEEK_FORWARD_KEY, HDR_KEY, HIDDEN_KEY, QUALITY_KEY, TITLE_ART_KEY, isSkipKey, SETTINGS_KEYS, SHOW_FORCED_KEY, SUBTITLE_LANGUAGE_KEY, SUBTITLE_MODE_KEY, decodeSettingValue, numericLibraryId, profileSettings, type SettingsIdentity, type SettingsScope, type EffectiveSetting, type ExplicitSetting, type SettingDefinition, type SettingsKey, type SettingValue } from "../contracts/v2/settings.ts";
+import { AUDIO_KEY, AUDIOBOOK_SEEK_BACK_KEY, AUDIOBOOK_SEEK_FORWARD_KEY, BITRATE_KEY, CARD_PRESENTATION_KEY, SEEK_BACK_KEY, SEEK_FORWARD_KEY, HDR_KEY, HIDDEN_KEY, NEXT_UP_KEY, NEXT_UP_ENABLED_KEY, QUALITY_KEY, TITLE_ART_KEY, isSkipKey, SETTINGS_KEYS, SHOW_FORCED_KEY, SUBTITLE_LANGUAGE_KEY, SUBTITLE_MODE_KEY, decodeSettingValue, numericLibraryId, profileSettings, type SettingsIdentity, type SettingsScope, type EffectiveSetting, type ExplicitSetting, type SettingDefinition, type SettingsKey, type SettingValue } from "../contracts/v2/settings.ts";
 import { NativeSession, SessionError } from "../session/session.ts";
 import { APPEARANCE_KEY, BUFFERING_MODE_KEY, METADATA_KEY, INTRO_SKIP_KEY, CREDITS_SKIP_KEY } from "../contracts/v2/settingsRows.ts";
 import { descriptionTranslationOperations } from "../api/descriptionTranslationOperations.ts";
@@ -54,10 +54,16 @@ export class SettingsState {
         this.stopAuthority = session.onAuthorityChange(() => { this.stop(); this.changed(); });
     }
     get canRetry(): boolean { return this.retryEdit !== undefined; }
+    get offersNextUpOff(): boolean {
+        return this.scope(NEXT_UP_KEY) === "profile_device" && this.scope(NEXT_UP_ENABLED_KEY) === "profile_device";
+    }
+    hasDeviceOverride(key: SettingsKey): boolean {
+        return this.device.get(key)?.isSet === true || (key === NEXT_UP_KEY && this.device.get(NEXT_UP_ENABLED_KEY)?.isSet === true);
+    }
     scope(key: SettingsKey): SettingsScope {
         if (key === APPEARANCE_KEY && this.device.get(key)?.isSet) return "profile_device";
         if (key === CARD_PRESENTATION_KEY && this.definitions.some(def => def.key === key && def.client)) return "profile_client";
-        return [AUDIO_KEY, QUALITY_KEY, "playback.max_bitrate_kbps", "playback.auto_play_next", "playback.next_up_prompt_seconds", INTRO_SKIP_KEY, CREDITS_SKIP_KEY, BUFFERING_MODE_KEY, HDR_KEY].includes(key) && this.definitions.some(def => def.key === key && def.device) ? "profile_device" : "profile";
+        return [AUDIO_KEY, QUALITY_KEY, "playback.max_bitrate_kbps", "playback.auto_play_next", NEXT_UP_KEY, NEXT_UP_ENABLED_KEY, INTRO_SKIP_KEY, CREDITS_SKIP_KEY, BUFFERING_MODE_KEY, HDR_KEY].includes(key) && this.definitions.some(def => def.key === key && def.device) ? "profile_device" : "profile";
     }
     stored(key: SettingsKey): ExplicitSetting | undefined { return (this.scope(key) === "profile_device" ? this.device : this.scope(key) === "profile_client" ? this.client : this.explicit).get(key); }
     subtitleProfileValue(key: typeof SUBTITLE_LANGUAGE_KEY | typeof SUBTITLE_MODE_KEY | typeof SHOW_FORCED_KEY): SettingValue {
@@ -149,6 +155,7 @@ export class SettingsState {
     }
 
     save(key: SettingsKey, value: SettingValue): Promise<void> {
+        if (key === NEXT_UP_KEY && value === false && this.offersNextUpOff) return this.edit({ key: NEXT_UP_ENABLED_KEY, kind: "value", value });
         // Legacy stored null stays selected; new device no-preference choices clear the row.
         if (key === AUDIO_KEY && value === null && this.scope(key) === "profile_device") {
             const stored = this.stored(key);
@@ -198,43 +205,14 @@ export class SettingsState {
         this.retryEdit = undefined;
         this.changed();
         try {
-            const originalScope = this.scope(edit.key);
-            if (edit.kind === "title") { await this.applyTitleEdit(edit); return; }
-            if (edit.kind === "value") {
-                decodeSettingValue(edit.key, edit.value);
-                if (edit.key === QUALITY_KEY && !this.qualityOptions.some(option => option.value === edit.value)) throw new Error("Choose a supported quality.");
-                if (isSkipKey(edit.key) && !this.definitions.find(def => def.key === edit.key)?.options.some(option => option.value === edit.value)) throw new Error("Choose a supported seek interval.");
+            if (edit.kind === "title") return await this.applyTitleEdit(edit);
+            await this.applyEdit(edit);
+            // A time pins both settings to this TV. Retry rechecks each override before writing it again.
+            if (this.active && edit.key === NEXT_UP_KEY && this.offersNextUpOff) {
+                await this.applyEdit(edit.kind === "reset"
+                    ? { key: NEXT_UP_ENABLED_KEY, kind: "reset" }
+                    : { key: NEXT_UP_ENABLED_KEY, kind: "value", value: true });
             }
-            await this.readValues([edit.key]);
-            if ((edit.kind === "value" || edit.kind === "reset") && originalScope !== this.scope(edit.key)) throw new SettingsConflict("The setting scope changed. Reload settings before editing it.");
-            if (!this.active || this.achieved(edit)) {
-                if (edit.key === HIDDEN_KEY || edit.key === METADATA_KEY) this.hiddenChanged = true;
-                return;
-            }
-            if (edit.snapshot !== undefined && JSON.stringify(edit.snapshot) !== JSON.stringify(this.stored(edit.key))) throw new SettingsConflict("The setting changed on another device. Reload settings before editing it.");
-            let value: SettingValue = null;
-            if (edit.kind === "appearance-device") value = this.effective.get(APPEARANCE_KEY)?.value ?? { ...DEFAULT_APPEARANCE };
-            if (edit.kind === "value") value = decodeSettingValue(edit.key, edit.value);
-            if (edit.kind === "hidden") {
-                const stored = this.explicit.get(HIDDEN_KEY);
-                const ids = stored?.isSet && Array.isArray(stored.value) ? stored.value : [];
-                value = decodeSettingValue(HIDDEN_KEY, edit.hidden ? [...ids.filter(id => id !== edit.id), edit.id] : ids.filter(id => id !== edit.id));
-            }
-            if (edit.key === HIDDEN_KEY || edit.key === METADATA_KEY) this.hiddenChanged = true;
-            let refused: unknown;
-            try {
-                const scope = edit.kind === "device-reset" || edit.kind === "appearance-device" || edit.kind === "appearance-profile" ? "profile_device" : edit.scope ?? this.scope(edit.key);
-                await this.call(edit.kind === "reset" || edit.kind === "device-reset" || edit.kind === "appearance-profile" ? operations.deleteSetting(edit.key, scope) : operations.putSetting(edit.key, value, scope, this.identity));
-            } catch (error) {
-                if (error instanceof ApiError && (error.status === 403 || error.status === 422 || error.status === 429)) throw error;
-                refused = error;
-            }
-            if (!this.active) return;
-            // A failed answer can still have committed. Read this exact scope before offering retry.
-            await this.readValues([edit.key]);
-            if (!this.active || this.achieved(edit)) return;
-            if (refused !== undefined) throw refused;
-            throw new Error("The server did not confirm the change. Check again before retrying.");
         } catch (error) {
             if (!this.active) return;
             this.fail(error, edit.key);
@@ -243,6 +221,45 @@ export class SettingsState {
             this.busy = false;
             if (this.active) this.changed();
         }
+    }
+
+    private async applyEdit(edit: Exclude<Edit, TitleEdit>): Promise<void> {
+        const originalScope = this.scope(edit.key);
+        if (edit.kind === "value") {
+            decodeSettingValue(edit.key, edit.value);
+            if (edit.key === QUALITY_KEY && !this.qualityOptions.some(option => option.value === edit.value)) throw new Error("Choose a supported quality.");
+            if (isSkipKey(edit.key) && !this.definitions.find(def => def.key === edit.key)?.options.some(option => option.value === edit.value)) throw new Error("Choose a supported seek interval.");
+        }
+        await this.readValues([edit.key]);
+        if ((edit.kind === "value" || edit.kind === "reset") && originalScope !== this.scope(edit.key)) throw new SettingsConflict("The setting scope changed. Reload settings before editing it.");
+        if (!this.active || this.achieved(edit)) {
+            if (edit.key === HIDDEN_KEY || edit.key === METADATA_KEY) this.hiddenChanged = true;
+            return;
+        }
+        if (edit.snapshot !== undefined && JSON.stringify(edit.snapshot) !== JSON.stringify(this.stored(edit.key))) throw new SettingsConflict("The setting changed on another device. Reload settings before editing it.");
+        let value: SettingValue = null;
+        if (edit.kind === "appearance-device") value = this.effective.get(APPEARANCE_KEY)?.value ?? { ...DEFAULT_APPEARANCE };
+        if (edit.kind === "value") value = decodeSettingValue(edit.key, edit.value);
+        if (edit.kind === "hidden") {
+            const stored = this.explicit.get(HIDDEN_KEY);
+            const ids = stored?.isSet && Array.isArray(stored.value) ? stored.value : [];
+            value = decodeSettingValue(HIDDEN_KEY, edit.hidden ? [...ids.filter(id => id !== edit.id), edit.id] : ids.filter(id => id !== edit.id));
+        }
+        if (edit.key === HIDDEN_KEY || edit.key === METADATA_KEY) this.hiddenChanged = true;
+        let refused: unknown;
+        try {
+            const scope = edit.kind === "device-reset" || edit.kind === "appearance-device" || edit.kind === "appearance-profile" ? "profile_device" : edit.scope ?? this.scope(edit.key);
+            await this.call(edit.kind === "reset" || edit.kind === "device-reset" || edit.kind === "appearance-profile" ? operations.deleteSetting(edit.key, scope) : operations.putSetting(edit.key, value, scope, this.identity));
+        } catch (error) {
+            if (error instanceof ApiError && (error.status === 403 || error.status === 422 || error.status === 429)) throw error;
+            refused = error;
+        }
+        if (!this.active) return;
+        // A failed answer can still have committed. Read this exact scope before offering retry.
+        await this.readValues([edit.key]);
+        if (!this.active || this.achieved(edit)) return;
+        if (refused !== undefined) throw refused;
+        throw new Error("The server did not confirm the change. Check again before retrying.");
     }
 
     private async applyTitleEdit(edit: TitleEdit): Promise<void> {

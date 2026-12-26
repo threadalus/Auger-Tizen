@@ -3,6 +3,7 @@ import { after, before, test } from "node:test";
 import type { Browser } from "playwright";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
+import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { afterPaint, launchBrowser, openTv, pauseTvClock, readLive, type Tv } from "./support/tv.ts";
 import { leavePlayer } from "./support/leavePlayer.ts";
 import { object } from "../../src/contracts/v2/wire.ts";
@@ -305,6 +306,29 @@ async function series(tv: Tv): Promise<void> {
     await tv.page.locator('.details-episodes [data-focus="episode:s1e12"]').waitFor();
     await tv.eventually(async () => await tv.page.locator('[data-focus="next-episode"]').getAttribute("aria-disabled") !== "true" && tv.pendingReplies === 0, "primary episode metadata");
 }
+
+preplay("Show Next Up Off returns to the series and restores the episode's focus at natural EOF", async (tv, catalog, playback) => {
+    const settings = new FakeSettings(tv.fake);
+    settings.revision = 33;
+    settings.remainingRows = true;
+    settings.profile().set("playback.next_up_enabled", false);
+    const id = "episode:s1e12";
+    catalog.fileIds.set(id, "42");
+    playback.items.set(id, ["42"]);
+    await series(tv);
+    await tv.page.locator(`.details-episodes [data-focus="${id}"]`).click();
+    await prepare(tv);
+    await tv.page.evaluate(() => {
+        const avplay = window.appHarness.avplay;
+        avplay.tick(7199_000);
+        avplay.listener?.onstreamcompleted();
+    });
+    await tv.page.locator('[data-view="item:series:s1"]').waitFor();
+    await tv.eventually(async () => await tv.focused() === id, "focus returned to the episode");
+    assert.equal(await tv.page.locator('[data-screen="player"]').count(), 0);
+    assert.equal(starts(tv).length, 1);
+    assert.equal(tv.fake.requests.filter(r => r.method === "DELETE" && r.path.startsWith("/playback/")).length, 1);
+});
 
 preplay("direct episode activation refreshes cached-zero progress and returns to its rail", async (tv, catalog, playback) => {
     const id = "episode:s1e12", watch = "/watch/episode%3As1e12?file_id=42";
