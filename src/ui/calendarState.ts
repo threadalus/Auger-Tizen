@@ -1,7 +1,7 @@
 import type { CalendarDay, CalendarEvent, CalendarFilter } from "../contracts/v2/calendar.ts";
 import type { CalendarQuery } from "../api/calendarOperations.ts";
 import type { Destination } from "./browseModel.ts";
-import type { ErrorState } from "./browseRoutes.ts";
+import type { ErrorState } from "./errorState.ts";
 import { shortTime, shownLocale } from "../i18n/format.ts";
 
 export interface CalendarState {

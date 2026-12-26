@@ -4,13 +4,6 @@
 
 import type { Room, RoomPlaybackState, TransportCommand } from "../contracts/v2/watchTogether.ts";
 
-export {
-    WatchPartyHeldSeek,
-    WatchPartyInPlaceCatchup,
-    WatchPartyReloadBudget,
-    WatchPartyStallTimer,
-} from "./watchPartyCatchup.ts";
-
 export const CORRECTS_BY_RATE = false;
 export const IN_PLACE_SEEK_SECONDS = 1;
 export const DEADBAND_SECONDS = 0.4;

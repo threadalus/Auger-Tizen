@@ -54,7 +54,7 @@ export async function openChangeAccount(tv: Tv): Promise<void> {
 export async function openSettingsAccounts(tv: Tv): Promise<void> {
     await tv.page.locator('[data-focus="profiles"]').click();
     await tv.page.locator('.skyline-selector [data-focus="settings"]').click();
-    await tv.page.locator('[data-focus="server"]').click();
+    await tv.page.locator('[data-focus="accountServer"]').click();
     await tv.page.locator('[data-focus="accounts"]').click();
     await tv.page.locator('[data-view="accounts-settings"]').waitFor();
 }

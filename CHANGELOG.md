@@ -6,6 +6,16 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.9.0] - 2026-12-26
+
+### Features
+
+- **Settings**: Group settings into six clearer categories ([#1247](https://github.com/threadalus/Auger-Tizen/pull/1247), [`0629e723`](https://github.com/threadalus/Auger-Tizen/commit/0629e723))
+
+### CI
+
+- **Tizen**: Balance browser tests across 16 parallel groups ([#1242](https://github.com/threadalus/Auger-Tizen/pull/1242), [`4f264d4d`](https://github.com/threadalus/Auger-Tizen/commit/4f264d4d))
+
 ## [1.8.0] - 2026-12-26
 
 ### Features

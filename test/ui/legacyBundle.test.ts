@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright";
 import { lowerCssSource } from "../../scripts/lower-css.ts";
-import { APP_LANGUAGE_KEY, CARD_PRESENTATION_KEY, SPOILER_IMAGE_KEY, SPOILER_OVERVIEW_KEY } from "../../src/contracts/v2/settings.ts";
+import { APP_LANGUAGE_KEY, CARD_PRESENTATION_KEY, QUALITY_KEY, SPOILER_IMAGE_KEY, SPOILER_OVERVIEW_KEY } from "../../src/contracts/v2/settings.ts";
 import { translate } from "../../src/i18n/translate.ts";
 import { registerSourceCatalogs } from "../native/support/catalogs.ts";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
@@ -119,6 +119,61 @@ async function openSettings(tv: Tv): Promise<void> {
     await tv.page.locator('[data-focus="settings"]').click();
     await tv.page.locator(".settings-controls .browse-button").first().waitFor();
 }
+
+test("the lowered Arabic Settings rail reaches every enabled row and restores focus after dialogs", async () => {
+    const { tv, violations } = await openPackage(ageEngine);
+    try {
+        const settings = new FakeSettings(tv.fake);
+        settings.revision = 33;
+        settings.remainingRows = settings.profileSubtitles = settings.devicePlayback = settings.hdrRows = true;
+        settings.profile().set(APP_LANGUAGE_KEY, "ar");
+        await signIn(tv);
+        const id = tv.fake.requests.find(request => request.headers["x-silo-device-id"])?.headers["x-silo-device-id"];
+        assert.ok(id);
+        settings.device("p-owner", id).set(QUALITY_KEY, "720p");
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="performance-mode"]:not([aria-disabled])').waitFor();
+        assert.deepEqual(bundleReads(tv), LEGACY);
+        assert.equal(await tv.page.locator(".settings").evaluate(node => getComputedStyle(node).direction), "rtl");
+        for (const [category, first] of [
+            ["general", "remember-profile"], ["appearance", "customize-rows:home"], ["playback", "quality"],
+            ["subtitles", "subtitle-language"], ["accountServer", "accounts"], ["supportAbout", "send-diagnostics"],
+        ]) {
+            if (category !== "general") await tv.remote(40);
+            assert.equal(await tv.focused(), category);
+            await tv.remote(LEFT);
+            assert.equal(await tv.focused(), first);
+            const enabled = await tv.page.locator('.settings-pane [data-focus]:not([aria-disabled="true"])').evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus")));
+            for (const row of enabled.slice(1)) {
+                await tv.remote(40);
+                assert.equal(await tv.focused(), row);
+            }
+            if (category === "playback") {
+                assert.equal(await tv.focused(), "reset-playback");
+                await tv.page.keyboard.press("Enter");
+                assert.equal(await tv.focused(), "cancel-playback-reset");
+                await tv.remote(LEFT);
+                assert.equal(await tv.focused(), "confirm-playback-reset");
+                await tv.remote(BACK);
+                assert.equal(await tv.focused(), "reset-playback");
+                assert.equal(settings.device("p-owner", id).get(QUALITY_KEY), "720p");
+            }
+            await tv.remote(RIGHT);
+            assert.equal(await tv.focused(), category);
+            await tv.page.keyboard.press("Enter");
+            assert.equal(await tv.focused(), first);
+            await tv.remote(BACK);
+            assert.equal(await tv.focused(), category);
+        }
+        await tv.remote(LEFT);
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.focused(), "send-diagnostics-playback");
+        await tv.remote(BACK);
+        assert.equal(await tv.focused(), "send-diagnostics");
+        assert.deepEqual(violations, []);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
 
 test("a Tizen 8.0 TV loads only the bundle made for it", async () => {
     const { tv, violations } = await openPackage();
@@ -693,12 +748,12 @@ test("the lowered stylesheet puts everything where Tizen 8.0's does", async () =
     } finally { await tv.page.context().close(); }
 });
 
-for (const legacy of [false, true]) test(`Live TV is private to Diagnostics and releases on ${legacy ? "suspension in the lowered bundle" : "Back in the modern bundle"}`, async () => {
+for (const legacy of [false, true]) test(`Live TV is private to Support & About and releases on ${legacy ? "suspension in the lowered bundle" : "Back in the modern bundle"}`, async () => {
     const { tv, violations } = await openPackage(legacy ? ageEngine : undefined);
     try {
         await signIn(tv);
         await openSettings(tv);
-        for (const key of [40, 40, 40, RIGHT]) await tv.remote(key);
+        for (const key of [40, 40, 40, 40, 40, RIGHT]) await tv.remote(key);
         assert.equal(await tv.focused(), "send-diagnostics");
         assert.equal(tv.fake.requests.some(r => r.path.startsWith("/tv/")), false);
         assert.equal(await tv.page.locator(".live-test").count(), 0);
