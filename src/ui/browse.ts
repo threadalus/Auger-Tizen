@@ -1,3 +1,4 @@
+import { LiveTVFeature } from "./liveTVFeature.ts";
 import type { PlayerPlatform } from "../player/startPlayback.ts";
 // Native Movies and Series browsing for the active profile: Home, libraries, search and item
 // pages, ending in a typed handoff to the player. Every read is profile-scoped through
@@ -211,6 +212,7 @@ const EPISODE_PROBE_WAIT_MILLISECONDS = 2000;
 /** The diagnostics screen a route belongs to: Details covers items, seasons and box sets. */
 function diagnosticsScreen(kind: Route["kind"] | undefined): DiagnosticsScreen | undefined {
     switch (kind) {
+        case "live": return undefined;
         case "notInterested": return "personal";
         case "item": case "season": case "boxSet": return "details";
         case "homeSection": case "resume": return "home";
@@ -504,7 +506,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         clock,
         adapter: {
             hasData,
-            admissible: route => route.kind === "requests" ? route.page.admissible() : route.kind !== "notifications" || notifications.enabled,
+            admissible: route => route.kind === "live" ? liveFeature.enabled : route.kind === "requests" ? route.page.admissible() : route.kind !== "notifications" || notifications.enabled,
             isRoot: route => isHubRoot(route),
             isPersonalRoot,
             isProfileMenu: route => isHubRoot(route) || route.kind === "personal" || route.kind === "watchParty",
@@ -822,6 +824,16 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     // A retained route can return after another view has owned the screen.
     let shuffleGeneration = 0;
     let shuffleFailure: { route: Route; text: string } | undefined;
+    const liveFeature = new LiveTVFeature(session, enabled => {
+        if (torn) return;
+        const focus = host.focused();
+        shell.setLiveEnabled(enabled);
+        if (!enabled) {
+            browseStack.deleteRoot("live");
+            if (browseStack.closeInadmissible()) return;
+        }
+        refreshChrome(!enabled && focus?.zone === "nav" && focus.key === "live" ? { zone: "nav", key: "home" } : focus);
+    });
     const requestsController = new AbortController();
     const notifications = new NotificationBadge(session, requestsController.signal, () => {
         if (torn) return;
@@ -1090,6 +1102,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             homeLibrariesNeedForeground = true;
             return;
         }
+        void liveFeature.refresh();
         void requests.probe();
         void notifications.probe();
         const current = top();
@@ -1129,6 +1142,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         if (activePersonal !== undefined) stopFeed(activePersonal);
         homeDetails.stop();
         homeRealtime?.stop();
+        liveFeature.destroy();
         navigation.destroy();
         requestsController.abort();
         requests.dispose();
@@ -2813,7 +2827,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 loadSection(current, true, true);
             }, options.onSignOut) : routeView(current, handlers);
         // Watch Party is a full-screen page, as on tvOS: Apple pushes it, and its shell draws the bar only while the stack is empty.
-        const rootRoute = current.kind === "home" || current.kind === "for_you" || current.kind === "library" || (current.kind === "personal" && current.source !== "history") || current.kind === "calendar" || isHubRoot(current);
+        const rootRoute = current.kind === "home" || current.kind === "for_you" || current.kind === "library" || (current.kind === "personal" && current.source !== "history") || current.kind === "calendar" || current.kind === "live" || isHubRoot(current);
         syncOfflineRefresh(current);
         if (rootRoute) {
             const selected = tabFocus(current).key;
@@ -3053,7 +3067,8 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         let route = browseStack.root(key);
         if (route === undefined) {
             route = typeof target === "string"
-                ? target === "for_you" ? newRoute({ kind: "for_you", data: undefined }) : newRoute({ kind: "calendar", calendar: calendarState(readCalendarFilter()) })
+                ? target === "live" ? newRoute({ kind: "live", data: undefined })
+                    : target === "for_you" ? newRoute({ kind: "for_you", data: undefined }) : newRoute({ kind: "calendar", calendar: calendarState(readCalendarFilter()) })
                 : newRoute({ kind: "library", library: target, pages: newPages() });
             browseStack.setRoot(key, route);
         }
@@ -3247,6 +3262,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     // update here would drop Movies and Series that a later failed read should keep.
     shell.setShowAudiobooks(showAudiobooks?.value === true);
     shell.update(pendingHomeLibraries ?? []);
+    void liveFeature.refresh();
     void navigation.reload();
     void notifications.probe();
     void requests.probe();

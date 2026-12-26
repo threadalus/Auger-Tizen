@@ -31,6 +31,7 @@ export function routeView(current: Route, handlers: RouteHandlers): View {
     if (current.kind === "for_you") return recommendationsView(current, handlers);
     if (current.kind === "watchParty") return watchPartyView(current.watchParty, handlers.pop, handlers.context.baseUrl, handlers.context.spoilers?.());
     const { context, pop } = handlers;
+    if (current.kind === "live") return pageLoadingView("live:loading", translate("tv.title"));
     if (current.kind === "calendar") return calendarView(current.calendar, handlers.calendar(current));
     const back = current.kind === "home" ? undefined : pop;
     const escape = back === undefined ? actionButton("profiles", translate("account.profiles"), handlers.chooseProfile) : actionButton("back", translate("common.back"), back);

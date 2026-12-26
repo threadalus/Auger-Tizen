@@ -748,14 +748,14 @@ test("the lowered stylesheet puts everything where Tizen 8.0's does", async () =
     } finally { await tv.page.context().close(); }
 });
 
-for (const legacy of [false, true]) test(`Live TV is private to Support & About and releases on ${legacy ? "suspension in the lowered bundle" : "Back in the modern bundle"}`, async () => {
+for (const legacy of [false, true]) test(`The Live TV diagnostic stays private to Support & About and releases on ${legacy ? "suspension in the lowered bundle" : "Back in the modern bundle"}`, async () => {
     const { tv, violations } = await openPackage(legacy ? ageEngine : undefined);
     try {
         await signIn(tv);
         await openSettings(tv);
         for (const key of [40, 40, 40, 40, 40, RIGHT]) await tv.remote(key);
         assert.equal(await tv.focused(), "send-diagnostics");
-        assert.equal(tv.fake.requests.some(r => r.path.startsWith("/tv/")), false);
+        assert.deepEqual(tv.fake.requests.filter(r => r.path.startsWith("/tv/")).map(r => r.path), ["/tv/capabilities"], "only the tab probe, no diagnostic reads");
         assert.equal(await tv.page.locator(".live-test").count(), 0);
         await pauseTvClock(tv);
         const session = { ...fixture("tv_live_session_ready"), channel_id: "ch-000" };

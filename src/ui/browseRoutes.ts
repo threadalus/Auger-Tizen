@@ -39,6 +39,7 @@ export interface Pages {
     inexact?: boolean;
 }
 export type RouteData =
+    | { readonly kind: "live"; data: undefined }
     | { readonly kind: "for_you"; data: RecommendationRow[] | undefined }
     | { readonly kind: "notifications"; readonly inbox: NotificationsInbox }
     | { readonly kind: "notInterested"; readonly settings: SettingsScreen; data: SectionSnapshot | undefined; failedId?: string }

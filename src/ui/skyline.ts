@@ -70,7 +70,7 @@ interface ProfileMenu {
     readonly lastAccount?: boolean;
 }
 
-type RootTarget = "home" | "search" | "calendar" | "for_you" | UserLibrary;
+type RootTarget = "home" | "search" | "calendar" | "for_you" | "live" | UserLibrary;
 
 function replaceNodes(container: HTMLElement, nodes: readonly HTMLElement[]): void {
     while (container.firstChild !== null) container.removeChild(container.firstChild);
@@ -110,6 +110,7 @@ function renderMetaLine(card: Card, continuing: boolean): HTMLElement {
 export class Skyline {
     private requestsEnabled = false;
     private showAudiobooks = false;
+    private liveEnabled = false;
     setRequestsEnabled(enabled: boolean): void {
         if (this.requestsEnabled === enabled) return;
         this.requestsEnabled = enabled;
@@ -351,7 +352,7 @@ export class Skyline {
 
     update(libraries: readonly UserLibrary[]): void {
         this.libraries = libraries;
-        const roots = navigationRoots(this.menu, libraries, this.requestsEnabled, this.showAudiobooks);
+        const roots = navigationRoots(this.menu, libraries, this.requestsEnabled, this.showAudiobooks, this.liveEnabled);
         const identity = JSON.stringify(roots);
         if (identity === this.navigationIdentity || !this.selector.hidden) return;
         const focusedKey = this.items.find((item) => item.element === document.activeElement)?.key;
@@ -400,6 +401,13 @@ export class Skyline {
     setShowAudiobooks(show: boolean): void {
         if (this.showAudiobooks === show) return;
         this.showAudiobooks = show;
+        this.update(this.libraries);
+    }
+
+    /** Live TV is exposed only after the profile-scoped capability probe allows it. */
+    setLiveEnabled(enabled: boolean): void {
+        if (this.liveEnabled === enabled) return;
+        this.liveEnabled = enabled;
         this.update(this.libraries);
     }
 
