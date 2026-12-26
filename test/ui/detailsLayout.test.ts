@@ -466,7 +466,20 @@ detailTest("an unhydrated episode uses its summary for Resume and Start Over", a
     await tv.page.locator('[data-focus="episode:resume-summary"]').focus();
     assert.equal(await tv.page.getByRole('button', { name: 'Resume S1:E2', exact: true }).count(), 1, await tv.page.locator('[data-focus="next-episode"]').textContent() ?? 'missing Play');
     assert.equal(await tv.page.getByRole('button', { name: 'Start Over', exact: true }).count(), 1);
+    assert.equal(await tv.page.locator('[data-focus="next-episode"]').evaluate(node => (node as HTMLElement).style.getPropertyValue('--resume-progress')), '2%', 'one of 50 minutes');
     held.release();
+});
+
+detailTest("a series shades Resume with the target episode's own progress and follows a change of target", async tv => {
+    const catalog = tv.fake.catalog; assert.ok(catalog instanceof FakeDetails);
+    catalog.progress.set('episode:s1e12', 1080);
+    await tv.page.locator('[data-section="recently_added"] [data-focus="series:s1"]').first().click();
+    const progress = () => tv.page.locator('[data-focus="next-episode"]').evaluate(node => (node as HTMLElement).style.getPropertyValue('--resume-progress'));
+    await tv.page.locator('[data-focus="episode:s1e12"]').focus();
+    await tv.eventually(async () => await progress() === '20%', 'episode 2 at 18 of 90 minutes');
+    await tv.page.locator('[data-focus="episode:s1e11"]').focus();
+    await tv.eventually(async () => await tv.page.getByRole('button', { name: 'Play S1:E1', exact: true }).count() === 1, 'episode 1 has no progress');
+    assert.equal(await progress(), '', "episode 2's progress does not stay on the button");
 });
 
 for (const media of ['movie:m0001', 'series:s1']) detailTest(`${media} reveals supporting headings in both directions`, async tv => {

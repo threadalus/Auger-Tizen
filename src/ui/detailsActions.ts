@@ -93,6 +93,12 @@ export function detailAction(item: FocusItem): FocusItem {
     return item;
 }
 
+/** Apple `PlaybackButtonBackground` (silo-apple e283572d): the watched share, drawn behind the label from the leading edge. */
+export function shadeResume(item: FocusItem, fraction: number | undefined): FocusItem {
+    if (fraction !== undefined) item.element.style.setProperty("--resume-progress", `${Math.min(1, fraction) * 100}%`);
+    return item;
+}
+
 export function detailPanel(view: View, state: DetailsState, title: string, items: FocusItem[], notes: HTMLElement[] = []): View {
     const underlying = view.content.filter(node => !notes.includes(node));
     const name = state.panel ?? "more";

@@ -82,6 +82,21 @@ test("explicit version selection preserves its file id and uses that file's end 
     assert.equal(playChoices(detail, "missing"), undefined, "a removed explicit selection cannot silently play another file");
 });
 
+// silo-apple e283572d DetailPlayLabelTests: 10 minutes into 50 shades 20%.
+test("Resume carries the watched share of the edition it plays, and nothing when that is unknown", () => {
+    const watched = (position: number, versions: object[], extra: object = {}) => decodeItemDetail({ ...fixture("get_catalog_item_ok"), duration_seconds: 0, versions,
+        user_data: { played: false, position_seconds: position, last_file_id: "a", ...extra } });
+    assert.equal(playChoices(watched(600, [{ file_id: "a", duration: 3000 }]))?.resumeFraction, 0.2);
+    assert.equal(playChoices(watched(30, [{ file_id: "a", duration: 3000 }]))?.resumeFraction, undefined, "too early to resume");
+    assert.equal(playChoices(watched(2995, [{ file_id: "a", duration: 3000 }]))?.resumeFraction, undefined, "at the end");
+    const unknown = playChoices(watched(600, [{ file_id: "a", duration: 0 }]));
+    assert.equal(unknown?.resume?.startSeconds, 600);
+    assert.equal(unknown?.resumeFraction, undefined, "Resume without a duration is not shaded");
+    const editions = watched(600, [{ file_id: "a", duration: 3000, edition_key: "theatrical" }, { file_id: "b", duration: 3000, edition_key: "extended" }], { last_edition_key: "theatrical" });
+    assert.equal(playChoices(editions, "a")?.resumeFraction, 0.2);
+    assert.equal(playChoices(editions, "b")?.resumeFraction, undefined, "a position from another edition");
+});
+
 test("S-D3 watched flags are independent of optional progress and unknown stays unknown", () => {
     for (const type of ["movie", "episode"]) {
         const detail = decodeItemDetail({ ...fixture("get_catalog_item_ok"), type, user_data: undefined, user_state: { played: false } });

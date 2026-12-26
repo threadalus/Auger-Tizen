@@ -209,6 +209,8 @@ export function resumeSeconds(positionSeconds: number | undefined, durationSecon
 export interface PlayChoices {
     /** Present when there is a position worth resuming. */
     readonly resume: PlayRequest | undefined;
+    /** How much of the chosen file Resume has behind it, 0 to 1 (Apple `DetailPlayLabel.resumeFraction`). Absent with no resume point or no known duration. */
+    readonly resumeFraction?: number;
     readonly fromStart: PlayRequest;
 }
 
@@ -244,6 +246,7 @@ export function playChoices(detail: ItemDetail, selectedFileId?: string, preferr
     const start = savedPositionIsInEdition(file, detail.versions, lastFileId, detail.watch?.lastEditionKey, detail.playbackVariants) ? resumeSeconds(detail.watch?.positionSeconds, duration) : undefined;
     return {
         resume: start === undefined ? undefined : { ...base, startSeconds: start },
+        ...(start !== undefined && duration !== undefined && duration > 0 ? { resumeFraction: start / duration } : {}),
         fromStart: { ...base, startSeconds: 0 },
     };
 }
