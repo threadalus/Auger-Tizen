@@ -2,6 +2,8 @@
 // failed, or its data (with a note when a refresh or page turn failed). Loading lives in browse.ts.
 
 import type { NotificationsInbox } from "./notifications.ts";
+import type { SettingsScreen } from "./settings.ts";
+import type { SectionSnapshot } from "./sectionCatalogState.ts";
 import type { RequestPage } from "./requestsModule.ts";
 import type { Audiobook } from "../contracts/v2/audiobooks.ts";
 import type { AudiobookPlayRequest } from "../player/audiobookController.ts";
@@ -52,6 +54,7 @@ export interface Pages {
 export type RouteData =
     | { readonly kind: "for_you"; data: RecommendationRow[] | undefined }
     | { readonly kind: "notifications"; readonly inbox: NotificationsInbox }
+    | { readonly kind: "notInterested"; readonly settings: SettingsScreen; data: SectionSnapshot | undefined; failedId?: string }
     | { readonly kind: "requests"; readonly page: RequestPage; readonly anchor?: string }
     | { readonly kind: "watchParty"; readonly watchParty: WatchPartyScreen; readonly anchor?: string }
     | { readonly kind: "calendar"; readonly calendar: CalendarState }

@@ -7,7 +7,7 @@
 .details-description-title, .description-episode, .description-value, .description-heading, .description-tagline, .description-text,
 .requests-title-primary, .requests-title-secondary, .requests-synopsis, .watch-party-overview, .watch-party-choice-overview, .watch-party-hero-title,
 .watch-party-seat-name, .watch-party-candidate-title, .watch-party-candidate-line, .watch-party-choice-title, .watch-party-episodes-title, .watch-party-episode-title,
-.skyline-menu-label, .skyline-profile-title, .settings-profile-name, .collection-group-title, .collection-detail-title,
+.skyline-menu-label, .skyline-profile-title, .settings-profile-name, .not-interested-title, .collection-group-title, .collection-detail-title,
 .audiobook-title, .audiobook-series, .audiobook-credits, .audiobook-state-line, .audiobook-about, .audiobook-passage, .audiobook-fact-value, .audiobook-row-title, .audiobook-section-title, .audiobook-description-title, .audiobook-description-series, .skyline-now-playing-label):where(:not([dir="ltr"] *)),
 :where(:root[dir="rtl"] .details-person-hero) .browse-title:where(:not([dir="ltr"] *)) { unicode-bidi: plaintext; text-align: right; }
 /* Native browse screens, 1920x1080, targeting Tizen 8.0's Chromium 108 engine. */
@@ -150,6 +150,18 @@
 .settings-pane > .settings-info-row { margin-bottom: 0; }
 .settings-pane > .settings-subtitle-preview { margin-bottom: 8px; padding-bottom: 0; }
 .settings-pane > .settings-controls:empty { display: none; }
+.browse[data-view="settings:not-interested"] { display: flex; flex-direction: column; padding: 124px 168px 0; overflow: hidden; }
+[data-view="settings:not-interested"] > .settings-pane-header { padding: 0 42px; margin-bottom: 18px; }
+[data-view="settings:not-interested"] > .browse-text { margin: 0 42px; font-size: 26px; color: var(--silo-secondary); outline: none; }
+[data-view="settings:not-interested"] > .settings-pane { width: 1240px; padding: 0 18px 64px; }
+.not-interested-row { display: flex; gap: 14px; flex-shrink: 0; }
+.settings-pane .not-interested-row .browse-button { display: flex; align-items: center; justify-content: center; height: 140px; margin: 0; padding: 0 24px; border-radius: 14px; }
+.not-interested-row .card-menu-icon path { fill: currentColor; }
+.not-interested-row .browse-button:first-child { flex: 1; min-width: 0; gap: 20px; text-align: start; }
+.not-interested-row .browse-button:last-child { width: 104px; }
+.not-interested-row .browse-art { width: 72px; height: 108px; flex-shrink: 0; }
+.not-interested-title, .not-interested-subtitle { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: calc(26px * var(--silo-sf-cap-scale)); font-weight: 500; }
+.not-interested-subtitle { font-size: calc(19px * var(--silo-sf-cap-scale)); font-weight: 400; line-height: 23px; opacity: .62; }
 /* Apple TVOpenSourceAcknowledgementsOverlay: a 1500 x 900 elevated panel over a dimmed screen, the document as one focus stop. */
 .acknowledgements-panel { position: fixed; z-index: 20; top: 90px; left: 210px; box-sizing: border-box; display: flex; flex-direction: column; width: 1500px; height: 900px; padding: 40px; background: #15171c; border: 1px solid rgba(255,255,255,.09); border-radius: 32px; box-shadow: 0 0 0 100vmax rgba(0,0,0,.82); }
 .acknowledgements-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; }
