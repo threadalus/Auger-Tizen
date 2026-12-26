@@ -320,7 +320,7 @@ export function mountProfiles(root: HTMLElement, options: ProfileOptions): Profi
         if (shownList === undefined) return [];
         const inert = (): void => undefined;
         return profilePickerScreen({ profiles: shownList, baseUrl: server.server.http.base.baseUrl, accountName: session.account?.username,
-            rememberedId: options.launch?.rememberedProfileId, focus: "", choose: inert, add: inert, changeServer: inert, signOut: inert, back: undefined }).content;
+            rememberedId: options.launch?.rememberedProfileId, focus: "", choose: inert, add: inert, manage: inert, changeServer: inert, signOut: inert, back: undefined }).content;
     };
     /** A copy of the screen on display, for a dialog to cover. */
     const screenBehind = (): HTMLElement[] => {
@@ -328,27 +328,35 @@ export function mountProfiles(root: HTMLElement, options: ProfileOptions): Profi
         return screen === undefined ? [] : Array.from(screen.children).filter((node): node is HTMLElement => node instanceof HTMLElement && !node.classList.contains("signin-wordmark")).map(node => node.cloneNode(true) as HTMLElement);
     };
 
-    const showList = (focus?: string): void => load((list) => picker(list, focus), () => showList(focus));
+    const showList = (focus?: string, managing = false): void => load(list => picker(list, focus, managing), () => showList(focus, managing));
 
-    const showPicker = (list: readonly ProfileSummary[], focus?: string): void => {
+    const showPicker = (list: readonly ProfileSummary[], focus?: string, managing = false): void => {
         shownList = list;
-        redrawer = () => showPicker(list, focus);
+        redrawer = () => showPicker(list, focus, managing);
         const preferred = focus ?? current?.id ?? options.launch?.rememberedProfileId ?? list[0]?.id;
-        const focusKey = preferred === "signout" || preferred === "add-profile" || preferred === undefined ? (preferred ?? "add-profile") : `profile:${preferred}`;
+        const focusKey = preferred === "signout" || preferred === "manage-profiles" || preferred === "add-profile" || preferred === undefined ? (preferred ?? "add-profile") : `profile:${preferred}`;
+        const toggle = (): void => showPicker(list, "manage-profiles", !managing);
         show(profilePickerScreen({ profiles: list, baseUrl: server.server.http.base.baseUrl,
             accountName: session.account?.username, rememberedId: options.launch?.rememberedProfileId,
-            focus: focusKey,
-            choose, changeServer: options.onChangeServer, signOut: () => askSignOut(() => showPicker(list, "signout")), back: resume(), add: () => createProfile(list),
+            focus: focusKey, managing, manage: toggle,
+            choose: managing ? profile => openForm(list, profile.id) : choose,
+            changeServer: options.onChangeServer, signOut: () => askSignOut(() => showPicker(list, "signout", managing)),
+            back: managing ? toggle : resume(), add: () => openForm(list),
         }));
     };
 
-    /** `cancelled` runs when the flow ends with nothing sent; the picker's Add returns to the picker. */
-    const createProfile = (list: readonly ProfileSummary[], cancelled = (): void => showList("add-profile")): void => {
+    const openForm = (list: readonly ProfileSummary[], editId?: string, cancelled = (): void => showList("add-profile")): void => {
         const token = begin();
-        const flow = createProfileFlow({ server, profiles: list,
+        if (editId !== undefined) {
+            pickerIsRoot = true;
+            returnToBrowse = undefined;
+            current = undefined;
+        }
+        const flow = createProfileFlow({ server, profiles: list, editId,
             show: (screen, focus) => { if (!destroyed && token === view) show(screen, focus); }, finished: (id, uncertain) => {
             if (destroyed || token !== view) return;
             creation = undefined;
+            if (editId !== undefined) { showList(editId, true); return; }
             if (uncertain || id !== undefined) returnToBrowse = undefined;
             if (uncertain) {
                 const check = button("retry", "Check profiles", () => showList("add-profile"));
@@ -382,12 +390,12 @@ export function mountProfiles(root: HTMLElement, options: ProfileOptions): Profi
         shownList = list;
         // AddProfileFromMenuModifier (AddProfileFromMenu.swift:3-7): closing without creating returns to the open profile.
         const back = resume();
-        createProfile(list, back ?? (() => showList("add-profile")));
+        openForm(list, undefined, back ?? (() => showList("add-profile")));
     }, addProfile);
 
-    const picker = (list: readonly ProfileSummary[], focus?: string): void => {
+    const picker = (list: readonly ProfileSummary[], focus?: string, managing = false): void => {
         begin();
-        showPicker(list, focus);
+        showPicker(list, focus, managing);
     };
 
     const listFailed = (error: unknown, retryLoad: () => void): void => {

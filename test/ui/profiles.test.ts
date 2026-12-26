@@ -148,8 +148,8 @@ tvTest("the Change account footer button draws Apple's two-person person.2 glyph
         "M18.52 8.6V3.97A4.64 4.64 0 0 0 13.87 -.67H2.02A4.64 4.64 0 0 0 -2.63 3.97V20.03A4.64 4.64 0 0 0 2.02 24.67H13.87A4.64 4.64 0 0 0 18.52 20.03V15.37H15.79V20.09A2 2 0 0 1 13.79 22.09H2.08A2 2 0 0 1 .07 20.09V3.91A2 2 0 0 1 2.08 1.91H13.79A2 2 0 0 1 15.79 3.91V8.6Z",
     ];
     await picker(tv);
-    assert.deepEqual(await footerIcons(), expected, "Change account shows two people, not a server stack; Sign out shows Apple's box and arrow");
-    assert.deepEqual(await footerIconPaint(), [painted, painted], "both footer icons are drawn inside their buttons");
+    assert.deepEqual(await footerIcons(), ["M4 16 16 4 20 8 8 20 3 21ZM13 7 17 11", ...expected], "Manage shows a pencil; Change account shows two people, not a server stack; Sign out shows Apple's box and arrow");
+    assert.deepEqual(await footerIconPaint(), [painted, painted, painted], "all three footer icons are drawn inside their buttons");
     tv.fake.passwordChangeRequired = true;
     tv.fake.expireAccessTokens();
     await tv.page.evaluate(() => window.harness.mount());
@@ -1373,3 +1373,163 @@ tvTest("remembered-profile offline restore keeps the Auger startup splash mounte
     assert.equal(await splash.count(), 0);
     assert.equal(destroyedWhilePending, secondBaseline, "controller.destroy releases the launch splash catalog listener while restoreOffline is pending");
 });
+
+async function manageProfiles(tv: Tv): Promise<void> {
+    await picker(tv);
+    assert.equal(await tv.page.locator(".profile-picker-title").textContent(), "Who's watching?");
+    await tv.page.keyboard.press("ArrowDown");
+    await tv.page.keyboard.press("ArrowLeft");
+    assert.equal(await tv.focused(), "manage-profiles");
+    await tv.page.keyboard.press("Enter");
+    assert.equal(await tv.page.locator(".profile-picker-title").textContent(), "Manage Profiles");
+    assert.equal(await tv.page.locator('[data-focus="manage-profiles"]').innerText(), "Done");
+}
+
+function profileWrites(tv: Tv) {
+    return tv.fake.requests.filter(request => request.path.startsWith("/profiles/") && ["PATCH", "DELETE"].includes(request.method));
+}
+
+tvTest("Manage Profiles asks for the Primary PIN, reloads the target and only renames it", async tv => {
+    const owner = { ...profile("p-owner", "Laura"), is_primary: true, has_pin: true };
+    const kid = { ...profile("p-kid", "Kid"), has_pin: true, is_child: true, avatar: "upload:saved",
+        avatar_url: "/profile-avatars/saved.png", library_restrictions_enabled: true, allowed_library_ids: ["private"], max_content_rating: "12" };
+    tv.fake.profiles = { items: [owner, kid] };
+    tv.fake.changePin("p-owner", "1357");
+    await manageProfiles(tv);
+    await tv.page.keyboard.press("ArrowUp");
+    await tv.page.keyboard.press("ArrowRight");
+    await tv.page.keyboard.press("Enter");
+    await screenIs(tv, "pin");
+    assert.equal(await tv.page.locator(".pin-name").innerText(), "Laura");
+    await enterPin(tv, "0000");
+    await shows(tv, "Wrong PIN. Try again.");
+    assert.deepEqual(profileWrites(tv), []);
+    tv.fake.profiles = { items: [owner, { ...kid, name: "Fresh" }] };
+    await enterPin(tv, "1357");
+    await screenIs(tv, "profile-create");
+    assert.equal(await tv.page.locator(".profile-create-title").innerText(), "Edit Profile");
+    assert.equal(await tv.page.locator("#create-profile-name").inputValue(), "Fresh");
+    assert.equal(await tv.page.locator("#create-profile-pin").inputValue(), "");
+    assert.match(await tv.page.locator(".profile-create-preview img").getAttribute("src") ?? "", /saved.png/);
+    await tv.page.locator("#create-profile-name").fill("  Sam  ");
+    tv.fake.catalog = { route: (method, path) => {
+        if (method !== "PATCH" || path !== "/profiles/p-kid") return undefined;
+        const saved = { ...kid, name: "Sam" };
+        tv.fake.profiles = { items: [owner, saved] };
+        return { status: 200, body: saved };
+    } };
+    await tv.page.getByRole("button", { name: "Save", exact: true }).click();
+    await screenIs(tv, "profiles");
+    const writes = profileWrites(tv);
+    assert.equal(writes.length, 1);
+    assert.deepEqual(writes[0]?.body, { name: "Sam" });
+    assert.equal(writes[0]?.headers["x-profile-id"], "p-owner");
+    assert.match(writes[0]?.headers["x-profile-token"] ?? "", /^pvt-/);
+    assert.equal(await tv.focused(), "profile:p-kid");
+    assert.equal(await tv.page.locator('[data-focus="profile:p-kid"] .profile-name').innerText(), "Sam");
+    assert.equal(await tv.page.evaluate(() => window.harness.server?.session.activeProfile), undefined);
+    assert.deepEqual(await handed(tv), []);
+});
+
+tvTest("Manage Profiles keeps the primary, sends nothing on unchanged Save or Back, and resets on a new visit", async tv => {
+    await manageProfiles(tv);
+    await tv.page.locator('[data-focus="profile:p-owner"]').click();
+    await screenIs(tv, "profile-create");
+    assert.equal(await tv.page.locator('[data-focus="delete-profile"], [data-focus="create-libraries"]').count(), 0);
+    await tv.page.getByRole("button", { name: "Save", exact: true }).click();
+    await screenIs(tv, "profiles");
+    await tv.page.locator('[data-focus="profile:p-kid"]').click();
+    await screenIs(tv, "profile-create");
+    await tv.page.locator("#create-profile-name").fill("Cancelled");
+    await tv.remote(BACK);
+    await screenIs(tv, "profiles");
+    assert.equal(await tv.focused(), "profile:p-kid");
+    assert.deepEqual(profileWrites(tv), []);
+    await tv.remote(BACK);
+    assert.equal(await tv.page.locator(".profile-picker-title").innerText(), "Who's watching?");
+    await tv.page.locator('[data-focus="manage-profiles"]').click();
+    await tv.page.evaluate(() => window.harness.switchProfile());
+    await screenIs(tv, "profiles");
+    assert.equal(await tv.page.locator(".profile-picker-title").innerText(), "Who's watching?");
+    await tv.page.locator('[data-focus="profile:p-owner"]').click();
+    await handedCount(tv, 1);
+});
+
+tvTest("Manage Profiles saves a chosen picture, PIN and supported limits without resetting other access", async tv => {
+    await manageProfiles(tv);
+    await tv.page.locator('[data-focus="profile:p-kid"]').click();
+    await screenIs(tv, "profile-create");
+    await tv.page.locator('[data-focus="preset:1"]').click();
+    await tv.page.locator("#create-profile-pin").fill("1234");
+    await tv.page.locator('[data-focus="create-rating"]').click();
+    await tv.page.locator('[data-focus="edit-age"]').click();
+    await tv.page.locator('[data-focus="edit-require-age"]').click();
+    await tv.page.locator('[data-focus="edit-requests"]').click();
+    tv.fake.script("/profiles/p-kid", { status: 200, body: { ...profile("p-kid", "Kid"), has_pin: true, is_child: true } });
+    await tv.page.getByRole("button", { name: "Save", exact: true }).click();
+    await screenIs(tv, "profiles");
+    assert.deepEqual(profileWrites(tv).map(request => request.body), [{
+        avatar: "preset:dicebear:fun-emoji:pocket-panther", pin: "1234", max_content_rating: "G",
+        max_advisory_age: 1, require_advisory_age: true, requests_allowed: false,
+    }]);
+});
+
+tvTest("Manage Profiles cancels deletion without a write and confirms once before refreshing the picker", async tv => {
+    await manageProfiles(tv);
+    await tv.page.locator('[data-focus="profile:p-kid"]').click();
+    await screenIs(tv, "profile-create");
+    const remove = tv.page.locator('[data-focus="delete-profile"]');
+    await remove.click();
+    await tv.page.getByRole("alertdialog", { name: "Delete Kid?" }).waitFor();
+    assert.equal(await tv.focused(), "cancel-delete");
+    await tv.page.keyboard.press("Enter");
+    assert.equal(await tv.focused(), "delete-profile");
+    await tv.page.keyboard.press("Enter");
+    await tv.remote(BACK);
+    assert.equal(await tv.focused(), "delete-profile");
+    assert.deepEqual(profileWrites(tv), []);
+    tv.fake.catalog = { route: (method, path) => {
+        if (method !== "DELETE" || path !== "/profiles/p-kid") return undefined;
+        tv.fake.profiles = fixture("list_profiles_ok");
+        return { status: 204 };
+    } };
+    await tv.page.keyboard.press("Enter");
+    await tv.page.keyboard.press("ArrowRight");
+    assert.equal(await tv.focused(), "confirm-delete");
+    await tv.page.keyboard.press("Enter");
+    await screenIs(tv, "profiles");
+    assert.deepEqual(profileWrites(tv).map(request => [request.method, request.path, request.headers["x-profile-id"]]), [["DELETE", "/profiles/p-kid", "p-owner"]]);
+    assert.deepEqual(tv.fake.paths().slice(-2), ["DELETE /profiles/p-kid", "GET /profiles"]);
+    assert.equal(await tv.page.locator('[data-focus="profile:p-kid"]').count(), 0);
+    assert.equal(await tv.focused(), "profile:p-owner");
+    assert.deepEqual(await handed(tv), []);
+});
+
+for (const method of ["PATCH", "DELETE"]) {
+    tvTest(`Manage Profiles blocks selection after a lost ${method} until the household reloads`, async tv => {
+        await manageProfiles(tv);
+        await tv.page.locator('[data-focus="profile:p-kid"]').click();
+        await screenIs(tv, "profile-create");
+        tv.fake.dropNextAnswer("/profiles/p-kid");
+        const held = tv.fake.hold("/profiles");
+        if (method === "PATCH") {
+            await tv.page.locator('[data-focus="edit-remove-pin"]').click();
+            await tv.page.getByRole("button", { name: "Save", exact: true }).click();
+        } else {
+            await tv.page.locator('[data-focus="delete-profile"]').click();
+            await tv.page.locator('[data-focus="confirm-delete"]').click();
+        }
+        await tv.page.getByRole("alertdialog").getByText(/couldn.t confirm/i).waitFor();
+        await tv.page.keyboard.press("Enter");
+        await screenIs(tv, "profiles-loading");
+        await tv.remote(BACK);
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.page.locator(".profile-tile").count(), 0);
+        assert.deepEqual(await handed(tv), []);
+        held.release();
+        await screenIs(tv, "profiles");
+        assert.deepEqual(profileWrites(tv).map(request => request.method), [method]);
+        if (method === "PATCH") assert.deepEqual(profileWrites(tv)[0]?.body, { pin: null });
+        assert.deepEqual(tv.fake.paths().slice(-2), [`${method} /profiles/p-kid`, "GET /profiles"]);
+    });
+}

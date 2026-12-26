@@ -44,6 +44,8 @@ interface PickerOptions {
     readonly accountName: string | undefined;
     readonly rememberedId: string | undefined;
     readonly focus: string;
+    readonly managing?: boolean;
+    readonly manage: () => void;
     readonly choose: (profile: ProfileSummary) => void;
     readonly add: () => void;
     readonly changeServer: () => void;
@@ -95,7 +97,8 @@ export function profileFooter(options: ProfileFooterOptions): ProfileFooter {
 
 export function profilePickerScreen(options: PickerOptions): Screen {
     const main = el("div", "profile-picker-main");
-    main.append(el("h1", "profile-picker-title", translate("profiles.headline")), el("p", "profile-account", options.accountName === undefined ? " " : translate("profiles.signedInAs", { name: isolated(options.accountName) })));
+    const managing = options.managing === true;
+    main.append(el("h1", "profile-picker-title", translate(managing ? "profiles.edit.manage" : "profiles.headline")), el("p", "profile-account", options.accountName === undefined ? " " : translate("profiles.signedInAs", { name: isolated(options.accountName) })));
     const grid = el("div", "profile-grid");
     const columns = Math.min(6, options.profiles.length + 1);
     grid.style.gridTemplateColumns = `repeat(${columns}, 240px)`;
@@ -105,20 +108,21 @@ export function profilePickerScreen(options: PickerOptions): Screen {
         tile.element.className = "profile-tile";
         const remembered = profile.id === options.rememberedId;
         // ProfileTile accessibilityValue on tvOS, with "Apple TV user" read as "TV user".
-        const values = [remembered ? translateTv("profiles.tile.pairedAppleTvUser") : "", profile.hasPin ? translate("profiles.pinProtected") : "", profile.isChild ? translate("profiles.kidsProfile") : ""].filter(value => value !== "");
+        const values = [managing ? translate("profiles.edit.title") : "", remembered ? translateTv("profiles.tile.pairedAppleTvUser") : "", profile.hasPin ? translate("profiles.pinProtected") : "", profile.isChild ? translate("profiles.kidsProfile") : ""].filter(value => value !== "");
         tile.element.setAttribute("aria-label", [isolated(profile.name), ...values].join(", "));
         const face = el("span", "profile-face");
         face.appendChild(profileAvatar(profile, options.baseUrl));
-        if (profile.hasPin) {
-            const lock = el("span", "profile-lock");
-            lock.setAttribute("aria-hidden", "true");
-            face.appendChild(lock);
+        if (managing || profile.hasPin) {
+            const badge = el("span", managing ? "profile-edit-badge" : "profile-lock");
+            badge.setAttribute("aria-hidden", "true");
+            if (managing) badge.appendChild(navigationIcon("pencil"));
+            face.appendChild(badge);
         }
         if (profile.isChild) face.appendChild(el("span", "profile-child", translate("profiles.kids")));
         tile.element.append(face, el("span", "profile-name", profile.name));
         if (remembered) tile.element.appendChild(el("span", "profile-remembered", translateTv("profiles.tile.appleTvUser")));
         grid.appendChild(tile.element);
-        return { ...tile, row: Math.floor(index / columns) };
+        return { ...tile, row: Math.floor(index / columns), column: index % columns };
     });
     const add = button("add-profile", "", options.add);
     add.element.className = "profile-tile profile-add";
@@ -127,18 +131,25 @@ export function profilePickerScreen(options: PickerOptions): Screen {
     plus.setAttribute("aria-hidden", "true");
     add.element.append(plus, el("span", "profile-name", translate("profiles.add")));
     grid.appendChild(add.element);
-    controls.push({ ...add, row: Math.floor(options.profiles.length / columns) });
+    controls.push({ ...add, row: Math.floor(options.profiles.length / columns), column: options.profiles.length % columns });
     grid.addEventListener("focusin", event => {
         const target = event.target;
         if (target instanceof HTMLElement) lastTile = target.closest<HTMLButtonElement>(".profile-tile") ?? lastTile;
     });
     main.appendChild(grid);
+    const row = Math.ceil((options.profiles.length + 1) / columns);
     const footer = profileFooter({
-        row: Math.ceil((options.profiles.length + 1) / columns),
+        row,
         changeServer: options.changeServer,
         signOut: options.signOut,
         upTarget: () => lastTile,
     });
+    if (options.profiles.length > 0) {
+        const manage = button("manage-profiles", translate(managing ? "common.done" : "profiles.edit.manage"), options.manage);
+        manage.element.prepend(navigationIcon(managing ? "checkmark" : "pencil"));
+        footer.element.prepend(manage.element);
+        controls.push({ ...manage, row, column: -1 });
+    }
     controls.push(...footer.controls);
     return { name: "profiles", content: [main, footer.element], controls, focus: options.focus, back: options.back, translated: true };
 }

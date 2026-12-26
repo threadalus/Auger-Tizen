@@ -13,8 +13,11 @@ import {
     decodeDeviceLoginPoll,
     decodeDeviceLoginStart,
     decodeProfileCollection,
+    decodeProfileEdit,
     decodeProfileSummary,
     type ProfileCreateBody,
+    type ProfilePatch,
+    WireError,
     decodeProfileVerification,
     decodeRefreshedTokens,
     decodeServerIdentity,
@@ -228,6 +231,22 @@ export const operations = {
         replayAfterRefresh: false,
         body: { ...body },
         decode: decodeProfileSummary,
+    }),
+    profileForEdit: (id: string, primaryId: string, verified: boolean): Spec<ReturnType<typeof decodeProfileEdit>> => ({
+        method: "GET", path: "/profiles", retry: "safe",
+        decode: value => decodeProfileEdit(value, id, primaryId, verified),
+    }),
+    updateProfile: (id: string, patch: ProfilePatch): Spec<undefined> => ({
+        method: "PATCH", path: `/profiles/${encodeURIComponent(id)}`, successStatus: 200,
+        retry: "never", replayAfterRefresh: false, body: { ...patch },
+        decode: value => {
+            if (decodeProfileSummary(value).id !== id) throw new WireError("profile.id", "the updated profile");
+            return undefined;
+        },
+    }),
+    deleteProfile: (id: string): Spec<undefined> => ({
+        method: "DELETE", path: `/profiles/${encodeURIComponent(id)}`, successStatus: 204,
+        retry: "never", replayAfterRefresh: false, decode: noContent,
     }),
     /** verifyProfilePIN: non_retryable, every check counts toward the lockout. */
     verifyProfilePin: (profileId: string, pin: string): Spec<ReturnType<typeof decodeProfileVerification>> => ({

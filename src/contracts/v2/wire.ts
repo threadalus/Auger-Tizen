@@ -350,6 +350,20 @@ export interface ProfileCreateBody {
     readonly allowed_library_ids?: readonly string[];
 }
 
+export interface ProfilePatch {
+    name?: string;
+    avatar?: string | null;
+    pin?: string | null;
+    is_child?: boolean;
+    max_content_rating?: string | null;
+    max_advisory_age?: number | null;
+    require_advisory_age?: boolean;
+    max_playback_quality?: string | null;
+    requests_allowed?: boolean;
+    library_restrictions_enabled?: boolean;
+    allowed_library_ids?: string[];
+}
+
 export interface ProfileCollection {
     readonly items: ProfileSummary[];
     readonly maxProfiles: number | undefined;
@@ -380,6 +394,34 @@ export function decodeProfileSummary(value: unknown, path = "profile"): ProfileS
         ...(avatar === undefined ? {} : { avatar }),
     };
 }
+
+export function decodeProfileEdit(value: unknown, targetId: string, primaryId: string, verified: boolean) {
+    const household = object(value, "profiles");
+    const { items } = decodeProfileCollection(household);
+    const primary = items.find(profile => profile.isPrimary);
+    if (primary?.id !== primaryId || (primary.hasPin && !verified)) throw new WireError("profiles", "the verified primary");
+    const index = items.findIndex(profile => profile.id === targetId);
+    const profile = items[index];
+    if (!profile || !Array.isArray(household.items)) throw new WireError("profiles", "the chosen profile");
+    const row = object(household.items[index], "profile");
+    const allowed = row.allowed_library_ids ?? [];
+    if (!Array.isArray(allowed) || !allowed.every((id: unknown) => typeof id === "string" && id !== "")) {
+        throw new WireError("profile.allowed_library_ids", "library identifiers");
+    }
+    const ageSupported = household.max_advisory_age_supported === true;
+    return {
+        profile,
+        rating: optionalString(row, "max_content_rating", "profile") ?? "",
+        quality: optionalString(row, "max_playback_quality", "profile") ?? "",
+        restricted: row.library_restrictions_enabled === true,
+        allowed: new Set<string>(allowed),
+        age: !ageSupported ? undefined : row.max_advisory_age == null ? null : integer(row, "max_advisory_age", "profile"),
+        requireAge: ageSupported && household.require_advisory_age_supported === true ? boolean(row, "require_advisory_age", "profile") : undefined,
+        requests: household.requests_allowed_supported === true ? boolean(row, "requests_allowed", "profile") : undefined,
+    };
+}
+
+export type ProfileEdit = ReturnType<typeof decodeProfileEdit>;
 
 export type ProfileVerification =
     | { readonly valid: true; readonly profileToken: string; readonly expiresAt: number | undefined }

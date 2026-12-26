@@ -4,3 +4,4 @@ Run `npm run sync:translations -- <silo-translations-commit-or-tag>` to refresh 
 
 - Per-language trimming keeps only keys referenced in `src/` (saving ~5 MB in `Auger.wgt`) and is verified by `test/native/settingsStrings.test.ts` and `test/native/translationSync.test.ts`.
 - `settings.skipIntervals.footerVideo` comes from `silo-android` because Apple's copy names the Siri Remote.
+- The profile editor uses the profile management strings from `silo-translations` commit `b29e46d434ca0082531a7840b00fc96251c30a0f`. Use that commit or a later one for the next full sync.
