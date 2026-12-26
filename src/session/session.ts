@@ -14,6 +14,7 @@ import { operations } from "../api/operations.ts";
 import type { AccountSummary, IssuedTokens } from "../contracts/v2/wire.ts";
 import type { CredentialVault, StoredCredential, VaultClear } from "./credentialVault.ts";
 import { randomHex, type RandomBytes } from "./deviceIdentity.ts";
+import { catalogCache } from "./browseCache.ts";
 
 export type AuthorityChangeReason =
     | "signed_in"
@@ -238,7 +239,9 @@ export class NativeSession {
     }
 
     call<T>(spec: AuthorizedSpec<T>): Promise<T> {
-        return this.dispatch(spec);
+        const cache = spec.profileScoped ? catalogCache(this.authoritySignal, spec) : undefined;
+        if (cache === undefined) return this.dispatch(spec);
+        return cache.read(spec, () => this.dispatch(spec), "refusalOnly");
     }
 
     /** A grant can arrive after exit. Keep its release bound to the opening Profile, even then. */

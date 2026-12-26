@@ -14,6 +14,13 @@ const MAX_DETAIL_ENTRIES = 20;
 const MAX_BYTES = 1024 * 1024;
 const owners = new WeakMap<AbortSignal, BrowseCache>();
 const live = new Set<BrowseCache>();
+const managedRead = Symbol("browseCache");
+
+/** Browse reads already handle their own refusals. Other catalog readers must still report theirs. */
+export function catalogCache(signal: AbortSignal, spec: RequestSpec<unknown>): BrowseCache | undefined {
+    if (managedRead in spec || !cacheKey(spec)?.startsWith("/catalog/")) return undefined;
+    return owners.get(signal);
+}
 
 export function clearBrowseCache(storage: PublicStorage | undefined, account?: readonly string[], keyManager?: TizenKeyManager): void {
     for (const cache of live) {
@@ -114,8 +121,7 @@ export class BrowseCache {
     private readonly identity: string;
     private readonly entries = new Map<string, string>();
     private closed = false;
-    private generation = 0;
-    private readonly keyGenerations = new Map<string, number>();
+    private readonly pending = new Map<string, symbol>();
     private readonly unreachable = new Set<string>();
     get offline(): boolean { return this.unreachable.size > 0; }
     isOffline(spec: RequestSpec<unknown>): boolean {
@@ -194,15 +200,15 @@ export class BrowseCache {
         return this.storage === storage && (account === undefined || matchesAccount(this.identity, account));
     }
 
-    close(): void { this.closed = true; this.entries.clear(); this.unreachable.clear(); this.keyGenerations.clear(); live.delete(this); }
+    close(): void { this.closed = true; this.entries.clear(); this.unreachable.clear(); this.pending.clear(); live.delete(this); }
 
-    invalidate(): void { if (this.closed) return; this.generation++; this.keyGenerations.clear(); this.entries.clear(); this.persist(); }
+    invalidate(): void { if (this.closed) return; this.pending.clear(); this.entries.clear(); this.unreachable.clear(); this.persist(); }
 
     /** Drop one response after an explicit 403 or 404. Memory and the snapshot both lose it. */
     discard(spec: RequestSpec<unknown>): void {
         const key = cacheKey(spec);
         if (key === undefined || this.closed) return;
-        this.keyGenerations.set(key, (this.keyGenerations.get(key) ?? 0) + 1);
+        this.pending.delete(key);
         this.entries.delete(key);
         this.unreachable.delete(key);
         this.persist();
@@ -215,7 +221,7 @@ export class BrowseCache {
         for (const spec of specs) {
             const key = cacheKey(spec);
             if (key === undefined) continue;
-            this.keyGenerations.set(key, (this.keyGenerations.get(key) ?? 0) + 1);
+            this.pending.delete(key);
             const deletedEntry = this.entries.delete(key);
             const deletedUnreachable = this.unreachable.delete(key);
             if (deletedEntry || deletedUnreachable) changed = true;
@@ -234,24 +240,29 @@ export class BrowseCache {
         catch { if (key !== undefined) this.entries.delete(key); return undefined; }
     }
 
-    async read<T>(spec: RequestSpec<T>, fetch: (request: RequestSpec<T>) => Promise<T>): Promise<T> {
+    async read<T>(spec: RequestSpec<T>, fetch: (request: RequestSpec<T>) => Promise<T>, mode: "snapshot" | "refusalOnly" = "snapshot"): Promise<T> {
         const key = cacheKey(spec);
-        const generation = this.generation;
-        const keyGeneration = key === undefined ? 0 : (this.keyGenerations.get(key) ?? 0);
+        if (key === undefined || this.closed || spec.signal?.aborted) return fetch(spec);
+        const token = Symbol();
+        this.pending.set(key, token);
+        const current = () => this.pending.get(key) === token && !spec.signal?.aborted;
         try {
-            const result = await fetch({ ...spec, decode: raw => {
-                const result = spec.decode(raw);
-                if (key !== undefined && !this.closed && generation === this.generation
-                    && keyGeneration === (this.keyGenerations.get(key) ?? 0) && !spec.signal?.aborted) {
-                    this.store(key, raw);
-                }
-                return result;
-            } });
-            if (key !== undefined) this.unreachable.delete(key);
+            if (mode === "refusalOnly") return await fetch(spec);
+            let raw: unknown;
+            const request = { ...spec, [managedRead]: true, decode: (body: unknown) => {
+                raw = body;
+                return spec.decode(body);
+            } };
+            const result = await fetch(request);
+            if (current()) {
+                if (raw !== undefined) this.store(key, raw);
+                this.unreachable.delete(key);
+            }
             return result;
         } catch (error) {
-            if (error instanceof ApiError && (error.status === 403 || error.status === 404)) this.discard(spec);
-            if (key === undefined || this.closed || spec.signal?.aborted || !(error instanceof ApiError) || !["network", "timeout"].includes(error.failure.kind)) throw error;
+            if (!current() || !(error instanceof ApiError)) throw error;
+            if (error.status === 403 || error.status === 404) this.discard(spec);
+            if (mode === "refusalOnly" || !["network", "timeout"].includes(error.failure.kind)) throw error;
             this.unreachable.add(key);
             if (this.unreachable.size > MAX_ENTRIES) {
                 const oldest = [...this.unreachable].find(key => !persistent(key));
@@ -260,6 +271,8 @@ export class BrowseCache {
             const cached = this.peek(spec);
             if (cached === undefined) throw error;
             return cached;
+        } finally {
+            if (this.pending.get(key) === token) this.pending.delete(key);
         }
     }
 
