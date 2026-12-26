@@ -9,7 +9,7 @@ import { decodeItemDetail } from "../../src/contracts/v2/catalog.ts";
 import { fixture } from "./support/fakeSilo.ts";
 import { settle } from "./support/clock.ts";
 import type { NativeSession } from "../../src/session/session.ts";
-import { writeMayHaveApplied } from "../../src/ui/browseRoutes.ts";
+import { writeMayHaveApplied } from "../../src/ui/errorState.ts";
 import { FakeKeyManager } from "./support/keyManager.ts";
 
 const spec: RequestSpec<unknown> = { method: "GET", path: "/home/sections", retry: "safe", decode: value => value };

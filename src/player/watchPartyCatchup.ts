@@ -15,7 +15,7 @@ import {
     RELOAD_STALE_AFTER_MS,
     STALL_GRACE_MS,
     STOPPED_SEEK_SECONDS,
-} from "./watchPartySync.ts";
+} from "./watchPartyTiming.ts";
 
 export class WatchPartyInPlaceCatchup {
     lead = 0;
