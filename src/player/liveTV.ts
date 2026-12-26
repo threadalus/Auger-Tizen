@@ -116,6 +116,12 @@ export class LivePlayer {
         });
     }
 
+    /** One step waits at a time. Two answers can arrive together, and each may ask for the next one. */
+    private step(run: () => void, ms: number): void {
+        this.cancelStep?.();
+        this.cancelStep = this.clock.schedule(run, ms);
+    }
+
     private retry(trouble: LiveTrouble, next: () => void): void {
         if (this.abort.signal.aborted) return;
         const now = this.clock.now();
@@ -125,7 +131,7 @@ export class LivePlayer {
         const delays = trouble.retry === "source" && this.playedMs === 0 ? SOURCE_DELAYS : NETWORK_DELAYS;
         const delay = 1000 * Math.max(trouble.wait ?? 0, delays[Math.min(this.tries++, delays.length - 1)]!);
         this.set({ phase: "starting", message: trouble.message });
-        this.cancelStep = this.clock.schedule(() => {
+        this.step(() => {
             if (this.clock.now() - now >= left) this.finish("refused", trouble.message);
             else next();
         }, Math.min(delay, left));
@@ -155,7 +161,7 @@ export class LivePlayer {
                 this.drop();
                 return this.retry(endReason("ingest_ended"), () => this.open());
             }
-            this.cancelStep = this.clock.schedule(() => this.read(grant), 1000);
+            this.step(() => this.read(grant), 1000);
             return;
         }
         this.scheduleBeat(grant);
@@ -200,8 +206,7 @@ export class LivePlayer {
             onbufferingstart: () => {
                 if (this.grant !== grant || this.state.phase !== "playing" || this.state.mode !== "playing") return;
                 this.buffering++;
-                this.cancelStep?.();
-                this.cancelStep = this.clock.schedule(interrupted, 8000);
+                this.step(interrupted, 8000);
                 this.set({ phase: "playing", mode: "buffering", since: this.clock.now() });
             },
             onbufferingprogress: () => {},
@@ -223,7 +228,7 @@ export class LivePlayer {
             onerror: interrupted,
             onstreamcompleted: interrupted,
         });
-        this.watchPicture = () => { this.cancelStep = this.clock.schedule(interrupted, 20000); };
+        this.watchPicture = () => { this.step(interrupted, 20000); };
         this.watchPicture();
         av.prepareAsync(() => {
             if (this.grant !== grant) return;

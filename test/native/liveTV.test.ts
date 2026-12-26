@@ -552,3 +552,48 @@ test("a sign-in refresh that is briefly unavailable leaves the picture alone", a
     assert.ok(requests(beat).length > 1);
     player.stop();
 });
+
+test("a Server without playback and a list without a playable channel never tune", async () => {
+    const none = fixture("tv_channels_none_allowed");
+    const again = { ...none, page: { has_more: true, next_cursor: "same" } };
+    for (const [path, replies, message, reads] of [
+        ["/playback/capabilities", [fixture("playback_capability_unconfigured")], "tv.unavailable.body", 1],
+        ["/tv/channels?mode=live", [none], "tv.player.channelGone.body", 1],
+        ["/tv/channels?mode=live", [again], "tv.player.channelGone.body", 2],
+    ] as const) {
+        const { player, fake, requests, open } = await rig();
+        fake.script(path, ...replies.map(body => ({ status: 200, body })));
+        fake.extraRoutes.unshift((_method, asked) => asked.startsWith("/tv/channels?") && asked.includes("same") ? { status: 200, body: again } : undefined);
+        await open();
+        assert.deepEqual(player.state, { phase: "refused", message });
+        assert.equal(fake.requests.filter(r => r.path.startsWith(path)).length, reads, "a repeated page ends the search");
+        assert.equal(requests(start).length, 0);
+    }
+});
+
+test("pressing Play while a heartbeat is unanswered leaves one retry, not two", async () => {
+    const { player, fake, avplay, clock, requests, play } = await rig();
+    await play();
+    player.pause(true);
+    await settle();
+    avplay.listener!.onerror(master);
+    fake.script(beat, { status: 404 });
+    const held = fake.hold(beat);
+    await clock.advance(3000);
+    fake.script(read, { status: 502 }, { status: 502 });
+    fake.script(delivery, { status: 200, text: mediaBody });
+    held.release();
+    player.pause(false);
+    await settle();
+    assert.equal(requests(read, "GET").length, 2);
+    await clock.advance(2000);
+    assert.equal(avplay.urls.length, 2);
+    avplay.finishPrepare();
+    avplay.tick(500);
+    await clock.advance(10000);
+    assert.equal(player.state.phase, "playing");
+    assert.equal(requests(read, "GET").length, 3);
+    player.stop();
+    await settle();
+    assert.equal(clock.scheduled, 0);
+});
