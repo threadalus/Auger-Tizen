@@ -24,7 +24,7 @@ export function decodeLiveCapabilities(value: unknown): LiveTVCapabilities {
     return {
         revision: nonEmptyString(body, "revision", "tv"),
         state: string(body, "state", "tv"),
-        allowed: boolean(body, "allowed", "tv"),
+        allowed: body.allowed === true,
         supportedModes,
         homeRows: boolean(body, "home_rows", "tv"),
         timeshiftWindowSeconds,
@@ -77,10 +77,8 @@ interface PageInfo { readonly hasMore: boolean; readonly nextCursor: string | un
 function pageInfo(value: unknown): PageInfo | undefined {
     if (value === undefined) return undefined;
     const body = object(value, "page");
-    return {
-        hasMore: boolean(body, "has_more", "page"),
-        nextCursor: body.next_cursor === undefined ? undefined : nonEmptyString(body, "next_cursor", "page"),
-    };
+    const hasMore = boolean(body, "has_more", "page");
+    return { hasMore, nextCursor: hasMore ? nonEmptyString(body, "next_cursor", "page") : undefined };
 }
 
 export interface LiveTVChannelPage {
@@ -118,6 +116,7 @@ export interface LiveTVProgram {
     readonly categories: readonly string[];
     readonly mediaItemId: string | undefined;
     readonly listing: string | undefined;
+    readonly imageUrl: string | undefined;
     readonly isLive: boolean;
     readonly isNew: boolean;
 }
@@ -148,12 +147,29 @@ function decodeProgram(value: unknown): LiveTVProgram {
         categories: stringArray(body, "categories", "program"),
         mediaItemId: optionalString(body, "media_item_id", "program"),
         listing: optionalString(body, "listing", "program"),
+        imageUrl: optionalString(body, "image_url", "program"),
         isLive: boolean(body, "is_live", "program"),
         isNew: boolean(body, "is_new", "program"),
     };
 }
 
-export interface LiveTVOnNowProgram { readonly program: LiveTVProgram; readonly summary: { readonly mediaItemId: string; readonly type: string; readonly title: string; readonly seriesTitle: string | undefined; readonly seasonNumber: number | undefined; readonly episodeNumber: number | undefined; readonly year: number | undefined; readonly genres: readonly string[]; readonly posterUrl: string | undefined; readonly backdropUrl: string | undefined; } | undefined; }
+export interface LiveTVOnNowProgram {
+    readonly program: LiveTVProgram;
+    readonly summary: {
+        readonly mediaItemId: string;
+        readonly type: string;
+        readonly title: string;
+        readonly seriesTitle: string | undefined;
+        readonly seasonNumber: number | undefined;
+        readonly episodeNumber: number | undefined;
+        readonly year: number | undefined;
+        readonly genres: readonly string[];
+        readonly contentRating: string | undefined;
+        readonly overview: string | undefined;
+        readonly posterUrl: string | undefined;
+        readonly backdropUrl: string | undefined;
+    } | undefined;
+}
 
 function decodeOnNowProgram(value: unknown): LiveTVOnNowProgram {
     const body = object(value, "on_now_program");
@@ -168,6 +184,8 @@ function decodeOnNowProgram(value: unknown): LiveTVOnNowProgram {
             seasonNumber: optionalInteger(rawSummary, "season_number", "summary"),
             episodeNumber: optionalInteger(rawSummary, "episode_number", "summary"),
             year: optionalInteger(rawSummary, "year", "summary"),
+            contentRating: optionalString(rawSummary, "content_rating", "summary"),
+            overview: optionalString(rawSummary, "overview", "summary"),
             genres: stringArray(rawSummary, "genres", "summary"),
             posterUrl: optionalString(rawSummary, "poster_url", "summary"),
             backdropUrl: optionalString(rawSummary, "backdrop_url", "summary"),
@@ -175,15 +193,23 @@ function decodeOnNowProgram(value: unknown): LiveTVOnNowProgram {
     };
 }
 
-export interface LiveTVOnNowItem { readonly channel: LiveTVChannel; readonly now: LiveTVOnNowProgram | undefined; readonly next: LiveTVOnNowProgram | undefined; readonly upcoming: readonly LiveTVOnNowProgram[] | undefined; readonly reason: string | undefined; }
+export interface LiveTVOnNowItem {
+    readonly channel: LiveTVChannel;
+    readonly now: LiveTVOnNowProgram | undefined;
+    readonly next: LiveTVOnNowProgram | undefined;
+    readonly upcoming: readonly LiveTVOnNowProgram[] | undefined;
+    readonly reason: string | undefined;
+}
 
 function decodeOnNowItem(value: unknown): LiveTVOnNowItem {
     const body = object(value, "on_now_item");
+    const upcoming = body.upcoming;
+    if (upcoming !== undefined && !Array.isArray(upcoming)) throw new WireError("on_now_item.upcoming", "an array");
     return {
         channel: decodeChannel(body.channel),
         now: body.now === undefined ? undefined : decodeOnNowProgram(body.now),
         next: body.next === undefined ? undefined : decodeOnNowProgram(body.next),
-        upcoming: body.upcoming === undefined ? undefined : (Array.isArray(body.upcoming) ? body.upcoming.map(decodeOnNowProgram) : (() => { throw new WireError("on_now_item.upcoming", "an array"); })()),
+        upcoming: upcoming?.map(decodeOnNowProgram),
         reason: optionalString(body, "reason", "on_now_item"),
     };
 }
@@ -218,18 +244,22 @@ export type LiveTVTune =
     | { readonly status: "session_required"; readonly mode: "live"; readonly serverTime: number; readonly lineupRevision: string; readonly program: LiveTVProgram | undefined; }
     | { readonly status: "unavailable"; readonly mode: LiveTVMode; readonly serverTime: number; readonly lineupRevision: string; readonly reason: string; readonly retryAfterSeconds: number | undefined; };
 
-export function decodeLiveTVTune(value: unknown): LiveTVTune {
+export function decodeLiveTVTune(value: unknown, channel: string): LiveTVTune {
     const body = object(value, "tune");
     const status = string(body, "status", "tune");
     const mode = string(body, "mode", "tune");
     if (!LIVE_MODES.includes(mode as LiveTVMode)) throw new WireError("tune.mode", "scheduled or live");
     const common = { serverTime: instant(body, "server_time", "tune"), lineupRevision: nonEmptyString(body, "lineup_revision", "tune") };
-    if (status === "on_air" && mode === "scheduled") {
+    const program = body.program === undefined ? undefined : decodeProgram(body.program);
+    if (program && program.channelId !== channel) throw new WireError("tune.program.channel_id", "the tuned channel");
+    if (status === "on_air" && mode === "scheduled" && program) {
+        const fileId = nonEmptyString(body, "file_id", "tune");
+        if (!/^[1-9][0-9]*$/.test(fileId)) throw new WireError("tune.file_id", "a positive file id");
         const startPositionSeconds = body.start_position_seconds;
         if (typeof startPositionSeconds !== "number" || !Number.isFinite(startPositionSeconds) || startPositionSeconds < 0) throw new WireError("tune.start_position_seconds", "a non-negative number");
-        return { status, mode, ...common, fileId: nonEmptyString(body, "file_id", "tune"), mediaItemId: nonEmptyString(body, "media_item_id", "tune"), startPositionSeconds, slotEndAt: instant(body, "slot_end_at", "tune"), program: decodeProgram(body.program) };
+        return { status, mode, ...common, fileId, mediaItemId: nonEmptyString(body, "media_item_id", "tune"), startPositionSeconds, slotEndAt: instant(body, "slot_end_at", "tune"), program };
     }
-    if (status === "session_required" && mode === "live") return { status, mode, ...common, program: body.program === undefined ? undefined : decodeProgram(body.program) };
+    if (status === "session_required" && mode === "live") return { status, mode, ...common, program };
     if (status === "unavailable") return { status, mode: mode as LiveTVMode, ...common, reason: nonEmptyString(body, "reason", "tune"), retryAfterSeconds: body.retry_after_seconds === undefined ? undefined : integer(body, "retry_after_seconds", "tune") };
     throw new WireError("tune.status", "a valid tune result");
 }

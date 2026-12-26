@@ -15,15 +15,15 @@ export const liveTV = {
         retry: "safe", decode: decodeLivePage,
     }),
     channelList: (mode?: LiveTVMode, cursor?: string): RequestSpec<LiveTVChannelPage> => ({
-        method: "GET", path: `/tv/channels${tvQuery({ ...(mode === undefined ? {} : { mode }), ...(cursor === undefined ? {} : { cursor }) })}`,
+        method: "GET", path: `/tv/channels${tvQuery({ mode, cursor })}`,
         retry: "safe", decode: decodeLiveTVChannelPage,
     }),
     onNow: (cursor?: string): RequestSpec<LiveTVOnNowPage> => ({
-        method: "GET", path: `/tv/on-now${tvQuery({ limit: 100, upcoming: 1, ...(cursor === undefined ? {} : { cursor }) })}`,
+        method: "GET", path: `/tv/on-now${tvQuery({ limit: 100, cursor })}`,
         retry: "safe", decode: decodeLiveTVOnNowPage,
     }),
     tune: (channel: string): RequestSpec<LiveTVTune> => ({
-        method: "POST", path: `/tv/channels/${encodeURIComponent(channel)}/tune`, retry: "safe", decode: decodeLiveTVTune,
+        method: "POST", path: `/tv/channels/${encodeURIComponent(channel)}/tune`, retry: "safe", replayAfterRefresh: true, decode: value => decodeLiveTVTune(value, channel),
     }),
     start: (channel: string, installation: string, player: string, attempt: string): RequestSpec<LiveSession> => ({
         method: "POST", path: `/tv/channels/${encodeURIComponent(channel)}/session`, retry: "never", replayAfterRefresh: true,

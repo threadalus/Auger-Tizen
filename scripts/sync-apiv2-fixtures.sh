@@ -45,7 +45,6 @@ SELECTED=(
   authentication_required
   cancel_device_login_not_found
   cancel_device_login_ok
-  get_avatar_catalog_ok
   get_catalog_filters_ok
   get_catalog_item_ok
   get_catalog_search_capabilities_ok
@@ -103,22 +102,6 @@ SELECTED=(
   request_status_ok
   start_device_login_ok
   token_refresh_required
-  tv_capabilities_available
-  tv_capabilities_disabled
-  tv_channel_read
-  tv_channels_list
-  tv_channels_live_only
-  tv_channels_none_allowed
-  tv_on_now
-  tv_on_now_channel
-  tv_tune_on_air
-  tv_tune_unavailable
-  tv_live_session_channel_not_found
-  tv_live_session_heartbeat_unknown
-  tv_live_session_not_available
-  tv_live_session_ready
-  tv_live_session_replaced
-  tv_live_session_started
   user_libraries
   verify_profile_pin_ok
   verify_profile_pin_wrong
@@ -127,7 +110,25 @@ SELECTED=(
 
 # Fixtures newer than the retained snapshot that are kept until promoted into SELECTED.
 # See src/contracts/v2/README.md.
+# Live TV at silo-server 8050e77854ea9c338970dccb3293591790a44186.
 KEPT=(
+  get_avatar_catalog_ok
+  tv_capabilities_available
+  tv_capabilities_disabled
+  tv_channel_read
+  tv_channels_list
+  tv_on_now
+  tv_on_now_channel
+  tv_tune_on_air
+  tv_tune_unavailable
+  tv_channels_live_only
+  tv_channels_none_allowed
+  tv_live_session_channel_not_found
+  tv_live_session_heartbeat_unknown
+  tv_live_session_not_available
+  tv_live_session_ready
+  tv_live_session_replaced
+  tv_live_session_started
 )
 
 # The Settings manifest subset in settings_contract_ok.json (src/contracts/v2/README.md).
