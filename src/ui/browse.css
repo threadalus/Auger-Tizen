@@ -149,12 +149,13 @@
 .settings-pane > .settings-info-row { margin-bottom: 0; }
 .settings-pane > .settings-subtitle-preview { margin-bottom: 8px; padding-bottom: 0; }
 .settings-pane > .settings-controls:empty { display: none; }
-.browse[data-view="settings:not-interested"] { display: flex; flex-direction: column; padding: 64px 80px 0; overflow: hidden; }
+.browse[data-view="settings:not-interested"] { display: flex; flex-direction: column; padding: 124px 168px 0; overflow: hidden; }
 [data-view="settings:not-interested"] > .settings-pane-header { padding: 0 42px; margin-bottom: 18px; }
 [data-view="settings:not-interested"] > .browse-text { margin: 0 42px; font-size: 26px; color: var(--silo-secondary); outline: none; }
 [data-view="settings:not-interested"] > .settings-pane { width: 1240px; padding: 0 18px 64px; }
 .not-interested-row { display: flex; gap: 14px; flex-shrink: 0; }
-.not-interested-row .browse-button { display: flex; align-items: center; justify-content: center; margin: 0; padding: 17px 24px; border-radius: 14px; }
+.settings-pane .not-interested-row .browse-button { display: flex; align-items: center; justify-content: center; height: 140px; margin: 0; padding: 0 24px; border-radius: 14px; }
+.not-interested-row .card-menu-icon path { fill: currentColor; }
 .not-interested-row .browse-button:first-child { flex: 1; min-width: 0; gap: 20px; text-align: start; }
 .not-interested-row .browse-button:last-child { width: 104px; }
 .not-interested-row .browse-art { width: 72px; height: 108px; flex-shrink: 0; }

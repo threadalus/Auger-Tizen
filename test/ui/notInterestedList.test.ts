@@ -3,7 +3,7 @@ import { after, before, test } from "node:test";
 import type { Browser } from "playwright";
 import { problem, type Reply } from "../native/support/fakeSilo.ts";
 import { card, hold, rows, runTv, startHome } from "./support/notInterestedFake.ts";
-import { afterPaint, launchBrowser, type Tv } from "./support/tv.ts";
+import { afterPaint, launchBrowser, readLive, type Tv } from "./support/tv.ts";
 
 let browser: Browser;
 before(async () => { browser = await launchBrowser(); });
@@ -121,6 +121,20 @@ test("movies and series stay in mark order, Up and Down keep the column, and Bac
     await tv.remote(38);
     assert.equal(await tv.focused(), "movie:m0005");
     assert.equal(reads(tv).length, 1);
+}));
+
+test("each title has Apple TV's 140px row, with its whole poster inside and 8px to the next", () => runTv(browser, async tv => {
+    await startHome(tv);
+    await openList(tv, () => page("movie:1", "movie:2", "series:s2"));
+    await tv.eventually(async () => await tv.focused() === "movie:1", "first movie");
+    const rows = await readLive(tv, () => Array.from(document.querySelectorAll(".not-interested-row")).map(row => {
+        const [title, restore] = Array.from(row.querySelectorAll("button")).map(button => button.getBoundingClientRect());
+        const art = row.querySelector(".browse-art")!.getBoundingClientRect();
+        return { top: title!.top, heights: [title!.height, restore!.height], poster: [art.top - title!.top, title!.bottom - art.bottom] };
+    }), null, value => value.length === 3, "three rows");
+    assert.deepEqual(rows.map(row => row.heights), Array(3).fill([140, 140]));
+    assert.deepEqual(rows.map(row => row.poster), Array(3).fill([16, 16]));
+    assert.deepEqual([rows[1]!.top - rows[0]!.top, rows[2]!.top - rows[1]!.top], [148, 148]);
 }));
 
 test("restore waits for one confirmation and follows the replacement, preceding and final rows back to Home", () => runTv(browser, async tv => {
