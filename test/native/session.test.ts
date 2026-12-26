@@ -85,6 +85,33 @@ test("a failed direct catalog read leaves a pending Browse snapshot read active"
     assert.deepEqual(cache.peek(call), fresh);
 });
 
+test("a direct seasons denial survives an in-flight item read falling back offline", async () => {
+    const h = await connected(); await signIn(h);
+    const session = h.core.session;
+    session.setProfile({ id: "p-owner", token: undefined }, "profile_selected");
+    const cache = session.browseCache!;
+    const item = { ...operations.getCatalogItem("series:s1"), retry: "never" as const };
+    const seasons = operations.listSeriesSeasons("series:s1");
+    const read = () => cache.read(item, request => session.call({ ...request, profileScoped: true }), seasons);
+    h.fake.script(item.path, { status: 200, body: { ...fixture("get_catalog_item_ok"), type: "series", content_id: "series:s1" } }, { status: 200, cut: true });
+    h.fake.script(seasons.path, { status: 200, body: fixture("list_series_seasons_ok") }, problem(403, "seasons_refused", "Seasons refused"));
+    const saved = await read();
+    await cache.read(seasons, request => session.call({ ...request, profileScoped: true }), item);
+    assert.ok(cache.peek(seasons)?.length);
+    const hold = h.fake.hold(item.path);
+    const pending = read();
+    await h.clock.advance(0);
+    assert.equal(h.fake.heldReplies, 1);
+    await assert.rejects(session.call({ ...seasons, profileScoped: true }), error => error instanceof ApiError && error.status === 403);
+    assert.equal(cache.peek(seasons), undefined);
+    hold.release();
+    assert.deepEqual(await pending, saved);
+    assert.equal(cache.isOffline(item), true);
+    assert.equal(cache.peek(seasons), undefined);
+    const reads = h.fake.requests.map(request => request.path).filter(path => path === item.path || path === seasons.path);
+    assert.deepEqual(reads, [item.path, seasons.path, item.path, seasons.path]);
+});
+
 test("an item read leaves a pending shared seasons refusal active", async () => {
     const h = await connected(); await signIn(h);
     const session = h.core.session;

@@ -394,6 +394,53 @@ async function homeCacheFixture() {
 const homeReply = (title: string) => ({ status: 200, body: { title } });
 const cutHomeReply = { status: 200, text: '{"title":', cut: true };
 
+for (const status of [403, 404]) test(`a Browse fallback cannot overrule a pending direct Home ${status}`, async () => {
+    const h = await homeCacheFixture();
+    const { cache, read, reopen } = h.select("p-owner");
+    h.fake.script(spec.path, homeReply("Saved"), { status }, cutHomeReply);
+    const saved = await read();
+    const held = h.fake.hold(spec.path);
+    const refusal = assert.rejects(h.core.session.call({ ...spec, profileScoped: true }), error => error instanceof ApiError && error.status === status);
+    await h.clock.advance(0);
+    assert.equal(h.fake.heldReplies, 1);
+    assert.deepEqual(await read(), saved);
+    assert.equal(cache.isOffline(spec), true);
+    assert.deepEqual(reopen(), saved);
+    held.release();
+    await refusal;
+    assert.equal(cache.peek(spec), undefined);
+    assert.equal(reopen(), undefined);
+    assert.equal(cache.isOffline(spec), false);
+    assert.equal(h.fake.requests.filter(request => request.path === spec.path).length, 3);
+});
+
+test("a Browse refresh can replace refused data but cannot overrule a newer direct refusal", async () => {
+    const h = await homeCacheFixture();
+    const { cache, read, reopen } = h.select("p-owner");
+    const refused = () => assert.rejects(h.core.session.call({ ...spec, profileScoped: true }), error => error instanceof ApiError && error.status === 404);
+    h.fake.script(spec.path, homeReply("Saved"), { status: 404 }, homeReply("Fresh"), { status: 404 });
+    await read();
+    const first = h.fake.hold(spec.path);
+    const older = refused();
+    const middle = h.fake.hold(spec.path);
+    const refresh = read();
+    const last = h.fake.hold(spec.path);
+    const newer = refused();
+    await h.clock.advance(0);
+    assert.equal(h.fake.heldReplies, 3);
+    first.release();
+    await older;
+    assert.equal(cache.peek(spec), undefined);
+    middle.release();
+    assert.deepEqual(await refresh, { title: "Fresh" });
+    assert.deepEqual(reopen(), { title: "Fresh" });
+    last.release();
+    await newer;
+    assert.equal(cache.peek(spec), undefined);
+    assert.equal(reopen(), undefined);
+    assert.equal(h.fake.requests.filter(request => request.path === spec.path).length, 4);
+});
+
 for (const failure of ["network", "timeout"] as const) test(`a late ${failure} does not mark a newer successful snapshot offline`, async () => {
     const h = await homeCacheFixture();
     const { cache, read, reopen } = h.select("p-owner");
