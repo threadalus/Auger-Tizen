@@ -79,6 +79,26 @@ test("a movie past 30 s offers Resume with Apple's clock label, then Start Over"
     assert.equal(await tv.focused(), "resume");
 }));
 
+/** The share of the button drawn as watched, and which side it starts from. */
+const shade = (tv: Tv, key: string) => tv.page.locator(`[data-focus="${key}"]`).evaluate(node => ({ image: getComputedStyle(node).backgroundImage, progress: (node as HTMLElement).style.getPropertyValue("--resume-progress") }));
+
+test("Resume is shaded from its leading edge by the watched share; Start Over and Play are not", async () => {
+    // 18 minutes into the fake movie's 90.
+    await openMovie(catalog => { catalog.progress.set("movie:m0001", 1080); }, async tv => {
+        const requests = tv.fake.requests.length;
+        assert.deepEqual(await shade(tv, "resume"), { image: "linear-gradient(to right, rgba(0, 0, 0, 0.23) 20%, rgba(0, 0, 0, 0) 20%)", progress: "20%" });
+        assert.deepEqual(await shade(tv, "play"), { image: "none", progress: "" }, "Start Over");
+        await tv.remote(RIGHT);
+        assert.equal((await shade(tv, "resume")).image, "linear-gradient(to right, rgba(255, 255, 255, 0.2) 20%, rgba(0, 0, 0, 0) 20%)", "unfocused");
+        await tv.page.evaluate(() => { document.documentElement.dir = "rtl"; });
+        assert.match((await shade(tv, "resume")).image, /^linear-gradient\(to left, /);
+        assert.equal(tv.fake.requests.length, requests, "shading reads nothing from the server");
+    });
+    await openMovie(catalog => { catalog.progress.delete("movie:m0001"); }, async tv => {
+        assert.deepEqual(await shade(tv, "play"), { image: "none", progress: "" }, "Play");
+    });
+});
+
 test("a movie at 30 s or less plays from the start with no Resume or Start Over", () => openMovie(catalog => { catalog.progress.set("movie:m0001", 30); }, async tv => {
     assert.deepEqual((await row(tv)).map(control => control.key), ["play", "version", "audio", "subtitles", "watchlist", "rating", "more"]);
     assert.equal(await tv.focused(), "play");

@@ -16,7 +16,7 @@ import { blurEpisodeStill, episodeDetailPresentation, hidesEpisodeListStill } fr
 import { personMetadataBadges, personPortrait } from "./personHero.ts";
 import { el, onDecoded } from "./screen.ts";
 import { reducedMotion } from "./performanceMode.ts";
-import { detailAction, detailPanel, ratingAction, ratingHint, ratingStar } from "./detailsActions.ts";
+import { detailAction, detailPanel, ratingAction, ratingHint, ratingStar, shadeResume } from "./detailsActions.ts";
 import { starsText } from "./ratingEditor.ts";
 import { defaultSubtitle, initialSubtitle, matchesSubtitle } from "../player/preplaySubtitles.ts";
 import { audioTitle as trackAudioTitle, languageName, orderSubtitles, subtitlePillSummary, titleIndicatesHearingImpaired } from "../player/trackLabels.ts";
@@ -539,7 +539,7 @@ export function itemView(detail: ItemDetail, seasons: readonly Season[], context
     };
     if (choices?.resume !== undefined) {
         const resume = choices.resume;
-        actions.push(actionButton("resume", translate("detail.resumeAt", { time: clockTime(resume.startSeconds ?? 0) }), () => choose(resume)));
+        actions.push(shadeResume(actionButton("resume", translate("detail.resumeAt", { time: clockTime(resume.startSeconds ?? 0) }), () => choose(resume)), choices.resumeFraction));
         actions.push(actionButton("play", translate("detail.startOver"), () => choose(choices.fromStart)));
     } else if (choices !== undefined) {
         actions.push(actionButton("play", translate("common.play"), () => choose(choices.fromStart)));
@@ -574,7 +574,9 @@ export function itemView(detail: ItemDetail, seasons: readonly Season[], context
         // After a failed read, Play still knows the episode id, so it plays through the episode route.
         const unplayable = waitingForPlaybackTarget || targetChoices === undefined && (state?.offline === true || target !== undefined);
         primary.element.setAttribute("aria-disabled", String(savePending || unplayable));
-        actions.push(primary);
+        // Until the episode's own detail arrives, the rail's progress shades the button, as it already names Resume.
+        const listed = target === undefined && summary?.inProgress === true && (summary.durationSeconds ?? 0) > 0 ? (summary.positionSeconds ?? 0) / (summary.durationSeconds ?? 1) : undefined;
+        actions.push(shadeResume(primary, targetChoices?.resumeFraction ?? listed));
         if (canResume) actions.push(actionButton("start-over-episode", translate("detail.startOver"), () => playNext(true)));
         if (target !== undefined && targetChoices === undefined) notes.push("This episode has no file this TV can play.");
     }

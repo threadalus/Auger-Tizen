@@ -22,8 +22,8 @@ export class NotInterestedFake extends FakeDetails {
         home.sections = [
             { id: RECOMMENDED, sectionType: RECOMMENDED, title: "Recommended for You", items: ["movie:m0002", "movie:m0004", "series:s2", "movie:m0006"] },
             { id: "recently_added", sectionType: "recently_added", title: "Recently Added", items: ["movie:m0002", "movie:m0005", "episode:s1e12"] },
-            // A row with an episode among TV titles draws wide cards (EpisodeThumbCard), whose menu has no Not Interested.
-            { id: "recent_tv", sectionType: "recently_added", title: "Recently Added TV", items: ["series:s2", "episode:s1e12"] },
+            // Next Up draws wide cards (EpisodeThumbCard), whose menu has no Not Interested.
+            { id: "next_up", sectionType: "next_up", title: "Next Up", items: ["series:s2", "episode:s1e12"] },
         ];
     }
 

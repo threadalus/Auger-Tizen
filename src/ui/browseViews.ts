@@ -582,34 +582,14 @@ function showsWholeSection(section: HomeSection): boolean {
     return section.items.length < Math.min(HOME_ROW_CARDS, sentLimit) && section.totalCount <= section.items.length;
 }
 
-function isTvItem(type: Card["type"]): boolean {
-    switch (type) {
-        case "episode":
-        case "series":
-        case "season":
-            return true;
-        case "movie":
-        case "audiobook":
-        case "unknown":
-            return false;
-        default: {
-            const exhaustive: never = type;
-            return exhaustive;
-        }
-    }
-}
-
 /**
  * Apple `SectionRow.layout(for:)` on tvOS (`SectionRow.swift`). The server sends the row type and
- * items; it does not send a card shape. A type containing "next", and Continue Watching, are
- * stills. Any other row is a still only when it contains an episode and every browsable item is
- * TV, so one episode does not turn a shared movie row into stills. A row of only audiobooks is square,
- * checked after the still rows as on Apple.
+ * items; it does not send a card shape. Only Continue Watching and Next Up are stills. Next Up is
+ * matched exactly, because the books' `next_in_series` also contains "next". A row of only
+ * audiobooks is square, checked after the still rows as on Apple.
  */
 export function homeRowLayout(sectionType: string, cards: readonly Pick<Card, "type">[]): "poster" | "thumbnail" | "square" {
-    const type = sectionType.toLowerCase();
-    if (type.includes("next") || isContinueWatching(type)) return "thumbnail";
-    if (cards.some(card => card.type === "episode") && cards.every(card => isTvItem(card.type))) return "thumbnail";
+    if (isContinueWatching(sectionType) || sectionType.toLowerCase() === "next_up") return "thumbnail";
     if (cards.length > 0 && cards.every(card => card.type === "audiobook")) return "square";
     return "poster";
 }

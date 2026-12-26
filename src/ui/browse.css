@@ -1493,6 +1493,10 @@ html[data-performance-mode] .skyline-title { text-shadow: none; }
 .details-episodes .browse-watched { background: #fff; }
 :is(.details-editorial, .audiobook-actions) .details-circle:is(:focus, [aria-expanded="true"]) { background: #fff; color: #000; --icon-ink: #fff; padding: 0 28px; }
 :is(.details-editorial, .audiobook-actions) .details-circle { font-size: calc(26px * var(--silo-sf-cap-scale)); font-weight: 600; color: #fff; background: rgba(255,255,255,.10); }
+/* PlaybackButtonBackground (silo-apple e283572d): 0.23 black over the focused white pill, 0.20 white over the unfocused one. */
+.details-editorial .details-play[style*="--resume-progress"] { --resume-shade: rgba(255,255,255,.2); background-image: linear-gradient(to right, var(--resume-shade) var(--resume-progress), transparent var(--resume-progress)); }
+.details-editorial .details-play[style*="--resume-progress"]:focus { --resume-shade: rgba(0,0,0,.23); }
+:root[dir="rtl"] .details-editorial .details-play[style*="--resume-progress"] { background-image: linear-gradient(to left, var(--resume-shade) var(--resume-progress), transparent var(--resume-progress)); }
 /* Black focus shadows, never a halo (TVDetailActions.swift:363-367, 760-784). */
 .browse .details-editorial .details-play { box-shadow: 0 2px 4px rgba(0,0,0,.14); }
 .browse .details-editorial .details-play:focus { box-shadow: 0 4px 10px rgba(0,0,0,.24); }

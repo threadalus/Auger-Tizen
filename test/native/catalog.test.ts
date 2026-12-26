@@ -342,6 +342,7 @@ function movie(overrides: Partial<ItemDetail>): ItemDetail {
 test("play: the last-played version when still listed, else the first; resume point from the watch state", () => {
     assert.deepEqual(playChoices(movie({ watch: { played: false, positionSeconds: 600, lastFileId: "121" }, durationSeconds: 7200, versions: [{ fileId: "120", durationSeconds: 0 }, { fileId: "121", durationSeconds: 0 }] })), {
         resume: { contentId: "movie:heat-1995", fileId: "121", title: "Heat", startSeconds: 600 },
+        resumeFraction: 1 / 12,
         fromStart: { contentId: "movie:heat-1995", fileId: "121", title: "Heat", startSeconds: 0 },
     });
     const gone = playChoices(movie({ watch: { played: false, positionSeconds: 7198, lastFileId: "999" }, durationSeconds: undefined, versions: [{ fileId: "120", durationSeconds: 7200 }] }));

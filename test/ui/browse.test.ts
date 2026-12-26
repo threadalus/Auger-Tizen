@@ -2553,7 +2553,7 @@ browseTest("Series Recommended shares Home stills, band alignment and the three-
     await showing(tv, "library:13");
     assert.deepEqual(await tv.page.locator('.skyline-content [data-section]').evaluateAll(nodes => nodes.map(node => node.getAttribute("data-section"))), ["next", "recent"]);
     for (const id of ["next", "recent"]) {
-        assert.equal(await tv.page.locator(`[data-section="${id}"] .skyline-continue:not(.skyline-explore)`).count(), id === "next" ? 1 : 2);
+        assert.equal(await tv.page.locator(`[data-section="${id}"] .skyline-continue:not(.skyline-explore)`).count(), id === "next" ? 1 : 0, "only Next Up is a row of stills");
         assert.equal(await tv.page.locator(`[data-section="${id}"] .browse-row > :last-child`).getAttribute("data-focus"), `expand:${id}`);
     }
     await tv.remote(40);
