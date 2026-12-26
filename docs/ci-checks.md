@@ -4,7 +4,9 @@ Local workflows live in `.github/workflows/*.yml` and are cross-checked against 
 
 ## Reused UI results on `main`
 
-A `Tizen Builds` run for a push to `main` does not repeat a UI shard that already passed on the same tree. The shard's test step is named after the tree it ran, and `scripts/ci/ui-already-passed.sh` looks for that step in a successful run of the merged pull request. The job still reports success under its usual name. Any difference in the tree, or a failed lookup, runs the tests. Start `Tizen Builds` by hand to run every shard regardless.
+On a push to `main`, `Tizen Builds` reuses a UI shard only if that shard passed in a successful run of the merged pull request. The test step's name records the shard and a hash of the tracked inputs. `scripts/ci/ui-test-inputs.sh` excludes only the regular `CHANGELOG.md` file at the repository root because Release can update it while the tests run.
+
+Any other tracked change, including a nested changelog or another Markdown file, runs the tests. The tests also run if the hash or lookup fails, or if the earlier step is missing, skipped or failed. Each job keeps its required name. Start `Tizen Builds` by hand to run every shard regardless.
 
 ## Documentation-only pull requests
 

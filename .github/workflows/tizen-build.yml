@@ -64,18 +64,17 @@ jobs:
         if: github.event_name == 'pull_request'
         run: scripts/ci/only-docs-changed.sh >> "${GITHUB_OUTPUT}"
 
-      # A pull request run tests the merge commit. When the squash commit on main has that same tree, its result
-      # stands and this shard does not repeat it. The UI test step's name records which tree it ran.
-      - name: Identify the tree under test
-        id: tree
-        run: echo "sha=$(git rev-parse 'HEAD^{tree}')" >> "${GITHUB_OUTPUT}"
+      # Release can update CHANGELOG.md on main while the pull request's merge commit is under test.
+      - name: Identify the UI test inputs
+        id: inputs
+        run: scripts/ci/ui-test-inputs.sh >> "${GITHUB_OUTPUT}"
 
-      - name: Look for a pull request run that passed this tree
+      - name: Look for a pull request run that passed with these inputs
         id: earlier
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && steps.inputs.outputs.sha != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          STEP: UI tests, shard ${{ matrix.shard }}/16, tree ${{ steps.tree.outputs.sha }}
+          STEP: UI tests, shard ${{ matrix.shard }}/16, inputs ${{ steps.inputs.outputs.sha }}
         run: scripts/ci/ui-already-passed.sh "${GITHUB_SHA}" "${STEP}" >> "${GITHUB_OUTPUT}"
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -90,7 +89,7 @@ jobs:
       # Some UI tests read the staged package (dist/wgt), so each shard builds it first.
       - run: npm run build
         if: steps.earlier.outputs.passed != 'true' && steps.changes.outputs.only_docs != 'true'
-      - name: UI tests, shard ${{ matrix.shard }}/16, tree ${{ steps.tree.outputs.sha }}
+      - name: UI tests, shard ${{ matrix.shard }}/16, inputs ${{ steps.inputs.outputs.sha }}
         if: steps.earlier.outputs.passed != 'true' && steps.changes.outputs.only_docs != 'true'
         run: node scripts/ci/run-ui-shard.ts ${{ matrix.shard }}/16
 
