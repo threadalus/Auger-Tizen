@@ -277,7 +277,7 @@ test("buffering card and notice move below the open options panel at y 560 (#777
         await show(page, playing({ bufferingPill: PROMPT, bufferingNotice: LOWERED }));
         const before = await page.locator(".player-alerts").evaluate(node => node.getBoundingClientRect().top);
         assert.equal(before, 112);
-        await page.getByRole("button", { name: "Playback Menu", exact: true }).click();
+        await page.getByRole("button", { name: "Playback", exact: true }).click();
         assert.equal(await page.locator(".player-hud").isVisible(), true);
         const layout = await page.evaluate(() => {
             const menu = document.querySelector<HTMLElement>(".player-menu")!.getBoundingClientRect();

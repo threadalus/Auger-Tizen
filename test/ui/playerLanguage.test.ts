@@ -26,6 +26,7 @@ const HTML = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>
 <link rel="stylesheet" href="player.css">
 <style>#sibling { position: absolute; inset: 0; background: #000; }</style></head>
 <body><main id="root"></main><script src="harness.js"></script></body></html>`;
+const BACK = 10009;
 const ENTER = 13;
 const LEFT = 37;
 const RIGHT = 39;
@@ -37,7 +38,7 @@ const text = (key: Parameters<typeof translate>[0], language: string, args?: Par
 const upper = (value: string, language: string): string => value.toLocaleUpperCase(language);
 
 const TRACKS: TrackView = {
-    audio: { state: "ready", choices: [{ id: "a0", label: "English · 5.1 · EAC3" }] },
+    audio: { state: "ready", choices: [{ id: "a0", label: "English · 5.1 · EAC3" }, { id: "a1", label: "Japanese" }] },
     selectedAudioId: "a0",
     subtitles: [{ id: "s0", label: "English" }],
     selectedSubtitleId: undefined,
@@ -100,16 +101,21 @@ const remote = (page: Page, keyCode: number): Promise<void> => page.evaluate(cod
     target.dispatchEvent(new KeyboardEvent("keyup", { keyCode: code, bubbles: true, cancelable: true }));
 }, keyCode);
 const show = (page: Page, view: PlaybackView): Promise<void> => page.evaluate(next => window.player.show(next), view);
-/** Up to the tabs, `steps` tabs along the rail (Right, or Left in Arabic), Down into that pane. */
-async function nextTab(page: Page, steps: number): Promise<void> {
-    await remote(page, UP);
-    for (let step = 0; step < steps; step++) await remote(page, toEnd(page));
+/** Transport is physical left to right. The Playback rows follow the reading direction. */
+async function openPanel(page: Page, target: "audio" | "subtitles" | "playback" | "stats" | "info"): Promise<void> {
     await remote(page, DOWN);
-}
-/** Down, then Right twice and Enter opens the panel on Info; `tab` more tabs along. */
-async function openPanel(page: Page, tab = 0): Promise<void> {
-    await remote(page, DOWN); await remote(page, RIGHT); await remote(page, RIGHT); await remote(page, ENTER); await remote(page, DOWN);
-    if (tab > 0) await nextTab(page, tab);
+    for (const id of ["forward", "audio", "subtitles", "playback"]) {
+        await remote(page, RIGHT);
+        assert.equal(await focusedId(page), id);
+        if (target === id) break;
+    }
+    await remote(page, ENTER);
+    if (target === "info" || target === "stats") {
+        if (await focusedId(page) === "playback-chapters") await remote(page, toEnd(page));
+        if (target === "stats") await remote(page, toEnd(page));
+        await remote(page, ENTER);
+        assert.equal(await focusedId(page), target);
+    }
 }
 const texts = (page: Page, selector: string): Promise<string[]> => page.locator(selector).allTextContents();
 const label = (page: Page, key: string): Promise<string | null> => page.locator(`[data-focus="${key}"]`).first().getAttribute("aria-label");
@@ -153,7 +159,7 @@ for (const language of ["de", "ar"]) {
             assert.equal(await label(page, "backward"), text("player.skip.back", language, { seconds: 10 }));
             assert.equal(await label(page, "forward"), text("player.skip.forward", language, { seconds: 10 }));
             // TVPlayerTransportCluster.swift:73,80 (silo-apple b4da090b).
-            for (const [key, name] of [["up-next", "player.controls.nextUp"], ["tracks", "player.controls.playbackMenu"]] as const) {
+            for (const [key, name] of [["up-next", "player.controls.nextUp"], ["audio", "options.tabAudio"], ["subtitles", "options.tabSubtitles"], ["playback", "player.hud.playback"]] as const) {
                 assert.equal(await page.locator(`[data-focus="${key}"]`).innerText(), text(name, language));
                 assert.equal(await page.getByRole("button", { name: text(name, language), exact: true }).count(), 1);
             }
@@ -175,12 +181,14 @@ for (const language of ["de", "ar"]) {
         } finally { await page.close(); }
     });
 
-    test(`the tabs and the Info pane read in ${language}, the server's title and an unkeyed note stay as sent`, async () => {
+    test(`the Playback rows and Info pane read in ${language}, the server's title and an unkeyed note stay as sent`, async () => {
         const page = await open(language);
         try {
             await show(page, playing({ hud: { ...HUD, chapterState: "failed" } }));
-            await openPanel(page);
-            assert.deepEqual(await texts(page, ".player-tab:not([hidden])"), (["options.tabInfo", "options.tabStats", "options.tabVideo", "options.tabAudio", "options.tabSubtitles", "options.tabChapters"] as const).map(key => text(key, language)));
+            await openPanel(page, "playback");
+            assert.deepEqual(await texts(page, ".player-menu-playback-details .player-setting-label"), (["options.tabChapters", "options.tabInfo", "options.tabStats"] as const).map(key => text(key, language)));
+            await remote(page, toEnd(page));
+            await remote(page, ENTER);
             assert.deepEqual(await texts(page, ".player-menu-info .player-menu-heading"), [upper(text("player.hud.title", language), language), upper(text("player.hud.nowPlayingHeading", language), language)]);
             const labels = await texts(page, ".player-menu-info .player-info-label");
             assert.deepEqual(labels.slice(0, 4), (["player.hud.video", "player.hud.audio", "player.hud.subtitles", "player.hud.playback"] as const).map(key => text(key, language)));
@@ -205,16 +213,17 @@ for (const language of ["de", "ar"]) {
                     },
                 },
             }));
-            await openPanel(page, 1);
+            await openPanel(page, "stats");
             assert.deepEqual(await texts(page, ".player-stats-heading"), (["player.hud.playback", "player.hud.stream", "player.stats.sectionEngine"] as const).map(key => text(key, language)));
             assert.deepEqual(await texts(page, ".player-stats-label"), (["player.hud.playback", "player.stats.dynamicRange", "player.stats.playbackStatus", "player.stats.networkThroughput", "player.stats.delivery", "player.stats.source"] as const).map(key => text(key, language)));
             assert.equal((await texts(page, ".player-stats-value"))[2], text("player.stats.phaseStalled", language));
-            await nextTab(page, 1);
+            await remote(page, BACK);
             assert.deepEqual(await texts(page, ".player-menu-quality .player-menu-column > .player-menu-heading"), [upper(text("player.hud.picture", language), language), upper(text("player.hud.playback", language), language)]);
             const names = await texts(page, ".player-menu-quality .player-setting-label");
             assert.ok(names.includes(text("player.hud.aspect", language)) && names.includes(text("player.settings.speed", language)) && names.includes(text("options.autoplayNext", language)), names.join(" | "));
             assert.ok((await texts(page, ".player-menu-quality .player-setting-value")).includes(text("options.on", language)));
-            await nextTab(page, 1);
+            await remote(page, BACK);
+            await openPanel(page, "audio");
             assert.deepEqual(await texts(page, ".player-menu-audio .player-menu-heading"), [upper(text("player.hud.tracks", language), language)]);
         } finally { await page.close(); }
     });
@@ -223,7 +232,7 @@ for (const language of ["de", "ar"]) {
         const page = await open(language);
         try {
             await show(page, playing());
-            await openPanel(page, 4);
+            await openPanel(page, "subtitles");
             assert.deepEqual(await texts(page, ".player-menu-subtitles .player-menu-heading"), (["player.hud.tracks", "player.hud.options", "player.tracks.timing", "player.hud.style"] as const).map(key => upper(text(key, language), language)));
             assert.equal(await page.locator('.player-menu-subtitles [data-focus="subtitles-off"]').textContent(), text("player.tracks.subtitlesOff", language));
             assert.equal(await page.locator('.player-menu-subtitles [data-focus="subtitle-search"] .player-setting-label').textContent(), text("options.searchSubtitles", language));
@@ -278,7 +287,7 @@ for (const language of ["de", "ar"]) {
                 await remote(page, ENTER);
             };
             await show(page, playing({ tracks: { ...TRACKS, ai, aiMenu } }));
-            await openPanel(page, 4);
+            await openPanel(page, "subtitles");
             assert.equal(await page.locator('[data-focus="ai-menu"] .player-setting-label').textContent(), text("player.aiTranslate.openMenu", language));
             await menu({});
             assert.equal(await page.locator(".player-ai-title").textContent(), text("player.aiTranslate.aiSubtitles", language));
@@ -526,27 +535,31 @@ test("the transport, the scrubber and a held seek keep the remote's physical key
     } finally { await page.close(); }
 });
 
-test("the options panel reads from the right in Arabic: the tab rail, the rows, the chevrons and the columns", async () => {
+test("the options panel reads from the right in Arabic: the detail rows, the chevrons and the columns", async () => {
     const page = await open("ar");
     try {
         await show(page, playing());
-        await openPanel(page);
-        assert.ok(await center(page, ".player-tab:nth-child(1)") > await center(page, ".player-tab:nth-child(2)"), "Info is the right-most tab");
+        await openPanel(page, "info");
         const info = await page.locator(".player-menu-info .player-info-row").first().evaluate(row => {
             const label = row.querySelector(".player-info-label")?.getBoundingClientRect();
             const value = row.querySelector(".player-info-value")?.getBoundingClientRect();
             return { label: (label?.left ?? 0) + (label?.width ?? 0) / 2, value: (value?.left ?? 0) + (value?.width ?? 0) / 2 };
         });
         assert.ok(info.label > info.value, "the label starts on the right, the value on the left");
-        await remote(page, UP);
-        assert.equal(await page.locator(".player-tab[aria-selected=true]").textContent(), text("options.tabInfo", "ar"));
+        await remote(page, BACK);
+        assert.ok(await center(page, '[data-focus="playback-chapters"]') > await center(page, '[data-focus="playback-info"]'), "Chapters starts on the right");
+        assert.equal(await focusedId(page), "playback-info");
         await remote(page, RIGHT);
-        assert.equal(await page.locator(".player-tab[aria-selected=true]").textContent(), text("options.tabInfo", "ar"), "Right is toward the start of the rail: nothing before Info");
+        assert.equal(await focusedId(page), "playback-chapters");
+        await remote(page, RIGHT);
+        assert.equal(await focusedId(page), "playback-chapters", "Right stops at the first row");
         await remote(page, LEFT);
-        assert.equal(await page.locator(".player-tab[aria-selected=true]").textContent(), text("options.tabStats", "ar"), "Left is the next tab, as on the screen");
         await remote(page, LEFT);
+        assert.equal(await focusedId(page), "playback-stats");
         await remote(page, DOWN);
-        assert.equal(await page.locator(".player-tab[aria-selected=true]").textContent(), text("options.tabVideo", "ar"));
+        assert.equal(await focusedId(page), "video-speed");
+        await remote(page, RIGHT);
+        assert.equal(await focusedId(page), "video-aspect");
         const chevron = page.locator('[data-focus="video-aspect"] .player-setting-chevron svg');
         assert.equal(await chevron.evaluate(node => getComputedStyle(node).transform), "matrix(-1, 0, 0, 1, 0, 0)", "chevron.forward points left");
         const row = await page.locator('[data-focus="video-aspect"]').evaluate(node => {
@@ -563,7 +576,7 @@ for (const language of [undefined, "ar"]) {
         const page = await open(language);
         try {
             await show(page, playing());
-            await openPanel(page, 4);
+            await openPanel(page, "subtitles");
             const columns = page.locator(".player-menu-subtitles .player-menu-column");
             assert.ok(await columns.count() >= 2, "Subtitles has two columns");
             const first = await columns.nth(0).evaluate(node => node.getBoundingClientRect().left);
@@ -664,8 +677,9 @@ test("English is unchanged", async () => {
     try {
         await show(page, playing());
         assert.equal(await page.locator('[data-focus="pause"]').getAttribute("aria-label"), "Pause");
-        await openPanel(page);
-        assert.deepEqual(await texts(page, ".player-tab:not([hidden])"), ["Info", "Stats", "Video", "Audio", "Subtitles", "Chapters"]);
+        assert.deepEqual(await texts(page, ".player-transport-label:not([hidden])"), ["Audio", "Subtitles", "Playback"]);
+        await openPanel(page, "playback");
+        assert.deepEqual(await texts(page, ".player-menu-playback-details .player-setting-label"), ["Chapters", "Info", "Stats"]);
     } finally { await page.close(); }
 });
 
@@ -676,8 +690,8 @@ test("a German catalog that lands while the player is up redraws it in German", 
         assert.equal(await label(page, "backward"), "Back 10 seconds");
         await page.evaluate(strings => window.player.setLanguage("de", strings), catalog("de"));
         await page.waitForFunction(expected => document.querySelector('[data-focus="backward"]')?.getAttribute("aria-label") === expected, text("player.skip.back", "de", { seconds: 10 }));
-        await openPanel(page);
-        assert.equal(await page.locator(".player-tab").nth(1).textContent(), text("options.tabStats", "de"));
+        await openPanel(page, "playback");
+        assert.equal(await page.locator('[data-focus="playback-stats"]').textContent(), text("options.tabStats", "de"));
     } finally { await page.close(); }
 });
 
@@ -735,7 +749,7 @@ test("a catalog that lands while Select is held on a panel choice waits for the 
     const page = await open(undefined);
     try {
         await show(page, playing());
-        await openPanel(page, 3);
+        await openPanel(page, "audio");
         assert.equal(await page.locator(".player-menu-audio .player-menu-heading").textContent(), "TRACKS");
         await page.evaluate(() => document.activeElement?.setAttribute("data-mark", "held"));
         await page.keyboard.down("Enter");
@@ -764,7 +778,7 @@ test("an Aspect picker that is open when German lands is drawn again in German, 
     const page = await open(undefined);
     try {
         await show(page, playing({ hud: { ...HUD, speeds: [1, 2] } }));
-        await openPanel(page, 2);
+        await openPanel(page, "playback");
         await press(page, "video-aspect");
         assert.equal(await picker(page).getAttribute("aria-label"), "Aspect");
         assert.deepEqual(await texts(page, ".player-menu-picker .player-choice-label"), ["Fit", "Stretch"]);
@@ -777,11 +791,11 @@ test("an Aspect picker that is open when German lands is drawn again in German, 
     } finally { await page.close(); }
 });
 
-test("a Subtitle Delay picker opened from the Subtitles tab is drawn again in German", async () => {
+test("a Subtitle Delay picker opened from the Subtitles menu is drawn again in German", async () => {
     const page = await open(undefined);
     try {
         await show(page, playing());
-        await openPanel(page, 4);
+        await openPanel(page, "subtitles");
         await press(page, "subtitle-delay");
         assert.equal(await picker(page).getAttribute("aria-label"), "Subtitle Delay");
         await landGerman(page);
@@ -794,7 +808,7 @@ test("a subtitle Appearance picker that is open when German lands is drawn again
     const page = await open(undefined);
     try {
         await show(page, playing());
-        await openPanel(page, 4);
+        await openPanel(page, "subtitles");
         await press(page, "subtitle-appearance");
         await press(page, "subtitle-appearance:fontSize");
         assert.equal(await picker(page).getAttribute("aria-label"), "Subtitle Size");
@@ -817,7 +831,7 @@ test("scrubber end time, episode tag in footer and Info, and rate chip digits lo
         assert.equal(await de.locator(".player-episode").textContent(), "S1 · F25");
         assert.match(await de.locator(".player-time-remaining").textContent() ?? "", /^−1:47:26 · /);
         assert.ok((await de.locator(".player-time-remaining").textContent() ?? "").includes(catalog("de")["player.scrubber.endsAt"]!.split("{time}")[0]!));
-        await openPanel(de, 0);
+        await openPanel(de, "info");
         assert.equal(await de.locator(".player-info-episode").textContent(), "S1 · F25");
     } finally { await de.close(); }
 
@@ -848,7 +862,7 @@ test("Secondary heading and Secondary Off row use the catalog in German and Arab
                     secondary: { choices: [{ id: "file:42:subtitle:0", label: "English", unavailable: true }, { id: "file:42:subtitle:1", label: "Japanese" }], selectedId: undefined },
                 },
             }));
-            await openPanel(page, 4);
+            await openPanel(page, "subtitles");
             assert.equal(await page.locator(".player-menu-heading-secondary").textContent(), text("player.hud.secondaryHeading", language).toUpperCase());
             assert.equal(await page.locator('[data-focus="secondary-off"] .player-choice-label').textContent(), text("player.tracks.subtitlesOff", language));
         } finally { await page.close(); }
@@ -863,12 +877,14 @@ test("Chapters localize untitled chapter numbers, row digits and current-chapter
                 positionSeconds: 10,
                 hud: { ...HUD, chapters: [{ title: undefined, seconds: 0 }, { title: "Finale", seconds: 800 }] },
             }));
-            await openPanel(page);
+            await openPanel(page, "info");
             const expectedUntitled = text("options.chapterNumbered", language, { number: integerText(1, formattingLocale(language, undefined)) });
             assert.ok(expectedUntitled.includes(expectedTitleNumeral), `expected numeral ${expectedTitleNumeral} in ${expectedUntitled}`);
             assert.ok((await page.locator(".player-menu-info").innerText()).includes(expectedUntitled));
 
-            await nextTab(page, 5);
+            await remote(page, BACK);
+            await remote(page, toStart(page));
+            await remote(page, ENTER);
             assert.equal(await focusedId(page), "chapter:0");
             assert.equal(await page.locator('[data-focus="chapter:0"] .player-chapter-number').textContent(), expectedNumberPrefix);
             assert.equal(await page.locator('[data-focus="chapter:0"] .player-chapter-title').textContent(), expectedUntitled);

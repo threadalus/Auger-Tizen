@@ -1400,7 +1400,7 @@ const PLAYER_ROLES: readonly Role[] = [
     [".player-buffering .player-alert-title", 30, "600", "Screens/Player/PlayerNoticeOverlay.swift:77"],
     [".player-buffering .player-alert-detail", 24, "400", "Screens/Player/PlayerNoticeOverlay.swift:78"],
     [".player-buffering-actions .player-buffering-action", 28, "600", "Screens/Player/tvOS/TVBufferingQualityPill.swift:53; Screens/Player/tvOS/TVIntroSkipPill.swift:71"],
-    [".player-tab", 22, "600", "Screens/Player/tvOS/TVPlayerInfoHUD.swift:284"],
+    [".player-menu-playback-details .player-setting-label", 22, "500", "Screens/Player/tvOS/TVPlayerHUDVideoPane.swift:39"],
     [".player-menu-heading", 14, "600", "Screens/Player/tvOS/TVPlayerInfoHUD.swift:326,1758; Sheets/SubtitleTranslateMenu.swift:556; Sheets/SubtitleSearchMenu.swift:580"],
     [".player-info-series", 16, "600", "Screens/Player/tvOS/TVPlayerInfoHUD.swift:626"],
     [".player-info-title", 34, "600", "Screens/Player/tvOS/TVPlayerInfoHUD.swift:631"],
@@ -1575,6 +1575,7 @@ test("Player controls, panels, dialogs, Up Next, and error view use Apple's poin
     const player = await openPlayer();
     const { page } = player;
     const ENTER = 13;
+    const UP = 38;
     const RIGHT = 39;
     const BACK = 10009;
     try {
@@ -1732,19 +1733,22 @@ test("Player controls, panels, dialogs, Up Next, and error view use Apple's poin
         assert.match((await fontStyle(player, ".player-buffering .player-alert-title")).fontFamily, /^"?Inter\b/);
 
         await player.show(basePlaying({ hud: { ...baseHud, chapters: [], chapterState: "failed" } }));
-        await page.locator('[data-focus="tracks"]').focus();
+        await player.remote(UP);
+        await page.locator('[data-focus="playback"]').focus();
+        await player.remote(ENTER);
         await player.remote(ENTER);
         await page.locator(".player-hud:not([hidden]) .player-menu-note").waitFor();
         await collect("hud-info-failed");
         assert.match((await fontStyle(player, ".player-info-title")).fontFamily, /^"?Inter\b/);
 
         await player.show(basePlaying());
-        await page.locator('[data-focus="tab-stats"]').click();
+        await player.remote(BACK);
+        await page.locator('[data-focus="playback-stats"]').click();
         await page.locator(".player-stats-heading").first().waitFor();
         await collect("hud-stats");
         assert.match((await fontStyle(player, ".player-stats-label")).fontFamily, /^"?Inter\b/);
 
-        await page.locator('[data-focus="tab-video"]').click();
+        await player.remote(BACK);
         await page.locator('[data-focus="video-speed"]').waitFor();
         await collect("hud-video");
         await page.locator('[data-focus="video-speed"]').click();
@@ -1752,15 +1756,20 @@ test("Player controls, panels, dialogs, Up Next, and error view use Apple's poin
         await collect("hud-video-picker");
         await player.remote(BACK);
 
-        await page.locator('[data-focus="tab-audio"]').click();
+        await player.remote(BACK);
+        await page.locator('[data-focus="audio"]').click();
         await page.locator(".player-menu-audio .player-choice-label").first().waitFor();
         await collect("hud-audio");
 
-        await page.locator('[data-focus="tab-chapters"]').click();
+        await player.remote(BACK);
+        await page.locator('[data-focus="playback"]').click();
+        await page.locator('[data-focus="playback-chapters"]').click();
         await page.locator(".player-chapter-row").first().waitFor();
         await collect("hud-chapters");
 
-        await page.locator('[data-focus="tab-subtitles"]').click();
+        await player.remote(BACK);
+        await player.remote(BACK);
+        await page.locator('[data-focus="subtitles"]').click();
         await page.locator('[data-focus="subtitle-appearance"]').waitFor();
         await collect("hud-subtitles");
         await page.locator('[data-focus="subtitle-appearance"]').click();

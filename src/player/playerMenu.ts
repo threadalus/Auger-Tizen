@@ -1,6 +1,5 @@
-// The options panel over the video (Apple's TVPlayerInfoHUD): its tabs, their panes, the pickers and dialogs that open over them, and
-// the remote inside it.
-import { type MessageKey, translate } from "../i18n/translate.ts";
+// The transport menus, Quick Info, and the pickers and dialogs they present.
+import { translate } from "../i18n/translate.ts";
 import { el } from "../ui/screen.ts";
 import { type PlayerControls, type SubtitleToolAction, type TrackView, unsupportedFormat } from "./controller.ts";
 import { aiRows, firstServiceableLanguage, renderAIDialog } from "./subtitleAIMenu.ts";
@@ -13,8 +12,16 @@ import { heading } from "./headings.ts";
 import type { PlayingView } from "./playingView.ts";
 import { clockText, episodeTag, runtimeText } from "./playerText.ts";
 
-/** The options panel's tabs: the id the screen keys on, and the catalog key Apple's `HUDTab.title` reads. */
-const TAB_KEYS = { Info: "options.tabInfo", Stats: "options.tabStats", Video: "options.tabVideo", Audio: "options.tabAudio", Subtitles: "options.tabSubtitles", Chapters: "options.tabChapters" } as const satisfies Readonly<Record<string, MessageKey>>;
+export type PlayerMenuEntry = "info" | "audio" | "subtitles" | "playback";
+type PlaybackDetail = "chapters" | "info" | "stats";
+
+export function hasAudio(tracks: TrackView): boolean {
+    return tracks.audio.state === "ready" && tracks.audio.choices.length > 1;
+}
+
+export function hasSubtitles(tracks: TrackView): boolean {
+    return tracks.subtitles.length > 0 || tracks.aiMenu !== undefined || tracks.subtitleTools?.search.offered === true;
+}
 
 const OFF = "subtitles-off";
 /** Cancel, Dismiss and Discard act on the AI job itself, so a track change never locks them (Apple's job panel is not disabled by one). */
@@ -132,7 +139,7 @@ function infoRow(label: string, value: string): HTMLElement {
 /**
  * HUDScrollablePane.handleMove (silo-apple 71a3beb TVPlayerInfoHUD.swift:396-420): Down and Up step through the pane's scroll targets
  * (its top, a section marked `data-page-target`, then its end) and bring each to the top. False when there is no further target that way,
- * so Up from the first returns to the tab and Down from the last reaches a row below.
+ * so Down from the last reaches a row below.
  */
 function pageScrollPane(pane: HTMLElement, key: "up" | "down"): boolean {
     const targets = scrollTargets(pane);
@@ -146,7 +153,7 @@ function pageScrollPane(pane: HTMLElement, key: "up" | "down"): boolean {
 
 /**
  * The pane's scroll targets as offsets: its top, each `data-page-target` section, then its end. A target at the same offset as the one before
- * it moves nothing, so it is dropped: in a pane that fits, Down goes straight to a row below (Info's Retry) and Up straight to the tab.
+ * it moves nothing, so it is dropped: in a pane that fits, Down goes straight to a row below (Info's Retry).
  */
 function scrollTargets(pane: HTMLElement): number[] {
     const end = Math.max(0, pane.scrollHeight - pane.clientHeight);
@@ -176,7 +183,6 @@ export interface PlayerMenuHost {
     render(): void;
     /** Shows the controls and starts their hide timer over. */
     reveal(): void;
-    focusBar(): void;
 }
 
 export interface PlayerMenu {
@@ -184,97 +190,52 @@ export interface PlayerMenu {
     /** Subtitle search and AI Subtitles open over the panel. */
     readonly dialog: HTMLElement;
     readonly open: boolean;
-    /** Options reopens the last tab, which starts on Info. Hidden Down opens Info and makes it the remembered tab, as `openInfoHUD` (silo-apple 8b41df2e). */
-    openAt(entry: "remembered" | "info"): void;
-    /** `returnToScrubber`: the next draw focuses the scrubber. */
-    close(returnToScrubber?: boolean): void;
-    /** The panel closed and asked for the scrubber. Reading it clears it. */
-    takeReturn(): boolean;
-    holdsFocus(): boolean;
+    readonly root: PlayerMenuEntry | undefined;
+    openAt(entry: PlayerMenuEntry): void;
+    /** A replacement screen takes focus without returning it to the transport. */
+    close(): void;
+    /** Dismiss the menu when its transport button disappears, after any subtitle dialog closes. */
+    dismissIfUnavailable(tracks: TrackView): void;
+    takeReturn(): PlayerMenuEntry | undefined;
     draw(tracks: TrackView): void;
     key(key: string): void;
     /** A panel above the player takes the remote, or gives it back. */
     setInert(inert: boolean): void;
-    relabel(): void;
     /** A language landed: an open picker and the cached panes are drawn afresh. */
     refresh(): void;
 }
 
 export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
     const { controls, isWatchParty, live, canSeek, render, reveal } = host;
-    let open = false;
-    let returnsToScrubber = false;
+    let root: PlayerMenuEntry | undefined;
+    let detail: PlaybackDetail | undefined;
+    let returnTo: PlayerMenuEntry | undefined;
     const hud = el("div", "player-hud");
     hud.hidden = true;
-    const tablist = el("div", "player-tabs");
-    tablist.setAttribute("role", "tablist");
-    tablist.setAttribute("aria-label", "Player options");
-    const tabNames = ["Info", "Stats", "Video", "Audio", "Subtitles", "Chapters"] as const;
-    const tabs = tabNames.map((name) => {
-        const tab = el("button", "player-tab");
-        tab.type = "button";
-        tab.tabIndex = -1;
-        tab.setAttribute("role", "tab");
-        tab.setAttribute("data-focus", `tab-${name.toLowerCase()}`);
-        tab.setAttribute("aria-selected", "false");
-        return tab;
-    });
-    for (const tab of tabs) tablist.appendChild(tab);
     const menu = el("div", "player-menu");
     const panes = el("div", "player-menu-panes");
-    const lists = tabNames.map(name => el("div", `player-menu-list player-menu-${name === "Video" ? "quality" : name.toLowerCase()}`));
+    const list = el("div", "player-menu-list");
     const menuStatus = el("p", "player-menu-status");
     menuStatus.setAttribute("role", "status");
-    for (const list of lists) panes.appendChild(list);
+    panes.appendChild(list);
     menu.append(panes, menuStatus);
-    hud.append(tablist, menu);
+    hud.appendChild(menu);
     const subtitleDialogHost = el("div", "player-subtitle-dialog-host");
     subtitleDialogHost.hidden = true;
-    let column = 0;
+    let drawnPane: PlayerMenuEntry | PlaybackDetail | undefined;
     let drawn: string | undefined;
     let aiLanguages = false;
     let subtitlePane: SubtitlePane = { kind: "tracks" };
     /** Video's own picker, so opening it leaves the Subtitles pane as it was. */
     let videoPicker: Extract<SubtitlePane, { kind: "picker" }> | undefined;
     /** The picker in the focused pane, if one is open. */
-    const openPicker = (): Extract<SubtitlePane, { kind: "picker" }> | undefined => tabNames[column] === "Video" ? videoPicker : subtitlePane.kind === "picker" ? subtitlePane : undefined;
+    const openPicker = (): Extract<SubtitlePane, { kind: "picker" }> | undefined => videoPicker ?? (subtitlePane.kind === "picker" ? subtitlePane : undefined);
     let menuRestoreFocus: string | undefined;
     /** Each column scrolls on its own. Redraws and picker round trips keep the unfocused one where the viewer left it. */
     const columnScroll = new Map<string, number>();
 
-    const buttons = (index: number): HTMLElement[] => Array.from(lists[index]?.querySelectorAll<HTMLElement>("[data-focus]") ?? []);
+    const buttons = (): HTMLElement[] => Array.from(list.querySelectorAll<HTMLElement>("[data-focus]"));
     const focusedId = (): string | null => (menu.contains(document.activeElement) || subtitleDialogHost.contains(document.activeElement) ? (document.activeElement?.getAttribute("data-focus") ?? null) : null);
-    /** A list's current choice, else its first; undefined when it offers none. */
-    const entry = (index: number): HTMLElement | undefined => {
-        const all = buttons(index);
-        return all.find((button) => button.className.indexOf("player-choice-current") !== -1) ?? all[0];
-    };
-    const pagedPane = (index: number): boolean => tabNames[index] === "Info" || tabNames[index] === "Stats";
-    /** `keepPage` is for a redraw of the pane already shown; every other show opens the pane at its top, as Apple rebuilds each pane with its tab. */
-    const showPane = (index: number, keepPage = false): void => {
-        const pane = lists[index];
-        if (!keepPage && pane !== undefined) settlePage(pane, true);
-        column = index;
-        for (const [pane, list] of lists.entries()) {
-            list.classList.toggle("player-menu-pane-active", pane === index);
-        }
-        for (const [pane, tab] of tabs.entries()) {
-            const available = lists[pane]?.style.display !== "none";
-            tab.hidden = !available;
-            tab.setAttribute("aria-selected", String(pane === index && available));
-        }
-    };
-    const focusList = (index: number): boolean => {
-        const target = entry(index);
-        if (target === undefined) {
-            return false;
-        }
-        showPane(index);
-        target.focus();
-        return true;
-    };
-    const tabRailLocked = (): boolean => !subtitleDialogHost.hidden || openPicker() !== undefined || (tabNames[column] === "Subtitles" && subtitlePane.kind !== "tracks");
-    tabs.forEach((tab, index) => tab.addEventListener("click", () => { if (open && !tabRailLocked()) focusList(index); }));
 
     const fillInfo = (list: HTMLElement): void => {
         const view = live();
@@ -335,7 +296,7 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         const selected = search.language !== undefined ? choices.find(b => b.getAttribute("data-focus") === `subtitle-language:${search.language}`) : undefined;
         return selected ?? choices[0];
     };
-    const applyButtonBlocked = (button: HTMLElement, name: string | undefined, tracks: TrackView, hud: PlayingView["hud"], subtitlePicker: Extract<SubtitlePane, { kind: "picker" }> | undefined): void => {
+    const applyButtonBlocked = (button: HTMLElement, name: PlayerMenuEntry | PlaybackDetail, tracks: TrackView, hud: PlayingView["hud"], subtitlePicker: Extract<SubtitlePane, { kind: "picker" }> | undefined): void => {
         const id = button.getAttribute("data-focus") ?? "";
         const aiAction = id.startsWith("ai-language:");
         // Cancel, Dismiss and Discard act on the job itself, so a running job or a track change never locks them.
@@ -343,20 +304,24 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         const aiDimmed = aiAction && tracks.aiMenu !== undefined && aiRows(tracks.aiMenu).some(row => `ai-language:${row.code}` === id && row.disabled);
         const downloading = tracks.subtitleTools?.search.downloadingKey;
         const toolBusy = tracks.subtitleTools?.display?.busy === true || downloading !== undefined;
-        const subtitlePick = name === "Subtitles" && !id.startsWith("ai-");
+        const subtitlePick = name === "subtitles" && !id.startsWith("ai-");
         // Picker options act for the row that opened them: a subtitle setting, or Video's quality, speed or aspect.
-        const picker = name === "Video" ? videoPicker : subtitlePicker;
+        const picker = name === "playback" ? videoPicker : subtitlePicker;
         const videoOption = id.startsWith("subtitle-picker:") && picker !== undefined && (picker.field === "quality" || picker.field === "speed" || picker.field === "aspect" || picker.field === "sleep");
         // The sleep timer is the viewer's own, not the stream's: a track change or report never locks it.
         const sleepAction = id === "video-sleep" || videoOption && picker?.field === "sleep";
         const qualityAction = id === "video-quality" || videoOption && picker?.field === "quality";
-        const lockedByReport = tracks.reporting === true && !subtitlePick && (name === "Audio" || qualityAction || id.startsWith("ai-"));
+        const lockedByReport = tracks.reporting === true && !subtitlePick && (name === "audio" || qualityAction || id.startsWith("ai-"));
         // A direct-play subtitle switch keeps the subtitle rows choosable: the controller applies a choice made meanwhile when it settles.
         const subtitleSwitch = tracks.change.state === "changing" && tracks.change.kind === "subtitle" && subtitlePick && (id === OFF || tracks.subtitles.some(track => track.id === id));
-        const blocked = !aiPanel && !sleepAction && (button.dataset.unavailable === "true" || tracks.change.state === "changing" && !subtitleSwitch || lockedByReport || (id === "auto-next" && hud?.busy === true) || (aiAction && tracks.ai?.busy === true) || aiDimmed || (toolBusy && id.startsWith("subtitle-") && !videoOption && id !== `subtitle-result:${downloading ?? ""}`) || (subtitlePick && tracks.subtitles.some((track) => track.id === id && track.unavailable === true)) || (id.startsWith("secondary:") && tracks.secondary?.choices.some((track) => `secondary:${track.id}` === id && track.unavailable === true) === true) || (id.startsWith("ai-result:") && tracks.ai?.results.some((result) => `ai-result:${result.id}` === id && result.unavailable === true) === true));
+        const blocked = !id.startsWith("playback-") && !aiPanel && !sleepAction && (button.dataset.unavailable === "true" || tracks.change.state === "changing" && !subtitleSwitch || lockedByReport || (id === "auto-next" && hud?.busy === true) || (aiAction && tracks.ai?.busy === true) || aiDimmed || (toolBusy && id.startsWith("subtitle-") && !videoOption && id !== `subtitle-result:${downloading ?? ""}`) || (subtitlePick && tracks.subtitles.some((track) => track.id === id && track.unavailable === true)) || (id.startsWith("secondary:") && tracks.secondary?.choices.some((track) => `secondary:${track.id}` === id && track.unavailable === true) === true) || (id.startsWith("ai-result:") && tracks.ai?.results.some((result) => `ai-result:${result.id}` === id && result.unavailable === true) === true));
         button.setAttribute("aria-disabled", String(blocked));
     };
     const drawPanel = (tracks: TrackView): void => {
+        const view = live();
+        if (detail === "chapters" && !view?.hud?.chapters.length) detail = undefined;
+        const name = detail ?? root;
+        if (name === undefined) return;
         // A job that finishes while its menu is open returns to the tracks, where the result is; the finished job is dismissed so the menu reopens on its languages.
         if (aiLanguages && aiPhase === "busy" && tracks.ai?.phase === "completed") {
             aiLanguages = false;
@@ -371,52 +336,47 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         const modalKind = activeSubtitleDialog(tracks);
         if (searchDialogWasOpen && modalKind !== "search") menuRestoreFocus = menuRestoreFocus ?? "subtitle-search";
         searchDialogWasOpen = modalKind === "search";
-        const view = live();
         const identity = view === undefined ? [] : [isWatchParty, canSeek(), view.title, view.durationSeconds, view.hud, currentChapter(view.hud?.chapters ?? [], view.positionSeconds)];
-        const key = JSON.stringify([tracks, aiLanguages, subtitlePane, videoPicker, identity]);
+        const key = JSON.stringify([name, tracks, aiLanguages, subtitlePane, videoPicker, identity]);
         if (key !== drawn) {
             drawn = key;
-            const heldTab = tabs.find(tab => tab === document.activeElement);
+            const changedPane = drawnPane !== name;
+            drawnPane = name;
             const keep = focusedId();
             const returnFocus = menuRestoreFocus;
             menuRestoreFocus = undefined;
             // A picker floats over the pane that opened it.
             const subtitlePicker = subtitlePane.kind === "picker" ? subtitlePane : undefined;
-            const activeHud = live()?.hud;
-            for (const [index, list] of lists.entries()) {
-                for (const column of list.querySelectorAll<HTMLElement>(".player-menu-column")) columnScroll.set(`${index} ${column.className}`, column.lastElementChild?.scrollTop ?? 0);
-                list.textContent = "";
-                const name = tabNames[index];
-                const hidden = name === "Chapters" && (activeHud?.chapters.length ?? 0) === 0 || name === "Audio" && (tracks.audio.state !== "ready" || tracks.audio.choices.length === 0) || name === "Subtitles" && tracks.subtitles.length === 0 && tracks.aiMenu === undefined && tracks.subtitleTools?.search.offered !== true;
-                list.style.display = hidden ? "none" : "";
-                if (hidden) continue;
-                if (name === "Info") fillInfo(list);
-                else if (name === "Audio") fillAudio(list, tracks);
-                else if (name === "Subtitles") {
-                    fillSubtitles(list, tracks);
-                    const pane = subtitlePicker?.origin.pane ?? subtitlePane.kind;
-                    if (pane === "appearance") overlayAppearance(list, tracks);
-                    if (pane === "brightness") overlayBrightness(list, tracks);
-                    if (subtitlePicker !== undefined) overlayPicker(list, subtitlePicker);
-                } else if (name === "Video") {
-                    fillVideoPane(list, activeHud, tracks, isWatchParty);
-                    if (videoPicker !== undefined) overlayPicker(list, videoPicker);
-                } else fillHUDPane(list, name ?? "", activeHud, live()?.positionSeconds ?? 0, choice, clockText);
-                // A rebuilt Info or Stats pane returns to the target it was paged to, recomputed for its new contents.
-                if (pagedPane(index)) settlePage(list, false);
-                for (const column of list.querySelectorAll<HTMLElement>(".player-menu-column")) {
-                    const rows = column.lastElementChild;
-                    const top = columnScroll.get(`${index} ${column.className}`);
-                    if (!(rows instanceof HTMLElement) || top === undefined) continue;
-                    rows.style.scrollBehavior = "auto";
-                    rows.scrollTop = top;
-                    rows.style.scrollBehavior = "";
-                }
-                for (const button of buttons(index)) {
-                    applyButtonBlocked(button, name, tracks, activeHud, subtitlePicker);
-                    if (button.getAttribute("data-focus")?.startsWith("chapter:") && !canSeek()) {
-                        button.setAttribute("aria-disabled", "true");
-                    }
+            const activeHud = view?.hud;
+            for (const column of list.querySelectorAll<HTMLElement>(".player-menu-column")) columnScroll.set(column.className, column.lastElementChild?.scrollTop ?? 0);
+            list.textContent = "";
+            list.className = `player-menu-list player-menu-${name === "playback" ? "quality" : name}`;
+            if (name === "info") fillInfo(list);
+            else if (name === "audio") fillAudio(list, tracks);
+            else if (name === "subtitles") {
+                fillSubtitles(list, tracks);
+                const pane = subtitlePicker?.origin.pane ?? subtitlePane.kind;
+                if (pane === "appearance") overlayAppearance(list, tracks);
+                if (pane === "brightness") overlayBrightness(list, tracks);
+                if (subtitlePicker !== undefined) overlayPicker(list, subtitlePicker);
+            } else if (name === "playback") {
+                fillVideoPane(list, activeHud, tracks, isWatchParty);
+                if (videoPicker !== undefined) overlayPicker(list, videoPicker);
+            } else fillHUDPane(list, name, activeHud, view?.positionSeconds ?? 0, clockText);
+            if (changedPane || name === "info" || name === "stats") settlePage(list, changedPane);
+            for (const column of list.querySelectorAll<HTMLElement>(".player-menu-column")) {
+                const rows = column.lastElementChild;
+                const top = columnScroll.get(column.className);
+                if (!(rows instanceof HTMLElement) || top === undefined) continue;
+                rows.style.scrollBehavior = "auto";
+                rows.scrollTop = top;
+                rows.style.scrollBehavior = "";
+            }
+            const choices = buttons();
+            for (const button of choices) {
+                applyButtonBlocked(button, name, tracks, activeHud, subtitlePicker);
+                if (button.getAttribute("data-focus")?.startsWith("chapter:") && !canSeek()) {
+                    button.setAttribute("aria-disabled", "true");
                 }
             }
             menuStatus.textContent = [changeText(tracks), tracks.ai?.message, tracks.subtitleTools?.search.status, tracks.subtitleTools?.search.message, tracks.subtitleTools?.display?.message, live()?.hud?.message].filter(Boolean).join(" ");
@@ -447,7 +407,7 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
                     nextBody.style.scrollBehavior = "";
                 }
                 const modalChoices = dialogButtons();
-                for (const button of modalChoices) applyButtonBlocked(button, "Subtitles", tracks, activeHud, undefined);
+                for (const button of modalChoices) applyButtonBlocked(button, "subtitles", tracks, activeHud, undefined);
                 const modalTarget = (returnFocus === undefined ? undefined : modalChoices.find(button => button.getAttribute("data-focus") === returnFocus))
                     ?? (keep === null ? undefined : modalChoices.find(button => button.getAttribute("data-focus") === keep))
                     ?? (modalKind === "ai"
@@ -462,7 +422,6 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
                     dialog.tabIndex = -1;
                     dialog.focus();
                 }
-                showPane(column, true);
                 return;
             }
             subtitleDialogKey = undefined;
@@ -470,29 +429,26 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
             hud.inert = false;
             subtitleDialogHost.hidden = true;
             subtitleDialogHost.textContent = "";
-            const choices = buttons(column);
             // SubtitlesPane hands a vanished Sync or Reset row's focus to a neighbour: the other timing row, then Delay.
             const timingNeighbour = keep === "subtitle-sync" || keep === "subtitle-reset-timing" ? ["subtitle-sync", "subtitle-reset-timing", "subtitle-delay"].map(id => choices.find(button => button.getAttribute("data-focus") === id)).find(button => button !== undefined) : undefined;
             const same = (returnFocus === undefined ? undefined : choices.find(button => button.getAttribute("data-focus") === returnFocus))
                 ?? (keep === null ? undefined : choices.find(button => button.getAttribute("data-focus") === keep))
-                ?? timingNeighbour;
-            if (heldTab !== undefined && lists[tabs.indexOf(heldTab)]?.style.display !== "none") {
-                heldTab.focus();
-            } else if (same !== undefined) {
-                same.focus();
-            } else if (!focusList(column)) {
-                if (!focusList(0)) focusList(1);
-            }
-            showPane(column, true);
+                ?? timingNeighbour
+                ?? ((returnFocus ?? keep) === "video-quality" ? choices.find(button => button.dataset.focus === "video-aspect") : undefined);
+            // Chapters starts at the top. Tracks and pickers start at their current choice.
+            const selected = name === "chapters" ? undefined : choices.find(button => button.classList.contains("player-choice-current"));
+            (same ?? selected ?? choices[0])?.focus();
         }
-        tablist.inert = tabRailLocked();
     };
 
-    const close = (returnToScrubber = false): void => {
+    const close = (): void => {
+        root = undefined;
+        detail = undefined;
+        drawnPane = undefined;
+        returnTo = undefined;
         aiLanguages = false;
         subtitlePane = { kind: "tracks" };
         videoPicker = undefined;
-        tablist.inert = false;
         menuRestoreFocus = undefined;
         subtitleDialogKey = undefined;
         searchDialogWasOpen = false;
@@ -502,10 +458,15 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         subtitleDialogHost.textContent = "";
         const phase = live()?.tracks.subtitleTools?.search.phase;
         if (phase !== undefined && phase !== "closed") controls.subtitleTool({ kind: "search-close" });
-        open = false;
         drawn = undefined;
         columnScroll.clear();
-        returnsToScrubber = returnToScrubber;
+    };
+
+    const dismiss = (): void => {
+        const opener = root;
+        close();
+        returnTo = opener;
+        if (opener !== "info") reveal();
     };
 
     const restoreSearchLanguage = (): void => {
@@ -526,7 +487,7 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
     const landable = (rows: HTMLElement[]): HTMLElement[] => rows.filter(row => row === document.activeElement || row.getAttribute("data-focus-skip") !== "true");
     /**
      * Left and Right cross between a pane's columns (each a `focusSection` in SubtitlesPane and VideoPane) and land on the
-     * row nearest the focused one's height, as the tvOS focus engine does. Past the last column they switch panes.
+     * row nearest the focused one's height, as the tvOS focus engine does.
      */
     const crossColumn = (direction: -1 | 1): boolean => {
         const from = document.activeElement;
@@ -562,8 +523,12 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
                 subtitlePane = { kind: "tracks" };
                 return;
             }
-            close(true);
-            reveal();
+            if (detail !== undefined) {
+                menuRestoreFocus = `playback-${detail}`;
+                detail = undefined;
+                return;
+            }
+            dismiss();
             return;
         }
         if (!subtitleDialogHost.hidden) {
@@ -583,39 +548,31 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
                 return;
             }
         }
-        // Up and Down stay inside the focused column of a two-column pane.
-        const columnScope = document.activeElement?.closest<HTMLElement>(".player-menu-column");
-        const all = landable(columnScope ? Array.from(columnScope.querySelectorAll<HTMLElement>("[data-focus]")) : buttons(column));
-        const at = all.findIndex((button) => button === document.activeElement);
-        const atTab = tabs.findIndex(tab => tab === document.activeElement);
-        // Info and Stats are each one HUDScrollablePane, which pages over its scroll targets before Up reaches the tab.
-        const scrollPane = focusedId() === "info" && tabNames[column] === "Info" || focusedId() === "stats" && tabNames[column] === "Stats";
-        const pane = lists[column];
-        if (scrollPane && pane !== undefined && (key === "up" || key === "down") && pageScrollPane(pane, key)) return;
-        if (key === "up" && at <= 0) {
-            // An open picker or Appearance dialog takes the tab rail out of the focus graph (TVPlayerInfoHUD.swift:139, :1640-1644).
-            if (!tabRailLocked()) tabs[column]?.focus();
+        const focus = focusedId();
+        if ((focus === "info" || focus === "stats") && (key === "up" || key === "down") && pageScrollPane(list, key)) return;
+
+        const details = list.querySelector<HTMLElement>(".player-menu-playback-details");
+        const column = document.activeElement?.closest<HTMLElement>(".player-menu-column");
+        const all = landable(column ? Array.from(column.querySelectorAll<HTMLElement>("[data-focus]")) : buttons());
+        const at = all.findIndex(button => button === document.activeElement);
+        if (details?.contains(document.activeElement) && key !== "enter") {
+            if (key === "down") {
+                const target = focus === "playback-stats" ? "playback" : "picture";
+                list.querySelector<HTMLElement>(`.player-menu-column-${target} [data-focus]`)?.focus();
+            } else if (key === "left" || key === "right") {
+                const adjacent = key === "left" ? document.activeElement?.previousElementSibling : document.activeElement?.nextElementSibling;
+                if (adjacent instanceof HTMLElement) adjacent.focus();
+            }
             return;
         }
-        if (atTab >= 0) {
-            if (key === "down" || key === "enter") {
-                // Down from a pill enters the pane at its top row: the row under the pill, or Off in Subtitles
-                // (`.defaultFocus($entryTrackFocused)`, TVPlayerInfoHUD.swift:1664, :1792), not the current choice.
-                const top = buttons(column)[0];
-                if (top !== undefined) { showPane(column); top.focus(); }
-            }
-            else if (key === "left" || key === "right") {
-                const direction = key === "left" ? -1 : 1;
-                for (let index = column + direction; index >= 0 && index < tabs.length; index += direction) {
-                    if (tabs[index]?.hidden === false) { showPane(index); tabs[index]?.focus(); break; }
-                }
-            }
+        if (key === "up" && at <= 0 && column && details) {
+            const target = column.classList.contains("player-menu-column-playback") ? details.lastElementChild : details.firstElementChild;
+            if (target instanceof HTMLElement) target.focus();
             return;
         }
         if (key === "up" || key === "down") {
             all[Math.max(0, Math.min(all.length - 1, at + (key === "up" ? -1 : 1)))]?.focus();
         } else if (key === "left" || key === "right") {
-            // Inside a pane Left/Right only cross its columns; panes change on the tab rail (TVPlayerInfoHUD.swift:9-16).
             crossColumn(key === "left" ? -1 : 1);
         } else if (key === "enter") {
             if (document.activeElement?.getAttribute("aria-disabled") === "true") return;
@@ -675,9 +632,7 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
             const chapter = canSeek() ? view.hud?.chapters[Number(value)] : undefined;
             if (chapter === undefined) return;
             controls.seekToSeconds(chapter.seconds);
-            close();
-            host.focusBar();
-            reveal();
+            dismiss();
         }],
         ["secondary:", value => controls.selectSecondarySubtitle(value)],
         // The job's own panel replaces the languages when the controller reports it.
@@ -730,9 +685,12 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         const id = focusedId();
         const view = live();
         if (id === null || view === undefined) return;
+        if (id === "playback-chapters") { detail = "chapters"; return; }
+        if (id === "playback-info") { detail = "info"; return; }
+        if (id === "playback-stats") { detail = "stats"; return; }
         const change = view.tracks.change;
         // A direct-play subtitle switch keeps the subtitle rows choosable, and a job's own buttons are never locked.
-        const subtitleSwitch = change.state === "changing" && change.kind === "subtitle" && tabNames[column] === "Subtitles" && (id === OFF || view.tracks.subtitles.some(track => track.id === id));
+        const subtitleSwitch = change.state === "changing" && change.kind === "subtitle" && root === "subtitles" && (id === OFF || view.tracks.subtitles.some(track => track.id === id));
         if (change.state === "changing" && !subtitleSwitch && !AI_JOB_ACTIONS.includes(id)) return;
         const row = rows[id];
         if (row !== undefined) {
@@ -742,25 +700,23 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         const match = prefixed.find(([prefix]) => id.startsWith(prefix));
         if (match !== undefined) match[1](id.slice(match[0].length), view, id);
         // Any other row is a track of its pane.
-        else if (tabNames[column] === "Audio") controls.selectAudio(id);
-        else if (tabNames[column] === "Subtitles") controls.selectSubtitle(id);
+        else if (root === "audio") controls.selectAudio(id);
+        else if (root === "subtitles") controls.selectSubtitle(id);
     };
 
     menu.addEventListener("click", (event) => {
-        if (!open || !subtitleDialogHost.hidden || !(event.target instanceof Element)) {
+        if (root === undefined || !subtitleDialogHost.hidden || !(event.target instanceof Element)) {
             return;
         }
         const button = event.target.closest<HTMLButtonElement>("button[data-focus]");
-        const index = button === null ? -1 : lists.findIndex((list) => list.contains(button));
-        if (button !== null && index !== -1) {
-            column = index;
+        if (button !== null && list.contains(button)) {
             button.focus();
             if (document.activeElement?.getAttribute("aria-disabled") !== "true") activate();
             render();
         }
     });
     subtitleDialogHost.addEventListener("click", (event) => {
-        if (!open || subtitleDialogHost.hidden || !(event.target instanceof Element)) {
+        if (root === undefined || subtitleDialogHost.hidden || !(event.target instanceof Element)) {
             return;
         }
         const button = event.target.closest<HTMLButtonElement>("button[data-focus]");
@@ -771,18 +727,12 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         }
     });
 
-    /** Options reopens the last tab, which starts on Info. Hidden Down opens Info and makes it the remembered tab, as `openInfoHUD` (silo-apple 8b41df2e). */
-    const openAt = (entry: "remembered" | "info"): void => {
+    const openAt = (entry: PlayerMenuEntry): void => {
         const view = live();
-        if (view === undefined) return;
+        if (view === undefined || root !== undefined) return;
         if (view.tracks.audio.state === "failed") controls.retryTrackInfo();
-        open = true;
+        root = entry;
         render();
-        if (entry === "info") column = tabNames.indexOf("Info");
-        if (!focusList(column)) {
-            if (!focusList(0)) focusList(1);
-        }
-        tabs[column]?.focus();
     };
 
     /** An open picker keeps the title and options it was built with; built again from its field it reads in the language now shown, on the same origin, and its option ids keep the focus. */
@@ -797,23 +747,24 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
     return {
         element: hud,
         dialog: subtitleDialogHost,
-        get open() { return open; },
+        get open() { return root !== undefined; },
+        get root() { return root; },
         openAt,
         close,
-        takeReturn() {
-            const returns = returnsToScrubber;
-            returnsToScrubber = false;
-            return returns;
+        dismissIfUnavailable(tracks) {
+            if (root === "audio" && !hasAudio(tracks)) dismiss();
+            if (root === "subtitles" && !hasSubtitles(tracks) && activeSubtitleDialog(tracks) === undefined) dismiss();
         },
-        holdsFocus: () => menu.contains(document.activeElement) || subtitleDialogHost.contains(document.activeElement),
+        takeReturn() {
+            const target = returnTo;
+            returnTo = undefined;
+            return target;
+        },
         draw: drawPanel,
         key,
         setInert(inert) {
             hud.inert = inert || !subtitleDialogHost.hidden;
             hud.toggleAttribute("aria-hidden", inert);
-        },
-        relabel() {
-            for (const [index, tab] of tabs.entries()) tab.textContent = translate(TAB_KEYS[tabNames[index] ?? "Info"]);
         },
         refresh() {
             if (videoPicker !== undefined) videoPicker = rebuiltPicker(videoPicker);

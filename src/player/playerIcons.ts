@@ -69,6 +69,16 @@ export function optionsIcon(): string {
     return svg(`<g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></g><g fill="currentColor"><circle cx="9" cy="7" r="1.8"/><circle cx="15" cy="12" r="1.8"/><circle cx="8" cy="17" r="1.8"/></g>`);
 }
 
+/** `speaker.wave.2`: the direct Audio transport button. */
+export function speakerWaveIcon(): string {
+    return svg(`<path fill="currentColor" d="M4 9h3.2L12 5.2v13.6L7.2 15H4z"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M15 9a4.2 4.2 0 0 1 0 6M17.8 6.7a7.4 7.4 0 0 1 0 10.6"/>`);
+}
+
+/** `captions.bubble`: the direct Subtitles transport button. */
+export function captionsBubbleIcon(): string {
+    return svg(`<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M4.5 5.5h15a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H12l-3.3 2.8v-2.8H4.5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M6.5 10.5h4M13.5 10.5h4M6.5 14h4M13.5 14h4"/>`);
+}
+
 /**
  * Numbered `gobackward.N` / `goforward.N` when Apple has that symbol, otherwise the plain arrow.
  * SeekIntervals.swift numberedSymbolSeconds.

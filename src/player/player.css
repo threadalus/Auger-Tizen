@@ -263,7 +263,12 @@
     opacity: 0;
 }
 
-/* The panel and the opening load take the transport off the picture. */
+/* Older TV engines ignore inert but still need pointer presses to reach Skip. */
+.player-overlay[inert] {
+    pointer-events: none;
+}
+
+/* Quick Info and the opening load take the transport off the picture. */
 .player-overlay-clear {
     background: none;
 }
@@ -271,7 +276,7 @@
 /*
  * Apple TVIntroSkipPill and TVPlayerControls.segmentSkipLayer (TVPlayerControls.swift:96-98, 114-119, 132, 435, 512).
  * tvOS adds its 80 px side and 60 px top and bottom safe area to each layer's own padding, so the shared inset is
- * 300 px (240 + 60) with controls up and 156 px (96 + 60) when hidden or with the HUD open.
+ * 300 px (240 + 60) with controls up and 156 px (96 + 60) when hidden or with Quick Info open.
  */
 .player-button.player-skip {
     position: absolute;
@@ -351,7 +356,7 @@
     transform-origin: left bottom;
 }
 
-/* With the controls hidden, or the options panel up (Apple's isHUDPresented), both pills drop to the corner. */
+/* With the controls hidden, both pills drop to the corner. */
 .player-overlay-hidden ~ .player-skip.player-skip-intro,
 .player-overlay-hidden ~ .player-skip.player-skip-segment,
 .player-skip.player-skip-hud.player-skip-intro,
@@ -1132,6 +1137,10 @@
     height: 13px;
     width: auto;
 }
+.player-transport .player-button[aria-expanded="true"] {
+    background: rgba(255, 255, 255, 0.22);
+}
+
 .player-transport .player-button:focus {
     border-color: transparent;
     background: #ffffff;
@@ -1325,22 +1334,16 @@
     outline: none;
 }
 
-.player-tracks-button {
-    margin-left: auto;
-}
-
-/* Apple TVPlayerInfoHUD: tab pills above a 1100x380 glass panel. */
 .player-hud {
     position: absolute;
-    /* Measured panel y=155; source top padding does not include the runtime safe area. */
-    top: 93px;
+    /* Measured panel position including the runtime safe area. */
+    top: 155px;
     right: 0;
     left: 0;
     z-index: 2;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 14px;
 }
 
 .player-hud[hidden] {
@@ -1515,28 +1518,6 @@
     text-align: end;
 }
 
-.player-tabs {
-    display: flex;
-    gap: 12px;
-}
-
-.player-tab {
-    padding: 10px 24px;
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    border-radius: 999px;
-    background: rgba(0, 0, 0, 0.45);
-    color: #ffffff;
-    font: inherit;
-    font-size: calc(22px * var(--silo-sf-cap-scale));
-    font-weight: 600;
-}
-
-.player-tab[aria-selected="true"] {
-    border-color: transparent;
-    background: #ffffff;
-    color: #000000;
-}
-
 .player-menu {
     position: relative;
     width: 1100px;
@@ -1577,20 +1558,10 @@
 }
 
 .player-menu-list {
-    position: absolute;
-    inset: 0;
     box-sizing: border-box;
-    overflow: hidden;
-    opacity: 0;
-    pointer-events: none;
-}
-
-.player-menu-list.player-menu-pane-active {
     position: relative;
     height: 100%;
     overflow-y: auto;
-    opacity: 1;
-    pointer-events: auto;
     scroll-behavior: smooth;
 }
 
@@ -1615,8 +1586,8 @@
     transition: transform var(--silo-fast) ease-out, outline-color var(--silo-fast) ease-out;
 }
 
-.player-menu-list.player-menu-pane-active.player-menu-info,
-.player-menu-list.player-menu-pane-active.player-menu-stats {
+.player-menu-list.player-menu-info,
+.player-menu-list.player-menu-stats {
     height: calc(100% + 20px);
 }
 
@@ -1638,9 +1609,9 @@
  * pane it opened from, which dims to 28%. It spans the panel's padded content, so the status line sits behind it too.
  */
 .player-menu-panes:has(.player-menu-picker),
-.player-menu-panes:has(.player-menu-picker) > .player-menu-pane-active,
+.player-menu-panes:has(.player-menu-picker) > .player-menu-list,
 .player-menu-panes:has(.player-appearance-dialog),
-.player-menu-panes:has(.player-appearance-dialog) > .player-menu-pane-active {
+.player-menu-panes:has(.player-appearance-dialog) > .player-menu-list {
     position: static;
 }
 
@@ -1828,6 +1799,28 @@
     justify-content: center;
     gap: 48px;
     height: 100%;
+}
+
+.player-menu-quality,
+.player-menu-quality > .player-menu-behind {
+    display: flex;
+    flex-direction: column;
+}
+
+.player-menu-columns-video {
+    flex: 1;
+    min-height: 0;
+}
+
+.player-menu-playback-details {
+    flex: none;
+    display: flex;
+    gap: 2px;
+    margin-bottom: 14px;
+}
+
+.player-menu-playback-details .player-choice {
+    flex: 1;
 }
 
 .player-menu-columns-subtitles {
@@ -2319,7 +2312,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .player-menu-list.player-menu-pane-active,
+    .player-menu-list,
     .player-menu-picker-options,
     .player-menu-column-rows {
         scroll-behavior: auto;

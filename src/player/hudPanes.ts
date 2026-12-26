@@ -8,8 +8,6 @@ import { moonFilledIcon, playIcon } from "./playerIcons.ts";
 import { aspectLabel, chapterTitle, currentChapter, type PlayerHUD, type StatsRow, statLabel } from "./playerHUD.ts";
 import { paneColumn, settingRow, type SubtitlePane } from "./subtitleMenu.ts";
 
-type Choice = (id: string, label: string, selected: boolean, detail?: string) => HTMLButtonElement;
-
 function chapterRow(chapter: PlayerChapter, index: number, current: boolean, startTime: string): HTMLButtonElement {
     const title = chapterTitle(chapter, index);
     const button = el("button", current ? "player-choice player-chapter-row player-choice-current" : "player-choice player-chapter-row");
@@ -31,9 +29,8 @@ function chapterRow(chapter: PlayerChapter, index: number, current: boolean, sta
     return button;
 }
 
-export function fillHUDPane(list: HTMLElement, name: string, hud: PlayerHUD | undefined, seconds: number, choice: Choice, time: (seconds: number) => string): void {
-    void choice;
-    if (name === "Stats") {
+export function fillHUDPane(list: HTMLElement, name: "stats" | "chapters", hud: PlayerHUD | undefined, seconds: number, time: (seconds: number) => string): void {
+    if (name === "stats") {
         // PlaybackStatsPanel's tvOS two-column layout (PlaybackStatsPanel.swift:33-38, :74-89): Playback, a divider, then
         // Stream over Engine. Like HUDScrollablePane, the whole pane is one focus target that Up and Down scroll.
         const stats = hud?.stats;
@@ -46,7 +43,7 @@ export function fillHUDPane(list: HTMLElement, name: string, hud: PlayerHUD | un
             statsColumn([[translate("player.hud.stream"), stats?.stream ?? []], [translate("player.stats.sectionEngine"), stats?.engine ?? [], "engine"]]),
         );
         list.appendChild(body);
-    } else if (name === "Chapters") {
+    } else if (name === "chapters") {
         list.appendChild(el("h2", "player-menu-heading", heading("options.chapters")));
         const chapters = hud?.chapters ?? [];
         const current = currentChapter(chapters, seconds);
@@ -126,6 +123,13 @@ function unavailableRow(button: HTMLButtonElement): HTMLButtonElement {
  * instead of replacing the pane with a note.
  */
 export function fillVideoPane(list: HTMLElement, hud: PlayerHUD | undefined, tracks: TrackView, watchParty = false): void {
+    const details = el("div", "player-menu-playback-details");
+    if ((hud?.chapters.length ?? 0) > 0) details.appendChild(settingRow("playback-chapters", translate("options.tabChapters"), ""));
+    details.append(
+        settingRow("playback-info", translate("options.tabInfo"), ""),
+        settingRow("playback-stats", translate("options.tabStats"), ""),
+    );
+    list.appendChild(details);
     const columns = el("div", "player-menu-columns player-menu-columns-video");
     const picture = paneColumn(heading("player.hud.picture"), "player-menu-column-picture");
     const playback = paneColumn(heading("player.hud.playback"), "player-menu-column-playback");
