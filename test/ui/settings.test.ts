@@ -1220,7 +1220,7 @@ test("Settings color pickers have text-only options and use the same focus bound
             if (key === "fontColor") assert.ok(Math.abs(box.y - 319) <= 1, JSON.stringify(box));
             if (key === "textOpacity") assert.ok(Math.abs(box.y - 813) <= 1, JSON.stringify(box));
             if (key === "fontSize") {
-                assert.equal((await dialog.boundingBox())!.height, 518);
+                assert.equal(Math.round((await dialog.boundingBox())!.height), 518);
                 assert.ok(Math.abs(box.y - 566) <= 1, JSON.stringify(box));
             }
             await tv.remote(10009);

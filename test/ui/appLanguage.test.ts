@@ -216,6 +216,21 @@ test("picking German shows Settings in German, and Match Device reads back in En
 });
 
 // A catalog key shown as text means a screen passed a key where it meant the message.
+test("a picker title that wraps in German leaves its options in view", async () => {
+    await withTv(28, async tv => {
+        await tv.eventually(async () => (await tv.page.locator(".skyline-roots [data-focus]").allInnerTexts()).includes(translate("topBar.forYou", undefined, "de")), "German top bar");
+        await openGeneral(tv, undefined, translate("menu.settings", undefined, "de"));
+        await tv.page.locator('[data-focus="playback"]').click();
+        await tv.page.locator('[data-focus="buffering-mode"]').click();
+        const dialog = tv.page.getByRole("dialog");
+        const lines = await dialog.locator(".settings-picker-title").evaluate(node => node.getBoundingClientRect().height / parseFloat(getComputedStyle(node).lineHeight));
+        assert.equal(Math.round(lines), 2, "the title wraps");
+        // 72 per option less 19, as under a one-line title. Apple's height formula shows the last row in part.
+        assert.equal(await dialog.locator(".settings-modal-options button").count(), 4);
+        assert.equal(Math.round((await dialog.locator(".settings-modal-options").boundingBox())!.height), 269);
+    }, settings => { settings.bufferingRows = true; settings.profile().set(APP_LANGUAGE_KEY, "de"); });
+});
+
 test("no Settings pane or picker shows a catalog key as text in German", async () => {
     const keyShaped = /\b(?:settings|settingsManifest|player|common|accounts|servers|detail|shell)\.[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*/;
     await withTv(28, async tv => {
