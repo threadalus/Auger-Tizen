@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.4.0] - 2026-12-26
+
+### Features
+
+- **Settings**: List titles marked Not Interested ([#1226](https://github.com/threadalus/Auger-Tizen/pull/1226), [`6e8f21db`](https://github.com/threadalus/Auger-Tizen/commit/6e8f21db))
+
 ## [1.3.0] - 2026-12-26
 
 ### Features
