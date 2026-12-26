@@ -106,6 +106,7 @@
  "catalog.sort.resolution": "Razlučivost",
  "catalog.sort.rtAudienceRating": "RT ocjena publike",
  "catalog.sort.rtCriticRating": "RT ocjena kritičara",
+ "catalog.sort.runtime": "Trajanje",
  "catalog.sort.series": "Serijal",
  "catalog.sort.title": "Naslov",
  "catalog.sort.tmdbRating": "TMDB ocjena",

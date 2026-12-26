@@ -106,6 +106,7 @@
  "catalog.sort.resolution": "Resolución",
  "catalog.sort.rtAudienceRating": "Calificación del público de RT",
  "catalog.sort.rtCriticRating": "Calificación de la crítica de RT",
+ "catalog.sort.runtime": "Duración",
  "catalog.sort.series": "Serie",
  "catalog.sort.title": "Título",
  "catalog.sort.tmdbRating": "Calificación de TMDB",

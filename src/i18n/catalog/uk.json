@@ -106,6 +106,7 @@
  "catalog.sort.resolution": "Роздільність",
  "catalog.sort.rtAudienceRating": "Оцінка глядачів RT",
  "catalog.sort.rtCriticRating": "Оцінка критиків RT",
+ "catalog.sort.runtime": "Тривалість",
  "catalog.sort.series": "Серія",
  "catalog.sort.title": "Назва",
  "catalog.sort.tmdbRating": "Оцінка TMDB",
