@@ -4,7 +4,7 @@ import { selectLibraryMode } from "./support/library.ts";
 
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
-import { after, before, test } from "node:test";
+import { after, before } from "node:test";
 import type { Browser } from "playwright";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
@@ -15,6 +15,9 @@ import { CARD_OVERLAYS_KEY, CARD_PRESENTATION_KEY, QUALITY_KEY } from "../../src
 import { fixture, problem } from "../native/support/fakeSilo.ts";
 import { assertPressedLook } from "./support/pressed.ts";
 import { afterPaint, detailReads, homeDetailsRead, launchBrowser, openTv, jumpUntil, pauseTvClock, readLive, type Tv } from "./support/tv.ts";
+import { partitionTests } from "./support/uiShards.ts";
+
+const test = partitionTests(import.meta.filename);
 
 const BACK = 10009;
 const IME_DONE = 65376;

@@ -118,7 +118,7 @@ class VerdictTest(unittest.TestCase):
 
     def test_a_required_check_that_never_reported_fails(self):
         for name in (
-            "Playwright UI tests (shard 8/8)",
+            "Playwright UI tests (shard 16/16)",
             "All build and test checks",
             "Package and sign .wgt",
             "Gitleaks secret scan",
