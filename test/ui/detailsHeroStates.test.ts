@@ -472,7 +472,8 @@ detailTest("the synopsis and meta line match the Apple TV capture of The Rookie"
         const overview = document.querySelector<HTMLElement>(".details-editorial .browse-overview");
         const genres = document.querySelector(".details-editorial .details-genres");
         const fact = document.querySelector(".details-editorial .details-fact");
-        if (overview === null || genres === null || fact === null || !overview.isConnected || !/8 Seasons/.test(overview.closest(".details-editorial")?.textContent ?? "")) return null;
+        // The score joins the meta line once the server's rating sources answer, and moves the genres after it.
+        if (overview === null || genres === null || fact === null || !overview.isConnected || document.querySelector(".details-editorial .details-external-rating") === null || !/8 Seasons/.test(overview.closest(".details-editorial")?.textContent ?? "")) return null;
         const range = document.createRange(); range.selectNodeContents(overview);
         const lines = Array.from(range.getClientRects()).map(rect => ({ top: rect.top, right: Math.round(rect.right * 10) / 10 }));
         const style = getComputedStyle(overview), factStyle = getComputedStyle(fact);
