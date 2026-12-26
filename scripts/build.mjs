@@ -70,7 +70,7 @@ const bundle = (entry, outfile, target) => build({
     metafile: true,
     logLevel: "info"
 });
-const [result] = await Promise.all([
+const results = await Promise.all([
     bundle("main.ts", "main.js", "chrome108"),
     bundle("mainLegacy.ts", "main-legacy.js", "chrome63"),
 ]);
@@ -78,7 +78,9 @@ lowerRegex(join(stageDir, "js", "main-legacy.js"));
 lowerCss(join(stageDir, "js", "main-legacy.css"), join(stageDir, "js", "legacy-dom.js"));
 lowerFont(join(stageDir, "fonts", "InterVariable.woff2"), join(stageDir, "fonts", "InterVariable-legacy.woff2"));
 
-checkCycles(result.metafile, undefined, { rootDir: root, srcDir: realpathSync(join(root, "src")) });
+for (const result of results) {
+    checkCycles(result.metafile, { rootDir: root, srcDir: realpathSync(join(root, "src")) });
+}
 
 // English is in both bundles; every other language is its own file, loaded when it is the language shown.
 writeCatalogFiles(join(stageDir, "catalog"));

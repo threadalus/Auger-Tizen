@@ -3,7 +3,7 @@ import { operations } from "../api/operations.ts";
 import type { Card, CatalogPage } from "../contracts/v2/catalog.ts";
 import type { CatalogQueryRequest } from "../contracts/v2/discovery.ts";
 import type { FocusItem, View, Zone } from "./browseFocus.ts";
-import type { ErrorState } from "./browseRoutes.ts";
+import type { ErrorState } from "./errorState.ts";
 import { PAGE_SIZE, type Route, type RouteHandlers } from "./browseRoutes.ts";
 import { actionButton, errorView, FAILURE_ICON, recoveryActions, searchState, zoneNode } from "./browseViews.ts";
 import { feedGrid } from "./catalogFeed.ts";

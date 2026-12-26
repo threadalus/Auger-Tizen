@@ -23,8 +23,8 @@ import {
     type WatchPartyPlaybackContext,
     WatchPartyPlaybackError,
     type WatchPartyPlaybackSnapshot,
-    WatchPartyStallTimer,
 } from "../player/watchPartySync.ts";
+import { WatchPartyStallTimer } from "../player/watchPartyCatchup.ts";
 import type { ConnectionStatus } from "./watchPartySocket.ts";
 import type { MessageArgs } from "../i18n/icu.ts";
 import type { MessageKey } from "../i18n/translate.ts";

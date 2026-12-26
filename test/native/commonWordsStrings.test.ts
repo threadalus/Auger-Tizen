@@ -22,7 +22,7 @@ const SITES = [
     ["src/ui/exitDialog.ts", "common.cancel", "Cancel", 'button("cancel-exit", "Cancel"', 'button("cancel-exit", translate("common.cancel")'],
     ["src/ui/browseDetails.ts", "rowPage.close", "Close", 'actionButton("close-more", "Close"', 'actionButton("close-more", translate("rowPage.close")'],
     ["src/ui/profiles.ts", "account.signInAgain", "Sign in again", 'button("signin", "Sign in again"', 'button("signin", translate("account.signInAgain")'],
-    ["src/ui/browseRoutes.ts", "account.profiles", "Profiles", 'actionButton("profiles", "Profiles"', 'actionButton("profiles", translate("account.profiles")'],
+    ["src/ui/browseRouteView.ts", "account.profiles", "Profiles", 'actionButton("profiles", "Profiles"', 'actionButton("profiles", translate("account.profiles")'],
 ] as const;
 
 test("each generic word reads its Apple key on its own control, and the key's English is the word it showed", () => {
