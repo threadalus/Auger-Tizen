@@ -1355,7 +1355,7 @@ export class PlaybackController implements PlayerControls {
 
     /** `epoch` and `unsettled` are Auto-play's presses and unsent local write from before the read. */
     private adoptStartupSettings(attempt: Attempt, settings: StartupSettings, epoch: number, unsettled: SettingValue | undefined): void {
-        const nextUpEnabled = attempt.request.shuffleId !== undefined || attempt.request.watchParty === true || settings.nextUpEnabled;
+        const nextUpEnabled = attempt.request.shuffleId !== undefined || settings.nextUpEnabled;
         attempt.promptSeconds = nextUpEnabled === false ? undefined : settings.promptSeconds;
         attempt.introMode = settings.introMode;
         attempt.skipCredits = settings.skipCredits;
