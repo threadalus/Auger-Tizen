@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { connect } from "../../src/session/core.ts";
+import { browseCache } from "../../src/session/browseCache.ts";
 
 test("saved account restores without waiting for discovery", async () => {
     const h = await connected();
@@ -13,6 +14,20 @@ test("saved account restores without waiting for discovery", async () => {
     assert.equal(fetched, false, "paint-first restore must not await discovery");
     assert.equal(result.status, "connected");
     if (result.status === "connected") assert.equal(result.localRestore, true);
+});
+
+for (const status of [403, 404] as const) test(`NativeSession.call owns cacheable catalog refusal ${status} outside Browse`, async () => {
+    const h = await connected(); await signIn(h);
+    h.core.session.setProfile({ id: "p-owner", token: undefined }, "profile_selected");
+    const spec = { ...operations.listHomeSections(), decode: (value: unknown) => value, profileScoped: true };
+    h.fake.script(spec.path, { status: 200, body: { sections: [{ id: "fresh" }] } });
+    const fresh = await h.core.session.call(spec);
+    const cache = browseCache(h.storage, [h.core.server.serverId, h.core.session.account?.id ?? "", "p-owner"], h.core.session.authoritySignal);
+    assert.deepEqual(cache.peek(spec), fresh, "a direct session read shares Browse's cache");
+
+    h.fake.script(spec.path, problem(status, "catalog_refused", "Catalog refused"));
+    await assert.rejects(h.core.session.call(spec), (error: unknown) => error instanceof Error);
+    assert.equal(cache.peek(spec), undefined, "a current refusal removes the shared snapshot");
 });
 
 test("offline restore keeps a deployment gate instead of reusing a live session", async () => {

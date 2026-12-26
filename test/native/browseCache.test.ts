@@ -346,6 +346,68 @@ test("metadata invalidation fences older reads and rejects malformed optional sn
     assert.equal(store.values.size, 0);
 });
 
+for (const status of [403, 404] as const) for (const invalidation of ["full", "key"] as const) test(`a late HTTP ${status} after ${invalidation} invalidation keeps the newer snapshot`, async () => {
+    const store = storage(); const cache = new BrowseCache(store, scope, new AbortController().signal);
+    let release!: () => void;
+    const held = cache.read(spec, async () => {
+        await new Promise<void>(resolve => { release = resolve; });
+        throw new ApiError({ kind: "http", status, retryAfterSeconds: undefined });
+    });
+    if (invalidation === "full") cache.invalidate(); else cache.discard(spec);
+    await cache.read(spec, async request => request.decode({ title: "Fresh" }));
+    release();
+    await assert.rejects(held, (error: unknown) => error instanceof ApiError && error.status === status);
+    assert.deepEqual(cache.peek(spec), { title: "Fresh" });
+    assert.deepEqual(new BrowseCache(store, scope, new AbortController().signal).peek(spec), { title: "Fresh" });
+});
+
+for (const failure of ["network", "timeout"] as const) test(`a late ${failure} does not mark a newer successful snapshot offline`, async () => {
+    const cache = new BrowseCache(undefined, scope, new AbortController().signal);
+    let release!: () => void;
+    const held = cache.read(spec, async () => {
+        await new Promise<void>(resolve => { release = resolve; });
+        throw new ApiError({ kind: failure });
+    });
+    await cache.read(spec, async request => request.decode({ title: "Fresh" }));
+    release();
+    assert.deepEqual(await held, { title: "Fresh" });
+    assert.equal(cache.offline, false);
+    assert.deepEqual(cache.peek(spec), { title: "Fresh" });
+});
+
+test("a late success preserves a newer offline state and snapshot", async () => {
+    const cache = new BrowseCache(undefined, scope, new AbortController().signal);
+    await cache.read(spec, async request => request.decode({ title: "Saved" }));
+    let release!: () => void;
+    const held = cache.read(spec, async request => {
+        await new Promise<void>(resolve => { release = resolve; });
+        return request.decode({ title: "Late" });
+    });
+    assert.deepEqual(await cache.read(spec, offline), { title: "Saved" });
+    assert.equal(cache.offline, true);
+    release();
+    await held;
+    assert.equal(cache.offline, true);
+    assert.deepEqual(cache.peek(spec), { title: "Saved" });
+});
+
+test("a caller-aborted refusal cannot evict a newer snapshot or reachability state", async () => {
+    const cache = new BrowseCache(undefined, scope, new AbortController().signal);
+    await cache.read(spec, async request => request.decode({ title: "Saved" }));
+    await cache.read(spec, offline);
+    const caller = new AbortController();
+    let release!: () => void;
+    const held = cache.read({ ...spec, signal: caller.signal }, async () => {
+        await new Promise<void>(resolve => { release = resolve; });
+        throw new ApiError({ kind: "http", status: 404, retryAfterSeconds: undefined });
+    });
+    caller.abort();
+    release();
+    await assert.rejects(held, (error: unknown) => error instanceof ApiError && error.status === 404);
+    assert.equal(cache.offline, true);
+    assert.deepEqual(cache.peek(spec), { title: "Saved" });
+});
+
 test("a refused title leaves memory and the persisted snapshot, and a transport failure does not", async () => {
     const store = storage();
     const cache = new BrowseCache(store, scope, new AbortController().signal);
