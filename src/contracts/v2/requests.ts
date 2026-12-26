@@ -1,6 +1,32 @@
 import { boolean, integer, nonEmptyString, object, optionalInstant, optionalString, string, WireError } from "./wire.ts";
 
 export interface RequestsCapability { readonly enabled: boolean; readonly follow: boolean; readonly removeFailed: boolean }
+/** CatalogItemRequestState.request is the complete MediaRequestCreate body (silo-server 8050e778). */
+export type SeasonOffer = {
+    readonly media_type: "series"; readonly tmdb_id: number; readonly title: string;
+    readonly seasons: readonly [number]; readonly catalog_season_id?: string;
+    readonly year?: number; readonly tvdb_id?: number; readonly imdb_id?: string;
+    readonly backdrop_path?: string; readonly poster_path?: string; readonly overview?: string;
+};
+
+export function decodeSeasonRequest(value: unknown, id: string, season: number): SeasonOffer | "requested" | undefined {
+    const state = object(value, "request-state");
+    if (state.season_number !== season) return;
+    if (state.state === "requested") return "requested";
+    if (state.state !== "requestable" || season < 1 || state.request === undefined) return;
+    const body = object(state.request, "request-state.request");
+    if (body.media_type !== "series" || typeof body.title !== "string" || !body.title.trim()
+        || typeof body.tmdb_id !== "number" || !Number.isSafeInteger(body.tmdb_id) || body.tmdb_id < 1
+        || !Array.isArray(body.seasons) || body.seasons.length !== 1 || body.seasons[0] !== season
+        || (body.catalog_season_id !== undefined && body.catalog_season_id !== id)
+        || (body.tvdb_id !== undefined && (!Number.isSafeInteger(body.tvdb_id) || Number(body.tvdb_id) < 1))
+        || (body.year !== undefined && !Number.isSafeInteger(body.year))) return;
+    for (const key of ["imdb_id", "poster_path", "backdrop_path", "overview"]) {
+        if (body[key] !== undefined && typeof body[key] !== "string") return;
+    }
+    return body as SeasonOffer;
+}
+
 export interface RequestState {
     readonly status?: string | undefined;
     readonly requestable: boolean; readonly following: boolean; readonly requestedByViewer: boolean | undefined;
