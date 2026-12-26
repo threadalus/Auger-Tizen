@@ -6,12 +6,12 @@ import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright";
 import { lowerCssSource } from "../../scripts/lower-css.ts";
 import { APP_LANGUAGE_KEY, CARD_PRESENTATION_KEY } from "../../src/contracts/v2/settings.ts";
-import { translate } from "../../src/i18n/translate.ts";
 import { registerSourceCatalogs } from "../native/support/catalogs.ts";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { afterPaint, homeDetailsRead, launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { translate } from "../../src/i18n/translate.ts";
 
 registerSourceCatalogs();
 
@@ -195,6 +195,40 @@ test("Not Interested mirrors the title and restore buttons in Arabic on the lowe
         assert.equal(await tv.focused(), "restore:movie:m0001");
         await tv.page.keyboard.press("Enter");
         await tv.eventually(async () => await tv.focused() === "empty", "cleared");
+        assert.deepEqual(violations, []);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("the lowered bundle opens a clipped right-to-left description with the poster on the right", async () => {
+    const { tv, violations } = await openPackage(ageEngine);
+    try {
+        const settings = new FakeSettings(tv.fake);
+        settings.revision = 28;
+        settings.profile().set(APP_LANGUAGE_KEY, "ar");
+        await signIn(tv);
+        assert.deepEqual(bundleReads(tv), LEGACY);
+        const movie = tv.fake.catalog?.route("GET", "/catalog/items/movie%3Am0001", "p-owner")?.body;
+        assert.ok(movie && typeof movie === "object");
+        const overview = "المزيد".repeat(700);
+        await tv.page.route("**/api/v2/catalog/items/movie%3Am0001?**", route => route.fulfill({ json: { ...movie, overview } }));
+        await openDetails(tv);
+        await tv.remote(38);
+        assert.equal(await tv.focused(), "synopsis");
+        await tv.page.keyboard.press("Enter");
+        const dialog = tv.page.getByRole("dialog");
+        await dialog.waitFor();
+        assert.equal(await dialog.getByText(overview, { exact: true }).count(), 1);
+        assert.deepEqual(await dialog.evaluate(node => {
+            const poster = node.querySelector(".browse-art")!.getBoundingClientRect();
+            const body = node.querySelector(":focus")!;
+            const column = body.getBoundingClientRect();
+            return [getComputedStyle(node).direction, poster.right, poster.width, poster.height, column.left, column.right, body.scrollWidth === body.clientWidth];
+        }), ["rtl", 1750, 240, 360, 170, 1240, true]);
+        await tv.remote(40);
+        await tv.eventually(() => tv.page.evaluate(() => document.activeElement?.scrollTop === 420), "scroll the lowered reader");
+        await tv.remote(BACK);
+        assert.equal(await tv.focused(), "synopsis");
         assert.deepEqual(violations, []);
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }

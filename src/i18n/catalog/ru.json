@@ -106,6 +106,7 @@
  "catalog.sort.resolution": "Разрешение",
  "catalog.sort.rtAudienceRating": "Рейтинг зрителей RT",
  "catalog.sort.rtCriticRating": "Рейтинг критиков RT",
+ "catalog.sort.runtime": "Хронометраж",
  "catalog.sort.series": "Цикл",
  "catalog.sort.title": "Название",
  "catalog.sort.tmdbRating": "Рейтинг TMDB",

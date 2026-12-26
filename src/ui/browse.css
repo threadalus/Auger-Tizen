@@ -4,6 +4,7 @@
    of specificity, so the centred captions' own rules (two classes or more) still win; a view pinned left to right is left alone. Only in a right-to-left page, so English
    and a left-to-right page with an Arabic title are unchanged. This is the one list: add a class when a new element shows server text. */
 :where(:root[dir="rtl"]) :is(.browse-card-title, .browse-card-subtitle, .discovery-collection-name, .browse-overview, .skyline-title, .skyline-synopsis, .skyline-meta,
+.details-description-title, .description-episode, .description-value, .description-heading, .description-tagline, .description-text,
 .requests-title-primary, .requests-title-secondary, .requests-synopsis, .watch-party-overview, .watch-party-choice-overview, .watch-party-hero-title,
 .watch-party-seat-name, .watch-party-candidate-title, .watch-party-candidate-line, .watch-party-choice-title, .watch-party-episodes-title, .watch-party-episode-title,
 .skyline-menu-label, .skyline-profile-title, .settings-profile-name, .not-interested-title, .collection-group-title, .collection-detail-title,
@@ -193,9 +194,21 @@
 .details-editorial .browse-meta { font-size: 24px; line-height: 36px; margin: 0 0 14px; }
 .details-logo { display: block; max-width: 650px; max-height: 160px; object-fit: contain; object-position: left center; }
 :root[dir="rtl"] .details-logo { object-position: right center; }
-.details-editorial .browse-overview { max-width: 1080px; font-size: 26px; line-height: 36px; max-height: 108px; margin-bottom: 14px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.details-editorial .browse-overview { max-width: 1080px; font-size: 26px; line-height: 36px; max-height: 108px; margin-bottom: 14px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: break-word; }
 .details-editorial .browse-overview.has-translation-status { -webkit-line-clamp: 2; max-height: 72px; margin-bottom: 3px; }
 .details-editorial .browse-overview.is-translating { opacity: 0.5; }
+.details-synopsis { display: flex; align-items: center; width: 100%; margin: -3.75px 0 5.75px; padding: 3.75px 16px; border: 0; background: transparent; color: rgba(255,255,255,.75); text-align: start; }
+/* The outline fits the text, as on Apple TV; the button carries the margin the text has when it is not a button. */
+.details-hero[data-media-type] .details-editorial .details-synopsis .browse-overview { top: 0; flex: 1; min-width: 0; margin-bottom: 0; }
+.details-hero[data-media-type="movie"] .details-synopsis { margin-bottom: 7.75px; }
+.details-hero[data-media-type="series"] .details-synopsis { position: relative; top: 2px; }
+.details-episode-parts + .details-synopsis { margin-bottom: 1.25px; }
+.details-hero[data-media-type="series"] .details-episode-parts + .details-synopsis { top: 0; }
+.details-synopsis::after { content: ""; flex: none; width: 21px; height: 21px; margin-inline-start: 18px; background: currentColor; clip-path: polygon(0 0, 40% 0, 40% 12%, 21% 12%, 88% 79%, 88% 60%, 100% 60%, 100% 100%, 60% 100%, 60% 88%, 79% 88%, 12% 21%, 12% 40%, 0 40%); }
+.details-synopsis:focus { outline: none; background: rgba(0,0,0,.3); box-shadow: inset 0 0 0 2px rgba(255,255,255,.55); border-radius: 14px; }
+.details-synopsis:focus, .details-synopsis:focus .browse-overview { color: #fff; }
+.details-synopsis:is(:active, [data-pressed]) { transform: scale(.99); }
+.details-synopsis + .description-translation-status { margin-top: 8px; }
 .description-translation-status { margin: 0 0 14px; font-size: 21px; line-height: 26px; font-weight: 500; color: var(--silo-secondary); }
 .details-editorial .browse-actions { margin-bottom: 0; }
 .details-editorial .browse-button { padding: 18px 28px; margin-inline-end: 16px; }
@@ -1585,7 +1598,7 @@ html[data-performance-mode] .skyline-title { text-shadow: none; }
 /* The rating is an 8px-gap flex row, so its divider keeps 6 of Apple's 14 after the dot. */
 .details-editorial .browse-meta:not(.box-set-facts) > :not(.details-rating-badge).details-external-rating::before { margin-inline-end: 6px; }
 /* DescriptionTranslationStatusLabel: the translate symbol and text 6 apart, 21 medium, pulsing while translating. */
-.details-editorial .description-translation-status { display: flex; align-items: center; gap: 6px; font-size: calc(21px * var(--silo-sf-cap-scale)); }
+.details-editorial .description-translation-status, .details-description-body .description-translation-status { display: flex; align-items: center; gap: 6px; font-size: calc(21px * var(--silo-sf-cap-scale)); }
 .description-translation-status svg { width: 1.1em; height: 1.1em; flex-shrink: 0; }
 .description-translation-status[data-translation-status="translating"] svg { animation: details-symbol-pulse 1.6s ease-in-out infinite; }
 @keyframes details-symbol-pulse { 50% { opacity: .3; } }
@@ -1695,10 +1708,10 @@ html[data-performance-mode] .skyline-title { text-shadow: none; }
 /* EpisodeCardCaption.railMetadata: 17pt medium, two spaces each side of the dot. Tracking is tuned so
    "16 Oct 2018  ·  43m" inks 151px wide, as in the Apple TV capture (150-152). */
 .browse .details-series-rail .browse-card .details-episode-meta { font-size: calc(17px * var(--silo-sf-cap-scale)); font-weight: 500; letter-spacing: .17px; white-space: pre; }
-/* TVHeroEpisodePartTabs (silo-apple 45978a13): the synopsis gives its third line to 38pt episode tabs, 8pt below it. */
-.details-hero[data-media-type="series"] .details-editorial .browse-overview.details-overview-with-parts { -webkit-line-clamp: 2; height: auto; max-height: 71px; margin-bottom: 0; }
+/* TVHeroEpisodePartTabs takes one line above the synopsis. */
+.details-hero[data-media-type="series"] .details-editorial .browse-overview.details-overview-with-parts { -webkit-line-clamp: 2; height: auto; max-height: 71px; margin-bottom: 5px; top: 0; }
 .details-hero[data-media-type="series"] .details-editorial .browse-overview.details-overview-with-parts.has-translation-status { -webkit-line-clamp: 1; max-height: 35.5px; }
-.details-episode-parts { display: flex; gap: 12px; margin-top: 8px; padding: 4px 0; overflow: hidden; }
+.details-episode-parts { display: flex; gap: 12px; margin-bottom: 3px; padding: 4px 0; overflow: hidden; }
 .browse .details-episode-parts .browse-button { box-sizing: border-box; flex: none; height: 38px; padding: 0 20px; border: 0; border-radius: 19px; color: #fff; background: rgba(255,255,255,.05); font-size: calc(20px * var(--silo-sf-cap-scale)); font-weight: 500; transition: background-color var(--silo-fast) ease-out, color var(--silo-fast) ease-out; }
 .browse .details-episode-parts .browse-button[aria-pressed="true"] { font-weight: 600; background: rgba(255,255,255,.20); }
 .browse .details-episode-parts .browse-button:focus { background: #fff; color: #000; }
@@ -2214,10 +2227,25 @@ html[data-performance-mode] .calendar-event:focus .browse-art { box-shadow: none
 .audiobook-rail .browse-card, .audiobook-rail .browse-art { width: 220px; }
 .audiobook-rail .browse-card-title { margin-top: 16px; padding-right: 0; padding-left: 0; font-size: calc(24px * var(--silo-sf-cap-scale)); font-weight: 500; line-height: 29px; text-align: center; }
 .audiobook-rail .browse-card-subtitle { padding-right: 0; padding-left: 0; font-size: calc(20px * var(--silo-sf-cap-scale)); font-weight: 400; line-height: 24px; text-align: center; }
-.audiobook-description { position: relative; min-height: 1080px; margin: -56px -88px; color: #fff; }
+.audiobook-description, .details-description { position: relative; min-height: 1080px; margin: -56px -88px; color: #fff; }
 .audiobook-description-scrim { position: fixed; inset: 0; z-index: 0; background: rgba(0, 0, 0, .45); }
-.audiobook-description-layout { position: relative; z-index: 1; box-sizing: border-box; display: flex; align-items: flex-start; gap: 90px; padding-inline: 112px 100px; }
-.audiobook-description-identity { flex: none; width: 420px; padding-top: 120px; display: flex; flex-direction: column; align-items: flex-start; }
+.audiobook-description-layout, .details-description-layout { position: relative; z-index: 1; box-sizing: border-box; display: flex; align-items: flex-start; gap: 90px; padding-inline: 112px 100px; }
+.audiobook-description-identity, .details-description-identity { flex: none; width: 420px; padding-top: 120px; display: flex; flex-direction: column; align-items: flex-start; }
+.details-description { background: radial-gradient(circle 1500px at top left, rgba(10,31,36,.32), transparent), black; }
+:root[dir="rtl"] .details-description { background: radial-gradient(circle 1500px at top right, rgba(10,31,36,.32), transparent), black; }
+.details-description-layout { padding: 0 170px; }
+.details-description-identity .browse-art { width: 240px; height: 360px; border-radius: 12px; box-shadow: 0 14px 24px rgba(0,0,0,.6); }
+.details-description-title { max-width: 100%; margin: 26px 0 12px; font-size: calc(38px * var(--silo-sf-cap-scale)); line-height: 45px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.description-label, .description-value { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.description-label { margin: 12px 0 3px; line-height: 18px; text-transform: uppercase; letter-spacing: 2px; font-size: calc(15px * var(--silo-sf-cap-scale)); color: rgba(255,255,255,.58); }
+.description-value { font-size: calc(22px * var(--silo-sf-cap-scale)); line-height: 27px; }
+.description-episode { max-width: 100%; margin: -6px 0 12px; font-size: calc(18px * var(--silo-sf-cap-scale)); font-weight: 700; color: rgba(255,255,255,.72); letter-spacing: 2px; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.description-text + .description-heading { margin-top: 36px; }
+.details-description-body { flex: 1; min-width: 0; box-sizing: border-box; height: 1080px; overflow: hidden; outline: none; padding: 120px 0; font-size: calc(28px * var(--silo-sf-cap-scale)); line-height: 41.4px; overflow-wrap: break-word; mask-image: linear-gradient(transparent, black 9%, black 91%, transparent); }
+.description-heading { margin: 0 0 16px; font-size: calc(36px * var(--silo-sf-cap-scale)); font-weight: 600; }
+.description-tagline { margin: 0 0 16px; line-height: 33.4px; font-style: italic; color: rgba(255,255,255,.74); }
+/* SwiftUI puts its 8pt line spacing between lines only. */
+.description-text { margin: 0 0 -8px; color: rgba(255,255,255,.9); white-space: pre-wrap; }
 .audiobook-description-identity .audiobook-cover { width: 340px; height: 340px; }
 .audiobook-description-title { margin: 36px 0 0; font-size: 40px; font-weight: 700; line-height: 1.15; color: #fff; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .audiobook-description-series { margin: 12px 0 0; font-size: 19px; font-weight: 700; letter-spacing: 3px; color: rgba(233, 213, 162, .8); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

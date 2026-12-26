@@ -106,7 +106,7 @@ File pointers are repository-relative.
 | Full filmography (All, Movies, Series) | ✅ | ✅ | ✅ | Server-filtered, paged. Android: filter chips on `TvPersonDetailScreen`. Apple: `TVPersonDetailContent` with `PersonFilterBar`, paged |
 | Trailers | 🟡 | ✅ | ✅ | #1072. Local trailers/extras play in AVPlay and Find Trailers runs from More, but remote YouTube cards are hidden in `src/ui/browseDetails.ts` (`allowRemote = false`) and `src/ui/trailerFetch.ts` reports unplayable when only YouTube trailers are found until a Samsung YouTube handoff is built. Apple: `TVTrailersRail`. Android: `TvDetailTrailersSection` |
 | Local extras | ✅ | ✅ | ✅ | Tizen's Trailers & More plays local extras from zero; absent embedded file IDs resolve through catalog versions, with Retry, cancellation and Back restoration. Fake-server/AVPlay tests pass; native playback and comparison remain pending. Apple: `TVTrailersRail`. Android: `TvDetailTrailersSection`, played from `TvItemDetailScreen` |
-| Synopsis dialog | ➖ | ➖ | ✅ | Removed to match tvOS's non-focusable 3-line clamp ([Parity decisions](docs/parity-decisions.md#owner-layout-and-product-decisions)). Android: `TvExpandableSynopsis`. Apple: `TVHeroSynopsis` |
+| Synopsis dialog | ✅ | ✅ | ✅ | Open clipped movie, series and episode descriptions. Up and Down scroll. Back returns to the description. The same-state Apple TV and signed Samsung `.wgt` comparison and physical TV remote checks remain open. Apple supports this in `TVHeroSynopsis` and `TVDescriptionView`. Android uses `TvExpandableSynopsis`. |
 
 ## Personal lists & ratings
 

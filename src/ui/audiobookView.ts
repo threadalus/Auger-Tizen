@@ -5,6 +5,7 @@ import type { Audiobook } from "../contracts/v2/audiobooks.ts";
 import type { AudiobookPlayRequest } from "../player/audiobookController.ts";
 import { audiobookPage, descriptionPassages, formatRuntime, type AudiobookPage, type PickerRow } from "./audiobookDetail.ts";
 import { detailAction } from "./detailsActions.ts";
+import { descriptionReader } from "./descriptionReader.ts";
 import type { DetailsState } from "./detailsState.ts";
 import type { FocusItem, View, Zone } from "./browseFocus.ts";
 import { artworkUrl } from "./browseModel.ts";
@@ -325,7 +326,9 @@ function detailView(book: Audiobook, page: AudiobookPage, handlers: AudiobookHan
 /** TVAudiobookDescriptionView: sticky cover + title beside focusable description passages. */
 function descriptionView(book: Audiobook, page: AudiobookPage, handlers: AudiobookHandlers): View {
     const overview = page.sections.about ?? "";
-    const identity = el("div", "audiobook-description-identity");
+    const scrim = el("div", "audiobook-description-scrim");
+    scrim.setAttribute("aria-hidden", "true");
+    const { root, identity, body, about } = descriptionReader("audiobook", backdrop(book.posterUrl, handlers.context.baseUrl), scrim);
     identity.append(cover(book, handlers.context), el("h1", "audiobook-description-title", page.title));
     if (page.seriesLine !== undefined) identity.append(el("p", "audiobook-description-series", page.seriesLine.toLocaleUpperCase(textLanguage())));
 
@@ -336,21 +339,8 @@ function descriptionView(book: Audiobook, page: AudiobookPage, handlers: Audiobo
         return item;
     });
 
-    const body = el("div", "audiobook-description-body");
     body.dataset.scrollKey = "audiobook-description";
-    body.append(sectionTitle(translate("detail.audiobook.about")), zoneNode("audiobook-passages", passageItems));
-
-    const layout = el("div", "audiobook-description-layout");
-    layout.append(identity, body);
-
-    const scrim = el("div", "audiobook-description-scrim");
-    scrim.setAttribute("aria-hidden", "true");
-
-    const root = el("div", "audiobook-description");
-    root.setAttribute("role", "dialog");
-    root.setAttribute("aria-modal", "true");
-    root.setAttribute("aria-label", translate("detail.audiobook.about"));
-    root.append(backdrop(book.posterUrl, handlers.context.baseUrl), scrim, layout);
+    body.append(sectionTitle(about), zoneNode("audiobook-passages", passageItems));
 
     return {
         name: `audiobook:${book.id}:description`,

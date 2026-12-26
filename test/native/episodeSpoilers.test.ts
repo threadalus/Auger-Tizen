@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import type { ViewContext } from "../../src/ui/browseViews.ts";
+import { descriptionFor } from "../../src/ui/descriptionReader.ts";
+import type { DetailsState } from "../../src/ui/detailsState.ts";
 import { test } from "node:test";
-import { decodeEpisodes, type Card, type Episode } from "../../src/contracts/v2/catalog.ts";
+import { decodeEpisodes, type Card, type Episode, type ItemDetail } from "../../src/contracts/v2/catalog.ts";
 import { EpisodeSpoilerPreferences } from "../../src/ui/episodeSpoilers.ts";
 import { connected, signIn } from "./support/harness.ts";
 import { FakeSettings } from "./support/fakeSettings.ts";
@@ -215,4 +218,17 @@ test("spoiler settings appear only when the server serves both revision-17 keys"
     assert.equal(spoilerSettingsSupported(capability(17, { allowed: false })), false);
     assert.equal(spoilerSettingsSupported(capability(17, { state: "unavailable" })), false);
     assert.equal(spoilerSettingsSupported(undefined), false);
+});
+
+test("the season row alone hides an episode's description, even while an older playback detail still says it was watched", () => {
+    const row = { id: "episode:1", title: "Opening", overview: "The butler did it.", seasonNumber: 1, episodeNumber: 1, played: false } as unknown as Episode;
+    const shown = (episode: Episode, playbackPlayed: boolean) => descriptionFor(
+        { type: "series", title: "Show", overview: "A show." } as unknown as ItemDetail,
+        { spoilers: () => ({ hidesImages: false, hidesOverviews: true }) } as unknown as ViewContext,
+        { heroEpisodeId: "episode:1", values: new Map(), series: { episodes: [episode] }, nextEpisodeState: { detail: { title: "Opening", overview: "The butler did it.", watch: { played: playbackPlayed } } } } as unknown as DetailsState,
+        undefined,
+    ).episode;
+    assert.equal(shown(row, true)?.overview, undefined, "marked unwatched; the playback detail has not been read again");
+    assert.equal(shown(row, false)?.overview, undefined);
+    assert.equal(shown({ ...row, played: true } as Episode, false)?.overview, "The butler did it.");
 });
