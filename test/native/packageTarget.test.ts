@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -122,22 +122,52 @@ test("the package allows generated artwork and its own player without relaxing s
     });
 });
 
-test("build stamps staged config.xml and APP_VERSION from an exact release tag without dirtying app/config.xml", () => {
-    const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
+const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
+
+function prepareBuild(workDir: string): void {
     const nodeModulesDir = dirname(dirname(dirname(fileURLToPath(import.meta.resolve("esbuild")))));
+    cpSync(join(repoRoot, "app"), join(workDir, "app"), { recursive: true });
+    cpSync(join(repoRoot, "shared"), join(workDir, "shared"), { recursive: true });
+    mkdirSync(join(workDir, "scripts"));
+    for (const script of ["build.mjs", "catalog-files.ts", "check-cycles.mjs", "lower-css.ts", "lower-font.ts", "lower-regex.ts"]) {
+        cpSync(join(repoRoot, "scripts", script), join(workDir, "scripts", script));
+    }
+    symlinkSync(nodeModulesDir, join(workDir, "node_modules"));
+}
+
+const cleanEnv = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
+);
+
+function runBuild(workDir: string): void {
+    execFileSync(process.execPath, [join(workDir, "scripts", "build.mjs")], {
+        cwd: workDir,
+        env: cleanEnv,
+        stdio: ["ignore", "ignore", "pipe"],
+    });
+}
+
+test("build rejects a runtime import cycle reachable only from the legacy entry point", () => {
+    const workDir = mkdtempSync(join(tmpdir(), "auger-build-cycle-"));
+    try {
+        prepareBuild(workDir);
+        const src = join(workDir, "src");
+        cpSync(join(repoRoot, "src"), src, { recursive: true });
+        appendFileSync(join(src, "mainLegacy.ts"), '\nimport "./legacyCycleA.ts";\n');
+        writeFileSync(join(src, "legacyCycleA.ts"), 'import "./legacyCycleB.ts";\n');
+        writeFileSync(join(src, "legacyCycleB.ts"), 'import "./legacyCycleA.ts";\n');
+
+        assert.throws(() => runBuild(workDir), /Runtime import cycle edge\(s\) in src\/[\s\S]*src\/legacyCycleA\.ts -> src\/legacyCycleB\.ts/);
+    } finally {
+        rmSync(workDir, { recursive: true, force: true });
+    }
+});
+
+test("build stamps staged config.xml and APP_VERSION from an exact release tag without dirtying app/config.xml", () => {
     const workDir = mkdtempSync(join(tmpdir(), "auger-build-version-"));
     try {
-        cpSync(join(repoRoot, "app"), join(workDir, "app"), { recursive: true });
-        mkdirSync(join(workDir, "scripts"), { recursive: true });
-        for (const script of ["build.mjs", "catalog-files.ts", "check-cycles.mjs", "lower-css.ts", "lower-font.ts", "lower-regex.ts"]) {
-            cpSync(join(repoRoot, "scripts", script), join(workDir, "scripts", script));
-        }
+        prepareBuild(workDir);
         symlinkSync(join(repoRoot, "src"), join(workDir, "src"));
-        symlinkSync(nodeModulesDir, join(workDir, "node_modules"));
-        const buildScript = join(workDir, "scripts", "build.mjs");
-        const cleanEnv = Object.fromEntries(
-            Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
-        );
         const gitEnv = {
             ...cleanEnv,
             GIT_CONFIG_GLOBAL: "/dev/null",
@@ -148,23 +178,16 @@ test("build stamps staged config.xml and APP_VERSION from an exact release tag w
             GIT_COMMITTER_EMAIL: "test@example.com",
         };
         const git = (...args: string[]) => execFileSync("git", args, { cwd: workDir, env: gitEnv, stdio: "ignore" });
-        const runBuild = () =>
-            execFileSync(process.execPath, [buildScript], {
-                cwd: workDir,
-                env: cleanEnv,
-                stdio: ["ignore", "ignore", "pipe"],
-            });
-
         git("init", "--quiet", "--initial-branch=main");
         git("commit", "--quiet", "--allow-empty", "-m", "chore: initial");
         git("tag", "v0.11.0-rc.1");
         git("tag", "v256.0.0");
-        runBuild();
+        runBuild(workDir);
         assert.match(readFileSync(join(workDir, "dist", "wgt", "config.xml"), "utf8"), /<widget\b[^>]*\bversion="0\.0\.1"/);
 
         git("tag", "v0.9.0");
         git("tag", "v0.10.0");
-        runBuild();
+        runBuild(workDir);
         const stagedConfig = readFileSync(join(workDir, "dist", "wgt", "config.xml"), "utf8");
         assert.match(stagedConfig, /^<\?xml version="1\.0" encoding="UTF-8"\?>/);
         assert.match(stagedConfig, /<widget\b[^>]*\bversion="0\.10\.0"/);
@@ -178,7 +201,7 @@ test("build stamps staged config.xml and APP_VERSION from an exact release tag w
             join(workDir, "app", "config.xml"),
             sourceConfig.replace(/(<widget\b[^>]*\bversion=")[^"]+(")/, "$11.2.3$2"),
         );
-        runBuild();
+        runBuild(workDir);
         assert.match(readFileSync(join(workDir, "dist", "wgt", "config.xml"), "utf8"), /<widget\b[^>]*\bversion="1\.2\.3"/);
     } finally {
         rmSync(workDir, { recursive: true, force: true });
