@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.9.2] - 2026-12-26
+
+### Fixes
+
+- **Browse**: Keep newer offline snapshots when an older request finishes late ([#1246](https://github.com/threadalus/Auger-Tizen/pull/1246), [`aba894e7`](https://github.com/threadalus/Auger-Tizen/commit/aba894e7))
+
 ## [1.9.1] - 2026-12-26
 
 ### Fixes
