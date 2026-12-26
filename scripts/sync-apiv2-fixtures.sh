@@ -45,6 +45,7 @@ SELECTED=(
   authentication_required
   cancel_device_login_not_found
   cancel_device_login_ok
+  get_avatar_catalog_ok
   get_catalog_filters_ok
   get_catalog_item_ok
   get_catalog_search_capabilities_ok
@@ -102,17 +103,6 @@ SELECTED=(
   request_status_ok
   start_device_login_ok
   token_refresh_required
-  user_libraries
-  verify_profile_pin_ok
-  verify_profile_pin_wrong
-  watch_together_capabilities
-)
-
-# Fixtures newer than the retained snapshot that are kept until promoted into SELECTED.
-# See src/contracts/v2/README.md.
-# Live TV at silo-server 8050e77854ea9c338970dccb3293591790a44186.
-KEPT=(
-  get_avatar_catalog_ok
   tv_capabilities_available
   tv_capabilities_disabled
   tv_channels_live_only
@@ -123,6 +113,15 @@ KEPT=(
   tv_live_session_ready
   tv_live_session_replaced
   tv_live_session_started
+  user_libraries
+  verify_profile_pin_ok
+  verify_profile_pin_wrong
+  watch_together_capabilities
+)
+
+# Fixtures newer than the retained snapshot that are kept until promoted into SELECTED.
+# See src/contracts/v2/README.md.
+KEPT=(
 )
 
 # The Settings manifest subset in settings_contract_ok.json (src/contracts/v2/README.md).
