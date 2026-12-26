@@ -39,7 +39,7 @@ async function openSettings(tv: Tv): Promise<void> {
     await tv.page.locator('[data-focus="profiles"]').focus();
     await tv.page.keyboard.press("Enter");
     await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
-    await tv.page.getByRole("switch", { name: "Show Title Art", exact: true }).waitFor();
+    await tv.page.locator('[data-focus="performance-mode"]:not([aria-disabled])').waitFor();
 }
 
 async function connectionSettled(tv: Tv): Promise<void> {
@@ -94,7 +94,7 @@ test("Connection speed stays hidden without connection_speed_v1 or buffering_qua
         assert.equal(await tv.page.locator('[data-focus="connection-speed"]').count(), 0);
         assert.equal(tv.fake.requests.some(request => request.path === "/playback/connection"), false);
         assert.equal(probes(tv).length, 0);
-        assert.deepEqual(await tv.page.locator(".settings-section-header").allTextContents(), ["QUALITY", "STREAMING", "EPISODES", "SPOILERS", "VIDEO"]);
+        assert.deepEqual(await tv.page.locator(".settings-section-header").allTextContents(), ["QUALITY", "AUDIO & EPISODES", "VIDEO"]);
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });
@@ -107,6 +107,8 @@ test("Playback shows the stored speed and tests only from Test speed", async () 
         await connectionSettled(tv);
         const reads = tv.fake.requests.filter(request => request.path === "/playback/connection").length;
         const requests = tv.fake.requests.length;
+        await tv.page.keyboard.press("ArrowDown");
+        assert.equal(await tv.focused(), "appearance");
         await tv.page.keyboard.press("ArrowDown");
         assert.equal(await tv.focused(), "playback");
         await tv.page.locator(".settings-connection-line").waitFor();
@@ -123,11 +125,11 @@ test("Playback shows the stored speed and tests only from Test speed", async () 
         });
         assert.deepEqual(row, { shrink: "0", height: 97, value: "600", line: "400" });
         assert.equal(await tv.page.locator(".settings-connection-budget").textContent(), "Auto plays videos up to 35 Mbps without converting them.");
-        assert.deepEqual(await tv.page.locator(".settings-section-header").allTextContents(), ["QUALITY", "CONNECTION", "STREAMING", "EPISODES", "SPOILERS", "VIDEO"]);
+        assert.deepEqual(await tv.page.locator(".settings-section-header").allTextContents(), ["QUALITY", "CONNECTION", "AUDIO & EPISODES", "VIDEO"]);
         const order = await tv.page.evaluate(() => {
             const footer = document.querySelector(".settings-quality-footer");
             const connection = [...document.querySelectorAll(".settings-section-header")].find(node => node.textContent === "CONNECTION");
-            const streaming = [...document.querySelectorAll(".settings-section-header")].find(node => node.textContent === "STREAMING");
+            const streaming = [...document.querySelectorAll(".settings-section-header")].find(node => node.textContent === "AUDIO & EPISODES");
             if (footer === null || connection === undefined || streaming === undefined) return false;
             return Boolean(footer.compareDocumentPosition(connection) & Node.DOCUMENT_POSITION_FOLLOWING)
                 && Boolean(connection.compareDocumentPosition(streaming) & Node.DOCUMENT_POSITION_FOLLOWING);
@@ -191,7 +193,7 @@ test("leaving Playback cancels the test without a failure", async () => {
         await tv.page.locator('[data-focus="connection-speed"] .settings-row-value', { hasText: "Testing…" }).waitFor();
         await tv.eventually(async () => probes(tv).length === 1, "probe started");
         await tv.page.locator('[data-focus="general"]').click();
-        await tv.page.getByRole("switch", { name: "Show Title Art", exact: true }).waitFor();
+        await tv.page.locator('[data-focus="performance-mode"]:not([aria-disabled])').waitFor();
         assert.equal(reports(tv).length, 0);
         await tv.page.locator('[data-focus="playback"]').click();
         await tv.page.locator(".settings-connection-line").waitFor();
@@ -473,7 +475,7 @@ test("the learned limit shows without connection_speed_v1 and without the mode r
         const row = tv.page.locator('[data-focus="learned-limit"]');
         await row.waitFor();
         assert.equal(await tv.page.locator('[data-focus="buffering-mode"]').count(), 0);
-        assert.deepEqual(await tv.page.locator(".settings-section-header").allTextContents(), ["QUALITY", "STREAMING", "EPISODES", "SPOILERS", "VIDEO"]);
+        assert.deepEqual(await tv.page.locator(".settings-section-header").allTextContents(), ["QUALITY", "AUDIO & EPISODES", "VIDEO"]);
         const reads = tv.fake.requests.filter(request => request.path === "/playback/connection").length;
         await row.focus();
         await tv.page.keyboard.press("Enter");

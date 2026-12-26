@@ -8,3 +8,4 @@ Run `npm run sync:translations -- <silo-translations-commit-or-tag>` to refresh 
 - The Next episode labels and Custom badge use `silo-translations` commit `7e2e802e9abc5fefd91dbd595050f817abf3d63e`. The other messages remain at `SOURCE`.
 - The profile editor uses the profile management strings from `silo-translations` commit `b29e46d434ca0082531a7840b00fc96251c30a0f`. Use that commit or a later one for the next full sync.
 - The 45 built-in farm labels use the catalog sync at `a8f8f7ba87c16f087d58d1c5fe206f5ab60e1993`, before the audio-language copy changed. Only the new `profiles.farm.*` keys were added.
+- The six TV category titles and subtitles, App Language caption, Audio & episodes and Advanced headings, and playback reset messages come from `silo-apple`’s `Localizable.xcstrings` at `39fedb946d5af37801246083ca9bd50092b3d8b1`. The audio picker and diagnostics keep Auger’s wording.

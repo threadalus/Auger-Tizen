@@ -271,10 +271,11 @@ test("a failed title-art read keeps Apple's logos-on fallback with no Details er
 async function settingsScreen(tv: Tv): Promise<void> {
     await tv.page.locator('[data-focus="profiles"]').click();
     await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
+    await tv.page.locator('[data-focus="appearance"]').focus();
     await tv.page.getByRole("switch", { name: "Show Title Art", exact: true }).waitFor();
 }
 
-test("General switches show source/scope, serialize edits and keep focus without fetches on moves", async () => {
+test("Appearance switches show source/scope, serialize edits and keep focus without fetches on moves", async () => {
     const { tv, settings } = await setup();
     try {
         await settingsScreen(tv);
@@ -283,9 +284,13 @@ test("General switches show source/scope, serialize edits and keep focus without
         assert.equal(await tv.page.getByText("Profile defaults", { exact: true }).count(), 0);
         const count = tv.fake.requests.length;
         await tv.page.keyboard.press("ArrowRight");
-        assert.equal(await tv.focused(), "paired-profile");
+        assert.equal(await tv.focused(), "customize-rows:home");
         await tv.page.keyboard.press("ArrowDown");
-        assert.equal(await tv.focused(), "remember-profile");
+        assert.equal(await tv.focused(), "customize-rows:12");
+        await tv.page.keyboard.press("ArrowDown");
+        assert.equal(await tv.focused(), "customize-rows:13");
+        await tv.page.keyboard.press("ArrowDown");
+        assert.equal(await tv.focused(), "customize-rows:15");
         await tv.page.keyboard.press("ArrowDown");
         assert.equal(await tv.focused(), "title-art");
         await tv.page.keyboard.press("ArrowDown");
@@ -349,7 +354,7 @@ for (const conflict of ["profile", "device"] as const) test(`Settings recovers a
         await tv.page.getByRole("alert").filter({ hasText: "Title art changed on another device. Reload settings before changing it." }).waitFor();
         const reload = tv.page.getByRole("button", { name: "Reload settings", exact: true });
         await reload.waitFor();
-        assert.equal(await tv.focused(), conflict === "profile" ? "title-art-all" : "general");
+        assert.equal(await tv.focused(), conflict === "profile" ? "title-art-all" : "appearance");
         assert.equal(await tv.page.getByRole("switch", { name: "Show Title Art", exact: true }).getAttribute("aria-checked"), String(conflict === "device"));
         assert.equal(tv.fake.requests.filter(r => r.method === "PUT").length, 1);
         assert.equal(tv.fake.requests.filter(r => r.method === "DELETE").length, conflict === "profile" ? 0 : 1);

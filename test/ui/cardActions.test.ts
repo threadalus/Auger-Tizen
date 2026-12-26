@@ -599,7 +599,7 @@ test("a failure that lands while Settings is open waits and alerts once Settings
         await tv.eventually(async () => tv.fake.requests.some(r => r.path === "/favorites/movie%3Am0001"), "favorite sent");
         await tv.page.locator('[data-focus="profiles"]').click();
         await tv.page.locator('[data-focus="settings"]').click();
-        await tv.page.locator('[data-focus="customize-rows:home"]').waitFor();
+        await tv.page.locator('[data-focus="remember-profile"]').waitFor();
         answer.release();
         await tv.jump(500);
         assert.equal(await tv.page.getByRole("alertdialog").count(), 0, "the alert never stacks over another owner");
@@ -1182,7 +1182,7 @@ test("non-Home card mutation and deferred failures show generic MediaActionFeedb
         await tv.eventually(async () => tv.fake.requests.some(r => r.path.startsWith("/favorites/") && r.method === "PUT"), "non-Home favorite sent");
         await tv.page.locator('[data-focus="profiles"]').click();
         await tv.page.locator('[data-focus="settings"]').click();
-        await tv.page.locator('[data-focus="customize-rows:home"]').waitFor();
+        await tv.page.locator('[data-focus="remember-profile"]').waitFor();
         answer.release();
         await tv.jump(500);
         assert.equal(await tv.page.getByRole("alertdialog").count(), 0);

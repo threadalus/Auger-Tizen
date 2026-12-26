@@ -447,7 +447,6 @@ journey("a delayed Home libraries read cannot remove a library restored in Setti
     await tv.page.locator('[data-focus="profiles"]').focus();
     await tv.page.keyboard.press("Enter");
     await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
-    await tv.page.locator('[data-focus="subtitles"]').click();
     await tv.page.getByRole("button", { name: /Metadata Language/ }).click();
     await tv.page.getByRole("radio", { name: "fr", exact: true }).click();
     await tv.eventually(async () => hiddenLibrarySettings.profile().get("catalog.metadata_language") === "fr", "metadata language changed");
