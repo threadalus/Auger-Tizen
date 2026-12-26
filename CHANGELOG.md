@@ -6,6 +6,38 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.9.3] - 2026-12-26
+
+### Fixes
+
+- **Live TV**: Keep late replies from interrupting resumed playback ([#1251](https://github.com/threadalus/Auger-Tizen/pull/1251), [`cbddbc4a`](https://github.com/threadalus/Auger-Tizen/commit/cbddbc4a))
+
+## [1.9.2] - 2026-12-26
+
+### Fixes
+
+- **Browse**: Keep newer offline snapshots when an older request finishes late ([#1246](https://github.com/threadalus/Auger-Tizen/pull/1246), [`aba894e7`](https://github.com/threadalus/Auger-Tizen/commit/aba894e7))
+
+## [1.9.1] - 2026-12-26
+
+### Fixes
+
+- **Playback**: Isolate playback session progress and stop state ([#1248](https://github.com/threadalus/Auger-Tizen/pull/1248), [`50b38bf9`](https://github.com/threadalus/Auger-Tizen/commit/50b38bf9))
+
+### Refactors & Maintenance
+
+- **Build**: Remove runtime import cycles ([#1244](https://github.com/threadalus/Auger-Tizen/pull/1244), [`b911ea57`](https://github.com/threadalus/Auger-Tizen/commit/b911ea57))
+
+## [1.9.0] - 2026-12-26
+
+### Features
+
+- **Settings**: Group settings into six clearer categories ([#1247](https://github.com/threadalus/Auger-Tizen/pull/1247), [`0629e723`](https://github.com/threadalus/Auger-Tizen/commit/0629e723))
+
+### CI
+
+- **Tizen**: Balance browser tests across 16 parallel groups ([#1242](https://github.com/threadalus/Auger-Tizen/pull/1242), [`4f264d4d`](https://github.com/threadalus/Auger-Tizen/commit/4f264d4d))
+
 ## [1.8.0] - 2026-12-26
 
 ### Features

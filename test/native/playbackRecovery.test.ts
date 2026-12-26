@@ -322,14 +322,26 @@ for (const foreground of [false, true]) test(`transient login refresh during ${f
 
 test("an unanswered recovery replan reuses its request identity and body", async () => {
     const r = await rig();
-    const id = await play(r);
+    r.server.next.push({ subtitle: 1, availableQualities: [{ label: "1080p-medium", height: 1080, bitrate_kbps: 6000, preserves_source: false }] });
+    const id = await play(r, { ...MOVIE, audioTrackId: "file:42:audio:1" });
+    r.controller.selectQuality("1080p-medium");
+    await resumePlan(r);
+    r.avplay.tick(43000);
     r.h.fake.dropNextAnswer(`/playback/${id}/replan`);
     r.avplay.listener?.onerror("PLAYER_ERROR_CONNECTION_FAILED");
     await r.h.clock.advance(1000);
     await r.h.clock.advance(2000);
     const requests = replans(r.h);
-    assert.equal(requests.length, 2);
-    assert.deepEqual(requests[1], requests[0], "lost answers replay the same logical recovery request");
+    assert.equal(requests.length, 3);
+    const [quality, reconnect, retry] = requests;
+    assert.equal(quality?.operation, "quality_change");
+    assert.equal(reconnect?.operation, "track_change");
+    assert.notEqual(reconnect?.replan_request_id, quality?.replan_request_id);
+    assert.equal(reconnect?.position_seconds, 43);
+    assert.equal(reconnect?.quality_preference, "1080p-medium");
+    assert.equal(reconnect?.bandwidth_cap_kbps, 6000);
+    assert.deepEqual(reconnect?.selected_tracks, { audio: { id: "file:42:audio:1", index: 1 }, subtitle: { id: "file:42:subtitle:1", index: 1 } });
+    assert.deepEqual(retry, reconnect, "lost answers replay the same logical recovery request");
     assert.equal(starts(r.h), 1);
     assert.equal(stops(r.h), 0);
     await resumePlan(r);
@@ -440,6 +452,10 @@ test("missing progress during a local seek leaves successor controls usable", as
     r.controller.selectAudio("file:42:audio:1");
     await r.h.clock.advance(0);
     assert.equal(replans(r.h).length, 1, "replacement must accept audio selection");
+    const [initial, replacement] = bodies(r.h, "/start");
+    assert.ok(typeof replacement?.playback_attempt_id === "string");
+    assert.notEqual(replacement.playback_attempt_id, initial?.playback_attempt_id);
+    assert.equal(replans(r.h)[0]?.playback_attempt_id, replacement.playback_attempt_id);
     await resumePlan(r);
     r.controller.back();
     await r.h.clock.advance(0);
@@ -467,14 +483,15 @@ test("hide and show keep one held recovery request until its answer is adopted",
     assert.notEqual(r.server.session(id).receipt, undefined);
 });
 
-for (const status of [404, 410]) test(`late predecessor progress ${status} cannot replace or end its successor`, async () => {
+for (const [status, stale] of [[404, false], [410, false], [410, true]] as const) test(`late progress ${status} from a ${stale ? "stale" : "missing"} predecessor cannot replace or end its successor`, async () => {
     const r = await rig();
     const old = await play(r);
     const held = r.h.fake.hold(`/playback/${old}/progress`, true);
     r.h.fake.script(`/playback/${old}/progress`, { status });
     r.avplay.tick(32000);
     await r.h.clock.advance(10000);
-    r.server.sessions.delete(old);
+    if (stale) r.h.fake.script(`/playback/${old}/replan`, problem(409, "stale_playback_plan", "Stale plan"));
+    else r.server.sessions.delete(old);
     r.avplay.listener?.onerror("PLAYER_ERROR_CONNECTION_FAILED");
     await r.h.clock.advance(1000);
     await resumePlan(r);
@@ -484,6 +501,7 @@ for (const status of [404, 410]) test(`late predecessor progress ${status} canno
     held.release();
     await r.h.clock.advance(0);
     assert.equal(starts(r.h), 2, "old progress must not restart the successor");
+    assert.equal(stops(r.h), 0, "the predecessor STOP must respect its own refused progress");
     assert.equal(r.avplay.state, "PLAYING");
     assert.deepEqual(r.exits, []);
     r.controller.back();
@@ -491,7 +509,7 @@ for (const status of [404, 410]) test(`late predecessor progress ${status} canno
     assert.notEqual(r.server.session(successor).receipt, undefined);
 });
 
-test("retiring a stale predecessor still waits for its own progress sequence", async () => {
+for (const paused of [false, true]) test(`retiring a stale predecessor waits for its own progress while the replacement is ${paused ? "paused" : "playing"}`, async () => {
     const r = await rig();
     const old = await play(r);
     const held = r.h.fake.hold(`/playback/${old}/progress`, true);
@@ -505,6 +523,11 @@ test("retiring a stale predecessor still waits for its own progress sequence", a
     assert.equal(stops(r.h), 0, "old STOP must wait for the held progress");
     const successor = [...r.server.sessions.keys()].pop();
     assert.ok(successor !== undefined && successor !== old);
+    r.avplay.tick(49000);
+    if (paused) r.controller.setPaused(true);
+    const pending = r.h.fake.hold(`/playback/${successor}/progress`);
+    await r.h.clock.advance(10000);
+    assert.equal(bodies(r.h, `/${successor}/progress`)[0]?.sequence, 1);
     held.release();
     await r.h.clock.advance(0);
     const oldProgress = playback(r.h).find(q => q.path === `/playback/${old}/progress`);
@@ -512,12 +535,149 @@ test("retiring a stale predecessor still waits for its own progress sequence", a
     assert.equal(oldProgress?.body?.sequence, 1);
     assert.equal(oldStop?.body?.sequence, 2);
     assert.equal(oldStop?.body?.position, 32);
+    assert.equal(oldStop?.body?.is_paused, false);
     assert.notEqual(r.server.session(old).receipt, undefined);
     assert.equal(r.server.session(successor).receipt, undefined);
-    assert.equal(r.avplay.state, "PLAYING");
+    assert.equal(r.avplay.state, paused ? "PAUSED" : "PLAYING");
+    r.controller.back();
+    await r.h.clock.advance(0);
+    assert.equal(stops(r.h), 1, "old progress cannot clear the replacement's pending sample");
+    pending.release();
+    await r.h.clock.advance(0);
+    const [stop] = bodies(r.h, `/playback/${successor}`);
+    assert.equal(stop?.sequence, 2);
+    assert.equal(stop?.position, 49);
+    assert.equal(stop?.is_paused, paused);
+    assert.notEqual(stop?.stop_id, oldStop?.body?.stop_id);
+    assert.notEqual(r.server.session(successor).receipt, undefined);
+});
+
+test("a predecessor STOP retry waits for its own cooldown without delaying the replacement STOP", async () => {
+    const r = await rig();
+    const old = await play(r);
+    r.h.fake.script(`/playback/${old}/replan`, problem(409, "stale_playback_plan", "Stale plan"));
+    r.h.fake.script(`/playback/${old}`, { status: 503, headers: { "Retry-After": "30" } });
+    r.avplay.listener?.onerror("PLAYER_ERROR_CONNECTION_FAILED");
+    await r.h.clock.advance(1000);
+    await resumePlan(r);
+    const successor = [...r.server.sessions.keys()].pop();
+    assert.ok(successor !== undefined && successor !== old);
+    assert.equal(r.controller.incidentTrace()?.resends, 0, "the predecessor retry does not belong to the replacement");
+    r.avplay.tick(51000);
     r.controller.back();
     await r.h.clock.advance(0);
     assert.notEqual(r.server.session(successor).receipt, undefined);
+    await r.h.clock.advance(29999);
+    assert.equal(stops(r.h), 2);
+    await r.h.clock.advance(1);
+    const retries = bodies(r.h, `/playback/${old}`);
+    assert.equal(retries.length, 2);
+    assert.deepEqual(retries[1], retries[0]);
+    assert.equal(r.server.session(old).receipt?.stop_id, retries[0]?.stop_id);
+    assert.notEqual(retries[0]?.stop_id, r.server.session(successor).receipt?.stop_id);
+});
+
+/** Progress reports a missing session after reconnect has opened a stream. That stream plays before the replacement START answers. */
+async function staleReplacement() {
+    const r = await rig();
+    const old = await play(r);
+    const progress = r.h.fake.hold(`/playback/${old}/progress`, true);
+    r.h.fake.script(`/playback/${old}/progress`, { status: 404 });
+    r.avplay.tick(32000);
+    await r.h.clock.advance(10000);
+    r.avplay.listener?.onerror("PLAYER_ERROR_CONNECTION_FAILED");
+    await r.h.clock.advance(1000);
+    assert.equal(r.avplay.pendingPrepares, 1);
+    r.server.sessions.delete(old);
+    const held = r.h.fake.hold("/playback/start", true);
+    progress.release();
+    await r.h.clock.advance(0);
+    assert.equal(starts(r.h), 2);
+    const [replacement] = r.server.sessions.keys();
+    assert.ok(replacement !== undefined && replacement !== old);
+    await resumePlan(r);
+    assert.equal(r.avplay.state, "PLAYING");
+    held.release();
+    await r.h.clock.advance(0);
+    assert.equal(r.avplay.urls.length, 2, "the late START cannot replace the playing stream");
+    assert.equal(stops(r.h), 0, "a retry can still adopt the same session");
+    return { r, old, replacement };
+}
+
+for (const exit of ["Back", "completion"] as const) test(`${exit} stops a stale replacement START even when the old stream resumed`, async () => {
+    const { r, replacement } = await staleReplacement();
+    if (exit === "Back") r.controller.back();
+    else r.avplay.listener?.onstreamcompleted();
+    await r.h.clock.advance(0);
+    assert.equal(stops(r.h), 1);
+    assert.equal(bodies(r.h, `/playback/${replacement}`)[0]?.sequence, 1);
+    assert.notEqual(r.server.session(replacement).receipt, undefined);
+});
+
+test("the server ending the resumed stream stops only the stale replacement START", async () => {
+    const { r, old, replacement } = await staleReplacement();
+    r.h.fake.script(`/playback/${old}/progress`, problem(410, "playback_session_ended", "Ended"));
+    await r.h.clock.advance(10000);
+    assert.deepEqual(r.exits, ["end:ended_by_server"]);
+    assert.equal(stops(r.h), 1);
+    assert.notEqual(r.server.session(replacement).receipt, undefined);
+});
+
+test("a retry adopts the stale replacement START and stops it only on Back", async () => {
+    const { r, replacement } = await staleReplacement();
+    r.avplay.listener?.onerror("PLAYER_ERROR_CONNECTION_FAILED");
+    await r.h.clock.advance(4000);
+    assert.equal(starts(r.h), 3);
+    const [, start, retry] = bodies(r.h, "/start");
+    assert.deepEqual(retry, start);
+    await resumePlan(r);
+    assert.equal(r.avplay.state, "PLAYING");
+    await r.h.clock.advance(10000);
+    assert.equal(bodies(r.h, `/playback/${replacement}/progress`)[0]?.sequence, 1);
+    assert.equal(stops(r.h), 0);
+    r.controller.back();
+    await r.h.clock.advance(0);
+    assert.equal(stops(r.h), 1);
+    assert.equal(bodies(r.h, `/playback/${replacement}`)[0]?.sequence, 2);
+});
+
+test("Back during a replay of the stale replacement START sends one STOP even if its receipt is pending", async () => {
+    const { r, replacement } = await staleReplacement();
+    const replay = r.h.fake.hold("/playback/start", true);
+    r.avplay.listener?.onerror("PLAYER_ERROR_CONNECTION_FAILED");
+    await r.h.clock.advance(4000);
+    assert.equal(starts(r.h), 3);
+    const receipt = r.h.fake.hold(`/playback/${replacement}`);
+    r.controller.back();
+    await r.h.clock.advance(0);
+    assert.equal(stops(r.h), 1);
+    replay.release();
+    await r.h.clock.advance(0);
+    receipt.release();
+    await r.h.clock.advance(0);
+    assert.equal(stops(r.h), 1);
+    assert.notEqual(r.server.session(replacement).receipt, undefined);
+});
+
+test("authority loss discards the stale replacement START without an old-profile STOP", async () => {
+    const { r } = await staleReplacement();
+    r.h.core.profiles.clear();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.exits, ["end:authority_changed"]);
+    assert.equal(stops(r.h), 0);
+    r.controller.destroy();
+});
+
+test("a rejected replay of a stale replacement START does not STOP under a changed installation", async () => {
+    const { r } = await staleReplacement();
+    r.h.fake.script("/playback/start", problem(409, "installation_changed", "Changed"));
+    r.avplay.listener?.onerror("PLAYER_ERROR_CONNECTION_FAILED");
+    await r.h.clock.advance(4000);
+    assert.equal(starts(r.h), 3);
+    const view = last(r.views);
+    assert.equal(view.phase === "error" && view.error.kind, "installation_changed");
+    assert.equal(stops(r.h), 0);
+    r.controller.destroy();
 });
 
 for (const exit of ["back", "destroy"] as const) test(`a replacement START answered after ${exit} stops its own session`, async () => {
@@ -540,6 +700,25 @@ for (const exit of ["back", "destroy"] as const) test(`a replacement START answe
     assert.equal(cleanup.length, 1);
     assert.equal(cleanup[0]?.body?.sequence, 1, "replacement starts its own sequence");
     assert.equal(cleanup[0]?.body?.position, 32);
+    assert.equal(starts(r.h), 2);
+    r.controller.destroy();
+});
+
+test("authority loss during a replacement START prevents a late open or old-profile STOP", async () => {
+    const r = await rig();
+    const old = await play(r);
+    r.server.sessions.delete(old);
+    const held = r.h.fake.hold("/playback/start", true);
+    r.avplay.listener?.onerror("PLAYER_ERROR_CONNECTION_FAILED");
+    await r.h.clock.advance(1000);
+    assert.equal(starts(r.h), 2);
+    r.h.core.profiles.clear();
+    held.release();
+    await r.h.clock.advance(60000);
+    assert.deepEqual(r.exits, ["end:authority_changed"]);
+    assert.equal(r.avplay.urls.length, 1);
+    assert.equal(stops(r.h), 0);
+    assert.equal(bodies(r.h, "/progress").length, 0);
     assert.equal(starts(r.h), 2);
     r.controller.destroy();
 });
@@ -805,6 +984,20 @@ test("an obsolete restore cannot resume through a newer held authority check", a
     r.avplay.finishRestore();
     await r.h.clock.advance(0);
     assert.equal(r.avplay.state, "PLAYING");
+    r.controller.destroy();
+});
+
+test("a changed installation on restore leaves the old session untouched", async () => {
+    const r = await rig();
+    await play(r);
+    r.controller.suspend();
+    r.h.fake.script("/playback/capabilities", problem(409, "installation_changed", "Changed"));
+    r.controller.restore();
+    await r.h.clock.advance(0);
+    const view = last(r.views);
+    assert.deepEqual(view.phase === "error" ? view.error : undefined, { kind: "installation_changed" });
+    assert.equal(r.avplay.calls.filter(call => call.startsWith("restoreAsync")).length, 0);
+    assert.equal(stops(r.h), 0);
     r.controller.destroy();
 });
 

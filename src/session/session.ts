@@ -13,7 +13,9 @@ import { abortedError, type NativeHttp, type RequestSpec } from "../api/http.ts"
 import { operations } from "../api/operations.ts";
 import type { AccountSummary, IssuedTokens } from "../contracts/v2/wire.ts";
 import type { CredentialVault, StoredCredential, VaultClear } from "./credentialVault.ts";
-import { randomHex, type RandomBytes } from "./deviceIdentity.ts";
+import { randomHex, type PublicStorage, type RandomBytes } from "./deviceIdentity.ts";
+import { browseCache, observesSessionRefusal, type BrowseCache } from "./browseCache.ts";
+import type { TizenKeyManager } from "./secretStore.ts";
 
 export type AuthorityChangeReason =
     | "signed_in"
@@ -99,6 +101,8 @@ export class NativeSession {
     private readonly clock: Clock;
     private readonly random: RandomBytes;
     private readonly beforeInstall: ((accountId: string) => Promise<void>) | undefined;
+    private readonly publicStorage: PublicStorage | undefined;
+    private readonly keyManager: TizenKeyManager | undefined;
     private credential: StoredCredential | undefined;
     private profile: ActiveProfile | undefined;
     private persistenceMode: Persistence;
@@ -113,12 +117,18 @@ export class NativeSession {
     private readonly listeners: AuthorityListener[] = [];
 
     constructor(server: ServerConnection, vault: CredentialVault, clock: Clock, random: RandomBytes,
-        beforeInstall?: (accountId: string) => Promise<void>) {
+        options?: {
+            beforeInstall: (accountId: string) => Promise<void>;
+            publicStorage: PublicStorage | undefined;
+            keyManager: TizenKeyManager | undefined;
+        }) {
         this.server = server;
         this.vault = vault;
         this.clock = clock;
         this.random = random;
-        this.beforeInstall = beforeInstall;
+        this.beforeInstall = options?.beforeInstall;
+        this.publicStorage = options?.publicStorage;
+        this.keyManager = options?.keyManager;
         this.persistenceMode = vault.persistent ? "persistent" : "session_only";
     }
 
@@ -237,8 +247,15 @@ export class NativeSession {
         return { persistence: this.persistenceMode, previousSession };
     }
 
+    get browseCache(): BrowseCache | undefined {
+        if (this.credential === undefined || this.profile === undefined) return undefined;
+        return browseCache(this.publicStorage, [this.server.serverId, this.credential.accountId, this.profile.id], this.authoritySignal, this.keyManager);
+    }
+
     call<T>(spec: AuthorizedSpec<T>): Promise<T> {
-        return this.dispatch(spec);
+        const cache = spec.profileScoped && !spec.signal?.aborted && observesSessionRefusal(spec) ? this.browseCache : undefined;
+        if (cache === undefined) return this.dispatch(spec);
+        return cache.observeRefusal(spec, () => this.dispatch(spec));
     }
 
     /** A grant can arrive after exit. Keep its release bound to the opening Profile, even then. */

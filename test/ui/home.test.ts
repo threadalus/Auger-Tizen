@@ -24,6 +24,20 @@ after(async () => { await browser.close(); });
 const homeTitles = (tv: Tv): Promise<string[]> => tv.page.locator('[data-view="home"] [data-section] .browse-card:not(.skyline-explore)').evaluateAll(nodes => [...new Set(nodes.map(node => node.getAttribute("data-focus") ?? ""))]);
 const detailsRead = homeDetailsRead;
 
+journey("mounting and unmounting Browse preserves the shared session call", async tv => {
+    const stable = await tv.page.evaluate(() => {
+        const harness = window.browseHarness;
+        const firstMount = harness.sessionCall;
+        harness.destroy();
+        const unmounted = harness.sessionCall;
+        harness.mount();
+        const secondMount = harness.sessionCall;
+        harness.destroy();
+        return firstMount === unmounted && unmounted === secondMount && secondMount === harness.sessionCall;
+    });
+    assert.equal(stable, true);
+});
+
 journey("an explicit Home access refusal removes hydrated cached rows", async tv => {
     await tv.page.route("**/api/v2/home/sections**", route => route.fulfill({ status: 403, contentType: "application/problem+json", body: JSON.stringify({ type: "about:blank", title: "Forbidden", status: 403 }) }));
     await tv.page.evaluate(() => { window.browseHarness.destroy(); window.browseHarness.mount(); });
@@ -447,7 +461,6 @@ journey("a delayed Home libraries read cannot remove a library restored in Setti
     await tv.page.locator('[data-focus="profiles"]').focus();
     await tv.page.keyboard.press("Enter");
     await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
-    await tv.page.locator('[data-focus="subtitles"]').click();
     await tv.page.getByRole("button", { name: /Metadata Language/ }).click();
     await tv.page.getByRole("radio", { name: "fr", exact: true }).click();
     await tv.eventually(async () => hiddenLibrarySettings.profile().get("catalog.metadata_language") === "fr", "metadata language changed");

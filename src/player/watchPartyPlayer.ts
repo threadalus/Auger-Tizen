@@ -403,7 +403,7 @@ export class WatchPartyPlayer implements WatchPartyPlaybackHost {
         if (attempt === undefined || !attempt.live || !this.synced(attempt)) {
             return EMPTY_WATCH_PARTY_SNAPSHOT;
         }
-        const sessionId = attempt.sessionId;
+        const sessionId = attempt.session?.id;
         const seeking = this.transport.seeking !== undefined || attempt.change.state === "changing" || attempt.seekReanchoring;
         const buffering = attempt.buffering || !attempt.started || restorePending(attempt) || attempt.resuming;
         const isReady = sessionId !== undefined

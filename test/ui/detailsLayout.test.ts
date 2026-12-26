@@ -10,6 +10,26 @@ import { partitionTests } from "./support/uiShards.ts";
 
 const test = partitionTests(import.meta.filename);
 
+for (const denied of ["item", "seasons"]) detailTest(`a series ${denied} refusal removes both cached Details responses`, async tv => {
+    const open = () => tv.page.evaluate(() => window.browseHarness.openItem("series:s1"));
+    const cached = () => tv.page.evaluate(() => window.browseHarness.cachedSeries("series:s1"));
+    const reads = () => tv.fake.requests.map(request => request.path).filter(path =>
+        path.startsWith("/catalog/items/series%3As1?") || path.startsWith("/catalog/series/series%3As1/seasons?"));
+    await open();
+    await tv.page.locator('[data-focus="episode:s1e11"]').waitFor();
+    assert.deepEqual(await cached(), { item: true, seasons: true });
+    await tv.remote(10009);
+    await tv.page.locator('[data-view="home"]').waitFor();
+    const [item, seasons] = reads();
+    assert.ok(item && seasons);
+    assert.equal(reads().length, 2);
+    tv.fake.script(denied === "item" ? item : seasons, problem(404, "catalog_refused", "Catalog refused"));
+    await open();
+    await tv.page.locator(".details-failure").waitFor();
+    assert.deepEqual(await cached(), { item: false, seasons: false });
+    assert.deepEqual(reads(), denied === "item" ? [item, seasons, item] : [item, seasons, item, seasons]);
+});
+
 detailTest("cached series Play retains its episode label offline", async tv => {
     const card = tv.page.locator('[data-section="recently_added"] [data-focus="series:s1"]').first();
     await card.click();
@@ -896,7 +916,7 @@ detailTest('Shuffle Series waits for a Resolution cap reread and starts the file
     await tv.page.route('**/api/v2/watch/episode%3As1e11**', route => route.fulfill({ json: { content_id: 'episode:s1e11', type: 'episode', title: 'Pilot', series_id: 'series:s1', season_number: 1, episode_number: 1, user_data: { played: false, last_file_id: 'uhd' }, versions: [{ file_id: 'uhd', duration_seconds: 3000, resolution: '2160p' }, { file_id: 'mid', duration_seconds: 3000, resolution: '1080p' }, { file_id: 'low', duration_seconds: 3000, resolution: '720p' }] } }));
     await tv.page.locator('[data-focus="profiles"]').click();
     await tv.page.locator('[data-focus="settings"]').click();
-    await tv.page.getByRole('switch', { name: 'Show Title Art', exact: true }).waitFor();
+    await tv.page.locator('[data-focus="performance-mode"]:not([aria-disabled])').waitFor();
     settings.profile().set(QUALITY_KEY, '720p');
     const held = tv.fake.hold('/settings/values/effective?keys=playback.preferred_quality', true);
     await tv.remote(10009);
@@ -2937,7 +2957,7 @@ detailTest('A Resolution change in Settings ranks the next Details', async (tv, 
     await tv.remote(10009);
     await tv.page.locator('[data-focus="profiles"]').click();
     await tv.page.locator('[data-focus="settings"]').click();
-    await tv.page.getByRole('switch', { name: 'Show Title Art', exact: true }).waitFor();
+    await tv.page.locator('[data-focus="performance-mode"]:not([aria-disabled])').waitFor();
     settings.profile().set(QUALITY_KEY, '720p');
     await tv.remote(10009);
     await tv.page.locator('[data-view="home"]').waitFor();
@@ -2952,7 +2972,7 @@ detailTest('A Resolution cap that lands while Details is open re-ranks its defau
     await routeVersions(tv, details, rankedVersions);
     await tv.page.locator('[data-focus="profiles"]').click();
     await tv.page.locator('[data-focus="settings"]').click();
-    await tv.page.getByRole('switch', { name: 'Show Title Art', exact: true }).waitFor();
+    await tv.page.locator('[data-focus="performance-mode"]:not([aria-disabled])').waitFor();
     settings.profile().set(QUALITY_KEY, '720p');
     const held = tv.fake.hold('/settings/values/effective?keys=playback.preferred_quality', true);
     await tv.remote(10009);

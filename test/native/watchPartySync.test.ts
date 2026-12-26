@@ -45,12 +45,9 @@ import {
     STOPPED_SEEK_SECONDS,
     targetBuffered,
     WatchPartyCommandState,
-    WatchPartyHeldSeek,
-    WatchPartyInPlaceCatchup,
     WatchPartyPlaybackError,
-    WatchPartyReloadBudget,
-    WatchPartyStallTimer,
 } from "../../src/player/watchPartySync.ts";
+import { WatchPartyHeldSeek, WatchPartyInPlaceCatchup, WatchPartyReloadBudget, WatchPartyStallTimer } from "../../src/player/watchPartyCatchup.ts";
 
 const ROOM_ID = "0b6f3f0e-6c1d-4a39-9d52-3a1f7c7f9e10";
 
