@@ -198,9 +198,10 @@ export class SubtitleDisplay {
         if (!current?.deviceScope || enabled === current.deviceOverride) return;
         if (enabled) return this.writeBrightness({ ...current, deviceOverride: true });
         await this.commit(async () => {
-            await this.call(operations.delete(BRIGHTNESS_KEY, "profile_device"));
-            // If the inherited value cannot be read, do not let a later edit recreate the TV override.
-            this.brightness = undefined;
+            // A failed read keeps the last level on screen and the switch on. Trying again finds the row already gone.
+            await this.call(operations.delete(BRIGHTNESS_KEY, "profile_device")).catch(error => {
+                if (!(error instanceof ApiError && error.status === 404)) throw error;
+            });
             return this.readBrightness(true);
         }, inherited => { this.brightness = inherited; }, "brightness");
     }

@@ -37,6 +37,7 @@ export class FakeSettings {
     hdrRows = false;
     remainingRows = false;
     subtitleBrightness = false;
+    brightnessScopes: readonly string[] = ["profile", "profile_device"];
     /** Offers `playback.buffering_quality_mode` (settings revision 23), default "always". */
     bufferingRows = false;
     /** Offers the rows editor's Home Options keys as silo-server's manifest defines them. The vendored fixture omits them. */
@@ -94,8 +95,8 @@ export class FakeSettings {
             }
             if (this.subtitleBrightness && Array.isArray(contract.definitions)) {
                 contract.definitions.push({
-                    key: "playback.subtitle_brightness", introduced_in: 32, persistence: "remote", allowed_scopes: ["profile", "profile_device"],
-                    resolution_order: ["profile_device", "profile", "default"], value_schema: { type: "object", schema_ref: "subtitle-brightness.json" },
+                    key: "playback.subtitle_brightness", introduced_in: 32, persistence: "remote", allowed_scopes: this.brightnessScopes,
+                    resolution_order: [...this.brightnessScopes].reverse().concat("default"), value_schema: { type: "object", schema_ref: "subtitle-brightness.json" },
                     default_value: { sdr: 100, hdr: 100, dolbyVision: 100 },
                 });
             }

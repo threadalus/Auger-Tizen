@@ -463,16 +463,37 @@ test("subtitle brightness saves both Profile levels, reopens and clears only the
         await tv.eventually(async () => await toggle.getAttribute("aria-checked") === "true", "brightness override on");
         await choose("SDR", 70);
         assert.equal(await previewColor(), "rgba(179, 179, 179, 0.88)", "preview follows the edited SDR range");
+        const warning = tv.page.locator(".settings-low-legibility");
+        assert.equal(await warning.count(), 0);
         await choose("HDR", 10);
+        assert.equal(await warning.count(), 1, "HDR at 10% is hard to read");
         const device = tv.fake.requests.find(request => request.path.includes(key))?.headers["x-silo-device-id"];
         assert.ok(device);
         assert.deepEqual(settings.device("p-owner", device).get(key), { sdr: 70, hdr: 10, dolbyVision: 47 });
         await toggle.click();
         await tv.eventually(async () => await toggle.getAttribute("aria-checked") === "false", "brightness override off");
         assert.deepEqual(await levels(), ["90%", "40%"]);
+        assert.equal(await warning.count(), 0);
+        await choose("SDR", 20);
+        assert.equal(await warning.count(), 1, "SDR at 20% is hard to read");
+        await choose("SDR", 90);
+        assert.equal(await warning.count(), 0);
         assert.equal(settings.device("p-owner", device).has(key), false);
         assert.deepEqual(settings.profile().get(key), saved);
         assert.deepEqual(settings.profile().get("playback.subtitle_appearance"), appearance);
+    } finally { await tv.page.context().close(); }
+});
+
+test("subtitle brightness has no TV switch when the Server keeps it for the Profile only", async () => {
+    const { tv, settings } = await setup();
+    settings.revision = 32;
+    settings.subtitleBrightness = true;
+    settings.brightnessScopes = ["profile"];
+    try {
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="subtitles"]').click();
+        assert.equal(await tv.page.getByRole("button", { name: /HDR Brightness/ }).count(), 1);
+        assert.equal(await tv.page.locator('[data-focus="brightness-device"]').count(), 0);
     } finally { await tv.page.context().close(); }
 });
 
