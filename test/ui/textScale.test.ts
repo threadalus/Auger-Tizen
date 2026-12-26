@@ -801,6 +801,7 @@ test("Change Account, Settings Accounts, and their dialogs use Apple's points ti
 
 test("Who's watching, PIN entry, Create Profile, and profile states use Apple's points times the cap scale", async () => {
     const tv = await openTv(browser, { app: "application" });
+    tv.fake.profiles.farm_avatars_supported = false; // Exercise the legacy style, shuffle and initials controls.
     const catalog = new FakeCatalog();
     catalog.fileIds.set("movie:m0001", "42");
     tv.fake.catalog = catalog;

@@ -50,6 +50,7 @@ export interface RequestSpec<T> {
     /** Operation path below /api/v2, starting with "/". */
     readonly path: `/${string}`;
     readonly retry: RetryPolicy;
+    readonly successStatus?: number;
     readonly decode: (body: unknown) => T;
     readonly body?: JsonBody;
     /** Extra request headers, e.g. If-Match. */
@@ -354,6 +355,9 @@ export class NativeHttp {
             }
             // A complete answer is returned even if the caller aborted meanwhile: callers check
             // whether it is still current, and an orphaned approval must be seen to be revoked.
+            if (response.ok && spec.successStatus !== undefined && response.status !== spec.successStatus) {
+                throw new ApiError({ kind: "invalid_response", path: "status" });
+            }
             const decoded = decodeResponse(response, text, spec.decode);
             if (response.ok) spec.onEtag?.(response.headers.get("ETag") ?? undefined);
             return decoded;

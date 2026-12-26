@@ -110,7 +110,9 @@ SELECTED=(
 
 # Fixtures newer than the retained snapshot that are kept until promoted into SELECTED.
 # See src/contracts/v2/README.md.
-KEPT=()
+KEPT=(
+  get_avatar_catalog_ok
+)
 
 # The Settings manifest subset in settings_contract_ok.json (src/contracts/v2/README.md).
 SETTINGS_KEYS=(

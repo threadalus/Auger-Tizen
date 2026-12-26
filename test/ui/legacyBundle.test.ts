@@ -74,15 +74,19 @@ async function openPackage(prepare?: (page: Page) => Promise<void>): Promise<{ t
     return { tv, violations };
 }
 
-async function signIn(tv: Tv): Promise<void> {
-    await tv.page.fill("#signin-address", "silo.example.test");
-    await tv.page.getByRole("button", { name: "Connect", exact: true }).click();
+async function approveCode(tv: Tv): Promise<void> {
     await tv.page.locator('[data-screen="code"]').waitFor();
     tv.fake.approve([...tv.fake.devices.keys()].pop() ?? "");
     await tv.jump(5000);
     await tv.page.locator('[data-screen="approved"], [data-screen="notice"], [data-screen="profiles"]').first().waitFor();
     if (await tv.screen() === "approved") await tv.jump(1000);
     await tv.page.locator('[data-screen="notice"], [data-screen="profiles"]').first().waitFor();
+}
+
+async function signIn(tv: Tv): Promise<void> {
+    await tv.page.fill("#signin-address", "silo.example.test");
+    await tv.page.getByRole("button", { name: "Connect", exact: true }).click();
+    await approveCode(tv);
     if (await tv.screen() === "notice") await tv.page.getByRole("button", { name: "Continue", exact: true }).click();
     await tv.page.locator('[data-focus="profile:p-owner"]').click();
     await tv.page.locator('[data-focus="ask-every-launch"]').click();
@@ -549,6 +553,46 @@ test("the lowered stylesheet puts everything where Tizen 8.0's does", async () =
         await tv.page.locator(".player-next-up").waitFor();
         await look("finished");
         assert.deepEqual(wrong, {});
+    } finally { await tv.page.context().close(); }
+});
+
+test("the lowered bundle requests Arabic Profile pictures once and moves left through the server's choices", async () => {
+    const tv = await openTv(browser, { packaged: true, locale: "ar", prepare: ageEngine });
+    try {
+        const path = "/profiles/avatar-catalog?locale=ar";
+        tv.fake.script(path, { status: 200, body: { categories: [
+            { id: "animals", label: "حيوانات", presets: [
+                { id: "farm-hen", label: "دجاجة", url: "/profile-avatars/farm-hen.png" },
+                { id: "farm-cow", label: "بقرة", url: "/profile-avatars/farm-cow.png" },
+            ] },
+        ] } });
+        await tv.page.fill("#signin-address", "silo.example.test");
+        await tv.page.locator('[data-focus="connect"]').click();
+        await approveCode(tv);
+        if (await tv.screen() === "notice") await tv.page.locator('[data-focus="continue"]').click();
+        await tv.page.locator('[data-focus="add-profile"]').click();
+        await tv.page.locator(".profile-preset").first().waitFor();
+        assert.deepEqual(bundleReads(tv), [...LEGACY].sort());
+        assert.equal(await tv.page.locator(".profile-style-row").innerText(), "حيوانات");
+        await tv.page.fill("#create-profile-name", "سارة");
+        await tv.page.keyboard.press("ArrowUp");
+        assert.equal(await tv.focused(), "preset:0");
+        await tv.remote(LEFT);
+        assert.equal(await tv.focused(), "preset:1");
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.page.getByRole("button", { name: "بقرة" }).getAttribute("aria-pressed"), "true");
+        await tv.page.keyboard.press("ArrowDown");
+        assert.equal(await tv.focused(), "create-name");
+        await tv.remote(KEYBOARD_DONE);
+        await tv.remote(KEYBOARD_DONE);
+        assert.equal(await tv.focused(), "create-submit");
+        tv.fake.script("/profiles", { status: 409 });
+        await tv.page.keyboard.press("Enter");
+        await tv.page.getByRole("alertdialog").waitFor();
+        assert.deepEqual(tv.fake.paths().filter(p => p.includes("avatar-catalog")), ["GET " + path]);
+        assert.deepEqual(tv.fake.requests.filter(r => r.method === "POST" && r.path === "/profiles").map(r => r.body),
+            [{ name: "سارة", avatar: "preset:farm-cow", is_child: false }]);
+        assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });
 

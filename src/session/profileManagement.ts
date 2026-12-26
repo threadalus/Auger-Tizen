@@ -1,7 +1,12 @@
 import { operations } from "../api/operations.ts";
+import { ApiError } from "../api/errors.ts";
 import type { ProfileCreateBody, ProfileSummary } from "../contracts/v2/wire.ts";
 import type { ConnectedServer } from "./core.ts";
 import type { PinResult } from "./profiles.ts";
+import { ProfileDraft } from "./profileDraft.ts";
+
+type SaveResult = "unchanged" | "saved" | "unconfirmed";
+type ManagementServer = Pick<ConnectedServer, "session" | "profiles" | "profileLaunch">;
 
 interface ManagementContext {
     readonly profileId: string | undefined;
@@ -11,7 +16,7 @@ interface ManagementContext {
 
 /** A picker visit borrows the existing profile owner without changing remembered launch. */
 export class ProfileManagement {
-    private readonly server: Pick<ConnectedServer, "session" | "profiles">;
+    private readonly server: ManagementServer;
     private readonly accountId: string | undefined;
     private context: ManagementContext | undefined;
     private primary: ProfileSummary | undefined;
@@ -19,8 +24,9 @@ export class ProfileManagement {
     /** The PIN asked for renews the open primary's proof instead of borrowing it. */
     private renewing = false;
     private closed = false;
+    private draft: ProfileDraft | undefined;
 
-    constructor(server: Pick<ConnectedServer, "session" | "profiles">) {
+    constructor(server: ManagementServer) {
         this.server = server;
         this.accountId = server.session.account?.id;
     }
@@ -79,6 +85,52 @@ export class ProfileManagement {
         const profile = await this.server.session.call({ ...operations.createProfile(body), profileScoped: context.profileId !== undefined, signal });
         if (this.closed || !this.owns(context)) throw new Error("Profile management context changed.");
         return profile;
+    }
+
+    async openEditor(id: string, signal: AbortSignal): Promise<ProfileDraft> {
+        const context = this.context;
+        const { session } = this.server;
+        if (this.closed || !context?.profileId || !this.owns(context) || signal.aborted) throw new Error("Profile management context changed.");
+        const verified = this.primary?.hasPin === true && !!session.activeProfile?.token;
+        const initial = await session.call({ ...operations.profileForEdit(id, context.profileId, verified), profileScoped: false, signal });
+        if (this.closed || !this.owns(context) || signal.aborted) throw new Error("Profile management context changed.");
+        this.draft = new ProfileDraft(initial);
+        return this.draft;
+    }
+
+    save(signal: AbortSignal): Promise<SaveResult> { return this.write("save", signal); }
+    delete(signal: AbortSignal): Promise<SaveResult> { return this.write("delete", signal); }
+
+    private async write(action: "save" | "delete", signal: AbortSignal): Promise<SaveResult> {
+        const context = this.context;
+        const draft = this.draft;
+        const profile = draft?.initial?.profile;
+        if (this.closed || !context?.profileId || !this.owns(context) || !draft || !profile || signal.aborted) {
+            throw new Error("Profile management context changed.");
+        }
+        const patch = action === "save" ? draft.patch() : undefined;
+        if (!patch && (profile.isPrimary || profile.id === context.profileId)) throw new Error("The primary profile cannot be deleted.");
+        if (patch && Object.keys(patch).length === 0) return "unchanged";
+        const spec = patch ? operations.updateProfile(profile.id, patch) : operations.deleteProfile(profile.id);
+        const { session, profileLaunch, profiles } = this.server;
+        const epoch = session.signInEpoch;
+        this.draft = undefined;
+        let result: SaveResult = "saved";
+        try {
+            await session.call({ ...spec, profileScoped: true, signal });
+        } catch (error) {
+            const code = error instanceof ApiError ? error.status : undefined;
+            if (code !== undefined && code >= 400 && code < 500 && code !== 408) {
+                this.draft = draft;
+                throw error;
+            }
+            result = "unconfirmed";
+        }
+        if ((!patch || patch.pin !== undefined) && session.account?.id === this.accountId && session.signInEpoch === epoch) {
+            profileLaunch.forgetProfile(profile.id);
+            if (context.profileId === profile.id && this.owns(context)) profiles.clear();
+        }
+        return result;
     }
 
     close(): void {
