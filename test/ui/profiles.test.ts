@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Browser } from "playwright";
 import type { ProfileSummary } from "../../src/contracts/v2/wire.ts";
-import { fixture } from "../native/support/fakeSilo.ts";
+import { fixture, problem } from "../native/support/fakeSilo.ts";
 import { pressPin } from "./support/pin.ts";
 import { assertSelectLook } from "./support/pressed.ts";
 import { assertSignOutDialog } from "./support/signOutDialog.ts";
@@ -1472,6 +1472,28 @@ tvTest("Manage Profiles saves a chosen picture, PIN and supported limits without
         avatar: "preset:dicebear:fun-emoji:pocket-panther", pin: "1234", max_content_rating: "G",
         max_advisory_age: 1, require_advisory_age: true, requests_allowed: false,
     }]);
+});
+
+tvTest("Manage Profiles keeps the edits after a refused Save, and Save sends them again", async tv => {
+    await manageProfiles(tv);
+    await tv.page.locator('[data-focus="profile:p-kid"]').click();
+    await screenIs(tv, "profile-create");
+    const listReads = () => tv.fake.requests.filter(request => request.method === "GET" && request.path === "/profiles").length;
+    const before = listReads();
+    await tv.page.locator("#create-profile-name").fill("Robin");
+    tv.fake.script("/profiles/p-kid", problem(422, "invalid", "private server detail"));
+    await tv.page.getByRole("button", { name: "Save", exact: true }).click();
+    const alert = tv.page.getByRole("alertdialog");
+    await alert.waitFor();
+    assert.doesNotMatch(await alert.innerText(), /private server detail/);
+    await tv.page.keyboard.press("Enter");
+    await alert.waitFor({ state: "detached" });
+    assert.equal(await tv.page.locator("#create-profile-name").inputValue(), "Robin");
+    assert.equal(listReads(), before, "a refusal changes nothing, so the household is not read again");
+    tv.fake.script("/profiles/p-kid", { status: 200, body: { ...profile("p-kid", "Robin"), has_pin: true, is_child: true } });
+    await tv.page.getByRole("button", { name: "Save", exact: true }).click();
+    await screenIs(tv, "profiles");
+    assert.deepEqual(profileWrites(tv).map(request => request.body), [{ name: "Robin" }, { name: "Robin" }]);
 });
 
 tvTest("Manage Profiles cancels deletion without a write and confirms once before refreshing the picker", async tv => {

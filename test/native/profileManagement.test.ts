@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connected, signIn, type Harness } from "./support/harness.ts";
 import { ProfileManagement } from "../../src/session/profileManagement.ts";
+import { ApiError } from "../../src/api/errors.ts";
+import { problem } from "./support/fakeSilo.ts";
+import { settle } from "./support/clock.ts";
 
 const activeId = (h: Harness): string | undefined => h.core.session.activeProfile?.id;
 
@@ -328,6 +331,64 @@ for (const method of ["PATCH", "DELETE"]) {
         });
     }
 }
+
+for (const method of ["PATCH", "DELETE"]) {
+    for (const code of [403, 409, 422]) {
+        test(`${method} refused with ${code} keeps the draft and saved access, and a new press sends it again`, async () => {
+            const { h, management, draft, signal } = await editingKid(true);
+            draft.pin = "9876";
+            const write = () => method === "PATCH" ? management.save(signal) : management.delete(signal);
+            h.fake.script(targetPath, problem(code, "refused", "private server detail"));
+            await assert.rejects(write(), error => error instanceof ApiError && error.status === code);
+            assert.equal(h.core.profileLaunch.rememberedProfileId, "p-kid");
+            assert.equal(writes(h).length, 1);
+            h.fake.script(targetPath, method === "PATCH"
+                ? { status: 200, body: { id: "p-kid", name: "Kid", has_pin: true, is_primary: false, is_child: true } } : { status: 204 });
+            assert.equal(await write(), "saved");
+            assert.deepEqual(writes(h).map(request => request.body), Array(2).fill(method === "PATCH" ? { pin: "9876" } : undefined));
+        });
+    }
+
+    test(`${method} answered 408 may have been applied, so it clears the saved access`, async () => {
+        const { h, management, draft, signal } = await editingKid(true);
+        draft.pin = "9876";
+        h.fake.script(targetPath, problem(408, "timeout", "timeout"));
+        assert.equal(await (method === "PATCH" ? management.save(signal) : management.delete(signal)), "unconfirmed");
+        assert.equal(h.core.profileLaunch.rememberedProfileId, undefined);
+        assert.equal(writes(h).length, 1);
+    });
+
+    test(`${method} cancelled after it was sent may have been applied, so it clears the saved access`, async () => {
+        const { h, management, draft } = await editingKid(true);
+        draft.pin = "9876";
+        const leaving = new AbortController();
+        const held = h.fake.hold(targetPath);
+        const write = method === "PATCH" ? management.save(leaving.signal) : management.delete(leaving.signal);
+        await settle();
+        assert.equal(writes(h).length, 1, "the server has the request");
+        leaving.abort();
+        assert.equal(await write, "unconfirmed");
+        held.release();
+        assert.equal(h.core.profileLaunch.rememberedProfileId, undefined);
+    });
+}
+
+test("turning library restrictions off clears the list instead of leaving the Profile restricted", async () => {
+    const { h, management, draft, signal } = await editingKid();
+    draft.access.restricted = true;
+    draft.access.allowed = new Set(["7"]);
+    const items = h.fake.profiles.items;
+    assert.ok(Array.isArray(items));
+    h.fake.script(targetPath, { status: 200, body: { ...items[1] } });
+    await management.save(signal);
+    h.fake.profiles = { items: [items[0], { ...items[1], library_restrictions_enabled: true, allowed_library_ids: ["7"] }] };
+    const next = await management.openEditor("p-kid", signal);
+    assert.equal(next.access.restricted, true);
+    next.access.restricted = false;
+    h.fake.script(targetPath, { status: 200, body: { ...items[1] } });
+    assert.equal(await management.save(signal), "saved");
+    assert.deepEqual(writes(h).at(-1)?.body, { library_restrictions_enabled: false, allowed_library_ids: [] });
+});
 
 test("a PATCH reply for another profile is unconfirmed and an unrelated remembered Profile survives", async () => {
     const { h, management, draft, signal } = await editingKid();
