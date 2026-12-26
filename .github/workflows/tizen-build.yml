@@ -84,10 +84,10 @@ jobs:
           package-manager-cache: false
       - run: npm ci
         if: steps.earlier.outputs.passed != 'true' && steps.changes.outputs.only_docs != 'true'
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps --only-shell chromium
         if: steps.earlier.outputs.passed != 'true' && steps.changes.outputs.only_docs != 'true'
-      # Some UI tests read the staged package (dist/wgt), so each shard builds it first.
-      - run: npm run build
+      # The checks job runs typecheck. UI tests need the staged package (dist/wgt).
+      - run: node scripts/build.mjs
         if: steps.earlier.outputs.passed != 'true' && steps.changes.outputs.only_docs != 'true'
       - name: UI tests, shard ${{ matrix.shard }}/16, inputs ${{ steps.inputs.outputs.sha }}
         if: steps.earlier.outputs.passed != 'true' && steps.changes.outputs.only_docs != 'true'

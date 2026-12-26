@@ -3,15 +3,16 @@ import { readdirSync } from "node:fs";
 import { basename } from "node:path";
 import { nodeTestArgs } from "../run-ui-tests.ts";
 
-// Rounded test seconds for the longer files in Tizen Builds run 51950288044.
+// Rounded test seconds from Tizen Builds run 51950288044, adjusted for shards 3 and 13 in 51952150620.
 // These weights affect placement only. Every discovered file runs, including new ones.
 const seconds = new Map(Object.entries({
     browse: 246, detailsLayout: 193, app: 184, requests: 124, preplay: 93, profiles: 91,
     personal: 82, home: 80, player: 72, settings: 68, watchPartyLobby: 62, watchPartyPlayback: 62,
-    libraryPages: 60, cardActions: 51, personFilmography: 48, signIn: 48, rtl: 45, audiobookPlayer: 40,
+    audiobookPlayer: 61, libraryPages: 60, cardActions: 51, personFilmography: 48, signIn: 48, rtl: 45,
     detailsRails: 38, calendar: 36, topBar: 36, audiobooks: 34, skipSaveErrors: 34, detailsPopovers: 33,
     accountsParity: 30, homeRealtime: 29, watchParty: 29, homeCardMenu: 27, profileLaunch: 26,
-    accountsLanguage: 24, legacyBundle: 24, focusParity: 23, textScale: 21, notifications: 20,
+    accountsLanguage: 24, legacyBundle: 24, focusParity: 23, watchPartyLanguage: 23, detailsNotInterested: 22,
+    personHero: 22, textScale: 21, notifications: 20, detailsRating: 20,
 }));
 const groups = new Map([["browse", 4], ["app", 3], ["detailsLayout", 2], ["requests", 2]]);
 
