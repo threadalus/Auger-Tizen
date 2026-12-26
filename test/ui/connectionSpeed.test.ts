@@ -348,6 +348,7 @@ test("the learned limit sits under the buffering row and Reset clears it with fo
         assert.equal(await speedHelp(tv), "Auto plays videos up to 35 Mbps without converting them.");
         const reads = tv.fake.requests.filter(request => request.path === "/playback/connection").length;
         await row.focus();
+        assert.equal(await tv.page.locator(".settings-help-text").innerText(), "Auto plays the original file when your connection allows.");
         await tv.page.keyboard.press("Enter");
         await tv.eventually(async () => tv.fake.requests.some(request => request.method === "DELETE" && request.path === "/playback/connection/learned-limit"), "reset request");
         const reset = tv.fake.requests.find(request => request.method === "DELETE" && request.path === "/playback/connection/learned-limit");
@@ -445,7 +446,7 @@ test("the learned limit is hidden for Never, for no limit, and without buffering
         assert.equal(await never.tv.page.locator('[data-focus="buffering-mode"] [aria-current]').textContent(), "Never");
         assert.equal(await never.tv.page.locator('[data-focus="learned-limit"]').count(), 0);
         // SettingsViewModel.swift:626-632: the budget counts the limit, which Never ignores.
-        assert.doesNotMatch(await speedHelp(never.tv), /Auto plays videos up to/);
+        assert.equal(await speedHelp(never.tv), "Auto plays the original file when your connection allows.");
     } finally { await never.tv.page.context().close(); }
 
     const unadvertised = await setup();

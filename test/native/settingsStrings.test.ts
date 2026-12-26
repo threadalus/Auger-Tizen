@@ -12,7 +12,7 @@ import { registerCatalog, translate, translateTv, type MessageKey } from "../../
 import { usedKeys } from "../../scripts/sync-translations.ts";
 import { autoBudgetText, connectionAgeText, connectionRateText, connectionSpeedText, learnedLimitText, tryAgainMessage } from "../../src/ui/connectionSpeed.ts";
 import { pairedProfileDescription, pairedProfileLabel, profileSelectionCaption } from "../../src/ui/pairedProfile.ts";
-import { bitrateLabel, bufferingQualityModes, bufferingQualityTitle, qualityFooter } from "../../src/ui/qualitySettings.ts";
+import { bitrateLabel, bufferingQualityModes, bufferingQualityTitle } from "../../src/ui/qualitySettings.ts";
 
 const SOURCE = new URL("../../src/", import.meta.url).pathname;
 const sources = readdirSync(SOURCE, { recursive: true, encoding: "utf8" }).filter(name => name.endsWith(".ts")).map(name => readFileSync(join(SOURCE, name), "utf8"));
@@ -60,8 +60,8 @@ test("Apple's text for 'this Apple TV' reads 'this TV' in every language", () =>
     assert.deepEqual(appleTvKeys, [
         "player.hud.onlyOnThisAppleTv", "profiles.rememberOffer.bodyAppleTv", "profiles.tile.appleTvUser", "profiles.tile.pairedAppleTvUser",
         "servers.accounts.blurbAppleTv", "settings.accounts.footerAppleTv",
-        "settings.general.deviceOverrideFooterTv", "settings.general.pairingSharedAskEveryTime", "settings.general.pairingShared", "settings.general.themeMusicFooterTv", "settings.general.titleArtAllOffTv",
-        "settings.general.titleArtAllOnTv", "settings.general.titleArtThisAppleTv", "settings.profileLaunch.automatic.detailAppleTv",
+        "settings.general.deviceOverrideFooterTv", "settings.general.pairingSharedAskEveryTime", "settings.general.pairingShared",
+        "settings.profileLaunch.automatic.detailAppleTv",
         "settings.subtitles.resetMessageAppleTv", "settings.subtitles.scopeDeviceOnlyAppleTv",
         "tvSignIn.appleTv.lead", "tvSignIn.appleTv.leadNoPage",
     ].sort());
@@ -97,8 +97,8 @@ test("Playback and Connection text takes the language's plurals and wording", ()
     assert.equal(inLanguage("de", () => autoBudgetText(35280)), translate("settings.connection.budget", { rate: "35 Mbps" }, "de"));
     assert.match(inLanguage("de", () => connectionSpeedText(4500, true, NOW, "wifi", NOW)), /^.*4,5 Mbps.*Wi-Fi/);
     assert.match(inLanguage("de", () => learnedLimitText({ kbps: 44000, observedAt: Date.parse("2026-10-17T05:00:00Z") } as Parameters<typeof learnedLimitText>[0], "de", "UTC")), /17\. Okt\. auf 44 Mbps/);
-    assert.equal(inLanguage("de", () => qualityFooter("auto", null)), file("de")["settings.quality.footerOriginal"]);
-    assert.equal(inLanguage("de", () => qualityFooter("2160p", null)), "Spielt die Originaldatei bis 4K ab. Größere Dateien werden konvertiert.");
+    assert.equal(inLanguage("de", () => translate("settings.playback.videoQualityCaption")), "Auto spielt die Originaldatei ab, wenn deine Verbindung es zulässt.");
+    assert.equal(inLanguage("de", () => translate("settings.playback.bufferingAutoCaption")), "Gilt, wenn die Qualität auf Auto steht.");
     assert.deepEqual(inLanguage("de", () => bufferingQualityModes().map(([, label]) => label)), ["never", "ask", "always"].map(mode => file("de")[`settings.bufferingQuality.${mode}`]));
     assert.equal(inLanguage("de", () => bufferingQualityTitle()), file("de")["settings.bufferingQuality.title"]);
 });

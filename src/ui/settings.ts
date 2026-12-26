@@ -27,7 +27,7 @@ import { heading } from "../player/headings.ts";
 import { isLowLegibilitySubtitleAppearance } from "../player/subtitleAppearance.ts";
 import { applySubtitleAppearance, subtitleFontFamily } from "../player/subtitleView.ts";
 import { pairedProfileDescription, pairedProfileLabel, profileSelectionCaption } from "./pairedProfile.ts";
-import { bitrateLabel, bufferingQualityDescription, qualityFooter } from "./qualitySettings.ts";
+import { bitrateLabel } from "./qualitySettings.ts";
 import { ConnectionSpeed, learnedLimitText } from "./connectionSpeed.ts";
 import { signOutConfirmationCopy } from "./signOutConfirmation.ts";
 import type { ShowAudiobooks } from "./audiobookPreference.ts";
@@ -443,6 +443,8 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         }
         card.append(...content);
         if (name !== "settings:privacy" && name !== "settings:diagnostics-qr") {
+            // TVSettingsComponents.preferredCardHeight for plain options. Extra copy and previews size to fit.
+            if (content.length === 1 && zone !== "settings-launch") card.style.height = (158 + 72 * controls.length) + "px";
             const hint = el("span", "settings-picker-hint");
             const icon = el("span", "", "↩︎"); icon.setAttribute("aria-hidden", "true");
             hint.append(icon, el("span", "", translate("settings.picker.backToClose")));
@@ -732,7 +734,6 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                         }
                     });
                 });
-                if (row.member?.endsWith("Color")) item.element.prepend(swatch(String(value)));
                 if (pickerPreview !== undefined && previewAppearance !== undefined) {
                     item.element.setAttribute("aria-label", text);
                     const sample = el("span", "settings-font-sample", translate("settings.picker.subtitleSample"));
@@ -1193,11 +1194,8 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                 rows.push(item);
                 body.appendChild(item.element);
             }
-            const titleHelp = translateTv(all
-                ? titleArt.value === true ? "settings.general.titleArtAllOnTv" : "settings.general.titleArtAllOffTv"
-                : "settings.general.titleArtThisAppleTv");
-            captions.set("title-art", titleHelp);
-            captions.set("title-art-all", titleHelp);
+            captions.set("title-art", translate("settings.titleArt.footer"));
+            captions.set("title-art-all", translate("settings.interface.applyToAllDevicesSubtitle"));
         }
         if (category === "appearance" && state.loaded && themeMusic?.isOffered === true) {
             const title = translate("settings.themeMusic.title");
@@ -1207,7 +1205,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             segments(item, title, modes.map(mode => [mode, labels[mode]]), themeMusic.mode);
             rows.push(item);
             body.appendChild(item.element);
-            captions.set(item.key, translateTv("settings.general.themeMusicFooterTv"));
+            captions.set(item.key, translate("settings.themeMusic.caption"));
             if (themeMusic.error !== undefined) body.appendChild(el("p", "settings-value", themeMusic.error));
         }
         if (category === "playback" && state.loaded) {
@@ -1288,11 +1286,9 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             body.appendChild(item.element);
         }
         if (category === "playback") {
-            const resolution = state.effective.get(QUALITY_KEY)?.value;
-            const bitrate = state.effective.get(BITRATE_KEY)?.value;
-            const quality = qualityFooter(typeof resolution === "string" ? resolution : null, typeof bitrate === "number" ? bitrate : null);
+            const quality = translate("settings.playback.videoQualityCaption");
             for (const key of ["quality", "bitrate", "learned-limit", "connection-speed"]) captions.set(key, quality);
-            captions.set(BUFFERING_ROW_ID, bufferingQualityDescription());
+            captions.set(BUFFERING_ROW_ID, translate("settings.playback.bufferingAutoCaption"));
             captions.set("audio", translate("settingsManifest.playback.audio_language.description"));
             captions.set("next-episode", translate("settings.playback.nextEpisodeCaption"));
             captions.set("skip-intros", translate("settingsManifest.playback.intro_skip_mode.description"));
@@ -1391,13 +1387,14 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                 ] as const) {
                     const item = button(key, text, () => spoilers.toggle(setting));
                     toggle(item, checked);
-                    captions.set(key, spoilers.caption(setting));
+                    captions.set(key, translate("settings.spoilers.footer"));
                     const unavailable = item.element.getAttribute("aria-disabled") === "true" || !spoilers.allowsEditing;
                     item.element.setAttribute("aria-disabled", String(unavailable));
                     rows.push(item);
                     body.appendChild(item.element);
                 }
-                if (!spoilers.allowsEditing) body.appendChild(el("p", "settings-value", spoilers.footer));
+                const message = spoilers.footer;
+                if (message) body.appendChild(el("p", "settings-value", message));
             }
             if (category === "playback") {
                 if (actions?.stillWatching !== undefined) {
@@ -1475,7 +1472,9 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                         }
                     }
                     if (isLowLegibilitySubtitleAppearance(appearance) || (levels.sdr ?? 100) < 30 || (levels.hdr ?? 100) < 30) {
-                        dock.appendChild(el("p", "settings-low-legibility", translate("settings.subtitles.lowLegibility")));
+                        const warning = el("p", "settings-low-legibility", translate("settings.subtitles.lowLegibility"));
+                        warning.prepend(menuIcon("settings-warning"));
+                        dock.appendChild(warning);
                     }
                 }
                 const device = state.subtitleDeviceOverride;
@@ -1485,7 +1484,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                     toggle(item, device);
                     rows.push(item);
                     body.appendChild(item.element);
-                    captions.set(item.key, scope);
+                    captions.set(item.key, translate(device ? "settings.subtitles.thisDeviceOnlyOnCaption" : "settings.subtitles.thisDeviceOnlyOffCaption"));
                 }
                 if (style) {
                     const reset = button("reset-appearance", translate("settings.subtitles.resetStyle"), () => { if (!state.canRetry) state.error = undefined; confirmingAppearanceReset = true; render(); });
@@ -1508,7 +1507,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             toggle(item, on);
             rows.push(item);
             body.appendChild(item.element);
-            captions.set(item.key, translate("settings.general.topMenuFooterTv"));
+            captions.set(item.key, translate("settings.general.audiobooksSubtitle"));
         }
         if (category === "general" && experimental !== undefined) {
             for (const feature of EXPERIMENTAL_FEATURES) {

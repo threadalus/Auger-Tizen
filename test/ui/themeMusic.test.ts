@@ -57,7 +57,7 @@ test("Theme music cycles Off, Once and Loop in one Title Pages row and writes on
         assert.equal(await tv.page.locator('[data-focus="theme-music-loop"]').count(), 0);
         assert.deepEqual(await row.locator(".settings-segments span").allTextContents(), ["Off", "Once", "Loop"]);
         assert.equal(await row.locator("[aria-current]").textContent(), "Off");
-        assert.equal(await tv.page.locator(".settings-help-text").textContent(), "Play a title's theme song from your library while its page is open. Only affects this TV.");
+        assert.equal(await tv.page.locator(".settings-help-text").textContent(), "Play a show’s theme while viewing its page.");
         const headers = await tv.page.locator(".settings-section-header").allTextContents();
         assert.deepEqual(headers, ["HOME", "CARDS", "TITLE PAGES"]);
         assert.equal(tv.fake.paths().some(path => path.startsWith("PUT /settings/values/ui.theme_music")), false);

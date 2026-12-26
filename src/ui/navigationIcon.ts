@@ -50,6 +50,7 @@ const FILLED: Readonly<Record<string, { readonly fill: string; readonly stroke?:
     "settings-appearance": { fill: "M-3 4Q-3 2 0 2H12Q14 2 14 4V10H-3ZM-3 13H11V20Q11 22 9 22H0Q-3 22-3 20ZM14 12H16V6Q16 4 18 4H25Q27 4 27 6V19Q27 21 25 21H16Q14 21 14 19Z" },
     "settings-play": { fill: "M5 4Q5 1 8 2.7L22 10.5Q24 12 22 13.5L8 21.3Q5 23 5 20Z" },
     "settings-subtitles": { fill: "M0 5Q0 2 4 2H20Q24 2 24 5V16Q24 19 20 19H11L6 23Q5 24 5 22V19H4Q0 19 0 16ZM4 8V10H10V8ZM12 8V10H20V8ZM4 12V14H13V12ZM15 12V14H20V12Z" },
+    "settings-warning": { fill: "M10.3 3.4Q12 .5 13.7 3.4L22.5 19Q24 22 20.8 22H3.2Q0 22 1.5 19ZM10.8 9A1.2 1.2 0 0 1 13.2 9L13 15H11ZM10.7 18A1.3 1.3 0 1 0 13.3 18A1.3 1.3 0 1 0 10.7 18Z" },
     "settings-info": { fill: "M.5 12A11.5 11.5 0 1 1 23.5 12A11.5 11.5 0 1 1 .5 12ZM10 6.5A2 2 0 1 0 14 6.5A2 2 0 1 0 10 6.5ZM9 10V12H10.6V17H9V19H15.5V17H13.5V10Z" },
     // speaker.wave.2.fill
     volume: { fill: "M3 9H7L12 4Q13 3 13 5V19Q13 21 12 20L7 15H3Q2 15 2 14V10Q2 9 3 9Z", stroke: "M16 8A6 6 0 0 1 16 16M19 5A10 10 0 0 1 19 19", strokeWidth: 2.5 },

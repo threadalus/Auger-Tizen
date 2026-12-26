@@ -103,6 +103,12 @@ test("opening the list shows loading, a safe read error with Retry, then a focus
     await tv.page.keyboard.press("Enter");
     await tv.eventually(async () => await tv.focused() === "empty", "empty list");
     assert.equal(await list(tv).locator('[data-focus="empty"]').innerText(), "Nothing yet. Choose Not Interested from a movie or show's menu.");
+    const background = () => list(tv).evaluate(node => [getComputedStyle(node).backgroundImage, getComputedStyle(node).backgroundColor]);
+    assert.match((await background())[0]!, /radial-gradient/);
+    assert.equal((await list(tv).locator(".browse-section-title").boundingBox())!.y, 128);
+    await tv.page.evaluate(() => { document.documentElement.dataset.performanceMode = ""; });
+    assert.deepEqual(await background(), ["none", "rgb(6, 6, 8)"]);
+    await tv.page.evaluate(() => { delete document.documentElement.dataset.performanceMode; });
     assert.equal(reads(tv).length, 2);
     await tv.remote(10009);
     assert.equal(await tv.focused(), "not-interested");
@@ -148,7 +154,7 @@ test("each title has Apple TV's 140px row, with its whole poster inside and 8px 
         return { top: title!.top, lefts: [title!.left, restore!.left], heights: [title!.height, restore!.height], poster: [art.top - title!.top, title!.bottom - art.bottom] };
     }), null, value => value.length === 3, "three rows");
     assert.deepEqual(rows.map(row => row.lefts), Array(3).fill([186, 1286]), "the columns start where the Apple TV capture has them");
-    assert.equal(await list(tv).locator("h1").evaluate(node => node.getBoundingClientRect().top), 124);
+    assert.equal(await list(tv).locator("h1").evaluate(node => node.getBoundingClientRect().top), 128);
     assert.deepEqual(rows.map(row => row.heights), Array(3).fill([140, 140]));
     assert.deepEqual(rows.map(row => row.poster), Array(3).fill([16, 16]));
     assert.deepEqual([rows[1]!.top - rows[0]!.top, rows[2]!.top - rows[1]!.top], [148, 148]);
