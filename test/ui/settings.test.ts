@@ -19,11 +19,12 @@ let browser: Browser;
 before(async () => { browser = await launchBrowser(); });
 after(async () => { await browser.close(); });
 
-async function setup(devicePlayback = false, accountRole?: string | null, allowAudiobooks = false) {
+async function setup(devicePlayback = false, accountRole?: string | null, allowAudiobooks = false, inventoryRevision?: 4 | 33) {
     const tv = await openTv(browser, { app: "browse", ...(process.env.SETTINGS_CAPTURE_DIR === undefined ? {} : { video: process.env.SETTINGS_CAPTURE_DIR }) });
     tv.fake.catalog = new FakeCatalog();
     const settings = new FakeSettings(tv.fake);
     settings.devicePlayback = devicePlayback;
+    settings.revision = inventoryRevision ?? 24;
     if (accountRole !== undefined) tv.fake.accountRole = accountRole;
     await tv.page.evaluate(() => window.browseHarness.connect());
     await tv.eventually(async () => tv.fake.devices.size > 0, "device code");
@@ -31,10 +32,11 @@ async function setup(devicePlayback = false, accountRole?: string | null, allowA
     await tv.jump(5000);
     await tv.eventually(async () => await tv.page.evaluate(() => window.browseHarness.loginPhase) === "signed_in", "sign in");
     await tv.page.evaluate(() => window.browseHarness.selectProfile("p-owner"));
+    if (inventoryRevision !== undefined) await tv.page.evaluate(() => { window.browseHarness.offerSwitchServer = true; });
     await tv.page.evaluate(allow => { window.browseHarness.allowAudiobooks = allow; window.browseHarness.mount(true); }, allowAudiobooks);
     await tv.page.locator('[data-view="home"]').waitFor();
     // Home reads title art and poster badges when it loads; let those settle before scripting settings replies.
-    await tv.eventually(async () => ["keys=ui.title_art", "keys=ui.card_overlays"].every(key => tv.fake.requests.some(request => request.path.startsWith("/settings/values/effective?") && request.path.includes(key))), "Home settings reads");
+    if (settings.revision >= 16) await tv.eventually(async () => ["keys=ui.title_art", "keys=ui.card_overlays"].every(key => tv.fake.requests.some(request => request.path.startsWith("/settings/values/effective?") && request.path.includes(key))), "Home settings reads");
     return { tv, settings };
 }
 async function openSettings(tv: Tv): Promise<void> {
@@ -44,6 +46,57 @@ async function openSettings(tv: Tv): Promise<void> {
     await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
     await tv.page.getByRole("switch", { name: "Show Title Art", exact: true }).waitFor();
 }
+
+for (const full of [true, false]) test(`Settings inventory on a ${full ? "fully featured" : "legacy"} server`, async () => {
+    const { tv, settings } = await setup(full, undefined, true, full ? 33 : 4);
+    const general = ["paired-profile", "remember-profile"];
+    const pages = ["customize-rows:home", "customize-rows:12", "customize-rows:13", "customize-rows:14", "customize-rows:15"];
+    const playback = ["quality", "bitrate"];
+    const video = ["seek-back", "seek-forward", "audiobook-seek-back", "audiobook-seek-forward"];
+    const subtitles = ["subtitle-language", "subtitle-mode", "subtitle-forced", "metadata-language",
+        "appearance-fontSize", "appearance-fontFamily", "appearance-fontColor", "appearance-textOpacity", "appearance-textOutline",
+        "appearance-textOutlineColor", "appearance-backgroundStyle", "appearance-backgroundOpacity", "appearance-backgroundColor",
+        "appearance-position", "brightness-sdr", "brightness-hdr", "subtitle-device", "reset-appearance"];
+    const expected = {
+        general: full ? [...general, "app-language", "title-art", "title-art-all", "theme-music", "theme-music-loop", "advisory-age", "poster-size", "poster-profile-default", ...pages, "show-audiobooks", "performance-mode", "not-interested"] : [...general, ...pages, "show-audiobooks", "performance-mode"],
+        playback: full ? [...playback, "buffering-mode", "learned-limit", "connection-speed", "audio", "hdr", "next-episode", "still-watching", "skip-intros", "skip-credits", "spoiler-images", "spoiler-overviews", ...video, "reset-playback"] : [...playback, "audio", "still-watching"],
+        subtitles: full ? subtitles : [],
+        diagnostics: ["send-diagnostics", "share-diagnostics", "auto-diagnostics", "clear-diagnostics"],
+        server: ["manage-servers", "privacy", "acknowledgements", "experimental-watchParty"],
+    };
+    try {
+        if (full) {
+            const device = tv.fake.requests.find(r => r.headers["x-silo-device-id"])?.headers["x-silo-device-id"];
+            assert.ok(device);
+            settings.device("p-owner", device).set(QUALITY_KEY, "auto");
+            settings.device("p-owner", "client:tv").set("ui.card_presentation", { poster_size: "large", caption: "title_metadata" });
+            settings.remainingRows = settings.bufferingRows = settings.hdrRows = settings.profileSubtitles = true;
+            settings.subtitleBrightness = settings.subtitleSync = settings.homeOptionRows = true;
+            tv.fake.script("/capabilities/not-interested", { status: 200, body: { state: "available", allowed: true } });
+            tv.fake.script("/capabilities/metadata-ai", { status: 200, body: { revision: "test", allowed: true, state: "available", on_view: "button" } });
+            tv.fake.script("/playback/capabilities", { status: 200, body: fixture("playback_capability_available") });
+            tv.fake.script("/playback/connection", { status: 200, body: { connection: "remote", learned_limit: { kbps: 44000, observed_at: "2026-01-02T12:00:00Z", expires_at: "2026-01-09T12:00:00Z" } } });
+        }
+        const start = tv.fake.requests.length;
+        await tv.page.locator('[data-focus="profiles"]').focus();
+        await tv.page.keyboard.press("Enter");
+        await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
+        await tv.page.locator('[data-focus="performance-mode"]:not([aria-disabled])').waitFor();
+        const keys = (selector: string) => tv.page.locator(selector).evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus")));
+        assert.deepEqual(await keys(".settings-categories [data-focus]"), ["settings-profile", ...Object.keys(expected), "settings-signout"]);
+        const requests = tv.fake.requests.length;
+        const actual: Record<string, (string | null)[]> = {};
+        for (const category of Object.keys(expected)) {
+            if (category !== "general") await tv.remote(40);
+            assert.equal(await tv.focused(), category);
+            actual[category] = await keys(".settings-pane [data-focus]");
+        }
+        assert.deepEqual(actual, expected);
+        assert.equal(tv.fake.requests.length, requests);
+        assert.deepEqual(tv.fake.requests.slice(start).filter(r => r.method !== "GET"), []);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
 
 // TVSettingsView.swift:514-517 (silo-apple 449ba47): a server with a name of its own shows its address on a second row (#773).
 test("the Server pane adds Address under a server's own name (#773)", async () => {
