@@ -345,11 +345,11 @@ playerTest("loading screen focuses Cancel, stopping screen swallows Back during 
 
     const screen = tv.page.locator('[data-screen="audiobook-player"]');
     await screen.locator('[data-key="cancel"]').waitFor();
+    await screen.locator(".audio-player-loading-wordmark").waitFor({ state: "visible" });
     const loadingMark = await screen.locator(".audio-player-loading-wordmark").evaluate(node => {
         const img = node instanceof HTMLImageElement ? node : null;
         return { src: img?.getAttribute("src"), loaded: img !== null && img.complete && img.naturalWidth > 0 };
     });
-    assert.equal(await screen.locator(".audio-player-loading-wordmark").isVisible(), true);
     assert.deepEqual(loadingMark, { src: "img/auger-wordmark.png", loaded: true });
     assert.equal(await screen.locator(":focus").getAttribute("data-key"), "cancel");
     assert.equal(await screen.locator('[data-key="cancel"]').innerText(), "Cancel");
