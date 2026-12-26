@@ -1,11 +1,12 @@
 import type { ProfileEdit, ProfilePatch } from "../contracts/v2/wire.ts";
 
-type Access = Omit<ProfileEdit, "profile">;
+type Access = Omit<ProfileEdit, "profile" | "farmAvatarsSupported">;
 
 export class ProfileDraft {
     readonly initial: ProfileEdit | undefined;
     name: string;
     avatar: string;
+    avatarUrl: string | undefined;
     pin = "";
     removePin = false;
     access: Access;
@@ -16,10 +17,16 @@ export class ProfileDraft {
         this.initial = initial;
         this.name = initial?.profile.name ?? "";
         this.avatar = initial?.profile.avatar ?? "";
+        this.avatarUrl = initial?.profile.avatarUrl;
         this.child = initial?.profile.isChild ?? false;
         this.access = initial ? { ...initial, allowed: new Set(initial.allowed) } : {
             rating: "PG", restricted: false, allowed: new Set(), age: null, requireAge: false, quality: "", requests: true,
         };
+    }
+
+    chooseAvatar(reference = "", url?: string): void {
+        this.avatar = reference;
+        this.avatarUrl = url;
     }
 
     get isChild(): boolean { return this.child; }

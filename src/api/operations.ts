@@ -2,6 +2,7 @@
 // Retry classes come from the operation's x-silo-retry-safety in openapi.json (see ../contracts/v2/SOURCE).
 
 import { decodeServerBranding } from "../contracts/v2/branding.ts";
+import { decodeAvatarCatalog } from "../contracts/v2/avatarCatalog.ts";
 import { ratingOperations } from "./ratingOperations.ts";
 import { profileSectionOperations } from "./profileSectionOperations.ts";
 import { shuffleOperations } from "./shuffleOperations.ts";
@@ -222,6 +223,11 @@ export const operations = {
         path: "/profiles",
         retry: "safe",
         decode: decodeProfileCollection,
+    }),
+    /** One optional read per form. The built-in list covers servers without a catalog. */
+    getAvatarCatalog: (locale: string): Spec<ReturnType<typeof decodeAvatarCatalog>> => ({
+        method: "GET", path: `/profiles/avatar-catalog?locale=${encodeURIComponent(locale)}`,
+        retry: "never", replayAfterRefresh: false, decode: decodeAvatarCatalog,
     }),
     /** createProfile: non_retryable; a lost answer may already have created it. */
     createProfile: (body: ProfileCreateBody): Spec<ReturnType<typeof decodeProfileSummary>> => ({

@@ -79,7 +79,7 @@ test("the sign-in screens follow the shown language once their text is on the ca
     } finally { await tv.page.context().close(); }
 });
 
-async function withAddProfile(locale: string, body: (tv: Tv) => Promise<void>): Promise<void> {
+async function withAddProfile(locale: string, body: (tv: Tv) => Promise<void>, farmPictures = false): Promise<void> {
     const tv = await openTv(browser, { app: "application", locale });
     const catalog = new FakeCatalog();
     catalog.fileIds.set("movie:m0001", "42");
@@ -91,7 +91,8 @@ async function withAddProfile(locale: string, body: (tv: Tv) => Promise<void>): 
         const owner = items.find(item => typeof item === "object" && item !== null && (item as { id?: unknown }).id === "p-owner");
         assert.ok(owner !== undefined);
         // One profile with no PIN skips the picker, and the profile menu then offers Add Profile.
-        tv.fake.profiles = { ...tv.fake.profiles, items: [owner] };
+        tv.fake.profiles = { ...tv.fake.profiles, items: [owner], farm_avatars_supported: farmPictures };
+        if (farmPictures) tv.fake.script("/profiles/avatar-catalog?locale=de", { status: 404 });
         await tv.page.fill("#signin-address", "silo.example.test");
         await tv.page.getByRole("button", { name: /^(Connect|Verbinden|اتصال)$/ }).click();
         await tv.page.locator('[data-screen="code"]').waitFor();
@@ -133,6 +134,21 @@ test("Add Profile reads in German and carries lang=de", async () => {
         assert.equal(await tv.page.locator('[data-focus="create-rating"]').innerText(), `${text("newProfile.rating", "de")}: ${text("newProfile.rating.pg", "de")}`);
         assert.equal(await tv.page.locator('[data-focus="create-libraries"]').innerText(), `${text("newProfile.restrict", "de")}: ${text("newProfile.off", "de")}`);
     });
+});
+
+test("Add Profile offers German built-in pictures on a farm server without a catalog", async () => {
+    await withAddProfile("de-DE", async tv => {
+        await tv.page.getByRole("button", { name: "Tiere", exact: true }).click();
+        await tv.page.getByRole("button", { name: "Henne", exact: true }).click();
+        assert.equal(await tv.page.locator(".profile-create-preview img").getAttribute("src"), "https://silo.example.test/profile-avatars/farm-hen.png");
+        await tv.page.fill("#create-profile-name", "Anna");
+        tv.fake.script("/profiles", { status: 409 });
+        await tv.page.locator('[data-focus="create-submit"]').click();
+        await tv.page.getByRole("alertdialog").waitFor();
+        assert.deepEqual(tv.fake.paths().filter(p => p.includes("avatar-catalog")), ["GET /profiles/avatar-catalog?locale=de"]);
+        assert.deepEqual(tv.fake.requests.filter(r => r.method === "POST" && r.path === "/profiles").map(r => r.body),
+            [{ name: "Anna", avatar: "preset:farm-hen", is_child: false }]);
+    }, true);
 });
 
 test("in Arabic Add Profile is mirrored: its form leads on the right and its labels are Arabic", async () => {

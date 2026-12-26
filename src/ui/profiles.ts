@@ -5,7 +5,7 @@
 import { type Clock, systemClock } from "../api/clock.ts";
 import { ApiError } from "../api/errors.ts";
 import { operations } from "../api/operations.ts";
-import type { ProfileSummary } from "../contracts/v2/wire.ts";
+import type { ProfileCollection, ProfileSummary } from "../contracts/v2/wire.ts";
 import type { ConnectedServer } from "../session/core.ts";
 import type { ProfileLaunch } from "../session/profileLaunch.ts";
 import { type AuthorityChange, type LogoutResult, SessionError } from "../session/session.ts";
@@ -260,7 +260,7 @@ export function mountProfiles(root: HTMLElement, options: ProfileOptions): Profi
     const signOutButton = (restore: () => void): Control => button("signout", translate("common.signOut"), () => askSignOut(restore));
 
     // `retry` re-runs whatever started this load, so a failed launch load retries through launch.
-    const load = (then: (list: ProfileSummary[]) => void, retry: () => void, restoreRememberedOffline = false): void => {
+    const load = (then: (household: ProfileCollection) => void, retry: () => void, restoreRememberedOffline = false): void => {
         const token = begin();
         const controller = new AbortController();
         pending = controller;
@@ -295,7 +295,7 @@ export function mountProfiles(root: HTMLElement, options: ProfileOptions): Profi
                 pending = undefined;
                 // The loading screen is over; whatever `then` draws registers its own redraw, and a screen that does not has none.
                 redrawer = undefined;
-                then(collection.items);
+                then(collection);
             }),
             (error: unknown) => deliver(() => {
                 if (token !== view) return;
@@ -328,31 +328,32 @@ export function mountProfiles(root: HTMLElement, options: ProfileOptions): Profi
         return screen === undefined ? [] : Array.from(screen.children).filter((node): node is HTMLElement => node instanceof HTMLElement && !node.classList.contains("signin-wordmark")).map(node => node.cloneNode(true) as HTMLElement);
     };
 
-    const showList = (focus?: string, managing = false): void => load(list => picker(list, focus, managing), () => showList(focus, managing));
+    const showList = (focus?: string, managing = false): void => load(household => picker(household, focus, managing), () => showList(focus, managing));
 
-    const showPicker = (list: readonly ProfileSummary[], focus?: string, managing = false): void => {
+    const showPicker = (household: ProfileCollection, focus?: string, managing = false): void => {
+        const list = household.items;
         shownList = list;
-        redrawer = () => showPicker(list, focus, managing);
+        redrawer = () => showPicker(household, focus, managing);
         const preferred = focus ?? current?.id ?? options.launch?.rememberedProfileId ?? list[0]?.id;
         const focusKey = preferred === "signout" || preferred === "manage-profiles" || preferred === "add-profile" || preferred === undefined ? (preferred ?? "add-profile") : `profile:${preferred}`;
-        const toggle = (): void => showPicker(list, "manage-profiles", !managing);
+        const toggle = (): void => showPicker(household, "manage-profiles", !managing);
         show(profilePickerScreen({ profiles: list, baseUrl: server.server.http.base.baseUrl,
             accountName: session.account?.username, rememberedId: options.launch?.rememberedProfileId,
             focus: focusKey, managing, manage: toggle,
-            choose: managing ? profile => openForm(list, profile.id) : choose,
-            changeServer: options.onChangeServer, signOut: () => askSignOut(() => showPicker(list, "signout", managing)),
-            back: managing ? toggle : resume(), add: () => openForm(list),
+            choose: managing ? profile => openForm(household, profile.id) : choose,
+            changeServer: options.onChangeServer, signOut: () => askSignOut(() => showPicker(household, "signout", managing)),
+            back: managing ? toggle : resume(), add: () => openForm(household),
         }));
     };
 
-    const openForm = (list: readonly ProfileSummary[], editId?: string, cancelled = (): void => showList("add-profile")): void => {
+    const openForm = (household: ProfileCollection, editId?: string, cancelled = (): void => showList("add-profile")): void => {
         const token = begin();
         if (editId !== undefined) {
             pickerIsRoot = true;
             returnToBrowse = undefined;
             current = undefined;
         }
-        const flow = createProfileFlow({ server, profiles: list, editId,
+        const flow = createProfileFlow({ server, household, editId,
             show: (screen, focus) => { if (!destroyed && token === view) show(screen, focus); }, finished: (id, uncertain) => {
             if (destroyed || token !== view) return;
             creation = undefined;
@@ -373,8 +374,9 @@ export function mountProfiles(root: HTMLElement, options: ProfileOptions): Profi
     // AppRouter.beginAddProfile (silo-apple 5780c84 `Navigation/AppRouter+Accounts.swift:220-245`): a fresh list, so a PIN
     // set on another device is asked for. AddProfileRequest.start (:87-91) routes by it: a household that has grown
     // since the menu's count opens the picker, and the form never opens for a profile that is not the open one.
-    const addProfile = (): void => load(list => {
-        if (list.length > 1) { picker(list, current?.id); return; }
+    const addProfile = (): void => load(household => {
+        const list = household.items;
+        if (list.length > 1) { picker(household, current?.id); return; }
         if (list[0] === undefined || list[0].id !== session.activeProfile?.id) {
             const showRefusal = (): void => {
                 redrawer = showRefusal;
@@ -390,12 +392,12 @@ export function mountProfiles(root: HTMLElement, options: ProfileOptions): Profi
         shownList = list;
         // AddProfileFromMenuModifier (AddProfileFromMenu.swift:3-7): closing without creating returns to the open profile.
         const back = resume();
-        openForm(list, undefined, back ?? (() => showList("add-profile")));
+        openForm(household, undefined, back ?? (() => showList("add-profile")));
     }, addProfile);
 
-    const picker = (list: readonly ProfileSummary[], focus?: string, managing = false): void => {
+    const picker = (household: ProfileCollection, focus?: string, managing = false): void => {
         begin();
-        showPicker(list, focus, managing);
+        showPicker(household, focus, managing);
     };
 
     const listFailed = (error: unknown, retryLoad: () => void): void => {
@@ -566,12 +568,12 @@ export function mountProfiles(root: HTMLElement, options: ProfileOptions): Profi
     const proofEnded = (): void => {
         const ended = current;
         current = undefined;
-        load((list) => {
-            const fresh = list.find((profile) => profile.id === ended?.id);
+        load(household => {
+            const fresh = household.items.find((profile) => profile.id === ended?.id);
             if (fresh !== undefined && fresh.hasPin && server.profiles.select(fresh).status === "pin_required") {
                 askPin(fresh, [{ text: PROOF_ENDED, tone: "info" }]);
             } else {
-                picker(list, fresh?.id);
+                picker(household, fresh?.id);
             }
         }, () => showList());
     };
@@ -635,18 +637,18 @@ export function mountProfiles(root: HTMLElement, options: ProfileOptions): Profi
     // Switch Profile sets pickerRequested, so its picker stays. A PIN still has to be entered.
     const onlyUnprotected = (list: readonly ProfileSummary[]): ProfileSummary | undefined =>
         options.pickerRequested || list.length !== 1 || list[0] === undefined || list[0].hasPin ? undefined : list[0];
-    const launchOnline = (): void => load(list => {
-        const only = onlyUnprotected(list);
+    const launchOnline = (): void => load(household => {
+        const only = onlyUnprotected(household.items);
         if (only !== undefined) { choose(only); return; }
-        if (options.pickerRequested || options.skipRemembered) { picker(list); return; }
+        if (options.pickerRequested || options.skipRemembered) { picker(household); return; }
         const token = view;
         const controller = new AbortController();
         pending = controller;
         restoring = true;
-        options.launch?.restore(list, controller.signal).then(profile => hold(token, () => {
+        options.launch?.restore(household.items, controller.signal).then(profile => hold(token, () => {
             restoring = false;
             pending = undefined;
-            if (profile === undefined) picker(list);
+            if (profile === undefined) picker(household);
             else handOff(profile);
         }), error => hold(token, () => {
             restoring = false;
@@ -654,9 +656,9 @@ export function mountProfiles(root: HTMLElement, options: ProfileOptions): Profi
             if (error instanceof SessionError && error.reason !== "unavailable") { expired(); return; }
             const showLaunchError = (focused = "retry"): void => {
                 redrawer = () => showLaunchError(host?.focusedKey() ?? focused);
-                const back = button("back", "Choose profile", () => picker(list));
+                const back = button("back", "Choose profile", () => picker(household));
                 markEnglishOnly(back.element, "Choose profile");
-                message("profile-launch-error", "Remembered profile didn't open", ["Could not verify the remembered profile. Try again or choose who's watching."], [button("retry", translate("common.retry"), launchOnline), back, signOutButton(() => showLaunchError("signout"))], () => picker(list), "error", focused);
+                message("profile-launch-error", "Remembered profile didn't open", ["Could not verify the remembered profile. Try again or choose who's watching."], [button("retry", translate("common.retry"), launchOnline), back, signOutButton(() => showLaunchError("signout"))], () => picker(household), "error", focused);
             };
             showLaunchError();
         }));

@@ -1,18 +1,20 @@
 import { ApiError } from "../api/errors.ts";
 import { operations } from "../api/operations.ts";
 import type { UserLibrary } from "../contracts/v2/catalog.ts";
-import type { ProfileCreateBody, ProfileSummary } from "../contracts/v2/wire.ts";
+import type { AvatarCategory } from "../contracts/v2/avatarCatalog.ts";
+import type { ProfileCollection, ProfileCreateBody } from "../contracts/v2/wire.ts";
 import type { ConnectedServer } from "../session/core.ts";
 import { ProfileDraft } from "../session/profileDraft.ts";
 import { ProfileManagement } from "../session/profileManagement.ts";
 import { errorMessage, errorState } from "./errorState.ts";
 import { isolated, markEnglishOnly } from "../i18n/direction.ts";
+import { shownLanguage } from "../i18n/language.ts";
 import { integerText } from "../i18n/numbers.ts";
 import { onCatalogLoaded, translate, type MessageKey } from "../i18n/translate.ts";
 import { centredDialog } from "./confirmationDialog.ts";
 import { pinProblem, pinScreen } from "./pinScreen.ts";
 import { profileAvatar } from "./profilePicker.ts";
-import { PROFILE_STYLES, profilePresets } from "./profilePresets.ts";
+import { builtInAvatars, PROFILE_STYLES, profilePresets } from "./profilePresets.ts";
 import { actions, button, el, type Control, type Screen } from "./screen.ts";
 import { lateRedraw } from "./selectRelease.ts";
 
@@ -26,7 +28,7 @@ const CONTENT_RATINGS = [
 export interface ProfileCreateFlow { destroy(): void; }
 interface Options {
     readonly server: ConnectedServer;
-    readonly profiles: readonly ProfileSummary[];
+    readonly household: ProfileCollection;
     readonly editId: string | undefined;
     readonly show: (screen: Screen, focus?: string) => void;
     readonly finished: (profileId?: string, uncertain?: boolean) => void;
@@ -35,12 +37,14 @@ interface Options {
 export function createProfileFlow(options: Options): ProfileCreateFlow {
     const management = new ProfileManagement(options.server);
     const controller = new AbortController();
-    const bootstrap = options.profiles.length === 0;
+    const bootstrap = options.household.items.length === 0;
     let ended = false;
     let submitting = false;
     let draft = new ProfileDraft();
     let style = "fun-emoji", batch = 0;
-    draft.avatar = profilePresets(style, batch)[0] ?? "";
+    let pictures: "dicebear" | "loading" | "built-in" | AvatarCategory[] = "loading";
+    let categoryId: string | undefined;
+    let insertPictures: (() => void) | undefined;
     let libraries: UserLibrary[] | undefined;
     let librariesFailed = false;
     let librariesError = "";
@@ -141,7 +145,7 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
     const cancel = (): void => {
         if (!submitting || options.editId === undefined) finish(undefined, submitting);
     };
-    const render = (focus = "create-name"): void => {
+    const render = (focus = "create-name", scrollTop?: number): void => {
         if (ended) return;
         const initial = draft.initial;
         const profile = initial?.profile;
@@ -155,61 +159,104 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
         let drawLibraries: (() => void) | undefined;
         let row = 0;
         const column = el("div", "profile-create-controls");
-        const section = (title: string, content: HTMLElement, trailing?: HTMLElement): void => {
+        const section = (title: string, content: HTMLElement, trailing?: HTMLElement): HTMLElement => {
             const block = el("section", "profile-create-section");
             const heading = el("div", "profile-create-section-heading");
             heading.appendChild(el("h2", "profile-create-label", title));
             if (trailing !== undefined) heading.appendChild(trailing);
             block.append(heading, content);
-            column.appendChild(block);
+            return block;
         };
-        const rowButton = (key: string, label: string, run: () => void): Control => {
-            const control = { ...button(key, label, () => { if (!ended && !submitting && !alert) run(); }), row };
+        const rowButton = (key: string, label: string, run: () => void, at = row): Control => {
+            const control = { ...button(key, label, () => { if (!ended && !submitting && !alert) run(); }), row: at };
             controls.push(control);
             return control;
         };
-        const styles = el("div", "profile-style-row");
-        for (const [id, key] of PROFILE_STYLES) {
-            const control = rowButton(`style:${id}`, translate(key), () => {
-                style = id;
-                if (id === "initials") draft.avatar = "";
-                else if (!profile) draft.avatar = profilePresets(style, batch)[0] ?? "";
-                render(`style:${id}`);
-            });
-            control.element.setAttribute("aria-pressed", String(style === id));
-            styles.appendChild(control.element);
-        }
-        row++;
-        section(translate("profiles.form.style"), styles);
-        const presets = profilePresets(style, batch);
-        if (style !== "initials") {
-            const shuffle = rowButton("shuffle-avatars", translate("profiles.form.shuffleAvatars"), () => {
-                batch++;
-                if (!profile) draft.avatar = profilePresets(style, batch)[0] ?? "";
-                render("shuffle-avatars");
-            });
+        const presetGrid = (presets: readonly { reference: string; label: string; url?: string }[], firstRow: number): HTMLElement => {
             const grid = el("div", "profile-preset-grid");
-            presets.forEach((reference, index) => {
-                row = 2 + Math.floor(index / 6);
-                const control = rowButton(`preset:${index}`, translate("profiles.avatar.preset", { seed: integerText(index + 1) }), () => { draft.avatar = reference; render(`preset:${index}`); });
+            presets.forEach(({ reference, label, url }, index) => {
+                const control = rowButton(`preset:${index}`, label, () => {
+                    if (pictures !== "dicebear" && draft.avatar === reference) draft.chooseAvatar();
+                    else draft.chooseAvatar(reference, url);
+                    render(`preset:${index}`);
+                }, firstRow + Math.floor(index / 6));
                 control.element.className = "profile-preset";
                 control.element.setAttribute("aria-pressed", String(draft.avatar === reference));
-                const avatar = profileAvatar({ id: `preset-${index}`, name: draft.name, hasPin: false, isPrimary: false, isChild: child, avatar: reference, avatarUrl: undefined }, options.server.server.http.base.baseUrl, 88);
+                const avatar = profileAvatar({ id: `preset-${index}`, name: draft.name, hasPin: false, isPrimary: false, isChild: child,
+                    avatar: reference, avatarUrl: url }, options.server.server.http.base.baseUrl, 88);
                 avatar.style.background = "none";
                 avatar.querySelector(".navigation-avatar-fallback")?.remove();
                 control.element.appendChild(avatar);
                 grid.appendChild(control.element);
             });
-            row = 5;
-            section(translate("profiles.form.avatar"), grid, shuffle.element);
-        } else section(translate("profiles.form.avatar"), el("p", "signin-text", translate("profiles.form.initialsTitle")));
+            return grid;
+        };
+        if (pictures === "dicebear") {
+            const styles = el("div", "profile-style-row");
+            for (const [id, key] of PROFILE_STYLES) {
+                const control = rowButton(`style:${id}`, translate(key), () => {
+                    style = id;
+                    if (id === "initials") draft.chooseAvatar();
+                    else if (!profile) draft.chooseAvatar(profilePresets(style, batch)[0]);
+                    render(`style:${id}`);
+                });
+                control.element.setAttribute("aria-pressed", String(style === id));
+                styles.appendChild(control.element);
+            }
+            row++;
+            column.appendChild(section(translate("profiles.form.style"), styles));
+            if (style !== "initials") {
+                const shuffle = rowButton("shuffle-avatars", translate("profiles.form.shuffleAvatars"), () => {
+                    batch++;
+                    if (!profile) draft.chooseAvatar(profilePresets(style, batch)[0]);
+                    render("shuffle-avatars");
+                });
+                const presets = profilePresets(style, batch).map((reference, index) => ({
+                    reference, label: translate("profiles.avatar.preset", { seed: integerText(index + 1) }),
+                }));
+                row++;
+                column.appendChild(section(translate("profiles.form.avatar"), presetGrid(presets, row), shuffle.element));
+                row += Math.ceil(presets.length / 6);
+            } else column.appendChild(section(translate("profiles.form.avatar"), el("p", "signin-text", translate("profiles.form.initialsTitle"))));
+        } else {
+            // Add only the picture rows above row zero. A late read must leave the IME, inputs and held Select intact.
+            insertPictures = () => {
+                if (pictures === "loading" || pictures === "dicebear") return;
+                const groups = pictures === "built-in" ? builtInAvatars() : pictures;
+                const category = groups.find(group => group.id === categoryId) ??
+                    groups.find(group => group.presets.some(preset => preset.reference === draft.avatar)) ?? groups[0];
+                if (!category) return;
+                categoryId = category.id;
+                const firstRow = -Math.ceil(category.presets.length / 6);
+                const content = el("div", "profile-farm-pictures");
+                const categories = el("div", "profile-style-row");
+                for (const group of groups) {
+                    const key = `category:${group.id}`;
+                    const chip = rowButton(key, group.label, () => { categoryId = group.id; render(key); }, firstRow - 1);
+                    chip.element.setAttribute("aria-pressed", String(category === group));
+                    categories.appendChild(chip.element);
+                }
+                content.append(categories, presetGrid(category.presets, firstRow));
+                const clear = profile && draft.avatar ? rowButton("avatar-initials", translate("profiles.avatarStyle.initials"), () => {
+                    draft.chooseAvatar();
+                    render(`category:${category.id}`);
+                }, firstRow - 2) : undefined;
+                column.prepend(section(translate("profiles.form.avatar"), content, clear?.element));
+                const active = document.activeElement;
+                if (active instanceof HTMLElement && column.contains(active)) {
+                    const overflow = active.getBoundingClientRect().bottom - column.getBoundingClientRect().bottom;
+                    if (overflow > 0) column.scrollTop += overflow;
+                }
+            };
+            insertPictures();
+        }
         const nameInput = el("input", "signin-input");
         nameInput.id = "create-profile-name";
         nameInput.setAttribute("aria-label", translate("newProfile.namePlaceholder"));
         nameInput.value = draft.name; nameInput.maxLength = 64; nameInput.autocomplete = "off";
         nameInput.setAttribute("data-focus", "create-name");
         controls.push({ key: "create-name", element: nameInput, row: row++, done: draft.removePin ? "edit-remove-pin" : "create-pin" });
-        section(translate("newProfile.name"), nameInput);
+        column.appendChild(section(translate("newProfile.name"), nameInput));
         const pinInput = el("input", "signin-input");
         pinInput.id = "create-profile-pin";
         pinInput.setAttribute("aria-label", translate("newProfile.pinPlaceholder"));
@@ -227,7 +274,7 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
         syncPinHint();
         const pinBlock = el("div", "profile-create-pin-block");
         pinBlock.append(pinInput, pinHint);
-        if (!draft.removePin) section(translate(profile?.hasPin ? "profiles.edit.pinLabel" : "newProfile.pin"), pinBlock);
+        if (!draft.removePin) column.appendChild(section(translate(profile?.hasPin ? "profiles.edit.pinLabel" : "newProfile.pin"), pinBlock));
         const setting = (key: string, label: MessageKey, value: string | boolean, change: () => void): void => {
             const display = typeof value === "string" ? value : translate(value ? "newProfile.on" : "newProfile.off");
             const control = rowButton(key, `${translate(label)}: ${display}`, () => { change(); render(key); });
@@ -240,7 +287,7 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
         });
         if (!bootstrap) {
             const switchGroup = el("div", "profile-create-switch");
-            const toggle = rowButton("create-child", `${translate("newProfile.child")}: ${translate(child ? "newProfile.on" : "newProfile.off")}`, () => { draft.isChild = !child; render("create-child"); });
+            const toggle = rowButton("create-child", `${translate("newProfile.child")}: ${translate(child ? "newProfile.on" : "newProfile.off")}`, () => { draft.isChild = !child; render("create-child", column.scrollTop); });
             row++;
             const switchDetail = el("p", "profile-create-switch-detail", translate("newProfile.childDetail"));
             switchDetail.id = "profile-create-child-detail";
@@ -365,7 +412,7 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
             const previewName = draft.name === "" ? translate("newProfile.previewName") : draft.name;
             tilePreview.replaceChildren(
                 profileAvatar({ id: profile?.id ?? "new-profile", name: previewName, hasPin: draft.pin !== "", isPrimary: false, isChild: child,
-                    avatarUrl: profile?.avatar === draft.avatar ? profile.avatarUrl : undefined, avatar: draft.avatar }, options.server.server.http.base.baseUrl),
+                    avatarUrl: draft.avatarUrl, avatar: draft.avatar }, options.server.server.http.base.baseUrl),
                 el("h2", "profile-name", previewName),
             );
             previewHint.hidden = draft.name.trim() !== "";
@@ -374,7 +421,7 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
         pinInput.addEventListener("input", () => { draft.pin = pinInput.value.replace(/\D/g, "").slice(0, 4); pinInput.value = draft.pin; syncPinHint(); updatePreview(); syncValidity(); });
         updatePreview();
         const header = el("div", "profile-create-header");
-        const headerCancel = { ...button("create-header-cancel", translate("common.cancel"), cancel), row: -1 };
+        const headerCancel = { ...button("create-header-cancel", translate("common.cancel"), cancel), row: -Infinity };
         const closeIcon = el("span", "profile-create-cancel-icon");
         closeIcon.setAttribute("aria-hidden", "true");
         closeIcon.innerHTML = '<svg viewBox="0 0 16 16"><path d="M3 3l10 10M13 3 3 13"/></svg>';
@@ -436,10 +483,28 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
         options.show({ name: "profile-create", content: [header, body], controls, focus, back: cancel, translated: true }, focus);
         updateLibraries = drawLibraries ?? (() => undefined);
         drawLibraries?.();
+        if (scrollTop !== undefined) column.scrollTop = scrollTop;
+    };
+
+    const openForm = (): void => {
+        if (draft.initial?.farmAvatarsSupported ?? options.household.farmAvatarsSupported) {
+            const authority = options.server.session.authoritySignal;
+            void options.server.session.call({ ...operations.getAvatarCatalog(shownLanguage()), profileScoped: false, signal: controller.signal })
+                .catch(() => "built-in" as const).then(result => {
+                    if (ended || authority.aborted) return;
+                    pictures = result;
+                    if (!alert) insertPictures?.();
+                });
+        } else {
+            pictures = "dicebear";
+            if (!draft.initial) draft.chooseAvatar(profilePresets(style, batch)[0]);
+        }
+        render();
+        if (!bootstrap && !draft.initial?.profile.isPrimary) loadLibraries();
     };
 
     const ready = (): void => {
-        if (options.editId === undefined) { render(); if (!bootstrap) loadLibraries(); return; }
+        if (options.editId === undefined) { openForm(); return; }
         const loading = el("div", "profile-loading-body", translate("profiles.loading"));
         loading.tabIndex = -1;
         loading.setAttribute("role", "status");
@@ -447,11 +512,10 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
         void management.openEditor(options.editId, controller.signal).then(fresh => {
             if (ended) return;
             draft = fresh;
-            render();
-            if (!draft.initial?.profile.isPrimary) loadLibraries();
+            openForm();
         }, failure => { if (!ended) showProblem(errorMessage(errorState(failure))); });
     };
-    const begin = management.begin(options.profiles);
+    const begin = management.begin(options.household.items);
     if (begin === "ready") ready();
     else if (begin === "pin_required" && management.primaryProfile !== undefined) {
         const primary = management.primaryProfile;

@@ -1,4 +1,5 @@
 import type { ProfileSummary } from "../contracts/v2/wire.ts";
+import { farmPicture } from "../contracts/v2/avatarCatalog.ts";
 import { isolated } from "../i18n/direction.ts";
 import { translate, translateTv } from "../i18n/translate.ts";
 import { remoteKey } from "./keys.ts";
@@ -11,17 +12,21 @@ const PALETTE = [[217, 117, 97], [102, 143, 184], [176, 138, 102], [117, 158, 13
 
 /** Apple ProfileAvatarResolver: an SVG avatar URL is declined, and a preset then resolves to its flat PNG. */
 export function avatarReference(profile: Pick<ProfileSummary, "avatarUrl" | "avatar">): string | undefined {
-    if (profile.avatarUrl !== undefined && !/(\.svg|\/svg)(\?|$)/i.test(profile.avatarUrl)) return profile.avatarUrl;
     const raw = profile.avatar?.trim();
+    // Keep the configured reverse-proxy prefix when artworkUrl resolves a server path.
+    if (raw?.startsWith("preset:farm-")) return farmPicture(raw.slice("preset:".length), profile.avatarUrl)?.slice(1);
+    const url = profile.avatarUrl;
+    if (url && !/(\.svg|\/svg)(\?|$)/i.test(url)) return url.startsWith("/") ? `.${url}` : url;
     const preset = /^preset:dicebear:([^:]+):(.+)$/.exec(raw ?? "");
     if (preset !== null) return `https://api.dicebear.com/9.x/${encodeURIComponent(preset[1] ?? "")}/png?seed=${encodeURIComponent(preset[2] ?? "")}&size=440`;
+    if (/^(upload|preset):/i.test(raw ?? "")) return undefined;
     return raw !== undefined && (raw.includes("/") || /\.(png|jpe?g|webp|gif|svg|avif)(?:\?|$)/i.test(raw)) ? raw : undefined;
 }
 
 /** Apple ProfileAvatarView `displayAvatarText`: an emoji or other text avatar, never an image or `upload:` reference. */
 export function avatarText(profile: Pick<ProfileSummary, "avatar">): string | undefined {
     const raw = profile.avatar?.trim() ?? "";
-    return raw === "" || /^upload:|^preset:dicebear:|\/|\.(png|jpe?g|webp|gif|svg|avif)(?:\?|$)/i.test(raw) ? undefined : raw;
+    return raw === "" || /^upload:|^preset:|\/|\.(png|jpe?g|webp|gif|svg|avif)(?:\?|$)/i.test(raw) ? undefined : raw;
 }
 
 export function profileAvatar(profile: ProfileSummary, baseUrl: string, size = 220): HTMLElement {

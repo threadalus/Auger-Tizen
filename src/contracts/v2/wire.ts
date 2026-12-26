@@ -366,6 +366,7 @@ export interface ProfilePatch {
 
 export interface ProfileCollection {
     readonly items: ProfileSummary[];
+    readonly farmAvatarsSupported: boolean;
     readonly maxProfiles: number | undefined;
 }
 
@@ -377,6 +378,7 @@ export function decodeProfileCollection(value: unknown): ProfileCollection {
     }
     return {
         items: items.map((entry: unknown, index: number) => decodeProfileSummary(entry, `profiles.items[${index}]`)),
+        farmAvatarsSupported: obj.farm_avatars_supported === true,
         maxProfiles: obj.max_profiles === undefined ? undefined : integer(obj, "max_profiles", "profiles"),
     };
 }
@@ -397,7 +399,7 @@ export function decodeProfileSummary(value: unknown, path = "profile"): ProfileS
 
 export function decodeProfileEdit(value: unknown, targetId: string, primaryId: string, verified: boolean) {
     const household = object(value, "profiles");
-    const { items } = decodeProfileCollection(household);
+    const { items, farmAvatarsSupported } = decodeProfileCollection(household);
     const primary = items.find(profile => profile.isPrimary);
     if (primary?.id !== primaryId || (primary.hasPin && !verified)) throw new WireError("profiles", "the verified primary");
     const index = items.findIndex(profile => profile.id === targetId);
@@ -411,6 +413,7 @@ export function decodeProfileEdit(value: unknown, targetId: string, primaryId: s
     const ageSupported = household.max_advisory_age_supported === true;
     return {
         profile,
+        farmAvatarsSupported,
         rating: optionalString(row, "max_content_rating", "profile") ?? "",
         quality: optionalString(row, "max_playback_quality", "profile") ?? "",
         restricted: row.library_restrictions_enabled === true,

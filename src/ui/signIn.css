@@ -1029,7 +1029,7 @@
 .profile-edit-badge { display: grid; place-items: center; color: rgba(237,237,237,.75); }
 .profile-edit-badge svg { width: 24px; height: 24px; }
 .profile-editor [data-focus="delete-profile"] { color: var(--silo-error-ink); }
-.profile-editor [data-focus="delete-profile"]:focus { color: #b00020; }
+.profile-editor [data-focus="delete-profile"]:focus { background: #ededed; color: #d22f3f; border-color: transparent; }
 .profile-face .profile-lock::before { content: ""; position: absolute; left: 19px; top: 27px; width: 18px; height: 13px; border: 0; border-radius: 3px; background: rgba(237,237,237,.75); }
 .profile-face .profile-lock::after { content: ""; position: absolute; left: 22px; top: 16px; width: 12px; height: 13px; border: 2.6px solid rgba(237,237,237,.75); border-bottom: 0; border-radius: 6px 6px 0 0; }
 .profile-child { position: absolute; right: -9px; top: -3.6px; height: 36px; padding: 0 13.5px; border-radius: 18px; background: white; color: black; font-size: calc(18px * var(--silo-sf-cap-scale)); line-height: 36px; font-weight: 800; letter-spacing: .4px; }
@@ -1087,6 +1087,8 @@
 .profile-create-section-heading .signin-button { min-width: 0; margin: 0; padding: 6px 14px; font-size: calc(18px * var(--silo-sf-cap-scale)); line-height: 24px; font-weight: 500; }
 .profile-create-label { margin: 0 0 10px; font-size: calc(13px * var(--silo-sf-cap-scale)); line-height: 16px; letter-spacing: 1.6px; font-weight: 600; text-transform: uppercase; color: rgba(255,255,255,.5); }
 .profile-style-row { display: flex; gap: 14px; }
+.profile-farm-pictures .profile-style-row { overflow-x: auto; padding: 4px 0 14px; }
+.profile-farm-pictures .profile-style-row .signin-button { flex: none; }
 .profile-style-row .signin-button { min-width: 0; width: auto; margin: 0; padding: 14px 18px; font-size: calc(18px * var(--silo-sf-cap-scale)); line-height: 24px; font-weight: 500; }
 .profile-style-row [aria-pressed="true"] { background: rgba(255,255,255,.2); }
 .profile-preset-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; }

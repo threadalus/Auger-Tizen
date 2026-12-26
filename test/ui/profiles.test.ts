@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { Browser } from "playwright";
+import type { Browser, Locator } from "playwright";
 import type { ProfileSummary } from "../../src/contracts/v2/wire.ts";
 import { fixture, problem } from "../native/support/fakeSilo.ts";
 import { pressPin } from "./support/pin.ts";
@@ -34,6 +34,7 @@ for (const reduced of [false, true]) {
     }
     for (const key of ["create-submit", "create-header-cancel", "shuffle-avatars", "libraries-retry"]) {
         tvTest(`Create Profile ${key}: focus, held Select and release (reduced motion: ${reduced})`, async tv => {
+            tv.fake.profiles.farm_avatars_supported = false;
             await tv.page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
             await picker(tv);
             if (key === "libraries-retry") tv.fake.script("/user/libraries", { status: 503 });
@@ -985,6 +986,7 @@ tvTest("picker images retain emoji and initials on error and remove fallback aft
 });
 
 tvTest("late library choices preserve the form inputs and selected child restrictions reach creation", async tv => {
+    tv.fake.profiles.farm_avatars_supported = false;
     const libraries = tv.fake.hold("/user/libraries");
     let submitted: Record<string, unknown> | undefined;
     tv.fake.catalog = { route: (method, path, _profile, body) => {
@@ -1040,6 +1042,7 @@ tvTest("a delayed creation reply cannot replace cancellation or issue a second w
 });
 
 tvTest("creation borrows the primary, sends one explicit request and returns to the created tile", async tv => {
+    tv.fake.profiles.farm_avatars_supported = false;
     const created = { ...profile("new-profile", "Guest"), is_primary: false };
     let body: Record<string, unknown> | undefined;
     let acting: string | undefined;
@@ -1127,6 +1130,7 @@ tvTest("creation validates locally and cancellation restores Add without launchi
 });
 
 tvTest("bootstrap creation omits primary and restricted access context", async tv => {
+    tv.fake.profiles.farm_avatars_supported = false;
     tv.fake.profiles = { ...tv.fake.profiles, items: [] };
     let body: Record<string, unknown> | undefined;
     let acting: string | undefined;
@@ -1456,6 +1460,7 @@ tvTest("Manage Profiles keeps the primary, sends nothing on unchanged Save or Ba
 });
 
 tvTest("Manage Profiles saves a chosen picture, PIN and supported limits without resetting other access", async tv => {
+    tv.fake.profiles.farm_avatars_supported = false;
     await manageProfiles(tv);
     await tv.page.locator('[data-focus="profile:p-kid"]').click();
     await screenIs(tv, "profile-create");
@@ -1472,6 +1477,7 @@ tvTest("Manage Profiles saves a chosen picture, PIN and supported limits without
         avatar: "preset:dicebear:fun-emoji:pocket-panther", pin: "1234", max_content_rating: "G",
         max_advisory_age: 1, require_advisory_age: true, requests_allowed: false,
     }]);
+    assert.deepEqual(catalogReads(tv), []);
 });
 
 tvTest("Manage Profiles keeps the edits after a refused Save, and Save sends them again", async tv => {
@@ -1555,3 +1561,179 @@ for (const method of ["PATCH", "DELETE"]) {
         assert.deepEqual(tv.fake.paths().slice(-2), [`${method} /profiles/p-kid`, "GET /profiles"]);
     });
 }
+
+const avatarCatalog = "/profiles/avatar-catalog?locale=en";
+const tractor = "/api/v2/profile-avatars/farm-red-tractor.5d41402abc4b2a76b9719d911017c592.png?exp=1767225600&sig=abc";
+const pictures = { categories: [
+    { id: "vehicles", label: "Vehicles", presets: [
+        { id: "farm-loader", label: "Loader", url: "/profile-avatars/farm-loader.png" },
+        { id: "farm-red-tractor", label: "Little red tractor", url: "/profile-avatars/farm-red-tractor.png", image_url: tractor },
+    ] },
+    { id: "barn", label: "Barnyard", presets: [{ id: "farm-cow", label: "Cow", url: "/profile-avatars/farm-cow.png" }] },
+] };
+const catalogReads = (tv: Tv) => tv.fake.requests.filter(request => request.path.startsWith("/profiles/avatar-catalog"));
+
+for (const edit of [true, false]) {
+    tvTest(`Profile pictures: ${edit ? "edit" : "create"} saves the chosen catalog picture and reads it back`, async tv => {
+        const id = edit ? "p-kid" : "new-profile";
+        const target = edit ? "/profiles/p-kid" : "/profiles";
+        const method = edit ? "PATCH" : "POST";
+        const expected = "https://silo.example.test" + tractor;
+        await tv.page.route(expected, route => route.fulfill({ path: "app/img/auger-mark.png" }));
+        const showsTractor = async (container: Locator): Promise<void> => {
+            const image = container.locator("img");
+            assert.equal(await image.getAttribute("src"), expected);
+            await tv.eventually(() => image.evaluate(node => node instanceof HTMLImageElement && !node.hidden && node.naturalWidth > 0),
+                "the signed picture loaded");
+        };
+        tv.fake.script(avatarCatalog, { status: 200, body: pictures }, { status: 200, body: pictures });
+        tv.fake.catalog = { route: (verb, path, _profile, body) => {
+            if (verb !== method || path !== target) return undefined;
+            // Reference() chooses one stable replacement per id for every retired DiceBear seed.
+            const avatar = String(body?.avatar).startsWith("preset:dicebear:")
+                ? (edit ? "preset:farm-sheep" : "preset:farm-horse") : body?.avatar;
+            const saved = { ...profile(id, "Sam"), avatar, avatar_url: avatar === "preset:farm-red-tractor" ? tractor : undefined };
+            const items = tv.fake.profiles.items;
+            assert.ok(Array.isArray(items));
+            tv.fake.profiles.items = [...items.filter(item => item.id !== id), saved];
+            return { status: edit ? 200 : 201, body: saved };
+        } };
+        if (edit) {
+            tv.fake.profiles.farm_avatars_supported = false;
+            await manageProfiles(tv);
+            tv.fake.profiles.farm_avatars_supported = true;
+        } else await picker(tv);
+        assert.equal(catalogReads(tv).length, 0);
+        await tv.page.locator(edit ? '[data-focus="profile:p-kid"]' : '[data-focus="add-profile"]').click();
+        await screenIs(tv, "profile-create");
+        await tv.page.locator(".profile-preset").first().waitFor();
+        assert.deepEqual(catalogReads(tv).map(r => [r.method, r.path, r.headers["x-profile-id"], r.headers["x-profile-token"]]),
+            [["GET", avatarCatalog, undefined, undefined]]);
+        assert.equal(await tv.page.locator('[data-focus="shuffle-avatars"], [data-focus^="style:"]').count(), 0);
+        assert.deepEqual(await tv.page.locator(".profile-style-row button").allInnerTexts(), ["Vehicles", "Barnyard"]);
+        if (edit) {
+            assert.equal(await tv.page.getByRole("button", { name: "Barnyard" }).getAttribute("aria-pressed"), "true");
+            assert.equal(await tv.page.getByRole("button", { name: "Cow", exact: true }).getAttribute("aria-pressed"), "true");
+        }
+        await tv.page.getByRole("button", { name: "Vehicles" }).click();
+        await tv.page.keyboard.press("ArrowDown");
+        await tv.page.keyboard.press("ArrowRight");
+        const choice = tv.page.getByRole("button", { name: "Little red tractor" });
+        assert.equal(await choice.evaluate(node => document.activeElement === node), true);
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await choice.getAttribute("aria-pressed"), "true");
+        await showsTractor(choice);
+        await showsTractor(tv.page.locator(".profile-create-preview"));
+        await tv.page.locator("#create-profile-name").fill("Sam");
+        await tv.page.locator('[data-focus="create-submit"]').click();
+        await screenIs(tv, "profiles");
+        await showsTractor(tv.page.locator(`[data-focus="profile:${id}"]`));
+        assert.deepEqual(tv.fake.requests.filter(r => r.method === method && r.path === target).map(r => [r.headers["x-profile-id"], r.body]), [
+            ["p-owner", { name: "Sam", avatar: "preset:farm-red-tractor", ...(!edit && { is_child: false }) }],
+        ]);
+        assert.equal(catalogReads(tv).length, 1);
+        if (!edit) await tv.page.locator('[data-focus="manage-profiles"]').click();
+        await tv.page.locator(`[data-focus="profile:${id}"]`).click();
+        await screenIs(tv, "profile-create");
+        assert.equal(await choice.getAttribute("aria-pressed"), "true");
+        await showsTractor(tv.page.locator(".profile-create-preview"));
+        assert.deepEqual(catalogReads(tv).map(r => r.path), [avatarCatalog, avatarCatalog]);
+    });
+}
+
+tvTest("Profile pictures: clearing the saved choice keeps its category and sends only an explicit clear", async tv => {
+    tv.fake.script(avatarCatalog, { status: 200, body: pictures });
+    await manageProfiles(tv);
+    await tv.page.locator('[data-focus="profile:p-kid"]').click();
+    await tv.page.getByRole("button", { name: "Cow", exact: true }).click();
+    assert.equal(await tv.page.getByRole("button", { name: "Barnyard" }).getAttribute("aria-pressed"), "true");
+    assert.equal(await tv.focused(), "preset:0");
+    assert.equal(await tv.page.locator(".profile-create-preview img").count(), 0);
+    tv.fake.script("/profiles/p-kid", { status: 200, body: { ...profile("p-kid", "Kid"), avatar: "", avatar_url: undefined } });
+    await tv.page.locator('[data-focus="create-submit"]').click();
+    await screenIs(tv, "profiles");
+    assert.deepEqual(profileWrites(tv).map(r => r.body), [{ avatar: null }]);
+    assert.deepEqual(catalogReads(tv).map(r => r.path), [avatarCatalog]);
+});
+
+for (const outcome of ["pending", "late", "missing", "failure", "malformed"] as const) {
+    tvTest(`Profile pictures: a ${outcome} catalog leaves an upload, focus and rename alone`, async tv => {
+        const owner = { ...profile("p-owner", "Laura"), is_primary: true };
+        const kid = { ...profile("p-kid", "Kid"), avatar: "upload:photo", avatar_url: "/art/private.webp", avatar_source: "upload" };
+        tv.fake.profiles = { items: [owner, kid], farm_avatars_supported: true };
+        const hold = tv.fake.hold(avatarCatalog, true);
+        tv.fake.script(avatarCatalog, outcome === "missing" ? { status: 404 } : outcome === "failure" ? { status: 503 }
+            : { status: 200, body: outcome === "malformed" ? { categories: [] } : pictures });
+        await manageProfiles(tv);
+        await tv.page.locator('[data-focus="profile:p-kid"]').click();
+        await screenIs(tv, "profile-create");
+        const name = tv.page.locator("#create-profile-name");
+        await name.fill("New name");
+        const original = await name.elementHandle();
+        assert.ok(original);
+        assert.equal(await tv.page.locator(".profile-preset").count(), 0);
+        if (outcome !== "pending") {
+            hold.release();
+            await tv.page.locator(".profile-preset").first().waitFor();
+            assert.equal(await original.evaluate(node => node === document.activeElement), true);
+            assert.equal(await name.inputValue(), "New name");
+            if (outcome === "late") await tv.page.getByRole("button", { name: "Barnyard" }).click();
+            else {
+                assert.deepEqual(await tv.page.locator(".profile-style-row button").allInnerTexts(), ["Animals", "Farmers", "Harvest", "Buildings", "Machines"]);
+                assert.equal(await tv.page.locator(".profile-preset").count(), 12);
+            }
+        }
+        assert.equal(await tv.page.locator(".profile-create-preview img").getAttribute("src"), "https://silo.example.test/art/private.webp");
+        tv.fake.script("/profiles/p-kid", { status: 200, body: { ...kid, name: "New name" } });
+        await tv.page.locator('[data-focus="create-submit"]').click();
+        await screenIs(tv, "profiles");
+        hold.release();
+        await tv.eventually(async () => !tv.pendingReplies, "closed editor releases the picture request");
+        assert.deepEqual(profileWrites(tv).map(r => r.body), [{ name: "New name" }]);
+        assert.deepEqual(catalogReads(tv).map(r => r.path), [avatarCatalog]);
+        assert.equal(await tv.focused(), "profile:p-kid");
+    });
+}
+
+tvTest("Profile pictures: create without a choice omits the picture while the catalog is pending", async tv => {
+    const hold = tv.fake.hold(avatarCatalog, true);
+    tv.fake.script(avatarCatalog, { status: 200, body: pictures });
+    await picker(tv);
+    await tv.page.locator('[data-focus="add-profile"]').click();
+    await tv.page.fill("#create-profile-name", "Riley");
+    await tv.page.fill("#create-profile-pin", "4321");
+    tv.fake.script("/profiles", { status: 409 });
+    await tv.page.locator('[data-focus="create-submit"]').click();
+    await tv.page.getByRole("alertdialog").waitFor();
+    hold.release();
+    await tv.eventually(async () => !tv.pendingReplies, "the catalog arrived behind the refusal");
+    assert.equal(await tv.focused(), "refusal-ok");
+    await tv.page.keyboard.press("Enter");
+    await tv.page.locator(".profile-preset").first().waitFor();
+    assert.equal(await tv.page.locator("#create-profile-name").inputValue(), "Riley");
+    assert.equal(await tv.page.locator(".profile-preset[aria-pressed=true]").count(), 0);
+    assert.deepEqual(tv.fake.requests.filter(r => r.method === "POST" && r.path === "/profiles").map(r => r.body),
+        [{ name: "Riley", pin: "4321", is_child: false }]);
+    assert.deepEqual(catalogReads(tv).map(r => r.path), [avatarCatalog]);
+});
+
+tvTest("Profile pictures: changing Child holds the scrolled row and Delete uses destructive focus", async tv => {
+    tv.fake.script(avatarCatalog, { status: 200, body: fixture("get_avatar_catalog_ok") });
+    await manageProfiles(tv);
+    await tv.page.locator('[data-focus="profile:p-kid"]').click();
+    await screenIs(tv, "profile-create");
+    await tv.page.locator(".profile-preset").first().waitFor();
+    const toggle = tv.page.locator('[data-focus="create-child"]');
+    await toggle.focus();
+    const column = tv.page.locator(".profile-create-controls");
+    const before = await column.evaluate(node => {
+        node.scrollTop += 80;
+        return node.scrollTop;
+    });
+    assert.ok(before > 0);
+    await tv.page.keyboard.press("Enter");
+    assert.equal(await tv.focused(), "create-child");
+    assert.equal(await column.evaluate(node => node.scrollTop), before);
+    assert.deepEqual(await focusedButtonColors(tv, "delete-profile"), ["rgb(237, 237, 237)", "rgb(210, 47, 63)"]);
+    assert.deepEqual(profileWrites(tv), []);
+});
