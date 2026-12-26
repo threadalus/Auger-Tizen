@@ -142,8 +142,10 @@ test("each title has Apple TV's 140px row, with its whole poster inside and 8px 
     const rows = await readLive(tv, () => Array.from(document.querySelectorAll(".not-interested-row")).map(row => {
         const [title, restore] = Array.from(row.querySelectorAll("button")).map(button => button.getBoundingClientRect());
         const art = row.querySelector(".browse-art")!.getBoundingClientRect();
-        return { top: title!.top, heights: [title!.height, restore!.height], poster: [art.top - title!.top, title!.bottom - art.bottom] };
+        return { top: title!.top, lefts: [title!.left, restore!.left], heights: [title!.height, restore!.height], poster: [art.top - title!.top, title!.bottom - art.bottom] };
     }), null, value => value.length === 3, "three rows");
+    assert.deepEqual(rows.map(row => row.lefts), Array(3).fill([186, 1286]), "the columns start where the Apple TV capture has them");
+    assert.equal(await list(tv).locator("h1").evaluate(node => node.getBoundingClientRect().top), 124);
     assert.deepEqual(rows.map(row => row.heights), Array(3).fill([140, 140]));
     assert.deepEqual(rows.map(row => row.poster), Array(3).fill([16, 16]));
     assert.deepEqual([rows[1]!.top - rows[0]!.top, rows[2]!.top - rows[1]!.top], [148, 148]);
