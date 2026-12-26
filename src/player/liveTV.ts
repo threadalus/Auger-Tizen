@@ -124,7 +124,6 @@ export class LivePlayer {
 
     private retry(trouble: LiveTrouble, next: () => void): void {
         if (this.abort.signal.aborted) return;
-        const operation = this.sessionOperation;
         const now = this.clock.now();
         this.retrySince ??= now;
         const left = GIVE_UP_MS - (now - this.retrySince);
@@ -133,7 +132,6 @@ export class LivePlayer {
         const delay = 1000 * Math.max(trouble.wait ?? 0, delays[Math.min(this.tries++, delays.length - 1)]!);
         this.set({ phase: "starting", message: trouble.message });
         this.step(() => {
-            if (operation !== this.sessionOperation) return;
             if (this.clock.now() - now >= left) this.finish("refused", trouble.message);
             else next();
         }, Math.min(delay, left));
