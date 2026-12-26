@@ -22,6 +22,7 @@ concurrency:
 jobs:
   # The UI suite is most of the run (about 2,400 tests, each file with its own browser, two files at a time), so it is split across
   # parallel shards instead of one job growing toward its time limit (#646). `test` aggregates the shards into one gate check.
+  # Eight shards bring the slowest one down to about the time of the single largest test file; more would not finish sooner.
   checks:
     name: Typecheck, build, and native unit tests
     runs-on: ubuntu-24.04
@@ -40,7 +41,7 @@ jobs:
       - run: npm run test:native
 
   ui:
-    name: Playwright UI tests (shard ${{ matrix.shard }}/3)
+    name: Playwright UI tests (shard ${{ matrix.shard }}/8)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -50,7 +51,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -75,7 +76,7 @@ jobs:
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
-          STEP: UI tests, shard ${{ matrix.shard }}/3, tree ${{ steps.tree.outputs.sha }}
+          STEP: UI tests, shard ${{ matrix.shard }}/8, tree ${{ steps.tree.outputs.sha }}
         run: scripts/ci/ui-already-passed.sh "${GITHUB_SHA}" "${STEP}" >> "${GITHUB_OUTPUT}"
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -90,9 +91,9 @@ jobs:
       # Some UI tests read the staged package (dist/wgt), so each shard builds it first.
       - run: npm run build
         if: steps.earlier.outputs.passed != 'true' && steps.changes.outputs.only_docs != 'true'
-      - name: UI tests, shard ${{ matrix.shard }}/3, tree ${{ steps.tree.outputs.sha }}
+      - name: UI tests, shard ${{ matrix.shard }}/8, tree ${{ steps.tree.outputs.sha }}
         if: steps.earlier.outputs.passed != 'true' && steps.changes.outputs.only_docs != 'true'
-        run: node --test --test-concurrency=2 --test-timeout=60000 --test-shard=${{ matrix.shard }}/3 "test/ui/*.test.ts"
+        run: node --test --test-concurrency=2 --test-timeout=60000 --test-shard=${{ matrix.shard }}/8 "test/ui/*.test.ts"
 
   test:
     name: All build and test checks

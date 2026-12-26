@@ -18,9 +18,7 @@ import sys
 REPOSITORY = "threadalus/Auger-Tizen"
 REQUIRED_CHECKS = (
     "Typecheck, build, and native unit tests",
-    "Playwright UI tests (shard 1/3)",
-    "Playwright UI tests (shard 2/3)",
-    "Playwright UI tests (shard 3/3)",
+    *(f"Playwright UI tests (shard {shard}/8)" for shard in range(1, 9)),
     "All build and test checks",
     "Package and sign .wgt",
     "API v2 guard and automation script tests",
