@@ -374,85 +374,134 @@ for (const status of [403, 404]) for (const invalidation of ["full", "key", "gro
     assert.equal(reopened(), undefined);
 });
 
-for (const failure of ["network", "timeout"] as const) test(`a late ${failure} does not mark a newer successful snapshot offline`, async () => {
-    const cache = new BrowseCache(undefined, scope, new AbortController().signal);
-    let release!: () => void;
-    const held = cache.read(spec, async () => {
-        await new Promise<void>(resolve => { release = resolve; });
-        throw new ApiError({ kind: failure });
-    });
-    await cache.read(spec, async request => request.decode({ title: "Fresh" }));
-    release();
-    await assert.rejects(held, error => error instanceof ApiError && error.failure.kind === failure);
-    assert.equal(cache.offline, false);
-    assert.deepEqual(cache.peek(spec), { title: "Fresh" });
-    assert.deepEqual(await cache.read(spec, async () => { throw new ApiError({ kind: failure }); }), { title: "Fresh" });
-    assert.equal(cache.isOffline(spec), true);
-    await cache.read(spec, async request => request.decode({ title: "Recovered" }));
-    assert.equal(cache.isOffline(spec), false);
-});
-
-test("a late success preserves a newer offline state and snapshot", async () => {
-    const cache = new BrowseCache(undefined, scope, new AbortController().signal);
-    await cache.read(spec, async request => request.decode({ title: "Saved" }));
-    let release!: () => void;
-    const held = cache.read(spec, async request => {
-        await new Promise<void>(resolve => { release = resolve; });
-        return request.decode({ title: "Late" });
-    });
-    assert.deepEqual(await cache.read(spec, offline), { title: "Saved" });
-    assert.equal(cache.offline, true);
-    release();
-    await held;
-    assert.equal(cache.offline, true);
-    assert.deepEqual(cache.peek(spec), { title: "Saved" });
-});
-
-for (const outcome of ["success", "refusal", "network"]) test(`a caller-aborted ${outcome} leaves the snapshot and reachability intact`, async () => {
-    const store = storage();
-    const cache = new BrowseCache(store, scope, new AbortController().signal);
-    await cache.read(spec, async request => request.decode({ title: "Saved" }));
-    if (outcome !== "network") await cache.read(spec, offline);
-    const caller = new AbortController();
-    let release!: () => void;
-    const held = cache.read({ ...spec, signal: caller.signal }, async request => {
-        await new Promise<void>(resolve => { release = resolve; });
-        if (outcome === "success") return request.decode({ title: "Late" });
-        if (outcome === "network") return offline();
-        throw new ApiError({ kind: "http", status: 404, retryAfterSeconds: undefined });
-    });
-    caller.abort();
-    release();
-    if (outcome === "success") await held;
-    else await assert.rejects(held, error => error instanceof ApiError && (outcome === "network" ? error.failure.kind === "network" : error.status === 404));
-    assert.equal(cache.offline, outcome !== "network");
-    assert.deepEqual(cache.peek(spec), { title: "Saved" });
-    assert.deepEqual(new BrowseCache(store, scope, new AbortController().signal).peek(spec), { title: "Saved" });
-});
-
-for (const status of [200, 403, 404]) test(`a held Home ${status} cannot affect the next Profile`, async () => {
+async function homeCacheFixture() {
     const h = await connected(); await signIn(h);
     const session = h.core.session;
     const select = (id: string) => {
         session.setProfile({ id, token: undefined }, "profile_selected");
-        return browseCache(h.storage, [h.fake.serverId, session.account!.id, id], session.authoritySignal);
+        const identity = [h.fake.serverId, session.account!.id, id];
+        const cache = browseCache(h.storage, identity, session.authoritySignal);
+        return {
+            cache,
+            read: (signal?: AbortSignal) => cache.read({ ...spec, retry: "never", timeoutMs: 100, ...(signal === undefined ? {} : { signal }) },
+                request => session.call({ ...request, profileScoped: true })),
+            reopen: () => new BrowseCache(h.storage, identity, new AbortController().signal).peek(spec),
+        };
     };
-    const first = select("p-owner");
-    h.fake.script(spec.path, { status, body: { title: "Old" } });
-    const held = h.fake.hold(spec.path, true);
-    const late = first.read(spec, request => session.call({ ...request, profileScoped: true }));
+    return { ...h, select };
+}
+
+const homeReply = (title: string) => ({ status: 200, body: { title } });
+const cutHomeReply = { status: 200, text: '{"title":', cut: true };
+
+for (const failure of ["network", "timeout"] as const) test(`a late ${failure} does not mark a newer successful snapshot offline`, async () => {
+    const h = await homeCacheFixture();
+    const { cache, read, reopen } = h.select("p-owner");
+    h.fake.script(spec.path, cutHomeReply, homeReply("Fresh"));
+    const hold = h.fake.hold(spec.path);
+    const late = assert.rejects(read(), error => error instanceof ApiError && error.failure.kind === failure);
     await h.clock.advance(0);
     assert.equal(h.fake.heldReplies, 1);
-    const next = select("p-kid");
-    await next.read(spec, async request => request.decode({ title: "New" }));
-    await next.read(spec, offline);
-    held.release();
-    await assert.rejects(late, error => error instanceof ApiError && error.aborted);
-    assert.equal(first.peek(spec), undefined);
-    assert.equal(first.offline, false);
-    assert.equal(next.isOffline(spec), true);
-    assert.deepEqual(next.peek(spec), { title: "New" });
-    assert.deepEqual(new BrowseCache(h.storage, [h.fake.serverId, session.account!.id, "p-kid"], new AbortController().signal).peek(spec), { title: "New" });
+    assert.deepEqual(await read(), { title: "Fresh" });
+    if (failure === "timeout") await h.clock.advance(100);
+    hold.release();
+    await late;
+    assert.equal(cache.isOffline(spec), false);
+    assert.deepEqual(cache.peek(spec), { title: "Fresh" });
+    assert.deepEqual(reopen(), { title: "Fresh" });
+
+    const retryHold = h.fake.hold(spec.path);
+    h.fake.script(spec.path, cutHomeReply, homeReply("Recovered"));
+    const retry = read();
+    await h.clock.advance(failure === "timeout" ? 100 : 0);
+    retryHold.release();
+    assert.deepEqual(await retry, { title: "Fresh" });
+    assert.equal(cache.isOffline(spec), true);
+    assert.deepEqual(await read(), { title: "Recovered" });
+    assert.equal(cache.isOffline(spec), false);
+});
+
+test("a late success preserves a newer offline state and snapshot", async () => {
+    const h = await homeCacheFixture();
+    const { cache, read, reopen } = h.select("p-owner");
+    h.fake.script(spec.path, homeReply("Saved"), homeReply("Late"), cutHomeReply);
+    await read();
+    const hold = h.fake.hold(spec.path);
+    const late = read();
+    await h.clock.advance(0);
+    assert.equal(h.fake.heldReplies, 1);
+    assert.deepEqual(await read(), { title: "Saved" });
+    assert.equal(cache.isOffline(spec), true);
+    hold.release();
+    assert.deepEqual(await late, { title: "Late" });
+    assert.equal(cache.isOffline(spec), true);
+    assert.deepEqual(cache.peek(spec), { title: "Saved" });
+    assert.deepEqual(reopen(), { title: "Saved" });
+});
+
+const lateHomeReplies = [
+    { name: "success", reply: homeReply("Late") },
+    { name: "403", reply: { status: 403 } },
+    { name: "404", reply: { status: 404 } },
+    { name: "network failure", reply: cutHomeReply },
+    { name: "timeout", reply: cutHomeReply },
+];
+
+for (const { name, reply } of lateHomeReplies) for (const cancellation of ["caller abort", "Authority change"]) {
+    test(`a held Home ${name} cannot affect the snapshot after ${cancellation}`, async () => {
+        const h = await homeCacheFixture();
+        const first = h.select("p-owner");
+        const offlineBefore = name !== "network failure" && name !== "timeout";
+        h.fake.script(spec.path, homeReply("Saved"), ...(offlineBefore ? [cutHomeReply] : []), reply);
+        await first.read();
+        if (offlineBefore) await first.read();
+        assert.equal(first.cache.isOffline(spec), offlineBefore);
+        const caller = new AbortController();
+        const hold = h.fake.hold(spec.path, true);
+        const late = assert.rejects(first.read(caller.signal), error => error instanceof ApiError && error.aborted);
+        await h.clock.advance(0);
+        assert.equal(h.fake.heldReplies, 1);
+        if (name === "timeout") await h.clock.advance(100);
+        let current = first;
+        let title = "Saved";
+        if (cancellation === "caller abort") caller.abort();
+        else {
+            current = h.select("p-kid");
+            title = "New";
+            h.fake.script(spec.path, homeReply(title), ...(offlineBefore ? [cutHomeReply] : []));
+            await current.read();
+            if (offlineBefore) await current.read();
+        }
+        hold.release();
+        await late;
+        if (current !== first) {
+            assert.equal(first.cache.peek(spec), undefined);
+            assert.equal(first.cache.offline, false);
+        }
+        assert.equal(current.cache.isOffline(spec), offlineBefore);
+        assert.deepEqual(current.cache.peek(spec), { title });
+        assert.deepEqual(current.reopen(), { title });
+    });
+}
+
+test("a series refusal removes its cached sibling unless that response has been refreshed", async () => {
+    const cache = new BrowseCache(undefined, scope, new AbortController().signal);
+    const item = operations.getCatalogItem("series:s1");
+    const seasons = operations.listSeriesSeasons("series:s1");
+    const cacheItem = () => cache.read(item, async request => request.decode(fixture("get_catalog_item_ok")));
+    const refusal = new ApiError({ kind: "http", status: 404, retryAfterSeconds: undefined });
+    await cacheItem();
+    let release!: () => void;
+    const staleSibling = cache.read(seasons, async () => {
+        await new Promise<void>(resolve => { release = resolve; });
+        throw refusal;
+    }, item);
+    const refreshed = await cacheItem();
+    release();
+    await assert.rejects(staleSibling, refusal);
+    assert.deepEqual(cache.peek(item), refreshed);
+    await assert.rejects(cache.read(seasons, async () => { throw refusal; }, item), refusal);
+    assert.equal(cache.peek(item), undefined);
 });
 
 test("a refused title leaves memory and the persisted snapshot, and a transport failure does not", async () => {

@@ -39,6 +39,7 @@ export interface BrowseHarness {
     connect(): Promise<void>;
     selectProfile(id: string, pin?: string): Promise<string>;
     mount(offerSignOut?: boolean): void;
+    readonly sessionCall: ConnectedServer["session"]["call"];
     openItem(id: string, title?: string): void;
     resume(): void;
     destroy(): void;
@@ -171,6 +172,7 @@ const harness: BrowseHarness = {
         }
         return (await profiles.verifyPin(id, pin ?? "")).status;
     },
+    get sessionCall() { return connected().session.call; },
     mount(offerSignOut = false) {
         document.getElementById("successor")?.remove();
         diagnostics ??= new DiagnosticsCollector({ appVersion: APP_VERSION, tvModel: "Samsung TV", serverVersion: connected().server.serverVersion });

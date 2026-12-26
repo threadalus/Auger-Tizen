@@ -10,7 +10,6 @@ import type { PlayerPlatform } from "../player/startPlayback.ts";
 
 import { type Clock, systemClock } from "../api/clock.ts";
 import { ApiError } from "../api/errors.ts";
-import { browseCache } from "../session/browseCache.ts";
 import type { CatalogPage, Season } from "../contracts/v2/catalog.ts";
 import { NotificationBadge, NotificationsInbox } from "./notifications.ts";
 import type { MediaRequest } from "../contracts/v2/requests.ts";
@@ -38,7 +37,6 @@ import { CardActions } from "./cardActions.ts";
 import type { ConnectedServer } from "../session/core.ts";
 import { SessionError } from "../session/session.ts";
 import type { PublicStorage } from "../session/deviceIdentity.ts";
-import type { TizenKeyManager } from "../session/secretStore.ts";
 import { Skyline, type SkylineNowPlaying } from "./skyline.ts";
 import { decodeImageCapabilities, detailArtworkQuery, episodeArtworkQuery, type ImageCapabilities, homeArtworkQuery } from "../contracts/v2/images.ts";
 import { FocusHost, type FocusTarget, type Zone } from "./browseFocus.ts";
@@ -128,8 +126,6 @@ export interface BrowseOptions {
     readonly diagnostics?: DiagnosticsCollector;
     readonly sendDiagnostics?: (collector: DiagnosticsCollector, signal: AbortSignal, category?: DiagnosticsCategory) => Promise<DiagnosticsSendResult>;
     readonly publicStorage?: PublicStorage;
-    /** Protected storage for the Home and For You snapshot artwork, which is signed. */
-    readonly keyManager?: TizenKeyManager;
     /** Replaces the `<audio>` element behind theme music. For tests. */
     readonly themeOutput?: (grant: ThemePlayback) => ThemeAudioOutput;
     /** Shows audiobooks: the Audiobooks tab and its Settings, filters, and cards. The Samsung TV app leaves it off, so its audiobook code stays unreachable. */
@@ -224,16 +220,17 @@ function detailsOpener(key: string): FocusTarget {
 export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     const server = options.server;
     const session = server.session;
-    if (session.activeProfile === undefined) {
+    const cache = session.browseCache;
+    if (session.activeProfile === undefined || cache === undefined) {
         throw new Error("mountBrowse needs a selected profile");
     }
     const allowAudiobooks = options.allowAudiobooks === true;
     let knownLibrariesLoaded = false;
     let knownAudiobookLibraryIds: ReadonlySet<string> = new Set();
-    const librariesKnown = (): boolean => knownLibrariesLoaded || cache?.peek(apiOperations.listUserLibraries()) !== undefined;
+    const librariesKnown = (): boolean => knownLibrariesLoaded || cache.peek(apiOperations.listUserLibraries()) !== undefined;
     const audiobookLibraryIds = (): ReadonlySet<string> => {
         const ids = new Set(knownAudiobookLibraryIds);
-        for (const list of [pendingHomeLibraries, home?.kind === "home" ? home.data?.libraries : undefined, cache?.peek(apiOperations.listUserLibraries())]) {
+        for (const list of [pendingHomeLibraries, home?.kind === "home" ? home.data?.libraries : undefined, cache.peek(apiOperations.listUserLibraries())]) {
             if (list === undefined) continue;
             for (const library of list) if (library.type === "audiobooks") ids.add(library.id);
         }
@@ -263,7 +260,6 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     let profileAvatarUrl = options.profileAvatarUrl;
     let profileAvatarText = options.profileAvatarText;
     const clock = options.clock ?? systemClock;
-    const cache = browseCache(options.publicStorage, [server.server.serverId, session.account?.id ?? "", session.activeProfile.id], session.authoritySignal, options.keyManager);
     const cachedDetailOwners = new WeakSet<DetailsState>();
     const visitedDetails = new Map<string, DetailsState>();
     const deferredDetails = new WeakSet<Route>();
@@ -1248,7 +1244,8 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         });
     };
 
-    const read = <T>(spec: RequestSpec<T>, signal: AbortSignal): Promise<T> => cache.read({ ...spec, signal }, request => session.call({ ...request, profileScoped: true }));
+    const read = <T>(spec: RequestSpec<T>, signal: AbortSignal, sibling?: RequestSpec<unknown>): Promise<T> =>
+        cache.read({ ...spec, signal }, request => session.call({ ...request, profileScoped: true }), sibling);
     const routeOffline = (current: Route): boolean => {
         if ((current.kind === "item" || current.kind === "season" || current.kind === "audiobook") && current.data?.details?.offline === true) return true;
         const specs = current.kind === "home" ? [operations.listHomeSections(), operations.listUserLibraries(), operations.hiddenLibraries()]
@@ -2160,8 +2157,9 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 load(current, async (signal) => {
                     // Slots follow response fields: backdrop_width also sizes a still returned in backdrop_url.
                     const artwork = detailArtworkQuery(imageCapability, window.devicePixelRatio);
-                    const detail = await read(operations.getCatalogItem(current.id, artwork), signal);
-                    const seasons = detail.type === "series" ? await read(operations.listSeriesSeasons(detail.id), signal) : [];
+                    const item = operations.getCatalogItem(current.id, artwork);
+                    const detail = await read(item, signal, operations.listSeriesSeasons(current.id));
+                    const seasons = detail.type === "series" ? await read(operations.listSeriesSeasons(detail.id), signal, item) : [];
                     const episodeId = current.seriesContext?.episodeId;
                     const episode = detail.type === "series" && current.seriesContext?.seasonNumber === undefined && episodeId !== undefined
                         ? await read(operations.getCatalogItem(episodeId), signal).catch((error: unknown) => { if (error instanceof ApiError && error.status === 404) return undefined; throw error; }) : undefined;
