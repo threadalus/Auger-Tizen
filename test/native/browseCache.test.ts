@@ -414,6 +414,22 @@ for (const status of [403, 404]) test(`a Browse fallback cannot overrule a pendi
     assert.equal(h.fake.requests.filter(request => request.path === spec.path).length, 3);
 });
 
+test("a late direct Home 404 leaves a newer Browse refresh in memory and on disk", async () => {
+    const h = await homeCacheFixture();
+    const { cache, read, reopen } = h.select("p-owner");
+    h.fake.script(spec.path, { status: 404 }, homeReply("Fresh"));
+    const held = h.fake.hold(spec.path);
+    const refusal = assert.rejects(h.core.session.call({ ...spec, profileScoped: true }), error => error instanceof ApiError && error.status === 404);
+    await h.clock.advance(0);
+    assert.equal(h.fake.heldReplies, 1);
+    assert.deepEqual(await read(), { title: "Fresh" });
+    held.release();
+    await refusal;
+    assert.deepEqual(cache.peek(spec), { title: "Fresh" });
+    assert.deepEqual(reopen(), { title: "Fresh" });
+    assert.equal(h.fake.requests.filter(request => request.path === spec.path).length, 2);
+});
+
 test("a Browse refresh can replace refused data but cannot overrule a newer direct refusal", async () => {
     const h = await homeCacheFixture();
     const { cache, read, reopen } = h.select("p-owner");
