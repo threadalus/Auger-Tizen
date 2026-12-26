@@ -159,8 +159,8 @@ export interface Attempt {
     recoverySpec: ReturnType<typeof operations.replanPlayback> | undefined;
     recoveryRetryAt: number;
     cancelRecovery: (() => void) | undefined;
-    /** Identical body for an unanswered replacement start. */
-    replacementBody: StartPlaybackBody | undefined;
+    /** A retry of this START replays the same session, even if the previous stream resumed before the answer. */
+    replacementStart: { readonly body: StartPlaybackBody; session: PlaybackSession | undefined } | undefined;
     retirePredecessor: boolean;
     resumeGeneration: number;
     progressDue: number | undefined;

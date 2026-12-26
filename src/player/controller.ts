@@ -598,7 +598,7 @@ export class PlaybackController implements PlayerControls {
             recoverySpec: undefined,
             recoveryRetryAt: 0,
             cancelRecovery: undefined,
-            replacementBody: undefined,
+            replacementStart: undefined,
             retirePredecessor: false,
             resumeGeneration: 0,
             progressDue: undefined,
@@ -2736,6 +2736,11 @@ export class PlaybackController implements PlayerControls {
             this.clearRemoteNotice();
             this.closeTransport();
         }
+        const pending = attempt.replacementStart?.session;
+        if (pending !== undefined) {
+            attempt.replacementStart = undefined;
+            if (!attempt.signal.aborted) void this.stopSession(attempt, pending).catch(() => undefined);
+        }
         if (how === "stop" && attempt.session !== undefined) {
             void this.stopSession(attempt, attempt.session).catch(() => undefined);
         }
@@ -2745,6 +2750,7 @@ export class PlaybackController implements PlayerControls {
         const hadSession = attempt.session !== undefined;
         traceFailure(attempt.trace, "end", error.kind);
         attempt.seekReanchoring = false;
+        if (lostPlaybackAuthority(error)) attempt.replacementStart = undefined;
         this.leave(attempt, stopSession ? "stop" : "abandon");
         if (this.attempt !== attempt) {
             return;
@@ -2884,7 +2890,7 @@ export class PlaybackController implements PlayerControls {
         attempt.resuming = true;
         this.showLoading(attempt, "reconnecting");
         this.party.publish(attempt);
-        this.arm(attempt, false, attempt.replacementBody === undefined ? "replan" : "start");
+        this.arm(attempt, false, attempt.replacementStart === undefined ? "replan" : "start");
     }
 
     private releaseFailedRoute(attempt: Attempt): void {
@@ -3088,30 +3094,33 @@ export class PlaybackController implements PlayerControls {
         }
         beginReconnectAttempt(attempt.trace);
         try {
-            const body = attempt.replacementBody ?? this.replacementBody(attempt);
-            attempt.replacementBody = body;
-            const decision = await this.deps.session.call({ ...operations.startPlayback(body), profileScoped: true, signal: attempt.signal });
+            const start = attempt.replacementStart ??= { body: this.replacementBody(attempt), session: undefined };
+            const decision = await this.deps.session.call({ ...operations.startPlayback(start.body), profileScoped: true, signal: attempt.signal });
+            if (attempt.replacementStart !== start) return;
             if (decision.outcome !== "playable") {
                 if (!current()) return;
                 recovery.end(false, this.deps.clock.now());
-                attempt.replacementBody = undefined;
+                attempt.replacementStart = undefined;
                 this.fail(attempt, traceDecision(attempt.trace, decision), attempt.retirePredecessor);
                 return;
             }
-            const replacement = new PlaybackSession(decision.sessionId, body.playback_attempt_id);
+            const replacement = start.session ?? new PlaybackSession(decision.sessionId, start.body.playback_attempt_id);
             if (!attempt.live) {
                 void this.stopSession(attempt, replacement).catch(() => undefined);
                 return;
             }
-            if (!current()) return;
+            if (!current()) {
+                start.session = replacement;
+                return;
+            }
             if (attempt.retirePredecessor && attempt.session !== undefined) {
                 // A stale plan does not prove the predecessor session has ended.
                 void this.stopSession(attempt, attempt.session).catch(() => undefined);
                 attempt.retirePredecessor = false;
             }
             attempt.session = replacement;
+            attempt.replacementStart = undefined;
             this.syncControlSocket(attempt);
-            attempt.replacementBody = undefined;
             attempt.resuming = true;
             if (this.party.synced(attempt)) attempt.paused = true;
             this.party.publish(attempt);
@@ -3230,8 +3239,7 @@ export class PlaybackController implements PlayerControls {
                 }
                 return;
             }
-            const stop = gate.error.kind !== "installation_changed" && gate.error.kind !== "revoked" && gate.error.kind !== "unavailable";
-            this.fail(attempt, gate.error, stop);
+            this.fail(attempt, gate.error, !lostPlaybackAuthority(gate.error));
             return;
         }
         attempt.restoring = false;
@@ -3815,6 +3823,10 @@ export class PlaybackController implements PlayerControls {
 
 function samplePaused(attempt: Attempt): boolean {
     return attempt.presented ? attempt.paused : true;
+}
+
+function lostPlaybackAuthority(error: PlaybackError): boolean {
+    return error.kind === "installation_changed" || error.kind === "revoked" || error.kind === "unavailable";
 }
 
 function retryableStart(error: PlaybackError): boolean {
