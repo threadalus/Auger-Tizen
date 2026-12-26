@@ -24,6 +24,19 @@ after(async () => { await browser.close(); });
 const homeTitles = (tv: Tv): Promise<string[]> => tv.page.locator('[data-view="home"] [data-section] .browse-card:not(.skyline-explore)').evaluateAll(nodes => [...new Set(nodes.map(node => node.getAttribute("data-focus") ?? ""))]);
 const detailsRead = homeDetailsRead;
 
+journey("mounting and unmounting Browse preserves the shared session call", async tv => {
+    const unchanged = await tv.page.evaluate(() => {
+        const harness = window.browseHarness;
+        harness.destroy();
+        const call = harness.sessionCall;
+        harness.mount();
+        const mounted = harness.sessionCall === call;
+        harness.destroy();
+        return [mounted, harness.sessionCall === call];
+    });
+    assert.deepEqual(unchanged, [true, true]);
+});
+
 journey("an explicit Home access refusal removes hydrated cached rows", async tv => {
     await tv.page.route("**/api/v2/home/sections**", route => route.fulfill({ status: 403, contentType: "application/problem+json", body: JSON.stringify({ type: "about:blank", title: "Forbidden", status: 403 }) }));
     await tv.page.evaluate(() => { window.browseHarness.destroy(); window.browseHarness.mount(); });
