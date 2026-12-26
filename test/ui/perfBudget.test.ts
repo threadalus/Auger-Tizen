@@ -266,6 +266,11 @@ test("4x CPU-throttled Home row scroll and top-bar sweep keep the same budgets o
     let throttled: CDPSession | undefined;
     try {
         await mountHome(tv, true);
+        // The Settings contract starts the title-art read. Continue Watching redraws when its saved files arrive.
+        await tv.eventually(
+            async () => tv.fake.paths().includes("GET /settings/values/effective?keys=ui.title_art") && tv.pendingReplies === 0,
+            "Home settings and saved files answered before measuring remote presses",
+        );
         const cdp = await tv.page.context().newCDPSession(tv.page);
         throttled = cdp;
         await cdp.send("Performance.enable");
