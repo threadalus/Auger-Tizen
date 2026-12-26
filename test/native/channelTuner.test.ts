@@ -143,3 +143,38 @@ test("only a valid session_required for a live selection hands off to live playb
     assert.equal(reads().length, 3);
     tuner.stop();
 });
+
+test("off-air retry respects the server delay, network errors back off, and removed channels stop polling", async () => {
+    const { tuner, states, fake, reads, clock } = await rig();
+    const gap = fixture("tv_tune_unavailable");
+    fake.script(path, { status: 200, body: { ...gap, retry_after_seconds: 4 } },
+        problem(400, "other", "private"), problem(400, "other", "private"), problem(404, "not_found", "private"));
+    tuner.start(channel);
+    await clock.advance(3999);
+    assert.equal(states.at(-1)?.kind, "offAir");
+    assert.equal(reads().length, 1);
+    await clock.advance(1);
+    assert.equal(states.at(-1)?.kind, "unreachable");
+    await clock.advance(1999);
+    assert.equal(reads().length, 2);
+    await clock.advance(1);
+    await clock.advance(4999);
+    assert.equal(reads().length, 3);
+    await clock.advance(1);
+    assert.equal(states.at(-1)?.kind, "gone");
+    await clock.advance(300000);
+    assert.equal(reads().length, 4);
+    assert.doesNotMatch(JSON.stringify(states), /private/);
+    tuner.stop();
+});
+
+test("a tune refused at a stream limit is final and does not use server text", async () => {
+    const { tuner, states, fake, reads, clock } = await rig();
+    const denied = problem(409, "tv_stream_limit_reached", "private");
+    fake.script(path, { ...denied, body: { ...denied.body as object, errors: [{ location: "path.channel_id", code: "account" }] } });
+    tuner.start({ ...channel, mode: "live" });
+    await clock.advance(60000);
+    assert.deepEqual(states.at(-1), { kind: "refused", message: "tv.live.refused.limit.account" });
+    assert.equal(reads().length, 1);
+    tuner.stop();
+});

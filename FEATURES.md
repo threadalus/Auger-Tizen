@@ -62,6 +62,7 @@ File pointers are repository-relative.
 | Feature | Tizen | Apple TV | Android TV | Notes |
 |---|:---:|:---:|:---:|---|
 | Skyline top bar (fixed `visibleRoots` order, centred roots, anchored menus, profile avatar) | ✅ | ✅ | ✅ | `src/ui/navigation.ts`. Android: `TvTopMenuBar` |
+| Live tab and On Now | ✅ | ✅ | ? | Live appears after the Server allows this Profile. On Now shows channel logos, current and next programmes and refreshes at visible schedule changes. Tested with 204 channels and with Arabic in the lowered bundle. Same-state Apple TV and signed Samsung comparison pending. Apple uses `TVTopMenuBar`, `TVLiveTVGuideView` and `LiveTVOnNowTile`. |
 | Home rows in server order, Continue Watching resume, Explore all, 20-card cap | ✅ | ✅ | ✅ | Resume goes straight to the player. Continue Watching and Next Up use wide cards, all-audiobook rows are square, and every other row uses posters (`homeRowLayout` in `src/ui/browseViews.ts`). Apple: `SectionRow`. Android: `TvHomeScreen` |
 | Home marquee (logo, meta chips, scores, aired date, cast) | ✅ | ✅ | ✅ | Apple: `TVFocusMarquee`. Android: `TvFocusMarquee` |
 | Poster badges, watched checks, poster size (Compact/Standard/Large) | ✅ | ✅ | ✅ | Size is set in Settings › Appearance. Android: `TvMediaCard` overlays and watched badge, Poster Size setting |
@@ -145,6 +146,7 @@ File pointers are repository-relative.
 | Feature | Tizen | Apple TV | Android TV | Notes |
 |---|:---:|:---:|:---:|---|
 | AVPlay engine, server-planned direct play | ✅ | ✅ | ✅ | `src/player/`. Direct play proven on the S95C (Tizen 9); Tizen 8.0 open (#14). Apple uses its own engine ([silo-apple `docs/tvos-player`](https://github.com/Silo-Server/silo-apple/tree/main/docs/tvos-player)). Android: Media3/ExoPlayer via `SiloPlaybackService` |
+| Scheduled and live channels | ✅ | ✅ | ? | Scheduled channels join at the Server’s position and advance automatically without changing library resume points. Live channels use a checked HLS playlist. Channel keys and Up and Down work through gaps and stream limits. [Player differences](docs/parity-decisions.md#live-tv) and S95C checks remain open. Apple uses `ChannelTuner`, `LiveChannelSession` and `LiveTVStreamController`. |
 | Remux / HLS transcode fallback | ✅ | ✅ | ✅ | Server-planned. Progressive class not advertised. Not yet validated on a TV |
 | Resume, progress every 10 s, final stop | ✅ | ✅ | ✅ | Resume reads fresh progress for up to 3 s |
 | Recovery after suspend or connection loss | ✅ | ✅ | ✅ | Bounded backoff; real suspend/restore unverified on a TV. Android: runtime recovery replan (`PlaybackSessionManager.replanActiveVideoSession`). Apple: `PlaybackReconnectPolicy` (bounded backoff) |
@@ -208,7 +210,7 @@ File pointers are repository-relative.
 | Feature | Tizen | Apple TV | Android TV | Notes |
 |---|:---:|:---:|:---:|---|
 | Diagnostics reports | ✅ | ✅ | ✅ | Settings › Support & About offers **Send Diagnostics Report** (Cloudflare Worker relay → GitHub issue) plus zero-backend **Share via QR Code** backup; first-party server upload is not used for third-party clients. Android: `TvDiagnosticsReportScreen` |
-| Live TV playback | 🧪 | ✅ | ? | #1215. The hidden test on Send Diagnostics Report in Support & About plays one live channel. The [30-minute S95C test](docs/tizen-platform.md#live-tv-on-the-s95c-1215) is pending. Apple: `LiveTVStreamController` |
+| Live TV diagnostic | 🧪 | ✅ | ? | #1215. The hidden test on Send Diagnostics Report in Support & About played one live channel on an S95C, including pause and resume. The [30-minute S95C test](docs/tizen-platform.md#live-tv-on-the-s95c-1215) is pending. Apple: `LiveTVStreamController` |
 | Notifications inbox | ✅ | ➖ | ✅ | Profile menu inbox with unread count, mark-read actions and title or library navigation. |
 
 ## Platform & release

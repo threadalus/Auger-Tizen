@@ -2,11 +2,13 @@ import type { Clock } from "../api/clock.ts";
 import { ApiError } from "../api/errors.ts";
 import { liveTV } from "../api/liveTVOperations.ts";
 import type { LiveTVChannel, LiveTVTune } from "../contracts/v2/liveTV.ts";
+import type { MessageKey } from "../i18n/translate.ts";
+import { failure } from "./liveTVTrouble.ts";
 import type { NativeSession } from "../session/session.ts";
 import type { PlayRequest } from "./controller.ts";
 
 type Scheduled = { readonly kind: "scheduled"; readonly program: string; readonly request: PlayRequest };
-export type TuneState = Scheduled | { readonly kind: "live" } | { readonly kind: "tuning" | "between" | "offAir" | "gone" | "unreachable" };
+export type TuneState = Scheduled | { readonly kind: "live" } | { readonly kind: "refused"; readonly message: MessageKey } | { readonly kind: "tuning" | "between" | "offAir" | "gone" | "unreachable" };
 const retries = [2, 5, 15, 30, 60];
 
 // ChannelTuner.swift at 39fedb94. The object handed to the player identifies one
@@ -39,7 +41,8 @@ export class ChannelTuner {
         this.active = new AbortController();
         this.channel = channel;
         this.show({ kind: "tuning" });
-        void this.ask();
+        if (channel.unplayable) this.show({ kind: "refused", message: "tv.live.unplayable" });
+        else void this.ask();
     }
 
     readonly stop = (): void => {
@@ -85,6 +88,11 @@ export class ChannelTuner {
         } catch (error) {
             if (signal.aborted) return;
             this.asking = false;
+            if (error instanceof ApiError && error.problemId === "tv_stream_limit_reached") {
+                this.current = undefined;
+                this.show({ kind: "refused", message: failure(error).message });
+                return;
+            }
             if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
                 this.current = undefined;
                 this.show({ kind: "gone" });

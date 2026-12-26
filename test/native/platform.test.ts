@@ -42,3 +42,28 @@ for (const withPlayer of [false, true]) test(`the session core sends the same ap
         }
     }
 });
+
+test("Samsung channel keys are registered only during a channel visit and released independently", () => {
+    const previous = ["window", "webapis", "tizen"].map(key => ({ key, descriptor: Object.getOwnPropertyDescriptor(globalThis, key) }));
+    const events: string[] = [];
+    Object.defineProperty(globalThis, "window", { configurable: true, value: { localStorage: undefined } });
+    Object.defineProperty(globalThis, "webapis", { configurable: true, value: { avplay: new FakeAVPlay() } });
+    Object.defineProperty(globalThis, "tizen", { configurable: true, value: { tvinputdevice: {
+        getSupportedKeys: () => [{ name: "ChannelUp" }, { name: "ChannelDown" }],
+        registerKey: (key: string) => events.push(key),
+        unregisterKey: (key: string) => { events.push("-" + key); if (key === "ChannelUp") throw new Error("unsupported"); },
+    } } });
+    try {
+        const platform = platformOptions("0.26.3").player!;
+        assert.deepEqual(events, []);
+        const release = platform.registerChannelKeys!();
+        assert.deepEqual(events, ["ChannelUp", "ChannelDown"]);
+        release();
+        assert.deepEqual(events, ["ChannelUp", "ChannelDown", "-ChannelUp", "-ChannelDown"]);
+    } finally {
+        for (const { key, descriptor } of previous) {
+            if (descriptor === undefined) Reflect.deleteProperty(globalThis, key);
+            else Object.defineProperty(globalThis, key, descriptor);
+        }
+    }
+});

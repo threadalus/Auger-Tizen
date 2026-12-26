@@ -1,7 +1,7 @@
-import type { ChannelRequest } from "../player/channelPlayer.ts";
-import type { OnNow } from "./liveTVOnNow.ts";
 // The places browse can show and what each route holds. Rendering belongs to browseRouteView.ts.
 
+import type { ChannelRequest } from "../player/channelPlayer.ts";
+import type { OnNow } from "./liveTVOnNow.ts";
 import type { Audiobook } from "../contracts/v2/audiobooks.ts";
 import type { AudiobookPlayRequest } from "../player/audiobookController.ts";
 import type { CatalogPage, Episode, HomeSection, ItemDetail, Season, SectionCollectionCard, UserLibrary } from "../contracts/v2/catalog.ts";

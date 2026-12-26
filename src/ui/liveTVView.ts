@@ -1,4 +1,4 @@
-import type { LiveTVOnNowItem, LiveTVOnNowProgram } from "../contracts/v2/liveTV.ts";
+import type { LiveTVOnNowItem, LiveTVOnNowProgram, LiveTVProgram } from "../contracts/v2/liveTV.ts";
 import { isolated } from "../i18n/direction.ts";
 import { shortTime } from "../i18n/format.ts";
 import { integerText } from "../i18n/numbers.ts";
@@ -26,8 +26,14 @@ function facts({ program, summary }: LiveTVOnNowProgram): string {
     return [...parts, summary?.contentRating || program.rating].filter(Boolean).join(" · ");
 }
 
+function updateClock(program: LiveTVProgram, time: number, progress: HTMLElement, badge: HTMLElement | undefined): void {
+    progress.style.width = Math.min(100, (time - program.startAt) * 100 / (program.endAt - program.startAt)) + "%";
+    const left = runtimeText(Math.ceil((program.endAt - time) / 60000));
+    if (badge && left) badge.textContent = translate("tv.progress.timeLeft", { time: left });
+}
+
 // LiveTVOnNowTile: one focus stop for the entire card, including the play symbol.
-function tile({ channel, now, next }: LiveTVOnNowItem, time: number, zone: string | undefined, base: string, select: () => void): FocusItem {
+function tile({ channel, now, next }: LiveTVOnNowItem, time: number, zone: string | undefined, base: string, select: () => void): FocusItem & { tick?: (instant: number) => void } {
     const item = { ...actionButton("channel:" + channel.id, "", select), play: select };
     const card = item.element;
     card.className = "live-tv-card";
@@ -40,11 +46,12 @@ function tile({ channel, now, next }: LiveTVOnNowItem, time: number, zone: strin
     const picture = artwork("live-tv-picture", source || channel.logoUrl, base, channel.callsign || channel.name);
     if (!summary?.backdropUrl && (summary?.posterUrl || !source)) picture.classList.add("contain");
     const program = slot?.program;
-    const left = program && runtimeText(Math.ceil((program.endAt - time) / 60000));
-    const badge = channel.unplayable ? translate("tv.live.unplayable") : left ? translate("tv.progress.timeLeft", { time: left })
-        : !now ? translate("tv.onNow.offAir") : undefined;
-    if (channel.unplayable) card.classList.add("unplayable");
-    if (badge) picture.append(el("span", "live-tv-badge", badge));
+    const badge = el("span", "live-tv-badge");
+    if (channel.unplayable) {
+        card.classList.add("unplayable");
+        badge.textContent = translate("tv.live.unplayable");
+    } else if (!now) badge.textContent = translate("tv.onNow.offAir");
+    if (program || badge.textContent) picture.append(badge);
     if (channel.favorite) {
         const star = el("span", "live-tv-star");
         star.setAttribute("aria-label", translate("tv.guide.favorites"));
@@ -55,10 +62,12 @@ function tile({ channel, now, next }: LiveTVOnNowItem, time: number, zone: strin
         play.append(menuIcon("play"));
         picture.append(play);
     }
+    let tick: ((instant: number) => void) | undefined;
     if (program) {
         const track = el("span", "live-tv-track");
         const progress = el("span", "live-tv-progress");
-        progress.style.width = (time - program.startAt) * 100 / (program.endAt - program.startAt) + "%";
+        tick = instant => updateClock(program, instant, progress, channel.unplayable ? undefined : badge);
+        tick(time);
         track.append(progress);
         picture.append(track);
     }
@@ -75,7 +84,7 @@ function tile({ channel, now, next }: LiveTVOnNowItem, time: number, zone: strin
         try { at = shortTime(start, zone); } catch { at = shortTime(start); }
         card.append(el("span", "live-tv-facts", translate("tv.onNow.next", { time: at, title: isolated(title(next)) })));
     }
-    return item;
+    return tick ? { ...item, tick } : item;
 }
 
 export function liveTVView(store: OnNow, base: string, play: ((request: ChannelRequest) => void) | undefined): View {
@@ -101,6 +110,10 @@ export function liveTVView(store: OnNow, base: string, play: ((request: ChannelR
         name: "live:onNow", content: [el("h1", "live-tv-title", translate("tv.view.onNow")), grid],
         zones: [{ id: "channels", layout: "grid", columns: 4, items }],
         focus: { zone: "channels", key: items[0]!.key }, back: undefined,
-        afterPlace: () => store.observe(cards),
+        afterPlace: () => store.observe(cards, (instant, shown) => {
+            items.forEach((item, index) => {
+                if (!shown || shown.has(rows[index]!.channel.id)) item.tick?.(instant);
+            });
+        }),
     };
 }

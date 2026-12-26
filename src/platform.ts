@@ -54,22 +54,29 @@ function exit(): void {
     leave.call(current);
 }
 
-function registerMediaKeys(): void {
+function registerKeys(names: readonly string[]): () => void {
     const input = field(field(globalThis, "tizen"), "tvinputdevice");
     const register = field(input, "registerKey");
     const supported = field(input, "getSupportedKeys");
-    if (typeof register !== "function" || typeof supported !== "function") {
-        return;
-    }
+    const registered: string[] = [];
+    const release = (): void => {
+        const unregister = field(input, "unregisterKey");
+        if (typeof unregister !== "function") return;
+        for (const name of registered.splice(0)) {
+            try { unregister.call(input, name); } catch { /* Other keys may still be registered. */ }
+        }
+    };
+    if (typeof register !== "function" || typeof supported !== "function") return release;
     let keys: unknown;
-    try { keys = supported.call(input); } catch { return; }
-    if (!Array.isArray(keys)) return;
-    for (const name of ["MediaPlayPause", "MediaPlay", "MediaPause", "MediaStop", "MediaRewind", "MediaFastForward"]) {
+    try { keys = supported.call(input); } catch { return release; }
+    if (!Array.isArray(keys)) return release;
+    for (const name of names) {
         if (!keys.some((key: unknown) => field(key, "name") === name)) continue;
-        try { register.call(input, name); } catch {
+        try { register.call(input, name); registered.push(name); } catch {
             // A refused optional key must not prevent the other supported keys from registering.
         }
     }
+    return release;
 }
 
 export function platformOptions(appVersion: string): AppOptions {
@@ -89,7 +96,7 @@ export function platformOptions(appVersion: string): AppOptions {
     const browser = browserToken();
     const hdrSupported = probeHdrPanel().hdr10;
     const avplay = findAVPlay();
-    registerMediaKeys();
+    registerKeys(["MediaPlayPause", "MediaPlay", "MediaPause", "MediaStop", "MediaRewind", "MediaFastForward"]);
     return {
         core: {
             fetch: (url, init) => window.fetch(url, init),
@@ -108,7 +115,7 @@ export function platformOptions(appVersion: string): AppOptions {
             ...(browser === undefined ? {} : { browser }),
             hdrSupported,
         },
-        player: avplay === undefined ? undefined : { avplay, randomBytes, model, appVersion },
+        player: avplay === undefined ? undefined : { avplay, randomBytes, model, appVersion, registerChannelKeys: () => registerKeys(["ChannelUp", "ChannelDown"]) },
         exit,
     };
 }

@@ -10,6 +10,7 @@ export class LiveTVFeature {
     private started = 0;
     private latest = 0;
     private allowed = false;
+    private access = new AbortController();
 
     constructor(session: NativeSession, changed: (enabled: boolean) => void) {
         this.session = session;
@@ -18,6 +19,7 @@ export class LiveTVFeature {
         this.authority.addEventListener("abort", this.destroy, { once: true });
     }
 
+    get accessSignal(): AbortSignal { return this.access.signal; }
     get enabled(): boolean { return this.allowed; }
 
     async refresh(): Promise<void> {
@@ -39,7 +41,10 @@ export class LiveTVFeature {
     private set(value: boolean): void {
         if (value === this.allowed) return;
         this.allowed = value;
+        if (value && this.access.signal.aborted) this.access = new AbortController();
         this.changed(value);
+        // Browse removes the revoked root before the covered player gives focus back.
+        if (!value) this.access.abort();
     }
 
     readonly destroy = (): void => {

@@ -3052,7 +3052,10 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         play,
         playChannel: (request: ChannelRequest) => {
             const open = options.onPlayChannel;
-            if (open && liveFeature.enabled && top()?.kind === "live") hideForOverlay(() => open(request));
+            const route = top();
+            if (open && liveFeature.enabled && route?.kind === "live") hideForOverlay(() => open({
+                ...request, access: liveFeature.accessSignal, onSelect: id => { route.focus = { zone: "channels", key: "channel:" + id }; },
+            }));
         },
         playAudiobook: options.onPlayAudiobook === undefined ? undefined : (request: AudiobookPlayRequest) => { handoffAudiobook(request); },
         chooseProfile,

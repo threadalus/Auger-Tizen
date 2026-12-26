@@ -64,6 +64,7 @@ export class OnNow {
     private active: AbortController | undefined;
     private cancelRead: (() => void) | undefined;
     private cancelPaint: (() => void) | undefined;
+    private tick: ((time: number, shown: ReadonlySet<string> | undefined) => void) | undefined;
     private observer: IntersectionObserver | undefined;
     private shown: ReadonlySet<string> | undefined;
     private items: readonly LiveTVOnNowItem[] = [];
@@ -117,7 +118,8 @@ export class OnNow {
         this.schedule();
     }
 
-    observe(cards: readonly HTMLElement[]): void {
+    observe(cards: readonly HTMLElement[], tick: (time: number, shown: ReadonlySet<string> | undefined) => void): void {
+        this.tick = tick;
         this.observer?.disconnect();
         if (!this.active || typeof IntersectionObserver === "undefined" || !cards.length) return;
         const ids = new Set<string>();
@@ -135,6 +137,7 @@ export class OnNow {
 
     visible(ids: ReadonlySet<string>): void {
         this.shown = ids;
+        this.tick?.(this.now, ids);
         this.schedule();
     }
 
@@ -146,6 +149,7 @@ export class OnNow {
         const time = this.now;
         let due = Infinity;
         let redraw = Infinity;
+        let countdown = Infinity;
         for (const item of this.items) {
             if (this.shown && !this.shown.has(item.channel.id)) continue;
             const boundary = item.now?.program.endAt ?? item.next?.program.startAt;
@@ -154,12 +158,18 @@ export class OnNow {
             const end = current.now?.program.endAt;
             const change = end ?? current.next?.program.startAt;
             if (change !== undefined) redraw = Math.min(redraw, change - time);
-            if (end !== undefined) redraw = Math.min(redraw, ((end - time - 1) % 60000) + 1);
+            if (end !== undefined && current.now?.program.listing !== "none") countdown = Math.min(countdown, ((end - time - 1) % 60000) + 1);
         }
         const next = this.failed ? this.readAt + 20000 : Number.isFinite(due) ? Math.max(this.readAt + 20000, due) : this.readAt + 300000;
         const delay = Math.max(0, next - this.clock.now());
         this.cancelRead = this.clock.schedule(() => { void this.refresh(); }, delay);
-        if (redraw < delay) this.cancelPaint = this.clock.schedule(() => { this.paint(); this.schedule(); }, redraw);
+        const repaint = Math.min(redraw, countdown);
+        if (repaint < delay) this.cancelPaint = this.clock.schedule(() => {
+            // A minute badge is a local update. Leave the grid, held Select and artwork mounted.
+            if (this.tick && this.now < time + redraw) this.tick(this.now, this.shown);
+            else this.paint();
+            this.schedule();
+        }, repaint);
     }
 
     clear(): void {
@@ -174,6 +184,7 @@ export class OnNow {
         this.observer?.disconnect();
         this.observer = undefined;
         this.shown = undefined;
+        this.tick = undefined;
         this.cancelRead?.();
         this.cancelPaint?.();
     }

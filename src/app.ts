@@ -557,6 +557,10 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
             }
             if (!isPending()) return;
         }
+        if ("channel" in request && request.access?.aborted) {
+            resume();
+            return;
+        }
         const hub = isWatchParty ? content.watchPartyHub() : undefined;
         if (isWatchParty && appOverlayActive()) {
             activeWatchPartyContext = undefined;

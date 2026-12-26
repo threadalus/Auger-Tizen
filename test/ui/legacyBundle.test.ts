@@ -904,3 +904,37 @@ test("lowered RTL gap cards keep unwatched images and descriptions out of the ra
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });
+
+test("the lowered Arabic Live grid and channel controls mirror and return to the selected channel", async () => {
+    const { tv, violations } = await openPackage(ageEngine);
+    try {
+        const settings = new FakeSettings(tv.fake);
+        settings.revision = 33;
+        settings.profile().set(APP_LANGUAGE_KEY, "ar");
+        const onNow = { status: 200, body: fixture("tv_on_now") };
+        tv.fake.script("/tv/capabilities", { status: 200, body: fixture("tv_capabilities_available") });
+        tv.fake.script("/tv/on-now?limit=100", onNow, onNow);
+        tv.fake.script("/tv/channels", { status: 200, body: fixture("tv_channels_list") });
+        tv.fake.script("/tv/channels/ch-001/tune", { status: 200, body: fixture("tv_tune_unavailable") });
+        await signIn(tv);
+        await tv.page.locator('html[dir="rtl"]').waitFor();
+        await tv.page.locator('[data-focus="live"]').focus();
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => await tv.focused() === "channel:ch-000", "Arabic channel row");
+        const tiles = tv.page.locator(".browse .live-tv-card");
+        const bounds = await tiles.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
+        assert.ok(bounds[0]!.left > bounds[1]!.left);
+        assert.equal(bounds[0]!.top, bounds[1]!.top);
+        assert.ok(bounds[0]!.bottom <= 1080);
+        await tv.remote(LEFT);
+        assert.equal(await tv.focused(), "channel:ch-001");
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => await tv.focused() === "on-now", "channel row");
+        await tv.remote(RIGHT);
+        assert.equal(await tv.focused(), "next-channel");
+        await tv.remote(BACK);
+        await tv.eventually(async () => await tv.focused() === "channel:ch-001", "selected channel");
+        assert.deepEqual(bundleReads(tv), LEGACY);
+        assert.deepEqual(violations, []);
+    } finally { await tv.page.context().close(); }
+});
