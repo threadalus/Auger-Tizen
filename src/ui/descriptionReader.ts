@@ -48,8 +48,8 @@ function episodeDescription(row: Episode, part: EpisodePart | undefined, state: 
     const number = part?.episodeNumber ?? row.episodeNumber;
     const fallback = later ? undefined : playback?.title.trim() || row.title.trim();
     const title = part?.title.trim() || fallback || translate("detail.episode", { number: integerText(number) });
-    const watch = playback?.watch ?? { played: playback?.played === true };
-    const hidden = hidesEpisodeOverview(spoilers, episodeWatch(row)) && hidesEpisodeOverview(spoilers, episodeWatch(watch));
+    // Apple TV also shows the text when the playback detail says started. That detail can outlive a season marked unwatched, so the row decides here.
+    const hidden = hidesEpisodeOverview(spoilers, episodeWatch(row));
     const overview = hidden ? undefined : later ? later.overview : row.overview || playback?.overview;
     const status = !overview ? undefined : later
         ? descriptionTranslationStatus(later.pendingTranslationLanguage !== undefined, later.machineTranslatedFields)
