@@ -987,6 +987,20 @@ test("an obsolete restore cannot resume through a newer held authority check", a
     r.controller.destroy();
 });
 
+test("a changed installation on restore leaves the old session untouched", async () => {
+    const r = await rig();
+    await play(r);
+    r.controller.suspend();
+    r.h.fake.script("/playback/capabilities", problem(409, "installation_changed", "Changed"));
+    r.controller.restore();
+    await r.h.clock.advance(0);
+    const view = last(r.views);
+    assert.deepEqual(view.phase === "error" ? view.error : undefined, { kind: "installation_changed" });
+    assert.equal(r.avplay.calls.filter(call => call.startsWith("restoreAsync")).length, 0);
+    assert.equal(stops(r.h), 0);
+    r.controller.destroy();
+});
+
 test("returning during an outage resumes the bounded reconnect timer", async () => {
     const r = await rig();
     const id = await play(r);
