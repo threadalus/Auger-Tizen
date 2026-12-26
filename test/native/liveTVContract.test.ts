@@ -73,3 +73,38 @@ test("only a Server-relative live grant may open, and no grant survives serializ
     assert.ok(!JSON.stringify(diagnostics.snapshot()).includes(grant));
     assert.ok(!JSON.stringify(diagnostics.reportFor("playback")).includes(grant));
 });
+
+test("decodes the scheduled and live lineup, On Now cards, and tune outcomes", () => {
+    const capabilities = liveTV.capabilityDetails().decode({ ...fixture("tv_capabilities_available"), supported_modes: ["scheduled", "live"] });
+    assert.deepEqual(capabilities.supportedModes, ["scheduled", "live"]);
+    assert.equal(capabilities.timeshiftWindowSeconds, 1800);
+
+    const channels = liveTV.channelList().decode(fixture("tv_channels_list"));
+    assert.equal(channels.items.length, 2);
+    assert.equal(channels.items[0]?.mode, "scheduled");
+    assert.equal(channels.items[0]?.favorite, true);
+    assert.equal(channels.total, 2);
+    assert.equal(liveTV.channelList("live", "a/b").path, "/tv/channels?mode=live&cursor=a%2Fb");
+
+    const onNow = liveTV.onNow().decode(fixture("tv_on_now"));
+    assert.equal(onNow.items.length, 3);
+    assert.equal(onNow.items[0]?.now?.program.title, "The Glass Horizon");
+    assert.equal(onNow.items[0]?.next?.program.subtitle, "Landfall");
+    assert.equal(onNow.items[1]?.reason, "no_program");
+    assert.equal(onNow.serverTime, Date.parse("2026-01-02T18:04:05.000Z"));
+
+    const tune = liveTV.tune("ch/000");
+    assert.equal(tune.path, "/tv/channels/ch%2F000/tune");
+    const onAir = tune.decode(fixture("tv_tune_on_air"));
+    assert.equal(onAir.status, "on_air");
+    if (onAir.status === "on_air") {
+        assert.equal(onAir.fileId, "4217");
+        assert.equal(onAir.startPositionSeconds, 2045);
+        assert.equal(onAir.program.episodeNumber, 5);
+    }
+    const unavailable = tune.decode(fixture("tv_tune_unavailable"));
+    assert.deepEqual(unavailable, {
+        status: "unavailable", mode: "scheduled", serverTime: Date.parse("2026-01-02T18:04:05.000Z"),
+        lineupRevision: "3f6c1d0a9b8e4c57a1d2e3f405162738", reason: "no_program", retryAfterSeconds: 300,
+    });
+});

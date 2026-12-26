@@ -105,8 +105,14 @@ SELECTED=(
   token_refresh_required
   tv_capabilities_available
   tv_capabilities_disabled
+  tv_channel_read
+  tv_channels_list
   tv_channels_live_only
   tv_channels_none_allowed
+  tv_on_now
+  tv_on_now_channel
+  tv_tune_on_air
+  tv_tune_unavailable
   tv_live_session_channel_not_found
   tv_live_session_heartbeat_unknown
   tv_live_session_not_available
