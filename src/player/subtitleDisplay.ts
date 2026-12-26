@@ -315,6 +315,8 @@ export class SubtitleDisplay {
         this.changed();
         if (touchesSync) this.beginUnsettledSync();
         try {
+            // Without the brightness row, this TV's own settings may be unknown. Read it before choosing where to save.
+            if (this.support.brightness?.deviceScope && !this.brightness) this.brightness = await this.readBrightness(true);
             const result = await send();
             if (this.abort.signal.aborted) return;
             if (target === "appearance" || target === "both") this.styleEdited = true;

@@ -498,6 +498,36 @@ test("the player switch leaves revision 18 timing and Profile-only brightness at
     }
 });
 
+test("a player edit reads an unknown brightness override again before it picks the Profile or this TV", async () => {
+    const h = await signed();
+    const settings = new FakeSettings(h.fake);
+    settings.revision = 32;
+    settings.subtitleBrightness = settings.subtitleSync = settings.remainingRows = true;
+    const device = settings.device("p-owner", h.core.session.http.deviceId);
+    settings.profile().set(APPEARANCE, { fontSize: "small" });
+    settings.profile().set(SYNC, 180);
+    device.set("playback.subtitle_brightness", { sdr: 55, hdr: 40, dolbyVision: 100 });
+    const failRead = () => h.fake.script("/settings/values/effective?keys=playback.subtitle_brightness", problem(422, "validation_failed", "injected"));
+    const display = new SubtitleDisplay(h.core.session, "p-owner", () => undefined, () => undefined, h.storage);
+    failRead();
+    await display.load();
+    const puts = () => h.fake.requests.filter(r => r.method === "PUT").length;
+    for (const edit of [() => display.setSize("large"), () => display.setDelay(300)]) {
+        failRead();
+        await edit();
+        assert.match(display.view?.message ?? "", /Try again/);
+        assert.equal(puts(), 0, "nothing is saved while the scope is unknown");
+    }
+    await display.setSize("large");
+    assert.equal(display.view?.message, "");
+    assert.equal(display.view?.deviceOverride, true);
+    assert.equal(display.brightnessPreference?.levels.sdr, 55);
+    assert.deepEqual(settings.profile().get(APPEARANCE), { fontSize: "small" });
+    assert.equal((device.get(APPEARANCE) as { fontSize: string }).fontSize, "large");
+    assert.equal(device.get(SYNC), 180);
+    display.destroy();
+});
+
 test("an unreadable brightness override cannot trigger the one-time timing clear", async () => {
     const h = await signed();
     const settings = new FakeSettings(h.fake);
