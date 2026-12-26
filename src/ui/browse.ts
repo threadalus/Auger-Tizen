@@ -29,6 +29,7 @@ import { titlePageCapabilities, type TitleRowRead } from "./titleRowRead.ts";
 import type { HomeSection, ItemDetail, SectionCollectionCard, UserLibrary } from "../contracts/v2/catalog.ts";
 import { audiobookItemDetail, DetailsState } from "./detailsState.ts";
 import { NotInterestedStore } from "./notInterestedStore.ts";
+import { notInterestedView, removeRestoredTitle } from "./notInterestedList.ts";
 import { DescriptionTranslations } from "./descriptionTranslation.ts";
 import { freshPlayPosition } from "./playbackPreparation.ts";
 import { SeriesEpisodes } from "./seriesEpisodes.ts";
@@ -206,6 +207,7 @@ const EPISODE_PROBE_WAIT_MILLISECONDS = 2000;
 /** The diagnostics screen a route belongs to: Details covers items, seasons and box sets. */
 function diagnosticsScreen(kind: Route["kind"] | undefined): DiagnosticsScreen | undefined {
     switch (kind) {
+        case "notInterested": return "personal";
         case "item": case "season": case "boxSet": return "details";
         case "homeSection": case "resume": return "home";
         case "libraryResults": return "library";
@@ -450,6 +452,11 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 }
                 return;
             case "title.notInterested":
+                if (entry.kind === "notInterested" && !signal.marked) {
+                    entry.focus = removeRestoredTitle(entry, signal.id, visible ? host.focused() : entry.focus);
+                    if (visible) render(entry.focus);
+                    return;
+                }
                 if (entry.kind === "home" && entry.data !== undefined) {
                     entry.data.sections = withNotInterested(entry.data.sections, signal.id, signal.marked);
                     if (signal.marked) entry.data.sections = removingNotInterested(entry.data.sections, signal.id);
@@ -565,13 +572,21 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         cache.discard(operations.listSeriesSeasons(id));
         return visitedDetails.delete(id);
     };
-    // The one per-title Not interested record of this session, used by the card menu and the title page, which each subscribe to its answers while shown.
+    // One record per title for the card menu, Details and Settings.
     const notInterestedStore = new NotInterestedStore();
     /** The store's stamp when each route's latest read began; a write answered since is not undone by that read. */
     const readStamps = new WeakMap<Route, number>();
-    /** A Not interested change the server accepted from a title page: retained cards read the new state, a new mark leaves the rows that suggest it, and the cached reads and covered routes are read again. */
-    const noteNotInterested = (id: string, marked: boolean): void => {
+    notInterestedStore.onResult = (id, marked, accepted) => {
         const current = top();
+        if (!accepted) {
+            // Back may have already closed the Details page that sent the clear.
+            const list = browseStack.entries().find(entry => entry.kind === "notInterested");
+            if (!marked && list !== undefined) {
+                list.failedId = id;
+                if (list === current) render(host.focused());
+            }
+            return;
+        }
         browseStack.publish({ kind: "title.notInterested", id, marked, current });
         cache.invalidate();
         // The answer can land after Back has shown Home again: its cards were built from the rows before the change.
@@ -947,6 +962,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         if (route.kind === "search") route.search.retire();
         if (route.kind === "requests") route.page.retire();
         if (route.kind === "notifications") { route.inbox.retire(); host.forgetVisit("notifications"); }
+        if (route.kind === "notInterested") route.settings.destroy();
         const visit = detailVisits.get(route);
         if (visit !== undefined) host.forgetPresentation(visit);
     };
@@ -1732,7 +1748,6 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             detailsChanged(current, audioClosed);
         }, (value, signal) => refreshWatched(current, value, signal), personalPending, translations, () => resolutionCap.quality, signal => resolutionCap.ready(signal), artwork);
         details.presentsAlerts = true;
-        details.onNotInterested = noteNotInterested;
         details.notInterestedStore = notInterestedStore;
         details.readStamp = readStamps.get(current) ?? 0;
         resolutionCap.ensure();
@@ -1938,6 +1953,26 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         if (loadSection(current, quiet)) return;
         if (current.kind === "library" && current.discovery?.mode === "Browse") { loadBrowse(current, quiet); return; }
         switch (current.kind) {
+            case "notInterested": {
+                const append = current.data !== undefined && !current.stale;
+                load(current, signal => readSectionCatalog(current.data, append, async cursor => {
+                    const spec = operations.listPersonalItems("not-interested", { limit: PAGE_SIZE, ...(cursor === undefined ? {} : { cursor }) });
+                    const page = await session.call({ ...spec, profileScoped: true, signal });
+                    return { ...page, items: page.items.filter(card => card.type === "movie" || card.type === "series") };
+                }, signal).then(snapshot => {
+                    if (snapshot.unavailable) throw new ApiError({ kind: "http", status: 404, retryAfterSeconds: undefined });
+                    return snapshot;
+                }), snapshot => {
+                    // A page already in flight must not put back a title cleared since the read began.
+                    const stamp = readStamps.get(current) ?? 0;
+                    const items = snapshot.page.items.filter(({ id }) => notInterestedStore.pending(id) !== undefined || notInterestedStore.state(id, true, stamp));
+                    const firstNew = items[current.data?.page.items.length ?? 0];
+                    current.data = { ...snapshot, page: { ...snapshot.page, items, total: items.length } };
+                    current.error = undefined;
+                    if (host.focused()?.key === "retry" && firstNew !== undefined) return { zone: "titles", key: firstNew.id };
+                }, quiet);
+                return;
+            }
             case "requests":
                 current.page.arrive("reshow");
                 return;
@@ -2283,7 +2318,6 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                     if (data.detail !== undefined) {
                         const details = new DetailsState(data.detail, session, (audioClosed) => detailsChanged(current, audioClosed), (detail, signal) => refreshWatched(current, detail, signal), personalPending, translations, () => resolutionCap.quality, signal => resolutionCap.ready(signal), data.artwork);
                         details.presentsAlerts = true;
-                        details.onNotInterested = noteNotInterested;
                         details.notInterestedStore = notInterestedStore;
                         details.readStamp = readStamps.get(current) ?? 0;
                         resolutionCap.ensure();
@@ -2359,6 +2393,18 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     });
 
     const pop = (): void => {
+        const current = top();
+        if (current?.kind === "notInterested") {
+            // Settings still owns the screen below this list. Do not reveal Home on the way back.
+            foreground.abort();
+            browseStack.popDiscard();
+            host.stop();
+            host.forgetVisit("settings:not-interested");
+            container.hidden = true;
+            settingsScreen = current.settings;
+            settingsScreen.resume();
+            return;
+        }
         const removed = browseStack.pop();
         if (removed?.kind === "notifications") shell.restoreNotificationsFocus();
         if (options.onWatchPartyContext !== undefined) queueMicrotask(flushPendingWatchPartyContext);
@@ -2698,7 +2744,17 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             activePersonal = undefined;
         }
         if (isSectionRoute(current)) activeSection = sectionCatalog(current);
-        const view = current.kind === "notifications"
+        const view = current.kind === "notInterested"
+            ? notInterestedView(current, handlers, notInterestedStore, id => {
+                if (notInterestedStore.pending(id) !== undefined) return;
+                delete current.failedId;
+                void notInterestedStore.set(session, id, false);
+                render(host.focused());
+            }, () => {
+                // Focus near the end must not append to a stale list, but Retry, the only caller while an error shows, reads it again.
+                if (top() === current && !foreground.busy() && (!current.stale || current.error !== undefined)) loadRoute(current, true);
+            })
+            : current.kind === "notifications"
             ? current.inbox.view(context.baseUrl, clock.now(), pop, item => {
                 const id = item.seriesId || item.episodeId;
                 if (id) {
@@ -3081,6 +3137,14 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 if (spoilersBeforeSettings?.hidesImages !== spoilersAfterSettings?.hidesImages || spoilersBeforeSettings?.hidesOverviews !== spoilersAfterSettings?.hidesOverviews) shell.repaint();
                 probeWatchParty();
             }, server.profileLaunch, {
+                openNotInterested: () => {
+                    if (settingsScreen === undefined) return;
+                    const settings = settingsScreen;
+                    settingsScreen = undefined;
+                    container.hidden = false;
+                    host.listen();
+                    push(newRoute({ kind: "notInterested", settings, data: undefined }));
+                },
                 ...(showAudiobooks === undefined ? {} : { showAudiobooks }),
                 stillWatching,
                 playerSettings,

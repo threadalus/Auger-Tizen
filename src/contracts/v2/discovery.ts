@@ -242,6 +242,12 @@ export function decodePersonalCollections(value: unknown): PersonalCollection[] 
     });
 }
 
+export function decodeNotInterestedCapability(value: unknown): boolean {
+    const path = "not_interested_capability";
+    const obj = object(value, path);
+    return string(obj, "state", path) === "available" && optionalBoolean(obj, "allowed", path) !== false;
+}
+
 export interface CatalogSearchCapabilities {
     readonly peopleMediaScope?: boolean | undefined;
     /** `searchCatalogBoxSets` and `getCatalogBoxSet`. Absent on older servers. */

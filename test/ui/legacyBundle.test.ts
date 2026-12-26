@@ -11,6 +11,7 @@ import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { afterPaint, homeDetailsRead, launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { translate } from "../../src/i18n/translate.ts";
 
 registerSourceCatalogs();
 
@@ -165,6 +166,36 @@ test("an older TV loads only the lowered bundle and signs in, opens Details and 
             Date.now = now;
             return Promise.resolve().then(() => fresh.querySelectorAll(".tz-bt").length);
         }), 1, "text keeps its gap when focus moves in the same turn as the render");
+        assert.deepEqual(violations, []);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("Not Interested mirrors the title and restore buttons in Arabic on the lowered bundle", async () => {
+    const { tv, violations } = await openPackage(ageEngine);
+    try {
+        const settings = new FakeSettings(tv.fake);
+        settings.revision = 28;
+        settings.profile().set(APP_LANGUAGE_KEY, "ar");
+        tv.fake.script("/capabilities/not-interested", { status: 200, body: { state: "available", allowed: true } });
+        tv.fake.script("/not-interested?limit=24&image_size=small", { status: 200, body: {
+            items: [{ content_id: "movie:m0001", type: "movie", title: "10 Cloverfield Lane" }], page: { has_more: false },
+        } });
+        tv.fake.script("/not-interested/movie%3Am0001", { status: 204 });
+        await signIn(tv);
+        assert.deepEqual(bundleReads(tv), LEGACY);
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="not-interested"]').click();
+        const title = tv.page.locator('.not-interested-row [data-focus="movie:m0001"]');
+        await title.waitFor();
+        const restore = tv.page.getByRole("button", { name: translate("cardMenu.showInRecommendations", undefined, "ar"), exact: false });
+        assert.ok((await title.boundingBox())!.x > (await restore.boundingBox())!.x);
+        assert.equal(await title.locator(".not-interested-title").evaluate(node => getComputedStyle(node).unicodeBidi), "plaintext", "an English title keeps its own direction");
+        assert.equal(await tv.focused(), "movie:m0001");
+        await tv.remote(LEFT);
+        assert.equal(await tv.focused(), "restore:movie:m0001");
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => await tv.focused() === "empty", "cleared");
         assert.deepEqual(violations, []);
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
