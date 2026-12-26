@@ -2,7 +2,7 @@ import { APPEARANCE_KEY, BRIGHTNESS_KEY, ADVISORY_KEY, BUFFERING_MODE_KEY, METAD
 import { percentText } from "../i18n/format.ts";
 import { translate, type MessageKey } from "../i18n/translate.ts";
 import { bufferingQualityModes, bufferingQualityTitle } from "./qualitySettings.ts";
-import { AUTO_NEXT_KEY, NEXT_UP_KEY, CARD_PRESENTATION_KEY, type SettingValue, type SettingsKey } from "../contracts/v2/settings.ts";
+import { CARD_PRESENTATION_KEY, type SettingValue, type SettingsKey } from "../contracts/v2/settings.ts";
 import { DEFAULT_APPEARANCE } from "../contracts/v2/subtitles.ts";
 import type { SettingsState } from "./settingsState.ts";
 
@@ -21,8 +21,6 @@ export function settingsRows(category: string, state: SettingsState): readonly S
         { id: "poster-size", title: translate("settings.cards.posterSize"), key: CARD_PRESENTATION_KEY, member: "poster_size", choices: [["compact", translate("settings.cards.size.compact")], ["standard", translate("settings.cards.size.standard")], ["large", translate("settings.cards.size.large")]] },
     ] : category === "playback" ? [
         { id: BUFFERING_ROW_ID, title: bufferingQualityTitle(), key: BUFFERING_MODE_KEY, choices: bufferingQualityModes() },
-        { id: "auto-next", title: translate("settings.control.autoplay"), key: AUTO_NEXT_KEY, choices: onOff() },
-        { id: "next-up", title: translate("settings.nextUp.title"), key: NEXT_UP_KEY, choices: [[0, translate("settings.nextUp.atEnd")], [10, translate("settings.nextUp.secondsBeforeEnd", { count: 10 })], [30, translate("settings.nextUp.secondsBeforeEnd", { count: 30 })], [60, translate("settings.nextUp.minutesBeforeEnd", { count: 1 })], [120, translate("settings.nextUp.minutesBeforeEnd", { count: 2 })]] },
         { id: "skip-intros", title: translate("settings.control.intros"), key: INTRO_SKIP_KEY, choices: [["never", translate("settings.introSkip.never")], ["ask", translate("settings.introSkip.ask")], ["always", translate("settings.introSkip.always")]] },
         { id: "skip-credits", title: translate("settings.control.credits"), key: CREDITS_SKIP_KEY, choices: onOff() },
     ] : category === "subtitles" ? [

@@ -26,6 +26,7 @@ export const HDR_KEY = "player.hdr_enabled";
 export const HDR_KEYS = [HDR_KEY] as const;
 const SEEK_SECONDS = [5, 10, 15, 30, 45, 60, 90];
 export const NEXT_UP_KEY = "playback.next_up_prompt_seconds";
+export const NEXT_UP_ENABLED_KEY = "playback.next_up_enabled";
 export const AUTO_NEXT_KEY = "playback.auto_play_next";
 /** Read-only here: the profile's poster-badge document (`card-overlays.json`) and its on/off choice. */
 export const CARD_OVERLAYS_KEY = "ui.card_overlays";
@@ -47,7 +48,7 @@ export const NEXT_UP_MODE_KEY = "ui.next_up_mode";
 export const NEW_RELEASES_FIRST_KEY = "ui.next_up_new_releases_first";
 export const HIDE_WATCHED_KEY = "home.hide_watched_items";
 export const HOME_PREFERENCE_KEYS = [NEXT_UP_MODE_KEY, NEW_RELEASES_FIRST_KEY, HIDE_WATCHED_KEY] as const;
-export const SETTINGS_KEYS = [HIDDEN_KEY, AUDIO_KEY, QUALITY_KEY, BITRATE_KEY, ...SKIP_KEYS, ...HDR_KEYS, TITLE_ART_KEY, AUTO_NEXT_KEY, NEXT_UP_KEY, ...ROW_KEYS, ...HOME_PREFERENCE_KEYS] as const;
+export const SETTINGS_KEYS = [HIDDEN_KEY, AUDIO_KEY, QUALITY_KEY, BITRATE_KEY, ...SKIP_KEYS, ...HDR_KEYS, TITLE_ART_KEY, AUTO_NEXT_KEY, NEXT_UP_KEY, NEXT_UP_ENABLED_KEY, ...ROW_KEYS, ...HOME_PREFERENCE_KEYS] as const;
 export type SettingsKey = (typeof SETTINGS_KEYS)[number] | typeof AUTO_NEXT_KEY | typeof SUBTITLE_LANGUAGE_KEY | typeof SUBTITLE_MODE_KEY | typeof SHOW_FORCED_KEY | typeof CARD_OVERLAYS_KEY | typeof CARD_OVERLAYS_ENABLED_KEY | typeof CARD_PRESENTATION_KEY | typeof PRIMARY_MENU_KEY | typeof SPOILER_IMAGE_KEY | typeof SPOILER_OVERVIEW_KEY | typeof THEME_MUSIC_ENABLED_KEY | typeof THEME_MUSIC_LOOP_KEY | typeof APP_LANGUAGE_KEY;
 type Json = null | boolean | string | number | readonly Json[] | { readonly [member: string]: Json | undefined };
 export type SettingValue = null | boolean | string | number | readonly number[] | { readonly [member: string]: Json | undefined };
@@ -139,7 +140,7 @@ export function decodeSettingsContract(value: unknown): SettingsContract {
         const subtitleMode = key === SUBTITLE_MODE_KEY;
         const showForced = key === SHOW_FORCED_KEY;
         if (key === NEXT_UP_KEY && (def.persistence !== "remote" || schema.type !== "integer" || schema.nullable === true || schema.minimum !== 0 || schema.maximum !== 120 || def.default_value !== 30)) continue;
-        if (key === AUTO_NEXT_KEY && (def.persistence !== "remote" || schema.type !== "boolean" || schema.nullable === true || def.default_value !== true || def.introduced_in !== 1 || JSON.stringify(def.allowed_scopes) !== JSON.stringify(["profile", "profile_device"]) || JSON.stringify(def.resolution_order) !== JSON.stringify(["profile_device", "profile", "default"]))) continue;
+        if ((key === AUTO_NEXT_KEY || key === NEXT_UP_ENABLED_KEY) && (def.persistence !== "remote" || schema.type !== "boolean" || schema.nullable === true || def.default_value !== true || def.introduced_in !== (key === NEXT_UP_ENABLED_KEY ? 33 : 1) || JSON.stringify(def.allowed_scopes) !== JSON.stringify(["profile", "profile_device"]) || JSON.stringify(def.resolution_order) !== JSON.stringify(["profile_device", "profile", "default"]))) continue;
         if (titleArt && (def.persistence !== "remote" || schema.type !== "boolean" || (schema.nullable !== undefined && schema.nullable !== false) || def.default_value !== true || def.introduced_in !== 16 || def.recommended_control !== "switch")) continue;
         if (seek && (def.persistence !== "remote" || schema.type !== "enum" || schema.nullable === true || def.default_value !== skipDefault(key) || def.unit !== "seconds" || def.recommended_control !== "select" || def.introduced_in !== 9)) continue;
         if ((key === QUALITY_KEY || key === BITRATE_KEY) && def.persistence !== "remote") continue;
@@ -228,7 +229,7 @@ export function decodeSettingValue(key: SettingsKey, value: unknown): SettingVal
         decodeAppearance({ profile_id: "validate", effective_value: JSON.stringify(value) }, "validate");
         return object(value, "appearance") as { readonly [member: string]: Json };
     }
-    if (key === ADVISORY_KEY || key === CREDITS_SKIP_KEY) {
+    if (key === ADVISORY_KEY || key === CREDITS_SKIP_KEY || key === NEXT_UP_ENABLED_KEY) {
         if (typeof value !== "boolean") throw new WireError(key, "a boolean");
         return value;
     }

@@ -465,7 +465,7 @@ export class PlaybackController implements PlayerControls {
             play: request => this.play(request),
             holdNext: () => { this.sleepPausePending = true; },
             resume: () => this.setPaused(false),
-            back: () => this.back(),
+            close: reason => this.closePlayback(reason),
             seek: seconds => this.seekAbsolute(seconds),
             leave: attempt => this.leave(attempt, "abandon"),
             endSession: (attempt, refusedLate) => this.endSession(attempt, refusedLate),
@@ -1183,6 +1183,10 @@ export class PlaybackController implements PlayerControls {
     }
 
     back(): void {
+        this.closePlayback("back");
+    }
+
+    private closePlayback(reason: "back" | "completed"): void {
         this.sleepTimer.cancel();
         this.upNext.close();
         if (this.shownError !== undefined) {
@@ -1198,7 +1202,8 @@ export class PlaybackController implements PlayerControls {
         this.attempt = undefined;
         this.show({ phase: "closed" });
         if (notifyExit) this.watchPartyAdapter.playerDidExit();
-        this.deps.exits.onBack();
+        if (reason === "completed") this.deps.exits.onEnd(reason);
+        else this.deps.exits.onBack();
     }
 
     selectAudio(trackId: string): void {
@@ -1350,7 +1355,8 @@ export class PlaybackController implements PlayerControls {
 
     /** `epoch` and `unsettled` are Auto-play's presses and unsent local write from before the read. */
     private adoptStartupSettings(attempt: Attempt, settings: StartupSettings, epoch: number, unsettled: SettingValue | undefined): void {
-        attempt.promptSeconds = settings.promptSeconds;
+        const nextUpEnabled = attempt.request.shuffleId !== undefined || settings.nextUpEnabled;
+        attempt.promptSeconds = nextUpEnabled === false ? undefined : settings.promptSeconds;
         attempt.introMode = settings.introMode;
         attempt.skipCredits = settings.skipCredits;
         // A Watch Party's buffering mode is the room's.
@@ -1358,9 +1364,9 @@ export class PlaybackController implements PlayerControls {
             attempt.bufferingMode = settings.bufferingMode;
             this.lastBufferingMode = settings.bufferingMode;
         }
-        attempt.autoNextSupported = settings.autoNextSupported;
-        if (settings.autoNextSupported && typeof unsettled === "boolean") attempt.autoNext = unsettled;
-        if (settings.autoNext !== undefined) this.applyAutoNextRead(attempt, epoch, settings.autoNext);
+        attempt.autoNextSupported = settings.autoNextSupported && nextUpEnabled === true;
+        if (attempt.autoNextSupported && typeof unsettled === "boolean") attempt.autoNext = unsettled;
+        if (attempt.autoNextSupported && settings.autoNext !== undefined) this.applyAutoNextRead(attempt, epoch, settings.autoNext);
         attempt.hdrEnabled = settings.hdrEnabled;
         attempt.seekIntervals = settings.seekIntervals;
         attempt.qualityPreference = settings.qualityPreference;
