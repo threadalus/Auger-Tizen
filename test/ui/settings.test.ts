@@ -701,6 +701,8 @@ test("remaining settings expose only honoured rows and save profile appearance",
         assert.equal(await tv.page.getByRole("img", { name: "Privacy Policy QR code" }).count(), 1);
         assert.equal(await tv.page.getByRole("button", { name: /HDR|Dolby Vision|Lossless|Seek Cache/ }).count(), 0);
         assert.equal(await tv.page.locator(".settings-hdr-footer").count(), 0);
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), "privacy");
     } finally { await tv.page.context().close(); }
 });
 
@@ -845,7 +847,10 @@ test("a partial Next episode save stays unconfirmed until Check and retry comple
     } finally { await tv.page.context().close(); }
 });
 
-for (const failFirst of [false, true]) test(`Playback profile reset confirms and clears device overrides with retry=${failFirst}`, async () => {
+for (const failure of [undefined, QUALITY_KEY, BITRATE_KEY]) test(
+    failure === BITRATE_KEY ? "Playback profile reset retries the remaining overrides after a partial failure"
+        : `Playback profile reset confirms and clears device overrides with retry=${failure !== undefined}`,
+    async () => {
     const { tv, settings } = await setup(true);
     settings.profile().set(QUALITY_KEY, "720p");
     const deviceId = tv.fake.requests.find(request => request.headers['x-silo-device-id'])?.headers['x-silo-device-id'];
@@ -881,13 +886,18 @@ for (const failFirst of [false, true]) test(`Playback profile reset confirms and
         assert.equal(playbackLayout.destructive, true);
         assert.equal(playbackLayout.confirmColor, 'rgb(255, 69, 58)');
         await tv.remote(10009);
+        assert.equal(await tv.focused(), 'reset-playback');
         assert.equal(device.get(QUALITY_KEY), '1080p');
         await tv.page.getByRole('button', { name: 'Use Profile Settings', exact: true }).click();
-        if (failFirst) tv.fake.script(`/settings/values/${QUALITY_KEY}?scope=profile_device`, problem(503, 'unavailable', 'Try again'));
+        if (failure !== undefined) tv.fake.script(`/settings/values/${failure}?scope=profile_device`, problem(503, 'unavailable', 'Try again'));
         await tv.remote(38);
         await tv.page.keyboard.press("Enter");
-        if (failFirst) {
+        if (failure !== undefined) {
             await alertDialog.getByRole('button', { name: 'Check and retry', exact: true }).waitFor();
+            if (failure === BITRATE_KEY) {
+                assert.equal(device.has(QUALITY_KEY), false);
+                assert.equal(device.get(BITRATE_KEY), 1500);
+            }
             assert.equal(await tv.page.locator('[data-focus="confirm-playback-reset"]').getAttribute('aria-disabled'), 'true');
             const alertErrorColor = await alertDialog.locator('[role="alert"]').evaluate(node => getComputedStyle(node).color);
             assert.equal(alertErrorColor, 'rgb(255, 105, 97)');
@@ -906,7 +916,9 @@ for (const failFirst of [false, true]) test(`Playback profile reset confirms and
         }
         await tv.eventually(async () => !device.has(QUALITY_KEY) && !device.has(BITRATE_KEY), 'device playback reset');
         assert.equal(settings.profile().get(QUALITY_KEY), '720p');
-        assert.ok(tv.fake.requests.filter(r => r.method === 'DELETE').every(r => r.path.includes('scope=profile_device')));
+        const deletes = tv.fake.requests.filter(r => r.method === 'DELETE');
+        assert.ok(deletes.every(r => r.path.includes('scope=profile_device')));
+        if (failure === BITRATE_KEY) assert.equal(deletes.filter(r => r.path.includes(QUALITY_KEY)).length, 1);
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });
@@ -962,6 +974,7 @@ test("Subtitle appearance reset uses centred alert dialog for profile and device
         assert.equal(appearanceLayout.confirmColor, "rgb(255, 69, 58)");
         await tv.remote(10009);
         assert.equal(await alertDialog.count(), 0);
+        assert.equal(await tv.focused(), "reset-appearance");
         assert.deepEqual(settings.profile().get("playback.subtitle_appearance"), { fontSize: "small", position: "bottom" });
         await tv.page.getByRole("switch", { name: "Only on This TV", exact: true }).click();
         await tv.eventually(async () => await tv.page.getByRole("switch", { name: "Only on This TV", exact: true }).getAttribute("aria-checked") === "true", "device override enabled");
@@ -975,7 +988,8 @@ test("Subtitle appearance reset uses centred alert dialog for profile and device
         await tv.page.keyboard.press("Enter");
         await tv.eventually(async () => await tv.page.locator('[data-focus="cancel"]').getAttribute("aria-disabled") === "true", "Cancel disabled while reset is in flight");
         assert.equal(await alertDialog.getByRole("status").textContent(), "Saving…");
-        await tv.remote(10009);
+        assert.equal(await tv.down(10009), true, "Back is consumed during appearance reset");
+        await tv.up(10009);
         assert.equal(await alertDialog.count(), 1, "Back is ignored while appearance reset is in flight");
         held.release();
         await alertDialog.getByRole("button", { name: "Check and retry", exact: true }).waitFor();
@@ -1016,6 +1030,9 @@ test("Playback reset alert shows Saving status in flight and clears stale reset 
         await tv.page.keyboard.press("Enter");
         await tv.eventually(async () => await tv.page.locator('[data-focus="cancel-playback-reset"]').getAttribute("aria-disabled") === "true", "Cancel disabled while playback reset is in flight");
         assert.equal(await alertDialog.getByRole("status").textContent(), "Saving…");
+        assert.equal(await tv.down(10009), true, "Back is consumed during Playback reset");
+        await tv.up(10009);
+        assert.equal(await alertDialog.count(), 1);
         held.release();
         await alertDialog.getByRole("button", { name: "Reload settings", exact: true }).waitFor();
 
@@ -1145,7 +1162,9 @@ test("measured Settings pickers centre the selected choice and privacy handoff",
     } finally { await tv.page.context().close(); }
 });
 
-test("a settling poster save preserves navigation after leaving its picker", async () => {
+for (const openPrivacy of [false, true]) test(openPrivacy
+    ? "a delayed poster save leaves the Privacy dialog and its focus intact"
+    : "a settling poster save preserves navigation after leaving its picker", async () => {
     const { tv, settings } = await setup();
     settings.remainingRows = true;
     const held = tv.fake.hold("/settings/values/ui.card_presentation", true);
@@ -1157,12 +1176,22 @@ test("a settling poster save preserves navigation after leaving its picker", asy
         await tv.remote(10009);
         await tv.page.locator('[data-focus="server"]').click();
         await tv.page.locator('[data-focus="privacy"]').focus();
+        const privacy = tv.page.getByRole("dialog", { name: "Privacy Policy" });
+        if (openPrivacy) {
+            await tv.page.keyboard.press("Enter");
+            await privacy.waitFor();
+        }
         const pane = await tv.page.locator(".settings-pane").elementHandle();
         held.release();
         await tv.eventually(async () => settings.device("p-owner", "client:tv").has("ui.card_presentation"), "poster save settled");
         await tv.page.getByRole("status").waitFor({ state: "detached" });
         await tv.page.waitForFunction(node => node !== null && !node.isConnected, pane);
         await tv.jump(0);
+        if (openPrivacy) {
+            assert.equal(await privacy.count(), 1);
+            assert.equal(await tv.focused(), "back");
+            await tv.page.keyboard.press("Enter");
+        }
         assert.equal(await tv.focused(), "privacy");
     } finally { held.release(); await tv.page.context().close(); }
 });
@@ -1562,6 +1591,12 @@ test("Settings profile and confirmed sign out use the existing browse callbacks"
         await second.tv.page.locator('[data-focus="settings-signout"]').click();
         assert.equal(await second.tv.focused(), "cancel-signout");
         await second.tv.page.keyboard.press("ArrowUp");
+        assert.equal(await second.tv.focused(), "cancel-signout");
+        await second.tv.remote(39);
+        assert.equal(await second.tv.focused(), "confirm-signout");
+        await second.tv.remote(10009);
+        assert.equal(await second.tv.focused(), "settings-signout");
+        await second.tv.page.keyboard.press("Enter");
         assert.equal(await second.tv.focused(), "cancel-signout");
         await second.tv.page.locator('[data-focus="confirm-signout"]').click();
         assert.equal(await second.tv.page.evaluate(() => window.browseHarness.signOutCalls), 1);
@@ -2256,8 +2291,11 @@ test("Diagnostics sends a redacted report to the relay and offers the QR helper 
     const { tv } = await setup();
     const helperHtml = readFileSync(new URL("../../pages/report/index.html", import.meta.url), "utf8");
     const sentPayloads: string[] = [];
+    let releaseSend!: () => void;
+    const sendReply = new Promise<void>(resolve => { releaseSend = resolve; });
     await tv.page.route(DIAGNOSTICS_RELAY_URL, async route => {
         sentPayloads.push(route.request().postData() ?? "");
+        await sendReply;
         await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ ok: true, status: "created", issueNumber: 901, reportId: "AUG-901" }) });
     });
     try {
@@ -2270,6 +2308,10 @@ test("Diagnostics sends a redacted report to the relay and offers the QR helper 
         await tv.page.locator('[data-focus="send-diagnostics"]').click();
         await tv.page.locator('[data-focus="send-diagnostics-playback"]').waitFor();
         await tv.page.locator('[data-focus="cancel-send-diagnostics"]').click();
+        assert.equal(await tv.focused(), "send-diagnostics");
+        await tv.page.keyboard.press("Enter");
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), "send-diagnostics");
         assert.equal(sentPayloads.length, 0);
 
         // Automatic Error Reports defaults to Off and toggles On/Off cleanly.
@@ -2293,7 +2335,14 @@ test("Diagnostics sends a redacted report to the relay and offers the QR helper 
         await tv.page.locator('[data-focus="send-diagnostics-buffering"]').waitFor();
         await tv.page.locator('[data-focus="send-diagnostics-app_ui"]').waitFor();
         await tv.page.locator('[data-focus="send-diagnostics-playback"]').click();
+        await tv.page.getByText("Sending diagnostics report…", { exact: true }).waitFor();
+        assert.equal(await tv.down(10009), true, "Back is consumed during a Diagnostics send");
+        await tv.up(10009);
+        assert.equal(await tv.page.getByRole("dialog", { name: "Send Diagnostics Report" }).count(), 1);
+        assert.equal(await tv.page.locator('[data-focus="cancel-send-diagnostics"]').getAttribute("aria-disabled"), "true");
+        releaseSend();
         await tv.page.getByText("Report sent — GitHub issue #901 (AUG-901).", { exact: true }).waitFor();
+        assert.equal(await tv.focused(), "send-diagnostics");
         assert.equal(sentPayloads.length, 1);
         assert.ok(!sentPayloads[0]!.includes("silo.example.test"), "server hostname must never be sent to relay");
         assert.equal(JSON.parse(sentPayloads[0]!).app, "0.0.1");
@@ -2323,6 +2372,10 @@ test("Diagnostics sends a redacted report to the relay and offers the QR helper 
 
         // Close the QR modal and verify focus returns to Share via QR Code, then Clear Session Log actually clears seeded playback + events.
         await tv.remote(10009);
+        assert.equal(await tv.focused(), "share-diagnostics");
+        await tv.page.keyboard.press("Enter");
+        await tv.page.getByRole("button", { name: "Done", exact: true }).waitFor();
+        await tv.page.keyboard.press("Enter");
         assert.equal(await tv.focused(), "share-diagnostics");
         await tv.page.locator('[data-focus="clear-diagnostics"]').click();
         await tv.page.getByText("Session log cleared.", { exact: true }).waitFor();
@@ -2371,7 +2424,7 @@ test("Diagnostics sends a redacted report to the relay and offers the QR helper 
             assert.match(deviceUrl.searchParams.get("technical-notes") ?? "", /Web engine: Chromium 108\nScreen: 1920x1080/);
         } finally { await helperPage.close(); }
         assert.deepEqual(tv.console, []);
-    } finally { await tv.page.context().close(); }
+    } finally { releaseSend(); await tv.page.context().close(); }
 });
 
 test("Settings Playback shows NOT SAVED with Try Again and Discard Held Change when Auto-play retries run out (#810)", async () => {
@@ -2439,7 +2492,11 @@ test("Settings Playback shows Still watching prompt after Next episode, defaults
         assert.equal(await tv.page.locator('[data-focus="still-watching:1"]').textContent(), "1 episode");
         assert.equal(await tv.page.locator('[data-focus="still-watching:3"]').getAttribute("aria-checked"), "true");
         assert.equal(await tv.page.locator('[data-focus="still-watching:20"]').textContent(), "20 episodes");
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), "still-watching");
+        assert.equal(await tv.page.locator('[data-focus="still-watching"] .settings-row-value').textContent(), "3 episodes");
 
+        await tv.page.keyboard.press("Enter");
         await tv.page.locator('[data-focus="still-watching:0"]').click();
         await tv.page.locator('[data-focus="still-watching"]').waitFor();
         assert.equal(await tv.focused(), "still-watching");

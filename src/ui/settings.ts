@@ -63,6 +63,14 @@ const SKIP_PICKER_TITLES = { "seek-back": "settings.skipIntervals.picker.videoBa
 const pickerTitle = (picker: Picker): string => translate(picker in SKIP_PICKER_TITLES ? SKIP_PICKER_TITLES[picker as keyof typeof SKIP_PICKER_TITLES] : PICKER_LABELS[picker]);
 const onOffText = (on: boolean): string => translate(on ? "settings.on" : "settings.off");
 const BITRATE_CHOICES = [200000, 100000, 60000, 40000, 20000, 15000, 10000, 6000, 4000, 2000, 1500];
+type DialogChoice =
+    | { readonly kind: "picker"; readonly picker: Picker }
+    | { readonly kind: "row-picker"; readonly row: SettingsRow }
+    | { readonly kind: "language"; readonly preferences: AppLanguagePreferences }
+    | { readonly kind: "still-watching"; readonly preference: StillWatchingPreference }
+    | { readonly kind: "launch"; readonly launch: ProfileLaunch }
+    | { readonly kind: "playback-reset" | "appearance-reset" | "diagnostics-send" | "diagnostics-qr" | "privacy" | "sign-out" | "acknowledgements" };
+type SettingsDialog = DialogChoice & { readonly returnFocus: FocusTarget; readonly paneTop: number };
 export interface SettingsActions { readonly livePlatform?: PlayerPlatform | undefined; readonly openNotInterested: () => void; readonly showAudiobooks?: ShowAudiobooks; readonly stillWatching?: StillWatchingPreference; readonly playerSettings?: PlayerSettingsFlusher; readonly profileName: string; readonly profileAvatarUrl?: string | undefined; readonly profileAvatarText?: string | undefined; readonly accountName?: string | undefined; readonly switchProfile: () => void; readonly signOut?: () => void; readonly serverName?: string | undefined; readonly switchServer?: (back: () => void) => void; /** True when this sign-out removes the saved server. Unreadable account lists return false. */ readonly removesServer?: () => boolean; /** Home and library pages whose rows General customizes, and each page's rows as last loaded for artwork. */ readonly homeRows?: { readonly libraries: () => readonly UserLibrary[]; readonly sections: (scope: ProfileSectionsScope) => readonly HomeSection[] } }
 export interface SettingsScreen { destroy(): void; resume(): void }
 
@@ -86,28 +94,14 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     let category: Category = "general";
     let offersNotInterested = false;
     const capability = new AbortController();
-    let picker: Picker | undefined;
-    let extraPicker: SettingsRow | undefined;
+    let activeDialog: SettingsDialog | undefined;
     let previewRange: SubtitleRange = "sdr";
-    let confirmingPlaybackReset = false;
     let pendingPlaybackReset: SettingsKey[] = [];
-    let privacy = false;
     let closeLiveTest: (() => void) | undefined;
-    let diagnosticsQr = false;
-    let confirmingDiagnosticsSend = false;
     let diagnosticsSending = false;
     let diagnosticsStatus: { readonly kind: "ok" | "error"; readonly text: string } | undefined;
     const diagnosticsSendController = new AbortController();
     let paneSnapshot: HTMLElement | undefined;
-    let activeModal: string | undefined;
-    let modalPaneTop = 0;
-    let confirmingAppearanceReset = false;
-    let returnRow: Picker | "acknowledgements" | "subtitle-forced" | "send-diagnostics" | "share-diagnostics" = "acknowledgements";
-    let acknowledging = false;
-    let confirmingSignOut = false;
-    let choosingLaunch = false;
-    let choosingLanguage = false;
-    let choosingStillWatching = false;
     let languageRead = false;
     let torn = false;
     let rowsEditor: { destroy(): void; refresh(): void } | undefined;
@@ -118,8 +112,8 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     let launchError = false;
     let launchTarget: LaunchBehavior = "askEveryLaunch";
     const launchController = new AbortController();
-    const saveLaunch = (behavior: LaunchBehavior): void => {
-        if (launchPending || launch === undefined) return;
+    const saveLaunch = (launch: ProfileLaunch, behavior: LaunchBehavior, dialog?: SettingsDialog): void => {
+        if (launchPending) return;
         launchTarget = behavior;
         launchPending = true;
         launchError = false;
@@ -127,9 +121,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         launch.setBehavior(behavior, launchController.signal).then(() => {
             if (torn) return;
             launchPending = false;
-            const focus = choosingLaunch ? { zone: "settings-rows", key: "remember-profile" } : undefined;
-            choosingLaunch = false;
-            render(focus);
+            if (dialog === undefined || !dismissDialog(dialog)) render();
         }, () => {
             if (torn) return;
             launchPending = false;
@@ -149,7 +141,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         if (!torn && !heldBusy && !state.busy && state.loaded && state.error === undefined) void state.load();
     }) ?? (() => undefined);
     const stopThemeMusic = themeMusic?.subscribe(() => { if (!torn) render(host.focused()); }) ?? (() => undefined);
-    const stopDiagnostics = diagnosticsCollector.subscribe(() => { if (!torn && (category === "diagnostics" || diagnosticsQr)) render(host.focused()); });
+    const stopDiagnostics = diagnosticsCollector.subscribe(() => { if (!torn && category === "diagnostics") render(host.focused()); });
     // A language change repaints Settings, but not under a held Select: it waits for the release, as Browse's reconcileLanguage does.
     let repaintAfterRelease = false;
     const stopAppLanguage = appLanguage?.subscribe(() => {
@@ -198,49 +190,50 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         destroy();
         close(changed, typeof titleArt === "boolean" ? titleArt : undefined, rowsChanged);
     };
-    const rowFocus = (): FocusTarget => ({ zone: "settings-rows", key: returnRow });
+    const rowFocus = (key: string): FocusTarget => ({ zone: "settings-rows", key });
+    const openDialog = (choice: DialogChoice, returnFocus: FocusTarget): void => {
+        if (activeDialog !== undefined) return;
+        const paneTop = paneSnapshot?.querySelector<HTMLElement>(".settings-pane")?.scrollTop ?? 0;
+        activeDialog = { ...choice, returnFocus, paneTop };
+        render();
+    };
+    const dismissDialog = (dialog: SettingsDialog): boolean => {
+        if (torn || activeDialog !== dialog) return false;
+        if ((dialog.kind === "playback-reset" || dialog.kind === "appearance-reset") && state.busy) return false;
+        if (dialog.kind === "diagnostics-send" && diagnosticsSending) return false;
+        if (dialog.kind === "playback-reset") pendingPlaybackReset = [];
+        activeDialog = undefined;
+        render(dialog.returnFocus);
+        return true;
+    };
     const back = (): void => {
-        if (confirmingPlaybackReset) { if (state.busy) return; confirmingPlaybackReset = false; pendingPlaybackReset = []; render({ zone: "settings-rows", key: "reset-playback" }); }
-        else if (confirmingAppearanceReset) { if (state.busy) return; confirmingAppearanceReset = false; render({ zone: "settings-rows", key: "reset-appearance" }); }
-        else if (privacy) { privacy = false; render({ zone: "settings-rows", key: "privacy" }); }
-        else if (confirmingDiagnosticsSend) { if (diagnosticsSending) return; confirmingDiagnosticsSend = false; render({ zone: "settings-rows", key: "send-diagnostics" }); }
-        else if (diagnosticsQr) { diagnosticsQr = false; render({ zone: "settings-rows", key: "share-diagnostics" }); }
-        else if (extraPicker !== undefined) { const key = extraPicker.id; extraPicker = undefined; render({ zone: "settings-rows", key }); }
-        else if (choosingLaunch) { choosingLaunch = false; render({ zone: "settings-rows", key: "remember-profile" }); }
-        else if (choosingLanguage) { choosingLanguage = false; render({ zone: "settings-rows", key: "app-language" }); }
-        else if (choosingStillWatching) { choosingStillWatching = false; render({ zone: "settings-rows", key: "still-watching" }); }
-        else if (confirmingSignOut) { confirmingSignOut = false; render({ zone: "settings-categories", key: "settings-signout" }); }
-        else if (acknowledging) { acknowledging = false; render(rowFocus()); }
-        else if (picker !== undefined) { picker = undefined; render(rowFocus()); }
-        else if (host.focused()?.zone !== "settings-categories") render({ zone: "settings-categories", key: category });
+        if (host.focused()?.zone !== "settings-categories") render({ zone: "settings-categories", key: category });
         else exit();
     };
     const onKey = (event: KeyboardEvent): void => {
         const key = remoteKey(event);
-        if (picker === undefined && !acknowledging && !confirmingSignOut && key === "right" && host.focused()?.zone === "settings-categories") {
+        if (activeDialog === undefined && key === "right" && host.focused()?.zone === "settings-categories") {
             event.preventDefault();
             const first = container.querySelector<HTMLElement>(".settings-pane [data-focus]")?.getAttribute("data-focus");
             if (first !== undefined && first !== null) render({ zone: "settings-rows", key: first });
             return;
         }
         const credits = container.querySelector<HTMLElement>(".acknowledgements-document");
-        if (acknowledging && credits !== null && host.focused()?.key === "document" && (key === "up" || key === "down")) {
+        if (activeDialog?.kind === "acknowledgements" && credits !== null && host.focused()?.key === "document" && (key === "up" || key === "down")) {
             // The document scrolls until an edge; Up from its top then reaches Done.
             const before = credits.scrollTop;
             credits.scrollTop += key === "down" ? DOCUMENT_STEP : -DOCUMENT_STEP;
             if (credits.scrollTop !== before || key === "down") event.preventDefault();
             return;
         }
-        if (picker === undefined && !acknowledging && key === "left" && host.focused()?.zone === "settings-rows") {
+        if (activeDialog === undefined && key === "left" && host.focused()?.zone === "settings-rows") {
             event.preventDefault();
             render({ zone: "settings-categories", key: category });
         }
     };
     container.addEventListener("keydown", onKey, true);
     const openPicker = (next: Picker): void => {
-        picker = next;
-        returnRow = next;
-        render();
+        openDialog({ kind: "picker", picker: next }, rowFocus(next));
     };
     const blocked = (key: string): boolean => state.busy || (state.canRetry && key !== "retry");
     const homePreferences: HomePreferences = {
@@ -269,11 +262,10 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             },
         });
     };
-    const commit = async (key: SettingsKey, value: SettingValue | undefined): Promise<void> => {
-        const startedPicker = picker;
+    const commit = async (dialog: SettingsDialog, key: SettingsKey, value: SettingValue | undefined): Promise<void> => {
         if (value === undefined) await state.reset(key);
         else await state.save(key, value);
-        if (!torn && startedPicker === picker && !state.busy && state.error === undefined) { picker = undefined; render(rowFocus()); }
+        if (!state.busy && state.error === undefined) dismissDialog(dialog);
     };
     const button = (key: string, label: string, action: () => void): FocusItem => {
         const item = actionButton(key, label, () => { if (!blocked(key)) action(); });
@@ -359,13 +351,13 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             if (!torn && state.error === undefined) onSuccess?.();
         });
     })];
-    const resetPlayback = async (retry = false): Promise<void> => {
-        if (state.busy) return;
+    const resetPlayback = async (dialog: SettingsDialog, retry = false): Promise<void> => {
+        if (state.busy || activeDialog !== dialog) return;
         if (retry) {
             const wasRetryable = state.canRetry;
             const firstKey = pendingPlaybackReset[0];
             await (firstKey === AUTO_NEXT_KEY ? serializePlayerSetting(AUTO_NEXT_KEY, () => state.retry()) : state.retry());
-            if (torn || state.error !== undefined) return;
+            if (torn || state.error !== undefined || activeDialog !== dialog) return;
             if (!wasRetryable) {
                 pendingPlaybackReset = [];
                 return;
@@ -373,29 +365,28 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         }
         while (pendingPlaybackReset.length > 0) {
             const key = pendingPlaybackReset[0];
-            if (torn || !confirmingPlaybackReset || key === undefined) return;
+            if (torn || activeDialog !== dialog || key === undefined) return;
             await (key === AUTO_NEXT_KEY ? serializePlayerSetting(AUTO_NEXT_KEY, () => state.reset(key)) : state.reset(key));
-            if (torn || state.error !== undefined) return;
+            if (torn || state.error !== undefined || activeDialog !== dialog) return;
             if (key === AUTO_NEXT_KEY) actions?.playerSettings?.clearKey(key);
             pendingPlaybackReset.shift();
         }
-        if (!torn) back();
+        dismissDialog(dialog);
     };
 
     const presentOverlay = (
+        dialog: SettingsDialog,
         name: string,
         buildContent: (background: HTMLElement | undefined) => readonly HTMLElement[],
         zones: readonly Zone[],
         initialFocus: FocusTarget,
     ): void => {
-        if (activeModal !== name) modalPaneTop = paneSnapshot?.querySelector<HTMLElement>(".settings-pane")?.scrollTop ?? 0;
-        const opening = activeModal !== name;
-        activeModal = name;
+        const opening = container.dataset.view !== name;
         const behind = paneSnapshot?.cloneNode(true);
         const background = behind instanceof HTMLElement ? behind : undefined;
-        host.show({ name, content: buildContent(background), zones, focus: initialFocus, back }, opening ? initialFocus : undefined);
+        host.show({ name, content: buildContent(background), zones, focus: initialFocus, back: () => { dismissDialog(dialog); } }, opening ? initialFocus : undefined);
         const snapshotPane = background?.querySelector<HTMLElement>(".settings-pane");
-        if (snapshotPane !== null && snapshotPane !== undefined) snapshotPane.scrollTop = modalPaneTop;
+        if (snapshotPane !== null && snapshotPane !== undefined) snapshotPane.scrollTop = dialog.paneTop;
     };
 
     const currentSubtitleAppearance = (): SubtitleAppearance => {
@@ -420,7 +411,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         return { preview, text };
     };
 
-    const showModal = (name: string, title: string, content: HTMLElement[], controls: FocusItem[], zone = "settings-picker"): void => {
+    const showModal = (dialog: SettingsDialog, name: string, title: string, content: HTMLElement[], controls: FocusItem[], zone = "settings-picker"): void => {
         const card = el("div", "settings-modal settings-controls");
         card.setAttribute("role", "dialog");
         card.setAttribute("aria-modal", "true");
@@ -451,7 +442,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         const scrim = el("div", "settings-modal-scrim");
         scrim.appendChild(card);
         const selected = controls.find(item => item.element.getAttribute("aria-checked") === "true") ?? controls[0];
-        presentOverlay(name, (background) => {
+        presentOverlay(dialog, name, (background) => {
             if (background !== undefined) {
                 background.inert = true;
                 background.setAttribute("aria-hidden", "true");
@@ -461,7 +452,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         }, [{ id: zone, layout: "column", items: controls }], { zone, key: selected?.key ?? "" });
     };
 
-    const showAlertDialog = (options: {
+    const showAlertDialog = (dialog: SettingsDialog, options: {
         readonly name: string;
         readonly id: string;
         readonly title: string;
@@ -471,7 +462,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         readonly retry?: readonly FocusItem[];
     }): void => {
         const controls = [options.confirm, options.cancel, ...(options.retry ?? [])];
-        presentOverlay(options.name, (background) => centredDialog({
+        presentOverlay(dialog, options.name, (background) => centredDialog({
             style: "alert",
             id: options.id,
             title: options.title,
@@ -484,8 +475,8 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         }), [{ id: "settings-confirm", layout: "column", skipDisabled: true, items: controls }], { zone: "settings-confirm", key: options.cancel.key });
     };
 
-    const renderPicker = (): void => {
-        if (picker === undefined) return;
+    const renderPicker = (dialog: Extract<SettingsDialog, { kind: "picker" }>): void => {
+        const picker = dialog.picker;
         const key = PICKER_KEYS[picker];
         const stored = state.stored(key);
         const controls: FocusItem[] = [];
@@ -496,7 +487,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             const options = [...new Set([...state.audioOptions, ...(effective?.suggestedValues?.filter((value): value is string | null => value === null || typeof value === "string") ?? []), ...(typeof current === "string" ? [current] : [])])].filter(value => value !== null || state.scope(key) === "profile" || current === null);
             content.push(el("p", "browse-text", state.scope(key) === "profile_device" ? "This TV. Library and series choices can take priority." : "Profile default. Device, library and series choices can take priority."));
             for (const value of options) {
-                const item = button(`audio:${value ?? "null"}`, valueLabel(value), () => { void commit(key, value); });
+                const item = button(`audio:${value ?? "null"}`, valueLabel(value), () => { void commit(dialog, key, value); });
                 item.element.setAttribute("role", "radio");
                 item.element.setAttribute("aria-checked", String(current === value));
                 controls.push(item);
@@ -506,8 +497,8 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             const choices: readonly (readonly [SettingValue, string])[] = picker === "subtitle-language" ? [[null, translate("settingsManifest.playback.subtitle_language.unsetLabel")], ...state.subtitleOptions.map(value => [value, value] as const)] : MODE_CHOICES;
             for (const [value, text] of choices) {
                 const item = button(`${picker}:${value ?? "none"}`, text, () => {
-                    if (current === value) { picker = undefined; render(rowFocus()); return; }
-                    void commit(key, value);
+                    if (current === value) { dismissDialog(dialog); return; }
+                    void commit(dialog, key, value);
                 });
                 item.element.setAttribute("role", "radio");
                 item.element.setAttribute("aria-checked", String(current === value));
@@ -518,7 +509,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             const options = picker === "quality" ? ["auto", "2160p", "1080p", "720p", "480p"].flatMap(value => state.qualityOptions.filter(option => option.value === value)) : state.definitions.find(def => def.key === key)?.options ?? [];
             if (current !== undefined && !options.some(option => option.value === current)) content.push(el("p", "browse-text", `Current ${state.scope(key) === "profile_device" ? "device" : "profile"} value: ${label(current, key)} · Not offered`));
             for (const option of options) {
-                const item = button(`${picker}:${option.value}`, label(option.value, key), () => { void commit(key, option.value); });
+                const item = button(`${picker}:${option.value}`, label(option.value, key), () => { void commit(dialog, key, option.value); });
                 item.element.setAttribute("role", "radio");
                 item.element.setAttribute("aria-checked", String(current === option.value));
                 controls.push(item);
@@ -529,27 +520,28 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             const extra = typeof current === "number" && current > 0 && !BITRATE_CHOICES.includes(current) ? [current] : [];
             const caps = [...BITRATE_CHOICES, ...extra].sort((a, b) => b - a);
             for (const value of caps) {
-                const item = button(`bitrate:${value}`, bitrateLabel(value), () => { void commit(key, value); });
+                const item = button(`bitrate:${value}`, bitrateLabel(value), () => { void commit(dialog, key, value); });
                 item.element.setAttribute("role", "radio");
                 item.element.setAttribute("aria-checked", String(current === value));
                 controls.push(item);
             }
-            const noLimit = button("no-limit", translate("settings.noLimit"), () => { void commit(key, null); });
+            const noLimit = button("no-limit", translate("settings.noLimit"), () => { void commit(dialog, key, null); });
             noLimit.element.setAttribute("aria-checked", String(current === null));
             controls.unshift(noLimit);
         }
         // Apple's skip-interval pickers list only the seven choices, with no row to clear a stored one (TVPlaybackSettingsView, silo-apple 648091a7, line 556).
         if (picker !== "subtitle-language" && picker !== "subtitle-mode" && !isSkipKey(key) && (state.scope(key) === "profile_device" || stored?.isSet)) {
-            const reset = button("reset", state.scope(key) === "profile_device" ? translate("settings.profileSettings.useRow") : "Use inherited default", () => { void commit(key, undefined); });
+            const reset = button("reset", state.scope(key) === "profile_device" ? translate("settings.profileSettings.useRow") : "Use inherited default", () => { void commit(dialog, key, undefined); });
             if (state.scope(key) === "profile_device") { reset.element.setAttribute("role", "radio"); reset.element.setAttribute("aria-checked", String(stored?.isSet !== true)); }
             controls.unshift(reset);
         }
         controls.push(...retryButton());
-        showModal(`settings:${picker}`, pickerTitle(picker), content, controls);
+        showModal(dialog, `settings:${picker}`, pickerTitle(picker), content, controls);
     };
 
-    const renderAcknowledgements = (): void => {
-        const done = actionButton("done", translate("common.done"), back);
+    const renderAcknowledgements = (dialog: SettingsDialog): void => {
+        const dismiss = (): void => { dismissDialog(dialog); };
+        const done = actionButton("done", translate("common.done"), dismiss);
         const credits = acknowledgementsDocument();
         credits.tabIndex = 0;
         credits.setAttribute("data-focus", "document");
@@ -563,44 +555,45 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         host.show({ name: "settings:acknowledgements", content: [panel], zones: [
             { id: "acknowledgements-actions", layout: "row", down: "acknowledgements-document", items: [done] },
             { id: "acknowledgements-document", layout: "column", up: "acknowledgements-actions", items: [{ key: "document", element: credits }] },
-        ], focus: { zone: "acknowledgements-document", key: "document" }, back }, undefined);
+        ], focus: { zone: "acknowledgements-document", key: "document" }, back: dismiss });
     };
 
-    function render(focus?: FocusTarget): void {
-        if (torn || closeLiveTest) return;
-        repaintAfterRelease = false;
-        if (confirmingPlaybackReset) {
+    const renderDialog = (dialog: SettingsDialog): void => {
+        const dismiss = (): void => { dismissDialog(dialog); };
+        switch (dialog.kind) {
+        case "playback-reset": {
             const playbackKeys = devicePlaybackKeys();
             const keys = playbackKeys.filter(key => state.scope(key) === "profile_device");
             const confirm = button("confirm-playback-reset", translate("settings.profileSettings.useAll"), () => {
                 if (state.busy) return;
                 if (pendingPlaybackReset.length === 0) pendingPlaybackReset = [...keys];
-                void resetPlayback();
+                void resetPlayback(dialog);
             });
-            const cancel = actionButton("cancel-playback-reset", translate("common.cancel"), back);
+            const cancel = actionButton("cancel-playback-reset", translate("common.cancel"), dismiss);
             if (state.busy) cancel.element.setAttribute("aria-disabled", "true");
             // TVPlaybackSettingsView.swift:48-57: alert over dimmed Settings; destructive Use Profile Settings stacked above Cancel, Cancel focused.
-            showAlertDialog({
+            showAlertDialog(dialog, {
                 name: "settings:reset-playback",
                 id: "settings-reset-playback",
                 title: translate("settings.profileSettings.confirmTitle"),
                 message: translateTv("settings.profileSettings.resetFooterAppleTv"),
                 confirm,
                 cancel,
-                retry: state.error === undefined ? [] : [button("retry", state.canRetry ? "Check and retry" : "Reload settings", () => { void resetPlayback(true); })],
+                retry: state.error === undefined ? [] : [button("retry", state.canRetry ? "Check and retry" : "Reload settings", () => { void resetPlayback(dialog, true); })],
             });
             return;
         }
-        if (torn) return;
-        if (confirmingAppearanceReset) {
+        case "appearance-reset": {
             const confirm = button("reset", translate("settings.subtitles.resetConfirm"), () => {
                 if (state.busy) return;
-                void state.resetSubtitleStyle().then(() => { if (!torn && confirmingAppearanceReset && state.error === undefined) back(); });
+                void state.resetSubtitleStyle().then(() => {
+                    if (state.error === undefined) dismissDialog(dialog);
+                });
             });
-            const cancel = actionButton("cancel", translate("common.cancel"), back);
+            const cancel = actionButton("cancel", translate("common.cancel"), dismiss);
             if (state.busy) cancel.element.setAttribute("aria-disabled", "true");
             // TVSubtitleSettingsView.swift:25-34: alert over dimmed Settings; destructive Reset stacked above Cancel, Cancel focused.
-            showAlertDialog({
+            showAlertDialog(dialog, {
                 name: "settings:reset-appearance",
                 id: "settings-reset-appearance",
                 title: translate("settings.subtitles.resetTitleApple"),
@@ -610,20 +603,19 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                 retry: state.error === undefined ? [] : [button("retry", state.canRetry ? "Check and retry" : "Reload settings", () => {
                     const wasRetryable = state.canRetry;
                     void state.retry().then(() => {
-                        if (!torn && state.error === undefined && wasRetryable && confirmingAppearanceReset) back();
+                        if (wasRetryable && state.error === undefined) dismissDialog(dialog);
                     });
                 })],
             });
             return;
         }
-        if (confirmingDiagnosticsSend) {
+        case "diagnostics-send": {
             const runSend = (chosen: DiagnosticsCategory): void => {
                 if (diagnosticsSending) return;
                 const existingId = diagnosticsCollector.duplicateSendReportId(chosen);
                 if (existingId !== undefined) {
-                    confirmingDiagnosticsSend = false;
                     diagnosticsStatus = { kind: "ok", text: `Already sent as ${existingId}. Play or reproduce a new issue to send another.` };
-                    render({ zone: "settings-rows", key: "send-diagnostics" });
+                    dismissDialog(dialog);
                     return;
                 }
                 // Snapshot the hash before submitting so events arriving mid-request are not swallowed as already sent.
@@ -634,7 +626,6 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                 void submitDiagnostics(diagnosticsCollector, diagnosticsSendController.signal, chosen).then(result => {
                     if (torn) return;
                     diagnosticsSending = false;
-                    confirmingDiagnosticsSend = false;
                     if (result.ok) {
                         diagnosticsCollector.markManualSent(chosen, result.reportId, submittedHash);
                         const okText = result.status === "duplicate"
@@ -648,13 +639,12 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                     } else {
                         diagnosticsStatus = { kind: "error", text: result.message };
                     }
-                    render({ zone: "settings-rows", key: "send-diagnostics" });
+                    if (!dismissDialog(dialog)) render();
                 }, () => {
                     if (torn) return;
                     diagnosticsSending = false;
-                    confirmingDiagnosticsSend = false;
                     diagnosticsStatus = { kind: "error", text: "Could not send report. Try again or use Share via QR Code." };
-                    render({ zone: "settings-rows", key: "send-diagnostics" });
+                    if (!dismissDialog(dialog)) render();
                 });
             };
             const categoryButtons = DIAGNOSTICS_CATEGORIES.map(entry => {
@@ -662,9 +652,10 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                 item.element.setAttribute("aria-disabled", String(diagnosticsSending));
                 return item;
             });
-            const cancelButton = actionButton("cancel-send-diagnostics", translate("common.cancel"), back);
+            const cancelButton = actionButton("cancel-send-diagnostics", translate("common.cancel"), dismiss);
             cancelButton.element.setAttribute("aria-disabled", String(diagnosticsSending));
             showModal(
+                dialog,
                 "settings:send-diagnostics",
                 "Send Diagnostics Report",
                 [
@@ -677,8 +668,8 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             );
             return;
         }
-        if (diagnosticsQr) {
-            const done = actionButton("back", translate("common.done"), back);
+        case "diagnostics-qr": {
+            const done = actionButton("back", translate("common.done"), dismiss);
             const reportUrl = buildDiagnosticsReportUrl(diagnosticsCollector.snapshot());
             const code = qrCode(reportUrl, "Diagnostics Report QR code", "L");
             const image = el("div", "settings-privacy-qr");
@@ -693,11 +684,11 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             handoff.dataset.reportUrl = reportUrl;
             handoff.append(image, copy);
             copy.prepend(navigationIcon("diagnostics"));
-            showModal("settings:diagnostics-qr", "Share Diagnostics", [handoff], [done]);
+            showModal(dialog, "settings:diagnostics-qr", "Share Diagnostics", [handoff], [done]);
             return;
         }
-        if (privacy) {
-            const done = actionButton("back", translate("common.done"), back);
+        case "privacy": {
+            const done = actionButton("back", translate("common.done"), dismiss);
             const code = qrCode("https://siloserver.org/privacy", "Privacy Policy QR code");
             const image = el("div", "settings-privacy-qr");
             if (code !== undefined) { code.style.width = "320px"; code.style.height = "320px"; image.appendChild(code); }
@@ -706,29 +697,29 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             const handoff = el("div", "settings-privacy-card");
             handoff.append(image, copy);
             copy.prepend(navigationIcon("privacy"));
-            showModal("settings:privacy", translate("settings.about.privacyPolicy"), [handoff], [done]);
+            showModal(dialog, "settings:privacy", translate("settings.about.privacyPolicy"), [handoff], [done]);
             return;
         }
-        if (extraPicker !== undefined) {
-            const row = extraPicker;
+        case "row-picker": {
+            const row = dialog.row;
+            const finishEdit = (): void => {
+                if (torn || state.error !== undefined) return;
+                actions?.playerSettings?.clearKey(row.key);
+                dismissDialog(dialog);
+            };
             const unsettled = row.member === undefined ? actions?.playerSettings?.unsettledValue(row.key) : undefined;
             const current = unsettled !== undefined ? unsettled : rowValue(row, state);
             const fontPicker = row.id === "appearance-fontFamily";
             const previewAppearance = fontPicker ? currentSubtitleAppearance() : undefined;
-            const focusedFont = fontPicker && activeModal === `settings:${row.id}` && host.focused()?.key.startsWith("choice:")
+            const focusedFont = fontPicker && container.dataset.view === `settings:${row.id}` && host.focused()?.key.startsWith("choice:")
                 ? host.focused()?.key.slice("choice:".length)
                 : undefined;
             const pickerPreview = previewAppearance === undefined
                 ? undefined
                 : createSubtitlePreview({ ...previewAppearance, fontFamily: focusedFont ?? (typeof current === "string" ? current : previewAppearance.fontFamily) });
-            const controls = [...row.choices.map(([value, text]) => {
+            const controls = row.choices.map(([value, text]) => {
                 const item = button(`choice:${String(value)}`, text, () => {
-                    void serializePlayerSetting(row.key, () => state.save(row.key, rowEdit(row, value, state))).then(() => {
-                        if (!torn && state.error === undefined) {
-                            actions?.playerSettings?.clearKey(row.key);
-                            if (extraPicker === row) back();
-                        }
-                    });
+                    void serializePlayerSetting(row.key, () => state.save(row.key, rowEdit(row, value, state))).then(finishEdit);
                 });
                 if (pickerPreview !== undefined && previewAppearance !== undefined) {
                     item.element.setAttribute("aria-label", text);
@@ -743,14 +734,9 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                 item.element.setAttribute("role", "radio");
                 item.element.setAttribute("aria-checked", String(current === value));
                 return item;
-            })];
+            });
             const reset = button("reset-row", row.key === "ui.card_presentation" ? translate("settings.cards.useProfileDefault") : state.scope(row.key) === "profile_device" ? translate("settings.profileSettings.useRow") : "Use inherited default", () => {
-                void serializePlayerSetting(row.key, () => state.reset(row.key)).then(() => {
-                    if (!torn && state.error === undefined) {
-                        actions?.playerSettings?.clearKey(row.key);
-                        if (extraPicker === row) back();
-                    }
-                });
+                void serializePlayerSetting(row.key, () => state.reset(row.key)).then(finishEdit);
             });
             if (row.member === undefined && state.scope(row.key) === "profile_device") {
                 const inherited = unsettled === undefined && state.stored(row.key)?.isSet !== true;
@@ -758,53 +744,49 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                 if (inherited) for (const item of controls) item.element.setAttribute("aria-checked", "false");
             }
             if (row.member === undefined && state.scope(row.key) === "profile_device") controls.unshift(reset);
-            controls.push(...retryButton(() => {
-                actions?.playerSettings?.clearKey(row.key);
-                if (extraPicker === row) back();
-            }, row.key));
-            showModal(`settings:${row.id}`, row.title, [el("h1", "browse-title", row.title), ...feedback(), ...(pickerPreview === undefined ? [] : [pickerPreview.preview])], controls);
+            controls.push(...retryButton(finishEdit, row.key));
+            showModal(dialog, `settings:${row.id}`, row.title, [el("h1", "browse-title", row.title), ...feedback(), ...(pickerPreview === undefined ? [] : [pickerPreview.preview])], controls);
             return;
         }
-        if (choosingLanguage && appLanguage !== undefined) {
+        case "language": {
+            const appLanguage = dialog.preferences;
             // TVSettingsPickerSheet: picking closes the sheet at once; the save settles behind it.
             const busy = appLanguage.isBusy;
             const selected = appLanguage.currentChoice?.tag ?? null;
             const controls = appLanguage.options.map(option => {
                 const item = actionButton(`language:${option.tag ?? "device"}`, option.label, () => {
                     if (appLanguage.isBusy) return;
-                    choosingLanguage = false;
-                    render({ zone: "settings-rows", key: "app-language" });
-                    void appLanguage.select(option.tag);
+                    if (dismissDialog(dialog)) void appLanguage.select(option.tag);
                 });
                 item.element.setAttribute("role", "radio");
                 item.element.setAttribute("aria-checked", String(option.tag === selected));
                 item.element.setAttribute("aria-disabled", String(busy));
                 return item;
             });
-            showModal("settings:language", translate("settings.appLanguage.title"), [el("h1", "browse-title", translate("settings.appLanguage.title")), ...(busy ? [el("p", "browse-text", translate("settings.appLanguage.saving"))] : [])], controls, "settings-language");
+            showModal(dialog, "settings:language", translate("settings.appLanguage.title"), [el("h1", "browse-title", translate("settings.appLanguage.title")), ...(busy ? [el("p", "browse-text", translate("settings.appLanguage.saving"))] : [])], controls, "settings-language");
             return;
         }
-        if (choosingStillWatching && actions?.stillWatching !== undefined) {
-            const pref = actions.stillWatching;
+        case "still-watching": {
+            const pref = dialog.preference;
             const selected = pref.value;
             const title = translate("settingsManifest.player.passout_threshold.label");
             const controls = STILL_WATCHING_CHOICES.map(count => {
                 const item = actionButton(`still-watching:${count}`, stillWatchingLabel(count), () => {
                     pref.set(count);
-                    choosingStillWatching = false;
-                    render({ zone: "settings-rows", key: "still-watching" });
+                    dismissDialog(dialog);
                 });
                 item.element.setAttribute("role", "radio");
                 item.element.setAttribute("aria-checked", String(selected === count));
                 return item;
             });
-            showModal("settings:still-watching", title, [el("h1", "browse-title", title)], controls, "settings-still-watching");
+            showModal(dialog, "settings:still-watching", title, [el("h1", "browse-title", title)], controls, "settings-still-watching");
             return;
         }
-        if (choosingLaunch && launch !== undefined) {
-            const controls = [...LAUNCH_CHOICES.map(([behavior, key]) => {
+        case "launch": {
+            const launch = dialog.launch;
+            const controls = LAUNCH_CHOICES.map(([behavior, key]) => {
                 const text = translate(key);
-                const item = actionButton(`launch:${behavior === "automatic" ? "true" : behavior === "askEveryLaunch" ? "false" : behavior}`, text, () => { if (!launchPending) saveLaunch(behavior); });
+                const item = actionButton(`launch:${behavior === "automatic" ? "true" : behavior === "askEveryLaunch" ? "false" : behavior}`, text, () => saveLaunch(launch, behavior, dialog));
                 item.element.setAttribute("role", "radio");
                 item.element.setAttribute("aria-checked", String(launch.behavior === behavior));
                 const detail = el("span", "settings-option-detail", profileSelectionCaption(behavior));
@@ -814,30 +796,51 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                 item.element.appendChild(detail);
                 item.element.setAttribute("aria-disabled", String(launchPending));
                 return item;
-            })];
-            showModal("settings:launch", translate("settings.control.profileSelection"), [el("h1", "browse-title", translate("settings.control.profileSelection")), ...(launchError ? [el("p", "browse-error settings-warning", "Could not save the launch choice. Try again.")] : []), ...(launchPending ? [el("p", "browse-text", "Saving launch choice…")] : [])], controls, "settings-launch");
+            });
+            showModal(dialog, "settings:launch", translate("settings.control.profileSelection"), [el("h1", "browse-title", translate("settings.control.profileSelection")), ...(launchError ? [el("p", "browse-error settings-warning", "Could not save the launch choice. Try again.")] : []), ...(launchPending ? [el("p", "browse-text", "Saving launch choice…")] : [])], controls, "settings-launch");
             return;
         }
-        if (confirmingSignOut) {
+        case "sign-out": {
             const copy = signOutConfirmationCopy(actions?.accountName, actions?.serverName, actions?.removesServer?.() ?? false);
             const signOutAccount = actions?.accountName?.trim();
             const signOutServer = actions?.serverName?.trim();
             const signOutTitle = signOutAccount && signOutServer ? translate("shell.signOut.titleNamed", { account: signOutAccount, server: signOutServer }) : copy.title;
-            const cancel = actionButton("cancel-signout", translate("common.cancel"), back);
+            const cancel = actionButton("cancel-signout", translate("common.cancel"), dismiss);
             const confirm = actionButton("confirm-signout", translate("shell.signOut.confirm"), () => { destroy(); actions?.signOut?.(); });
             const controls = [cancel, confirm];
             // AccountRemovalConfirmation on tvOS: TVSettingsConfirmationOverlay over Settings, Cancel then Sign Out, Cancel focused.
-            const behind = paneSnapshot?.cloneNode(true);
-            host.show({ name: "settings:signout", content: centredDialog({ style: "confirmation", id: "settings-signout", title: signOutTitle, message: copy.message,
-                buttons: controls.map(control => control.element), destructive: confirm.element, behind: behind instanceof HTMLElement ? [behind] : [] }),
-                zones: [{ id: "settings-confirm", layout: "row", items: controls }], focus: { zone: "settings-confirm", key: "cancel-signout" }, back });
+            presentOverlay(dialog, "settings:signout", background => centredDialog({
+                style: "confirmation",
+                id: "settings-signout",
+                title: signOutTitle,
+                message: copy.message,
+                buttons: controls.map(control => control.element),
+                destructive: confirm.element,
+                behind: background === undefined ? [] : [background],
+            }), [{ id: "settings-confirm", layout: "row", items: controls }], { zone: "settings-confirm", key: "cancel-signout" });
             return;
         }
-        if (acknowledging) { renderAcknowledgements(); return; }
-        if (picker !== undefined) { renderPicker(); return; }
-        activeModal = undefined;
+        case "acknowledgements":
+            return renderAcknowledgements(dialog);
+        case "picker":
+            return renderPicker(dialog);
+        }
+        dialog satisfies never;
+    };
+
+    function render(focus?: FocusTarget): void {
+        if (torn || closeLiveTest) return;
+        repaintAfterRelease = false;
+        if (activeDialog !== undefined) {
+            renderDialog(activeDialog);
+            return;
+        }
         const categories = (["general", "playback", "subtitles", "diagnostics", "server"] as const).map(id => {
-            const item = actionButton(id, translate(CATEGORY_LABELS[id]), () => { category = id; returnRow = id === "general" ? "acknowledgements" : id === "playback" ? "quality" : id === "subtitles" ? subtitleEntry() : id === "diagnostics" ? "send-diagnostics" : "acknowledgements"; render(rowFocus()); });
+            const item = actionButton(id, translate(CATEGORY_LABELS[id]), () => {
+                category = id;
+                const firstRow = id === "general" ? "acknowledgements" : id === "playback" ? "quality" : id === "subtitles" ? subtitleEntry() : id === "diagnostics" ? "send-diagnostics" : "acknowledgements";
+                render(rowFocus(firstRow));
+            });
             const icon = el("span", "settings-category-icon");
             icon.append(navigationIcon(CATEGORY_ICONS[id]));
             const detail = id === "diagnostics" ? DIAGNOSTICS_DETAIL : translate(CATEGORY_DETAILS[id]);
@@ -859,7 +862,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             profile.element.setAttribute("aria-label", `${actions.profileName}, ${account}`);
             categories.unshift(profile);
             if (actions.signOut !== undefined) {
-                const signOut = actionButton("settings-signout", translate("settings.signOut"), () => { confirmingSignOut = true; render({ zone: "settings-confirm", key: "cancel-signout" }); });
+                const signOut = actionButton("settings-signout", translate("settings.signOut"), () => openDialog({ kind: "sign-out" }, { zone: "settings-categories", key: "settings-signout" }));
                 signOut.element.classList.add("settings-signout");
                 const icon = el("span", "settings-signout-icon");
                 icon.append(navigationIcon("signout")); signOut.element.prepend(icon);
@@ -896,13 +899,12 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         if (category === "diagnostics") {
             const snapshot = diagnosticsCollector.snapshot();
             const send = actionButton("send-diagnostics", "Send Diagnostics Report", () => {
-                confirmingDiagnosticsSend = true;
-                render();
+                openDialog({ kind: "diagnostics-send" }, rowFocus("send-diagnostics"));
             });
             send.element.classList.add("settings-server-action");
             send.element.prepend(navigationIcon("requests"));
             send.element.appendChild(navigationIcon("chevron-right"));
-            const share = actionButton("share-diagnostics", "Share via QR Code", () => { diagnosticsQr = true; render(); });
+            const share = actionButton("share-diagnostics", "Share via QR Code", () => openDialog({ kind: "diagnostics-qr" }, rowFocus("share-diagnostics")));
             share.element.classList.add("settings-server-action");
             share.element.prepend(navigationIcon("diagnostics"));
             share.element.appendChild(navigationIcon("qr"));
@@ -1004,7 +1006,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             // TVSettingsView.swift:514-517: Address only when the Server row shows a name, not the URL itself.
             const address = session.http.base.baseUrl;
             if (address !== "" && (actions?.serverName ?? address) !== address) body.append(info(translate("settings.activeServer.address"), address));
-            const policy = actionButton("privacy", translate("settings.about.privacyPolicy"), () => { privacy = true; render(); });
+            const policy = actionButton("privacy", translate("settings.about.privacyPolicy"), () => openDialog({ kind: "privacy" }, rowFocus("privacy")));
 
             if (accounts) {
                 const item = actionButton("accounts", translate("accounts.title"), () => {
@@ -1012,7 +1014,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                     accounts(() => {
                         if (torn) return;
                         container.hidden = false; host.listen();
-                        category = "general"; returnRow = "acknowledgements";
+                        category = "general";
                         render({ zone: "settings-categories", key: "general" });
                     });
                 });
@@ -1030,7 +1032,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                 rows.push(manage); body.appendChild(manage.element);
             }
             // Apple's Server pane: an ABOUT section whose Acknowledgements row opens the credits.
-            const item = actionButton("acknowledgements", translate("settings.about.acknowledgements"), () => { acknowledging = true; returnRow = "acknowledgements"; render(); });
+            const item = actionButton("acknowledgements", translate("settings.about.acknowledgements"), () => openDialog({ kind: "acknowledgements" }, rowFocus("acknowledgements")));
             body.append(el("h3", "settings-section-header", translate("settings.about.headerTv")), info(translate("settings.about.appVersion"), APP_VERSION), policy.element, item.element);
             rows.push(policy);
             rows.push(item);
@@ -1042,7 +1044,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             body.append(el("h3", "settings-section-header", translateTv("settings.general.appleTvUserHeaderTv")), item.element, el("p", "settings-value", pairedProfileDescription(launch.behavior === "askEveryLaunch")));
         }
         if (category === "general" && launch !== undefined) {
-            const item = actionButton("remember-profile", translate("settings.control.profileSelection"), () => { choosingLaunch = true; render(); });
+            const item = actionButton("remember-profile", translate("settings.control.profileSelection"), () => openDialog({ kind: "launch", launch }, rowFocus("remember-profile")));
             item.element.append(el("span", "settings-row-value", translate(LAUNCH_CHOICES.find(([value]) => value === launch.behavior)?.[1] ?? "settings.profileLaunch.askEveryLaunch")), settingsChevron());
             item.element.setAttribute("aria-disabled", String(launchPending));
             rows.push(item);
@@ -1051,14 +1053,14 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                 const error = el("p", "browse-text browse-error settings-warning", "Could not save the launch choice.");
                 error.setAttribute("role", "alert");
                 body.appendChild(error);
-                const retry = actionButton("retry-launch", "Retry launch choice", () => saveLaunch(launchTarget));
+                const retry = actionButton("retry-launch", "Retry launch choice", () => saveLaunch(launch, launchTarget));
                 rows.push(retry); body.appendChild(retry.element);
             }
         }
         // As Apple reads when Settings opens, but only once this screen's own load has settled, pass or fail, so the two capability reads never race.
         if (!state.busy && (state.loaded || state.error !== undefined) && !languageRead) { languageRead = true; void appLanguage?.refresh(); }
         if (category === "general" && appLanguage?.isOffered === true) {
-            const item = actionButton("app-language", translate("settings.appLanguage.title"), () => { choosingLanguage = true; render(); });
+            const item = actionButton("app-language", translate("settings.appLanguage.title"), () => openDialog({ kind: "language", preferences: appLanguage }, rowFocus("app-language")));
             item.element.append(el("span", "settings-row-value", appLanguage.selectedLabel), settingsChevron());
             rows.push(item);
             body.append(el("h3", "settings-section-header", translate("settings.appLanguage.headerTv")), item.element, el("p", "settings-value", appLanguage.footer));
@@ -1119,7 +1121,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         const bufferingRow = category === "playback" && state.loaded ? settingsRows("playback", state).find(row => row.id === BUFFERING_ROW_ID) : undefined;
         if (bufferingRow !== undefined) {
             const mode = rowValue(bufferingRow, state);
-            const item = button(BUFFERING_ROW_ID, bufferingQualityTitle(), () => { extraPicker = bufferingRow; render(); });
+            const item = button(BUFFERING_ROW_ID, bufferingQualityTitle(), () => openDialog({ kind: "row-picker", row: bufferingRow }, rowFocus(BUFFERING_ROW_ID)));
             item.element.replaceChildren(el("span", "settings-row-title", bufferingQualityTitle()), el("span", "settings-row-value", bufferingQualityModes().find(([value]) => value === mode)?.[1] ?? translate("settings.bufferingQuality.always")), settingsChevron());
             rows.push(item);
             beforeStreaming(body, [item.element]);
@@ -1238,10 +1240,11 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                         body.append(...feedback(), retry.element);
                     }
                 }
-                if (actions?.stillWatching !== undefined) {
+                const stillWatching = actions?.stillWatching;
+                if (stillWatching !== undefined) {
                     const stillTitle = translate("settingsManifest.player.passout_threshold.label");
-                    const stillItem = button("still-watching", stillTitle, () => { choosingStillWatching = true; render(); });
-                    stillItem.element.replaceChildren(el("span", "settings-row-title", stillTitle), el("span", "settings-row-value", stillWatchingLabel(actions.stillWatching.value)), settingsChevron());
+                    const stillItem = button("still-watching", stillTitle, () => openDialog({ kind: "still-watching", preference: stillWatching }, rowFocus("still-watching")));
+                    stillItem.element.replaceChildren(el("span", "settings-row-title", stillTitle), el("span", "settings-row-value", stillWatchingLabel(stillWatching.value)), settingsChevron());
                     rows.push(stillItem);
                     body.appendChild(stillItem.element);
                 }
@@ -1254,7 +1257,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                     if (row.id === "poster-size" && state.effective.get(row.key)?.source === "profile_device") return;
                     if (row.id === "advisory-age" || row.member === "textOutline") { void state.save(row.key, rowEdit(row, value !== true, state)); return; }
                     if (row.member === "sdr" || row.member === "hdr") previewRange = row.member;
-                    extraPicker = row; render();
+                    openDialog({ kind: "row-picker", row }, rowFocus(row.id));
                 });
                 const outlineOff = row.member === "textOutlineColor" && rowValue({ ...row, member: "textOutline" }, state) !== true;
                 const backgroundOff = (row.member === "backgroundOpacity" || row.member === "backgroundColor") && rowValue({ ...row, member: "backgroundStyle" }, state) !== "box";
@@ -1352,7 +1355,10 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                 }
                 const playbackKeys = devicePlaybackKeys();
                 if (playbackKeys.some(key => state.scope(key) === "profile_device")) {
-                    const reset = button("reset-playback", translate("settings.profileSettings.useAll"), () => { if (!state.canRetry) state.error = undefined; confirmingPlaybackReset = true; render(); });
+                    const reset = button("reset-playback", translate("settings.profileSettings.useAll"), () => {
+                        if (!state.canRetry) state.error = undefined;
+                        openDialog({ kind: "playback-reset" }, rowFocus("reset-playback"));
+                    });
                     reset.element.classList.add("settings-destructive");
                     reset.element.prepend(navigationIcon("reset"));
                     rows.push(reset);
@@ -1378,7 +1384,10 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             }
             if (category === "subtitles") subtitleDeviceToggle();
             if (category === "subtitles" && state.definitions.some(def => def.key === APPEARANCE_KEY)) {
-                const reset = button("reset-appearance", translate("settings.subtitles.resetAppearance"), () => { if (!state.canRetry) state.error = undefined; confirmingAppearanceReset = true; render(); });
+                const reset = button("reset-appearance", translate("settings.subtitles.resetAppearance"), () => {
+                    if (!state.canRetry) state.error = undefined;
+                    openDialog({ kind: "appearance-reset" }, rowFocus("reset-appearance"));
+                });
                 rows.push(reset); body.append(reset.element, el("p", "settings-value settings-appearance-footer", `${state.subtitleDeviceOverride ? translateTv("settings.subtitles.scopeDeviceOnlyAppleTv") : translate("settings.subtitles.scopeProfile")} ${translate("settings.subtitles.authoredStyle")}`));
             }
         }

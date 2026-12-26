@@ -321,7 +321,9 @@ test("fresh TV offers remember; protected restart skips PIN; Settings opt-out re
     } finally { await tv.page.context().close(); await browser.close(); }
 });
 
-test("dismissed Settings launch save preserves the current General control focus", async () => {
+for (const reopen of [false, true]) test(reopen
+    ? "a late Settings launch save leaves a reopened Profile Selection picker focused"
+    : "dismissed Settings launch save preserves the current General control focus", async () => {
     const browser = await launchBrowser();
     const tv = await openTv(browser, { app: "application" });
     tv.fake.catalog = new FakeDetails();
@@ -340,14 +342,31 @@ test("dismissed Settings launch save preserves the current General control focus
         await tv.page.getByRole("radio", { name: "Automatic", exact: true }).click();
         await tv.page.getByText("Saving launch choice…", { exact: true }).waitFor();
         await tv.remote(10009);
-        await tv.page.locator('[data-focus="title-art"]').focus();
+        assert.equal(await tv.focused(), "remember-profile");
+        const dialog = tv.page.getByRole("dialog", { name: "Profile Selection" });
+        if (reopen) {
+            await tv.page.locator('[data-focus="remember-profile"]').click({ force: true });
+            await dialog.getByText("Saving launch choice…", { exact: true }).waitFor();
+            await tv.remote(40);
+            assert.equal(await tv.focused(), "launch:afterOneHour");
+            await tv.page.keyboard.press("Enter");
+        } else {
+            await tv.page.locator('[data-focus="title-art"]').focus();
+        }
         await tv.page.evaluate(() => {
             const held = window as unknown as { launchSaveHold: { waiting(): number; release(): void } };
             if (held.launchSaveHold.waiting() !== 1) throw new Error("expected one pending protected save");
             held.launchSaveHold.release();
         });
+        if (reopen) {
+            await dialog.getByText("Saving launch choice…", { exact: true }).waitFor({ state: "detached" });
+            assert.equal(await dialog.count(), 1);
+            assert.equal(await dialog.getByRole("radio", { name: "Automatic", exact: true }).getAttribute("aria-checked"), "true");
+            assert.equal(await tv.focused(), "launch:afterOneHour");
+            await tv.remote(10009);
+        }
         await tv.page.getByRole("button", { name: /Profile Selection.*Automatic/ }).waitFor();
-        assert.equal(await tv.focused(), "title-art");
+        assert.equal(await tv.focused(), reopen ? "remember-profile" : "title-art");
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); await browser.close(); }
 });
