@@ -6,6 +6,65 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.0.6] - 2026-12-26
+
+### Fixes
+
+- **Diagnostics**: Report why playback ended after a long pause ([#1164](https://github.com/threadalus/Auger-Tizen/pull/1164), [`d3a2f15d`](https://github.com/threadalus/Auger-Tizen/commit/d3a2f15d))
+
+### Refactors & Maintenance
+
+- **Playback**: Give Up Next one owner and one card ([#1201](https://github.com/threadalus/Auger-Tizen/pull/1201), [`d6966cfc`](https://github.com/threadalus/Auger-Tizen/commit/d6966cfc))
+- **Playback**: Split the player screen into its parts ([#1202](https://github.com/threadalus/Auger-Tizen/pull/1202), [`93f630c5`](https://github.com/threadalus/Auger-Tizen/commit/93f630c5))
+
+### CI
+
+- **Tizen**: Reuse the pull request UI result for an identical tree on main ([#1193](https://github.com/threadalus/Auger-Tizen/pull/1193), [`27e9db74`](https://github.com/threadalus/Auger-Tizen/commit/27e9db74))
+- Run the Playwright UI tests on eight shards ([#1200](https://github.com/threadalus/Auger-Tizen/pull/1200), [`fa8e95fd`](https://github.com/threadalus/Auger-Tizen/commit/fa8e95fd))
+
+## [1.0.5] - 2026-12-25
+
+### Fixes
+
+- **Playback**: Tell a room its member is not ready until a restore answers ([#1199](https://github.com/threadalus/Auger-Tizen/pull/1199), [`fd43b117`](https://github.com/threadalus/Auger-Tizen/commit/fd43b117))
+
+### Refactors & Maintenance
+
+- **Playback**: Give Watch Party its own player class ([#1197](https://github.com/threadalus/Auger-Tizen/pull/1197), [`fe2334c8`](https://github.com/threadalus/Auger-Tizen/commit/fe2334c8))
+
+## [1.0.4] - 2026-12-25
+
+### Fixes
+
+- **Playback**: Hold pause, seek and suspend until a restore answers ([#1194](https://github.com/threadalus/Auger-Tizen/pull/1194), [`d5920025`](https://github.com/threadalus/Auger-Tizen/commit/d5920025))
+
+### CI
+
+- **Tizen**: Skip the UI tests on documentation-only pull requests ([#1192](https://github.com/threadalus/Auger-Tizen/pull/1192), [`48f292cc`](https://github.com/threadalus/Auger-Tizen/commit/48f292cc))
+
+## [1.0.3] - 2026-12-25
+
+### Performance
+
+- **Playback**: Read the startup settings at the same time ([#1190](https://github.com/threadalus/Auger-Tizen/pull/1190), [`41089b25`](https://github.com/threadalus/Auger-Tizen/commit/41089b25))
+
+## [1.0.2] - 2026-12-24
+
+### Fixes
+
+- **Playback**: Start hidden streams fully and wait for a pending restore ([#1189](https://github.com/threadalus/Auger-Tizen/pull/1189), [`492e5def`](https://github.com/threadalus/Auger-Tizen/commit/492e5def))
+
+### Refactors & Maintenance
+
+- **Review**: Check Samsung playback, remote focus and test safeguards ([#1173](https://github.com/threadalus/Auger-Tizen/pull/1173), [`a9726f50`](https://github.com/threadalus/Auger-Tizen/commit/a9726f50))
+- **Contracts**: Sync silo-server contracts to 9eac9ae776 ([#1175](https://github.com/threadalus/Auger-Tizen/pull/1175), [`29738155`](https://github.com/threadalus/Auger-Tizen/commit/29738155))
+- **Contracts**: Sync silo-server contracts to 459379d162 ([#1188](https://github.com/threadalus/Auger-Tizen/pull/1188), [`2cf5302b`](https://github.com/threadalus/Auger-Tizen/commit/2cf5302b))
+
+### Tests
+
+- **Interface**: PIN the Playwright locale so the host's LANG cannot leak into dates ([#1168](https://github.com/threadalus/Auger-Tizen/pull/1168), [`6b63adda`](https://github.com/threadalus/Auger-Tizen/commit/6b63adda))
+- **Interface**: PIN the player tests' locale so the host's LANG cannot leak into air dates ([#1169](https://github.com/threadalus/Auger-Tizen/pull/1169), [`0cd4916b`](https://github.com/threadalus/Auger-Tizen/commit/0cd4916b))
+
 ## [1.0.1] - 2026-12-19
 
 ### Fixes

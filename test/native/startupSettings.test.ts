@@ -5,7 +5,7 @@ import type { PlayerSettingsFlusher } from "../../src/player/playerSettingsFlush
 import { STARTUP_SETTINGS_FRESH_MS, type StartupSettings, StartupSettingsCache } from "../../src/player/startupSettings.ts";
 
 const SETTINGS: StartupSettings = {
-    batchedSettings: true, promptSupported: true, promptSeconds: 30, introMode: "ask", skipCredits: false, bufferingMode: "always",
+    promptSeconds: 30, introMode: "ask", skipCredits: false, bufferingMode: "always",
     autoNextSupported: true, autoNext: true, hdrEnabled: false, seekIntervals: { backward: 10, forward: 30 }, qualityPreference: "auto", bandwidthCapKbps: undefined,
 };
 

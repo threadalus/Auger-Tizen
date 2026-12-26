@@ -14,24 +14,16 @@ import type { RandomBytes } from "../session/deviceIdentity.ts";
 import type { NativeSession } from "../session/session.ts";
 import { AudiobookSleepTimer, type SleepTimerSnapshot } from "./audiobookSleepTimer.ts";
 import type { AVPlay, AVPlayListener } from "./avplay.ts";
-import { type PendingTransport, transportLock } from "./avplayTransport.ts";
+import { AVPlayTransport } from "./avplayTransport.ts";
 import {
     AUDIOBOOK_CAPABILITIES, AUDIOBOOK_CLIENT_FEATURES, audiobookAvailableRates, audiobookPlaybackContext,
 } from "./capabilities.ts";
-import { streamUrl, withMediaToken } from "./streamUrl.ts";
+import { seekableAt, streamUrl, withMediaToken } from "./streamUrl.ts";
 
 const PROGRESS_INTERVAL_MS = 10_000;
 const STARTUP_TIMEOUT_MS = 15_000;
 const PREVIOUS_CHAPTER_RESTART_SECONDS = 3;
 const DEFAULT_SEEK_INTERVALS = { backward: 10, forward: 30 } as const;
-
-function seekableAt(plan: PlaybackPlan, seconds: number): boolean {
-    const timeline = plan.timeline;
-    return timeline.canSeekAnywhere &&
-        seconds >= timeline.timelineOffsetSeconds &&
-        (timeline.seekWindowStartSeconds === undefined || seconds >= timeline.seekWindowStartSeconds) &&
-        (timeline.seekWindowEndSeconds === undefined || seconds <= timeline.seekWindowEndSeconds);
-}
 
 export interface AudiobookPlayRequest {
     readonly contentId: string;
@@ -207,7 +199,7 @@ function mapFailure(error: unknown): { readonly kind: AudiobookErrorKind; readon
  */
 export class AudiobookController {
     private readonly deps: AudiobookPlaybackDeps;
-    private readonly pending: PendingTransport;
+    private readonly transport: AVPlayTransport;
     private readonly sleepTimer: AudiobookSleepTimer;
     private readonly stopAuthority: () => void;
     private readonly listeners: ((view: AudiobookPlaybackView) => void)[] = [];
@@ -216,7 +208,6 @@ export class AudiobookController {
     private lastRequest: AudiobookPlayRequest | undefined;
     private retryPositionSeconds: number | undefined;
     private startGen = 0;
-    private transport = 0;
     private cancelStartup: (() => void) | undefined;
     private activeTeardown: Promise<void> | undefined;
     private pendingDestroyClose = false;
@@ -226,13 +217,13 @@ export class AudiobookController {
 
     constructor(deps: AudiobookPlaybackDeps) {
         this.deps = deps;
-        this.pending = transportLock(deps.avplay);
+        this.transport = new AVPlayTransport(deps.avplay, deps.clock);
         this.sleepTimer = new AudiobookSleepTimer(
             deps.clock,
             () => this.onSleepTimerExpired(),
             () => {
                 const attempt = this.attempt;
-                if (attempt?.live && attempt.partStarted && !attempt.restoring && this.pending.restore === undefined) {
+                if (attempt?.live && attempt.partStarted && !attempt.restoring && this.transport.restoring === undefined) {
                     this.emitPlayback(attempt);
                 }
             },
@@ -255,14 +246,12 @@ export class AudiobookController {
 
     get transportBusy(): boolean {
         return this.pendingDestroyClose
-            || this.pending.closing !== undefined
-            || this.pending.seek !== undefined
-            || this.pending.restore !== undefined;
+            || this.transport.pending !== undefined;
     }
 
     async whenTransportIdle(): Promise<void> {
         if (this.destroyWork !== undefined) await this.destroyWork;
-        await this.waitTransport();
+        await this.transport.whenFree();
     }
 
     subscribe(listener: (view: AudiobookPlaybackView) => void): () => void {
@@ -339,9 +328,9 @@ export class AudiobookController {
         if (!attempt.live || this.attempt !== attempt || (!attempt.partStarted && !attempt.hasPlayed)) return;
         if (
             attempt.partStarted
-            && this.pending.seek !== undefined
+            && this.transport.seeking !== undefined
             && !attempt.restoring
-            && this.pending.restore === undefined
+            && this.transport.restoring === undefined
             && !attempt.deferredOpen
             && !attempt.suspended
             && !attempt.suspendedReady
@@ -351,7 +340,7 @@ export class AudiobookController {
             this.emitPlayback(attempt);
             return;
         }
-        if (!attempt.partStarted || attempt.hidden || attempt.restoring || this.pending.restore !== undefined || attempt.deferredOpen || attempt.suspended || attempt.suspendedReady) {
+        if (!attempt.partStarted || attempt.hidden || attempt.restoring || this.transport.restoring !== undefined || attempt.deferredOpen || attempt.suspended || attempt.suspendedReady) {
             attempt.pauseAfterSeek = undefined;
             if (attempt.paused === paused) return;
             attempt.paused = paused;
@@ -452,7 +441,7 @@ export class AudiobookController {
         const allowed = audiobookAvailableRates(this.deps.avplay.setSpeed !== undefined, attempt.plan.streamProtocol);
         if (!allowed.includes(rate)) return;
         attempt.playbackRate = rate;
-        if (attempt.partStarted && !attempt.paused && this.pending.seek === undefined && this.pending.restore === undefined && !attempt.hidden && !attempt.restoring) {
+        if (attempt.partStarted && !attempt.paused && this.transport.seeking === undefined && this.transport.restoring === undefined && !attempt.hidden && !attempt.restoring) {
             attempt.rateDirty = false;
             this.applySpeedSafe(attempt);
         } else {
@@ -489,7 +478,7 @@ export class AudiobookController {
         attempt.cancelProgressTimer?.();
         attempt.cancelProgressTimer = undefined;
         this.cancelStartupTimer();
-        if (attempt.restoring || this.pending.restore !== undefined) {
+        if (attempt.restoring || this.transport.restoring !== undefined) {
             attempt.restoring = false;
             attempt.suspended = false;
             attempt.suspendedReady = false;
@@ -497,11 +486,11 @@ export class AudiobookController {
             this.closeTransport();
             return;
         }
-        const seek = this.pending.seek;
+        const seek = this.transport.seeking;
         if (seek !== undefined) {
-            const transport = this.transport;
+            const transport = this.transport.generation;
             void seek.then(() => {
-                if (this.attempt === attempt && attempt.live && attempt.hidden && transport === this.transport && !attempt.suspended && !attempt.suspendedReady && !attempt.deferredOpen) {
+                if (this.attempt === attempt && attempt.live && attempt.hidden && transport === this.transport.generation && !attempt.suspended && !attempt.suspendedReady && !attempt.deferredOpen) {
                     this.suspendTransport(attempt);
                 }
             });
@@ -549,7 +538,7 @@ export class AudiobookController {
             if (!attempt.live || this.attempt !== attempt || attempt.abort.signal.aborted || attempt.authoritySignal.aborted || generation !== this.startGen || attempt.restoreGen !== restoreGen || attempt.hidden) return;
             if (attempt.partStarted) {
                 let stateChanged = false;
-                if (this.pending.seek === undefined && this.pending.restore === undefined) {
+                if (this.transport.seeking === undefined && this.transport.restoring === undefined) {
                     try {
                         const state = this.deps.avplay.getState();
                         if ((attempt.paused && state === "PLAYING") || (!attempt.paused && (state === "PAUSED" || state === "READY"))) {
@@ -565,13 +554,13 @@ export class AudiobookController {
                     this.emitPlayback(attempt);
                     this.syncDualSinkNow(attempt);
                 }
-                if (attempt.queuedSeekTarget !== undefined && this.pending.seek === undefined && this.pending.restore === undefined) {
+                if (attempt.queuedSeekTarget !== undefined && this.transport.seeking === undefined && this.transport.restoring === undefined) {
                     const queued = attempt.queuedSeekTarget;
                     attempt.queuedSeekTarget = undefined;
                     this.dispatchSeek(attempt, queued, attempt.seekSequence);
                 }
-            } else if (attempt.plan !== undefined && this.pending.seek === undefined && this.pending.restore === undefined && this.deps.avplay.getState() === "IDLE") {
-                this.armStartup(attempt, this.transport, generation);
+            } else if (attempt.plan !== undefined && this.transport.seeking === undefined && this.transport.restoring === undefined && this.deps.avplay.getState() === "IDLE") {
+                this.armStartup(attempt, this.transport.generation, generation);
             }
             return;
         }
@@ -586,8 +575,7 @@ export class AudiobookController {
         try {
             this.sleepTimer.reconcile();
             if (!attempt.live || this.attempt !== attempt || attempt.abort.signal.aborted || attempt.authoritySignal.aborted || generation !== this.startGen || attempt.restoreGen !== restoreGen || attempt.hidden) return;
-            const restoreFn = this.deps.avplay.restoreAsync;
-            if (wasSuspended && !wasSuspendedReady && !wasDeferred && restoreFn !== undefined) {
+            if (wasSuspended && !wasSuspendedReady && !wasDeferred && this.deps.avplay.restoreAsync !== undefined) {
                 const url = await this.resolveStreamUrl(attempt, plan);
                 if (!attempt.live || this.attempt !== attempt || attempt.abort.signal.aborted || attempt.authoritySignal.aborted || generation !== this.startGen || attempt.restoreGen !== restoreGen || attempt.hidden) return;
                 if (url === undefined) {
@@ -596,7 +584,7 @@ export class AudiobookController {
                 }
 
                 const resumeMs = Math.max(0, Math.round((localSeconds - plan.timeline.timelineOffsetSeconds) * 1000));
-                const restored = await this.runRestore(restoreFn, url, resumeMs, this.transport, attempt);
+                const restored = await new Promise<boolean>(resolve => this.transport.restore(url, resumeMs, resolve, STARTUP_TIMEOUT_MS));
                 if (!attempt.live || this.attempt !== attempt || attempt.abort.signal.aborted || attempt.authoritySignal.aborted || generation !== this.startGen || attempt.restoreGen !== restoreGen || attempt.hidden) return;
                 if (restored) {
                     this.sleepTimer.reconcile();
@@ -683,7 +671,7 @@ export class AudiobookController {
         this.listeners.length = 0;
         this.destroyWork = teardown
             .finally(() => { this.pendingDestroyClose = false; })
-            .then(() => this.waitTransport());
+            .then(() => this.transport.whenFree());
         return this.destroyWork;
     }
 
@@ -1013,9 +1001,9 @@ export class AudiobookController {
             return;
         }
         this.closeTransport();
-        const transport = this.transport;
-        await this.waitTransport();
-        if (transport !== this.transport || !attempt.live || generation !== this.startGen) return;
+        const transport = this.transport.generation;
+        await this.transport.whenFree();
+        if (transport !== this.transport.generation || !attempt.live || generation !== this.startGen) return;
         if (attempt.hidden) {
             attempt.deferredOpen = true;
             return;
@@ -1024,14 +1012,12 @@ export class AudiobookController {
         const avplay = this.deps.avplay;
         this.armStartup(attempt, transport, generation);
         try {
-            avplay.open(url);
-            this.pending.streamGen += 1;
-            this.pending.deferredCloseGen = undefined;
+            this.transport.open(url);
             avplay.setListener(this.createListener(attempt, plan, transport));
             avplay.prepareAsync(
                 () => this.onPrepared(attempt, plan, partIndex, transport, generation),
                 () => {
-                    if (transport === this.transport && attempt.live && generation === this.startGen) {
+                    if (transport === this.transport.generation && attempt.live && generation === this.startGen) {
                         this.cancelStartupTimer();
                         this.failAttempt(attempt, "playback_failed", translate("player.error.cantPlayTitle"), true);
                     }
@@ -1047,7 +1033,7 @@ export class AudiobookController {
         this.cancelStartupTimer();
         this.cancelStartup = this.deps.clock.schedule(() => {
             this.cancelStartup = undefined;
-            if (transport === this.transport && attempt.live && !attempt.partStarted && !attempt.hidden && generation === this.startGen) {
+            if (transport === this.transport.generation && attempt.live && !attempt.partStarted && !attempt.hidden && generation === this.startGen) {
                 this.failAttempt(attempt, "playback_failed", translate("player.error.cantPlayTitle"), true);
             }
         }, STARTUP_TIMEOUT_MS);
@@ -1059,7 +1045,7 @@ export class AudiobookController {
     }
 
     private onPrepared(attempt: Attempt, plan: PlaybackPlan, partIndex: number, transport: number, generation: number): void {
-        if (transport !== this.transport || !attempt.live || generation !== this.startGen) return;
+        if (transport !== this.transport.generation || !attempt.live || generation !== this.startGen) return;
         if (attempt.hidden) {
             this.cancelStartupTimer();
             attempt.deferredOpen = true;
@@ -1067,7 +1053,7 @@ export class AudiobookController {
             return;
         }
         const finishStart = (): void => {
-            if (transport !== this.transport || !attempt.live || generation !== this.startGen) return;
+            if (transport !== this.transport.generation || !attempt.live || generation !== this.startGen) return;
             this.cancelStartupTimer();
             if (attempt.hidden) {
                 attempt.deferredOpen = true;
@@ -1116,16 +1102,17 @@ export class AudiobookController {
             finishStart();
             return;
         }
-        this.runSeek(startMs, finishStart, () => {
-            if (transport === this.transport && attempt.live && generation === this.startGen) {
+        this.transport.seekTo(startMs, moved => {
+            if (moved) finishStart();
+            else if (transport === this.transport.generation && attempt.live && generation === this.startGen) {
                 this.cancelStartupTimer();
                 this.failAttempt(attempt, "playback_failed", translate("player.error.cantPlayTitle"), true);
             }
-        });
+        }, STARTUP_TIMEOUT_MS);
     }
 
     private createListener(attempt: Attempt, plan: PlaybackPlan, transport: number): AVPlayListener {
-        const current = (): boolean => transport === this.transport && attempt.live;
+        const current = (): boolean => transport === this.transport.generation && attempt.live;
         return {
             onbufferingstart: () => {
                 if (current() && attempt.partStarted) {
@@ -1166,8 +1153,8 @@ export class AudiobookController {
     private dispatchSeek(attempt: Attempt, targetWholeSeconds: number, seq: number): void {
         if (attempt.book === undefined) return;
         if (
-            this.pending.seek !== undefined
-            || this.pending.restore !== undefined
+            this.transport.seeking !== undefined
+            || this.transport.restoring !== undefined
             || !attempt.partStarted
             || attempt.hidden
             || attempt.restoring
@@ -1184,10 +1171,10 @@ export class AudiobookController {
         const samePart = dest.partIndex === attempt.partIndex && plan !== undefined && seekableAt(plan, dest.localSeconds);
         if (samePart && plan !== undefined) {
             const streamMs = Math.max(0, Math.round((dest.localSeconds - plan.timeline.timelineOffsetSeconds) * 1000));
-            const transport = this.transport;
+            const transport = this.transport.generation;
             this.emitPlayback(attempt);
             const settled = (moved: boolean): void => {
-                if (transport !== this.transport || !attempt.live) {
+                if (transport !== this.transport.generation || !attempt.live) {
                     attempt.pauseAfterSeek = undefined;
                     return;
                 }
@@ -1198,12 +1185,12 @@ export class AudiobookController {
                 const wasPaused = attempt.paused;
                 const wasEffectivelyPaused = attempt.pauseAfterSeek ?? attempt.paused;
                 const expiredOnSettle = this.sleepTimer.reconcile();
-                if (transport !== this.transport || !attempt.live || this.attempt !== attempt) {
+                if (transport !== this.transport.generation || !attempt.live || this.attempt !== attempt) {
                     attempt.pauseAfterSeek = undefined;
                     return;
                 }
-                if (this.pending.seek !== undefined) return;
-                const transportBusyOrHidden = attempt.hidden || attempt.restoring || this.pending.restore !== undefined || attempt.suspended || attempt.suspendedReady || attempt.deferredOpen;
+                if (this.transport.seeking !== undefined) return;
+                const transportBusyOrHidden = attempt.hidden || attempt.restoring || this.transport.restoring !== undefined || attempt.suspended || attempt.suspendedReady || attempt.deferredOpen;
                 if (!transportBusyOrHidden && attempt.queuedSeekTarget !== undefined && (!moved || attempt.seekSequence !== seq)) {
                     const queued = attempt.queuedSeekTarget;
                     attempt.queuedSeekTarget = undefined;
@@ -1245,7 +1232,7 @@ export class AudiobookController {
                     this.syncDualSinkNow(attempt);
                 }
             };
-            this.runSeek(streamMs, () => settled(true), () => settled(false));
+            this.transport.seekTo(streamMs, settled, STARTUP_TIMEOUT_MS);
             return;
         }
         attempt.queuedSeekTarget = undefined;
@@ -1350,15 +1337,15 @@ export class AudiobookController {
         if (attempt === undefined || !attempt.live) return;
         if (!(attempt.pauseAfterSeek ?? attempt.paused)) {
             const seekPending = attempt.partStarted
-                && this.pending.seek !== undefined
+                && this.transport.seeking !== undefined
                 && !attempt.restoring
-                && this.pending.restore === undefined
+                && this.transport.restoring === undefined
                 && !attempt.deferredOpen
                 && !attempt.suspended
                 && !attempt.suspendedReady;
             if (seekPending) {
                 attempt.pauseAfterSeek = true;
-            } else if (!attempt.partStarted || attempt.hidden || attempt.restoring || this.pending.restore !== undefined || attempt.deferredOpen || attempt.suspended || attempt.suspendedReady) {
+            } else if (!attempt.partStarted || attempt.hidden || attempt.restoring || this.transport.restoring !== undefined || attempt.deferredOpen || attempt.suspended || attempt.suspendedReady) {
                 attempt.pauseAfterSeek = undefined;
                 attempt.paused = true;
                 attempt.pendingPauseSync = true;
@@ -1373,7 +1360,7 @@ export class AudiobookController {
                 this.syncDualSinkNow(attempt);
             }
         }
-        if (attempt.partStarted && !attempt.restoring && this.pending.restore === undefined) {
+        if (attempt.partStarted && !attempt.restoring && this.transport.restoring === undefined) {
             this.emitPlayback(attempt);
         }
     }
@@ -1400,116 +1387,15 @@ export class AudiobookController {
             current.paused = current.pauseAfterSeek;
             current.pauseAfterSeek = undefined;
         }
-        this.transport++;
         this.cancelStartupTimer();
-        const pending = [this.pending.seek, this.pending.restore].filter((op): op is Promise<void> => op !== undefined);
-        if (pending.length > 0) {
-            const closing = Promise.all(pending).then(() => this.closeAVPlay());
-            this.pending.closing = closing;
-            void closing.then(() => {
-                if (this.pending.closing === closing) this.pending.closing = undefined;
-            });
-        } else {
-            this.closeAVPlay();
-        }
-    }
-
-    private closeAVPlay(): void {
-        try {
-            this.deps.avplay.close();
-            this.pending.deferredCloseGen = undefined;
-        } catch {
-            this.pending.deferredCloseGen = this.pending.streamGen;
-        }
-    }
-
-    private async waitTransport(): Promise<void> {
-        while (this.pending.closing !== undefined || this.pending.seek !== undefined || this.pending.restore !== undefined) {
-            await (this.pending.closing ?? this.pending.seek ?? this.pending.restore);
-        }
-    }
-
-    private runSeek(milliseconds: number, onSuccess: () => void, onError: () => void): void {
-        const transport = this.transport;
-        const streamGen = this.pending.streamGen;
-        let release: () => void = () => undefined;
-        const seek = new Promise<void>(resolve => { release = resolve; });
-        this.pending.seek = seek;
-        let settled = false;
-        let cancelTimeout: (() => void) | undefined;
-        const settle = (cb: () => void): void => {
-            if (settled) return;
-            settled = true;
-            cancelTimeout?.();
-            cancelTimeout = undefined;
-            if (this.pending.seek === seek) this.pending.seek = undefined;
-            release();
-            cb();
-        };
-        const onNativeCallback = (cb: () => void): void => {
-            if (settled) {
-                if (this.pending.deferredCloseGen === streamGen && transport !== this.transport) {
-                    this.closeAVPlay();
-                }
-                return;
-            }
-            settle(cb);
-        };
-        cancelTimeout = this.deps.clock.schedule(() => settle(onError), STARTUP_TIMEOUT_MS);
-        try {
-            this.deps.avplay.seekTo(milliseconds, () => onNativeCallback(onSuccess), () => onNativeCallback(onError));
-        } catch {
-            settle(onError);
-        }
-    }
-
-    private runRestore(restoreFn: NonNullable<AVPlay["restoreAsync"]>, url: string, resumeMs: number, transport: number, attempt: Attempt): Promise<boolean> {
-        const streamGen = this.pending.streamGen;
-        let release: () => void = () => undefined;
-        const restoreOp = new Promise<void>(resolve => { release = resolve; });
-        this.pending.restore = restoreOp;
-        return new Promise<boolean>((resolve) => {
-            let settled = false;
-            let cancelTimeout: (() => void) | undefined;
-            const finish = (ok: boolean): void => {
-                if (settled) return;
-                settled = true;
-                cancelTimeout?.();
-                cancelTimeout = undefined;
-                if (this.pending.restore === restoreOp) this.pending.restore = undefined;
-                release();
-                resolve(ok);
-            };
-            const onNativeCallback = (ok: boolean): void => {
-                if (settled) {
-                    if (this.pending.deferredCloseGen === streamGen && transport !== this.transport) {
-                        this.closeAVPlay();
-                    }
-                    return;
-                }
-                finish(ok);
-            };
-            cancelTimeout = this.deps.clock.schedule(() => finish(false), STARTUP_TIMEOUT_MS);
-            try {
-                restoreFn.call(
-                    this.deps.avplay,
-                    url,
-                    resumeMs,
-                    false,
-                    () => onNativeCallback(transport === this.transport && attempt.live && !attempt.hidden),
-                    () => onNativeCallback(false),
-                );
-            } catch {
-                finish(false);
-            }
-        });
+        this.transport.close();
     }
 
     private scheduleProgress(attempt: Attempt): void {
         attempt.cancelProgressTimer?.();
         attempt.cancelProgressTimer = this.deps.clock.schedule(() => {
             attempt.cancelProgressTimer = undefined;
-            if (!attempt.live || !attempt.partStarted || attempt.hidden || attempt.restoring || this.pending.restore !== undefined || attempt.suspended || attempt.suspendedReady || attempt.deferredOpen) return;
+            if (!attempt.live || !attempt.partStarted || attempt.hidden || attempt.restoring || this.transport.restoring !== undefined || attempt.suspended || attempt.suspendedReady || attempt.deferredOpen) return;
             this.syncDualSinkNow(attempt);
             this.scheduleProgress(attempt);
         }, PROGRESS_INTERVAL_MS);
@@ -1786,7 +1672,7 @@ export class AudiobookController {
             playbackRate: effectiveRate,
             availableRates,
             sleepTimer: this.sleepTimer.snapshot(),
-            seeking: attempt.pendingSeekTarget !== undefined || this.pending.seek !== undefined,
+            seeking: attempt.pendingSeekTarget !== undefined || this.transport.seeking !== undefined,
             buffering: attempt.buffering,
         });
     }

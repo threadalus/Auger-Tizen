@@ -5402,6 +5402,31 @@ test("an unavailable subtitle row says why, stays focusable and Select does noth
     } finally { await page.close(); }
 });
 
+test("Select on a finished AI result, and on Cancel, Try Again and Back in subtitle search, reaches the player", async () => {
+    const { page } = await open();
+    const ai = { ...AI_VIEW, available: { translate: false, transcribe: false }, languages: [], quota: undefined, results: [{ id: "opaque-result", label: "AI-translated · FR" }] };
+    type SearchState = NonNullable<TrackView["subtitleTools"]>["search"];
+    const searching = (patch: Partial<SearchState>): TrackView => ({ ...TRACKS, subtitleTools: { overlay: false, search: {
+        offered: true, unavailableReason: "", phase: "languages", suggested: [], other: [{ code: "en", label: "English" }], language: "en",
+        status: "", message: "", warnings: [], canRetry: false, results: [], downloadingKey: undefined, ...patch,
+    } } });
+    const choose = async (view: TrackView, id: string): Promise<string[]> => {
+        await show(page, playing(view));
+        await page.locator(`[data-focus="${id}"]`).focus();
+        const before = (await commands(page)).length;
+        await remote(page, ENTER);
+        return (await commands(page)).slice(before);
+    };
+    try {
+        await openSubtitleOptions(page, { ...TRACKS, ai });
+        assert.deepEqual(await choose({ ...TRACKS, ai }, "ai-result:opaque-result"), ["selectAIResult opaque-result"]);
+        assert.deepEqual(await choose(searching({ phase: "searching" }), "subtitle-search-cancel"), ['subtitleTool {"kind":"search-back"}']);
+        const failed = searching({ phase: "failed", message: "Providers unavailable", canRetry: true });
+        assert.deepEqual(await choose(failed, "subtitle-search-retry"), ['subtitleTool {"kind":"search-retry"}']);
+        assert.deepEqual(await choose(failed, "subtitle-search-back"), ['subtitleTool {"kind":"search-back"}']);
+    } finally { await page.close(); }
+});
+
 test("an unavailable AI result says why, stays focusable and Select does nothing", async () => {
     const { page } = await open();
     const ai = { ...AI_VIEW, available: { translate: false, transcribe: false }, languages: [], quota: undefined, results: [{ id: "opaque-result", label: "AI-transcribed", unavailable: true }] };

@@ -276,6 +276,57 @@ test("a completed Shuffle item refreshes GET /shuffles/{id} before offering its 
     r.controller.destroy();
 });
 
+/** A Shuffle's finished card, with movie-2 announced. */
+async function finishedShuffle(beforeEnd: (r: Rig) => Promise<void> = async () => undefined): Promise<Rig> {
+    const r = await autoplayRig(true);
+    r.h.fake.script("/shuffles/sh1", shuffleAnswer(MOVIE.contentId, "movie-2"));
+    r.h.fake.script("/watch/movie-2", pickAnswer("movie-2", "Second", "43"), pickAnswer("movie-2", "Second", "43"));
+    r.server.items.set("movie-2", ["43"]);
+    scriptParts(r, [{ file_id: "42", duration_seconds: 3000 }]);
+    await playMovie(r, { ...MOVIE, shuffleId: "sh1" });
+    await beforeEnd(r);
+    r.avplay.listener?.onstreamcompleted();
+    for (let step = 0; step < 6; step++) await r.h.clock.advance(0);
+    assert.equal(completion(r).next?.contentId, "movie-2");
+    return r;
+}
+
+test("a Shuffle that cannot move on says so, counts nothing down, and Play Now asks again", async () => {
+    const r = await finishedShuffle();
+    r.h.fake.script("/shuffles/sh1/advance", problem(500, "internal_error", "Unavailable"), shuffleAnswer("movie-2", "movie-4"));
+    r.controller.playNext();
+    for (let step = 0; step < 6; step++) await r.h.clock.advance(0);
+    assert.equal(completion(r).shuffleActionError, "upNext.shuffleContinueFailed");
+    assert.equal(completion(r).next?.contentId, "movie-2", "the announced pick stays");
+    await r.h.clock.advance(30_000);
+    assert.equal(completion(r).countdown, undefined);
+    assert.equal(bodies(r.h, "/start").length, 1, "nothing starts on its own after the failure");
+    r.controller.playNext();
+    for (let step = 0; step < 6; step++) await r.h.clock.advance(0);
+    assert.equal(bodies(r.h, "/start").length, 2);
+    assert.equal(r.h.fake.requests.filter(request => request.path === "/shuffles/sh1/advance").length, 2);
+    r.controller.destroy();
+});
+
+test("the Sleep Timer running out while a Shuffle moves on keeps the next pick from starting", async () => {
+    // The movie ends a second before the timer runs out.
+    const r = await finishedShuffle(async rig => {
+        rig.controller.setSleepTimer(5);
+        await rig.h.clock.advance(299_000);
+    });
+    r.h.fake.script("/shuffles/sh1/advance", shuffleAnswer("movie-2", "movie-4"), shuffleAnswer("movie-2", "movie-4"));
+    const moving = r.h.fake.hold("/shuffles/sh1/advance", true);
+    r.controller.playNext();
+    await r.h.clock.advance(2_000);
+    moving.release();
+    await r.h.clock.advance(30_000);
+    assert.equal(bodies(r.h, "/start").length, 1, "nothing starts while the viewer sleeps");
+    r.controller.playNext();
+    for (let step = 0; step < 6; step++) await r.h.clock.advance(0);
+    assert.equal(bodies(r.h, "/start").length, 2, "Play Now still works");
+    r.controller.destroy();
+});
+
 test("Pick Another failure shows upNext.pickAnotherFailed and restarts the countdown (#778)", async () => {
     const r = await autoplayRig(true);
     r.settings.overrides.delete("playback.auto_play_next");
@@ -2567,6 +2618,42 @@ test("410 playback_session_ended leaves playback without a new session or stop",
     assert.equal(ops(r.h).length, count);
     assert.equal(ops(r.h).filter((op) => op === "POST /playback/start").length, 1);
     assert.equal(ops(r.h).filter((op) => op.startsWith("DELETE")).length, 0);
+});
+
+test("a progress 410 after the first frame reports that playback was paused too long", async () => {
+    const r = await rig();
+    try {
+        const id = await playMovie(r);
+        r.avplay.tick(20000);
+        const reason = "playback_session_paused_timeout";
+        const serverText = "Private Server problem text";
+        r.h.fake.script(`/playback/${id}/progress`, problem(410, reason, serverText));
+        await r.h.clock.advance(10000);
+
+        const view = last(r.views);
+        assert.ok(view.phase === "error");
+        assert.deepEqual(view.error, {
+            kind: "terminal",
+            reason,
+            message: "Playback stopped because it was paused for too long. Start playing again.",
+            retryable: false,
+        });
+        const trace = r.controller.incidentTrace();
+        assert.ok(trace !== undefined);
+        const incident = playbackIncident(trace, view.error);
+        assert.ok(incident !== undefined);
+        assert.equal(incident.shown, true);
+        assert.deepEqual([incident.op, incident.stage, incident.code, incident.fs, incident.fc, incident.http],
+            ["progress_report", "progress", reason, "progress", reason, 410]);
+        assert.ok(!JSON.stringify(incident).includes(serverText));
+
+        await r.h.clock.advance(60000);
+        assert.equal(bodies(r.h, "/progress").length, 1);
+        assert.equal(bodies(r.h, "/start").length, 1);
+        assert.equal(bodies(r.h, "/replan").length, 0);
+    } finally {
+        r.controller.destroy();
+    }
 });
 
 test("404 for a session that already played starts one replacement and is distinct from an administrator's end", async () => {
@@ -7787,6 +7874,31 @@ test("deferred discovery resolving during restoreAsync withholds Up Next and pre
     r.controller.destroy();
 });
 
+for (const hidden of [false, true]) test(`a film prepared ${hidden ? "while the app is hidden" : "in the foreground"} offers On Deck and reports that it played`, async () => {
+    const r = await filmRig();
+    r.controller.play(filmRequest);
+    await r.h.clock.advance(0);
+    if (hidden) r.controller.suspend();
+    r.avplay.finishPrepare();
+    await r.h.clock.advance(0);
+    r.avplay.finishSeek();
+    await r.h.clock.advance(0);
+    if (hidden) {
+        assert.equal(sectionReads(r), 0, "nothing is looked up while the app is hidden");
+        r.controller.restore();
+        await r.h.clock.advance(0);
+    }
+    r.avplay.tick(20000);
+    r.avplay.tick(21000);
+    await r.h.clock.advance(0);
+    const view = last(r.views);
+    assert.equal(view.phase === "playing" && view.episodes, true, "Show Up Next is offered from the start");
+    assert.equal(sectionReads(r), 1);
+    const trace = r.controller.incidentTrace();
+    assert.deepEqual([trace?.stage, trace?.done, trace?.shown], ["playing", "playing", true]);
+    r.controller.destroy();
+});
+
 test("transient setDisplayRect refusal during suspendedReady resume keeps playing and retries via rectPending (#759)", async () => {
     const r = await autoplayRig(true);
     r.controller.play(EPISODE);
@@ -7809,6 +7921,8 @@ test("transient setDisplayRect refusal during suspendedReady resume keeps playin
         original(x, y, w, h);
     };
 
+    // Up Next's lookup also redraws the picture, so it waits here: the retry under test is the next tick's.
+    r.h.fake.hold("/settings/values/effective?keys=playback.auto_play_next", true);
     const urlsBefore = r.avplay.urls.length;
     const rectsBefore = r.avplay.displayRects.length;
     r.controller.restore();
@@ -8167,6 +8281,30 @@ test("a repeat Play within five minutes reuses the full startup settings read, a
     await r.h.clock.advance(300_000);
     await playMovie(r);
     assert.equal(settingsReads(r), first * 2, "five minutes on, the Play reads every setting again");
+    r.controller.destroy();
+});
+
+for (const batched of [true, false]) test(`one slow settings answer does not hold up the other startup reads (${batched ? "batched" : "single"} reads)`, async () => {
+    const r = await rig();
+    const settings = new FakeSettings(r.h.fake);
+    settings.remainingRows = true;
+    settings.hdrRows = true;
+    settings.bufferingRows = true;
+    settings.supportsBatchedEffective = batched;
+    settings.profile().set("playback.preferred_quality", "1080p");
+    settings.profile().set(BITRATE_KEY, 4000);
+    const slow = r.h.fake.hold(operations.effectiveSettings([NEXT_UP_KEY]).path);
+    r.controller.play(MOVIE);
+    await r.h.clock.advance(0);
+    const asked = new Set(r.h.fake.requests.filter(q => q.path.startsWith("/settings/values/effective?")).flatMap(q => new URL(q.path, "https://fake.invalid").searchParams.getAll("keys")));
+    for (const key of [NEXT_UP_KEY, "playback.intro_skip_mode", "playback.auto_skip_credits", "playback.buffering_quality_mode", "playback.auto_play_next", HDR_KEY, ...SEEK_KEYS, "playback.preferred_quality", BITRATE_KEY]) {
+        assert.ok(asked.has(key), `${key} is asked for while another answer is out`);
+    }
+    assert.equal(bodies(r.h, "/playback/start").length, 0, "the start still waits for every answer");
+    slow.release();
+    await r.h.clock.advance(0);
+    const start = only(bodies(r.h, "/playback/start"));
+    assert.deepEqual([start.quality_preference, start.bandwidth_cap_kbps], ["1080p", 4000]);
     r.controller.destroy();
 });
 

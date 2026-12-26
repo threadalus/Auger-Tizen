@@ -17,6 +17,6 @@ concurrency:
 jobs:
   shared:
     name: Standards
-    uses: threadalus/devkit/.github/workflows/baseline.yml@1131378c986f0efdc35779acce8e431a8e9cd946  # DevKit #97
+    uses: threadalus/devkit/.github/workflows/baseline.yml@033348ef6017a1bca1e70d1bad459fa92efb6079  # DevKit #97
     with:
       required-files: README.md, LICENSE, .gitignore, AGENTS.md, CHANGELOG.md

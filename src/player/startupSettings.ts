@@ -1,11 +1,15 @@
 import type { Clock } from "../api/clock.ts";
+import { ApiError } from "../api/errors.ts";
+import type { RequestSpec } from "../api/http.ts";
+import { operations } from "../api/operations.ts";
+import type { PlaybackDefaults } from "../contracts/v2/playback.ts";
+import { AUTO_NEXT_KEY, BITRATE_KEY, HDR_KEY, NEXT_UP_KEY, profileSettings, QUALITY_KEY, SEEK_BACK_KEY, SEEK_FORWARD_KEY, SEEK_KEYS, type SettingsKey, type SettingValue } from "../contracts/v2/settings.ts";
+import { BUFFERING_MODE_KEY, CREDITS_SKIP_KEY, INTRO_SKIP_KEY } from "../contracts/v2/settingsRows.ts";
 import type { BufferingQualityMode } from "./bufferingQuality.ts";
 import type { PlayerSettingsFlusher } from "./playerSettingsFlusher.ts";
 
 /** What a playback start reads from the settings API before it asks for a plan: Apple's `PlayerSettings.refreshFromServer`. */
 export interface StartupSettings {
-    readonly batchedSettings: boolean;
-    readonly promptSupported: boolean;
     readonly promptSeconds: number;
     readonly introMode: "never" | "ask" | "always";
     readonly skipCredits: boolean;
@@ -17,6 +21,94 @@ export interface StartupSettings {
     readonly seekIntervals: { readonly backward: number; readonly forward: number };
     readonly qualityPreference: string;
     readonly bandwidthCapKbps: number | undefined;
+}
+
+type Call = <T>(spec: RequestSpec<T>) => Promise<T>;
+
+/** What the server offers this profile. A server without the settings API, or one that refuses it, offers nothing. */
+async function offeredSettings(call: Call): Promise<{ readonly answered: boolean; readonly batched: boolean; readonly required: boolean; readonly keys: readonly SettingsKey[] }> {
+    let capability;
+    try {
+        capability = await call(operations.settingsCapabilities());
+    } catch (error) {
+        if (error instanceof ApiError && [403, 404, 501].includes(error.status ?? 0)) return { answered: false, batched: true, required: false, keys: [] };
+        throw error;
+    }
+    const batched = capability.supportsBatchedEffective;
+    if (capability.apiVersion !== 1 || capability.state !== "available" || !capability.allowed || !capability.scopes.includes("profile")) return { answered: true, batched, required: false, keys: [] };
+    // Seek intervals came with revision 9; before it every setting is optional.
+    const required = capability.manifestRevision >= 9;
+    try {
+        const contract = await call(operations.settingsContract());
+        if (contract.apiVersion !== 1 || contract.revision < capability.manifestRevision) throw new Error("Settings contract changed");
+        return { answered: true, batched, required, keys: profileSettings(contract, capability).map(def => def.key) };
+    } catch (error) {
+        if (required) throw error;
+        return { answered: false, batched, required, keys: [] };
+    }
+}
+
+/**
+ * Reads every startup setting, all values at once and each on its own request, so one that fails keeps its default and leaves the rest.
+ * `complete` is false when any did. Undefined when the settings a start cannot do without are unreadable; a failed read of the
+ * playback defaults throws. `bufferingMode` stands where the server has no answer.
+ */
+export async function readStartupSettings(call: Call, bufferingMode: BufferingQualityMode): Promise<{ readonly settings: StartupSettings; readonly complete: boolean } | undefined> {
+    let offered;
+    try {
+        offered = await offeredSettings(call);
+    } catch {
+        return undefined;
+    }
+    const { batched, keys } = offered;
+    let complete = offered.answered;
+    const optional = async (key: SettingsKey): Promise<SettingValue | undefined> => {
+        if (!keys.includes(key)) return undefined;
+        try {
+            return (await call(operations.effectiveSettings([key]))).get(key)?.value;
+        } catch {
+            complete = false;
+            return undefined;
+        }
+    };
+    const readSeek = async (): Promise<StartupSettings["seekIntervals"]> => {
+        if (!SEEK_KEYS.every(key => keys.includes(key))) return { backward: 10, forward: 10 };
+        const values = new Map((await Promise.all((batched ? [SEEK_KEYS] : SEEK_KEYS.map(key => [key])).map(group => call(operations.effectiveSettings(group))))).flatMap(map => [...map]));
+        const backward = values.get(SEEK_BACK_KEY)?.value;
+        const forward = values.get(SEEK_FORWARD_KEY)?.value;
+        if (typeof backward !== "number" || typeof forward !== "number") throw new Error("Missing seek intervals");
+        return { backward, forward };
+    };
+    const readDefaults = async (): Promise<PlaybackDefaults> => {
+        if (batched) return call(operations.playbackDefaults());
+        const [quality, cap] = await Promise.all([call(operations.playbackDefaults([QUALITY_KEY])), call(operations.playbackDefaults([BITRATE_KEY]))]);
+        return { qualityPreference: quality.qualityPreference, bandwidthCapKbps: cap.bandwidthCapKbps };
+    };
+    const [[seek, defaults], promptSeconds, introMode, skipCredits, mode, autoNext, hdr] = await Promise.all([
+        Promise.allSettled([readSeek(), readDefaults()]),
+        optional(NEXT_UP_KEY), optional(INTRO_SKIP_KEY), optional(CREDITS_SKIP_KEY), optional(BUFFERING_MODE_KEY), optional(AUTO_NEXT_KEY), optional(HDR_KEY),
+    ]);
+    if (seek.status === "rejected") {
+        if (offered.required) return undefined;
+        complete = false;
+    }
+    if (defaults.status === "rejected") throw defaults.reason;
+    return {
+        complete,
+        settings: {
+            promptSeconds: typeof promptSeconds === "number" ? promptSeconds : 30,
+            introMode: introMode === "never" || introMode === "always" ? introMode : "ask",
+            skipCredits: skipCredits === true,
+            bufferingMode: mode === "never" || mode === "ask" || mode === "always" ? mode : bufferingMode,
+            autoNextSupported: keys.includes(AUTO_NEXT_KEY),
+            autoNext: typeof autoNext === "boolean" ? autoNext : undefined,
+            // Apple's default is on. A failed read of an offered HDR key forces it off.
+            hdrEnabled: !keys.includes(HDR_KEY) || hdr === true,
+            seekIntervals: seek.status === "fulfilled" ? seek.value : { backward: 10, forward: 10 },
+            qualityPreference: defaults.value.qualityPreference,
+            bandwidthCapKbps: defaults.value.bandwidthCapKbps,
+        },
+    };
 }
 
 /** `PlayerSettings.startupRefreshFreshnessWindow` (silo-apple e7a40904): a repeat Play within 5 minutes reuses the last full read. */
