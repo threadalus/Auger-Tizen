@@ -4553,6 +4553,12 @@ test("the player lists the active HDR level first and removes Brightness when AV
         await remote(page, ENTER);
         assert.equal(await focused(page), "subtitle-brightness:hdr");
         assert.equal(await page.locator('[data-focus="subtitle-brightness-device"]').getAttribute("aria-pressed"), "true");
+        assert.equal(await page.locator(".player-tabs").evaluate(node => (node as HTMLElement).inert), true, "the tabs are out of reach while Brightness is open");
+        await page.locator('[data-focus="subtitle-brightness-device"]').focus();
+        await remote(page, ENTER);
+        const toggled = ['subtitleTool {"kind":"brightness-device","enabled":false}'];
+        assert.deepEqual(await commands(page), toggled);
+        await page.locator('[data-focus="subtitle-brightness:hdr"]').focus();
         await remote(page, ENTER);
         assert.equal(await focused(page), "subtitle-picker:40");
         await show(page, playing({ ...TRACKS, subtitleTools: { ...tools, overlay: false } }));
@@ -4563,7 +4569,7 @@ test("the player lists the active HDR level first and removes Brightness when AV
         await remote(page, DOWN);
         assert.notEqual(await focused(page), null, "the remote still moves");
         assert.notEqual(await focused(page), landed);
-        assert.deepEqual(await commands(page), []);
+        assert.deepEqual(await commands(page), toggled);
     } finally { await page.close(); }
 });
 

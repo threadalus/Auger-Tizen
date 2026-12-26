@@ -502,6 +502,26 @@ test("the player offers brightness without a TV switch when the Server or this T
     }
 });
 
+test("brightness that cannot be loaded says so and leaves style and timing usable", async () => {
+    const { h, clock, host, session, profileId } = await rig();
+    const settings = new FakeSettings(h.fake);
+    settings.revision = 32;
+    settings.subtitleBrightness = settings.remainingRows = true;
+    h.fake.script("/settings/subtitle-appearance/effective", { status: 200, body: { profile_id: profileId, effective_value: JSON.stringify(DEFAULT_APPEARANCE) } });
+    h.fake.script("/settings/values/effective?keys=playback.subtitle_brightness", problem(422, "validation_failed", "injected"));
+    h.fake.script("/captions/en.vtt?token=synthetic", { status: 200, text: "WEBVTT\n\n00:09.000 --> 00:14.000\nHello" });
+    try {
+        const plan = makePlan(h.fake.origin);
+        host.plan = plan;
+        session.onPlanAdopted(plan, profileId);
+        await flush(clock);
+        const display = session.trackViewSlice(plan).subtitleTools?.display;
+        assert.equal(display?.brightness, undefined);
+        assert.equal(display?.styling, true);
+        assert.match(display?.message ?? "", /Reopen playback to retry/);
+    } finally { session.destroy(); }
+});
+
 test("the player hides brightness on old or missing contracts, burn-in and AVPlay text", async () => {
     for (const mode of ["old", "missing", "burn_in", "avplay"] as const) {
         const { h, clock, host, session, profileId } = await rig();

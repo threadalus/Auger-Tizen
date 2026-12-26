@@ -38,6 +38,7 @@ export type SubtitleDisplayLoadResult =
     | { readonly kind: "aborted" };
 
 const FAILED = "Couldn't save that change. Try again.";
+const LOAD_FAILED = "Could not load subtitle preferences. Reopen playback to retry.";
 const MARKER_PREFIX = "silo.native.player.leftoverDeviceSubtitleOffsetCleared.";
 const OWED_DELETE_PREFIX = "silo.native.player.pendingDeviceSettingWrites.";
 const MIGRATION_PREFIX = "silo.native.player.serverDeviceSettingsMigration.";
@@ -134,6 +135,7 @@ export class SubtitleDisplay {
             this.support = support;
             this.syncScopes = allowedScopes(contract, SYNC_KEY);
             this.brightness = brightness;
+            if (support.brightness && brightness === undefined) this.message = LOAD_FAILED;
             this.appearance = appearance;
             this.delayMs = readDelay;
             await this.finishLeftoverClear();
@@ -146,7 +148,7 @@ export class SubtitleDisplay {
             if (this.abort.signal.aborted) return { kind: "aborted" };
             this.loaded = true;
             const legacy = error instanceof ApiError && error.status === 404 && !effectiveSupported;
-            if (!legacy) this.message = "Could not load subtitle preferences. Reopen playback to retry.";
+            if (!legacy) this.message = LOAD_FAILED;
             this.changed();
             return legacy ? { kind: "legacy" } : { kind: "failed" };
         }
