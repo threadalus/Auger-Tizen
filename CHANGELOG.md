@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.9.3] - 2026-12-26
+
+### Fixes
+
+- **Live TV**: Keep late replies from interrupting resumed playback ([#1251](https://github.com/threadalus/Auger-Tizen/pull/1251), [`cbddbc4a`](https://github.com/threadalus/Auger-Tizen/commit/cbddbc4a))
+
 ## [1.9.2] - 2026-12-26
 
 ### Fixes

@@ -43,7 +43,7 @@ export class LivePlayer {
     private grant: Grant | undefined;
     private cancelStep: (() => void) | undefined;
     private cancelBeat: (() => void) | undefined;
-    private beatNumber = 0;
+    private sessionOperation = 0;
     private retrySince: number | undefined;
     private tries = 0;
     private playedMs = 0;
@@ -137,11 +137,17 @@ export class LivePlayer {
         }, Math.min(delay, left));
     }
 
+    private isCurrent(grant: Grant, operation: number): boolean {
+        return this.grant === grant && this.sessionOperation === operation;
+    }
+
     private read(grant: Grant): void {
+        this.cancelBeat?.();
+        const operation = ++this.sessionOperation;
         void this.session.call({ ...liveTV.read(grant.value.id), profileScoped: true, signal: this.abort.signal }).then(
-            value => { if (this.grant === grant) this.follow(grant, value); },
+            value => { if (this.isCurrent(grant, operation)) this.follow(grant, value); },
             error => {
-                if (this.grant !== grant) return;
+                if (!this.isCurrent(grant, operation)) return;
                 if (error instanceof ApiError && error.status === 404) return this.ended(grant, endReason("expired"));
                 const trouble = failure(error);
                 // The stream still opens or plays. The next heartbeat asks again.
@@ -267,12 +273,12 @@ export class LivePlayer {
 
     private beat(grant: Grant): void {
         this.cancelBeat?.();
-        const number = ++this.beatNumber;
+        const operation = ++this.sessionOperation;
         const paused = this.state.phase === "playing" && (this.state.mode === "paused" || this.state.mode === "interrupted");
         void this.session.call({ ...liveTV.heartbeat(grant.value.id, paused), profileScoped: true, signal: this.abort.signal }).then(value => {
-            if (this.grant === grant && number === this.beatNumber) this.follow(grant, value, true);
+            if (this.isCurrent(grant, operation)) this.follow(grant, value, true);
         }, error => {
-            if (this.grant !== grant || number !== this.beatNumber) return;
+            if (!this.isCurrent(grant, operation)) return;
             if (error instanceof ApiError && (error.status === 404 || error.status === 410)) return this.read(grant);
             const trouble = failure(error);
             if (!trouble.retry) return this.finish("refused", trouble.message);
