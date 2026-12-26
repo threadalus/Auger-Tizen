@@ -6,6 +6,20 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.8.0] - 2026-12-26
+
+### Features
+
+- **Subtitles**: Set subtitle brightness separately for SDR and HDR ([#1232](https://github.com/threadalus/Auger-Tizen/pull/1232), [`3252fe72`](https://github.com/threadalus/Auger-Tizen/commit/3252fe72))
+
+### Refactors & Maintenance
+
+- **Live TV**: Add a hidden test that plays one live channel ([#1231](https://github.com/threadalus/Auger-Tizen/pull/1231), [`032d64f4`](https://github.com/threadalus/Auger-Tizen/commit/032d64f4))
+
+### CI
+
+- **Tizen**: Reuse passed UI shards across release changelog updates ([#1234](https://github.com/threadalus/Auger-Tizen/pull/1234), [`549c6a34`](https://github.com/threadalus/Auger-Tizen/commit/549c6a34))
+
 ## [1.7.0] - 2026-12-26
 
 ### Features
