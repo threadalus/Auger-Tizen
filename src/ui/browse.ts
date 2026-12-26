@@ -1,3 +1,4 @@
+import { OnNow } from "./liveTVOnNow.ts";
 import { LiveTVFeature } from "./liveTVFeature.ts";
 import type { PlayerPlatform } from "../player/startPlayback.ts";
 // Native Movies and Series browsing for the active profile: Home, libraries, search and item
@@ -656,7 +657,8 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         }
         detailWork?.stop(); detailWork = undefined;
         const active = top();
-        if (active?.kind === "person") active.person.cover();
+        if (active?.kind === "live") active.onNow.cover();
+        else if (active?.kind === "person") active.person.cover();
         else if (active?.kind === "search") active.search.cover();
         else if (active?.kind === "notifications") active.inbox.cover();
         else if (active?.kind === "requests") active.page.cover();
@@ -829,11 +831,21 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         const focus = host.focused();
         shell.setLiveEnabled(enabled);
         if (!enabled) {
+            onNow.clear();
             browseStack.deleteRoot("live");
             if (browseStack.closeInadmissible()) return;
         }
         refreshChrome(!enabled && focus?.zone === "nav" && focus.key === "live" ? { zone: "nav", key: "home" } : focus);
     });
+    let enterLiveAt: number | undefined;
+    const onNow = new OnNow(session, clock, () => {
+        if (torn || playing || settingsScreen || top()?.kind !== "live") return;
+        const focus = host.focused();
+        const enter = enterLiveAt === inputRevision || focus?.key === "retry";
+        enterLiveAt = undefined;
+        render(enter ? undefined : focus);
+        if (enter) host.focusDefault();
+    }, () => liveFeature.refused());
     const requestsController = new AbortController();
     const notifications = new NotificationBadge(session, requestsController.signal, () => {
         if (torn) return;
@@ -1100,9 +1112,11 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             // A libraries miss is read again on the next foreground, as Apple does
             // after backgrounding (TVMainTabView scenePhase, TVMainTabView.swift:334-342).
             homeLibrariesNeedForeground = true;
+            onNow.cover();
             return;
         }
         void liveFeature.refresh();
+        if (!playing && !settingsScreen && top()?.kind === "live") void onNow.refresh();
         void requests.probe();
         void notifications.probe();
         const current = top();
@@ -1142,6 +1156,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         if (activePersonal !== undefined) stopFeed(activePersonal);
         homeDetails.stop();
         homeRealtime?.stop();
+        onNow.cover();
         liveFeature.destroy();
         navigation.destroy();
         requestsController.abort();
@@ -2499,6 +2514,11 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         syncHomeRealtime();
         homeDetails.suspend();
         render(focus);
+        if (current.kind === "live") {
+            enterLiveAt = current.onNow.loaded || focus ? undefined : inputRevision;
+            void current.onNow.refresh();
+            return;
+        }
         if (current.kind === "notifications") {
             current.inbox.arrive();
             return;
@@ -3067,7 +3087,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         let route = browseStack.root(key);
         if (route === undefined) {
             route = typeof target === "string"
-                ? target === "live" ? newRoute({ kind: "live", data: undefined })
+                ? target === "live" ? newRoute({ kind: "live", onNow })
                     : target === "for_you" ? newRoute({ kind: "for_you", data: undefined }) : newRoute({ kind: "calendar", calendar: calendarState(readCalendarFilter()) })
                 : newRoute({ kind: "library", library: target, pages: newPages() });
             browseStack.setRoot(key, route);

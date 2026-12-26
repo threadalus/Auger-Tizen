@@ -5,7 +5,7 @@ import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { fixture, problem } from "../native/support/fakeSilo.ts";
 import { signIn } from "./support/accounts.ts";
-import { launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { launchBrowser, openTv, pauseTvClock, type Tv } from "./support/tv.ts";
 
 let browser: Browser;
 before(async () => { browser = await launchBrowser(); });
@@ -52,5 +52,103 @@ test("Live waits for Profile permission, survives a failed probe, and disappears
         await tv.eventually(async () => await tv.page.locator(tab).count() === 0, "permission revoked");
         assert.deepEqual(paths(tv), [probe, probe, probe]);
         assert.equal(await tv.focused(), "home");
+    } finally { await tv.page.context().close(); }
+});
+
+const feed = "/tv/on-now?limit=100";
+const page = fixture("tv_on_now");
+const rows = page.items as Record<string, unknown>[];
+const first = rows[0]!;
+const now = first.now as Record<string, unknown>;
+const channel = (id: string, mode = "scheduled") => ({ ...first.channel as object, id, mode, name: "Channel " + id, logo_url: undefined });
+const card = (id: string, mode = "scheduled") => ({ channel: channel(id, mode), reason: "no_program" });
+
+async function enter(tv: Tv, modes = ["scheduled"]) {
+    tv.fake.script(probe, { status: 200, body: { ...available, supported_modes: modes } });
+    await signIn(tv);
+    await pauseTvClock(tv);
+    await tv.page.locator(tab).focus();
+    await tv.page.keyboard.press("Enter");
+}
+
+test("Live On Now shows 204 channels, moves locally and restores the same channel at a server boundary", async () => {
+    const { tv } = await open();
+    try {
+        const cards = [...rows, ...Array.from({ length: 201 }, (_, i) => card(String(i + 3)))];
+        const early = new Date(Date.parse(String(page.server_time)) + 30000).toISOString();
+        cards[0] = { ...first, now: { ...now, program: { ...now.program as object, end_at: early } } };
+        for (let i = 0; i < 3; i++) {
+            const path = feed + (i ? "&cursor=" + i : "");
+            const part = (items: unknown[]) => ({ status: 200, body: { ...page, items: items.slice(i * 100, i * 100 + 100), page: { has_more: i < 2, next_cursor: String(i + 1) } } });
+            tv.fake.script(path, part(cards), part([cards[1], cards[0], ...cards.slice(2)]));
+        }
+        await enter(tv);
+        const tiles = tv.page.locator(".live-tv-card");
+        await tv.eventually(async () => await tiles.count() === 204, "all pages");
+        assert.equal(await tv.focused(), "channel:ch-000");
+        assert.match(await tiles.first().innerText(), /The Glass Horizon/);
+        assert.match(await tiles.first().innerText(), /Up next.*The Long Voyage/);
+        assert.equal(await tiles.first().locator(".live-tv-logo").count(), 1);
+        assert.match(await tiles.nth(1).innerText(), /Off air/);
+        const reads = [probe, feed, feed + "&cursor=1", feed + "&cursor=2"];
+        for (const code of [39, 40, 40, 38, 38]) await tv.remote(code);
+        assert.equal(await tv.focused(), "channel:ch-001");
+        assert.deepEqual(paths(tv), reads);
+        await tv.jump(29999);
+        assert.deepEqual(paths(tv), reads);
+        await tv.jump(1);
+        await tv.eventually(async () => await tiles.first().getAttribute("data-focus") === "channel:ch-001", "boundary");
+        assert.equal(await tv.focused(), "channel:ch-001");
+        assert.deepEqual(paths(tv), [...reads, ...reads.slice(1)]);
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), "live");
+        await tv.page.locator('[data-focus="home"]').click();
+        await tv.jump(60000);
+        assert.equal(paths(tv).length, 7);
+    } finally { await tv.page.context().close(); }
+});
+
+test("Live On Now has local failure, retry and empty states", async () => {
+    const { tv } = await open();
+    try {
+        tv.fake.script(feed, problem(404, "not_found", "private"), { status: 200, body: { ...page, items: [] } });
+        await enter(tv, []);
+        await tv.eventually(async () => await tv.focused() === "retry", "retry");
+        assert.doesNotMatch(await tv.page.locator(".browse .live-tv-state").innerText(), /private/);
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => (await tv.page.locator(".browse .live-tv-state").innerText()).includes("No channels yet"), "empty");
+        assert.equal(await tv.focused(), "live");
+        assert.deepEqual(paths(tv), [probe, feed, feed]);
+    } finally { await tv.page.context().close(); }
+});
+
+test("a revoked channel read closes Live and rechecks access without exposing a stale lineup", async () => {
+    const { tv } = await open();
+    try {
+        tv.fake.script(feed, problem(403, "permission_denied", "private"));
+        tv.fake.script(probe, { status: 200, body: available }, { status: 200, body: { ...available, allowed: false } });
+        await signIn(tv);
+        await tv.page.locator(tab).focus();
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => paths(tv).length === 3 && !tv.pendingReplies, "recheck denied access");
+        assert.deepEqual(paths(tv), [probe, feed, probe]);
+        assert.equal(await tv.page.locator(tab).count(), 0);
+        assert.equal(await tv.page.locator(".browse").getAttribute("data-view"), "home");
+    } finally { await tv.page.context().close(); }
+});
+
+test("an On Now read that arrives after leaving the Live tab cannot move focus", async () => {
+    const { tv } = await open();
+    try {
+        tv.fake.script(feed, { status: 200, body: page });
+        const held = tv.fake.hold(feed, true);
+        await enter(tv);
+        await tv.eventually(async () => paths(tv).includes(feed), "pending lineup");
+        await tv.remote(37);
+        assert.equal(await tv.focused(), "calendar");
+        held.release();
+        await tv.eventually(async () => await tv.page.locator(".browse .live-tv-card").count() === 3, "lineup");
+        assert.equal(await tv.focused(), "calendar");
+        assert.deepEqual(paths(tv), [probe, feed]);
     } finally { await tv.page.context().close(); }
 });

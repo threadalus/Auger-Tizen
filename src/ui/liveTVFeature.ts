@@ -30,6 +30,12 @@ export class LiveTVFeature {
         this.set(answer.state === "available" && answer.allowed);
     }
 
+    refused(): void {
+        this.latest = this.started;
+        this.set(false);
+        void this.refresh();
+    }
+
     private set(value: boolean): void {
         if (value === this.allowed) return;
         this.allowed = value;

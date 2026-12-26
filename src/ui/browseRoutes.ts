@@ -1,3 +1,4 @@
+import type { OnNow } from "./liveTVOnNow.ts";
 // The places browse can show and what each route holds. Rendering belongs to browseRouteView.ts.
 
 import type { Audiobook } from "../contracts/v2/audiobooks.ts";
@@ -39,7 +40,7 @@ export interface Pages {
     inexact?: boolean;
 }
 export type RouteData =
-    | { readonly kind: "live"; data: undefined }
+    | { readonly kind: "live"; readonly onNow: OnNow }
     | { readonly kind: "for_you"; data: RecommendationRow[] | undefined }
     | { readonly kind: "notifications"; readonly inbox: NotificationsInbox }
     | { readonly kind: "notInterested"; readonly settings: SettingsScreen; data: SectionSnapshot | undefined; failedId?: string }
@@ -80,6 +81,7 @@ export function newPages(): Pages {
 
 export function hasData(current: Route): boolean {
     switch (current.kind) {
+        case "live": return current.onNow.loaded;
         case "notifications": return true;
         case "requests": return current.page.hasData();
         // The hub reads nothing to open: its support answer comes with the entry point.
