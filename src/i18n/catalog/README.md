@@ -4,3 +4,5 @@ Run `npm run sync:translations -- <silo-translations-commit-or-tag>` to refresh 
 
 - Per-language trimming keeps only keys referenced in `src/` (saving ~5 MB in `Auger.wgt`) and is verified by `test/native/settingsStrings.test.ts` and `test/native/translationSync.test.ts`.
 - `settings.skipIntervals.footerVideo` comes from `silo-android` because Apple's copy names the Siri Remote.
+- The profile editor uses the profile management strings from `silo-translations` commit `b29e46d434ca0082531a7840b00fc96251c30a0f`. Use that commit or a later one for the next full sync.
+- The 45 built-in farm labels use the catalog sync at `a8f8f7ba87c16f087d58d1c5fe206f5ab60e1993`, before the audio-language copy changed. Only the new `profiles.farm.*` keys were added.

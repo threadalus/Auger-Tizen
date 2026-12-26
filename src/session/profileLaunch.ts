@@ -137,6 +137,11 @@ export class ProfileLaunch {
     }
     get rememberedProfileId(): string | undefined { const choice = this.choice(); return choice?.remember === true ? choice.profileId : undefined; }
 
+    forgetProfile(id: string): void {
+        const key = this.key();
+        if (key !== undefined && this.rememberedProfileId === id) this.invalidate(key);
+    }
+
     continueWithoutSaving(): void {
         const key = this.key();
         if (key === undefined) return;
