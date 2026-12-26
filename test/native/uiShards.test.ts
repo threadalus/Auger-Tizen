@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
-import { readdirSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { uiShard } from "../../scripts/ci/run-ui-shard.ts";
 
@@ -20,6 +23,34 @@ test("bad shard coordinates cannot silently run a subset or fall back to local t
     for (const spec of ["", "1", "0/16", "1.5/16", "17/16", "1/16/2", "1/0"]) {
         assert.throws(() => uiShard(spec), Error, spec);
     }
+});
+
+test("the shard command runs only its assigned files with the shard set and reports child failures", t => {
+    const cwd = mkdtempSync(join(tmpdir(), "auger-shard-"));
+    t.after(() => rmSync(cwd, { recursive: true, force: true }));
+    const dir = join(cwd, "test/ui");
+    mkdirSync(dir, { recursive: true });
+    const specs = Array.from({ length: 8 }, (_, i) => `spec${i}.test.ts`);
+    for (const file of specs) {
+        writeFileSync(join(dir, file), `
+            import assert from "node:assert/strict";
+            import { writeFileSync } from "node:fs";
+            assert.equal(process.env.AUGER_UI_SHARD, "2/4");
+            writeFileSync("${file}", "");
+        `);
+    }
+    const run = () => spawnSync(process.execPath, [resolve("scripts/ci/run-ui-shard.ts"), "2/4"], {
+        cwd, encoding: "utf8", env: { ...process.env, NODE_TEST_CONTEXT: undefined },
+    });
+    const result = run();
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const expected = [...uiShard("2/4", specs).keys()].sort();
+    assert.deepEqual(readdirSync(cwd).filter(file => file.endsWith(".test.ts")).sort(), expected);
+
+    writeFileSync(join(dir, expected[0]!), 'throw new Error("intentional shard failure");');
+    const failed = run();
+    assert.equal(failed.status, 1, failed.stdout + failed.stderr);
+    assert.match(failed.stdout + failed.stderr, /intentional shard failure/);
 });
 
 test("the combined CI registrations equal the local tests, including direct and generated cases", async () => {
