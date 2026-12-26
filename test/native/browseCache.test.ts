@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BrowseCache, clearBrowseCache } from "../../src/session/browseCache.ts";
+import { BrowseCache, browseCache, clearBrowseCache } from "../../src/session/browseCache.ts";
+import { operations } from "../../src/api/operations.ts";
 import { ApiError } from "../../src/api/errors.ts";
 import type { RequestSpec } from "../../src/api/http.ts";
 import { connected, signIn } from "./support/harness.ts";
@@ -344,6 +345,226 @@ test("metadata invalidation fences older reads and rejects malformed optional sn
     const restored = new BrowseCache(store, scope, new AbortController().signal);
     assert.equal(restored.peek(spec), undefined);
     assert.equal(store.values.size, 0);
+});
+
+for (const status of [403, 404]) for (const invalidation of ["full", "key", "group"]) test(`a late Home ${status} after ${invalidation} invalidation keeps the newer snapshot`, async () => {
+    const h = await connected(); await signIn(h);
+    const session = h.core.session;
+    session.setProfile({ id: "p-owner", token: undefined }, "profile_selected");
+    const identity = [h.fake.serverId, session.account!.id, "p-owner"];
+    const cache = browseCache(h.storage, identity, session.authoritySignal);
+    const home = operations.listHomeSections();
+    const read = () => cache.read(home, request => session.call({ ...request, profileScoped: true }));
+    h.fake.script(home.path, { status }, { status: 200, body: fixture("list_home_sections_ok") }, { status });
+    const held = h.fake.hold(home.path);
+    const late = read();
+    await h.clock.advance(0);
+    assert.equal(h.fake.heldReplies, 1);
+    if (invalidation === "full") cache.invalidate();
+    else if (invalidation === "key") cache.discard(home);
+    else cache.discardMany([home, operations.listUserLibraries()]);
+    assert.equal((await read()).length, 1);
+    held.release();
+    await assert.rejects(late, error => error instanceof ApiError && error.status === status);
+    const reopened = () => new BrowseCache(h.storage, identity, new AbortController().signal).peek(home);
+    assert.equal(cache.peek(home)?.[0]?.id, "continue_watching");
+    assert.equal(reopened()?.[0]?.id, "continue_watching");
+    await assert.rejects(read(), error => error instanceof ApiError && error.status === status);
+    assert.equal(cache.peek(home), undefined);
+    assert.equal(reopened(), undefined);
+});
+
+async function homeCacheFixture() {
+    const h = await connected(); await signIn(h);
+    const session = h.core.session;
+    const select = (id: string) => {
+        session.setProfile({ id, token: undefined }, "profile_selected");
+        const identity = [h.fake.serverId, session.account!.id, id];
+        const cache = browseCache(h.storage, identity, session.authoritySignal);
+        return {
+            cache,
+            read: (signal?: AbortSignal) => cache.read({ ...spec, retry: "never", timeoutMs: 100, ...(signal === undefined ? {} : { signal }) },
+                request => session.call({ ...request, profileScoped: true })),
+            reopen: () => new BrowseCache(h.storage, identity, new AbortController().signal).peek(spec),
+        };
+    };
+    return { ...h, select };
+}
+
+const homeReply = (title: string) => ({ status: 200, body: { title } });
+const cutHomeReply = { status: 200, text: '{"title":', cut: true };
+
+for (const status of [403, 404]) test(`a Browse fallback cannot overrule a pending direct Home ${status}`, async () => {
+    const h = await homeCacheFixture();
+    const { cache, read, reopen } = h.select("p-owner");
+    h.fake.script(spec.path, homeReply("Saved"), { status }, cutHomeReply);
+    const saved = await read();
+    const held = h.fake.hold(spec.path);
+    const refusal = assert.rejects(h.core.session.call({ ...spec, profileScoped: true }), error => error instanceof ApiError && error.status === status);
+    await h.clock.advance(0);
+    assert.equal(h.fake.heldReplies, 1);
+    assert.deepEqual(await read(), saved);
+    assert.equal(cache.isOffline(spec), true);
+    assert.deepEqual(reopen(), saved);
+    held.release();
+    await refusal;
+    assert.equal(cache.peek(spec), undefined);
+    assert.equal(reopen(), undefined);
+    assert.equal(cache.isOffline(spec), false);
+    assert.equal(h.fake.requests.filter(request => request.path === spec.path).length, 3);
+});
+
+test("a late direct Home 404 leaves a newer Browse refresh in memory and on disk", async () => {
+    const h = await homeCacheFixture();
+    const { cache, read, reopen } = h.select("p-owner");
+    h.fake.script(spec.path, { status: 404 }, homeReply("Fresh"));
+    const held = h.fake.hold(spec.path);
+    const refusal = assert.rejects(h.core.session.call({ ...spec, profileScoped: true }), error => error instanceof ApiError && error.status === 404);
+    await h.clock.advance(0);
+    assert.equal(h.fake.heldReplies, 1);
+    assert.deepEqual(await read(), { title: "Fresh" });
+    held.release();
+    await refusal;
+    assert.deepEqual(cache.peek(spec), { title: "Fresh" });
+    assert.deepEqual(reopen(), { title: "Fresh" });
+    assert.equal(h.fake.requests.filter(request => request.path === spec.path).length, 2);
+});
+
+test("a Browse refresh can replace refused data but cannot overrule a newer direct refusal", async () => {
+    const h = await homeCacheFixture();
+    const { cache, read, reopen } = h.select("p-owner");
+    const refused = () => assert.rejects(h.core.session.call({ ...spec, profileScoped: true }), error => error instanceof ApiError && error.status === 404);
+    h.fake.script(spec.path, homeReply("Saved"), { status: 404 }, homeReply("Fresh"), { status: 404 });
+    await read();
+    const first = h.fake.hold(spec.path);
+    const older = refused();
+    const middle = h.fake.hold(spec.path);
+    const refresh = read();
+    const last = h.fake.hold(spec.path);
+    const newer = refused();
+    await h.clock.advance(0);
+    assert.equal(h.fake.heldReplies, 3);
+    first.release();
+    await older;
+    assert.equal(cache.peek(spec), undefined);
+    middle.release();
+    assert.deepEqual(await refresh, { title: "Fresh" });
+    assert.deepEqual(reopen(), { title: "Fresh" });
+    last.release();
+    await newer;
+    assert.equal(cache.peek(spec), undefined);
+    assert.equal(reopen(), undefined);
+    assert.equal(h.fake.requests.filter(request => request.path === spec.path).length, 4);
+});
+
+for (const failure of ["network", "timeout"] as const) test(`a late ${failure} does not mark a newer successful snapshot offline`, async () => {
+    const h = await homeCacheFixture();
+    const { cache, read, reopen } = h.select("p-owner");
+    h.fake.script(spec.path, cutHomeReply, homeReply("Fresh"));
+    const hold = h.fake.hold(spec.path);
+    const late = assert.rejects(read(), error => error instanceof ApiError && error.failure.kind === failure);
+    await h.clock.advance(0);
+    assert.equal(h.fake.heldReplies, 1);
+    assert.deepEqual(await read(), { title: "Fresh" });
+    if (failure === "timeout") await h.clock.advance(100);
+    hold.release();
+    await late;
+    assert.equal(cache.isOffline(spec), false);
+    assert.deepEqual(cache.peek(spec), { title: "Fresh" });
+    assert.deepEqual(reopen(), { title: "Fresh" });
+
+    const retryHold = h.fake.hold(spec.path);
+    h.fake.script(spec.path, cutHomeReply, homeReply("Recovered"));
+    const retry = read();
+    await h.clock.advance(failure === "timeout" ? 100 : 0);
+    retryHold.release();
+    assert.deepEqual(await retry, { title: "Fresh" });
+    assert.equal(cache.isOffline(spec), true);
+    assert.deepEqual(await read(), { title: "Recovered" });
+    assert.equal(cache.isOffline(spec), false);
+});
+
+test("a late success preserves a newer offline state and snapshot", async () => {
+    const h = await homeCacheFixture();
+    const { cache, read, reopen } = h.select("p-owner");
+    h.fake.script(spec.path, homeReply("Saved"), homeReply("Late"), cutHomeReply);
+    await read();
+    const hold = h.fake.hold(spec.path);
+    const late = read();
+    await h.clock.advance(0);
+    assert.equal(h.fake.heldReplies, 1);
+    assert.deepEqual(await read(), { title: "Saved" });
+    assert.equal(cache.isOffline(spec), true);
+    hold.release();
+    assert.deepEqual(await late, { title: "Late" });
+    assert.equal(cache.isOffline(spec), true);
+    assert.deepEqual(cache.peek(spec), { title: "Saved" });
+    assert.deepEqual(reopen(), { title: "Saved" });
+});
+
+const lateHomeReplies = [
+    { name: "success", reply: homeReply("Late") },
+    { name: "403", reply: { status: 403 } },
+    { name: "404", reply: { status: 404 } },
+    { name: "network failure", reply: cutHomeReply },
+    { name: "timeout", reply: cutHomeReply },
+];
+
+for (const { name, reply } of lateHomeReplies) for (const cancellation of ["caller abort", "Authority change"]) {
+    test(`a held Home ${name} cannot affect the snapshot after ${cancellation}`, async () => {
+        const h = await homeCacheFixture();
+        const first = h.select("p-owner");
+        const offlineBefore = name !== "network failure" && name !== "timeout";
+        h.fake.script(spec.path, homeReply("Saved"), ...(offlineBefore ? [cutHomeReply] : []), reply);
+        await first.read();
+        if (offlineBefore) await first.read();
+        assert.equal(first.cache.isOffline(spec), offlineBefore);
+        const caller = new AbortController();
+        const hold = h.fake.hold(spec.path, true);
+        const late = assert.rejects(first.read(caller.signal), error => error instanceof ApiError && error.aborted);
+        await h.clock.advance(0);
+        assert.equal(h.fake.heldReplies, 1);
+        if (name === "timeout") await h.clock.advance(100);
+        let current = first;
+        let title = "Saved";
+        if (cancellation === "caller abort") caller.abort();
+        else {
+            current = h.select("p-kid");
+            title = "New";
+            h.fake.script(spec.path, homeReply(title), ...(offlineBefore ? [cutHomeReply] : []));
+            await current.read();
+            if (offlineBefore) await current.read();
+        }
+        hold.release();
+        await late;
+        if (current !== first) {
+            assert.equal(first.cache.peek(spec), undefined);
+            assert.equal(first.cache.offline, false);
+        }
+        assert.equal(current.cache.isOffline(spec), offlineBefore);
+        assert.deepEqual(current.cache.peek(spec), { title });
+        assert.deepEqual(current.reopen(), { title });
+    });
+}
+
+test("a series refusal removes its cached sibling unless that response has been refreshed", async () => {
+    const cache = new BrowseCache(undefined, scope, new AbortController().signal);
+    const item = operations.getCatalogItem("series:s1");
+    const seasons = operations.listSeriesSeasons("series:s1");
+    const cacheItem = () => cache.read(item, async request => request.decode(fixture("get_catalog_item_ok")));
+    const refusal = new ApiError({ kind: "http", status: 404, retryAfterSeconds: undefined });
+    await cacheItem();
+    let release!: () => void;
+    const staleSibling = cache.read(seasons, async () => {
+        await new Promise<void>(resolve => { release = resolve; });
+        throw refusal;
+    }, item);
+    const refreshed = await cacheItem();
+    release();
+    await assert.rejects(staleSibling, refusal);
+    assert.deepEqual(cache.peek(item), refreshed);
+    await assert.rejects(cache.read(seasons, async () => { throw refusal; }, item), refusal);
+    assert.equal(cache.peek(item), undefined);
 });
 
 test("a refused title leaves memory and the persisted snapshot, and a transport failure does not", async () => {
