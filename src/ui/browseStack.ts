@@ -1,6 +1,6 @@
 import { systemClock, type Clock } from "../api/clock.ts";
 import type { NativeSession } from "../session/session.ts";
-import { createForegroundRunner, type Arrival, type ForegroundRunner, type Paint, type RouteEntry } from "./browseEnv.ts";
+import { createForegroundRunner, type Arrival, type ForegroundRunner } from "./browseEnv.ts";
 import type { FocusTarget } from "./browseFocus.ts";
 import type { BrowseSignal } from "./browseSignals.ts";
 
@@ -12,11 +12,10 @@ export type CoverAction = "push" | "pop" | "replace" | "selectRoot" | "clearPers
 
 export interface StackAdapter<T extends StackEntry> {
     hasData(entry: T): boolean;
-    admissible?(entry: T): boolean;
-    isRoot?(entry: T): boolean;
-    isPersonalRoot?(entry: T): boolean;
-    isProfileMenu?(entry: T): boolean;
-    tabFocus?(entry: T): FocusTarget | undefined;
+    admissible(entry: T): boolean;
+    entersContentOnClose(entry: T): boolean;
+    isPersonalRoot(entry: T): boolean;
+    returnFocus(revealed: T, popped: T): FocusTarget | undefined;
     onBeforeCover?(entry: T, next: T | undefined, action: CoverAction): void;
     onBeforeReveal?(revealed: T, popped: T): void;
     cover(entry: T): void;
@@ -30,12 +29,11 @@ export interface BrowseStackOptions<T extends StackEntry> {
     readonly home: T;
     readonly clock?: Clock;
     readonly foreground?: ForegroundRunner;
-    readonly adapter?: StackAdapter<T>;
-    readonly onArrive?: (entry: T, paint: Paint) => void;
+    readonly adapter: StackAdapter<T>;
     readonly onDispose?: () => void;
 }
 
-export interface BrowseStack<T extends StackEntry = RouteEntry> {
+export interface BrowseStack<T extends StackEntry> {
     readonly foreground: ForegroundRunner;
     readonly disposed: boolean;
     top(): T | undefined;
@@ -59,46 +57,21 @@ export interface BrowseStack<T extends StackEntry = RouteEntry> {
     dispose(): void;
 }
 
-function routeEntryAdapter(onArrive?: (entry: RouteEntry, paint: Paint) => void): StackAdapter<RouteEntry> {
-    return {
-        hasData: entry => entry.hasData(),
-        admissible: entry => entry.admissible?.() ?? true,
-        isRoot: entry => entry.root === true,
-        isPersonalRoot: entry => entry.root === true && entry.kind !== "home",
-        isProfileMenu: entry => entry.root === true && entry.kind !== "home",
-        cover: entry => entry.cover(),
-        retire: entry => entry.retire(),
-        arrive: (entry, why, focus, enter) => {
-            entry.arrive(why, focus);
-            onArrive?.(entry, enter ? { focus, enter: true } : { focus });
-        },
-        deliverSignal: (entry, signal, visible, inStack) => {
-            if (signal.kind === "playback.resumed" && !inStack) return;
-            entry.onSignal?.(signal, visible);
-        },
-    };
-}
-
 /**
  * DOM-free coordinator for the Browse route stack, retained root tabs, shared
  * single-slot foreground runner, deduplicated signal traversal, capability-loss
  * closing, and Authority teardown.
  */
-export function createBrowseStack(options: BrowseStackOptions<RouteEntry>): BrowseStack<RouteEntry>;
-export function createBrowseStack<T extends StackEntry>(options: BrowseStackOptions<T> & { readonly adapter: StackAdapter<T> }): BrowseStack<T>;
 export function createBrowseStack<T extends StackEntry>(options: BrowseStackOptions<T>): BrowseStack<T> {
     const clock = options.clock ?? systemClock;
     const foreground = options.foreground ?? createForegroundRunner(clock);
-    const adapter: StackAdapter<T> = options.adapter
-        ?? (routeEntryAdapter(options.onArrive as ((entry: RouteEntry, paint: Paint) => void) | undefined) as unknown as StackAdapter<T>);
+    const adapter = options.adapter;
     const home = options.home;
     const roots = new Map<string, T>([["home", home]]);
     let stack: T[] = [home];
     let disposed = false;
 
     const top = (): T | undefined => stack[stack.length - 1];
-
-    const isAdmissible = (entry: T): boolean => adapter.admissible === undefined || adapter.admissible(entry);
 
     const retireUnretained = (entries: readonly T[]): void => {
         const retained = new Set(roots.values());
@@ -118,15 +91,15 @@ export function createBrowseStack<T extends StackEntry>(options: BrowseStackOpti
     const closeInadmissible = (): boolean => {
         if (disposed) return false;
         const active = top();
-        if (active === undefined || isAdmissible(active)) return false;
+        if (active === undefined || adapter.admissible(active)) return false;
         adapter.cover(active);
         foreground.abort();
         let closedRoot = false;
         while (stack.length > 1) {
             const candidate = top();
-            if (candidate === undefined || isAdmissible(candidate)) break;
+            if (candidate === undefined || adapter.admissible(candidate)) break;
             const removed = stack.pop()!;
-            if (adapter.isRoot?.(removed) === true) closedRoot = true;
+            if (adapter.entersContentOnClose(removed)) closedRoot = true;
             adapter.retire(removed);
         }
         const origin = top();
@@ -207,14 +180,12 @@ export function createBrowseStack<T extends StackEntry>(options: BrowseStackOpti
             retireUnretained([active]);
             const current = top();
             if (current === undefined) return active;
-            if (!isAdmissible(current)) {
+            if (!adapter.admissible(current)) {
                 closeInadmissible();
                 return active;
             }
             adapter.onBeforeReveal?.(current, active);
-            const fromProfileMenu = adapter.isProfileMenu?.(active) === true;
-            const focus = fromProfileMenu ? (adapter.tabFocus?.(current) ?? current.focus) : current.focus;
-            adapter.arrive(current, "reveal", focus, false);
+            adapter.arrive(current, "reveal", adapter.returnFocus(current, active), false);
             return active;
         },
         popDiscard() {
@@ -237,7 +208,7 @@ export function createBrowseStack<T extends StackEntry>(options: BrowseStackOpti
         },
         clearPersonalRoot() {
             if (disposed) return false;
-            const index = stack.findIndex((entry, idx) => idx >= 1 && adapter.isPersonalRoot?.(entry) === true);
+            const index = stack.findIndex((entry, idx) => idx >= 1 && adapter.isPersonalRoot(entry));
             if (index < 1) return false;
             const current = top();
             if (current !== undefined) {

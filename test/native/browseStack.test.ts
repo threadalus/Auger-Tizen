@@ -1,145 +1,72 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import type { Arrival, Paint, RouteEntry } from "../../src/ui/browseEnv.ts";
+import { mock, test } from "node:test";
+import type { Paint } from "../../src/ui/browseEnv.ts";
 import type { FocusTarget } from "../../src/ui/browseFocus.ts";
-import type { BrowseSignal } from "../../src/ui/browseSignals.ts";
+import { createBrowseAdapter, isBrowseShellRoot, pushProfileDestination, type BrowseNavigationRoute } from "../../src/ui/browseNavigation.ts";
+import { newPages, newRoute } from "../../src/ui/browseRoutes.ts";
 import { createBrowseStack } from "../../src/ui/browseStack.ts";
+import { calendarState } from "../../src/ui/calendarState.ts";
 import { createPerson } from "../../src/ui/person.ts";
 import { createRequests } from "../../src/ui/requestsModule.ts";
 import { createSearch } from "../../src/ui/search.ts";
 import { settle } from "./support/clock.ts";
+import { FakeDetails } from "./support/fakeDetails.ts";
 import { FakeRequests } from "./support/fakeRequests.ts";
 import { connected, signIn } from "./support/harness.ts";
 
-async function setup(catalog = new FakeRequests()) {
+function library(type: "movies" | "series") {
+    return newRoute({ kind: "library", library: { id: type, name: type, type, sortOrder: 0 }, pages: newPages() });
+}
+
+function personal(source: "history" | "watchlist" | "favorites") {
+    return (anchor: string) => newRoute({ kind: "personal", source, anchor, filter: "movie", pages: newPages(), pendingIndex: undefined });
+}
+
+const item = (id: string) => newRoute({ kind: "item", id, title: id, data: undefined });
+const nav = (key: string): FocusTarget => ({ zone: "nav", key });
+
+async function setup() {
     const h = await connected();
     await signIn(h);
+    const catalog = new FakeRequests();
     h.fake.catalog = catalog;
     const owner = (await h.core.profiles.list()).find(profile => profile.id === "p-owner");
     assert.ok(owner);
     h.core.profiles.select(owner);
-    return { ...h, catalog };
-}
-
-function stubRoute(kind: string, options?: { root?: boolean; data?: boolean; admissible?: () => boolean }) {
-    const events: string[] = [];
-    const signals: { readonly signal: BrowseSignal; readonly visible: boolean }[] = [];
-    let staleCount = 0;
-    const entry: RouteEntry & {
-        readonly events: string[];
-        readonly signals: { readonly signal: BrowseSignal; readonly visible: boolean }[];
-        readonly staleCount: () => number;
-    } = {
-        kind,
-        ...(options?.root ? { root: true } : {}),
-        focus: undefined,
-        hasData: () => options?.data ?? true,
-        ...(options?.admissible === undefined ? {} : { admissible: options.admissible }),
-        arrive(why: Arrival, focus?: FocusTarget) {
-            events.push(`arrive:${why}:${focus?.key ?? ""}`);
-        },
-        cover() {
-            events.push("cover");
-        },
-        retire() {
-            events.push("retire");
-        },
-        markStale() {
-            staleCount++;
-        },
-        onSignal(signal, visible) {
-            signals.push({ signal, visible });
-        },
-        events,
-        signals,
-        staleCount: () => staleCount,
-    };
-    return entry;
-}
-
-test("BrowseStack orders cover-before-arrive and retire across push, pop, and replaceTop", async () => {
-    const h = await setup();
+    const home = newRoute({ kind: "home", data: { libraries: [], sections: [] } });
+    const arrivals: { route: BrowseNavigationRoute; paint: Paint }[] = [];
+    const retired: BrowseNavigationRoute[] = [];
     const trace: string[] = [];
-    const tracked = (name: string): RouteEntry => ({
-        kind: name,
-        focus: undefined,
-        hasData: () => true,
-        arrive(why) { trace.push(`${name}:arrive:${why}`); },
-        cover() { trace.push(`${name}:cover`); },
-        retire() { trace.push(`${name}:retire`); },
-        markStale() { trace.push(`${name}:stale`); },
-    });
-    const home = tracked("home");
-    const first = tracked("first");
-    const second = tracked("second");
-    const stack = createBrowseStack({ session: h.core.session, home, clock: h.clock });
-    stack.start();
-    stack.push(first);
-    stack.replaceTop(second);
-    stack.pop();
-    // Popping down to home is a no-op.
-    assert.equal(stack.pop(), undefined);
-    assert.deepEqual(trace, [
-        "home:arrive:push",
-        "home:cover",
-        "first:arrive:push",
-        "first:cover",
-        "first:retire",
-        "second:arrive:push",
-        "second:cover",
-        "second:retire",
-        "home:arrive:reveal",
-    ]);
-
-    // Popping a retained root does not retire it so selecting that root again still works.
-    const tab = tracked("movies");
-    stack.setRoot("movies", tab);
-    stack.selectRoot(tab);
-    stack.pop();
-    assert.equal(trace.includes("movies:retire"), false, "popping a retained root must not retire it");
-    stack.selectRoot(tab);
-    assert.equal(trace.at(-1), "movies:arrive:push");
-    stack.dispose();
-});
-
-test("BrowseStack publishes signals once per deduplicated route across roots and stack", async () => {
-    const h = await setup();
-    const home = stubRoute("home", { root: true });
-    const movies = stubRoute("library", { root: true });
-    const detail = stubRoute("item");
-    const stack = createBrowseStack({ session: h.core.session, home, clock: h.clock });
-    stack.setRoot("movies", movies);
-    stack.start();
-    stack.selectRoot(movies);
-    stack.push(detail);
-
-    // home and movies are in BOTH roots and stack, yet each receives the signal once.
-    stack.publish({ kind: "catalog.changed" });
-    assert.equal(home.signals.length, 1);
-    assert.equal(home.signals[0]?.visible, false);
-    assert.equal(movies.signals.length, 1);
-    assert.equal(movies.signals[0]?.visible, false);
-    assert.equal(detail.signals.length, 1);
-    assert.equal(detail.signals[0]?.visible, true);
-
-    // playback.resumed skips roots not currently in stack.
-    const calendar = stubRoute("calendar", { root: true });
-    stack.setRoot("calendar", calendar);
-    stack.publish({ kind: "playback.resumed" });
-    assert.equal(calendar.signals.length, 0);
-    assert.equal(detail.signals.length, 2);
-    stack.dispose();
-});
-
-test("Requests capability loss closes consecutive Requests pages on top, preserves Search above it, and clears Search Requests supplement without cross-imports", async () => {
-    const h = await setup();
-    const home = stubRoute("home", { root: true, data: true });
-    const arrivals: { readonly kind: string; readonly paint: Paint }[] = [];
-    const stack = createBrowseStack({
+    let disposals = 0;
+    const label = (route: BrowseNavigationRoute) => route.kind === "item" ? route.id : route.kind;
+    const stack = createBrowseStack<BrowseNavigationRoute>({
         session: h.core.session,
         home,
         clock: h.clock,
-        onArrive: (entry, paint) => arrivals.push({ kind: entry.kind, paint }),
+        adapter: createBrowseAdapter({
+            cover(route) {
+                trace.push(`${label(route)}:cover`);
+                if (route.kind === "requests") route.page.cover();
+                else if (route.kind === "search") route.search.cover();
+                else if (route.kind === "person") route.person.cover();
+            },
+            retire(route) {
+                trace.push(`${label(route)}:retire`);
+                retired.push(route);
+                if (route.kind === "requests") route.page.retire();
+                else if (route.kind === "search") route.search.retire();
+                else if (route.kind === "person") route.person.retire();
+            },
+            arrive(route, why, focus, enter) {
+                trace.push(`${label(route)}:arrive:${why}`);
+                arrivals.push({ route, paint: enter ? { focus, enter: true } : { focus } });
+                requests.setVisible(route.kind === "requests" ? route.page : undefined);
+                if (route.kind === "requests") route.page.arrive(why, focus);
+                else if (route.kind === "search") route.search.arrive(why, focus);
+                else if (route.kind === "person") route.person.arrive(why);
+            },
+        }, () => false),
+        onDispose: () => { disposals++; requests.dispose(); },
     });
     const requests = createRequests({
         session: h.core.session,
@@ -147,10 +74,7 @@ test("Requests capability loss closes consecutive Requests pages on top, preserv
         foreground: stack.foreground,
         onCapabilityChange: (cap, { refreshSearch }) => {
             stack.publish({ kind: "requests.capability", enabled: cap.enabled, refreshSearch });
-            if (!cap.enabled) {
-                stack.deleteRoot("requests");
-                stack.closeInadmissible();
-            }
+            if (!cap.enabled) stack.closeInadmissible();
         },
         onStale: () => stack.publish({ kind: "requests.changed" }),
     });
@@ -161,135 +85,258 @@ test("Requests capability loss closes consecutive Requests pages on top, preserv
         audiobooksEnabled: () => false,
         requestsEnabled: () => requests.capability.enabled,
     });
+    return { ...h, catalog, stack, requests, search, home, arrivals, retired, trace, disposals: () => disposals };
+}
 
+test("BrowseStack covers before arriving and retires only unretained routes on Back and replacement", async () => {
+    const { stack, trace, retired } = await setup();
+    stack.start();
+    stack.push(item("first"));
+    stack.replaceTop(item("second"));
+    stack.pop();
+    assert.equal(stack.pop(), undefined);
+    assert.deepEqual(trace, [
+        "home:arrive:push", "home:cover", "first:arrive:push", "first:cover", "first:retire",
+        "second:arrive:push", "second:cover", "second:retire", "home:arrive:reveal",
+    ]);
+
+    const movies = library("movies");
+    stack.setRoot("movies", movies);
+    stack.selectRoot(movies);
+    stack.pop();
+    assert.equal(retired.includes(movies), false);
+    stack.selectRoot(movies);
+    assert.equal(stack.top(), movies);
+    assert.equal(trace.at(-1), "library:arrive:push");
+    stack.dispose();
+});
+
+test("Profile-menu roots replace each other over a retained Library and Back restores its selected tab", async () => {
+    const { stack, home, arrivals, retired } = await setup();
+    const series = library("series");
+    stack.setRoot("series", series);
+    stack.selectRoot(series);
+    pushProfileDestination(stack, personal("watchlist"));
+    const watchlist = stack.top();
+    const title = item("a-title");
+    stack.push(title);
+    pushProfileDestination(stack, personal("favorites"));
+    const favorites = stack.top();
+    assert.deepEqual(stack.entries(), [home, series, favorites]);
+    assert.deepEqual(retired, [watchlist, title]);
+
+    stack.pop();
+    assert.equal(stack.top(), series);
+    assert.equal(stack.root("series"), series);
+    assert.deepEqual(arrivals.at(-1)?.paint.focus, nav("series"));
+    stack.dispose();
+});
+
+test("History stays pushed over the selected tab and Back restores its entry focus", async () => {
+    const { stack, arrivals } = await setup();
+    const movies = library("movies");
+    stack.setRoot("movies", movies);
+    stack.selectRoot(movies);
+    pushProfileDestination(stack, personal("history"), "profiles");
+    const history = stack.top();
+    assert.ok(history);
+    assert.equal(isBrowseShellRoot(history), false);
+    assert.equal(stack.clearPersonalRoot(), false);
+    assert.equal(stack.top(), history);
+    stack.pop();
+    assert.equal(stack.top(), movies);
+    assert.deepEqual(arrivals.at(-1)?.paint.focus, nav("movies"));
+
+    pushProfileDestination(stack, personal("watchlist"));
+    const watchlist = stack.top();
+    pushProfileDestination(stack, personal("history"), "profiles");
+    stack.pop();
+    assert.equal(stack.top(), watchlist);
+    assert.deepEqual(arrivals.at(-1)?.paint.focus, nav("movies"));
+    stack.dispose();
+});
+
+test("Watch Party returns to the originating tab from the Profile menu and to the title from Details", async () => {
+    const { stack, arrivals } = await setup();
+    const series = library("series");
+    stack.setRoot("series", series);
+    stack.selectRoot(series);
+    pushProfileDestination(stack, personal("watchlist"));
+    pushProfileDestination(stack, anchor => ({ kind: "watchParty", anchor, focus: undefined, stale: false }));
+    stack.pop();
+    assert.equal(stack.top(), series);
+    assert.deepEqual(arrivals.at(-1)?.paint.focus, nav("series"));
+
+    const title = item("a-title");
+    title.focus = { zone: "actions", key: "more" };
+    stack.push(title);
+    stack.push({ kind: "watchParty", focus: undefined, stale: false });
+    assert.equal(stack.clearPersonalRoot(), false);
+    stack.pop();
+    assert.equal(stack.top(), title);
+    assert.deepEqual(arrivals.at(-1)?.paint.focus, { zone: "actions", key: "more" });
+    stack.dispose();
+});
+
+test("Requests capability loss closes exposed Requests pages and Back skips a disabled hub under Search", async () => {
+    const { stack, requests, search, catalog, clock, home, arrivals, retired } = await setup();
     await requests.probe();
     assert.equal(requests.capability.enabled, true);
-
-    // Case 1: Requests hub + detail on top -> capability loss closes both and focuses home content.
-    const hub = requests.open({ kind: "hub" });
-    const detail = requests.open({ kind: "request", id: h.catalog.record.id });
+    const openHub = (anchor: string) => newRoute({ kind: "requests", page: requests.open({ kind: "hub" }), anchor });
     stack.start();
-    stack.push(hub);
+    pushProfileDestination(stack, openHub);
+    const firstHub = stack.top();
+    pushProfileDestination(stack, openHub);
+    const hub = stack.top();
+    assert.deepEqual(stack.entries(), [home, hub]);
+    const detail = newRoute({ kind: "requests", page: requests.open({ kind: "request", id: catalog.record.id }) });
     stack.push(detail);
     await settle();
 
-    h.catalog.enabled = false;
+    catalog.enabled = false;
     await requests.probe();
     assert.equal(stack.top(), home);
-    assert.equal(arrivals.at(-1)?.kind, "home");
-    assert.equal(arrivals.at(-1)?.paint.enter, true, "closing the root hub enters origin content");
+    assert.deepEqual(retired, [firstHub, detail, hub]);
+    assert.deepEqual(arrivals.at(-1), { route: home, paint: { focus: undefined, enter: true } });
 
-    // Case 2: Search sitting ABOVE Requests hub -> capability loss clears Search's Requests supplement, keeps Search open, and closes hub on Back.
-    h.catalog.enabled = true;
+    catalog.enabled = true;
     await requests.probe();
-    const hub2 = requests.open({ kind: "hub" });
-    stack.push(hub2);
-    stack.push(search);
+    pushProfileDestination(stack, openHub);
+    const searchRoute = newRoute({ kind: "search", search });
+    stack.push(searchRoute);
     search.setQuery("Heat");
-    await h.clock.advance(300);
+    await clock.advance(300);
     await settle();
-    assert.ok((search.snapshot().requests?.length ?? 0) > 0, "Search loaded Requests supplement while enabled");
+    assert.ok((search.snapshot().requests?.length ?? 0) > 0);
 
-    h.catalog.enabled = false;
+    catalog.enabled = false;
     await requests.probe();
-    assert.equal(stack.top(), search, "Search above Requests hub stays open");
-    assert.deepEqual(search.snapshot().requests, [], "Search cleared Requests supplement via BrowseSignal");
-
-    // Popping Search exposes inadmissible hub2 -> BrowseStack automatically closes hub2 and lands on home.
+    assert.equal(stack.top(), searchRoute);
+    assert.deepEqual(search.snapshot().requests, []);
     stack.pop();
     assert.equal(stack.top(), home);
     assert.equal(arrivals.at(-1)?.paint.enter, true);
-
-    requests.dispose();
     stack.dispose();
 });
 
-test("clearPersonalRoot truncates to the underlying tab so personal roots replace each other", async () => {
-    const h = await setup();
-    const home = stubRoute("home", { root: true });
-    const movies = stubRoute("library", { root: true });
-    const watchlist = stubRoute("personal", { root: true });
-    const item = stubRoute("item");
-    const requestsHub = stubRoute("requests", { root: true });
-    const stack = createBrowseStack({ session: h.core.session, home, clock: h.clock });
+test("A Requests detail opened from Search closes without entering the content below it", async () => {
+    const { stack, requests, search, catalog, arrivals } = await setup();
+    await requests.probe();
+    const fromSearch = newRoute({ kind: "search", search });
+    const focus = { zone: "grid", key: "movie:1" };
+    fromSearch.focus = focus;
+    stack.push(fromSearch);
+    stack.push(newRoute({ kind: "requests", page: requests.open({ kind: "request", id: catalog.record.id }) }));
+    catalog.enabled = false;
+    await requests.probe();
+    assert.equal(stack.top(), fromSearch);
+    assert.deepEqual(arrivals.at(-1)?.paint, { focus });
+    stack.dispose();
+});
+
+test("Browse signals are deduplicated across retained and stacked routes and target the appropriate modules", async () => {
+    const { stack, requests, search, home } = await setup();
+    const calendar = newRoute({ kind: "calendar", calendar: calendarState() });
+    const movies = library("movies");
+    const page = requests.open({ kind: "hub" });
+    const hub = newRoute({ kind: "requests", page });
+    const searchRoute = newRoute({ kind: "search", search });
+    const markStale = mock.method(page, "markStale");
+    const requestSignal = mock.fn(page.onSignal);
+    const searchSignal = mock.fn(search.onSignal);
+    page.onSignal = requestSignal;
+    search.onSignal = searchSignal;
     stack.setRoot("movies", movies);
-    stack.start();
+    stack.setRoot("calendar", calendar);
+    stack.setRoot("hub", hub);
     stack.selectRoot(movies);
-    stack.push(watchlist);
-    stack.push(item);
-    assert.equal(stack.entries().length, 4);
+    stack.push(hub);
+    stack.push(searchRoute);
 
-    // clearPersonalRoot pops from the first personal root at index >= 1 (movies is index 1 and is retained, so it stays untouched).
-    // Give movies root: false for personal-root distinction via custom adapter, or test with requestsHub over home.
-    const stack2 = createBrowseStack({
-        session: h.core.session,
-        home,
-        clock: h.clock,
-        adapter: {
-            hasData: entry => entry.hasData(),
-            isRoot: entry => entry.root === true,
-            isPersonalRoot: entry => entry.kind === "personal" || entry.kind === "requests",
-            isProfileMenu: entry => entry.kind === "personal" || entry.kind === "requests",
-            tabFocus: () => ({ zone: "nav", key: "movies" }),
-            cover: entry => entry.cover(),
-            retire: entry => entry.retire(),
-            arrive: (entry, why, focus) => entry.arrive(why, focus),
-        },
-    });
-    stack2.setRoot("movies", movies);
-    stack2.start();
-    stack2.selectRoot(movies);
-    stack2.push(watchlist);
-    stack2.push(item);
-    assert.equal(stack2.clearPersonalRoot(), true);
-    assert.deepEqual(stack2.entries(), [home, movies]);
-    assert.ok(watchlist.events.includes("retire"));
-    assert.ok(item.events.includes("retire"));
-    stack2.push(requestsHub);
-    stack2.pop();
-    assert.equal(stack2.top(), movies);
-    assert.equal(movies.events.at(-1), "arrive:reveal:movies", "fromProfileMenu restores tab focus");
+    stack.publish({ kind: "catalog.changed" });
+    assert.equal(markStale.mock.callCount(), 1);
+    assert.equal(home.stale, true);
+    assert.equal(movies.stale, true);
+    assert.equal(searchRoute.stale, true);
 
+    const series = library("series");
+    stack.setRoot("series", series);
+    calendar.stale = false;
+    series.stale = false;
+    searchRoute.stale = false;
+    stack.publish({ kind: "playback.resumed" });
+    assert.equal(searchRoute.stale, true);
+    assert.equal(calendar.stale, true);
+    assert.equal(series.stale, false);
+    assert.equal(markStale.mock.callCount(), 2);
+
+    const changed = { kind: "requests.changed" } as const;
+    stack.publish(changed);
+    assert.deepEqual(requestSignal.mock.calls.map(call => call.arguments), [[changed, false]]);
+    assert.deepEqual(searchSignal.mock.calls.map(call => call.arguments), [[changed, true]]);
     stack.dispose();
-    stack2.dispose();
 });
 
-test("Authority change tears down BrowseStack, aborts foreground reads, retires Person/Search/Requests, and ignores later calls", async () => {
-    const h = await setup();
-    const home = stubRoute("home", { root: true });
-    let disposedCallback = 0;
-    const stack = createBrowseStack({
-        session: h.core.session,
-        home,
-        clock: h.clock,
-        onDispose: () => { disposedCallback++; },
-    });
-    const person = createPerson({ id: "7", title: "River Vale", session: h.core.session, clock: h.clock, foreground: stack.foreground });
-    const heldPerson = h.fake.hold("/catalog/people/7", true);
-    const heldQuery = h.fake.hold("/catalog/query", true);
+test("A pending Person read cannot paint or change focus after Back", async () => {
+    const { stack, fake, home, arrivals, core, clock } = await setup();
+    fake.catalog = new FakeDetails();
+    const paints: (Paint | undefined)[] = [];
+    const person = createPerson({ id: "7", title: "River Vale", session: core.session, clock, foreground: stack.foreground, onChange: paint => paints.push(paint) });
+    const held = fake.hold("/catalog/people/7", true);
+    const heldCredits = [fake.hold("/catalog/query", true), fake.hold("/catalog/query", true), fake.hold("/catalog/query", true)];
+    home.focus = nav("home");
     stack.start();
-    stack.push(person);
+    stack.push(newRoute({ kind: "person", id: "7", title: "River Vale", person }));
+    await settle();
+    assert.equal(stack.foreground.busy(), true);
+    stack.pop();
+    const paintCount = paints.length;
+    assert.equal(stack.foreground.busy(), false);
+    held.release();
+    for (const credits of heldCredits) credits.release();
+    await settle();
+    assert.equal(person.snapshot().person, undefined);
+    assert.equal(paints.length, paintCount);
+    assert.deepEqual(arrivals.at(-1), { route: home, paint: { focus: nav("home") } });
+    stack.dispose();
+});
+
+test("A Profile switch aborts pending reads and retires retained and stacked routes once", async () => {
+    const { stack, fake, home, retired, core, clock, search, requests, disposals } = await setup();
+    await requests.probe();
+    const movies = library("movies");
+    const searchRoute = newRoute({ kind: "search", search });
+    const hub = newRoute({ kind: "requests", page: requests.open({ kind: "hub" }) });
+    const person = createPerson({ id: "7", title: "River Vale", session: core.session, clock, foreground: stack.foreground });
+    const personRoute = newRoute({ kind: "person", id: "7", title: "River Vale", person });
+    const held = fake.hold("/catalog/people/7", true);
+    const heldCredits = [fake.hold("/catalog/query", true), fake.hold("/catalog/query", true), fake.hold("/catalog/query", true)];
+    stack.setRoot("movies", movies);
+    stack.selectRoot(movies);
+    stack.push(hub);
+    stack.push(searchRoute);
+    fake.catalog = new FakeDetails();
+    stack.push(personRoute);
     await settle();
     assert.equal(stack.foreground.busy(), true);
 
-    // Switching profile changes Authority and triggers teardown.
-    const other = (await h.core.profiles.list()).find(profile => profile.id !== "p-owner");
+    const other = (await core.profiles.list()).find(profile => profile.id !== "p-owner");
     assert.ok(other);
-    h.core.profiles.select(other);
-
+    core.profiles.select(other);
     assert.equal(stack.disposed, true);
-    assert.equal(disposedCallback, 1);
     assert.equal(stack.foreground.busy(), false);
     assert.equal(stack.top(), undefined);
-    assert.ok(home.events.includes("retire"));
+    assert.deepEqual(retired, [home, movies, hub, searchRoute, personRoute]);
 
-    // Late answers after Authority teardown and subsequent push/pop/publish are ignored.
-    heldPerson.release();
-    heldQuery.release();
+    held.release();
+    for (const credits of heldCredits) credits.release();
     await settle();
     assert.equal(person.snapshot().person, undefined);
-    stack.push(stubRoute("late"));
+    stack.push(item("late"));
+    stack.pop();
+    stack.publish({ kind: "catalog.changed" });
     assert.equal(stack.top(), undefined);
+    assert.equal(home.stale, false);
     stack.dispose();
-    assert.equal(disposedCallback, 1, "dispose is idempotent");
+    assert.equal(disposals(), 1);
 });

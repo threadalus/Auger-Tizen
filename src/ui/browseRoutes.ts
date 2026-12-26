@@ -13,6 +13,7 @@ import type { PersonModule } from "./person.ts";
 import type { SearchModule } from "./search.ts";
 import type { DetailsState } from "./detailsState.ts";
 import type { FocusItem, FocusTarget, View } from "./browseFocus.ts";
+import { hasData } from "./browseNavigation.ts";
 import { itemView, seasonView, withDetailsAlert } from "./browseDetails.ts";
 import { audiobookLoadingView } from "./audiobookLoading.ts";
 import { detailsLoadingView } from "./detailsLoading.ts";
@@ -88,34 +89,6 @@ export function newRoute(data: RouteData): Route {
 
 export function newPages(): Pages {
     return { page: undefined, index: 0, cursors: [undefined], counts: [], inexact: false };
-}
-
-export function hasData(current: Route): boolean {
-    switch (current.kind) {
-        case "notifications": return true;
-        case "requests": return current.page.hasData();
-        // The hub reads nothing to open: its support answer comes with the entry point.
-        case "watchParty": return true;
-        case "calendar":
-            return current.calendar.data !== undefined;
-        case "resume":
-            return false;
-        case "personal":
-            return current.pages.page !== undefined;
-        case "library":
-            return current.discovery?.mode === "Browse" ? current.discovery.snapshot !== undefined : current.discovery?.data !== undefined;
-        // A loaded filmography is kept; only a missing person is read again (Apple loadInitial: person == nil, items.isEmpty).
-        case "person": return current.person.hasData();
-        case "libraryResults":
-        case "homeSection":
-            return current.pages.page !== undefined;
-        case "search":
-            return current.search.hasData();
-        case "boxSet":
-            return current.data !== undefined;
-        default:
-            return current.data !== undefined;
-    }
 }
 
 export type BrowseRoute = Extract<Route, { kind: "library" | "personal" }>;

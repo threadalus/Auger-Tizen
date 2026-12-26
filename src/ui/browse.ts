@@ -43,7 +43,7 @@ import { Skyline, type SkylineNowPlaying } from "./skyline.ts";
 import { decodeImageCapabilities, detailArtworkQuery, episodeArtworkQuery, type ImageCapabilities, homeArtworkQuery } from "../contracts/v2/images.ts";
 import { FocusHost, type FocusTarget, type Zone } from "./browseFocus.ts";
 import { type Destination, type PlayRequest, applySeriesLine, artworkUrl, destinationOf, seriesLineFor, playChoices, visibleLibraries, withStartAudioLanguage } from "./browseModel.ts";
-import { errorState, failureBody, failureState, failureText, hasData, newPages, newRoute, PAGE_SIZE, type BrowseRoute, type Pages, type Route, routeView } from "./browseRoutes.ts";
+import { errorState, failureBody, failureState, failureText, newPages, newRoute, PAGE_SIZE, type BrowseRoute, type Pages, type Route, routeView } from "./browseRoutes.ts";
 import { browsableRows, shownRows } from "./recommendationsView.ts";
 import { collectionRowPreview } from "./collectionCards.ts";
 import { clearArtworkCopies, homeRows, removingDismissed, removingNotInterested, removingNotInterestedFromAll, withNotInterested, type ViewContext } from "./browseViews.ts";
@@ -54,6 +54,7 @@ import { arrangeWatchlist, availablePersonalFilters, matchesPersonalFilter, pers
 import type { CatalogQueryRequest } from "../contracts/v2/discovery.ts";
 import type { Arrival, FocusReader } from "./browseEnv.ts";
 import type { BrowseSignal } from "./browseSignals.ts";
+import { createBrowseAdapter, hasData, isBrowseShellRoot, isRequestsHub, markEntryStale, pushProfileDestination, tabFocus } from "./browseNavigation.ts";
 import { createBrowseStack } from "./browseStack.ts";
 import { globalSearchView } from "./globalSearch.ts";
 import { createPerson } from "./person.ts";
@@ -419,24 +420,8 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     const repickSeasons = new Set<string>();
     /** The last 20 Details visits, in order, including ones a change dropped from `visitedDetails` (ItemDetailCache.swift:34). */
     const visitOrder = new Set<string>();
-    const isHubRoot = (route: Route | undefined): route is Extract<Route, { kind: "requests" }> => route?.kind === "requests" && route.page.root;
-    const isPersonalRoot = (route: Route): boolean => (route.kind === "personal" && route.source !== "history") || isHubRoot(route) || route.kind === "watchParty";
-    const tabFocus = (current: Route): FocusTarget => ({ zone: "nav", key: current.kind === "library" ? (current.library.type === "music" ? "music" : current.library.type === "audiobooks" ? "audiobooks" : current.library.type === "series" ? "series" : "movies") : current.kind === "personal" ? current.anchor ?? "profiles" : current.kind === "requests" || current.kind === "watchParty" ? current.anchor ?? "home" : current.kind });
-    const markEntryStale = (entry: Route): void => {
-        entry.stale = true;
-        if (entry.kind === "person") entry.person.markStale();
-        else if (entry.kind === "search") entry.search.markStale();
-        else if (entry.kind === "requests") entry.page.markStale();
-    };
-    const deliverSignal = (entry: Route, signal: BrowseSignal, visible: boolean, inStack: boolean): void => {
+    const deliverSignal = (entry: Route, signal: BrowseSignal, visible: boolean): void => {
         switch (signal.kind) {
-            case "catalog.changed":
-                markEntryStale(entry);
-                return;
-            case "playback.resumed":
-                if (inStack) markEntryStale(entry);
-                else if (entry.kind === "calendar") entry.stale = true;
-                return;
             case "title.personal":
                 if (entry.kind === "audiobook") entry.stale = true;
                 if (entry.kind === "calendar" || (entry.kind === "library" && entry.discovery?.mode === "Browse")) entry.stale = true;
@@ -487,26 +472,13 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                     if (pending !== undefined) pendingHomeSections.set(entry, removingDismissed(pending, signal));
                 }
                 return;
-            case "requests.capability":
-                if (entry.kind === "search") entry.search.onSignal?.(signal, visible);
-                return;
-            case "requests.changed":
-                if (entry.kind === "requests") { entry.stale = true; entry.page.onSignal?.(signal, visible); }
-                else if (entry.kind === "search") entry.search.onSignal?.(signal, visible);
-                return;
         }
     };
     const browseStack = createBrowseStack<Route>({
         session,
         home,
         clock,
-        adapter: {
-            hasData,
-            admissible: route => route.kind === "requests" ? route.page.admissible() : route.kind !== "notifications" || notifications.enabled,
-            isRoot: route => isHubRoot(route),
-            isPersonalRoot,
-            isProfileMenu: route => isHubRoot(route) || route.kind === "personal" || route.kind === "watchParty",
-            tabFocus,
+        adapter: createBrowseAdapter<Route>({
             onBeforeCover: (current, _next, action) => {
                 if (action === "push") {
                     shuffleGeneration++;
@@ -542,7 +514,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 if (enter && hasData(route)) host.focusDefault();
             },
             deliverSignal,
-        },
+        }, () => notifications.enabled),
         onDispose: () => teardown(),
     });
     const foreground = browseStack.foreground;
@@ -875,8 +847,6 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         // Shuffle starts video; audiobook shuffle waits for audiobook playback.
         return route.library.type !== "audiobooks" && shuffleCapability.usable && shuffleCapability.scopeKinds.includes(kind) && (original?.type !== "mixed" || route.library.type === "mixed");
     };
-    // Apple's showPersonalRoot pops to the tab first, so Watchlist, Favorites and Requests replace each other and one Back pair returns to the tab.
-    const clearPersonalRoot = (): void => { browseStack.clearPersonalRoot(); };
     // Apple WatchPartyEntry.isAvailable: the device switch is on and the server can host a synchronized party.
     // One browse-scoped WatchPartyHub mirrors Apple's WatchPartySession.shared so Back from the lobby dismisses the
     // page without leaving the room, and the top bar switches to "Return to Watch Party" while engaged (#783).
@@ -1098,7 +1068,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     };
     document.addEventListener("visibilitychange", requestsVisibility);
     const refreshRequestHero = (): void => {
-        if (isHubRoot(top()) && settingsScreen === undefined && !playing) render(host.focused());
+        if (isRequestsHub(top()) && settingsScreen === undefined && !playing) render(host.focused());
     };
     document.addEventListener(PERFORMANCE_MODE_CHANGE, refreshRequestHero);
 
@@ -2811,9 +2781,8 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 loadSection(current, true, true);
             }, options.onSignOut) : routeView(current, handlers);
         // Watch Party is a full-screen page, as on tvOS: Apple pushes it, and its shell draws the bar only while the stack is empty.
-        const rootRoute = current.kind === "home" || current.kind === "for_you" || current.kind === "library" || (current.kind === "personal" && current.source !== "history") || current.kind === "calendar" || isHubRoot(current);
         syncOfflineRefresh(current);
-        if (rootRoute) {
+        if (isBrowseShellRoot(current)) {
             const selected = tabFocus(current).key;
             // Apple's HomeView with no sections shows only EmptyStateView: no marquee, and no remembered card replayed into it.
             const preview = (current.kind === "home" && current.data !== undefined && !view.zones.some(zone => zone.id === "empty")) || (current.kind === "for_you" && (shownRows(current)?.length ?? 0) > 0) || (current.kind === "library" && current.library.type !== "music" && (current.discovery?.mode ?? "Recommended") === "Recommended");
@@ -2821,7 +2790,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             if (current.kind === "home" && !preview) homeDetails.suspend();
             const modal = current.kind === "personal" ? current.watchlist?.panel !== undefined : browsing && (current.discovery?.panel !== undefined || shuffleFailure?.route === current);
             lastRoot = modal ? undefined : { route: current, viewName: view.name, baseZones: view.zones };
-            const decorated = shell.decorate(view, selected, preview, modal ? () => { view.back?.(); } : current.kind === "personal" || isHubRoot(current) ? () => {
+            const decorated = shell.decorate(view, selected, preview, modal ? () => { view.back?.(); } : current.kind === "personal" || isRequestsHub(current) ? () => {
                 if (host.focused()?.zone === "nav") pop();
                 else render(tabFocus(current));
             } : current.kind === "library" && browseStack.entries().at(-2)?.kind === "notifications" ? pop : undefined, current.kind === "library" ? `library:${current.library.id}:${current.library.type}:${current.discovery?.mode ?? "Recommended"}` : undefined);
@@ -2891,32 +2860,27 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     };
     const openRequests = (source: RequestsSource): void => {
         if (!requests.capability.enabled) return;
-        // The profile menu's hub is a root page under the bar, like Watchlist: the tab it opened over stays selected.
-        // Opening it replaces any other profile-menu root, including itself, so one Back pair still returns to that tab.
-        if (source.kind === "hub") clearPersonalRoot();
-        const origin = source.kind === "hub" ? top() : undefined;
-        const anchor = origin === undefined ? undefined : tabFocus(origin).key;
-        push(newRoute({ kind: "requests", page: requests.open(source), ...(anchor === undefined ? {} : { anchor }) }));
-        if (origin !== undefined && anchor !== undefined) origin.focus = { zone: "nav", key: anchor };
+        if (source.kind === "hub") {
+            pushProfileDestination(browseStack, anchor => newRoute({ kind: "requests", page: requests.open(source), anchor }));
+        } else push(newRoute({ kind: "requests", page: requests.open(source) }));
     };
-    // Like Requests, Watch Party from the profile menu is a root page under the bar: the tab it opened over stays selected.
-    // From Details the lobby is pushed over the title, as tvOS navigate(to: .watchParty) does, so Back returns to it.
     const openWatchParty = (choice?: MediaChoice): void => {
         if (!watchPartyOffered) return;
-        if (choice === undefined) clearPersonalRoot();
-        const origin = top();
-        const anchor = origin === undefined || choice !== undefined ? undefined : tabFocus(origin).key;
-        const hub = ensureWatchPartyHub();
-        if (choice !== undefined) {
+        if (choice === undefined) {
+            pushProfileDestination(browseStack, anchor => {
+                const hub = ensureWatchPartyHub();
+                return newRoute({ kind: "watchParty", watchParty: watchPartyScreen(hub), anchor });
+            });
+            const hub = watchPartyHub;
+            if (hub !== undefined && hub.state.room === undefined) void hub.check();
+        } else {
+            const hub = ensureWatchPartyHub();
             const room = hub.state.room;
             if (room === undefined) void hub.createWithChoice(choice);
             else if (room.selfCanManageRoom && room.selectionMode === "host_pick") void hub.stage(choice);
             else void hub.suggest(choice);
+            push(newRoute({ kind: "watchParty", watchParty: watchPartyScreen(hub) }));
         }
-        const route = newRoute({ kind: "watchParty", watchParty: watchPartyScreen(hub), ...(anchor === undefined ? {} : { anchor }) });
-        push(route);
-        if (origin !== undefined && anchor !== undefined) origin.focus = { zone: "nav", key: anchor };
-        if (choice === undefined && hub.state.room === undefined) void hub.check();
     };
     const prepareCalendar = (current: Extract<Route, { kind: "calendar" }>): void => {
         const state = current.calendar;
@@ -3179,15 +3143,13 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             syncThemeMusic();
         },
         personal: (source, anchor = "profiles") => {
-            if (source !== "history") clearPersonalRoot();
-            const origin = top();
-            const selected = source === "history" ? anchor : origin === undefined ? "home" : tabFocus(origin).key;
             const watchlist = source === "watchlist" ? {
                 filter: browsePrefs.saved("watchlist") ?? { ...DEFAULT_FILTER, sort: undefined },
                 panel: undefined, data: undefined, facetsRequested: false,
             } : undefined;
-            push(newRoute({ kind: "personal", source, anchor: selected, filter: "movie", pages: newPages(), pendingIndex: undefined, ...(watchlist && { watchlist }) }));
-            if (origin !== undefined) origin.focus = { zone: "nav", key: selected };
+            pushProfileDestination(browseStack, selected => newRoute({
+                kind: "personal", source, anchor: selected, filter: "movie", pages: newPages(), pendingIndex: undefined, ...(watchlist && { watchlist }),
+            }), source === "history" ? anchor : undefined);
         },
         switchProfile: chooseProfile,
         ...(options.onAddProfile === undefined ? {} : { addProfile: () => {

@@ -81,7 +81,6 @@ export function createForegroundRunner(clock: Clock = systemClock, slowMs = SLOW
 /** Structural lifecycle implemented by extracted Browse route modules. */
 export interface RouteEntry {
     readonly kind: string;
-    readonly root?: boolean;
     focus: FocusTarget | undefined;
     arrive(why: Arrival, focus?: FocusTarget): void;
     cover(): void;
