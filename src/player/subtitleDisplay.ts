@@ -1,14 +1,25 @@
 import { ApiError } from "../api/errors.ts";
 import type { JsonValue, RequestSpec } from "../api/http.ts";
 import { subtitleDisplayOperations as operations } from "../api/subtitleDisplayOperations.ts";
+import { settingsOperations } from "../api/settingsOperations.ts";
+import { BRIGHTNESS_KEY } from "../contracts/v2/settingsRows.ts";
 import { subtitleOperations } from "../api/subtitleOperations.ts";
 import { decodeSettingsCapabilities } from "../contracts/v2/settings.ts";
-import { DEFAULT_APPEARANCE, type SubtitleAppearance } from "../contracts/v2/subtitles.ts";
+import { DEFAULT_APPEARANCE, decodeSubtitleBrightness, sameSubtitleBrightness, type SubtitleAppearance, type SubtitleBrightness, type SubtitleRange } from "../contracts/v2/subtitles.ts";
 import type { PublicStorage } from "../session/deviceIdentity.ts";
 import type { NativeSession } from "../session/session.ts";
 import { allowedScopes, appearanceValue, APPEARANCE_KEY, clampDelay, editAppearance, type AppearanceMember, subtitleControlSupport, type SubtitleControlSupport, SYNC_KEY, syncWriteScope } from "./subtitleAppearance.ts";
 
+type WriteTarget = "appearance" | "delay" | "both" | "brightness";
+
+interface BrightnessPreference {
+    readonly levels: SubtitleBrightness;
+    readonly deviceOverride: boolean;
+    readonly deviceScope: boolean;
+}
+
 export interface SubtitleDisplayView {
+    readonly brightness?: BrightnessPreference & { readonly range: SubtitleRange };
     readonly delay: boolean;
     readonly styling: boolean;
     readonly deviceScope: boolean;
@@ -55,9 +66,10 @@ export class SubtitleDisplay {
     private manifest = 0;
     private revisionScope: string | undefined;
     private appearance: SubtitleAppearance = DEFAULT_APPEARANCE;
+    private brightness: BrightnessPreference | undefined;
     private delayMs = 0;
     private deviceOverride = false;
-    private pendingWrite: "appearance" | "delay" | "both" | undefined;
+    private pendingWrite: WriteTarget | undefined;
     private message = "";
     private loaded = false;
     private styleEdited = false;
@@ -80,6 +92,14 @@ export class SubtitleDisplay {
             delay: this.support.delay, styling: this.support.styling, deviceScope: this.support.deviceScope, textOpacity: this.support.textOpacity,
             delayMs: this.delayMs, appearance: this.appearance, deviceOverride: this.deviceOverride, busy: this.pendingWrite !== undefined, message: this.message,
         };
+    }
+
+    get brightnessPreference(): BrightnessPreference | undefined { return this.brightness; }
+
+    private async readBrightness(deviceScope: boolean): Promise<BrightnessPreference> {
+        const effective = (await this.call(settingsOperations.effectiveSettings([BRIGHTNESS_KEY]))).get(BRIGHTNESS_KEY);
+        if (!effective || !["default", "profile", "profile_device"].includes(effective.source)) throw new Error("Unknown subtitle brightness scope");
+        return { levels: decodeSubtitleBrightness(effective.value), deviceScope, deviceOverride: effective.source === "profile_device" };
     }
 
     get editedAppearance(): boolean { return this.styleEdited; }
@@ -105,13 +125,15 @@ export class SubtitleDisplay {
             // Support stays hidden until those reads succeed, so a missing preference
             // does not offer edits.
             await this.flushOwedDelete(support);
-            const [appearance, readDelay] = await Promise.all([
+            const [appearance, readDelay, brightness] = await Promise.all([
                 support.styling ? this.call(subtitleOperations.subtitleAppearance(this.profileId)) : this.appearance,
                 support.delay ? this.call(subtitleOperations.subtitleSync()) : this.delayMs,
+                support.brightness ? this.readBrightness(support.brightness.deviceScope).catch(() => undefined) : undefined,
             ]);
             if (this.abort.signal.aborted) return { kind: "aborted" };
             this.support = support;
             this.syncScopes = allowedScopes(contract, SYNC_KEY);
+            this.brightness = brightness;
             this.appearance = appearance;
             this.delayMs = readDelay;
             await this.finishLeftoverClear();
@@ -165,6 +187,32 @@ export class SubtitleDisplay {
         await this.writeAppearance(editAppearance(this.appearance, member, value));
     }
 
+    async setBrightness(range: SubtitleRange, percent: number): Promise<void> {
+        const current = this.brightness;
+        if (!current || !Number.isInteger(percent) || percent < 10 || percent > 100) return;
+        await this.writeBrightness({ ...current, levels: { ...current.levels, [range]: percent } });
+    }
+
+    async setBrightnessDevice(enabled: boolean): Promise<void> {
+        const current = this.brightness;
+        if (!current?.deviceScope || enabled === current.deviceOverride) return;
+        if (enabled) return this.writeBrightness({ ...current, deviceOverride: true });
+        await this.commit(async () => {
+            await this.call(operations.delete(BRIGHTNESS_KEY, "profile_device"));
+            // If the inherited value cannot be read, do not let a later edit recreate the TV override.
+            this.brightness = undefined;
+            return this.readBrightness(true);
+        }, inherited => { this.brightness = inherited; }, "brightness");
+    }
+
+    private async writeBrightness(next: BrightnessPreference): Promise<void> {
+        const scope = next.deviceOverride ? "profile_device" : "profile";
+        await this.commit(async () => {
+            const saved = await this.call(settingsOperations.putSetting(BRIGHTNESS_KEY, next.levels, scope));
+            if (!sameSubtitleBrightness(saved.value, next.levels)) throw new Error(FAILED);
+        }, () => { this.brightness = next; }, "brightness");
+    }
+
     async setDeviceOverride(enabled: boolean): Promise<void> {
         if (!this.support.deviceScope || this.pendingWrite !== undefined) return;
         if (enabled) {
@@ -195,7 +243,7 @@ export class SubtitleDisplay {
         await this.commit(() => this.call(operations.put(APPEARANCE_KEY, appearanceJson(next, this.support.textOpacity), scope)), () => { this.appearance = next; }, "appearance");
     }
 
-    private async commit(send: () => Promise<void>, apply: () => void, target: "appearance" | "delay" | "both"): Promise<void> {
+    private async commit<T>(send: () => Promise<T>, apply: (result: T) => void, target: WriteTarget): Promise<void> {
         if (this.pendingWrite !== undefined || this.abort.signal.aborted) return;
         const touchesSync = target === "delay" || target === "both";
         this.pendingWrite = target;
@@ -203,11 +251,11 @@ export class SubtitleDisplay {
         this.changed();
         if (touchesSync) this.beginUnsettledSync();
         try {
-            await send();
+            const result = await send();
             if (this.abort.signal.aborted) return;
             if (target === "appearance" || target === "both") this.styleEdited = true;
             if (touchesSync) this.delayEdited = true;
-            apply();
+            apply(result);
             this.onChange(this.appearance, this.delayMs);
         } catch (error) {
             if (this.abort.signal.aborted || (error instanceof ApiError && error.aborted)) return;

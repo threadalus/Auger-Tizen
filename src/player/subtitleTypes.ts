@@ -2,7 +2,7 @@ import type { MediaSwitchResult, CaptionLoadState } from "../diagnosticsIncident
 import type { Clock } from "../api/clock.ts";
 import type { FileVersionTracks, PlaybackDecision, PlaybackPlan, SelectedTracks } from "../contracts/v2/playback.ts";
 import type { CatalogSubtitleTrack, SubtitleIntent } from "../contracts/v2/preplaySubtitles.ts";
-import type { SubtitleAppearance } from "../contracts/v2/subtitles.ts";
+import type { SubtitleAppearance, SubtitleRange } from "../contracts/v2/subtitles.ts";
 import type { PublicStorage } from "../session/deviceIdentity.ts";
 import type { NativeSession } from "../session/session.ts";
 import type { SubtitleAIView } from "./subtitleAI.ts";
@@ -37,6 +37,11 @@ export type SubtitleToolAction =
     | { readonly kind: "search-close" }
     | { readonly kind: "search-download"; readonly key: string }
     | { readonly kind: "search-retry" }
+    | DisplayAction;
+
+export type DisplayAction =
+    | { readonly kind: "brightness"; readonly range: SubtitleRange; readonly percent: number }
+    | { readonly kind: "brightness-device"; readonly enabled: boolean }
     | { readonly kind: "delay"; readonly milliseconds: number }
     | { readonly kind: "size"; readonly size: SubtitleAppearance["fontSize"] }
     | { readonly kind: "position"; readonly position: SubtitleAppearance["position"] }

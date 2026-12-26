@@ -1,8 +1,8 @@
 // Consumed subset of settings v1, server cc851494 (manifest revision 24).
 import { boolean, integer, object, string, WireError } from "./wire.ts";
 import { PRIMARY_MENU_KEY, decodePrimaryMenu } from "./navigation.ts";
-import { ROW_KEYS, BUFFERING_MODE_KEY, INTRO_SKIP_KEY, CREDITS_SKIP_KEY, ADVISORY_KEY, APPEARANCE_KEY, METADATA_KEY } from "./settingsRows.ts";
-import { decodeAppearance } from "./subtitles.ts";
+import { ROW_KEYS, BUFFERING_MODE_KEY, INTRO_SKIP_KEY, CREDITS_SKIP_KEY, ADVISORY_KEY, APPEARANCE_KEY, BRIGHTNESS_KEY, METADATA_KEY } from "./settingsRows.ts";
+import { decodeAppearance, decodeSubtitleBrightness } from "./subtitles.ts";
 import { AUDIOBOOK_SEEK_KEYS } from "./audiobooks.ts";
 
 export const HIDDEN_KEY = "ui.disabled_library_ids";
@@ -131,7 +131,8 @@ export function decodeSettingsContract(value: unknown): SettingsContract {
         const extra = ROW_KEYS.some(row => row === key);
         const home = HOME_PREFERENCE_KEYS.some(preference => preference === key);
         if (home && (def.persistence !== "remote" || schema.type !== (key === NEXT_UP_MODE_KEY ? "enum" : "boolean"))) continue;
-        if (extra && (def.persistence !== "remote" || schema.type !== (key === INTRO_SKIP_KEY || key === BUFFERING_MODE_KEY ? "enum" : key === METADATA_KEY ? "language_tag" : key === APPEARANCE_KEY || key === CARD_PRESENTATION_KEY ? "object" : "boolean"))) continue;
+        if (extra && (def.persistence !== "remote" || schema.type !== (key === INTRO_SKIP_KEY || key === BUFFERING_MODE_KEY ? "enum" : key === METADATA_KEY ? "language_tag" : key === APPEARANCE_KEY || key === BRIGHTNESS_KEY || key === CARD_PRESENTATION_KEY ? "object" : "boolean"))) continue;
+        if (key === BRIGHTNESS_KEY && def.introduced_in !== 32) continue;
         const seek = isSkipKey(key);
         const titleArt = key === TITLE_ART_KEY;
         const subtitleLanguage = key === SUBTITLE_LANGUAGE_KEY;
@@ -222,6 +223,7 @@ export function numericLibraryId(id: string): number {
 }
 
 export function decodeSettingValue(key: SettingsKey, value: unknown): SettingValue {
+    if (key === BRIGHTNESS_KEY) return decodeSubtitleBrightness(value);
     if (key === APPEARANCE_KEY) {
         decodeAppearance({ profile_id: "validate", effective_value: JSON.stringify(value) }, "validate");
         return object(value, "appearance") as { readonly [member: string]: Json };

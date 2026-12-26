@@ -339,6 +339,8 @@ export class SubtitleSession {
     }
 
     trackViewSlice(plan: PlaybackPlan): SubtitleTrackViewSlice {
+        const overlay = this.subtitleOverlay(plan);
+        const display = this.captions.displayView(overlay ? subtitleRange(plan) : undefined);
         const sync = this.tools.syncView;
         const search = this.tools.searchView;
         const shown = this.shownSubtitleId(plan);
@@ -361,8 +363,8 @@ export class SubtitleSession {
             ...(search === undefined ? {} : {
                 subtitleTools: {
                     search,
-                    ...(this.captions.displayView === undefined ? {} : { display: this.captions.displayView }),
-                    overlay: this.subtitleOverlay(plan),
+                    ...(display === undefined ? {} : { display }),
+                    overlay,
                 },
             }),
         };
@@ -370,7 +372,7 @@ export class SubtitleSession {
 
     captionsView(plan: PlaybackPlan, transportHiddenOrFrozen: boolean): CaptionsOverlayView | undefined {
         const heldByDirectSwitch = this.state.phase === "direct_embedded_switching" && this.state.localFallback.mode !== "active_native";
-        return this.captions.captionsView(this.captionInstant(plan), transportHiddenOrFrozen || heldByDirectSwitch);
+        return this.captions.captionsView(this.captionInstant(plan), transportHiddenOrFrozen || heldByDirectSwitch, subtitleRange(plan));
     }
 
     // --- Viewer actions ---
@@ -459,6 +461,10 @@ export class SubtitleSession {
             case "search-download":
             case "search-retry":
                 this.tools.applySearch(action);
+                return;
+            case "brightness":
+            case "brightness-device":
+                if (this.subtitleOverlay(snap.plan)) this.captions.applyDisplayAction(action);
                 return;
             case "delay":
             case "size":
@@ -1059,9 +1065,9 @@ export class SubtitleSession {
     // --- Projection & state helpers ---
 
     private subtitleOverlay(plan: PlaybackPlan): boolean {
+        if (plan.subtitle.mode === "burn_in") return false;
         const id = this.shownSubtitleId(plan);
         if (id === undefined) return true;
-        if (plan.subtitle.mode === "burn_in") return false;
         if (id === plan.subtitle.trackId && (this.captions.captionKey !== undefined || this.captions.captionNotice === CAPTION_FAILED)) return true;
         const row = plan.subtitle.inventory.find(entry => entry.trackId === id);
         return row === undefined || !inStreamCandidate(plan, row);
@@ -1147,4 +1153,9 @@ export class SubtitleSession {
     private notifyChanged(): void {
         if (!this.destroyed) this.host.changed();
     }
+}
+
+function subtitleRange(plan: PlaybackPlan): "sdr" | "hdr" {
+    const output = (plan.recipe?.dynamicRange ?? plan.source.dynamicRange)?.trim().toLowerCase();
+    return output === "hdr" || output === "hdr10" || output === "hdr10_plus" || output === "hdr10+" || output === "hlg" ? "hdr" : "sdr";
 }

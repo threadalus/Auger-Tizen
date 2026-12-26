@@ -424,6 +424,74 @@ test("Acknowledgements Done uses Settings row focus and pressed motion and close
     } finally { await tv.page.context().close(); }
 });
 
+test("subtitle brightness saves both Profile levels, reopens and clears only the TV override", async () => {
+    const { tv, settings } = await setup();
+    const key = "playback.subtitle_brightness";
+    settings.revision = 32;
+    settings.remainingRows = settings.subtitleBrightness = true;
+    settings.profile().set(key, { hdr: 63, dolbyVision: 47 });
+    const appearance = { fontSize: "small", textOpacity: 88 };
+    settings.profile().set("playback.subtitle_appearance", appearance);
+    const toggle = tv.page.locator('[data-focus="brightness-device"]');
+    const row = (range: string) => tv.page.getByRole("button", { name: new RegExp(range + " Brightness") });
+    const choose = async (range: string, value: number) => {
+        await row(range).click();
+        await tv.page.getByRole("radio", { name: value + "%", exact: true }).click();
+        await row(range).waitFor();
+        assert.equal(await row(range).locator(".settings-row-value").textContent(), value + "%");
+    };
+    try {
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="subtitles"]').click();
+        assert.equal(await row("HDR").count(), 1);
+        assert.equal(await row("Dolby Vision").count(), 0);
+        assert.equal(await row("SDR").locator(".settings-row-value").textContent(), "100%");
+        assert.equal(await row("HDR").locator(".settings-row-value").textContent(), "63%");
+        await choose("SDR", 90);
+        await choose("HDR", 40);
+        const previewColor = () => tv.page.locator(".settings-subtitle-preview span").evaluate(node => getComputedStyle(node).color);
+        assert.equal(await previewColor(), "rgba(102, 102, 102, 0.88)", "preview follows the edited HDR range");
+        const saved = { sdr: 90, hdr: 40, dolbyVision: 47 };
+        assert.deepEqual(settings.profile().get(key), saved);
+        await tv.remote(10009);
+        await tv.remote(10009);
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="subtitles"]').click();
+        const levels = () => tv.page.locator('[data-focus^="brightness-"]:not([role="switch"]) .settings-row-value').allTextContents();
+        assert.deepEqual(await levels(), ["90%", "40%"]);
+        await toggle.click();
+        await tv.eventually(async () => await toggle.getAttribute("aria-checked") === "true", "brightness override on");
+        await choose("SDR", 70);
+        assert.equal(await previewColor(), "rgba(179, 179, 179, 0.88)", "preview follows the edited SDR range");
+        await choose("HDR", 10);
+        const device = tv.fake.requests.find(request => request.path.includes(key))?.headers["x-silo-device-id"];
+        assert.ok(device);
+        assert.deepEqual(settings.device("p-owner", device).get(key), { sdr: 70, hdr: 10, dolbyVision: 47 });
+        await toggle.click();
+        await tv.eventually(async () => await toggle.getAttribute("aria-checked") === "false", "brightness override off");
+        assert.deepEqual(await levels(), ["90%", "40%"]);
+        assert.equal(settings.device("p-owner", device).has(key), false);
+        assert.deepEqual(settings.profile().get(key), saved);
+        assert.deepEqual(settings.profile().get("playback.subtitle_appearance"), appearance);
+    } finally { await tv.page.context().close(); }
+});
+
+test("Settings omits subtitle brightness below revision 32 and without the key", async () => {
+    for (const [revision, offered] of [[31, true], [32, false]] as const) {
+        const { tv, settings } = await setup();
+        settings.revision = revision;
+        settings.subtitleBrightness = offered;
+        settings.remainingRows = true;
+        try {
+            await openSettings(tv);
+            await tv.page.locator('[data-focus="subtitles"]').click();
+            await tv.page.locator('[data-focus="appearance-fontSize"]').waitFor();
+            assert.equal(await tv.page.locator('[data-focus^="brightness-"]').count(), 0);
+            assert.equal(tv.fake.requests.some(request => request.path.includes("playback.subtitle_brightness")), false);
+        } finally { await tv.page.context().close(); }
+    }
+});
+
 test("remaining settings expose only honoured rows and save profile appearance", async () => {
     const { tv, settings } = await setup();
     settings.remainingRows = true;

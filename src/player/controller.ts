@@ -53,7 +53,7 @@ import type { AIMenu } from "./subtitleAIRoute.ts";
 import type { SyncTimingView } from "./subtitleSync.ts";
 import type { SubtitleDisplayView } from "./subtitleDisplay.ts";
 import type { SubtitleSearchView } from "./subtitleSearch.ts";
-import type { SubtitleAppearance } from "../contracts/v2/subtitles.ts";
+import type { CaptionsOverlayView } from "./subtitleCaptions.ts";
 import type { CatalogSubtitleTrack, SubtitleIntent, SubtitlePreferences } from "../contracts/v2/preplaySubtitles.ts";
 import { type AttemptTrace, beginReconnectAttempt, captionLoadFailed, enterStage, httpCode, mediaFailed, newTrace, nextChain, noteApiError, noteAvplay, reachedStage, recordReconnectError, REPLAN_STAGES, requestSwitch, traceFailure, tracePlaying, traceStep } from "./playbackTrace.ts";
 import { PlaybackRecovery, recoveryVerdict, type RecoveryStep, type RecoveryVerdict, unanswered } from "./playbackRecovery.ts";
@@ -245,7 +245,7 @@ export type PlaybackView =
           readonly seekIntervals: { readonly backward: number; readonly forward: number };
           readonly previewKey?: string | undefined;
           /** `status`, `cueCount` and `instant` expose why the layer is empty: no sidecar, still loading, failed, or ready at this clock reading. */
-          readonly captions?: { readonly text: string; /** The second line, from Secondary. */ readonly secondaryText?: string; readonly appearance: SubtitleAppearance; readonly status?: "none" | "loading" | "failed" | "ready"; readonly cueCount?: number; readonly instant?: number } | undefined;
+          readonly captions?: CaptionsOverlayView | undefined;
           readonly skipMarker?: SkipMarker | undefined;
           readonly markers?: readonly TimelineMarker[] | undefined;
           readonly undoSkipSeconds?: number | undefined;

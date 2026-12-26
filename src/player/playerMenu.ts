@@ -4,7 +4,7 @@ import { type MessageKey, translate } from "../i18n/translate.ts";
 import { el } from "../ui/screen.ts";
 import { type PlayerControls, type SubtitleToolAction, type TrackView, unsupportedFormat } from "./controller.ts";
 import { aiRows, firstServiceableLanguage, renderAIDialog } from "./subtitleAIMenu.ts";
-import { optionColumn, overlayAppearance, overlayPicker, paneColumn, pickerFor, renderSearchDialog, settingRow, type SubtitlePane } from "./subtitleMenu.ts";
+import { optionColumn, overlayAppearance, overlayBrightness, overlayPicker, paneColumn, pickerFor, renderSearchDialog, settingRow, type SubtitlePane } from "./subtitleMenu.ts";
 import type { AppearanceMember } from "./subtitleAppearance.ts";
 import { sparklesIcon } from "./playerIcons.ts";
 import { fillHUDPane, fillVideoPane, videoPickerFor } from "./hudPanes.ts";
@@ -75,6 +75,7 @@ function isAppearanceMember(field: string): field is AppearanceMember {
 }
 
 function pickerAction(field: string, id: string): SubtitleToolAction | undefined {
+    if (field === "sdr" || field === "hdr") return { kind: "brightness", range: field, percent: Number(id) };
     if (field === "delay") {
         const milliseconds = Number(id);
         return Number.isInteger(milliseconds) ? { kind: "delay", milliseconds } : undefined;
@@ -272,7 +273,7 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         target.focus();
         return true;
     };
-    const tabRailLocked = (): boolean => !subtitleDialogHost.hidden || openPicker() !== undefined || (tabNames[column] === "Subtitles" && subtitlePane.kind === "appearance");
+    const tabRailLocked = (): boolean => !subtitleDialogHost.hidden || openPicker() !== undefined || (tabNames[column] === "Subtitles" && subtitlePane.kind !== "tracks");
     tabs.forEach((tab, index) => tab.addEventListener("click", () => { if (open && !tabRailLocked()) focusList(index); }));
 
     const fillInfo = (list: HTMLElement): void => {
@@ -364,6 +365,9 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         }
         aiPhase = tracks.ai?.phase;
         if (aiLanguages && tracks.aiMenu === undefined) aiLanguages = false;
+        if ((subtitlePane.kind === "brightness" || (subtitlePane.kind === "picker" && subtitlePane.origin.pane === "brightness")) && !tracks.subtitleTools?.display?.brightness) {
+            subtitlePane = { kind: "tracks" };
+        }
         const modalKind = activeSubtitleDialog(tracks);
         if (searchDialogWasOpen && modalKind !== "search") menuRestoreFocus = menuRestoreFocus ?? "subtitle-search";
         searchDialogWasOpen = modalKind === "search";
@@ -390,9 +394,9 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
                 else if (name === "Audio") fillAudio(list, tracks);
                 else if (name === "Subtitles") {
                     fillSubtitles(list, tracks);
-                    if (subtitlePane.kind === "appearance" || subtitlePicker?.origin.pane === "appearance") {
-                        overlayAppearance(list, tracks);
-                    }
+                    const pane = subtitlePicker?.origin.pane ?? subtitlePane.kind;
+                    if (pane === "appearance") overlayAppearance(list, tracks);
+                    if (pane === "brightness") overlayBrightness(list, tracks);
                     if (subtitlePicker !== undefined) overlayPicker(list, subtitlePicker);
                 } else if (name === "Video") {
                     fillVideoPane(list, activeHud, tracks, isWatchParty);
@@ -514,7 +518,7 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         const picker = openPicker();
         if (picker === undefined) return;
         if (picker === videoPicker) videoPicker = undefined;
-        else subtitlePane = { kind: picker.origin.pane === "appearance" ? "appearance" : "tracks" };
+        else subtitlePane = { kind: picker.origin.pane === "video" ? "tracks" : picker.origin.pane };
         menuRestoreFocus = picker.origin.focusId;
     };
 
@@ -554,8 +558,8 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
                 return;
             }
             if (subtitlePane.kind !== "tracks") {
+                menuRestoreFocus = `subtitle-${subtitlePane.kind}`;
                 subtitlePane = { kind: "tracks" };
-                menuRestoreFocus = "subtitle-appearance";
                 return;
             }
             close(true);
@@ -653,6 +657,17 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
             subtitlePane = { kind: "tracks" };
             menuRestoreFocus = "subtitle-appearance";
         },
+        "subtitle-brightness": view => {
+            const brightness = view.tracks.subtitleTools?.display?.brightness;
+            if (!brightness) return;
+            subtitlePane = { kind: "brightness" };
+            menuRestoreFocus = `subtitle-brightness:${brightness.range}`;
+        },
+        "subtitle-brightness-close": () => {
+            subtitlePane = { kind: "tracks" };
+            menuRestoreFocus = "subtitle-brightness";
+        },
+        "subtitle-brightness-device": view => controls.subtitleTool({ kind: "brightness-device", enabled: view.tracks.subtitleTools?.display?.brightness?.deviceOverride !== true }),
         "subtitle-device": view => controls.subtitleTool({ kind: "device", enabled: view.tracks.subtitleTools?.display?.deviceOverride !== true }),
     };
     /** Rows whose id carries what they stand for after a prefix. */
@@ -675,6 +690,7 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
             const next = videoPickerFor(view.hud, view.tracks, value);
             if (next !== undefined) videoPicker = { ...next, origin: { pane: "video", focusId: id } };
         }],
+        ["subtitle-brightness:", (value, view, id) => openSubtitlePicker(view, value, "brightness", id)],
         ["subtitle-appearance:", (value, view, id) => {
             if (value === "textOutline") controls.subtitleTool({ kind: "appearance", member: "textOutline", value: view.tracks.subtitleTools?.display?.appearance.textOutline !== true });
             else openSubtitlePicker(view, value, "appearance", id);
@@ -701,7 +717,7 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         if (phase !== undefined && phase !== "languages" && phase !== "closed") restoreSearchLanguage();
         controls.subtitleTool({ kind: "search-back" });
     };
-    const openSubtitlePicker = (view: PlayingView, field: string, pane: "tracks" | "appearance", focusId: string): void => {
+    const openSubtitlePicker = (view: PlayingView, field: string, pane: "tracks" | "appearance" | "brightness", focusId: string): void => {
         const next = pickerFor(view.tracks, field);
         if (next !== undefined) subtitlePane = { ...next, origin: { pane, focusId } };
     };

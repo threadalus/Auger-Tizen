@@ -250,6 +250,60 @@ test("each media kind's skip pair stands alone: a broken pair never hides the ot
     }
 });
 
+test("subtitle brightness accepts only sparse range percentages from 10 through 100", () => {
+    const key = "playback.subtitle_brightness";
+    for (const levels of [{ hdr: 63 }, { sdr: 10, hdr: 100, dolbyVision: 41 }]) {
+        assert.deepEqual(decodeSettingValue(key, levels), levels);
+    }
+    for (const value of [{}, null, [], { sdr: 9 }, { hdr: 101 }, { hdr: "70" }, { dolbyVision: 50.5 }, { sdr: 85, extra: 10 }]) {
+        assert.throws(() => decodeSettingValue(key, value), WireError);
+    }
+});
+
+test("brightness needs revision 32 and a definition, then uses its own TV override", async () => {
+    const { state, fakeSettings, fake, core } = await setup();
+    const key = "playback.subtitle_brightness";
+    for (const [revision, offered] of [[31, true], [32, false]] as const) {
+        fakeSettings.revision = revision;
+        fakeSettings.subtitleBrightness = offered;
+        await state.load();
+        assert.equal(state.definitions.some(def => def.key === key), false);
+        await state.save(key, { sdr: 70 });
+        assert.equal(fake.requests.some(request => request.path.includes(key)), false);
+    }
+    fakeSettings.subtitleBrightness = true;
+    const profile = { hdr: 63, dolbyVision: 42 };
+    fakeSettings.profile().set(key, profile);
+    await state.load();
+    assert.deepEqual(state.effective.get(key)?.value, profile);
+    await state.setSubtitleDevice(key, true);
+    const tv = fakeSettings.device("p-owner", core.session.http.deviceId);
+    assert.deepEqual(tv.get(key), profile);
+    await state.save(key, { ...profile, sdr: 10 });
+    assert.deepEqual(tv.get(key), { hdr: 63, dolbyVision: 42, sdr: 10 });
+    assert.deepEqual(fakeSettings.profile().get(key), profile);
+    await state.setSubtitleDevice(key, false);
+    assert.equal(tv.has(key), false);
+    assert.deepEqual(state.effective.get(key)?.value, profile);
+});
+
+test("a brightness retry recognises a confirmed write even if the Server reordered its members", async () => {
+    const { state, fakeSettings, fake } = await setup();
+    const key = "playback.subtitle_brightness";
+    fakeSettings.revision = 32;
+    fakeSettings.subtitleBrightness = true;
+    await state.load();
+    const path = "/settings/values/playback.subtitle_brightness?scope=profile";
+    fake.script(path, { status: 200, body: {} });
+    await state.save(key, { sdr: 50, hdr: 60, dolbyVision: 70 });
+    assert.equal(state.canRetry, true);
+    assert.deepEqual(state.effective.get(key)?.value, { sdr: 100, hdr: 100, dolbyVision: 100 });
+    fakeSettings.profile().set(key, { dolbyVision: 70, hdr: 60, sdr: 50 });
+    await state.retry();
+    assert.equal(state.error, undefined);
+    assert.equal(fake.requests.filter(request => request.method === "PUT" && request.path === path).length, 1);
+});
+
 test("profile quality and bitrate are discovered from the supported manifest", () => {
     const keys = decodeSettingsContract(fixture("settings_contract_ok")).definitions.filter(def => def.profile).map(def => def.key);
     assert.ok(keys.includes(QUALITY), "preferred quality must be a supported profile control");

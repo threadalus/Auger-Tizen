@@ -8,6 +8,7 @@ import type { SubtitleAppearance } from "../contracts/v2/subtitles.ts";
 import { percentText } from "../i18n/format.ts";
 import { integerText } from "../i18n/numbers.ts";
 import { type MessageKey, translate } from "../i18n/translate.ts";
+import { BRIGHTNESS_KEY } from "../contracts/v2/settingsRows.ts";
 import { decodeSettingsCapabilities } from "../contracts/v2/settings.ts";
 import { integer, object, string, WireError } from "../contracts/v2/wire.ts";
 
@@ -33,6 +34,7 @@ export interface SubtitleControlSupport {
     readonly delay: boolean;
     readonly styling: boolean;
     readonly deviceScope: boolean;
+    readonly brightness?: { readonly deviceScope: boolean };
     readonly syncAtProfile: boolean;
     readonly textOpacity: boolean;
 }
@@ -138,9 +140,9 @@ export function syncWriteScope(deviceOverride: boolean, allowed: readonly string
     return "profile";
 }
 
-export function opacityOptions(current: number, lowest: number): readonly LabeledChoice[] {
+export function opacityOptions(current: number, lowest: number, step = 25): readonly LabeledChoice[] {
     const values = new Set<number>();
-    for (let value = lowest; value <= 100; value += 25) values.add(value);
+    for (let value = lowest; value <= 100; value += step) values.add(value);
     values.add(current);
     return [...values].sort((left, right) => left - right).map(value => ({ id: String(value), label: value === 0 ? translate("options.off") : percentText(value) }));
 }
@@ -177,10 +179,12 @@ export function subtitleControlSupport(contract: unknown, capabilityValue: unkno
     const revision = Math.min(integer(object(contract, "settings_contract"), "revision", "settings_contract"), capability.manifestRevision);
     const appearance = definitionScopes(contract, APPEARANCE_KEY, revision);
     const sync = definitionScopes(contract, SYNC_KEY, revision);
+    const brightness = revision >= 32 ? definitionScopes(contract, BRIGHTNESS_KEY, revision) : undefined;
     const styling = appearance?.includes("profile") === true;
     const delay = sync !== undefined && (sync.includes("profile") || sync.includes("profile_device"));
     return {
         delay, styling,
+        ...(brightness?.includes("profile") ? { brightness: { deviceScope: brightness.includes("profile_device") && capability.scopes.includes("profile_device") } } : {}),
         deviceScope: styling && appearance?.includes("profile_device") === true && capability.scopes.includes("profile_device"),
         syncAtProfile: delay && sync?.includes("profile") === true && capability.manifestRevision >= SYNC_PROFILE_REVISION,
         textOpacity: styling && capability.manifestRevision >= TEXT_OPACITY_REVISION,

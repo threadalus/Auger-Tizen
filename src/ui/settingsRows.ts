@@ -1,4 +1,4 @@
-import { APPEARANCE_KEY, ADVISORY_KEY, BUFFERING_MODE_KEY, METADATA_KEY, INTRO_SKIP_KEY, CREDITS_SKIP_KEY } from "../contracts/v2/settingsRows.ts";
+import { APPEARANCE_KEY, BRIGHTNESS_KEY, ADVISORY_KEY, BUFFERING_MODE_KEY, METADATA_KEY, INTRO_SKIP_KEY, CREDITS_SKIP_KEY } from "../contracts/v2/settingsRows.ts";
 import { percentText } from "../i18n/format.ts";
 import { translate, type MessageKey } from "../i18n/translate.ts";
 import { bufferingQualityModes, bufferingQualityTitle } from "./qualitySettings.ts";
@@ -37,10 +37,15 @@ export function settingsRows(category: string, state: SettingsState): readonly S
         appearance("backgroundOpacity", "settings.subtitles.backgroundOpacity", Array.from({ length: 21 }, (_, index) => [index * 5, percentText(index * 5)])),
         appearance("backgroundColor", "settings.subtitles.backgroundColor", backgrounds()),
         appearance("position", "settings.subtitles.position", [["bottom", translate("player.subtitles.position.bottom")], ["lower-third", translate("player.subtitles.position.lowerThirdTitleCase")], ["top", translate("player.subtitles.position.top")]]),
+        ...(["sdr", "hdr"] as const).map((range): SettingsRow => ({
+            id: `brightness-${range}`, key: BRIGHTNESS_KEY, member: range,
+            title: translate(range === "sdr" ? "settings.subtitles.brightnessSdr" : "settings.subtitles.brightnessHdr"),
+            choices: Array.from({ length: 10 }, (_, index) => [(index + 1) * 10, percentText((index + 1) * 10)]),
+        })),
     ] : [];
     return rows.filter(row => (row.key !== METADATA_KEY || state.metadataEnabled) && state.definitions.some(def => def.key === row.key)).map(row => {
         const current = rowValue(row, state);
-        return row.member?.endsWith("Opacity") && typeof current === "number" && !row.choices.some(([value]) => value === current) ? { ...row, choices: [...row.choices, [current, percentText(Number(current))] as const].sort(([a], [b]) => Number(a) - Number(b)) } : row;
+        return (row.key === BRIGHTNESS_KEY || row.member?.endsWith("Opacity")) && typeof current === "number" && !row.choices.some(([value]) => value === current) ? { ...row, choices: [...row.choices, [current, percentText(Number(current))] as const].sort(([a], [b]) => Number(a) - Number(b)) } : row;
     });
 }
 
@@ -49,6 +54,7 @@ export function rowValue(row: SettingsRow, state: SettingsState): SettingValue {
     const value = row.key === APPEARANCE_KEY || row.key === METADATA_KEY ? stored?.isSet ? stored.value : row.key === APPEARANCE_KEY ? {} : null : state.effective.get(row.key)?.value ?? null;
     if (row.member === undefined) return value;
     const document = value !== null && typeof value === "object" && !Array.isArray(value) ? value as Readonly<Record<string, SettingValue>> : {};
+    if (row.key === BRIGHTNESS_KEY) return Number(document[row.member] ?? 100);
     return document[row.member] as SettingValue ?? (row.key === APPEARANCE_KEY ? DEFAULT_APPEARANCE[row.member as keyof typeof DEFAULT_APPEARANCE] : "standard");
 }
 
