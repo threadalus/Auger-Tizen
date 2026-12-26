@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.6.0] - 2026-12-26
+
+### Features
+
+- **Profiles**: Edit and delete household profiles ([#1227](https://github.com/threadalus/Auger-Tizen/pull/1227), [`9001a071`](https://github.com/threadalus/Auger-Tizen/commit/9001a071))
+
 ## [1.5.0] - 2026-12-26
 
 ### Features
