@@ -471,3 +471,39 @@ test("Play after expiry distinguishes the Server's pause window from a shorter i
         await settle();
     }
 });
+
+test("a session read that fails during playback leaves the picture alone and asks again after the next heartbeat", async () => {
+    const { player, fake, avplay, clock, requests, play } = await rig();
+    await play();
+    fake.script(beat, { status: 404 }, { status: 404 });
+    fake.script(read, { status: 502 }, { status: 200, body: ready });
+    await clock.advance(3000);
+    assert.equal(requests(read, "GET").length, 1);
+    assert.equal(player.state.phase, "playing");
+    await clock.advance(3000);
+    assert.equal(requests(read, "GET").length, 2);
+    assert.equal(player.state.phase, "playing");
+    assert.equal(avplay.state, "PLAYING");
+    assert.equal(avplay.urls.length, 1, "the open stream is not opened again");
+    player.stop();
+});
+
+for (const moment of ["before the first picture", "during a stall"] as const) {
+    test(`resuming ${moment} still notices a stream that shows nothing`, async () => {
+        const { player, avplay, clock, requests, open } = await rig();
+        await open();
+        avplay.finishPrepare();
+        if (moment === "during a stall") { avplay.tick(500); avplay.listener!.onbufferingstart(); }
+        player.pause(true);
+        await clock.advance(1000);
+        player.pause(false);
+        await clock.advance(19999);
+        assert.equal(requests(read, "GET").length, 0);
+        assert.equal(player.stats.playedMs, 0, "time without a picture is not counted");
+        await clock.advance(1);
+        assert.equal(player.state.phase, "starting");
+        await clock.advance(1000);
+        assert.equal(requests(read, "GET").length, 1);
+        player.stop();
+    });
+}

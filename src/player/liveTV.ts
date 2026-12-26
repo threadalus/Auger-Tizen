@@ -46,6 +46,7 @@ export class LivePlayer {
     private tries = 0;
     private playedMs = 0;
     private buffering = 0;
+    private watchPicture = (): void => {};
     private format: LiveSession["format"];
     private channel!: string;
     private installation!: string;
@@ -134,7 +135,10 @@ export class LivePlayer {
             error => {
                 if (this.grant !== grant) return;
                 if (error instanceof ApiError && error.status === 404) return this.ended(grant, endReason("expired"));
-                this.retry(failure(error), () => this.read(grant));
+                const trouble = failure(error);
+                // The open stream still plays. The next heartbeat asks again.
+                if (trouble.retry && this.state.phase === "playing") return this.scheduleBeat(grant);
+                this.retry(trouble, () => this.read(grant));
             });
     }
 
@@ -216,7 +220,8 @@ export class LivePlayer {
             onerror: interrupted,
             onstreamcompleted: interrupted,
         });
-        this.cancelStep = this.clock.schedule(interrupted, 20000);
+        this.watchPicture = () => { this.cancelStep = this.clock.schedule(interrupted, 20000); };
+        this.watchPicture();
         av.prepareAsync(() => {
             if (this.grant !== grant) return;
             try { av.play(); } catch { return failed(); }
@@ -241,7 +246,9 @@ export class LivePlayer {
             if (paused) this.platform.avplay.pause();
             else this.platform.avplay.play();
         } catch { return this.finish("refused", "player.error.couldNotStart"); }
-        this.set({ phase: "playing", mode: paused ? "paused" : "playing", since: this.clock.now() });
+        // Playback progress, not Play, proves that the picture is back.
+        if (!paused) this.watchPicture();
+        this.set({ phase: "playing", mode: paused ? "paused" : "waiting", since: this.clock.now() });
         this.beat(this.grant);
     }
 
