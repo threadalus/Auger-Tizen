@@ -2315,10 +2315,10 @@ browseTest("Movies opens on the server shelf without sort chips, and a saved Bro
         const button = document.querySelector('.browse-controls [data-focus="sort"]');
         const detail = button?.querySelector('.browse-control-detail');
         if (!(button instanceof HTMLElement) || !(detail instanceof HTMLElement) || document.activeElement !== button) return null;
-        return { background: getComputedStyle(button).backgroundColor, detail: getComputedStyle(detail).color };
-    }, null, value => value.background === "rgb(237, 237, 237)" && value.detail === "rgba(237, 237, 237, 0.6)", "focused Sort direction matches the pill");
+        return { background: getComputedStyle(button).backgroundColor, detail: getComputedStyle(detail).color, opacity: getComputedStyle(detail).opacity };
+    }, null, value => value.background === "rgb(237, 237, 237)" && value.detail === "rgb(0, 0, 0)", "focused Sort direction takes the pill's text colour");
     assert.equal(focusedSort.background, "rgb(237, 237, 237)");
-    assert.equal(focusedSort.detail, "rgba(237, 237, 237, 0.6)");
+    assert.equal(focusedSort.opacity, "0.68", "TVBrowseFilterUI.swift:44-45 at 39fedb94");
     assert.equal(tv.fake.requests.filter(request => request.path.startsWith("/catalog/query")).at(-1)?.body?.sort, "title");
     assert.equal(tv.fake.requests.filter(request => request.path.startsWith("/catalog/query")).at(-1)?.body?.order, "asc");
     await tv.page.locator('.browse-controls [data-focus="sort"]').click();
@@ -2553,7 +2553,7 @@ browseTest("Series Recommended shares Home stills, band alignment and the three-
     await showing(tv, "library:13");
     assert.deepEqual(await tv.page.locator('.skyline-content [data-section]').evaluateAll(nodes => nodes.map(node => node.getAttribute("data-section"))), ["next", "recent"]);
     for (const id of ["next", "recent"]) {
-        assert.equal(await tv.page.locator(`[data-section="${id}"] .skyline-continue:not(.skyline-explore)`).count(), id === "next" ? 1 : 2);
+        assert.equal(await tv.page.locator(`[data-section="${id}"] .skyline-continue:not(.skyline-explore)`).count(), id === "next" ? 1 : 0, "only Next Up is a row of stills");
         assert.equal(await tv.page.locator(`[data-section="${id}"] .browse-row > :last-child`).getAttribute("data-focus"), `expand:${id}`);
     }
     await tv.remote(40);

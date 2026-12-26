@@ -353,12 +353,12 @@ tvTest("a profile without a PIN is chosen with the remote and handed to browse; 
     assert.equal(await tv.page.locator('[data-focus="signout"]').count(), 0);
     assert.equal(await tv.page.getByText("Who's watching?", { exact: true }).count(), 0);
     await shows(tv, "Loading profiles...");
+    await tv.page.locator(".profile-loading-wordmark").waitFor({ state: "visible" });
     const profileWordmark = await tv.page.locator(".profile-loading-wordmark").evaluate(node => {
         const img = node instanceof HTMLImageElement ? node : null;
         return { visible: img !== null && img.offsetParent !== null, src: img?.getAttribute("src"), loaded: img !== null && img.complete && img.naturalWidth > 0 };
     });
     assert.deepEqual(profileWordmark, { visible: true, src: "img/auger-wordmark.png", loaded: true });
-    assert.equal(await tv.page.locator(".profile-loading-wordmark").isVisible(), true);
     list.release();
     await screenIs(tv, "profiles");
     await shows(tv, "Who's watching?");

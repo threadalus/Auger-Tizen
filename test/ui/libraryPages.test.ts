@@ -617,7 +617,10 @@ page("Sort keeps Apple's text: monospaced eyebrow, capped rows and a quiet direc
     assert.match(eyebrow["font-family"] ?? "", /monospace/);
     assert.equal(eyebrow["font-size"], "18px");
     assert.deepEqual(await style(tv, '[data-focus="sort:title"]', "font-size", "transition-property"), { "font-size": capped(26), "transition-property": "background-color, color" });
-    assert.equal((await style(tv, '[data-focus="sort:title"] .browse-panel-detail', "color"))["color"], "rgba(237, 237, 237, 0.6)");
+    // TVBrowseFilterUI.swift:183-184 at 39fedb94: the direction is the row's own colour at 0.68, so it stays readable on the focused fill.
+    const direction = () => style(tv, '[data-focus="sort:title"] .browse-panel-detail', "color", "opacity");
+    await tv.eventually(async () => (await direction())["color"] === "rgb(0, 0, 0)", "the row's text finished its 120 ms change to black");
+    assert.equal((await direction())["opacity"], "0.68");
     assert.deepEqual(await style(tv, '[data-focus="sort:title"] .browse-panel-detail + .browse-icon', "width", "opacity"), { width: "26px", opacity: "1" });
 });
 

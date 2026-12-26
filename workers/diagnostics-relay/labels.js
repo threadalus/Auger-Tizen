@@ -96,6 +96,7 @@ const CODE_PHRASES = {
   avplay_startup_timeout: "AVPlay start timed out",
   startup_timeout: "start timed out",
   terminal_error: "server refused playback",
+  playback_session_paused_timeout: "session ended because playback stayed paused too long",
   client_upgrade_required: "Auger update required",
   server_error: "server error",
   installation_changed: "server installation changed",

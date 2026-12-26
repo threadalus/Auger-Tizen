@@ -667,11 +667,74 @@ for (const id of ['movie:m0001', 'series:s1']) detailTest(`${id} reopening start
     assert.equal((await measure()).hero, 0);
 });
 
+detailTest('an overflowing movie description opens a scrolling reader and Back returns to the synopsis', async (tv, { details }) => {
+    const overview = "The night shift receives a signal from another galaxy. ".repeat(100) + "The end.";
+    await routeMovie(tv, details, () => ({ overview, poster_url: "/art/movie-1.svg", content_rating: "PG", machine_translated_fields: ["overview"] }));
+    await tv.page.locator('[data-section="recently_added"] [data-focus="movie:m0001"]').first().click();
+    await tv.page.locator('[data-focus="watchlist"][aria-pressed]').waitFor();
+    await answersPainted(tv);
+    const requests = tv.fake.requests.length;
+    assert.equal(await tv.page.locator('[data-focus="synopsis"]').count(), 1);
+    assert.equal(await tv.focused(), "resume");
+    await tv.remote(38);
+    assert.equal(await tv.focused(), "synopsis");
+    // The Apple TV outline is 114px around three lines, so 78.5px around the two that a translated description keeps.
+    const box = await readLive(tv, () => {
+        const rect = (selector: string) => document.querySelector(`.details-editorial ${selector}`)?.getBoundingClientRect();
+        const button = rect(".details-synopsis"), next = rect(".details-director");
+        return button && next ? { height: button.height, gap: next.top - button.bottom } : null;
+    }, null, value => value.height > 0, "the focused description");
+    assert.ok(Math.abs(box.height - 78.5) <= 1, `outline ${box.height}`);
+    assert.ok(box.gap >= 0, `the outline ends ${-box.gap}px into the credits`);
+    await tv.page.keyboard.press("Enter");
+    const reader = tv.page.getByRole("dialog", { name: "About" });
+    await reader.waitFor();
+    assert.equal(await reader.getByRole("heading", { name: "The Last Signal" }).count(), 1);
+    assert.equal(await reader.locator('img[src$="/art/movie-1.svg"]').count(), 1);
+    assert.match(await reader.innerText(), /PG/);
+    assert.match(await reader.innerText(), /RUNTIME/i);
+    assert.match(await reader.innerText(), /River Vale/);
+    assert.equal(await reader.locator('[data-translation-status="machine-translated"]').count(), 1);
+    assert.equal(await reader.getByText(overview, { exact: true }).count(), 1);
+    const scroll = () => reader.locator(":focus").evaluate(node => node.scrollTop);
+    assert.equal(await scroll(), 0);
+    await tv.remote(40);
+    await tv.eventually(async () => await scroll() === 420, "Down scrolls half the reading area");
+    await tv.remote(38);
+    await tv.eventually(async () => await scroll() === 0, "Up returns to the start");
+    await tv.remote(10009);
+    assert.equal(await reader.count(), 0);
+    assert.equal(await tv.focused(), "synopsis");
+    await tv.remote(40);
+    assert.equal(await tv.focused(), "resume");
+    assert.equal(tv.fake.requests.length, requests);
+});
+
+detailTest('a late Details reply keeps the reading position until Back', async (tv, { details }) => {
+    const held = tv.fake.hold("/recommendations/similar/movie%3Am0001", true);
+    await routeMovie(tv, details, () => ({ overview: "Read to the end. ".repeat(300) }));
+    await tv.page.locator('[data-section="recently_added"] [data-focus="movie:m0001"]').first().click();
+    await tv.page.locator('[data-focus="watchlist"][aria-pressed]').waitFor();
+    await tv.page.locator('[data-focus="synopsis"]').click();
+    const position = () => tv.page.evaluate(() => document.activeElement?.scrollTop);
+    await tv.remote(40);
+    await tv.eventually(async () => await position() === 420, "scroll the description");
+    held.release();
+    await answersPainted(tv);
+    assert.equal(await position(), 420);
+    await tv.remote(10009);
+    assert.equal(await tv.focused(), "synopsis");
+    await tv.page.keyboard.press("Enter");
+    await tv.page.getByRole("dialog", { name: "About" }).waitFor();
+    assert.equal(await position(), 0);
+});
+
 for (const id of ['movie:m0001', 'series:s1']) detailTest(`${id} Details omits controls absent from tvOS and keeps focus at the last section`, async tv => {
     await tv.page.locator(`[data-section="recently_added"] [data-focus="${id}"]`).first().click();
     await tv.page.locator('[data-focus="watchlist"][aria-pressed]').waitFor();
     if (id === 'series:s1') await tv.page.locator('[data-focus="episode:s1e11"]').waitFor();
-    assert.equal(await tv.page.getByRole('button', { name: /Read synopsis|Rate title|Season .* details/ }).count(), 0);
+    assert.equal(await tv.page.locator('[data-focus="synopsis"]').count(), 0, "a short description stays plain text");
+    assert.equal(await tv.page.getByRole('button', { name: /Rate title|Season .* details/ }).count(), 0);
     const lastKey = id === 'movie:m0001' ? 'fact:0' : 'series:s1-S1';
     await tv.page.locator(`[data-focus="${lastKey}"]`).focus();
     await tv.remote(40);
