@@ -19,7 +19,7 @@ import { el, loadingWordmark } from "../ui/screen.ts";
 import type { WatchPartyHub } from "../ui/watchPartyHub.ts";
 import { mountWatchPartyRoomPanel, type WatchPartyRoomPanel } from "../ui/watchPartyRoomPanel.ts";
 import { type PlaybackView, type PlayerControls } from "./controller.ts";
-import { backwardFillIcon, captionsBubbleIcon, closeIcon, episodesIcon, forwardFillIcon, optionsIcon, pauseIcon, playIcon, skipIcon, speakerWaveIcon, spinnerIcon } from "./playerIcons.ts";
+import { backwardFillIcon, captionsBubbleIcon, closeIcon, forwardFillIcon, optionsIcon, pauseIcon, playIcon, skipIcon, skipToEndIcon, speakerWaveIcon, spinnerIcon } from "./playerIcons.ts";
 import { mountHoldSeekIndicator } from "./holdSeekIndicator.ts";
 import { LoadingSpinnerTimer } from "./loadingSpinner.ts";
 import { mountSeekThumbnail } from "./seekThumbnailView.ts";
@@ -145,7 +145,7 @@ export function mountPlayerScreen(
         subtitles: el("button", "player-button player-transport-label"),
         playback: el("button", "player-button player-transport-label"),
     };
-    const episodesButton = el("button", "player-button player-transport-label");
+    const episodesButton = el("button", "player-button");
     episodesButton.hidden = true;
     const closeButton = el("button", "player-button player-close-button");
     closeButton.addEventListener("click", () => dismissPlayer());
@@ -163,7 +163,7 @@ export function mountPlayerScreen(
         button.tabIndex = -1;
         button.setAttribute("data-focus", id);
         if (id === "audio" || id === "subtitles" || id === "playback") button.addEventListener("click", () => openMenu(id));
-        else if (button !== episodesButton) {
+        else {
             const glyph = el("span", "player-glyph");
             glyph.setAttribute("aria-hidden", "true");
             button.appendChild(glyph);
@@ -197,8 +197,8 @@ export function mountPlayerScreen(
     const labelStatics = (): void => {
         spinner.setAttribute("aria-label", translate("common.loading"));
         bar.setAttribute("aria-label", translate("player.controls.scrubber"));
-        // TVPlayerTransportCluster.secondaryRow (silo-apple c4c744f9).
-        labelWithSymbol(episodesButton, episodesIcon(), translate("player.controls.nextUp"));
+        // TVPlayerTransportCluster.secondaryRow (silo-apple 39fedb94).
+        setIcon(episodesButton, translate("player.controls.nextUp"), skipToEndIcon());
         labelWithSymbol(menuButtons.audio, speakerWaveIcon(), translate("options.tabAudio"));
         labelWithSymbol(menuButtons.subtitles, captionsBubbleIcon(), translate("options.tabSubtitles"));
         labelWithSymbol(menuButtons.playback, optionsIcon(), translate("player.hud.playback"));
@@ -296,8 +296,8 @@ export function mountPlayerScreen(
         // Keep the visible overlay out of the menu's focus graph and clear of the skip pill.
         overlay.toggleAttribute("inert", menu.open || roomPanel !== undefined);
         menu.element.hidden = !menu.open;
-        alerts.element.classList.toggle("player-alerts-hud", menu.open);
-        spinner.classList.toggle("player-spinner-hud", menu.open);
+        if (menu.panel) section.dataset.menu = menu.panel;
+        else delete section.dataset.menu;
         for (const [id, button] of Object.entries(menuButtons)) button.setAttribute("aria-expanded", String(menu.root === id));
         const stopEndTick = (): void => {
             cancelEndTick?.();
@@ -458,11 +458,11 @@ export function mountPlayerScreen(
         }
     };
 
-    const setIcon = (button: HTMLButtonElement, label: string, mark: string): void => {
+    function setIcon(button: HTMLButtonElement, label: string, mark: string): void {
         button.setAttribute("aria-label", label);
         const glyph = button.querySelector(".player-glyph");
         if (glyph !== null) glyph.innerHTML = mark;
-    };
+    }
 
     const scrubberOwnsArrows = (): boolean => {
         if (menu.open || playingView(view) === undefined) return false;
@@ -639,7 +639,7 @@ export function mountPlayerScreen(
             return;
         }
         if (menu.open) {
-            menu.key(layout);
+            menu.key(menu.panel === "chapters" ? key : layout);
             render();
             return;
         }

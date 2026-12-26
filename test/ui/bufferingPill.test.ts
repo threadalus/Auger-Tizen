@@ -270,7 +270,7 @@ test("sits at the top-trailing corner, 760px wide at most, with the countdown on
     } finally { await page.close(); }
 });
 
-test("buffering card and notice move below the open options panel at y 560 (#777)", async () => {
+test("buffering card and notice leave room beside Playback and below Info (#777)", async () => {
     const { page } = await open();
     try {
         await page.emulateMedia({ reducedMotion: "reduce" });
@@ -283,10 +283,15 @@ test("buffering card and notice move below the open options panel at y 560 (#777
             const menu = document.querySelector<HTMLElement>(".player-menu")!.getBoundingClientRect();
             const alerts = document.querySelector<HTMLElement>(".player-alerts")!.getBoundingClientRect();
             const card = document.querySelector<HTMLElement>(".player-buffering")!.getBoundingClientRect();
-            return { menuBottom: menu.bottom, alertsTop: alerts.top, cardTop: card.top };
+            return { menuLeft: menu.left, alertsTop: alerts.top, alertsRight: alerts.right, cardRight: card.right, alertsLeft: alerts.left };
         });
-        assert.equal(layout.alertsTop, 560);
-        assert.ok(layout.alertsTop > layout.menuBottom && layout.cardTop > layout.menuBottom, JSON.stringify(layout));
+        assert.equal(layout.alertsTop, 112);
+        assert.equal(layout.alertsRight, 720);
+        assert.ok(layout.alertsLeft >= 0 && layout.alertsRight < layout.menuLeft && layout.cardRight < layout.menuLeft, JSON.stringify(layout));
+        await page.locator('[data-focus="playback-info"]').click();
+        assert.equal(await page.locator(".player-alerts").evaluate(node => node.getBoundingClientRect().top), 560);
+        await page.keyboard.press("Escape");
+        assert.equal(await page.locator(".player-alerts").evaluate(node => node.getBoundingClientRect().right), 720);
         await page.evaluate(() => {
             const target = document.activeElement ?? document.body;
             target.dispatchEvent(new KeyboardEvent("keydown", { keyCode: 10009, bubbles: true, cancelable: true }));

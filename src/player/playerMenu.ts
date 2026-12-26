@@ -58,7 +58,7 @@ function choice(id: string, label: string, current: boolean, detail?: string): H
 
 function fillAudio(list: HTMLElement, tracks: TrackView): void {
     if (tracks.audio.state !== "ready" || tracks.audio.choices.length === 0) return;
-    list.appendChild(el("h2", "player-menu-heading", heading("player.hud.tracks")));
+    list.appendChild(el("h2", "player-menu-heading", heading("options.tabAudio")));
     for (const track of tracks.audio.choices) {
         list.appendChild(choice(track.id, track.label, track.id === tracks.selectedAudioId, track.detail));
     }
@@ -96,8 +96,7 @@ function pickerAction(field: string, id: string): SubtitleToolAction | undefined
 
 function fillSubtitles(list: HTMLElement, tracks: TrackView): void {
     const ai = tracks.ai;
-    // SubtitlesPane (TVPlayerInfoHUD.swift, silo-apple main e958f58): TRACKS beside the OPTIONS, TIMING and STYLE groups. Choices that pick a track stay in TRACKS.
-    const columns = el("div", "player-menu-columns player-menu-columns-subtitles");
+    // Keep direct track selection and the horizontal shortcuts between groups.
     const trackColumn = paneColumn(heading("player.hud.tracks"), "player-menu-column-tracks");
     const source: HTMLElement[] = [];
     trackColumn.rows.appendChild(choice(OFF, translate("player.tracks.subtitlesOff"), tracks.selectedSubtitleId === undefined));
@@ -126,8 +125,7 @@ function fillSubtitles(list: HTMLElement, tracks: TrackView): void {
     }
     // `player.aiTranslate.openMenu`: one row that opens the menu, where the languages and the method are chosen.
     if (tracks.aiMenu !== undefined) source.push(settingRow("ai-menu", translate("player.aiTranslate.openMenu"), "", { icon: sparklesIcon() }));
-    columns.append(trackColumn.column, optionColumn(tracks, source));
-    list.appendChild(columns);
+    list.append(trackColumn.column, optionColumn(tracks, source));
 }
 
 function infoRow(label: string, value: string): HTMLElement {
@@ -191,6 +189,7 @@ export interface PlayerMenu {
     readonly dialog: HTMLElement;
     readonly open: boolean;
     readonly root: PlayerMenuEntry | undefined;
+    readonly panel: PlayerMenuEntry | PlaybackDetail | undefined;
     openAt(entry: PlayerMenuEntry): void;
     /** A replacement screen takes focus without returning it to the transport. */
     close(): void;
@@ -213,12 +212,14 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
     const hud = el("div", "player-hud");
     hud.hidden = true;
     const menu = el("div", "player-menu");
-    const panes = el("div", "player-menu-panes");
     const list = el("div", "player-menu-list");
+    // Chromium can leave a partially visible row clipped after focus moves.
+    list.addEventListener("focusin", event => {
+        if (event.target instanceof HTMLButtonElement) event.target.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
     const menuStatus = el("p", "player-menu-status");
     menuStatus.setAttribute("role", "status");
-    panes.appendChild(list);
-    menu.append(panes, menuStatus);
+    menu.append(list, menuStatus);
     hud.appendChild(menu);
     const subtitleDialogHost = el("div", "player-subtitle-dialog-host");
     subtitleDialogHost.hidden = true;
@@ -231,8 +232,7 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
     /** The picker in the focused pane, if one is open. */
     const openPicker = (): Extract<SubtitlePane, { kind: "picker" }> | undefined => videoPicker ?? (subtitlePane.kind === "picker" ? subtitlePane : undefined);
     let menuRestoreFocus: string | undefined;
-    /** Each column scrolls on its own. Redraws and picker round trips keep the unfocused one where the viewer left it. */
-    const columnScroll = new Map<string, number>();
+    let menuScroll = 0;
 
     const buttons = (): HTMLElement[] => Array.from(list.querySelectorAll<HTMLElement>("[data-focus]"));
     const focusedId = (): string | null => (menu.contains(document.activeElement) || subtitleDialogHost.contains(document.activeElement) ? (document.activeElement?.getAttribute("data-focus") ?? null) : null);
@@ -319,7 +319,6 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
     };
     const drawPanel = (tracks: TrackView): void => {
         const view = live();
-        if (detail === "chapters" && !view?.hud?.chapters.length) detail = undefined;
         const name = detail ?? root;
         if (name === undefined) return;
         // A job that finishes while its menu is open returns to the tracks, where the result is; the finished job is dismissed so the menu reopens on its languages.
@@ -345,10 +344,12 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
             const keep = focusedId();
             const returnFocus = menuRestoreFocus;
             menuRestoreFocus = undefined;
-            // A picker floats over the pane that opened it.
+            // A picker replaces its pane but Back restores the same row and scroll position.
             const subtitlePicker = subtitlePane.kind === "picker" ? subtitlePane : undefined;
             const activeHud = view?.hud;
-            for (const column of list.querySelectorAll<HTMLElement>(".player-menu-column")) columnScroll.set(column.className, column.lastElementChild?.scrollTop ?? 0);
+            if (!menu.classList.contains("player-menu-dialog")) menuScroll = list.scrollTop;
+            const dialogOpen = videoPicker !== undefined || subtitlePane.kind !== "tracks";
+            menu.classList.toggle("player-menu-dialog", dialogOpen);
             list.textContent = "";
             list.className = `player-menu-list player-menu-${name === "playback" ? "quality" : name}`;
             if (name === "info") fillInfo(list);
@@ -364,13 +365,10 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
                 if (videoPicker !== undefined) overlayPicker(list, videoPicker);
             } else fillHUDPane(list, name, activeHud, view?.positionSeconds ?? 0, clockText);
             if (changedPane || name === "info" || name === "stats") settlePage(list, changedPane);
-            for (const column of list.querySelectorAll<HTMLElement>(".player-menu-column")) {
-                const rows = column.lastElementChild;
-                const top = columnScroll.get(column.className);
-                if (!(rows instanceof HTMLElement) || top === undefined) continue;
-                rows.style.scrollBehavior = "auto";
-                rows.scrollTop = top;
-                rows.style.scrollBehavior = "";
+            else if (!dialogOpen) {
+                list.style.scrollBehavior = "auto";
+                list.scrollTop = menuScroll;
+                list.style.scrollBehavior = "";
             }
             const choices = buttons();
             for (const button of choices) {
@@ -435,7 +433,7 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
                 ?? (keep === null ? undefined : choices.find(button => button.getAttribute("data-focus") === keep))
                 ?? timingNeighbour
                 ?? ((returnFocus ?? keep) === "video-quality" ? choices.find(button => button.dataset.focus === "video-aspect") : undefined);
-            // Chapters starts at the top. Tracks and pickers start at their current choice.
+            // Chapters starts with the first card. Tracks and pickers start at their current choice.
             const selected = name === "chapters" ? undefined : choices.find(button => button.classList.contains("player-choice-current"));
             (same ?? selected ?? choices[0])?.focus();
         }
@@ -459,7 +457,7 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         const phase = live()?.tracks.subtitleTools?.search.phase;
         if (phase !== undefined && phase !== "closed") controls.subtitleTool({ kind: "search-close" });
         drawn = undefined;
-        columnScroll.clear();
+        menuScroll = 0;
     };
 
     const dismiss = (): void => {
@@ -485,16 +483,19 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
 
     /** Rows the arrow keys can land on: a row the focus engine skips (a disabled Apple row) stays out unless it already holds focus. */
     const landable = (rows: HTMLElement[]): HTMLElement[] => rows.filter(row => row === document.activeElement || row.getAttribute("data-focus-skip") !== "true");
-    /**
-     * Left and Right cross between a pane's columns (each a `focusSection` in SubtitlesPane and VideoPane) and land on the
-     * row nearest the focused one's height, as the tvOS focus engine does.
-     */
+    // Keep the Left/Right shortcuts between sections, using each section's visible top as its origin.
     const crossColumn = (direction: -1 | 1): boolean => {
         const from = document.activeElement;
         const own = from?.closest<HTMLElement>(".player-menu-column");
         if (from === null || from === undefined || own === null || own === undefined || own.parentElement === null) return false;
         const columns = Array.from(own.parentElement.children).filter((node): node is HTMLElement => node instanceof HTMLElement && node.classList.contains("player-menu-column"));
-        const middle = (node: Element): number => { const box = node.getBoundingClientRect(); return box.top + box.height / 2; };
+        const viewport = list.getBoundingClientRect();
+        const middle = (node: Element): number => {
+            const box = node.getBoundingClientRect();
+            const section = node.closest(".player-menu-column")!.getBoundingClientRect();
+            const origin = section.height > viewport.height ? Math.max(viewport.top, section.top) : section.top;
+            return box.top + box.height / 2 - origin;
+        };
         const height = middle(from);
         for (let index = columns.indexOf(own) + direction; index >= 0 && index < columns.length; index += direction) {
             const rows = landable(Array.from(columns[index]!.querySelectorAll<HTMLElement>("[data-focus]")));
@@ -555,6 +556,9 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         const column = document.activeElement?.closest<HTMLElement>(".player-menu-column");
         const all = landable(column ? Array.from(column.querySelectorAll<HTMLElement>("[data-focus]")) : buttons());
         const at = all.findIndex(button => button === document.activeElement);
+        if (detail === "chapters" && (key === "left" || key === "right")) {
+            key = key === "left" ? "up" : "down";
+        }
         if (details?.contains(document.activeElement) && key !== "enter") {
             if (key === "down") {
                 const target = focus === "playback-stats" ? "playback" : "picture";
@@ -749,9 +753,11 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         dialog: subtitleDialogHost,
         get open() { return root !== undefined; },
         get root() { return root; },
+        get panel() { return detail ?? root; },
         openAt,
         close,
         dismissIfUnavailable(tracks) {
+            if (detail === "chapters" && !live()?.hud?.chapters.length) detail = undefined;
             if (root === "audio" && !hasAudio(tracks)) dismiss();
             if (root === "subtitles" && !hasSubtitles(tracks) && activeSubtitleDialog(tracks) === undefined) dismiss();
         },

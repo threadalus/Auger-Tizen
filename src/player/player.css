@@ -153,11 +153,22 @@
 }
 .player-next-deck[hidden] { display: none; }
 
+.player-caption-viewport {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    transform-origin: 0 0;
+}
+
+.player[data-menu="info"] .player-caption-viewport { top: 500px; }
+.player[data-menu="chapters"] .player-caption-viewport { bottom: 560px; }
+
 .player-captions,
 .player-captions-secondary {
     position: absolute;
     left: 8%;
     right: 8%;
+    overflow-wrap: anywhere;
     text-align: center;
     white-space: pre-line;
     pointer-events: none;
@@ -469,8 +480,35 @@
     transition: top var(--silo-fast) ease-out;
 }
 
-/* PlayerView.playerMenuPanelBottom (PlayerView.swift:339, 928): below the open options panel so alerts never cover it. */
-.player-alerts.player-alerts-hud {
+/* TVPlayerInfoHUD.trailingClearance reserves space for the widest dialog in each menu. */
+.player[data-menu="audio"] { --player-menu-clearance: 650px; }
+.player[data-menu="subtitles"] { --player-menu-clearance: 800px; }
+.player[data-menu="playback"],
+.player[data-menu="stats"] { --player-menu-clearance: 1120px; }
+
+.player-alerts,
+.player-footer,
+.player-captions,
+.player-captions-secondary,
+.player-skip,
+.player-skip-caption {
+    margin-inline-end: var(--player-menu-clearance, 0px);
+}
+
+.player[data-menu] .player-title,
+.player[data-menu] .player-series {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.player[data-menu="playback"] .player-alerts,
+.player[data-menu="stats"] .player-alerts { max-width: 640px; }
+.player[data-menu="chapters"] .player-footer { visibility: hidden; }
+.player[data-menu="chapters"] .player-skip { bottom: 580px; }
+.player[data-menu="chapters"] .player-skip-caption { bottom: 662px; }
+
+.player[data-menu="info"] .player-alerts {
     top: 560px;
     /* Snap below the panel on the first frame instead of sliding across it at z-index 3. */
     transition: none;
@@ -707,6 +745,7 @@
 }
 
 .player-spinner {
+    padding-inline-end: var(--player-menu-clearance, 0px);
     position: absolute;
     inset: 0;
     z-index: 1;
@@ -720,10 +759,8 @@
     transition: opacity 200ms ease-out, visibility 0s linear 0s, padding-top var(--silo-fast) ease-out;
 }
 
-/* PlayerView.loadingSpinner (PlayerView.swift:798-805, 928): centered below the open options panel. */
-.player-spinner.player-spinner-hud {
-    padding-top: 560px;
-}
+.player[data-menu="info"] .player-spinner { padding-top: 560px; }
+.player[data-menu="chapters"] .player-spinner { padding-bottom: 560px; }
 
 .player-spinner[hidden] {
     display: flex;
@@ -1334,16 +1371,19 @@
     outline: none;
 }
 
+/* TVPlayerInfoHUD.playerMenuPosition, inside the same 80 × 60 safe area as the transport. */
 .player-hud {
     position: absolute;
-    /* Measured panel position including the runtime safe area. */
-    top: 155px;
-    right: 0;
-    left: 0;
+    bottom: calc(60px + 256px);
+    inset-inline-end: 160px;
     z-index: 2;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
+}
+
+.player[data-menu="info"] .player-hud {
+    top: 120px;
+    bottom: auto;
+    left: 410px;
+    right: 410px;
 }
 
 .player-hud[hidden] {
@@ -1518,26 +1558,32 @@
     text-align: end;
 }
 
+/* HUDMenuList sizes to its rows until the scroll view reaches 540. */
 .player-menu {
     position: relative;
-    width: 1100px;
-    height: 380px;
+    width: 570px;
     box-sizing: border-box;
-    display: flex;
-    flex-direction: column;
-    padding: 22px 28px;
+    padding: 20px;
     border-radius: 28px;
-    /* A stacking context for the glass layer below; the panel itself carries no filter, so a picker's blur can see the pane. */
     z-index: 0;
 }
 
-/*
- * siloPlayerGlass (SiloGlass.swift:35-57) is Liquid Glass (Glass.regular) on the TV models it targets; its flat
- * white-0.10 at 88% fill is only the low-power fallback. Apple's capture passes ~63% of the video and lifts black to
- * 13, which this fill reproduces. The blur is the app's glass radius (signIn.css); it reaches web layers only, since
- * AVPlay draws on a plane below the page. It sits on a layer because an element with backdrop-filter becomes the
- * backdrop root for its children, which would leave the floating picker's blur nothing to sample.
- */
+.player[data-menu="info"] .player-menu {
+    width: 1100px;
+    padding: 30px;
+}
+
+.player[data-menu="stats"] .player-menu {
+    width: 1040px;
+    padding: 28px;
+}
+
+.player[data-menu="chapters"] .player-menu {
+    width: 1600px;
+    padding: 16px;
+}
+
+/* AVPlay is below the web plane. Blur reaches only web layers, so keep the calibrated glass fill. */
 .player-menu::before {
     content: "";
     position: absolute;
@@ -1547,22 +1593,37 @@
     background: rgba(32, 32, 32, 0.37);
     -webkit-backdrop-filter: blur(30px);
     backdrop-filter: blur(30px);
-    /* The 14% stroke is an overlay (TVPlayerInfoHUD.swift:196-199), so it takes no layout, then the 20pt shadow. */
+    /* TVPlayerGlassPanel draws the stroke inside the edge without reducing the content width. */
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14), 0 10px 20px rgba(0, 0, 0, 0.5);
-}
-
-.player-menu-panes {
-    position: relative;
-    flex: 1;
-    min-height: 0;
 }
 
 .player-menu-list {
     box-sizing: border-box;
     position: relative;
-    height: 100%;
+    max-height: 540px;
     overflow-y: auto;
     scroll-behavior: smooth;
+}
+
+.player-menu-dialog {
+    width: auto;
+    padding: 0;
+}
+
+.player-menu-dialog::before,
+.player-menu-behind {
+    display: none;
+}
+
+.player-menu-dialog > .player-menu-list {
+    max-height: none;
+    overflow: visible;
+}
+
+.player[data-menu="stats"] .player-menu::before,
+.player-menu-picker,
+.player-appearance-dialog {
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18), 0 14px 26px rgba(0, 0, 0, 0.6);
 }
 
 /*
@@ -1586,10 +1647,9 @@
     transition: transform var(--silo-fast) ease-out, outline-color var(--silo-fast) ease-out;
 }
 
-.player-menu-list.player-menu-info,
-.player-menu-list.player-menu-stats {
-    height: calc(100% + 20px);
-}
+/* Include the 10px focus inset on each edge of the 320/394pt viewports. */
+.player-menu-info { max-height: 340px; }
+.player-menu-stats { max-height: 414px; }
 
 .player-menu-info:has(> [data-focus="info"]:focus),
 .player-menu-stats:has(> [data-focus="stats"]:focus) {
@@ -1604,48 +1664,19 @@
     }
 }
 
-/*
- * HUDPickerDialog (TVPlayerInfoHUD.swift:1042-1104): 620 wide, 34/28 padding, 28 corner, 18% stroke, centred over the
- * pane it opened from, which dims to 28%. It spans the panel's padded content, so the status line sits behind it too.
- */
-.player-menu-panes:has(.player-menu-picker),
-.player-menu-panes:has(.player-menu-picker) > .player-menu-list,
-.player-menu-panes:has(.player-appearance-dialog),
-.player-menu-panes:has(.player-appearance-dialog) > .player-menu-list {
-    position: static;
-}
-
-.player-menu-behind {
-    height: 100%;
-    overflow: hidden;
-    opacity: 0.28;
-}
-
-.player-menu:has(.player-menu-picker) .player-menu-status,
-.player-menu:has(.player-appearance-dialog) .player-menu-status {
-    opacity: 0.28;
-}
-
-/* SubtitleAppearanceDialog (TVPlayerInfoHUD.swift:1125-1446): 720 wide, 28/34 padding, 28 corner, 18% stroke, constrained to the 380px panel's 336px inner height below the tab rail. */
+/* playerDialogCover replaces the menu at the same trailing and bottom edges. */
+.player-menu-picker,
 .player-appearance-dialog {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    z-index: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
     box-sizing: border-box;
-    width: 720px;
-    max-height: calc(100% - 44px);
     padding: 28px 34px;
-    border: 1px solid rgba(255, 255, 255, 0.18);
     border-radius: 28px;
-    background: rgba(32, 32, 32, 0.86);
-    backdrop-filter: blur(30px);
     -webkit-backdrop-filter: blur(30px);
-    box-shadow: 0 14px 26px rgba(0, 0, 0, 0.6);
-    transform: translate(-50%, -50%);
+    backdrop-filter: blur(30px);
+}
+
+.player-appearance-dialog {
+    width: 720px;
+    background: rgba(32, 32, 32, 0.86);
 }
 
 .player-appearance-header {
@@ -1706,14 +1737,15 @@
 }
 
 .player-appearance-rows {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
+    margin-top: 20px;
+    max-height: 560px;
     padding-inline-end: 8px;
     overflow-y: auto;
     scroll-behavior: smooth;
+}
+
+.player-appearance-dialog[data-style="brightness"] .player-appearance-rows {
+    max-height: 500px;
 }
 
 /* ColorSwatch (TVPlayerInfoHUD.swift:1114-1122): 18pt circle with 1pt 45% white ring. */
@@ -1732,34 +1764,13 @@
     gap: 10px;
 }
 
-.player-menu-picker-options .player-choice {
-    gap: 14px;
-}
-
 .player-menu-picker {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    z-index: 1;
-    display: flex;
-    flex-direction: column;
-    box-sizing: border-box;
     width: 620px;
-    max-height: calc(100% - 44px);
-    padding: 28px 34px;
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    border-radius: 28px;
-    /* The same siloPlayerGlass (TVPlayerInfoHUD.swift:1085); its blur softens the dimmed pane behind it. */
     background: rgba(32, 32, 32, 0.37);
-    -webkit-backdrop-filter: blur(30px);
-    backdrop-filter: blur(30px);
-    box-shadow: 0 14px 26px rgba(0, 0, 0, 0.62);
-    transform: translate(-50%, -50%);
 }
 
 .player-menu-picker-options {
-    flex: 1;
-    min-height: 0;
+    max-height: 520px;
     overflow-y: auto;
     scroll-behavior: smooth;
 }
@@ -1786,79 +1797,30 @@
 }
 
 .player-menu-picker-title {
-    flex: none;
     margin: 0 0 18px;
     font-size: calc(30px * var(--silo-sf-cap-scale));
     font-weight: 600;
     color: #ffffff;
 }
 
-/* PaneColumn pairs: SubtitlesPane is 470 + 58 + 440 and VideoPane two equal columns 48 apart, centred in the panel. */
-.player-menu-columns {
-    display: flex;
-    justify-content: center;
-    gap: 48px;
-    height: 100%;
-}
-
-.player-menu-quality,
-.player-menu-quality > .player-menu-behind {
-    display: flex;
-    flex-direction: column;
-}
-
-.player-menu-columns-video {
-    flex: 1;
-    min-height: 0;
-}
-
-.player-menu-playback-details {
-    flex: none;
-    display: flex;
-    gap: 2px;
-    margin-bottom: 14px;
-}
-
-.player-menu-playback-details .player-choice {
-    flex: 1;
-}
-
-.player-menu-columns-subtitles {
-    gap: 58px;
-}
-
-.player-menu-column {
-    display: flex;
-    flex: 1 1 0;
-    flex-direction: column;
-    min-width: 0;
-    min-height: 0;
-}
-
-.player-menu-column-tracks {
-    flex: none;
-    width: 470px;
-}
-
-.player-menu-column-options {
-    flex: none;
-    width: 440px;
-}
-
-/* optionRows: a VStack(spacing: 20) of PaneColumns, each a heading over its rows. */
+/* HUDPaneColumn: one scrolling stack, 18pt between sections, 8pt below each header. */
+.player-menu-column + .player-menu-column,
+.player-menu-playback-details + .player-menu-column,
 .player-menu-group + .player-menu-group {
-    margin-top: 20px;
+    margin-top: 18px;
 }
 
-.player-menu-column-rows {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    scroll-behavior: smooth;
+.player-menu .player-menu-heading {
+    margin-bottom: 8px;
+    padding-inline-start: 14px;
+}
+
+.player-menu .player-choice:last-child {
+    margin-bottom: 0;
 }
 
 /* HUDSettingRowLabel: 22pt medium label, 22pt semibold value at 72%, 15pt bold chevron at 45%; black on focus. */
-.player-setting {
+.player-menu .player-setting {
     border-radius: 10px;
 }
 
@@ -1883,7 +1845,10 @@
 }
 
 .player-setting-label {
-    flex: 1 0 auto;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
 }
 
@@ -1997,11 +1962,16 @@
     color: rgba(255, 255, 255, 0.45);
 }
 
+.player-info,
+.player-stats {
+    padding-inline-end: 8px;
+    outline: none;
+}
+
 .player-info {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 48px;
-    outline: none;
 }
 
 /* PaneColumn: a VStack(spacing: 14) of the heading and each line (TVPlayerInfoHUD.swift:314-333). */
@@ -2012,9 +1982,10 @@
     min-width: 0;
 }
 
-.player-info-column > .player-menu-heading,
+.player-menu .player-info-column > .player-menu-heading,
 .player-info-column > p {
     margin: 0;
+    padding-inline-start: 0;
 }
 
 /* InfoPane's title lines (TVPlayerInfoHUD.swift:623-653): series 16 semibold at 60 % with 1.8 tracking, title 34
@@ -2080,7 +2051,6 @@
 .player-stats {
     display: flex;
     gap: 34px;
-    outline: none;
 }
 
 .player-stats-column {
@@ -2175,6 +2145,22 @@
     min-width: 0;
 }
 
+.player-menu-audio .player-choice-copy,
+.player-menu-column-tracks .player-choice-copy {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 3px 12px;
+}
+
+.player-menu .player-choice-label,
+.player-menu .player-choice-detail {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
 .player-choice-detail {
     font-size: calc(17px * var(--silo-sf-cap-scale));
     line-height: 21px;
@@ -2219,24 +2205,72 @@
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round' d='M5 12 9.9 19 19 4.5'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
 }
 
-/* ChaptersView HUDChapterRow (TVPlayerInfoHUD.swift:2089-2129, silo-apple 198a3e90): single-line row with play.fill instead of a checkmark. */
-.player-chapter-row {
-    gap: 16px;
-    border-radius: 8px;
+/* HUDChaptersPane uses numbered tiles when there are no chapter thumbnails. */
+.player-menu-chapters {
+    direction: ltr;
+    display: flex;
+    align-items: center;
+    height: 210px;
+    scroll-padding: 0 14px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-mask-image: linear-gradient(to right, transparent, black 14px, black calc(100% - 14px), transparent);
 }
 
-.player-chapter-row.player-choice-current::after {
-    content: none;
+.player-menu-chapters::before,
+.player-menu-chapters::after {
+    content: "";
+    flex: none;
+    width: 14px;
 }
+
+.player-choice.player-chapter-row {
+    position: relative;
+    flex: none;
+    flex-direction: column;
+    gap: 10px;
+    width: 284px;
+    margin: 0;
+    border-radius: 18px;
+}
+
+.player-chapter-row + .player-chapter-row { margin-left: 10px; }
+.player-chapter-row.player-choice-current::after { content: none; }
+.player-chapter-row.player-choice-current:not(:focus) { background: rgba(255, 255, 255, 0.14); }
 
 .player-chapter-number {
-    flex: none;
-    width: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 256px;
+    height: 144px;
+    border-radius: 12px;
+    background: linear-gradient(to bottom right, #454545, #1a1a1a);
     font-family: ui-rounded, var(--silo-font, sans-serif);
-    font-size: calc(20px * var(--silo-sf-cap-scale));
+    font-size: calc(48px * var(--silo-sf-cap-scale));
+    font-weight: 700;
+    color: #ffffff;
+}
+
+.player-chapter-time {
+    position: absolute;
+    top: 117px;
+    right: 22px;
+    padding: 4px 8px;
+    border-radius: 16px;
+    background: rgba(0, 0, 0, 0.7);
+    font-size: calc(18px * var(--silo-sf-cap-scale));
     font-weight: 600;
     font-variant-numeric: tabular-nums;
-    color: rgba(255, 255, 255, 0.55);
+    line-height: 22px;
+    color: #ffffff;
+}
+
+.player-chapter-caption {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 256px;
 }
 
 .player-chapter-title {
@@ -2246,65 +2280,48 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: calc(22px * var(--silo-sf-cap-scale));
-    font-weight: 500;
-    color: #ffffff;
+    font-weight: 600;
+    line-height: 27px;
 }
 
-.player[dir="rtl"] .player-chapter-title {
-    text-align: right;
-}
+.player[dir="rtl"] .player-chapter-title { text-align: right; }
 
 .player-chapter-playing {
-    display: inline-flex;
+    display: flex;
     flex: none;
-    align-items: center;
-    justify-content: center;
     width: calc(16px * var(--silo-sf-cap-scale));
     height: calc(16px * var(--silo-sf-cap-scale));
-    color: rgba(255, 255, 255, 0.8);
 }
 
 .player-chapter-playing svg {
-    display: block;
     width: 100%;
     height: 100%;
 }
 
-.player-chapter-time {
-    flex: none;
-    font-size: calc(20px * var(--silo-sf-cap-scale));
-    font-weight: 500;
-    font-variant-numeric: tabular-nums;
-    color: rgba(255, 255, 255, 0.65);
-}
-
-.player-chapter-row:focus .player-chapter-number { color: rgba(0, 0, 0, 0.55); }
-.player-chapter-row:focus .player-chapter-title { color: #000000; }
-.player-chapter-row:focus .player-chapter-playing { color: rgba(0, 0, 0, 0.8); }
-.player-chapter-row:focus .player-chapter-time { color: rgba(0, 0, 0, 0.65); }
-
-/*
- * Apple's 380pt panel holds only the pane (TVPlayerInfoHUD.swift:190), so its columns run to the padded bottom edge.
- * The status line has no Apple counterpart; it sits just below the panel instead of taking 36px from the columns.
- * Over video it carries siloPlayerGlass's non-sampling fill (SiloGlass.swift:51-52) so it reads on bright frames.
- */
+/* Keep status messages outside the panel and away from the timeline. */
 .player-menu-status {
     position: absolute;
-    top: 100%;
-    inset-inline-start: 28px;
+    bottom: 100%;
+    inset-inline-end: 0;
     box-sizing: border-box;
     width: max-content;
     max-width: 1044px;
     /* Three 17px lines (times the cap scale) at 1.35 plus the plate's padding: the remote cannot scroll it while focus stays in the menu. */
     max-height: calc(3 * 17px * var(--silo-sf-cap-scale) * 1.35 + 12px);
     overflow-y: auto;
-    margin: 12px 0 0;
+    margin: 0 0 12px;
     padding: 6px 14px;
     border-radius: 14px;
     background: rgba(26, 26, 26, 0.88);
     font-size: calc(17px * var(--silo-sf-cap-scale));
     line-height: 1.35;
     color: rgba(255, 255, 255, 0.7);
+}
+
+.player[data-menu="info"] .player-menu-status {
+    bottom: auto;
+    top: 100%;
+    margin: 12px 0 0;
 }
 
 .player-menu-status:empty {
@@ -2314,7 +2331,7 @@
 @media (prefers-reduced-motion: reduce) {
     .player-menu-list,
     .player-menu-picker-options,
-    .player-menu-column-rows {
+    .player-appearance-rows {
         scroll-behavior: auto;
     }
     .player-spinner-mark,

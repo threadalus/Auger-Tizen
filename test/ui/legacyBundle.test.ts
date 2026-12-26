@@ -131,6 +131,12 @@ test("a Tizen 8.0 TV loads only the bundle made for it", async () => {
     } finally { await tv.page.context().close(); }
 });
 
+async function checkPlayerMenu(page: Page, width: number): Promise<void> {
+    const rect = await page.locator(".player-menu").evaluate(node => node.getBoundingClientRect());
+    assert.deepEqual([rect.width, rect.right, rect.bottom], [width, 1760, 764]);
+    assert.ok(rect.top >= 0 && rect.height > 0);
+}
+
 test("an older TV loads only the lowered bundle and signs in, opens Details and Settings, and plays", async () => {
     const { tv, violations } = await openPackage(ageEngine);
     try {
@@ -160,6 +166,7 @@ test("an older TV loads only the lowered bundle and signs in, opens Details and 
         for (const name of ["Audio", "Subtitles", "Playback"]) {
             await tv.page.getByRole("button", { name, exact: true }).click();
             assert.equal(await tv.page.locator(".player-menu [data-focus]:focus").count(), 1);
+            await checkPlayerMenu(tv.page, 570);
             assert.equal(await tv.page.locator(".player-bar").isVisible(), true);
             await tv.remote(BACK);
             assert.equal(await tv.focused(), name.toLowerCase());
@@ -217,8 +224,10 @@ test("the lowered bundle edits brightness on a visible cue and returns focus to 
         assert.deepEqual(await tv.page.locator(".player-appearance-dialog .player-setting-label").allTextContents(), ["SDR Brightness", "HDR Brightness"]);
         const focus = () => tv.page.evaluate(() => document.activeElement?.getAttribute("data-focus"));
         assert.equal(await focus(), "subtitle-brightness:sdr");
+        await checkPlayerMenu(tv.page, 720);
         await tv.remote(13);
         assert.equal(await focus(), "subtitle-picker:63");
+        await checkPlayerMenu(tv.page, 620);
         assert.deepEqual(await tv.page.locator('[data-focus^="subtitle-picker:"]').evaluateAll(rows => rows.map(row => row.getAttribute("data-focus"))),
             [10, 20, 30, 40, 50, 60, 63, 70, 80, 90, 100].map(value => "subtitle-picker:" + value));
         await tv.remote(38);
