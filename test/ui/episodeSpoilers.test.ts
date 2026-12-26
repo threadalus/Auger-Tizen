@@ -145,7 +145,7 @@ test("returning from Settings repaints the same episode marquee after spoiler ch
         await readLive(tv, () => document.querySelector(".skyline-marquee-layer:not(.skyline-outgoing) .skyline-synopsis")?.textContent ?? null, undefined, text => text === "Secret chapter", "initial episode synopsis");
         await tv.page.locator('[data-focus="profiles"]').click();
         await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
-        await tv.page.locator('[data-focus="playback"]').click();
+        await tv.page.locator('[data-focus="appearance"]').click();
         await tv.page.locator('[data-focus="spoiler-images"][aria-disabled="false"]').click();
         await tv.page.locator('[data-focus="spoiler-overviews"]').click();
         await tv.remote(10009);
@@ -208,22 +208,22 @@ test("an older server hides the switches and does not blur", async () => {
         assert.equal(tv.fake.requests.some(request => request.path.includes("hide_unwatched")), false);
         await tv.page.locator('[data-focus="profiles"]').click();
         await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
-        await tv.page.locator('[data-focus="playback"]').click();
-        await tv.page.locator('[data-focus="playback"][aria-current="page"]').waitFor();
+        await tv.page.locator('[data-focus="appearance"]').click();
+        await tv.page.locator('[data-focus="appearance"][aria-current="page"]').waitFor();
         assert.equal(await tv.page.locator('[data-focus="spoiler-images"], [data-focus="spoiler-overviews"]').count(), 0);
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });
 
-test("Playback saves the image switch for the profile", async () => {
+test("Appearance saves the image switch for the profile", async () => {
     const { tv, settings } = await mount({ stills: false });
     try {
         await tv.page.locator('[data-focus="profiles"]').click();
         await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
-        await tv.page.locator('[data-focus="playback"]').click();
+        await tv.page.locator('[data-focus="appearance"]').click();
         const swatch = tv.page.locator('[data-focus="spoiler-images"][aria-disabled="false"]');
         await swatch.waitFor();
-        assert.deepEqual(await tv.page.locator(".settings-pane .settings-section-header").allTextContents(), ["QUALITY", "STREAMING", "EPISODES", "SPOILERS", "VIDEO", "RESET"]);
+        assert.deepEqual(await tv.page.locator(".settings-pane .settings-section-header").allTextContents(), ["HOME AND LIBRARY ROWS", "SERVER SUPPORT", "TITLE PAGES"]);
         assert.equal(await tv.page.locator('[data-focus="spoiler-images"] .settings-row-value').innerText(), "Off");
         assert.equal(await tv.page.locator('[data-focus="spoiler-overviews"] .settings-row-value').innerText(), "Off");
         assert.match(await tv.page.getByText("Blur an episode's thumbnail until you start watching it, so the image does not give away the story.", { exact: false }).innerText(), /Blur an episode's thumbnail until you start watching it/);

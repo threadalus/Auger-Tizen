@@ -780,7 +780,7 @@ playerTest("minimized book completing while Settings is open leaves Settings int
 
     await tv.page.locator('[data-focus="profiles"]').click();
     await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
-    await tv.page.locator('[data-focus="title-art"]').waitFor();
+    await tv.page.locator('[data-focus="performance-mode"]:not([aria-disabled])').waitFor();
     assert.equal(await tv.page.locator('.browse[data-view="home"]').isHidden(), true);
     await tv.eventually(async () => tv.pendingReplies === 0, "prior replies settled before Settings completion");
 
@@ -794,7 +794,7 @@ playerTest("minimized book completing while Settings is open leaves Settings int
     await tv.page.evaluate(() => window.appHarness.avplay.listener?.onstreamcompleted());
     await tv.eventually(() => tv.page.evaluate(() => window.appHarness.avplay.calls.includes("close")), "audio closed on finish");
     await tv.eventually(async () => await tv.page.locator('.audio-avplay-surface, object[type="application/avplayer"]').count() === 0, "audiobook surface removed on finish");
-    assert.equal(await tv.page.locator('[data-focus="title-art"]').isVisible(), true);
+    assert.equal(await tv.page.locator('[data-focus="performance-mode"]').isVisible(), true);
     assert.equal(await tv.page.locator('.browse[data-view="home"]').isHidden(), true);
     assert.equal(await tv.page.locator(".skyline-now-playing").count(), 0);
     await tv.jump(50);

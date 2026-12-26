@@ -768,7 +768,6 @@ calendarTest("Calendar library recovery survives Settings Back onto Home and a l
     await activate(tv, "calendar"); await ready(tv, 3); await activate(tv, "filter:everything"); await ready(tv, 32);
     assert.equal(await tv.page.locator('.calendar-event[data-content-id="movie:archived"]').count(), 0);
     await activate(tv, "profiles"); await activate(tv, "settings");
-    await tv.page.locator('[data-focus="subtitles"]').click();
     await tv.page.getByRole("button", { name: /Metadata Language/ }).click();
     await tv.page.getByRole("radio", { name: "fr", exact: true }).click();
     await tv.eventually(async () => settings.profile().get("catalog.metadata_language") === "fr", "metadata language changed");

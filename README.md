@@ -86,6 +86,8 @@ For repository layout, canonical domain terms, and documentation pointers, see [
 ## Contributing
 
 Right now, the most helpful way to contribute is a clear, accurate issue.
+Open **Profile → Settings → Support & About** to send a diagnostics report or check the Auger version.
+
 Pull requests are welcome when accompanied by an issue; we close other pull requests without review.
 See [CONTRIBUTING.md](CONTRIBUTING.md) for issue guidelines, validation steps, and pull request conventions, and [docs/reporting-bugs.md](docs/reporting-bugs.md) for where to find your TV model, Auger version, and the player's **Stats** tab.
 
