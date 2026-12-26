@@ -6,6 +6,21 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.1.0] - 2026-12-26
+
+### Features
+
+- **Details**: Shade Resume by progress and use posters for episode rows ([#1219](https://github.com/threadalus/Auger-Tizen/pull/1219), [`16fc5a3a`](https://github.com/threadalus/Auger-Tizen/commit/16fc5a3a))
+
+### Refactors & Maintenance
+
+- **Dependencies**: Bump threadalus/devkit/.github/workflows/baseline.yml ([#1176](https://github.com/threadalus/Auger-Tizen/pull/1176), [`14a2d6af`](https://github.com/threadalus/Auger-Tizen/commit/14a2d6af))
+- **Dependencies**: Bump actions/upload-pages-artifact from 5.0.0 to 5.0.1 ([#1177](https://github.com/threadalus/Auger-Tizen/pull/1177), [`2cb2b993`](https://github.com/threadalus/Auger-Tizen/commit/2cb2b993))
+- **Dependencies**: Bump core-js from 3.51.0 to 3.52.0 ([#1179](https://github.com/threadalus/Auger-Tizen/pull/1179), [`b047c8c9`](https://github.com/threadalus/Auger-Tizen/commit/b047c8c9))
+- **Dependencies**: Bump typescript from 7.0.2 to 7.1.2 ([#1180](https://github.com/threadalus/Auger-Tizen/pull/1180), [`058deef8`](https://github.com/threadalus/Auger-Tizen/commit/058deef8))
+- **Dependencies**: Bump regexpu-core from 6.5.5 to 6.6.0 ([#1182](https://github.com/threadalus/Auger-Tizen/pull/1182), [`c420c4f5`](https://github.com/threadalus/Auger-Tizen/commit/c420c4f5))
+- **Dependencies**: Bump @formatjs/intl-locale from 5.5.3 to 5.6.1 ([#1178](https://github.com/threadalus/Auger-Tizen/pull/1178), [`55f117b0`](https://github.com/threadalus/Auger-Tizen/commit/55f117b0))
+
 ## [1.0.6] - 2026-12-26
 
 ### Fixes
