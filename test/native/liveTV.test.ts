@@ -597,3 +597,24 @@ test("pressing Play while a heartbeat is unanswered leaves one retry, not two", 
     await settle();
     assert.equal(clock.scheduled, 0);
 });
+
+for (const answer of ["ready", "unanswered"] as const) {
+    test(`a channel lost while paused stays closed until Play when the session read is ${answer}`, async () => {
+        const { player, fake, avplay, clock, requests, play } = await rig();
+        await play();
+        player.pause(true);
+        await settle();
+        avplay.listener!.onerror(master);
+        fake.script(beat, { status: 404 });
+        fake.script(read, answer === "ready" ? { status: 200, body: ready } : { status: 502 });
+        await clock.advance(5000);
+        assert.equal(requests(read, "GET").length, 1, "the next heartbeat asks again, not a retry");
+        assert.equal(player.state.phase, "playing");
+        assert.equal(avplay.urls.length, 1);
+        fake.script(delivery, { status: 200, text: mediaBody });
+        player.pause(false);
+        await settle();
+        assert.equal(avplay.urls.length, 2);
+        player.stop();
+    });
+}
