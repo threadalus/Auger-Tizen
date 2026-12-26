@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.5.0] - 2026-12-26
+
+### Features
+
+- **Details**: Show missing and upcoming episodes ([#1229](https://github.com/threadalus/Auger-Tizen/pull/1229), [`ad7f9593`](https://github.com/threadalus/Auger-Tizen/commit/ad7f9593))
+
 ## [1.4.0] - 2026-12-26
 
 ### Features
