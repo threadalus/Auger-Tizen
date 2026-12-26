@@ -1,0 +1,26 @@
+import { decodeLivePage, decodeLiveSession, liveAvailable, type LivePage, type LiveSession } from "../contracts/v2/liveTV.ts";
+import type { RequestSpec } from "./http.ts";
+
+// The player owns start replays and heartbeat timing. Transport retries could replay a final 503 refusal.
+export const liveTV = {
+    capabilities: (): RequestSpec<boolean> => ({ method: "GET", path: "/tv/capabilities", retry: "safe", decode: liveAvailable }),
+    channels: (cursor?: string): RequestSpec<LivePage> => ({
+        method: "GET", path: `/tv/channels?mode=live${cursor === undefined ? "" : "&cursor=" + encodeURIComponent(cursor)}`,
+        retry: "safe", decode: decodeLivePage,
+    }),
+    start: (channel: string, installation: string, player: string, attempt: string): RequestSpec<LiveSession> => ({
+        method: "POST", path: `/tv/channels/${encodeURIComponent(channel)}/session`, retry: "never", replayAfterRefresh: true,
+        body: { installation_id: installation, player_instance_id: player, attempt_id: attempt, client_capabilities: {} },
+        decode: decodeLiveSession,
+    }),
+    read: (id: string): RequestSpec<LiveSession> => ({
+        method: "GET", path: `/tv/sessions/${encodeURIComponent(id)}`, retry: "never", timeoutMs: 10000, decode: decodeLiveSession,
+    }),
+    heartbeat: (id: string, paused: boolean): RequestSpec<LiveSession> => ({
+        method: "POST", path: `/tv/sessions/${encodeURIComponent(id)}/heartbeat`, retry: "never", replayAfterRefresh: true, timeoutMs: 10000,
+        body: { is_paused: paused }, decode: decodeLiveSession,
+    }),
+    stop: (id: string): RequestSpec<undefined> => ({
+        method: "DELETE", path: `/tv/sessions/${encodeURIComponent(id)}`, retry: "safe", replayAfterRefresh: true, decode: () => undefined,
+    }),
+};

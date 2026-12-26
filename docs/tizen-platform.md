@@ -83,3 +83,11 @@ The flow is sign-in, profile, Home, Settings, Search, Details and the player, ag
 
 - **Proven on S95C (Tizen 9):** HTTPS discovery, device-code sign-in, profile/catalog reads, relaunch restore, Direct Play with 60 s resume/seek/progress, one audio-track replan, mp3 theme music release before AVPlay, sign-out revocation.
 - **Still open on hardware:** every version from Tizen 5.0 to 7.0, Tizen 8.0 physical TV (#14), TV IME keyboard, full Remux/Transcode acceptance, audible track switches, suspend/restore, Watch Party S95C mixed-client gate (#54), live Subtitle Sync / AI subtitles, `2×` audio speed.
+
+### Live TV on the S95C (#1215)
+
+**Pending physical test.** Use a Profile with an available live channel and stop any background audiobook first.
+
+1. Open **Profile → Settings**. From **General**, press **Down** three times to **Diagnostics**, then **Right** to highlight **Send Diagnostics Report**. Press **Play/Pause** to tune the first playable live channel. **Select** opens the report dialog instead.
+2. Watch for at least 30 minutes with picture and sound. Pause briefly with **Play/Pause**, then press it again to resume. Press **Down** to show or hide the test stats.
+3. Press **Back** to stop. Record pass or fail, picture and sound, pause and resume, clean exit, the Server’s output video codec and resolution, audio codec, time played, rebuffer count and end reason here. Leave out stream addresses. Press **Back** again to return to Diagnostics.

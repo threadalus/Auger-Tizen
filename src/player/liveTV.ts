@@ -1,0 +1,305 @@
+import { systemClock, type Clock } from "../api/clock.ts";
+import { ApiError } from "../api/errors.ts";
+import { liveTV } from "../api/liveTVOperations.ts";
+import { operations } from "../api/operations.ts";
+import type { LiveSession } from "../contracts/v2/liveTV.ts";
+import type { MessageKey } from "../i18n/translate.ts";
+import { randomHex } from "../session/deviceIdentity.ts";
+import type { NativeSession } from "../session/session.ts";
+import { AVPlayTransport } from "./avplayTransport.ts";
+import { endReason, failure, refusal, type LiveTrouble } from "./liveTVTrouble.ts";
+import type { PlayerPlatform } from "./startPlayback.ts";
+
+type Platform = Pick<PlayerPlatform, "clock" | "avplay" | "randomBytes">;
+type State =
+    | { phase: "idle" | "ending" }
+    | { phase: "starting"; message: MessageKey }
+    | { phase: "playing"; mode: "waiting" | "playing" | "buffering" | "paused" | "expired" | "interrupted"; since: number }
+    | { phase: "ended" | "refused"; message: MessageKey };
+
+interface Grant {
+    value: LiveSession;
+    release: () => Promise<void>;
+    since: number;
+}
+
+// LiveTVStreamController at silo-apple 39fedb94. A lost answer replays the attempt;
+// a refused or ended session needs a fresh one. Never retry a final refusal.
+const SOURCE_DELAYS = [5, 15, 30, 60];
+const NETWORK_DELAYS = [1, 2, 4, 8, 15];
+const GIVE_UP_MS = 600000;
+
+export class LivePlayer {
+    state: State = { phase: "idle" };
+    private readonly session: NativeSession;
+    private readonly platform: Platform;
+    private readonly clock: Clock;
+    private readonly transport: AVPlayTransport;
+    private readonly changed: () => void;
+    private readonly abort = new AbortController();
+    private readonly playerId: string;
+    private grant: Grant | undefined;
+    private cancelStep: (() => void) | undefined;
+    private cancelBeat: (() => void) | undefined;
+    private beatNumber = 0;
+    private retrySince: number | undefined;
+    private tries = 0;
+    private playedMs = 0;
+    private buffering = 0;
+    private format: LiveSession["format"];
+    private channel!: string;
+    private installation!: string;
+
+    constructor(session: NativeSession, platform: Platform, changed: () => void) {
+        this.session = session;
+        this.platform = platform;
+        this.clock = platform.clock ?? systemClock;
+        this.transport = new AVPlayTransport(platform.avplay, this.clock);
+        this.playerId = randomHex(platform.randomBytes, 16);
+        this.changed = changed;
+    }
+
+    get stats() {
+        const current = this.state.phase === "playing" && this.state.mode === "playing" ? this.clock.now() - this.state.since : 0;
+        return { format: this.format, playedMs: this.playedMs + current, buffering: this.buffering };
+    }
+
+    private set(state: State): void {
+        this.playedMs = this.stats.playedMs;
+        this.state = state;
+        this.changed();
+    }
+
+    private readonly authorityEnded = (): void => this.stop();
+
+    start(): void {
+        if (this.state.phase !== "idle") return;
+        this.session.authoritySignal.addEventListener("abort", this.authorityEnded, { once: true });
+        this.set({ phase: "starting", message: "tv.player.tuning" });
+        void this.select().catch(error => this.finish("refused", failure(error).message));
+    }
+
+    private async select(): Promise<void> {
+        const scope = { profileScoped: true, signal: this.abort.signal };
+        if (!this.session.activeProfile || !await this.session.call({ ...liveTV.capabilities(), ...scope })) {
+            return this.finish("refused", "tv.unavailable.body");
+        }
+        const seen = new Set<string>();
+        let cursor: string | undefined;
+        for (;;) {
+            const page = await this.session.call({ ...liveTV.channels(cursor), ...scope });
+            if (page.channelId) { this.channel = page.channelId; break; }
+            cursor = page.nextCursor;
+            if (!cursor || seen.has(cursor)) return this.finish("refused", "tv.player.channelGone.body");
+            seen.add(cursor);
+        }
+        const playback = await this.session.call({ ...operations.playbackCapabilities(), ...scope });
+        if (playback.state !== "available" || !playback.allowed || !playback.installationId) return this.finish("refused", "tv.unavailable.body");
+        this.installation = playback.installationId;
+        this.open();
+    }
+
+    private open(attempt = randomHex(this.platform.randomBytes, 16)): void {
+        if (this.abort.signal.aborted) return;
+        const spec = liveTV.start(this.channel, this.installation, this.playerId, attempt);
+        void this.session.acquire({ ...spec, profileScoped: true, signal: this.abort.signal },
+            value => value.state === "ended" ? undefined : liveTV.stop(value.id)).then(grant => {
+            if (this.abort.signal.aborted) { void grant.release().catch(() => {}); return; }
+            this.grant = { ...grant, since: this.clock.now() };
+            this.follow(this.grant, grant.value);
+        }, error => {
+            const trouble = failure(error);
+            this.retry(trouble, () => this.open(trouble.retry === "network" ? attempt : undefined));
+        });
+    }
+
+    private retry(trouble: LiveTrouble, next: () => void): void {
+        if (this.abort.signal.aborted) return;
+        const now = this.clock.now();
+        this.retrySince ??= now;
+        const left = GIVE_UP_MS - (now - this.retrySince);
+        if (!trouble.retry || left <= 0) return this.finish("refused", trouble.message);
+        const delays = trouble.retry === "source" && this.playedMs === 0 ? SOURCE_DELAYS : NETWORK_DELAYS;
+        const delay = 1000 * Math.max(trouble.wait ?? 0, delays[Math.min(this.tries++, delays.length - 1)]!);
+        this.set({ phase: "starting", message: trouble.message });
+        this.cancelStep = this.clock.schedule(() => {
+            if (this.clock.now() - now >= left) this.finish("refused", trouble.message);
+            else next();
+        }, Math.min(delay, left));
+    }
+
+    private read(grant: Grant): void {
+        void this.session.call({ ...liveTV.read(grant.value.id), profileScoped: true, signal: this.abort.signal }).then(
+            value => { if (this.grant === grant) this.follow(grant, value); },
+            error => {
+                if (this.grant !== grant) return;
+                if (error instanceof ApiError && error.status === 404) return this.ended(grant, endReason("expired"));
+                this.retry(failure(error), () => this.read(grant));
+            });
+    }
+
+    private follow(grant: Grant, value: LiveSession, heartbeat = false): void {
+        if (value.channelId !== this.channel || value.id !== grant.value.id) return this.finish("refused", "tv.live.refused.error.body");
+        grant.value = value;
+        this.format = value.format ?? this.format;
+        if (value.state === "ended") return this.ended(grant, value.refusal ? refusal(value.refusal) : endReason(value.endReason));
+        if (heartbeat || this.state.phase === "playing") return this.scheduleBeat(grant);
+        if (value.state !== "ready") {
+            if (this.clock.now() - grant.since > 50000) {
+                this.drop();
+                return this.retry(endReason("ingest_ended"), () => this.open());
+            }
+            this.cancelStep = this.clock.schedule(() => this.read(grant), 1000);
+            return;
+        }
+        this.scheduleBeat(grant);
+        void this.prepare(grant).catch(() => { if (this.grant === grant) this.finish("refused", "player.error.couldNotStart"); });
+    }
+
+    private async prepare(grant: Grant): Promise<void> {
+        const http = this.session.http;
+        const url = grant.value.playlist(http.base.baseUrl);
+        if (!url) return this.finish("refused", "detail.trackUnsupported");
+        const heads = await http.playlistHeads(url, this.abort.signal);
+        if (this.grant !== grant) return;
+        if (heads.some(head => !head.startsWith("#EXTM3U") || /#EXT-X-DEFINE|\{\$|#EXT-X-MEDIA:.*TYPE=SUBTITLES/.test(head))
+            || (heads[0]?.includes("#EXT-X-STREAM-INF") && heads.length < 2)) return this.finish("refused", "detail.trackUnsupported");
+        await this.transport.whenFree();
+        if (this.grant !== grant) return;
+        const av = this.platform.avplay;
+        const failed = (): void => { if (this.grant === grant) this.finish("refused", "player.error.couldNotStart"); };
+        const interrupted = (): void => {
+            if (this.grant !== grant) return;
+            if (this.state.phase !== "playing") return failed();
+            const paused = this.state.mode === "paused";
+            const stalled = this.state.mode === "buffering" && this.clock.now() - this.state.since >= 8000;
+            // Retain the session, but fence every callback from this AVPlay load.
+            this.drop(false);
+            const next = { ...grant, since: this.clock.now() };
+            this.grant = next;
+            if (paused) {
+                this.scheduleBeat(next);
+                return this.set({ phase: "playing", mode: "interrupted", since: this.state.since });
+            }
+            if (stalled) {
+                this.set({ phase: "starting", message: "tv.live.reconnecting" });
+                return this.read(next);
+            }
+            this.retry({ message: "tv.live.reconnecting", retry: "network" }, () => this.read(next));
+        };
+        this.transport.open(url);
+        av.setDisplayRect(0, 0, 1920, 1080);
+        av.setListener({
+            onbufferingstart: () => {
+                if (this.grant !== grant || this.state.phase !== "playing" || this.state.mode !== "playing") return;
+                this.buffering++;
+                this.cancelStep?.();
+                this.cancelStep = this.clock.schedule(interrupted, 8000);
+                this.set({ phase: "playing", mode: "buffering", since: this.clock.now() });
+            },
+            onbufferingprogress: () => {},
+            onbufferingcomplete: () => {
+                if (this.grant === grant && this.state.phase === "playing" && this.state.mode === "buffering") {
+                    this.cancelStep?.();
+                    this.set({ phase: "playing", mode: "playing", since: this.clock.now() });
+                }
+            },
+            oncurrentplaytime: () => {
+                if (this.grant !== grant || this.state.phase !== "playing") return;
+                if (this.state.mode === "waiting") this.set({ phase: "playing", mode: "playing", since: this.clock.now() });
+                if (this.state.mode !== "playing") return;
+                this.cancelStep?.();
+                this.cancelStep = undefined;
+                if (this.clock.now() - this.state.since >= 30000) { this.tries = 0; this.retrySince = undefined; }
+            },
+            onevent: () => {},
+            onerror: interrupted,
+            onstreamcompleted: interrupted,
+        });
+        this.cancelStep = this.clock.schedule(interrupted, 20000);
+        av.prepareAsync(() => {
+            if (this.grant !== grant) return;
+            try { av.play(); } catch { return failed(); }
+            if (this.grant !== grant) return;
+            this.set({ phase: "playing", mode: "waiting", since: this.clock.now() });
+        }, failed);
+    }
+
+    pause(paused: boolean): void {
+        if (this.state.phase !== "playing") return;
+        if (this.state.mode === "expired" || this.state.mode === "interrupted") {
+            if (!paused) {
+                this.set({ phase: "starting", message: this.state.mode === "expired" ? "tv.live.pausedTooLong" : "tv.live.reconnecting" });
+                if (this.grant) this.read(this.grant);
+                else this.open();
+            }
+            return;
+        }
+        if (!this.grant || paused === (this.state.mode === "paused")) return;
+        this.cancelStep?.();
+        try {
+            if (paused) this.platform.avplay.pause();
+            else this.platform.avplay.play();
+        } catch { return this.finish("refused", "player.error.couldNotStart"); }
+        this.set({ phase: "playing", mode: paused ? "paused" : "playing", since: this.clock.now() });
+        this.beat(this.grant);
+    }
+
+    private scheduleBeat(grant: Grant): void {
+        this.cancelBeat?.();
+        this.cancelBeat = this.clock.schedule(() => this.beat(grant), grant.value.heartbeatSeconds * 1000);
+    }
+
+    private beat(grant: Grant): void {
+        this.cancelBeat?.();
+        const number = ++this.beatNumber;
+        const paused = this.state.phase === "playing" && (this.state.mode === "paused" || this.state.mode === "interrupted");
+        void this.session.call({ ...liveTV.heartbeat(grant.value.id, paused), profileScoped: true, signal: this.abort.signal }).then(value => {
+            if (this.grant === grant && number === this.beatNumber) this.follow(grant, value, true);
+        }, error => {
+            if (this.grant !== grant || number !== this.beatNumber) return;
+            if (error instanceof ApiError && (error.status === 404 || error.status === 410)) return this.read(grant);
+            const trouble = failure(error);
+            if (!trouble.retry) return this.finish("refused", trouble.message);
+            // One unanswered heartbeat need not interrupt the picture.
+            this.scheduleBeat(grant);
+        });
+    }
+
+    private ended(grant: Grant, trouble: LiveTrouble): void {
+        const state = this.state;
+        const played = state.phase === "playing";
+        this.drop(false);
+        if (!trouble.retry) return this.finish(grant.value.refusal ? "refused" : "ended", trouble.message);
+        if (played && (state.mode === "paused" || state.mode === "interrupted")) {
+            const expired = grant.value.endReason === "expired" && this.clock.now() - state.since >= grant.value.pauseLimitMs;
+            return this.set({ phase: "playing", mode: expired ? "expired" : "interrupted", since: this.clock.now() });
+        }
+        if (played && this.retrySince === undefined) {
+            this.retrySince = this.clock.now();
+            this.set({ phase: "starting", message: trouble.message });
+            this.open();
+        } else this.retry(trouble, () => this.open());
+    }
+
+    private drop(release = true): void {
+        const grant = this.grant;
+        this.grant = undefined;
+        this.cancelBeat?.();
+        this.cancelStep?.();
+        if (!grant) return;
+        this.transport.close();
+        if (release) void grant.release().catch(() => {});
+    }
+
+    stop(): void { this.finish("ended", "tv.live.ended.stopped"); }
+
+    private finish(phase: "ended" | "refused", message: MessageKey): void {
+        if (this.abort.signal.aborted) return;
+        this.abort.abort();
+        this.session.authoritySignal.removeEventListener("abort", this.authorityEnded);
+        this.set({ phase: "ending" });
+        this.drop();
+        this.set({ phase, message });
+    }
+}

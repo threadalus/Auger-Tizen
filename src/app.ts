@@ -335,6 +335,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
         const avatar = avatarReference(active.profile);
         const text = avatarText(active.profile);
         const content = mountBrowse(root, {
+            livePlatform: options.player,
             server,
             diagnostics,
             ...(options.allowAudiobooks === true ? { allowAudiobooks: true } : {}),

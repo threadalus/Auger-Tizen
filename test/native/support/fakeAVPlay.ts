@@ -68,7 +68,7 @@ export class FakeAVPlay implements AVPlay {
         this.positionMs = 0;
         this.audioIndex = undefined;
         this.urls.push(url);
-        this.calls.push(`open ${url}`);
+        this.calls.push(url.includes("/api/v2/tv/live/s/") ? "open <live playlist>" : `open ${url}`);
     }
 
     close(): void {

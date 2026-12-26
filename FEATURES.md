@@ -207,6 +207,7 @@ File pointers are repository-relative.
 | Feature | Tizen | Apple TV | Android TV | Notes |
 |---|:---:|:---:|:---:|---|
 | Diagnostics reports | ✅ | ✅ | ✅ | Tizen: 1-click **Send Diagnostics Report** (Cloudflare Worker relay → GitHub issue) plus zero-backend **Share via QR Code** backup; first-party server upload is not used for third-party clients. Android: `TvDiagnosticsReportScreen` |
+| Live TV playback | 🧪 | ✅ | ? | #1215. The hidden Diagnostics test plays one live channel. The [30-minute S95C test](docs/tizen-platform.md#live-tv-on-the-s95c-1215) is pending. Apple: `LiveTVStreamController` |
 | Notifications inbox | ✅ | ➖ | ✅ | Profile menu inbox with unread count, mark-read actions and title or library navigation. |
 
 ## Platform & release
