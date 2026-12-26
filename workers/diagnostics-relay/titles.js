@@ -1,4 +1,4 @@
-// Deterministic plain-language issue titles from the validated category, first failed stage, outcome and code.
+// Deterministic plain-language issue titles from validated incident evidence.
 // Unknown or unlisted values never reach a title; missing evidence falls back to a category phrase.
 
 import { CATEGORY_PROBLEM, codePhrase, SCREEN_LABELS } from "./labels.js";
@@ -50,14 +50,14 @@ const REFUSED_BY_KIND = {
   settings: "Playback settings unavailable",
 };
 
-function incidentBase(inc) {
+function incidentBase(inc, stage) {
   if (inc.out === "interrupted") return INTERRUPTED[inc.kind] ?? "Playback was interrupted";
   if (inc.fc === "client_upgrade_required") return "Playback requires an Auger update";
   if (inc.out === "refused" && REFUSED_BY_KIND[inc.kind]) return REFUSED_BY_KIND[inc.kind];
-  if (inc.stage === "start" && (inc.out === "refused" || inc.dec === "adaptation_unavailable")) return "Playback start refused";
-  if (inc.cat === "buffering" && inc.stage === "quality_change") return "Playback stalled after a quality step-down";
-  if (inc.cat === "audio_subtitles" && inc.out === "refused" && MEDIA_REFUSED[inc.stage]) return MEDIA_REFUSED[inc.stage];
-  const phrase = inc.stage === undefined ? undefined : STAGE_PHRASES[inc.stage];
+  if (stage === "start" && (inc.out === "refused" || inc.dec === "adaptation_unavailable")) return "Playback start refused";
+  if (inc.cat === "buffering" && stage === "quality_change") return "Playback stalled after a quality step-down";
+  if (inc.cat === "audio_subtitles" && inc.out === "refused" && MEDIA_REFUSED[stage]) return MEDIA_REFUSED[stage];
+  const phrase = stage === undefined ? undefined : STAGE_PHRASES[stage];
   if (phrase === undefined) return undefined;
   return inc.out === "refused" ? `${phrase} (refused)` : phrase;
 }
@@ -69,11 +69,14 @@ const FALLBACK_TITLES = {
 
 /** Title for a validated record that carries an incident. */
 export function incidentTitle(inc) {
-  const base = incidentBase(inc);
+  const pausedTimeout = inc.fc === "playback_session_paused_timeout";
+  const stage = pausedTimeout ? inc.fs ?? inc.stage : inc.stage;
+  const code = pausedTimeout ? inc.fc : inc.code;
+  const base = incidentBase(inc, stage);
   if (base === undefined) return FALLBACK_TITLES[inc.cat] ?? "Playback problem reported";
   if (inc.out === "interrupted" || base === "Playback requires an Auger update") return base;
-  const phrase = inc.code === undefined || STAGE_OWN_CODES.has(inc.code) ? undefined : codePhrase(inc.code);
-  const http = inc.http !== undefined && !(inc.code ?? "").startsWith("http_") ? ` (HTTP ${inc.http})` : "";
+  const phrase = code === undefined || STAGE_OWN_CODES.has(code) ? undefined : codePhrase(code);
+  const http = inc.http !== undefined && !code?.startsWith("http_") ? ` (HTTP ${inc.http})` : "";
   const recovered = inc.out === "recovered" ? ", then recovered" : "";
   return cap(`${base}${phrase === undefined ? "" : `: ${phrase}`}${http}${recovered}`);
 }

@@ -1069,6 +1069,10 @@ journey("card artwork fades in over 0.12 s once it loads, and decoded artwork pa
     cardArtGate();
     await tv.eventually(async () => await image.evaluate(node => node.classList.contains("is-loaded")), "loaded artwork");
     assert.deepEqual(await image.evaluate(node => { const style = getComputedStyle(node); return [style.transitionProperty, style.transitionDuration, style.transitionTimingFunction]; }), ["opacity", "0.12s", "ease-out"]);
+    // Chromium 161 reloads an in-memory image while Playwright intercepts requests, which no TV does. Home repaints from its own cache, so go offline and stop intercepting.
+    await tv.eventually(async () => tv.pendingReplies === 0, "Home answers delivered");
+    await tv.page.context().setOffline(true);
+    await tv.page.unrouteAll({ behavior: "wait" });
     const cached = await tv.page.evaluate(src => {
         const probe = document.createElement("img");
         probe.className = "browse-art-image";
@@ -2692,7 +2696,7 @@ journey("For You initial loading shows the Auger wordmark and spinner without ex
     const loading = tv.page.locator('[data-view="for_you"] .home-loading');
     await loading.waitFor();
     const wordmark = loading.locator("img.auger-loading-wordmark");
-    assert.equal(await wordmark.isVisible(), true);
+    await wordmark.waitFor({ state: "visible" });
     assert.equal(await wordmark.getAttribute("src"), "img/auger-wordmark.png");
     await tv.eventually(async () => await wordmark.evaluate(node => (node as HTMLImageElement).complete && (node as HTMLImageElement).naturalWidth > 0), "For You loading wordmark decoded");
     assert.equal(await loading.locator(".marquee-spinner").isVisible(), true);

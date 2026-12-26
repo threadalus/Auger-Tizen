@@ -172,6 +172,7 @@ export function cleanAvplayError(value: string | undefined): string | undefined 
 
 const FAILURE_CODES = new Set([
     "settings", "unavailable", "terminal", "terminal_error", "session_expired", "session_missing",
+    "playback_session_paused_timeout",
     "installation_changed", "revoked", "backgrounded", "network", "server", "server_error",
     "no_answer", "no_response", "network_unreachable", "connection_lost", "playback_failed",
     "client_upgrade_required", "routes_exhausted", "hls_playlist_unreadable", "audio_track_switch_failed",

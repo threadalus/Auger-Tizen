@@ -2620,6 +2620,42 @@ test("410 playback_session_ended leaves playback without a new session or stop",
     assert.equal(ops(r.h).filter((op) => op.startsWith("DELETE")).length, 0);
 });
 
+test("a progress 410 after the first frame reports that playback was paused too long", async () => {
+    const r = await rig();
+    try {
+        const id = await playMovie(r);
+        r.avplay.tick(20000);
+        const reason = "playback_session_paused_timeout";
+        const serverText = "Private Server problem text";
+        r.h.fake.script(`/playback/${id}/progress`, problem(410, reason, serverText));
+        await r.h.clock.advance(10000);
+
+        const view = last(r.views);
+        assert.ok(view.phase === "error");
+        assert.deepEqual(view.error, {
+            kind: "terminal",
+            reason,
+            message: "Playback stopped because it was paused for too long. Start playing again.",
+            retryable: false,
+        });
+        const trace = r.controller.incidentTrace();
+        assert.ok(trace !== undefined);
+        const incident = playbackIncident(trace, view.error);
+        assert.ok(incident !== undefined);
+        assert.equal(incident.shown, true);
+        assert.deepEqual([incident.op, incident.stage, incident.code, incident.fs, incident.fc, incident.http],
+            ["progress_report", "progress", reason, "progress", reason, 410]);
+        assert.ok(!JSON.stringify(incident).includes(serverText));
+
+        await r.h.clock.advance(60000);
+        assert.equal(bodies(r.h, "/progress").length, 1);
+        assert.equal(bodies(r.h, "/start").length, 1);
+        assert.equal(bodies(r.h, "/replan").length, 0);
+    } finally {
+        r.controller.destroy();
+    }
+});
+
 test("404 for a session that already played starts one replacement and is distinct from an administrator's end", async () => {
     const r = await rig();
     const id = await playMovie(r);
