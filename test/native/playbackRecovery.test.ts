@@ -452,6 +452,10 @@ test("missing progress during a local seek leaves successor controls usable", as
     r.controller.selectAudio("file:42:audio:1");
     await r.h.clock.advance(0);
     assert.equal(replans(r.h).length, 1, "replacement must accept audio selection");
+    const [initial, replacement] = bodies(r.h, "/start");
+    assert.ok(typeof replacement?.playback_attempt_id === "string");
+    assert.notEqual(replacement.playback_attempt_id, initial?.playback_attempt_id);
+    assert.equal(replans(r.h)[0]?.playback_attempt_id, replacement.playback_attempt_id);
     await resumePlan(r);
     r.controller.back();
     await r.h.clock.advance(0);
@@ -571,6 +575,87 @@ test("a predecessor STOP retry waits for its own cooldown without delaying the r
     assert.deepEqual(retries[1], retries[0]);
     assert.equal(r.server.session(old).receipt?.stop_id, retries[0]?.stop_id);
     assert.notEqual(retries[0]?.stop_id, r.server.session(successor).receipt?.stop_id);
+});
+
+/** Progress reports a missing session after reconnect has opened a stream. That stream plays before the replacement START answers. */
+async function staleReplacement() {
+    const r = await rig();
+    const old = await play(r);
+    const progress = r.h.fake.hold(`/playback/${old}/progress`, true);
+    r.h.fake.script(`/playback/${old}/progress`, { status: 404 });
+    r.avplay.tick(32000);
+    await r.h.clock.advance(10000);
+    r.avplay.listener?.onerror("PLAYER_ERROR_CONNECTION_FAILED");
+    await r.h.clock.advance(1000);
+    assert.equal(r.avplay.pendingPrepares, 1);
+    r.server.sessions.delete(old);
+    const held = r.h.fake.hold("/playback/start", true);
+    progress.release();
+    await r.h.clock.advance(0);
+    assert.equal(starts(r.h), 2);
+    const [replacement] = r.server.sessions.keys();
+    assert.ok(replacement !== undefined && replacement !== old);
+    await resumePlan(r);
+    assert.equal(r.avplay.state, "PLAYING");
+    held.release();
+    await r.h.clock.advance(0);
+    assert.equal(r.avplay.urls.length, 2, "the late START cannot replace the playing stream");
+    assert.equal(stops(r.h), 0, "a retry can still adopt the same session");
+    return { r, replacement };
+}
+
+test("Back stops a stale replacement START even when the old stream resumed", async () => {
+    const { r, replacement } = await staleReplacement();
+    r.controller.back();
+    await r.h.clock.advance(0);
+    assert.equal(stops(r.h), 1);
+    assert.equal(bodies(r.h, `/playback/${replacement}`)[0]?.sequence, 1);
+    assert.notEqual(r.server.session(replacement).receipt, undefined);
+});
+
+test("a retry adopts the stale replacement START and stops it only on Back", async () => {
+    const { r, replacement } = await staleReplacement();
+    r.avplay.listener?.onerror("PLAYER_ERROR_CONNECTION_FAILED");
+    await r.h.clock.advance(4000);
+    assert.equal(starts(r.h), 3);
+    const [, start, retry] = bodies(r.h, "/start");
+    assert.deepEqual(retry, start);
+    await resumePlan(r);
+    assert.equal(r.avplay.state, "PLAYING");
+    await r.h.clock.advance(10000);
+    assert.equal(bodies(r.h, `/playback/${replacement}/progress`)[0]?.sequence, 1);
+    assert.equal(stops(r.h), 0);
+    r.controller.back();
+    await r.h.clock.advance(0);
+    assert.equal(stops(r.h), 1);
+    assert.equal(bodies(r.h, `/playback/${replacement}`)[0]?.sequence, 2);
+});
+
+test("Back during a replay of the stale replacement START sends one STOP even if its receipt is pending", async () => {
+    const { r, replacement } = await staleReplacement();
+    const replay = r.h.fake.hold("/playback/start", true);
+    r.avplay.listener?.onerror("PLAYER_ERROR_CONNECTION_FAILED");
+    await r.h.clock.advance(4000);
+    assert.equal(starts(r.h), 3);
+    const receipt = r.h.fake.hold(`/playback/${replacement}`);
+    r.controller.back();
+    await r.h.clock.advance(0);
+    assert.equal(stops(r.h), 1);
+    replay.release();
+    await r.h.clock.advance(0);
+    receipt.release();
+    await r.h.clock.advance(0);
+    assert.equal(stops(r.h), 1);
+    assert.notEqual(r.server.session(replacement).receipt, undefined);
+});
+
+test("authority loss discards the stale replacement START without an old-profile STOP", async () => {
+    const { r } = await staleReplacement();
+    r.h.core.profiles.clear();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.exits, ["end:authority_changed"]);
+    assert.equal(stops(r.h), 0);
+    r.controller.destroy();
 });
 
 for (const exit of ["back", "destroy"] as const) test(`a replacement START answered after ${exit} stops its own session`, async () => {
