@@ -6,7 +6,7 @@ import type { NativeSession } from "../session/session.ts";
 import type { PlayRequest } from "./controller.ts";
 
 type Scheduled = { readonly kind: "scheduled"; readonly program: string; readonly request: PlayRequest };
-export type TuneState = Scheduled | { readonly kind: "tuning" | "between" | "offAir" | "gone" | "unreachable" };
+export type TuneState = Scheduled | { readonly kind: "live" } | { readonly kind: "tuning" | "between" | "offAir" | "gone" | "unreachable" };
 const retries = [2, 5, 15, 30, 60];
 
 // ChannelTuner.swift at 39fedb94. The object handed to the player identifies one
@@ -97,9 +97,13 @@ export class ChannelTuner {
         if (signal.aborted) return;
         this.asking = false;
         this.errors = 0;
-        if (answer.mode !== channel.mode || answer.status === "session_required") {
+        if (answer.mode !== channel.mode) {
             this.current = undefined;
             this.show({ kind: "gone" });
+            return;
+        }
+        if (answer.status === "session_required") {
+            this.show({ kind: "live" });
             return;
         }
         if (answer.status === "unavailable") {

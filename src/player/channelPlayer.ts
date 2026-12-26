@@ -7,6 +7,7 @@ import { remoteKey } from "../ui/keys.ts";
 import { el } from "../ui/screen.ts";
 import { ChannelTuner, type TuneState } from "./channelTuner.ts";
 import { PlaybackController, type PlaybackError } from "./controller.ts";
+import { LivePlayer } from "./liveTV.ts";
 import type { PlayerSettingsFlusher } from "./playerSettingsFlusher.ts";
 import type { PlayerPlatform } from "./startPlayback.ts";
 import type { StartupSettingsCache } from "./startupSettings.ts";
@@ -54,6 +55,7 @@ export function mountChannelPlayer(
     section.focus();
 
     const channel = request.channel;
+    let live: LivePlayer | undefined;
     let scheduled: PlaybackController | undefined;
     let cancelRetry: (() => void) | undefined;
     let failures = 0;
@@ -70,6 +72,9 @@ export function mountChannelPlayer(
     function stopMedia(): void {
         cancelRetry?.();
         cancelRetry = undefined;
+        const stream = live;
+        live = undefined;
+        stream?.stop();
         scheduled?.destroy();
         scheduled = undefined;
         captions({ phase: "closed" });
@@ -77,6 +82,19 @@ export function mountChannelPlayer(
 
     function update(state: TuneState): void {
         stopMedia();
+        if (state.kind === "live") {
+            const stream = new LivePlayer(session, platform, () => {
+                if (live !== stream) return;
+                const view = stream.state;
+                if (view.phase === "playing") {
+                    if (view.mode === "expired") card("tv.live.pausedTooLong");
+                    else panel.hidden = true;
+                } else if ("message" in view) card(view.message);
+            });
+            live = stream;
+            stream.start(channel.id);
+            return;
+        }
         if (state.kind !== "scheduled") {
             const [title, body] = cards[state.kind];
             card(title, body);
@@ -124,8 +142,13 @@ export function mountChannelPlayer(
         event.stopPropagation();
         if (event.repeat) return;
         if (key === "back" || key === "stop") leave();
-        else if (key === "play_pause" || key === "enter") scheduled?.togglePause();
-        else if (key === "play" || key === "pause") scheduled?.setPaused(key === "pause");
+        else if (key === "play_pause" || key === "enter") {
+            scheduled?.togglePause();
+            if (live?.state.phase === "playing") live.pause(["playing", "waiting", "buffering"].includes(live.state.mode));
+        } else if (key === "play" || key === "pause") {
+            scheduled?.setPaused(key === "pause");
+            live?.pause(key === "pause");
+        }
     }
 
     function visibility(): void {

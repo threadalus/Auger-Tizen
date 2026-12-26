@@ -186,3 +186,43 @@ test("a scheduled selection starts at the tuned position, changes programme auto
         assert.equal(tv.fake.requests.filter(r => r.method === "DELETE" && r.path.startsWith("/playback/")).length, 2);
     } finally { await tv.page.context().close(); }
 });
+
+const liveTune = { status: 200, body: { status: "session_required", mode: "live", server_time: tuned.server_time, lineup_revision: "one" } };
+const sessionPath = "/tv/sessions/session-7";
+const liveStart = "/tv/channels/ch-104/session";
+const ready = { ...fixture("tv_live_session_ready"), heartbeat_interval_seconds: 3 };
+const livePage = { status: 200, body: { ...page, items: [card("ch-104", "live")] } };
+
+test("the selected live channel waits for tune, preflights, plays, pauses and releases on Back", async () => {
+    const { tv } = await open();
+    try {
+        const selected = "/tv/channels/ch-104/tune";
+        const wait = tv.fake.hold(selected);
+        tv.fake.script(feed, livePage, livePage);
+        tv.fake.script(selected, liveTune);
+        tv.fake.script(liveStart, { status: 201, body: ready });
+        const delivery = String(fixture("tv_live_session_ready").master_url).slice("/api/v2".length);
+        tv.fake.script(delivery, { status: 200, text: "#EXTM3U\n#EXTINF:5,\ns.ts" });
+        tv.fake.script(sessionPath + "/heartbeat", { status: 200, body: ready }, { status: 200, body: ready });
+        tv.fake.script(sessionPath, { status: 204 });
+        await enter(tv, ["live"]);
+        await tv.eventually(async () => await tv.focused() === "channel:ch-104", "live-only card");
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => paths(tv).includes(selected), "selected tune");
+        assert.equal(paths(tv).includes(liveStart), false);
+        wait.release();
+        await tv.eventually(async () => await tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "live prepare");
+        assert.equal(paths(tv).filter(p => p === delivery).length, 1);
+        assert.equal(paths(tv).filter(p => p === probe).length, 1);
+        assert.equal(paths(tv).filter(p => p.endsWith("/session")).length, 1);
+        assert.equal(paths(tv).includes("/tv/channels?mode=live"), false);
+        assert.equal(starts(tv).length, 0);
+        await tv.page.evaluate(() => { window.webapis.avplay.finishPrepare(); window.webapis.avplay.tick(0); });
+        await tv.jump(3100);
+        await tv.remote(10252);
+        assert.equal(await tv.page.evaluate(() => window.webapis.avplay.state), "PAUSED");
+        await tv.remote(10009);
+        await tv.eventually(async () => await tv.focused() === "channel:ch-104" && !tv.pendingReplies, "live exit");
+        assert.equal(tv.fake.requests.filter(r => r.path === sessionPath && r.method === "DELETE").length, 1);
+    } finally { await tv.page.context().close(); }
+});

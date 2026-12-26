@@ -75,26 +75,31 @@ export class LivePlayer {
 
     private readonly authorityEnded = (): void => this.stop();
 
-    start(): void {
+    /** The viewer already tuned this channel. Only the hidden diagnostic picks a test station. */
+    start(channelId?: string): void {
         if (this.state.phase !== "idle") return;
         this.session.authoritySignal.addEventListener("abort", this.authorityEnded, { once: true });
         this.set({ phase: "starting", message: "tv.player.tuning" });
-        void this.select().catch(error => this.finish("refused", failure(error).message));
+        void this.select(channelId).catch(error => this.finish("refused", failure(error).message));
     }
 
-    private async select(): Promise<void> {
+    private async select(channelId?: string): Promise<void> {
         const scope = { profileScoped: true, signal: this.abort.signal };
-        if (!this.session.activeProfile || !await this.session.call({ ...liveTV.capabilities(), ...scope })) {
-            return this.finish("refused", "tv.unavailable.body");
-        }
-        const seen = new Set<string>();
-        let cursor: string | undefined;
-        for (;;) {
-            const page = await this.session.call({ ...liveTV.channels(cursor), ...scope });
-            if (page.channelId) { this.channel = page.channelId; break; }
-            cursor = page.nextCursor;
-            if (!cursor || seen.has(cursor)) return this.finish("refused", "tv.player.channelGone.body");
-            seen.add(cursor);
+        if (!this.session.activeProfile) return this.finish("refused", "tv.unavailable.body");
+        if (channelId !== undefined) this.channel = channelId;
+        else {
+            if (!await this.session.call({ ...liveTV.capabilities(), ...scope })) {
+                return this.finish("refused", "tv.unavailable.body");
+            }
+            const seen = new Set<string>();
+            let cursor: string | undefined;
+            for (;;) {
+                const page = await this.session.call({ ...liveTV.channels(cursor), ...scope });
+                if (page.channelId) { this.channel = page.channelId; break; }
+                cursor = page.nextCursor;
+                if (!cursor || seen.has(cursor)) return this.finish("refused", "tv.player.channelGone.body");
+                seen.add(cursor);
+            }
         }
         const playback = await this.session.call({ ...operations.playbackCapabilities(), ...scope });
         if (playback.state !== "available" || !playback.allowed || !playback.installationId) return this.finish("refused", "tv.unavailable.body");

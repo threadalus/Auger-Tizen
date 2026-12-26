@@ -126,3 +126,20 @@ test("the normal playback start pins the scheduled file, includes startup time a
     controller.destroy();
     tuner.stop();
 });
+
+test("only a valid session_required for a live selection hands off to live playback", async () => {
+    const { tuner, states, fake, reads } = await rig();
+    const live = { ...channel, mode: "live" as const };
+    const ready = { status: 200, body: { status: "session_required", mode: "live", server_time: tune.server_time, lineup_revision: "rev" } };
+    fake.script(path, ready, onAir("a"), ready);
+    tuner.start(channel);
+    await settle();
+    tuner.start(live);
+    await settle();
+    assert.deepEqual(states.map(s => s.kind), ["tuning", "gone", "tuning", "gone"]);
+    tuner.start(live);
+    await settle();
+    assert.equal(states.at(-1)?.kind, "live");
+    assert.equal(reads().length, 3);
+    tuner.stop();
+});
