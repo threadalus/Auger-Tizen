@@ -62,6 +62,11 @@ function ratingSource(key: SortKey): string | undefined {
 
 const NO_SOURCES: ReadonlySet<string> = new Set();
 
+/** The server rejects per-Profile sorts on a saved list, which can contain any media type. */
+function watchlistSort(key: SortKey): boolean {
+    return key !== "progress" && key !== "date_viewed" && key !== "plays";
+}
+
 /**
  * The media a sort list is for (CatalogSortKey.sortMediaType): a mixed library narrowed by Type sorts as that type
  * while Match All holds or Type is the only active facet.
@@ -81,7 +86,8 @@ export function sortKeysFor(libraryType: string, shownRatingSources: ReadonlySet
     const mediaType = filter === undefined ? browseMediaType(libraryType) : sortMediaType(libraryType, filter);
     return SORT_KEYS.filter(entry => {
         const source = ratingSource(entry.key);
-        return entry.key === current || applies(entry.key, mediaType) && (source === undefined || shownRatingSources.has(source));
+        const available = libraryType === "watchlist" ? watchlistSort(entry.key) : applies(entry.key, mediaType);
+        return entry.key === current || available && (source === undefined || shownRatingSources.has(source));
     });
 }
 
@@ -102,7 +108,7 @@ export const FACETS: readonly { readonly facet: Facet; readonly name: MessageKey
 
 /** CatalogFacet.available(for:) in Apple's display order for the library's media type. */
 export function facetsFor(libraryType: string): readonly { readonly facet: Facet; readonly name: MessageKey }[] {
-    const mediaType = browseMediaType(libraryType);
+    const mediaType = libraryType === "watchlist" ? "mixed" : browseMediaType(libraryType);
     const order = mediaType === "audiobook" ? AUDIOBOOK_FACET_ORDER : mediaType === "mixed" ? MIXED_FACET_ORDER : VIDEO_FACET_ORDER;
     return order.map(facet => ({ facet, name: FACET_NAMES[facet] }));
 }
@@ -115,7 +121,8 @@ const WATCH_STATUS: readonly (readonly [string, MessageKey, string])[] = [
 ];
 
 export interface BrowseFilter {
-    readonly sort: SortKey;
+    /** No catalog sort keeps the Watchlist in Recently Saved order. */
+    readonly sort: SortKey | undefined;
     /** Undefined: the key's natural order. */
     readonly order: Order | undefined;
     readonly matchAll: boolean;
@@ -131,8 +138,8 @@ export function sortKey(key: SortKey): (typeof SORT_KEYS)[number] {
 }
 
 /** A sort's name in the shown language. */
-export function sortLabel(key: SortKey): string {
-    return translate(sortKey(key).name);
+export function sortLabel(key: SortKey | undefined): string {
+    return translate(key === undefined ? "catalog.sort.recentlySaved" : sortKey(key).name);
 }
 
 /** A facet's title in the shown language. */
@@ -141,13 +148,14 @@ export function facetTitle(facet: Facet): string {
 }
 
 export function effectiveOrder(filter: BrowseFilter): Order {
-    return filter.order ?? sortKey(filter.sort).order;
+    return filter.sort === undefined ? "desc" : filter.order ?? sortKey(filter.sort).order;
 }
 
 /** CatalogSortKey.directionLabel. */
-export function directionLabel(key: SortKey, order: Order): string {
+export function directionLabel(key: SortKey | undefined, order: Order): string {
     const asc = order === "asc";
     switch (key) {
+        case undefined: return "";
         case "title": case "content_rating": case "author": case "narrator": case "series": return translate(asc ? "library.direction.az" : "library.direction.za");
         case "added_at": case "release_date": case "last_air_date": case "latest_episode_added": case "year": case "date_viewed": return translate(asc ? "library.direction.oldest" : "library.direction.newest");
         case "runtime": return translate(asc ? "library.direction.shortest" : "library.direction.longest");
@@ -157,15 +165,15 @@ export function directionLabel(key: SortKey, order: Order): string {
 }
 
 /** Picking the active key flips its order; another key starts at its natural order. */
-export function withSort(filter: BrowseFilter, key: SortKey): BrowseFilter {
-    if (filter.sort === key) return { ...filter, order: effectiveOrder(filter) === "asc" ? "desc" : "asc" };
+export function withSort(filter: BrowseFilter, key: SortKey | undefined): BrowseFilter {
+    if (key !== undefined && filter.sort === key) return { ...filter, order: effectiveOrder(filter) === "asc" ? "desc" : "asc" };
     return { ...filter, sort: key, order: undefined };
 }
 
 /** Resets the sort and direction to Title when a filter change removes the active sort's media scope. */
 export function withValidSort(libraryType: string, filter: BrowseFilter): BrowseFilter {
     const mediaType = sortMediaType(libraryType, filter);
-    return applies(filter.sort, mediaType) ? filter : { ...filter, sort: "title", order: undefined };
+    return filter.sort !== undefined && applies(filter.sort, mediaType) ? filter : { ...filter, sort: "title", order: undefined };
 }
 
 export function selected(filter: BrowseFilter, facet: Facet): readonly string[] {
@@ -227,14 +235,15 @@ export function facetSummary(filter: BrowseFilter, facet: Facet, vocabulary: Cat
     return options(facet, vocabulary).find(option => option.value === values[0])?.label ?? values[0] ?? "";
 }
 
-/** CatalogQueryBuilder.build for a movie or series library, page one of `limit`. */
-export function browseQuery(filter: BrowseFilter, library: UserLibrary, limit: number): CatalogQueryRequest {
+/** CatalogQueryBuilder.build for a library or the active Profile's Watchlist. */
+export function browseQuery(filter: BrowseFilter, library: UserLibrary | "watchlist", limit: number): CatalogQueryRequest {
+    const media = library === "watchlist" ? "mixed" : browseMediaType(library.type);
     const groups: FilterGroup[] = [];
     const any = (field: string, op: string, values: readonly string[]): void => {
         if (values.length > 0) groups.push({ match: "any", rules: [...values].sort().map(value => ({ field, op, value })) });
     };
     const itemType = selected(filter, "itemType")[0];
-    if (browseMediaType(library.type) === "mixed" && itemType !== undefined) groups.push({ match: "all", rules: [{ field: "type", op: "is", value: itemType }] });
+    if (media === "mixed" && itemType !== undefined) groups.push({ match: "all", rules: [{ field: "type", op: "is", value: itemType }] });
     any("genre", "contains", selected(filter, "genre"));
     any("studio", "is", selected(filter, "studio"));
     any("network", "is", selected(filter, "network"));
@@ -253,11 +262,11 @@ export function browseQuery(filter: BrowseFilter, library: UserLibrary, limit: n
     any("author", "is", selected(filter, "author"));
     any("narrator", "is", selected(filter, "narrator"));
     any("series", "is", selected(filter, "series"));
-    const libraryMedia = browseMediaType(library.type);
-    const omitType = libraryMedia === "audiobook" || libraryMedia === "mixed";
+    const omitType = media === "audiobook" || media === "mixed";
     return {
-        library_id: library.id, ...(omitType ? {} : { type: scopeOf(library) }), limit,
-        sort: filter.sort, order: effectiveOrder(filter), match: filter.matchAll ? "all" : "any",
+        ...(library === "watchlist" ? { source: library, skip_total: true } : { library_id: library.id, ...(omitType ? {} : { type: scopeOf(library) }) }),
+        limit, ...(filter.sort === undefined ? {} : { sort: filter.sort, order: effectiveOrder(filter) }),
+        match: filter.matchAll ? "all" : "any",
         ...(filter.prefix === undefined ? {} : { name_prefix: filter.prefix }),
         ...(groups.length === 0 ? {} : { groups }),
     };
@@ -278,7 +287,8 @@ export class BrowsePrefs {
         this.base = base;
     }
 
-    private key(library: { readonly id: string; readonly type: string }): string {
+    private key(library: { readonly id: string; readonly type: string } | "watchlist"): string {
+        if (library === "watchlist") return `${this.base}.watchlist`;
         return `${this.base}.${JSON.stringify([library.id, library.type])}`;
     }
 
@@ -303,7 +313,8 @@ export class BrowsePrefs {
             const value = JSON.parse(raw) as Partial<BrowseFilter>;
             const matchAll = value.matchAll !== false;
             const values: Partial<Record<Facet, readonly string[]>> = {};
-            for (const { facet } of facetsFor(library.type)) {
+            const type = library === "watchlist" ? library : library.type;
+            for (const { facet } of facetsFor(type)) {
                 const chosen = (value.values as Record<string, unknown> | undefined)?.[facet];
                 if (!Array.isArray(chosen)) continue;
                 const strings = chosen.filter((entry): entry is string => typeof entry === "string");
@@ -314,9 +325,9 @@ export class BrowsePrefs {
                         : strings;
                 if (normalized.length > 0) values[facet] = normalized;
             }
-            const mediaType = sortMediaType(library.type, { ...DEFAULT_FILTER, matchAll, values });
-            const matchedSort = SORT_KEYS.find(entry => entry.key === value.sort && applies(entry.key, mediaType));
-            const sort = matchedSort?.key ?? "title";
+            const mediaType = sortMediaType(type, { ...DEFAULT_FILTER, matchAll, values });
+            const matchedSort = SORT_KEYS.find(entry => entry.key === value.sort && (library === "watchlist" ? watchlistSort(entry.key) : applies(entry.key, mediaType)));
+            const sort = matchedSort?.key ?? (library === "watchlist" ? undefined : "title");
             const order = matchedSort !== undefined && (value.order === "asc" || value.order === "desc") ? value.order : undefined;
             return { sort, order, matchAll, values, prefix: undefined };
         } catch { return undefined; }

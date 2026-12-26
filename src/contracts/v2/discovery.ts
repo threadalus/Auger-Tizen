@@ -35,7 +35,7 @@ export type CatalogQueryRequest = Omit<CatalogLettersRequest, "type"> & {
     readonly skip_total?: boolean;
 };
 export type CatalogFiltersRequest = {
-    readonly source?: "query" | "section" | "library_collection";
+    readonly source?: "query" | "section" | "library_collection" | "watchlist";
     readonly scope?: "home" | "library";
     readonly section_id?: string;
     readonly library_id?: string;
@@ -240,6 +240,12 @@ export function decodePersonalCollections(value: unknown): PersonalCollection[] 
         const entry = object(v, p);
         return { id: string(entry, "id", p), name: string(entry, "name", p), itemCount: count(entry, "item_count", p), posterUrl: string(entry, "poster_url", p), posterThumbhash: optionalString(entry, "poster_thumbhash", p) };
     });
+}
+
+export function decodeNotInterestedCapability(value: unknown): boolean {
+    const path = "not_interested_capability";
+    const obj = object(value, path);
+    return string(obj, "state", path) === "available" && optionalBoolean(obj, "allowed", path) !== false;
 }
 
 export interface CatalogSearchCapabilities {

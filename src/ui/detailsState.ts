@@ -116,7 +116,7 @@ export class DetailsState {
     series: SeriesEpisodes | undefined;
     detail: ItemDetail;
     selectedFileId: string | undefined;
-    panel: "audio" | "version" | "subtitles" | "more" | undefined;
+    panel: "audio" | "version" | "subtitles" | "more" | "synopsis" | undefined;
     get audioOpen(): boolean { return this.panel === "audio"; }
     preparingPlay = false;
     failedPlay: PlayRequest | undefined;
@@ -199,8 +199,6 @@ export class DetailsState {
     relatedFailed = false;
     personalSupported: boolean | undefined;
     personalFailed = false;
-    /** A Not interested mark or clear the server accepted: the host updates the cards it retains and drops a newly marked title from the rows that suggest it (HomeViewModel.removeNotInterested). */
-    onNotInterested: ((id: string, marked: boolean) => void) | undefined;
     /** Called when an audiobook watched refresh fetches the latest book state. */
     onAudiobookRefreshed: ((book: Audiobook) => void) | undefined;
     /** Shared with the other owners of this browse session; an owner of its own keeps a private one. */
@@ -437,18 +435,12 @@ export class DetailsState {
         if (controller === undefined || current === undefined || this.notInterestedPending || this.busy) return;
         const target = !current;
         const id = this.detail.id;
-        this.notInterestedStore.start(id, target);
+        const write = this.notInterestedStore.set(this.session, id, target);
         this.changed();
-        // The write is not tied to this owner's controller: a title opened over the page must not leave it pending, and an accepted mark still reaches Home.
-        this.session.call({ ...detailOperations.setNotInterested(id, target), profileScoped: true, replayAfterRefresh: false }).then(() => {
-            this.notInterestedStore.finish(id, target);
-            this.onNotInterested?.(id, target);
-            if (this.controller !== undefined && !this.controller.signal.aborted) this.changed();
-        }, () => {
-            this.notInterestedStore.finish(id, current);
-            const live = this.controller !== undefined && !this.controller.signal.aborted;
-            if (live && this.presentsAlerts) this.alert = ITEM_UPDATE_FAILED;
-            if (live) this.changed();
+        write.then(accepted => {
+            if (this.controller === undefined || this.controller.signal.aborted) return;
+            if (!accepted && this.presentsAlerts) this.alert = ITEM_UPDATE_FAILED;
+            this.changed();
         });
     }
 
@@ -648,10 +640,11 @@ export class DetailsState {
     }
 
     showPanel(panel: NonNullable<DetailsState["panel"]>): void {
-        if (panel !== "more" && this.detail.type === "series" && (this.nextEpisodeFailed || this.episodePreferencesBlocked || this.nextEpisode !== undefined && playChoices(this.nextEpisode, this.nextEpisodeState?.selectedFileId, this.nextEpisodeState?.preferredQuality) === undefined)) return;
+        const needsEpisode = panel !== "more" && panel !== "synopsis" && this.detail.type === "series";
+        if (needsEpisode && (this.nextEpisodeFailed || this.episodePreferencesBlocked || this.nextEpisode !== undefined && playChoices(this.nextEpisode, this.nextEpisodeState?.selectedFileId, this.nextEpisodeState?.preferredQuality) === undefined)) return;
         this.pendingEpisodePanel = undefined;
         const id = this.playbackTargetId;
-        if (panel !== "more" && this.detail.type === "series" && this.nextEpisode === undefined && id !== undefined) {
+        if (needsEpisode && this.nextEpisode === undefined && id !== undefined) {
             this.pendingEpisodePanel = { id, panel };
             this.loadNextEpisode();
             return;

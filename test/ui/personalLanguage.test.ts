@@ -68,6 +68,7 @@ test("the Watchlist and Favorites pages read in German: titles, filters and the 
         await openList(tv, "watchlist");
         assert.equal(await tv.page.locator('[data-view="personal:watchlist"] h1').innerText(), "Merkliste");
         assert.equal(await tv.page.locator('[data-view="personal:watchlist"] h1').innerText(), text("personal.watchlist.title", "de"));
+        assert.equal(await tv.page.locator('[data-focus="sort"]').innerText(), "Sortieren · Zuletzt gespeichert");
         await tv.remote(10009);
         await openList(tv, "favorites");
         assert.equal(await tv.page.locator('[data-view="personal:favorites"] h1').innerText(), text("personal.favorites.title", "de"));
@@ -169,6 +170,16 @@ test("in Arabic the three pages follow the mirrored page: the grid reads from th
             assert.equal(await tv.focused(), second, `${source}: Left goes to the card drawn on the left`);
             await tv.remote(RIGHT);
             assert.equal(await tv.focused(), first, `${source}: Right returns`);
+            if (source === "watchlist") {
+                await tv.remote(38);
+                assert.equal(await tv.focused(), "sort");
+                assert.equal(await view.locator('[data-focus="sort"]').innerText(), text("library.sortPill", "ar", { name: text("catalog.sort.recentlySaved", "ar") }));
+                await tv.remote(LEFT);
+                assert.equal(await tv.focused(), "filter");
+                await tv.page.keyboard.press("Enter");
+                await tv.remote(10009);
+                assert.equal(await tv.focused(), "filter");
+            }
         }
     });
 });
