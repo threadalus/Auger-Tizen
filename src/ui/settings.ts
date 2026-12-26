@@ -1,3 +1,5 @@
+import { mountLiveTest } from "../player/liveTVScreen.ts";
+import type { PlayerPlatform } from "../player/startPlayback.ts";
 import type { NativeSession } from "../session/session.ts";
 import { operations } from "../api/operations.ts";
 import { AUDIO_KEY, AUDIOBOOK_SEEK_BACK_KEY, AUDIOBOOK_SEEK_FORWARD_KEY, AUTO_NEXT_KEY, CARD_PRESENTATION_KEY, HDR_KEY, isSkipKey, QUALITY_KEY, BITRATE_KEY, SEEK_BACK_KEY, SEEK_FORWARD_KEY, SHOW_FORCED_KEY, SUBTITLE_LANGUAGE_KEY, SUBTITLE_MODE_KEY, TITLE_ART_KEY, type SettingValue, type SettingsKey } from "../contracts/v2/settings.ts";
@@ -61,7 +63,7 @@ const SKIP_PICKER_TITLES = { "seek-back": "settings.skipIntervals.picker.videoBa
 const pickerTitle = (picker: Picker): string => translate(picker in SKIP_PICKER_TITLES ? SKIP_PICKER_TITLES[picker as keyof typeof SKIP_PICKER_TITLES] : PICKER_LABELS[picker]);
 const onOffText = (on: boolean): string => translate(on ? "settings.on" : "settings.off");
 const BITRATE_CHOICES = [200000, 100000, 60000, 40000, 20000, 15000, 10000, 6000, 4000, 2000, 1500];
-export interface SettingsActions { readonly openNotInterested: () => void; readonly showAudiobooks?: ShowAudiobooks; readonly stillWatching?: StillWatchingPreference; readonly playerSettings?: PlayerSettingsFlusher; readonly profileName: string; readonly profileAvatarUrl?: string | undefined; readonly profileAvatarText?: string | undefined; readonly accountName?: string | undefined; readonly switchProfile: () => void; readonly signOut?: () => void; readonly serverName?: string | undefined; readonly switchServer?: (back: () => void) => void; /** True when this sign-out removes the saved server. Unreadable account lists return false. */ readonly removesServer?: () => boolean; /** Home and library pages whose rows General customizes, and each page's rows as last loaded for artwork. */ readonly homeRows?: { readonly libraries: () => readonly UserLibrary[]; readonly sections: (scope: ProfileSectionsScope) => readonly HomeSection[] } }
+export interface SettingsActions { readonly livePlatform?: PlayerPlatform | undefined; readonly openNotInterested: () => void; readonly showAudiobooks?: ShowAudiobooks; readonly stillWatching?: StillWatchingPreference; readonly playerSettings?: PlayerSettingsFlusher; readonly profileName: string; readonly profileAvatarUrl?: string | undefined; readonly profileAvatarText?: string | undefined; readonly accountName?: string | undefined; readonly switchProfile: () => void; readonly signOut?: () => void; readonly serverName?: string | undefined; readonly switchServer?: (back: () => void) => void; /** True when this sign-out removes the saved server. Unreadable account lists return false. */ readonly removesServer?: () => boolean; /** Home and library pages whose rows General customizes, and each page's rows as last loaded for artwork. */ readonly homeRows?: { readonly libraries: () => readonly UserLibrary[]; readonly sections: (scope: ProfileSectionsScope) => readonly HomeSection[] } }
 export interface SettingsScreen { destroy(): void; resume(): void }
 
 function settingsChevron(): SVGSVGElement {
@@ -90,6 +92,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     let confirmingPlaybackReset = false;
     let pendingPlaybackReset: SettingsKey[] = [];
     let privacy = false;
+    let closeLiveTest: (() => void) | undefined;
     let diagnosticsQr = false;
     let confirmingDiagnosticsSend = false;
     let diagnosticsSending = false;
@@ -169,6 +172,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     const destroy = (): void => {
         if (torn) return;
         torn = true;
+        closeLiveTest?.();
         rowsEditor?.destroy();
         capability.abort();
         connection.stop();
@@ -563,7 +567,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     };
 
     function render(focus?: FocusTarget): void {
-        if (torn) return;
+        if (torn || closeLiveTest) return;
         repaintAfterRelease = false;
         if (confirmingPlaybackReset) {
             const playbackKeys = devicePlaybackKeys();
@@ -917,7 +921,20 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             const clear = actionButton("clear-diagnostics", "Clear Session Log", () => { diagnosticsCollector.clear(); diagnosticsStatus = { kind: "ok", text: "Session log cleared." }; render({ zone: "settings-rows", key: "send-diagnostics" }); });
             clear.element.classList.add("settings-server-action");
             clear.element.prepend(navigationIcon("reset"));
-            rows.push(send, share, autoToggle, clear);
+            const platform = actions?.livePlatform;
+            const play = (): void => {
+                if (!platform) return;
+                host.stop();
+                container.hidden = true;
+                closeLiveTest = mountLiveTest(root, session, platform, () => {
+                    closeLiveTest?.();
+                    closeLiveTest = undefined;
+                    container.hidden = false;
+                    host.listen();
+                    render({ zone: "settings-rows", key: "send-diagnostics" });
+                });
+            };
+            rows.push({ ...send, play }, share, autoToggle, clear);
             body.append(
                 send.element,
                 share.element,

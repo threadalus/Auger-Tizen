@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.7.0] - 2026-12-26
+
+### Features
+
+- **Settings**: Choose what happens after an episode with one button ([#1223](https://github.com/threadalus/Auger-Tizen/pull/1223), [`d3162d59`](https://github.com/threadalus/Auger-Tizen/commit/d3162d59))
+
 ## [1.6.0] - 2026-12-26
 
 ### Features

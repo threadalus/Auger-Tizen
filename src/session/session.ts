@@ -237,10 +237,25 @@ export class NativeSession {
         return { persistence: this.persistenceMode, previousSession };
     }
 
-    async call<T>(spec: AuthorizedSpec<T>): Promise<T> {
+    call<T>(spec: AuthorizedSpec<T>): Promise<T> {
+        return this.dispatch(spec);
+    }
+
+    /** A grant can arrive after exit. Keep its release bound to the opening Profile, even then. */
+    async acquire<T>(spec: AuthorizedSpec<T>, stop: (grant: T) => RequestSpec<undefined> | undefined) {
+        let release = async (): Promise<void> => {};
+        const value = await this.dispatch(spec, (grant, send) => {
+            const request = stop(grant);
+            if (request !== undefined) release = async () => { await send(request); };
+        });
+        return { value, release };
+    }
+
+    private async dispatch<T>(spec: AuthorizedSpec<T>, retain?: (grant: T, send: (request: RequestSpec<undefined>) => Promise<undefined>) => void): Promise<T> {
         // The call acts for the authority it started under; after every wait, a change of
         // authority or the caller's abort ends it (the transport returns answers that complete late).
         const generation = this.generation;
+        const login = this.accountEpoch;
         const ensureCurrent = (): void => {
             if (this.generation !== generation || spec.signal?.aborted === true) {
                 throw abortedError();
@@ -253,8 +268,15 @@ export class NativeSession {
             const profile = spec.profileScoped ? this.profile : undefined;
             const linked = linkSignals(this.authorityController.signal, spec.signal);
             try {
-                const result = await this.http.send({ ...spec, bearer: credential.accessToken, profile, signal: linked.signal });
-                ensureCurrent();
+                // Once a grant request is sent, drain its one bounded answer so even an orphan can be released.
+                const result = await this.http.send({ ...spec, bearer: credential.accessToken, profile, signal: retain ? undefined : linked.signal });
+                if (retain) {
+                    retain(result, request => this.http.send({
+                        ...request, profile,
+                        bearer: this.accountEpoch === login && this.credential !== undefined
+                            ? this.credential.accessToken : credential.accessToken,
+                    }));
+                } else ensureCurrent();
                 return result;
             } catch (error) {
                 if (!(error instanceof ApiError)) {

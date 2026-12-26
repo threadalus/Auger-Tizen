@@ -11,7 +11,8 @@ import { registerSourceCatalogs } from "../native/support/catalogs.ts";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
-import { afterPaint, homeDetailsRead, launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { fixture } from "../native/support/fakeSilo.ts";
+import { afterPaint, homeDetailsRead, jumpUntil, launchBrowser, openTv, pauseTvClock, type Tv } from "./support/tv.ts";
 
 registerSourceCatalogs();
 
@@ -596,6 +597,68 @@ test("the lowered stylesheet puts everything where Tizen 8.0's does", async () =
         await tv.page.locator(".player-next-up").waitFor();
         await look("finished");
         assert.deepEqual(wrong, {});
+    } finally { await tv.page.context().close(); }
+});
+
+for (const legacy of [false, true]) test(`Live TV is private to Diagnostics and releases on ${legacy ? "suspension in the lowered bundle" : "Back in the modern bundle"}`, async () => {
+    const { tv, violations } = await openPackage(legacy ? ageEngine : undefined);
+    try {
+        await signIn(tv);
+        await openSettings(tv);
+        for (const key of [40, 40, 40, RIGHT]) await tv.remote(key);
+        assert.equal(await tv.focused(), "send-diagnostics");
+        assert.equal(tv.fake.requests.some(r => r.path.startsWith("/tv/")), false);
+        assert.equal(await tv.page.locator(".live-test").count(), 0);
+        await pauseTvClock(tv);
+        const session = { ...fixture("tv_live_session_ready"), channel_id: "ch-000" };
+        const address = String(fixture("tv_live_session_ready").master_url);
+        const path = "/tv/sessions/session-7";
+        tv.fake.script("/tv/capabilities", { status: 200, body: { ...fixture("tv_capabilities_available"), supported_modes: ["live"] } });
+        tv.fake.script("/tv/channels?mode=live", { status: 200, body: fixture("tv_channels_live_only") });
+        tv.fake.script("/tv/channels/ch-000/session", { status: 201, body: { ...session, state: "starting", master_url: "" } });
+        tv.fake.script(path, { status: 200, body: session }, { status: 204 });
+        tv.fake.script(path + "/heartbeat", { status: 200, body: session }, { status: 200, body: session });
+        tv.fake.script(address.slice("/api/v2".length), { status: 200, text: "#EXTM3U\n#EXTINF:5,\ns.ts" });
+        await tv.remote(10252);
+        const panel = tv.page.locator(".live-test");
+        await tv.eventually(async () => tv.fake.requests.some(r => r.path === "/tv/channels/ch-000/session") && !tv.pendingReplies, "live start");
+        assert.match(await panel.innerText(), /Tuning/);
+        await jumpUntil(tv, 1000, () => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "preflight and AVPlay preparation");
+        await tv.page.evaluate(() => {
+            const av = window.webapis.avplay;
+            av.finishPrepare();
+            av.tick(500);
+            av.listener!.onbufferingstart();
+            av.listener!.onbufferingcomplete();
+        });
+        await tv.jump(3000);
+        const overlay = panel.locator(".player-overlay");
+        assert.equal(await overlay.isVisible(), false);
+        await tv.remote(40);
+        assert.equal(await overlay.isVisible(), true);
+        assert.match(await overlay.innerText(), /Rebuffering 1/);
+        await tv.remote(40);
+        assert.equal(await overlay.isVisible(), false);
+        await tv.remote(10252);
+        assert.equal(await tv.page.evaluate(() => window.webapis.avplay.state), "PAUSED");
+        await tv.remote(10252);
+        assert.equal(await tv.page.evaluate(() => window.webapis.avplay.state), "PLAYING");
+        assert.equal(await tv.page.locator(".settings:visible").count(), 0);
+        if (legacy) await tv.page.evaluate(() => {
+            Object.defineProperty(document, "hidden", { configurable: true, value: true });
+            document.dispatchEvent(new Event("visibilitychange"));
+        });
+        else await tv.remote(BACK);
+        await tv.eventually(async () => tv.fake.requests.some(r => r.path === path && r.method === "DELETE"), "release the session");
+        assert.equal(await tv.page.evaluate(() => window.webapis.avplay.state), "NONE");
+        const stats = await panel.innerText();
+        assert.ok(!stats.includes(address) && !tv.console.some(line => line.includes(address)));
+        for (const value of ["h264", "1920×1080", "aac", "0:03", "Rebuffering 1", "It was stopped."]) assert.ok(stats.includes(value), value);
+        await tv.remote(BACK);
+        assert.equal(await tv.focused(), "send-diagnostics");
+        assert.equal(await panel.count(), 0);
+        assert.equal(violations.length, 0);
+        assert.equal(tv.console.length, 0);
     } finally { await tv.page.context().close(); }
 });
 

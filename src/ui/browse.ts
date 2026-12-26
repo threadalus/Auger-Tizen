@@ -1,3 +1,4 @@
+import type { PlayerPlatform } from "../player/startPlayback.ts";
 // Native Movies and Series browsing for the active profile: Home, libraries, search and item
 // pages, ending in a typed handoff to the player. Every read is profile-scoped through
 // `session.call`, so the server applies the profile's restrictions and the session owns
@@ -105,6 +106,7 @@ import type { RoomSocketFactory } from "./watchPartySocket.ts";
 export type { PlayRequest } from "./browseModel.ts";
 
 export interface BrowseOptions {
+    readonly livePlatform?: PlayerPlatform | undefined;
     /** Signed in, with a profile selected (and its PIN verified when it has one). */
     readonly server: ConnectedServer;
     /** Browse hides itself and ignores keys until `resumeAfterPlayback`. */
@@ -3145,6 +3147,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 if (spoilersBeforeSettings?.hidesImages !== spoilersAfterSettings?.hidesImages || spoilersBeforeSettings?.hidesOverviews !== spoilersAfterSettings?.hidesOverviews) shell.repaint();
                 probeWatchParty();
             }, server.profileLaunch, {
+                livePlatform: options.livePlatform,
                 openNotInterested: () => {
                     if (settingsScreen === undefined) return;
                     const settings = settingsScreen;
