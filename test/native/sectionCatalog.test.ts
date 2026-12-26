@@ -153,3 +153,13 @@ test("cancellation prevents the following thin-page request", async () => {
     }, controller.signal), error => error instanceof ApiError && error.aborted);
     assert.equal(reads, 1);
 });
+
+test("a Watchlist arrangement completes both full and thin pages before publishing", async () => {
+    const first = await readSectionCatalog(undefined, false, async () => page(["a", "b", "c", "d", "e", "f"], "1"), signal());
+    const result = await readSectionCatalog(first, true, async cursor => {
+        const n = Number(cursor);
+        return page([String(n)], n === 5 ? undefined : String(n + 1));
+    }, signal(), "all");
+    assert.deepEqual(result.page.items.map(card => card.id), ["a", "b", "c", "d", "e", "f", "1", "2", "3", "4", "5"]);
+    assert.equal(result.page.nextCursor, undefined);
+});

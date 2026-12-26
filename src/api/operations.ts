@@ -2,19 +2,27 @@
 // Retry classes come from the operation's x-silo-retry-safety in openapi.json (see ../contracts/v2/SOURCE).
 
 import { decodeServerBranding } from "../contracts/v2/branding.ts";
+import { decodeAvatarCatalog } from "../contracts/v2/avatarCatalog.ts";
+import { decodeSeasonRequest } from "../contracts/v2/requests.ts";
 import { ratingOperations } from "./ratingOperations.ts";
 import { profileSectionOperations } from "./profileSectionOperations.ts";
 import { shuffleOperations } from "./shuffleOperations.ts";
 import { recommendationOperations } from "./recommendationOperations.ts";
 import {
+    boolean,
+    object,
+    string,
     decodeAuthProviders,
     decodeDeviceLoginCancel,
     decodeDeviceLoginCapability,
     decodeDeviceLoginPoll,
     decodeDeviceLoginStart,
     decodeProfileCollection,
+    decodeProfileEdit,
     decodeProfileSummary,
     type ProfileCreateBody,
+    type ProfilePatch,
+    WireError,
     decodeProfileVerification,
     decodeRefreshedTokens,
     decodeServerIdentity,
@@ -220,6 +228,11 @@ export const operations = {
         retry: "safe",
         decode: decodeProfileCollection,
     }),
+    /** One optional read per form. The built-in list covers servers without a catalog. */
+    getAvatarCatalog: (locale: string): Spec<ReturnType<typeof decodeAvatarCatalog>> => ({
+        method: "GET", path: `/profiles/avatar-catalog?locale=${encodeURIComponent(locale)}`,
+        retry: "never", replayAfterRefresh: false, decode: decodeAvatarCatalog,
+    }),
     /** createProfile: non_retryable; a lost answer may already have created it. */
     createProfile: (body: ProfileCreateBody): Spec<ReturnType<typeof decodeProfileSummary>> => ({
         method: "POST",
@@ -228,6 +241,22 @@ export const operations = {
         replayAfterRefresh: false,
         body: { ...body },
         decode: decodeProfileSummary,
+    }),
+    profileForEdit: (id: string, primaryId: string, verified: boolean): Spec<ReturnType<typeof decodeProfileEdit>> => ({
+        method: "GET", path: "/profiles", retry: "safe",
+        decode: value => decodeProfileEdit(value, id, primaryId, verified),
+    }),
+    updateProfile: (id: string, patch: ProfilePatch): Spec<undefined> => ({
+        method: "PATCH", path: `/profiles/${encodeURIComponent(id)}`, successStatus: 200,
+        retry: "never", replayAfterRefresh: false, body: { ...patch },
+        decode: value => {
+            if (decodeProfileSummary(value).id !== id) throw new WireError("profile.id", "the updated profile");
+            return undefined;
+        },
+    }),
+    deleteProfile: (id: string): Spec<undefined> => ({
+        method: "DELETE", path: `/profiles/${encodeURIComponent(id)}`, successStatus: 204,
+        retry: "never", replayAfterRefresh: false, decode: noContent,
     }),
     /** verifyProfilePIN: non_retryable, every check counts toward the lockout. */
     verifyProfilePin: (profileId: string, pin: string): Spec<ReturnType<typeof decodeProfileVerification>> => ({
@@ -372,6 +401,21 @@ export const operations = {
         path: `/catalog/series/${encodeURIComponent(seriesId)}/seasons${query({ image_size: LIST_IMAGES })}`,
         retry: "safe",
         decode: decodeSeasons,
+    }),
+    unavailableEpisodesCapability: (): Spec<boolean> => ({
+        method: "GET", path: "/capabilities/unavailable-episodes", retry: "never",
+        decode: value => {
+            const row = object(value, "unavailable_episodes");
+            return string(row, "state", "unavailable_episodes") === "available" && boolean(row, "allowed", "unavailable_episodes");
+        },
+    }),
+    unavailableEpisodes: (id: string, libraryId?: string): Spec<Episode[]> => ({
+        method: "GET", path: `/catalog/items/${encodeURIComponent(id)}/unavailable-episodes${query({ library_id: libraryId })}`,
+        retry: "never", decode: decodeEpisodes,
+    }),
+    seasonRequestState: (id: string, season: number, libraryId?: string): Spec<ReturnType<typeof decodeSeasonRequest>> => ({
+        method: "GET", path: `/catalog/items/${encodeURIComponent(id)}/request-state${query({ library_id: libraryId })}`,
+        retry: "never", decode: value => decodeSeasonRequest(value, id, season),
     }),
     /** listSeasonEpisodes: bounded, unpaginated; season 0 is specials. `artwork` (per-slot widths) replaces the one-size still. */
     listSeasonEpisodes: (seriesId: string, seasonNumber: number, artwork: Readonly<Record<string, string>> = {}): Spec<Episode[]> => ({

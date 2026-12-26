@@ -21,6 +21,7 @@ import {
     SUPPORTED_PLAYBACK_CONTROL_COMMANDS,
 } from "../../src/contracts/v2/playbackControl.ts";
 import { WireError } from "../../src/contracts/v2/wire.ts";
+import { playbackIncident } from "../../src/diagnosticsIncident.ts";
 import { PlaybackController, type PlaybackError, type PlaybackView, type PlayRequest } from "../../src/player/controller.ts";
 import { PlaybackControlSocket } from "../../src/player/playbackControlSocket.ts";
 import type { RoomWebSocket } from "../../src/ui/watchPartySocket.ts";
@@ -522,7 +523,7 @@ test("PlaybackControlSocket handles capabilities unavailable, close codes 4001-4
     });
 
     const sockets: FakeControlSocket[] = [];
-    const endedReasons: string[] = [];
+    const endedSessions: { reason: string; status: number | undefined }[] = [];
     const control = new PlaybackControlSocket({
         session: h.core.session,
         client: { name: "Auger-Tizen", version: "0.27.0" },
@@ -533,7 +534,7 @@ test("PlaybackControlSocket handles capabilities unavailable, close codes 4001-4
             return ws;
         },
         onCommand: () => ({ status: "completed" }),
-        onSessionEnded: (reason) => endedReasons.push(reason),
+        onSessionEnded: (reason, error) => endedSessions.push({ reason, status: error.status }),
     });
 
     // Step 0: Two 503 Retry-After: 30 capabilities responses each wait 30s on the socket retry loop before retrying.
@@ -598,7 +599,7 @@ test("PlaybackControlSocket handles capabilities unavailable, close codes 4001-4
     assert.equal(sockets[4]!.closedWith?.code, 1000);
     control.setVisible(true);
     await clock.advance(0);
-    assert.deepEqual(endedReasons, ["paused_timeout"]);
+    assert.deepEqual(endedSessions, [{ reason: "paused_timeout", status: 410 }]);
 
     // Step 6: 4002 credential_invalid stops reconnecting permanently for that session.
     control.attach({ sessionId: "s2", installationId: "inst-1" });
@@ -661,6 +662,113 @@ test("PlaybackController rebinds control socket after recovery mints a replaceme
     assert.ok(reboundSocket.url.includes(`/playback/sessions/${replacementSession}/control/ws`));
     assert.equal(restoredSocket.closedWith?.code, 1000);
     rig.controller.destroy();
+});
+
+test("a control ticket refused after a long pause records HTTP 410 and ends playback without retrying", async () => {
+    registerSourceCatalogs();
+    const rig = await controlRig();
+    try {
+        const socket = await startMovie(rig);
+        const sessionId = rig.server.sessions.keys().next().value as string;
+        const ticketPath = `/playback/sessions/${sessionId}/control/ws-ticket`;
+        rig.controller.setPaused(true);
+        await rig.h.clock.advance(0);
+        assert.equal(rig.views.at(-1)?.phase, "paused");
+
+        const requestCount = rig.h.fake.requests.length;
+        rig.h.fake.script(ticketPath, problem(410, "playback_session_paused_timeout", "Paused too long"));
+        socket.closeFromServer(PLAYBACK_CONTROL_CLOSE_LIFETIME_ENDED, "lifetime_ended");
+        await rig.h.clock.advance(60_000);
+
+        const view = rig.views.at(-1);
+        assert.ok(view?.phase === "error");
+        assert.deepEqual(view.error, {
+            kind: "terminal",
+            reason: "playback_session_paused_timeout",
+            message: "Playback stopped because it was paused for too long. Start playing again.",
+            retryable: false,
+        });
+        assert.equal(view.retryable, false);
+        assert.deepEqual(
+            rig.h.fake.requests.slice(requestCount).map((request) => request.path)
+                .filter((path) => path.startsWith("/playback/")),
+            [ticketPath],
+        );
+        assert.equal(rig.h.fake.requests.filter((request) => request.path === "/playback/start").length, 1);
+        const trace = rig.controller.incidentTrace();
+        assert.ok(trace !== undefined);
+        assert.equal(playbackIncident(trace, view.error)?.http, 410);
+    } finally {
+        rig.controller.destroy();
+    }
+});
+
+test("a pause timeout on the control ticket supersedes an earlier replan status in the incident", async () => {
+    const rig = await controlRig();
+    try {
+        const socket = await startMovie(rig);
+        const sessionId = rig.server.sessions.keys().next().value as string;
+        const ticketPath = `/playback/sessions/${sessionId}/control/ws-ticket`;
+        rig.controller.setPaused(true);
+        await rig.h.clock.advance(0);
+        rig.h.fake.script(`/playback/${sessionId}/replan`, {
+            ...problem(503, "unavailable", "Busy"),
+            headers: { "retry-after": "30" },
+        });
+        rig.avplay.listener?.onerror("PLAYER_ERROR_CONNECTION_FAILED");
+        await rig.h.clock.advance(2_000);
+        assert.equal(rig.controller.incidentTrace()?.http, 503);
+
+        const requestCount = rig.h.fake.requests.length;
+        rig.h.fake.script(ticketPath, problem(410, "playback_session_paused_timeout", "Paused too long"));
+        socket.closeFromServer(PLAYBACK_CONTROL_CLOSE_LIFETIME_ENDED, "lifetime_ended");
+        await rig.h.clock.advance(60_000);
+
+        const view = rig.views.at(-1);
+        assert.ok(view?.phase === "error" && view.error.kind === "terminal");
+        assert.equal(view.error.reason, "playback_session_paused_timeout");
+        assert.equal(view.retryable, false);
+        const trace = rig.controller.incidentTrace();
+        assert.ok(trace !== undefined);
+        assert.equal(playbackIncident(trace, view.error)?.http, 410);
+        assert.deepEqual(
+            rig.h.fake.requests.slice(requestCount).map((request) => request.path)
+                .filter((path) => path.startsWith("/playback/")),
+            [ticketPath],
+        );
+    } finally {
+        rig.controller.destroy();
+    }
+});
+
+test("a retired control socket drops a late pause timeout after replacement playback starts", async () => {
+    const rig = await controlRig();
+    try {
+        const socket = await startMovie(rig);
+        const sessionId = rig.server.sessions.keys().next().value as string;
+        const ticketPath = `/playback/sessions/${sessionId}/control/ws-ticket`;
+        rig.h.fake.script(ticketPath, problem(410, "playback_session_paused_timeout", "Paused too long"));
+        const held = rig.h.fake.hold(ticketPath, true);
+        socket.closeFromServer(PLAYBACK_CONTROL_CLOSE_LIFETIME_ENDED, "lifetime_ended");
+        await rig.h.clock.advance(0);
+        assert.equal(rig.h.fake.heldReplies, 1);
+
+        const replacement = await startMovie(rig, { ...MOVIE, title: "Replacement movie" });
+        assert.notEqual(replacement.url, socket.url);
+        const traceBeforeReply = rig.controller.incidentTrace();
+        assert.ok(traceBeforeReply !== undefined);
+        assert.equal(rig.views.at(-1)?.phase, "playing");
+
+        held.release();
+        await rig.h.clock.advance(0);
+
+        assert.equal(rig.h.fake.heldReplies, 0);
+        assert.equal(rig.views.at(-1)?.phase, "playing");
+        assert.deepEqual(rig.controller.incidentTrace(), traceBeforeReply);
+        assert.equal(rig.h.fake.requests.filter((request) => request.path === "/playback/start").length, 2);
+    } finally {
+        rig.controller.destroy();
+    }
 });
 
 test("advertises paused_timeout_v1, handles 410 paused timeout on progress, localizes fallback notices, and reconnects after transient restore failure", async () => {

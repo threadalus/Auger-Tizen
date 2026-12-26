@@ -2018,7 +2018,7 @@ appTest("Home Continue uses the existing app player owner once and returns witho
     await tv.page.locator('[data-view="resume:loading"]').waitFor();
     const loading = tv.page.locator('[data-view="resume:loading"] .browse-loading');
     const wordmark = loading.locator("img.auger-loading-wordmark");
-    assert.equal(await wordmark.isVisible(), true);
+    await wordmark.waitFor({ state: "visible" });
     assert.equal(await wordmark.getAttribute("src"), "img/auger-wordmark.png");
     await tv.eventually(async () => await wordmark.evaluate(node => (node as HTMLImageElement).complete && (node as HTMLImageElement).naturalWidth > 0), "resume loading wordmark decoded");
     assert.equal(await loading.locator(".marquee-spinner").isVisible(), true);
@@ -2856,7 +2856,7 @@ appTest("cold startup shows the Auger startup splash while migrating saved accou
     const splash = tv.page.locator(".auger-startup-splash");
     await splash.waitFor({ state: "visible" });
     const wordmark = splash.locator("img.auger-loading-wordmark");
-    assert.equal(await wordmark.isVisible(), true);
+    await wordmark.waitFor({ state: "visible" });
     assert.equal(await wordmark.getAttribute("src"), "img/auger-wordmark.png");
     await tv.eventually(async () => await wordmark.evaluate(node => (node as HTMLImageElement).complete && (node as HTMLImageElement).naturalWidth > 0), "startup splash wordmark decoded");
     const spinner = splash.locator(".marquee-spinner");

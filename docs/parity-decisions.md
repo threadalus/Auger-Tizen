@@ -22,6 +22,7 @@ Deliberate divergences from `silo-apple`, owner layout decisions, and backend/se
 ## Owner layout and product decisions
 
 - **Requests status detail hero clip (owner decision):** hero stays fixed at 810 px (`TVDetailLayout.heroHeight` + 120) so action rows clip at `y=810` matching Apple TV rather than expanding; no provisional page on first-read failure; Inter cap-scale / tracking / pill min-widths compensate for Inter setting narrower than SF Pro.
+- **Watchlist entry focus:** opens on the first title, with Sort and Filter one press Up. Apple TV opens on Sort. The owner kept the first title so that a title is one press away.
 - **Movie Details hero height:** uses `min-height: 690px` (deliberately expanding instead of Apple's fixed 690 px clip) so focused Play stays visible; empty Version/Audio/Subtitles readouts hide after load; `supportsHold = false` on tvOS.
 - **Search filter pill gap:** 80 px below the field matches Apple TV's one-row keyboard gap even though Samsung's keyboard opens elsewhere (#1018).
 - **HeroWash performance cap:** capped at two 960×540 canvas bitmaps for S95C raster speed; physical corners stay unmirrored in RTL matching Apple.

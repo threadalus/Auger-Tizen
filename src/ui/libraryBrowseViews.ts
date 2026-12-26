@@ -3,14 +3,14 @@
 // right edge, and the Sort and Filter panels over a dimmed page. Nothing here reads.
 
 import type { FocusItem, Zone } from "./browseFocus.ts";
-import type { Route, RouteHandlers } from "./browseRoutes.ts";
+import type { BrowseRoute, Route, RouteHandlers } from "./browseRoutes.ts";
 import { actionButton, errorView, failureError, zoneNode } from "./browseViews.ts";
 import { feedGrid, feedGridMinWidth, feedGridWidth } from "./catalogFeed.ts";
 import { localizeNumerals, shownLocale } from "../i18n/format.ts";
 import { translate } from "../i18n/translate.ts";
 import type { CatalogFilters } from "../contracts/v2/discovery.ts";
 import { activeFacetCount, browseMediaType, canReset, cleared, directionLabel, effectiveOrder, facetsFor, facetSummary, facetTitle, options, reset, selected, sortKeysFor, sortLabel, toggled, withSort, type BrowseFilter, type Facet } from "./libraryBrowse.ts";
-import type { DiscoveryState } from "./libraryDiscovery.ts";
+import type { BrowseState, DiscoveryState } from "./libraryDiscovery.ts";
 import { emptyState, type StateSymbol } from "./libraryStates.ts";
 import { el } from "./screen.ts";
 import { reducedMotion } from "./performanceMode.ts";
@@ -24,7 +24,7 @@ const LETTERS = ["All", "#", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
 type LibraryRoute = Extract<Route, { kind: "library" }>;
 const railLetters = new WeakMap<LibraryRoute, { readonly node: HTMLElement; readonly items: FocusItem[] }>();
 /** The panel each Browse route last drew, so only opening or switching a panel fades it in. */
-const shownPanels = new WeakMap<LibraryRoute, "sort" | "filter" | undefined>();
+const shownPanels = new WeakMap<BrowseRoute, "sort" | "filter" | undefined>();
 /** minimumScaleFactor (TVBrowseFilterUI.swift:284-285, :480-481 and :346-347). */
 const LABEL_MINIMUM_SCALE = 0.85;
 const FACET_SUMMARY_MINIMUM_SCALE = 0.8;
@@ -180,22 +180,35 @@ export interface BrowsePage {
     readonly back: (() => void) | undefined;
 }
 
-export function browsePage(route: LibraryRoute, state: DiscoveryState, handlers: RouteHandlers): BrowsePage {
+export function browseControls(route: BrowseRoute, state: BrowseState, handlers: RouteHandlers): Zone {
     const filter = state.filter;
-    const apply = (next: BrowseFilter): void => handlers.browse(route, { filter: next, panel: undefined });
-    const order = effectiveOrder(filter);
-    const sortButton = row("sort", [symbol("arrow.up.arrow.down"), translate("library.sortPill", { name: sortLabel(filter.sort) }), el("span", "browse-control-detail", directionLabel(filter.sort, order))], () => handlers.browse(route, { panel: { kind: "sort" } }));
+    const direction = directionLabel(filter.sort, effectiveOrder(filter));
+    const sortButton = row("sort", [symbol("arrow.up.arrow.down"), translate("library.sortPill", { name: sortLabel(filter.sort) }), ...(direction ? [el("span", "browse-control-detail", direction)] : [])], () => handlers.browse(route, { panel: { kind: "sort" } }));
     const count = activeFacetCount(filter);
     const filterButton = row("filter", [symbol("line.3.horizontal.decrease"), translate("library.filterPill"), ...(count > 0 ? [el("span", "browse-control-count", localizeNumerals(String(count)))] : [])], () => handlers.browse(route, { panel: { kind: "filter", draft: filter, facet: undefined, lastFacet: undefined } }), count > 0 ? `${translate("library.filterPill")}, ${localizeNumerals(String(count))}` : translate("library.filterPill"));
     filterButton.element.setAttribute("aria-pressed", String(count > 0));
     const controls = [sortButton, filterButton];
     // TVBrowseControlRow's Shuffle: whole movie, series or mixed libraries only, never a narrowed tab view.
-    if (handlers.shuffle !== undefined) {
+    if (route.kind === "library" && handlers.shuffle !== undefined) {
         const shuffle = row("shuffle", [symbol("shuffle"), translate("library.shufflePill")], () => handlers.shuffle?.start(route));
         if (handlers.shuffle.starting) shuffle.element.classList.add("browse-control-starting");
         controls.push(shuffle);
     }
     roundLabels(controls.map(control => control.element));
+    return { id: "controls", layout: "row", down: "grid", up: "nav", items: controls };
+}
+
+/** Clear filters keeps the current sort and returns focus to the controls. */
+export function noFilterMatches(route: BrowseRoute, filter: BrowseFilter, handlers: RouteHandlers): { element: HTMLElement; zone: Zone } {
+    const clear = row("clear-filters", [symbol("xmark.circle"), translate("library.clearFilters")], () => handlers.browse(route, { filter: { ...reset(filter), prefix: undefined }, focus: { zone: "controls", key: "sort" } }));
+    const element = el("div", "browse-empty-state");
+    element.append(emptyState("line.3.horizontal.decrease.circle", translate("library.noMatches")), zoneNode("browse-empty-actions", [clear]));
+    roundLabels([clear.element]);
+    return { element, zone: { id: "empty", layout: "row", up: "controls", items: [clear] } };
+}
+
+export function browsePage(route: LibraryRoute, state: DiscoveryState, handlers: RouteHandlers): BrowsePage {
+    const filter = state.filter;
     // The rail and its letters outlive a render, so a held Select stays drawn pressed and the open rail keeps its width
     // and scroll while its choice reloads the grid.
     let rail = railLetters.get(route);
@@ -215,9 +228,8 @@ export function browsePage(route: LibraryRoute, state: DiscoveryState, handlers:
         item.element.setAttribute("aria-label", letter === "All" ? translate("catalog.letters.all") : letter === "#" ? translate("library.startsWithSymbol") : translate("library.startsWithLetter", { letter }));
         item.element.setAttribute("aria-pressed", String(filter.prefix === (letter === "All" ? undefined : letter)));
     }
-    const content: HTMLElement[] = [zoneNode("browse-controls", controls)];
-    // TVLibraryGridView's control row onMoveUp is the top bar, not a pill row.
-    const controlZone: Zone = { id: "controls", layout: "row", down: "grid", up: "nav", items: controls };
+    const controlZone = browseControls(route, state, handlers);
+    const content: HTMLElement[] = [zoneNode("browse-controls", controlZone.items)];
     const zones: Zone[] = [controlZone];
     const page = route.pages.page;
     let railLeft = "controls";
@@ -246,13 +258,9 @@ export function browsePage(route: LibraryRoute, state: DiscoveryState, handlers:
         for (let index = 0; index < 12; index++) skeleton.appendChild(el("div", "poster-skeleton"));
         content.push(skeleton);
     } else if (state.emptyReason === "noFilterMatches") {
-        // TVLibraryGridView.emptyState .noFilterMatches (:268-284): Clear filters keeps the sort.
-        const clear = row("clear-filters", [symbol("xmark.circle"), translate("library.clearFilters")], () => handlers.browse(route, { filter: { ...reset(filter), prefix: undefined }, focus: { zone: "controls", key: "sort" } }));
-        const empty = el("div", "browse-empty-state");
-        empty.append(emptyState("line.3.horizontal.decrease.circle", translate("library.noMatches")), zoneNode("browse-empty-actions", [clear]));
-        roundLabels([clear.element]);
-        content.push(empty);
-        zones.push({ id: "empty", layout: "row", up: "controls", right: "letters", items: [clear] });
+        const empty = noFilterMatches(route, filter, handlers);
+        content.push(empty.element);
+        zones.push({ ...empty.zone, right: "letters" });
         zones[0] = { ...controlZone, down: "empty" };
         railLeft = "empty";
     } else {
@@ -279,6 +287,10 @@ export function browsePage(route: LibraryRoute, state: DiscoveryState, handlers:
     }
     content.push(rail.node);
     zones.push({ id: "letters", layout: "column", left: railLeft, up: "letters", down: "letters", items: letters });
+    return browseOverlay(route, state, handlers, content, zones);
+}
+
+export function browseOverlay(route: BrowseRoute, state: BrowseState, handlers: RouteHandlers, content: HTMLElement[], zones: Zone[]): BrowsePage {
     const failure = handlers.shuffle?.failure;
     for (const node of content) {
         const modal = state.panel !== undefined || failure !== undefined;
@@ -294,13 +306,19 @@ export function browsePage(route: LibraryRoute, state: DiscoveryState, handlers:
     // TVLibraryGridView.swift:121 animates on `openPanel` changing; a draft edit re-renders the same panel without a fade.
     const entering = shownPanel !== panel.kind && !reducedMotion() ? " browse-panel-enter" : "";
     const scrim = el("div", `browse-panel-scrim${entering}`);
+    const filter = state.filter;
+    const type = route.kind === "library" ? route.library.type : "watchlist";
     if (panel.kind === "sort") {
-        const items = sortKeysFor(route.library.type, handlers.ratingSources, filter.sort, filter).map(entry => {
-            const current = entry.key === filter.sort;
-            const name = translate(entry.name);
+        const keys: BrowseFilter["sort"][] = sortKeysFor(type, handlers.ratingSources, filter.sort, filter).map(entry => entry.key);
+        if (route.kind === "personal") keys.unshift(undefined);
+        const order = effectiveOrder(filter);
+        const items = keys.map(key => {
+            const current = key === filter.sort;
+            const name = sortLabel(key);
             const parts: (HTMLElement | string)[] = [symbol("checkmark", current), name];
-            if (current) parts.push(el("span", "browse-panel-detail", directionLabel(entry.key, order)), icon(order === "asc" ? "up" : "down"));
-            const item = row(`sort:${entry.key}`, parts, () => apply(withSort(filter, entry.key)), current ? `${name}, ${directionLabel(entry.key, order)}` : name);
+            const direction = current && directionLabel(key, order);
+            if (direction) parts.push(el("span", "browse-panel-detail", direction), icon(order === "asc" ? "up" : "down"));
+            const item = row(`sort:${key ?? "saved"}`, parts, () => handlers.browse(route, { filter: withSort(filter, key), panel: undefined, focus: { zone: "controls", key: "sort" } }), direction ? `${name}, ${direction}` : name);
             item.element.setAttribute("aria-checked", String(current));
             item.element.setAttribute("role", "menuitemradio");
             return item;
@@ -317,12 +335,12 @@ export function browsePage(route: LibraryRoute, state: DiscoveryState, handlers:
     const draft = panel.draft;
     const vocabulary = state.data?.filters;
     const edit = (next: BrowseFilter, facet = panel.facet): void => handlers.browse(route, { panel: { ...panel, draft: next, facet } });
-    const done = (): void => handlers.browse(route, { filter: draft, panel: undefined, focus: { zone: "controls", key: "sort" } });
+    const done = (): void => handlers.browse(route, { filter: draft, panel: undefined, focus: { zone: "controls", key: route.kind === "personal" ? "filter" : "sort" } });
     const items: FocusItem[] = [];
     const body: HTMLElement[] = [];
     const section = (title: string): void => { body.push(el("p", "browse-panel-section", upper(title))); };
     if (panel.facet === undefined) {
-        const available = facetsFor(route.library.type).filter(({ facet }) => options(facet, vocabulary).length > 0);
+        const available = facetsFor(type).filter(({ facet }) => options(facet, vocabulary).length > 0);
         if (available.length === 0) body.push(el("p", "browse-panel-note", translate("filters.none")));
         for (const { facet } of available) {
             const title = facetTitle(facet);
@@ -403,10 +421,10 @@ function defaultValueFocus(filter: BrowseFilter, facet: Facet, vocabulary: Catal
 }
 
 /** Where focus lands when a panel opens or changes screen: the current choice, as Apple's claimFocus. */
-export function panelFocus(state: DiscoveryState, libraryType = "movies"): { zone: string; key: string } | undefined {
+export function panelFocus(state: BrowseState, libraryType = "movies"): { zone: string; key: string } | undefined {
     const panel = state.panel;
     if (panel === undefined) return undefined;
-    if (panel.kind === "sort") return { zone: "panel", key: `sort:${state.filter.sort}` };
+    if (panel.kind === "sort") return { zone: "panel", key: `sort:${state.filter.sort ?? "saved"}` };
     if (panel.facet === undefined) {
         const available = facetsFor(libraryType).filter(({ facet }) => options(facet, state.data?.filters).length > 0);
         const facet = panel.lastFacet !== undefined && available.some(entry => entry.facet === panel.lastFacet) ? panel.lastFacet : available[0]?.facet;

@@ -444,7 +444,7 @@ export class PlaybackController implements PlayerControls {
             clock: deps.clock,
             socket: deps.controlSocket,
             onCommand: (command) => this.handleRemoteControlCommand(command),
-            onSessionEnded: (reason) => this.handleRemoteSessionEnded(reason),
+            onSessionEnded: (reason, error) => this.handleRemoteSessionEnded(reason, error),
         });
         this.transport = new AVPlayTransport(deps.avplay, deps.clock);
         this.party = new WatchPartyPlayer({
@@ -3816,10 +3816,11 @@ export class PlaybackController implements PlayerControls {
         this.show({ phase: "closed" });
     }
 
-    private handleRemoteSessionEnded(reason: "paused_timeout"): void {
+    private handleRemoteSessionEnded(reason: "paused_timeout", error?: ApiError): void {
         const attempt = this.active();
         if (attempt === undefined) return;
         if (reason === "paused_timeout") {
+            if (error !== undefined) noteApiError(attempt.trace, error);
             this.fail(attempt, {
                 kind: "terminal",
                 reason: "playback_session_paused_timeout",
