@@ -323,7 +323,7 @@ test("fresh TV offers remember; protected restart skips PIN; Settings opt-out re
 });
 
 for (const scenario of ["save", "retry", "move"]) test(scenario !== "move"
-    ? `a late Settings launch ${scenario} leaves a reopened Profile Selection picker focused`
+    ? `a late Settings launch ${scenario} leaves Profile Selection focused after a pointer reopens it`
     : "dismissed Settings launch save preserves the current General control focus", async () => {
     const browser = await launchBrowser();
     const tv = await openTv(browser, { app: "application" });
@@ -360,7 +360,16 @@ for (const scenario of ["save", "retry", "move"]) test(scenario !== "move"
         const reopen = scenario !== "move";
         const dialog = tv.page.getByRole("dialog", { name: "Profile Selection" });
         if (reopen) {
-            await tv.page.locator('[data-focus="remember-profile"]').click({ force: true });
+            const row = tv.page.locator('[data-focus="remember-profile"]');
+            assert.equal(await row.getAttribute("aria-disabled"), "true");
+            if (scenario === "save") {
+                await tv.page.keyboard.press("Enter");
+                assert.equal(await dialog.count(), 0, "Select ignores the disabled row");
+            }
+            // A pointer can still open the picker while Select is blocked. Its choices cannot start a second save.
+            const bounds = await row.boundingBox();
+            assert.ok(bounds);
+            await tv.page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
             await dialog.getByText("Saving launch choice…", { exact: true }).waitFor();
             await tv.remote(40);
             assert.equal(await tv.focused(), "launch:afterOneHour");
