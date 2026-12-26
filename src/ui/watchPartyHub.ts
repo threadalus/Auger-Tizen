@@ -6,7 +6,7 @@
 
 import { ApiError } from "../api/errors.ts";
 import { type Clock, sleep, systemClock } from "../api/clock.ts";
-import { errorState, type ErrorState, writeMayHaveApplied } from "./browseRoutes.ts";
+import { errorState, type ErrorState, writeMayHaveApplied } from "./errorState.ts";
 import type { Card, Episode, Season } from "../contracts/v2/catalog.ts";
 import type { CreatableSelectionMode, GuestControlPolicy, MemberState, PickerEntry, Room, RoomAccess, RoomSelection, WatchTogetherCapabilities } from "../contracts/v2/watchTogether.ts";
 import type { PlayRequest } from "./browseModel.ts";

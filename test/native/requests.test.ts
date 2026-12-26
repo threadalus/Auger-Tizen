@@ -11,7 +11,7 @@ import { searchRequestCatalogId } from "../../src/ui/globalSearch.ts";
 import { canFollowRequest } from "../../src/ui/requests.ts";
 import { requestProgress } from "../../src/ui/requestProgress.ts";
 import { artworkUrl, requestPosterUrl } from "../../src/ui/browseModel.ts";
-import { errorHeadline, errorMessage, errorState, unconfirmedWriteMessage, writeFailureMessage, writeMayHaveApplied } from "../../src/ui/browseRoutes.ts";
+import { errorHeadline, errorMessage, errorState, unconfirmedWriteMessage, writeFailureMessage, writeMayHaveApplied } from "../../src/ui/errorState.ts";
 import { ApiError } from "../../src/api/errors.ts";
 import { SessionError } from "../../src/session/session.ts";
 
