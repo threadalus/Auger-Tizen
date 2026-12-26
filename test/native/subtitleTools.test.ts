@@ -445,6 +445,34 @@ test("a failed read after turning the player switch off cannot send this TV's st
     display.destroy();
 });
 
+test("an edit after a failed read of the Profile saves every deleted TV setting again", async () => {
+    for (const edit of ["brightness", "size", "delay"] as const) {
+        const h = await signed();
+        const settings = new FakeSettings(h.fake);
+        settings.revision = 32;
+        settings.subtitleBrightness = settings.subtitleSync = settings.remainingRows = true;
+        const device = settings.device("p-owner", h.core.session.http.deviceId);
+        settings.profile().set(APPEARANCE, { fontSize: "small" });
+        device.set(APPEARANCE, { ...DEFAULT_APPEARANCE, fontSize: "large" });
+        device.set(SYNC, 250);
+        device.set("playback.subtitle_brightness", { sdr: 55, hdr: 60, dolbyVision: 100 });
+        const display = new SubtitleDisplay(h.core.session, "p-owner", () => undefined, () => undefined, h.storage);
+        await display.load();
+        h.fake.script("/settings/values/effective?keys=playback.subtitle_brightness", problem(422, "validation_failed", "injected"));
+        await display.setDeviceOverride(false);
+        assert.equal(device.size, 0, edit);
+        if (edit === "brightness") await display.setBrightness("sdr", 40);
+        else if (edit === "size") await display.setSize("medium");
+        else await display.setDelay(400);
+        assert.equal(display.view?.message, "", edit);
+        assert.deepEqual(device.get(APPEARANCE), { ...DEFAULT_APPEARANCE, fontSize: edit === "size" ? "medium" : "large" }, edit);
+        assert.equal(device.get(SYNC), edit === "delay" ? 400 : 250, edit);
+        assert.deepEqual(device.get("playback.subtitle_brightness"), { sdr: edit === "brightness" ? 40 : 55, hdr: 60, dolbyVision: 100 }, edit);
+        assert.deepEqual([...settings.profile().keys()], [APPEARANCE], edit);
+        display.destroy();
+    }
+});
+
 test("brightness alone turns the player switch on, and a delay edit completes the TV settings", async () => {
     const h = await signed();
     const settings = new FakeSettings(h.fake);

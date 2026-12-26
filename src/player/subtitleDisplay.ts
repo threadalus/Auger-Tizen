@@ -73,6 +73,8 @@ export class SubtitleDisplay {
     private appearanceDeviceOverride = false;
     private syncDeviceOverride: boolean | undefined;
     private retryDevice: boolean | undefined;
+    /** The last read of the rows failed, so the override flags may name rows that are gone. */
+    private rowsUnread = false;
     private pendingWrite: WriteTarget | undefined;
     private message = "";
     private loaded = false;
@@ -133,6 +135,7 @@ export class SubtitleDisplay {
             this.appearanceDeviceOverride = device;
             this.syncDeviceOverride = undefined;
             this.retryDevice = undefined;
+            this.rowsUnread = false;
             // A delete left owed is flushed before the effective read, as Apple's refresh
             // drains the journal before it paints. The decision itself stays once.
             // Support stays hidden until those reads succeed, so a missing preference
@@ -245,6 +248,7 @@ export class SubtitleDisplay {
     }
 
     private async refreshDeviceValues(): Promise<void> {
+        this.rowsUnread = true;
         const [appearance, delay, brightness, appearanceDevice, syncDevice] = await Promise.all([
             this.support.styling ? this.call(subtitleOperations.subtitleAppearance(this.profileId)) : this.appearance,
             this.support.delay ? this.call(subtitleOperations.subtitleSync()) : this.delayMs,
@@ -258,6 +262,7 @@ export class SubtitleDisplay {
         this.brightness = brightness;
         this.appearanceDeviceOverride = appearanceDevice;
         this.syncDeviceOverride = syncDevice;
+        this.rowsUnread = false;
     }
 
     private async writeAppearance(next: SubtitleAppearance): Promise<void> {
@@ -272,7 +277,7 @@ export class SubtitleDisplay {
 
     // A released TV can have just style or brightness. Fill missing rows only on an edit.
     private async seedDeviceValues(editing: WriteTarget): Promise<void> {
-        if (editing !== "appearance" && this.support.deviceScope && !this.appearanceDeviceOverride) {
+        if (editing !== "appearance" && this.support.deviceScope && (this.rowsUnread || !this.appearanceDeviceOverride)) {
             await this.call(operations.put(APPEARANCE_KEY, appearanceJson(this.appearance, this.support.textOpacity), "profile_device"));
             this.appearanceDeviceOverride = true;
         }
@@ -289,7 +294,7 @@ export class SubtitleDisplay {
         if (editing !== "brightness" && this.support.brightness?.deviceScope) {
             const current = this.brightness ?? await this.readBrightness(true);
             const levels = completeSubtitleBrightness(current.levels);
-            if (!current.deviceOverride) await this.saveBrightness(levels, true);
+            if (this.rowsUnread || !current.deviceOverride) await this.saveBrightness(levels, true);
             this.brightness = { ...current, levels, deviceOverride: true };
         }
     }
@@ -319,6 +324,7 @@ export class SubtitleDisplay {
             if (this.support.brightness?.deviceScope && !this.brightness) this.brightness = await this.readBrightness(true);
             const result = await send();
             if (this.abort.signal.aborted) return;
+            this.rowsUnread = false;
             if (target === "appearance" || target === "both") this.styleEdited = true;
             if (touchesSync) this.delayEdited = true;
             apply(result);
