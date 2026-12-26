@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { connect } from "../../src/session/core.ts";
+import { BrowseCache, browseCache } from "../../src/session/browseCache.ts";
 
 test("saved account restores without waiting for discovery", async () => {
     const h = await connected();
@@ -13,6 +14,123 @@ test("saved account restores without waiting for discovery", async () => {
     assert.equal(fetched, false, "paint-first restore must not await discovery");
     assert.equal(result.status, "connected");
     if (result.status === "connected") assert.equal(result.localRestore, true);
+});
+
+for (const status of [403, 404]) test(`a catalog ${status} outside Browse evicts only the current title`, async () => {
+    const h = await connected(); await signIn(h);
+    const session = h.core.session;
+    session.setProfile({ id: "p-owner", token: undefined }, "profile_selected");
+    const cache = browseCache(h.storage, [h.fake.serverId, session.account!.id, "p-owner"], session.authoritySignal);
+    const item = operations.getCatalogItem("movie:heat-1995");
+    const home = operations.listHomeSections();
+    await cache.read(home, async request => request.decode(fixture("list_home_sections_ok")));
+    const call = { ...item, profileScoped: true, retry: "never" as const };
+    const refused = problem(status, "catalog_refused", "Catalog refused");
+    h.fake.script(item.path, refused, { status: 200, body: fixture("get_catalog_item_ok") });
+    const held = h.fake.hold(item.path);
+    const late = session.call(call);
+    await h.clock.advance(0);
+    assert.equal(h.fake.heldReplies, 1);
+    const fresh = await cache.read(item, request => session.call({ ...request, profileScoped: true }));
+    held.release();
+    await assert.rejects(late, error => error instanceof ApiError && error.status === status);
+    assert.deepEqual(cache.peek(item), fresh);
+    h.fake.dropNextAnswer(item.path);
+    await assert.rejects(session.call(call), error => error instanceof ApiError && error.failure.kind === "network");
+    assert.equal(cache.isOffline(item), false);
+    assert.deepEqual(cache.peek(item), fresh);
+    h.fake.script(item.path, refused);
+    await assert.rejects(session.call(call), error => error instanceof ApiError && error.status === status);
+    assert.equal(cache.peek(item), undefined);
+    assert.equal(cache.peek(home)?.length, 1);
+
+    h.fake.script(item.path, { status: 200, body: fixture("get_catalog_item_ok") });
+    assert.deepEqual(await session.call(call), fresh);
+    assert.equal(cache.peek(item), undefined, "a shared session read does not populate Browse snapshots");
+});
+
+test("a session refusal outside Browse removes the saved response from disk", async () => {
+    const h = await connected(); await signIn(h);
+    const session = h.core.session;
+    session.setProfile({ id: "p-owner", token: undefined }, "profile_selected");
+    const scope = [h.fake.serverId, session.account!.id, "p-owner"];
+    const cache = new BrowseCache(h.storage, scope, new AbortController().signal);
+    const home = operations.listHomeSections();
+    const libraries = operations.listUserLibraries();
+    await cache.read(home, async request => request.decode(fixture("list_home_sections_ok")));
+    await cache.read(libraries, async request => request.decode(fixture("user_libraries")));
+    h.fake.script(home.path, problem(404, "home_refused", "Home refused"));
+    await assert.rejects(session.call({ ...home, profileScoped: true }), error => error instanceof ApiError && error.status === 404);
+    cache.close();
+    const reopened = new BrowseCache(h.storage, scope, new AbortController().signal);
+    assert.equal(reopened.peek(home), undefined);
+    assert.ok(reopened.peek(libraries)?.length);
+});
+
+test("a failed direct catalog read leaves a pending Browse snapshot read active", async () => {
+    const h = await connected(); await signIn(h);
+    const session = h.core.session;
+    session.setProfile({ id: "p-owner", token: undefined }, "profile_selected");
+    const cache = browseCache(h.storage, [h.fake.serverId, session.account!.id, "p-owner"], session.authoritySignal);
+    const call = { ...operations.getCatalogItem("movie:heat-1995"), profileScoped: true, retry: "never" as const };
+    const hold = h.fake.hold(call.path);
+    h.fake.script(call.path, { status: 200, body: fixture("get_catalog_item_ok") });
+    const reading = cache.read(call, request => session.call({ ...request, profileScoped: true }));
+    await h.clock.advance(0);
+    assert.equal(h.fake.heldReplies, 1);
+    h.fake.dropNextAnswer(call.path);
+    await assert.rejects(session.call(call), error => error instanceof ApiError && error.failure.kind === "network");
+    hold.release();
+    const fresh = await reading;
+    assert.deepEqual(cache.peek(call), fresh);
+});
+
+test("an item read leaves a pending shared seasons refusal active", async () => {
+    const h = await connected(); await signIn(h);
+    const session = h.core.session;
+    session.setProfile({ id: "p-owner", token: undefined }, "profile_selected");
+    const cache = browseCache(h.storage, [h.fake.serverId, session.account!.id, "p-owner"], session.authoritySignal);
+    const item = operations.getCatalogItem("series:s1");
+    const seasons = operations.listSeriesSeasons("series:s1");
+    await cache.read(seasons, async request => request.decode(fixture("list_series_seasons_ok")));
+    assert.ok(cache.peek(seasons)?.length);
+
+    h.fake.script(seasons.path, problem(404, "seasons_refused", "Seasons refused"));
+    const hold = h.fake.hold(seasons.path);
+    const refusal = assert.rejects(session.call({ ...seasons, profileScoped: true }), error => error instanceof ApiError && error.status === 404);
+    await h.clock.advance(0);
+    assert.equal(h.fake.heldReplies, 1);
+    const fresh = await cache.read(item, async request => request.decode(fixture("get_catalog_item_ok")), seasons);
+    hold.release();
+    await refusal;
+    assert.equal(cache.peek(seasons), undefined);
+    assert.deepEqual(cache.peek(item), fresh);
+});
+
+for (const later of ["success", "network failure"] as const) test(`a later shared read with ${later} governs whether an older catalog refusal can evict`, async () => {
+    const h = await connected(); await signIn(h);
+    const session = h.core.session;
+    session.setProfile({ id: "p-owner", token: undefined }, "profile_selected");
+    const cache = browseCache(h.storage, [h.fake.serverId, session.account!.id, "p-owner"], session.authoritySignal);
+    const item = operations.getCatalogItem("movie:heat-1995");
+    const call = { ...item, profileScoped: true, retry: "never" as const };
+    const body = fixture("get_catalog_item_ok");
+    const saved = await cache.read(item, async request => request.decode(body));
+
+    h.fake.script(item.path, problem(404, "catalog_refused", "Catalog refused"), { status: 200, body });
+    const held = h.fake.hold(item.path);
+    const refusal = assert.rejects(session.call(call), error => error instanceof ApiError && error.status === 404);
+    await h.clock.advance(0);
+    assert.equal(h.fake.heldReplies, 1);
+    if (later === "success") {
+        assert.deepEqual(await session.call(call), saved);
+    } else {
+        h.fake.dropNextAnswer(item.path);
+        await assert.rejects(session.call(call), error => error instanceof ApiError && error.failure.kind === "network");
+    }
+    held.release();
+    await refusal;
+    assert.deepEqual(cache.peek(item), later === "success" ? saved : undefined);
 });
 
 test("offline restore keeps a deployment gate instead of reusing a live session", async () => {
@@ -85,7 +203,7 @@ import { AccountDirectory } from "../../src/session/accounts.ts";
 import { CredentialVault } from "../../src/session/credentialVault.ts";
 import { openSecretStore, type SecretStore } from "../../src/session/secretStore.ts";
 import { SessionError } from "../../src/session/session.ts";
-import { FakeSilo, problem } from "./support/fakeSilo.ts";
+import { FakeSilo, fixture, problem } from "./support/fakeSilo.ts";
 import { connected, type Harness, latestDeviceCode, record, signIn } from "./support/harness.ts";
 
 const probe: AuthorizedSpec<unknown> = { method: "GET", path: "/catalog/probe", retry: "safe", decode: (body) => body, profileScoped: true };
