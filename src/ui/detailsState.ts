@@ -159,6 +159,7 @@ export class DetailsState {
         return this.suggestedEpisodeId ?? (this.series?.railEpisodes?.some(episode => episode.id === id) ? id : undefined);
     }
     get playbackTargetId(): string | undefined {
+        if (this.series?.focusedGap) return undefined;
         if (this.series?.selectionOwnsHero) return this.series.episodes?.[0]?.id;
         return this.shownEpisodeId ?? this.suggestedEpisodeId ?? this.detail.playContentId;
     }
@@ -885,7 +886,8 @@ export class DetailsState {
         // A pill selection applies once, while it still owns the hero. Episode
         // focus and Show Series Info clear that ownership; a later refresh must
         // not put the season's first episode back. TVSeriesDetailView.swift:740-745.
-        if (this.series?.focusSelectedEpisode && this.series.selectionOwnsHero) {
+        if (this.series?.focusedGap) this.focusedEpisodeId = undefined;
+        else if (this.series?.focusSelectedEpisode && this.series.selectionOwnsHero) {
             this.focusedEpisodeId = this.series.episodes?.[0]?.id;
         }
         // TVItemDetailView.selectFoldedEpisodeAnchor (silo-apple 45978a13): a visit to an episode a multi-episode video plays
@@ -988,7 +990,10 @@ export class DetailsState {
     showSeriesOverview(): void {
         this.cancelEpisodeFocus();
         this.focusedEpisodeId = undefined;
-        if (this.series !== undefined) this.series.selectionOwnsHero = false;
+        if (this.series !== undefined) {
+            this.series.selectionOwnsHero = false;
+            this.series.focusedGap = undefined;
+        }
         this.warmSeriesEpisodes(); this.closePanel();
     }
 

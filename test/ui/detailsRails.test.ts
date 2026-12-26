@@ -515,3 +515,70 @@ railTest("a date-labeled series names its episodes by title and air date, never 
     assert.equal(await tv.page.locator('[data-focus="next-episode"]').innerText(), "Play 20 Nov 2026");
     assert.equal(await tv.page.getByText(/S2026|E296/).count(), 0, "no synthetic number on the page");
 });
+
+railTest("gap cards show the local air date and preview without Play or a detail read", async (tv, details) => {
+    await routeEpisodes(tv, details, [AFTER]);
+    tv.fake.script("/capabilities/unavailable-episodes", { status: 200, body: { revision: "1", state: "available", allowed: true } });
+    tv.fake.script("/catalog/items/season%3A1/unavailable-episodes", { status: 200, body: { items: [
+        { ...AFTER, season_number: 1, episode_number: 4, content_id: "gap:4", air_date: "2099-01-17", title: "The future", overview: "Next winter." },
+        { ...AFTER, season_number: 1, episode_number: 2, content_id: "gap:2", title: "The past", overview: "Last summer.", still_url: "/art/past.svg" },
+    ] } });
+    tv.fake.script("/catalog/items/season%3A1/request-state", { status: 200, body: { state: "none", season_number: 1, following: false, requested_by_viewer: false } });
+    await tv.page.locator(SERIES).first().click();
+    await tv.eventually(async () => tv.fake.requests.some(r => r.path.endsWith("/request-state")), "season Request state");
+    const row = tv.page.locator(".details-episodes");
+    await tv.eventually(async () => await row.locator(".browse-card").count() === 3, "ordered gap cards");
+    assert.deepEqual(await row.locator(".browse-card-title").allInnerTexts(), ["S01E02 · The past", "S01E03 · The Long Game", "S01E04 · The future"]);
+    for (const [id, label, preview] of [["gap:4", "17 Jan 2099", "Next winter."], ["gap:2", "Missing", "Last summer."]] as const) {
+        const card = row.locator(`[data-focus="${id}"]`);
+        assert.ok((await card.textContent())?.includes(label));
+        await card.focus();
+        await tv.jump(200);
+        await tv.eventually(async () => (await tv.page.locator(".details-editorial .browse-overview").textContent())?.includes(preview) === true, "gap preview");
+        if (id === "gap:2") {
+            assert.match(await card.locator("img").getAttribute("src") ?? "", /\/art\/past\.svg$/);
+            assert.match(await tv.page.locator(".details-hero img.skyline-backdrop").getAttribute("src") ?? "", /\/art\/past\.svg$/);
+        }
+        assert.equal(await tv.page.locator('[data-focus="next-episode"], [data-focus="request-season"]').count(), 0);
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.focused(), id);
+    }
+    assert.deepEqual(tv.fake.requests.filter(r => r.path.includes("gap%3A") || r.path === "/requests" || r.path.includes("/playback/")), []);
+    assert.equal(tv.fake.requests.filter(r => /unavailable-episodes|request-state/.test(r.path)).length, 3);
+    await row.locator('[data-focus="episode:e3"]').focus();
+    await tv.page.locator('[data-focus="next-episode"]').waitFor();
+});
+
+railTest("gap cards unfold in place and Select requests the season only once for the active Profile", async (tv, details) => {
+    await routeEpisodes(tv, details, [AFTER, { ...AFTER, content_id: "episode:e8", episode_number: 8 }]);
+    tv.fake.script("/capabilities/unavailable-episodes", { status: 200, body: { revision: "1", state: "available", allowed: true } });
+    const gaps = [5, 6, 4, 7].map(number => ({ ...AFTER, season_number: 1, episode_number: number, content_id: "gap:" + number, title: "Chapter " + number }));
+    tv.fake.script("/catalog/items/season%3A1/unavailable-episodes", { status: 200, body: { items: gaps } });
+    const request = { media_type: "series", title: "Harbor Lights", tmdb_id: 42, tvdb_id: 23, imdb_id: "tt123", catalog_season_id: "season:1", seasons: [1], overview: "Series synopsis", year: 2018, poster_path: "/poster", backdrop_path: "/backdrop" };
+    tv.fake.script("/catalog/items/season%3A1/request-state", { status: 200, body: { state: "requestable", season_number: 1, request, following: false, requested_by_viewer: false } });
+    tv.fake.script("/requests", { status: 201, body: { ...request, id: "request-1", state: "pending", status: "pending", outcome: "active" } });
+    const hold = tv.fake.hold("/requests");
+    await tv.page.locator(SERIES).first().click();
+    const row = tv.page.locator(".details-episodes");
+    const keys = () => row.locator(".browse-card").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus")));
+    await row.locator('[data-focus="gap:4"]').focus();
+    assert.deepEqual(await keys(), ["episode:e3", "gap:4", "episode:e8"]);
+    assert.match(await row.innerText(), /4 missing episodes/);
+    await tv.page.keyboard.press("Enter");
+    await tv.eventually(async () => (await keys()).length === 6, "all four missing episodes");
+    assert.deepEqual(await keys(), ["episode:e3", "gap:4", "gap:5", "gap:6", "gap:7", "episode:e8"]);
+    assert.equal(await tv.focused(), "gap:4");
+    const posts = () => tv.fake.requests.filter(r => r.path === "/requests");
+    assert.equal(posts().length, 0);
+    await tv.remote(39);
+    assert.equal(await tv.focused(), "gap:5");
+    await tv.eventually(async () => (await row.locator(":focus").textContent())?.includes("Request Season 1") === true, "season offer");
+    await tv.page.keyboard.press("Enter");
+    await tv.eventually(async () => posts().length === 1, "first create");
+    await tv.page.keyboard.press("Enter");
+    hold.release();
+    await tv.eventually(async () => await row.getByText("Requested", { exact: true }).count() === 4, "season requested");
+    await tv.page.keyboard.press("Enter");
+    assert.equal(await tv.focused(), "gap:5");
+    assert.deepEqual(posts().map(r => [r.method, r.headers["x-profile-id"], r.body]), [["POST", "p-owner", request]]);
+});

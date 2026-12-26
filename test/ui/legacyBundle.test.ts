@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright";
 import { lowerCssSource } from "../../scripts/lower-css.ts";
-import { APP_LANGUAGE_KEY, CARD_PRESENTATION_KEY } from "../../src/contracts/v2/settings.ts";
+import { APP_LANGUAGE_KEY, CARD_PRESENTATION_KEY, SPOILER_IMAGE_KEY, SPOILER_OVERVIEW_KEY } from "../../src/contracts/v2/settings.ts";
 import { registerSourceCatalogs } from "../native/support/catalogs.ts";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
@@ -455,5 +455,37 @@ test("the lowered stylesheet puts everything where Tizen 8.0's does", async () =
         await tv.page.locator(".player-next-up").waitFor();
         await look("finished");
         assert.deepEqual(wrong, {});
+    } finally { await tv.page.context().close(); }
+});
+
+test("lowered RTL gap cards keep unwatched images and descriptions out of the rail and preview", async () => {
+    const { tv, violations } = await openPackage(ageEngine);
+    try {
+        const settings = new FakeSettings(tv.fake);
+        settings.revision = 28;
+        settings.profile().set(APP_LANGUAGE_KEY, "ar");
+        settings.profile().set(SPOILER_IMAGE_KEY, true);
+        settings.profile().set(SPOILER_OVERVIEW_KEY, true);
+        tv.fake.script("/capabilities/unavailable-episodes", { status: 200, body: { state: "available", allowed: true, revision: "1" } });
+        const missing = { content_id: "gap:4", title: "Gap four", season_number: 1, episode_number: 4, runtime: 45, air_date: "2018-10-16", still_url: "/art/spoiler.svg", still_is_episode_still: true, overview: "Spoiler description" };
+        tv.fake.script("/catalog/items/series%3As1-S1/unavailable-episodes", { status: 200, body: { items: [missing, { ...missing, content_id: "gap:5", title: "Gap five", episode_number: 5, air_date: "2099-10-16" }] } });
+        tv.fake.script("/catalog/items/series%3As1-S1/request-state", { status: 503 });
+        await signIn(tv);
+        assert.deepEqual(bundleReads(tv), LEGACY);
+        await tv.page.locator('[data-section="recently_added"] [data-focus="series:s1"]').first().click();
+        await tv.page.locator('[data-focus="gap:4"]').focus();
+        for (const [id, title, tag] of [["gap:4", "Gap four", "مفقودة"], ["gap:5", "Gap five", "قادمة"]]) {
+            await tv.eventually(async () => await tv.focused() === id && (await tv.page.locator(".details-hero .browse-overview").textContent()) === title, "RTL gap preview");
+            assert.equal(await tv.page.locator(":focus").evaluate(node => getComputedStyle(node).direction), "rtl");
+            assert.ok((await tv.page.locator(":focus").textContent())?.includes(tag!));
+            assert.doesNotMatch(await tv.page.locator(".details-series-scene").innerHTML(), /spoiler\.svg|Spoiler description/);
+            assert.equal(await tv.page.locator('[data-focus="request-season"], [data-focus="next-episode"]').count(), 0);
+            await tv.page.keyboard.press("Enter");
+            assert.equal(await tv.focused(), id);
+            if (id === "gap:4") await tv.remote(LEFT);
+        }
+        assert.equal(tv.fake.requests.filter(r => r.path === "/requests").length, 0);
+        assert.deepEqual(violations, []);
+        assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });

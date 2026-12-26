@@ -1731,7 +1731,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
 
     /** On its own so the callback holds only its page; made where a page replaces another, it would keep the replaced one in memory. */
     const seriesEpisodes = (details: DetailsState, seasons: readonly Season[], season: number | undefined, current: Extract<Route, { kind: "item" }>): SeriesEpisodes =>
-        new SeriesEpisodes(session, details.detail.id, seasons, reason => details.warmSeriesEpisodes(reason === "load"), season, current.seriesContext?.episodeId, episodeArtworkWhenKnown);
+        new SeriesEpisodes(session, details.detail.id, seasons, reason => details.warmSeriesEpisodes(reason === "load"), season, current.seriesContext?.episodeId, episodeArtworkWhenKnown, current.libraryId);
 
     const invalidateWatched = (current: Route, detail: ItemDetail): void => {
         cache.invalidate();

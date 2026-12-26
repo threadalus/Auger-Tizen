@@ -21,7 +21,7 @@ import { starsText } from "./ratingEditor.ts";
 import { defaultSubtitle, initialSubtitle, matchesSubtitle } from "../player/preplaySubtitles.ts";
 import { audioTitle as trackAudioTitle, languageName, orderSubtitles, subtitlePillSummary, titleIndicatesHearingImpaired } from "../player/trackLabels.ts";
 import type { SubtitleSignature } from "../contracts/v2/preplaySubtitles.ts";
-import { seasonName, seriesEpisodesView } from "./seriesEpisodesView.ts";
+import { gapArtwork, seasonName, seasonRequestLabel, seriesEpisodesView } from "./seriesEpisodesView.ts";
 import { shownLanguage } from "../i18n/language.ts";
 import { durationText } from "../i18n/duration.ts";
 import { integerText } from "../i18n/numbers.ts";
@@ -416,18 +416,23 @@ function detailHeader(detail: ItemDetail, context: ViewContext, actions: readonl
     const title = retainedTitle(detail, context, state, cache);
     const titleSlot = title.isConnected ? el("span", "") : undefined;
     nodes.push(titleSlot ?? title);
-    const episode = state?.series?.episodes?.find(item => item.id === state.heroEpisodeId);
-    const playback = state?.nextEpisodeState;
+    const focused = state?.series?.focusedGap;
+    const gap = focused?.episode;
+    const episode = gap ?? state?.series?.episodes?.find(item => item.id === state.heroEpisodeId);
+    const playback = gap ? undefined : state?.nextEpisodeState;
     const row = metadataRow(detail, state, episode);
     if (row !== undefined) nodes.push(row);
     const presentation = episodeDetailPresentation(detail, context.spoilers?.() ?? { hidesImages: false, hidesOverviews: false }, state?.values.get("watched"));
-    const watch = episode === undefined ? undefined : { played: episode.played, isInProgress: episode.isInProgress, positionSeconds: episode.positionSeconds };
+    const watch = episode === undefined || gap ? undefined : { played: episode.played, isInProgress: episode.isInProgress, positionSeconds: episode.positionSeconds };
     // TVSeriesDetailView.heroEpisodeOverview (silo-apple 45978a13): a later episode's tab shows that episode's description, under the same spoiler rule.
     const laterPart = parts !== undefined && parts.selected.id !== episode?.id ? parts.selected : undefined;
     const episodeOverview = episode === undefined ? undefined : episodeDetailPresentation({ type: "episode", overview: laterPart === undefined ? episode.overview || playback?.detail.overview : laterPart.overview, watch }, context.spoilers?.() ?? { hidesImages: false, hidesOverviews: false }).overview;
     // TVSeriesDetailView.heroOverview: with tabs, the chosen tab's title; an untitled later episode reads "Episode 5".
     const partTitle = parts?.selected.title.trim() || (laterPart === undefined ? undefined : translate("detail.episode", { number: integerText(laterPart.episodeNumber) }));
-    const overview = episode === undefined ? presentation.overview : [partTitle ?? playback?.detail.title ?? episode.title, episodeOverview].filter(Boolean).join(" · ");
+    const overview = focused?.kind === "stack" ? [
+        translate("detail.missing.stackCount", { count: focused.run.length }),
+        translate("detail.missing.stackAired", { first: episodeAirDate(focused.episode.airDate) ?? "", last: episodeAirDate(focused.run[focused.run.length - 1]!.airDate) ?? "" }),
+    ].join(" · ") : episode === undefined ? presentation.overview : [partTitle ?? playback?.detail.title ?? episode.title, episodeOverview].filter(Boolean).join(" · ");
     // A pending translation is known only for the row's own description; a later tab carries just its AI marker.
     const translation = laterPart === undefined ? state?.descriptions?.status(episode, playback?.detail) : episodeOverview === undefined ? undefined : descriptionTranslationStatus(laterPart.pendingTranslationLanguage !== undefined, laterPart.machineTranslatedFields);
     if (overview !== undefined && overview !== "") {
@@ -471,7 +476,8 @@ function detailHeader(detail: ItemDetail, context: ViewContext, actions: readonl
     // TVMovieDetailView.actionColumn: a movie's pill sits under the action row. A series draws it in the episode block.
     const status = detail.type === "series" ? undefined : trailerStatus(state);
     if (status !== undefined) info.append(status);
-    const hero = retainedHero(detail, context, presentation.hideBackdrop, info, cache);
+    const background = gap && state?.series ? { ...detail, backdropUrl: gapArtwork(gap, state.series.seasons, context, detail.posterUrl), backdropThumbhash: undefined } : detail;
+    const hero = retainedHero(background, context, presentation.hideBackdrop, info, cache);
     const prepare = (): void => {
         titleSlot?.replaceWith(title);
         hero.prepare();
@@ -551,6 +557,15 @@ export function itemView(detail: ItemDetail, seasons: readonly Season[], context
         notes.push("This title has no file this TV can play.");
     }
     const next = state?.series === undefined ? state?.playbackTargetId ?? detail.playContentId : state.playbackTargetId;
+    const rail = state?.series;
+    const offer = rail?.gaps.page(rail.seasonNumber)?.request;
+    if (rail?.focusedGap && rail.focusedGap.kind !== "upcoming" && offer) {
+        const button = actionButton("request-season", seasonRequestLabel(rail, rail.focusedGap.episode), () => {
+            if (typeof offer === "object") void rail.gaps.submit(offer);
+        });
+        if (typeof offer !== "object") button.element.setAttribute("aria-disabled", "true");
+        actions.push(button);
+    }
     if ((detail.type === "series" || detail.type === "season") && next !== undefined) {
         const target = state?.nextEpisode;
         const targetChoices = playbackChoices;
@@ -586,7 +601,7 @@ export function itemView(detail: ItemDetail, seasons: readonly Season[], context
         const audioTrackId = cached?.audioTrackId(true);
         context.playEpisode?.(id, title, startOver, cached === undefined ? undefined : { ...(cached.selectedFileId === undefined ? {} : { fileId: cached.selectedFileId }), ...(audioTrackId === undefined ? {} : { audioTrackId }), subtitle: cached.subtitleIntent() });
     } };
-    const series = state?.series === undefined ? undefined : seriesEpisodesView(state.series, seriesContext, id => state.focusEpisode(id), next, id => state.blurEpisode(id), detail.episodeLabels);
+    const series = state?.series === undefined ? undefined : seriesEpisodesView(state.series, seriesContext, id => state.focusEpisode(id), next, id => state.blurEpisode(id), detail.episodeLabels, detail.posterUrl);
     const seasonItems = series?.zones[0]?.items ?? (detail.type === "series" ? seasons.map((season) => seasonItem(detail.id, detail.title, season, context)) : []);
     const overview = episodeDetailPresentation(detail, context.spoilers?.() ?? { hidesImages: false, hidesOverviews: false }, state?.values.get("watched")).overview;
     const file = playbackDetail.versions.find(file => file.fileId === playbackChoices?.fromStart.fileId);
@@ -944,7 +959,7 @@ export function itemView(detail: ItemDetail, seasons: readonly Season[], context
                 items.push(item);
             }
         }
-        if (detail.type === "series" && state.focusedEpisodeId !== undefined) items.unshift(actionButton("series-overview", translate("detail.more.showSeriesInfo"), () => state.showSeriesOverview()));
+        if (detail.type === "series" && (state.focusedEpisodeId !== undefined || state.series?.focusedGap)) items.unshift(actionButton("series-overview", translate("detail.more.showSeriesInfo"), () => state.showSeriesOverview()));
         // TVSeriesDetailView.moreMenu: shuffle leads, the season on screen before the series. Each keeps its label and is only
         // disabled while a shuffle starts.
         if (detail.type === "series" && state.shuffleSupported && seasons.reduce((count, season) => count + season.episodeCount, 0) >= 2) {
