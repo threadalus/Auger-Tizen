@@ -2,14 +2,13 @@ import { sleep, type Clock } from "../api/clock.ts";
 import { abortedError, SubtitleTruncated } from "../api/http.ts";
 import { operations } from "../api/operations.ts";
 import type { PlaybackPlan, SubtitleTrack } from "../contracts/v2/playback.ts";
-import { DEFAULT_APPEARANCE, decodeCues, type SubtitleAppearance, type SubtitleCue } from "../contracts/v2/subtitles.ts";
+import { DEFAULT_APPEARANCE, decodeCues, type SubtitleAppearance, type SubtitleCue, type SubtitleRange } from "../contracts/v2/subtitles.ts";
 import { translate } from "../i18n/translate.ts";
 import type { PublicStorage } from "../session/deviceIdentity.ts";
 import type { NativeSession } from "../session/session.ts";
-import type { AppearanceMember } from "./subtitleAppearance.ts";
 import { SubtitleDisplay, type SubtitleDisplayLoadResult, type SubtitleDisplayView } from "./subtitleDisplay.ts";
 import { captionKeyOf, orderedInventory, secondaryFormat, secondaryRows, subtitleChoice } from "./subtitleTransportRules.ts";
-import type { TrackChoice } from "./subtitleTypes.ts";
+import type { DisplayAction, TrackChoice } from "./subtitleTypes.ts";
 
 /** Apple's `AetherEngine.sidecarTruncationRetryDelaysSeconds`: a server still extracting the track serves each refetch more of it. */
 export const SUBTITLE_REFETCH_DELAYS_MS = [2000, 5000, 10000, 10000, 10000];
@@ -68,17 +67,11 @@ export type PreferenceLoadState =
     | { readonly kind: "deferred_legacy" }
     | { readonly kind: "failed_modern" };
 
-export type DisplayAction =
-    | { readonly kind: "delay"; readonly milliseconds: number }
-    | { readonly kind: "size"; readonly size: SubtitleAppearance["fontSize"] }
-    | { readonly kind: "position"; readonly position: SubtitleAppearance["position"] }
-    | { readonly kind: "device"; readonly enabled: boolean }
-    | { readonly kind: "appearance"; readonly member: AppearanceMember; readonly value: string | number | boolean };
-
 export interface CaptionsOverlayView {
     readonly text: string;
     readonly secondaryText?: string;
     readonly appearance: SubtitleAppearance;
+    readonly brightness?: number;
     readonly status?: "none" | "loading" | "failed" | "ready";
     readonly cueCount?: number;
     readonly instant?: number;
@@ -156,7 +149,11 @@ export class SubtitleCaptions {
     get cueCount(): number { return this.cues.length; }
     get hasSecondary(): boolean { return this.secondaryId !== undefined; }
     get syncDelayMs(): number { return this.delayMs; }
-    get displayView(): SubtitleDisplayView | undefined { return this.display?.view; }
+    displayView(range: SubtitleRange | undefined): SubtitleDisplayView | undefined {
+        const view = this.display?.view;
+        const preference = this.display?.brightnessPreference;
+        return view && preference && range ? { ...view, brightness: { ...preference, range } } : view;
+    }
 
     notices(plan: PlaybackPlan): readonly string[] {
         if (plan.subtitle.mode !== "render" && plan.subtitle.mode !== "convert") return [];
@@ -197,6 +194,7 @@ export class SubtitleCaptions {
         const display = this.display;
         if (display === undefined) return;
         switch (action.kind) {
+            case "brightness": void display.setBrightness(action.range, action.percent); return;
             case "delay": void display.setDelay(action.milliseconds); return;
             case "size": void display.setSize(action.size); return;
             case "position": void display.setPosition(action.position); return;
@@ -369,12 +367,13 @@ export class SubtitleCaptions {
         };
     }
 
-    captionsView(captionTime: number, hidden: boolean): CaptionsOverlayView | undefined {
+    captionsView(captionTime: number, hidden: boolean, range: SubtitleRange = "sdr"): CaptionsOverlayView | undefined {
         if (hidden) return undefined;
         return {
             text: this.cues.filter(cue => captionTime >= cue.start && captionTime < cue.end).map(cue => cue.text).join("\n"),
             secondaryText: this.secondaryCues.filter(cue => captionTime >= cue.start && captionTime < cue.end).map(cue => cue.text).join("\n"),
             appearance: this.appearance,
+            brightness: this.display?.brightnessPreference?.levels[range] ?? 100,
             status: this.notice === CAPTION_LOADING ? "loading" : this.notice === CAPTION_FAILED ? "failed" : this.cues.length > 0 ? "ready" : "none",
             cueCount: this.cues.length,
             instant: captionTime,

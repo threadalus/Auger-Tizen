@@ -4,18 +4,27 @@ import type { RequestSpec } from "../api/http.ts";
 import { operations } from "../api/operations.ts";
 import type { UserLibrary } from "../contracts/v2/catalog.ts";
 import { translate, type MessageKey } from "../i18n/translate.ts";
-import { AUDIO_KEY, AUDIOBOOK_SEEK_BACK_KEY, AUDIOBOOK_SEEK_FORWARD_KEY, AUTO_NEXT_KEY, BITRATE_KEY, CARD_PRESENTATION_KEY, SEEK_BACK_KEY, SEEK_FORWARD_KEY, HDR_KEY, HIDDEN_KEY, NEXT_UP_KEY, NEXT_UP_ENABLED_KEY, QUALITY_KEY, TITLE_ART_KEY, isSkipKey, SETTINGS_KEYS, SHOW_FORCED_KEY, SUBTITLE_LANGUAGE_KEY, SUBTITLE_MODE_KEY, decodeSettingValue, numericLibraryId, profileSettings, type SettingsIdentity, type SettingsScope, type EffectiveSetting, type ExplicitSetting, type SettingDefinition, type SettingsKey, type SettingValue } from "../contracts/v2/settings.ts";
+import { AUDIO_KEY, AUDIOBOOK_SEEK_BACK_KEY, AUDIOBOOK_SEEK_FORWARD_KEY, AUTO_NEXT_KEY, BITRATE_KEY, CARD_PRESENTATION_KEY, SEEK_BACK_KEY, SEEK_FORWARD_KEY, HDR_KEY, HIDDEN_KEY, NEXT_UP_KEY, NEXT_UP_ENABLED_KEY, QUALITY_KEY, SUBTITLE_SYNC_KEY, TITLE_ART_KEY, isSkipKey, SETTINGS_KEYS, SHOW_FORCED_KEY, SUBTITLE_LANGUAGE_KEY, SUBTITLE_MODE_KEY, decodeSettingValue, numericLibraryId, profileSettings, type SettingsIdentity, type SettingsScope, type EffectiveSetting, type ExplicitSetting, type SettingDefinition, type SettingsKey, type SettingValue } from "../contracts/v2/settings.ts";
 import { NativeSession, SessionError } from "../session/session.ts";
-import { APPEARANCE_KEY, BUFFERING_MODE_KEY, METADATA_KEY, INTRO_SKIP_KEY, CREDITS_SKIP_KEY } from "../contracts/v2/settingsRows.ts";
+import { APPEARANCE_KEY, BRIGHTNESS_KEY, BUFFERING_MODE_KEY, METADATA_KEY, INTRO_SKIP_KEY, CREDITS_SKIP_KEY } from "../contracts/v2/settingsRows.ts";
+import { DEFAULT_APPEARANCE, completeSubtitleBrightness, sameSubtitleBrightness } from "../contracts/v2/subtitles.ts";
 import { descriptionTranslationOperations } from "../api/descriptionTranslationOperations.ts";
-import { DEFAULT_APPEARANCE } from "../contracts/v2/subtitles.ts";
 
 type TitleEdit = { key: typeof TITLE_ART_KEY; kind: "title"; profile: ExplicitSetting; steps: { scope: SettingsScope; value?: boolean; done?: boolean }[] };
 export const NEXT_EPISODE_KEYS = [AUTO_NEXT_KEY, NEXT_UP_KEY, NEXT_UP_ENABLED_KEY] as const;
 export type NextEpisodeMode = "autoPlay" | "ask" | "off";
-type Edit = TitleEdit | { key: typeof AUTO_NEXT_KEY; kind: "next-episode"; mode: NextEpisodeMode } | SingleEdit;
-type SingleEdit = { key: SettingsKey; scope?: SettingsScope; snapshot?: ExplicitSetting } & ({ kind: "reset" } | { kind: "device-reset" } | { kind: "appearance-device" } | { kind: "appearance-profile" } | { kind: "value"; value: SettingValue } | { kind: "hidden"; id: number; hidden: boolean });
+const SUBTITLE_KEYS: readonly SettingsKey[] = [APPEARANCE_KEY, BRIGHTNESS_KEY, SUBTITLE_SYNC_KEY];
+type SubtitleDeviceEdit = { kind: "subtitle-device"; enabled: boolean };
+type SubtitleResetEdit = { kind: "subtitle-reset" };
+type Edit = TitleEdit | { key: typeof AUTO_NEXT_KEY; kind: "next-episode"; mode: NextEpisodeMode } | SubtitleDeviceEdit | SubtitleResetEdit | SingleEdit;
+type SingleEdit = { key: SettingsKey; scope?: SettingsScope; snapshot?: ExplicitSetting } & ({ kind: "reset" } | { kind: "device-reset" } | { kind: "value"; value: SettingValue } | { kind: "hidden"; id: number; hidden: boolean });
 class SettingsConflict extends Error {}
+
+/** The Server returns a saved object with its members in another order, which is still the same value. */
+function sortedJson(value: SettingValue): string {
+    return JSON.stringify(value, (_key, member: unknown) => member !== null && typeof member === "object" && !Array.isArray(member)
+        ? Object.fromEntries(Object.entries(member).sort(([a], [b]) => a < b ? -1 : 1)) : member);
+}
 
 export class SettingsState {
     metadataEnabled = false;
@@ -58,6 +67,7 @@ export class SettingsState {
     }
     get canRetry(): boolean { return this.retryEdit !== undefined; }
     get retryingNextEpisode(): boolean { return this.retryEdit?.kind === "next-episode"; }
+    get retryingSubtitleDevice(): boolean { return this.retryEdit?.kind === "subtitle-device"; }
     get availableNextEpisodeModes(): readonly NextEpisodeMode[] {
         if (this.scope(AUTO_NEXT_KEY) !== "profile_device") return [];
         return this.scope(NEXT_UP_ENABLED_KEY) === "profile_device" ? ["autoPlay", "ask", "off"] : ["autoPlay", "ask"];
@@ -69,12 +79,19 @@ export class SettingsState {
     get hasNextEpisodeDeviceOverride(): boolean {
         return NEXT_EPISODE_KEYS.some(key => this.device.get(key)?.isSet === true);
     }
+    get subtitleDeviceOverride(): boolean {
+        return this.device.get(APPEARANCE_KEY)?.isSet === true || this.device.get(BRIGHTNESS_KEY)?.isSet === true;
+    }
+    subtitleDeviceKeys(): readonly SettingsKey[] {
+        const keys = SUBTITLE_KEYS.filter(key => this.definitions.some(def => def.key === key && def.device));
+        return keys.some(key => key !== SUBTITLE_SYNC_KEY) ? keys : [];
+    }
     setNextEpisodeMode(mode: NextEpisodeMode): Promise<void> {
         if (!this.availableNextEpisodeModes.includes(mode)) return Promise.resolve();
         return this.edit({ key: AUTO_NEXT_KEY, kind: "next-episode", mode });
     }
     scope(key: SettingsKey): SettingsScope {
-        if (key === APPEARANCE_KEY && this.device.get(key)?.isSet) return "profile_device";
+        if (SUBTITLE_KEYS.includes(key) && this.device.get(key)?.isSet) return "profile_device";
         if (key === CARD_PRESENTATION_KEY && this.definitions.some(def => def.key === key && def.client)) return "profile_client";
         return [AUDIO_KEY, QUALITY_KEY, BITRATE_KEY, ...NEXT_EPISODE_KEYS, INTRO_SKIP_KEY, CREDITS_SKIP_KEY, BUFFERING_MODE_KEY, HDR_KEY].includes(key) && this.definitions.some(def => def.key === key && def.device) ? "profile_device" : "profile";
     }
@@ -153,7 +170,7 @@ export class SettingsState {
             if (!this.active) return;
             for (const [key, value] of values) this.client.set(key, value);
         }
-        const deviceKeys = keys.filter(key => key === TITLE_ART_KEY || ((key === APPEARANCE_KEY || key === "ui.card_presentation") && this.definitions.some(def => def.key === key && def.device)) || this.scope(key) === "profile_device");
+        const deviceKeys = keys.filter(key => key === TITLE_ART_KEY || ((SUBTITLE_KEYS.includes(key) || key === CARD_PRESENTATION_KEY) && this.definitions.some(def => def.key === key && def.device)) || this.scope(key) === "profile_device");
         // HDR allows only profile_device. A profile-scope read is scope_not_allowed.
         const explicitKeys = keys.filter(key => key !== HDR_KEY);
         const empty = new Map<SettingsKey, ExplicitSetting>();
@@ -191,32 +208,41 @@ export class SettingsState {
     }
     reset(key: SettingsKey): Promise<void> { return this.edit({ key, kind: "reset" }); }
     resetPosterDevice(): Promise<void> { return this.edit({ key: "ui.card_presentation", kind: "device-reset" }); }
-    setAppearanceDevice(enabled: boolean): Promise<void> { return this.edit({ key: APPEARANCE_KEY, kind: enabled ? "appearance-device" : "appearance-profile" }); }
+    setSubtitleDevice(enabled: boolean): Promise<void> {
+        return this.edit({ kind: "subtitle-device", enabled });
+    }
+    resetSubtitleStyle(): Promise<void> { return this.edit({ kind: "subtitle-reset" }); }
     setHidden(id: string, hidden: boolean): Promise<void> { return this.edit({ key: HIDDEN_KEY, kind: "hidden", id: numericLibraryId(id), hidden }); }
     retry(): Promise<void> { return this.retryEdit === undefined ? this.load() : this.edit(this.retryEdit); }
 
     private achieved(edit: SingleEdit): boolean {
-        if (edit.kind === "appearance-device" || edit.kind === "appearance-profile") return this.device.get(APPEARANCE_KEY)?.isSet === (edit.kind === "appearance-device");
         const scope = edit.kind === "device-reset" ? "profile_device" : edit.scope ?? this.scope(edit.key);
         const stored = (scope === "profile_device" ? this.device : scope === "profile_client" ? this.client : this.explicit).get(edit.key);
         if (stored === undefined) return false;
         if (edit.kind === "reset" || edit.kind === "device-reset") return !stored.isSet;
         if (!stored.isSet) return false;
         if (edit.kind === "hidden") return (Array.isArray(stored.value) && stored.value.includes(edit.id)) === edit.hidden;
-        return edit.kind === "value" && JSON.stringify(stored.value) === JSON.stringify(edit.value);
+        if (edit.kind !== "value") return false;
+        return edit.key === BRIGHTNESS_KEY ? sameSubtitleBrightness(stored.value, edit.value) : sortedJson(stored.value) === sortedJson(edit.value);
     }
 
     private async edit(edit: Edit): Promise<void> {
-        if (!this.active || this.busy || this.clock.now() < this.retryAt || !this.loaded || !this.definitions.some(def => def.key === edit.key)) return;
+        if (!this.active || this.busy || this.clock.now() < this.retryAt || !this.loaded) return;
         if (this.retryEdit !== undefined && this.retryEdit !== edit) return;
-        if (edit.kind !== "title" && edit.kind !== "next-episode" && edit.scope === undefined) edit = { ...edit, scope: this.scope(edit.key) };
-        if (edit.kind === "value" && edit.value !== null && typeof edit.value === "object" && !Array.isArray(edit.value) && edit.snapshot === undefined) edit = { ...edit, snapshot: this.stored(edit.key) ?? { isSet: false } };
+        const requestedKey = "key" in edit ? edit.key : undefined;
+        if (requestedKey !== undefined && !this.definitions.some(def => def.key === requestedKey)) return;
+        if ("key" in edit && edit.kind !== "title" && edit.kind !== "next-episode") {
+            if (edit.scope === undefined) edit = { ...edit, scope: this.writeScope(edit.key) };
+            if (edit.kind === "value" && edit.value !== null && typeof edit.value === "object" && !Array.isArray(edit.value) && edit.snapshot === undefined) edit = { ...edit, snapshot: this.stored(edit.key) ?? { isSet: false } };
+        }
         this.busy = true;
         this.error = undefined;
         this.retryEdit = undefined;
         this.changed();
         try {
             if (edit.kind === "title") return await this.applyTitleEdit(edit);
+            if (edit.kind === "subtitle-device") return await this.applySubtitleDeviceEdit(edit.enabled, this.subtitleDeviceKeys());
+            if (edit.kind === "subtitle-reset") return await this.applySubtitleResetEdit();
             if (edit.kind === "next-episode") {
                 if (this.scope(NEXT_UP_ENABLED_KEY) === "profile_device") {
                     await this.applyEdit({ key: NEXT_UP_ENABLED_KEY, kind: "value", value: edit.mode !== "off" });
@@ -224,10 +250,18 @@ export class SettingsState {
                 }
                 return await this.applyEdit({ key: AUTO_NEXT_KEY, kind: "value", value: edit.mode === "autoPlay" });
             }
+            if (edit.kind === "value" && SUBTITLE_KEYS.includes(edit.key) && this.subtitleDeviceOverride) {
+                if (edit.key === BRIGHTNESS_KEY && edit.scope === "profile_device" && !this.device.get(edit.key)?.isSet) {
+                    edit = { ...edit, value: completeSubtitleBrightness(edit.value) };
+                }
+                const editedKey = edit.key;
+                const missing = this.subtitleDeviceKeys().filter(key => key !== editedKey && !this.device.get(key)?.isSet);
+                await this.applySubtitleDeviceEdit(true, missing);
+            }
             await this.applyEdit(edit);
         } catch (error) {
             if (!this.active) return;
-            this.fail(error, edit.key);
+            this.fail(error, requestedKey);
             if (!(error instanceof SettingsConflict) && (!(error instanceof ApiError) || error.transient || error.status === 404 || error.failure.kind === "invalid_response")) this.retryEdit = edit;
         } finally {
             this.busy = false;
@@ -250,7 +284,6 @@ export class SettingsState {
         }
         if (edit.snapshot !== undefined && JSON.stringify(edit.snapshot) !== JSON.stringify(this.stored(edit.key))) throw new SettingsConflict("The setting changed on another device. Reload settings before editing it.");
         let value: SettingValue = null;
-        if (edit.kind === "appearance-device") value = this.effective.get(APPEARANCE_KEY)?.value ?? { ...DEFAULT_APPEARANCE };
         if (edit.kind === "value") value = decodeSettingValue(edit.key, edit.value);
         if (edit.kind === "hidden") {
             const stored = this.explicit.get(HIDDEN_KEY);
@@ -260,8 +293,8 @@ export class SettingsState {
         if (edit.key === HIDDEN_KEY || edit.key === METADATA_KEY) this.hiddenChanged = true;
         let refused: unknown;
         try {
-            const scope = edit.kind === "device-reset" || edit.kind === "appearance-device" || edit.kind === "appearance-profile" ? "profile_device" : edit.scope ?? this.scope(edit.key);
-            await this.call(edit.kind === "reset" || edit.kind === "device-reset" || edit.kind === "appearance-profile" ? operations.deleteSetting(edit.key, scope) : operations.putSetting(edit.key, value, scope, this.identity));
+            const scope = edit.kind === "device-reset" ? "profile_device" : edit.scope ?? this.scope(edit.key);
+            await this.call(edit.kind === "reset" || edit.kind === "device-reset" ? operations.deleteSetting(edit.key, scope) : operations.putSetting(edit.key, value, scope, this.identity));
         } catch (error) {
             if (error instanceof ApiError && (error.status === 403 || error.status === 422 || error.status === 429)) throw error;
             refused = error;
@@ -272,6 +305,50 @@ export class SettingsState {
         if (!this.active || this.achieved(edit)) return;
         if (refused !== undefined) throw refused;
         throw new Error("The server did not confirm the change. Check again before retrying.");
+    }
+
+    private writeScope(key: SettingsKey): SettingsScope {
+        return this.subtitleDeviceOverride && this.subtitleDeviceKeys().includes(key) ? "profile_device" : this.scope(key);
+    }
+
+    private async applySubtitleDeviceEdit(enabled: boolean, keys: readonly SettingsKey[]): Promise<void> {
+        if (keys.length === 0) return;
+        await this.readValues(keys);
+        const pending = keys.filter(key => this.device.get(key)?.isSet !== enabled);
+        if (!this.active || pending.length === 0) return;
+        let refused: unknown;
+        try {
+            for (const key of pending) {
+                if (!this.active) return;
+                if (enabled) {
+                    const value = this.effective.get(key)!.value;
+                    await this.call(operations.putSetting(key, key === BRIGHTNESS_KEY ? completeSubtitleBrightness(value) : value, "profile_device", this.identity));
+                } else {
+                    await this.call(operations.deleteSetting(key, "profile_device"));
+                }
+            }
+        } catch (error) {
+            refused = error;
+        }
+        if (!this.active) return;
+        // Even a lost reply can have committed. Retry only rows still missing after a fresh read.
+        await this.readValues(keys);
+        if (!this.active || keys.every(key => this.device.get(key)?.isSet === enabled)) return;
+        throw refused ?? new Error("The server did not confirm the change. Check again before retrying.");
+    }
+
+    private async applySubtitleResetEdit(): Promise<void> {
+        if (!this.definitions.some(def => def.key === APPEARANCE_KEY)) return;
+        if (this.writeScope(SUBTITLE_SYNC_KEY) === "profile_device" && !this.device.get(SUBTITLE_SYNC_KEY)?.isSet) {
+            await this.applySubtitleDeviceEdit(true, [SUBTITLE_SYNC_KEY]);
+        }
+        await this.applyEdit({ key: APPEARANCE_KEY, kind: "value", value: { ...DEFAULT_APPEARANCE }, scope: this.writeScope(APPEARANCE_KEY) });
+        if (!this.active || !this.definitions.some(def => def.key === BRIGHTNESS_KEY)) return;
+        const levels = completeSubtitleBrightness(this.effective.get(BRIGHTNESS_KEY)?.value);
+        await this.applyEdit({
+            key: BRIGHTNESS_KEY, kind: "value", value: { ...levels, sdr: 100, hdr: 100 },
+            scope: this.writeScope(BRIGHTNESS_KEY), snapshot: this.stored(BRIGHTNESS_KEY) ?? { isSet: false },
+        });
     }
 
     private async applyTitleEdit(edit: TitleEdit): Promise<void> {

@@ -1,4 +1,31 @@
-import { object, string } from "./wire.ts";
+import { integer, object, string, WireError } from "./wire.ts";
+
+export type SubtitleRange = "sdr" | "hdr";
+export type SubtitleBrightness = Readonly<Partial<Record<SubtitleRange | "dolbyVision", number>>>;
+
+export function decodeSubtitleBrightness(value: unknown): SubtitleBrightness {
+    const levels = object(value, "subtitle_brightness");
+    const keys = Object.keys(levels);
+    if (keys.length === 0 || keys.some(key => !["sdr", "hdr", "dolbyVision"].includes(key))) {
+        throw new WireError("subtitle_brightness", "at least one known video range");
+    }
+    for (const key of keys) {
+        const percent = integer(levels, key, "subtitle_brightness");
+        if (percent < 10 || percent > 100) throw new WireError("subtitle_brightness", "a percentage from 10 to 100");
+    }
+    return levels as SubtitleBrightness;
+}
+
+/** Apple fills ranges omitted from a valid sparse response before copying it to this TV. */
+export function completeSubtitleBrightness(value: unknown): Required<SubtitleBrightness> {
+    return { sdr: 100, hdr: 100, dolbyVision: 100, ...decodeSubtitleBrightness(value) };
+}
+
+export function sameSubtitleBrightness(left: unknown, right: unknown): boolean {
+    const a = decodeSubtitleBrightness(left);
+    const b = decodeSubtitleBrightness(right);
+    return a.sdr === b.sdr && a.hdr === b.hdr && a.dolbyVision === b.dolbyVision;
+}
 
 export interface SubtitleAppearance {
     readonly fontSize: "small" | "medium" | "large" | "xlarge" | "xxlarge";
