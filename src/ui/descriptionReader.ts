@@ -105,10 +105,10 @@ export function titleDescription(detail: ItemDetail, context: ViewContext, state
     }
     const minutes = episode ? selectedMinutes(state.nextEpisodeState?.detail, state.nextEpisodeState) ?? episode.row.runtimeMinutes
         : detail.type === "series" ? undefined : selectedMinutes(detail, state) ?? detail.runtimeMinutes;
-    if (minutes) fact(translate("catalog.sort.duration"), durationText(minutes, true));
+    if (minutes) fact(translate("catalog.sort.runtime"), durationText(minutes, true));
     fact(translate("catalog.sort.contentRating"), detail.contentRating);
-    const network = facts.find(item => item.label === "detail.network");
-    if (network && "value" in network) fact(translate("detail.network"), network.value);
+    const network = detail.extra?.network;
+    if (network) fact(translate("detail.network"), network);
     else fact(translate("home.section.discoverGenres"), detail.genres.join(", "));
     const crew = episode ? episode.crew : detail.extra?.crew;
     const names = (...jobs: string[]) => crew?.filter(credit => jobs.includes(credit.role.toLowerCase())).map(credit => credit.name).join(", ");

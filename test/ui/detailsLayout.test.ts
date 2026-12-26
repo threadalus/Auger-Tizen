@@ -678,12 +678,21 @@ detailTest('an overflowing movie description opens a scrolling reader and Back r
     assert.equal(await tv.focused(), "resume");
     await tv.remote(38);
     assert.equal(await tv.focused(), "synopsis");
+    // The Apple TV outline is 114px around three lines, so 78.5px around the two that a translated description keeps.
+    const box = await readLive(tv, () => {
+        const rect = (selector: string) => document.querySelector(`.details-editorial ${selector}`)?.getBoundingClientRect();
+        const button = rect(".details-synopsis"), next = rect(".details-director");
+        return button && next ? { height: button.height, gap: next.top - button.bottom } : null;
+    }, null, value => value.height > 0, "the focused description");
+    assert.ok(Math.abs(box.height - 78.5) <= 1, `outline ${box.height}`);
+    assert.ok(box.gap >= 0, `the outline ends ${-box.gap}px into the credits`);
     await tv.page.keyboard.press("Enter");
     const reader = tv.page.getByRole("dialog", { name: "About" });
     await reader.waitFor();
     assert.equal(await reader.getByRole("heading", { name: "The Last Signal" }).count(), 1);
     assert.equal(await reader.locator('img[src$="/art/movie-1.svg"]').count(), 1);
     assert.match(await reader.innerText(), /PG/);
+    assert.match(await reader.innerText(), /RUNTIME/i);
     assert.match(await reader.innerText(), /River Vale/);
     assert.equal(await reader.locator('[data-translation-status="machine-translated"]').count(), 1);
     assert.equal(await reader.getByText(overview, { exact: true }).count(), 1);

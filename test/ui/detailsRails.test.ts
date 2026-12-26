@@ -463,7 +463,7 @@ const AFTER = { content_id: "episode:e3", episode_number: 3, title: "The Long Ga
 
 railTest("an overflowing series description opens with the series facts and gives way to a short episode", async (tv, details) => {
     const overview = "The harbor's night shift investigates a mystery. ".repeat(10).trim();
-    await routeEpisodes(tv, details, [FOLDED, AFTER], body => ({ ...body, overview, networks: ["Coastal TV"], first_air_date: "2018-10-16" }));
+    await routeEpisodes(tv, details, [FOLDED, AFTER], body => ({ ...body, overview, networks: ["Coastal TV", "Harbor One"], first_air_date: "2018-10-16" }));
     await tv.page.locator(SERIES).first().click();
     await tv.page.locator('[data-focus="episode:e1"]').waitFor();
     const opener = tv.page.locator('[data-focus="synopsis"]');
@@ -476,6 +476,7 @@ railTest("an overflowing series description opens with the series facts and give
     await reader.waitFor();
     assert.equal(await reader.getByText(overview, { exact: true }).count(), 1);
     assert.match(await reader.innerText(), /Coastal TV/);
+    assert.doesNotMatch(await reader.innerText(), /Harbor One/, "TVDescriptionView names the first network only");
     assert.match(await reader.innerText(), /16 October 2018/);
     await tv.remote(10009);
     assert.equal(await tv.focused(), "synopsis");
