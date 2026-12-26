@@ -3371,6 +3371,130 @@ for (const preEnd of [false, true]) {
     });
 }
 
+async function nextUpOffRig() {
+    const r = await creditsAutoplayRig(true, false);
+    r.settings.revision = 33;
+    r.settings.profile().set("playback.next_up_enabled", false);
+    return r;
+}
+
+test("Show Next Up Off suppresses the automatic panel but leaves manual Play Next Up available without a countdown", async () => {
+    const r = await nextUpOffRig();
+    const id = await playMovie(r, EPISODE);
+    r.avplay.tick(7190_000);
+    await r.h.clock.advance(0);
+    const view = last(r.views);
+    assert.ok(view.phase === "playing" && view.episodes);
+    assert.equal(view.upNext, undefined);
+    assert.equal(view.hud?.autoNext, undefined);
+    r.controller.showUpNext();
+    assert.equal(upNext(r).next?.contentId, "episode:s1e13");
+    assert.equal(upNext(r).countdown, undefined);
+    r.avplay.tick(7199_900);
+    await r.h.clock.advance(15_000);
+    assert.equal(bodies(r.h, "/start").length, 1);
+    r.controller.playNext();
+    await r.h.clock.advance(0);
+    assert.equal(only(bodies(r.h, `/playback/${id}`)).position, 7199.9);
+    assert.equal(bodies(r.h, "/start")[1]?.file_id, "43");
+    r.controller.destroy();
+});
+
+test("Show Next Up Off closes once at natural EOF without an end card, even with manual Up Next open", async () => {
+    for (const manual of [false, true]) {
+        const r = await nextUpOffRig();
+        const id = await playMovie(r, EPISODE);
+        if (manual) r.controller.showUpNext();
+        r.avplay.tick(7199_000);
+        await r.h.clock.advance(0);
+        if (manual) assert.equal(upNext(r).countdown, undefined);
+        const reads = watchReads(r);
+        r.avplay.listener?.onstreamcompleted();
+        await r.h.clock.advance(15_000);
+        assert.deepEqual(r.exits, ["end:completed"]);
+        assert.equal(last(r.views).phase, "closed");
+        assert.equal(r.views.some(view => view.phase === "completion"), false);
+        assert.equal(watchReads(r), reads);
+        assert.equal(only(bodies(r.h, `/playback/${id}`)).position, 7199);
+        assert.equal(bodies(r.h, "/start").length, 1);
+        r.controller.destroy();
+    }
+});
+
+test("Show Next Up Off lets Skip Credits seek to the end without opening a panel", async () => {
+    const r = await nextUpOffRig();
+    r.settings.profile().set("playback.auto_skip_credits", true);
+    r.h.fake.script("/markers/files/42", { status: 200, body: { file_id: "42", marker_segments: [
+        { kind: "credits", start_seconds: 7140, end_seconds: 7200 },
+    ] } });
+    await playMovie(r, EPISODE);
+    await r.h.clock.advance(0);
+    r.avplay.tick(7140_000);
+    assert.ok(r.avplay.calls.includes("seekTo 7200000"));
+    r.avplay.finishSeek();
+    r.avplay.listener?.onstreamcompleted();
+    await r.h.clock.advance(0);
+    assert.equal(r.views.some(view => "upNext" in view || view.phase === "completion"), false);
+    assert.deepEqual(r.exits, ["end:completed"]);
+    r.controller.destroy();
+});
+
+test("Show Next Up Off still offers Keep Watching when an episode stops early", async () => {
+    const r = await nextUpOffRig();
+    await playMovie(r, EPISODE);
+    r.avplay.tick(600_000);
+    r.avplay.listener?.onstreamcompleted();
+    await r.h.clock.advance(15_000);
+    assert.equal(completion(r).offersKeepWatching, true);
+    assert.equal(completion(r).countdown, undefined);
+    assert.equal(bodies(r.h, "/start").length, 1);
+    r.controller.keepWatching();
+    await r.h.clock.advance(0);
+    assert.equal(bodies(r.h, "/start")[1]?.start_position, 600);
+    r.controller.destroy();
+});
+
+test("Show Next Up Off leaves Shuffle's countdown to Auto-play", async () => {
+    for (const enabled of [true, false]) {
+        const r = await nextUpOffRig();
+        r.settings.overrides.set("playback.auto_play_next", enabled);
+        scriptParts(r, [{ file_id: "42", duration_seconds: 7200 }]);
+        r.h.fake.script("/shuffles/sh1", shuffleAnswer(MOVIE.contentId, "movie-2"));
+        r.h.fake.script("/watch/movie-2", pickAnswer("movie-2", "Second", "43"));
+        await playMovie(r, { ...MOVIE, shuffleId: "sh1" });
+        r.avplay.tick(7180_000);
+        await r.h.clock.advance(0);
+        assert.equal(upNext(r).next?.contentId, "movie-2");
+        assert.equal(upNext(r).countdown, enabled ? 20 : undefined);
+        r.controller.destroy();
+    }
+});
+
+test("an unanswered Show Next Up read cannot start the next episode unattended", async () => {
+    const r = await nextUpOffRig();
+    r.h.fake.script("/settings/values/effective?keys=playback.next_up_enabled", problem(500, "internal_error", "Unavailable"));
+    await playMovie(r, EPISODE);
+    r.avplay.tick(7199_000);
+    await r.h.clock.advance(0);
+    assert.equal(upNext(r).countdown, undefined);
+    r.avplay.listener?.onstreamcompleted();
+    await r.h.clock.advance(15_000);
+    assert.equal(completion(r).countdown, undefined);
+    assert.equal(bodies(r.h, "/start").length, 1);
+    r.controller.destroy();
+});
+
+test("revision 32 keeps the timed prompt and never reads Show Next Up Off", async () => {
+    const r = await creditsAutoplayRig(true, false);
+    r.settings.revision = 32;
+    await playMovie(r, EPISODE);
+    r.avplay.tick(7180_000);
+    await r.h.clock.advance(0);
+    assert.equal(upNext(r).countdown, 20);
+    assert.equal(r.h.fake.requests.some(request => request.path.includes("playback.next_up_enabled")), false);
+    r.controller.destroy();
+});
+
 test("Up Next appears at Apple's default 30 seconds and Keep Watching suppresses redisplay", async () => {
     const r = await autoplayRig(true);
     await playMovie(r, EPISODE);
@@ -3391,6 +3515,33 @@ test("Up Next appears at Apple's default 30 seconds and Keep Watching suppresses
     await r.h.clock.advance(0);
     assert.equal("upNext" in last(r.views), false);
     r.controller.destroy();
+});
+
+test("the in-player Auto-play switch and Next episode follow each other's device changes", async () => {
+    const r = await episodeRig();
+    const server = new FakeSettings(r.h.fake);
+    server.revision = 33;
+    server.remainingRows = true;
+    server.profile().set("playback.next_up_enabled", false);
+    const settings = new SettingsState(r.h.core.session, () => undefined, r.h.clock);
+    try {
+        await settings.load();
+        assert.equal(settings.nextEpisodeMode(), "off");
+        await settings.setNextEpisodeMode("ask");
+        await playMovie(r, EPISODE);
+        const view = last(r.views);
+        assert.ok(view.phase === "playing");
+        assert.equal(view.hud?.autoNext, false);
+        const before = r.h.fake.requests.length;
+        r.controller.toggleAutoNext();
+        await r.h.clock.advance(750);
+        await settings.load();
+        assert.equal(settings.error, undefined);
+        assert.equal(settings.nextEpisodeMode(), "autoPlay");
+        assert.deepEqual(r.h.fake.requests.slice(before).filter(request => request.method === "PUT").map(request => [request.path, request.body]), [
+            ["/settings/values/playback.auto_play_next?scope=profile_device", { value: true }],
+        ]);
+    } finally { settings.stop(); r.controller.destroy(); }
 });
 
 test("a saved Show Next Up value changes the before-end prompt time", async () => {

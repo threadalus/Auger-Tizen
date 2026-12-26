@@ -1096,6 +1096,24 @@ test("attempt failure invalidates Watch Party snapshot so stale state reports st
     assert.equal(rig.clock.scheduled, 0);
 });
 
+test("Show Next Up Off leaves the Watch Party room in control at natural EOF", async () => {
+    const rig = await setupParty({ durationSeconds: 1800 });
+    const settings = new FakeSettings(rig.h.fake);
+    settings.revision = 33;
+    settings.profile().set("playback.next_up_enabled", false);
+    const sessionId = await mountPartyPlayback(rig);
+    rig.snapshotFrames({ attached_session_id: sessionId });
+    await rig.clock.advance(0);
+    rig.avplay.tick(1796_000);
+    rig.avplay.listener?.onstreamcompleted();
+    await rig.clock.advance(0);
+    assert.ok(rig.h.fake.requests.some(request => request.path.includes("playback.next_up_enabled")));
+    assert.equal(lastPlaybackView(rig.views).watchParty?.playbackEnded, true);
+    assert.equal(lastPlaybackView(rig.views).upNext, undefined);
+    rig.controller.destroy();
+    rig.hub.stop();
+});
+
 test("room seek from natural EOF completes with final play on replacement session without re-seeking", async () => {
     const rig = await setupParty({ durationSeconds: 1800 });
     const firstSessionId = await mountPartyPlayback(rig);

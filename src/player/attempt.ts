@@ -31,7 +31,8 @@ export interface Attempt {
     /** The screen is drawing a skip pill. */
     skipPillShown: boolean;
     autoNextSupported: boolean;
-    promptSeconds: number;
+    /** Undefined is Off. Zero still offers Up Next at the end. */
+    promptSeconds: number | undefined;
     promptDismissed: boolean;
     promptPending: boolean;
     promptLookedUp: boolean;

@@ -10,7 +10,7 @@ import { actionButton, zoneNode } from "./browseViews.ts";
 import { el } from "./screen.ts";
 import { remoteKey } from "./keys.ts";
 import { performanceMode, setPerformanceMode } from "./performanceMode.ts";
-import { SettingsState } from "./settingsState.ts";
+import { NEXT_EPISODE_KEYS, SettingsState, type NextEpisodeMode } from "./settingsState.ts";
 import type { ProfileLaunch, LaunchBehavior } from "../session/profileLaunch.ts";
 import { acknowledgementsDocument } from "./acknowledgements.ts";
 import type { EpisodeSpoilerPreferences } from "./episodeSpoilers.ts";
@@ -279,7 +279,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         if (blocked(key)) item.element.setAttribute("aria-disabled", "true");
         return item;
     };
-    const devicePlaybackKeys = (): readonly SettingsKey[] => [QUALITY_KEY, BITRATE_KEY, AUDIO_KEY, HDR_KEY, ...settingsRows("playback", state).map(row => row.key)];
+    const devicePlaybackKeys = (): readonly SettingsKey[] => [QUALITY_KEY, BITRATE_KEY, AUDIO_KEY, HDR_KEY, ...NEXT_EPISODE_KEYS, ...settingsRows("playback", state).map(row => row.key)];
     const hdrSwitch = (id: string, title: string, on: boolean, action: () => void): FocusItem => {
         const item = button(id, title, action);
         item.element.appendChild(el("span", "settings-row-value", onOffText(on)));
@@ -315,6 +315,43 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     };
     const serializePlayerSetting = <T>(key: SettingsKey, work: () => Promise<T>): Promise<T> =>
         actions?.playerSettings === undefined ? work() : actions.playerSettings.runSerialized(key, work);
+    // TVSettingsSegmentedCycleRow keeps horizontal navigation free for the category rail.
+    const nextEpisodeRow = (): FocusItem | undefined => {
+        const modes = state.availableNextEpisodeModes;
+        if (modes.length === 0) return undefined;
+        const title = translate("settings.playback.nextEpisode");
+        const labels: Record<NextEpisodeMode, string> = {
+            autoPlay: translate("settings.playback.nextEpisodeAutoPlay"),
+            ask: translate("settings.playback.nextEpisodeAsk"),
+            off: translate("settings.playback.nextEpisodeOff"),
+        };
+        const unsettled = actions?.playerSettings?.unsettledValue(AUTO_NEXT_KEY);
+        const selected = state.nextEpisodeMode(unsettled);
+        const item = button("next-episode", title, () => {
+            const next = modes[(modes.indexOf(selected) + 1) % modes.length];
+            if (next === undefined) return;
+            void serializePlayerSetting(AUTO_NEXT_KEY, async () => {
+                if (torn || blocked("next-episode")) return;
+                // This choice supersedes even a held player switch. It must not flush over a partial save.
+                actions?.playerSettings?.clearKey(AUTO_NEXT_KEY);
+                await state.setNextEpisodeMode(next);
+            });
+        });
+        item.element.classList.add("settings-next-episode");
+        item.element.setAttribute("aria-label", `${title}, ${labels[selected]}`);
+        item.element.replaceChildren(el("span", "settings-row-title", title));
+        if (unsettled !== undefined || state.hasNextEpisodeDeviceOverride) {
+            item.element.appendChild(el("span", "settings-custom", translate("settings.playback.customBadge")));
+        }
+        const segments = el("span", "settings-segments");
+        for (const mode of modes) {
+            const segment = el("span", "", labels[mode]);
+            if (mode === selected) segment.setAttribute("aria-current", "true");
+            segments.appendChild(segment);
+        }
+        item.element.appendChild(segments);
+        return item;
+    };
     const retryButton = (onSuccess?: () => void, serializeKey?: SettingsKey): FocusItem[] => state.error === undefined ? [] : [button("retry", state.canRetry ? "Check and retry" : "Reload settings", () => {
         const run = (): Promise<void> => state.retry();
         void (serializeKey === undefined ? run() : serializePlayerSetting(serializeKey, run)).then(() => {
@@ -834,7 +871,9 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         const tile = el("span", "settings-header-icon"); tile.append(navigationIcon(CATEGORY_ICONS[category]));
         const headerCopy = el("div", ""); headerCopy.append(el("h2", "browse-section-title", translate(CATEGORY_LABELS[category])), el("p", "settings-blurb", category === "diagnostics" ? DIAGNOSTICS_BLURB : translateTv(CATEGORY_BLURBS[category])));
         header.append(tile, headerCopy);
-        body.append(header, ...feedback());
+        const episodeRetry = category === "playback" && state.retryingNextEpisode;
+        body.appendChild(header);
+        if (!episodeRetry) body.append(...feedback());
         if (category === "playback") connection.watch();
         else connection.unwatch();
         const pickers: readonly Picker[] = category === "playback" ? ["quality", "bitrate", "audio", "seek-back", "seek-forward"] : [];
@@ -1172,6 +1211,27 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                     body.appendChild(el("p", "settings-value settings-hdr-footer", HDR_FOOTER));
                 }
                 body.appendChild(el("h3", "settings-section-header", translate("settings.playback.tvHeader.episodes")));
+                const episode = nextEpisodeRow();
+                if (episode !== undefined) {
+                    rows.push(episode);
+                    body.appendChild(episode.element);
+                    if (episodeRetry) {
+                        const retry = button("retry", "Check and retry", () => {
+                            // Retry disappears while saving. Keep focus on the row until the result arrives.
+                            episode.element.focus({ preventScroll: true });
+                            void serializePlayerSetting(AUTO_NEXT_KEY, () => state.retry());
+                        });
+                        rows.push(retry);
+                        body.append(...feedback(), retry.element);
+                    }
+                }
+                if (actions?.stillWatching !== undefined) {
+                    const stillTitle = translate("settingsManifest.player.passout_threshold.label");
+                    const stillItem = button("still-watching", stillTitle, () => { choosingStillWatching = true; render(); });
+                    stillItem.element.replaceChildren(el("span", "settings-row-title", stillTitle), el("span", "settings-row-value", stillWatchingLabel(actions.stillWatching.value)), settingsChevron());
+                    rows.push(stillItem);
+                    body.appendChild(stillItem.element);
+                }
             }
             for (const row of settingsRows(category, state).filter(row => row.id !== BUFFERING_ROW_ID)) {
                 if (row.id === "metadata-language") body.appendChild(el("h3", "settings-section-header", translate("settings.subtitles.tvHeader.metadata")));
@@ -1198,20 +1258,6 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                     item.element.setAttribute("aria-disabled", "true");
                 }
                 if (row.id === "poster-size") body.appendChild(el("p", "settings-value", translate("settings.general.posterSizeSyncsTv")));
-                if (category === "playback" && row.id === "auto-next" && actions?.stillWatching !== undefined) {
-                    const stillTitle = translate("settingsManifest.player.passout_threshold.label");
-                    const stillItem = button("still-watching", stillTitle, () => { choosingStillWatching = true; render(); });
-                    stillItem.element.replaceChildren(el("span", "settings-row-title", stillTitle), el("span", "settings-row-value", stillWatchingLabel(actions.stillWatching.value)), settingsChevron());
-                    rows.push(stillItem);
-                    body.appendChild(stillItem.element);
-                }
-            }
-            if (category === "playback" && actions?.stillWatching !== undefined && !rows.some(item => item.key === "still-watching")) {
-                const stillTitle = translate("settingsManifest.player.passout_threshold.label");
-                const stillItem = button("still-watching", stillTitle, () => { choosingStillWatching = true; render(); });
-                stillItem.element.replaceChildren(el("span", "settings-row-title", stillTitle), el("span", "settings-row-value", stillWatchingLabel(actions.stillWatching.value)), settingsChevron());
-                rows.push(stillItem);
-                body.appendChild(stillItem.element);
             }
             if (category === "playback") {
                 if (spoilers?.showsSettings === true) {
@@ -1387,7 +1433,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                 rows.push(toggle); body.appendChild(toggle.element);
             }
         }
-        const retries = retryButton();
+        const retries = episodeRetry ? [] : retryButton();
         rows.push(...retries);
 
         body.classList.add("settings-controls");
@@ -1413,8 +1459,9 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         rail.appendChild(el("p", "settings-version", `Auger ${APP_VERSION}`));
         panes.append(rail, body);
         paneSnapshot = panes;
-        // TVGeneralSettingsView.swift:70-75: once Use Synced TV Settings clears the device override and disappears, focus moves to Poster Size.
         const previousFocus = host.focused();
+        if (episodeRetry && previousFocus?.key === "next-episode") focus = { zone: "settings-rows", key: "retry" };
+        // TVGeneralSettingsView.swift:70-75: once Use Synced TV Settings clears the device override and disappears, focus moves to Poster Size.
         const nextFocus = focus === undefined && previousFocus?.zone === "settings-rows" && previousFocus.key === "use-synced-tv"
             && !rows.some(item => item.key === "use-synced-tv") && rows.some(item => item.key === "poster-size")
             ? { zone: "settings-rows", key: "poster-size" }
