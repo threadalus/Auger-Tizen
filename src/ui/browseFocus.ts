@@ -77,6 +77,8 @@ export interface View {
     /** A route presentation can retain its own position even for the same title. */
     readonly visitKey?: string;
     readonly prepare?: () => void;
+    /** Measure attached content before restoring focus to a conditional control. */
+    readonly afterPlace?: () => void;
     /** False while a library view has no committed data to remember. */
     readonly ready?: boolean;
     /** Stable through loading/data renders; a same-group change drifts incoming content. */
@@ -245,6 +247,7 @@ export class FocusHost {
         // Home, For You, section catalogs, Library views (Recommended, Collections, Browse), Collection detail, Box Set detail, Search, Requests, Calendar, Details, Settings, the rows editor, Change Account, Watch Party, the Watchlist, Favorites and History pages and the Person page are mirrored in a right-to-left page; the other views keep their left-to-right layout and keys. The shell's own nodes (data-chrome) follow the page.
         const mirrored = MIRRORED_VIEW.test(view.name) || this.container.classList.contains("library-browse");
         for (const node of view.content) { if (node.hasAttribute("data-chrome")) continue; if (mirrored) node.removeAttribute("dir"); else node.setAttribute("dir", "ltr"); }
+        view.afterPlace?.();
         this.applyVisit(visit);
         const restoring = !sameVisit && visit !== undefined;
         const target = focus ?? (restoring ? this.memoryTarget() : undefined);

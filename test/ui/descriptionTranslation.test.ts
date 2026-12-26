@@ -118,6 +118,47 @@ test("Details offers Translate Description and shows the translating and transla
     } finally { await tv.page.context().close(); }
 });
 
+test("a three-line movie description only opens while the translation label takes its third line", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    const catalog = new FakeDetails();
+    tv.fake.catalog = catalog;
+    const translation = install(tv.fake, catalog, "button", ["movie:m0001"]);
+    try {
+        await signIn(tv);
+        const overview = "The night shift receives a signal from another galaxy. ".repeat(4).trim();
+        await tv.page.route("**/api/v2/catalog/items/movie%3Am0001?**", route => {
+            const item = catalog.route("GET", "/catalog/items/movie%3Am0001", "p-owner")?.body;
+            assert.ok(item && typeof item === "object");
+            return route.fulfill({ json: "pending_translation_language" in item ? { ...item, overview } : item });
+        });
+        await tv.page.evaluate(() => window.browseHarness.mount());
+        await tv.page.locator('[data-section="recently_added"] [data-focus="movie:m0001"]').first().click();
+        const opener = tv.page.locator('[data-focus="synopsis"]');
+        await tv.page.getByText(overview, { exact: true }).waitFor();
+        const lines = await readLive(tv, () => {
+            const node = document.querySelector(".details-editorial .browse-overview");
+            return node && node.getBoundingClientRect().height / parseFloat(getComputedStyle(node).lineHeight);
+        }, null, count => count > 0, "visible movie description");
+        assert.equal(lines, 3);
+        assert.equal(await opener.count(), 0);
+        const held = tv.fake.hold("/catalog/items/movie%3Am0001/translate-description");
+        await tv.page.locator('[data-focus="more"]').click();
+        await tv.page.locator('[data-focus="translate-description"]').click();
+        await opener.click();
+        const reader = tv.page.getByRole("dialog", { name: "About" });
+        await reader.getByText("Translating…").waitFor();
+        assert.equal(await reader.getByText(overview, { exact: true }).count(), 1);
+        held.release();
+        await tv.eventually(async () => translation.posts().length === 1, "translation submitted once");
+        await jumpUntil(tv, 100, async () => await reader.getByText("Translated overview", { exact: true }).count() === 1, "reader follows translation");
+        await tv.remote(10009);
+        assert.equal(await opener.count(), 0);
+        assert.equal(await tv.focused(), "resume");
+        assert.equal(translation.posts().length, 1);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
 test("automatic Details translation starts with the page and a failed run offers the action again", async () => {
     const tv = await openTv(browser, { app: "browse" });
     const catalog = new FakeDetails();

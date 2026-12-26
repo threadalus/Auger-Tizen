@@ -92,6 +92,50 @@ test("unwatched episode stills blur and descriptions drop while series text stay
     } finally { await tv.page.context().close(); }
 });
 
+test("the Profile keeps a long episode description out of the page until started or watched", async () => {
+    const { tv } = await mount({ stills: true, overviews: true });
+    try {
+        const overview = "The detective discovers the secret hiding place. ".repeat(16).trim();
+        const catalog = new FakeCatalog();
+        const opener = tv.page.locator('[data-focus="synopsis"]');
+        for (const [id, played, position, text] of [
+            ["episode:s1e12", false, 0, overview],
+            ["episode:s1e11", true, 0, "A short episode."],
+            ["episode:s1e13", false, 15, overview],
+            ["episode:s1e21", true, 0, overview],
+        ] as const) {
+            const path = "/catalog/items/" + encodeURIComponent(id);
+            const item = catalog.route("GET", path, "p-owner")?.body;
+            assert.ok(item && typeof item === "object");
+            await tv.page.route(`**/api/v2${path}?**`, route => route.fulfill({ json: {
+                ...item, overview: text, machine_translated_fields: ["overview"], user_state: { played }, user_data: { played, position_seconds: position },
+            } }));
+            await tv.page.evaluate(value => window.browseHarness.openItem(value), id);
+            await tv.page.locator(`[data-view="item:${id}"] .details-editorial`).waitFor();
+            if (!played && !position) {
+                assert.equal((await tv.page.content()).includes("secret hiding place"), false);
+                assert.equal(await tv.page.locator("[data-translation-status]").count(), 0);
+                assert.equal(await opener.count(), 0);
+            } else if (text !== overview) {
+                assert.equal(await tv.page.locator(".browse-overview").innerText(), text);
+                assert.equal(await opener.count(), 0);
+            } else {
+                assert.equal(await opener.count(), 1);
+                await opener.click();
+                const reader = tv.page.getByRole("dialog", { name: "About" });
+                await reader.waitFor();
+                assert.equal(await reader.getByText(overview, { exact: true }).count(), 1);
+                assert.match(await reader.innerText(), id === "episode:s1e13" ? /S1 · E3/ : /S2 · E1/);
+                await tv.remote(10009);
+                assert.equal(await tv.focused(), "synopsis");
+            }
+            await tv.remote(10009);
+            await tv.page.locator('[data-view="home"]').waitFor();
+        }
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
 test("returning from Settings repaints the same episode marquee after spoiler changes", async () => {
     const { tv } = await mount({ stills: true });
     try {

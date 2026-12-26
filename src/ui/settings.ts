@@ -1,4 +1,5 @@
 import type { NativeSession } from "../session/session.ts";
+import { operations } from "../api/operations.ts";
 import { AUDIO_KEY, AUDIOBOOK_SEEK_BACK_KEY, AUDIOBOOK_SEEK_FORWARD_KEY, AUTO_NEXT_KEY, CARD_PRESENTATION_KEY, HDR_KEY, isSkipKey, QUALITY_KEY, BITRATE_KEY, SEEK_BACK_KEY, SEEK_FORWARD_KEY, SHOW_FORCED_KEY, SUBTITLE_LANGUAGE_KEY, SUBTITLE_MODE_KEY, TITLE_ART_KEY, type SettingValue, type SettingsKey } from "../contracts/v2/settings.ts";
 import { HELD_CHANGE_MESSAGE, HELD_DISCARD_NEEDS_SERVER_MESSAGE, type PlayerSettingsFlusher } from "../player/playerSettingsFlusher.ts";
 import { STILL_WATCHING_CHOICES, stillWatchingLabel, type StillWatchingPreference } from "../player/stillWatchingGuard.ts";
@@ -60,8 +61,8 @@ const SKIP_PICKER_TITLES = { "seek-back": "settings.skipIntervals.picker.videoBa
 const pickerTitle = (picker: Picker): string => translate(picker in SKIP_PICKER_TITLES ? SKIP_PICKER_TITLES[picker as keyof typeof SKIP_PICKER_TITLES] : PICKER_LABELS[picker]);
 const onOffText = (on: boolean): string => translate(on ? "settings.on" : "settings.off");
 const BITRATE_CHOICES = [200000, 100000, 60000, 40000, 20000, 15000, 10000, 6000, 4000, 2000, 1500];
-export interface SettingsActions { readonly showAudiobooks?: ShowAudiobooks; readonly stillWatching?: StillWatchingPreference; readonly playerSettings?: PlayerSettingsFlusher; readonly profileName: string; readonly profileAvatarUrl?: string | undefined; readonly profileAvatarText?: string | undefined; readonly accountName?: string | undefined; readonly switchProfile: () => void; readonly signOut?: () => void; readonly serverName?: string | undefined; readonly switchServer?: (back: () => void) => void; /** True when this sign-out removes the saved server. Unreadable account lists return false. */ readonly removesServer?: () => boolean; /** Home and library pages whose rows General customizes, and each page's rows as last loaded for artwork. */ readonly homeRows?: { readonly libraries: () => readonly UserLibrary[]; readonly sections: (scope: ProfileSectionsScope) => readonly HomeSection[] } }
-export interface SettingsScreen { destroy(): void }
+export interface SettingsActions { readonly openNotInterested: () => void; readonly showAudiobooks?: ShowAudiobooks; readonly stillWatching?: StillWatchingPreference; readonly playerSettings?: PlayerSettingsFlusher; readonly profileName: string; readonly profileAvatarUrl?: string | undefined; readonly profileAvatarText?: string | undefined; readonly accountName?: string | undefined; readonly switchProfile: () => void; readonly signOut?: () => void; readonly serverName?: string | undefined; readonly switchServer?: (back: () => void) => void; /** True when this sign-out removes the saved server. Unreadable account lists return false. */ readonly removesServer?: () => boolean; /** Home and library pages whose rows General customizes, and each page's rows as last loaded for artwork. */ readonly homeRows?: { readonly libraries: () => readonly UserLibrary[]; readonly sections: (scope: ProfileSectionsScope) => readonly HomeSection[] } }
+export interface SettingsScreen { destroy(): void; resume(): void }
 
 function settingsChevron(): SVGSVGElement {
     const icon = navigationIcon("chevron-right");
@@ -81,6 +82,8 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     const diagnosticsCollector = diagnostics ?? new DiagnosticsCollector({ appVersion: APP_VERSION, tvModel: "Samsung TV" });
     const submitDiagnostics = sendDiagnostics ?? ((collector, signal, category) => sendDiagnosticsReportFor(collector.reportFor(category), (url, init) => window.fetch(url, init), { signal }));
     let category: Category = "general";
+    let offersNotInterested = false;
+    const capability = new AbortController();
     let picker: Picker | undefined;
     let extraPicker: SettingsRow | undefined;
     let confirmingPlaybackReset = false;
@@ -166,6 +169,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         if (torn) return;
         torn = true;
         rowsEditor?.destroy();
+        capability.abort();
         connection.stop();
         stopSpoilers();
         stopPlayerSettings();
@@ -1334,6 +1338,17 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             rows.push(item);
             body.append(el("h3", "settings-section-header", "PERFORMANCE"), item.element, el("p", "settings-value", "Turns off backgrounds and animations outside the player for smoother navigation on slower TVs."));
         }
+        if (category === "general" && offersNotInterested && actions !== undefined) {
+            const item = actionButton("not-interested", translate("cardMenu.notInterested"), () => {
+                host.stop();
+                container.hidden = true;
+                actions.openNotInterested();
+            });
+            item.element.classList.add("settings-server-action");
+            item.element.appendChild(settingsChevron());
+            rows.push(item);
+            body.append(el("h3", "settings-section-header", translate("settings.experimental.extraFeaturesHeaderTv")), item.element);
+        }
         if (state.loaded && rows.length === 0) body.appendChild(el("p", "browse-text settings-empty", "No supported settings in this category."));
         if (category === "server") {
             for (const row of rows) {
@@ -1396,10 +1411,23 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         ], focus: { zone: "settings-categories", key: category }, back }, nextFocus);
     }
     connection.start();
+    // Asked once as Settings opens: a focus move must not start a request. A failure is asked again on the next visit.
+    if (actions !== undefined) {
+        const { signal } = capability;
+        session.call({ ...operations.notInterestedCapability(), profileScoped: true, signal }).then(offered => {
+            if (signal.aborted || !offered) return;
+            offersNotInterested = true;
+            render(host.focused());
+        }, () => { /* The row stays hidden. */ });
+    }
     host.listen();
     render();
     void state.load();
-    return { destroy };
+    return { destroy, resume() {
+        container.hidden = false;
+        host.listen();
+        render({ zone: "settings-rows", key: "not-interested" });
+    } };
 }
 
 const SUBTITLE_OVERRIDE = { profile_client: "settings.profilePrefs.overrideFamily", profile_device: "settings.profilePrefs.overrideDevice", profile_library: "settings.profilePrefs.overrideLibrary", profile_series: "settings.profilePrefs.overrideSeries" } as const satisfies Readonly<Record<string, MessageKey>>;

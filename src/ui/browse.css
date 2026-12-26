@@ -4,9 +4,10 @@
    of specificity, so the centred captions' own rules (two classes or more) still win; a view pinned left to right is left alone. Only in a right-to-left page, so English
    and a left-to-right page with an Arabic title are unchanged. This is the one list: add a class when a new element shows server text. */
 :where(:root[dir="rtl"]) :is(.browse-card-title, .browse-card-subtitle, .discovery-collection-name, .browse-overview, .skyline-title, .skyline-synopsis, .skyline-meta,
+.details-description-title, .description-episode, .description-value, .description-heading, .description-tagline, .description-text,
 .requests-title-primary, .requests-title-secondary, .requests-synopsis, .watch-party-overview, .watch-party-choice-overview, .watch-party-hero-title,
 .watch-party-seat-name, .watch-party-candidate-title, .watch-party-candidate-line, .watch-party-choice-title, .watch-party-episodes-title, .watch-party-episode-title,
-.skyline-menu-label, .skyline-profile-title, .settings-profile-name, .collection-group-title, .collection-detail-title,
+.skyline-menu-label, .skyline-profile-title, .settings-profile-name, .not-interested-title, .collection-group-title, .collection-detail-title,
 .audiobook-title, .audiobook-series, .audiobook-credits, .audiobook-state-line, .audiobook-about, .audiobook-passage, .audiobook-fact-value, .audiobook-row-title, .audiobook-section-title, .audiobook-description-title, .audiobook-description-series, .skyline-now-playing-label):where(:not([dir="ltr"] *)),
 :where(:root[dir="rtl"] .details-person-hero) .browse-title:where(:not([dir="ltr"] *)) { unicode-bidi: plaintext; text-align: right; }
 /* Native browse screens, 1920x1080, targeting Tizen 8.0's Chromium 108 engine. */
@@ -86,7 +87,7 @@
 :root[dir="rtl"] .calendar-chevron svg { transform: scaleX(-1); }
 /* A view that is not mirrored yet keeps its chevrons pointing right. */
 [dir="rtl"] [dir="ltr"] .icon-forward { transform: none; }
-:root[dir="rtl"] .library-browse .icon-backward { transform: scaleX(-1); }
+:root[dir="rtl"] .browse-panel .icon-backward { transform: scaleX(-1); }
 .settings .settings-chevron { width: 12px; height: 18px; margin: 0 0 0 16px; flex-shrink: 0; opacity: .55; }
 .settings .settings-profile .settings-chevron { width: calc(12px * 17 / 18); height: 17px; opacity: .5; }
 .settings-controls .browse-button:has(.settings-row-value) { display: flex; align-items: center; gap: 16px; }
@@ -149,6 +150,18 @@
 .settings-pane > .settings-info-row { margin-bottom: 0; }
 .settings-pane > .settings-subtitle-preview { margin-bottom: 8px; padding-bottom: 0; }
 .settings-pane > .settings-controls:empty { display: none; }
+.browse[data-view="settings:not-interested"] { display: flex; flex-direction: column; padding: 124px 168px 0; overflow: hidden; }
+[data-view="settings:not-interested"] > .settings-pane-header { padding: 0 42px; margin-bottom: 18px; }
+[data-view="settings:not-interested"] > .browse-text { margin: 0 42px; font-size: 26px; color: var(--silo-secondary); outline: none; }
+[data-view="settings:not-interested"] > .settings-pane { width: 1240px; padding: 0 18px 64px; }
+.not-interested-row { display: flex; gap: 14px; flex-shrink: 0; }
+.settings-pane .not-interested-row .browse-button { display: flex; align-items: center; justify-content: center; height: 140px; margin: 0; padding: 0 24px; border-radius: 14px; }
+.not-interested-row .card-menu-icon path { fill: currentColor; }
+.not-interested-row .browse-button:first-child { flex: 1; min-width: 0; gap: 20px; text-align: start; }
+.not-interested-row .browse-button:last-child { width: 104px; }
+.not-interested-row .browse-art { width: 72px; height: 108px; flex-shrink: 0; }
+.not-interested-title, .not-interested-subtitle { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: calc(26px * var(--silo-sf-cap-scale)); font-weight: 500; }
+.not-interested-subtitle { font-size: calc(19px * var(--silo-sf-cap-scale)); font-weight: 400; line-height: 23px; opacity: .62; }
 /* Apple TVOpenSourceAcknowledgementsOverlay: a 1500 x 900 elevated panel over a dimmed screen, the document as one focus stop. */
 .acknowledgements-panel { position: fixed; z-index: 20; top: 90px; left: 210px; box-sizing: border-box; display: flex; flex-direction: column; width: 1500px; height: 900px; padding: 40px; background: #15171c; border: 1px solid rgba(255,255,255,.09); border-radius: 32px; box-shadow: 0 0 0 100vmax rgba(0,0,0,.82); }
 .acknowledgements-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; }
@@ -181,9 +194,21 @@
 .details-editorial .browse-meta { font-size: 24px; line-height: 36px; margin: 0 0 14px; }
 .details-logo { display: block; max-width: 650px; max-height: 160px; object-fit: contain; object-position: left center; }
 :root[dir="rtl"] .details-logo { object-position: right center; }
-.details-editorial .browse-overview { max-width: 1080px; font-size: 26px; line-height: 36px; max-height: 108px; margin-bottom: 14px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.details-editorial .browse-overview { max-width: 1080px; font-size: 26px; line-height: 36px; max-height: 108px; margin-bottom: 14px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: break-word; }
 .details-editorial .browse-overview.has-translation-status { -webkit-line-clamp: 2; max-height: 72px; margin-bottom: 3px; }
 .details-editorial .browse-overview.is-translating { opacity: 0.5; }
+.details-synopsis { display: flex; align-items: center; width: 100%; margin: -3.75px 0 5.75px; padding: 3.75px 16px; border: 0; background: transparent; color: rgba(255,255,255,.75); text-align: start; }
+/* The outline fits the text, as on Apple TV; the button carries the margin the text has when it is not a button. */
+.details-hero[data-media-type] .details-editorial .details-synopsis .browse-overview { top: 0; flex: 1; min-width: 0; margin-bottom: 0; }
+.details-hero[data-media-type="movie"] .details-synopsis { margin-bottom: 7.75px; }
+.details-hero[data-media-type="series"] .details-synopsis { position: relative; top: 2px; }
+.details-episode-parts + .details-synopsis { margin-bottom: 1.25px; }
+.details-hero[data-media-type="series"] .details-episode-parts + .details-synopsis { top: 0; }
+.details-synopsis::after { content: ""; flex: none; width: 21px; height: 21px; margin-inline-start: 18px; background: currentColor; clip-path: polygon(0 0, 40% 0, 40% 12%, 21% 12%, 88% 79%, 88% 60%, 100% 60%, 100% 100%, 60% 100%, 60% 88%, 79% 88%, 12% 21%, 12% 40%, 0 40%); }
+.details-synopsis:focus { outline: none; background: rgba(0,0,0,.3); box-shadow: inset 0 0 0 2px rgba(255,255,255,.55); border-radius: 14px; }
+.details-synopsis:focus, .details-synopsis:focus .browse-overview { color: #fff; }
+.details-synopsis:is(:active, [data-pressed]) { transform: scale(.99); }
+.details-synopsis + .description-translation-status { margin-top: 8px; }
 .description-translation-status { margin: 0 0 14px; font-size: 21px; line-height: 26px; font-weight: 500; color: var(--silo-secondary); }
 .details-editorial .browse-actions { margin-bottom: 0; }
 .details-editorial .browse-button { padding: 18px 28px; margin-inline-end: 16px; }
@@ -1573,7 +1598,7 @@ html[data-performance-mode] .skyline-title { text-shadow: none; }
 /* The rating is an 8px-gap flex row, so its divider keeps 6 of Apple's 14 after the dot. */
 .details-editorial .browse-meta:not(.box-set-facts) > :not(.details-rating-badge).details-external-rating::before { margin-inline-end: 6px; }
 /* DescriptionTranslationStatusLabel: the translate symbol and text 6 apart, 21 medium, pulsing while translating. */
-.details-editorial .description-translation-status { display: flex; align-items: center; gap: 6px; font-size: calc(21px * var(--silo-sf-cap-scale)); }
+.details-editorial .description-translation-status, .details-description-body .description-translation-status { display: flex; align-items: center; gap: 6px; font-size: calc(21px * var(--silo-sf-cap-scale)); }
 .description-translation-status svg { width: 1.1em; height: 1.1em; flex-shrink: 0; }
 .description-translation-status[data-translation-status="translating"] svg { animation: details-symbol-pulse 1.6s ease-in-out infinite; }
 @keyframes details-symbol-pulse { 50% { opacity: .3; } }
@@ -1694,10 +1719,10 @@ html[data-performance-mode] .skyline-title { text-shadow: none; }
 /* EpisodeCardCaption.railMetadata: 17pt medium, two spaces each side of the dot. Tracking is tuned so
    "16 Oct 2018  ·  43m" inks 151px wide, as in the Apple TV capture (150-152). */
 .browse .details-series-rail .browse-card .details-episode-meta { font-size: calc(17px * var(--silo-sf-cap-scale)); font-weight: 500; letter-spacing: .17px; white-space: pre; }
-/* TVHeroEpisodePartTabs (silo-apple 45978a13): the synopsis gives its third line to 38pt episode tabs, 8pt below it. */
-.details-hero[data-media-type="series"] .details-editorial .browse-overview.details-overview-with-parts { -webkit-line-clamp: 2; height: auto; max-height: 71px; margin-bottom: 0; }
+/* TVHeroEpisodePartTabs takes one line above the synopsis. */
+.details-hero[data-media-type="series"] .details-editorial .browse-overview.details-overview-with-parts { -webkit-line-clamp: 2; height: auto; max-height: 71px; margin-bottom: 5px; top: 0; }
 .details-hero[data-media-type="series"] .details-editorial .browse-overview.details-overview-with-parts.has-translation-status { -webkit-line-clamp: 1; max-height: 35.5px; }
-.details-episode-parts { display: flex; gap: 12px; margin-top: 8px; padding: 4px 0; overflow: hidden; }
+.details-episode-parts { display: flex; gap: 12px; margin-bottom: 3px; padding: 4px 0; overflow: hidden; }
 .browse .details-episode-parts .browse-button { box-sizing: border-box; flex: none; height: 38px; padding: 0 20px; border: 0; border-radius: 19px; color: #fff; background: rgba(255,255,255,.05); font-size: calc(20px * var(--silo-sf-cap-scale)); font-weight: 500; transition: background-color var(--silo-fast) ease-out, color var(--silo-fast) ease-out; }
 .browse .details-episode-parts .browse-button[aria-pressed="true"] { font-weight: 600; background: rgba(255,255,255,.20); }
 .browse .details-episode-parts .browse-button:focus { background: #fff; color: #000; }
@@ -1823,11 +1848,10 @@ html[data-performance-mode] .calendar-event:focus .browse-art { box-shadow: none
 .browse-icon svg { display: block; width: 100%; height: 100%; }
 /* TVBrowseControlRow's HStack(spacing: 10) between symbol and text (TVBrowseFilterUI.swift:34, :46, :65); the panel rows' 14 is the Sort panel's. */
 .browse-controls .browse-panel-row .browse-icon, .browse-empty-actions .browse-panel-row .browse-icon { margin-inline-end: 10px; }
-/* TVBrowseControlRow keeps sortDirection in siloSecondaryText (#99EDEDED).
-   The focused pill fill is siloOnSurface (#EDEDED), so that direction disappears. */
-.browse-control-detail { margin-inline-start: 10px; color: rgba(237,237,237,.6); }
+/* TVBrowseControlRow and TVBrowseSortPanel draw the direction in the control's own colour at 0.68 (TVBrowseFilterUI.swift:44-45, :183-184 at 39fedb94). */
+.browse-control-detail { margin-inline-start: 10px; opacity: .68; }
 /* TVBrowseFilterUI.swift:51: 18pt bold monospaced. Monospaced text keeps Apple's points (see .details-track-popover). */
-.library-browse .browse-control-count { margin-inline-start: 10px; padding: 2px 8px; border-radius: 14px; background: rgba(0,0,0,.25); font-family: var(--silo-mono); font-size: 18px; font-weight: 700; }
+.browse .browse-control-count { margin-inline-start: 10px; padding: 2px 8px; border-radius: 14px; background: rgba(0,0,0,.25); font-family: var(--silo-mono); font-size: 18px; font-weight: 700; }
 .library-browse .catalog-grid { margin: 0; margin-inline-start: 80px; }
 .library-browse { font-weight: 400; }
 .library-browse * { font-family: var(--silo-font); font-weight: inherit; }
@@ -1903,15 +1927,15 @@ html[data-performance-mode] .calendar-event:focus .browse-art { box-shadow: none
 .browse-filter-panel > * { flex-shrink: 0; }
 .browse-filter-panel > .browse-panel-list { flex-shrink: 1; min-height: 0; }
 /* TVBrowseFilterUI.swift:126, :277, :493: the eyebrows and section headers are monospaced, at Apple's points. */
-.library-browse .browse-panel-eyebrow { margin: 0; padding: 0 18px 8px; font-family: ui-monospace, monospace; font-size: 18px; font-weight: 600; letter-spacing: 2px; color: rgba(237,237,237,.6); }
-.library-browse .browse-filter-panel .browse-panel-eyebrow { padding: 0 0 6px; font-size: 16px; }
+.browse .browse-panel-eyebrow { margin: 0; padding: 0 18px 8px; font-family: ui-monospace, monospace; font-size: 18px; font-weight: 600; letter-spacing: 2px; color: rgba(237,237,237,.6); }
+.browse .browse-filter-panel .browse-panel-eyebrow { padding: 0 0 6px; font-size: 16px; }
 /* SORT BY is SF Mono 18 semibold with tracking 2 (TVBrowseFilterUI.swift:126-128). SF Mono advances 0.618em and Roboto Mono 0.6em,
    so 0.33px more tracking keeps Apple's 92px line; 21px is SF Mono's line height at 18pt. */
-.library-browse .browse-sort-panel .browse-panel-eyebrow { font-family: var(--silo-mono); line-height: 21px; letter-spacing: 2.33px; }
-.library-browse .browse-panel-title { margin: 0; font-size: calc(34px * var(--silo-sf-cap-scale)); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.browse .browse-sort-panel .browse-panel-eyebrow { font-family: var(--silo-mono); line-height: 21px; letter-spacing: 2.33px; }
+.browse .browse-panel-title { margin: 0; font-size: calc(34px * var(--silo-sf-cap-scale)); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .browse-panel-divider { height: 1px; margin: 12px 0; background: rgba(255,255,255,.12); }
 .browse-panel-list { flex: 1 1 auto; overflow: hidden; padding: 4px 0; }
-.library-browse .browse-panel-section { margin: 0; padding: 20px 16px 6px; font-family: ui-monospace, monospace; font-size: 15px; font-weight: 600; letter-spacing: 2px; color: rgba(237,237,237,.6); }
+.browse .browse-panel-section { margin: 0; padding: 20px 16px 6px; font-family: ui-monospace, monospace; font-size: 15px; font-weight: 600; letter-spacing: 2px; color: rgba(237,237,237,.6); }
 .browse-panel-note { margin: 0; padding: 18px 16px; font-size: calc(24px * var(--silo-sf-cap-scale)); color: rgba(237,237,237,.6); }
 /* TVBrowsePanelRowStyle (TVBrowseFilterUI.swift:614-630): the white fill animates with easeOut(0.12). */
 .browse .browse-panel .browse-panel-row { display: flex; align-items: center; width: 100%; margin: 0 0 4px; padding: 13px 16px; border: 0; border-radius: 12px; background: transparent; color: #ededed; font-size: calc(24px * var(--silo-sf-cap-scale)); font-weight: 400; text-align: start; white-space: nowrap; transition: background-color 120ms ease-out, color 120ms ease-out; }
@@ -1931,8 +1955,7 @@ html[data-performance-mode] .calendar-event:focus .browse-art { box-shadow: none
 .browse-filter-panel [data-focus="facet-back"] .browse-icon { width: 20px; height: 20px; }
 .browse-panel-row .browse-panel-detail + .browse-icon { width: 18px; height: 18px; margin: 0; margin-inline-start: 14px; opacity: .55; }
 .browse-panel-row:focus { --icon-ink: #ededed; }
-/* TVBrowseFilterUI.swift:139-143: the current sort's direction is always siloSecondaryText, and its arrow is full strength at the row's 26pt. */
-.browse-sort-panel .browse-panel-detail { opacity: 1; color: rgba(237,237,237,.6); }
+/* TVBrowseFilterUI.swift:139-143: the current sort's arrow is full strength at the row's 26pt. */
 .browse-sort-panel .browse-panel-row .browse-panel-detail + .browse-icon { width: 26px; height: 26px; opacity: 1; }
 /* Facet summaries shrink to 80% before truncating (TVBrowseFilterUI.swift:346-347). */
 .browse-filter-panel [data-focus^="facet:"] .browse-panel-detail { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -1942,8 +1965,11 @@ html[data-performance-mode] .calendar-event:focus .browse-art { box-shadow: none
 
 /* Apple tvOS WatchlistView and FavoritesView (silo-apple 9723df0): contentTopInset 188,
    safePadding 80, title 64 bold, eight 176-point posters, column gap 40, row gap 60. */
-.personal-lists.skyline-grid .skyline-content { top: 188px; left: 80px; width: 1760px; height: 892px; }
-.personal-lists .personal-page { padding-bottom: 80px; }
+/* The 12px each side is room for a focused card or button to grow without being cut off. */
+.personal-lists.skyline-grid .skyline-content { top: 188px; left: 68px; width: 1784px; height: 892px; }
+.personal-lists .personal-page { padding: 0 12px 80px; }
+.personal-lists .browse-controls { margin: 0 0 40px; }
+.personal-page .details-failure { position: static; min-height: 400px; }
 .personal-lists .browse-title { margin: 0 0 40px; font-size: 64px; font-weight: 700; line-height: 77px; color: #ededed; }
 .personal-lists .personal-filters { position: static; display: flex; gap: 14px; width: auto; margin: 0 0 40px; }
 .personal-lists .personal-filters .browse-button { margin: 0; padding: 12px 28px; border: 1px solid rgba(255,255,255,.09); border-radius: 999px; background: rgba(255,255,255,.07); color: #ededed; font-size: 24px; font-weight: 600; line-height: 1.2; transition: transform 120ms ease-out, opacity 120ms ease-out; }
@@ -2212,10 +2238,25 @@ html[data-performance-mode] .calendar-event:focus .browse-art { box-shadow: none
 .audiobook-rail .browse-card, .audiobook-rail .browse-art { width: 220px; }
 .audiobook-rail .browse-card-title { margin-top: 16px; padding-right: 0; padding-left: 0; font-size: calc(24px * var(--silo-sf-cap-scale)); font-weight: 500; line-height: 29px; text-align: center; }
 .audiobook-rail .browse-card-subtitle { padding-right: 0; padding-left: 0; font-size: calc(20px * var(--silo-sf-cap-scale)); font-weight: 400; line-height: 24px; text-align: center; }
-.audiobook-description { position: relative; min-height: 1080px; margin: -56px -88px; color: #fff; }
+.audiobook-description, .details-description { position: relative; min-height: 1080px; margin: -56px -88px; color: #fff; }
 .audiobook-description-scrim { position: fixed; inset: 0; z-index: 0; background: rgba(0, 0, 0, .45); }
-.audiobook-description-layout { position: relative; z-index: 1; box-sizing: border-box; display: flex; align-items: flex-start; gap: 90px; padding-inline: 112px 100px; }
-.audiobook-description-identity { flex: none; width: 420px; padding-top: 120px; display: flex; flex-direction: column; align-items: flex-start; }
+.audiobook-description-layout, .details-description-layout { position: relative; z-index: 1; box-sizing: border-box; display: flex; align-items: flex-start; gap: 90px; padding-inline: 112px 100px; }
+.audiobook-description-identity, .details-description-identity { flex: none; width: 420px; padding-top: 120px; display: flex; flex-direction: column; align-items: flex-start; }
+.details-description { background: radial-gradient(circle 1500px at top left, rgba(10,31,36,.32), transparent), black; }
+:root[dir="rtl"] .details-description { background: radial-gradient(circle 1500px at top right, rgba(10,31,36,.32), transparent), black; }
+.details-description-layout { padding: 0 170px; }
+.details-description-identity .browse-art { width: 240px; height: 360px; border-radius: 12px; box-shadow: 0 14px 24px rgba(0,0,0,.6); }
+.details-description-title { max-width: 100%; margin: 26px 0 12px; font-size: calc(38px * var(--silo-sf-cap-scale)); line-height: 45px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.description-label, .description-value { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.description-label { margin: 12px 0 3px; line-height: 18px; text-transform: uppercase; letter-spacing: 2px; font-size: calc(15px * var(--silo-sf-cap-scale)); color: rgba(255,255,255,.58); }
+.description-value { font-size: calc(22px * var(--silo-sf-cap-scale)); line-height: 27px; }
+.description-episode { max-width: 100%; margin: -6px 0 12px; font-size: calc(18px * var(--silo-sf-cap-scale)); font-weight: 700; color: rgba(255,255,255,.72); letter-spacing: 2px; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.description-text + .description-heading { margin-top: 36px; }
+.details-description-body { flex: 1; min-width: 0; box-sizing: border-box; height: 1080px; overflow: hidden; outline: none; padding: 120px 0; font-size: calc(28px * var(--silo-sf-cap-scale)); line-height: 41.4px; overflow-wrap: break-word; mask-image: linear-gradient(transparent, black 9%, black 91%, transparent); }
+.description-heading { margin: 0 0 16px; font-size: calc(36px * var(--silo-sf-cap-scale)); font-weight: 600; }
+.description-tagline { margin: 0 0 16px; line-height: 33.4px; font-style: italic; color: rgba(255,255,255,.74); }
+/* SwiftUI puts its 8pt line spacing between lines only. */
+.description-text { margin: 0 0 -8px; color: rgba(255,255,255,.9); white-space: pre-wrap; }
 .audiobook-description-identity .audiobook-cover { width: 340px; height: 340px; }
 .audiobook-description-title { margin: 36px 0 0; font-size: 40px; font-weight: 700; line-height: 1.15; color: #fff; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .audiobook-description-series { margin: 12px 0 0; font-size: 19px; font-weight: 700; letter-spacing: 3px; color: rgba(233, 213, 162, .8); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

@@ -87,6 +87,13 @@ const MENU_GAP = 27;
 /** The safe area the menu stays inside. */
 const MENU_MARGIN = 60;
 
+export function cardActionIcon(symbol: keyof typeof ICONS): HTMLElement {
+    const icon = el("span", "card-menu-icon");
+    icon.setAttribute("aria-hidden", "true");
+    icon.innerHTML = `<svg viewBox="0 0 24 24">${ICONS[symbol]}</svg>`;
+    return icon;
+}
+
 export class CardActions {
     private panel: HTMLElement | undefined;
     private rows: HTMLButtonElement[] = [];
@@ -201,10 +208,7 @@ export class CardActions {
             button.setAttribute("role", "menuitem");
             button.setAttribute("data-focus", row.key);
             if (busy && row.change === true) button.setAttribute("aria-disabled", "true");
-            const icon = el("span", "card-menu-icon");
-            icon.setAttribute("aria-hidden", "true");
-            icon.innerHTML = `<svg viewBox="0 0 24 24">${ICONS[row.icon]}</svg>`;
-            button.append(menuLabel(row.label), icon);
+            button.append(menuLabel(row.label), cardActionIcon(row.icon));
             button.addEventListener("click", () => {
                 if (button.getAttribute("aria-disabled") === "true") return;
                 this.close();

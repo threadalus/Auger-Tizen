@@ -6,7 +6,7 @@ import {
   SUBTITLE_DRAWERS, SUBTITLE_MODES, SUBTITLE_SOURCES, SWITCH_RESULTS, VIDEO_CODECS, isPublishedCode,
 } from "./contract.js";
 import {
-  CAPTION_LOAD_LABELS, codeCell, DELIVERY_LABELS, OPERATION_LABELS, OUTCOME_LABELS, RECOVERY_LABELS, SCREEN_LABELS, STAGE_LABELS,
+  CAPTION_LOAD_LABELS, codeCell, codePhrase, DELIVERY_LABELS, OPERATION_LABELS, OUTCOME_LABELS, RECOVERY_LABELS, SCREEN_LABELS, STAGE_LABELS,
   SUBTITLE_DRAWER_LABELS, SWITCH_RESULT_LABELS,
 } from "./labels.js";
 import { fnv1aHex, LEGACY_FIELD_CHECKS } from "./legacy.js";
@@ -209,6 +209,7 @@ function incidentRows(record, inc) {
     ["First failure code", codeCell(inc.code) ?? "Not reported"],
     ["Final stage", inc.fs === undefined ? (inc.out === "recovered" ? "Recovered" : "Not reported") : STAGE_LABELS[inc.fs]],
     ["Final code", codeCell(inc.fc) ?? "Not reported"],
+    ...(inc.fc === "playback_session_paused_timeout" ? [["Final reason", codePhrase(inc.fc)]] : []),
     ["Last completed stage", inc.done === undefined ? "Not reported" : inc.done === "none" ? "None" : STAGE_LABELS[inc.done]],
     ...(inc.dec === undefined ? [] : [["Server decision", inc.dec]]),
     ...(separateHttp ? [["First failure HTTP status", firstHttp]] : []),

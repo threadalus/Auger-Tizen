@@ -27,15 +27,17 @@ test("the scope keeps Apple's keys and shared ones, sorted, without metadata or 
     assert.deepEqual(Object.entries(scoped), [["a.first", "First {name}"], ["b.second", "Second"]]);
 });
 
-test("a named Android-only key is kept, because a Samsung TV's remote has arrow keys and no Siri Remote; other Android keys stay out", () => {
-    assert.deepEqual(PLATFORM_EXCEPTIONS, ["settings.skipIntervals.footerVideo"]);
+test("the pinned Android TV remote hint and Recently Saved label are kept and other Android keys stay out", () => {
+    assert.deepEqual(PLATFORM_EXCEPTIONS, ["settings.skipIntervals.footerVideo", "catalog.sort.recentlySaved"]);
     const scoped = scopeCatalog({
+        "catalog.sort.recentlySaved": "Recently Saved",
+        "@catalog.sort.recentlySaved": { description: "Watchlist sort", "x-platforms": ["android"] },
         "settings.skipIntervals.footerVideo": "Used by left and right presses on the remote.",
         "@settings.skipIntervals.footerVideo": { description: "Android TV Settings > Playback > Video", "x-platforms": ["android"] },
         "c.android": "Android only",
         "@c.android": { description: "d", "x-platforms": ["android"] },
     });
-    assert.deepEqual(scoped, { "settings.skipIntervals.footerVideo": "Used by left and right presses on the remote." });
+    assert.deepEqual(scoped, { "catalog.sort.recentlySaved": "Recently Saved", "settings.skipIntervals.footerVideo": "Used by left and right presses on the remote." });
 });
 
 test("a language file has no metadata, so its keys are scoped by the English key set", () => {

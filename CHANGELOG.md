@@ -6,6 +6,63 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.3.0] - 2026-12-26
+
+### Features
+
+- **Details**: Open the full description from a title page ([#1225](https://github.com/threadalus/Auger-Tizen/pull/1225), [`829d6c4a`](https://github.com/threadalus/Auger-Tizen/commit/829d6c4a))
+
+## [1.2.0] - 2026-12-26
+
+### Features
+
+- **Watchlist**: Add sort and filter controls ([#1222](https://github.com/threadalus/Auger-Tizen/pull/1222), [`212f574e`](https://github.com/threadalus/Auger-Tizen/commit/212f574e))
+
+### Refactors & Maintenance
+
+- **Dependencies**: Bump playwright from 1.66.0 to 1.66.1 ([#1181](https://github.com/threadalus/Auger-Tizen/pull/1181), [`f6209429`](https://github.com/threadalus/Auger-Tizen/commit/f6209429))
+
+### Tests
+
+- **Details**: Read the Resume button and meta line once they settle ([#1224](https://github.com/threadalus/Auger-Tizen/pull/1224), [`8c2a2b74`](https://github.com/threadalus/Auger-Tizen/commit/8c2a2b74))
+
+## [1.1.1] - 2026-12-26
+
+### Fixes
+
+- **Diagnostics**: Keep HTTP status for playback-control pause timeouts ([#1167](https://github.com/threadalus/Auger-Tizen/pull/1167), [`2d8b416f`](https://github.com/threadalus/Auger-Tizen/commit/2d8b416f))
+
+## [1.1.0] - 2026-12-26
+
+### Features
+
+- **Details**: Shade Resume by progress and use posters for episode rows ([#1219](https://github.com/threadalus/Auger-Tizen/pull/1219), [`16fc5a3a`](https://github.com/threadalus/Auger-Tizen/commit/16fc5a3a))
+
+### Refactors & Maintenance
+
+- **Dependencies**: Bump threadalus/devkit/.github/workflows/baseline.yml ([#1176](https://github.com/threadalus/Auger-Tizen/pull/1176), [`14a2d6af`](https://github.com/threadalus/Auger-Tizen/commit/14a2d6af))
+- **Dependencies**: Bump actions/upload-pages-artifact from 5.0.0 to 5.0.1 ([#1177](https://github.com/threadalus/Auger-Tizen/pull/1177), [`2cb2b993`](https://github.com/threadalus/Auger-Tizen/commit/2cb2b993))
+- **Dependencies**: Bump core-js from 3.51.0 to 3.52.0 ([#1179](https://github.com/threadalus/Auger-Tizen/pull/1179), [`b047c8c9`](https://github.com/threadalus/Auger-Tizen/commit/b047c8c9))
+- **Dependencies**: Bump typescript from 7.0.2 to 7.1.2 ([#1180](https://github.com/threadalus/Auger-Tizen/pull/1180), [`058deef8`](https://github.com/threadalus/Auger-Tizen/commit/058deef8))
+- **Dependencies**: Bump regexpu-core from 6.5.5 to 6.6.0 ([#1182](https://github.com/threadalus/Auger-Tizen/pull/1182), [`c420c4f5`](https://github.com/threadalus/Auger-Tizen/commit/c420c4f5))
+- **Dependencies**: Bump @formatjs/intl-locale from 5.5.3 to 5.6.1 ([#1178](https://github.com/threadalus/Auger-Tizen/pull/1178), [`55f117b0`](https://github.com/threadalus/Auger-Tizen/commit/55f117b0))
+
+## [1.0.6] - 2026-12-26
+
+### Fixes
+
+- **Diagnostics**: Report why playback ended after a long pause ([#1164](https://github.com/threadalus/Auger-Tizen/pull/1164), [`d3a2f15d`](https://github.com/threadalus/Auger-Tizen/commit/d3a2f15d))
+
+### Refactors & Maintenance
+
+- **Playback**: Give Up Next one owner and one card ([#1201](https://github.com/threadalus/Auger-Tizen/pull/1201), [`d6966cfc`](https://github.com/threadalus/Auger-Tizen/commit/d6966cfc))
+- **Playback**: Split the player screen into its parts ([#1202](https://github.com/threadalus/Auger-Tizen/pull/1202), [`93f630c5`](https://github.com/threadalus/Auger-Tizen/commit/93f630c5))
+
+### CI
+
+- **Tizen**: Reuse the pull request UI result for an identical tree on main ([#1193](https://github.com/threadalus/Auger-Tizen/pull/1193), [`27e9db74`](https://github.com/threadalus/Auger-Tizen/commit/27e9db74))
+- Run the Playwright UI tests on eight shards ([#1200](https://github.com/threadalus/Auger-Tizen/pull/1200), [`fa8e95fd`](https://github.com/threadalus/Auger-Tizen/commit/fa8e95fd))
+
 ## [1.0.5] - 2026-12-25
 
 ### Fixes
