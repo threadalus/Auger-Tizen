@@ -6,12 +6,12 @@ import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright";
 import { lowerCssSource } from "../../scripts/lower-css.ts";
 import { APP_LANGUAGE_KEY, CARD_PRESENTATION_KEY, SPOILER_IMAGE_KEY, SPOILER_OVERVIEW_KEY } from "../../src/contracts/v2/settings.ts";
+import { translate } from "../../src/i18n/translate.ts";
 import { registerSourceCatalogs } from "../native/support/catalogs.ts";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { afterPaint, homeDetailsRead, launchBrowser, openTv, type Tv } from "./support/tv.ts";
-import { translate } from "../../src/i18n/translate.ts";
 
 registerSourceCatalogs();
 
@@ -170,6 +170,35 @@ test("an older TV loads only the lowered bundle and signs in, opens Details and 
             Date.now = now;
             return Promise.resolve().then(() => fresh.querySelectorAll(".tz-bt").length);
         }), 1, "text keeps its gap when focus moves in the same turn as the render");
+        assert.deepEqual(violations, []);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("Next episode mirrors in Arabic and cycles as one button on the lowered bundle", async () => {
+    const { tv, violations } = await openPackage(ageEngine);
+    try {
+        const settings = new FakeSettings(tv.fake);
+        settings.revision = 33;
+        settings.remainingRows = true;
+        settings.profile().set(APP_LANGUAGE_KEY, "ar");
+        await signIn(tv);
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="playback"]').click();
+        const row = tv.page.locator('[data-focus="next-episode"]');
+        await row.focus();
+        const labels = ["settings.playback.nextEpisodeAutoPlay", "settings.playback.nextEpisodeAsk", "settings.playback.nextEpisodeOff"] as const;
+        assert.deepEqual(await row.locator(".settings-segments span").allTextContents(), labels.map(key => translate(key, undefined, "ar")));
+        assert.ok(await row.evaluate(node => {
+            const [title, auto, ask, off] = [...node.querySelectorAll(".settings-row-title, .settings-segments span")].map(item => item.getBoundingClientRect());
+            return getComputedStyle(node).direction === "rtl" && title!.left > auto!.right && auto!.left > ask!.right && ask!.left > off!.right
+                && node.scrollWidth <= node.clientWidth;
+        }));
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => await row.locator('[aria-current="true"]').textContent() === translate("settings.playback.nextEpisodeAsk", undefined, "ar"), "Ask selected");
+        assert.equal(await tv.focused(), "next-episode");
+        await tv.remote(RIGHT);
+        assert.equal(await tv.focused(), "playback");
         assert.deepEqual(violations, []);
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }

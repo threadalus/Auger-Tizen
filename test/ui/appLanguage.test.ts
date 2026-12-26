@@ -234,7 +234,13 @@ test("no Settings pane or picker shows a catalog key as text in German", async (
         }
         assert.ok(seen.every(text => text.length > 40), "every pane drew its rows");
         await tv.page.locator('[data-focus="playback"]').click();
-        const rows = ["quality", "bitrate", "audio", "buffering-mode", "auto-next", "skip-intros"];
+        const next = tv.page.locator('[data-focus="next-episode"]');
+        await next.waitFor();
+        assert.equal(await next.locator(".settings-row-title").textContent(), translate("settings.playback.nextEpisode", undefined, "de"));
+        assert.deepEqual(await next.locator(".settings-segments span").allTextContents(), [
+            translate("settings.playback.nextEpisodeAutoPlay", undefined, "de"), translate("settings.playback.nextEpisodeAsk", undefined, "de"),
+        ]);
+        const rows = ["quality", "bitrate", "audio", "buffering-mode", "skip-intros"];
         // The rows draw as their settings answers land; the loop below skips a row that is not there yet.
         await tv.eventually(async () => await tv.page.locator(rows.map(row => `[data-focus="${row}"]`).join(", ")).count() >= 3, "Playback rows drawn");
         let opened = 0;
@@ -249,5 +255,5 @@ test("no Settings pane or picker shows a catalog key as text in German", async (
             await dialog.waitFor({ state: "detached" });
         }
         assert.ok(opened >= 3, `${opened} Playback pickers opened`);
-    }, settings => settings.profile().set(APP_LANGUAGE_KEY, "de"));
+    }, settings => { settings.remainingRows = true; settings.profile().set(APP_LANGUAGE_KEY, "de"); });
 });

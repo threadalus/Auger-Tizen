@@ -441,9 +441,8 @@ test("remaining settings expose only honoured rows and save profile appearance",
         await tv.page.getByRole("switch", { name: "Show Advisory Age", exact: true }).click();
         await tv.eventually(async () => settings.profile().get("catalog.show_advisory_age") === true, "advisory profile write");
         await tv.page.locator('[data-focus="playback"]').click();
-        await tv.page.getByRole("button", { name: /Auto-Play Next Episode/ }).click();
-        await tv.page.getByRole("radio", { name: "Off", exact: true }).click();
-        await tv.page.locator('[data-focus="auto-next"]').waitFor();
+        await tv.page.getByRole("button", { name: "Next episode, Auto-play" }).click();
+        await tv.page.getByRole("button", { name: "Next episode, Ask", disabled: false }).waitFor();
         assert.equal(tv.fake.requests.find(request => request.method === "PUT" && request.path.includes("auto_play_next"))?.path, "/settings/values/playback.auto_play_next?scope=profile_device");
         assert.equal(settings.profile().has("playback.auto_play_next"), false);
         await tv.page.locator('[data-focus="subtitles"]').click();
@@ -535,7 +534,7 @@ test("remaining settings expose only honoured rows and save profile appearance",
     } finally { await tv.page.context().close(); }
 });
 
-test("revision 25 subtitle rows and Show Next Up stay available without incidental writes", async () => {
+test("revision 25 subtitle rows and Next episode stay available without incidental writes", async () => {
     const { tv, settings } = await setup(true);
     settings.revision = 25;
     settings.profileSubtitles = true;
@@ -543,6 +542,7 @@ test("revision 25 subtitle rows and Show Next Up stay available without incident
     const definitions = [
         { key: SUBTITLE_MODE_KEY, introduced_in: 1, persistence: "remote", allowed_scopes: ["profile"], value_schema: { type: "enum", values: [{ value: "auto", label: "Auto" }, { value: "always", label: "Always" }, { value: "off", label: "Off" }] }, default_value: "auto", recommended_control: "select" },
         { key: SHOW_FORCED_KEY, introduced_in: 1, persistence: "remote", allowed_scopes: ["profile"], value_schema: { type: "boolean" }, default_value: true, recommended_control: "switch" },
+        ...(fixture("settings_rows_216").definitions as { key: string }[]).filter(def => def.key === "playback.auto_play_next"),
         { key: "playback.next_up_prompt_seconds", introduced_in: 1, persistence: "remote", allowed_scopes: ["profile", "profile_device"], value_schema: { type: "integer", minimum: 0, maximum: 120 }, default_value: 30, recommended_control: "slider" },
     ];
     tv.fake.script("/settings/contract", { status: 200, body: { ...contract, revision: 25, definitions: [...contract.definitions as object[], ...definitions] } });
@@ -552,7 +552,9 @@ test("revision 25 subtitle rows and Show Next Up stay available without incident
         assert.equal(await tv.page.locator('[data-focus="subtitle-mode"]').count(), 1);
         assert.equal(await tv.page.getByRole("switch", { name: "Show Forced Subtitles", exact: true }).count(), 1);
         await tv.page.locator('[data-focus="playback"]').click();
-        assert.equal(await tv.page.locator('[data-focus="next-up"]').count(), 1);
+        assert.deepEqual(await tv.page.locator('[data-focus="next-episode"] .settings-segments span').allTextContents(), ["Auto-play", "Ask"]);
+        assert.equal(tv.fake.requests.some(request => request.path.includes("playback.next_up_enabled")), false);
+        assert.equal(tv.fake.requests.some(request => request.method === "PUT" && request.path.includes("playback.")), false);
         const deviceId = tv.fake.requests.find(request => request.headers["x-silo-device-id"])?.headers["x-silo-device-id"];
         assert.ok(deviceId);
         assert.equal(settings.device("p-owner", deviceId).has("playback.next_up_prompt_seconds"), false);
@@ -561,33 +563,115 @@ test("revision 25 subtitle rows and Show Next Up stay available without incident
     } finally { await tv.page.context().close(); }
 });
 
-test("Show Next Up follows Apple episode order, timing choices and profile inheritance", async () => {
+test("Next episode is one button, Select cycles the available modes and Left returns to Playback without a request", async () => {
     const { tv, settings } = await setup(true);
+    settings.revision = 33;
     settings.remainingRows = true;
     settings.profile().set("playback.next_up_prompt_seconds", 30);
     try {
         await openSettings(tv);
         await tv.page.locator('[data-focus="playback"]').click();
-        const episodeRows = await tv.page.locator('.settings-pane [data-focus]').evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus")).filter(id => ["auto-next", "next-up", "skip-intros", "skip-credits"].includes(id ?? "")));
-        assert.deepEqual(episodeRows, ["auto-next", "next-up", "skip-intros", "skip-credits"]);
-        await tv.page.locator('[data-focus="next-up"]').click();
-        assert.deepEqual(await tv.page.locator('.settings-modal button').allTextContents(), ["Use Profile Setting", "At end", "10 seconds before end", "30 seconds before end", "1 minute before end", "2 minutes before end"]);
-        assert.equal(await tv.page.locator('[data-focus="reset-row"]').getAttribute("aria-checked"), "true");
+        const row = tv.page.locator('[data-focus="next-episode"]');
+        const selected = row.locator('[aria-current="true"]');
+        const episodeRows = await tv.page.locator('.settings-pane [data-focus]').evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus")).filter(id => ["auto-next", "next-up", "next-episode", "skip-intros", "skip-credits"].includes(id ?? "")));
+        assert.deepEqual(episodeRows, ["next-episode", "skip-intros", "skip-credits"]);
+        assert.deepEqual(await row.locator(".settings-segments span").allTextContents(), ["Auto-play", "Ask", "Off"]);
+        assert.equal(await row.locator(".settings-custom").count(), 0);
+        assert.equal(await row.getAttribute("aria-label"), "Next episode, Auto-play");
+        assert.equal(await selected.evaluate(node => getComputedStyle(node).backgroundColor), "rgba(255, 255, 255, 0.2)");
         const reads = tv.fake.requests.length;
+        await focusSettingsRow(row);
+        assert.equal(await row.evaluate(node => getComputedStyle(node).backgroundColor), "rgb(244, 244, 247)");
+        assert.equal(await selected.evaluate(node => getComputedStyle(node).backgroundColor), "rgb(6, 6, 8)");
         await tv.remote(40);
+        assert.equal(await tv.focused(), "still-watching");
+        await tv.remote(38);
+        assert.equal(await tv.focused(), "next-episode");
+        await tv.remote(37);
+        assert.equal(await tv.focused(), "playback");
         assert.equal(tv.fake.requests.length, reads);
-        await tv.page.getByRole("radio", { name: "1 minute before end", exact: true }).click();
-        await tv.page.locator('[data-focus="next-up"]').waitFor();
+        await row.focus();
         const deviceId = tv.fake.requests.find(request => request.headers["x-silo-device-id"])?.headers["x-silo-device-id"];
         assert.ok(deviceId);
-        assert.equal(settings.device("p-owner", deviceId).get("playback.next_up_prompt_seconds"), 60);
+        const device = settings.device("p-owner", deviceId);
+        for (const [mode, enabled, auto] of [["Ask", true, false], ["Off", false, false], ["Auto-play", true, true]] as const) {
+            await tv.page.keyboard.press("Enter");
+            await tv.page.getByRole("button", { name: `Next episode, ${mode}`, exact: true, disabled: false }).waitFor();
+            assert.equal(await selected.textContent(), mode);
+            assert.equal(await tv.focused(), "next-episode");
+            assert.equal(await row.locator(".settings-custom").textContent(), "Custom");
+            assert.equal(await tv.page.getByRole("dialog").count(), 0);
+            assert.equal(device.get("playback.next_up_enabled"), enabled);
+            assert.equal(device.get("playback.auto_play_next"), auto);
+            assert.equal(device.has("playback.next_up_prompt_seconds"), false);
+            assert.equal(settings.profile().get("playback.next_up_prompt_seconds"), 30);
+        }
+    } finally { await tv.page.context().close(); }
+});
+
+test("Use Profile Settings clears all three Next episode overrides, including the saved time", async () => {
+    const { tv, settings } = await setup(true);
+    settings.revision = 33;
+    settings.remainingRows = true;
+    settings.profile().set("playback.next_up_enabled", false);
+    settings.profile().set("playback.next_up_prompt_seconds", 30);
+    const deviceId = tv.fake.requests.find(request => request.headers["x-silo-device-id"])?.headers["x-silo-device-id"];
+    assert.ok(deviceId);
+    const device = settings.device("p-owner", deviceId);
+    device.set("playback.next_up_prompt_seconds", 60);
+    try {
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="playback"]').click();
+        const row = tv.page.locator('[data-focus="next-episode"]');
+        assert.equal(await row.locator(".settings-custom").textContent(), "Custom");
+        assert.equal(await row.locator('[aria-current="true"]').textContent(), "Off");
+        await row.click();
+        await tv.page.getByRole("button", { name: "Next episode, Auto-play", disabled: false }).waitFor();
+        assert.equal(device.get("playback.next_up_prompt_seconds"), 60);
+        assert.equal(device.get("playback.next_up_enabled"), true);
+        assert.equal(device.get("playback.auto_play_next"), true);
+        await tv.page.locator('[data-focus="reset-playback"]').click();
+        await tv.page.locator('[data-focus="confirm-playback-reset"]').click();
+        await tv.page.getByRole("alertdialog").waitFor({ state: "detached" });
+        assert.equal(await row.locator('[aria-current="true"]').textContent(), "Off");
+        assert.equal(await row.locator(".settings-custom").count(), 0);
+        assert.equal(await tv.focused(), "reset-playback");
+        for (const key of ["playback.next_up_prompt_seconds", "playback.next_up_enabled", "playback.auto_play_next"] as const) {
+            assert.equal(device.has(key), false);
+            assert.equal(tv.fake.requests.filter(r => r.method === "DELETE" && r.path === `/settings/values/${key}?scope=profile_device`).length, 1);
+        }
         assert.equal(settings.profile().get("playback.next_up_prompt_seconds"), 30);
-        await tv.page.locator('[data-focus="next-up"]').click();
-        await tv.page.getByRole("button", { name: "Use Profile Setting", exact: true }).click();
-        await tv.page.locator('[data-focus="next-up"]').waitFor();
-        assert.equal(settings.device("p-owner", deviceId).has("playback.next_up_prompt_seconds"), false);
-        assert.match(await tv.page.locator('[data-focus="next-up"]').innerText(), /30 seconds before end/);
-        assert.equal(await tv.focused(), "next-up");
+        assert.equal(settings.profile().get("playback.next_up_enabled"), false);
+    } finally { await tv.page.context().close(); }
+});
+
+test("a partial Next episode save stays unconfirmed until Check and retry completes the missing write", async () => {
+    const { tv, settings } = await setup(true);
+    settings.revision = 33;
+    settings.remainingRows = true;
+    const auto = "/settings/values/playback.auto_play_next?scope=profile_device";
+    const enabled = "/settings/values/playback.next_up_enabled?scope=profile_device";
+    const writes = () => tv.fake.requests.filter(r => r.method === "PUT").map(r => r.path);
+    try {
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="playback"]').click();
+        await pauseTvClock(tv);
+        await tv.page.evaluate(() => window.browseHarness.enqueuePlayerSetting("playback.auto_play_next", true));
+        tv.fake.script(auto, problem(503, "unavailable", "Try again"), problem(503, "unavailable", "Try again"));
+        await tv.page.locator('[data-focus="next-episode"]').click();
+        await tv.page.getByRole("alert").waitFor();
+        assert.match(await tv.page.getByRole("alert").innerText(), /Could not confirm/);
+        await tv.jump(60_000);
+        assert.deepEqual(writes(), [enabled, auto]);
+        assert.equal(await tv.focused(), "retry");
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => writes().length === 3 && await tv.page.getByRole("alert").count() === 1, "retry failed");
+        assert.equal(await tv.focused(), "retry");
+        await tv.page.keyboard.press("Enter");
+        await tv.page.getByRole("button", { name: "Next episode, Ask", disabled: false }).waitFor();
+        assert.equal(await tv.focused(), "next-episode");
+        assert.equal(await tv.page.getByRole("alert").count(), 0);
+        assert.deepEqual(writes(), [enabled, auto, auto, auto]);
     } finally { await tv.page.context().close(); }
 });
 
@@ -2145,8 +2229,8 @@ test("Settings Playback shows NOT SAVED with Try Again and Discard Held Change w
         await tv.page.locator('[data-focus="held-discard"]').waitFor();
         await tv.page.getByText("NOT SAVED", { exact: true }).waitFor();
         await tv.page.getByText("A change couldn't be saved to the server. It stays on this device until you try again or discard it.", { exact: true }).waitFor();
-        // Auto-play row reflects the unsettled local value (Off) while held.
-        assert.equal(await tv.page.locator('[data-focus="auto-next"] .settings-row-value').textContent(), "Off");
+        // The held Auto-play switch is off, so the prompt asks before playing.
+        assert.equal(await tv.page.locator('[data-focus="next-episode"] [aria-current="true"]').textContent(), "Ask");
 
         // Discard while server cannot be reached keeps the held change and shows the offline discard message.
         tv.fake.script("/settings/values/effective?keys=playback.auto_play_next", { status: 503, body: { error: "unavailable" } });
@@ -2159,12 +2243,12 @@ test("Settings Playback shows NOT SAVED with Try Again and Discard Held Change w
         await tv.eventually(async () => await tv.page.locator('[data-focus="held-retry"]').count() === 0, "NOT SAVED cleared after retry");
         const puts = tv.fake.requests.filter(request => request.method === "PUT" && request.path.includes("playback.auto_play_next"));
         assert.deepEqual(puts.at(-1)?.body, { value: false });
-        assert.equal(await tv.page.locator('[data-focus="auto-next"] .settings-row-value').textContent(), "Off");
+        assert.equal(await tv.page.locator('[data-focus="next-episode"] [aria-current="true"]').textContent(), "Ask");
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });
 
-test("Settings Playback shows Still watching prompt after Auto-play next, defaults to 3 episodes, and persists locally (#796)", async () => {
+test("Settings Playback shows Still watching prompt after Next episode, defaults to 3 episodes, and persists locally (#796)", async () => {
     const { tv, settings } = await setup(true);
     try {
         settings.remainingRows = true;
@@ -2172,8 +2256,8 @@ test("Settings Playback shows Still watching prompt after Auto-play next, defaul
         await tv.page.locator('[data-focus="playback"]').click();
         await tv.page.locator('[data-focus="still-watching"]').waitFor();
         const episodeRows = await tv.page.locator(".settings-pane [data-focus]").evaluateAll(nodes =>
-            nodes.map(node => node.getAttribute("data-focus")).filter(id => ["auto-next", "still-watching", "next-up", "skip-intros", "skip-credits"].includes(id ?? "")));
-        assert.deepEqual(episodeRows, ["auto-next", "still-watching", "next-up", "skip-intros", "skip-credits"]);
+            nodes.map(node => node.getAttribute("data-focus")).filter(id => ["next-episode", "still-watching", "skip-intros", "skip-credits"].includes(id ?? "")));
+        assert.deepEqual(episodeRows, ["next-episode", "still-watching", "skip-intros", "skip-credits"]);
         assert.equal(await tv.page.locator('[data-focus="still-watching"] .settings-row-title').textContent(), "Still watching prompt");
         assert.equal(await tv.page.locator('[data-focus="still-watching"] .settings-row-value').textContent(), "3 episodes");
 
