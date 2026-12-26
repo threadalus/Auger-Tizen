@@ -2060,6 +2060,25 @@ test("Subtitles stays hidden without tracks or actionable sources like Apple TV"
     } finally { await page.close(); }
 });
 
+test("an open subtitle search stays up when its button goes, then closes onto the timeline", async () => {
+    const { page } = await open();
+    const view = (phase: "closed" | "languages", offered: boolean): PlaybackView => playing({ ...NO_TRACKS, subtitleTools: {
+        search: { offered, unavailableReason: "", phase, suggested: [{ code: "en", label: "English" }], other: [], language: undefined, status: "", message: "", warnings: [], canRetry: false, results: [], downloadingKey: undefined },
+        overlay: false,
+    } });
+    try {
+        await show(page, view("closed", true));
+        await openTransport(page, "subtitles");
+        await show(page, view("languages", false));
+        assert.equal(await page.locator('[data-focus="subtitles"]').isVisible(), false);
+        assert.equal(await page.locator(".player-subtitle-dialog-host").isVisible(), true, "the dialog stays");
+        assert.equal(await page.locator(".player-subtitle-dialog-host :focus").count(), 1);
+        await show(page, view("closed", false));
+        assert.equal(await page.locator(".player-hud").isVisible(), false, "the menu closes with the dialog");
+        assert.equal(await focused(page), "position");
+    } finally { await page.close(); }
+});
+
 test("Up Next captions stay inside the video preview and restore their full size", async () => {
     const { page } = await open();
     try {

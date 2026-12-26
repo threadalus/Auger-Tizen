@@ -924,6 +924,10 @@ test("Chapters localize untitled chapter numbers, row digits and current-chapter
             assert.equal(await focusedId(page), "chapter:0");
             assert.equal(await page.locator('[data-focus="chapter:0"] .player-chapter-number').textContent(), expectedNumberPrefix);
             assert.equal(await page.locator('[data-focus="chapter:0"] .player-chapter-title').textContent(), expectedUntitled);
+            await remote(page, RIGHT);
+            assert.equal(await focusedId(page), "chapter:1", "the cards run left to right in every language");
+            await remote(page, LEFT);
+            assert.equal(await focusedId(page), "chapter:0");
             assert.equal(await page.locator('[data-focus="chapter:0"] .player-chapter-playing svg').count(), 1);
             assert.equal(await page.locator('[data-focus="chapter:0"]').getAttribute("aria-description"), text("player.hud.currentlyPlaying", language));
             assert.equal(await page.locator('[data-focus="chapter:1"] .player-chapter-playing svg').count(), 0);
