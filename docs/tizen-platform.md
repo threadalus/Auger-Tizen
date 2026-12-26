@@ -86,7 +86,15 @@ The flow is sign-in, profile, Home, Settings, Search, Details and the player, ag
 
 ### Live TV on the S95C (#1215)
 
-**Pending physical test.** Use a Profile with an available live channel and stop any background audiobook first.
+**Passed on 27 December 2026** with a shortened run: about 5 minutes instead of 30, accepted by the owner. A longer run is untested.
+
+- **Played:** one live Freeview channel, H.264 1920×1080 and AAC, with 0 rebuffers. The owner confirmed a good picture with sound in step. AVPlay took the Server's live HLS playlist without freezing the page.
+- **Pause and resume:** paused for 20 seconds, then resumed from the same position without rebuffering.
+- **Exit:** Back released AVPlay (`NONE`), and the Server reported nobody watching.
+- **Channels that ended early:** two other channels played for 20 to 45 seconds, then the Server ended them with its repeating-clip reason. Their source segments overlap, so the program clock steps back about 1.8 seconds at every join. The Server allows 0.5 seconds, restarts its packager each time and then gives up. This is not an AVPlay limit. Expect it on some channels.
+- **Virtual channels** (`mode=scheduled`) were not tested. The hidden test asks for `mode=live` only.
+
+To repeat the test, use a Profile with an available live channel and stop any background audiobook first.
 
 1. Open **Profile → Settings**. From **General**, press **Down** five times to **Support & About**, then **Right** (**Left** in right-to-left layouts) to highlight **Send Diagnostics Report**. Press **Play/Pause** to tune the first playable live channel. **Select** opens the report dialog instead.
 2. Watch for at least 30 minutes with picture and sound. Pause briefly with **Play/Pause**, then press it again to resume. Press **Down** to show or hide the test stats.
