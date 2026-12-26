@@ -112,6 +112,7 @@ SELECTED=(
 # See src/contracts/v2/README.md.
 # Live TV at silo-server 8050e77854ea9c338970dccb3293591790a44186.
 KEPT=(
+  get_avatar_catalog_ok
   tv_capabilities_available
   tv_capabilities_disabled
   tv_channels_live_only

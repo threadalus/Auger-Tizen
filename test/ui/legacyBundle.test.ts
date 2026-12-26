@@ -5,13 +5,14 @@ import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import type { Browser, Page } from "playwright";
 import { lowerCssSource } from "../../scripts/lower-css.ts";
-import { APP_LANGUAGE_KEY, CARD_PRESENTATION_KEY } from "../../src/contracts/v2/settings.ts";
+import { APP_LANGUAGE_KEY, CARD_PRESENTATION_KEY, SPOILER_IMAGE_KEY, SPOILER_OVERVIEW_KEY } from "../../src/contracts/v2/settings.ts";
 import { registerSourceCatalogs } from "../native/support/catalogs.ts";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { fixture } from "../native/support/fakeSilo.ts";
 import { afterPaint, homeDetailsRead, jumpUntil, launchBrowser, openTv, pauseTvClock, type Tv } from "./support/tv.ts";
+import { translate } from "../../src/i18n/translate.ts";
 
 registerSourceCatalogs();
 
@@ -74,15 +75,19 @@ async function openPackage(prepare?: (page: Page) => Promise<void>): Promise<{ t
     return { tv, violations };
 }
 
-async function signIn(tv: Tv): Promise<void> {
-    await tv.page.fill("#signin-address", "silo.example.test");
-    await tv.page.getByRole("button", { name: "Connect", exact: true }).click();
+async function approveCode(tv: Tv): Promise<void> {
     await tv.page.locator('[data-screen="code"]').waitFor();
     tv.fake.approve([...tv.fake.devices.keys()].pop() ?? "");
     await tv.jump(5000);
     await tv.page.locator('[data-screen="approved"], [data-screen="notice"], [data-screen="profiles"]').first().waitFor();
     if (await tv.screen() === "approved") await tv.jump(1000);
     await tv.page.locator('[data-screen="notice"], [data-screen="profiles"]').first().waitFor();
+}
+
+async function signIn(tv: Tv): Promise<void> {
+    await tv.page.fill("#signin-address", "silo.example.test");
+    await tv.page.getByRole("button", { name: "Connect", exact: true }).click();
+    await approveCode(tv);
     if (await tv.screen() === "notice") await tv.page.getByRole("button", { name: "Continue", exact: true }).click();
     await tv.page.locator('[data-focus="profile:p-owner"]').click();
     await tv.page.locator('[data-focus="ask-every-launch"]').click();
@@ -166,6 +171,70 @@ test("an older TV loads only the lowered bundle and signs in, opens Details and 
             Date.now = now;
             return Promise.resolve().then(() => fresh.querySelectorAll(".tz-bt").length);
         }), 1, "text keeps its gap when focus moves in the same turn as the render");
+        assert.deepEqual(violations, []);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("Not Interested mirrors the title and restore buttons in Arabic on the lowered bundle", async () => {
+    const { tv, violations } = await openPackage(ageEngine);
+    try {
+        const settings = new FakeSettings(tv.fake);
+        settings.revision = 28;
+        settings.profile().set(APP_LANGUAGE_KEY, "ar");
+        tv.fake.script("/capabilities/not-interested", { status: 200, body: { state: "available", allowed: true } });
+        tv.fake.script("/not-interested?limit=24&image_size=small", { status: 200, body: {
+            items: [{ content_id: "movie:m0001", type: "movie", title: "10 Cloverfield Lane" }], page: { has_more: false },
+        } });
+        tv.fake.script("/not-interested/movie%3Am0001", { status: 204 });
+        await signIn(tv);
+        assert.deepEqual(bundleReads(tv), LEGACY);
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="not-interested"]').click();
+        const title = tv.page.locator('.not-interested-row [data-focus="movie:m0001"]');
+        await title.waitFor();
+        const restore = tv.page.getByRole("button", { name: translate("cardMenu.showInRecommendations", undefined, "ar"), exact: false });
+        assert.ok((await title.boundingBox())!.x > (await restore.boundingBox())!.x);
+        assert.equal(await title.locator(".not-interested-title").evaluate(node => getComputedStyle(node).unicodeBidi), "plaintext", "an English title keeps its own direction");
+        assert.equal(await tv.focused(), "movie:m0001");
+        await tv.remote(LEFT);
+        assert.equal(await tv.focused(), "restore:movie:m0001");
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => await tv.focused() === "empty", "cleared");
+        assert.deepEqual(violations, []);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("the lowered bundle opens a clipped right-to-left description with the poster on the right", async () => {
+    const { tv, violations } = await openPackage(ageEngine);
+    try {
+        const settings = new FakeSettings(tv.fake);
+        settings.revision = 28;
+        settings.profile().set(APP_LANGUAGE_KEY, "ar");
+        await signIn(tv);
+        assert.deepEqual(bundleReads(tv), LEGACY);
+        const movie = tv.fake.catalog?.route("GET", "/catalog/items/movie%3Am0001", "p-owner")?.body;
+        assert.ok(movie && typeof movie === "object");
+        const overview = "المزيد".repeat(700);
+        await tv.page.route("**/api/v2/catalog/items/movie%3Am0001?**", route => route.fulfill({ json: { ...movie, overview } }));
+        await openDetails(tv);
+        await tv.remote(38);
+        assert.equal(await tv.focused(), "synopsis");
+        await tv.page.keyboard.press("Enter");
+        const dialog = tv.page.getByRole("dialog");
+        await dialog.waitFor();
+        assert.equal(await dialog.getByText(overview, { exact: true }).count(), 1);
+        assert.deepEqual(await dialog.evaluate(node => {
+            const poster = node.querySelector(".browse-art")!.getBoundingClientRect();
+            const body = node.querySelector(":focus")!;
+            const column = body.getBoundingClientRect();
+            return [getComputedStyle(node).direction, poster.right, poster.width, poster.height, column.left, column.right, body.scrollWidth === body.clientWidth];
+        }), ["rtl", 1750, 240, 360, 170, 1240, true]);
+        await tv.remote(40);
+        await tv.eventually(() => tv.page.evaluate(() => document.activeElement?.scrollTop === 420), "scroll the lowered reader");
+        await tv.remote(BACK);
+        assert.equal(await tv.focused(), "synopsis");
         assert.deepEqual(violations, []);
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
@@ -518,5 +587,100 @@ for (const legacy of [false, true]) test(`Live TV is private to Diagnostics and 
         assert.equal(await panel.count(), 0);
         assert.equal(violations.length, 0);
         assert.equal(tv.console.length, 0);
+    } finally { await tv.page.context().close(); }
+});
+
+test("the lowered bundle requests Arabic Profile pictures once and moves left through the server's choices", async () => {
+    const tv = await openTv(browser, { packaged: true, locale: "ar", prepare: ageEngine });
+    try {
+        const path = "/profiles/avatar-catalog?locale=ar";
+        tv.fake.script(path, { status: 200, body: { categories: [
+            { id: "animals", label: "حيوانات", presets: [
+                { id: "farm-hen", label: "دجاجة", url: "/profile-avatars/farm-hen.png" },
+                { id: "farm-cow", label: "بقرة", url: "/profile-avatars/farm-cow.png" },
+            ] },
+        ] } });
+        await tv.page.fill("#signin-address", "silo.example.test");
+        await tv.page.locator('[data-focus="connect"]').click();
+        await approveCode(tv);
+        if (await tv.screen() === "notice") await tv.page.locator('[data-focus="continue"]').click();
+        await tv.page.locator('[data-focus="add-profile"]').click();
+        await tv.page.locator(".profile-preset").first().waitFor();
+        assert.deepEqual(bundleReads(tv), [...LEGACY].sort());
+        assert.equal(await tv.page.locator(".profile-style-row").innerText(), "حيوانات");
+        await tv.page.fill("#create-profile-name", "سارة");
+        await tv.page.keyboard.press("ArrowUp");
+        assert.equal(await tv.focused(), "preset:0");
+        await tv.remote(LEFT);
+        assert.equal(await tv.focused(), "preset:1");
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.page.getByRole("button", { name: "بقرة" }).getAttribute("aria-pressed"), "true");
+        await tv.page.keyboard.press("ArrowDown");
+        assert.equal(await tv.focused(), "create-name");
+        await tv.remote(KEYBOARD_DONE);
+        await tv.remote(KEYBOARD_DONE);
+        assert.equal(await tv.focused(), "create-submit");
+        tv.fake.script("/profiles", { status: 409 });
+        await tv.page.keyboard.press("Enter");
+        await tv.page.getByRole("alertdialog").waitFor();
+        assert.deepEqual(tv.fake.paths().filter(p => p.includes("avatar-catalog")), ["GET " + path]);
+        assert.deepEqual(tv.fake.requests.filter(r => r.method === "POST" && r.path === "/profiles").map(r => r.body),
+            [{ name: "سارة", avatar: "preset:farm-cow", is_child: false }]);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("lowered RTL gap cards keep unwatched images and descriptions out of the rail and preview", async () => {
+    const { tv, violations } = await openPackage(ageEngine);
+    try {
+        await tv.page.emulateMedia({ reducedMotion: "reduce" });
+        const settings = new FakeSettings(tv.fake);
+        settings.revision = 28;
+        settings.profile().set(APP_LANGUAGE_KEY, "ar");
+        settings.profile().set(SPOILER_IMAGE_KEY, true);
+        settings.profile().set(SPOILER_OVERVIEW_KEY, true);
+        tv.fake.script("/capabilities/unavailable-episodes", { status: 200, body: { state: "available", allowed: true, revision: "1" } });
+        const missing = { content_id: "gap:4", title: "Gap four", season_number: 1, episode_number: 4, runtime: 45, air_date: "2018-10-16", still_url: "/art/spoiler.svg", still_is_episode_still: true, overview: "Spoiler description" };
+        const run = [12, 13, 14, 15].map(n => ({ ...missing, content_id: "gap:" + n, episode_number: n }));
+        tv.fake.script("/catalog/items/series%3As1-S1/unavailable-episodes", { status: 200, body: { items: [
+            missing, { ...missing, content_id: "gap:5", title: "Gap five", episode_number: 5, air_date: "2099-10-16" }, ...run,
+        ] } });
+        tv.fake.script("/catalog/items/series%3As1-S1/request-state", { status: 503 });
+        await signIn(tv);
+        assert.deepEqual(bundleReads(tv), LEGACY);
+        await tv.page.locator('[data-section="recently_added"] [data-focus="series:s1"]').first().click();
+        await tv.page.locator('[data-focus="gap:4"]').focus();
+        for (const [id, title, tag] of [["gap:4", "Gap four", "مفقودة"], ["gap:5", "Gap five", "قادمة"]]) {
+            await tv.eventually(async () => await tv.focused() === id && (await tv.page.locator(".details-hero .browse-overview").textContent()) === title, "RTL gap preview");
+            assert.equal(await tv.page.locator(":focus").evaluate(node => getComputedStyle(node).direction), "rtl");
+            assert.ok((await tv.page.locator(":focus").textContent())?.includes(tag!));
+            assert.doesNotMatch(await tv.page.locator(".details-series-scene").innerHTML(), /spoiler\.svg|Spoiler description/);
+            assert.equal(await tv.page.locator('[data-focus="request-season"], [data-focus="next-episode"]').count(), 0);
+            await tv.page.keyboard.press("Enter");
+            assert.equal(await tv.focused(), id);
+            if (id === "gap:4") await tv.remote(LEFT);
+        }
+        assert.match(await tv.page.locator(":focus .details-gap-note").innerText(), /خلال/);
+        assert.equal(await tv.page.locator('[data-focus="airs"]').isDisabled(), true);
+        const start = "gap-run:gap:12";
+        await tv.remote(LEFT);
+        assert.equal(await tv.focused(), start);
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => await tv.page.locator('[data-gap="fold"]').count() === 2, "both Fold controls");
+        assert.equal(await tv.focused(), start);
+        assert.equal(await tv.page.locator(":focus .details-gap-fold-label").innerText(), "طيّ");
+        assert.equal(await tv.page.locator(".details-hero .details-source").last().innerText(), "م01ح12–ح15");
+        for (const key of ["gap:12", "gap:13", "gap:14", "gap:15", "gap-run-end:" + start]) {
+            await tv.remote(LEFT);
+            assert.equal(await tv.focused(), key);
+        }
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => await tv.focused() === start, "the stack regains focus");
+        await tv.remote(RIGHT);
+        assert.equal(await tv.focused(), "gap:5");
+        assert.doesNotMatch(await tv.page.locator(".details-series-scene").innerHTML(), /spoiler\.svg|Spoiler description/);
+        assert.equal(tv.fake.requests.filter(r => r.path === "/requests").length, 0);
+        assert.deepEqual(violations, []);
+        assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });

@@ -89,7 +89,7 @@ export function hidesMarqueePoster(card: Pick<Card, "type" | "played" | "positio
     return card.type === "episode" && hidesEpisodeImage(settings, cardWatch(card), card.posterIsEpisodeStill);
 }
 
-function episodeWatch(episode: Pick<Episode, "played" | "isInProgress" | "positionSeconds">): EpisodeWatchState {
+export function episodeWatch(episode: Pick<Episode, "played" | "isInProgress" | "positionSeconds">): EpisodeWatchState {
     return {
         played: episode.played,
         ...(episode.isInProgress === undefined ? {} : { isInProgress: episode.isInProgress }),

@@ -5,14 +5,16 @@ import type { Credit, Person } from "../contracts/v2/details.ts";
 import type { Card } from "../contracts/v2/catalog.ts";
 import type { Destination } from "./browseModel.ts";
 import type { DetailsState } from "./detailsState.ts";
-import { descriptionTranslationStatus, type DescriptionTranslationStatus } from "./descriptionTranslation.ts";
+import type { DescriptionTranslationStatus } from "./descriptionTranslation.ts";
+import { descriptionFor, selectedMinutes, titleDescription, translationStatus } from "./descriptionReader.ts";
+import { isolated } from "../i18n/direction.ts";
 import type { FocusItem, View, Zone } from "./browseFocus.ts";
 import { artworkUrl, clockTime, episodeLabel, playChoices, seriesPlayback, withStartAudioLanguage, type PlayRequest } from "./browseModel.ts";
 import { trailerCards, type TrailerCard } from "./trailerRail.ts";
 import { actionButton, artwork, cardItem, heading, lines, mediaItem, type ViewContext, zoneNode } from "./browseViews.ts";
 import { boxSetMovieRow, type BoxSetRowState } from "./boxSetRow.ts";
 import { itemCollectionsRow, type ItemCollectionsRowState } from "./itemCollectionsRow.ts";
-import { blurEpisodeStill, episodeDetailPresentation, hidesEpisodeListStill } from "./episodeSpoilers.ts";
+import { blurEpisodeStill, hidesEpisodeListStill } from "./episodeSpoilers.ts";
 import { personMetadataBadges, personPortrait } from "./personHero.ts";
 import { el, onDecoded } from "./screen.ts";
 import { reducedMotion } from "./performanceMode.ts";
@@ -21,7 +23,9 @@ import { starsText } from "./ratingEditor.ts";
 import { defaultSubtitle, initialSubtitle, matchesSubtitle } from "../player/preplaySubtitles.ts";
 import { audioTitle as trackAudioTitle, languageName, orderSubtitles, subtitlePillSummary, titleIndicatesHearingImpaired } from "../player/trackLabels.ts";
 import type { SubtitleSignature } from "../contracts/v2/preplaySubtitles.ts";
-import { seasonName, seriesEpisodesView } from "./seriesEpisodesView.ts";
+import { gapArtwork, seasonName, seasonRequestLabel, seriesEpisodesView } from "./seriesEpisodesView.ts";
+import { stateIcon } from "./libraryStates.ts";
+import { upcomingCountdown, type GapCard } from "./episodeGaps.ts";
 import { shownLanguage } from "../i18n/language.ts";
 import { durationText } from "../i18n/duration.ts";
 import { integerText } from "../i18n/numbers.ts";
@@ -118,9 +122,14 @@ function advisoryAgeBadgeLabel(age: number | undefined, source: string | undefin
 /** TVHeroMetadata fact tokens. Series omits runtime; an episode uses its air date. */
 function factTokens(detail: ItemDetail, state: DetailsState | undefined, episode: Episode | undefined): string[] {
     if (episode !== undefined) {
+        const gap = state?.series?.focusedGap;
+        if (gap) {
+            if ("run" in gap) return [];
+            const label = gap.kind === "upcoming" ? upcomingCountdown(episode.airDate) ?? translate("detail.upcoming.tag") : translate("detail.missing.tag");
+            return [episodeAirDate(episode.airDate) ?? "", label];
+        }
         const playback = state?.nextEpisodeState;
-        const selectedFile = playback?.detail.versions.find(file => file.fileId === playChoices(playback.detail, playback.selectedFileId, playback.preferredQuality)?.fromStart.fileId);
-        const minutes = selectedFile?.durationSeconds ? Math.round(selectedFile.durationSeconds / 60) : episode.runtimeMinutes;
+        const minutes = selectedMinutes(playback?.detail, playback) ?? episode.runtimeMinutes;
         return [episodeAirDate(episode.airDate), episodeRuntime(minutes)].filter((token): token is string => token !== undefined);
     }
     const tokens: string[] = [];
@@ -129,8 +138,7 @@ function factTokens(detail: ItemDetail, state: DetailsState | undefined, episode
         if (aired !== undefined) tokens.push(aired);
     } else if (detail.year !== undefined && detail.year > 0) tokens.push(integerText(detail.year));
     if (detail.type !== "series" && detail.runtimeMinutes !== undefined && detail.runtimeMinutes > 0) {
-        const file = detail.versions.find(version => version.fileId === playChoices(detail, state?.selectedFileId, state?.preferredQuality)?.fromStart.fileId);
-        const minutes = file?.durationSeconds ? Math.round(file.durationSeconds / 60) : detail.runtimeMinutes;
+        const minutes = selectedMinutes(detail, state) ?? detail.runtimeMinutes;
         tokens.push(durationText(minutes, true));
     }
     const count = state?.series?.seasons.filter(season => !season.isSpecials && season.seasonNumber !== 0).length;
@@ -143,7 +151,15 @@ function factTokens(detail: ItemDetail, state: DetailsState | undefined, episode
  * "S1·E4–E5 · 2 episodes" (silo-apple 45978a13). A date-labeled series names the episode by the air date the facts
  * already show, so it drops the synthetic numbers (silo-apple 5495cdfc TVHeroMetadata.episodeNumberLabel).
  */
-function sourceTokens(detail: ItemDetail, episode: Episode | undefined): string[] {
+function sourceTokens(detail: ItemDetail, episode: Episode | undefined, gap: GapCard | undefined): string[] {
+    if (gap) {
+        const { seasonNumber, episodeNumber, airDate } = gap.episode;
+        const dated = isNamedByDate(detail.episodeLabels, airDate);
+        if (!("run" in gap)) return dated ? [] : [episodeCode(seasonNumber, episodeNumber)];
+        const missing = translate("detail.missing.tag");
+        const end = gap.run[gap.run.length - 1]!.episodeNumber;
+        return dated ? [missing] : [missing, seasonName(seasonNumber), episodeCode(seasonNumber, episodeNumber, "paddedTag", end)];
+    }
     if (episode !== undefined) {
         if (isNamedByDate(detail.episodeLabels, episode.airDate)) return [];
         const count = rangeCountText(episode);
@@ -184,7 +200,7 @@ function metadataRow(detail: ItemDetail, state: DetailsState | undefined, episod
     }
     const facts = factTokens(detail, state, episode);
     const ratings = (episode === undefined ? detail.extra?.ratings : state?.nextEpisodeState?.detail.extra?.ratings) ?? [];
-    const sources = sourceTokens(detail, episode);
+    const sources = sourceTokens(detail, episode, state?.series?.focusedGap);
     // TVDetailHero.personalRating: on a series, the series' rating also while the line shows an episode's facts.
     const personal = detail.type === "movie" || detail.type === "series" ? state?.userRating : undefined;
     if (chips.length === 0 && facts.length === 0 && ratings.length === 0 && personal === undefined && sources.length === 0) return undefined;
@@ -224,19 +240,10 @@ function metadataRow(detail: ItemDetail, state: DetailsState | undefined, episod
 }
 
 function overviewText(overview: string, status: DescriptionTranslationStatus | undefined): HTMLElement {
-    const text = el("p", "browse-text browse-overview", overview);
+    const text = el("span", "browse-text browse-overview", overview);
     if (status !== undefined) text.classList.add("has-translation-status");
     if (status?.kind === "translating") text.classList.add("is-translating");
     return text;
-}
-
-function translationStatus(status: DescriptionTranslationStatus): HTMLElement {
-    const line = el("p", "description-translation-status");
-    line.dataset.translationStatus = status.kind;
-    // SF Symbol "translate", drawn as the More menu's Translate Description icon.
-    line.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 5H14M8 2V5M5 5C5 11 10 14 14 15M12 5C12 11 7 14 3 15M13 22 18 10 23 22M15 18H21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-    line.append(el("span", "", status.text));
-    return line;
 }
 
 /** TVHeroTitle.split: the first of ": ", " — ", " – " or " - " whose trimmed halves are both non-empty. */
@@ -406,7 +413,7 @@ function heroParts(state: DetailsState | undefined): HeroParts | undefined {
     return { row: zoneNode("details-episode-parts", items), items, selected };
 }
 
-function detailHeader(detail: ItemDetail, context: ViewContext, actions: readonly FocusItem[], state?: DetailsState, summary?: PlaybackReadout, showsSummary = true, cache?: DetailsDomCache, hint?: HTMLElement, parts?: HeroParts): { readonly content: readonly HTMLElement[]; readonly prepare: () => void } {
+function detailHeader(detail: ItemDetail, context: ViewContext, description: ReturnType<typeof descriptionFor>, actions: readonly FocusItem[], state?: DetailsState, summary?: PlaybackReadout, showsSummary = true, cache?: DetailsDomCache, hint?: HTMLElement, parts?: HeroParts): { readonly content: readonly HTMLElement[]; readonly prepare: () => void; readonly synopsis: HTMLElement | undefined } {
     const nodes: HTMLElement[] = [];
     // A date-labeled series names the episode by its air date, never its synthetic numbers.
     const label = airDateLabel(detail.episodeLabels, detail.airDate) ?? episodeLabel(detail.seasonNumber, detail.episodeNumber);
@@ -416,28 +423,18 @@ function detailHeader(detail: ItemDetail, context: ViewContext, actions: readonl
     const title = retainedTitle(detail, context, state, cache);
     const titleSlot = title.isConnected ? el("span", "") : undefined;
     nodes.push(titleSlot ?? title);
-    const episode = state?.series?.episodes?.find(item => item.id === state.heroEpisodeId);
-    const playback = state?.nextEpisodeState;
-    const row = metadataRow(detail, state, episode);
+    const row = metadataRow(detail, state, state?.series?.focusedGap?.episode ?? description.episode?.row);
     if (row !== undefined) nodes.push(row);
-    const presentation = episodeDetailPresentation(detail, context.spoilers?.() ?? { hidesImages: false, hidesOverviews: false }, state?.values.get("watched"));
-    const watch = episode === undefined ? undefined : { played: episode.played, isInProgress: episode.isInProgress, positionSeconds: episode.positionSeconds };
-    // TVSeriesDetailView.heroEpisodeOverview (silo-apple 45978a13): a later episode's tab shows that episode's description, under the same spoiler rule.
-    const laterPart = parts !== undefined && parts.selected.id !== episode?.id ? parts.selected : undefined;
-    const episodeOverview = episode === undefined ? undefined : episodeDetailPresentation({ type: "episode", overview: laterPart === undefined ? episode.overview || playback?.detail.overview : laterPart.overview, watch }, context.spoilers?.() ?? { hidesImages: false, hidesOverviews: false }).overview;
-    // TVSeriesDetailView.heroOverview: with tabs, the chosen tab's title; an untitled later episode reads "Episode 5".
-    const partTitle = parts?.selected.title.trim() || (laterPart === undefined ? undefined : translate("detail.episode", { number: integerText(laterPart.episodeNumber) }));
-    const overview = episode === undefined ? presentation.overview : [partTitle ?? playback?.detail.title ?? episode.title, episodeOverview].filter(Boolean).join(" · ");
-    // A pending translation is known only for the row's own description; a later tab carries just its AI marker.
-    const translation = laterPart === undefined ? state?.descriptions?.status(episode, playback?.detail) : episodeOverview === undefined ? undefined : descriptionTranslationStatus(laterPart.pendingTranslationLanguage !== undefined, laterPart.machineTranslatedFields);
-    if (overview !== undefined && overview !== "") {
-        const text = overviewText(overview, translation);
-        if (parts !== undefined) text.classList.add("details-overview-with-parts");
-        nodes.push(text);
+    if (parts !== undefined) nodes.push(parts.row);
+    const { episode, page } = description;
+    const { overview, status: translation } = episode ?? page;
+    const inlineText = !episode ? overview : overview ? `${isolated(episode.title)} · ${overview}` : episode.title;
+    const synopsis = inlineText ? overviewText(inlineText, translation) : undefined;
+    if (synopsis !== undefined) {
+        if (parts !== undefined) synopsis.classList.add("details-overview-with-parts");
+        nodes.push(synopsis);
         if (translation !== undefined) nodes.push(translationStatus(translation));
     }
-    // TVDetailHero.synopsisAccessory: the episode tabs are the synopsis block's last line.
-    if (parts !== undefined) nodes.push(parts.row);
     const directors = detail.extra?.crew.filter(credit => credit.role.toLowerCase() === "director").map(credit => credit.name);
     const credit = detail.type === "movie" ? directors?.length ? translate("detail.directedBy", { names: directors.slice(0, 2).join(", ") }) : undefined : detail.extra?.cast.length ? translate("detail.starring", { names: detail.extra.cast.slice(0, 3).map(person => person.name).join(", ") }) : undefined;
     if (credit !== undefined) nodes.push(el("p", "details-director", credit));
@@ -471,12 +468,14 @@ function detailHeader(detail: ItemDetail, context: ViewContext, actions: readonl
     // TVMovieDetailView.actionColumn: a movie's pill sits under the action row. A series draws it in the episode block.
     const status = detail.type === "series" ? undefined : trailerStatus(state);
     if (status !== undefined) info.append(status);
-    const hero = retainedHero(detail, context, presentation.hideBackdrop, info, cache);
+    const gap = state?.series?.focusedGap;
+    const background = gap && state?.series ? { ...detail, backdropUrl: gapArtwork(gap.episode, state.series.seasons, context, detail.posterUrl), backdropThumbhash: undefined } : detail;
+    const hero = retainedHero(background, context, description.hideBackdrop, info, cache);
     const prepare = (): void => {
         titleSlot?.replaceWith(title);
         hero.prepare();
     };
-    return { content: [hero.wash, hero.layout], prepare };
+    return { content: [hero.wash, hero.layout], prepare, synopsis };
 }
 
 function trailerStatus(state: DetailsState | undefined): HTMLElement | undefined {
@@ -492,6 +491,9 @@ function trailerStatus(state: DetailsState | undefined): HTMLElement | undefined
 
 export function itemView(detail: ItemDetail, seasons: readonly Season[], context: ViewContext, play: (request: PlayRequest) => void, back: () => void, state?: DetailsState, boxSet?: BoxSetRowState, collections?: ItemCollectionsRowState): View {
     detail = state === undefined ? detail : { ...detail, versions: state.detail.versions };
+    const parts = detail.type === "series" ? heroParts(state) : undefined;
+    const description = descriptionFor(detail, context, state, parts?.selected);
+    if (state?.panel === "synopsis") return titleDescription(detail, context, state, description);
     let cache = state === undefined ? undefined : retainedDetails.get(state);
     if (state !== undefined && cache === undefined) {
         cache = {};
@@ -551,6 +553,23 @@ export function itemView(detail: ItemDetail, seasons: readonly Season[], context
         notes.push("This title has no file this TV can play.");
     }
     const next = state?.series === undefined ? state?.playbackTargetId ?? detail.playContentId : state.playbackTargetId;
+    const rail = state?.series;
+    const offer = rail?.gaps.page(rail.seasonNumber)?.request;
+    if (rail?.focusedGap?.kind === "upcoming") {
+        const airs = actionButton("airs", translate("detail.upcoming.airsButton", { date: episodeAirDate(rail.focusedGap.episode.airDate) ?? "" }), () => undefined);
+        airs.element.classList.add("details-action", "details-play");
+        airs.element.prepend(stateIcon("calendar", "details-gap-calendar"));
+        airs.element.setAttribute("disabled", "");
+        airs.element.setAttribute("aria-disabled", "true");
+        actions.unshift(airs);
+    }
+    if (rail?.focusedGap && (rail.focusedGap.kind === "missing" || rail.focusedGap.kind === "stack") && offer) {
+        const button = actionButton("request-season", seasonRequestLabel(rail, rail.focusedGap.episode, detail.episodeLabels), () => {
+            if (typeof offer === "object") void rail.gaps.submit(offer);
+        });
+        if (typeof offer !== "object") button.element.setAttribute("aria-disabled", "true");
+        actions.push(button);
+    }
     if ((detail.type === "series" || detail.type === "season") && next !== undefined) {
         const target = state?.nextEpisode;
         const targetChoices = playbackChoices;
@@ -586,9 +605,8 @@ export function itemView(detail: ItemDetail, seasons: readonly Season[], context
         const audioTrackId = cached?.audioTrackId(true);
         context.playEpisode?.(id, title, startOver, cached === undefined ? undefined : { ...(cached.selectedFileId === undefined ? {} : { fileId: cached.selectedFileId }), ...(audioTrackId === undefined ? {} : { audioTrackId }), subtitle: cached.subtitleIntent() });
     } };
-    const series = state?.series === undefined ? undefined : seriesEpisodesView(state.series, seriesContext, id => state.focusEpisode(id), next, id => state.blurEpisode(id), detail.episodeLabels);
+    const series = state?.series === undefined ? undefined : seriesEpisodesView(state.series, seriesContext, id => state.focusEpisode(id), next, id => state.blurEpisode(id), detail.episodeLabels, detail.posterUrl);
     const seasonItems = series?.zones[0]?.items ?? (detail.type === "series" ? seasons.map((season) => seasonItem(detail.id, detail.title, season, context)) : []);
-    const overview = episodeDetailPresentation(detail, context.spoilers?.() ?? { hidesImages: false, hidesOverviews: false }, state?.values.get("watched")).overview;
     const file = playbackDetail.versions.find(file => file.fileId === playbackChoices?.fromStart.fileId);
     const autoLabel = translate("detail.auto");
     const compactVersion = file?.compactLabel ?? autoLabel;
@@ -662,8 +680,7 @@ export function itemView(detail: ItemDetail, seasons: readonly Season[], context
     // playback detail only for the next-up episode, so the readout also hides once nothing is loading and no values came.
     const showsSummary = (detail.type !== "series" && detail.type !== "season") || state?.series === undefined || state.series.loading || state.nextEpisodeLoading || summary !== undefined;
     const hint = state !== undefined && (detail.type === "movie" || detail.type === "series") ? ratingHint(state, detail.type === "series") : undefined;
-    const parts = detail.type === "series" ? heroParts(state) : undefined;
-    const header = detailHeader(detail, context, actions.map(detailAction), state, summary, showsSummary, cache, hint, parts);
+    const header = detailHeader(detail, context, description, actions.map(detailAction), state, summary, showsSummary, cache, hint, parts);
     const content = [...header.content, ...lines(notes), ...personal?.notes ?? []];
     const prepareSteps: (() => void)[] = [header.prepare];
     // A save in flight holds Play; a failed one leaves Play live so pressing it re-sends the save.
@@ -859,9 +876,23 @@ export function itemView(detail: ItemDetail, seasons: readonly Season[], context
         ? { zone: "actions", key: loadingWatchlist.key }
         : loading !== undefined ? { zone: "actions", key: "loading" }
         : first === undefined ? undefined : { zone: focusable[0] === undefined ? "seasons" : "actions", key: first.key };
-    // Up from the action row reaches the tabs; entering them lands on the chosen tab, since focus selects (TVHeroEpisodePartTabs.defaultFocus).
+    // TVHeroEpisodePartTabs.defaultFocus returns to the chosen tab above the synopsis.
     if (parts !== undefined) zones.unshift({ id: "episode-parts", layout: "row", items: parts.items, entry: `part:${parts.selected.id}` });
-    const view: View = { name: `item:${detail.id}`, content, zones, focus, back, prepare: () => { for (const step of prepareSteps) step(); } };
+    const afterPlace = (): void => {
+        const text = header.synopsis;
+        if (!state || !["movie", "series", "episode"].includes(detail.type) || !(description.episode ?? description.page).overview) return;
+        if (!text || text.scrollHeight <= text.clientHeight) return;
+        const button = el("button", "details-synopsis");
+        button.type = "button";
+        button.dataset.focus = "synopsis";
+        button.setAttribute("aria-haspopup", "dialog");
+        button.setAttribute("aria-description", translate("detail.overviewMore"));
+        button.addEventListener("click", () => state.showPanel("synopsis"));
+        text.replaceWith(button);
+        button.append(text);
+        zones.splice(parts === undefined ? 0 : 1, 0, { id: "synopsis", layout: "row", items: [{ key: "synopsis", element: button }] });
+    };
+    const view: View = { name: `item:${detail.id}`, content, zones, focus, back, prepare: () => { for (const step of prepareSteps) step(); }, afterPlace };
     if (state?.panel === "audio") {
         const options = [undefined, ...audio.map((_track, index) => index)].map(ordinal => {
             const item = actionButton(`audio:${ordinal ?? "auto"}`, ordinal === undefined ? autoLabel : audioRowTitle(ordinal), () => { if (tracks !== undefined) state.noteEpisodePreference(tracks.detail.id); tracks?.selectAudio(ordinal); if (tracks !== state) state.closePanel(); });
@@ -944,7 +975,7 @@ export function itemView(detail: ItemDetail, seasons: readonly Season[], context
                 items.push(item);
             }
         }
-        if (detail.type === "series" && state.focusedEpisodeId !== undefined) items.unshift(actionButton("series-overview", translate("detail.more.showSeriesInfo"), () => state.showSeriesOverview()));
+        if (detail.type === "series" && (state.focusedEpisodeId !== undefined || state.series?.focusedGap)) items.unshift(actionButton("series-overview", translate("detail.more.showSeriesInfo"), () => state.showSeriesOverview()));
         // TVSeriesDetailView.moreMenu: shuffle leads, the season on screen before the series. Each keeps its label and is only
         // disabled while a shuffle starts.
         if (detail.type === "series" && state.shuffleSupported && seasons.reduce((count, season) => count + season.episodeCount, 0) >= 2) {

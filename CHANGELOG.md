@@ -6,6 +6,38 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.5.0] - 2026-12-26
+
+### Features
+
+- **Details**: Show missing and upcoming episodes ([#1229](https://github.com/threadalus/Auger-Tizen/pull/1229), [`ad7f9593`](https://github.com/threadalus/Auger-Tizen/commit/ad7f9593))
+
+## [1.4.0] - 2026-12-26
+
+### Features
+
+- **Settings**: List titles marked Not Interested ([#1226](https://github.com/threadalus/Auger-Tizen/pull/1226), [`6e8f21db`](https://github.com/threadalus/Auger-Tizen/commit/6e8f21db))
+
+## [1.3.0] - 2026-12-26
+
+### Features
+
+- **Details**: Open the full description from a title page ([#1225](https://github.com/threadalus/Auger-Tizen/pull/1225), [`829d6c4a`](https://github.com/threadalus/Auger-Tizen/commit/829d6c4a))
+
+## [1.2.0] - 2026-12-26
+
+### Features
+
+- **Watchlist**: Add sort and filter controls ([#1222](https://github.com/threadalus/Auger-Tizen/pull/1222), [`212f574e`](https://github.com/threadalus/Auger-Tizen/commit/212f574e))
+
+### Refactors & Maintenance
+
+- **Dependencies**: Bump playwright from 1.66.0 to 1.66.1 ([#1181](https://github.com/threadalus/Auger-Tizen/pull/1181), [`f6209429`](https://github.com/threadalus/Auger-Tizen/commit/f6209429))
+
+### Tests
+
+- **Details**: Read the Resume button and meta line once they settle ([#1224](https://github.com/threadalus/Auger-Tizen/pull/1224), [`8c2a2b74`](https://github.com/threadalus/Auger-Tizen/commit/8c2a2b74))
+
 ## [1.1.1] - 2026-12-26
 
 ### Fixes
