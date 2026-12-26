@@ -16,18 +16,32 @@ test("saved account restores without waiting for discovery", async () => {
     if (result.status === "connected") assert.equal(result.localRestore, true);
 });
 
-for (const status of [403, 404] as const) test(`NativeSession.call owns cacheable catalog refusal ${status} outside Browse`, async () => {
+for (const status of [403, 404]) test(`a catalog ${status} outside Browse evicts only the current title`, async () => {
     const h = await connected(); await signIn(h);
-    h.core.session.setProfile({ id: "p-owner", token: undefined }, "profile_selected");
-    const spec = { ...operations.listHomeSections(), decode: (value: unknown) => value, profileScoped: true };
-    h.fake.script(spec.path, { status: 200, body: { sections: [{ id: "fresh" }] } });
-    const fresh = await h.core.session.call(spec);
-    const cache = browseCache(h.storage, [h.core.server.serverId, h.core.session.account?.id ?? "", "p-owner"], h.core.session.authoritySignal);
-    assert.deepEqual(cache.peek(spec), fresh, "a direct session read shares Browse's cache");
-
-    h.fake.script(spec.path, problem(status, "catalog_refused", "Catalog refused"));
-    await assert.rejects(h.core.session.call(spec), (error: unknown) => error instanceof Error);
-    assert.equal(cache.peek(spec), undefined, "a current refusal removes the shared snapshot");
+    const session = h.core.session;
+    session.setProfile({ id: "p-owner", token: undefined }, "profile_selected");
+    const cache = browseCache(h.storage, [h.fake.serverId, session.account!.id, "p-owner"], session.authoritySignal);
+    const item = operations.getCatalogItem("movie:heat-1995");
+    const home = operations.listHomeSections();
+    await cache.read(home, async request => request.decode(fixture("list_home_sections_ok")));
+    const call = { ...item, profileScoped: true, retry: "never" as const };
+    const refused = problem(status, "catalog_refused", "Catalog refused");
+    h.fake.script(item.path, refused, { status: 200, body: fixture("get_catalog_item_ok") });
+    const held = h.fake.hold(item.path);
+    const late = session.call(call);
+    await h.clock.advance(0);
+    assert.equal(h.fake.heldReplies, 1);
+    const fresh = await cache.read(item, request => session.call({ ...request, profileScoped: true }));
+    held.release();
+    await assert.rejects(late, error => error instanceof ApiError && error.status === status);
+    assert.deepEqual(cache.peek(item), fresh);
+    h.fake.dropNextAnswer(item.path);
+    await assert.rejects(session.call(call), error => error instanceof ApiError && error.failure.kind === "network");
+    assert.deepEqual(cache.peek(item), fresh);
+    h.fake.script(item.path, refused);
+    await assert.rejects(session.call(call), error => error instanceof ApiError && error.status === status);
+    assert.equal(cache.peek(item), undefined);
+    assert.equal(cache.peek(home)?.length, 1);
 });
 
 test("offline restore keeps a deployment gate instead of reusing a live session", async () => {
@@ -100,7 +114,7 @@ import { AccountDirectory } from "../../src/session/accounts.ts";
 import { CredentialVault } from "../../src/session/credentialVault.ts";
 import { openSecretStore, type SecretStore } from "../../src/session/secretStore.ts";
 import { SessionError } from "../../src/session/session.ts";
-import { FakeSilo, problem } from "./support/fakeSilo.ts";
+import { FakeSilo, fixture, problem } from "./support/fakeSilo.ts";
 import { connected, type Harness, latestDeviceCode, record, signIn } from "./support/harness.ts";
 
 const probe: AuthorizedSpec<unknown> = { method: "GET", path: "/catalog/probe", retry: "safe", decode: (body) => body, profileScoped: true };
