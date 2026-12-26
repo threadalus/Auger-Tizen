@@ -123,9 +123,10 @@ export class BrowseCache {
     private readonly identity: string;
     private readonly entries = new Map<string, string>();
     private closed = false;
-    private readonly snapshots = new Map<string, symbol>();
-    private readonly refusals = new Map<string, Set<symbol>>();
-    private readonly siblingRefusals = new Map<string, symbol>();
+    private sequence = 0;
+    private readonly snapshots = new Map<string, number>();
+    private readonly refusals = new Map<string, Set<number>>();
+    private readonly siblingRefusals = new Map<string, number>();
     private readonly unreachable = new Set<string>();
     get offline(): boolean { return this.unreachable.size > 0; }
     isOffline(spec: RequestSpec<unknown>): boolean {
@@ -227,14 +228,18 @@ export class BrowseCache {
 
     /** Drops cached responses and fences any reads already in flight for them. */
     discardMany(specs: readonly RequestSpec<unknown>[]): void {
+        this.discardThrough(specs, this.sequence);
+    }
+
+    private discardThrough(specs: readonly RequestSpec<unknown>[], token: number): void {
         if (this.closed) return;
         let changed = false;
         for (const spec of specs) {
             const key = cacheKey(spec);
             if (key === undefined) continue;
-            this.snapshots.delete(key);
-            this.refusals.delete(key);
-            this.siblingRefusals.delete(key);
+            if ((this.snapshots.get(key) ?? 0) <= token) this.snapshots.delete(key);
+            this.fenceRefusals(key, token);
+            if ((this.siblingRefusals.get(key) ?? 0) <= token) this.siblingRefusals.delete(key);
             const deletedEntry = this.entries.delete(key);
             const deletedUnreachable = this.unreachable.delete(key);
             if (deletedEntry || deletedUnreachable) changed = true;
@@ -253,26 +258,32 @@ export class BrowseCache {
         catch { if (key !== undefined) this.entries.delete(key); return undefined; }
     }
 
+    // A cached fallback cannot confirm access or supersede an earlier direct refusal.
+    private fenceRefusals(key: string, token: number): void {
+        const pending = this.refusals.get(key);
+        if (pending === undefined) return;
+        for (const earlier of pending) {
+            if (earlier > token) break;
+            pending.delete(earlier);
+        }
+        if (pending.size === 0) this.refusals.delete(key);
+    }
+
     /** Observe refusals from shared session reads without altering their results or fallback. */
     async observeRefusal<T>(spec: RequestSpec<unknown>, fetch: () => Promise<T>): Promise<T> {
         const key = cacheKey(spec);
         if (key === undefined || this.closed || spec.signal?.aborted) return fetch();
-        const pending = this.refusals.get(key) ?? new Set<symbol>();
-        const token = Symbol();
+        const pending = this.refusals.get(key) ?? new Set<number>();
+        const token = ++this.sequence;
         pending.add(token);
         this.refusals.set(key, pending);
-        const current = () => this.refusals.get(key) === pending && pending.has(token) && !spec.signal?.aborted;
+        const current = () => this.refusals.get(key)?.has(token) && !spec.signal?.aborted;
         try {
             const result = await fetch();
-            if (current()) {
-                for (const earlier of pending) {
-                    if (earlier === token) break;
-                    pending.delete(earlier);
-                }
-            }
+            if (current()) this.fenceRefusals(key, token);
             return result;
         } catch (error) {
-            if (current() && refused(error)) this.discard(spec);
+            if (current() && refused(error)) this.discardThrough([spec], token);
             throw error;
         } finally {
             pending.delete(token);
@@ -283,9 +294,8 @@ export class BrowseCache {
     async read<T>(spec: RequestSpec<T>, fetch: (request: RequestSpec<T>) => Promise<T>, sibling?: RequestSpec<unknown>): Promise<T> {
         const key = cacheKey(spec);
         if (key === undefined || this.closed || spec.signal?.aborted) return fetch(spec);
-        const token = Symbol();
+        const token = ++this.sequence;
         this.snapshots.set(key, token);
-        this.refusals.delete(key);
         this.siblingRefusals.delete(key);
         const siblingKey = sibling === undefined ? undefined : cacheKey(sibling);
         if (siblingKey !== undefined) this.siblingRefusals.set(siblingKey, token);
@@ -298,6 +308,7 @@ export class BrowseCache {
             } };
             const result = await fetch(request);
             if (current()) {
+                this.fenceRefusals(key, token);
                 if (raw !== undefined) this.store(key, raw);
                 this.unreachable.delete(key);
             }
@@ -306,7 +317,7 @@ export class BrowseCache {
             if (!current() || !(error instanceof ApiError)) throw error;
             if (refused(error)) {
                 const discardSibling = sibling !== undefined && siblingKey !== undefined && this.siblingRefusals.get(siblingKey) === token;
-                this.discardMany(discardSibling ? [spec, sibling] : [spec]);
+                this.discardThrough(discardSibling ? [spec, sibling] : [spec], token);
             }
             if (!["network", "timeout"].includes(error.failure.kind)) throw error;
             this.unreachable.add(key);
