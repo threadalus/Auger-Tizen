@@ -8,6 +8,7 @@ import { SubtitleSearch } from "../../src/player/subtitleSearch.ts";
 import { decodeProviderStatus, decodeSearchResponse } from "../../src/contracts/v2/subtitleSearch.ts";
 import { connected, signIn } from "./support/harness.ts";
 import { SHIPPED_LANGUAGES, setAppLanguage } from "../../src/i18n/language.ts";
+import { FakeSettings } from "./support/fakeSettings.ts";
 import { fixture, problem } from "./support/fakeSilo.ts";
 import { registerSourceCatalogs } from "./support/catalogs.ts";
 
@@ -81,7 +82,7 @@ test("delay, size, position and appearance use Apple's picker values and write s
     assert.equal(syncWriteScope(false, ["profile", "profile_device"], 19), "profile");
     assert.equal(syncWriteScope(true, ["profile", "profile_device"], 24), "profile_device");
     assert.equal(syncWriteScope(false, ["profile", "profile_device"], 18), "profile_device");
-    assert.deepEqual(subtitleControlSupport(contract(24, [appearanceDef, syncDef]), capability(24)), { delay: true, styling: true, deviceScope: true, syncAtProfile: true, textOpacity: true });
+    assert.deepEqual(subtitleControlSupport(contract(24, [appearanceDef, syncDef]), capability(24)), { delay: true, styling: true, deviceScope: true, syncDevice: true, syncAtProfile: true, textOpacity: true });
     assert.equal(subtitleControlSupport(contract(13, [appearanceDef, syncDef]), capability(13)).textOpacity, false);
     assert.equal(subtitleControlSupport(contract(24, [syncDef]), capability(24)).styling, false);
     assert.equal(appearanceValue(DEFAULT_APPEARANCE, false).textOpacity, undefined);
@@ -308,6 +309,9 @@ for (const inherited of [false, true]) for (const supportedSync of [false, true]
         await display.load();
         if (inherited) {
             effective("#ff0000", 100);
+            for (const key of supportedSync ? [APPEARANCE, SYNC] : [APPEARANCE]) {
+                h.fake.script(`/settings/values?scope=profile_device&keys=${key}`, { status: 200, body: { revision: 24, items: [{ key, scope: "profile_device", profile_id: "p-owner", device_id: h.core.session.http.deviceId, is_set: false }] } });
+            }
             h.fake.script(`/settings/values/${APPEARANCE}?scope=profile_device`, { status: 204 });
             h.fake.script(`/settings/values/${SYNC}?scope=profile_device`, { status: 204 });
             await display.setDeviceOverride(false);
@@ -346,6 +350,7 @@ test("delay and appearance write the advertised scope and a failed write is reco
     await display.setSize("small");
     assert.equal(applied?.appearance.fontSize, "small");
     h.fake.script(`/settings/values/${APPEARANCE}?scope=profile_device`, stored(APPEARANCE, "profile_device", DEFAULT_APPEARANCE));
+    h.fake.script(`/settings/values/${SYNC}?scope=profile_device`, stored(SYNC, "profile_device", 100));
     await display.setDeviceOverride(true);
     h.fake.script(`/settings/values/${APPEARANCE}?scope=profile_device`, stored(APPEARANCE, "profile_device", { ...DEFAULT_APPEARANCE, position: "top" }));
     await display.setPosition("top");
@@ -369,6 +374,204 @@ function primeDisplay(h: Awaited<ReturnType<typeof signed>>, revision: number, s
     h.fake.script(`/settings/values/effective?keys=${SYNC}`, { status: 200, body: { items: [{ key: SYNC, value: syncValue }] } });
     h.fake.script(`/settings/values?scope=profile_device&keys=${SYNC}`, row(SYNC, syncSet));
 }
+
+test("a partially saved player switch retries in the same direction without rewriting confirmed rows", async () => {
+    const h = await signed();
+    const settings = new FakeSettings(h.fake);
+    settings.revision = 32;
+    settings.subtitleBrightness = settings.subtitleSync = settings.remainingRows = true;
+    const brightness = "playback.subtitle_brightness";
+    const device = settings.device("p-owner", h.core.session.http.deviceId);
+    settings.profile().set(APPEARANCE, { fontSize: "small" });
+    settings.profile().set(SYNC, 450);
+    settings.profile().set(brightness, { sdr: 63, hdr: 50, dolbyVision: 20 });
+    const display = new SubtitleDisplay(h.core.session, "p-owner", () => undefined, () => undefined, h.storage);
+    await display.load();
+    assert.equal(display.view?.deviceOverride, false);
+    const failTiming = () => h.fake.script(`/settings/values/${SYNC}?scope=profile_device`, problem(503, "unavailable", "Unavailable"));
+    failTiming();
+    await display.setDeviceOverride(true);
+    assert.match(display.view?.message ?? "", /Try again/);
+    assert.equal(display.view?.deviceOverride, true);
+    assert.equal(device.has(APPEARANCE), true);
+    assert.equal(device.has(SYNC), false);
+    await display.setDeviceOverride(true);
+    assert.equal(display.view?.message, "");
+    assert.equal(h.fake.requests.filter(r => r.method === "PUT" && r.path.includes(APPEARANCE)).length, 1);
+    assert.equal(device.get(SYNC), 450);
+    assert.deepEqual(device.get(brightness), { sdr: 63, hdr: 50, dolbyVision: 20 });
+    settings.profile().set(APPEARANCE, { fontSize: "large" });
+    settings.profile().set(SYNC, -200);
+    settings.profile().set(brightness, { sdr: 35, hdr: 40, dolbyVision: 45 });
+    failTiming();
+    await display.setDeviceOverride(false);
+    assert.match(display.view?.message ?? "", /Try again/);
+    assert.equal(display.view?.deviceOverride, true);
+    assert.equal(device.has(APPEARANCE), false);
+    await display.setDeviceOverride(false);
+    assert.equal(display.view?.message, "");
+    assert.equal(display.view?.deviceOverride, false);
+    assert.equal(display.view?.delayMs, -200);
+    assert.equal(display.view?.appearance.fontSize, "large");
+    assert.equal(display.brightnessPreference?.levels.sdr, 35);
+    assert.equal(device.size, 0);
+    assert.equal(h.fake.requests.filter(r => r.method === "DELETE" && r.path.includes(APPEARANCE)).length, 1);
+    display.destroy();
+});
+
+test("a failed read after turning the player switch off cannot send this TV's style to the Profile", async () => {
+    const h = await signed();
+    const settings = new FakeSettings(h.fake);
+    settings.revision = 32;
+    settings.subtitleBrightness = settings.subtitleSync = settings.remainingRows = true;
+    const device = settings.device("p-owner", h.core.session.http.deviceId);
+    settings.profile().set(APPEARANCE, { fontSize: "small" });
+    device.set(APPEARANCE, { fontSize: "large", position: "top" });
+    const display = new SubtitleDisplay(h.core.session, "p-owner", () => undefined, () => undefined, h.storage);
+    await display.load();
+    h.fake.script("/settings/values/effective?keys=playback.subtitle_brightness", problem(422, "validation_failed", "injected"));
+    await display.setDeviceOverride(false);
+    assert.equal(device.has(APPEARANCE), false);
+    assert.match(display.view?.message ?? "", /Try again/);
+    assert.equal(display.view?.deviceOverride, true);
+    await display.setSize("medium");
+    assert.deepEqual(settings.profile().get(APPEARANCE), { fontSize: "small" });
+    assert.equal((device.get(APPEARANCE) as { fontSize: string }).fontSize, "medium");
+    await display.setDeviceOverride(false);
+    assert.equal(display.view?.message, "");
+    assert.equal(display.view?.deviceOverride, false);
+    assert.equal(display.view?.appearance.fontSize, "small");
+    assert.equal(device.size, 0);
+    display.destroy();
+});
+
+test("an edit after a failed read of the Profile saves every deleted TV setting again", async () => {
+    for (const edit of ["brightness", "size", "delay"] as const) {
+        const h = await signed();
+        const settings = new FakeSettings(h.fake);
+        settings.revision = 32;
+        settings.subtitleBrightness = settings.subtitleSync = settings.remainingRows = true;
+        const device = settings.device("p-owner", h.core.session.http.deviceId);
+        settings.profile().set(APPEARANCE, { fontSize: "small" });
+        device.set(APPEARANCE, { ...DEFAULT_APPEARANCE, fontSize: "large" });
+        device.set(SYNC, 250);
+        device.set("playback.subtitle_brightness", { sdr: 55, hdr: 60, dolbyVision: 100 });
+        const display = new SubtitleDisplay(h.core.session, "p-owner", () => undefined, () => undefined, h.storage);
+        await display.load();
+        h.fake.script("/settings/values/effective?keys=playback.subtitle_brightness", problem(422, "validation_failed", "injected"));
+        await display.setDeviceOverride(false);
+        assert.equal(device.size, 0, edit);
+        if (edit === "brightness") await display.setBrightness("sdr", 40);
+        else if (edit === "size") await display.setSize("medium");
+        else await display.setDelay(400);
+        assert.equal(display.view?.message, "", edit);
+        assert.deepEqual(device.get(APPEARANCE), { ...DEFAULT_APPEARANCE, fontSize: edit === "size" ? "medium" : "large" }, edit);
+        assert.equal(device.get(SYNC), edit === "delay" ? 400 : 250, edit);
+        assert.deepEqual(device.get("playback.subtitle_brightness"), { sdr: edit === "brightness" ? 40 : 55, hdr: 60, dolbyVision: 100 }, edit);
+        assert.deepEqual([...settings.profile().keys()], [APPEARANCE], edit);
+        display.destroy();
+    }
+});
+
+test("brightness alone turns the player switch on, and a delay edit completes the TV settings", async () => {
+    const h = await signed();
+    const settings = new FakeSettings(h.fake);
+    settings.revision = 32;
+    settings.subtitleBrightness = settings.subtitleSync = settings.remainingRows = true;
+    const device = settings.device("p-owner", h.core.session.http.deviceId);
+    settings.profile().set(APPEARANCE, { fontSize: "small" });
+    settings.profile().set(SYNC, 180);
+    settings.profile().set("playback.subtitle_brightness", { hdr: 61 });
+    device.set("playback.subtitle_brightness", { sdr: 55, dolbyVision: 78 });
+    const display = new SubtitleDisplay(h.core.session, "p-owner", () => undefined, () => undefined, h.storage);
+    await display.load();
+    assert.equal(display.view?.deviceOverride, true);
+    assert.equal(device.size, 1);
+    await display.setDelay(300);
+    assert.equal(display.view?.message, "");
+    assert.equal(device.get(SYNC), 300);
+    assert.equal(settings.profile().get(SYNC), 180);
+    assert.deepEqual(device.get(APPEARANCE), { ...DEFAULT_APPEARANCE, fontSize: "small" });
+    assert.deepEqual(device.get("playback.subtitle_brightness"), { sdr: 55, dolbyVision: 78 });
+    await display.setDeviceOverride(false);
+    await display.setDeviceOverride(true);
+    assert.deepEqual(device.get("playback.subtitle_brightness"), { sdr: 100, hdr: 61, dolbyVision: 100 });
+    display.destroy();
+});
+
+test("the player switch leaves revision 18 timing and Profile-only brightness at their own scopes", async () => {
+    for (const revision of [18, 32]) {
+        const h = await signed();
+        const settings = new FakeSettings(h.fake);
+        settings.revision = revision;
+        settings.subtitleBrightness = settings.subtitleSync = settings.remainingRows = true;
+        settings.brightnessScopes = ["profile"];
+        const device = settings.device("p-owner", h.core.session.http.deviceId);
+        if (revision === 18) device.set(SYNC, 680);
+        const display = new SubtitleDisplay(h.core.session, "p-owner", () => undefined, () => undefined, h.storage);
+        await display.load();
+        await display.setDeviceOverride(true);
+        assert.equal(display.view?.deviceOverride, true);
+        assert.equal(device.get(SYNC), revision === 18 ? 680 : 0);
+        if (revision === 32) {
+            await display.setBrightness("sdr", 45);
+            assert.deepEqual(settings.profile().get("playback.subtitle_brightness"), { sdr: 45, hdr: 100, dolbyVision: 100 });
+            assert.equal(device.has("playback.subtitle_brightness"), false);
+        }
+        await display.setDeviceOverride(false);
+        assert.equal(display.view?.message, "");
+        assert.equal(device.get(SYNC), revision === 18 ? 680 : undefined);
+        if (revision === 18) assert.equal(h.fake.requests.some(r => r.path.includes(SYNC) && r.path.includes("profile_device")), false);
+        display.destroy();
+    }
+});
+
+test("a player edit reads an unknown brightness override again before it picks the Profile or this TV", async () => {
+    const h = await signed();
+    const settings = new FakeSettings(h.fake);
+    settings.revision = 32;
+    settings.subtitleBrightness = settings.subtitleSync = settings.remainingRows = true;
+    const device = settings.device("p-owner", h.core.session.http.deviceId);
+    settings.profile().set(APPEARANCE, { fontSize: "small" });
+    settings.profile().set(SYNC, 180);
+    device.set("playback.subtitle_brightness", { sdr: 55, hdr: 40, dolbyVision: 100 });
+    const failRead = () => h.fake.script("/settings/values/effective?keys=playback.subtitle_brightness", problem(422, "validation_failed", "injected"));
+    const display = new SubtitleDisplay(h.core.session, "p-owner", () => undefined, () => undefined, h.storage);
+    failRead();
+    await display.load();
+    const puts = () => h.fake.requests.filter(r => r.method === "PUT").length;
+    for (const edit of [() => display.setSize("large"), () => display.setDelay(300)]) {
+        failRead();
+        await edit();
+        assert.match(display.view?.message ?? "", /Try again/);
+        assert.equal(puts(), 0, "nothing is saved while the scope is unknown");
+    }
+    await display.setSize("large");
+    assert.equal(display.view?.message, "");
+    assert.equal(display.view?.deviceOverride, true);
+    assert.equal(display.brightnessPreference?.levels.sdr, 55);
+    assert.deepEqual(settings.profile().get(APPEARANCE), { fontSize: "small" });
+    assert.equal((device.get(APPEARANCE) as { fontSize: string }).fontSize, "large");
+    assert.equal(device.get(SYNC), 180);
+    display.destroy();
+});
+
+test("an unreadable brightness override cannot trigger the one-time timing clear", async () => {
+    const h = await signed();
+    const settings = new FakeSettings(h.fake);
+    settings.revision = 32;
+    settings.subtitleBrightness = settings.subtitleSync = true;
+    const device = settings.device("p-owner", h.core.session.http.deviceId);
+    device.set(SYNC, 450);
+    device.set("playback.subtitle_brightness", { sdr: 55 });
+    h.fake.script("/settings/values/effective?keys=playback.subtitle_brightness", problem(422, "validation_failed", "injected"));
+    const display = new SubtitleDisplay(h.core.session, "p-owner", () => undefined, () => undefined, h.storage);
+    await display.load();
+    assert.match(display.view?.message ?? "", /Reopen/);
+    assert.equal(delayDeletes(h), 0);
+    assert.equal(device.get(SYNC), 450);
+    display.destroy();
+});
 
 test("a leftover device delay is removed once when this TV does not keep its own appearance", async () => {
     const h = await signed();
@@ -493,7 +696,7 @@ test("a failed leftover delay clear is dropped when the server no longer stores 
     returned.destroy();
 });
 
-/** Live `player.subtitle_sync_ms`: profile scope arrives as `{scope, introduced_in}` from revision 19. Settings skips that unknown key. */
+/** Live `player.subtitle_sync_ms`: profile scope arrives as `{scope, introduced_in}` from revision 19. Earlier revisions have device timing only. */
 const taggedSync = { key: SYNC, introduced_in: 1, persistence: "remote", allowed_scopes: [{ scope: "profile", introduced_in: 19 }, "profile_device"], resolution_order: ["profile_device", "profile", "default"], value_schema: { type: "integer", minimum: -10000, maximum: 10000 }, default_value: 0, unit: "milliseconds", recommended_control: "slider" };
 const liveAppearance = { key: APPEARANCE, introduced_in: 1, persistence: "remote", allowed_scopes: ["profile", "profile_device"], resolution_order: ["profile_device", "profile", "default"], value_schema: { type: "object", schema_ref: "subtitle-appearance.json" }, default_value: DEFAULT_APPEARANCE, recommended_control: "panel" };
 

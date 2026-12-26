@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { after, before, test } from "node:test";
+import { after, before } from "node:test";
 import type { Browser } from "playwright";
 import { FakeAudiobooks } from "../native/support/fakeAudiobooks.ts";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
@@ -15,6 +15,9 @@ import { pressPin } from "./support/pin.ts";
 import { selectLibraryMode } from "./support/library.ts";
 import { leavePlayer } from "./support/leavePlayer.ts";
 import { afterPaint, homeDetailsRead, jumpUntil, launchBrowser, openTv, pauseTvClock, readLive, type Tv } from "./support/tv.ts";
+import { partitionTests } from "./support/uiShards.ts";
+
+const test = partitionTests(import.meta.filename);
 
 registerSourceCatalogs();
 

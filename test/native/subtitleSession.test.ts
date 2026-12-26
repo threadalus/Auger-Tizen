@@ -21,7 +21,8 @@ import type {
 import type { PublicStorage } from "../../src/session/deviceIdentity.ts";
 import { registerSourceCatalogs } from "./support/catalogs.ts";
 import { ManualClock } from "./support/clock.ts";
-import { FakeSilo } from "./support/fakeSilo.ts";
+import { FakeSettings } from "./support/fakeSettings.ts";
+import { FakeSilo, problem } from "./support/fakeSilo.ts";
 import { connected, signIn } from "./support/harness.ts";
 
 registerSourceCatalogs();
@@ -366,6 +367,192 @@ test("truncation refetch caps at five retries, keeps empty cut, retries outright
 });
 
 // --- 2. Unified Profile subtitle preference read ---
+
+test("caption brightness follows the delivered range across plans, including HDR converted to SDR", async () => {
+    const { h, clock, host, session, profileId } = await rig();
+    const settings = new FakeSettings(h.fake);
+    settings.revision = 32;
+    settings.subtitleBrightness = true;
+    settings.profile().set("playback.subtitle_brightness", { sdr: 87, hdr: 40, dolbyVision: 28 });
+    try {
+        const base = makePlan(h.fake.origin);
+        h.fake.script("/captions/en.vtt?token=synthetic", { status: 200, text: "WEBVTT\n\n00:09.000 --> 00:14.000\nHello" });
+        const recipe = makeHlsPlan(h.fake.origin, undefined).recipe!;
+        for (const [source, output, range, brightness] of [
+            ["sdr", "sdr", "sdr", 87], ["hdr10", undefined, "hdr", 40], ["hdr10_plus", "hdr10_plus", "hdr", 40],
+            ["hdr10", "sdr", "sdr", 87], ["hlg", "hlg", "hdr", 40], ["dolby_vision", "hdr10", "hdr", 40],
+        ] as const) {
+            const plan = { ...base, source: { ...base.source, dynamicRange: source }, recipe: output ? { ...recipe, dynamicRange: output } : undefined };
+            host.plan = plan;
+            session.onPlanAdopted(plan, profileId);
+            await flush(clock);
+            assert.equal(session.captionsView(plan, false)?.text, "Hello");
+            assert.equal(session.captionsView(plan, false)?.brightness, brightness, source + " to " + output);
+            assert.equal(session.trackViewSlice(plan).subtitleTools?.display?.brightness?.range, range);
+        }
+        assert.equal(h.fake.requests.filter(req => req.path.includes("playback.subtitle_brightness")).length, 1);
+    } finally { session.destroy(); }
+});
+
+test("player brightness follows the unified TV switch and keeps the last confirmed cue", async () => {
+    const { h, clock, host, session, profileId } = await rig();
+    const settings = new FakeSettings(h.fake);
+    settings.revision = 32;
+    settings.subtitleBrightness = settings.remainingRows = true;
+    const key = "playback.subtitle_brightness";
+    const tv = settings.device(profileId, h.core.session.http.deviceId);
+    const appearance = { ...DEFAULT_APPEARANCE, textOpacity: 65 };
+    settings.profile().set("playback.subtitle_appearance", appearance);
+    tv.set("playback.subtitle_appearance", appearance);
+    settings.profile().set(key, { sdr: 90, hdr: 63, dolbyVision: 45 });
+    h.fake.script("/settings/subtitle-appearance/effective", { status: 200, body: { profile_id: profileId, effective_value: JSON.stringify(appearance) } });
+    h.fake.script("/captions/en.vtt?token=synthetic", { status: 200, text: "WEBVTT\n\n00:09.000 --> 00:14.000\nHello" });
+    try {
+        const plan = makePlan(h.fake.origin);
+        host.plan = plan;
+        session.onPlanAdopted(plan, profileId);
+        await flush(clock);
+        const cue = () => session.captionsView(plan, false);
+        const display = () => session.trackViewSlice(plan).subtitleTools?.display;
+        assert.equal(cue()?.text, "Hello");
+        assert.equal(cue()?.brightness, 90);
+        session.applyTool({ kind: "brightness", range: "sdr", percent: 80 });
+        await flush(clock);
+        const saved = { sdr: 90, hdr: 63, dolbyVision: 45 };
+        assert.deepEqual(settings.profile().get(key), saved);
+        assert.deepEqual(tv.get(key), { sdr: 80, hdr: 63, dolbyVision: 45 });
+        assert.equal(cue()?.brightness, 80);
+        session.applyTool({ kind: "brightness", range: "hdr", percent: 20 });
+        await flush(clock);
+        assert.deepEqual(tv.get(key), { sdr: 80, hdr: 20, dolbyVision: 45 });
+        assert.equal(cue()?.brightness, 80);
+        session.applyTool({ kind: "brightness", range: "sdr", percent: 30 });
+        await flush(clock);
+        assert.equal(cue()?.brightness, 30);
+        h.fake.script("/settings/values/playback.subtitle_brightness?scope=profile_device", { status: 200, body: {} });
+        session.applyTool({ kind: "brightness", range: "sdr", percent: 70 });
+        await flush(clock);
+        assert.equal(cue()?.brightness, 30);
+        assert.match(display()?.message ?? "", /Try again/);
+        h.fake.script("/settings/subtitle-appearance/effective", { status: 200, body: { profile_id: profileId, effective_value: JSON.stringify(appearance) } });
+        session.applyTool({ kind: "device", enabled: false });
+        await flush(clock);
+        assert.equal(tv.has(key), false);
+        assert.equal(tv.has("playback.subtitle_appearance"), false);
+        assert.equal(display()?.brightness?.deviceOverride, false);
+        assert.equal(display()?.deviceOverride, false);
+        assert.equal(cue()?.text, "Hello");
+        assert.equal(cue()?.brightness, 90);
+        assert.deepEqual(settings.profile().get(key), saved);
+        assert.deepEqual(cue()?.appearance, appearance);
+        assert.deepEqual(settings.profile().get("playback.subtitle_appearance"), appearance);
+    } finally { session.destroy(); }
+});
+
+test("a failed read after clearing the TV's brightness keeps the cue level and can be tried again", async () => {
+    const { h, clock, host, session, profileId } = await rig();
+    const settings = new FakeSettings(h.fake);
+    settings.revision = 32;
+    settings.subtitleBrightness = true;
+    const key = "playback.subtitle_brightness";
+    const tv = settings.device(profileId, h.core.session.http.deviceId);
+    settings.profile().set(key, { sdr: 80 });
+    tv.set(key, { sdr: 30 });
+    h.fake.script("/captions/en.vtt?token=synthetic", { status: 200, text: "WEBVTT\n\n00:09.000 --> 00:14.000\nHello" });
+    try {
+        const plan = makePlan(h.fake.origin);
+        host.plan = plan;
+        session.onPlanAdopted(plan, profileId);
+        await flush(clock);
+        const level = () => session.captionsView(plan, false)?.brightness;
+        const display = () => session.trackViewSlice(plan).subtitleTools?.display;
+        assert.equal(level(), 30);
+        h.fake.script(`/settings/values/effective?keys=${key}`, problem(422, "validation_failed", "injected"));
+        session.applyTool({ kind: "device", enabled: false });
+        await flush(clock);
+        assert.equal(tv.has(key), false);
+        assert.equal(level(), 30, "the text does not jump to full brightness");
+        assert.equal(display()?.brightness?.deviceOverride, true);
+        assert.match(display()?.message ?? "", /Try again/);
+        session.applyTool({ kind: "device", enabled: false });
+        await flush(clock);
+        assert.equal(level(), 80);
+        assert.equal(display()?.brightness?.deviceOverride, false);
+        assert.equal(display()?.message, "");
+    } finally { session.destroy(); }
+});
+
+test("the player offers brightness without a TV switch when the Server or this TV lacks that scope", async () => {
+    for (const lacking of ["definition", "capability"] as const) {
+        const { h, clock, host, session, profileId } = await rig();
+        const settings = new FakeSettings(h.fake);
+        settings.revision = 32;
+        settings.subtitleBrightness = true;
+        if (lacking === "definition") settings.brightnessScopes = ["profile"];
+        else settings.scopes = ["profile"];
+        h.fake.script("/captions/en.vtt?token=synthetic", { status: 200, text: "WEBVTT\n\n00:09.000 --> 00:14.000\nHello" });
+        try {
+            const plan = makePlan(h.fake.origin);
+            host.plan = plan;
+            session.onPlanAdopted(plan, profileId);
+            await flush(clock);
+            const display = session.trackViewSlice(plan).subtitleTools?.display;
+            assert.equal(display?.deviceScope, false, lacking);
+            const brightness = display?.brightness;
+            assert.ok(brightness, lacking);
+            assert.equal(brightness.deviceScope, false, lacking);
+        } finally { session.destroy(); }
+    }
+});
+
+test("brightness that cannot be loaded says so and leaves style and timing usable", async () => {
+    const { h, clock, host, session, profileId } = await rig();
+    const settings = new FakeSettings(h.fake);
+    settings.revision = 32;
+    settings.subtitleBrightness = settings.remainingRows = true;
+    h.fake.script("/settings/subtitle-appearance/effective", { status: 200, body: { profile_id: profileId, effective_value: JSON.stringify(DEFAULT_APPEARANCE) } });
+    h.fake.script("/settings/values/effective?keys=playback.subtitle_brightness", problem(422, "validation_failed", "injected"));
+    h.fake.script("/captions/en.vtt?token=synthetic", { status: 200, text: "WEBVTT\n\n00:09.000 --> 00:14.000\nHello" });
+    try {
+        const plan = makePlan(h.fake.origin);
+        host.plan = plan;
+        session.onPlanAdopted(plan, profileId);
+        await flush(clock);
+        const display = session.trackViewSlice(plan).subtitleTools?.display;
+        assert.equal(display?.brightness, undefined);
+        assert.equal(display?.styling, true);
+        assert.match(display?.message ?? "", /Reopen playback to retry/);
+    } finally { session.destroy(); }
+});
+
+test("the player hides brightness on old or missing contracts, burn-in and AVPlay text", async () => {
+    for (const mode of ["old", "missing", "burn_in", "avplay"] as const) {
+        const { h, clock, host, session, profileId } = await rig();
+        const settings = new FakeSettings(h.fake);
+        settings.revision = mode === "old" ? 31 : 32;
+        settings.subtitleBrightness = mode !== "missing";
+        const key = "playback.subtitle_brightness";
+        settings.profile().set(key, { hdr: 40 });
+        h.fake.script("/captions/en.vtt?token=synthetic", { status: 200, text: "WEBVTT\n\n00:09.000 --> 00:14.000\nHello" });
+        try {
+            const base = makePlan(h.fake.origin);
+            const plan = mode === "avplay" ? makeHlsPlan(h.fake.origin, "file:42:subtitle:0")
+                : mode === "burn_in" ? { ...base, subtitle: { ...base.subtitle, mode, artifact: undefined } } : base;
+            host.plan = plan;
+            session.onPlanAdopted(plan, profileId);
+            await flush(clock);
+            const tools = session.trackViewSlice(plan).subtitleTools;
+            assert.ok(tools?.display, mode);
+            assert.equal(tools.overlay, mode === "old" || mode === "missing", mode);
+            assert.equal(tools.display.brightness, undefined, mode);
+            session.applyTool({ kind: "brightness", range: "hdr", percent: 70 });
+            await flush(clock);
+            const requested = h.fake.requests.filter(req => req.path.includes(key));
+            assert.equal(requested.some(req => req.method !== "GET"), false, mode);
+            if (mode === "old" || mode === "missing") assert.equal(requested.length, 0, mode);
+        } finally { session.destroy(); }
+    }
+});
 
 test("modern settings contract reads effective appearance and sync delay exactly once per attempt", async () => {
     const storage = new MemoryStorage();

@@ -42,8 +42,8 @@ export function mountSubtitles(parent: HTMLElement): (view: PlaybackView) => voi
         secondaryText.textContent = captions?.secondaryText ?? "";
         secondaryLayer.hidden = !captions?.secondaryText;
         if (captions === undefined) return;
-        applySubtitleAppearance(layer, text, captions.appearance);
-        applySubtitleAppearance(secondaryLayer, secondaryText, captions.appearance, true);
+        applySubtitleAppearance(layer, text, captions.appearance, false, 1, captions.brightness);
+        applySubtitleAppearance(secondaryLayer, secondaryText, captions.appearance, true, 1, captions.brightness);
     };
 }
 
@@ -61,17 +61,23 @@ export function subtitleFontSize(style: SubtitleAppearance, scale = 1): string {
     return style.fontFamily === "sans-serif" ? `calc(${points}px * var(--silo-sf-cap-scale))` : `${points}px`;
 }
 
+// Scale the sRGB channels only. Reducing alpha would let more of the video through the letters.
+function cueColor(hex: string, opacity: number, brightness: number): string {
+    const channel = (start: number) => Math.round(parseInt(hex.slice(start, start + 2), 16) * brightness / 100);
+    return `rgba(${channel(1)},${channel(3)},${channel(5)},${opacity / 100})`;
+}
+
 /**
  * `AetherSubtitleOverlay.decoratedText` (AetherSubtitleOverlay.swift:294-321, silo-apple 3289bedb):
  * four-corner outline thickness scales with the 1080p point size (`max(0.5, min(2, points * 0.03) * scale)`),
  * and drop shadow layers independently (`1.5px 2px 3px rgba(0, 0, 0, 0.85)` scaled by `scale`).
  */
-export function subtitleTextShadow(style: SubtitleAppearance, scale = 1): string {
+export function subtitleTextShadow(style: SubtitleAppearance, scale = 1, brightness = 100): string {
     const shadows: string[] = [];
     if (style.textOutline || style.backgroundStyle === "outline") {
         const edge = Math.max(0.5, Math.min(2, SUBTITLE_POINTS[style.fontSize] * 0.03) * scale);
         const px = `${Number(edge.toFixed(2))}px`;
-        const color = style.textOutlineColor;
+        const color = brightness === 100 ? style.textOutlineColor : cueColor(style.textOutlineColor, 100, brightness);
         shadows.push(
             `${px} ${px} 0 ${color}`,
             `-${px} ${px} 0 ${color}`,
@@ -93,7 +99,7 @@ export function subtitleFontFamily(fontFamily: string): string {
     return `${fontFamily === "sans-serif" ? "Inter" : fontFamily}, sans-serif`;
 }
 
-export function applySubtitleAppearance(layer: HTMLElement, text: HTMLElement, style: SubtitleAppearance, secondary = false, scale = 1): void {
+export function applySubtitleAppearance(layer: HTMLElement, text: HTMLElement, style: SubtitleAppearance, secondary = false, scale = 1, brightness = 100): void {
         // AetherSubtitleOverlay.defaultPlacement (:376-434): the primary's inset is 8% at the top and bottom and 27% in the lower
         // third; the second line's is 17% and 36%. Apple places the two independently, so a tall primary can reach the second line.
         layer.style.top = style.position === "top" ? (secondary ? "17%" : "8%") : "auto";
@@ -103,8 +109,7 @@ export function applySubtitleAppearance(layer: HTMLElement, text: HTMLElement, s
         text.style.fontFamily = subtitleFontFamily(style.fontFamily);
         text.style.fontWeight = generic ? "600" : "";
         text.style.fontSize = subtitleFontSize(style, scale);
-        const rgba = (color: string, opacity: number): string => `rgba(${parseInt(color.slice(1, 3), 16)},${parseInt(color.slice(3, 5), 16)},${parseInt(color.slice(5, 7), 16)},${opacity / 100})`;
-        text.style.color = rgba(style.fontColor, style.textOpacity);
-        text.style.backgroundColor = style.backgroundStyle === "box" ? rgba(style.backgroundColor, style.backgroundOpacity) : "transparent";
-        text.style.textShadow = subtitleTextShadow(style, scale);
+        text.style.color = cueColor(style.fontColor, style.textOpacity, brightness);
+        text.style.backgroundColor = style.backgroundStyle === "box" ? cueColor(style.backgroundColor, style.backgroundOpacity, brightness) : "transparent";
+        text.style.textShadow = subtitleTextShadow(style, scale, brightness);
 }

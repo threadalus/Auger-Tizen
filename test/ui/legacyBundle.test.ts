@@ -11,7 +11,7 @@ import { registerSourceCatalogs } from "../native/support/catalogs.ts";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
-import { fixture } from "../native/support/fakeSilo.ts";
+import { fixture, problem } from "../native/support/fakeSilo.ts";
 import { afterPaint, homeDetailsRead, jumpUntil, launchBrowser, openTv, pauseTvClock, type Tv } from "./support/tv.ts";
 
 registerSourceCatalogs();
@@ -58,7 +58,7 @@ async function afterFrames(page: Page): Promise<void> {
     await page.evaluate(() => new Promise<void>(done => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => done())), 0)));
 }
 
-async function openPackage(prepare?: (page: Page) => Promise<void>): Promise<{ tv: Tv; violations: string[] }> {
+async function openPackage(prepare?: (page: Page) => Promise<void>): Promise<{ tv: Tv; playback: FakePlayback; violations: string[] }> {
     const violations: string[] = [];
     const tv = await openTv(browser, { packaged: true, prepare: async page => {
         await page.exposeFunction("reportViolation", (what: string) => { violations.push(what); });
@@ -72,7 +72,7 @@ async function openPackage(prepare?: (page: Page) => Promise<void>): Promise<{ t
     const catalog = new FakeCatalog(), playback = new FakePlayback(tv.fake);
     for (const id of ["movie:m0001", "movie:k1"]) { catalog.fileIds.set(id, "42"); playback.items.set(id, ["42"]); }
     tv.fake.catalog = catalog;
-    return { tv, violations };
+    return { tv, playback, violations };
 }
 
 async function approveCode(tv: Tv): Promise<void> {
@@ -171,6 +171,142 @@ test("an older TV loads only the lowered bundle and signs in, opens Details and 
             Date.now = now;
             return Promise.resolve().then(() => fresh.querySelectorAll(".tz-bt").length);
         }), 1, "text keeps its gap when focus moves in the same turn as the render");
+        assert.deepEqual(violations, []);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("the lowered bundle edits brightness on a visible cue and returns focus to the active range", async () => {
+    const { tv, playback, violations } = await openPackage(ageEngine);
+    const key = "playback.subtitle_brightness";
+    const settings = new FakeSettings(tv.fake);
+    settings.revision = 32;
+    settings.subtitleBrightness = true;
+    settings.profile().set(key, { sdr: 63, hdr: 30, dolbyVision: 81 });
+    playback.next.push({ subtitle: 1, subtitleArtifact: { url: `${tv.fake.origin}/api/v2/captions?token=synthetic`, format: "vtt", timing_origin_seconds: 0 } });
+    tv.fake.script("/captions?token=synthetic", { status: 200, text: "WEBVTT\n\n00:00:00.000 --> 02:00:00.000\nHello" });
+    try {
+        await signIn(tv);
+        assert.deepEqual(bundleReads(tv), LEGACY);
+        await openDetails(tv);
+        await play(tv);
+        const caption = tv.page.locator(".player-captions span");
+        const color = () => caption.evaluate(node => getComputedStyle(node).color);
+        await tv.eventually(async () => await color() === "rgb(161, 161, 161)", "63% SDR cue");
+        assert.equal(await caption.innerText(), "Hello");
+        await tv.page.locator(".player-tracks-button").click();
+        for (let index = 0; index < 4; index++) await tv.remote(RIGHT);
+        assert.equal(await tv.page.getByRole("tab", { name: "Subtitles" }).getAttribute("aria-selected"), "true");
+        const button = tv.page.locator('[data-focus="subtitle-brightness"]');
+        assert.equal(await button.count(), 1);
+        assert.equal(await tv.page.locator('[data-focus="subtitle-device"]').getAttribute("aria-pressed"), "false");
+        assert.equal(await button.locator(".player-choice-detail").textContent(), "SDR · 63%");
+        await button.focus();
+        await tv.remote(13);
+        assert.deepEqual(await tv.page.locator(".player-appearance-dialog .player-setting-label").allTextContents(), ["SDR Brightness", "HDR Brightness"]);
+        const focus = () => tv.page.evaluate(() => document.activeElement?.getAttribute("data-focus"));
+        assert.equal(await focus(), "subtitle-brightness:sdr");
+        await tv.remote(13);
+        assert.equal(await focus(), "subtitle-picker:63");
+        assert.deepEqual(await tv.page.locator('[data-focus^="subtitle-picker:"]').evaluateAll(rows => rows.map(row => row.getAttribute("data-focus"))),
+            [10, 20, 30, 40, 50, 60, 63, 70, 80, 90, 100].map(value => "subtitle-picker:" + value));
+        await tv.remote(38);
+        await tv.remote(13);
+        await tv.eventually(async () => await color() === "rgb(153, 153, 153)", "60% SDR cue");
+        assert.equal(await focus(), "subtitle-brightness:sdr");
+        assert.deepEqual(settings.profile().get(key), { sdr: 60, hdr: 30, dolbyVision: 81 });
+        await tv.remote(BACK);
+        assert.equal(await focus(), "subtitle-brightness");
+        assert.deepEqual(violations, []);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("the lowered player completes a style-only override and retries the same switch after a partial save", async () => {
+    const { tv, playback, violations } = await openPackage(ageEngine);
+    const settings = new FakeSettings(tv.fake);
+    settings.revision = 32;
+    settings.subtitleBrightness = settings.subtitleSync = settings.remainingRows = true;
+    const appearance = "playback.subtitle_appearance", timing = "player.subtitle_sync_ms", brightness = "playback.subtitle_brightness";
+    settings.profile().set(appearance, { fontSize: "large" });
+    settings.profile().set(timing, 0);
+    settings.profile().set(brightness, { sdr: 63, hdr: 30, dolbyVision: 81 });
+    playback.next.push({ subtitle: 1, subtitleArtifact: { url: `${tv.fake.origin}/api/v2/captions?token=synthetic`, format: "vtt", timing_origin_seconds: 0 } });
+    tv.fake.script("/captions?token=synthetic", { status: 200, text: "WEBVTT\n\n00:00:00.000 --> 02:00:00.000\nHello" });
+    try {
+        await signIn(tv);
+        const id = tv.fake.requests.find(request => request.headers["x-silo-device-id"])?.headers["x-silo-device-id"];
+        assert.ok(id);
+        const device = settings.device("p-owner", id);
+        device.set(appearance, { fontSize: "small" });
+        await openDetails(tv);
+        await play(tv);
+        const cue = tv.page.locator(".player-captions span");
+        const color = () => cue.evaluate(node => getComputedStyle(node).color);
+        await tv.eventually(async () => await color() === "rgb(161, 161, 161)", "inherited 63% SDR cue");
+        await tv.page.locator(".player-tracks-button").click();
+        for (let index = 0; index < 4; index++) await tv.remote(RIGHT);
+        const toggle = tv.page.locator('[data-focus="subtitle-device"]');
+        assert.equal(await toggle.getAttribute("aria-pressed"), "true");
+        assert.deepEqual([...device], [[appearance, { fontSize: "small" }]], "starting playback does not seed missing rows");
+        await tv.page.locator('[data-focus="subtitle-brightness"]').focus();
+        await tv.remote(13);
+        await tv.remote(13);
+        await tv.remote(38);
+        await tv.remote(13);
+        await tv.eventually(async () => await color() === "rgb(153, 153, 153)", "local 60% SDR cue");
+        assert.deepEqual(device.get(brightness), { sdr: 60, hdr: 30, dolbyVision: 81 });
+        assert.equal(device.get(timing), 0);
+        assert.deepEqual(device.get(appearance), { fontSize: "small" });
+        await tv.remote(BACK);
+        settings.profile().set(brightness, { sdr: 40, hdr: 75, dolbyVision: 39 });
+        settings.profile().set(timing, -200);
+        await toggle.focus();
+        await tv.remote(13);
+        await tv.eventually(async () => await toggle.getAttribute("aria-pressed") === "false" && await color() === "rgb(102, 102, 102)", "latest Profile cue after turning off");
+        assert.equal(await tv.focused(), "subtitle-device");
+        assert.equal(device.size, 0);
+        assert.match(await tv.page.locator('[data-focus="subtitle-delay"]').innerText(), /-200 ms/);
+        tv.fake.script(`/settings/values/${timing}?scope=profile_device`, problem(503, "unavailable", "Unavailable"));
+        await tv.remote(13);
+        const message = tv.page.locator(".player-menu-status");
+        await tv.eventually(async () => (await message.textContent())?.includes("Try again") === true, "partial save error");
+        assert.equal(await tv.focused(), "subtitle-device");
+        assert.equal(await toggle.getAttribute("aria-pressed"), "true");
+        assert.equal(device.has(appearance), true);
+        assert.equal(device.has(timing), false);
+        assert.equal(device.has(brightness), false);
+        await tv.remote(13);
+        await tv.eventually(async () => device.has(brightness) && !(await message.textContent())?.includes("Try again") && !tv.pendingReplies, "retry saves the other two rows");
+        assert.equal(await toggle.getAttribute("aria-pressed"), "true");
+        assert.equal(await tv.focused(), "subtitle-device");
+        assert.equal(device.get(timing), -200);
+        assert.deepEqual(device.get(brightness), settings.profile().get(brightness));
+        assert.deepEqual(violations, []);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("the lowered Arabic subtitle pane keeps one TV switch after both brightness ranges", async () => {
+    const { tv, violations } = await openPackage(ageEngine);
+    const settings = new FakeSettings(tv.fake);
+    settings.revision = 32;
+    settings.subtitleBrightness = settings.subtitleSync = settings.remainingRows = true;
+    settings.profile().set(APP_LANGUAGE_KEY, "ar");
+    try {
+        await signIn(tv);
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="subtitles"]').click();
+        const toggle = tv.page.locator('[data-focus="subtitle-device"]');
+        await tv.page.locator('[data-focus="brightness-hdr"]').focus();
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "subtitle-device");
+        assert.equal(await toggle.evaluate(node => getComputedStyle(node).direction), "rtl");
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => await toggle.getAttribute("aria-checked") === "true", "Arabic subtitle switch on");
+        assert.equal(await tv.focused(), "subtitle-device");
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "reset-appearance");
         assert.deepEqual(violations, []);
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }

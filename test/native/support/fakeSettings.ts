@@ -1,6 +1,6 @@
 import type { FakeSilo, Reply } from "./fakeSilo.ts";
 import { fixture, problem } from "./fakeSilo.ts";
-import { AUDIO_KEY, AUDIOBOOK_SEEK_BACK_KEY, AUDIOBOOK_SEEK_FORWARD_KEY, HDR_KEY, QUALITY_KEY, SEEK_BACK_KEY, SEEK_FORWARD_KEY, SETTINGS_KEYS, SHOW_FORCED_KEY, SPOILER_IMAGE_KEY, SPOILER_OVERVIEW_KEY, THEME_MUSIC_ENABLED_KEY, THEME_MUSIC_LOOP_KEY, APP_LANGUAGE_KEY, SUBTITLE_LANGUAGE_KEY, SUBTITLE_MODE_KEY, type SettingsKey, type SettingValue } from "../../../src/contracts/v2/settings.ts";
+import { AUDIO_KEY, AUDIOBOOK_SEEK_BACK_KEY, AUDIOBOOK_SEEK_FORWARD_KEY, HDR_KEY, QUALITY_KEY, SEEK_BACK_KEY, SEEK_FORWARD_KEY, SETTINGS_KEYS, SHOW_FORCED_KEY, SPOILER_IMAGE_KEY, SPOILER_OVERVIEW_KEY, THEME_MUSIC_ENABLED_KEY, THEME_MUSIC_LOOP_KEY, APP_LANGUAGE_KEY, SUBTITLE_LANGUAGE_KEY, SUBTITLE_MODE_KEY, SUBTITLE_SYNC_KEY, type SettingsKey, type SettingValue } from "../../../src/contracts/v2/settings.ts";
 const BUFFERING_MODE_KEY = "playback.buffering_quality_mode";
 const DOLBY_VISION_KEY = "player.dolby_vision_enabled";
 const SEEK_CACHE_KEY = "player.seek_cache_enabled";
@@ -15,6 +15,12 @@ const HOME_OPTION_DEFINITIONS = [
     { key: "ui.next_up_new_releases_first", introduced_in: 18, persistence: "remote", allowed_scopes: ["profile"], resolution_order: ["profile", "default"], value_schema: { type: "boolean" }, default_value: false, category: "navigation", recommended_control: "switch", admin_default: true },
     { key: "home.hide_watched_items", introduced_in: 12, persistence: "remote", allowed_scopes: ["profile"], resolution_order: ["profile", "default"], value_schema: { type: "boolean" }, default_value: false, platforms: ["web", "ios", "tvos", "macos", "android", "android_tv"], category: "navigation", recommended_control: "switch" },
 ] as const;
+
+/** The live Server returns a saved object with its members reordered: shorter names first, then alphabetical. */
+function storedOrder(value: unknown): unknown {
+    if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
+    return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.length - b.length || (a < b ? -1 : 1)).map(([name, member]) => [name, storedOrder(member)]));
+}
 
 export class FakeSettings {
     readonly rows = new Map<string, Map<SettingsKey, SettingValue>>();
@@ -36,6 +42,9 @@ export class FakeSettings {
     /** Offers device-only HDR, plus Dolby Vision and Seek Cache, which this client must not read or write. The vendored fixture omits all three. */
     hdrRows = false;
     remainingRows = false;
+    subtitleBrightness = false;
+    subtitleSync = false;
+    brightnessScopes: readonly string[] = ["profile", "profile_device"];
     /** Offers `playback.buffering_quality_mode` (settings revision 23), default "always". */
     bufferingRows = false;
     /** Offers the rows editor's Home Options keys as silo-server's manifest defines them. The vendored fixture omits them. */
@@ -97,6 +106,20 @@ export class FakeSettings {
                 });
                 contract.definitions = [...contract.definitions.filter(def => def.key !== HDR_KEY && def.key !== DOLBY_VISION_KEY && def.key !== SEEK_CACHE_KEY), hdrDefinition(HDR_KEY, "HDR", "Allow HDR output on this device."), hdrDefinition(DOLBY_VISION_KEY, "Dolby Vision", "Allow Dolby Vision output on this device."), hdrDefinition(SEEK_CACHE_KEY, "Seek Cache", "Keep recently played video buffered so seeking back is instant.")];
             }
+            if (this.subtitleBrightness && Array.isArray(contract.definitions)) {
+                contract.definitions.push({
+                    key: "playback.subtitle_brightness", introduced_in: 32, persistence: "remote", allowed_scopes: this.brightnessScopes,
+                    resolution_order: [...this.brightnessScopes].reverse().concat("default"), value_schema: { type: "object", schema_ref: "subtitle-brightness.json" },
+                    default_value: { sdr: 100, hdr: 100, dolbyVision: 100 },
+                });
+            }
+            if (this.subtitleSync && Array.isArray(contract.definitions)) {
+                contract.definitions.push({
+                    key: SUBTITLE_SYNC_KEY, introduced_in: 1, persistence: "remote", allowed_scopes: [{ scope: "profile", introduced_in: 19 }, "profile_device"],
+                    resolution_order: ["profile_device", "profile", "default"], value_schema: { type: "integer", minimum: -10000, maximum: 10000 },
+                    default_value: 0, unit: "milliseconds", recommended_control: "slider",
+                });
+            }
             if (this.profileSubtitles && Array.isArray(contract.definitions)) {
                 const sets = contract.option_sets;
                 if (typeof sets === "object" && sets !== null) Object.assign(sets, { playback_subtitle_languages: { type: "language_tag", options: [{ value: "en", introduced_in: 1 }, { value: "fr", introduced_in: 1 }] } });
@@ -118,6 +141,11 @@ export class FakeSettings {
             return { status: 200, body: contract };
         }
         if (pathname === "/settings/overlay-config") return this.overlayConfig === undefined ? problem(404, "not_found", "Not found") : { status: 200, body: { quick_actions_enabled: false, quick_actions_default: "both", ...this.overlayConfig } };
+        if (pathname === "/settings/subtitle-appearance/effective" && this.remainingRows && profile !== undefined) {
+            const key = "playback.subtitle_appearance";
+            const appearance = this.device(profile, device ?? "").get(key) ?? this.profile(profile).get(key) ?? {};
+            return { status: 200, body: { profile_id: profile, effective_value: JSON.stringify(appearance) } };
+        }
         if (!pathname.startsWith("/settings/values")) return undefined;
         if (profile === undefined) return problem(422, "validation_failed", "Profile required");
         const scope = url.searchParams.get("scope") ?? "profile";
@@ -142,7 +170,7 @@ export class FakeSettings {
                 const deviceOverride = !SKIP_BACK.includes(typed) && !SKIP_FORWARD.includes(typed) && deviceRows.has(typed);
                 const override = this.overrides.has(typed) || deviceOverride;
                 const defaults = fixture("settings_rows_216").definitions;
-                const fallback = key === "playback.next_up_enabled" ? true : typed === SPOILER_IMAGE_KEY || typed === SPOILER_OVERVIEW_KEY || typed === THEME_MUSIC_ENABLED_KEY || typed === THEME_MUSIC_LOOP_KEY ? false : Array.isArray(defaults) ? defaults.find(def => def.key === key)?.default_value : undefined;
+                const fallback = typed === "playback.subtitle_brightness" ? { sdr: 100, hdr: 100, dolbyVision: 100 } : typed === SUBTITLE_SYNC_KEY ? 0 : key === "playback.next_up_enabled" ? true : typed === SPOILER_IMAGE_KEY || typed === SPOILER_OVERVIEW_KEY || typed === THEME_MUSIC_ENABLED_KEY || typed === THEME_MUSIC_LOOP_KEY ? false : Array.isArray(defaults) ? defaults.find(def => def.key === key)?.default_value : undefined;
                 const value = this.overrides.has(typed) ? this.overrides.get(typed) : deviceOverride ? deviceRows.get(typed) : profileRows.has(typed) ? profileRows.get(typed) : key === "ui.card_presentation" ? { poster_size: "standard", caption: "title_metadata" } : typed === QUALITY_KEY ? "auto" : SKIP_BACK.includes(typed) ? 10 : SKIP_FORWARD.includes(typed) ? 30 : typed === SUBTITLE_MODE_KEY ? "auto" : typed === SHOW_FORCED_KEY || typed === HDR_KEY ? true : key === BUFFERING_MODE_KEY ? "always" : HOME_OPTION_DEFINITIONS.find(def => def.key === key)?.default_value ?? fallback ?? null;
                 return { key, value, source: override ? "profile_device" : rows.has(typed) ? "profile" : "default", definition_revision: this.revision, ...(this.constrained && typed === AUDIO_KEY ? { constrained: true, requested_value: rows.get(typed) ?? null, permitted_values: [null, "en"] } : {}) };
             });
@@ -150,13 +178,13 @@ export class FakeSettings {
         }
         const key = pathname.slice("/settings/values/".length) as SettingsKey;
         if (!SETTINGS_KEYS.some(known => known === key) && key !== TITLE && key !== SPOILER_IMAGE_KEY && key !== SPOILER_OVERVIEW_KEY && key !== THEME_MUSIC_ENABLED_KEY && key !== THEME_MUSIC_LOOP_KEY && key !== APP_LANGUAGE_KEY && key !== SUBTITLE_LANGUAGE_KEY && key !== SUBTITLE_MODE_KEY && key !== SHOW_FORCED_KEY) return problem(422, "validation_failed", "Unknown setting");
-        if (scope !== "profile" && !(key === "ui.card_presentation" && scope === "profile_client") && !([TITLE, "playback.subtitle_appearance", "ui.card_presentation", AUDIO_KEY, QUALITY_KEY, "playback.max_bitrate_kbps", "playback.auto_play_next", "playback.next_up_prompt_seconds", "playback.next_up_enabled", "playback.intro_skip_mode", "playback.auto_skip_credits", BUFFERING_MODE_KEY, HDR_KEY, THEME_MUSIC_ENABLED_KEY, THEME_MUSIC_LOOP_KEY, APP_LANGUAGE_KEY].includes(key) && scope === "profile_device" && device)) return problem(422, "validation_failed", "Invalid scope");
+        if (scope !== "profile" && !(key === "ui.card_presentation" && scope === "profile_client") && !([TITLE, "playback.subtitle_appearance", "playback.subtitle_brightness", SUBTITLE_SYNC_KEY, "ui.card_presentation", AUDIO_KEY, QUALITY_KEY, "playback.max_bitrate_kbps", "playback.auto_play_next", "playback.next_up_prompt_seconds", "playback.next_up_enabled", "playback.intro_skip_mode", "playback.auto_skip_credits", BUFFERING_MODE_KEY, HDR_KEY, THEME_MUSIC_ENABLED_KEY, THEME_MUSIC_LOOP_KEY, APP_LANGUAGE_KEY].includes(key) && scope === "profile_device" && device)) return problem(422, "validation_failed", "Invalid scope");
         if (method === "DELETE") {
             if (!rows.delete(key)) return problem(404, "not_found", "Unset");
             return { status: 204 };
         }
         if (method === "PUT") {
-            rows.set(key, body?.value as SettingValue);
+            rows.set(key, storedOrder(body?.value) as SettingValue);
             if (key === TITLE) this.rowRevisions.set(JSON.stringify([profile, scope, scope === "profile_device" ? device : undefined, key]), rowRevision(key) + 1);
         }
         return rows.has(key) ? { status: 200, body: { key, scope, profile_id: profile, ...(scope === "profile_device" ? { device_id: device } : {}), value: rows.get(key), revision: rowRevision(key) } } : problem(404, "not_found", "Unset");
