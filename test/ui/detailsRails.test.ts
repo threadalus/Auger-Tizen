@@ -572,6 +572,20 @@ railTest("a date-labeled series names its episodes by title and air date, never 
     assert.equal(await tv.page.getByText(/S2026|E296/).count(), 0, "no synthetic number on the page");
 });
 
+railTest("a folded run in a date-labeled series is named by its dates, never by synthetic numbers", async (tv, details) => {
+    const game = { season_number: 1, runtime: 150, user_data: { played: false } };
+    await routeEpisodes(tv, details, [{ ...game, content_id: "episode:g1", episode_number: 290, title: "Lakers vs Celtics", air_date: "2020-11-01" }], body => ({ ...body, episode_labels: "air_date" }));
+    tv.fake.script("/capabilities/unavailable-episodes", { status: 200, body: { revision: "1", state: "available", allowed: true } });
+    tv.fake.script("/catalog/items/season%3A1/unavailable-episodes", { status: 200, body: { items: [296, 297, 298, 299].map((number, index) =>
+        ({ ...game, content_id: `gap:${number}`, episode_number: number, title: `Game ${number}`, air_date: `2020-11-2${index}` })) } });
+    await tv.page.locator(SERIES).first().click();
+    const card = tv.page.locator('[data-focus="gap:296"]');
+    await card.waitFor();
+    assert.equal(await card.locator(".browse-card-title").innerText(), "Aired 20 Nov 2020 – 23 Nov 2020");
+    await card.focus();
+    assert.equal(await tv.page.getByText(/S01E|E29\d/).count(), 0, "no synthetic number on the page");
+});
+
 railTest("gap cards show the local air date and preview without Play or a detail read", async (tv, details) => {
     await routeEpisodes(tv, details, [AFTER]);
     tv.fake.script("/capabilities/unavailable-episodes", { status: 200, body: { revision: "1", state: "available", allowed: true } });

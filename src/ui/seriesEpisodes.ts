@@ -351,7 +351,8 @@ export class SeriesEpisodes {
         const index = episodes.findIndex(episode => episode.id === id);
         const gap = index < 0 ? this.cards.find(card => card.episode.id === id) : undefined;
         const episode = gap?.episode ?? episodes[index];
-        if (!episode || gap && gap.episode === this.focusedGap?.episode && gap.kind === this.focusedGap.kind) return;
+        if (!episode) return;
+        const sameGap = gap !== undefined && gap.episode === this.focusedGap?.episode && gap.kind === this.focusedGap.kind;
         this.focusedGap = gap;
         if (episode.seasonNumber !== this.seasonNumber) {
             this.gaps.cancel();
@@ -362,10 +363,13 @@ export class SeriesEpisodes {
             this.episodes = this.pages.get(episode.seasonNumber);
             this.focusSelectedEpisode = false;
             this.changed("focus");
-        } else if (gap) this.changed("focus");
-        if (gap) return;
+        } else if (gap && !sameGap) this.changed("focus");
         // Only the outer loaded edge needs another page; a cached-season crossing does not.
-        const direction = index === 0 ? -1 : index === episodes.length - 1 ? 1 : 0;
+        // Missing and upcoming cards beyond the outermost file belong to that edge too.
+        const cards = this.cards;
+        const at = cards.findIndex(card => card.episode.id === id);
+        const hasFile = (card: EpisodeCard): boolean => card.kind === "playable";
+        const direction = !cards.slice(0, at).some(hasFile) ? -1 : !cards.slice(at + 1).some(hasFile) ? 1 : 0;
         if (direction === 0) return;
         const boundary = `${id}:${direction}`;
         const requested = this.requestedBoundaries.get(boundary);
@@ -375,6 +379,7 @@ export class SeriesEpisodes {
         while (neighbor >= 0 && neighbor < order.length && this.pages.has(order[neighbor]!)) neighbor += direction;
         const number = order[neighbor];
         if (number === undefined || this.failedSelections.has(number) || this.pendingNeighbors.has(number)) return;
+        clearTimeout(this.boundaryDwell);
         this.boundaryDwell = setTimeout(() => {
             this.boundaryDwell = undefined;
             // Restored focus after an empty page must not walk through further seasons.

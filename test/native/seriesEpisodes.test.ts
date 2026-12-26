@@ -48,7 +48,7 @@ for (const recovery of ["retry", "selection"] as const) test(`one neighbour succ
     state.stop();
 });
 
-async function episodeRailHarness(failedSeason?: number, emptySeason?: number, heldSeason?: number, seasonCount = 7, changed: (reason: SeriesEpisodeUpdate) => void = () => undefined) {
+async function episodeRailHarness(failedSeason?: number, emptySeason?: number, heldSeason?: number, seasonCount = 7, changed: (reason: SeriesEpisodeUpdate) => void = () => undefined, trailingGaps?: number) {
     const h = await connected(); await signIn(h);
     const profile = (await h.core.profiles.list()).find(profile => profile.id === "p-owner"); assert.ok(profile); h.core.profiles.select(profile);
     const catalog = new FakeDetails(); h.fake.catalog = catalog;
@@ -58,6 +58,11 @@ async function episodeRailHarness(failedSeason?: number, emptySeason?: number, h
         const response = { status: 200, body: { items: Array.from({ length: 14 }, (_, index) => ({ ...body.items[0], content_id: `rail:${season.seasonNumber}:${index}`, season_number: season.seasonNumber, episode_number: index + 1 })) } };
         h.fake.script(operations.listSeasonEpisodes("series:s1", season.seasonNumber).path, season.seasonNumber === failedSeason ? problem(422, "validation_failed", "Unavailable") : season.seasonNumber === emptySeason ? { status: 200, body: { items: [] } } : response, response, response);
     }
+    if (trailingGaps !== undefined) {
+        h.fake.script("/capabilities/unavailable-episodes", { status: 200, body: { revision: "1", state: "available", allowed: true } });
+        for (const season of seasons) h.fake.script(`/catalog/items/s${season.seasonNumber}/unavailable-episodes`, { status: 200, body: { items: season.seasonNumber !== trailingGaps ? [] : [15, 16].map(number =>
+            ({ ...body.items[0], content_id: `gap:${number}`, season_number: trailingGaps, episode_number: number, air_date: "2020-01-02" })) } });
+    }
     const state = new SeriesEpisodes(h.core.session, "series:s1", seasons, changed, 2);
     const held = heldSeason === undefined ? undefined : h.fake.hold(operations.listSeasonEpisodes("series:s1", heldSeason).path, true);
     const settle = async (): Promise<void> => { for (let i = 0; i < 8; i++) await h.clock.advance(0); };
@@ -65,6 +70,26 @@ async function episodeRailHarness(failedSeason?: number, emptySeason?: number, h
     state.start(); await settle();
     return { ...h, state, settle, reads, held };
 }
+
+test("resting on the missing episodes after the last loaded file loads the next season once", async t => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const h = await episodeRailHarness(undefined, undefined, undefined, 7, undefined, 3);
+    t.after(() => h.state.stop());
+    assert.deepEqual(h.state.cards.slice(-3).map(card => card.episode.id), ["rail:3:13", "gap:15", "gap:16"]);
+    const before = h.reads();
+    assert.equal(before.some(path => path.includes("/seasons/4/")), false);
+    // Quicker than the dwell on the last file, then on through the gaps.
+    h.state.focus("rail:3:13"); t.mock.timers.tick(30);
+    h.state.focus("gap:15"); t.mock.timers.tick(30);
+    h.state.focus("gap:16"); h.state.focus("gap:16");
+    assert.deepEqual(h.reads(), before, "a focus move alone reads nothing");
+    t.mock.timers.tick(70); await h.settle();
+    assert.deepEqual(h.reads().slice(before.length).filter(path => path.includes("/seasons/4/")).length, 1);
+    assert.equal(h.state.railEpisodes?.at(-1)?.seasonNumber, 4);
+    const loaded = h.reads();
+    h.state.focus("gap:16"); t.mock.timers.tick(70); await h.settle();
+    assert.deepEqual(h.reads(), loaded, "gaps now inside the loaded run read nothing");
+});
 
 test("reopening Details keeps the fresh neighbor window, not a chip walk to the first season", async t => {
     t.mock.timers.enable({ apis: ["setTimeout"] });

@@ -155,7 +155,10 @@ function gapCard(state: SeriesEpisodes, card: EpisodeCard, context: ViewContext,
     const request = upcoming || stack ? undefined : state.gaps.page(episode.seasonNumber)?.request;
     if (request) art.append(el("span", "details-gap-request", seasonRequestLabel(state, episode)));
     const tag = upcoming ? translate("detail.upcoming.tag") : translate("detail.missing.tag");
-    const title = stack ? episodeCode(episode.seasonNumber, episode.episodeNumber, "paddedTag", stack[stack.length - 1]!.episodeNumber) : railTitle(episode, labels);
+    const title = stack && labels === "air_date"
+        // Apple TV shows the synthetic numbers here (EpisodeGapStack.rangeCode at 39fedb94); a dated series names nothing else by them.
+        ? translate("detail.missing.stackAired", { first: date, last: episodeAirDate(stack[stack.length - 1]!.airDate) ?? "" })
+        : stack ? episodeCode(episode.seasonNumber, episode.episodeNumber, "paddedTag", stack[stack.length - 1]!.episodeNumber) : railTitle(episode, labels);
     const caption = stack ? [tag, translate("detail.missing.showAll")].join("  ·  ") : tag;
     element.append(art, el("span", "browse-card-title", title), el("span", "browse-card-subtitle details-episode-meta", caption));
     element.addEventListener("mousedown", event => event.preventDefault());
