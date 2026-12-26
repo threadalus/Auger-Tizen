@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.1.1] - 2026-12-26
+
+### Fixes
+
+- **Diagnostics**: Keep HTTP status for playback-control pause timeouts ([#1167](https://github.com/threadalus/Auger-Tizen/pull/1167), [`2d8b416f`](https://github.com/threadalus/Auger-Tizen/commit/2d8b416f))
+
 ## [1.1.0] - 2026-12-26
 
 ### Features
