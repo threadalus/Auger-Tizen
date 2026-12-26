@@ -2747,7 +2747,8 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 void notInterestedStore.set(session, id, false);
                 render(host.focused());
             }, () => {
-                if (top() === current && !foreground.busy() && !current.stale) loadRoute(current, true);
+                // Focus near the end must not append to a stale list, but Retry, the only caller while an error shows, reads it again.
+                if (top() === current && !foreground.busy() && (!current.stale || current.error !== undefined)) loadRoute(current, true);
             })
             : current.kind === "notifications"
             ? current.inbox.view(context.baseUrl, clock.now(), pop, item => {

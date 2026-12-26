@@ -274,6 +274,32 @@ test("a failed later page keeps existing titles and offers a retry at the end", 
     assert.equal(reads(tv).length, 3);
 }));
 
+test("Retry reads the list again when the refresh after playback fails", () => runTv(browser, async tv => {
+    await startHome(tv);
+    let answer: Reply = page("movie:m0002", "movie:m0005");
+    await openList(tv, () => answer);
+    await tv.eventually(async () => await tv.focused() === "movie:m0002", "first movie");
+    await select(tv);
+    await tv.page.locator('[data-view="item:movie:m0002"] [data-focus="play"]').click();
+    await tv.page.locator('[data-view="item:movie:m0002"]').waitFor({ state: "hidden" });
+    await tv.page.evaluate(() => window.browseHarness.resume());
+    await tv.page.locator('[data-view="item:movie:m0002"]').waitFor();
+    await tv.eventually(async () => tv.pendingReplies === 0, "Details settled");
+    await afterPaint(tv);
+    answer = problem(422, "invalid", "private server detail");
+    await tv.remote(10009);
+    const retry = list(tv).locator('[data-focus="retry"]');
+    await retry.waitFor();
+    assert.deepEqual(await titles(tv), ["movie:m0002", "movie:m0005"], "the titles stay while the refresh has failed");
+    const before = reads(tv).length;
+    await retry.focus();
+    answer = page("movie:m0005", "movie:m0007");
+    await select(tv);
+    await tv.eventually(async () => (await titles(tv)).join() === "movie:m0005,movie:m0007", "the list read again from its start");
+    assert.equal(reads(tv).length, before + 1);
+    assert.equal(await retry.count(), 0);
+    assert.ok(["movie:m0005", "movie:m0007"].includes(await tv.focused() ?? ""), `focus lands on a title, not ${await tv.focused()}`);
+}));
 test("Back and a Profile switch discard pending reads, even when the old server answer arrives last", () => runTv(browser, async tv => {
     await startHome(tv);
     const leaving = tv.fake.hold("/not-interested", true);
