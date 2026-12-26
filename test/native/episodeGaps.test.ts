@@ -261,7 +261,7 @@ test("requesting one season invalidates the other season's offer, even if it arr
         const second = { ...offered, seasons: [2], catalog_season_id: "season:2" };
         const path = "/catalog/items/season%3A2/request-state?library_id=7";
         h.fake.script("/catalog/items/season%3A2/unavailable-episodes?library_id=7", { status: 200, body: { items: [{ ...gap, content_id: "ep:4", season_number: 2 }] } });
-        h.fake.script(path, { status: 200, body: { ...requestable, season_number: 2, request: second } });
+        h.fake.script(path, { status: 200, body: { ...requestable, season_number: 2, request: second } }, { status: 200, body: { state: "requested", season_number: 2, requested_by_viewer: true, following: false } });
         h.fake.script("/requests", { status: 201, body: { ...offered, id: "created", state: "pending", status: "pending", outcome: "active" } });
         const held = late ? h.fake.hold(path, true) : undefined;
         h.series.start(); await h.settle();
@@ -276,5 +276,8 @@ test("requesting one season invalidates the other season's offer, even if it arr
         assert.equal(h.series.gaps.page(2)?.request, undefined);
         if (typeof other === "object") await h.series.gaps.submit(other);
         assert.equal(h.paths().filter(path => path === "/requests").length, 1);
+        h.series.select(2); await h.settle();
+        assert.equal(h.paths().filter(asked => asked === path).length, 2, "the dropped offer is asked about again on the next selection");
+        assert.equal(h.series.gaps.page(2)?.request, "requested");
     }
 });
