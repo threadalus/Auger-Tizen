@@ -5,8 +5,10 @@ import type { CatalogQueryRequest } from "../contracts/v2/discovery.ts";
 import type { FocusItem, View, Zone } from "./browseFocus.ts";
 import type { ErrorState } from "./browseRoutes.ts";
 import { PAGE_SIZE, type Route, type RouteHandlers } from "./browseRoutes.ts";
-import { actionButton, FAILURE_ICON, recoveryActions, searchState, zoneNode } from "./browseViews.ts";
+import { actionButton, errorView, FAILURE_ICON, recoveryActions, searchState, zoneNode } from "./browseViews.ts";
 import { feedGrid } from "./catalogFeed.ts";
+import { activeFacetCount, type BrowseFilter } from "./libraryBrowse.ts";
+import { browseControls, browseOverlay, noFilterMatches, panelFocus } from "./libraryBrowseViews.ts";
 import { artworkMark } from "./defaultArtwork.ts";
 import { integerText } from "../i18n/numbers.ts";
 import { type MessageKey, translate } from "../i18n/translate.ts";
@@ -18,6 +20,26 @@ export type PersonalSource = "watchlist" | "favorites" | "history";
 export type PersonalFilter = "movie" | "series" | "audiobook";
 const PERSONAL_TITLE_KEYS: Readonly<Record<PersonalSource, MessageKey>> = { watchlist: "personal.watchlist.title", favorites: "personal.favorites.title", history: "personal.history.title" };
 export const personalTitle = (source: PersonalSource): string => translate(PERSONAL_TITLE_KEYS[source]);
+
+/** Only the saved list supplies cards. Catalog IDs affect display, never membership. */
+export function arrangeWatchlist(saved: readonly Card[], ids: readonly string[], filter: BrowseFilter): readonly Card[] {
+    const filtered = activeFacetCount(filter) > 0;
+    if (filter.sort === undefined) {
+        if (!filtered) return saved;
+        const matches = new Set(ids);
+        return saved.filter(card => matches.has(card.id));
+    }
+    const remaining = new Map(saved.map(card => [card.id, card]));
+    const sorted: Card[] = [];
+    for (const id of ids) {
+        const card = remaining.get(id);
+        if (card !== undefined) {
+            sorted.push(card);
+            remaining.delete(id);
+        }
+    }
+    return filtered ? sorted : sorted.concat([...remaining.values()]);
+}
 
 /** PersonalMediaSection.available & resolved (silo-apple FavoritesView.swift:5-53): Audiobooks only while audiobooks are shown. */
 export function availablePersonalFilters(source: PersonalSource, audiobooksEnabled: boolean): readonly PersonalFilter[] {
@@ -168,10 +190,11 @@ function savedListView(route: PersonalRoute, handlers: RouteHandlers): View {
     const title = personalTitle(route.source);
     const page = route.pages.page;
     const activeFilter = resolvePersonalFilter(route.filter, handlers.audiobooksEnabled?.() ?? false);
-    if (shownError(route, page)) return errorPage(route, handlers);
+    const arrangementError = route.watchlist !== undefined && page !== undefined ? route.error : undefined;
+    if (arrangementError === undefined && shownError(route, page)) return errorPage(route, handlers);
     const content: HTMLElement[] = [];
     const zones: Zone[] = [];
-    const wholeEmpty = page !== undefined && page.items.length === 0 && (route.source === "watchlist" || route.elsewhere !== true);
+    const wholeEmpty = page !== undefined && page.items.length === 0 && route.elsewhere !== true;
     if (page === undefined) {
         const status = statusOwner("personal-loading", translate(route.source === "watchlist" ? "personal.watchlist.loading" : "personal.favorites.loading"));
         content.push(status.element);
@@ -185,16 +208,29 @@ function savedListView(route: PersonalRoute, handlers: RouteHandlers): View {
         zones.push({ id: "status", layout: "row", items: [status] });
     } else {
         content.push(el("h1", "browse-title", title));
+        if (route.watchlist !== undefined) {
+            const controls = browseControls(route, route.watchlist, handlers);
+            content.push(zoneNode("browse-controls", controls.items));
+            zones.push({ ...controls, down: arrangementError !== undefined ? "status" : page.items.length === 0 ? "empty" : "grid" });
+        }
         if (route.source === "favorites") {
             const filters = savedFilters(route, activeFilter, handlers);
             content.push(zoneNode("personal-filters", filters));
             zones.push({ id: "filters", layout: "row", down: "grid", items: filters });
         }
-        if (page.items.length === 0) content.push(sectionEmpty(activeFilter));
+        if (arrangementError !== undefined) {
+            const failure = errorView("personal:watchlist", arrangementError, () => handlers.retry(route), undefined, handlers.signIn);
+            content.push(...failure.content);
+            zones.push(...failure.zones.map(zone => ({ ...zone, up: "controls" })));
+        } else if (page.items.length === 0 && route.watchlist !== undefined) {
+            const empty = noFilterMatches(route, route.watchlist.filter, handlers);
+            content.push(empty.element);
+            zones.push(empty.zone);
+        } else if (page.items.length === 0) content.push(sectionEmpty(activeFilter));
         else {
             const grid = continuousGrid(route, handlers, DENSE_COLUMNS, DENSE_POSTER, DENSE_WIDTH);
             content.push(...grid.content);
-            zones.push(...grid.zones.map(zone => ({ ...zone, ...(route.source === "favorites" ? { up: "filters" } : {}) })));
+            zones.push(...grid.zones.map(zone => ({ ...zone, up: route.source === "favorites" ? "filters" : "controls" })));
         }
     }
     const filters = zones.find(zone => zone.id === "filters" && zone.items.length > 0);
@@ -203,7 +239,14 @@ function savedListView(route: PersonalRoute, handlers: RouteHandlers): View {
     const zone = preferred ?? zones.find(candidate => candidate.items.length > 0);
     const item = zone?.id === "filters" ? zone.items.find(candidate => candidate.key === `filter:${activeFilter}`) ?? zone.items[0] : zone?.items[0];
     const pageNode = el("div", "personal-page");
-    return { name: `personal:${route.source}`, prepare: () => pageNode.append(...content), content: [pageNode], zones, focus: zone === undefined || item === undefined ? undefined : { zone: zone.id, key: item.key }, back: handlers.pop };
+    const overlay = route.watchlist && browseOverlay(route, route.watchlist, handlers, [pageNode], zones);
+    const focus = route.watchlist && panelFocus(route.watchlist, "watchlist");
+    return {
+        name: `personal:${route.source}`, prepare: () => pageNode.append(...content),
+        content: overlay?.content ?? [pageNode], zones: overlay?.zones ?? zones,
+        focus: focus ?? (zone === undefined || item === undefined ? undefined : { zone: zone.id, key: item.key }),
+        back: overlay?.back ?? handlers.pop,
+    };
 }
 
 /** HistoryView: a pushed catalog grid with a count, not the dense personal grid. */

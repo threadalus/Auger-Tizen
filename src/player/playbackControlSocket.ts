@@ -42,7 +42,7 @@ export interface PlaybackControlSocketOptions {
     readonly session: PlaybackControlSession;
     readonly client: { readonly name: string; readonly version: string };
     readonly onCommand: (command: PlaybackControlCommand) => PlaybackControlCommandResult | Promise<PlaybackControlCommandResult>;
-    readonly onSessionEnded?: (reason: "paused_timeout") => void;
+    readonly onSessionEnded?: (reason: "paused_timeout", error: ApiError) => void;
     readonly clock?: Clock;
     readonly socket?: RoomSocketFactory;
     readonly commands?: readonly PlaybackControlCommandName[];
@@ -302,7 +302,7 @@ export class PlaybackControlSocket {
                 if (error instanceof ApiError && error.status === 410) {
                     this.sessionTerminated = true;
                     if (error.problemId === "playback_session_paused_timeout") {
-                        this.onSessionEnded?.("paused_timeout");
+                        this.onSessionEnded?.("paused_timeout", error);
                     }
                     break;
                 }

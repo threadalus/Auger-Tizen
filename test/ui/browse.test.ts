@@ -2315,10 +2315,10 @@ browseTest("Movies opens on the server shelf without sort chips, and a saved Bro
         const button = document.querySelector('.browse-controls [data-focus="sort"]');
         const detail = button?.querySelector('.browse-control-detail');
         if (!(button instanceof HTMLElement) || !(detail instanceof HTMLElement) || document.activeElement !== button) return null;
-        return { background: getComputedStyle(button).backgroundColor, detail: getComputedStyle(detail).color };
-    }, null, value => value.background === "rgb(237, 237, 237)" && value.detail === "rgba(237, 237, 237, 0.6)", "focused Sort direction matches the pill");
+        return { background: getComputedStyle(button).backgroundColor, detail: getComputedStyle(detail).color, opacity: getComputedStyle(detail).opacity };
+    }, null, value => value.background === "rgb(237, 237, 237)" && value.detail === "rgb(0, 0, 0)", "focused Sort direction takes the pill's text colour");
     assert.equal(focusedSort.background, "rgb(237, 237, 237)");
-    assert.equal(focusedSort.detail, "rgba(237, 237, 237, 0.6)");
+    assert.equal(focusedSort.opacity, "0.68", "TVBrowseFilterUI.swift:44-45 at 39fedb94");
     assert.equal(tv.fake.requests.filter(request => request.path.startsWith("/catalog/query")).at(-1)?.body?.sort, "title");
     assert.equal(tv.fake.requests.filter(request => request.path.startsWith("/catalog/query")).at(-1)?.body?.order, "asc");
     await tv.page.locator('.browse-controls [data-focus="sort"]').click();
