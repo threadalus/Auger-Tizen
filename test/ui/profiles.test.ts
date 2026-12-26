@@ -1656,6 +1656,31 @@ tvTest("Profile pictures: clearing the saved choice keeps its category and sends
     assert.deepEqual(catalogReads(tv).map(r => r.path), [avatarCatalog]);
 });
 
+tvTest("Profile pictures: Initials removes the saved picture", async tv => {
+    tv.fake.script(avatarCatalog, { status: 200, body: pictures });
+    await manageProfiles(tv);
+    await tv.page.locator('[data-focus="profile:p-kid"]').click();
+    const initials = tv.page.locator('[data-focus="avatar-initials"]');
+    await initials.click();
+    assert.equal(await tv.page.locator(".profile-create-preview img").count(), 0);
+    assert.equal(await initials.count(), 0, "there is no picture left to remove");
+    assert.match(await tv.focused() ?? "", /^category:/, "focus stays with the pictures");
+    tv.fake.script("/profiles/p-kid", { status: 200, body: { ...profile("p-kid", "Kid"), avatar: "", avatar_url: undefined } });
+    await tv.page.locator('[data-focus="create-submit"]').click();
+    await screenIs(tv, "profiles");
+    assert.deepEqual(profileWrites(tv).map(r => r.body), [{ avatar: null }]);
+});
+
+tvTest("Profile pictures: the editor's own fresh read decides which pictures the server supports", async tv => {
+    tv.fake.profiles.farm_avatars_supported = true;
+    await manageProfiles(tv);
+    tv.fake.profiles.farm_avatars_supported = false;
+    await tv.page.locator('[data-focus="profile:p-kid"]').click();
+    await screenIs(tv, "profile-create");
+    await tv.page.locator('[data-focus="shuffle-avatars"]').waitFor();
+    assert.deepEqual(catalogReads(tv), []);
+});
+
 for (const outcome of ["pending", "late", "missing", "failure", "malformed"] as const) {
     tvTest(`Profile pictures: a ${outcome} catalog leaves an upload, focus and rename alone`, async tv => {
         const owner = { ...profile("p-owner", "Laura"), is_primary: true };
