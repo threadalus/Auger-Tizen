@@ -6,6 +6,22 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.0.6] - 2026-12-26
+
+### Fixes
+
+- **Diagnostics**: Report why playback ended after a long pause ([#1164](https://github.com/threadalus/Auger-Tizen/pull/1164), [`d3a2f15d`](https://github.com/threadalus/Auger-Tizen/commit/d3a2f15d))
+
+### Refactors & Maintenance
+
+- **Playback**: Give Up Next one owner and one card ([#1201](https://github.com/threadalus/Auger-Tizen/pull/1201), [`d6966cfc`](https://github.com/threadalus/Auger-Tizen/commit/d6966cfc))
+- **Playback**: Split the player screen into its parts ([#1202](https://github.com/threadalus/Auger-Tizen/pull/1202), [`93f630c5`](https://github.com/threadalus/Auger-Tizen/commit/93f630c5))
+
+### CI
+
+- **Tizen**: Reuse the pull request UI result for an identical tree on main ([#1193](https://github.com/threadalus/Auger-Tizen/pull/1193), [`27e9db74`](https://github.com/threadalus/Auger-Tizen/commit/27e9db74))
+- Run the Playwright UI tests on eight shards ([#1200](https://github.com/threadalus/Auger-Tizen/pull/1200), [`fa8e95fd`](https://github.com/threadalus/Auger-Tizen/commit/fa8e95fd))
+
 ## [1.0.5] - 2026-12-25
 
 ### Fixes
