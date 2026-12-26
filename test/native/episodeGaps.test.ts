@@ -106,6 +106,27 @@ async function offeredRail() {
     return h;
 }
 
+test("an episode that becomes missing on an open page is offered on the next selection, never by focus", async t => {
+    t.mock.timers.enable({ apis: ["Date"], now: new Date(2026, 11, 26, 20) });
+    const h = await rail();
+    t.after(() => h.series.stop());
+    h.fake.script(capability, available);
+    h.fake.script(list, { status: 200, body: { items: [{ ...gap, air_date: "2026-12-26" }] } });
+    h.fake.script(statePath, { status: 200, body: requestable });
+    h.series.start(); await h.settle();
+    assert.equal(h.series.cards.find(card => card.episode.id === "ep:2")?.kind, "upcoming");
+    h.series.select(1); await h.settle();
+    assert.equal(h.paths().includes(statePath), false, "an upcoming episode has nothing to request");
+    t.mock.timers.setTime(new Date(2026, 11, 27, 8).getTime());
+    h.series.focus("ep:2"); await h.settle();
+    assert.equal(h.series.cards.find(card => card.episode.id === "ep:2")?.kind, "missing");
+    assert.equal(h.paths().includes(statePath), false, "focus asks nothing");
+    h.series.select(1); await h.settle();
+    h.series.select(1); await h.settle();
+    assert.equal(h.paths().filter(path => path === statePath).length, 1);
+    assert.deepEqual(h.series.gaps.page(1)?.request, offered);
+});
+
 test("a season offer is consumed once across cards, including a 401 that refreshes the Account", async t => {
     const h = await offeredRail();
     t.after(() => h.series.stop());

@@ -43,7 +43,8 @@ export function seasonCards(library: readonly Episode[], unavailable: readonly E
 
 type GapPage = {
     items: Episode[];
-    needsOffer: boolean;
+    /** The Server has said whether this season can be requested. */
+    asked: boolean;
     request?: SeasonOffer | "pending" | "requested";
     error?: string;
 };
@@ -121,7 +122,7 @@ export class EpisodeGaps {
         for (const other of this.pages.values()) {
             if (other !== page && typeof other.request === "object") {
                 delete other.request;
-                other.needsOffer = true;
+                other.asked = false;
             }
         }
         page.request = "pending";
@@ -142,7 +143,9 @@ export class EpisodeGaps {
         if (!season || !library.length || this.available === false || this.authority.aborted) return;
         const number = season.seasonNumber;
         const cached = this.pages.get(number);
-        if (this.queued.has(number) || cached && (neighbor || !cached.needsOffer)) return;
+        // Worked out on each visit: an upcoming episode becomes missing while the page stays open.
+        const needsOffer = (page: GapPage): boolean => !page.asked && seasonCards(library, page.items).some(card => card.kind === "missing" || card.kind === "stack");
+        if (this.queued.has(number) || cached && (neighbor || !needsOffer(cached))) return;
         this.queued.add(number);
         const { signal } = this.controller;
         const scope = { profileScoped: true, signal };
@@ -161,15 +164,15 @@ export class EpisodeGaps {
                 if (!current()) return;
                 const gaps = items.filter(item => item.seasonNumber === number);
                 const cards = seasonCards(library, gaps);
-                page = { items: gaps, needsOffer: cards.some(card => card.kind === "missing" || card.kind === "stack") };
+                page = { items: gaps, asked: false };
                 this.pages.set(number, page);
                 if (cards.some(card => card.kind !== "playable")) this.publish();
             }
-            if (!current() || !page.needsOffer || [...this.pages.values()].some(other => other.request === "pending")) return;
+            if (!current() || !needsOffer(page) || [...this.pages.values()].some(other => other.request === "pending")) return;
             const revision = this.requestRevision;
             const request = await this.session.call({ ...operations.seasonRequestState(season.id, number, this.libraryId), ...scope });
             if (!current() || revision !== this.requestRevision) return;
-            page.needsOffer = false;
+            page.asked = true;
             if (request === undefined) return;
             page.request = request;
             this.publish();
