@@ -1,3 +1,4 @@
+import type { ChannelRequest } from "../player/channelPlayer.ts";
 import { OnNow } from "./liveTVOnNow.ts";
 import { LiveTVFeature } from "./liveTVFeature.ts";
 import type { PlayerPlatform } from "../player/startPlayback.ts";
@@ -115,6 +116,7 @@ export interface BrowseOptions {
     readonly server: ConnectedServer;
     /** Browse hides itself and ignores keys until `resumeAfterPlayback`. */
     readonly onPlay: (request: PlayRequest) => void;
+    readonly onPlayChannel?: (request: ChannelRequest) => void;
     readonly onPlayAudiobook?: (request: AudiobookPlayRequest) => void;
     /** App-wide synchronized Watch Party player lifecycle. */
     readonly onWatchPartyContext?: (context: WatchPartyPlaybackContext | undefined, hub: WatchPartyHub) => void;
@@ -3048,6 +3050,10 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         openCollection,
         pop,
         play,
+        playChannel: (request: ChannelRequest) => {
+            const open = options.onPlayChannel;
+            if (open && liveFeature.enabled && top()?.kind === "live") hideForOverlay(() => open(request));
+        },
         playAudiobook: options.onPlayAudiobook === undefined ? undefined : (request: AudiobookPlayRequest) => { handoffAudiobook(request); },
         chooseProfile,
         retry,

@@ -118,7 +118,7 @@ export class UpNext {
     // --- the video ends ---
 
     finish(attempt: Attempt): void {
-        if (attempt.promptSeconds === undefined && attempt.stoppedEarlyAt === undefined) {
+        if (attempt.request.tvReceivedAt !== undefined || (attempt.promptSeconds === undefined && attempt.stoppedEarlyAt === undefined)) {
             this.player.close("completed");
             return;
         }
@@ -807,7 +807,7 @@ export class UpNext {
     }
 
     updatePrompt(attempt: Attempt): void {
-        if (attempt.request.watchParty === true) {
+        if (attempt.request.tvReceivedAt !== undefined || attempt.request.watchParty === true) {
             this.player.flushPendingRect(attempt);
             return;
         }
@@ -853,7 +853,7 @@ export class UpNext {
     beginDiscovery(attempt: Attempt): void {
         const shuffle = attempt.request.shuffleId !== undefined;
         // PlayerViewModel.beginNextUpPostroll: a Shuffle reads its announced pick when the card opens.
-        if (attempt.offer.started || attempt.request.watchParty === true || (shuffle && !this.inPromptWindow(attempt))) return;
+        if (attempt.offer.started || attempt.request.tvReceivedAt !== undefined || attempt.request.watchParty === true || (shuffle && !this.inPromptWindow(attempt))) return;
         attempt.offer.started = true;
         attempt.offer.episodeLoading = attempt.request.episode === true || shuffle;
         attempt.offer.deckLoading = !shuffle;

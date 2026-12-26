@@ -25,3 +25,10 @@
 .live-tv-heading { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; margin-top: 4px; font-size: 27px; font-weight: 700; }
 [dir="rtl"] .live-tv-badge { right: 8px; left: auto; }
 [dir="rtl"] .live-tv-star, [dir="rtl"] .live-tv-play { left: 8px; right: auto; }
+
+.channel-player { outline: none; }
+.channel-card { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; background: black; text-align: center; }
+.channel-card[hidden] { display: none; }
+.channel-card .channel-name { font-size: 29px; opacity: .7; }
+.channel-card .channel-heading { margin: 28px 0 14px; font-size: 46px; font-weight: 700; }
+.channel-card .channel-detail { max-width: 960px; margin: 0; font-size: 30px; line-height: 1.32; opacity: .75; }

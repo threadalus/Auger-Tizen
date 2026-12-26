@@ -152,3 +152,37 @@ test("an On Now read that arrives after leaving the Live tab cannot move focus",
         assert.deepEqual(paths(tv), [probe, feed]);
     } finally { await tv.page.context().close(); }
 });
+
+const tuned = fixture("tv_tune_on_air");
+const tunePath = "/tv/channels/ch-000/tune";
+const airing = (id: string, file: string) => ({ status: 200, body: {
+    ...tuned, program: { ...tuned.program as object, id }, file_id: file, media_item_id: "movie-1", start_position_seconds: 12.5,
+    slot_end_at: new Date(Date.parse(String(tuned.server_time)) + 6000).toISOString(),
+} });
+const starts = (tv: Tv) => tv.fake.requests.filter(request => request.path === "/playback/start");
+
+test("a scheduled selection starts at the tuned position, changes programme automatically and returns to its card", async () => {
+    const { tv } = await open();
+    try {
+        tv.fake.script(feed, { status: 200, body: page }, { status: 200, body: page });
+        tv.fake.script(tunePath, airing("a", "42"), airing("b", "43"));
+        await enter(tv);
+        await tv.eventually(async () => await tv.focused() === "channel:ch-000", "On Now");
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => await tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "scheduled file");
+        assert.equal(starts(tv)[0]?.body?.start_position, 12.5);
+        assert.equal(starts(tv)[0]?.body?.origin, "tv");
+        await tv.page.evaluate(() => window.webapis.avplay.finishPrepare());
+        await tv.jump(6399);
+        assert.equal(starts(tv).length, 1);
+        await tv.jump(1);
+        await tv.eventually(async () => starts(tv).length === 2, "next file");
+        assert.deepEqual(starts(tv).map(r => r.body?.file_id), ["42", "43"]);
+        assert.deepEqual(paths(tv).filter(p => p.endsWith("/tune")), [tunePath, tunePath]);
+        await tv.remote(10009);
+        await tv.eventually(async () => await tv.focused() === "channel:ch-000" && !tv.pendingReplies, "restored channel");
+        await tv.jump(30000);
+        assert.equal(starts(tv).length, 2);
+        assert.equal(tv.fake.requests.filter(r => r.method === "DELETE" && r.path.startsWith("/playback/")).length, 2);
+    } finally { await tv.page.context().close(); }
+});

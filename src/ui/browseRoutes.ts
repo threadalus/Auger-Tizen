@@ -1,3 +1,4 @@
+import type { ChannelRequest } from "../player/channelPlayer.ts";
 import type { OnNow } from "./liveTVOnNow.ts";
 // The places browse can show and what each route holds. Rendering belongs to browseRouteView.ts.
 
@@ -111,6 +112,7 @@ export function hasData(current: Route): boolean {
 export type BrowseRoute = Extract<Route, { kind: "library" | "personal" }>;
 
 export interface RouteHandlers {
+    readonly playChannel?: ((request: ChannelRequest) => void) | undefined;
     readonly browse: (route: BrowseRoute, change: BrowseChange) => void;
     readonly more: (route: Extract<Route, { kind: "library" }>) => void;
     readonly preserve: (route: BrowseRoute) => boolean;

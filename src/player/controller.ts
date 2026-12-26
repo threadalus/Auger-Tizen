@@ -140,6 +140,8 @@ export interface PlayRequest {
     readonly title: string;
     /** Source seconds; undefined lets the server resume from the profile's saved position. */
     readonly startSeconds: number | undefined;
+    /** Device clock when a scheduled TV tune answered. TV never saves a library resume point. */
+    readonly tvReceivedAt?: number;
 }
 
 export type EndReason = "completed" | "ended_by_server" | "authority_changed";
@@ -1555,7 +1557,10 @@ export class PlaybackController implements PlayerControls {
                 ...(estimateKbps === undefined ? {} : { bandwidth_estimate_kbps: estimateKbps }),
                 ...this.startBufferingMembers(attempt, estimateKbps !== undefined),
                 subtitle_fidelity_preference: "compatible",
-                ...(attempt.request.startSeconds === undefined ? {} : { start_position: attempt.request.startSeconds }),
+                ...(attempt.request.tvReceivedAt !== undefined ? {
+                    origin: "tv", progress_persistence: "client",
+                    start_position: (attempt.request.startSeconds ?? 0) + Math.max(0, this.deps.clock.now() - attempt.request.tvReceivedAt) / 1000,
+                } : attempt.request.startSeconds === undefined ? {} : { start_position: attempt.request.startSeconds }),
                 ...(attempt.request.audioTrackId === undefined ? {} : { audio_track_id: attempt.request.audioTrackId }),
                 ...subtitleStart(attempt.request),
                 ...(attempt.request.allowAlternateVersions === undefined ? {} : { allow_alternate_versions: attempt.request.allowAlternateVersions }),
@@ -2480,7 +2485,7 @@ export class PlaybackController implements PlayerControls {
                         }
                     }
                     const marker = markerAt(attempt.markers?.segments ?? [], attempt.sourceSeconds);
-                    if (!this.party.synced(attempt) && !attempt.busy && marker !== undefined && !attempt.skippedMarkers.has(marker) && ((marker.kind === "intro" && attempt.introMode === "always") || (marker.kind === "credits" && attempt.skipCredits))) {
+                    if (attempt.request.tvReceivedAt === undefined && !this.party.synced(attempt) && !attempt.busy && marker !== undefined && !attempt.skippedMarkers.has(marker) && ((marker.kind === "intro" && attempt.introMode === "always") || (marker.kind === "credits" && attempt.skipCredits))) {
                         attempt.skippedMarkers.add(marker);
                         attempt.undoSkip = undefined;
                         // Apple offers Watch Intro after an automatic intro skip and nothing after a credits skip.
@@ -3080,6 +3085,7 @@ export class PlaybackController implements PlayerControls {
             ...this.startBufferingMembers(attempt, false),
             subtitle_fidelity_preference: "compatible",
             start_position: attempt.sourceSeconds,
+            ...(attempt.request.tvReceivedAt === undefined ? {} : { origin: "tv", progress_persistence: "client" }),
             ...(audio === undefined ? {} : { audio_track_id: audio }),
             ...(subtitle === undefined ? {} : { subtitle_track_id: subtitle }),
             ...(attempt.request.allowAlternateVersions === undefined ? {} : { allow_alternate_versions: attempt.request.allowAlternateVersions }),

@@ -3,6 +3,7 @@ import { isolated } from "../i18n/direction.ts";
 import { shortTime } from "../i18n/format.ts";
 import { integerText } from "../i18n/numbers.ts";
 import { translate } from "../i18n/translate.ts";
+import type { ChannelRequest } from "../player/channelPlayer.ts";
 import type { FocusItem, View } from "./browseFocus.ts";
 import { actionButton, artwork } from "./browseViews.ts";
 import { runtimeText } from "./cardPresentation.ts";
@@ -26,8 +27,8 @@ function facts({ program, summary }: LiveTVOnNowProgram): string {
 }
 
 // LiveTVOnNowTile: one focus stop for the entire card, including the play symbol.
-function tile({ channel, now, next }: LiveTVOnNowItem, time: number, zone: string | undefined, base: string): FocusItem {
-    const item = actionButton("channel:" + channel.id, "", () => {});
+function tile({ channel, now, next }: LiveTVOnNowItem, time: number, zone: string | undefined, base: string, select: () => void): FocusItem {
+    const item = { ...actionButton("channel:" + channel.id, "", select), play: select };
     const card = item.element;
     card.className = "live-tv-card";
     card.dataset.channel = channel.id;
@@ -77,7 +78,7 @@ function tile({ channel, now, next }: LiveTVOnNowItem, time: number, zone: strin
     return item;
 }
 
-export function liveTVView(store: OnNow, base: string): View {
+export function liveTVView(store: OnNow, base: string, play: ((request: ChannelRequest) => void) | undefined): View {
     const rows = store.rows;
     const tab = { zone: "nav", key: "live" };
     if (!rows.length) {
@@ -93,7 +94,7 @@ export function liveTVView(store: OnNow, base: string): View {
     }
     const grid = el("div", "live-tv-grid");
     const time = store.now;
-    const items = rows.map(row => tile(row, time, store.timezone, base));
+    const items = rows.map(row => tile(row, time, store.timezone, base, () => play?.({ channel: row.channel, lineup: rows.map(item => item.channel) })));
     const cards = items.map(item => item.element);
     grid.append(...cards);
     return {
