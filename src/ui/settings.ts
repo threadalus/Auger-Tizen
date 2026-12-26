@@ -10,7 +10,7 @@ import { actionButton, zoneNode } from "./browseViews.ts";
 import { el } from "./screen.ts";
 import { remoteKey } from "./keys.ts";
 import { performanceMode, setPerformanceMode } from "./performanceMode.ts";
-import { NEXT_EPISODE_KEYS, SettingsState, type NextEpisodeMode } from "./settingsState.ts";
+import { SettingsState, type NextEpisodeMode } from "./settingsState.ts";
 import type { ProfileLaunch, LaunchBehavior } from "../session/profileLaunch.ts";
 import { acknowledgementsDocument } from "./acknowledgements.ts";
 import type { EpisodeSpoilerPreferences } from "./episodeSpoilers.ts";
@@ -39,16 +39,17 @@ import type { HomeSection, UserLibrary } from "../contracts/v2/catalog.ts";
 import type { ProfileSectionsScope } from "../contracts/v2/profileSections.ts";
 import { buildDiagnosticsReportUrl, DIAGNOSTICS_CATEGORIES, type DiagnosticsCategory, DiagnosticsCollector, type DiagnosticsSendResult, formatDeviceDetails, sendDiagnosticsReportFor } from "../diagnostics.ts";
 
-type Category = "general" | "playback" | "subtitles" | "diagnostics" | "server";
-const CATEGORY_LABELS = { general: "settings.general", playback: "settings.playback", subtitles: "settings.subtitles", diagnostics: "player.settings.diagnostics", server: "settings.category.server" } as const satisfies Record<Category, MessageKey>;
-const CATEGORY_DETAILS = { general: "settings.rail.general", playback: "settings.railDescription.playback", subtitles: "settings.rail.subtitles", server: "settings.rail.server" } as const;
-const CATEGORY_ICONS = { general: "gearshape", playback: "playback", subtitles: "subtitles", diagnostics: "diagnostics", server: "switch-server" } as const;
-const CATEGORY_BLURBS = { general: "settings.blurb.generalAppleTv", playback: "settings.blurb.playbackAppleTv", subtitles: "settings.blurb.subtitles", server: "settings.blurb.serverAppleTv" } as const;
-const DIAGNOSTICS_DETAIL = "Reports and support";
-const DIAGNOSTICS_BLURB = "Send a redacted bug report directly to GitHub, or share via QR code.";
+const CATEGORIES = {
+    general: { title: "settings.category.general", subtitle: "settings.category.generalSubtitle", icon: "gearshape" },
+    appearance: { title: "settings.category.appearance", subtitle: "settings.category.appearanceSubtitle", icon: "appearance" },
+    playback: { title: "settings.category.playback", subtitle: "settings.category.playbackSubtitle", icon: "play" },
+    subtitles: { title: "settings.category.subtitles", subtitle: "settings.category.subtitlesSubtitle", icon: "subtitles" },
+    accountServer: { title: "settings.category.accountServer", subtitle: "settings.category.accountServerSubtitle", icon: "switch-profile" },
+    supportAbout: { title: "settings.category.supportAbout", subtitle: "settings.category.supportAboutSubtitle", icon: "info" },
+} as const;
+type Category = keyof typeof CATEGORIES;
 const FEATURE_TITLES = { watchParty: "settings.experimental.watchParty" } as const satisfies Record<ExperimentalFeature, MessageKey>;
 /** First sentence of SettingsViewModel.hdrFooterText (136-143), without "without Dolby Vision". The tvOS original-file sentence is omitted. */
-// After STREAMING, as TVPlaybackSettingsView.swift:248. The Lossless and TrueHD sentences at 251-257 are not on this pane.
 const HDR_FOOTER = "With HDR off, videos the server converts for this device are sent in SDR.";
 const MODE_CHOICES = [["auto", "Auto"], ["always", "Always"], ["off", "Off"]] as const;
 const LAUNCH_CHOICES = [["automatic", "settings.profileLaunch.automatic"], ["askEveryLaunch", "settings.profileLaunch.askEveryLaunch"], ["afterOneHour", "settings.profileLaunch.afterOneHour"], ["afterTwelveHours", "settings.profileLaunch.afterTwelveHours"]] as const satisfies readonly (readonly [LaunchBehavior, MessageKey])[];
@@ -63,7 +64,7 @@ const SKIP_PICKER_TITLES = { "seek-back": "settings.skipIntervals.picker.videoBa
 const pickerTitle = (picker: Picker): string => translate(picker in SKIP_PICKER_TITLES ? SKIP_PICKER_TITLES[picker as keyof typeof SKIP_PICKER_TITLES] : PICKER_LABELS[picker]);
 const onOffText = (on: boolean): string => translate(on ? "settings.on" : "settings.off");
 const BITRATE_CHOICES = [200000, 100000, 60000, 40000, 20000, 15000, 10000, 6000, 4000, 2000, 1500];
-export interface SettingsActions { readonly livePlatform?: PlayerPlatform | undefined; readonly openNotInterested: () => void; readonly showAudiobooks?: ShowAudiobooks; readonly stillWatching?: StillWatchingPreference; readonly playerSettings?: PlayerSettingsFlusher; readonly profileName: string; readonly profileAvatarUrl?: string | undefined; readonly profileAvatarText?: string | undefined; readonly accountName?: string | undefined; readonly switchProfile: () => void; readonly signOut?: () => void; readonly serverName?: string | undefined; readonly switchServer?: (back: () => void) => void; /** True when this sign-out removes the saved server. Unreadable account lists return false. */ readonly removesServer?: () => boolean; /** Home and library pages whose rows General customizes, and each page's rows as last loaded for artwork. */ readonly homeRows?: { readonly libraries: () => readonly UserLibrary[]; readonly sections: (scope: ProfileSectionsScope) => readonly HomeSection[] } }
+export interface SettingsActions { readonly livePlatform?: PlayerPlatform | undefined; readonly openNotInterested: () => void; readonly showAudiobooks?: ShowAudiobooks; readonly stillWatching?: StillWatchingPreference; readonly playerSettings?: PlayerSettingsFlusher; readonly profileName: string; readonly profileAvatarUrl?: string | undefined; readonly profileAvatarText?: string | undefined; readonly accountName?: string | undefined; readonly switchProfile: () => void; readonly signOut?: () => void; readonly serverName?: string | undefined; readonly switchServer?: (back: () => void) => void; /** True when this sign-out removes the saved server. Unreadable account lists return false. */ readonly removesServer?: () => boolean; /** Home and library pages whose rows Appearance customizes, and each page's rows as last loaded for artwork. */ readonly homeRows?: { readonly libraries: () => readonly UserLibrary[]; readonly sections: (scope: ProfileSectionsScope) => readonly HomeSection[] } }
 export interface SettingsScreen { destroy(): void; resume(): void }
 
 function settingsChevron(): SVGSVGElement {
@@ -102,7 +103,6 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     let activeModal: string | undefined;
     let modalPaneTop = 0;
     let confirmingAppearanceReset = false;
-    let returnRow: Picker | "acknowledgements" | "subtitle-forced" | "send-diagnostics" | "share-diagnostics" = "acknowledgements";
     let acknowledging = false;
     let confirmingSignOut = false;
     let choosingLaunch = false;
@@ -149,7 +149,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         if (!torn && !heldBusy && !state.busy && state.loaded && state.error === undefined) void state.load();
     }) ?? (() => undefined);
     const stopThemeMusic = themeMusic?.subscribe(() => { if (!torn) render(host.focused()); }) ?? (() => undefined);
-    const stopDiagnostics = diagnosticsCollector.subscribe(() => { if (!torn && (category === "diagnostics" || diagnosticsQr)) render(host.focused()); });
+    const stopDiagnostics = diagnosticsCollector.subscribe(() => { if (!torn && (category === "supportAbout" || diagnosticsQr)) render(host.focused()); });
     // A language change repaints Settings, but not under a held Select: it waits for the release, as Browse's reconcileLanguage does.
     let repaintAfterRelease = false;
     const stopAppLanguage = appLanguage?.subscribe(() => {
@@ -198,7 +198,6 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         destroy();
         close(changed, typeof titleArt === "boolean" ? titleArt : undefined, rowsChanged);
     };
-    const rowFocus = (): FocusTarget => ({ zone: "settings-rows", key: returnRow });
     const back = (): void => {
         if (confirmingPlaybackReset) { if (state.busy) return; confirmingPlaybackReset = false; pendingPlaybackReset = []; render({ zone: "settings-rows", key: "reset-playback" }); }
         else if (confirmingAppearanceReset) { if (state.busy) return; confirmingAppearanceReset = false; render({ zone: "settings-rows", key: "reset-appearance" }); }
@@ -210,17 +209,20 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         else if (choosingLanguage) { choosingLanguage = false; render({ zone: "settings-rows", key: "app-language" }); }
         else if (choosingStillWatching) { choosingStillWatching = false; render({ zone: "settings-rows", key: "still-watching" }); }
         else if (confirmingSignOut) { confirmingSignOut = false; render({ zone: "settings-categories", key: "settings-signout" }); }
-        else if (acknowledging) { acknowledging = false; render(rowFocus()); }
-        else if (picker !== undefined) { picker = undefined; render(rowFocus()); }
+        else if (acknowledging) { acknowledging = false; render({ zone: "settings-rows", key: "acknowledgements" }); }
+        else if (picker !== undefined) { const key = picker; picker = undefined; render({ zone: "settings-rows", key }); }
         else if (host.focused()?.zone !== "settings-categories") render({ zone: "settings-categories", key: category });
         else exit();
+    };
+    const enterPane = (): void => {
+        const first = container.querySelector<HTMLElement>('.settings-pane [data-focus]:not([aria-disabled="true"])');
+        if (first?.dataset.focus !== undefined) render({ zone: "settings-rows", key: first.dataset.focus });
     };
     const onKey = (event: KeyboardEvent): void => {
         const key = remoteKey(event);
         if (picker === undefined && !acknowledging && !confirmingSignOut && key === "right" && host.focused()?.zone === "settings-categories") {
             event.preventDefault();
-            const first = container.querySelector<HTMLElement>(".settings-pane [data-focus]")?.getAttribute("data-focus");
-            if (first !== undefined && first !== null) render({ zone: "settings-rows", key: first });
+            enterPane();
             return;
         }
         const credits = container.querySelector<HTMLElement>(".acknowledgements-document");
@@ -239,7 +241,6 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     container.addEventListener("keydown", onKey, true);
     const openPicker = (next: Picker): void => {
         picker = next;
-        returnRow = next;
         render();
     };
     const blocked = (key: string): boolean => state.busy || (state.canRetry && key !== "retry");
@@ -252,7 +253,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         get busy() { return state.busy; },
         retry: () => { void state.retry(); },
     };
-    // TVGeneralSettingsView's Customize Rows: a full-screen editor over Settings, which returns to its row when it leaves.
+    // TVAppearanceSettingsPane's Customize Rows: a full-screen editor over Settings, which returns to its row when it leaves.
     const customizeRows = (page: RowsEditorPage, key: string): void => {
         const homeRows = actions?.homeRows;
         if (homeRows === undefined) return;
@@ -273,14 +274,13 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         const startedPicker = picker;
         if (value === undefined) await state.reset(key);
         else await state.save(key, value);
-        if (!torn && startedPicker === picker && !state.busy && state.error === undefined) { picker = undefined; render(rowFocus()); }
+        if (!torn && startedPicker !== undefined && startedPicker === picker && !state.busy && state.error === undefined) back();
     };
     const button = (key: string, label: string, action: () => void): FocusItem => {
         const item = actionButton(key, label, () => { if (!blocked(key)) action(); });
         if (blocked(key)) item.element.setAttribute("aria-disabled", "true");
         return item;
     };
-    const devicePlaybackKeys = (): readonly SettingsKey[] => [QUALITY_KEY, BITRATE_KEY, AUDIO_KEY, HDR_KEY, ...NEXT_EPISODE_KEYS, ...settingsRows("playback", state).map(row => row.key)];
     const hdrSwitch = (id: string, title: string, on: boolean, action: () => void): FocusItem => {
         const item = button(id, title, action);
         item.element.appendChild(el("span", "settings-row-value", onOffText(on)));
@@ -289,7 +289,6 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         item.element.setAttribute("aria-checked", String(on));
         return item;
     };
-    const subtitleEntry = (): Picker | "subtitle-forced" => state.definitions.some(def => def.key === SUBTITLE_LANGUAGE_KEY) ? "subtitle-language" : state.definitions.some(def => def.key === SUBTITLE_MODE_KEY) ? "subtitle-mode" : "subtitle-forced";
     const subtitlePicker = (id: "subtitle-language" | "subtitle-mode", value: SettingValue): FocusItem => {
         const text = id === "subtitle-language" ? (typeof value === "string" ? value : translate("settingsManifest.playback.subtitle_language.unsetLabel")) : value === "always" ? "Always" : value === "off" ? "Off" : "Auto";
         const item = button(id, pickerLabel(id), () => openPicker(id));
@@ -461,7 +460,8 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         }, [{ id: zone, layout: "column", items: controls }], { zone, key: selected?.key ?? "" });
     };
 
-    const showAlertDialog = (options: {
+    const showResetDialog = (options: {
+        readonly style: "alert" | "confirmation";
         readonly name: string;
         readonly id: string;
         readonly title: string;
@@ -470,9 +470,12 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         readonly cancel: FocusItem;
         readonly retry?: readonly FocusItem[];
     }): void => {
-        const controls = [options.confirm, options.cancel, ...(options.retry ?? [])];
+        const horizontal = options.style === "confirmation";
+        const controls = horizontal ? [options.cancel, options.confirm] : [options.confirm, options.cancel];
+        controls.push(...options.retry ?? []);
         presentOverlay(options.name, (background) => centredDialog({
-            style: "alert",
+            style: options.style,
+            onDismiss: back,
             id: options.id,
             title: options.title,
             message: options.message,
@@ -481,7 +484,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             buttons: controls.map(control => control.element),
             destructive: options.confirm.element,
             behind: background === undefined ? [] : [background],
-        }), [{ id: "settings-confirm", layout: "column", skipDisabled: true, items: controls }], { zone: "settings-confirm", key: options.cancel.key });
+        }), [{ id: "settings-confirm", layout: horizontal ? "row" : "column", skipDisabled: true, items: controls }], { zone: "settings-confirm", key: options.cancel.key });
     };
 
     const renderPicker = (): void => {
@@ -506,7 +509,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             const choices: readonly (readonly [SettingValue, string])[] = picker === "subtitle-language" ? [[null, translate("settingsManifest.playback.subtitle_language.unsetLabel")], ...state.subtitleOptions.map(value => [value, value] as const)] : MODE_CHOICES;
             for (const [value, text] of choices) {
                 const item = button(`${picker}:${value ?? "none"}`, text, () => {
-                    if (current === value) { picker = undefined; render(rowFocus()); return; }
+                    if (current === value) { back(); return; }
                     void commit(key, value);
                 });
                 item.element.setAttribute("role", "radio");
@@ -570,28 +573,25 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         if (torn || closeLiveTest) return;
         repaintAfterRelease = false;
         if (confirmingPlaybackReset) {
-            const playbackKeys = devicePlaybackKeys();
-            const keys = playbackKeys.filter(key => state.scope(key) === "profile_device");
-            const confirm = button("confirm-playback-reset", translate("settings.profileSettings.useAll"), () => {
+            const confirm = button("confirm-playback-reset", translate("settings.subtitles.resetConfirm"), () => {
                 if (state.busy) return;
-                if (pendingPlaybackReset.length === 0) pendingPlaybackReset = [...keys];
+                if (pendingPlaybackReset.length === 0) pendingPlaybackReset = state.playbackOverrides;
                 void resetPlayback();
             });
             const cancel = actionButton("cancel-playback-reset", translate("common.cancel"), back);
             if (state.busy) cancel.element.setAttribute("aria-disabled", "true");
-            // TVPlaybackSettingsView.swift:48-57: alert over dimmed Settings; destructive Use Profile Settings stacked above Cancel, Cancel focused.
-            showAlertDialog({
+            showResetDialog({
+                style: "confirmation",
                 name: "settings:reset-playback",
                 id: "settings-reset-playback",
-                title: translate("settings.profileSettings.confirmTitle"),
-                message: translateTv("settings.profileSettings.resetFooterAppleTv"),
+                title: translate("settings.playback.resetForDeviceConfirmTitle"),
+                message: translate("settings.playback.resetForDeviceConfirmMessage"),
                 confirm,
                 cancel,
                 retry: state.error === undefined ? [] : [button("retry", state.canRetry ? "Check and retry" : "Reload settings", () => { void resetPlayback(true); })],
             });
             return;
         }
-        if (torn) return;
         if (confirmingAppearanceReset) {
             const confirm = button("reset", translate("settings.subtitles.resetConfirm"), () => {
                 if (state.busy) return;
@@ -600,7 +600,8 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             const cancel = actionButton("cancel", translate("common.cancel"), back);
             if (state.busy) cancel.element.setAttribute("aria-disabled", "true");
             // TVSubtitleSettingsView.swift:25-34: alert over dimmed Settings; destructive Reset stacked above Cancel, Cancel focused.
-            showAlertDialog({
+            showResetDialog({
+                style: "alert",
                 name: "settings:reset-appearance",
                 id: "settings-reset-appearance",
                 title: translate("settings.subtitles.resetTitleApple"),
@@ -836,15 +837,16 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         if (acknowledging) { renderAcknowledgements(); return; }
         if (picker !== undefined) { renderPicker(); return; }
         activeModal = undefined;
-        const categories = (["general", "playback", "subtitles", "diagnostics", "server"] as const).map(id => {
-            const item = actionButton(id, translate(CATEGORY_LABELS[id]), () => { category = id; returnRow = id === "general" ? "acknowledgements" : id === "playback" ? "quality" : id === "subtitles" ? subtitleEntry() : id === "diagnostics" ? "send-diagnostics" : "acknowledgements"; render(rowFocus()); });
+        const categories = (Object.keys(CATEGORIES) as Category[]).map(id => {
+            const { title, subtitle, icon: symbol } = CATEGORIES[id];
+            const item = actionButton(id, translate(title), enterPane);
             const icon = el("span", "settings-category-icon");
-            icon.append(navigationIcon(CATEGORY_ICONS[id]));
-            const detail = id === "diagnostics" ? DIAGNOSTICS_DETAIL : translate(CATEGORY_DETAILS[id]);
+            icon.append(navigationIcon(symbol));
+            const detail = translate(subtitle);
             const copy = el("span", "settings-category-copy");
-            copy.append(el("span", "settings-category-title", translate(CATEGORY_LABELS[id])), el("span", "settings-category-detail", detail));
+            copy.append(el("span", "settings-category-title", translate(title)), el("span", "settings-category-detail", detail));
             item.element.replaceChildren(icon, copy);
-            item.element.setAttribute("aria-label", `${translate(CATEGORY_LABELS[id])}, ${detail}`);
+            item.element.setAttribute("aria-label", `${translate(title)}, ${detail}`);
             item.element.setAttribute("aria-current", id === category ? "page" : "false");
             item.element.addEventListener("focus", () => { if (category !== id) { category = id; render({ zone: "settings-categories", key: id }); } });
             return item;
@@ -881,19 +883,25 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         };
         body.dataset.scrollKey = `settings-pane:${category}`;
         const header = el("div", "settings-pane-header");
-        const tile = el("span", "settings-header-icon"); tile.append(navigationIcon(CATEGORY_ICONS[category]));
-        const headerCopy = el("div", ""); headerCopy.append(el("h2", "browse-section-title", translate(CATEGORY_LABELS[category])), el("p", "settings-blurb", category === "diagnostics" ? DIAGNOSTICS_BLURB : translateTv(CATEGORY_BLURBS[category])));
+        const tile = el("span", "settings-header-icon"); tile.append(navigationIcon(CATEGORIES[category].icon));
+        const headerCopy = el("div", ""); headerCopy.append(el("h2", "browse-section-title", translate(CATEGORIES[category].title)), el("p", "settings-blurb", translate(CATEGORIES[category].subtitle)));
         header.append(tile, headerCopy);
         const episodeRetry = category === "playback" && state.retryingNextEpisode;
         body.appendChild(header);
         if (!episodeRetry) body.append(...feedback());
         if (category === "playback") connection.watch();
         else connection.unwatch();
-        const pickers: readonly Picker[] = category === "playback" ? ["quality", "bitrate", "audio", "seek-back", "seek-forward"] : [];
         const info = (title: string, value: string): HTMLElement => {
             const row = el("div", "settings-info-row"); row.append(el("span", "", title), el("span", "settings-row-value", value)); return row;
         };
-        if (category === "diagnostics") {
+        const serverAction = (item: FocusItem, icon: string, trailing = "chevron-right"): void => {
+            item.element.classList.add("settings-server-action");
+            item.element.prepend(navigationIcon(icon));
+            item.element.appendChild(navigationIcon(trailing));
+            rows.push(item);
+            body.appendChild(item.element);
+        };
+        if (category === "supportAbout") {
             const snapshot = diagnosticsCollector.snapshot();
             const send = actionButton("send-diagnostics", "Send Diagnostics Report", () => {
                 confirmingDiagnosticsSend = true;
@@ -998,13 +1006,17 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                     body.appendChild(el("p", "settings-value", `${event.at} [${event.kind}] ${event.text}`));
                 }
             }
+            const policy = actionButton("privacy", translate("settings.about.privacyPolicy"), () => { privacy = true; render(); });
+            const item = actionButton("acknowledgements", translate("settings.about.acknowledgements"), () => { acknowledging = true; render(); });
+            body.append(el("h3", "settings-section-header", translate("settings.about.headerTv")), info(translate("settings.about.appVersion"), APP_VERSION));
+            serverAction(policy, "privacy", "qr");
+            serverAction(item, "credits", "document");
         }
-        if (category === "server") {
+        if (category === "accountServer") {
             body.append(el("h3", "settings-section-header", translate("settings.activeServer.headerTv")), info(translate("settings.activeServer.server"), actions?.serverName ?? session.http.base.baseUrl));
-            // TVSettingsView.swift:514-517: Address only when the Server row shows a name, not the URL itself.
+            // Show Address only when the Server row has a separate name.
             const address = session.http.base.baseUrl;
             if (address !== "" && (actions?.serverName ?? address) !== address) body.append(info(translate("settings.activeServer.address"), address));
-            const policy = actionButton("privacy", translate("settings.about.privacyPolicy"), () => { privacy = true; render(); });
 
             if (accounts) {
                 const item = actionButton("accounts", translate("accounts.title"), () => {
@@ -1012,11 +1024,10 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                     accounts(() => {
                         if (torn) return;
                         container.hidden = false; host.listen();
-                        category = "general"; returnRow = "acknowledgements";
-                        render({ zone: "settings-categories", key: "general" });
+                        render({ zone: "settings-rows", key: "accounts" });
                     });
                 });
-                rows.push(item); body.append(item.element);
+                serverAction(item, "switch-profile");
             }
             if (accounts === undefined && actions?.switchServer !== undefined) {
                 const manage = actionButton("manage-servers", translate("servers.manage.title"), () => {
@@ -1027,19 +1038,8 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                         render({ zone: "settings-rows", key: "manage-servers" });
                     });
                 });
-                rows.push(manage); body.appendChild(manage.element);
+                serverAction(manage, "switch-server");
             }
-            // Apple's Server pane: an ABOUT section whose Acknowledgements row opens the credits.
-            const item = actionButton("acknowledgements", translate("settings.about.acknowledgements"), () => { acknowledging = true; returnRow = "acknowledgements"; render(); });
-            body.append(el("h3", "settings-section-header", translate("settings.about.headerTv")), info(translate("settings.about.appVersion"), APP_VERSION), policy.element, item.element);
-            rows.push(policy);
-            rows.push(item);
-        }
-        if (category === "general" && launch !== undefined && actions?.switchProfile !== undefined) {
-            const item = actionButton("paired-profile", translate("settings.general.pairedProfile"), () => { destroy(); actions.switchProfile(); });
-            item.element.append(el("span", "settings-row-value", pairedProfileLabel(launch.rememberedProfileId, session.activeProfile?.id, actions.profileName)), settingsChevron());
-            rows.push(item);
-            body.append(el("h3", "settings-section-header", translateTv("settings.general.appleTvUserHeaderTv")), item.element, el("p", "settings-value", pairedProfileDescription(launch.behavior === "askEveryLaunch")));
         }
         if (category === "general" && launch !== undefined) {
             const item = actionButton("remember-profile", translate("settings.control.profileSelection"), () => { choosingLaunch = true; render(); });
@@ -1055,6 +1055,12 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                 rows.push(retry); body.appendChild(retry.element);
             }
         }
+        if (category === "general" && launch !== undefined && actions?.switchProfile !== undefined) {
+            const item = actionButton("paired-profile", translate("settings.general.pairedProfile"), () => { destroy(); actions.switchProfile(); });
+            item.element.append(el("span", "settings-row-value", pairedProfileLabel(launch.rememberedProfileId, session.activeProfile?.id, actions.profileName)), settingsChevron());
+            rows.push(item);
+            body.append(el("h3", "settings-section-header", translateTv("settings.general.appleTvUserHeaderTv")), item.element, el("p", "settings-value", pairedProfileDescription(launch.behavior === "askEveryLaunch")));
+        }
         // As Apple reads when Settings opens, but only once this screen's own load has settled, pass or fail, so the two capability reads never race.
         if (!state.busy && (state.loaded || state.error !== undefined) && !languageRead) { languageRead = true; void appLanguage?.refresh(); }
         if (category === "general" && appLanguage?.isOffered === true) {
@@ -1064,8 +1070,72 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             body.append(el("h3", "settings-section-header", translate("settings.appLanguage.headerTv")), item.element, el("p", "settings-value", appLanguage.footer));
             if (appLanguage.error !== undefined) body.appendChild(el("p", "settings-value", appLanguage.error));
         }
+        if (category === "appearance" && actions?.homeRows !== undefined) {
+            const pages: readonly (readonly [string, string, RowsEditorPage])[] = [
+                ["customize-rows:home", translate("tab.home"), { scope: { kind: "home" } }],
+                ...actions.homeRows.libraries().map(library => [`customize-rows:${library.id}`, library.name, { scope: { kind: "library", libraryId: library.id }, name: library.name }] as const),
+            ];
+            body.appendChild(el("h3", "settings-section-header", translate("home.customize.tvSettingsHeader")));
+            for (const [key, title, page] of pages) {
+                const item = actionButton(key, title, () => customizeRows(page, key));
+                item.element.replaceChildren(el("span", "settings-row-title", title), el("span", "settings-row-value", translate("home.customize.rowsButton")), settingsChevron());
+                rows.push(item);
+                body.appendChild(item.element);
+            }
+            body.appendChild(el("p", "settings-value", translate("home.customize.settingsDescription")));
+        }
+        const addChoice = (row: SettingsRow): void => {
+            if (row.id === "metadata-language") body.appendChild(el("h3", "settings-section-header", translate("settings.subtitles.tvHeader.metadata")));
+            const unsettled = row.member === undefined ? actions?.playerSettings?.unsettledValue(row.key) : undefined;
+            const value = unsettled !== undefined ? unsettled : rowValue(row, state);
+            const item = button(row.id, row.title, () => {
+                if (row.id === "poster-size" && state.effective.get(row.key)?.source === "profile_device") return;
+                if (row.id === "advisory-age" || row.member === "textOutline") { void state.save(row.key, rowEdit(row, value !== true, state)); return; }
+                if (row.member === "sdr" || row.member === "hdr") previewRange = row.member;
+                extraPicker = row; render();
+            });
+            const outlineOff = row.member === "textOutlineColor" && rowValue({ ...row, member: "textOutline" }, state) !== true;
+            const backgroundOff = (row.member === "backgroundOpacity" || row.member === "backgroundColor") && rowValue({ ...row, member: "backgroundStyle" }, state) !== "box";
+            item.element.appendChild(el("span", "settings-row-value", outlineOff || backgroundOff ? "—" : row.choices.find(([choice]) => choice === value)?.[1] ?? String(value)));
+            if (row.id !== "advisory-age" && row.member !== "textOutline") item.element.appendChild(settingsChevron());
+            if (row.id === "advisory-age" || row.member === "textOutline") { item.element.setAttribute("role", "switch"); item.element.setAttribute("aria-label", row.title); item.element.setAttribute("aria-checked", String(value === true)); }
+            rows.push(item); body.appendChild(item.element);
+            if (row.id === "advisory-age") body.appendChild(el("p", "settings-value", translate("settings.general.showAdvisoryAgeFooter")));
+            if (row.id === "metadata-language") body.appendChild(el("p", "settings-value", translate("settings.metadataLanguageNote")));
+            if (row.id === "poster-size" && state.effective.get(row.key)?.source === "profile_client") {
+                const inherited = button("poster-profile-default", translate("settings.cards.useProfileDefault"), () => { void state.reset(row.key); });
+                rows.push(inherited); body.appendChild(inherited.element);
+            }
+            if (row.id === "poster-size" && state.effective.get(row.key)?.source === "profile_device") {
+                item.element.setAttribute("aria-disabled", "true");
+            }
+            if (row.id === "poster-size") body.appendChild(el("p", "settings-value", translate("settings.general.posterSizeSyncsTv")));
+        };
+        const choices = state.loaded ? settingsRows(category, state) : [];
+        if (category === "appearance" && state.loaded) {
+            if (state.uiCustomizationMessage !== undefined) {
+                body.append(
+                    el("h3", "settings-section-header", translate("settings.general.serverSupportHeaderTv")),
+                    el("p", "settings-value", state.uiCustomizationMessage),
+                );
+            }
+            if (state.effective.get(CARD_PRESENTATION_KEY)?.source === "profile_device") {
+                const synced = button("use-synced-tv", translate("settings.general.useSyncedTvSettings"), () => { void state.resetPosterDevice(); });
+                rows.push(synced);
+                body.append(
+                    el("h3", "settings-section-header", translate("settings.general.syncSourceHeaderTv")),
+                    synced.element,
+                    el("p", "settings-value", translateTv("settings.general.deviceOverrideFooterTv")),
+                );
+            }
+            const poster = choices.find(row => row.id === "poster-size");
+            if (poster !== undefined) {
+                body.appendChild(el("h3", "settings-section-header", translate("settings.general.cardsHeaderTv")));
+                addChoice(poster);
+            }
+        }
         const titleArt = state.effective.get(TITLE_ART_KEY);
-        if (category === "general" && state.loaded && titleArt !== undefined) {
+        if (category === "appearance" && state.loaded && titleArt !== undefined) {
             body.appendChild(el("h3", "settings-section-header", translate("settings.general.titlePagesHeaderTv")));
             const all = titleArt.source === "profile";
             for (const [key, text, checked, action] of [
@@ -1084,7 +1154,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                 ? titleArt.value === true ? "settings.general.titleArtAllOnTv" : "settings.general.titleArtAllOffTv"
                 : "settings.general.titleArtThisAppleTv")));
         }
-        if (category === "general" && state.loaded && themeMusic?.isOffered === true) {
+        if (category === "appearance" && state.loaded && themeMusic?.isOffered === true) {
             body.appendChild(el("h3", "settings-section-header", translate("settings.general.themeMusicHeaderTv")));
             for (const [key, text, checked, action, enabled] of [
                 ["theme-music", translate("settings.control.themeMusic"), themeMusic.playsThemeMusic, () => themeMusic.setEnabled(!themeMusic.playsThemeMusic), themeMusic.allowsEditing],
@@ -1102,27 +1172,70 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             body.appendChild(el("p", "settings-value", translateTv("settings.general.themeMusicFooterTv")));
             if (themeMusic.error !== undefined) body.appendChild(el("p", "settings-value", themeMusic.error));
         }
-        for (const id of pickers) {
-            if (id === "seek-back" || id === "seek-forward") continue;
+        if (category === "playback" && state.loaded) {
+            const playerSettings = actions?.playerSettings;
+            if (playerSettings !== undefined && playerSettings.heldKeys.length > 0) {
+                const retryHeld = actionButton("held-retry", translate("settings.heldChange.tryAgain"), () => {
+                    if (heldBusy || state.busy) return;
+                    heldBusy = true;
+                    heldDiscardFailed = false;
+                    render({ zone: "settings-rows", key: "held-retry" });
+                    void playerSettings.retryHeldChanges().then(() => {
+                        if (torn) return;
+                        heldBusy = false;
+                        if (playerSettings.heldKeys.length === 0) void state.load();
+                        else render({ zone: "settings-rows", key: "held-retry" });
+                    });
+                });
+                retryHeld.element.classList.add("settings-held-action");
+                retryHeld.element.prepend(navigationIcon("reset"));
+                const discardHeld = actionButton("held-discard", translate("settings.heldChange.discard"), () => {
+                    if (heldBusy || state.busy) return;
+                    heldBusy = true;
+                    heldDiscardFailed = false;
+                    render({ zone: "settings-rows", key: "held-discard" });
+                    void playerSettings.discardHeldChanges().then(discarded => {
+                        if (torn) return;
+                        heldBusy = false;
+                        heldDiscardFailed = !discarded;
+                        if (discarded) void state.load();
+                        else render({ zone: "settings-rows", key: "held-discard" });
+                    });
+                });
+                discardHeld.element.classList.add("settings-destructive");
+                discardHeld.element.prepend(navigationIcon("xmark-circle"));
+                if (heldBusy || state.busy) {
+                    retryHeld.element.setAttribute("aria-disabled", "true");
+                    discardHeld.element.setAttribute("aria-disabled", "true");
+                }
+                const warning = el("p", "browse-text browse-error settings-warning", heldDiscardFailed ? HELD_DISCARD_NEEDS_SERVER_MESSAGE : HELD_CHANGE_MESSAGE);
+                warning.setAttribute("role", "alert");
+                rows.push(retryHeld, discardHeld);
+                body.append(el("h3", "settings-section-header", translate("settings.heldChange.headerTv")), retryHeld.element, discardHeld.element, warning);
+            }
+        }
+        const addPicker = (id: "quality" | "bitrate" | "audio"): void => {
             const key = PICKER_KEYS[id];
-            if (!state.loaded || !state.definitions.some(def => def.key === key)) continue;
+            if (!state.loaded || !state.definitions.some(def => def.key === key)) return;
             if (id === "quality") body.appendChild(el("h3", "settings-section-header", translate("settings.playback.tvHeader.quality")));
-            if (id === "audio") body.appendChild(streamingHeader());
             const item = button(id, pickerLabel(id), () => openPicker(id));
             const value = state.effective.get(key)?.value ?? null;
             const displayValue = key === BITRATE_KEY ? bitrateLabel(typeof value === "number" ? value : null) : label(value, key);
             item.element.replaceChildren(el("span", "settings-row-title", pickerLabel(id)), el("span", "settings-row-value", displayValue), settingsChevron());
             rows.push(item);
             body.append(item.element);
+        };
+        if (category === "playback") {
+            addPicker("quality");
+            addPicker("bitrate");
         }
-        // TVPlaybackSettingsView.swift:60-120: Resolution, Maximum Bitrate, the buffering row, the learned limit, then one footer.
-        const bufferingRow = category === "playback" && state.loaded ? settingsRows("playback", state).find(row => row.id === BUFFERING_ROW_ID) : undefined;
+        const bufferingRow = choices.find(row => row.id === BUFFERING_ROW_ID);
         if (bufferingRow !== undefined) {
             const mode = rowValue(bufferingRow, state);
             const item = button(BUFFERING_ROW_ID, bufferingQualityTitle(), () => { extraPicker = bufferingRow; render(); });
             item.element.replaceChildren(el("span", "settings-row-title", bufferingQualityTitle()), el("span", "settings-row-value", bufferingQualityModes().find(([value]) => value === mode)?.[1] ?? translate("settings.bufferingQuality.always")), settingsChevron());
             rows.push(item);
-            beforeStreaming(body, [item.element]);
+            body.appendChild(item.element);
         }
         // The server's default mode is Automatically; Never ignores the limit (SettingsViewModel.learnedConnectionLimitText).
         const learned = category === "playback" && state.effective.get(BUFFERING_MODE_KEY)?.value !== "never" ? connection.learnedLimit : undefined;
@@ -1139,17 +1252,17 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             item.element.replaceChildren(el("span", "settings-row-title", text), el("span", "settings-row-value", translate("settings.learnedLimit.reset")));
             item.element.classList.add("settings-learned-limit");
             rows.push(item);
-            beforeStreaming(body, [item.element]);
+            body.appendChild(item.element);
         }
         if (category === "playback" && state.loaded && state.definitions.some(def => def.key === QUALITY_KEY)) {
             const resolution = state.effective.get(QUALITY_KEY)?.value;
             const bitrate = state.effective.get(BITRATE_KEY)?.value;
-            beforeStreaming(body, [el("p", "settings-value settings-quality-footer", qualityFooter(typeof resolution === "string" ? resolution : null, typeof bitrate === "number" ? bitrate : null, bufferingRow !== undefined))]);
+            body.appendChild(el("p", "settings-value settings-quality-footer", qualityFooter(typeof resolution === "string" ? resolution : null, typeof bitrate === "number" ? bitrate : null, bufferingRow !== undefined)));
         }
         if (category === "playback" && connection.learnedResetError !== undefined) {
             const warning = el("p", "browse-text browse-error settings-warning", connection.learnedResetError);
             warning.setAttribute("role", "alert");
-            beforeStreaming(body, [warning]);
+            body.appendChild(warning);
         }
         const speed = category === "playback" ? connection.view : undefined;
         if (speed !== undefined) {
@@ -1169,7 +1282,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                 warning.setAttribute("role", "alert");
                 nodes.push(warning);
             }
-            beforeStreaming(body, nodes);
+            body.append(...nodes);
             rows.push(item);
         }
         if (category === "subtitles" && state.loaded) {
@@ -1196,34 +1309,9 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             }
         }
         if (state.loaded) {
-            if (category === "general") {
-                // TVGeneralSettingsView.swift:63-79: Server Support and Sync Source sit above Cards.
-                if (state.uiCustomizationMessage !== undefined) {
-                    body.append(
-                        el("h3", "settings-section-header", translate("settings.general.serverSupportHeaderTv")),
-                        el("p", "settings-value", state.uiCustomizationMessage),
-                    );
-                }
-                if (state.effective.get(CARD_PRESENTATION_KEY)?.source === "profile_device") {
-                    const synced = button("use-synced-tv", translate("settings.general.useSyncedTvSettings"), () => { void state.resetPosterDevice(); });
-                    rows.push(synced);
-                    body.append(
-                        el("h3", "settings-section-header", translate("settings.general.syncSourceHeaderTv")),
-                        synced.element,
-                        el("p", "settings-value", translateTv("settings.general.deviceOverrideFooterTv")),
-                    );
-                }
-                body.appendChild(el("h3", "settings-section-header", translate("settings.general.cardsHeaderTv")));
-            }
             if (category === "playback") {
-                if (state.definitions.some(def => def.key === HDR_KEY)) {
-                    const hdrOn = state.effective.get(HDR_KEY)?.value === true;
-                    const item = hdrSwitch("hdr", translate("settingsManifest.player.hdr_enabled.label"), hdrOn, () => { void state.save(HDR_KEY, !hdrOn); });
-                    rows.push(item);
-                    body.appendChild(item.element);
-                    body.appendChild(el("p", "settings-value settings-hdr-footer", HDR_FOOTER));
-                }
-                body.appendChild(el("h3", "settings-section-header", translate("settings.playback.tvHeader.episodes")));
+                body.appendChild(el("h3", "settings-section-header", translate("settings.playback.audioEpisodesSection")));
+                addPicker("audio");
                 const episode = nextEpisodeRow();
                 if (episode !== undefined) {
                     rows.push(episode);
@@ -1238,99 +1326,35 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                         body.append(...feedback(), retry.element);
                     }
                 }
+            }
+            for (const row of choices) {
+                if (row.id !== BUFFERING_ROW_ID && row.id !== "poster-size") addChoice(row);
+            }
+            if (category === "appearance" && spoilers?.showsSettings === true) {
+                body.appendChild(el("h3", "settings-section-header", translate("settings.playback.tvHeader.spoilers")));
+                for (const [key, text, checked, setting] of [
+                    ["spoiler-images", translate("settingsManifest.catalog.hide_unwatched_episode_images.label"), spoilers.settings.hidesImages, "images"],
+                    ["spoiler-overviews", translate("settingsManifest.catalog.hide_unwatched_episode_overviews.label"), spoilers.settings.hidesOverviews, "overviews"],
+                ] as const) {
+                    const item = button(key, text, () => spoilers.toggle(setting));
+                    item.element.appendChild(el("span", "settings-row-value", onOffText(checked)));
+                    item.element.setAttribute("role", "switch");
+                    item.element.setAttribute("aria-label", text);
+                    item.element.setAttribute("aria-checked", String(checked));
+                    const unavailable = item.element.getAttribute("aria-disabled") === "true" || !spoilers.allowsEditing;
+                    item.element.setAttribute("aria-disabled", String(unavailable));
+                    rows.push(item);
+                    body.appendChild(item.element);
+                }
+                body.appendChild(el("p", "settings-value", spoilers.footer));
+            }
+            if (category === "playback") {
                 if (actions?.stillWatching !== undefined) {
                     const stillTitle = translate("settingsManifest.player.passout_threshold.label");
                     const stillItem = button("still-watching", stillTitle, () => { choosingStillWatching = true; render(); });
                     stillItem.element.replaceChildren(el("span", "settings-row-title", stillTitle), el("span", "settings-row-value", stillWatchingLabel(actions.stillWatching.value)), settingsChevron());
                     rows.push(stillItem);
                     body.appendChild(stillItem.element);
-                }
-            }
-            for (const row of settingsRows(category, state).filter(row => row.id !== BUFFERING_ROW_ID)) {
-                if (row.id === "metadata-language") body.appendChild(el("h3", "settings-section-header", translate("settings.subtitles.tvHeader.metadata")));
-                const unsettled = row.member === undefined ? actions?.playerSettings?.unsettledValue(row.key) : undefined;
-                const value = unsettled !== undefined ? unsettled : rowValue(row, state);
-                const item = button(row.id, row.title, () => {
-                    if (row.id === "poster-size" && state.effective.get(row.key)?.source === "profile_device") return;
-                    if (row.id === "advisory-age" || row.member === "textOutline") { void state.save(row.key, rowEdit(row, value !== true, state)); return; }
-                    if (row.member === "sdr" || row.member === "hdr") previewRange = row.member;
-                    extraPicker = row; render();
-                });
-                const outlineOff = row.member === "textOutlineColor" && rowValue({ ...row, member: "textOutline" }, state) !== true;
-                const backgroundOff = (row.member === "backgroundOpacity" || row.member === "backgroundColor") && rowValue({ ...row, member: "backgroundStyle" }, state) !== "box";
-                item.element.appendChild(el("span", "settings-row-value", outlineOff || backgroundOff ? "—" : row.choices.find(([choice]) => choice === value)?.[1] ?? String(value)));
-                if (row.id !== "advisory-age" && row.member !== "textOutline") item.element.appendChild(settingsChevron());
-                if (row.id === "advisory-age" || row.member === "textOutline") { item.element.setAttribute("role", "switch"); item.element.setAttribute("aria-label", row.title); item.element.setAttribute("aria-checked", String(value === true)); }
-                rows.push(item); body.appendChild(item.element);
-                if (row.id === "advisory-age") body.appendChild(el("p", "settings-value", translate("settings.general.showAdvisoryAgeFooter")));
-                if (row.id === "metadata-language") body.appendChild(el("p", "settings-value", translate("settings.metadataLanguageNote")));
-                if (row.id === "poster-size" && state.effective.get(row.key)?.source === "profile_client") {
-                    const inherited = button("poster-profile-default", translate("settings.cards.useProfileDefault"), () => { void state.reset(row.key); });
-                    rows.push(inherited); body.appendChild(inherited.element);
-                }
-                if (row.id === "poster-size" && state.effective.get(row.key)?.source === "profile_device") {
-                    item.element.setAttribute("aria-disabled", "true");
-                }
-                if (row.id === "poster-size") body.appendChild(el("p", "settings-value", translate("settings.general.posterSizeSyncsTv")));
-            }
-            if (category === "playback") {
-                if (spoilers?.showsSettings === true) {
-                    body.appendChild(el("h3", "settings-section-header", translate("settings.playback.tvHeader.spoilers")));
-                    for (const [key, text, checked, setting] of [
-                        ["spoiler-images", translate("settingsManifest.catalog.hide_unwatched_episode_images.label"), spoilers.settings.hidesImages, "images"],
-                        ["spoiler-overviews", translate("settingsManifest.catalog.hide_unwatched_episode_overviews.label"), spoilers.settings.hidesOverviews, "overviews"],
-                    ] as const) {
-                        const item = button(key, text, () => spoilers.toggle(setting));
-                        item.element.appendChild(el("span", "settings-row-value", onOffText(checked)));
-                        item.element.setAttribute("role", "switch");
-                        item.element.setAttribute("aria-label", text);
-                        item.element.setAttribute("aria-checked", String(checked));
-                        const unavailable = item.element.getAttribute("aria-disabled") === "true" || !spoilers.allowsEditing;
-                        item.element.setAttribute("aria-disabled", String(unavailable));
-                        rows.push(item);
-                        body.appendChild(item.element);
-                    }
-                    body.appendChild(el("p", "settings-value", spoilers.footer));
-                }
-                const playerSettings = actions?.playerSettings;
-                if (playerSettings !== undefined && playerSettings.heldKeys.length > 0) {
-                    const retryHeld = actionButton("held-retry", translate("settings.heldChange.tryAgain"), () => {
-                        if (heldBusy || state.busy) return;
-                        heldBusy = true;
-                        heldDiscardFailed = false;
-                        render({ zone: "settings-rows", key: "held-retry" });
-                        void playerSettings.retryHeldChanges().then(() => {
-                            if (torn) return;
-                            heldBusy = false;
-                            if (playerSettings.heldKeys.length === 0) void state.load();
-                            else render({ zone: "settings-rows", key: "held-retry" });
-                        });
-                    });
-                    retryHeld.element.classList.add("settings-held-action");
-                    retryHeld.element.prepend(navigationIcon("reset"));
-                    const discardHeld = actionButton("held-discard", translate("settings.heldChange.discard"), () => {
-                        if (heldBusy || state.busy) return;
-                        heldBusy = true;
-                        heldDiscardFailed = false;
-                        render({ zone: "settings-rows", key: "held-discard" });
-                        void playerSettings.discardHeldChanges().then(discarded => {
-                            if (torn) return;
-                            heldBusy = false;
-                            heldDiscardFailed = !discarded;
-                            if (discarded) void state.load();
-                            else render({ zone: "settings-rows", key: "held-discard" });
-                        });
-                    });
-                    discardHeld.element.classList.add("settings-destructive");
-                    discardHeld.element.prepend(navigationIcon("xmark-circle"));
-                    if (heldBusy || state.busy) {
-                        retryHeld.element.setAttribute("aria-disabled", "true");
-                        discardHeld.element.setAttribute("aria-disabled", "true");
-                    }
-                    const warning = el("p", "browse-text browse-error settings-warning", heldDiscardFailed ? HELD_DISCARD_NEEDS_SERVER_MESSAGE : HELD_CHANGE_MESSAGE);
-                    warning.setAttribute("role", "alert");
-                    rows.push(retryHeld, discardHeld);
-                    body.append(el("h3", "settings-section-header", translate("settings.heldChange.headerTv")), retryHeld.element, discardHeld.element, warning);
                 }
                 // Apple TVPlaybackSettingsView: a Video group, then an Audiobooks group, each offered only with its pair. The Video help line is Android TV's
                 // `footerVideo`, not Apple TV's `footerVideoAppleTv`, which names the Siri Remote that a Samsung TV does not have.
@@ -1350,13 +1374,20 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                     }
                     body.appendChild(el("p", "settings-value", group.footer));
                 }
-                const playbackKeys = devicePlaybackKeys();
-                if (playbackKeys.some(key => state.scope(key) === "profile_device")) {
-                    const reset = button("reset-playback", translate("settings.profileSettings.useAll"), () => { if (!state.canRetry) state.error = undefined; confirmingPlaybackReset = true; render(); });
+                if (state.definitions.some(def => def.key === HDR_KEY)) {
+                    body.appendChild(el("h3", "settings-section-header", translate("settings.playback.advanced")));
+                    const hdrOn = state.effective.get(HDR_KEY)?.value === true;
+                    const item = hdrSwitch("hdr", translate("settingsManifest.player.hdr_enabled.label"), hdrOn, () => { void state.save(HDR_KEY, !hdrOn); });
+                    rows.push(item);
+                    body.appendChild(item.element);
+                    body.appendChild(el("p", "settings-value settings-hdr-footer", HDR_FOOTER));
+                }
+                if (state.playbackOverrides.length > 0) {
+                    const reset = button("reset-playback", translate("settings.playback.resetForDevice"), () => { if (!state.canRetry) state.error = undefined; confirmingPlaybackReset = true; render(); });
                     reset.element.classList.add("settings-destructive");
                     reset.element.prepend(navigationIcon("reset"));
                     rows.push(reset);
-                    body.append(el("h3", "settings-section-header", translate("settings.playback.tvHeader.reset")), reset.element, el("p", "settings-value", translateTv("settings.profileSettings.resetFooterAppleTv")));
+                    body.append(el("h3", "settings-section-header", translate("settings.playback.tvHeader.reset")), reset.element, el("p", "settings-value", translate("settings.playback.resetForDeviceCaption")));
                 }
             }
             if (category === "subtitles" && state.definitions.some(def => def.key === APPEARANCE_KEY)) {
@@ -1382,21 +1413,6 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                 rows.push(reset); body.append(reset.element, el("p", "settings-value settings-appearance-footer", `${state.subtitleDeviceOverride ? translateTv("settings.subtitles.scopeDeviceOnlyAppleTv") : translate("settings.subtitles.scopeProfile")} ${translate("settings.subtitles.authoredStyle")}`));
             }
         }
-        if (category === "general" && actions?.homeRows !== undefined) {
-            // TVGeneralSettingsView.swift:125-143: Home, then each library the profile sees, then the footer line.
-            const pages: readonly (readonly [string, string, RowsEditorPage])[] = [
-                ["customize-rows:home", translate("tab.home"), { scope: { kind: "home" } }],
-                ...actions.homeRows.libraries().map(library => [`customize-rows:${library.id}`, library.name, { scope: { kind: "library", libraryId: library.id }, name: library.name }] as const),
-            ];
-            body.appendChild(el("h3", "settings-section-header", translate("home.customize.tvSettingsHeader")));
-            for (const [key, title, page] of pages) {
-                const item = actionButton(key, title, () => customizeRows(page, key));
-                item.element.replaceChildren(el("span", "settings-row-title", title), el("span", "settings-row-value", translate("home.customize.rowsButton")), settingsChevron());
-                rows.push(item);
-                body.appendChild(item.element);
-            }
-            body.appendChild(el("p", "settings-value", translate("home.customize.settingsDescription")));
-        }
         if (category === "general" && actions?.showAudiobooks !== undefined) {
             // TVGeneralSettingsView TOP MENU: a client_local opt-in, stored on this TV per profile.
             const audiobooks = actions.showAudiobooks;
@@ -1409,6 +1425,30 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             rows.push(item);
             body.append(el("h3", "settings-section-header", translate("settings.general.topMenuHeaderTv")), item.element, el("p", "settings-value", translate("settings.general.topMenuFooterTv")));
         }
+        if (category === "general" && (experimental !== undefined || offersNotInterested)) {
+            body.appendChild(el("h3", "settings-section-header", translate("settings.experimental.extraFeaturesHeaderTv")));
+        }
+        if (category === "general" && experimental !== undefined) {
+            for (const feature of EXPERIMENTAL_FEATURES) {
+                const on = experimental.isEnabled(feature.id);
+                const key = `experimental-${feature.id}`;
+                const toggle = actionButton(key, translate(FEATURE_TITLES[feature.id]), () => { experimental.setEnabled(feature.id, !on); render({ zone: "settings-rows", key }); });
+                toggle.element.setAttribute("role", "switch"); toggle.element.setAttribute("aria-label", translate(FEATURE_TITLES[feature.id])); toggle.element.setAttribute("aria-checked", String(on));
+                toggle.element.appendChild(el("span", "settings-row-value", onOffText(on)));
+                rows.push(toggle); body.appendChild(toggle.element);
+            }
+        }
+        if (category === "general" && offersNotInterested && actions !== undefined) {
+            const item = actionButton("not-interested", translate("cardMenu.notInterested"), () => {
+                host.stop();
+                container.hidden = true;
+                actions.openNotInterested();
+            });
+            item.element.classList.add("settings-server-action");
+            item.element.appendChild(settingsChevron());
+            rows.push(item);
+            body.appendChild(item.element);
+        }
         if (category === "general") {
             // Tizen-only owner setting (docs/parity-decisions.md); hardcoded English like Automatic Error Reports.
             const on = performanceMode();
@@ -1420,38 +1460,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             rows.push(item);
             body.append(el("h3", "settings-section-header", "PERFORMANCE"), item.element, el("p", "settings-value", "Turns off backgrounds and animations outside the player for smoother navigation on slower TVs."));
         }
-        if (category === "general" && offersNotInterested && actions !== undefined) {
-            const item = actionButton("not-interested", translate("cardMenu.notInterested"), () => {
-                host.stop();
-                container.hidden = true;
-                actions.openNotInterested();
-            });
-            item.element.classList.add("settings-server-action");
-            item.element.appendChild(settingsChevron());
-            rows.push(item);
-            body.append(el("h3", "settings-section-header", translate("settings.experimental.extraFeaturesHeaderTv")), item.element);
-        }
         if (state.loaded && rows.length === 0) body.appendChild(el("p", "browse-text settings-empty", "No supported settings in this category."));
-        if (category === "server") {
-            for (const row of rows) {
-                const icon = row.key === "accounts" ? "switch-profile" : row.key === "privacy" ? "privacy" : row.key === "acknowledgements" ? "credits" : "switch-server";
-                row.element.classList.add("settings-server-action");
-                row.element.prepend(navigationIcon(icon));
-                row.element.appendChild(navigationIcon(row.key === "privacy" ? "qr" : row.key === "acknowledgements" ? "document" : "chevron-right"));
-            }
-        }
-        // Apple's Server pane ends with EXTRA FEATURES: one On/Off row per experimental feature, off until chosen on this device.
-        if (category === "server" && experimental !== undefined) {
-            body.appendChild(el("h3", "settings-section-header", translate("settings.experimental.extraFeaturesHeaderTv")));
-            for (const feature of EXPERIMENTAL_FEATURES) {
-                const on = experimental.isEnabled(feature.id);
-                const key = `experimental-${feature.id}`;
-                const toggle = actionButton(key, translate(FEATURE_TITLES[feature.id]), () => { experimental.setEnabled(feature.id, !on); render({ zone: "settings-rows", key }); });
-                toggle.element.setAttribute("role", "switch"); toggle.element.setAttribute("aria-label", translate(FEATURE_TITLES[feature.id])); toggle.element.setAttribute("aria-checked", String(on));
-                toggle.element.appendChild(el("span", "settings-row-value", onOffText(on)));
-                rows.push(toggle); body.appendChild(toggle.element);
-            }
-        }
         const retries = episodeRetry ? [] : retryButton(state.retryingSubtitleDevice ? () => render({ zone: "settings-rows", key: "subtitle-device" }) : undefined);
         rows.push(...retries);
 
@@ -1478,7 +1487,11 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         paneSnapshot = panes;
         const previousFocus = host.focused();
         if (episodeRetry && previousFocus?.key === "next-episode") focus = { zone: "settings-rows", key: "retry" };
-        // TVGeneralSettingsView.swift:70-75: once Use Synced TV Settings clears the device override and disappears, focus moves to Poster Size.
+        if (focus?.key === "reset-playback" && !rows.some(row => row.key === "reset-playback")) {
+            const above = rows[rows.length - 1];
+            focus = above ? { zone: "settings-rows", key: above.key } : { zone: "settings-categories", key: category };
+        }
+        // Once Use Synced TV Settings clears the device override and disappears, focus moves to Poster Size.
         const nextFocus = focus === undefined && previousFocus?.zone === "settings-rows" && previousFocus.key === "use-synced-tv"
             && !rows.some(item => item.key === "use-synced-tv") && rows.some(item => item.key === "poster-size")
             ? { zone: "settings-rows", key: "poster-size" }
@@ -1525,21 +1538,6 @@ function subtitleOverride(state: SettingsState): string | undefined {
     const [scope] = [...scopes];
     if (scope === undefined) return undefined;
     return translate(scope in SUBTITLE_OVERRIDE ? SUBTITLE_OVERRIDE[scope as keyof typeof SUBTITLE_OVERRIDE] : "settings.profilePrefs.overrideOther");
-}
-
-function streamingHeader(): HTMLElement {
-    const header = el("h3", "settings-section-header", translate("settings.playback.tvHeader.streaming"));
-    header.dataset.section = "streaming";
-    return header;
-}
-
-/** Inserts nodes above the STREAMING header, or at the end when the pane has none. */
-function beforeStreaming(body: HTMLElement, nodes: readonly HTMLElement[]): void {
-    const streaming = [...body.children].find(node => node instanceof HTMLElement && node.dataset.section === "streaming");
-    for (const node of nodes) {
-        if (streaming !== undefined) body.insertBefore(node, streaming);
-        else body.appendChild(node);
-    }
 }
 
 function valueLabel(value: SettingValue): string {

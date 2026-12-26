@@ -47,21 +47,21 @@ async function openGeneral(tv: Tv, anchor = '[data-focus="app-language"]', setti
     await tv.page.locator(anchor).waitFor();
 }
 
-test("Settings > General lists App Language after Profile Selection and before Title Pages, set to Match Device", async () => {
+test("Settings > General lists App Language after the startup settings, set to Match Device", async () => {
     await withTv(28, async tv => {
         await openGeneral(tv);
-        await tv.page.locator('[data-focus="title-art"]').waitFor();
+        await tv.page.locator('[data-focus="performance-mode"]:not([aria-disabled])').waitFor();
         const row = tv.page.locator('[data-focus="app-language"]');
         assert.match(await row.innerText(), /^App Language\s*Match Device$/);
-        await tv.page.getByText("The language of Auger’s menus and buttons on this profile. Audio and subtitle languages are set in Playback.", { exact: true }).waitFor();
+        await tv.page.getByText("Menus and buttons for this profile.", { exact: true }).waitFor();
         const order = await tv.page.locator('.settings-section-header, [data-focus="app-language"], [data-focus="remember-profile"]').evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus") ?? node.textContent ?? ""));
-        assert.deepEqual(order.slice(order.indexOf("PROFILE AT LAUNCH"), order.indexOf("TITLE PAGES") + 1), ["PROFILE AT LAUNCH", "remember-profile", "LANGUAGE", "app-language", "TITLE PAGES"]);
+        assert.deepEqual(order.slice(order.indexOf("PROFILE AT LAUNCH"), order.indexOf("app-language") + 1), ["PROFILE AT LAUNCH", "remember-profile", "TV USER", "LANGUAGE", "app-language"]);
     });
 });
 
 test("a server older than revision 28 does not offer the row", async () => {
     await withTv(27, async tv => {
-        await openGeneral(tv, '[data-focus="title-art"]');
+        await openGeneral(tv, '[data-focus="performance-mode"]:not([aria-disabled])');
         assert.equal(await tv.page.locator('[data-focus="app-language"]').count(), 0);
         assert.equal(await tv.page.locator(".settings-section-header", { hasText: "LANGUAGE" }).count(), 0);
     });
@@ -190,13 +190,13 @@ test("picking German shows Settings in German, and Match Device reads back in En
         await tv.eventually(async () => await panes.locator("h1.browse-title").innerText() === de("settings.title"), "the rail title is German");
         assert.equal(settings.profile().get(APP_LANGUAGE_KEY), "de");
         assert.equal(await panes.locator("h1.browse-title").innerText(), "Einstellungen");
-        assert.deepEqual(await panes.locator(".settings-category-title").allInnerTexts(), ["settings.general", "settings.playback", "settings.subtitles", "player.settings.diagnostics", "settings.category.server"].map(key => de(key as Parameters<typeof de>[0])));
+        assert.deepEqual(await panes.locator(".settings-category-title").allInnerTexts(), ["settings.category.general", "settings.category.appearance", "settings.category.playback", "settings.category.subtitles", "settings.category.accountServer", "settings.category.supportAbout"].map(key => de(key as Parameters<typeof de>[0])));
         assert.equal(await panes.locator("h2.browse-section-title").innerText(), "Allgemein");
-        assert.equal(await panes.locator(".settings-blurb").innerText(), deTv("settings.blurb.generalAppleTv"));
-        // The cards section is drawn once its settings answer lands, so wait for each header instead of reading the list once.
-        for (const header of [deTv("settings.general.appleTvUserHeaderTv"), de("settings.general.profileAtLaunchHeaderTv"), de("settings.appLanguage.headerTv"), de("settings.general.cardsHeaderTv")]) await tv.eventually(async () => (await panes.locator(".settings-section-header").allInnerTexts()).includes(header), `the ${header} header`);
+        assert.equal(await panes.locator(".settings-blurb").innerText(), de("settings.category.generalSubtitle"));
+        // The language section is drawn once its settings answer lands, so wait for each header instead of reading the list once.
+        for (const header of [deTv("settings.general.appleTvUserHeaderTv"), de("settings.general.profileAtLaunchHeaderTv"), de("settings.appLanguage.headerTv"), de("settings.experimental.extraFeaturesHeaderTv")]) await tv.eventually(async () => (await panes.locator(".settings-section-header").allInnerTexts()).includes(header), `the ${header} header`);
         assert.match(await tv.page.locator('[data-focus="app-language"]').innerText(), /^App-Sprache\s*Deutsch$/);
-        await tv.page.getByText(de("settings.appLanguage.footer"), { exact: true }).waitFor();
+        await tv.page.getByText(de("settings.general.appLanguageFooter"), { exact: true }).waitFor();
         assert.doesNotMatch(await panes.innerText(), /apple tv/i, "Apple's device name is not shown on this TV");
 
         await tv.page.locator('[data-focus="app-language"]').click();
@@ -210,7 +210,7 @@ test("picking German shows Settings in German, and Match Device reads back in En
         await tv.eventually(async () => await panes.locator("h1.browse-title").innerText() === "Settings", "Settings reads English again");
         await tv.eventually(async () => /^App Language\s*Match Device$/.test(await tv.page.locator('[data-focus="app-language"]').innerText()), "the row reads back Match Device");
         assert.equal(settings.profile().get(APP_LANGUAGE_KEY), null, "Match Device is stored as null");
-        await tv.page.getByText(translate("settings.appLanguage.footer"), { exact: true }).waitFor();
+        await tv.page.getByText(translate("settings.general.appLanguageFooter"), { exact: true }).waitFor();
     });
 });
 
@@ -224,9 +224,9 @@ test("no Settings pane or picker shows a catalog key as text in German", async (
         const panes = tv.page.locator(".settings-panes");
         await tv.eventually(async () => await panes.locator("h1.browse-title").innerText() === "Einstellungen", "German is shown");
         const seen: string[] = [];
-        for (const category of ["general", "playback", "subtitles", "server"]) {
+        for (const category of ["general", "appearance", "playback", "subtitles", "accountServer", "supportAbout"]) {
             await tv.page.locator(`[data-focus="${category}"]`).click();
-            await tv.eventually(async () => await panes.locator("h2.browse-section-title").innerText() === translate(`settings.${category === "server" ? "category.server" : category}` as Parameters<typeof translate>[0], undefined, "de"), `${category} pane`);
+            await tv.eventually(async () => await panes.locator("h2.browse-section-title").innerText() === translate(`settings.category.${category}` as Parameters<typeof translate>[0], undefined, "de"), `${category} pane`);
             const text = await panes.locator(".settings-pane").innerText();
             assert.doesNotMatch(text, keyShaped, `${category} pane`);
             assert.doesNotMatch(text, /apple tv/i, `${category} pane`);

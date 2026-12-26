@@ -20,7 +20,7 @@ It shows the subtitle mode, the shown track's source, format, delivery and langu
 Track names and labels, subtitle text, server URLs, IP addresses, account names, media titles, and tokens are stripped before anything leaves the TV.
 Silent audio or subtitles drifting out of sync after a change that succeeded are not detected automatically: send a report with **Audio / Subtitles** while the problem is on screen.
 
-1. Open your **Profile** icon (top-right of Auger) → **Settings** → **Diagnostics**.
+1. Open your **Profile** icon (top-right of Auger) → **Settings** → **Support & About**.
 2. **Primary (no GitHub or Discord account needed):** Select **Send Diagnostics Report** and choose the category that best matches the issue (**Playback failed**, **Audio / Subtitles**, **Buffering / Quality**, or **App / Navigation**).
    Auger submits the redacted report through the Auger diagnostics relay, which deduplicates against open `diagnostics` issues (opening a new issue or appending a compact diff comment when new details appear) and displays the reference number on your TV (for example, `AUG-901`).
 3. **Optional Automatic Error Reports:** Turn on **Automatic Error Reports** to send redacted reports from all profiles on this TV to public GitHub issues.
@@ -53,12 +53,12 @@ If you installed through **Apps2Samsung**, the connected TV model also appears a
 ## 2. Auger version and install method
 
 1. From Auger's top navigation bar, move to your **Profile** icon at the top right and open **Settings**.
-2. Read the version at the bottom of the left sidebar (for example, `Auger 0.2.1`), or open **Server** → **About** → **App Version**.
+2. Read the version at the bottom of the Settings sidebar (for example, `Auger 0.2.1`), or open **Support & About** → **About** → **App Version**.
 3. Note how you installed Auger: the **Apps2Samsung** official catalog, a `.wgt` from **GitHub Releases**, **built from source**, or **Other**.
 
 ## 3. Silo server version
 
-1. In Auger, open **Profile** → **Settings** → **Diagnostics**.
+1. In Auger, open **Profile** → **Settings** → **Support & About**.
 2. Under **Device**, look for **Silo Server**.
 3. If the version is unavailable, leave the field blank.
 

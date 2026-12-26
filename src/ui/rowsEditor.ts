@@ -24,7 +24,7 @@ import {
 } from "./rowsEditorState.ts";
 import { uuidV4 } from "./watchPartyApi.ts";
 
-/** A page whose rows Settings › General customizes; `name` titles a library page. */
+/** A page whose rows Settings › Appearance customizes; `name` titles a library page. */
 export interface RowsEditorPage {
     readonly scope: ProfileSectionsScope;
     readonly name?: string | undefined;

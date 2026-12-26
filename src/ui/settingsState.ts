@@ -11,7 +11,8 @@ import { DEFAULT_APPEARANCE, completeSubtitleBrightness, sameSubtitleBrightness 
 import { descriptionTranslationOperations } from "../api/descriptionTranslationOperations.ts";
 
 type TitleEdit = { key: typeof TITLE_ART_KEY; kind: "title"; profile: ExplicitSetting; steps: { scope: SettingsScope; value?: boolean; done?: boolean }[] };
-export const NEXT_EPISODE_KEYS = [AUTO_NEXT_KEY, NEXT_UP_KEY, NEXT_UP_ENABLED_KEY] as const;
+const NEXT_EPISODE_KEYS = [AUTO_NEXT_KEY, NEXT_UP_KEY, NEXT_UP_ENABLED_KEY] as const;
+const PLAYBACK_RESET_KEYS: readonly SettingsKey[] = [QUALITY_KEY, BITRATE_KEY, AUDIO_KEY, ...NEXT_EPISODE_KEYS, BUFFERING_MODE_KEY, INTRO_SKIP_KEY, CREDITS_SKIP_KEY];
 export type NextEpisodeMode = "autoPlay" | "ask" | "off";
 const SUBTITLE_KEYS: readonly SettingsKey[] = [APPEARANCE_KEY, BRIGHTNESS_KEY, SUBTITLE_SYNC_KEY];
 type SubtitleDeviceEdit = { kind: "subtitle-device"; enabled: boolean };
@@ -90,10 +91,13 @@ export class SettingsState {
         if (!this.availableNextEpisodeModes.includes(mode)) return Promise.resolve();
         return this.edit({ key: AUTO_NEXT_KEY, kind: "next-episode", mode });
     }
+    get playbackOverrides(): SettingsKey[] {
+        return PLAYBACK_RESET_KEYS.filter(key => this.scope(key) === "profile_device" && this.device.get(key)?.isSet);
+    }
     scope(key: SettingsKey): SettingsScope {
         if (SUBTITLE_KEYS.includes(key) && this.device.get(key)?.isSet) return "profile_device";
         if (key === CARD_PRESENTATION_KEY && this.definitions.some(def => def.key === key && def.client)) return "profile_client";
-        return [AUDIO_KEY, QUALITY_KEY, BITRATE_KEY, ...NEXT_EPISODE_KEYS, INTRO_SKIP_KEY, CREDITS_SKIP_KEY, BUFFERING_MODE_KEY, HDR_KEY].includes(key) && this.definitions.some(def => def.key === key && def.device) ? "profile_device" : "profile";
+        return (key === HDR_KEY || PLAYBACK_RESET_KEYS.includes(key)) && this.definitions.some(def => def.key === key && def.device) ? "profile_device" : "profile";
     }
     stored(key: SettingsKey): ExplicitSetting | undefined { return (this.scope(key) === "profile_device" ? this.device : this.scope(key) === "profile_client" ? this.client : this.explicit).get(key); }
     subtitleProfileValue(key: typeof SUBTITLE_LANGUAGE_KEY | typeof SUBTITLE_MODE_KEY | typeof SHOW_FORCED_KEY): SettingValue {

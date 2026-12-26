@@ -1,4 +1,4 @@
-// Settings > Server > Acknowledgements: the outside services whose data Auger shows, then the open
+// Settings > Support & About > Acknowledgements: the outside services whose data Auger shows, then the open
 // source code built into this app. Copy follows silo-apple 1a7ccee `Screens/Settings/ThirdPartyCredits.swift`
 // and `OpenSourceAcknowledgementsView.swift` (TVOpenSourceAcknowledgementsOverlay), listing only the
 // services this app names or shows.

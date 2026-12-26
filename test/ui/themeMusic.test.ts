@@ -1,4 +1,4 @@
-// Apple TV theme music on the Tizen client: the Settings › General rows, and the Details page that plays
+// Apple TV theme music on the Tizen client: the Settings › Appearance rows, and the Details page that plays
 // the title's theme, hands off to the video player and stops when the page goes away.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -40,16 +40,18 @@ async function withTv(options: Options, body: (tv: Tv, fakes: { settings: FakeSe
 const events = (tv: Tv): Promise<string[]> => tv.page.evaluate(() => [...window.browseHarness.themeEvents]);
 const openMovie = (tv: Tv) => tv.page.locator('[data-section="recently_added"] [data-focus="movie:m0001"]').first().click();
 
-async function openGeneral(tv: Tv, anchor = '[data-focus="title-art"]'): Promise<void> {
+async function openAppearance(tv: Tv, anchor = '[data-focus="title-art"]'): Promise<void> {
     await tv.page.locator('[data-focus="profiles"]').focus();
     await tv.page.keyboard.press("Enter");
     await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
+    await tv.page.locator('[data-focus="appearance"]').click();
     await tv.page.locator(anchor).waitFor();
 }
 
-test("Settings › General lists Play and Loop Theme Music with Apple's copy, off by default, Loop disabled until Play is on", async () => {
+test("Settings › Appearance lists Play and Loop Theme Music with Apple's copy, off by default, Loop disabled until Play is on", async () => {
     await withTv({}, async (tv, { settings }) => {
-        await openGeneral(tv);
+        settings.remainingRows = true;
+        await openAppearance(tv);
         const play = tv.page.getByRole("switch", { name: "Play Theme Music", exact: true });
         const loop = tv.page.getByRole("switch", { name: "Loop Theme Music", exact: true });
         await play.waitFor();
@@ -61,7 +63,7 @@ test("Settings › General lists Play and Loop Theme Music with Apple's copy, of
         const order = await tv.page.locator('.settings-section-header, [data-focus="title-art"], [data-focus="theme-music"], [data-focus="theme-music-loop"]').evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus") ?? node.textContent ?? ""));
         assert.deepEqual(order.slice(order.indexOf("TITLE PAGES"), order.indexOf("TITLE PAGES") + 4), ["TITLE PAGES", "title-art", "THEME MUSIC", "theme-music"]);
         const headers = order.filter(name => ["THEME MUSIC", "CARDS & POSTERS", "TOP MENU"].includes(name));
-        assert.deepEqual(headers, ["THEME MUSIC", "CARDS & POSTERS"], "Theme Music comes before Cards & Posters, as on Apple TV; Top Menu stays hidden with audiobooks");
+        assert.deepEqual(headers, ["CARDS & POSTERS", "THEME MUSIC"], "Theme Music follows Cards & Posters, with Top Menu in General");
         await loop.click({ force: true });
         assert.equal(await loop.getAttribute("aria-checked"), "false", "a disabled Loop does nothing");
         assert.equal(tv.fake.paths().some(path => path.startsWith("PUT /settings/values/ui.theme_music_loop")), false);
@@ -76,9 +78,9 @@ test("Settings › General lists Play and Loop Theme Music with Apple's copy, of
     });
 });
 
-test("Settings › General draws the disabled Loop row as bright as the enabled Play row, as Apple TV does", async () => {
+test("Settings › Appearance draws the disabled Loop row as bright as the enabled Play row, as Apple TV does", async () => {
     await withTv({}, async tv => {
-        await openGeneral(tv);
+        await openAppearance(tv);
         const play = tv.page.locator('[data-focus="theme-music"]');
         const loop = tv.page.locator('[data-focus="theme-music-loop"]');
         await loop.waitFor();
@@ -97,7 +99,7 @@ test("Settings › General draws the disabled Loop row as bright as the enabled 
 test("Down from Play Theme Music skips the disabled Loop row, and Up skips it back, as Apple TV does", async () => {
     await withTv({}, async (tv, { settings }) => {
         settings.remainingRows = true;
-        await openGeneral(tv);
+        await openAppearance(tv);
         const play = tv.page.locator('[data-focus="theme-music"]');
         const loop = tv.page.locator('[data-focus="theme-music-loop"]');
         assert.equal(await loop.getAttribute("aria-disabled"), "true");
@@ -113,7 +115,7 @@ test("Down from Play Theme Music skips the disabled Loop row, and Up skips it ba
 test("Loop Theme Music is a focus stop once Play Theme Music is on", async () => {
     await withTv({ enabled: true }, async (tv, { settings }) => {
         settings.remainingRows = true;
-        await openGeneral(tv);
+        await openAppearance(tv);
         assert.equal(await tv.page.locator('[data-focus="theme-music-loop"]').getAttribute("aria-disabled"), null);
         await tv.page.locator('[data-focus="theme-music"]').focus();
         await tv.page.keyboard.press("ArrowDown");
@@ -126,7 +128,7 @@ test("Loop Theme Music is a focus stop once Play Theme Music is on", async () =>
 test("turning Play Theme Music off leaves focus on it, and Down then skips Loop", async () => {
     await withTv({ enabled: true }, async (tv, { settings }) => {
         settings.remainingRows = true;
-        await openGeneral(tv);
+        await openAppearance(tv);
         await tv.page.locator('[data-focus="theme-music"]').focus();
         await tv.page.keyboard.press("Enter");
         await tv.eventually(async () => await tv.page.locator('[data-focus="theme-music-loop"]').getAttribute("aria-disabled") === "true", "Loop disabled");
@@ -139,7 +141,7 @@ test("turning Play Theme Music off leaves focus on it, and Down then skips Loop"
 test("a save in flight does not stop the D-pad", async () => {
     await withTv({ enabled: true }, async (tv, { settings }) => {
         settings.remainingRows = true;
-        await openGeneral(tv);
+        await openAppearance(tv);
         const held = tv.fake.hold("/settings/values/ui.theme_music_enabled", true);
         try {
             await tv.page.locator('[data-focus="theme-music"]').focus();

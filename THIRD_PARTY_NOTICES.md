@@ -1,7 +1,7 @@
 # Third-Party Notices
 
 Auger is licensed under `AGPL-3.0-or-later`. Third-party dependencies keep their original licenses.
-The packaged app carries their full license texts in [`app/THIRD-PARTY-NOTICES.txt`](app/THIRD-PARTY-NOTICES.txt), and Settings > Server > Acknowledgements lists the code libraries on the TV.
+The packaged app carries their full license texts in [`app/THIRD-PARTY-NOTICES.txt`](app/THIRD-PARTY-NOTICES.txt), and Settings > Support & About > Acknowledgements lists the code libraries on the TV.
 
 ## uqr
 

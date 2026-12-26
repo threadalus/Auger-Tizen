@@ -17,6 +17,8 @@ const appearance = (member: string, title: MessageKey, values: readonly Choice[]
 
 export function settingsRows(category: string, state: SettingsState): readonly SettingsRow[] {
     const rows: readonly SettingsRow[] = category === "general" ? [
+        { id: "metadata-language", title: translate("settings.control.metadataLanguage"), key: METADATA_KEY, choices: [[null, translate("settingsManifest.catalog.metadata_language.unsetLabel")], ...state.definitions.find(def => def.key === METADATA_KEY)?.options.map(option => [option.value, option.label] as const) ?? []] },
+    ] : category === "appearance" ? [
         { id: "advisory-age", title: translate("settings.general.showAdvisoryAge"), key: ADVISORY_KEY, choices: onOff() },
         { id: "poster-size", title: translate("settings.cards.posterSize"), key: CARD_PRESENTATION_KEY, member: "poster_size", choices: [["compact", translate("settings.cards.size.compact")], ["standard", translate("settings.cards.size.standard")], ["large", translate("settings.cards.size.large")]] },
     ] : category === "playback" ? [
@@ -24,7 +26,6 @@ export function settingsRows(category: string, state: SettingsState): readonly S
         { id: "skip-intros", title: translate("settings.control.intros"), key: INTRO_SKIP_KEY, choices: [["never", translate("settings.introSkip.never")], ["ask", translate("settings.introSkip.ask")], ["always", translate("settings.introSkip.always")]] },
         { id: "skip-credits", title: translate("settings.control.credits"), key: CREDITS_SKIP_KEY, choices: onOff() },
     ] : category === "subtitles" ? [
-        { id: "metadata-language", title: translate("settings.control.metadataLanguage"), key: METADATA_KEY, choices: [[null, translate("settingsManifest.catalog.metadata_language.unsetLabel")], ...state.definitions.find(def => def.key === METADATA_KEY)?.options.map(option => [option.value, option.label] as const) ?? []] },
         appearance("fontSize", "settings.subtitles.fontSize", [["small", translate("player.subtitles.size.small")], ["medium", translate("player.subtitles.size.medium")], ["large", translate("player.subtitles.size.large")], ["xlarge", translate("player.subtitles.size.xLarge")], ["xxlarge", translate("player.subtitles.size.xxLarge")]]),
         appearance("fontFamily", "settings.subtitles.fontFamily", [["sans-serif", translate("player.subtitles.font.sansSerif")], ["serif", translate("player.subtitles.font.serif")], ["monospace", translate("player.subtitles.font.monospace")]]),
         appearance("fontColor", "settings.subtitles.fontColor", colors()),

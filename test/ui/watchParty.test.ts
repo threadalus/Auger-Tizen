@@ -22,10 +22,10 @@ async function leaveSettings(tv: Tv): Promise<void> {
     for (let step = 0; step < 4 && !(await tv.page.locator('.browse[data-view="home"]').isVisible()); step++) await tv.remote(10009);
     await tv.page.locator('.browse[data-view="home"]').waitFor();
 }
-async function openServerSettings(tv: Tv): Promise<void> {
+async function openGeneralSettings(tv: Tv): Promise<void> {
     await button(tv, "profiles").click();
     await button(tv, "settings").click();
-    await tv.page.locator('[data-focus="server"]').click();
+    await tv.page.locator('[data-focus="experimental-watchParty"]').waitFor();
 }
 
 test("the profile menu hides Watch Party until the device turns it on", async () => {
@@ -86,13 +86,13 @@ test("the entry stays hidden unless the server gate, the room socket and both pl
     }
 });
 
-test("Settings > Server ends with EXTRA FEATURES and a Watch Party row that is Off by default and turns the entry on", async () => {
+test("Settings > General includes EXTRA FEATURES and a Watch Party row that is Off by default and turns the entry on", async () => {
     const tv = await openTv(browser, { app: "browse" });
     try {
         await start(tv, new FakeWatchParty(), false);
-        await openServerSettings(tv);
+        await openGeneralSettings(tv);
         const headers = await tv.page.locator(".settings-section-header").allTextContents();
-        assert.deepEqual(headers.slice(-2), ["ABOUT", "EXTRA FEATURES"]);
+        assert.deepEqual(headers.slice(-2), ["EXTRA FEATURES", "PERFORMANCE"]);
         const row = tv.page.getByRole("switch", { name: "Watch Party", exact: true });
         assert.equal(await row.getAttribute("aria-checked"), "false");
         assert.equal(await row.locator(".settings-row-value").textContent(), "Off");
@@ -111,7 +111,7 @@ test("turning the toggle off removes the entry again", async () => {
         await start(tv);
         await tv.eventually(async () => (await menuTitles(tv)).includes("Watch Party"), "entry offered");
         await tv.page.keyboard.press("Escape");
-        await openServerSettings(tv);
+        await openGeneralSettings(tv);
         const row = tv.page.getByRole("switch", { name: "Watch Party", exact: true });
         assert.equal(await row.getAttribute("aria-checked"), "true");
         await row.click();
@@ -133,13 +133,13 @@ test("turning Watch Party off in Settings after dismissing an active lobby close
         await tv.remote(10009);
         await tv.page.locator('.browse[data-view="home"]').waitFor();
         assert.equal(fake.sockets[0]?.closed, false, "lobby dismiss keeps socket alive");
-        await openServerSettings(tv);
+        await openGeneralSettings(tv);
         const row = tv.page.getByRole("switch", { name: "Watch Party", exact: true });
         await row.click();
         assert.equal(await row.getAttribute("aria-checked"), "false");
         await leaveSettings(tv);
         await tv.eventually(async () => fake.sockets[0]?.closed === true, "disabling Watch Party closes the active room socket");
-        await openServerSettings(tv);
+        await openGeneralSettings(tv);
         await tv.page.getByRole("switch", { name: "Watch Party", exact: true }).click();
         await leaveSettings(tv);
         await tv.eventually(async () => (await menuTitles(tv)).includes("Watch Party"), "re-enabling offers Watch Party, not Return to Watch Party");

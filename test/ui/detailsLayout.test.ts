@@ -893,7 +893,7 @@ detailTest('Shuffle Series waits for a Resolution cap reread and starts the file
     await tv.page.route('**/api/v2/watch/episode%3As1e11**', route => route.fulfill({ json: { content_id: 'episode:s1e11', type: 'episode', title: 'Pilot', series_id: 'series:s1', season_number: 1, episode_number: 1, user_data: { played: false, last_file_id: 'uhd' }, versions: [{ file_id: 'uhd', duration_seconds: 3000, resolution: '2160p' }, { file_id: 'mid', duration_seconds: 3000, resolution: '1080p' }, { file_id: 'low', duration_seconds: 3000, resolution: '720p' }] } }));
     await tv.page.locator('[data-focus="profiles"]').click();
     await tv.page.locator('[data-focus="settings"]').click();
-    await tv.page.getByRole('switch', { name: 'Show Title Art', exact: true }).waitFor();
+    await tv.page.locator('[data-focus="performance-mode"]:not([aria-disabled])').waitFor();
     settings.profile().set(QUALITY_KEY, '720p');
     const held = tv.fake.hold('/settings/values/effective?keys=playback.preferred_quality', true);
     await tv.remote(10009);
@@ -2934,7 +2934,7 @@ detailTest('A Resolution change in Settings ranks the next Details', async (tv, 
     await tv.remote(10009);
     await tv.page.locator('[data-focus="profiles"]').click();
     await tv.page.locator('[data-focus="settings"]').click();
-    await tv.page.getByRole('switch', { name: 'Show Title Art', exact: true }).waitFor();
+    await tv.page.locator('[data-focus="performance-mode"]:not([aria-disabled])').waitFor();
     settings.profile().set(QUALITY_KEY, '720p');
     await tv.remote(10009);
     await tv.page.locator('[data-view="home"]').waitFor();
@@ -2949,7 +2949,7 @@ detailTest('A Resolution cap that lands while Details is open re-ranks its defau
     await routeVersions(tv, details, rankedVersions);
     await tv.page.locator('[data-focus="profiles"]').click();
     await tv.page.locator('[data-focus="settings"]').click();
-    await tv.page.getByRole('switch', { name: 'Show Title Art', exact: true }).waitFor();
+    await tv.page.locator('[data-focus="performance-mode"]:not([aria-disabled])').waitFor();
     settings.profile().set(QUALITY_KEY, '720p');
     const held = tv.fake.hold('/settings/values/effective?keys=playback.preferred_quality', true);
     await tv.remote(10009);

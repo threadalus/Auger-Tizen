@@ -46,9 +46,9 @@ test("every language holds every key the source names, and no key it does not", 
 test("Settings text shows in the chosen language, and English for a key that language lacks", () => {
     assert.equal(translate("settings.title"), "Settings");
     assert.equal(inLanguage("de", () => translate("settings.title")), "Einstellungen");
-    assert.equal(inLanguage("de", () => translate("settings.general")), "Allgemein");
+    assert.equal(inLanguage("de", () => translate("settings.category.general")), "Allgemein");
     assert.equal(inLanguage("de", () => translate("settings.appLanguage.option.matchDevice")), "Gerätesprache verwenden");
-    assert.equal(inLanguage("zh-Hans", () => translate("settings.playback")), file("zh-Hans")["settings.playback"]);
+    assert.equal(inLanguage("zh-Hans", () => translate("settings.category.playback")), file("zh-Hans")["settings.category.playback"]);
     // `player.hud.about` is in no Settings screen, so no language file holds it: English shows.
     assert.equal(file("de")["player.hud.about"], undefined);
     assert.equal(inLanguage("de", () => translate("player.hud.about")), english["player.hud.about"]);
@@ -59,17 +59,16 @@ test("Apple's text for 'this Apple TV' reads 'this TV' in every language", () =>
     const appleTvKeys = [...used].filter(key => /Apple TV/i.test(english[key as MessageKey])).sort();
     assert.deepEqual(appleTvKeys, [
         "player.hud.onlyOnThisAppleTv", "profiles.rememberOffer.bodyAppleTv", "profiles.tile.appleTvUser", "profiles.tile.pairedAppleTvUser",
-        "servers.accounts.blurbAppleTv", "settings.accounts.footerAppleTv", "settings.blurb.generalAppleTv", "settings.blurb.playbackAppleTv", "settings.blurb.serverAppleTv", "settings.general.appleTvUserHeaderTv",
+        "servers.accounts.blurbAppleTv", "settings.accounts.footerAppleTv", "settings.general.appleTvUserHeaderTv",
         "settings.general.deviceOverrideFooterTv", "settings.general.pairingSharedAskEveryTime", "settings.general.pairingShared", "settings.general.themeMusicFooterTv", "settings.general.titleArtAllOffTv",
-        "settings.general.titleArtAllOnTv", "settings.general.titleArtThisAppleTv", "settings.profileLaunch.automatic.detailAppleTv", "settings.profileSettings.resetFooterAppleTv",
+        "settings.general.titleArtAllOnTv", "settings.general.titleArtThisAppleTv", "settings.profileLaunch.automatic.detailAppleTv",
         "settings.subtitles.onlyOnThisAppleTv", "settings.subtitles.resetMessageAppleTv", "settings.subtitles.scopeDeviceOnlyAppleTv",
         "tvSignIn.appleTv.lead", "tvSignIn.appleTv.leadNoPage",
     ].sort());
     for (const key of appleTvKeys) {
-        const readThroughTranslateTv = sources.some(source => new RegExp(`translateTv\\([^;]*"${key.replace(/\./g, "\\.")}"`).test(source) || (source.includes("CATEGORY_BLURBS") && source.includes(`"${key}"`)));
+        const readThroughTranslateTv = sources.some(source => new RegExp(`translateTv\\([^;]*"${key.replace(/\./g, "\\.")}"`).test(source));
         assert.ok(readThroughTranslateTv, `${key} is shown without translateTv`);
     }
-    assert.equal(inLanguage(null, () => translateTv("settings.blurb.generalAppleTv")), "App-level options for this TV.");
     assert.equal(inLanguage(null, () => translateTv("settings.general.appleTvUserHeaderTv")), "TV USER");
     for (const tag of SHIPPED_LANGUAGES) {
         for (const key of appleTvKeys) assert.doesNotMatch(translateTv(key as MessageKey, { page: "silo.test/activate" }, tag), /apple tv/i, `${tag} ${key}`);

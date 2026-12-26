@@ -44,25 +44,26 @@ async function openSettings(tv: Tv): Promise<void> {
     await tv.page.keyboard.press("Enter");
     assert.equal(await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).count(), 1, "avatar menu exposes Settings");
     await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
-    await tv.page.getByRole("switch", { name: "Show Title Art", exact: true }).waitFor();
+    await tv.page.locator('[data-focus="performance-mode"]:not([aria-disabled])').waitFor();
 }
 
 for (const full of [true, false]) test(`Settings inventory on a ${full ? "fully featured" : "legacy"} server`, async () => {
     const { tv, settings } = await setup(full, undefined, true, full ? 33 : 4);
-    const general = ["paired-profile", "remember-profile"];
+    const general = ["remember-profile", "paired-profile"];
     const pages = ["customize-rows:home", "customize-rows:12", "customize-rows:13", "customize-rows:14", "customize-rows:15"];
     const playback = ["quality", "bitrate"];
     const video = ["seek-back", "seek-forward", "audiobook-seek-back", "audiobook-seek-forward"];
-    const subtitles = ["subtitle-language", "subtitle-mode", "subtitle-forced", "metadata-language",
+    const subtitles = ["subtitle-language", "subtitle-mode", "subtitle-forced",
         "appearance-fontSize", "appearance-fontFamily", "appearance-fontColor", "appearance-textOpacity", "appearance-textOutline",
         "appearance-textOutlineColor", "appearance-backgroundStyle", "appearance-backgroundOpacity", "appearance-backgroundColor",
         "appearance-position", "brightness-sdr", "brightness-hdr", "subtitle-device", "reset-appearance"];
     const expected = {
-        general: full ? [...general, "app-language", "title-art", "title-art-all", "theme-music", "theme-music-loop", "advisory-age", "poster-size", "poster-profile-default", ...pages, "show-audiobooks", "performance-mode", "not-interested"] : [...general, ...pages, "show-audiobooks", "performance-mode"],
-        playback: full ? [...playback, "buffering-mode", "learned-limit", "connection-speed", "audio", "hdr", "next-episode", "still-watching", "skip-intros", "skip-credits", "spoiler-images", "spoiler-overviews", ...video, "reset-playback"] : [...playback, "audio", "still-watching"],
+        general: [...general, ...full ? ["app-language", "metadata-language"] : [], "show-audiobooks", "experimental-watchParty", ...full ? ["not-interested"] : [], "performance-mode"],
+        appearance: full ? [...pages, "poster-size", "poster-profile-default", "title-art", "title-art-all", "theme-music", "theme-music-loop", "advisory-age", "spoiler-images", "spoiler-overviews"] : pages,
+        playback: full ? [...playback, "buffering-mode", "learned-limit", "connection-speed", "audio", "next-episode", "skip-intros", "skip-credits", "still-watching", ...video, "hdr", "reset-playback"] : [...playback, "audio", "still-watching"],
         subtitles: full ? subtitles : [],
-        diagnostics: ["send-diagnostics", "share-diagnostics", "auto-diagnostics", "clear-diagnostics"],
-        server: ["manage-servers", "privacy", "acknowledgements", "experimental-watchParty"],
+        accountServer: ["manage-servers"],
+        supportAbout: ["send-diagnostics", "share-diagnostics", "auto-diagnostics", "clear-diagnostics", "privacy", "acknowledgements"],
     };
     try {
         if (full) {
@@ -90,6 +91,23 @@ for (const full of [true, false]) test(`Settings inventory on a ${full ? "fully 
             if (category !== "general") await tv.remote(40);
             assert.equal(await tv.focused(), category);
             actual[category] = await keys(".settings-pane [data-focus]");
+            if (full && process.env.SETTINGS_CAPTURE_DIR) {
+                await tv.jump(300);
+                await tv.page.screenshot({ path: `${process.env.SETTINGS_CAPTURE_DIR}/${category}.png` });
+            }
+            const enabled = await keys('.settings-pane [data-focus]:not([aria-disabled="true"])');
+            if (enabled.length === 0) continue;
+            await tv.remote(39);
+            for (const [index, key] of enabled.entries()) {
+                if (index > 0) await tv.remote(40);
+                assert.equal(await tv.focused(), key, `${category} row ${index}`);
+            }
+            await tv.remote(37);
+            assert.equal(await tv.focused(), category);
+            await tv.page.keyboard.press("Enter");
+            assert.equal(await tv.focused(), enabled[0]);
+            await tv.remote(10009);
+            assert.equal(await tv.focused(), category);
         }
         assert.deepEqual(actual, expected);
         assert.equal(tv.fake.requests.length, requests);
@@ -99,12 +117,12 @@ for (const full of [true, false]) test(`Settings inventory on a ${full ? "fully 
 });
 
 // TVSettingsView.swift:514-517 (silo-apple 449ba47): a server with a name of its own shows its address on a second row (#773).
-test("the Server pane adds Address under a server's own name (#773)", async () => {
+test("Account & Server adds Address under a server's own name (#773)", async () => {
     const { tv } = await setup();
     try {
         await tv.page.evaluate(() => window.browseHarness.seedServerName("Living room library"));
         await openSettings(tv);
-        await tv.page.locator('[data-focus="server"]').click();
+        await tv.page.locator('[data-focus="accountServer"]').click();
         await tv.page.locator(".settings-info-row").first().waitFor();
         const rows = await tv.page.locator(".settings-info-row").evaluateAll(nodes => nodes.map(row => [row.firstElementChild?.textContent, row.querySelector(".settings-row-value")?.textContent]));
         assert.deepEqual(rows.slice(0, 2), [["Server", "Living room library"], ["Address", "https://silo.example.test"]]);
@@ -134,13 +152,13 @@ test("General ends with a PERFORMANCE row that is Off by default and turns Perfo
     } finally { await tv.page.context().close(); }
 });
 
-test("Settings rail symbols match Apple's per-symbol ink boxes and medium strokes", async () => {
+test("Settings rail keeps medium strokes and the intended size of all six symbols", async () => {
     const { tv } = await setup();
     try {
         await openSettings(tv);
         await tv.page.keyboard.press("ArrowRight");
         await tv.jump(300);
-        for (const [key, width, height] of [["general", 24, 24], ["playback", 26, 20], ["subtitles", 24, 22], ["server", 24, 20]] as const) {
+        for (const [key, width, height] of [["general", 24, 24], ["playback", 26, 20], ["subtitles", 24, 22], ["appearance", 24, 22], ["accountServer", 28, 20], ["supportAbout", 24, 24]] as const) {
             const icon = tv.page.locator(`[data-focus="${key}"] .settings-category-icon svg`);
             const encoded = (await icon.screenshot()).toString("base64");
             const ink = await tv.page.evaluate(async data => {
@@ -202,7 +220,7 @@ test("Settings aligns Sign Out with Apple's category icon and text columns", asy
         await tv.page.keyboard.press("ArrowRight");
         await tv.jump(300);
         const columns = await tv.page.evaluate(() => {
-            const category = document.querySelector('[data-focus="server"]')!;
+            const category = document.querySelector('[data-focus="supportAbout"]')!;
             const signout = document.querySelector('[data-focus="settings-signout"]')!;
             const text = [...signout.childNodes].find(node => node.nodeType === Node.TEXT_NODE)!;
             const range = document.createRange(); range.selectNodeContents(text);
@@ -218,19 +236,19 @@ test("Settings aligns Sign Out with Apple's category icon and text columns", asy
     } finally { await tv.page.context().close(); }
 });
 
-test("Settings places Sign Out below Server with Apple's captured baseline gap", async () => {
+test("Settings places Sign Out below Support & About with Apple's captured baseline gap", async () => {
     const { tv } = await setup();
     try {
         await openSettings(tv);
         for (const height of [1080, 1200]) {
             await tv.page.setViewportSize({ width: 1920, height });
             const placement = await tv.page.evaluate(() => {
-                const server = document.querySelector('[data-focus="server"]')!.getBoundingClientRect();
+                const server = document.querySelector('[data-focus="supportAbout"]')!.getBoundingClientRect();
                 const signoutNode = document.querySelector('[data-focus="settings-signout"]')!;
                 const signout = signoutNode.getBoundingClientRect();
                 const padding = Number.parseFloat(getComputedStyle(signoutNode).paddingTop);
                 const version = document.querySelector('.settings-version')!.getBoundingClientRect();
-                const title = document.querySelector('[data-focus="server"] .settings-category-title')!;
+                const title = document.querySelector('[data-focus="supportAbout"] .settings-category-title')!;
                 const titleStyle = getComputedStyle(title);
                 const style = getComputedStyle(signoutNode);
                 const context = document.createElement("canvas").getContext("2d")!;
@@ -336,12 +354,12 @@ test("Settings pins its rail, resets pane scroll and keeps modal background geom
         await pauseTvClock(tv);
         const rail = await tv.page.evaluate(() => {
             const first = document.querySelector<HTMLElement>('[data-focus="general"]')!;
-            const second = document.querySelector<HTMLElement>('[data-focus="playback"]')!;
+            const second = document.querySelector<HTMLElement>('[data-focus="appearance"]')!;
             for (const animation of first.getAnimations()) animation.finish();
             return { width: Number(first.getBoundingClientRect().width.toFixed(3)), height: Number(first.getBoundingClientRect().height.toFixed(3)), pitch: Number((second.getBoundingClientRect().top - first.getBoundingClientRect().top).toFixed(3)), icons: document.querySelectorAll('.settings-category-icon').length };
         });
         // The focused 490×82 row grows around its centre by Apple's 1.012.
-        assert.deepEqual(rail, { width: 495.88, height: 82.984, pitch: 88.492, icons: 5 });
+        assert.deepEqual(rail, { width: 495.88, height: 82.984, pitch: 88.492, icons: 6 });
         const railDetails = await tv.page.evaluate(() => ({
             signOutIcon: document.querySelector('[data-focus="settings-signout"] svg') !== null,
             iconSize: getComputedStyle(document.querySelector('.settings-category-icon svg')!).width,
@@ -465,7 +483,7 @@ test("Acknowledgements Done uses Settings row focus and pressed motion and close
     const { tv } = await setup();
     try {
         await openSettings(tv);
-        await tv.page.locator('[data-focus="server"]').click();
+        await tv.page.locator('[data-focus="supportAbout"]').click();
         await tv.page.locator('[data-focus="acknowledgements"]').click();
         const row = tv.page.locator('[data-focus="done"]');
         await focusSettingsRow(row);
@@ -653,6 +671,7 @@ test("remaining settings expose only honoured rows and save profile appearance",
     tv.fake.script("/capabilities/metadata-ai", { status: 200, body: { revision: "test", allowed: true, state: "available", on_view: "button" } });
     try {
         await openSettings(tv);
+        await tv.page.locator('[data-focus="appearance"]').click();
         assert.equal(await tv.page.getByRole("button", { name: /Poster Size/ }).count(), 1, "Poster Size row is available");
         await tv.page.getByRole("button", { name: /Poster Size/ }).click();
         await tv.page.getByRole("radio", { name: "Large", exact: true }).click();
@@ -740,16 +759,18 @@ test("remaining settings expose only honoured rows and save profile appearance",
         await tv.page.locator('[data-focus="reset-appearance"]').waitFor();
         assert.equal(JSON.stringify(settings.device("p-owner", deviceId).get("playback.subtitle_appearance")).includes('"fontSize":"large"'), true);
         assert.deepEqual(settings.profile().get("playback.subtitle_appearance"), { fontSize: "small", position: "bottom" });
+        await tv.page.locator('[data-focus="general"]').click();
         await tv.page.getByRole("button", { name: /Metadata Language/ }).click();
         await tv.page.getByRole("radio", { name: "fr", exact: true }).click();
         await tv.eventually(async () => settings.profile().get("catalog.metadata_language") === "fr", "metadata profile write");
         await tv.page.locator('[data-focus="metadata-language"]').waitFor();
-        // TVSubtitleSettingsView.swift:101: the Metadata Language row's footer (#773).
+        // The Metadata Language footer moved with the row to General (#773).
         assert.equal(await tv.page.locator('[data-focus="metadata-language"] + .settings-value').textContent(), "Translates descriptions and taglines into your preferred language when available. Titles are never translated.");
-        await tv.page.locator('[data-focus="server"]').click();
+        await tv.page.locator('[data-focus="accountServer"]').click();
         // TVSettingsView.swift:514-517: Address shows only when the server's name is not its URL (#773).
         await tv.page.locator(".settings-info-row").first().waitFor();
         assert.equal(await tv.page.getByText("Address", { exact: true }).count(), 0, "with no server name the Server row already shows the URL");
+        await tv.page.locator('[data-focus="supportAbout"]').click();
         await tv.page.getByRole("button", { name: "Privacy Policy", exact: true }).click();
         assert.equal(await tv.page.getByRole("img", { name: "Privacy Policy QR code" }).count(), 1);
         assert.equal(await tv.page.getByRole("button", { name: /HDR|Dolby Vision|Lossless|Seek Cache/ }).count(), 0);
@@ -807,7 +828,7 @@ test("Next episode is one button, Select cycles the available modes and Left ret
         assert.equal(await row.evaluate(node => getComputedStyle(node).backgroundColor), "rgb(244, 244, 247)");
         assert.equal(await selected.evaluate(node => getComputedStyle(node).backgroundColor), "rgb(6, 6, 8)");
         await tv.remote(40);
-        assert.equal(await tv.focused(), "still-watching");
+        assert.equal(await tv.focused(), "skip-intros");
         await tv.remote(38);
         assert.equal(await tv.focused(), "next-episode");
         await tv.remote(37);
@@ -832,7 +853,7 @@ test("Next episode is one button, Select cycles the available modes and Left ret
     } finally { await tv.page.context().close(); }
 });
 
-test("Use Profile Settings clears all three Next episode overrides, including the saved time", async () => {
+test("Reset playback for this device clears all three Next episode overrides, including the saved time", async () => {
     const { tv, settings } = await setup(true);
     settings.revision = 33;
     settings.remainingRows = true;
@@ -858,7 +879,8 @@ test("Use Profile Settings clears all three Next episode overrides, including th
         await tv.page.getByRole("alertdialog").waitFor({ state: "detached" });
         assert.equal(await row.locator('[aria-current="true"]').textContent(), "Off");
         assert.equal(await row.locator(".settings-custom").count(), 0);
-        assert.equal(await tv.focused(), "reset-playback");
+        assert.equal(await tv.page.locator('[data-focus="reset-playback"]').count(), 0);
+        assert.equal(await tv.focused(), "seek-forward");
         for (const key of ["playback.next_up_prompt_seconds", "playback.next_up_enabled", "playback.auto_play_next"] as const) {
             assert.equal(device.has(key), false);
             assert.equal(tv.fake.requests.filter(r => r.method === "DELETE" && r.path === `/settings/values/${key}?scope=profile_device`).length, 1);
@@ -898,6 +920,37 @@ test("a partial Next episode save stays unconfirmed until Check and retry comple
     } finally { await tv.page.context().close(); }
 });
 
+test("Playback reset ignores hardware, subtitle and inherited choices", async () => {
+    const { tv, settings } = await setup(true);
+    settings.hdrRows = settings.remainingRows = true;
+    settings.profile().set(QUALITY_KEY, "720p");
+    const deviceId = tv.fake.requests.find(r => r.headers["x-silo-device-id"])?.headers["x-silo-device-id"];
+    assert.ok(deviceId);
+    const device = settings.device("p-owner", deviceId);
+    device.set(HDR_KEY, false);
+    device.set("playback.subtitle_appearance", { fontSize: "small" });
+    try {
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="playback"]').click();
+        const reset = tv.page.locator('[data-focus="reset-playback"]');
+        assert.equal(await reset.count(), 0);
+        await tv.page.locator('[data-focus="bitrate"]').click();
+        await tv.page.getByRole("radio", { name: "6 Mbps", exact: true }).click();
+        await reset.click();
+        const dialog = tv.page.getByRole("alertdialog", { name: "Reset playback for this device?" });
+        await dialog.getByText("Clears this device’s playback overrides. Subtitles and hardware settings stay as they are.").waitFor();
+        await tv.remote(39);
+        await tv.page.keyboard.press("Enter");
+        await dialog.waitFor({ state: "detached" });
+        assert.equal(await reset.count(), 0);
+        assert.equal(await tv.focused(), "hdr");
+        assert.deepEqual(tv.fake.requests.filter(r => r.method === "DELETE").map(r => r.path), [`/settings/values/${BITRATE_KEY}?scope=profile_device`]);
+        assert.equal(device.get(HDR_KEY), false);
+        assert.deepEqual(device.get("playback.subtitle_appearance"), { fontSize: "small" });
+        assert.equal(settings.profile().get(QUALITY_KEY), "720p");
+    } finally { await tv.page.context().close(); }
+});
+
 for (const failFirst of [false, true]) test(`Playback profile reset confirms and clears device overrides with retry=${failFirst}`, async () => {
     const { tv, settings } = await setup(true);
     settings.profile().set(QUALITY_KEY, "720p");
@@ -909,50 +962,51 @@ for (const failFirst of [false, true]) test(`Playback profile reset confirms and
     try {
         await openSettings(tv);
         await tv.page.locator('[data-focus="playback"]').click();
-        await tv.page.getByRole('button', { name: 'Use Profile Settings', exact: true }).click();
+        await tv.page.getByRole('button', { name: 'Reset playback for this device', exact: true }).click();
         const alertDialog = tv.page.getByRole('alertdialog');
         await alertDialog.waitFor();
-        assert.equal(await tv.page.locator('.dialog-behind-dimmed').count(), 1);
+        assert.equal(await tv.page.locator('.dialog-behind').count(), 1);
         assert.equal(await tv.focused(), 'cancel-playback-reset');
-        await tv.remote(38);
+        await tv.remote(39);
         assert.equal(await tv.focused(), 'confirm-playback-reset');
-        assert.equal(await alertDialog.getByRole('button', { name: 'Use Profile Settings', exact: true }).count(), 1);
-        await tv.remote(40);
+        assert.equal(await alertDialog.getByRole('button', { name: 'Reset', exact: true }).count(), 1);
+        await tv.remote(37);
         assert.equal(await tv.focused(), 'cancel-playback-reset');
         const playbackLayout = await tv.page.evaluate(() => {
             const confirm = document.querySelector('[data-focus="confirm-playback-reset"]');
             const cancel = document.querySelector('[data-focus="cancel-playback-reset"]');
             if (confirm === null || cancel === null) return null;
             return {
-                confirmTop: confirm.getBoundingClientRect().top,
-                cancelTop: cancel.getBoundingClientRect().top,
+                confirmLeft: confirm.getBoundingClientRect().left,
+                cancelLeft: cancel.getBoundingClientRect().left,
                 confirmColor: getComputedStyle(confirm).color,
                 destructive: confirm.classList.contains('skyline-destructive'),
             };
         });
-        assert.ok(playbackLayout !== null && playbackLayout.confirmTop < playbackLayout.cancelTop);
+        assert.ok(playbackLayout !== null && playbackLayout.confirmLeft > playbackLayout.cancelLeft);
         assert.equal(playbackLayout.destructive, true);
-        assert.equal(playbackLayout.confirmColor, 'rgb(255, 69, 58)');
+        assert.equal(playbackLayout.confirmColor, 'rgb(176, 0, 32)');
         await tv.remote(10009);
+        assert.equal(await tv.focused(), "reset-playback");
         assert.equal(device.get(QUALITY_KEY), '1080p');
-        await tv.page.getByRole('button', { name: 'Use Profile Settings', exact: true }).click();
+        await tv.page.getByRole('button', { name: 'Reset playback for this device', exact: true }).click();
         if (failFirst) tv.fake.script(`/settings/values/${QUALITY_KEY}?scope=profile_device`, problem(503, 'unavailable', 'Try again'));
-        await tv.remote(38);
+        await tv.remote(39);
         await tv.page.keyboard.press("Enter");
         if (failFirst) {
             await alertDialog.getByRole('button', { name: 'Check and retry', exact: true }).waitFor();
             assert.equal(await tv.page.locator('[data-focus="confirm-playback-reset"]').getAttribute('aria-disabled'), 'true');
             const alertErrorColor = await alertDialog.locator('[role="alert"]').evaluate(node => getComputedStyle(node).color);
             assert.equal(alertErrorColor, 'rgb(255, 105, 97)');
-            await tv.remote(40);
+            await tv.remote(37);
             assert.equal(await tv.focused(), 'cancel-playback-reset');
-            await tv.remote(40);
+            await tv.remote(39);
             assert.equal(await tv.focused(), 'retry');
-            await tv.remote(38);
+            await tv.remote(37);
             assert.equal(await tv.focused(), 'cancel-playback-reset');
-            await tv.remote(38);
-            assert.equal(await tv.focused(), 'cancel-playback-reset', 'skipDisabled keeps Up off disabled destructive confirm button');
-            await tv.remote(40);
+            await tv.remote(37);
+            assert.equal(await tv.focused(), 'cancel-playback-reset', 'skipDisabled keeps Left on Cancel');
+            await tv.remote(39);
             assert.equal(await tv.focused(), 'retry');
             await tv.jump(5000);
             await tv.page.keyboard.press("Enter");
@@ -970,7 +1024,7 @@ test("Playback reset alert grows for long wrapped button labels without vertical
     try {
         await openSettings(tv);
         await tv.page.locator('[data-focus="playback"]').click();
-        await tv.page.getByRole('button', { name: 'Use Profile Settings', exact: true }).click();
+        await tv.page.getByRole('button', { name: 'Reset playback for this device', exact: true }).click();
         const fit = await tv.page.locator('[data-focus="confirm-playback-reset"]').evaluate(node => {
             node.textContent = "Використовувати налаштування профілю";
             const style = getComputedStyle(node);
@@ -1060,12 +1114,12 @@ test("Playback reset alert shows Saving status in flight and clears stale reset 
     try {
         await openSettings(tv);
         await tv.page.locator('[data-focus="playback"]').click();
-        await tv.page.getByRole("button", { name: "Use Profile Settings", exact: true }).click();
+        await tv.page.getByRole("button", { name: "Reset playback for this device", exact: true }).click();
         const alertDialog = tv.page.getByRole("alertdialog");
         await alertDialog.waitFor();
         tv.fake.script(`/settings/values/${QUALITY_KEY}?scope=profile_device`, problem(403, "forbidden", "Denied"));
         held = tv.fake.hold(`/settings/values/${QUALITY_KEY}`, true);
-        await tv.remote(38);
+        await tv.remote(39);
         await tv.page.keyboard.press("Enter");
         await tv.eventually(async () => await tv.page.locator('[data-focus="cancel-playback-reset"]').getAttribute("aria-disabled") === "true", "Cancel disabled while playback reset is in flight");
         assert.equal(await alertDialog.getByRole("status").textContent(), "Saving…");
@@ -1078,7 +1132,7 @@ test("Playback reset alert shows Saving status in flight and clears stale reset 
         await tv.eventually(async () => await alertDialog.getByRole("button", { name: "Reload settings", exact: true }).count() === 0, "reload completed");
 
         const requestsBefore = tv.fake.requests.length;
-        await alertDialog.getByRole("button", { name: "Use Profile Settings", exact: true }).click();
+        await alertDialog.getByRole("button", { name: "Reset", exact: true }).click();
         await tv.eventually(async () => !device.has("playback.buffering_quality_mode"), "remaining device override cleared");
         const newDeletes = tv.fake.requests.slice(requestsBefore).filter(r => r.method === "DELETE").map(r => r.path);
         assert.equal(newDeletes.some(path => path.includes(QUALITY_KEY)), false, `unexpected delete for ${QUALITY_KEY}: ${newDeletes.join(", ")}`);
@@ -1165,7 +1219,7 @@ test("measured Settings pickers centre the selected choice and privacy handoff",
         assert.equal(await tv.page.locator('.settings-modal [data-focus]').first().getAttribute("data-focus"), "reset");
         assert.equal(await tv.focused(), "reset");
         await tv.remote(10009);
-        await tv.page.locator('[data-focus="server"]').click();
+        await tv.page.locator('[data-focus="supportAbout"]').click();
         await tv.page.locator('[data-focus="privacy"]').click();
         assert.equal(await tv.page.getByRole("dialog").count(), 1);
         assert.equal(await tv.focused(), "back", "Privacy Done keeps initial focus inside the text column");
@@ -1204,11 +1258,12 @@ test("a settling poster save preserves navigation after leaving its picker", asy
     const held = tv.fake.hold("/settings/values/ui.card_presentation", true);
     try {
         await openSettings(tv);
+        await tv.page.locator('[data-focus="appearance"]').click();
         await tv.page.getByRole("button", { name: /Poster Size/ }).click();
         await tv.page.getByRole("radio", { name: "Large", exact: true }).click();
         await tv.eventually(async () => tv.fake.requests.some(request => request.method === "PUT" && request.path.includes("ui.card_presentation")), "poster save waiting");
         await tv.remote(10009);
-        await tv.page.locator('[data-focus="server"]').click();
+        await tv.page.locator('[data-focus="supportAbout"]').click();
         await tv.page.locator('[data-focus="privacy"]').focus();
         const pane = await tv.page.locator(".settings-pane").elementHandle();
         held.release();
@@ -1246,18 +1301,12 @@ test("poster controls are omitted and Server Support is shown when the server ca
         if (missing === "shortcuts") settings.supportsAtomicShortcuts = false;
         if (missing === "scope") settings.scopes = ["profile", "profile_device"];
         try {
-            if (missing === "revision") {
-                await tv.page.locator('[data-focus="profiles"]').focus();
-                await tv.page.keyboard.press("Enter");
-                await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
-                await tv.page.getByText("SERVER SUPPORT", { exact: true }).waitFor();
-            } else {
-                await openSettings(tv);
-            }
+            await openSettings(tv);
+            await tv.page.locator('[data-focus="appearance"]').click();
             assert.equal(await tv.page.locator('[data-focus="poster-size"]').count(), 0);
             const headers = await tv.page.locator(".settings-pane .settings-section-header").allTextContents();
             assert.ok(headers.includes("SERVER SUPPORT"), missing);
-            assert.ok(headers.indexOf("SERVER SUPPORT") < headers.indexOf("CARDS & POSTERS"), JSON.stringify(headers));
+            assert.equal(headers.includes("CARDS & POSTERS"), false, "no empty poster section");
             await tv.page.getByText("Update this Silo server to use synced interface settings.", { exact: true }).waitFor();
             await tv.page.locator('[data-focus="playback"]').click();
             await tv.page.locator('[data-focus="quality"]').waitFor();
@@ -1297,6 +1346,7 @@ test("Use Synced TV Settings appears under Sync Source above Cards and removes o
     settings.device("p-owner", "client:tv").set("ui.card_presentation", { poster_size: "large", caption: "title_metadata" });
     try {
         await openSettings(tv);
+        await tv.page.locator('[data-focus="appearance"]').click();
         assert.equal(await tv.page.locator('[data-focus="poster-size"]').getAttribute("aria-disabled"), "true");
         assert.equal(await tv.page.locator('[data-focus="poster-profile-default"]').count(), 0);
         const layout = await tv.page.evaluate(() => {
@@ -1341,6 +1391,7 @@ test("a poster size overridden on this TV is disabled and drawn at full brightne
     settings.device("p-owner", deviceId).set("ui.card_presentation", { poster_size: "compact", caption: "title_metadata" });
     try {
         await openSettings(tv);
+        await tv.page.locator('[data-focus="appearance"]').click();
         await assertDisabledRowsFullBrightness(tv, ["poster-size"]);
     } finally { await tv.page.context().close(); }
 });
@@ -1350,6 +1401,7 @@ test("rows disabled while a save is in flight are drawn at full brightness, as o
     const held = tv.fake.hold("/settings/values/ui.title_art", true);
     try {
         await openSettings(tv);
+        await tv.page.locator('[data-focus="appearance"]').click();
         await tv.page.getByRole("switch", { name: "Show Title Art", exact: true }).click();
         await tv.eventually(async () => tv.fake.requests.some(request => request.method === "PUT" && request.path.includes("ui.title_art")), "title art save waiting");
         await assertDisabledRowsFullBrightness(tv, ["title-art", "title-art-all"]);
@@ -1421,12 +1473,10 @@ test("Settings pane spacing matches Apple's section gaps", async () => {
         const general = await tv.page.evaluate(() => {
             const header = document.querySelector(".settings-pane-header");
             const user = document.querySelector(".settings-pane > .settings-section-header");
-            const paired = document.querySelector('[data-focus="paired-profile"]');
-            const footer = document.querySelector('[data-focus="paired-profile"] + .settings-value');
-            const launch = [...document.querySelectorAll(".settings-pane > .settings-section-header")].find(node => node.textContent === "PROFILE AT LAUNCH");
-            const titleArt = document.querySelector('[data-focus="title-art"]');
-            const titleArtAll = document.querySelector('[data-focus="title-art-all"]');
-            if (!header || !user || !paired || !footer || !launch || !titleArt || !titleArtAll) return null;
+            const paired = document.querySelector('[data-focus="remember-profile"]');
+            const footer = document.querySelector('[data-focus="remember-profile"] + .settings-value');
+            const launch = [...document.querySelectorAll(".settings-pane > .settings-section-header")].find(node => node.textContent === "TV USER");
+            if (!header || !user || !paired || !footer || !launch) return null;
             const userStyle = getComputedStyle(user);
             const footerStyle = getComputedStyle(footer);
             const launchStyle = getComputedStyle(launch);
@@ -1443,7 +1493,6 @@ test("Settings pane spacing matches Apple's section gaps", async () => {
                 footerPaddingTop: footerStyle.paddingTop,
                 footerLineHeight: footerStyle.lineHeight,
                 footerToNextSectionText: box(launch).top + parseFloat(launchStyle.paddingTop) - box(footer).bottom,
-                rowPitch: box(titleArtAll).top - box(titleArt).bottom,
                 sectionText: labels.slice(0, 3).map(textTop),
                 firstRow: box(paired).top,
                 captionHeight,
@@ -1458,11 +1507,17 @@ test("Settings pane spacing matches Apple's section gaps", async () => {
             footerPaddingTop: "4px",
             footerLineHeight: "23px",
             footerToNextSectionText: 34,
-            rowPitch: 8,
-            sectionText: [240, 458, 630],
+            sectionText: [240, 412, 630],
             firstRow: 277,
-            captionHeight: 69,
+            captionHeight: 23,
         });
+        await tv.page.locator('[data-focus="appearance"]').focus();
+        const rowPitch = await tv.page.evaluate(() => {
+            const titleArt = document.querySelector('[data-focus="title-art"]')!;
+            const titleArtAll = document.querySelector('[data-focus="title-art-all"]')!;
+            return titleArtAll.getBoundingClientRect().top - titleArt.getBoundingClientRect().bottom;
+        });
+        assert.equal(rowPitch, 8);
         await tv.page.locator('[data-focus="playback"]').click();
         const playback = await tv.page.evaluate(() => {
             const header = document.querySelector(".settings-pane > .settings-section-header");
@@ -1481,6 +1536,7 @@ test("Settings rows use Apple's regular label and resting stroke", async () => {
     const { tv } = await setup();
     try {
         await openSettings(tv);
+        await tv.page.locator('[data-focus="appearance"]').click();
         const row = await tv.page.locator('[data-focus="title-art"]').evaluate(node => {
             const style = getComputedStyle(node);
             const on = getComputedStyle(node.querySelector(".settings-row-value")!);
@@ -1499,6 +1555,7 @@ test("Title Art caption uses Apple's sentence for the current scope", async () =
     const every = (state: "on" | "off"): string => `Title art is ${state} on every device signed into this profile. Changing it here changes it everywhere. Turn off Apply to All Devices to choose for this TV only.`;
     try {
         await openSettings(tv);
+        await tv.page.locator('[data-focus="appearance"]').click();
         const caption = async (): Promise<string | null> => tv.page.locator('[data-focus="title-art-all"] + .settings-value').textContent();
         assert.equal(await caption(), device);
         await tv.page.getByRole("switch", { name: "Apply to All Devices", exact: true }).click();
@@ -1512,7 +1569,7 @@ test("Paired Silo Profile shows the profile this TV reopens and opens the profil
     const { tv } = await setup();
     try {
         await openSettings(tv);
-        assert.equal(await tv.page.locator(".settings-section-header").first().textContent(), "TV USER");
+        assert.equal(await tv.page.locator(".settings-section-header").nth(1).textContent(), "TV USER");
         assert.equal(await tv.page.locator('[data-focus="paired-profile"] .settings-row-value').textContent(), "Not paired");
         await tv.page.getByText("This TV user context is not set to keep separate app preferences. Auger uses the profile pairing available to the current app context, and you can change it here at any time. Ask Every Time is on, so Auger will still show Who's Watching at launch.", { exact: true }).waitFor();
         await tv.page.locator('[data-focus="remember-profile"]').click();
@@ -1530,18 +1587,18 @@ test("Subtitles, the profile account line and sign-out confirmation follow Apple
     settings.profileSubtitles = true;
     try {
         await openSettings(tv);
-        assert.deepEqual(await tv.page.locator(".settings-categories [data-focus]").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus"))), ["settings-profile", "general", "playback", "subtitles", "diagnostics", "server", "settings-signout"]);
+        assert.deepEqual(await tv.page.locator(".settings-categories [data-focus]").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus"))), ["settings-profile", "general", "appearance", "playback", "subtitles", "accountServer", "supportAbout", "settings-signout"]);
         const profile = tv.page.locator('[data-focus="settings-profile"]');
         assert.equal(await profile.locator(".settings-profile-name").textContent(), "Laura");
         assert.equal(await profile.locator(".settings-profile-account").textContent(), "laura");
         assert.equal(await tv.page.locator(".settings-version").textContent(), "Auger 0.0.1");
-        assert.equal(await tv.page.getByRole("button", { name: /^Diagnostics,/ }).count(), 1);
-        assert.equal(await tv.page.locator('[data-focus="subtitles"] .settings-category-detail').textContent(), "Language and appearance");
+        assert.equal(await tv.page.getByRole("button", { name: /^Support & About,/ }).count(), 1);
+        assert.equal(await tv.page.locator('[data-focus="subtitles"] .settings-category-detail').textContent(), "Tracks and caption style");
         // The version uses siloSecondaryText at 0.7 (TVSettingsView.swift:201-203, #773); category subtitles dim the row foreground instead.
         const secondary = await tv.page.locator('[data-focus="subtitles"] .settings-category-detail, .settings-version').evaluateAll(nodes => nodes.map(node => ({ color: getComputedStyle(node).color, opacity: getComputedStyle(node).opacity })));
         assert.deepEqual(secondary, [{ color: "rgb(237, 237, 237)", opacity: "0.62" }, { color: "rgba(237, 237, 237, 0.6)", opacity: "0.7" }]);
         await tv.page.locator('[data-focus="subtitles"]').click();
-        assert.equal(await tv.page.locator(".settings-blurb").textContent(), "Language, behavior, and on-screen appearance.");
+        assert.equal(await tv.page.locator(".settings-blurb").textContent(), "Tracks and caption style");
         assert.equal(await tv.page.locator('[data-focus="subtitle-language"] .settings-row-value').textContent(), "None");
         assert.equal(await tv.page.locator('[data-focus="subtitle-mode"] .settings-row-value').textContent(), "Auto");
         assert.equal(await tv.page.locator('[data-focus="subtitle-forced"]').getAttribute("aria-checked"), "true");
@@ -1692,7 +1749,7 @@ test("quality footer and bitrate labels follow Apple TV", async () => {
         const order = await tv.page.evaluate(() => {
             const bitrate = document.querySelector('[data-focus="bitrate"]');
             const note = document.querySelector(".settings-quality-footer");
-            const streaming = [...document.querySelectorAll(".settings-section-header")].find(node => node.textContent === "STREAMING");
+            const streaming = [...document.querySelectorAll(".settings-section-header")].find(node => node.textContent === "Audio & episodes");
             if (bitrate === null || note === null || streaming === undefined) return false;
             return Boolean(bitrate.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING)
                 && Boolean(note.compareDocumentPosition(streaming) & Node.DOCUMENT_POSITION_FOLLOWING);
@@ -1730,7 +1787,7 @@ test("Lower quality when buffering follows Apple's QUALITY rows and saves for th
         const order = await tv.page.evaluate(() => {
             const keys = ["quality", "bitrate", "buffering-mode"].map(key => document.querySelector(`[data-focus="${key}"]`));
             const footer = document.querySelector(".settings-quality-footer");
-            const streaming = [...document.querySelectorAll(".settings-section-header")].find(node => node.textContent === "STREAMING");
+            const streaming = [...document.querySelectorAll(".settings-section-header")].find(node => node.textContent === "Audio & episodes");
             const nodes = [...keys, footer, streaming];
             if (nodes.some(node => node === null || node === undefined)) return false;
             return nodes.every((node, index) => index === 0 || (((nodes[index - 1] as Node).compareDocumentPosition(node as Node)) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
@@ -1783,7 +1840,7 @@ test("Playback restores video skip intervals after episodes and focus moves do n
         await openSettings(tv);
         await tv.page.locator('[data-focus="playback"]').click();
         assert.equal(await tv.page.locator('[data-focus="seek-back"], [data-focus="seek-forward"]').count(), 2);
-        assert.deepEqual(await tv.page.locator(".settings-section-header").allTextContents(), ["QUALITY", "STREAMING", "EPISODES", "SPOILERS", "VIDEO"]);
+        assert.deepEqual(await tv.page.locator(".settings-section-header").allTextContents(), ["QUALITY", "Audio & episodes", "VIDEO"]);
         const requests = tv.fake.requests.length;
         await tv.page.locator('[data-focus="quality"]').focus();
         await tv.remote(40); await tv.remote(40);
@@ -1819,7 +1876,7 @@ test("Settings uses the measured Apple pane margins and borderless sign out", as
         await openSettings(tv);
         const geometry = await readLive(tv, () => {
             const rail = document.querySelector('[data-focus="general"]');
-            const row = document.querySelector('[data-focus="title-art"]');
+            const row = document.querySelector('[data-focus="remember-profile"]');
             const header = document.querySelector('.settings-pane-header');
             const signout = document.querySelector('[data-focus="settings-signout"]');
             if (!rail?.isConnected || !row?.isConnected || !header?.isConnected || !signout?.isConnected) return null;
@@ -1844,7 +1901,7 @@ test("Settings rail rows are unframed at rest and on focus", async () => {
             return { border: style.borderTopWidth, background: style.backgroundColor, color: style.color, width: Number(row.getBoundingClientRect().width.toFixed(3)), height: Number(row.getBoundingClientRect().height.toFixed(3)) };
         }, null, () => true, "focused rail row");
         assert.deepEqual(focused, { border: "0px", background: "rgb(237, 237, 237)", color: "rgb(0, 0, 0)", width: 495.88, height: 82.984 });
-        const resting = await tv.page.locator('[data-focus="server"]').evaluate(node => {
+        const resting = await tv.page.locator('[data-focus="supportAbout"]').evaluate(node => {
             const style = getComputedStyle(node);
             return { border: style.borderTopWidth, background: style.backgroundColor };
         });
@@ -1872,7 +1929,7 @@ test("Playback reset is red with an icon at rest and while focused", async () =>
             const style = getComputedStyle(node);
             return { color: style.color, icon: node.querySelector("svg") !== null, name: node.textContent };
         });
-        assert.deepEqual(resting, { color: "rgb(176, 0, 32)", icon: true, name: "Use Profile Settings" });
+        assert.deepEqual(resting, { color: "rgb(176, 0, 32)", icon: true, name: "Reset playback for this device" });
         await focusPaneRow(tv, "reset-playback");
         const focused = await readLive(tv, () => {
             const row = document.querySelector<HTMLElement>('[data-focus="reset-playback"]');
@@ -1945,6 +2002,8 @@ test("Settings uses category, row and picker Back focus with no requests on focu
         assert.equal(await tv.focused(), "general");
         const requests = tv.fake.requests.length;
         await tv.page.keyboard.press("ArrowDown");
+        assert.equal(await tv.focused(), "appearance");
+        await tv.page.keyboard.press("ArrowDown");
         assert.equal(await tv.focused(), "playback");
         await tv.page.keyboard.press("ArrowRight");
         assert.equal(await tv.focused(), "quality");
@@ -1961,14 +2020,14 @@ test("Settings uses category, row and picker Back focus with no requests on focu
     } finally { await tv.page.context().close(); }
 });
 
-test("Server pane omits Restore All Libraries even when hidden libraries exist (#773)", async () => {
+test("Account & Server pane omits Restore All Libraries even when hidden libraries exist (#773)", async () => {
     for (const hidden of [[15, 999], undefined] as const) {
         const { tv, settings } = await setup();
         if (hidden !== undefined) settings.profile().set(HIDDEN_KEY, [...hidden]);
         try {
             await openSettings(tv);
-            await tv.page.locator('[data-focus="server"]').click();
-            await tv.page.locator('[data-focus="privacy"]').waitFor();
+            await tv.page.locator('[data-focus="accountServer"]').click();
+            await tv.page.locator('.settings-info-row').first().waitFor();
             assert.equal(await tv.page.locator('[data-focus="hidden"], [data-focus="restore-libraries"]').count(), 0);
             assert.equal(await tv.page.getByText("Restore All Libraries", { exact: true }).count(), 0);
             assert.equal(tv.fake.requests.filter(r => r.method === "PUT" || r.method === "DELETE").length, 0);
@@ -1985,7 +2044,6 @@ test("changing Metadata Language invalidates catalogs on Settings Back", async (
         : undefined);
     try {
         await openSettings(tv);
-        await tv.page.locator('[data-focus="subtitles"]').click();
         await tv.page.getByRole("button", { name: /Metadata Language/ }).click();
         await tv.page.getByRole("radio", { name: "fr", exact: true }).click();
         await tv.eventually(async () => settings.profile().get("catalog.metadata_language") === "fr", "metadata write");
@@ -2119,19 +2177,19 @@ test("quality controls remain absent for unsupported manifests and empty Playbac
         await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
         await tv.page.locator('[data-focus="remember-profile"]').waitFor();
         await tv.page.locator('[data-focus="playback"]').click();
-        // Playback is no longer empty on a revision-24 server: the spoiler switches come from capabilities, not the emptied contract. The old assertion expected "No supported settings in this category."
-        await tv.page.locator('[data-focus="spoiler-images"]').waitFor();
+        // Still watching is local even when the Server offers no playback settings.
+        await tv.page.locator('[data-focus="still-watching"]').waitFor();
         assert.equal(await tv.page.getByText("No supported settings in this category.", { exact: true }).count(), 0);
         assert.equal(await tv.page.locator('[data-focus="quality"], [data-focus="bitrate"]').count(), 0);
         assert.equal(await tv.page.locator('[data-focus="settings-back"]').count(), 0);
         assert.equal(tv.fake.requests.slice(requests).filter(r => r.path.startsWith("/settings/values")).length, 0);
-        await tv.page.locator('[data-focus="spoiler-images"]').focus();
+        await tv.page.locator('[data-focus="still-watching"]').focus();
         await tv.remote(10009);
         assert.equal(await tv.focused(), "playback");
     } finally { await tv.page.context().close(); }
 });
 
-test("Playback shows HDR after the Streaming rows and never shows or writes Dolby Vision", async () => {
+test("Playback shows HDR under Advanced and never shows or writes Dolby Vision", async () => {
     const { tv, settings } = await setup();
     settings.hdrRows = true;
     try {
@@ -2142,22 +2200,20 @@ test("Playback shows HDR after the Streaming rows and never shows or writes Dolb
         const hdr = order.indexOf("hdr");
         assert.equal(order.includes("dolby-vision"), false, order.join(","));
         assert.equal(await tv.page.getByRole("switch", { name: "Dolby Vision", exact: true }).count(), 0);
-        assert.ok(audio >= 0 && audio < hdr && order[hdr + 1] === "still-watching", order.join(","));
-        assert.deepEqual(await tv.page.locator(".settings-section-header").allTextContents(), ["QUALITY", "STREAMING", "EPISODES", "SPOILERS", "VIDEO", "RESET"]);
+        assert.ok(audio >= 0 && order[audio + 1] === "still-watching" && hdr === order.length - 1, order.join(","));
+        assert.deepEqual(await tv.page.locator(".settings-section-header").allTextContents(), ["QUALITY", "Audio & episodes", "VIDEO", "Advanced"]);
         assert.equal(await tv.page.locator('[data-focus="hdr"] .settings-row-value').innerText(), "On");
         assert.equal(await tv.page.getByRole("switch", { name: "HDR", exact: true }).getAttribute("aria-checked"), "true");
-        // TVPlaybackSettingsView.swift:248-258, after the STREAMING rows. The first sentence of
-        // SettingsViewModel.swift:136-143, without "without Dolby Vision". The original-file sentence is omitted.
+        // HDR is the only Advanced control Auger supports.
         assert.equal(await tv.page.locator(".settings-hdr-footer").innerText(), "With HDR off, videos the server converts for this device are sent in SDR.");
         const place = await tv.page.evaluate(() => {
-            const streaming = [...document.querySelectorAll(".settings-section-header")].find(node => node.textContent === "STREAMING");
+            const advanced = [...document.querySelectorAll(".settings-section-header")].find(node => node.textContent === "Advanced");
             const hdrRow = document.querySelector('[data-focus="hdr"]');
             const note = document.querySelector(".settings-hdr-footer");
-            const episodes = [...document.querySelectorAll(".settings-section-header")].find(node => node.textContent === "EPISODES");
-            if (streaming === undefined || hdrRow === null || note === null || episodes === undefined) return false;
-            return Boolean(streaming.compareDocumentPosition(hdrRow) & Node.DOCUMENT_POSITION_FOLLOWING)
+            if (advanced === undefined || hdrRow === null || note === null) return false;
+            return Boolean(advanced.compareDocumentPosition(hdrRow) & Node.DOCUMENT_POSITION_FOLLOWING)
                 && Boolean(hdrRow.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING)
-                && Boolean(note.compareDocumentPosition(episodes) & Node.DOCUMENT_POSITION_FOLLOWING);
+                && note.previousElementSibling === hdrRow;
         });
         assert.equal(place, true);
         const deviceId = tv.fake.requests.find(request => request.headers["x-silo-device-id"])?.headers["x-silo-device-id"];
@@ -2172,7 +2228,7 @@ test("Playback shows HDR after the Streaming rows and never shows or writes Dolb
         assert.equal(tv.fake.requests.some(request => request.path.includes(DOLBY_VISION_KEY)), false);
         await tv.page.locator('[data-focus="hdr"]').focus();
         await tv.remote(40);
-        assert.equal(await tv.focused(), "still-watching");
+        assert.equal(await tv.focused(), "hdr");
     } finally { await tv.page.context().close(); }
 });
 
@@ -2185,7 +2241,7 @@ test("Playback offers no Streaming row AVPlay cannot honour, even when the serve
         await openSettings(tv);
         await tv.page.locator('[data-focus="playback"]').click();
         const order = await tv.page.locator(".settings-pane [data-focus]").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus")));
-        assert.deepEqual(order.slice(order.indexOf("audio"), order.indexOf("still-watching")), ["audio", "hdr"]);
+        assert.deepEqual(order.slice(order.indexOf("audio"), order.indexOf("hdr") + 1), ["audio", "still-watching", "seek-back", "seek-forward", "hdr"]);
         const text = await tv.page.locator(".settings-pane").innerText();
         for (const name of ["Seek Cache", "Buffer Ahead", "Lossless", "TrueHD", "DTS:X", "Deinterlacing"]) assert.equal(text.includes(name), false, name);
         assert.equal(await tv.page.getByRole("switch", { name: /Seek Cache|Lossless|TrueHD/ }).count(), 0);
@@ -2197,12 +2253,12 @@ test("Playback offers no Streaming row AVPlay cannot honour, even when the serve
     } finally { await tv.page.context().close(); }
 });
 
-test("Server settings open Acknowledgements with TMDB's logo and required notice, and Back returns to the row", async () => {
+test("Support & About opens Acknowledgements with TMDB's logo and required notice, and Back returns to the row", async () => {
     const { tv } = await setup();
     try {
         await openSettings(tv);
-        await tv.page.locator('[data-focus="server"]').click();
-        assert.deepEqual(await tv.page.locator(".settings-section-header").allTextContents(), ["ACTIVE SERVER", "ABOUT", "EXTRA FEATURES"]);
+        await tv.page.locator('[data-focus="supportAbout"]').click();
+        assert.deepEqual(await tv.page.locator(".settings-section-header").allTextContents(), ["DEVICE", "LAST PLAYBACK", "SESSION LOG", "ABOUT"]);
         await tv.page.getByRole("button", { name: "Acknowledgements", exact: true }).click();
         const credits = tv.page.locator(".acknowledgements-document");
         await credits.waitFor();
@@ -2234,7 +2290,7 @@ test("Up from a pane's first row and Down from its last row stay in the pane, an
     settings.remainingRows = true;
     try {
         await openSettings(tv);
-        for (const category of ["general", "playback", "subtitles", "server"]) {
+        for (const category of ["general", "appearance", "playback", "subtitles", "supportAbout"]) {
             await tv.page.locator(`[data-focus="${category}"]`).focus();
             await tv.page.keyboard.press("ArrowRight");
             const first = await tv.focused();
@@ -2258,15 +2314,15 @@ test("Up from a pane's first row and Down from its last row stay in the pane, an
     } finally { await tv.page.context().close(); }
 });
 
-test("Up from Paired Silo Profile, the first General row, stays on it", async () => {
+test("Up from Profile Selection, the first General row, stays on it", async () => {
     const { tv } = await setup();
     try {
         await openSettings(tv);
         await tv.page.locator('[data-focus="general"]').focus();
         await tv.page.keyboard.press("ArrowRight");
-        assert.equal(await tv.focused(), "paired-profile");
+        assert.equal(await tv.focused(), "remember-profile");
         await tv.page.keyboard.press("ArrowUp");
-        assert.equal(await tv.focused(), "paired-profile");
+        assert.equal(await tv.focused(), "remember-profile");
     } finally { await tv.page.context().close(); }
 });
 
@@ -2294,7 +2350,7 @@ test("Down from Sign Out, the last rail item, stays on it in every pane", async 
     const { tv } = await setup();
     try {
         await openSettings(tv);
-        for (const category of ["general", "playback", "subtitles", "diagnostics", "server"]) {
+        for (const category of ["general", "appearance", "playback", "subtitles", "accountServer", "supportAbout"]) {
             await tv.page.locator(`[data-focus="${category}"]`).focus();
             await tv.page.locator('[data-focus="settings-signout"]').focus();
             await tv.page.keyboard.press("ArrowDown");
@@ -2315,9 +2371,9 @@ test("Diagnostics sends a redacted report to the relay and offers the QR helper 
     });
     try {
         await openSettings(tv);
-        await tv.page.locator('[data-focus="diagnostics"]').click();
+        await tv.page.locator('[data-focus="supportAbout"]').click();
         await tv.page.locator('[data-focus="send-diagnostics"]').waitFor();
-        assert.equal(await tv.page.locator(".settings-blurb").textContent(), "Send a redacted bug report directly to GitHub, or share via QR code.");
+        assert.equal(await tv.page.locator(".settings-blurb").textContent(), "Diagnostics, version, and legal");
 
         // A viewer can report a symptom even when the app has not detected an error.
         await tv.page.locator('[data-focus="send-diagnostics"]').click();
@@ -2471,7 +2527,7 @@ test("Settings Playback shows NOT SAVED with Try Again and Discard Held Change w
     } finally { await tv.page.context().close(); }
 });
 
-test("Settings Playback shows Still watching prompt after Next episode, defaults to 3 episodes, and persists locally (#796)", async () => {
+test("Settings Playback shows Still watching prompt after Skip Credits, defaults to 3 episodes, and persists locally (#796)", async () => {
     const { tv, settings } = await setup(true);
     try {
         settings.remainingRows = true;
@@ -2480,7 +2536,7 @@ test("Settings Playback shows Still watching prompt after Next episode, defaults
         await tv.page.locator('[data-focus="still-watching"]').waitFor();
         const episodeRows = await tv.page.locator(".settings-pane [data-focus]").evaluateAll(nodes =>
             nodes.map(node => node.getAttribute("data-focus")).filter(id => ["next-episode", "still-watching", "skip-intros", "skip-credits"].includes(id ?? "")));
-        assert.deepEqual(episodeRows, ["next-episode", "still-watching", "skip-intros", "skip-credits"]);
+        assert.deepEqual(episodeRows, ["next-episode", "skip-intros", "skip-credits", "still-watching"]);
         assert.equal(await tv.page.locator('[data-focus="still-watching"] .settings-row-title').textContent(), "Still watching prompt");
         assert.equal(await tv.page.locator('[data-focus="still-watching"] .settings-row-value').textContent(), "3 episodes");
 

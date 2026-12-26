@@ -9,6 +9,6 @@ They are not Auger's and are not covered by this repository's license.
 
 TMDB's [API terms of use](https://www.themoviedb.org/api-terms-of-use), section 3, require its logo to identify TMDB data,
 less prominent than the app's own marks,
-and the notice shown in Settings > Server > Acknowledgements.
+and the notice shown in Settings > Support & About > Acknowledgements.
 Auger shows the logo beside TMDB scores and in Acknowledgements, as silo-apple does (`ThirdPartyLogos.xcassets`).
 Keep the file unmodified.

@@ -256,7 +256,7 @@ const SETTINGS_ROLES: readonly Role[] = [
 // The connection-speed line (22 pt, TVPlaybackSettingsView.swift:146) shows only after a speed is measured, which this
 // fixture never does; the whole-point check still covers it whenever it is drawn.
 
-test("Settings' rail and General, Playback, Subtitles and Server panes use Apple's points times the cap scale", async () => {
+test("Settings' rail and all six panes use Apple's points times the cap scale", async () => {
     const tv = await openTv(browser, { app: "browse" });
     try {
         // As settings.test.ts does: the settings contract wraps the plain catalog before sign-in.
@@ -275,10 +275,10 @@ test("Settings' rail and General, Playback, Subtitles and Server panes use Apple
         await tv.page.locator('[data-focus="profiles"]').first().focus();
         await tv.page.keyboard.press("Enter");
         await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
-        await tv.page.getByRole("switch", { name: "Show Title Art", exact: true }).waitFor();
+        await tv.page.locator('[data-focus="performance-mode"]:not([aria-disabled])').waitFor();
         const found = new Set<string>();
         const seen = new Set<string>();
-        for (const pane of ["general", "playback", "subtitles", "server"]) {
+        for (const pane of ["general", "appearance", "playback", "subtitles", "accountServer", "supportAbout"]) {
             await tv.page.locator(`[data-focus="${pane}"]`).click();
             // The pane shown must be the one asked for, so every pane is really measured.
             await tv.page.locator(`.settings-pane[data-scroll-key="settings-pane:${pane}"]`).waitFor();
@@ -309,7 +309,7 @@ test("Settings' empty category message takes the pane footer's size", async () =
         await tv.page.locator('[data-focus="profiles"]').first().focus();
         await tv.page.keyboard.press("Enter");
         await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
-        await tv.page.getByRole("switch", { name: "Show Title Art", exact: true }).waitFor();
+        await tv.page.locator('[data-focus="performance-mode"]:not([aria-disabled])').waitFor();
         await tv.page.locator('[data-focus="subtitles"]').click();
         await tv.page.locator(".settings-pane .settings-empty").waitFor();
         assert.deepEqual(await tv.page.evaluate(unscaledText, ".settings"), []);

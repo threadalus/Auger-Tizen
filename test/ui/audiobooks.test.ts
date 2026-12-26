@@ -521,9 +521,10 @@ audiobookTest("without allowAudiobooks, as the app mounts Browse, no audiobook s
 
     await tv.page.locator('[data-focus="profiles"]').click();
     await tv.page.locator('[data-focus="settings"]').click();
-    await tv.page.locator('[data-focus="customize-rows:home"]').waitFor();
+    await tv.page.locator('[data-focus="remember-profile"]').waitFor();
     assert.equal(await tv.page.locator('[data-focus="show-audiobooks"]').count(), 0, "no Show Audiobooks switch");
     assert.ok(!(await tv.page.locator(".settings-section-header").allTextContents()).includes("TOP MENU"));
+    await tv.page.locator('[data-focus="appearance"]').click();
     assert.equal(await tv.page.locator('[data-focus="customize-rows:14"]').count(), 0, "no audiobook library under Customize Rows");
     assert.ok(await tv.page.locator('[data-focus^="customize-rows:"]').count() > 1, "video libraries stay under Customize Rows");
     await tv.page.locator('[data-focus="playback"]').click();

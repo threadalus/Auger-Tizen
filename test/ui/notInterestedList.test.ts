@@ -35,7 +35,7 @@ test("General waits for support, hides a refused or unsupported list and retries
         await afterPaint(tv);
         assert.equal(await entry(tv).count(), 0);
         await tv.remote(40);
-        assert.equal(await tv.focused(), "playback");
+        assert.equal(await tv.focused(), "appearance");
         await tv.remote(38);
         assert.equal(await tv.focused(), "general");
         assert.equal(probes().length, visit, "moving through the categories asks nothing");
