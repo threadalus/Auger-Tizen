@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.3.0] - 2026-12-26
+
+### Features
+
+- **Details**: Open the full description from a title page ([#1225](https://github.com/threadalus/Auger-Tizen/pull/1225), [`829d6c4a`](https://github.com/threadalus/Auger-Tizen/commit/829d6c4a))
+
 ## [1.2.0] - 2026-12-26
 
 ### Features
