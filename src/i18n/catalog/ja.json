@@ -101,6 +101,7 @@
  "catalog.sort.narrator": "ナレーター",
  "catalog.sort.plays": "再生回数",
  "catalog.sort.progress": "進行状況",
+ "catalog.sort.recentlySaved": "最近保存した順",
  "catalog.sort.released": "公開日",
  "catalog.sort.resolution": "解像度",
  "catalog.sort.rtAudienceRating": "RT観客評価",

@@ -101,6 +101,7 @@
  "catalog.sort.narrator": "Narrateur",
  "catalog.sort.plays": "Nombre de lectures",
  "catalog.sort.progress": "Progression",
+ "catalog.sort.recentlySaved": "Enregistrés récemment",
  "catalog.sort.released": "Date de sortie",
  "catalog.sort.resolution": "Résolution",
  "catalog.sort.rtAudienceRating": "Note du public RT",

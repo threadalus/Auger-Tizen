@@ -303,11 +303,11 @@ async function setup(record = false, poster: boolean | "compact" = false, config
     await tv.page.locator('[data-view="home"]').waitFor();
     return { tv, catalog };
 }
-async function openList(tv: Tv, source: string): Promise<void> {
+async function openList(tv: Tv, source: string, ready = ".browse-card"): Promise<void> {
     if (source === "history") await tv.page.locator('[data-focus="profiles"]').click();
     else { await tv.page.locator('[data-focus="for_you"]').focus(); await tv.remote(40); }
     await tv.page.locator(`[data-focus="${source}"]`).click({ timeout: 2000 });
-    await tv.page.locator(`[data-view="personal:${source}"] .browse-card`).first().waitFor();
+    await tv.page.locator(`[data-view="personal:${source}"] ${ready}`).first().waitFor();
 }
 /** Scroll the last card into the grid's viewport so CatalogGrid's lead asks for the next page. */
 async function revealEnd(tv: Tv): Promise<void> {
@@ -319,6 +319,233 @@ async function revealEnd(tv: Tv): Promise<void> {
         viewport.scrollTop += card.top - bounds.top;
     });
 }
+
+test("Watchlist controls open and close with the remote without changing the default reads or focus", async () => {
+    const { tv } = await setup();
+    try {
+        await openList(tv, "watchlist");
+        assert.equal(await tv.focused(), "movie:m0001");
+        assert.equal(await tv.page.locator(".browse-controls").count(), 1);
+        assert.match(await tv.page.locator('[data-focus="sort"]').innerText(), /Recently Saved/);
+        assert.equal(await tv.page.locator(".browse-control-detail, .browse-letters, [data-focus=shuffle]").count(), 0);
+        assert.deepEqual(listReads(tv).map(read => read.method), ["GET"]);
+        assert.equal(tv.fake.requests.filter(read => read.path.startsWith("/catalog/filters")).length, 0);
+        await tv.remote(38);
+        assert.equal(await tv.focused(), "sort");
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.focused(), "sort:saved");
+        assert.equal(await tv.page.locator('[data-focus="sort:plays"], [data-focus="sort:progress"], [data-focus="sort:date_viewed"]').count(), 0);
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), "sort");
+        await tv.remote(39);
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.focused(), "facet:itemType");
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), "filter");
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "movie:m0001");
+        assert.equal(listReads(tv).length, 1);
+    } finally { await tv.page.context().close(); }
+});
+test("Watchlist controls retry missing Filter choices on reopening and reuse a successful read", async () => {
+    const { tv, catalog } = await setup();
+    try {
+        catalog.failNext("/catalog/filters", problem(400, "validation_failed", "Unavailable"));
+        const reads = () => tv.fake.requests.filter(request => request.path.startsWith("/catalog/filters"));
+        await openList(tv, "watchlist");
+        await tv.remote(38);
+        await tv.remote(39);
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => reads().length === 1 && tv.pendingReplies === 0, "first choice read failed");
+        await afterPaint(tv);
+        assert.equal(reads()[0]?.path, "/catalog/filters?source=watchlist");
+        assert.equal(await tv.page.locator('[data-focus="facet:genre"]').count(), 0);
+        assert.equal(await tv.page.locator('[data-focus="facet:watchStatus"]').count(), 1);
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), "filter");
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.focused(), "facet:itemType");
+        await tv.eventually(async () => reads().length === 2, "retry on reopening");
+        await tv.page.locator('[data-focus="facet:genre"]').waitFor({ timeout: 2000 });
+        await tv.remote(40);
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.focused(), "value:Drama");
+        await tv.remote(10009);
+        await tv.remote(10009);
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.page.locator('[data-focus="facet:genre"]').count(), 1);
+        assert.equal(reads().length, 2);
+        assert.equal(listReads(tv).length, 1);
+    } finally { await tv.page.context().close(); }
+});
+
+function watchlistPage(ids: string[], next?: string) {
+    const items = ids.map(id => ({ content_id: id, type: id.startsWith("e") ? "episode" : "movie", title: id }));
+    return { status: 200, body: { items, window_cursor: "w", total: ids.length, total_exact: false, page: next ? { has_more: true, next_cursor: next } : { has_more: false } } };
+}
+
+const watchlistIds = (tv: Tv) => tv.page.locator(".personal-grid .browse-card").evaluateAll(cards => cards.map(card => card.getAttribute("data-focus")));
+const queryPath = "/catalog/query?image_size=small";
+
+test("Watchlist controls sort all saved pages by Title and Release Date, keeping omitted episodes last", async () => {
+    const { tv, catalog } = await setup();
+    try {
+        const first = ["e2", ...Array.from({ length: 23 }, (_, i) => `m${i + 10}`)];
+        const saved = [...first, "a", "e1", "z"];
+        catalog.pageReplies.push(watchlistPage(first, "more-saved"), watchlistPage(["a", "e1", "z"]));
+        const sorted = ["a", ...first.slice(1), "z"];
+        tv.fake.script(queryPath, watchlistPage(sorted.slice(0, 10), "more-matches"), watchlistPage([...sorted.slice(10), "absent"]), watchlistPage([...sorted].reverse()));
+        await openList(tv, "watchlist");
+        assert.deepEqual(await watchlistIds(tv), first);
+        await tv.remote(38);
+        await tv.page.keyboard.press("Enter");
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "sort:title");
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.focused(), "sort");
+        await tv.eventually(async () => (await watchlistIds(tv))[0] === "a", "title sort across both pages");
+        assert.deepEqual(await watchlistIds(tv), [...sorted, "e2", "e1"]);
+        await tv.page.keyboard.press("Enter");
+        await tv.remote(40);
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "sort:release_date");
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => (await watchlistIds(tv))[0] === "z", "release date sort");
+        assert.deepEqual(await watchlistIds(tv), [...sorted.reverse(), "e2", "e1"]);
+        await tv.page.keyboard.press("Enter");
+        for (let i = 0; i < 3; i++) await tv.remote(38);
+        assert.equal(await tv.focused(), "sort:saved");
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => (await watchlistIds(tv))[0] === "e2", "restore Recently Saved");
+        assert.deepEqual(await watchlistIds(tv), saved);
+        const reads = listReads(tv);
+        assert.deepEqual(reads.filter(r => r.method === "GET").map(r => r.body?.cursor), [undefined, "more-saved"]);
+        assert.deepEqual(reads.filter(r => r.method === "POST").map(r => r.body), [
+            { source: "watchlist", limit: 100, skip_total: true, sort: "title", order: "asc", match: "all" },
+            { source: "watchlist", limit: 100, skip_total: true, sort: "title", order: "asc", match: "all", cursor: "more-matches" },
+            { source: "watchlist", limit: 100, skip_total: true, sort: "release_date", order: "desc", match: "all" },
+        ]);
+    } finally { await tv.page.context().close(); }
+});
+
+test("Watchlist controls filter Genre and Watch Status in saved order, combine with Title and clear no matches", async () => {
+    const { tv, catalog } = await setup();
+    try {
+        catalog.pageReplies.push(watchlistPage(["e1", "c", "b", "a"]));
+        tv.fake.script(queryPath, watchlistPage(["a", "c"]), watchlistPage(["a", "c"]), watchlistPage([]), watchlistPage(["a", "b", "c"]));
+        await openList(tv, "watchlist");
+        await tv.remote(38);
+        await tv.remote(39);
+        await tv.page.keyboard.press("Enter");
+        await tv.page.locator('[data-focus="facet:genre"]').waitFor();
+        await tv.remote(40);
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.focused(), "value:Drama");
+        await tv.page.keyboard.press("Enter");
+        await tv.remote(37);
+        assert.equal(await tv.focused(), "facet:genre");
+        await tv.remote(10009);
+        await tv.eventually(async () => (await watchlistIds(tv)).length === 2, "genre matches");
+        assert.deepEqual(await watchlistIds(tv), ["c", "a"]);
+        assert.equal(await tv.focused(), "filter");
+        await tv.remote(37);
+        await tv.page.keyboard.press("Enter");
+        await tv.remote(40);
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => (await watchlistIds(tv))[0] === "a", "sorted genre matches");
+        assert.deepEqual(await watchlistIds(tv), ["a", "c"]);
+        await tv.remote(39);
+        await tv.page.keyboard.press("Enter");
+        for (let i = 0; i < 3; i++) await tv.remote(40);
+        assert.equal(await tv.focused(), "facet:watchStatus");
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.focused(), "value:unwatched");
+        await tv.page.keyboard.press("Enter");
+        await tv.remote(10009);
+        await tv.remote(10009);
+        await tv.eventually(async () => (await watchlistIds(tv)).length === 0, "no unwatched dramas");
+        assert.equal(await tv.page.locator(".browse-control-count").textContent({ timeout: 1500 }), "2");
+        assert.equal(await tv.focused(), "filter");
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "clear-filters");
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => (await watchlistIds(tv)).length === 4, "clear filters keeps Title");
+        assert.deepEqual(await watchlistIds(tv), ["a", "b", "c", "e1"]);
+        assert.equal(await tv.focused(), "sort");
+        const queries = listReads(tv).filter(r => r.method === "POST").map(r => r.body);
+        assert.equal(queries.length, 4);
+        assert.equal(queries[0]?.sort, undefined);
+        assert.deepEqual(queries[2]?.groups, [
+            { match: "any", rules: [{ field: "genre", op: "contains", value: "Drama" }] },
+            { match: "all", rules: [{ field: "watched", op: "is", value: false }] },
+        ]);
+        assert.equal(queries[3]?.sort, "title");
+        assert.equal(queries[3]?.groups, undefined);
+    } finally { await tv.page.context().close(); }
+});
+
+test("Watchlist controls discard late matches and let a failed new sort retry without losing saved titles", async () => {
+    const { tv, catalog } = await setup();
+    const held = tv.fake.hold(queryPath, true);
+    try {
+        catalog.pageReplies.push(watchlistPage(["b", "a"]));
+        tv.fake.script(queryPath, watchlistPage(["a", "b"], "late"), problem(400, "validation_failed", "Unavailable"), watchlistPage(["a", "b"]));
+        await openList(tv, "watchlist");
+        await tv.remote(38);
+        await tv.page.keyboard.press("Enter");
+        await tv.remote(40);
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "held title sort");
+        assert.deepEqual(await watchlistIds(tv), ["b", "a"]);
+        await tv.page.keyboard.press("Enter");
+        await tv.remote(38);
+        await tv.page.keyboard.press("Enter");
+        held.release();
+        await tv.eventually(async () => tv.pendingReplies === 0, "late matches returned");
+        await afterPaint(tv);
+        assert.deepEqual(await watchlistIds(tv), ["b", "a"]);
+        assert.equal(listReads(tv).length, 2);
+        await tv.page.keyboard.press("Enter");
+        await tv.remote(40);
+        await tv.page.keyboard.press("Enter");
+        await tv.page.locator('[data-focus="retry"]').waitFor({ timeout: 2000 });
+        assert.equal(await tv.focused(), "sort");
+        const controls = await tv.page.locator(".browse-controls").boundingBox();
+        const error = await tv.page.locator(".details-failure").boundingBox();
+        assert.ok(controls && error && error.y >= controls.y + controls.height, "the failure stays below the controls");
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "retry");
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => (await watchlistIds(tv))[0] === "a", "matches recovered");
+        assert.deepEqual(await watchlistIds(tv), ["a", "b"]);
+        assert.equal(await tv.focused(), "sort");
+        assert.deepEqual(listReads(tv).map(r => r.method), ["GET", "POST", "POST", "POST"]);
+    } finally { held.release(); await tv.page.context().close(); }
+});
+
+test("Watchlist controls can reset a remembered sort when its catalog read fails on entry", async () => {
+    const { tv, catalog } = await setup();
+    try {
+        catalog.pageReplies.push(watchlistPage(["b", "a"]), watchlistPage(["b", "a"]));
+        tv.fake.script(queryPath, watchlistPage(["a", "b"]), problem(400, "validation_failed", "Unavailable"));
+        await openList(tv, "watchlist");
+        await tv.page.locator('[data-focus="sort"]').click();
+        await tv.page.locator('[data-focus="sort:title"]').click();
+        await tv.eventually(async () => (await watchlistIds(tv))[0] === "a", "title sort");
+        await tv.remote(10009);
+        await tv.remote(10009);
+        await tv.page.locator('[data-view="home"]').waitFor();
+        await openList(tv, "watchlist", '[data-focus="retry"]');
+        assert.equal(await tv.focused(), "sort");
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.focused(), "sort:title");
+        await tv.remote(38);
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => (await watchlistIds(tv))[0] === "b", "saved order restored");
+        assert.deepEqual(listReads(tv).map(r => r.method), ["GET", "POST", "GET", "POST"]);
+    } finally { await tv.page.context().close(); }
+});
+
 async function loadThrough(tv: Tv, minimum: number): Promise<void> {
     const cards = tv.page.locator('[data-view^="personal:"] .browse-card');
     // IntersectionObserver can prefetch before this helper starts; wait for the required rows.
@@ -615,6 +842,8 @@ test("watchlist, favorites and history are continuous Apple pages", async () => 
         await tv.page.locator('.skyline-selector [data-focus="watchlist"]').click();
         await tv.page.locator('[data-view="personal:watchlist"] .browse-card').first().waitFor();
         await tv.page.keyboard.press("ArrowUp");
+        assert.equal(await tv.focused(), "sort");
+        await tv.page.keyboard.press("ArrowUp");
         assert.equal(await tv.focused(), "home");
     } finally { await tv.page.context().close(); }
 });
@@ -660,6 +889,8 @@ test("watchlist and favorites use Apple's 8-column 176px grid without a Back but
         await tv.page.keyboard.press("ArrowRight");
         assert.equal(await tv.focused(), "movie:m0008");
         for (let step = 0; step < 7; step++) await tv.page.keyboard.press("ArrowLeft");
+        await tv.page.keyboard.press("ArrowUp");
+        assert.equal(await tv.focused(), "sort");
         await tv.page.keyboard.press("ArrowUp");
         assert.equal(await tv.focused(), "home");
         await openList(tv, "favorites");
