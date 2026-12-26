@@ -35,8 +35,11 @@ for (const status of [403, 404]) test(`a catalog ${status} outside Browse evicts
     held.release();
     await assert.rejects(late, error => error instanceof ApiError && error.status === status);
     assert.deepEqual(cache.peek(item), fresh);
+    h.fake.script(item.path, { status: 200, body: fixture("get_catalog_item_ok") });
+    const direct = await session.call(call);
+    assert.deepEqual(cache.peek(item), direct, "a direct catalog read persists through the shared cache");
     h.fake.dropNextAnswer(item.path);
-    await assert.rejects(session.call(call), error => error instanceof ApiError && error.failure.kind === "network");
+    assert.deepEqual(await session.call(call), direct, "a direct catalog outage uses its saved fallback");
     assert.deepEqual(cache.peek(item), fresh);
     h.fake.script(item.path, refused);
     await assert.rejects(session.call(call), error => error instanceof ApiError && error.status === status);

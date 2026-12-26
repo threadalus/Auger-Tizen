@@ -241,7 +241,7 @@ export class NativeSession {
     call<T>(spec: AuthorizedSpec<T>): Promise<T> {
         const cache = spec.profileScoped ? catalogCache(this.authoritySignal, spec) : undefined;
         if (cache === undefined) return this.dispatch(spec);
-        return cache.read(spec, () => this.dispatch(spec), "refusalOnly");
+        return cache.read(spec, request => this.dispatch({ ...request, profileScoped: spec.profileScoped }));
     }
 
     /** A grant can arrive after exit. Keep its release bound to the opening Profile, even then. */

@@ -240,14 +240,13 @@ export class BrowseCache {
         catch { if (key !== undefined) this.entries.delete(key); return undefined; }
     }
 
-    async read<T>(spec: RequestSpec<T>, fetch: (request: RequestSpec<T>) => Promise<T>, mode: "snapshot" | "refusalOnly" = "snapshot"): Promise<T> {
+    async read<T>(spec: RequestSpec<T>, fetch: (request: RequestSpec<T>) => Promise<T>): Promise<T> {
         const key = cacheKey(spec);
         if (key === undefined || this.closed || spec.signal?.aborted) return fetch(spec);
         const token = Symbol();
         this.pending.set(key, token);
         const current = () => this.pending.get(key) === token && !spec.signal?.aborted;
         try {
-            if (mode === "refusalOnly") return await fetch(spec);
             let raw: unknown;
             const request = { ...spec, [managedRead]: true, decode: (body: unknown) => {
                 raw = body;
@@ -262,7 +261,7 @@ export class BrowseCache {
         } catch (error) {
             if (!current() || !(error instanceof ApiError)) throw error;
             if (error.status === 403 || error.status === 404) this.discard(spec);
-            if (mode === "refusalOnly" || !["network", "timeout"].includes(error.failure.kind)) throw error;
+            if (!["network", "timeout"].includes(error.failure.kind)) throw error;
             this.unreachable.add(key);
             if (this.unreachable.size > MAX_ENTRIES) {
                 const oldest = [...this.unreachable].find(key => !persistent(key));
