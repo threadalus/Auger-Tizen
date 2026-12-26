@@ -557,6 +557,18 @@ test("Reset Appearance restores style and brightness at the active scope, preser
     }
 });
 
+test("Reset Appearance keeps the Profile's timing on a TV that saved only its style", async () => {
+    const { state, fakeSettings, device } = await subtitleSettings();
+    fakeSettings.profile().set(SUBTITLE_SYNC_KEY, 350);
+    device.set("playback.subtitle_appearance", { fontSize: "large" });
+    await state.load();
+    await state.resetSubtitleStyle();
+    assert.equal(state.error, undefined);
+    assert.equal(device.get(SUBTITLE_SYNC_KEY), 350);
+    assert.deepEqual(device.get("playback.subtitle_appearance"), DEFAULT_APPEARANCE);
+    state.stop();
+});
+
 test("Profile-only brightness stays on the Profile while the TV keeps style and timing", async () => {
     const { state, fakeSettings, device } = await subtitleSettings();
     fakeSettings.brightnessScopes = ["profile"];

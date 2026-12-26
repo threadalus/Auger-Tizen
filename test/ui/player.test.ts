@@ -4549,6 +4549,9 @@ test("the player lists the active HDR level first and removes Brightness when AV
         const brightness = { range: "hdr" as const, levels: { sdr: 80, hdr: 40, dolbyVision: 75 }, deviceScope: true, deviceOverride: false };
         await show(page, playing({ ...TRACKS, subtitleTools: { ...tools, display: { ...display, brightness } } }));
         assert.equal(await button.locator(".player-choice-detail").textContent(), "HDR · 40%");
+        await show(page, playing({ ...TRACKS, subtitleTools: { ...tools, display: { ...display, styling: false, brightness } } }));
+        assert.equal(await page.locator('[data-focus="subtitle-device"]').getAttribute("aria-pressed"), "false", "Brightness alone still offers the TV switch");
+        await show(page, playing({ ...TRACKS, subtitleTools: { ...tools, display: { ...display, brightness } } }));
         await button.focus();
         await remote(page, ENTER);
         assert.equal(await focused(page), "subtitle-brightness:hdr");

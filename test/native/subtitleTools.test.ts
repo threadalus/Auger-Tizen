@@ -419,6 +419,32 @@ test("a partially saved player switch retries in the same direction without rewr
     display.destroy();
 });
 
+test("a failed read after turning the player switch off cannot send this TV's style to the Profile", async () => {
+    const h = await signed();
+    const settings = new FakeSettings(h.fake);
+    settings.revision = 32;
+    settings.subtitleBrightness = settings.subtitleSync = settings.remainingRows = true;
+    const device = settings.device("p-owner", h.core.session.http.deviceId);
+    settings.profile().set(APPEARANCE, { fontSize: "small" });
+    device.set(APPEARANCE, { fontSize: "large", position: "top" });
+    const display = new SubtitleDisplay(h.core.session, "p-owner", () => undefined, () => undefined, h.storage);
+    await display.load();
+    h.fake.script("/settings/values/effective?keys=playback.subtitle_brightness", problem(422, "validation_failed", "injected"));
+    await display.setDeviceOverride(false);
+    assert.equal(device.has(APPEARANCE), false);
+    assert.match(display.view?.message ?? "", /Try again/);
+    assert.equal(display.view?.deviceOverride, true);
+    await display.setSize("medium");
+    assert.deepEqual(settings.profile().get(APPEARANCE), { fontSize: "small" });
+    assert.equal((device.get(APPEARANCE) as { fontSize: string }).fontSize, "medium");
+    await display.setDeviceOverride(false);
+    assert.equal(display.view?.message, "");
+    assert.equal(display.view?.deviceOverride, false);
+    assert.equal(display.view?.appearance.fontSize, "small");
+    assert.equal(device.size, 0);
+    display.destroy();
+});
+
 test("brightness alone turns the player switch on, and a delay edit completes the TV settings", async () => {
     const h = await signed();
     const settings = new FakeSettings(h.fake);

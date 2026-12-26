@@ -225,13 +225,11 @@ export class SubtitleDisplay {
             try {
                 if (enabled) await this.seedDeviceValues("both");
                 else {
-                    if (this.appearanceDeviceOverride) {
-                        await this.deleteDeviceValue(APPEARANCE_KEY);
-                        this.appearanceDeviceOverride = false;
-                    }
+                    // The switch stays on until the Profile's values are read, so a failed read cannot send this TV's values to the Profile.
+                    if (this.appearanceDeviceOverride) await this.deleteDeviceValue(APPEARANCE_KEY);
                     if (this.syncDeviceScope && this.syncDeviceOverride !== false) {
                         await this.deleteDeviceValue(SYNC_KEY);
-                        this.syncDeviceOverride = false;
+                        this.syncDeviceOverride = undefined;
                     }
                     if (this.brightness?.deviceOverride) await this.deleteDeviceValue(BRIGHTNESS_KEY);
                 }
