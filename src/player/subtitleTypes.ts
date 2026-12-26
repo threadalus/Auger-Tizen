@@ -41,7 +41,6 @@ export type SubtitleToolAction =
 
 export type DisplayAction =
     | { readonly kind: "brightness"; readonly range: SubtitleRange; readonly percent: number }
-    | { readonly kind: "brightness-device"; readonly enabled: boolean }
     | { readonly kind: "delay"; readonly milliseconds: number }
     | { readonly kind: "size"; readonly size: SubtitleAppearance["fontSize"] }
     | { readonly kind: "position"; readonly position: SubtitleAppearance["position"] }

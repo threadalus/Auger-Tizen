@@ -463,7 +463,6 @@ export class SubtitleSession {
                 this.tools.applySearch(action);
                 return;
             case "brightness":
-            case "brightness-device":
                 if (this.subtitleOverlay(snap.plan)) this.captions.applyDisplayAction(action);
                 return;
             case "delay":

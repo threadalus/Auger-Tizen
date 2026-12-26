@@ -9,12 +9,11 @@ import { percentText } from "../i18n/format.ts";
 import { integerText } from "../i18n/numbers.ts";
 import { type MessageKey, translate } from "../i18n/translate.ts";
 import { BRIGHTNESS_KEY } from "../contracts/v2/settingsRows.ts";
-import { decodeSettingsCapabilities } from "../contracts/v2/settings.ts";
-import { integer, object, string, WireError } from "../contracts/v2/wire.ts";
+import { decodeSettingsCapabilities, scopeAt, SUBTITLE_SYNC_KEY, SYNC_PROFILE_REVISION } from "../contracts/v2/settings.ts";
+import { integer, object, WireError } from "../contracts/v2/wire.ts";
 
 export const APPEARANCE_KEY = "playback.subtitle_appearance";
-export const SYNC_KEY = "player.subtitle_sync_ms";
-export const SYNC_PROFILE_REVISION = 19;
+export const SYNC_KEY = SUBTITLE_SYNC_KEY;
 export const TEXT_OPACITY_REVISION = 14;
 export const DELAY_MIN = -2000;
 export const DELAY_MAX = 2000;
@@ -34,6 +33,7 @@ export interface SubtitleControlSupport {
     readonly delay: boolean;
     readonly styling: boolean;
     readonly deviceScope: boolean;
+    readonly syncDevice: boolean;
     readonly brightness?: { readonly deviceScope: boolean };
     readonly syncAtProfile: boolean;
     readonly textOpacity: boolean;
@@ -152,14 +152,6 @@ export function allowedScopes(contract: unknown, key: string): readonly string[]
     return definitionScopes(contract, key, revision) ?? [];
 }
 
-/** A scope is a name, or `{ scope, introduced_in }` once that revision is being served. */
-function scopeAt(entry: unknown, revision: number): string | undefined {
-    if (typeof entry === "string") return entry;
-    const row = object(entry, "setting_definition.allowed_scopes");
-    const name = string(row, "scope", "setting_definition.allowed_scopes");
-    return integer(row, "introduced_in", "setting_definition.allowed_scopes") <= revision ? name : undefined;
-}
-
 function definitionScopes(contract: unknown, key: string, revision: number): readonly string[] | undefined {
     const body = object(contract, "settings_contract");
     if (!Array.isArray(body.definitions)) throw new WireError("settings_contract.definitions", "an array");
@@ -174,19 +166,20 @@ function definitionScopes(contract: unknown, key: string, revision: number): rea
 
 export function subtitleControlSupport(contract: unknown, capabilityValue: unknown): SubtitleControlSupport {
     const capability = decodeSettingsCapabilities(capabilityValue);
-    const hidden = { delay: false, styling: false, deviceScope: false, syncAtProfile: false, textOpacity: false };
+    const hidden = { delay: false, styling: false, deviceScope: false, syncDevice: false, syncAtProfile: false, textOpacity: false };
     if (capability.apiVersion !== 1 || capability.state !== "available" || !capability.allowed || !capability.scopes.includes("profile")) return hidden;
     const revision = Math.min(integer(object(contract, "settings_contract"), "revision", "settings_contract"), capability.manifestRevision);
     const appearance = definitionScopes(contract, APPEARANCE_KEY, revision);
     const sync = definitionScopes(contract, SYNC_KEY, revision);
     const brightness = revision >= 32 ? definitionScopes(contract, BRIGHTNESS_KEY, revision) : undefined;
     const styling = appearance?.includes("profile") === true;
-    const delay = sync !== undefined && (sync.includes("profile") || sync.includes("profile_device"));
+    const device = capability.scopes.includes("profile_device");
+    const syncDevice = device && sync?.includes("profile_device") === true;
+    const syncAtProfile = revision >= SYNC_PROFILE_REVISION && sync?.includes("profile") === true;
     return {
-        delay, styling,
-        ...(brightness?.includes("profile") ? { brightness: { deviceScope: brightness.includes("profile_device") && capability.scopes.includes("profile_device") } } : {}),
-        deviceScope: styling && appearance?.includes("profile_device") === true && capability.scopes.includes("profile_device"),
-        syncAtProfile: delay && sync?.includes("profile") === true && capability.manifestRevision >= SYNC_PROFILE_REVISION,
+        delay: syncAtProfile || syncDevice, styling, syncDevice, syncAtProfile,
+        ...(brightness?.includes("profile") ? { brightness: { deviceScope: device && brightness.includes("profile_device") } } : {}),
+        deviceScope: styling && device && appearance?.includes("profile_device") === true,
         textOpacity: styling && capability.manifestRevision >= TEXT_OPACITY_REVISION,
     };
 }

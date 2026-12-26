@@ -667,8 +667,7 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
             subtitlePane = { kind: "tracks" };
             menuRestoreFocus = "subtitle-brightness";
         },
-        "subtitle-brightness-device": view => controls.subtitleTool({ kind: "brightness-device", enabled: view.tracks.subtitleTools?.display?.brightness?.deviceOverride !== true }),
-        "subtitle-device": view => controls.subtitleTool({ kind: "device", enabled: view.tracks.subtitleTools?.display?.deviceOverride !== true }),
+        "subtitle-device": view => controls.subtitleTool({ kind: "device", enabled: view.tracks.subtitleTools?.display?.retryDevice ?? !view.tracks.subtitleTools?.display?.deviceOverride }),
     };
     /** Rows whose id carries what they stand for after a prefix. */
     const prefixed: readonly (readonly [string, (value: string, view: PlayingView, id: string) => void])[] = [

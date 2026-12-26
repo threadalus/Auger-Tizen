@@ -394,7 +394,7 @@ test("caption brightness follows the delivered range across plans, including HDR
     } finally { session.destroy(); }
 });
 
-test("player brightness writes one range, switches scope independently and keeps the last confirmed cue", async () => {
+test("player brightness follows the unified TV switch and keeps the last confirmed cue", async () => {
     const { h, clock, host, session, profileId } = await rig();
     const settings = new FakeSettings(h.fake);
     settings.revision = 32;
@@ -402,6 +402,7 @@ test("player brightness writes one range, switches scope independently and keeps
     const key = "playback.subtitle_brightness";
     const tv = settings.device(profileId, h.core.session.http.deviceId);
     const appearance = { ...DEFAULT_APPEARANCE, textOpacity: 65 };
+    settings.profile().set("playback.subtitle_appearance", appearance);
     tv.set("playback.subtitle_appearance", appearance);
     settings.profile().set(key, { sdr: 90, hdr: 63, dolbyVision: 45 });
     h.fake.script("/settings/subtitle-appearance/effective", { status: 200, body: { profile_id: profileId, effective_value: JSON.stringify(appearance) } });
@@ -417,15 +418,13 @@ test("player brightness writes one range, switches scope independently and keeps
         assert.equal(cue()?.brightness, 90);
         session.applyTool({ kind: "brightness", range: "sdr", percent: 80 });
         await flush(clock);
-        const saved = { sdr: 80, hdr: 63, dolbyVision: 45 };
+        const saved = { sdr: 90, hdr: 63, dolbyVision: 45 };
         assert.deepEqual(settings.profile().get(key), saved);
+        assert.deepEqual(tv.get(key), { sdr: 80, hdr: 63, dolbyVision: 45 });
         assert.equal(cue()?.brightness, 80);
-        session.applyTool({ kind: "brightness-device", enabled: true });
-        await flush(clock);
-        assert.deepEqual(tv.get(key), saved);
         session.applyTool({ kind: "brightness", range: "hdr", percent: 20 });
         await flush(clock);
-        assert.deepEqual(tv.get(key), { ...saved, hdr: 20 });
+        assert.deepEqual(tv.get(key), { sdr: 80, hdr: 20, dolbyVision: 45 });
         assert.equal(cue()?.brightness, 80);
         session.applyTool({ kind: "brightness", range: "sdr", percent: 30 });
         await flush(clock);
@@ -435,16 +434,18 @@ test("player brightness writes one range, switches scope independently and keeps
         await flush(clock);
         assert.equal(cue()?.brightness, 30);
         assert.match(display()?.message ?? "", /Try again/);
-        session.applyTool({ kind: "brightness-device", enabled: false });
+        h.fake.script("/settings/subtitle-appearance/effective", { status: 200, body: { profile_id: profileId, effective_value: JSON.stringify(appearance) } });
+        session.applyTool({ kind: "device", enabled: false });
         await flush(clock);
         assert.equal(tv.has(key), false);
+        assert.equal(tv.has("playback.subtitle_appearance"), false);
         assert.equal(display()?.brightness?.deviceOverride, false);
-        assert.equal(display()?.deviceOverride, true);
+        assert.equal(display()?.deviceOverride, false);
         assert.equal(cue()?.text, "Hello");
-        assert.equal(cue()?.brightness, 80);
+        assert.equal(cue()?.brightness, 90);
         assert.deepEqual(settings.profile().get(key), saved);
         assert.deepEqual(cue()?.appearance, appearance);
-        assert.deepEqual(tv.get("playback.subtitle_appearance"), appearance);
+        assert.deepEqual(settings.profile().get("playback.subtitle_appearance"), appearance);
     } finally { session.destroy(); }
 });
 
@@ -467,13 +468,13 @@ test("a failed read after clearing the TV's brightness keeps the cue level and c
         const display = () => session.trackViewSlice(plan).subtitleTools?.display;
         assert.equal(level(), 30);
         h.fake.script(`/settings/values/effective?keys=${key}`, problem(422, "validation_failed", "injected"));
-        session.applyTool({ kind: "brightness-device", enabled: false });
+        session.applyTool({ kind: "device", enabled: false });
         await flush(clock);
         assert.equal(tv.has(key), false);
         assert.equal(level(), 30, "the text does not jump to full brightness");
         assert.equal(display()?.brightness?.deviceOverride, true);
         assert.match(display()?.message ?? "", /Try again/);
-        session.applyTool({ kind: "brightness-device", enabled: false });
+        session.applyTool({ kind: "device", enabled: false });
         await flush(clock);
         assert.equal(level(), 80);
         assert.equal(display()?.brightness?.deviceOverride, false);
@@ -495,7 +496,9 @@ test("the player offers brightness without a TV switch when the Server or this T
             host.plan = plan;
             session.onPlanAdopted(plan, profileId);
             await flush(clock);
-            const brightness = session.trackViewSlice(plan).subtitleTools?.display?.brightness;
+            const display = session.trackViewSlice(plan).subtitleTools?.display;
+            assert.equal(display?.deviceScope, false, lacking);
+            const brightness = display?.brightness;
             assert.ok(brightness, lacking);
             assert.equal(brightness.deviceScope, false, lacking);
         } finally { session.destroy(); }

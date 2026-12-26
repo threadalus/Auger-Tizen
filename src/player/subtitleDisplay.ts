@@ -5,7 +5,7 @@ import { settingsOperations } from "../api/settingsOperations.ts";
 import { BRIGHTNESS_KEY } from "../contracts/v2/settingsRows.ts";
 import { subtitleOperations } from "../api/subtitleOperations.ts";
 import { decodeSettingsCapabilities } from "../contracts/v2/settings.ts";
-import { DEFAULT_APPEARANCE, decodeSubtitleBrightness, sameSubtitleBrightness, type SubtitleAppearance, type SubtitleBrightness, type SubtitleRange } from "../contracts/v2/subtitles.ts";
+import { DEFAULT_APPEARANCE, completeSubtitleBrightness, decodeSubtitleBrightness, sameSubtitleBrightness, type SubtitleAppearance, type SubtitleBrightness, type SubtitleRange } from "../contracts/v2/subtitles.ts";
 import type { PublicStorage } from "../session/deviceIdentity.ts";
 import type { NativeSession } from "../session/session.ts";
 import { allowedScopes, appearanceValue, APPEARANCE_KEY, clampDelay, editAppearance, type AppearanceMember, subtitleControlSupport, type SubtitleControlSupport, SYNC_KEY, syncWriteScope } from "./subtitleAppearance.ts";
@@ -27,6 +27,7 @@ export interface SubtitleDisplayView {
     readonly delayMs: number;
     readonly appearance: SubtitleAppearance;
     readonly deviceOverride: boolean;
+    readonly retryDevice?: boolean;
     readonly busy: boolean;
     readonly message: string;
 }
@@ -62,14 +63,16 @@ export class SubtitleDisplay {
     private readonly changed: () => void;
     private readonly storage: PublicStorage | undefined;
     private readonly abort = new AbortController();
-    private support: SubtitleControlSupport = { delay: false, styling: false, deviceScope: false, syncAtProfile: false, textOpacity: false };
+    private support: SubtitleControlSupport = { delay: false, styling: false, deviceScope: false, syncDevice: false, syncAtProfile: false, textOpacity: false };
     private syncScopes: readonly string[] = [];
     private manifest = 0;
     private revisionScope: string | undefined;
     private appearance: SubtitleAppearance = DEFAULT_APPEARANCE;
     private brightness: BrightnessPreference | undefined;
     private delayMs = 0;
-    private deviceOverride = false;
+    private appearanceDeviceOverride = false;
+    private syncDeviceOverride: boolean | undefined;
+    private retryDevice: boolean | undefined;
     private pendingWrite: WriteTarget | undefined;
     private message = "";
     private loaded = false;
@@ -90,7 +93,8 @@ export class SubtitleDisplay {
     get view(): SubtitleDisplayView | undefined {
         if (!this.loaded) return undefined;
         return {
-            delay: this.support.delay, styling: this.support.styling, deviceScope: this.support.deviceScope, textOpacity: this.support.textOpacity,
+            delay: this.support.delay, styling: this.support.styling, deviceScope: this.support.deviceScope || this.brightness?.deviceScope === true, textOpacity: this.support.textOpacity,
+            ...(this.retryDevice === undefined ? {} : { retryDevice: this.retryDevice }),
             delayMs: this.delayMs, appearance: this.appearance, deviceOverride: this.deviceOverride, busy: this.pendingWrite !== undefined, message: this.message,
         };
     }
@@ -102,6 +106,12 @@ export class SubtitleDisplay {
         if (!effective || !["default", "profile", "profile_device"].includes(effective.source)) throw new Error("Unknown subtitle brightness scope");
         return { levels: decodeSubtitleBrightness(effective.value), deviceScope, deviceOverride: effective.source === "profile_device" };
     }
+
+    private get deviceOverride(): boolean {
+        return this.appearanceDeviceOverride || this.brightness?.deviceOverride === true;
+    }
+
+    private get syncDeviceScope(): boolean { return this.support.syncAtProfile && this.support.syncDevice; }
 
     get editedAppearance(): boolean { return this.styleEdited; }
 
@@ -115,12 +125,14 @@ export class SubtitleDisplay {
             const capability = await this.call(operations.capabilities());
             const contract = await this.call(operations.contract());
             const support = subtitleControlSupport(contract, capability);
-            effectiveSupported = support.styling || support.delay || support.deviceScope;
+            effectiveSupported = support.styling || support.delay || support.deviceScope || support.brightness !== undefined;
             const device = support.deviceScope ? await this.call(operations.deviceAppearance(this.profileId, this.session.http.deviceId)) : false;
             if (this.abort.signal.aborted) return { kind: "aborted" };
             this.manifest = decodeSettingsCapabilities(capability).manifestRevision;
             this.revisionScope = subtitleSettingsScope(this.session, this.profileId);
-            this.deviceOverride = device;
+            this.appearanceDeviceOverride = device;
+            this.syncDeviceOverride = undefined;
+            this.retryDevice = undefined;
             // A delete left owed is flushed before the effective read, as Apple's refresh
             // drains the journal before it paints. The decision itself stays once.
             // Support stays hidden until those reads succeed, so a missing preference
@@ -167,14 +179,12 @@ export class SubtitleDisplay {
     async setDelay(milliseconds: number): Promise<void> {
         if (!this.support.delay) return;
         const next = clampDelay(milliseconds);
-        const scope = syncWriteScope(this.deviceOverride, this.syncScopes, this.manifest);
-        // A newer device offset replaces the journaled clear. A profile write keeps it,
-        // so the old device row cannot stay in front of the value just saved.
-        if (scope === "profile_device") {
-            const id = subtitleSettingsScope(this.session, this.profileId);
-            if (id !== undefined) this.erase(owedDeleteKey(id));
-        }
-        await this.commit(() => this.call(operations.put(SYNC_KEY, next, scope)), () => { this.delayMs = next; }, "delay");
+        await this.commit(async () => {
+            if (this.deviceOverride) await this.seedDeviceValues("delay");
+            const scope = syncWriteScope(this.deviceOverride && this.support.syncDevice, this.syncScopes, this.manifest);
+            await this.call(operations.put(SYNC_KEY, next, scope));
+            if (scope === "profile_device") this.confirmDeviceTiming();
+        }, () => { this.delayMs = next; }, "delay");
     }
 
     async setSize(size: SubtitleAppearance["fontSize"]): Promise<void> {
@@ -192,64 +202,117 @@ export class SubtitleDisplay {
     async setBrightness(range: SubtitleRange, percent: number): Promise<void> {
         const current = this.brightness;
         if (!current || !Number.isInteger(percent) || percent < 10 || percent > 100) return;
-        await this.writeBrightness({ ...current, levels: { ...current.levels, [range]: percent } });
+        const deviceOverride = this.deviceOverride && current.deviceScope;
+        const base = deviceOverride && !current.deviceOverride ? completeSubtitleBrightness(current.levels) : current.levels;
+        const levels = { ...base, [range]: percent };
+        await this.commit(async () => {
+            if (this.deviceOverride) await this.seedDeviceValues("brightness");
+            await this.saveBrightness(levels, deviceOverride);
+            return { ...current, levels, deviceOverride };
+        }, next => { this.brightness = next; }, "brightness");
     }
 
-    async setBrightnessDevice(enabled: boolean): Promise<void> {
-        const current = this.brightness;
-        if (!current?.deviceScope || enabled === current.deviceOverride) return;
-        if (enabled) return this.writeBrightness({ ...current, deviceOverride: true });
-        await this.commit(async () => {
-            // A failed read keeps the last level on screen and the switch on. Trying again finds the row already gone.
-            await this.call(operations.delete(BRIGHTNESS_KEY, "profile_device")).catch(error => {
-                if (!(error instanceof ApiError && error.status === 404)) throw error;
-            });
-            return this.readBrightness(true);
-        }, inherited => { this.brightness = inherited; }, "brightness");
-    }
-
-    private async writeBrightness(next: BrightnessPreference): Promise<void> {
-        const scope = next.deviceOverride ? "profile_device" : "profile";
-        await this.commit(async () => {
-            const saved = await this.call(settingsOperations.putSetting(BRIGHTNESS_KEY, next.levels, scope));
-            if (!sameSubtitleBrightness(saved.value, next.levels)) throw new Error(FAILED);
-        }, () => { this.brightness = next; }, "brightness");
+    private async saveBrightness(levels: SubtitleBrightness, device: boolean): Promise<void> {
+        const saved = await this.call(settingsOperations.putSetting(BRIGHTNESS_KEY, levels, device ? "profile_device" : "profile"));
+        if (!sameSubtitleBrightness(saved.value, levels)) throw new Error(FAILED);
     }
 
     async setDeviceOverride(enabled: boolean): Promise<void> {
-        if (!this.support.deviceScope || this.pendingWrite !== undefined) return;
-        if (enabled) {
-            await this.commit(() => this.call(operations.put(APPEARANCE_KEY, appearanceJson(this.appearance, this.support.textOpacity), "profile_device")), () => { this.deviceOverride = true; }, "appearance");
-            return;
-        }
+        if (!(this.support.deviceScope || this.brightness?.deviceScope) || this.pendingWrite !== undefined) return;
         await this.commit(async () => {
-            await this.call(operations.delete(APPEARANCE_KEY, "profile_device"));
-            if (this.support.syncAtProfile) await this.call(operations.delete(SYNC_KEY, "profile_device"));
-            this.deviceOverride = false;
+            // Keep the requested direction even if a partial write changes the switch.
+            this.retryDevice = enabled;
             try {
-                const [appearance, delay] = await Promise.all([
-                    this.support.styling ? this.call(subtitleOperations.subtitleAppearance(this.profileId)) : undefined,
-                    this.support.delay ? this.call(subtitleOperations.subtitleSync()) : undefined,
-                ]);
-                if (appearance !== undefined) this.appearance = appearance;
-                if (delay !== undefined) this.delayMs = delay;
+                if (enabled) await this.seedDeviceValues("both");
+                else {
+                    if (this.appearanceDeviceOverride) {
+                        await this.deleteDeviceValue(APPEARANCE_KEY);
+                        this.appearanceDeviceOverride = false;
+                    }
+                    if (this.syncDeviceScope && this.syncDeviceOverride !== false) {
+                        await this.deleteDeviceValue(SYNC_KEY);
+                        this.syncDeviceOverride = false;
+                    }
+                    if (this.brightness?.deviceOverride) await this.deleteDeviceValue(BRIGHTNESS_KEY);
+                }
             } catch (error) {
-                this.support = { ...this.support, styling: false, delay: false, deviceScope: false };
+                if (!this.stopped(error)) await this.refreshDeviceValues();
                 throw error;
             }
-        }, () => { this.deviceOverride = false; }, this.support.syncAtProfile ? "both" : "appearance");
+            if (!enabled) {
+                await this.refreshDeviceValues();
+                if (this.deviceOverride || this.syncDeviceOverride) throw new Error(FAILED);
+            }
+        }, () => { this.retryDevice = undefined; }, "both");
+    }
+
+    private async refreshDeviceValues(): Promise<void> {
+        const [appearance, delay, brightness, appearanceDevice, syncDevice] = await Promise.all([
+            this.support.styling ? this.call(subtitleOperations.subtitleAppearance(this.profileId)) : this.appearance,
+            this.support.delay ? this.call(subtitleOperations.subtitleSync()) : this.delayMs,
+            this.support.brightness ? this.readBrightness(this.support.brightness.deviceScope) : undefined,
+            this.support.deviceScope ? this.call(operations.deviceAppearance(this.profileId, this.session.http.deviceId)) : false,
+            this.syncDeviceScope ? this.call(operations.deviceTiming(this.profileId, this.session.http.deviceId)) : false,
+        ]);
+        if (this.abort.signal.aborted) return;
+        this.appearance = appearance;
+        this.delayMs = delay;
+        this.brightness = brightness;
+        this.appearanceDeviceOverride = appearanceDevice;
+        this.syncDeviceOverride = syncDevice;
     }
 
     private async writeAppearance(next: SubtitleAppearance): Promise<void> {
         if (!this.support.styling) return;
-        const scope = this.deviceOverride && this.support.deviceScope ? "profile_device" : "profile";
-        await this.commit(() => this.call(operations.put(APPEARANCE_KEY, appearanceJson(next, this.support.textOpacity), scope)), () => { this.appearance = next; }, "appearance");
+        await this.commit(async () => {
+            if (this.deviceOverride) await this.seedDeviceValues("appearance");
+            const device = this.deviceOverride && this.support.deviceScope;
+            await this.call(operations.put(APPEARANCE_KEY, appearanceJson(next, this.support.textOpacity), device ? "profile_device" : "profile"));
+            this.appearanceDeviceOverride = device;
+        }, () => { this.appearance = next; }, "appearance");
+    }
+
+    // A released TV can have just style or brightness. Fill missing rows only on an edit.
+    private async seedDeviceValues(editing: WriteTarget): Promise<void> {
+        if (editing !== "appearance" && this.support.deviceScope && !this.appearanceDeviceOverride) {
+            await this.call(operations.put(APPEARANCE_KEY, appearanceJson(this.appearance, this.support.textOpacity), "profile_device"));
+            this.appearanceDeviceOverride = true;
+        }
+        if (editing !== "delay" && this.syncDeviceScope) {
+            if (this.syncDeviceOverride === undefined && editing !== "both") {
+                this.syncDeviceOverride = await this.call(operations.deviceTiming(this.profileId, this.session.http.deviceId));
+            }
+            const scope = this.currentScope();
+            if (!this.syncDeviceOverride || (scope !== undefined && this.read(owedDeleteKey(scope)) === "true")) {
+                await this.call(operations.put(SYNC_KEY, this.delayMs, "profile_device"));
+                this.confirmDeviceTiming();
+            }
+        }
+        if (editing !== "brightness" && this.support.brightness?.deviceScope) {
+            const current = this.brightness ?? await this.readBrightness(true);
+            const levels = completeSubtitleBrightness(current.levels);
+            if (!current.deviceOverride) await this.saveBrightness(levels, true);
+            this.brightness = { ...current, levels, deviceOverride: true };
+        }
+    }
+
+    private confirmDeviceTiming(): void {
+        this.syncDeviceOverride = true;
+        const scope = this.currentScope();
+        if (scope !== undefined) this.erase(owedDeleteKey(scope));
+    }
+
+    private async deleteDeviceValue(key: string): Promise<void> {
+        await this.call(operations.delete(key, "profile_device")).catch(error => {
+            if (!(error instanceof ApiError && error.status === 404)) throw error;
+        });
     }
 
     private async commit<T>(send: () => Promise<T>, apply: (result: T) => void, target: WriteTarget): Promise<void> {
         if (this.pendingWrite !== undefined || this.abort.signal.aborted) return;
         const touchesSync = target === "delay" || target === "both";
         this.pendingWrite = target;
+        if (target !== "both") this.retryDevice = undefined;
         this.message = "";
         this.changed();
         if (touchesSync) this.beginUnsettledSync();
@@ -262,6 +325,7 @@ export class SubtitleDisplay {
             this.onChange(this.appearance, this.delayMs);
         } catch (error) {
             if (this.abort.signal.aborted || (error instanceof ApiError && error.aborted)) return;
+            if (target === "both") this.onChange(this.appearance, this.delayMs);
             this.message = FAILED;
         } finally {
             if (touchesSync) await this.endUnsettledSync();
@@ -297,17 +361,15 @@ export class SubtitleDisplay {
         }
         // Revision 19 is the first that stores the offset on the profile. An unknown
         // revision, or one read for a different scope, does not decide.
-        if (!this.support.delay || !this.support.syncAtProfile) return;
+        if (!this.syncDeviceScope || (this.support.brightness?.deviceScope && !this.brightness)) return;
         // No pre-contract import runs here. Apple marks that migration complete before
         // this clear when nothing is owed, and waits while the marker is still false.
         if (this.read(migrationKey(scope)) === "false") return;
         if (this.syncUnsettled(scope)) return;
-        let leftover = false;
-        try {
-            leftover = await this.call(operations.deviceTiming(this.profileId, this.session.http.deviceId));
-        } catch (error) {
-            if (this.stopped(error)) return;
-            return;
+        if (this.syncDeviceOverride === undefined) {
+            try {
+                this.syncDeviceOverride = await this.call(operations.deviceTiming(this.profileId, this.session.http.deviceId));
+            } catch { return; }
         }
         const still = this.currentScope();
         if (still === undefined || still !== scope || this.abort.signal.aborted) return;
@@ -316,7 +378,7 @@ export class SubtitleDisplay {
         this.decided = true;
         // The marker is already stored. An override, or no device row, is not cleared
         // again on a later open.
-        if (this.deviceOverride || !leftover) return;
+        if (this.deviceOverride || !this.syncDeviceOverride) return;
         await this.sendDelete(scope, true);
     }
 
@@ -325,7 +387,7 @@ export class SubtitleDisplay {
         const scope = this.currentScope();
         if (scope === undefined || this.read(markerKey(scope)) !== "true" || this.read(owedDeleteKey(scope)) !== "true") return;
         if (this.syncUnsettled(scope)) return;
-        if (!support.syncAtProfile) {
+        if (!support.syncAtProfile || !support.syncDevice) {
             this.erase(owedDeleteKey(scope));
             return;
         }
@@ -340,6 +402,7 @@ export class SubtitleDisplay {
             if (this.storage !== undefined) this.write(owedDeleteKey(scope), "true");
             return;
         }
+        this.syncDeviceOverride = false;
         this.erase(owedDeleteKey(scope));
         if (!reread) return;
         try {

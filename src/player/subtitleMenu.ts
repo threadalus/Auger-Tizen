@@ -146,7 +146,7 @@ function rangeLabel(range: SubtitleRange): string {
 export function overlayBrightness(list: HTMLElement, tracks: TrackView): void {
     const brightness = tracks.subtitleTools?.display?.brightness;
     if (!brightness) return;
-    const { range, levels, deviceScope, deviceOverride } = brightness;
+    const { range, levels } = brightness;
     const title = translate("player.subtitles.brightnessActiveRange", { range: rangeLabel(range) });
     const rows = styleDialog(list, "brightness", translate("player.subtitles.brightness"), title);
     const other = range === "sdr" ? "hdr" : "sdr";
@@ -154,7 +154,6 @@ export function overlayBrightness(list: HTMLElement, tracks: TrackView): void {
         settingRow(`subtitle-brightness:${range}`, title, percentText(levels[range] ?? 100)),
         settingRow(`subtitle-brightness:${other}`, translate(other === "hdr" ? "settings.subtitles.brightnessHdr" : "settings.subtitles.brightnessSdr"), percentText(levels[other] ?? 100)),
     );
-    if (deviceScope) rows.append(settingRow("subtitle-brightness-device", translateTv("player.hud.onlyOnThisAppleTv"), deviceOverride ? translate("options.on") : translate("options.off"), { chevron: false, pressed: deviceOverride }));
 }
 
 export function overlayAppearance(list: HTMLElement, tracks: TrackView): void {
@@ -443,8 +442,8 @@ export function optionColumn(tracks: TrackView, source: readonly HTMLElement[]):
     const style: HTMLElement[] = [];
     if (display?.styling === true) {
         style.push(settingRow("subtitle-appearance", translate("player.hud.subtitleAppearance"), "", { detail: appearanceSummary(display.appearance), glyph: "Aa" }));
-        if (display.deviceScope) style.push(settingRow("subtitle-device", translateTv("player.hud.onlyOnThisAppleTv"), display.deviceOverride ? translate("options.on") : translate("options.off"), { chevron: false, pressed: display.deviceOverride }));
     }
+    if (display?.deviceScope) style.push(settingRow("subtitle-device", translateTv("player.hud.onlyOnThisAppleTv"), display.deviceOverride ? translate("options.on") : translate("options.off"), { chevron: false, pressed: display.deviceOverride }));
     if (display?.brightness) {
         const { levels, range } = display.brightness;
         style.push(settingRow("subtitle-brightness", translate("player.subtitles.brightness"), "", { detail: `${rangeLabel(range)} · ${percentText(levels[range] ?? 100)}` }));

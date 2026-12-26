@@ -16,6 +16,11 @@ export function decodeSubtitleBrightness(value: unknown): SubtitleBrightness {
     return levels as SubtitleBrightness;
 }
 
+/** Apple fills ranges omitted from a valid sparse response before copying it to this TV. */
+export function completeSubtitleBrightness(value: unknown): Required<SubtitleBrightness> {
+    return { sdr: 100, hdr: 100, dolbyVision: 100, ...decodeSubtitleBrightness(value) };
+}
+
 export function sameSubtitleBrightness(left: unknown, right: unknown): boolean {
     const a = decodeSubtitleBrightness(left);
     const b = decodeSubtitleBrightness(right);

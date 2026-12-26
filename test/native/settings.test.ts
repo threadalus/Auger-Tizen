@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { operations } from "../../src/api/operations.ts";
-import { AUDIO_KEY, HDR_KEY, HIDDEN_KEY, HIDE_WATCHED_KEY, HOME_PREFERENCE_KEYS, NEW_RELEASES_FIRST_KEY, NEXT_UP_MODE_KEY, SETTINGS_KEYS, decodeEffectiveSettings, decodeExplicitSettings, decodeOverlayConfig, decodeSettingsCapabilities, decodeSettingsContract, decodeSettingValue, numericLibraryId, profileSettings, type SettingsKey } from "../../src/contracts/v2/settings.ts";
+import { AUDIO_KEY, HDR_KEY, HIDDEN_KEY, HIDE_WATCHED_KEY, HOME_PREFERENCE_KEYS, NEW_RELEASES_FIRST_KEY, NEXT_UP_MODE_KEY, SETTINGS_KEYS, SUBTITLE_SYNC_KEY, decodeEffectiveSettings, decodeExplicitSettings, decodeOverlayConfig, decodeSettingsCapabilities, decodeSettingsContract, decodeSettingValue, numericLibraryId, profileSettings, type SettingsKey } from "../../src/contracts/v2/settings.ts";
+import { DEFAULT_APPEARANCE } from "../../src/contracts/v2/subtitles.ts";
 import { PlaybackController } from "../../src/player/controller.ts";
 import { FakePlayback } from "./support/fakePlayback.ts";
 import { FakeAVPlay } from "./support/fakeAVPlay.ts";
@@ -391,7 +392,7 @@ test("subtitle brightness accepts only sparse range percentages from 10 through 
     }
 });
 
-test("brightness needs revision 32 and a definition, then uses its own TV override", async () => {
+test("brightness needs revision 32 and a definition, then uses the TV override", async () => {
     const { state, fakeSettings, fake, core } = await setup();
     const key = "playback.subtitle_brightness";
     for (const [revision, offered] of [[31, true], [32, false]] as const) {
@@ -407,13 +408,13 @@ test("brightness needs revision 32 and a definition, then uses its own TV overri
     fakeSettings.profile().set(key, profile);
     await state.load();
     assert.deepEqual(state.effective.get(key)?.value, profile);
-    await state.setSubtitleDevice(key, true);
+    await state.setSubtitleDevice(true);
     const tv = fakeSettings.device("p-owner", core.session.http.deviceId);
-    assert.deepEqual(tv.get(key), profile);
+    assert.deepEqual(tv.get(key), { ...profile, sdr: 100 }, "this TV receives all three effective levels");
     await state.save(key, { ...profile, sdr: 10 });
     assert.deepEqual(tv.get(key), { hdr: 63, dolbyVision: 42, sdr: 10 });
     assert.deepEqual(fakeSettings.profile().get(key), profile);
-    await state.setSubtitleDevice(key, false);
+    await state.setSubtitleDevice(false);
     assert.equal(tv.has(key), false);
     assert.deepEqual(state.effective.get(key)?.value, profile);
 });
@@ -433,6 +434,168 @@ test("a brightness retry recognises a confirmed write even if the Server reorder
     await state.retry();
     assert.equal(state.error, undefined);
     assert.equal(fake.requests.filter(request => request.method === "PUT" && request.path === path).length, 1);
+});
+
+async function subtitleSettings() {
+    const h = await setup();
+    h.fakeSettings.revision = 32;
+    h.fakeSettings.remainingRows = true;
+    h.fakeSettings.subtitleBrightness = true;
+    h.fakeSettings.subtitleSync = true;
+    await h.state.load();
+    const device = h.fakeSettings.device("p-owner", h.core.session.http.deviceId);
+    return { ...h, device };
+}
+
+test("one subtitle switch copies all offered values and clearing it reveals later Profile changes", async () => {
+    const { state, fakeSettings, device } = await subtitleSettings();
+    const appearance = { fontSize: "small", position: "top" };
+    const brightness = { sdr: 70, hdr: 45, dolbyVision: 33 };
+    fakeSettings.profile().set("playback.subtitle_appearance", appearance);
+    fakeSettings.profile().set("playback.subtitle_brightness", brightness);
+    fakeSettings.profile().set(SUBTITLE_SYNC_KEY, 350);
+    await state.load();
+    assert.equal(state.subtitleDeviceOverride, false);
+    await state.setSubtitleDevice(true);
+    assert.deepEqual(device.get("playback.subtitle_appearance"), appearance);
+    assert.deepEqual(device.get("playback.subtitle_brightness"), brightness);
+    assert.equal(device.get(SUBTITLE_SYNC_KEY), 350);
+    assert.equal(state.subtitleDeviceOverride, true);
+    fakeSettings.profile().set("playback.subtitle_appearance", { fontSize: "xxlarge" });
+    fakeSettings.profile().set("playback.subtitle_brightness", { sdr: 20, hdr: 25 });
+    fakeSettings.profile().set(SUBTITLE_SYNC_KEY, -200);
+    await state.setSubtitleDevice(false);
+    assert.equal(device.has("playback.subtitle_appearance"), false);
+    assert.equal(device.has("playback.subtitle_brightness"), false);
+    assert.equal(device.has(SUBTITLE_SYNC_KEY), false);
+    assert.deepEqual(state.effective.get("playback.subtitle_appearance")?.value, { fontSize: "xxlarge" });
+    assert.deepEqual(state.effective.get("playback.subtitle_brightness")?.value, { sdr: 20, hdr: 25 });
+    assert.equal(state.effective.get(SUBTITLE_SYNC_KEY)?.value, -200);
+    state.stop();
+});
+
+test("a style-only legacy subtitle override is completed before a brightness edit", async () => {
+    const { state, fakeSettings, device } = await subtitleSettings();
+    const appearance = { fontSize: "small" };
+    const brightness = { sdr: 70, hdr: 45 };
+    fakeSettings.profile().set("playback.subtitle_appearance", { fontSize: "large" });
+    fakeSettings.profile().set("playback.subtitle_brightness", brightness);
+    fakeSettings.profile().set(SUBTITLE_SYNC_KEY, 350);
+    device.set("playback.subtitle_appearance", appearance);
+    await state.load();
+    assert.equal(state.subtitleDeviceOverride, true);
+    assert.equal(device.size, 1, "opening Settings leaves a partial override untouched");
+    await state.save("playback.subtitle_brightness", { sdr: 55, hdr: 40 });
+    assert.equal(state.error, undefined);
+    assert.deepEqual(device.get("playback.subtitle_appearance"), appearance);
+    assert.deepEqual(device.get("playback.subtitle_brightness"), { sdr: 55, hdr: 40, dolbyVision: 100 });
+    assert.equal(device.get(SUBTITLE_SYNC_KEY), 350);
+    assert.deepEqual(fakeSettings.profile().get("playback.subtitle_brightness"), brightness);
+    state.stop();
+});
+
+test("a subtitle switch retries after a middle write failure and uses a fresh Profile read", async () => {
+    const { state, fakeSettings, fake, device } = await subtitleSettings();
+    fakeSettings.profile().set("playback.subtitle_appearance", { fontSize: "small" });
+    fakeSettings.profile().set("playback.subtitle_brightness", { sdr: 70, hdr: 45 });
+    fakeSettings.profile().set(SUBTITLE_SYNC_KEY, 350);
+    await state.load();
+    fakeSettings.profile().set("playback.subtitle_appearance", { fontSize: "xxlarge" });
+    fakeSettings.profile().set("playback.subtitle_brightness", { sdr: 60, hdr: 40 });
+    fakeSettings.profile().set(SUBTITLE_SYNC_KEY, -250);
+    const brightnessPath = "/settings/values/playback.subtitle_brightness?scope=profile_device";
+    fake.script(brightnessPath, problem(503, "unavailable", "Unavailable"));
+    await state.setSubtitleDevice(true);
+    assert.equal(state.canRetry, true);
+    assert.deepEqual(device.get("playback.subtitle_appearance"), { fontSize: "xxlarge" });
+    assert.equal(device.has("playback.subtitle_brightness"), false);
+    assert.equal(device.has(SUBTITLE_SYNC_KEY), false);
+    await state.retry();
+    assert.equal(state.error, undefined);
+    assert.deepEqual(device.get("playback.subtitle_appearance"), { fontSize: "xxlarge" });
+    assert.deepEqual(device.get("playback.subtitle_brightness"), { sdr: 60, hdr: 40, dolbyVision: 100 });
+    assert.equal(device.get(SUBTITLE_SYNC_KEY), -250);
+    state.stop();
+});
+
+test("clearing a TV override retries a partial delete and keeps the latest Profile brightness", async () => {
+    const { state, fakeSettings, fake, device } = await subtitleSettings();
+    const key = "playback.subtitle_brightness";
+    fakeSettings.profile().set(key, { sdr: 45 });
+    await state.setSubtitleDevice(true);
+    fakeSettings.profile().set(key, { sdr: 35 });
+    fake.script("/settings/values/playback.subtitle_brightness?scope=profile_device", problem(503, "unavailable", "Unavailable"));
+    await state.setSubtitleDevice(false);
+    assert.equal(state.canRetry, true);
+    assert.equal(state.subtitleDeviceOverride, true);
+    assert.equal(device.has("playback.subtitle_appearance"), false);
+    assert.deepEqual(state.effective.get(key)?.value, { sdr: 45, hdr: 100, dolbyVision: 100 });
+    await state.retry();
+    assert.equal(state.error, undefined);
+    assert.equal(state.subtitleDeviceOverride, false);
+    assert.equal(device.size, 0);
+    assert.deepEqual(state.effective.get(key)?.value, { sdr: 35 });
+    assert.equal(fake.requests.filter(r => r.method === "DELETE" && r.path.includes("playback.subtitle_appearance")).length, 1);
+    state.stop();
+});
+
+test("Reset Appearance restores style and brightness at the active scope, preserving timing and Dolby Vision", async () => {
+    for (const local of [false, true]) {
+        const { state, fakeSettings, device } = await subtitleSettings();
+        const rows = local ? device : fakeSettings.profile();
+        rows.set("playback.subtitle_appearance", { fontSize: "large" });
+        rows.set("playback.subtitle_brightness", { sdr: 30, hdr: 45, dolbyVision: 68 });
+        rows.set(SUBTITLE_SYNC_KEY, 550);
+        await state.load();
+        await state.resetSubtitleStyle();
+        assert.equal(state.error, undefined);
+        assert.deepEqual(rows.get("playback.subtitle_appearance"), DEFAULT_APPEARANCE);
+        assert.deepEqual(rows.get("playback.subtitle_brightness"), { sdr: 100, hdr: 100, dolbyVision: 68 });
+        assert.equal(rows.get(SUBTITLE_SYNC_KEY), 550);
+        assert.equal((local ? fakeSettings.profile() : device).size, 0);
+        state.stop();
+    }
+});
+
+test("Profile-only brightness stays on the Profile while the TV keeps style and timing", async () => {
+    const { state, fakeSettings, device } = await subtitleSettings();
+    fakeSettings.brightnessScopes = ["profile"];
+    device.set("playback.subtitle_appearance", { fontSize: "large" });
+    await state.load();
+    await state.save("playback.subtitle_brightness", { sdr: 45, hdr: 30 });
+    assert.equal(state.error, undefined);
+    assert.deepEqual(fakeSettings.profile().get("playback.subtitle_brightness"), { sdr: 45, hdr: 30 });
+    assert.equal(device.has("playback.subtitle_brightness"), false);
+    assert.equal(device.get(SUBTITLE_SYNC_KEY), 0);
+    state.stop();
+});
+
+test("a timing row alone does not turn the switch on or change on opening Settings", async () => {
+    const { state, device } = await subtitleSettings();
+    device.set(SUBTITLE_SYNC_KEY, 850);
+    await state.load();
+    assert.equal(state.subtitleDeviceOverride, false);
+    assert.equal(device.get(SUBTITLE_SYNC_KEY), 850);
+    state.stop();
+});
+
+test("subtitle timing stays out of the unified Settings switch on an older server", async () => {
+    const { state, fakeSettings, core } = await setup();
+    fakeSettings.revision = 18;
+    fakeSettings.remainingRows = true;
+    fakeSettings.subtitleSync = true;
+    await state.load();
+    assert.equal(state.subtitleDeviceKeys().includes(SUBTITLE_SYNC_KEY), false);
+    assert.equal(state.subtitleDeviceKeys().includes("playback.subtitle_appearance"), true);
+    const rows = fakeSettings.device("p-owner", core.session.http.deviceId);
+    rows.set(SUBTITLE_SYNC_KEY, 640);
+    await state.setSubtitleDevice(true);
+    assert.equal(state.error, undefined);
+    assert.equal(rows.get(SUBTITLE_SYNC_KEY), 640);
+    await state.setSubtitleDevice(false);
+    assert.equal(state.error, undefined);
+    assert.equal(rows.get(SUBTITLE_SYNC_KEY), 640);
+    state.stop();
 });
 
 test("profile quality and bitrate are discovered from the supported manifest", () => {

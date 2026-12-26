@@ -38,7 +38,7 @@ export function settingsRows(category: string, state: SettingsState): readonly S
         ...(["sdr", "hdr"] as const).map((range): SettingsRow => ({
             id: `brightness-${range}`, key: BRIGHTNESS_KEY, member: range,
             title: translate(range === "sdr" ? "settings.subtitles.brightnessSdr" : "settings.subtitles.brightnessHdr"),
-            choices: Array.from({ length: 10 }, (_, index) => [(index + 1) * 10, percentText((index + 1) * 10)]),
+            choices: Array.from({ length: 19 }, (_, index) => [(index + 2) * 5, percentText((index + 2) * 5)]),
         })),
     ] : [];
     return rows.filter(row => (row.key !== METADATA_KEY || state.metadataEnabled) && state.definitions.some(def => def.key === row.key)).map(row => {

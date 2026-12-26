@@ -195,7 +195,6 @@ export class SubtitleCaptions {
         if (display === undefined) return;
         switch (action.kind) {
             case "brightness": void display.setBrightness(action.range, action.percent); return;
-            case "brightness-device": void display.setBrightnessDevice(action.enabled); return;
             case "delay": void display.setDelay(action.milliseconds); return;
             case "size": void display.setSize(action.size); return;
             case "position": void display.setPosition(action.position); return;
