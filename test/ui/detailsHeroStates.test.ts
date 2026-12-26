@@ -472,7 +472,9 @@ detailTest("the synopsis and meta line match the Apple TV capture of The Rookie"
         const overview = document.querySelector<HTMLElement>(".details-editorial .browse-overview");
         const genres = document.querySelector(".details-editorial .details-genres");
         const fact = document.querySelector(".details-editorial .details-fact");
-        if (overview === null || genres === null || fact === null || !overview.isConnected || !/8 Seasons/.test(overview.closest(".details-editorial")?.textContent ?? "")) return null;
+        // The TMDB logo has no width until it loads, and the genres sit after it.
+        const logo = document.querySelector<HTMLImageElement>(".details-editorial .details-external-rating img");
+        if (overview === null || genres === null || fact === null || !overview.isConnected || logo === null || !logo.complete || logo.naturalWidth === 0 || !/8 Seasons/.test(overview.closest(".details-editorial")?.textContent ?? "")) return null;
         const range = document.createRange(); range.selectNodeContents(overview);
         const lines = Array.from(range.getClientRects()).map(rect => ({ top: rect.top, right: Math.round(rect.right * 10) / 10 }));
         const style = getComputedStyle(overview), factStyle = getComputedStyle(fact);

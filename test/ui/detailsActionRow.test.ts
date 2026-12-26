@@ -4,7 +4,7 @@ import { after, before, test } from "node:test";
 import type { Browser } from "playwright";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { assertPressedLook } from "./support/pressed.ts";
-import { launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { afterPaint, launchBrowser, openTv, readLive, type Tv } from "./support/tv.ts";
 
 const BACK = 10009;
 const LEFT = 37;
@@ -79,12 +79,17 @@ test("a movie past 30 s offers Resume with Apple's clock label, then Start Over"
     assert.equal(await tv.focused(), "resume");
 }));
 
-/** The share of the button drawn as watched, and which side it starts from. */
-const shade = (tv: Tv, key: string) => tv.page.locator(`[data-focus="${key}"]`).evaluate(node => ({ image: getComputedStyle(node).backgroundImage, progress: (node as HTMLElement).style.getPropertyValue("--resume-progress") }));
+/** The share of the button drawn as watched, and which side it starts from. A button a repaint just removed has no computed style. */
+const shade = (tv: Tv, key: string) => readLive(tv, focus => {
+    const node = document.querySelector<HTMLElement>(`.details-editorial [data-focus="${focus}"]`);
+    return node === null ? null : { image: getComputedStyle(node).backgroundImage, progress: node.style.getPropertyValue("--resume-progress") };
+}, key, value => value.image !== "", `the ${key} button`);
 
 test("Resume is shaded from its leading edge by the watched share; Start Over and Play are not", async () => {
     // 18 minutes into the fake movie's 90.
     await openMovie(catalog => { catalog.progress.set("movie:m0001", 1080); }, async tv => {
+        await tv.eventually(async () => tv.pendingReplies === 0, "Details answers delivered");
+        await afterPaint(tv);
         const requests = tv.fake.requests.length;
         assert.deepEqual(await shade(tv, "resume"), { image: "linear-gradient(to right, rgba(0, 0, 0, 0.23) 20%, rgba(0, 0, 0, 0) 20%)", progress: "20%" });
         assert.deepEqual(await shade(tv, "play"), { image: "none", progress: "" }, "Start Over");
