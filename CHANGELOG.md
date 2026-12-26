@@ -6,6 +6,20 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.2.0] - 2026-12-26
+
+### Features
+
+- **Watchlist**: Add sort and filter controls ([#1222](https://github.com/threadalus/Auger-Tizen/pull/1222), [`212f574e`](https://github.com/threadalus/Auger-Tizen/commit/212f574e))
+
+### Refactors & Maintenance
+
+- **Dependencies**: Bump playwright from 1.66.0 to 1.66.1 ([#1181](https://github.com/threadalus/Auger-Tizen/pull/1181), [`f6209429`](https://github.com/threadalus/Auger-Tizen/commit/f6209429))
+
+### Tests
+
+- **Details**: Read the Resume button and meta line once they settle ([#1224](https://github.com/threadalus/Auger-Tizen/pull/1224), [`8c2a2b74`](https://github.com/threadalus/Auger-Tizen/commit/8c2a2b74))
+
 ## [1.1.1] - 2026-12-26
 
 ### Fixes
