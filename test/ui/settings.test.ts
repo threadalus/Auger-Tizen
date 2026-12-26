@@ -54,9 +54,8 @@ for (const full of [true, false]) test(`Settings inventory on a ${full ? "fully 
     const playback = ["quality", "bitrate"];
     const video = ["seek-back", "seek-forward", "audiobook-seek-back", "audiobook-seek-forward"];
     const subtitles = ["subtitle-language", "subtitle-mode", "subtitle-forced",
-        "appearance-fontSize", "appearance-fontFamily", "appearance-fontColor", "appearance-textOpacity", "appearance-textOutline",
-        "appearance-textOutlineColor", "appearance-backgroundStyle", "appearance-backgroundOpacity", "appearance-backgroundColor",
-        "appearance-position", "brightness-sdr", "brightness-hdr", "subtitle-device", "reset-appearance"];
+        "appearance-fontSize", "appearance-fontFamily", "appearance-fontColor", "appearance-textOpacity", "appearance-backgroundStyle", "appearance-backgroundOpacity",
+        "appearance-backgroundColor", "appearance-textOutline", "appearance-textOutlineColor", "appearance-position", "brightness-sdr", "brightness-hdr", "subtitle-device", "reset-appearance"];
     const expected = {
         general: [...general, ...full ? ["app-language", "metadata-language"] : [], "show-audiobooks", "experimental-watchParty", ...full ? ["not-interested"] : [], "performance-mode"],
         appearance: full ? [...pages, "poster-size", "poster-profile-default", "title-art", "title-art-all", "theme-music", "theme-music-loop", "advisory-age", "spoiler-images", "spoiler-overviews"] : pages,
@@ -1475,7 +1474,7 @@ test("Settings pane spacing matches Apple's section gaps", async () => {
             const user = document.querySelector(".settings-pane > .settings-section-header");
             const paired = document.querySelector('[data-focus="remember-profile"]');
             const footer = document.querySelector('[data-focus="remember-profile"] + .settings-value');
-            const launch = [...document.querySelectorAll(".settings-pane > .settings-section-header")].find(node => node.textContent === "TV USER");
+            const launch = [...document.querySelectorAll(".settings-pane > .settings-section-header")][1];
             if (!header || !user || !paired || !footer || !launch) return null;
             const userStyle = getComputedStyle(user);
             const footerStyle = getComputedStyle(footer);
@@ -1492,7 +1491,7 @@ test("Settings pane spacing matches Apple's section gaps", async () => {
                 rowToFooterText: box(footer).top + parseFloat(footerStyle.paddingTop) - box(paired).bottom,
                 footerPaddingTop: footerStyle.paddingTop,
                 footerLineHeight: footerStyle.lineHeight,
-                footerToNextSectionText: box(launch).top + parseFloat(launchStyle.paddingTop) - box(footer).bottom,
+                footerToNextSectionText: box(launch).top + parseFloat(launchStyle.paddingTop) - box(launch.previousElementSibling!).bottom,
                 sectionText: labels.slice(0, 3).map(textTop),
                 firstRow: box(paired).top,
                 captionHeight,
@@ -1507,7 +1506,7 @@ test("Settings pane spacing matches Apple's section gaps", async () => {
             footerPaddingTop: "4px",
             footerLineHeight: "23px",
             footerToNextSectionText: 34,
-            sectionText: [240, 412, 630],
+            sectionText: [240, 567, 704],
             firstRow: 277,
             captionHeight: 23,
         });
@@ -1569,7 +1568,7 @@ test("Paired Silo Profile shows the profile this TV reopens and opens the profil
     const { tv } = await setup();
     try {
         await openSettings(tv);
-        assert.equal(await tv.page.locator(".settings-section-header").nth(1).textContent(), "TV USER");
+        assert.equal(await tv.page.locator('.settings-section-header:first-of-type ~ [data-focus="paired-profile"]').count(), 1, "it shares the first section with Profile Selection");
         assert.equal(await tv.page.locator('[data-focus="paired-profile"] .settings-row-value').textContent(), "Not paired");
         await tv.page.getByText("This TV user context is not set to keep separate app preferences. Auger uses the profile pairing available to the current app context, and you can change it here at any time. Ask Every Time is on, so Auger will still show Who's Watching at launch.", { exact: true }).waitFor();
         await tv.page.locator('[data-focus="remember-profile"]').click();

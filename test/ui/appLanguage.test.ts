@@ -55,7 +55,7 @@ test("Settings > General lists App Language after the startup settings, set to M
         assert.match(await row.innerText(), /^App Language\s*Match Device$/);
         await tv.page.getByText("Menus and buttons for this profile.", { exact: true }).waitFor();
         const order = await tv.page.locator('.settings-section-header, [data-focus="app-language"], [data-focus="remember-profile"]').evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus") ?? node.textContent ?? ""));
-        assert.deepEqual(order.slice(order.indexOf("PROFILE AT LAUNCH"), order.indexOf("app-language") + 1), ["PROFILE AT LAUNCH", "remember-profile", "TV USER", "LANGUAGE", "app-language"]);
+        assert.deepEqual(order.slice(order.indexOf("PROFILE AT LAUNCH"), order.indexOf("app-language") + 1), ["PROFILE AT LAUNCH", "remember-profile", "LANGUAGE", "app-language"]);
     });
 });
 
@@ -181,7 +181,6 @@ test("opening Settings reads the language again even when another settings read 
 
 test("picking German shows Settings in German, and Match Device reads back in English", async () => {
     const de = (key: Parameters<typeof translate>[0]): string => translate(key, undefined, "de");
-    const deTv = (key: Parameters<typeof translateTv>[0]): string => translateTv(key, undefined, "de");
     await withTv(28, async (tv, settings) => {
         await openGeneral(tv);
         await tv.page.locator('[data-focus="app-language"]').click();
@@ -194,7 +193,7 @@ test("picking German shows Settings in German, and Match Device reads back in En
         assert.equal(await panes.locator("h2.browse-section-title").innerText(), "Allgemein");
         assert.equal(await panes.locator(".settings-blurb").innerText(), de("settings.category.generalSubtitle"));
         // The language section is drawn once its settings answer lands, so wait for each header instead of reading the list once.
-        for (const header of [deTv("settings.general.appleTvUserHeaderTv"), de("settings.general.profileAtLaunchHeaderTv"), de("settings.appLanguage.headerTv"), de("settings.experimental.extraFeaturesHeaderTv")]) await tv.eventually(async () => (await panes.locator(".settings-section-header").allInnerTexts()).includes(header), `the ${header} header`);
+        for (const header of [de("settings.general.profileAtLaunchHeaderTv"), de("settings.appLanguage.headerTv"), de("settings.experimental.extraFeaturesHeaderTv")]) await tv.eventually(async () => (await panes.locator(".settings-section-header").allInnerTexts()).includes(header), `the ${header} header`);
         assert.match(await tv.page.locator('[data-focus="app-language"]').innerText(), /^App-Sprache\s*Deutsch$/);
         await tv.page.getByText(de("settings.general.appLanguageFooter"), { exact: true }).waitFor();
         assert.doesNotMatch(await panes.innerText(), /apple tv/i, "Apple's device name is not shown on this TV");

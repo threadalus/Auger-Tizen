@@ -1060,7 +1060,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             const item = actionButton("paired-profile", translate("settings.general.pairedProfile"), () => { destroy(); actions.switchProfile(); });
             item.element.append(el("span", "settings-row-value", pairedProfileLabel(launch.rememberedProfileId, session.activeProfile?.id, actions.profileName)), settingsChevron());
             rows.push(item);
-            body.append(el("h3", "settings-section-header", translateTv("settings.general.appleTvUserHeaderTv")), item.element, el("p", "settings-value", pairedProfileDescription(launch.behavior === "askEveryLaunch")));
+            body.append(item.element, el("p", "settings-value", pairedProfileDescription(launch.behavior === "askEveryLaunch")));
         }
         // As Apple reads when Settings opens, but only once this screen's own load has settled, pass or fail, so the two capability reads never race.
         if (!state.busy && (state.loaded || state.error !== undefined) && !languageRead) { languageRead = true; void appLanguage?.refresh(); }
@@ -1136,8 +1136,10 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             }
         }
         const titleArt = state.effective.get(TITLE_ART_KEY);
-        if (category === "appearance" && state.loaded && titleArt !== undefined) {
+        if (category === "appearance" && state.loaded && (titleArt !== undefined || themeMusic?.isOffered === true || choices.some(row => row.id === "advisory-age") || spoilers?.showsSettings === true)) {
             body.appendChild(el("h3", "settings-section-header", translate("settings.general.titlePagesHeaderTv")));
+        }
+        if (category === "appearance" && state.loaded && titleArt !== undefined) {
             const all = titleArt.source === "profile";
             for (const [key, text, checked, action] of [
                 ["title-art", translate("settings.control.titleArt"), titleArt.value === true, () => { void state.save(TITLE_ART_KEY, titleArt.value !== true); }],
@@ -1156,7 +1158,6 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                 : "settings.general.titleArtThisAppleTv")));
         }
         if (category === "appearance" && state.loaded && themeMusic?.isOffered === true) {
-            body.appendChild(el("h3", "settings-section-header", translate("settings.general.themeMusicHeaderTv")));
             for (const [key, text, checked, action, enabled] of [
                 ["theme-music", translate("settings.control.themeMusic"), themeMusic.playsThemeMusic, () => themeMusic.setEnabled(!themeMusic.playsThemeMusic), themeMusic.allowsEditing],
                 ["theme-music-loop", translate("settings.control.themeMusicLoop"), themeMusic.loops, () => themeMusic.setLoop(!themeMusic.loops), themeMusic.allowsEditing && themeMusic.playsThemeMusic],
@@ -1332,7 +1333,6 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                 if (row.id !== BUFFERING_ROW_ID && row.id !== "poster-size") addChoice(row);
             }
             if (category === "appearance" && spoilers?.showsSettings === true) {
-                body.appendChild(el("h3", "settings-section-header", translate("settings.playback.tvHeader.spoilers")));
                 for (const [key, text, checked, setting] of [
                     ["spoiler-images", translate("settingsManifest.catalog.hide_unwatched_episode_images.label"), spoilers.settings.hidesImages, "images"],
                     ["spoiler-overviews", translate("settingsManifest.catalog.hide_unwatched_episode_overviews.label"), spoilers.settings.hidesOverviews, "overviews"],

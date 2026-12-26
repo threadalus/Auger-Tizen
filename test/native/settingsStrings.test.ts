@@ -59,7 +59,7 @@ test("Apple's text for 'this Apple TV' reads 'this TV' in every language", () =>
     const appleTvKeys = [...used].filter(key => /Apple TV/i.test(english[key as MessageKey])).sort();
     assert.deepEqual(appleTvKeys, [
         "player.hud.onlyOnThisAppleTv", "profiles.rememberOffer.bodyAppleTv", "profiles.tile.appleTvUser", "profiles.tile.pairedAppleTvUser",
-        "servers.accounts.blurbAppleTv", "settings.accounts.footerAppleTv", "settings.general.appleTvUserHeaderTv",
+        "servers.accounts.blurbAppleTv", "settings.accounts.footerAppleTv",
         "settings.general.deviceOverrideFooterTv", "settings.general.pairingSharedAskEveryTime", "settings.general.pairingShared", "settings.general.themeMusicFooterTv", "settings.general.titleArtAllOffTv",
         "settings.general.titleArtAllOnTv", "settings.general.titleArtThisAppleTv", "settings.profileLaunch.automatic.detailAppleTv",
         "settings.subtitles.onlyOnThisAppleTv", "settings.subtitles.resetMessageAppleTv", "settings.subtitles.scopeDeviceOnlyAppleTv",
@@ -69,7 +69,7 @@ test("Apple's text for 'this Apple TV' reads 'this TV' in every language", () =>
         const readThroughTranslateTv = sources.some(source => new RegExp(`translateTv\\([^;]*"${key.replace(/\./g, "\\.")}"`).test(source));
         assert.ok(readThroughTranslateTv, `${key} is shown without translateTv`);
     }
-    assert.equal(inLanguage(null, () => translateTv("settings.general.appleTvUserHeaderTv")), "TV USER");
+    assert.equal(inLanguage(null, () => translateTv("settings.subtitles.onlyOnThisAppleTv")), "Only on This TV");
     for (const tag of SHIPPED_LANGUAGES) {
         for (const key of appleTvKeys) assert.doesNotMatch(translateTv(key as MessageKey, { page: "silo.test/activate" }, tag), /apple tv/i, `${tag} ${key}`);
     }

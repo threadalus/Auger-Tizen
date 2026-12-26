@@ -30,11 +30,11 @@ export function settingsRows(category: string, state: SettingsState): readonly S
         appearance("fontFamily", "settings.subtitles.fontFamily", [["sans-serif", translate("player.subtitles.font.sansSerif")], ["serif", translate("player.subtitles.font.serif")], ["monospace", translate("player.subtitles.font.monospace")]]),
         appearance("fontColor", "settings.subtitles.fontColor", colors()),
         appearance("textOpacity", "settings.subtitles.textOpacity", Array.from({ length: 20 }, (_, index) => [(index + 1) * 5, percentText((index + 1) * 5)])),
-        appearance("textOutline", "settings.subtitles.textOutline", onOff()),
-        appearance("textOutlineColor", "settings.subtitles.outlineColor", backgrounds()),
         appearance("backgroundStyle", "settings.subtitles.backgroundStyle", [["box", translate("player.subtitles.background.box")], ["shadow", translate("player.subtitles.background.dropShadow")], ["none", translate("player.subtitles.background.none")]]),
         appearance("backgroundOpacity", "settings.subtitles.backgroundOpacity", Array.from({ length: 21 }, (_, index) => [index * 5, percentText(index * 5)])),
         appearance("backgroundColor", "settings.subtitles.backgroundColor", backgrounds()),
+        appearance("textOutline", "settings.subtitles.textOutline", onOff()),
+        appearance("textOutlineColor", "settings.subtitles.outlineColor", backgrounds()),
         appearance("position", "settings.subtitles.position", [["bottom", translate("player.subtitles.position.bottom")], ["lower-third", translate("player.subtitles.position.lowerThirdTitleCase")], ["top", translate("player.subtitles.position.top")]]),
         ...(["sdr", "hdr"] as const).map((range): SettingsRow => ({
             id: `brightness-${range}`, key: BRIGHTNESS_KEY, member: range,
