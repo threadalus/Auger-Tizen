@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { CARD_PRESENTATION_KEY, CARD_OVERLAYS_KEY, QUALITY_KEY } from "../../src/contracts/v2/settings.ts";
-import { after, before, test } from "node:test";
+import { after, before } from "node:test";
 import type { Browser, Locator } from "playwright";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { problem } from "../native/support/fakeSilo.ts";
 import { homeDetailsRead, jumpUntil, launchBrowser, openTv, pauseTvClock, readLive, type Tv } from "./support/tv.ts";
+import { partitionTests } from "./support/uiShards.ts";
+
+const test = partitionTests(import.meta.filename);
 
 detailTest("cached series Play retains its episode label offline", async tv => {
     const card = tv.page.locator('[data-section="recently_added"] [data-focus="series:s1"]').first();
