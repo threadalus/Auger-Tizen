@@ -2090,6 +2090,22 @@ test("caption sizes follow Apple's tvOS ladder, with the cap scale only for the 
     } finally { await page.close(); }
 });
 
+test("brightness dims both caption lines, their boxes and outlines without changing opacity", async () => {
+    const { page } = await open();
+    try {
+        const appearance = { ...DEFAULT_APPEARANCE, textOpacity: 80, textOutline: true, textOutlineColor: "#6080a0", backgroundColor: "#204080" };
+        const draw = (brightness: number) => show(page, { ...playing(TRACKS), captions: { text: "Hello", secondaryText: "Bonjour", appearance, brightness } });
+        const colors = () => page.locator(".player-captions span, .player-captions-secondary span").evaluateAll(nodes => nodes.map(node => {
+            const style = getComputedStyle(node);
+            return [style.color, style.backgroundColor, style.textShadow.match(/rgb\([^)]+\)/)?.[0], style.opacity];
+        }));
+        await draw(50);
+        assert.deepEqual(await colors(), Array(2).fill(["rgba(128, 128, 128, 0.8)", "rgba(16, 32, 64, 0.75)", "rgb(48, 64, 80)", "1"]));
+        await draw(100);
+        assert.deepEqual(await colors(), Array(2).fill(["rgba(255, 255, 255, 0.8)", "rgba(32, 64, 128, 0.75)", "rgb(96, 128, 160)", "1"]));
+    } finally { await page.close(); }
+});
+
 test("captions apply profile styles, stay safe text and clear during recovery", async () => {
     const { page } = await open();
     try {
@@ -4514,6 +4530,61 @@ test("subtitle search stays reachable under a long track list and after a prefer
         });
         await remote(page, ENTER);
         assert.deepEqual(await commands(page), ['subtitleTool {"kind":"search-open"}']);
+    } finally { await page.close(); }
+});
+
+test("the player lists the active HDR level first and removes Brightness when AVPlay takes over", async () => {
+    const { page } = await open();
+    const display = { delay: false, styling: true, deviceScope: true, textOpacity: true, delayMs: 0, appearance: DEFAULT_APPEARANCE, deviceOverride: false, busy: false, message: "" };
+    const tools = {
+        search: { offered: false, unavailableReason: "", phase: "closed" as const, suggested: [], other: [], language: undefined, status: "", message: "", warnings: [], canRetry: false, results: [], downloadingKey: undefined },
+        display, overlay: true,
+    };
+    try {
+        await show(page, playing({ ...TRACKS, subtitleTools: tools }));
+        await openPanel(page);
+        await nextTab(page, 4);
+        const button = page.locator('[data-focus="subtitle-brightness"]');
+        assert.equal(await button.count(), 0, "no setting on this Server");
+        const brightness = { range: "hdr" as const, levels: { sdr: 80, hdr: 40, dolbyVision: 75 }, deviceScope: true, deviceOverride: false };
+        await show(page, playing({ ...TRACKS, subtitleTools: { ...tools, display: { ...display, brightness } } }));
+        assert.equal(await button.locator(".player-choice-detail").textContent(), "HDR · 40%");
+        await show(page, playing({ ...TRACKS, subtitleTools: { ...tools, display: { ...display, styling: false, brightness } } }));
+        assert.equal(await page.locator('[data-focus="subtitle-device"]').getAttribute("aria-pressed"), "false", "Brightness alone still offers the TV switch");
+        await show(page, playing({ ...TRACKS, subtitleTools: { ...tools, display: { ...display, brightness } } }));
+        await button.focus();
+        await remote(page, ENTER);
+        assert.equal(await focused(page), "subtitle-brightness:hdr");
+        assert.equal(await page.locator('[data-focus="subtitle-brightness-device"]').count(), 0, "Brightness has no second TV switch");
+        assert.equal(await page.locator(".player-tabs").evaluate(node => (node as HTMLElement).inert), true, "the tabs are out of reach while Brightness is open");
+        await page.locator('[data-focus="subtitle-brightness-close"]').focus();
+        await remote(page, ENTER);
+        await page.locator('[data-focus="subtitle-device"]').focus();
+        await remote(page, ENTER);
+        const toggled = ['subtitleTool {"kind":"device","enabled":true}'];
+        assert.deepEqual(await commands(page), toggled);
+        assert.equal(await focused(page), "subtitle-device", "focus stays on the unified switch after toggling it");
+        await show(page, playing({ ...TRACKS, subtitleTools: { ...tools, display: { ...display, deviceOverride: true, brightness: { ...brightness, deviceOverride: true } } } }));
+        assert.equal(await focused(page), "subtitle-device", "a refreshed on state keeps focus on the unified switch");
+        assert.equal(await page.locator('[data-focus="subtitle-device"]').getAttribute("aria-pressed"), "true");
+        await remote(page, ENTER);
+        toggled.push('subtitleTool {"kind":"device","enabled":false}');
+        assert.deepEqual(await commands(page), toggled);
+        assert.equal(await focused(page), "subtitle-device");
+        await page.locator('[data-focus="subtitle-brightness"]').focus();
+        await remote(page, ENTER);
+        await page.locator('[data-focus="subtitle-brightness:hdr"]').focus();
+        await remote(page, ENTER);
+        assert.equal(await focused(page), "subtitle-picker:40");
+        await show(page, playing({ ...TRACKS, subtitleTools: { ...tools, overlay: false } }));
+        assert.equal(await button.count(), 0);
+        assert.equal(await page.locator(".player-menu-picker, .player-appearance-dialog").count(), 0);
+        const landed = await focused(page);
+        assert.equal(await page.locator(`.player-menu [data-focus="${landed}"]:visible`).count(), 1, `focus stays in the panel, on ${landed}`);
+        await remote(page, DOWN);
+        assert.notEqual(await focused(page), null, "the remote still moves");
+        assert.notEqual(await focused(page), landed);
+        assert.deepEqual(await commands(page), toggled);
     } finally { await page.close(); }
 });
 

@@ -17,12 +17,12 @@ import type { EpisodeSpoilerPreferences } from "./episodeSpoilers.ts";
 import type { ThemeMusicPreferences } from "./themeMusicPreferences.ts";
 import type { AppLanguagePreferences } from "./appLanguagePreferences.ts";
 import { settingsRows, rowValue, rowEdit, BUFFERING_ROW_ID, type SettingsRow } from "./settingsRows.ts";
-import { APPEARANCE_KEY, BUFFERING_MODE_KEY } from "../contracts/v2/settingsRows.ts";
+import { APPEARANCE_KEY, BRIGHTNESS_KEY, BUFFERING_MODE_KEY } from "../contracts/v2/settingsRows.ts";
 import { qrCode } from "./qr.ts";
 import { profileMenuAvatar } from "./navigationAvatar.ts";
 import { centredDialog } from "./confirmationDialog.ts";
 import { navigationIcon } from "./navigationIcon.ts";
-import { decodeAppearance, DEFAULT_APPEARANCE, type SubtitleAppearance } from "../contracts/v2/subtitles.ts";
+import { decodeAppearance, type SubtitleAppearance, type SubtitleBrightness, type SubtitleRange } from "../contracts/v2/subtitles.ts";
 import { isLowLegibilitySubtitleAppearance } from "../player/subtitleAppearance.ts";
 import { applySubtitleAppearance, subtitleFontFamily } from "../player/subtitleView.ts";
 import { pairedProfileDescription, pairedProfileLabel, profileSelectionCaption } from "./pairedProfile.ts";
@@ -88,6 +88,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     const capability = new AbortController();
     let picker: Picker | undefined;
     let extraPicker: SettingsRow | undefined;
+    let previewRange: SubtitleRange = "sdr";
     let confirmingPlaybackReset = false;
     let pendingPlaybackReset: SettingsKey[] = [];
     let privacy = false;
@@ -401,9 +402,10 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         const stored = state.stored(APPEARANCE_KEY);
         return decodeAppearance({ profile_id: "preview", effective_value: JSON.stringify(stored?.isSet ? stored.value : {}) }, "preview");
     };
+    const currentBrightness = (): SubtitleBrightness => state.effective.get(BRIGHTNESS_KEY)?.value as SubtitleBrightness | undefined ?? {};
     const paintSubtitlePreview = (preview: HTMLElement, text: HTMLElement, appearance: SubtitleAppearance): void => {
         // The preview is laid out by flexbox, so it ignores the top and bottom this also sets for the player.
-        applySubtitleAppearance(preview, text, appearance, false, 0.5);
+        applySubtitleAppearance(preview, text, appearance, false, 0.5, currentBrightness()[previewRange]);
         text.style.fontWeight = "600";
         text.style.padding = appearance.backgroundStyle === "box" ? "4px 10px" : "0";
         text.style.borderRadius = "4px";
@@ -593,7 +595,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         if (confirmingAppearanceReset) {
             const confirm = button("reset", translate("settings.subtitles.resetConfirm"), () => {
                 if (state.busy) return;
-                void state.save(APPEARANCE_KEY, { ...DEFAULT_APPEARANCE }).then(() => { if (!torn && confirmingAppearanceReset && state.error === undefined) back(); });
+                void state.resetSubtitleStyle().then(() => { if (!torn && confirmingAppearanceReset && state.error === undefined) back(); });
             });
             const cancel = actionButton("cancel", translate("common.cancel"), back);
             if (state.busy) cancel.element.setAttribute("aria-disabled", "true");
@@ -602,7 +604,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                 name: "settings:reset-appearance",
                 id: "settings-reset-appearance",
                 title: translate("settings.subtitles.resetTitleApple"),
-                message: state.scope(APPEARANCE_KEY) === "profile_device" ? translateTv("settings.subtitles.resetMessageAppleTv") : translate("settings.subtitles.resetMessageProfile"),
+                message: state.subtitleDeviceOverride ? translateTv("settings.subtitles.resetMessageAppleTv") : translate("settings.subtitles.resetMessageProfile"),
                 confirm,
                 cancel,
                 retry: state.error === undefined ? [] : [button("retry", state.canRetry ? "Check and retry" : "Reload settings", () => {
@@ -866,6 +868,17 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         }
         const rows: FocusItem[] = [];
         const body = el("div", "settings-pane");
+        const subtitleDeviceToggle = (): void => {
+            if (state.subtitleDeviceKeys().length === 0) return;
+            const device = state.subtitleDeviceOverride;
+            const label = translateTv("settings.subtitles.onlyOnThisAppleTv");
+            const toggle = button("subtitle-device", label, () => { void state.setSubtitleDevice(!state.subtitleDeviceOverride); });
+            toggle.element.setAttribute("role", "switch");
+            toggle.element.setAttribute("aria-label", label);
+            toggle.element.setAttribute("aria-checked", String(device));
+            toggle.element.appendChild(el("span", "settings-row-value", onOffText(device)));
+            rows.push(toggle); body.appendChild(toggle.element);
+        };
         body.dataset.scrollKey = `settings-pane:${category}`;
         const header = el("div", "settings-pane-header");
         const tile = el("span", "settings-header-icon"); tile.append(navigationIcon(CATEGORY_ICONS[category]));
@@ -1240,6 +1253,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                 const item = button(row.id, row.title, () => {
                     if (row.id === "poster-size" && state.effective.get(row.key)?.source === "profile_device") return;
                     if (row.id === "advisory-age" || row.member === "textOutline") { void state.save(row.key, rowEdit(row, value !== true, state)); return; }
+                    if (row.member === "sdr" || row.member === "hdr") previewRange = row.member;
                     extraPicker = row; render();
                 });
                 const outlineOff = row.member === "textOutlineColor" && rowValue({ ...row, member: "textOutline" }, state) !== true;
@@ -1349,18 +1363,23 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                 const appearance = currentSubtitleAppearance();
                 const { preview } = createSubtitlePreview(appearance);
                 body.appendChild(preview);
-                if (isLowLegibilitySubtitleAppearance(appearance)) {
+                const brightness = currentBrightness();
+                if (isLowLegibilitySubtitleAppearance(appearance) || (brightness.sdr ?? 100) < 30 || (brightness.hdr ?? 100) < 30) {
                     body.appendChild(el("p", "settings-value settings-low-legibility", translate("settings.subtitles.lowLegibility")));
                 }
-                const reset = button("reset-appearance", translate("settings.subtitles.resetAppearance"), () => { if (!state.canRetry) state.error = undefined; confirmingAppearanceReset = true; render(); });
-                rows.push(reset); body.append(reset.element, el("p", "settings-value settings-appearance-footer", `${state.scope(APPEARANCE_KEY) === "profile_device" ? translateTv("settings.subtitles.scopeDeviceOnlyAppleTv") : translate("settings.subtitles.scopeProfile")} ${translate("settings.subtitles.authoredStyle")}`));
-                if (state.definitions.some(def => def.key === APPEARANCE_KEY && def.device)) {
-                    const device = state.scope(APPEARANCE_KEY) === "profile_device";
-                    const toggle = button("appearance-device", translateTv("settings.subtitles.onlyOnThisAppleTv"), () => { void state.setAppearanceDevice(!device); });
-                    toggle.element.setAttribute("role", "switch"); toggle.element.setAttribute("aria-label", translateTv("settings.subtitles.onlyOnThisAppleTv")); toggle.element.setAttribute("aria-checked", String(device));
-                    toggle.element.appendChild(el("span", "settings-row-value", onOffText(device)));
-                    rows.push(toggle); body.appendChild(toggle.element);
+            }
+            if (category === "subtitles" && state.definitions.some(def => def.key === BRIGHTNESS_KEY)) {
+                body.appendChild(el("h3", "settings-section-header", translate("settings.subtitles.tvHeader.brightness")));
+                const group = el("div", "settings-nested-group");
+                for (const row of rows) {
+                    if (row.key === "brightness-sdr" || row.key === "brightness-hdr") group.appendChild(row.element);
                 }
+                body.appendChild(group);
+            }
+            if (category === "subtitles") subtitleDeviceToggle();
+            if (category === "subtitles" && state.definitions.some(def => def.key === APPEARANCE_KEY)) {
+                const reset = button("reset-appearance", translate("settings.subtitles.resetAppearance"), () => { if (!state.canRetry) state.error = undefined; confirmingAppearanceReset = true; render(); });
+                rows.push(reset); body.append(reset.element, el("p", "settings-value settings-appearance-footer", `${state.subtitleDeviceOverride ? translateTv("settings.subtitles.scopeDeviceOnlyAppleTv") : translate("settings.subtitles.scopeProfile")} ${translate("settings.subtitles.authoredStyle")}`));
             }
         }
         if (category === "general" && actions?.homeRows !== undefined) {
@@ -1433,22 +1452,20 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                 rows.push(toggle); body.appendChild(toggle.element);
             }
         }
-        const retries = episodeRetry ? [] : retryButton();
+        const retries = episodeRetry ? [] : retryButton(state.retryingSubtitleDevice ? () => render({ zone: "settings-rows", key: "subtitle-device" }) : undefined);
         rows.push(...retries);
 
         body.classList.add("settings-controls");
         const firstAppearance = body.querySelector('[data-focus^="appearance-"]');
         const preview = body.querySelector(".settings-subtitle-preview");
         const lowLegibility = body.querySelector(".settings-low-legibility");
-        const deviceToggle = body.querySelector('[data-focus="appearance-device"]');
         if (firstAppearance !== null && preview !== null) {
             body.insertBefore(el("h3", "settings-section-header", translate("settings.subtitles.tvHeader.appearance")), firstAppearance);
             body.insertBefore(preview, firstAppearance);
             if (lowLegibility !== null) body.insertBefore(lowLegibility, firstAppearance);
-            if (deviceToggle !== null) body.insertBefore(deviceToggle, firstAppearance);
             const group = el("div", "settings-nested-group");
             body.insertBefore(group, firstAppearance);
-            for (const row of rows.filter(item => item.key.startsWith("appearance-") && item.key !== "appearance-device" || item.key === "reset-appearance")) group.appendChild(row.element);
+            for (const row of rows.filter(item => item.key.startsWith("appearance-"))) group.appendChild(row.element);
         }
         body.appendChild(zoneNode("settings-controls", retries));
         // Remote order follows the visible order, including connected Retry controls.

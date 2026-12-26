@@ -1,8 +1,8 @@
 // Consumed subset of settings v1, server cc851494 (manifest revision 24).
 import { boolean, integer, object, string, WireError } from "./wire.ts";
 import { PRIMARY_MENU_KEY, decodePrimaryMenu } from "./navigation.ts";
-import { ROW_KEYS, BUFFERING_MODE_KEY, INTRO_SKIP_KEY, CREDITS_SKIP_KEY, ADVISORY_KEY, APPEARANCE_KEY, METADATA_KEY } from "./settingsRows.ts";
-import { decodeAppearance } from "./subtitles.ts";
+import { ROW_KEYS, BUFFERING_MODE_KEY, INTRO_SKIP_KEY, CREDITS_SKIP_KEY, ADVISORY_KEY, APPEARANCE_KEY, BRIGHTNESS_KEY, METADATA_KEY } from "./settingsRows.ts";
+import { decodeAppearance, decodeSubtitleBrightness } from "./subtitles.ts";
 import { AUDIOBOOK_SEEK_KEYS } from "./audiobooks.ts";
 
 export const HIDDEN_KEY = "ui.disabled_library_ids";
@@ -13,6 +13,8 @@ export const BITRATE_KEY = "playback.max_bitrate_kbps";
 export const SUBTITLE_LANGUAGE_KEY = "playback.subtitle_language" as const;
 export const SUBTITLE_MODE_KEY = "playback.subtitle_mode" as const;
 export const SHOW_FORCED_KEY = "playback.show_forced_subtitles" as const;
+export const SYNC_PROFILE_REVISION = 19;
+export const SUBTITLE_SYNC_KEY = "player.subtitle_sync_ms" as const;
 export const SEEK_BACK_KEY = "player.video_skip_back_seconds";
 export const SEEK_FORWARD_KEY = "player.video_skip_forward_seconds";
 export const SEEK_KEYS = [SEEK_BACK_KEY, SEEK_FORWARD_KEY] as const;
@@ -48,7 +50,7 @@ export const NEXT_UP_MODE_KEY = "ui.next_up_mode";
 export const NEW_RELEASES_FIRST_KEY = "ui.next_up_new_releases_first";
 export const HIDE_WATCHED_KEY = "home.hide_watched_items";
 export const HOME_PREFERENCE_KEYS = [NEXT_UP_MODE_KEY, NEW_RELEASES_FIRST_KEY, HIDE_WATCHED_KEY] as const;
-export const SETTINGS_KEYS = [HIDDEN_KEY, AUDIO_KEY, QUALITY_KEY, BITRATE_KEY, ...SKIP_KEYS, ...HDR_KEYS, TITLE_ART_KEY, AUTO_NEXT_KEY, NEXT_UP_KEY, NEXT_UP_ENABLED_KEY, ...ROW_KEYS, ...HOME_PREFERENCE_KEYS] as const;
+export const SETTINGS_KEYS = [HIDDEN_KEY, AUDIO_KEY, QUALITY_KEY, BITRATE_KEY, ...SKIP_KEYS, ...HDR_KEYS, TITLE_ART_KEY, AUTO_NEXT_KEY, NEXT_UP_KEY, NEXT_UP_ENABLED_KEY, SUBTITLE_SYNC_KEY, ...ROW_KEYS, ...HOME_PREFERENCE_KEYS] as const;
 export type SettingsKey = (typeof SETTINGS_KEYS)[number] | typeof AUTO_NEXT_KEY | typeof SUBTITLE_LANGUAGE_KEY | typeof SUBTITLE_MODE_KEY | typeof SHOW_FORCED_KEY | typeof CARD_OVERLAYS_KEY | typeof CARD_OVERLAYS_ENABLED_KEY | typeof CARD_PRESENTATION_KEY | typeof PRIMARY_MENU_KEY | typeof SPOILER_IMAGE_KEY | typeof SPOILER_OVERVIEW_KEY | typeof THEME_MUSIC_ENABLED_KEY | typeof THEME_MUSIC_LOOP_KEY | typeof APP_LANGUAGE_KEY;
 type Json = null | boolean | string | number | readonly Json[] | { readonly [member: string]: Json | undefined };
 export type SettingValue = null | boolean | string | number | readonly number[] | { readonly [member: string]: Json | undefined };
@@ -115,8 +117,17 @@ export function decodeSettingsCapabilities(value: unknown): SettingsCapabilities
     };
 }
 
+/** A scope is a name, or `{ scope, introduced_in }` once that revision is being served. */
+export function scopeAt(entry: unknown, revision: number): string | undefined {
+    if (typeof entry === "string") return entry;
+    const row = object(entry, "setting_definition.allowed_scopes");
+    const name = string(row, "scope", "setting_definition.allowed_scopes");
+    return integer(row, "introduced_in", "setting_definition.allowed_scopes") <= revision ? name : undefined;
+}
+
 export function decodeSettingsContract(value: unknown): SettingsContract {
     const obj = object(value, "settings_contract");
+    const contractRevision = integer(obj, "revision", "settings_contract");
     const sets = object(obj.option_sets, "settings_contract.option_sets");
     const definitions: SettingDefinition[] = [];
     let titleArtSeen = false;
@@ -132,12 +143,14 @@ export function decodeSettingsContract(value: unknown): SettingsContract {
         const extra = ROW_KEYS.some(row => row === key);
         const home = HOME_PREFERENCE_KEYS.some(preference => preference === key);
         if (home && (def.persistence !== "remote" || schema.type !== (key === NEXT_UP_MODE_KEY ? "enum" : "boolean"))) continue;
-        if (extra && (def.persistence !== "remote" || schema.type !== (key === INTRO_SKIP_KEY || key === BUFFERING_MODE_KEY ? "enum" : key === METADATA_KEY ? "language_tag" : key === APPEARANCE_KEY || key === CARD_PRESENTATION_KEY ? "object" : "boolean"))) continue;
+        if (extra && (def.persistence !== "remote" || schema.type !== (key === INTRO_SKIP_KEY || key === BUFFERING_MODE_KEY ? "enum" : key === METADATA_KEY ? "language_tag" : key === APPEARANCE_KEY || key === BRIGHTNESS_KEY || key === CARD_PRESENTATION_KEY ? "object" : "boolean"))) continue;
+        if (key === BRIGHTNESS_KEY && def.introduced_in !== 32) continue;
         const seek = isSkipKey(key);
         const titleArt = key === TITLE_ART_KEY;
         const subtitleLanguage = key === SUBTITLE_LANGUAGE_KEY;
         const subtitleMode = key === SUBTITLE_MODE_KEY;
         const showForced = key === SHOW_FORCED_KEY;
+        const subtitleSync = key === SUBTITLE_SYNC_KEY;
         if (key === NEXT_UP_KEY && (def.persistence !== "remote" || schema.type !== "integer" || schema.nullable === true || schema.minimum !== 0 || schema.maximum !== 120 || def.default_value !== 30)) continue;
         if ((key === AUTO_NEXT_KEY || key === NEXT_UP_ENABLED_KEY) && (def.persistence !== "remote" || schema.type !== "boolean" || schema.nullable === true || def.default_value !== true || def.introduced_in !== (key === NEXT_UP_ENABLED_KEY ? 33 : 1) || JSON.stringify(def.allowed_scopes) !== JSON.stringify(["profile", "profile_device"]) || JSON.stringify(def.resolution_order) !== JSON.stringify(["profile_device", "profile", "default"]))) continue;
         if (titleArt && (def.persistence !== "remote" || schema.type !== "boolean" || (schema.nullable !== undefined && schema.nullable !== false) || def.default_value !== true || def.introduced_in !== 16 || def.recommended_control !== "switch")) continue;
@@ -147,6 +160,7 @@ export function decodeSettingsContract(value: unknown): SettingsContract {
         if (subtitleLanguage && (schema.nullable !== true || schema.type !== "language_tag" || def.default_value !== null || def.recommended_control !== "select" || def.unset_label !== "None" || typeof def.suggested_options !== "string")) continue;
         if (subtitleMode && (schema.type !== "enum" || schema.nullable === true || def.default_value !== "auto" || def.recommended_control !== "select")) continue;
         if (showForced && (schema.type !== "boolean" || schema.nullable === true || def.default_value !== true || def.recommended_control !== "switch")) continue;
+        if (subtitleSync && (def.persistence !== "remote" || schema.type !== "integer" || schema.nullable === true || schema.minimum !== -10000 || schema.maximum !== 10000 || def.default_value !== 0 || def.unit !== "milliseconds" || def.recommended_control !== "slider")) continue;
         const hdr = key === HDR_KEY;
         if (hdr && (def.persistence !== "remote" || schema.type !== "boolean" || schema.nullable === true || def.default_value !== true || def.introduced_in !== 1 || def.recommended_control !== "switch" || JSON.stringify(def.allowed_scopes) !== JSON.stringify(["profile_device"]) || JSON.stringify(def.resolution_order) !== JSON.stringify(["profile_device", "default"]))) continue;
         if (hdr && definitions.some(existing => existing.key === key)) throw new WireError("setting_definition.key", "each HDR key once");
@@ -155,7 +169,9 @@ export function decodeSettingsContract(value: unknown): SettingsContract {
         if (key === BITRATE_KEY && (schema.type !== "integer" || schema.nullable !== true || schema.minimum !== 100 || schema.maximum !== 200000 || def.default_value !== null || def.unit !== "kbps" || def.recommended_control !== "select")) continue;
         // Definitions restricted to another platform are advisory exclusions, not Tizen aliases.
         const platforms = def.platforms === undefined ? undefined : strings(def.platforms, "setting_definition.platforms");
-        const scopes = strings(def.allowed_scopes, "setting_definition.allowed_scopes");
+        const scopes = subtitleSync
+            ? array(def.allowed_scopes, "setting_definition.allowed_scopes").map(entry => scopeAt(entry, contractRevision))
+            : strings(def.allowed_scopes, "setting_definition.allowed_scopes");
         if (titleArt && (scopes.length !== 2 || !scopes.includes("profile") || !scopes.includes("profile_device") || JSON.stringify(def.resolution_order) !== JSON.stringify(["profile", "profile_device", "default"]))) continue;
         if (seek && (scopes.length !== 1 || scopes[0] !== "profile" || JSON.stringify(def.resolution_order) !== JSON.stringify(["profile", "default"]))) continue;
         let options: SettingDefinition["options"] = [];
@@ -199,9 +215,9 @@ export function decodeSettingsContract(value: unknown): SettingsContract {
         }
         // Only the four skip keys, title art and the Home Options keys have approved advisory-platform adoption for a profile row.
         // HDR keys are device-only, so a platform list that omits tizen does not hide them.
-        definitions.push({ key, introducedIn: integer(def, "introduced_in", "setting_definition"), profile: scopes.includes("profile") && (extra || home || seek || titleArt || subtitleLanguage || subtitleMode || showForced || platforms === undefined || platforms.includes("tizen")), device: scopes.includes("profile_device"), client: scopes.includes("profile_client"), options });
+        definitions.push({ key, introducedIn: integer(def, "introduced_in", "setting_definition"), profile: scopes.includes("profile") && (extra || home || seek || titleArt || subtitleLanguage || subtitleMode || showForced || subtitleSync || platforms === undefined || platforms.includes("tizen")), device: scopes.includes("profile_device"), client: scopes.includes("profile_client"), options });
     }
-    return { apiVersion: integer(obj, "api_version", "settings_contract"), revision: integer(obj, "revision", "settings_contract"), definitions };
+    return { apiVersion: integer(obj, "api_version", "settings_contract"), revision: contractRevision, definitions };
 }
 
 export function profileSettings(contract: SettingsContract, capability: SettingsCapabilities): readonly SettingDefinition[] {
@@ -212,7 +228,7 @@ export function profileSettings(contract: SettingsContract, capability: Settings
     // A skip interval is offered only with its whole pair, one pair per media kind.
     const complete = (pair: readonly SettingsKey[]): boolean => revision >= 9 && pair.every(key => definitions.some(def => def.key === key && def.options.length === SEEK_SECONDS.length && def.options.every(option => !option.deprecated)));
     const offered = [SEEK_KEYS, AUDIOBOOK_SEEK_KEYS].filter(complete).flat();
-    return definitions.filter(def => (!isSkipKey(def.key) || offered.some(key => key === def.key)) && (def.key !== TITLE_ART_KEY || capability.scopes.includes("profile_device")));
+    return definitions.filter(def => (!isSkipKey(def.key) || offered.some(key => key === def.key)) && (def.key !== TITLE_ART_KEY || capability.scopes.includes("profile_device")) && (def.key !== SUBTITLE_SYNC_KEY || revision >= SYNC_PROFILE_REVISION && def.device));
 }
 
 /** Keep opaque library IDs as strings everywhere except this validated JSON-integer boundary. */
@@ -223,6 +239,7 @@ export function numericLibraryId(id: string): number {
 }
 
 export function decodeSettingValue(key: SettingsKey, value: unknown): SettingValue {
+    if (key === BRIGHTNESS_KEY) return decodeSubtitleBrightness(value);
     if (key === APPEARANCE_KEY) {
         decodeAppearance({ profile_id: "validate", effective_value: JSON.stringify(value) }, "validate");
         return object(value, "appearance") as { readonly [member: string]: Json };
@@ -274,6 +291,10 @@ export function decodeSettingValue(key: SettingsKey, value: unknown): SettingVal
     }
     if (key === HDR_KEY) {
         if (typeof value !== "boolean") throw new WireError(key, "a boolean");
+        return value;
+    }
+    if (key === SUBTITLE_SYNC_KEY) {
+        if (typeof value !== "number" || !Number.isInteger(value) || value < -10000 || value > 10000) throw new WireError(key, "an integer from -10000 to 10000");
         return value;
     }
     if (key === SUBTITLE_MODE_KEY) {
