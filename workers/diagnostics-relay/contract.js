@@ -122,7 +122,7 @@ export const PUBLISHED_CODES = [
   "avplay_open_failed", "avplay_play_failed", "avplay_resume_seek_failed", "avplay_playback_error", "avplay_startup_timeout",
   ...ERROR_KINDS,
   // Server terminal reasons seen by Auger.
-  "session_expired", "adaptation_unavailable", "version_unavailable", "subtitle_selection_unavailable",
+  "session_expired", "playback_session_paused_timeout", "adaptation_unavailable", "version_unavailable", "subtitle_selection_unavailable",
   // Audio and subtitle failures (client mediaIncident).
   "caption_load_failed", "audio_track_switch_failed", "subtitle_track_switch_failed",
 ];

@@ -143,6 +143,61 @@ const PLAYBACK_CASES = [
     },
   },
   {
+    name: "progress HTTP 410 explains a pause timeout and keeps other terminal reasons generic",
+    async run(handleRequest) {
+      const gh = fakeGitHub();
+      const reason = "playback_session_paused_timeout";
+      const terminal = {
+        ...missingSession404, kind: "terminal", http: 410, rs: 0, rt: false,
+        t: ["playing:ok", "progress:end:terminal"],
+      };
+      const timeout = report({ ...terminal, code: reason, fc: reason }, "auto");
+      equal((await send(handleRequest, gh, timeout)).status, 201, "pause timeout created");
+      const [issue] = gh.created().map((call) => call.body);
+      const explanation = "session ended because playback stayed paused too long";
+      equal(issue.title, `Playback progress report failed: ${explanation} (HTTP 410)`, "pause timeout title");
+      for (const row of [
+        "| Operation | Progress report |",
+        "| First failed stage | Progress report |",
+        `| First failure code | ${reason} |`,
+        "| Final stage | Progress report |",
+        `| Final code | ${reason} |`,
+        `| Final reason | ${explanation} |`,
+        "| HTTP status | 410 |",
+      ]) includes(issue.body, row, "pause timeout body");
+
+      const generic = report({ ...terminal, code: "terminal_error", fc: "terminal_error" }, "auto");
+      equal((await send(handleRequest, gh, generic)).status, 201, "generic terminal failure created");
+      const [, other] = gh.created().map((call) => call.body);
+      equal(other.title, "Playback progress report failed: server refused playback (HTTP 410)", "generic title");
+      excludes(other.body, explanation, "generic body");
+      const privateReason = "private_server_problem_text";
+      const unlisted = report({ ...terminal, code: privateReason, fc: privateReason }, "auto");
+      equal((await send(handleRequest, gh, unlisted)).status, 201, "unlisted reason created");
+      const [, , unlistedIssue] = gh.created().map((call) => call.body);
+      equal(unlistedIssue.title, "Playback progress report failed (HTTP 410)", "unlisted code title");
+      includes(unlistedIssue.body, "| Final code | Unlisted code |", "unlisted code body");
+      for (const text of gh.publishedText()) excludes(text, privateReason, "unlisted Server reason");
+    },
+  },
+  {
+    name: "a final pause timeout supplies the title even when a different failure came first",
+    async run(handleRequest) {
+      const gh = fakeGitHub();
+      const timeout = {
+        ...missingSession404, kind: "terminal", fs: "reconnect", fc: "playback_session_paused_timeout", http: 410, rt: false,
+        rs: 0, rec: { n: 0, c: 1, r: "attempted" },
+        t: ["playing:ok", "progress:fallback:http_404", "reconnect:end:terminal"],
+      };
+      equal((await send(handleRequest, gh, report(timeout, "auto"))).status, 201, "pause timeout created");
+      const { title, body } = gh.created()[0].body;
+      equal(title, "Playback reconnect failed: session ended because playback stayed paused too long (HTTP 410)", "final stage and reason in title");
+      includes(body, "| First failed stage | Progress report |", "first failure stage retained");
+      includes(body, "| First failure HTTP status | 404 |", "first failure status retained");
+      includes(body, "| Final HTTP status | 410 |", "final failure status retained");
+    },
+  },
+  {
     name: "capped HLS attempt before player open shows only its own settings and plan, with an observed zero position",
     async run(handleRequest) {
       const gh = fakeGitHub();
