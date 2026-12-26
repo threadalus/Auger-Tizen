@@ -4558,6 +4558,11 @@ test("the player lists the active HDR level first and removes Brightness when AV
         await show(page, playing({ ...TRACKS, subtitleTools: { ...tools, overlay: false } }));
         assert.equal(await button.count(), 0);
         assert.equal(await page.locator(".player-menu-picker, .player-appearance-dialog").count(), 0);
+        const landed = await focused(page);
+        assert.equal(await page.locator(`.player-menu [data-focus="${landed}"]:visible`).count(), 1, `focus stays in the panel, on ${landed}`);
+        await remote(page, DOWN);
+        assert.notEqual(await focused(page), null, "the remote still moves");
+        assert.notEqual(await focused(page), landed);
         assert.deepEqual(await commands(page), []);
     } finally { await page.close(); }
 });
