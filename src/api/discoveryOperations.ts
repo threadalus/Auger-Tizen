@@ -1,7 +1,7 @@
 import { decodeCollectionItemsPage, decodeHomeSections, decodePersonalListPage } from "../contracts/v2/catalog.ts";
 import {
     type CatalogFiltersRequest, type CatalogQueryRequest,
-    decodeCatalogFilters, decodeCatalogQueryPage,
+    decodeCatalogFilters, decodeCatalogQueryPage, decodeNotInterestedCapability,
     decodeCatalogSearchCapabilities, decodeLibraryCollections, decodeLibrarySection, decodePersonalCollections,
 } from "../contracts/v2/discovery.ts";
 import type { RequestSpec } from "./http.ts";
@@ -22,7 +22,8 @@ function params(values: { readonly [key: string]: string | number | boolean | un
 
 /** All operations are profile_scoped; callers send through session.call with profileScoped. */
 export const discoveryOperations = {
-    listPersonalItems: (source: "watchlist" | "favorites", page: CollectionPageRequest) => {
+    notInterestedCapability: () => read("/capabilities/not-interested", decodeNotInterestedCapability),
+    listPersonalItems: (source: "watchlist" | "favorites" | "not-interested", page: CollectionPageRequest) => {
         bounded(page.limit, 1, 200);
         return read(`/${source}${params({ limit: page.limit, cursor: page.cursor, image_size: "small" })}`, decodePersonalListPage);
     },

@@ -24,9 +24,23 @@ test("collection items accept the server's paginated collection without totals",
     assert.throws(() => decode({ items: [], total: "bad", page: { has_more: false } }), WireError);
 });
 
+test("Not Interested needs an available capability and no refusal, including on servers that omit allowed", () => {
+    const spec = api.notInterestedCapability();
+    assert.equal(spec.method, "GET");
+    assert.equal(spec.path, "/capabilities/not-interested");
+    const available = { revision: "r1", state: "available" };
+    assert.equal(spec.decode(available), true);
+    assert.equal(spec.decode({ ...available, allowed: true }), true);
+    assert.equal(spec.decode({ ...available, allowed: false }), false);
+    for (const state of ["unsupported", "disabled", "not_configured", "unknown"]) {
+        assert.equal(spec.decode({ state, allowed: true }), false);
+    }
+    assert.throws(() => spec.decode({ ...available, allowed: "false" }), WireError);
+});
+
 test("personal-list API operations own opaque continuations and wire validation", () => {
     const card = { content_id: "movie:tied", type: "movie", title: "Tied" };
-    for (const source of ["watchlist", "favorites"] as const) {
+    for (const source of ["watchlist", "favorites", "not-interested"] as const) {
         const spec = api.listPersonalItems(source, { limit: 24, cursor: "opaque+/=" });
         assert.equal(spec.method, "GET");
         assert.equal(spec.path, `/${source}?limit=24&cursor=opaque%2B%2F%3D&image_size=small`);
