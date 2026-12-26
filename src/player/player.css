@@ -176,7 +176,7 @@
     z-index: 1;
 }
 
-/* Captions sit above the overlay's gradient but below its controls and the menu. The skip pills sit above the menu. */
+/* Captions sit above the overlay's gradient but below its controls and the menu. */
 .player-overlay > *,
 .player-menu,
 .player-error {
@@ -369,9 +369,7 @@
 
 /* With the controls hidden, both pills drop to the corner. */
 .player-overlay-hidden ~ .player-skip.player-skip-intro,
-.player-overlay-hidden ~ .player-skip.player-skip-segment,
-.player-skip.player-skip-hud.player-skip-intro,
-.player-skip.player-skip-hud.player-skip-segment {
+.player-overlay-hidden ~ .player-skip.player-skip-segment {
     bottom: 156px;
 }
 
@@ -439,8 +437,7 @@
     pointer-events: none;
 }
 
-.player-overlay-hidden ~ .player-skip-caption,
-.player-skip-hud + .player-skip-caption {
+.player-overlay-hidden ~ .player-skip-caption {
     bottom: 238px;
 }
 
@@ -690,6 +687,10 @@
     inset-inline-end: 80px;
     z-index: 3;
     margin: 0;
+    max-width: 900px;
+    padding: 6px 14px;
+    border-radius: 14px;
+    background: rgba(26, 26, 26, 0.88);
     font-size: calc(20px * var(--silo-sf-cap-scale));
     font-weight: 500;
     color: rgba(255, 255, 255, 0.82);
@@ -1748,6 +1749,22 @@
     max-height: 500px;
 }
 
+.player-brightness-note {
+    margin: 0;
+    padding: 10px 14px 0;
+    font-size: calc(17px * var(--silo-sf-cap-scale));
+    line-height: 1.35;
+    color: rgba(255, 255, 255, 0.55);
+}
+
+.player-quality-error {
+    margin: 0;
+    padding: 0 14px;
+    font-size: calc(20px * var(--silo-sf-cap-scale));
+    line-height: 1.35;
+    color: #ffffff;
+}
+
 /* ColorSwatch (TVPlayerInfoHUD.swift:1114-1122): 18pt circle with 1pt 45% white ring. */
 .player-color-swatch {
     flex: none;
@@ -2460,13 +2477,6 @@
     padding: 8px 12px;
     font-size: calc(29px * var(--silo-sf-cap-scale));
     font-weight: 500;
-}
-
-/* SubtitlesPane: the SECONDARY heading is 14pt semibold, tracked 1.6, white at 45%, padded 20 above, 4 below and 14 leading. */
-.player-menu-heading-secondary {
-    margin: 0;
-    padding: 20px 0 4px 14px;
-    color: rgba(255, 255, 255, 0.45);
 }
 
 .player-captions-secondary[hidden] {

@@ -60,7 +60,8 @@ export function clampDelay(milliseconds: number): number {
 
 /** The choice's name in the shown language, or the stored value when the table has no such choice. */
 export function choiceLabel(table: NamedChoices, id: string): string {
-    const key = table.find(row => row[0] === id)?.[1];
+    const normalized = id.toLowerCase();
+    const key = table.find(row => row[0] === normalized)?.[1];
     return key === undefined ? id : translate(key);
 }
 

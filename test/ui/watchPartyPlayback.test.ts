@@ -543,7 +543,9 @@ test("HUD Video pane keeps only Sleep Timer in the Playback column during a Watc
         await tv.remote(DOWN);
         assert.equal(await tv.focused(), "video-aspect");
         await tv.remote(RIGHT);
-        assert.equal(await tv.focused(), "video-sleep", "Right reaches the Sleep Timer row");
+        assert.equal(await tv.focused(), "video-aspect", "Right stays in Picture");
+        await tv.remote(DOWN);
+        assert.equal(await tv.focused(), "video-sleep", "Down reaches the Sleep Timer row");
         assert.deepEqual(tv.console, []);
     } finally {
         await tv.page.context().close();
@@ -637,7 +639,7 @@ test("enforces host_only, guest_play_pause, and host transport, scrub, skip, and
             await button(tv, "playback").click();
             await tv.page.locator('[data-focus="playback-chapters"]').click();
             assert.equal(await tv.focused(), "chapter:0");
-            await tv.remote(DOWN);
+            await tv.remote(RIGHT);
             assert.equal(await tv.focused(), "chapter:1");
             await tv.remote(ENTER);
             await tv.eventually(async () => party.sentOf("transport_request").some(f => f.action === "seek"), "host chapter jump sends seek");

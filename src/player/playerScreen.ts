@@ -82,16 +82,11 @@ export function mountPlayerScreen(
         scrub.pendingTarget = target;
         if (kind === "credits") controls.skipCredits(target);
         else controls.seekToSeconds(target);
-        // The options panel keeps its focus.
-        if (!menu.open) {
-            overlay.focus();
-            reveal();
-        }
+        overlay.focus();
+        reveal();
         render();
     });
     const skip = pill.button;
-    // A pointer press with the options panel up must not move focus off the panel.
-    skip.addEventListener("mousedown", event => { if (menu.open) event.preventDefault(); });
     const alerts = mountPlayerAlerts(controls);
     const thumbnail = mountSeekThumbnail(overlay, controls, clock);
     const title = el("h1", "player-title");
@@ -105,6 +100,8 @@ export function mountPlayerScreen(
     const status = el("p", "player-status");
     status.setAttribute("role", "status");
     status.hidden = true;
+    let cancelStatus: (() => void) | undefined;
+    let statusPending = false;
     const capsule = mountWatchPartyCapsule(clock, status);
     const spinner = el("div", "player-spinner");
     spinner.setAttribute("role", "progressbar");
@@ -277,7 +274,7 @@ export function mountPlayerScreen(
             : undefined;
         capsule.draw(syncStatus);
         if ((!active || !canSeek()) && scrub.active) scrub.cancel();
-        pill.draw(view, canSeek(), scrub.timeline);
+        pill.draw(view, canSeek(), scrub.timeline, menu.open);
         alerts.draw(view);
         if (roomPanel === undefined && !pill.usable && document.activeElement === skip) bar.focus();
         if (roomPanel === undefined && alerts.buttons.length === 0 && alerts.holdsFocus()) bar.focus();
@@ -289,8 +286,6 @@ export function mountPlayerScreen(
         bar.setAttribute("aria-disabled", String(!active || !canSeek()));
         const upNextOpen = upNextShown();
         overlay.style.display = view.phase === "error" || upNextOpen ? "none" : "block";
-        if (menu.open && (!active || upNextOpen)) menu.close();
-        if (activeView !== undefined && menu.open) menu.dismissIfUnavailable(activeView.tracks);
         const quickInfo = menu.root === "info";
         transport.hidden = !active || quickInfo;
         // Keep the visible overlay out of the menu's focus graph and clear of the skip pill.
@@ -320,8 +315,14 @@ export function mountPlayerScreen(
         series.hidden = !series.textContent;
         episode.textContent = episodeTag(activeView?.seasonNumber, activeView?.episodeNumber, activeView?.episodeLabels, activeView?.airDate) ?? "";
         episode.hidden = !episode.textContent;
-        status.textContent = "";
-        status.hidden = true;
+        const { message = "", pending = false } = menu.feedback ?? {};
+        if (message !== status.textContent || pending !== statusPending) {
+            cancelStatus?.();
+            statusPending = pending;
+            status.textContent = message;
+            status.hidden = !message;
+            if (message && !pending) cancelStatus = clock.schedule(() => { status.hidden = true; }, OVERLAY_MS);
+        }
         const conceal = view.phase === "loading" || quickInfo;
         footer.hidden = conceal;
         footerSlot.hidden = conceal;
@@ -424,7 +425,7 @@ export function mountPlayerScreen(
         }
         const hidden = controlsHidden();
         overlay.className = ["player-overlay", hidden ? "player-overlay-hidden" : "", conceal ? "player-overlay-clear" : ""].filter(Boolean).join(" ");
-        pill.style(hidden, quickInfo);
+        pill.style(hidden);
         // The controls hiding takes the pill out of the focus graph, as on tvOS: Select then acts on the button that held focus.
         if (hidden && alerts.holdsFocus()) {
             alerts.target = document.activeElement === alerts.buttons[1] ? "secondary" : "primary";
@@ -528,7 +529,8 @@ export function mountPlayerScreen(
             if (target !== undefined) return `up-next:play-next:${target}`;
             return "up-next";
         }
-        return [pill.offer, view.phase, false, menu.open, scrub.timeline, scrub.holding, scrub.preview !== undefined, scrub.holding ? undefined : scrub.rate, overlay.classList.contains("player-overlay-hidden"), pill.usable, alerts.buttons.length, alerts.target].join("|");
+        // A hidden Skip offer cannot change the action of a press on a menu row.
+        return [menu.open ? undefined : pill.offer, view.phase, false, menu.open, scrub.timeline, scrub.holding, scrub.preview !== undefined, scrub.holding ? undefined : scrub.rate, overlay.classList.contains("player-overlay-hidden"), pill.usable, alerts.buttons.length, alerts.target].join("|");
     };
     const onKey = (event: KeyboardEvent, released = false): void => {
         const key = physicalKey(event);
@@ -795,6 +797,7 @@ export function mountPlayerScreen(
             scrub.cancel();
         }
         view = next;
+        menu.update(active?.tracks);
         if (next.phase !== "playing" || !next.buffering) dismissed = false;
         if (next.phase !== "playing" && next.phase !== "paused") readyPreviewKey = undefined;
         else if (next.previewKey !== undefined) readyPreviewKey = next.previewKey;
@@ -843,6 +846,7 @@ export function mountPlayerScreen(
             stopCatalog();
             late.clear();
             cancelHide?.();
+            cancelStatus?.();
             cancelEndTick?.();
             // A Select still down when the player closes must not reach the screen underneath.
             swallowSelect();

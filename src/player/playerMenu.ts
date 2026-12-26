@@ -14,13 +14,18 @@ import { clockText, episodeTag, runtimeText } from "./playerText.ts";
 
 export type PlayerMenuEntry = "info" | "audio" | "subtitles" | "playback";
 type PlaybackDetail = "chapters" | "info" | "stats";
+type MenuSelection = "track" | "quality" | "video" | "delay" | "ai";
 
 export function hasAudio(tracks: TrackView): boolean {
     return tracks.audio.state === "ready" && tracks.audio.choices.length > 1;
 }
 
+function hasPrimary(tracks: TrackView): boolean {
+    return tracks.subtitles.length > 0 || (tracks.ai?.results.length ?? 0) > 0;
+}
+
 export function hasSubtitles(tracks: TrackView): boolean {
-    return tracks.subtitles.length > 0 || tracks.aiMenu !== undefined || tracks.subtitleTools?.search.offered === true;
+    return hasPrimary(tracks) || tracks.aiMenu !== undefined || tracks.subtitleTools?.search.offered === true;
 }
 
 const OFF = "subtitles-off";
@@ -40,7 +45,22 @@ function changeText(tracks: TrackView): string {
     }
 }
 
-/** Apple's `exclamationmark.triangle.fill` at 52pt in `siloWarning` (TVPlayerErrorCard.swift). Same glyph as `FAILURE_ICON`. */
+function selectionFeedback(view: PlayingView | undefined, selection: MenuSelection | undefined): PlayerMenu["feedback"] {
+    if (view === undefined) return undefined;
+    const { tracks } = view;
+    switch (selection) {
+        case "quality":
+        case "track": return { message: changeText(tracks), pending: tracks.change.state === "changing" };
+        case "ai": return { message: tracks.ai?.message ?? "", pending: tracks.ai?.phase === "busy" };
+        case "video": return { message: view.hud?.message ?? "", pending: view.hud?.busy === true };
+        case "delay": {
+            const display = tracks.subtitleTools?.display;
+            return { message: display?.busy ? translate("settings.saving") : display?.message ?? "", pending: display?.busy === true };
+        }
+        default: return undefined;
+    }
+}
+
 function choice(id: string, label: string, current: boolean, detail?: string): HTMLButtonElement {
     const button = el("button", "player-choice");
     button.type = "button";
@@ -94,38 +114,54 @@ function pickerAction(field: string, id: string): SubtitleToolAction | undefined
     return { kind: "appearance", member: field, value };
 }
 
+function offersSecondary(tracks: TrackView): boolean {
+    return tracks.selectedSubtitleId !== undefined && tracks.secondary?.choices.some(track => track.id !== tracks.selectedSubtitleId) === true;
+}
+
 function fillSubtitles(list: HTMLElement, tracks: TrackView): void {
-    const ai = tracks.ai;
-    // Keep direct track selection and the horizontal shortcuts between groups.
-    const trackColumn = paneColumn(heading("player.hud.tracks"), "player-menu-column-tracks");
+    if (hasPrimary(tracks)) {
+        const column = paneColumn(heading("player.hud.tracks"), "player-menu-column-tracks");
+        const summary = (id: string | undefined): string => {
+            const selected = tracks.subtitles.find(track => track.id === id);
+            return selected?.summary ?? selected?.label ?? translate("player.tracks.subtitlesOff");
+        };
+        column.rows.append(settingRow("subtitle-primary", translate("options.tabSubtitles"), summary(tracks.selectedSubtitleId)));
+        if (offersSecondary(tracks)) {
+            column.rows.append(settingRow("subtitle-secondary", translate("player.tracks.secondarySubtitles"), summary(tracks.secondary?.selectedId)));
+        }
+        list.append(column.column);
+    }
     const source: HTMLElement[] = [];
-    trackColumn.rows.appendChild(choice(OFF, translate("player.tracks.subtitlesOff"), tracks.selectedSubtitleId === undefined));
-    for (const track of tracks.subtitles) {
-        const row = choice(track.id, track.label, track.id === tracks.selectedSubtitleId, track.detail);
-        if (track.unavailable === true) row.setAttribute("data-unavailable", "true");
-        trackColumn.rows.appendChild(row);
-    }
-    if (tracks.secondary !== undefined) {
-        // SubtitlesPane.trackRows (TVPlayerInfoHUD.swift:1757, 1765): localized SECONDARY heading, Off, and track rows.
-        trackColumn.rows.appendChild(el("h2", "player-menu-heading player-menu-heading-secondary", heading("player.hud.secondaryHeading")));
-        trackColumn.rows.appendChild(choice("secondary-off", translate("player.tracks.subtitlesOff"), tracks.secondary.selectedId === undefined));
-        for (const track of tracks.secondary.choices) {
-            const row = choice(`secondary:${track.id}`, track.label, track.id === tracks.secondary.selectedId, track.detail);
-            // HUDTrackRow is `.disabled(isDisabled)` for the primary's own row, so the focus engine skips it (TVPlayerInfoHUD.swift:2146, :1776).
-            if (track.unavailable === true) { row.setAttribute("data-unavailable", "true"); row.setAttribute("data-focus-skip", "true"); }
-            trackColumn.rows.appendChild(row);
-        }
-    }
-    if (ai !== undefined) {
-        for (const result of ai.results) {
-            const row = choice(`ai-result:${result.id}`, result.label, false, result.unavailable === true ? unsupportedFormat() : undefined);
-            if (result.unavailable === true) row.setAttribute("data-unavailable", "true");
-            trackColumn.rows.appendChild(row);
-        }
-    }
-    // `player.aiTranslate.openMenu`: one row that opens the menu, where the languages and the method are chosen.
     if (tracks.aiMenu !== undefined) source.push(settingRow("ai-menu", translate("player.aiTranslate.openMenu"), "", { icon: sparklesIcon() }));
-    list.append(trackColumn.column, optionColumn(tracks, source));
+    list.append(optionColumn(tracks, source));
+}
+
+// HUDSubtitleTrackPicker uses the live inventory and the same scrolling rows as Audio.
+function fillTrackPicker(list: HTMLElement, tracks: TrackView, kind: "primary" | "secondary"): void {
+    const primary = kind === "primary";
+    const column = paneColumn(heading(primary ? "options.tabSubtitles" : "player.tracks.secondarySubtitles"), "player-menu-column-tracks");
+    const choices = primary ? tracks.subtitles : tracks.secondary?.choices.filter(track => track.id !== tracks.selectedSubtitleId) ?? [];
+    const selectedId = primary ? tracks.selectedSubtitleId : tracks.secondary?.selectedId;
+    const selected = choices.find(track => track.id === selectedId && !track.unavailable);
+    column.rows.append(choice(primary ? OFF : "secondary-off", translate("player.tracks.subtitlesOff"), selected === undefined));
+    const append = (id: string, label: string, current: boolean, detail: string | undefined, unavailable: boolean | undefined): void => {
+        const row = choice(id, label, current, detail);
+        if (unavailable) {
+            row.disabled = true;
+            row.dataset.unavailable = "true";
+            row.dataset.focusSkip = "true";
+        }
+        column.rows.append(row);
+    };
+    for (const track of choices) {
+        append(primary ? track.id : "secondary:" + track.id, track.label, track === selected, track.detail, track.unavailable);
+    }
+    if (primary) {
+        for (const result of tracks.ai?.results ?? []) {
+            append("ai-result:" + result.id, result.label, false, result.unavailable ? unsupportedFormat() : undefined, result.unavailable);
+        }
+    }
+    list.append(column.column);
 }
 
 function infoRow(label: string, value: string): HTMLElement {
@@ -193,8 +229,9 @@ export interface PlayerMenu {
     openAt(entry: PlayerMenuEntry): void;
     /** A replacement screen takes focus without returning it to the transport. */
     close(): void;
-    /** Dismiss the menu when its transport button disappears, after any subtitle dialog closes. */
-    dismissIfUnavailable(tracks: TrackView): void;
+    /** Reconcile a new playback snapshot before drawing the transport. */
+    update(previous: TrackView | undefined): void;
+    readonly feedback: { readonly message: string; readonly pending: boolean } | undefined;
     takeReturn(): PlayerMenuEntry | undefined;
     draw(tracks: TrackView): void;
     key(key: string): void;
@@ -225,7 +262,9 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
     subtitleDialogHost.hidden = true;
     let drawnPane: PlayerMenuEntry | PlaybackDetail | undefined;
     let drawn: string | undefined;
-    let aiLanguages = false;
+    let aiDialog: "open" | "starting" | undefined;
+    let selection: MenuSelection | undefined;
+    let qualityError: string | undefined;
     let subtitlePane: SubtitlePane = { kind: "tracks" };
     /** Video's own picker, so opening it leaves the Subtitles pane as it was. */
     let videoPicker: Extract<SubtitlePane, { kind: "picker" }> | undefined;
@@ -283,7 +322,7 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
     let searchDialogWasOpen = false;
     const dialogButtons = (): HTMLButtonElement[] => Array.from(subtitleDialogHost.querySelectorAll<HTMLButtonElement>("[data-focus]"));
     const activeSubtitleDialog = (tracks: TrackView): "ai" | "search" | undefined => {
-        if (aiLanguages && tracks.ai !== undefined && tracks.aiMenu !== undefined) return "ai";
+        if (aiDialog && tracks.ai !== undefined && tracks.aiMenu !== undefined) return "ai";
         if (tracks.subtitleTools !== undefined && tracks.subtitleTools.search.phase !== "closed") return "search";
         return undefined;
     };
@@ -313,8 +352,12 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         const qualityAction = id === "video-quality" || videoOption && picker?.field === "quality";
         const lockedByReport = tracks.reporting === true && !subtitlePick && (name === "audio" || qualityAction || id.startsWith("ai-"));
         // A direct-play subtitle switch keeps the subtitle rows choosable: the controller applies a choice made meanwhile when it settles.
-        const subtitleSwitch = tracks.change.state === "changing" && tracks.change.kind === "subtitle" && subtitlePick && (id === OFF || tracks.subtitles.some(track => track.id === id));
-        const blocked = !id.startsWith("playback-") && !aiPanel && !sleepAction && (button.dataset.unavailable === "true" || tracks.change.state === "changing" && !subtitleSwitch || lockedByReport || (id === "auto-next" && hud?.busy === true) || (aiAction && tracks.ai?.busy === true) || aiDimmed || (toolBusy && id.startsWith("subtitle-") && !videoOption && id !== `subtitle-result:${downloading ?? ""}`) || (subtitlePick && tracks.subtitles.some((track) => track.id === id && track.unavailable === true)) || (id.startsWith("secondary:") && tracks.secondary?.choices.some((track) => `secondary:${track.id}` === id && track.unavailable === true) === true) || (id.startsWith("ai-result:") && tracks.ai?.results.some((result) => `ai-result:${result.id}` === id && result.unavailable === true) === true));
+        const subtitleSwitch = tracks.change.state === "changing" && tracks.change.kind === "subtitle" && subtitlePick && (id === "subtitle-primary" || subtitlePane.kind === "primary");
+        const blocked = !id.startsWith("playback-") && !aiPanel && !sleepAction && (
+            button.dataset.unavailable === "true" || tracks.change.state === "changing" && !subtitleSwitch || lockedByReport
+            || id === "auto-next" && hud?.busy === true || aiAction && tracks.ai?.busy === true || aiDimmed
+            || toolBusy && id.startsWith("subtitle-") && !videoOption && id !== `subtitle-result:${downloading ?? ""}`
+        );
         button.setAttribute("aria-disabled", String(blocked));
     };
     const drawPanel = (tracks: TrackView): void => {
@@ -322,21 +365,22 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         const name = detail ?? root;
         if (name === undefined) return;
         // A job that finishes while its menu is open returns to the tracks, where the result is; the finished job is dismissed so the menu reopens on its languages.
-        if (aiLanguages && aiPhase === "busy" && tracks.ai?.phase === "completed") {
-            aiLanguages = false;
+        if (aiDialog && aiPhase === "busy" && tracks.ai?.phase === "completed") {
+            aiDialog = undefined;
             menuRestoreFocus = "ai-menu";
             controls.subtitleAIAction("dismiss");
         }
         aiPhase = tracks.ai?.phase;
-        if (aiLanguages && tracks.aiMenu === undefined) aiLanguages = false;
-        if ((subtitlePane.kind === "brightness" || (subtitlePane.kind === "picker" && subtitlePane.origin.pane === "brightness")) && !tracks.subtitleTools?.display?.brightness) {
+        if (tracks.aiMenu === undefined) aiDialog = undefined;
+        const parent = subtitlePane.kind === "picker" ? subtitlePane.origin.pane : subtitlePane;
+        if (parent.kind === "brightness" && !tracks.subtitleTools?.display?.brightness) {
             subtitlePane = { kind: "tracks" };
         }
         const modalKind = activeSubtitleDialog(tracks);
         if (searchDialogWasOpen && modalKind !== "search") menuRestoreFocus = menuRestoreFocus ?? "subtitle-search";
         searchDialogWasOpen = modalKind === "search";
         const identity = view === undefined ? [] : [isWatchParty, canSeek(), view.title, view.durationSeconds, view.hud, currentChapter(view.hud?.chapters ?? [], view.positionSeconds)];
-        const key = JSON.stringify([name, tracks, aiLanguages, subtitlePane, videoPicker, identity]);
+        const key = JSON.stringify([name, tracks, aiDialog, subtitlePane, videoPicker, identity]);
         if (key !== drawn) {
             drawn = key;
             const changedPane = drawnPane !== name;
@@ -348,20 +392,21 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
             const subtitlePicker = subtitlePane.kind === "picker" ? subtitlePane : undefined;
             const activeHud = view?.hud;
             if (!menu.classList.contains("player-menu-dialog")) menuScroll = list.scrollTop;
-            const dialogOpen = videoPicker !== undefined || subtitlePane.kind !== "tracks";
+            const dialogOpen = openPicker() !== undefined || subtitlePane.kind === "appearance" || subtitlePane.kind === "brightness";
             menu.classList.toggle("player-menu-dialog", dialogOpen);
             list.textContent = "";
             list.className = `player-menu-list player-menu-${name === "playback" ? "quality" : name}`;
             if (name === "info") fillInfo(list);
             else if (name === "audio") fillAudio(list, tracks);
             else if (name === "subtitles") {
-                fillSubtitles(list, tracks);
-                const pane = subtitlePicker?.origin.pane ?? subtitlePane.kind;
-                if (pane === "appearance") overlayAppearance(list, tracks);
-                if (pane === "brightness") overlayBrightness(list, tracks);
+                if (subtitlePane.kind === "primary" || subtitlePane.kind === "secondary") fillTrackPicker(list, tracks, subtitlePane.kind);
+                else fillSubtitles(list, tracks);
+                const pane = subtitlePicker?.origin.pane ?? subtitlePane;
+                if (pane.kind === "appearance") overlayAppearance(list, tracks);
+                if (pane.kind === "brightness") overlayBrightness(list, tracks, pane.first);
                 if (subtitlePicker !== undefined) overlayPicker(list, subtitlePicker);
             } else if (name === "playback") {
-                fillVideoPane(list, activeHud, tracks, isWatchParty);
+                fillVideoPane(list, activeHud, tracks, isWatchParty, qualityError);
                 if (videoPicker !== undefined) overlayPicker(list, videoPicker);
             } else fillHUDPane(list, name, activeHud, view?.positionSeconds ?? 0, clockText);
             if (changedPane || name === "info" || name === "stats") settlePage(list, changedPane);
@@ -377,7 +422,8 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
                     button.setAttribute("aria-disabled", "true");
                 }
             }
-            menuStatus.textContent = [changeText(tracks), tracks.ai?.message, tracks.subtitleTools?.search.status, tracks.subtitleTools?.search.message, tracks.subtitleTools?.display?.message, live()?.hud?.message].filter(Boolean).join(" ");
+            const change = name === "playback" && qualityError && !videoPicker && (tracks.quality?.choices.length ?? 0) > 1 ? undefined : changeText(tracks);
+            menuStatus.textContent = [change, tracks.ai?.message, tracks.subtitleTools?.search.status, tracks.subtitleTools?.search.message, tracks.subtitleTools?.display?.message, live()?.hud?.message].filter(Boolean).join(" ");
             if (modalKind !== undefined) {
                 const nextDialogKey = modalKind === "ai" ? `ai:${tracks.ai?.phase ?? ""}` : `search:${tracks.subtitleTools?.search.phase ?? ""}`;
                 const priorBody = subtitleDialogHost.querySelector<HTMLElement>(".player-subtitle-dialog-body");
@@ -388,7 +434,7 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
                 subtitleDialogHost.hidden = false;
                 if (modalKind === "ai") {
                     renderAIDialog(subtitleDialogHost, tracks, () => {
-                        aiLanguages = false;
+                        aiDialog = undefined;
                         menuRestoreFocus = "ai-menu";
                         render();
                     });
@@ -430,12 +476,14 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
             // SubtitlesPane hands a vanished Sync or Reset row's focus to a neighbour: the other timing row, then Delay.
             const timingNeighbour = keep === "subtitle-sync" || keep === "subtitle-reset-timing" ? ["subtitle-sync", "subtitle-reset-timing", "subtitle-delay"].map(id => choices.find(button => button.getAttribute("data-focus") === id)).find(button => button !== undefined) : undefined;
             const same = (returnFocus === undefined ? undefined : choices.find(button => button.getAttribute("data-focus") === returnFocus))
-                ?? (keep === null ? undefined : choices.find(button => button.getAttribute("data-focus") === keep))
+                ?? (keep === null ? undefined : choices.find(button => button.getAttribute("data-focus") === keep && !button.matches(":disabled")))
                 ?? timingNeighbour
                 ?? ((returnFocus ?? keep) === "video-quality" ? choices.find(button => button.dataset.focus === "video-aspect") : undefined);
-            // Chapters starts with the first card. Tracks and pickers start at their current choice.
-            const selected = name === "chapters" ? undefined : choices.find(button => button.classList.contains("player-choice-current"));
-            (same ?? selected ?? choices[0])?.focus();
+            const selected = choices.find(button => button.classList.contains("player-choice-current"));
+            const target = same ?? selected ?? choices[0];
+            target?.focus();
+            // HUDChaptersPane centers the playing chapter on entry. Updates keep the viewer's place.
+            if (name === "chapters" && changedPane) target?.scrollIntoView({ block: "nearest", inline: "center" });
         }
     };
 
@@ -444,7 +492,8 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         detail = undefined;
         drawnPane = undefined;
         returnTo = undefined;
-        aiLanguages = false;
+        aiDialog = undefined;
+        selection = undefined;
         subtitlePane = { kind: "tracks" };
         videoPicker = undefined;
         menuRestoreFocus = undefined;
@@ -460,9 +509,12 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         menuScroll = 0;
     };
 
-    const dismiss = (): void => {
+    const dismiss = (picked?: MenuSelection): void => {
         const opener = root;
+        // Back from a reopened menu leaves an unfinished choice and its eventual error visible.
+        const pending = selectionFeedback(live(), selection)?.pending ? selection : undefined;
         close();
+        selection = picked ?? pending;
         returnTo = opener;
         if (opener !== "info") reveal();
     };
@@ -477,39 +529,18 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         const picker = openPicker();
         if (picker === undefined) return;
         if (picker === videoPicker) videoPicker = undefined;
-        else subtitlePane = { kind: picker.origin.pane === "video" ? "tracks" : picker.origin.pane };
+        else if (picker.origin.pane.kind !== "video") subtitlePane = picker.origin.pane;
         menuRestoreFocus = picker.origin.focusId;
     };
 
     /** Rows the arrow keys can land on: a row the focus engine skips (a disabled Apple row) stays out unless it already holds focus. */
     const landable = (rows: HTMLElement[]): HTMLElement[] => rows.filter(row => row === document.activeElement || row.getAttribute("data-focus-skip") !== "true");
-    // Keep the Left/Right shortcuts between sections, using each section's visible top as its origin.
-    const crossColumn = (direction: -1 | 1): boolean => {
-        const from = document.activeElement;
-        const own = from?.closest<HTMLElement>(".player-menu-column");
-        if (from === null || from === undefined || own === null || own === undefined || own.parentElement === null) return false;
-        const columns = Array.from(own.parentElement.children).filter((node): node is HTMLElement => node instanceof HTMLElement && node.classList.contains("player-menu-column"));
-        const viewport = list.getBoundingClientRect();
-        const middle = (node: Element): number => {
-            const box = node.getBoundingClientRect();
-            const section = node.closest(".player-menu-column")!.getBoundingClientRect();
-            const origin = section.height > viewport.height ? Math.max(viewport.top, section.top) : section.top;
-            return box.top + box.height / 2 - origin;
-        };
-        const height = middle(from);
-        for (let index = columns.indexOf(own) + direction; index >= 0 && index < columns.length; index += direction) {
-            const rows = landable(Array.from(columns[index]!.querySelectorAll<HTMLElement>("[data-focus]")));
-            const nearest = rows.reduce<HTMLElement | undefined>((best, row) => best === undefined || Math.abs(middle(row) - height) < Math.abs(middle(best) - height) ? row : best, undefined);
-            if (nearest !== undefined) { nearest.focus(); return true; }
-        }
-        return false;
-    };
 
     const key = (key: string): void => {
         if (key === "back") {
             // An open picker closes first (its `onExitCommand`, TVPlayerInfoHUD.swift:1092).
             if (openPicker() !== undefined) { restoreSubtitlePicker(); return; }
-            if (aiLanguages) { aiLanguages = false; menuRestoreFocus = "ai-menu"; return; }
+            if (aiDialog) { closeLanguages(); return; }
             const search = live()?.tracks.subtitleTools?.search;
             if (search !== undefined && search.phase !== "closed") {
                 // Back is inert while a download is in flight (SubtitleSearchMenu.swift:364-366).
@@ -555,13 +586,10 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         // Each menu is one list, so Up and Down cross its sections.
         const all = landable(buttons());
         const at = all.findIndex(button => button === document.activeElement);
-        if (detail === "chapters" && (key === "left" || key === "right")) {
-            key = key === "left" ? "up" : "down";
-        }
-        if (key === "up" || key === "down") {
-            all[Math.max(0, Math.min(all.length - 1, at + (key === "up" ? -1 : 1)))]?.focus();
-        } else if (key === "left" || key === "right") {
-            crossColumn(key === "left" ? -1 : 1);
+        const previous = detail === "chapters" ? "left" : "up";
+        const next = detail === "chapters" ? "right" : "down";
+        if (key === previous || key === next) {
+            all[Math.max(0, Math.min(all.length - 1, at + (key === previous ? -1 : 1)))]?.focus();
         } else if (key === "enter") {
             if (document.activeElement?.getAttribute("aria-disabled") === "true") return;
             activate();
@@ -572,10 +600,12 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
     const rows: Readonly<Record<string, (view: PlayingView) => void>> = {
         "chapters-retry": () => controls.retryChapters(),
         "auto-next": () => controls.toggleAutoNext(),
-        "secondary-off": () => controls.selectSecondarySubtitle(undefined),
-        [OFF]: () => controls.selectSubtitle(undefined),
+        "subtitle-primary": () => { subtitlePane = { kind: "primary" }; },
+        "subtitle-secondary": () => { subtitlePane = { kind: "secondary" }; },
+        "secondary-off": () => { dismiss("track"); controls.selectSecondarySubtitle(undefined); },
+        [OFF]: () => { dismiss("track"); controls.selectSubtitle(undefined); },
         "ai-menu": () => {
-            aiLanguages = true;
+            aiDialog = "open";
             controls.subtitleAIAction("open");
             menuRestoreFocus = firstServiceableLanguage(live()?.tracks.aiMenu);
         },
@@ -590,7 +620,7 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         "subtitle-search-back": view => searchBack(view),
         "subtitle-search-cancel": view => searchBack(view),
         "subtitle-search-retry": () => controls.subtitleTool({ kind: "search-retry" }),
-        "subtitle-delay": view => openSubtitlePicker(view, "delay", "tracks", "subtitle-delay"),
+        "subtitle-delay": view => openSubtitlePicker(view, "delay", "subtitle-delay"),
         "subtitle-sync": view => retime(view, key => controls.syncSubtitle(key)),
         "subtitle-reset-timing": view => retime(view, key => controls.resetSubtitleTiming(key)),
         "subtitle-appearance": () => {
@@ -605,7 +635,7 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         "subtitle-brightness": view => {
             const brightness = view.tracks.subtitleTools?.display?.brightness;
             if (!brightness) return;
-            subtitlePane = { kind: "brightness" };
+            subtitlePane = { kind: "brightness", first: brightness.range };
             menuRestoreFocus = `subtitle-brightness:${brightness.range}`;
         },
         "subtitle-brightness-close": () => {
@@ -622,24 +652,26 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
             controls.seekToSeconds(chapter.seconds);
             dismiss();
         }],
-        ["secondary:", value => controls.selectSecondarySubtitle(value)],
-        // The job's own panel replaces the languages when the controller reports it.
-        ["ai-language:", value => controls.startSubtitleAI(value)],
-        ["ai-result:", value => controls.selectAIResult(value)],
+        ["secondary:", value => { dismiss("track"); controls.selectSecondarySubtitle(value); }],
+        ["ai-language:", value => { aiDialog = "starting"; controls.startSubtitleAI(value); }],
+        ["ai-result:", value => { dismiss("track"); controls.selectAIResult(value); }],
         ["subtitle-language:", value => controls.subtitleTool({ kind: "search-language", code: value })],
         ["subtitle-result:", value => controls.subtitleTool({ kind: "search-download", key: value })],
         ["video-", (value, view, id) => {
             const next = videoPickerFor(view.hud, view.tracks, value);
-            if (next !== undefined) videoPicker = { ...next, origin: { pane: "video", focusId: id } };
+            if (next !== undefined) videoPicker = { ...next, origin: { pane: { kind: "video" }, focusId: id } };
         }],
-        ["subtitle-brightness:", (value, view, id) => openSubtitlePicker(view, value, "brightness", id)],
+        ["subtitle-brightness:", (value, view, id) => openSubtitlePicker(view, value, id)],
         ["subtitle-appearance:", (value, view, id) => {
             if (value === "textOutline") controls.subtitleTool({ kind: "appearance", member: "textOutline", value: view.tracks.subtitleTools?.display?.appearance.textOutline !== true });
-            else openSubtitlePicker(view, value, "appearance", id);
+            else openSubtitlePicker(view, value, id);
         }],
         ["subtitle-picker:", value => {
-            const field = openPicker()?.field;
-            if (field === undefined) return;
+            const picker = openPicker();
+            if (picker === undefined) return;
+            const { field, origin } = picker;
+            if (origin.pane.kind === "appearance" || origin.pane.kind === "brightness") restoreSubtitlePicker();
+            else dismiss(field === "quality" ? "quality" : field === "delay" ? "delay" : "video");
             if (field === "speed" || field === "aspect") controls.setVideo(field, value);
             else if (field === "sleep") controls.setSleepTimer(Number(value));
             else if (field === "quality") controls.selectQuality(value);
@@ -647,11 +679,10 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
                 const action = pickerAction(field, value);
                 if (action !== undefined) controls.subtitleTool(action);
             }
-            restoreSubtitlePicker();
         }],
     ];
     const closeLanguages = (): void => {
-        aiLanguages = false;
+        aiDialog = undefined;
         menuRestoreFocus = "ai-menu";
     };
     const searchBack = (view: PlayingView): void => {
@@ -659,7 +690,9 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         if (phase !== undefined && phase !== "languages" && phase !== "closed") restoreSearchLanguage();
         controls.subtitleTool({ kind: "search-back" });
     };
-    const openSubtitlePicker = (view: PlayingView, field: string, pane: "tracks" | "appearance" | "brightness", focusId: string): void => {
+    const openSubtitlePicker = (view: PlayingView, field: string, focusId: string): void => {
+        const pane = subtitlePane;
+        if (pane.kind !== "tracks" && pane.kind !== "appearance" && pane.kind !== "brightness") return;
         const next = pickerFor(view.tracks, field);
         if (next !== undefined) subtitlePane = { ...next, origin: { pane, focusId } };
     };
@@ -676,10 +709,6 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         if (id === "playback-chapters") { detail = "chapters"; return; }
         if (id === "playback-info") { detail = "info"; return; }
         if (id === "playback-stats") { detail = "stats"; return; }
-        const change = view.tracks.change;
-        // A direct-play subtitle switch keeps the subtitle rows choosable, and a job's own buttons are never locked.
-        const subtitleSwitch = change.state === "changing" && change.kind === "subtitle" && root === "subtitles" && (id === OFF || view.tracks.subtitles.some(track => track.id === id));
-        if (change.state === "changing" && !subtitleSwitch && !AI_JOB_ACTIONS.includes(id)) return;
         const row = rows[id];
         if (row !== undefined) {
             row(view);
@@ -688,8 +717,8 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         const match = prefixed.find(([prefix]) => id.startsWith(prefix));
         if (match !== undefined) match[1](id.slice(match[0].length), view, id);
         // Any other row is a track of its pane.
-        else if (root === "audio") controls.selectAudio(id);
-        else if (root === "subtitles") controls.selectSubtitle(id);
+        else if (root === "audio") { dismiss("track"); controls.selectAudio(id); }
+        else if (subtitlePane.kind === "primary") { dismiss("track"); controls.selectSubtitle(id); }
     };
 
     menu.addEventListener("click", (event) => {
@@ -697,9 +726,9 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
             return;
         }
         const button = event.target.closest<HTMLButtonElement>("button[data-focus]");
-        if (button !== null && list.contains(button)) {
+        if (button !== null && !button.disabled && list.contains(button)) {
             button.focus();
-            if (document.activeElement?.getAttribute("aria-disabled") !== "true") activate();
+            if (document.activeElement === button && button.getAttribute("aria-disabled") !== "true") activate();
             render();
         }
     });
@@ -710,7 +739,7 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         const button = event.target.closest<HTMLButtonElement>("button[data-focus]");
         if (button !== null && subtitleDialogHost.contains(button)) {
             button.focus();
-            if (document.activeElement?.getAttribute("aria-disabled") !== "true") activate();
+            if (document.activeElement === button && button.getAttribute("aria-disabled") !== "true") activate();
             render();
         }
     });
@@ -740,11 +769,48 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         get panel() { return detail ?? root; },
         openAt,
         close,
-        dismissIfUnavailable(tracks) {
-            if (detail === "chapters" && !live()?.hud?.chapters.length) detail = undefined;
+        update(previous) {
+            const view = live();
+            if (view === undefined || view.upNext) {
+                qualityError = undefined;
+                if (root !== undefined || selection !== undefined) close();
+                return;
+            }
+            const { tracks } = view;
+            if (tracks.change.state !== "refused") qualityError = undefined;
+            if (selection === "quality" && tracks.change.state !== "changing") {
+                selection = "track";
+                // Picking the already active quality sends no request. Its next snapshot may still carry an old error.
+                if (previous?.change.state === "changing" && previous.change.kind === "quality" && tracks.change.state === "refused") {
+                    qualityError = tracks.change.message;
+                    if (root === undefined && (tracks.quality?.choices.length ?? 0) > 1) {
+                        root = "playback";
+                        menuRestoreFocus = "video-quality";
+                    }
+                }
+            }
+            if (root === undefined) return;
+            if (detail === "chapters" && !view.hud?.chapters.length) detail = undefined;
             if (root === "audio" && !hasAudio(tracks)) dismiss();
-            if (root === "subtitles" && !hasSubtitles(tracks) && activeSubtitleDialog(tracks) === undefined) dismiss();
+            if (root !== "subtitles") return;
+            if (previous?.subtitleTools?.search.downloadingKey !== undefined && tracks.subtitleTools?.search.phase === "closed") {
+                dismiss("track");
+                return;
+            }
+            // A create request is busy before the server accepts it. The first job response supplies progress, even at 0%.
+            if (aiDialog === "starting") {
+                if (tracks.ai?.phase === "completed" || tracks.ai?.phase === "busy" && tracks.ai.progress !== undefined) {
+                    dismiss("ai");
+                    return;
+                }
+                if (tracks.ai?.phase !== "busy") aiDialog = "open";
+            }
+            if (!hasSubtitles(tracks) && activeSubtitleDialog(tracks) === undefined) dismiss();
+            if (subtitlePane.kind === "primary" && !hasPrimary(tracks) || subtitlePane.kind === "secondary" && !offersSecondary(tracks)) {
+                subtitlePane = { kind: "tracks" };
+            }
         },
+        get feedback() { return root === undefined ? selectionFeedback(live(), selection) : undefined; },
         takeReturn() {
             const target = returnTo;
             returnTo = undefined;

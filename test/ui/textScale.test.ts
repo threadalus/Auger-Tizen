@@ -1772,6 +1772,9 @@ test("Player controls, panels, dialogs, Up Next, and error view use Apple's poin
         await page.locator('[data-focus="subtitles"]').click();
         await page.locator('[data-focus="subtitle-appearance"]').waitFor();
         await collect("hud-subtitles");
+        await page.locator('[data-focus="subtitle-primary"]').click();
+        await collect("hud-subtitle-tracks");
+        await player.remote(BACK);
         await page.locator('[data-focus="subtitle-appearance"]').click();
         await page.locator(".player-appearance-dialog").waitFor();
         await collect("hud-appearance");

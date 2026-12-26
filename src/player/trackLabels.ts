@@ -228,16 +228,21 @@ function subtitleParts(entry: SubtitleEntry, ordinal: number): { name: string; q
     return { name, qualifier, format, forced, sdh };
 }
 
-export function subtitleRow(entry: SubtitleEntry, ordinal: number): TrackRow {
-    const { name, qualifier, format, forced, sdh } = subtitleParts(entry, ordinal);
+export function subtitleRow(entry: SubtitleEntry, ordinal: number): TrackRow & { readonly summary: string } {
+    const parts = subtitleParts(entry, ordinal);
+    const { name, qualifier, format, forced, sdh } = parts;
     const formatPill = format !== undefined && format !== name ? format : undefined;
     const external = entry.source === "external" || entry.source === "downloaded" ? translate("detail.trackExternal") : undefined;
-    return row(name, [qualifier, formatPill, forced ? translate("detail.trackForced") : undefined, sdh ? translate("detail.trackSdh") : undefined, external]);
+    const track = row(name, [qualifier, formatPill, forced ? translate("detail.trackForced") : undefined, sdh ? translate("detail.trackSdh") : undefined, external]);
+    return { ...track, summary: singleLineLabel(parts) };
 }
 
 /** PlayerTrack.singleLineLabel: "English", "English (Signs & Songs, Forced)". */
 export function subtitleSingleLine(entry: SubtitleEntry, ordinal: number): string {
-    const { name, qualifier, forced, sdh } = subtitleParts(entry, ordinal);
+    return singleLineLabel(subtitleParts(entry, ordinal));
+}
+
+function singleLineLabel({ name, qualifier, forced, sdh }: ReturnType<typeof subtitleParts>): string {
     const qualifiers = [qualifier, forced ? translate("detail.trackForced") : undefined, sdh ? translate("detail.trackSdh") : undefined].filter((part): part is string => part !== undefined);
     return qualifiers.length === 0 ? name : `${name} (${qualifiers.join(", ")})`;
 }

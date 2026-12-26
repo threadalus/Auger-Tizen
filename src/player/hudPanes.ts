@@ -120,14 +120,21 @@ function unavailableRow(button: HTMLButtonElement): HTMLButtonElement {
  * PLAYBACK shows Speed, Auto-play next and Sleep Timer (silo-apple 8b41df2e); unsupported controls stay rendered as disabled rows
  * instead of replacing the pane with a note.
  */
-export function fillVideoPane(list: HTMLElement, hud: PlayerHUD | undefined, tracks: TrackView, watchParty = false): void {
+export function fillVideoPane(list: HTMLElement, hud: PlayerHUD | undefined, tracks: TrackView, watchParty = false, qualityError?: string): void {
     const details = el("div", "player-menu-playback-details");
     if ((hud?.chapters.length ?? 0) > 0) details.appendChild(settingRow("playback-chapters", translate("options.tabChapters"), "", { icon: episodesIcon() }));
     details.appendChild(settingRow("playback-info", translate("options.tabInfo"), "", { icon: infoCircleOutlineIcon() }));
     list.appendChild(details);
     const picture = paneColumn(heading("player.hud.picture"), "player-menu-column-picture");
     const playback = paneColumn(heading("player.hud.playback"), "player-menu-column-playback");
-    if ((tracks.quality?.choices.length ?? 0) > 1) picture.rows.append(settingRow("video-quality", translate("options.quality"), qualityValue(tracks)));
+    if ((tracks.quality?.choices.length ?? 0) > 1) {
+        const quality = settingRow("video-quality", translate("options.quality"), qualityValue(tracks));
+        picture.rows.append(quality);
+        if (qualityError) {
+            quality.setAttribute("aria-description", qualityError);
+            picture.rows.append(el("p", "player-quality-error", qualityError));
+        }
+    }
     const aspectRow = settingRow("video-aspect", translate("player.hud.aspect"), hud?.aspect === undefined ? "" : aspectLabel(hud.aspect));
     picture.rows.append((hud?.aspects.length ?? 0) > 0 ? aspectRow : unavailableRow(aspectRow));
     // A Watch Party sets the speed and what plays next for the room. The sleep timer stays: it is this viewer's own, and at zero it
@@ -135,9 +142,9 @@ export function fillVideoPane(list: HTMLElement, hud: PlayerHUD | undefined, tra
     if (!watchParty) {
         const speedRow = settingRow("video-speed", translate("player.settings.speed"), hud?.speed === undefined ? "" : speedLabel(hud.speed));
         playback.rows.append((hud?.speeds.length ?? 0) > 0 ? speedRow : unavailableRow(speedRow));
-        const autoNextOn = hud?.autoNext === true;
-        const autoNextRow = settingRow("auto-next", translate("options.autoplayNext"), hud?.autoNext === undefined ? "" : translate(autoNextOn ? "options.on" : "options.off"), { chevron: false, pressed: autoNextOn });
-        playback.rows.append(hud?.autoNext !== undefined ? autoNextRow : unavailableRow(autoNextRow));
+        if (hud?.autoNext !== undefined) {
+            playback.rows.append(settingRow("auto-next", translate("options.autoplayNext"), translate(hud.autoNext ? "options.on" : "options.off"), { chevron: false, pressed: hud.autoNext }));
+        }
     }
     // SleepTimerRow: the time left while it runs, else Off.
     playback.rows.append(settingRow("video-sleep", translate("player.sleepTimer.pickerTitle"), hud?.sleepTimer === undefined ? translate("player.sleepTimer.off") : sleepCountdown(hud.sleepTimer), { icon: moonFilledIcon() }));

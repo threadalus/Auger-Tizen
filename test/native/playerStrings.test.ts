@@ -27,6 +27,7 @@ const ENGLISH: readonly (readonly [MessageKey, string])[] = [
     ["player.controls.nextUp", "Next Up"], ["player.audio.play", "Play"], ["player.audio.pause", "Pause"],
     ["options.tabInfo", "Info"], ["options.tabStats", "Stats"], ["options.tabAudio", "Audio"], ["options.tabSubtitles", "Subtitles"], ["options.tabChapters", "Chapters"],
     ["player.hud.audio", "Audio"], ["player.hud.subtitles", "Subtitles"], ["player.hud.chapter", "Chapter"], ["player.tracks.subtitlesOff", "Off"],
+    ["player.tracks.secondarySubtitles", "Secondary Subtitles"],
     ["upNext.keepWatching", "Keep Watching"], ["common.back", "Back"], ["player.goBack", "Go Back"], ["common.retry", "Retry"], ["common.cancel", "Cancel"],
     ["introSkip.pill.skip", "Skip Intro"], ["introSkip.pill.undo", "Watch Intro"], ["introSkip.pill.undoCaption", "Intro skipped"], ["player.introSkip.undoAccessibility", "Intro skipped. Watch Intro"],
     ["marker.skipRecap", "Skip Recap"], ["marker.skipCredits", "Skip Credits"],
@@ -64,6 +65,7 @@ test("the buffering pill's copy, the aspect and stats labels and the appearance 
         assert.equal(COPY.cantLower, translate("bufferingQuality.cantLower", undefined, "de"));
         assert.notEqual(COPY.promptTitle, "Playback keeps buffering");
         assert.equal(aspectLabel("Fit"), translate("player.aspect.fit", undefined, "de"));
+        assert.equal(heading("player.tracks.secondarySubtitles"), "ZWEITE UNTERTITEL");
         assert.equal(statLabel("Delivery"), translate("player.stats.delivery", undefined, "de"));
         assert.equal(statLabel("Video codec"), "Video codec", "a stats row Apple has no key for keeps its English");
         assert.equal(choiceLabel(POSITIONS, "lower-third"), translate("player.subtitles.position.lowerThirdTitleCase", undefined, "de"));

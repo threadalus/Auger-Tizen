@@ -276,7 +276,7 @@ test("the lowered bundle edits brightness on a visible cue and returns focus to 
         assert.equal(await button.locator(".player-choice-detail").textContent(), "SDR · 63%");
         await button.focus();
         await tv.remote(13);
-        assert.deepEqual(await tv.page.locator(".player-appearance-dialog .player-setting-label").allTextContents(), ["SDR Brightness", "HDR Brightness"]);
+        assert.deepEqual(await tv.page.locator(".player-appearance-dialog .player-setting-label").allTextContents(), ["SDR Brightness", "HDR Brightness", "Only on this TV"]);
         const focus = () => tv.page.evaluate(() => document.activeElement?.getAttribute("data-focus"));
         assert.equal(await focus(), "subtitle-brightness:sdr");
         await checkPlayerMenu(tv.page, 720);

@@ -158,6 +158,31 @@ test("in an Info pane that fits, Down reaches Retry and one Up returns to Info (
     } finally { await page.close(); }
 });
 
+test("Chapters centers the current chapter on entry and preserves navigation across updates", async () => {
+    const { page } = await open();
+    try {
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        const chapters = Array.from({ length: 40 }, (_, index) => ({ title: `Chapter ${index + 1}`, seconds: index * 60 }));
+        const hud = { chapters, chapterState: "ready" as const, stats: STATS, speeds: [], aspects: [], speed: 1, aspect: "Fit" as const, busy: false };
+        await show(page, { ...playing(TRACKS), positionSeconds: 901, hud });
+        await openDetail(page, "chapters");
+        assert.equal(await focused(page), "chapter:15");
+        const offset = await page.locator(".player-menu-chapters").evaluate(node => {
+            const pane = node.getBoundingClientRect();
+            const card = document.activeElement!.getBoundingClientRect();
+            return card.x + card.width / 2 - (pane.x + pane.width / 2);
+        });
+        assert.ok(Math.abs(offset) <= 1, `center offset ${offset}`);
+        await remote(page, LEFT);
+        await show(page, { ...playing(TRACKS), positionSeconds: 960, hud });
+        assert.equal(await focused(page), "chapter:14");
+        await remote(page, BACK);
+        assert.equal(await focused(page), "playback-chapters");
+        await remote(page, ENTER);
+        assert.equal(await focused(page), "chapter:16");
+    } finally { await page.close(); }
+});
+
 test("Chapters opens at its start again after returning to Playback (#556)", async () => {
     const { page } = await open();
     try {
@@ -290,6 +315,9 @@ test("chapters seek in source time, close options and retain a remote focus targ
         await remote(page, ENTER);
         assert.equal(await focused(page), "chapter:0");
         await remote(page, DOWN);
+        assert.equal(await focused(page), "chapter:0", "Down cannot move across a horizontal strip");
+        await remote(page, RIGHT);
+        assert.equal(await focused(page), "chapter:1");
         await page.evaluate((code) => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { keyCode: code, bubbles: true, cancelable: true })), ENTER);
         await page.evaluate((code) => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { keyCode: code, repeat: true, bubbles: true, cancelable: true })), ENTER);
         assert.deepEqual(await commands(page), [], "a chapter waits for Select's release");
@@ -322,28 +350,34 @@ test("Video actions and Stats are remote reachable and updates preserve the sele
         assert.equal(await focused(page), "video-aspect");
         assert.equal(await text(page, '[data-focus="video-speed"]'), "Speed\n1.0×");
         assert.equal(await text(page, '[data-focus="video-aspect"]'), "Aspect\nFit");
-        await remote(page, RIGHT);
+        await remote(page, DOWN);
         assert.equal(await focused(page), "video-speed");
         await remote(page, ENTER);
         assert.equal(await text(page, ".player-menu-quality .player-menu-picker-title"), "Playback Speed");
         assert.equal(await focused(page), "subtitle-picker:1", "the picker opens on the current speed");
         await remote(page, DOWN);
         await remote(page, ENTER);
-        assert.equal(await focused(page), "video-speed");
+        assert.equal(await focused(page), "playback");
+        assert.equal(await menuShown(page), false);
         await show(page, { ...playing(TRACKS), hud: { ...hud, speed: 2 } });
-        assert.equal(await focused(page), "video-speed");
+        await remote(page, ENTER);
+        await stepTo(page, DOWN, "video-speed");
         assert.equal(await text(page, '[data-focus="video-speed"]'), "Speed\n2.00×");
-        await remote(page, LEFT);
+        await remote(page, UP);
         await remote(page, ENTER);
         assert.equal(await text(page, ".player-menu-quality .player-menu-picker-title"), "Aspect");
         await remote(page, DOWN);
         await remote(page, ENTER);
+        assert.equal(await focused(page), "playback");
+        await remote(page, ENTER);
+        await stepTo(page, DOWN, "video-aspect");
         await remote(page, DOWN);
         assert.equal(await focused(page), "video-speed", "Down continues into PLAYBACK");
         await remote(page, DOWN);
         assert.equal(await focused(page), "auto-next");
         assert.equal(await text(page, '[data-focus="auto-next"]'), "Auto-play next\nOff");
         await remote(page, ENTER);
+        assert.equal(await focused(page), "auto-next", "the toggle stays in Playback");
         assert.deepEqual(await commands(page), ["setVideo speed 2", "setVideo aspect Stretch", "toggleAutoNext"]);
         await show(page, { ...playing(TRACKS), hud: { ...hud, busy: true } });
         await remote(page, ENTER);
@@ -588,7 +622,7 @@ test("a Select held while the window loses focus runs nothing on release", async
     try {
         await show(page, { ...playing(TRACKS), hud: { chapters: [{ title: "Opening", seconds: 0 }, { title: "Second", seconds: 800 }], chapterState: "ready", stats: STATS, speeds: [1, 2], aspects: ["Fit", "Stretch"], speed: 1, aspect: "Fit", autoNext: false, busy: false } });
         await openDetail(page, "chapters");
-        await remote(page, DOWN);
+        await remote(page, RIGHT);
         await page.evaluate((code) => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { keyCode: code, bubbles: true, cancelable: true })), ENTER);
         await page.evaluate(() => window.dispatchEvent(new Event("blur")));
         await page.evaluate((code) => document.activeElement?.dispatchEvent(new KeyboardEvent("keyup", { keyCode: code, bubbles: true, cancelable: true })), ENTER);
@@ -631,7 +665,7 @@ test("a Select held on a menu row through a HUD repaint runs that row on release
         const hud = { chapters: [{ title: "Opening", seconds: 0 }, { title: "Second", seconds: 800 }], chapterState: "ready" as const, stats: STATS, speeds: [1, 2], aspects: ["Fit", "Stretch"] as const, speed: 1, aspect: "Fit" as const, autoNext: false, busy: false };
         await show(page, { ...playing(TRACKS), hud });
         await openDetail(page, "chapters");
-        await remote(page, DOWN);
+        await remote(page, RIGHT);
         const before = await page.evaluate(() => document.activeElement);
         await keyEvent(page, "keydown", ENTER);
         await show(page, { ...playing(TRACKS), hud: { ...hud, stats: { ...STATS, stream: [...STATS.stream, { label: "Dropped frames", value: "0" }] } } });
@@ -648,7 +682,7 @@ test("a Select held through a HUD repaint still ends when focus leaves the repai
         const hud = { chapters: [{ title: "Opening", seconds: 0 }, { title: "Second", seconds: 800 }], chapterState: "ready" as const, stats: STATS, speeds: [1, 2], aspects: ["Fit", "Stretch"] as const, speed: 1, aspect: "Fit" as const, autoNext: false, busy: false };
         await show(page, { ...playing(TRACKS), hud });
         await openDetail(page, "chapters");
-        await remote(page, DOWN);
+        await remote(page, RIGHT);
         await keyEvent(page, "keydown", ENTER);
         await show(page, { ...playing(TRACKS), hud: { ...hud, stats: { ...STATS, stream: [...STATS.stream, { label: "Dropped frames", value: "0" }] } } });
         assert.equal(await focused(page), "chapter:1");
@@ -1993,7 +2027,7 @@ test("Sleep Timer row opens its picker, sends the choice, and counts down", asyn
         await openTransport(page, "playback");
         await remote(page, DOWN);
         assert.equal(await focused(page), "video-aspect");
-        await remote(page, RIGHT);
+        await remote(page, DOWN);
         for (let step = 0; step < 4 && await focused(page) !== "video-sleep"; step++) await remote(page, DOWN);
         assert.equal(await focused(page), "video-sleep");
         assert.equal(await text(page, '[data-focus="video-sleep"]'), "Sleep Timer\nOff");
@@ -2006,9 +2040,11 @@ test("Sleep Timer row opens its picker, sends the choice, and counts down", asyn
         assert.equal(await focused(page), "subtitle-picker:15");
         await remote(page, ENTER);
         assert.deepEqual(await commands(page), ["setSleepTimer 15"]);
-        assert.equal(await focused(page), "video-sleep");
+        assert.equal(await focused(page), "playback");
+        assert.equal(await menuShown(page), false);
         await show(page, { ...playing(TRACKS), hud: { ...hud, sleepTimer: 899 } });
-        assert.equal(await focused(page), "video-sleep");
+        await remote(page, ENTER);
+        await stepTo(page, DOWN, "video-sleep");
         assert.equal(await text(page, '[data-focus="video-sleep"]'), "Sleep Timer\n14:59");
         await remote(page, ENTER);
         assert.equal(await focused(page), "subtitle-picker:15", "the picker opens on the running choice");
@@ -2229,11 +2265,13 @@ test("captions paint above the overlay gradient but below its controls and the m
     } finally { await page.close(); }
 });
 
-test("Subtitles TRACKS column lists Off and tracks only, without an extra series-save row (#780)", async () => {
+test("the Subtitles picker lists Off and tracks only, without an extra series-save row (#780)", async () => {
     const { page } = await open();
     try {
         await show(page, playing(TRACKS));
         await openTransport(page, "subtitles");
+        assert.equal(await focused(page), "subtitle-primary");
+        await remote(page, ENTER);
         const ids = await page.locator(".player-menu-column-tracks [data-focus]").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus")));
         assert.deepEqual(ids, ["subtitles-off", ...TRACKS.subtitles.map(track => track.id)]);
     } finally { await page.close(); }
@@ -2251,13 +2289,48 @@ const AI_MENU: NonNullable<TrackView["aiMenu"]> = {
 };
 const aiTracks = (ai: Partial<NonNullable<TrackView["ai"]>> = {}, menu: NonNullable<TrackView["aiMenu"]> = AI_MENU): TrackView => ({ ...TRACKS, ai: { ...AI_VIEW, ...ai }, aiMenu: menu });
 
+test("an AI failure before acceptance keeps the job dialog available", async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing(aiTracks()));
+        await openTransport(page, "subtitles");
+        await remote(page, DOWN);
+        await remote(page, ENTER);
+        await remote(page, ENTER);
+        await show(page, playing(aiTracks({ busy: true, phase: "busy", kind: "translate" })));
+        await show(page, playing(aiTracks({ phase: "failed", message: "Provider unavailable" })));
+        assert.equal(await focused(page), "ai-dismiss");
+        assert.match(await text(page, ".player-ai-menu"), /Provider unavailable/);
+        assert.deepEqual(await commands(page), ["subtitleAIAction open", "startSubtitleAI fr"]);
+    } finally { await page.close(); }
+});
+
+test("starting an AI subtitle job closes the HUD and returns focus to Subtitles", async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing(aiTracks()));
+        await openTransport(page, "subtitles");
+        await remote(page, DOWN);
+        await remote(page, ENTER);
+        await remote(page, ENTER);
+        await show(page, playing(aiTracks({ busy: true, phase: "busy", kind: "translate", message: "Starting AI subtitles…" })));
+        assert.equal(await focused(page), "ai-cancel", "the request can still fail before the server accepts it");
+        await show(page, playing(aiTracks({ busy: true, phase: "busy", kind: "translate", progress: { percent: 0, message: "" }, message: "Generating AI subtitles…" })));
+        assert.equal(await page.locator(".player-hud").isVisible(), false);
+        assert.equal(await focused(page), "subtitles");
+        assert.equal(await page.locator(".player-ai-menu").count(), 0);
+        assert.equal(await text(page, ".player-status"), "Generating AI subtitles…");
+        assert.deepEqual(await commands(page), ["subtitleAIAction open", "startSubtitleAI fr"]);
+    } finally { await page.close(); }
+});
+
 // SubtitleTranslateMenu (silo-apple main): AI Subtitles… is one row; the menu offers languages and the controller picks the method.
 test("AI Subtitles… opens a language menu with Apple's headings and hints, and a language starts one job without stopping playback", async () => {
     const { page } = await open();
     try {
         await show(page, playing(aiTracks({ results: [{ id: "opaque-result", label: "AI-translated · FR" }] })));
         await openTransport(page, "subtitles");
-        await remote(page, RIGHT);
+        await remote(page, DOWN);
         assert.equal(await focused(page), "ai-menu");
         assert.equal(await page.locator('[data-focus="ai-menu"] .player-setting-label').textContent(), "AI Subtitles…");
         await remote(page, ENTER);
@@ -2287,7 +2360,7 @@ test("the AI menu shows the transcription quota and, when it is used up, why a l
     try {
         await show(page, playing(aiTracks()));
         await openTransport(page, "subtitles");
-        await remote(page, RIGHT);
+        await remote(page, DOWN);
         await remote(page, ENTER);
         assert.equal(await text(page, ".player-ai-quota"), "2 of 5 used / month");
         assert.equal(await page.locator(".player-ai-quota-note").count(), 0);
@@ -2307,7 +2380,7 @@ test("the Spoken language row leads the suggestions when the spoken language is 
         const menu = { ...AI_MENU, menu: { ...AI_MENU.menu, detected: { code: "ai-detected-spoken-language", label: "Spoken language", hint: "player.aiTranslate.detectedFromAudio" as const, disabled: false } } };
         await show(page, playing(aiTracks({}, menu)));
         await openTransport(page, "subtitles");
-        await remote(page, RIGHT);
+        await remote(page, DOWN);
         await remote(page, ENTER);
         const first = await page.locator(".player-ai-menu [data-focus^='ai-language:']").first().evaluate(row => [row.getAttribute("data-focus"), row.querySelector(".player-choice-detail")?.textContent]);
         assert.deepEqual(first, ["ai-language:ai-detected-spoken-language", "Detected from the audio"]);
@@ -2322,7 +2395,7 @@ test("a running AI job shows its title, progress and message with Cancel, and th
     try {
         await show(page, playing(aiTracks()));
         await openTransport(page, "subtitles");
-        await remote(page, RIGHT);
+        await remote(page, DOWN);
         await remote(page, ENTER);
         await show(page, playing(aiTracks({ busy: true, phase: "busy", kind: "transcribe_translate", progress: { percent: 40, message: "Listening to the audio" } })));
         assert.equal(await text(page, ".player-ai-subtitle"), "Preparing your subtitles");
@@ -2360,7 +2433,7 @@ test("a failed AI job says so with Dismiss, and a held request adds Discard held
     try {
         await show(page, playing(aiTracks()));
         await openTransport(page, "subtitles");
-        await remote(page, RIGHT);
+        await remote(page, DOWN);
         await remote(page, ENTER);
         await show(page, playing(aiTracks({ phase: "failed", message: "Provider could not decode the source track." })));
         assert.equal(await text(page, ".player-ai-subtitle"), "AI subtitles could not finish");
@@ -2390,7 +2463,7 @@ test("Cancel, Dismiss and Discard act while a track change is pending, as Apple'
     try {
         await show(page, playing(aiTracks()));
         await openTransport(page, "subtitles");
-        await remote(page, RIGHT);
+        await remote(page, DOWN);
         await remote(page, ENTER);
         const changing = (ai: Partial<NonNullable<TrackView["ai"]>>): TrackView => ({ ...aiTracks(ai), change: { state: "changing" } });
         await show(page, playing(changing({ busy: true, phase: "busy", kind: "translate", progress: { percent: 10, message: "" } })));
@@ -2411,7 +2484,7 @@ test("Back leaves the AI menu for the AI Subtitles… row, and no AI row shows w
     try {
         await show(page, playing(aiTracks()));
         await openTransport(page, "subtitles");
-        await remote(page, RIGHT);
+        await remote(page, DOWN);
         await remote(page, ENTER);
         await remote(page, BACK);
         assert.equal(await page.locator(".player-ai-menu").count(), 0);
@@ -2757,25 +2830,20 @@ test("a loading view shorter than the grace leaves the Skip Intro fill and expir
     } finally { await page.close(); }
 });
 
-test("Skip Intro, Skip Recap and Watch Intro stay drawn and enabled over the options panel, above the visible timeline, with focus kept in the panel", async () => {
+test("Apple keeps Skip Intro, Skip Recap, Skip Credits and Watch Intro hidden and disabled while a menu owns focus", async () => {
     const { page } = await open();
     try {
         await page.addStyleTag({ content: ".player-skip, .player-skip-caption { transition: none !important; }" });
         const undo: PlaybackView = { ...playing(TRACKS), positionSeconds: 61, undoSkipSeconds: 20 };
-        for (const [view, label] of [[inMarker(INTRO, 25), "Skip Intro"], [inMarker(RECAP, 5), "Skip Recap"], [undo, "Watch Intro"]] as const) {
+        for (const [view, label] of [[inMarker(INTRO, 25), "Skip Intro"], [inMarker(RECAP, 5), "Skip Recap"], [inMarker(CREDITS, 7010), "Skip Credits"], [undo, "Watch Intro"]] as const) {
             await show(page, view);
             assert.equal(await page.locator(".player-skip").isDisabled(), false, `${label} is an ordinary button with the transport up`);
             await openTransport(page, "playback");
             assert.equal(await page.locator(".player-hud").isVisible(), true);
-            assert.equal(await pill(page), label, "still drawn over the panel");
-            assert.equal(await page.locator(".player-skip").isDisabled(), false, "and enabled, as Apple's HUD leaves it");
-            assert.equal((await metrics(page)).bottom, 300, "the timeline stays visible, so the pill stays above it");
-            const overlap = await page.evaluate(() => {
-                const a = document.querySelector<HTMLElement>(".player-skip")!.getBoundingClientRect();
-                const b = document.querySelector<HTMLElement>(".player-hud")!.getBoundingClientRect();
-                return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
-            });
-            assert.equal(overlap, false, "the pill and the panel never overlap, so no stacking order is needed");
+            assert.equal(await pill(page), null, label);
+            assert.equal(await page.locator(".player-skip-caption").isVisible(), false);
+            assert.equal(await page.locator(".player-skip").isDisabled(), true);
+            assert.equal(await page.evaluate(() => window.player.skipPillShown), false);
             for (const key of [UP, DOWN, LEFT, RIGHT]) {
                 await remote(page, key);
                 assert.notEqual(await focused(page), "skip", "the panel keeps the D-pad");
@@ -2792,14 +2860,34 @@ test("Skip Intro, Skip Recap and Watch Intro stay drawn and enabled over the opt
     } finally { await page.close(); }
 });
 
+test("an invisible Skip change cannot cancel Select on a menu row", async () => {
+    const { page } = await open();
+    try {
+        await show(page, inMarker(INTRO, 25));
+        await openTransport(page, "audio");
+        await remote(page, DOWN);
+        assert.equal(await focused(page), "file:42:audio:1");
+        await keyEvent(page, "keydown", ENTER);
+        await show(page, playing(TRACKS));
+        assert.equal(await focused(page), "file:42:audio:1");
+        await keyEvent(page, "keyup", ENTER);
+        assert.deepEqual(await commands(page), ["selectAudio file:42:audio:1"]);
+        assert.equal(await focused(page), "audio");
+    } finally { await page.close(); }
+});
+
 test("the Skip Intro timer keeps running while the options panel is open", async () => {
     const { page } = await open();
     try {
         await show(page, inMarker(INTRO, 25));
         await openTransport(page, "playback");
         await page.clock.runFor(4900);
-        assert.equal(await pill(page), "Skip Intro", "still showing at 4.9 s with the panel open");
+        assert.equal(await pill(page), null);
+        await remote(page, BACK);
+        assert.equal(await pill(page), "Skip Intro", "still available after 4.9 seconds in the menu");
+        await remote(page, ENTER);
         await page.clock.runFor(100);
+        await remote(page, BACK);
         assert.equal(await pill(page), null, "gone at 5 s: Apple keeps the timer running while the HUD is up");
     } finally { await page.close(); }
 });
@@ -2857,15 +2945,15 @@ test("a skip pressed while an earlier seek is still pending shows the skip's pos
     } finally { await page.close(); }
 });
 
-test("clicking a pill with the options panel open skips without taking focus from the panel", async () => {
+test("clicking a covered skip button cannot seek or take focus from the panel", async () => {
     const { page } = await open();
     try {
         await show(page, inMarker(RECAP, 5));
         await openTransport(page, "playback");
         const inPanel = (): Promise<boolean> => page.evaluate(() => document.querySelector(".player-hud")!.contains(document.activeElement));
         assert.equal(await inPanel(), true);
-        await page.locator(".player-skip").click();
-        assert.deepEqual(await commands(page), ["seekToSeconds 15"]);
+        await page.locator(".player-skip").evaluate(button => (button as HTMLButtonElement).click());
+        assert.deepEqual(await commands(page), []);
         assert.equal(await inPanel(), true, "the next Select operates the panel, not the pill again");
         assert.equal(await page.locator(".player-hud").isVisible(), true);
     } finally { await page.close(); }
@@ -3992,7 +4080,7 @@ test("transport offers direct Audio, Subtitles and Playback buttons, keeps the t
         assert.equal(await audio.getAttribute("aria-expanded"), "false");
 
         await page.getByRole("button", { name: "Subtitles", exact: true }).click();
-        assert.equal(await focused(page), "subtitles-off");
+        assert.equal(await focused(page), "subtitle-primary");
         await remote(page, BACK);
         assert.equal(await focused(page), "subtitles");
 
@@ -4113,7 +4201,9 @@ test("audio and quality stay disabled while a subtitle report is pending", async
         };
         await show(page, playing(tracks));
         await openTransport(page, "subtitles");
+        await remote(page, ENTER);
         assert.equal(await page.locator('[data-focus="subtitles-off"]').getAttribute("aria-disabled"), "false");
+        await remote(page, BACK);
         await remote(page, BACK);
         await openTransport(page, "playback");
         assert.equal(await page.locator('[data-focus="video-quality"]').getAttribute("aria-disabled"), "true");
@@ -4181,7 +4271,7 @@ test("a Select held through a silent disabled menu replacement stays cancelled a
     } finally { await page.close(); }
 });
 
-test("Audio and Subtitles open with focus on the current track; the menu keeps every key to itself", async () => {
+test("Audio and subtitle pickers focus the current track and close on a choice", async () => {
     const { page, logs } = await open();
     try {
         await show(page, playing(TRACKS));
@@ -4204,22 +4294,31 @@ test("Audio and Subtitles open with focus on the current track; the menu keeps e
         assert.equal(await focused(page), "file:42:audio:0");
         await remote(page, DOWN);
         assert.equal(await focused(page), "file:42:audio:1");
-        await remote(page, ENTER);
         await remote(page, RIGHT);
         assert.equal(await focused(page), "file:42:audio:1", "Right stays in the Audio list");
-        await remote(page, BACK);
+        await remote(page, ENTER);
+        assert.equal(await menuShown(page), false);
         assert.equal(await focused(page), "audio");
         await remote(page, RIGHT);
         await remote(page, ENTER);
-        assert.equal(await focused(page), "subtitles-off", "Subtitles is entered at Off");
+        assert.equal(await focused(page), "subtitle-primary");
+        await remote(page, ENTER);
+        assert.equal(await focused(page), "subtitles-off");
         await remote(page, DOWN);
         await remote(page, DOWN);
         assert.equal(await focused(page), "file:42:subtitle:1");
         await remote(page, ENTER);
-        await remote(page, UP);
-        await remote(page, UP);
+        assert.equal(await focused(page), "subtitles");
+        assert.equal(await menuShown(page), false);
+        await show(page, playing({ ...TRACKS, selectedSubtitleId: "file:42:subtitle:1" }));
         await remote(page, ENTER);
-        await remote(page, BACK);
+        await remote(page, ENTER);
+        assert.equal(await focused(page), "file:42:subtitle:1");
+        await remote(page, UP);
+        await remote(page, UP);
+        assert.equal(await focused(page), "subtitles-off");
+        await remote(page, ENTER);
+        assert.equal(await menuShown(page), false);
         assert.equal(await focused(page), "subtitles");
         await remote(page, LEFT);
         await remote(page, ENTER);
@@ -4244,12 +4343,63 @@ test("Audio and Subtitles open with focus on the current track; the menu keeps e
     }
 });
 
+test("Apple closes the HUD after an Audio choice and after a primary subtitle choice", async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing(TRACKS));
+        await openTransport(page, "audio");
+        await remote(page, DOWN);
+        await remote(page, ENTER);
+        assert.equal(await page.locator(".player-hud").isVisible(), false);
+        assert.equal(await focused(page), "audio");
+        assert.deepEqual(await commands(page), ["selectAudio file:42:audio:1"]);
+
+        await show(page, playing({ ...TRACKS, change: { state: "changing" } }));
+        assert.equal(await text(page, ".player-status"), "Changing track");
+        await show(page, playing({ ...TRACKS, change: { state: "refused", message: "Track unavailable" } }));
+        assert.match(await text(page, ".player-status"), /Track unavailable/);
+        assert.equal(await focused(page), "audio");
+        await show(page, playing(TRACKS));
+        await openTransport(page, "subtitles");
+        assert.equal(await focused(page), "subtitle-primary");
+        await remote(page, ENTER);
+        assert.equal(await focused(page), "subtitles-off");
+        await remote(page, DOWN);
+        await remote(page, ENTER);
+        assert.equal(await page.locator(".player-hud").isVisible(), false);
+        assert.equal(await focused(page), "subtitles");
+        assert.deepEqual(await commands(page), ["selectAudio file:42:audio:1", "selectSubtitle file:42:subtitle:0"]);
+    } finally { await page.close(); }
+});
+
+test("a slow track change and its refusal remain visible after the controls hide", async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing(TRACKS));
+        await openTransport(page, "audio");
+        await remote(page, DOWN);
+        await remote(page, ENTER);
+        await show(page, playing({ ...TRACKS, change: { state: "changing" } }));
+        await remote(page, ENTER);
+        assert.equal(await text(page, ".player-menu-status"), "Changing track");
+        await remote(page, BACK);
+        assert.equal(await focused(page), "audio");
+        await page.clock.runFor(6000);
+        assert.equal(await page.locator(".player-status").isVisible(), true, "a pending change outlasts the transport");
+        await show(page, playing({ ...TRACKS, change: { state: "refused", message: "Track unavailable" } }));
+        assert.match(await text(page, ".player-status"), /Track unavailable/);
+        assert.equal(await page.locator(".player-status").isVisible(), true, "the refusal shows over hidden controls");
+        await page.clock.runFor(5000);
+        assert.equal(await page.locator(".player-status").isVisible(), false);
+    } finally { await page.close(); }
+});
+
 test("the transport skips Audio while its choices are loading (#780)", async () => {
     const { page } = await open();
     try {
         await show(page, playing({ ...TRACKS, audio: { state: "loading" } }));
         await openTransport(page, "subtitles");
-        assert.equal(await focused(page), "subtitles-off");
+        assert.equal(await focused(page), "subtitle-primary");
         await remote(page, BACK);
         await remote(page, LEFT);
         assert.equal(await focused(page), "forward");
@@ -4321,6 +4471,7 @@ test("long track lists scroll within the panel and keep the focused choice and s
         const subtitles = Array.from({ length: 12 }, (_, n) => ({ id: `file:42:subtitle:${n}`, label: `Subtitle ${n + 1}` }));
         await show(page, playing({ ...TRACKS, subtitles, change: { state: "failed" } }));
         await openTransport(page, "subtitles");
+        await remote(page, ENTER);
         for (let i = 0; i < subtitles.length; i += 1) {
             await remote(page, DOWN);
         }
@@ -4361,6 +4512,7 @@ test("an update keeps focus on the same track; leaving playback closes the menu"
     try {
         await show(page, playing(TRACKS));
         await openTransport(page, "subtitles");
+        await remote(page, ENTER);
         await remote(page, DOWN);
         await remote(page, DOWN);
         await remote(page, DOWN);
@@ -4468,7 +4620,7 @@ test("quality is server-gated, remote reachable and reports pending/refused stat
         assert.equal(await focused(page), "video-aspect", "Video opens on Aspect when quality has no choice");
         assert.equal(await page.locator('[data-focus="video-aspect"]').getAttribute("aria-disabled"), "true");
         assert.equal(await page.locator('[data-focus="video-speed"]').getAttribute("aria-disabled"), "true");
-        assert.equal(await page.locator('[data-focus="auto-next"]').getAttribute("aria-disabled"), "true");
+        assert.equal(await page.locator('[data-focus="auto-next"]').count(), 0, "no switch without automatic prompts");
         await show(page, playing({ ...TRACKS, quality }));
         assert.equal(await focused(page), "video-aspect", "Aspect keeps focus when Quality arrives above it");
         await remote(page, UP);
@@ -4482,13 +4634,20 @@ test("quality is server-gated, remote reachable and reports pending/refused stat
         assert.equal(await page.locator(".player-menu-picker .player-choice").last().innerText(), "Server Quality");
         await remote(page, ENTER);
         assert.deepEqual(await commands(page), ["selectQuality future-rung"]);
-        assert.equal(await focused(page), "video-quality");
+        assert.equal(await focused(page), "playback");
+        assert.equal(await menuShown(page), false);
         await show(page, playing({ ...TRACKS, quality, change: { state: "changing", kind: "quality" } }));
+        assert.equal(await text(page, ".player-status"), "Changing quality");
+        await remote(page, ENTER);
+        await remote(page, DOWN);
         assert.equal(await focused(page), "video-quality");
+        await remote(page, ENTER);
+        assert.equal(await focused(page), "video-quality", "a running switch cannot open another picker");
         assert.equal(await text(page, '[data-focus="video-quality"]'), "Quality\nSwitching...");
         assert.equal(await text(page, ".player-menu-status"), "Changing quality");
         await show(page, playing({ ...TRACKS, quality, change: { state: "refused", message: "This quality is unavailable." } }));
-        assert.match(await text(page, ".player-menu-status"), /This quality is unavailable/);
+        assert.equal(await text(page, ".player-quality-error"), "This quality is unavailable.");
+        assert.equal(await focused(page), "video-quality");
         assert.equal(await text(page, '[data-focus="video-quality"]'), "Quality\nAuto");
         await capture(page, "player-quality-after");
         await show(page, playing({ ...TRACKS, quality: { choices: [], selectedId: undefined } }));
@@ -4569,7 +4728,7 @@ test("an empty audio list does not trap remote movement between Info and Subtitl
         await remote(page, LEFT);
         assert.equal(await focused(page), "subtitles");
         await remote(page, ENTER);
-        assert.equal(await focused(page), "subtitles-off");
+        assert.equal(await focused(page), "subtitle-primary");
         await remote(page, BACK);
         await remote(page, LEFT);
         assert.equal(await focused(page), "forward");
@@ -4617,8 +4776,7 @@ test("subtitle search remains remote reachable without existing subtitle tracks"
         await show(page, playing(tracks));
         assert.equal(await page.getByRole("button", { name: "Subtitles", exact: true }).isVisible(), true);
         await openTransport(page, "subtitles");
-        assert.equal(await focused(page), "subtitles-off");
-        await remote(page, RIGHT);
+        assert.equal(await page.locator(".player-menu-column-tracks").count(), 0);
         assert.equal(await focused(page), "subtitle-search");
         await remote(page, ENTER);
         assert.deepEqual(await commands(page), ['subtitleTool {"kind":"search-open"}']);
@@ -4642,11 +4800,14 @@ test("subtitle search stays reachable under a long track list and after a prefer
         await show(page, playing(tracks));
         await openTransport(page, "subtitles");
         assert.match(await text(page, ".player-menu-status"), /Could not load subtitle preferences/);
+        await remote(page, ENTER);
         assert.equal(await focused(page), "subtitles-off");
         for (let index = 0; index < subtitles.length; index += 1) await remote(page, DOWN);
         assert.equal(await focused(page), `file:42:subtitle:${subtitles.length - 1}`);
+        await remote(page, BACK);
+        assert.equal(await focused(page), "subtitle-primary");
         await remote(page, DOWN);
-        assert.equal(await focused(page), "subtitle-search", "Down continues past the last track");
+        assert.equal(await focused(page), "subtitle-search", "Down continues into OPTIONS");
         assert.equal(await page.locator('[data-focus="subtitle-search"]').getAttribute("aria-disabled"), "false");
         await page.clock.resume();
         await page.waitForFunction(() => {
@@ -4683,7 +4844,7 @@ test("the player lists the active HDR level first and removes Brightness when AV
         await button.focus();
         await remote(page, ENTER);
         assert.equal(await focused(page), "subtitle-brightness:hdr");
-        assert.equal(await page.locator('[data-focus="subtitle-brightness-device"]').count(), 0, "Brightness has no second TV switch");
+        assert.equal(await page.locator('.player-appearance-dialog [data-focus="subtitle-device"]').getAttribute("aria-pressed"), "false");
         await remote(page, RIGHT);
         assert.equal(await focused(page), "subtitle-brightness:hdr", "Right does not leave Brightness");
         await page.locator('[data-focus="subtitle-brightness-close"]').focus();
@@ -4709,10 +4870,12 @@ test("the player lists the active HDR level first and removes Brightness when AV
         assert.equal(await button.count(), 0);
         assert.equal(await page.locator(".player-menu-picker, .player-appearance-dialog").count(), 0);
         const landed = await focused(page);
+        assert.equal(landed, "subtitle-primary");
         assert.equal(await page.locator(`.player-menu [data-focus="${landed}"]:visible`).count(), 1, `focus stays in the panel, on ${landed}`);
+        await remote(page, ENTER);
+        assert.equal(await focused(page), "subtitles-off");
         await remote(page, DOWN);
-        assert.notEqual(await focused(page), null, "the remote still moves");
-        assert.notEqual(await focused(page), landed);
+        assert.equal(await focused(page), "file:42:subtitle:0", "the remote still moves");
         assert.deepEqual(await commands(page), toggled);
     } finally { await page.close(); }
 });
@@ -4725,11 +4888,18 @@ test("an open picker keeps focus until Back closes it onto its row", async () =>
         overlay: true,
     } };
     try {
+        await page.emulateMedia({ reducedMotion: "reduce" });
         await show(page, playing(tracks));
         await openTransport(page, "subtitles");
         await page.locator('[data-focus="subtitle-delay"]').focus();
         await remote(page, ENTER);
         assert.equal(await focused(page), "subtitle-picker:0");
+        const offset = await page.locator(".player-menu-picker-options").evaluate(node => {
+            const pane = node.getBoundingClientRect();
+            const option = document.activeElement!.getBoundingClientRect();
+            return option.y + option.height / 2 - (pane.y + pane.height / 2);
+        });
+        assert.ok(Math.abs(offset) <= 1, `the current delay opens centered, offset ${offset}`);
         assert.equal(await page.locator('[data-focus="subtitle-picker-back"]').count(), 0, "Apple's picker has no Back row");
         for (const key of [LEFT, RIGHT, UP, UP, UP, UP, UP]) await remote(page, key);
         assert.match(await focused(page) ?? "", /^subtitle-picker:/, "the transport and the hidden pane are out of reach");
@@ -4768,6 +4938,24 @@ for (const field of ["fontSize", "position"] as const) for (const ending of ["se
         } finally { await page.close(); }
     });
 }
+
+test("Appearance recognizes an uppercase stored color in the row and picker", async () => {
+    const { page } = await open();
+    try {
+        const display = { ...ALL_TOOLS.display!, appearance: { ...DEFAULT_APPEARANCE, fontColor: "#FACC15" } };
+        await openSubtitleOptions(page, { ...TRACKS, subtitleTools: { ...ALL_TOOLS, display } });
+        await stepTo(page, DOWN, "subtitle-appearance");
+        await remote(page, ENTER);
+        await stepTo(page, DOWN, "subtitle-appearance:fontColor");
+        const color = await text(page, '[data-focus="subtitle-appearance:fontColor"] .player-setting-value');
+        await remote(page, ENTER);
+        assert.deepEqual([color, await focused(page)], ["Yellow", "subtitle-picker:#facc15"]);
+        assert.equal(await page.locator('[data-focus="subtitle-picker:#facc15"]').getAttribute("aria-pressed"), "true");
+        await remote(page, BACK);
+        assert.equal(await focused(page), "subtitle-appearance:fontColor");
+        assert.deepEqual(await commands(page), []);
+    } finally { await page.close(); }
+});
 
 test("Appearance opens as a 720px floating dialog defaulting to Style with Apple row order, toggles, swatches, and dashes (#780)", async () => {
     const { page } = await open();
@@ -4869,7 +5057,7 @@ test("subtitle search, the delay and the appearance rows are remote-operable", a
         assert.match(await text(page, ".player-menu-subtitles"), /Delay[\s\S]*0 ms/);
         assert.equal(await text(page, '[data-focus="subtitle-appearance"] .player-choice-copy'), "Appearance\nLarge · Box · Bottom", "the summary is the row's second line, size first");
         assert.equal(await page.locator('[data-focus="subtitle-size"], [data-focus="subtitle-position"]').count(), 0, "Size and Position live in the Appearance pane");
-        await remote(page, RIGHT);
+        await remote(page, DOWN);
         assert.equal(await focused(page), "subtitle-search");
         await remote(page, DOWN);
         assert.equal(await focused(page), "subtitle-delay");
@@ -4880,7 +5068,8 @@ test("subtitle search, the delay and the appearance rows are remote-operable", a
         assert.equal(await focused(page), "subtitle-picker:100");
         await remote(page, ENTER);
         assert.deepEqual(await commands(page), ['subtitleTool {"kind":"delay","milliseconds":100}']);
-        assert.equal(await focused(page), "subtitle-delay");
+        assert.equal(await focused(page), "subtitles");
+        assert.equal(await menuShown(page), false);
         assert.deepEqual(logs, []);
     } finally {
         await page.close();
@@ -4985,7 +5174,7 @@ test("compact player menus leave the timeline and transport clear at 1920x1080",
         await page.locator('[data-focus="subtitles"]').click();
         await checkMenu(page, "subtitles", 570, 580);
         await walkRows(page, ".player-menu-column-tracks");
-        await remote(page, RIGHT);
+        await remote(page, DOWN);
         await page.locator('[data-focus="subtitle-search"]').focus();
         await walkRows(page, ".player-menu-column-options");
         for (const [field, width, height] of [["appearance", 720, 705], ["brightness", 720, 645], ["delay", 620, 640]] as const) {
@@ -5003,6 +5192,8 @@ test("compact player menus leave the timeline and transport clear at 1920x1080",
             await page.locator(`[data-focus="playback-${field}"]`).click();
             await checkMenu(page, field, width, height);
             if (field === "chapters") {
+                assert.equal(await focused(page), "chapter:6", "opens at the playing chapter");
+                await stepTo(page, LEFT, "chapter:0");
                 await walkRows(page, ".player-menu-chapters", RIGHT);
                 await remote(page, LEFT);
                 assert.equal(await focused(page), "chapter:10");
@@ -5032,7 +5223,7 @@ test("Subtitles stacks TRACKS above the OPTIONS, TIMING and STYLE groups like Ap
         await show(page, playing({ ...TRACKS, subtitleTools: ALL_TOOLS }));
         await page.evaluate(() => document.fonts.ready);
         await openTransport(page, "subtitles");
-        assert.equal(await focused(page), "subtitles-off");
+        assert.equal(await focused(page), "subtitle-primary");
         const layout = await page.evaluate(() => {
             const pane = document.querySelector(".player-menu-subtitles");
             const box = (selector: string): DOMRect => {
@@ -5059,7 +5250,7 @@ test("Subtitles stacks TRACKS above the OPTIONS, TIMING and STYLE groups like Ap
             };
         });
         assert.deepEqual(layout.headings, ["TRACKS", "OPTIONS", "TIMING", "STYLE"]);
-        assert.deepEqual(layout.trackIds, ["subtitles-off", "file:42:subtitle:0", "file:42:subtitle:1", "file:42:subtitle:2"]);
+        assert.deepEqual(layout.trackIds, ["subtitle-primary"]);
         assert.deepEqual(layout.optionIds, ["subtitle-search", "subtitle-delay", "subtitle-appearance", "subtitle-device"]);
         assert.equal(layout.groups.length, 3);
         for (const group of layout.groups) assert.equal(group.rowsTop - group.headingBottom, 8);
@@ -5126,53 +5317,65 @@ test("Audio has its own heading and no options section", async () => {
     } finally { await page.close(); }
 });
 
-test("Left and Right keep the shortcuts between Subtitles sections", async () => {
+test("Subtitles moves through stacked sections with Up and Down only", async () => {
     const { page } = await open();
     try {
-        await page.emulateMedia({ reducedMotion: "reduce" });
         await show(page, playing({ ...TRACKS, subtitleTools: ALL_TOOLS }));
         await openTransport(page, "subtitles");
-        assert.equal(await focused(page), "subtitles-off");
-        await stepTo(page, DOWN, "file:42:subtitle:2");
-        await remote(page, DOWN);
-        assert.equal(await focused(page), "subtitle-search", "Down continues into OPTIONS");
-        await remote(page, UP);
-        await remote(page, RIGHT);
-        assert.ok((await focused(page))?.startsWith("subtitle-"), "Right enters OPTIONS");
-        for (let step = 0; step < 6; step += 1) await remote(page, DOWN);
-        assert.equal(await focused(page), "subtitle-device", "Down crosses the groups and stops at the last option");
-        await remote(page, UP);
-        assert.equal(await focused(page), "subtitle-appearance", "Up walks back through STYLE");
-        await remote(page, UP);
-        assert.equal(await focused(page), "subtitle-delay", "and across the group edge into TIMING");
-        await remote(page, LEFT);
-        assert.equal(await focused(page), "file:42:subtitle:1", "Left lands on the track level with Delay");
-        await remote(page, RIGHT);
-        assert.equal(await focused(page), "subtitle-delay", "Right returns to the matching row in the next section");
-        for (let step = 0; step < 6 && await focused(page) !== "subtitle-search"; step += 1) await remote(page, UP);
-        assert.equal(await focused(page), "subtitle-search");
-        await remote(page, UP);
-        assert.equal(await focused(page), "file:42:subtitle:2", "Up returns to the last track");
-        await remote(page, DOWN);
-        await remote(page, LEFT);
-        assert.equal(await focused(page), "subtitles-off", "Left returns to TRACKS");
-        await remote(page, LEFT);
-        assert.equal(await focused(page), "subtitles-off", "Left past TRACKS stays in the menu");
-        await remote(page, RIGHT);
-        await remote(page, RIGHT);
-        assert.equal(await focused(page), "subtitle-search", "Right past OPTIONS does nothing");
+        const rows = ["subtitle-primary", "subtitle-search", "subtitle-delay", "subtitle-appearance", "subtitle-device"];
+        for (const row of rows) {
+            assert.equal(await focused(page), row);
+            await remote(page, RIGHT);
+            assert.equal(await focused(page), row, "Right stays in the same row");
+            await remote(page, DOWN);
+        }
+        for (const row of rows.reverse()) {
+            assert.equal(await focused(page), row);
+            await remote(page, LEFT);
+            assert.equal(await focused(page), row, "Left stays in the same row");
+            await remote(page, UP);
+        }
+        assert.equal(await focused(page), "subtitle-primary", "Up stops at the first row");
         assert.equal(await page.locator(".player-menu-subtitles").isVisible(), true);
         assert.deepEqual(await commands(page), []);
     } finally { await page.close(); }
 });
 
-test("a menu update or picker round trip keeps the track list scroll position", async () => {
+test("a long subtitle picker opens at the current track without pushing options down the menu", async () => {
+    const { page } = await open();
+    const subtitles = Array.from({ length: 40 }, (_, i) => ({ id: "track-" + i, label: "Track " + (i + 1) }));
+    const brightness = { range: "sdr" as const, levels: { sdr: 80, hdr: 40, dolbyVision: 75 }, deviceScope: true, deviceOverride: false };
+    const subtitleTools = { ...ALL_TOOLS, display: { ...ALL_TOOLS.display!, brightness } };
+    try {
+        await openSubtitleOptions(page, { ...TRACKS, subtitles, selectedSubtitleId: "track-38", subtitleTools });
+        assert.equal(await focused(page), "subtitle-primary");
+        assert.equal(await text(page, '[data-focus="subtitle-primary"] .player-setting-value'), "Track 39");
+        await remote(page, ENTER);
+        assert.equal(await focused(page), "track-38");
+        assert.equal(await page.locator('.player-choice-current').getAttribute("data-focus"), "track-38");
+        assert.equal(await page.locator(".player-menu-list").evaluate(node => {
+            const box = node.getBoundingClientRect();
+            const selected = node.querySelector(".player-choice-current")!.getBoundingClientRect();
+            return node.scrollTop > 0 && selected.top >= box.top && selected.bottom <= box.bottom;
+        }), true);
+        await remote(page, BACK);
+        assert.equal(await focused(page), "subtitle-primary");
+        for (const row of ["subtitle-search", "subtitle-delay", "subtitle-appearance", "subtitle-device", "subtitle-brightness"]) {
+            await remote(page, DOWN);
+            assert.equal(await focused(page), row);
+        }
+        assert.deepEqual(await commands(page), []);
+    } finally { await page.close(); }
+});
+
+test("a long subtitle picker keeps its scroll position on updates and Back restores the summary", async () => {
     const { page } = await open();
     const subtitles = Array.from({ length: 30 }, (_, index) => ({ id: `file:42:subtitle:${index}`, label: `Subtitle ${index + 1}` }));
     try {
         await page.emulateMedia({ reducedMotion: "reduce" });
         await show(page, playing({ ...TRACKS, subtitles, subtitleTools: ALL_TOOLS }));
         await openTransport(page, "subtitles");
+        await remote(page, ENTER);
         for (let step = 0; step < subtitles.length; step += 1) await remote(page, DOWN);
         await remote(page, RIGHT);
         const rows = page.locator(".player-menu-subtitles");
@@ -5180,15 +5383,22 @@ test("a menu update or picker round trip keeps the track list scroll position", 
         assert.ok(before > 0);
         await show(page, playing({ ...TRACKS, subtitles, subtitleTools: { ...ALL_TOOLS, display: { ...ALL_TOOLS.display!, delayMs: 100 } } }));
         assert.equal(await rows.evaluate(node => node.scrollTop), before, "the TRACKS column stays where it was");
-        for (let step = 0; step < 6 && await focused(page) !== "subtitle-delay"; step += 1) await remote(page, UP);
+        assert.equal(await focused(page), "file:42:subtitle:29");
+        await remote(page, BACK);
+        assert.equal(await focused(page), "subtitle-primary");
+        assert.equal(await rows.evaluate(node => node.scrollTop), 0);
+        await remote(page, DOWN);
+        await remote(page, DOWN);
         assert.equal(await focused(page), "subtitle-delay");
         await remote(page, ENTER);
         await remote(page, BACK);
         assert.equal(await focused(page), "subtitle-delay");
-        assert.equal(await rows.evaluate(node => node.scrollTop), before, "a picker round trip keeps TRACKS where it was");
         await remote(page, LEFT);
-        const landed = await focused(page);
-        assert.ok(landed !== null && Number(landed.split(":").pop()) > 20, `Left lands on a visible track, not ${landed}`);
+        assert.equal(await focused(page), "subtitle-delay");
+        await remote(page, UP);
+        assert.equal(await focused(page), "subtitle-search");
+        await remote(page, UP);
+        assert.equal(await focused(page), "subtitle-primary");
     } finally { await page.close(); }
 });
 
@@ -5199,19 +5409,20 @@ test("pickers replace the pane, track rows carry only a checkmark, and Search an
         await show(page, playing({ ...aiTracks(), subtitleTools: ALL_TOOLS }));
         await page.evaluate(() => document.fonts.ready);
         await openTransport(page, "subtitles");
+        await remote(page, ENTER);
         await remote(page, DOWN);
         const rows = await page.evaluate(() => {
             const off = document.querySelector('[data-focus="subtitles-off"]')!;
-            const glyph = (id: string): number | undefined => document.querySelector(`[data-focus="${id}"] .player-setting-glyph svg`)?.getBoundingClientRect().width;
             return {
                 offWash: getComputedStyle(off).backgroundColor,
                 offMark: getComputedStyle(off, "::after").webkitMaskImage.startsWith("url("),
-                search: glyph("subtitle-search"), menu: glyph("ai-menu"),
             };
         });
         assert.equal(rows.offWash, "rgba(0, 0, 0, 0)", "HUDTrackRow has no selected wash");
         assert.equal(rows.offMark, true, "the checkmark is a drawn symbol, not a font glyph");
-        assert.deepEqual([rows.search, rows.menu], [22, 22]);
+        await remote(page, BACK);
+        const glyphs = await page.evaluate(() => ["subtitle-search", "ai-menu"].map(id => document.querySelector('[data-focus="' + id + '"] .player-setting-glyph svg')?.getBoundingClientRect().width));
+        assert.deepEqual(glyphs, [22, 22]);
         await capture(page, "player-subtitles-stack");
         await page.locator('[data-focus="subtitle-delay"]').focus();
         await remote(page, ENTER);
@@ -5249,18 +5460,20 @@ test("the S95C findings: checkmark, column height, setting rows and glass follow
         await show(page, playing({ ...TRACKS, subtitles, subtitleTools: { ...ALL_TOOLS, search: { ...CLOSED_SEARCH, offered: false } } }));
         await page.evaluate(() => document.fonts.ready);
         await openTransport(page, "subtitles");
+        await remote(page, ENTER);
+        const mark = await page.locator('[data-focus="subtitles-off"]').evaluate(off => {
+            const style = getComputedStyle(off, "::after");
+            return [style.width, style.height, style.webkitMaskImage.startsWith("url(")];
+        });
+        await remote(page, BACK);
         await remote(page, DOWN);
         const measured = await page.evaluate(() => {
             const box = (selector: string): DOMRect => document.querySelector(selector)!.getBoundingClientRect();
-            const off = document.querySelector('[data-focus="subtitles-off"]')!;
-            const mark = getComputedStyle(off, "::after");
             const delay = document.querySelector('[data-focus="subtitle-delay"]')!;
             const value = delay.querySelector(".player-setting-value") as HTMLElement;
             const appearance = document.querySelector('[data-focus="subtitle-appearance"]')!;
             const panel = getComputedStyle(document.querySelector(".player-menu")!, "::before");
             return {
-                mark: [mark.width, mark.height, mark.webkitMaskImage.startsWith("url(")],
-                offRight: off.getBoundingClientRect().right,
                 panel: box(".player-menu"), rows: box(".player-menu-list"), status: box(".player-menu-status"),
                 label: delay.querySelector(".player-setting-label")!.getBoundingClientRect(),
                 glyph: appearance.querySelector(".player-setting-glyph")!.getBoundingClientRect(),
@@ -5270,7 +5483,7 @@ test("the S95C findings: checkmark, column height, setting rows and glass follow
             };
         });
         // HUDTrackRowLabel's 20pt semibold checkmark: Apple's ink is 17x17 in a 24pt frame at the row's trailing padding.
-        assert.deepEqual(measured.mark, ["24px", "24px", true]);
+        assert.deepEqual(mark, ["24px", "24px", true]);
         assert.equal(Math.round(measured.rows.bottom), Math.round(measured.panel.bottom - 20));
         assert.ok(measured.status.height === 0 || measured.status.bottom <= measured.panel.top, "the status line sits above the panel");
         // HUDSettingRowLabel: 28pt textformat frame, 14pt gaps around Spacer(minLength: 18), 10pt to an 11pt chevron.
@@ -5283,7 +5496,7 @@ test("the S95C findings: checkmark, column height, setting rows and glass follow
         assert.deepEqual(measured.glass, ["rgba(32, 32, 32, 0.37)", "blur(30px)"]);
         await remote(page, UP);
         await remote(page, UP);
-        assert.equal(await focused(page), "subtitles-off");
+        assert.equal(await focused(page), "subtitle-primary");
         await capture(page, "player-subtitles-apple-state");
     } finally { await page.close(); }
 });
@@ -5381,6 +5594,42 @@ test("Search Subtitles opens in the shared 1280x800 modal dialog with phase head
         assert.equal(await page.locator(".player-subtitle-dialog-host").evaluate(node => (node as HTMLElement).hidden), true);
         assert.equal(await page.locator(".player-hud.player-hud-covered").count(), 0);
         assert.equal(await focused(page), "subtitle-search");
+    } finally { await page.close(); }
+});
+
+test("a completed subtitle download closes Search Subtitles, while a failed download keeps it open", async () => {
+    const { page } = await open();
+    const base: NonNullable<TrackView["subtitleTools"]>["search"] = {
+        offered: true, unavailableReason: "", phase: "results",
+        suggested: [{ code: "en", label: "English" }], other: [], language: "en",
+        status: "", message: "", warnings: [], canRetry: true,
+        results: [{ key: "opensubtitles:1", id: "1", provider: "opensubtitles", language: "en", releaseName: "Example", format: "srt", score: 80, downloads: 1, hearingImpaired: false }],
+        downloadingKey: undefined,
+    };
+    const view = (patch: Partial<typeof base>): TrackView => ({ ...TRACKS, subtitleTools: { search: { ...base, ...patch }, overlay: false } });
+    try {
+        await show(page, playing(view({ phase: "closed", results: [] })));
+        await openTransport(page, "subtitles");
+        await page.locator('[data-focus="subtitle-search"]').focus();
+        await remote(page, ENTER);
+        await show(page, playing(view({})));
+        assert.equal(await focused(page), "subtitle-result:opensubtitles:1");
+        await remote(page, ENTER);
+        await show(page, playing(view({ downloadingKey: "opensubtitles:1", status: "Adding subtitle…" })));
+        await show(page, playing(view({ phase: "closed", results: [], downloadingKey: undefined })));
+        assert.equal(await page.locator(".player-hud").isVisible(), false, "a completed download closes the HUD");
+        assert.equal(await focused(page), "subtitles");
+
+        await openTransport(page, "subtitles");
+        await page.locator('[data-focus="subtitle-search"]').focus();
+        await remote(page, ENTER);
+        await show(page, playing(view({})));
+        await remote(page, ENTER);
+        await show(page, playing(view({ downloadingKey: "opensubtitles:1", status: "Adding subtitle…" })));
+        await show(page, playing(view({ phase: "failed", message: "Subtitle download failed.", downloadingKey: undefined })));
+        assert.equal(await focused(page), "subtitle-search-retry");
+        assert.equal(await page.locator(".player-subtitle-dialog").isVisible(), true);
+        assert.deepEqual((await commands(page)).filter(command => command.includes("search-download")), Array(2).fill('subtitleTool {"kind":"search-download","key":"opensubtitles:1"}'));
     } finally { await page.close(); }
 });
 
@@ -5549,7 +5798,11 @@ test("Video groups Quality and Aspect under PICTURE and Speed, Auto-play next an
         await remote(page, DOWN);
         assert.equal(await focused(page), "video-aspect");
         await remote(page, RIGHT);
-        assert.equal(await focused(page), "auto-next", "Right lands on the PLAYBACK row level with Aspect");
+        assert.equal(await focused(page), "video-aspect", "Right does not jump between stacked sections");
+        await remote(page, DOWN);
+        assert.equal(await focused(page), "video-speed");
+        await remote(page, DOWN);
+        assert.equal(await focused(page), "auto-next");
         await capture(page, "player-video-last-row");
         await remote(page, UP);
         assert.equal(await focused(page), "video-speed");
@@ -5559,6 +5812,10 @@ test("Video groups Quality and Aspect under PICTURE and Speed, Auto-play next an
         await remote(page, BACK);
         assert.equal(await focused(page), "video-speed");
         await remote(page, LEFT);
+        assert.equal(await focused(page), "video-speed");
+        await remote(page, UP);
+        assert.equal(await focused(page), "video-aspect");
+        await remote(page, UP);
         assert.equal(await focused(page), "video-quality");
         await remote(page, UP);
         assert.equal(await focused(page), "playback-info", "Up returns to the detail rows");
@@ -5566,6 +5823,168 @@ test("Video groups Quality and Aspect under PICTURE and Speed, Auto-play next an
         await openTransport(page, "subtitles");
         assert.equal(await page.locator('.player-menu-subtitles [data-focus="subtitle-delay"]').count(), 1, "the delay stays in Subtitles' TIMING");
         assert.deepEqual(await commands(page), []);
+    } finally { await page.close(); }
+});
+
+for (const [row, opener, command] of [
+    ["subtitle-delay", "subtitles", 'subtitleTool {"kind":"delay","milliseconds":100}'],
+    ["video-aspect", "playback", "setVideo aspect Stretch"],
+    ["video-speed", "playback", "setVideo speed 2"],
+    ["video-sleep", "playback", "setSleepTimer 5"],
+] as const) {
+    test(`Apple closes top-level ${row} on a choice and restores the opener`, async () => {
+        const { page } = await open();
+        const hud = { chapters: [], chapterState: "ready" as const, stats: STATS, speeds: [1, 2], aspects: ["Fit", "Stretch"] as const, speed: 1, aspect: "Fit" as const, autoNext: true, busy: false };
+        try {
+            await show(page, { ...playing({ ...TRACKS, subtitleTools: ALL_TOOLS }), hud });
+            await openTransport(page, opener);
+            await stepTo(page, DOWN, row);
+            await remote(page, ENTER);
+            await remote(page, DOWN);
+            await remote(page, ENTER);
+            assert.equal(await menuShown(page), false);
+            assert.equal(await focused(page), opener);
+            assert.deepEqual(await commands(page), [command]);
+            if (row === "subtitle-delay") {
+                await show(page, playing({ ...TRACKS, subtitleTools: { ...ALL_TOOLS, display: { ...ALL_TOOLS.display!, message: "Could not save delay" } } }));
+                assert.equal(await text(page, ".player-status"), "Could not save delay");
+            }
+        } finally { await page.close(); }
+    });
+}
+
+test("Brightness explains the subtitle setting below the rows and the remote skips the note", async () => {
+    const { page } = await open();
+    const brightness = { range: "hdr" as const, levels: { sdr: 80, hdr: 40, dolbyVision: 75 }, deviceScope: true, deviceOverride: false };
+    try {
+        await openSubtitleOptions(page, { ...TRACKS, subtitleTools: { ...ALL_TOOLS, display: { ...ALL_TOOLS.display!, brightness } } });
+        await stepTo(page, DOWN, "subtitle-brightness");
+        assert.equal(await page.locator('[data-focus="subtitle-brightness"] .player-setting-glyph svg').count(), 1);
+        await remote(page, ENTER);
+        const dialog = page.locator(".player-appearance-dialog");
+        assert.equal(await dialog.locator(".player-appearance-eyebrow").innerText(), "BRIGHTNESS");
+        assert.equal(await dialog.locator(".player-appearance-title").innerText(), "HDR Brightness");
+        const note = dialog.getByText("Dims subtitles without making them transparent. Applies to text, ASS, and image-based subtitles.", { exact: true });
+        assert.equal(await note.isVisible(), true);
+        assert.equal(await focused(page), "subtitle-brightness:hdr");
+        await remote(page, DOWN);
+        assert.equal(await focused(page), "subtitle-brightness:sdr");
+        await remote(page, DOWN);
+        assert.equal(await focused(page), "subtitle-device");
+        assert.equal(await text(page, '[data-focus="subtitle-device"] .player-setting-label'), "Only on this TV");
+        const bounds = await note.boundingBox();
+        const toggle = await dialog.locator('[data-focus="subtitle-device"]').boundingBox();
+        assert.ok(bounds && toggle && bounds.y >= toggle.y + toggle.height);
+        await remote(page, DOWN);
+        assert.equal(await focused(page), "subtitle-device");
+        await remote(page, UP);
+        assert.equal(await focused(page), "subtitle-brightness:sdr");
+    } finally { await page.close(); }
+});
+
+test("Brightness stays in the original order when the active range changes", async () => {
+    const { page } = await open();
+    const view = (range: "sdr" | "hdr"): TrackView => ({ ...TRACKS, subtitleTools: { ...ALL_TOOLS, display: { ...ALL_TOOLS.display!, brightness: { range, levels: { sdr: 80, hdr: 40, dolbyVision: 75 }, deviceScope: true, deviceOverride: false } } } });
+    try {
+        await openSubtitleOptions(page, view("hdr"));
+        await stepTo(page, DOWN, "subtitle-brightness");
+        await remote(page, ENTER);
+        await show(page, playing(view("sdr")));
+        assert.equal(await focused(page), "subtitle-brightness:hdr");
+        assert.equal(await text(page, ".player-appearance-title"), "SDR Brightness");
+        assert.equal(await page.locator(".player-appearance-rows button").first().getAttribute("data-focus"), "subtitle-brightness:hdr");
+        await remote(page, DOWN);
+        assert.equal(await focused(page), "subtitle-brightness:sdr");
+    } finally { await page.close(); }
+});
+
+test("Brightness restores a range after selection and keeps the device toggle in the dialog", async () => {
+    const { page } = await open();
+    const brightness = { range: "sdr" as const, levels: { sdr: 80, hdr: 40, dolbyVision: 75 }, deviceScope: true, deviceOverride: false };
+    try {
+        await openSubtitleOptions(page, { ...TRACKS, subtitleTools: { ...ALL_TOOLS, display: { ...ALL_TOOLS.display!, brightness } } });
+        await stepTo(page, DOWN, "subtitle-brightness");
+        await remote(page, ENTER);
+        await remote(page, DOWN);
+        await remote(page, ENTER);
+        assert.equal(await text(page, ".player-menu-picker-title"), "HDR Brightness");
+        await remote(page, DOWN);
+        await remote(page, ENTER);
+        assert.equal(await focused(page), "subtitle-brightness:hdr");
+        await remote(page, DOWN);
+        assert.equal(await focused(page), "subtitle-device");
+        await remote(page, ENTER);
+        assert.equal(await focused(page), "subtitle-device");
+        assert.deepEqual(await commands(page), ['subtitleTool {"kind":"brightness","range":"hdr","percent":50}', 'subtitleTool {"kind":"device","enabled":true}']);
+        await remote(page, BACK);
+        assert.equal(await focused(page), "subtitle-brightness");
+    } finally { await page.close(); }
+});
+
+test("Auto-play next is hidden without Next Up and the sleep timer remains usable while switching tracks", async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing({ ...TRACKS, change: { state: "changing" } }));
+        await openTransport(page, "playback");
+        await stepTo(page, DOWN, "video-sleep");
+        await remote(page, ENTER);
+        assert.equal(await focused(page), "subtitle-picker:0");
+        await remote(page, DOWN);
+        await remote(page, ENTER);
+        assert.equal(await focused(page), "playback");
+        assert.deepEqual(await commands(page), ["setSleepTimer 5"]);
+        await remote(page, ENTER);
+        assert.equal(await page.locator('[data-focus="auto-next"]').count(), 0);
+    } finally { await page.close(); }
+});
+
+test("Apple exposes primary controls only when tracks exist and focuses AI first otherwise", async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing({ ...aiTracks(), subtitles: [], subtitleTools: ALL_TOOLS }));
+        await openTransport(page, "subtitles");
+        assert.equal(await focused(page), "ai-menu");
+        assert.equal(await page.locator(".player-menu-column-tracks").count(), 0);
+        await show(page, playing({ ...aiTracks(), subtitleTools: ALL_TOOLS }));
+        await remote(page, UP);
+        assert.equal(await focused(page), "subtitle-primary");
+        await remote(page, ENTER);
+        await show(page, playing({ ...aiTracks(), subtitles: [], subtitleTools: ALL_TOOLS }));
+        assert.equal(await focused(page), "ai-menu");
+    } finally { await page.close(); }
+});
+
+test("a refused Quality choice returns to the Quality row with its error", async () => {
+    const { page } = await open();
+    const quality = { choices: [{ id: "auto", label: "Auto" }, { id: "1080p", label: "1080p" }], selectedId: "auto" };
+    const hud = { chapters: [], chapterState: "ready" as const, stats: STATS, speeds: [1, 2], aspects: ["Fit", "Stretch"] as const, speed: 1, aspect: "Fit" as const, autoNext: true, busy: false };
+    try {
+        await show(page, { ...playing({ ...TRACKS, quality }), hud });
+        await openTransport(page, "playback");
+        await page.locator('[data-focus="video-quality"]').focus();
+        await remote(page, ENTER);
+        await page.locator('[data-focus="subtitle-picker:1080p"]').focus();
+        await remote(page, ENTER);
+        assert.equal(await page.locator(".player-hud").isVisible(), false, "the choice closes the HUD while it runs");
+        await show(page, { ...playing({ ...TRACKS, quality, change: { state: "changing", kind: "quality" } }), hud });
+        assert.equal(await text(page, ".player-status"), "Changing quality");
+        await show(page, { ...playing({ ...TRACKS, quality, change: { state: "refused", message: "This quality is unavailable." } }), hud });
+        assert.equal(await page.locator(".player-hud").isVisible(), true, "a refusal reopens Playback");
+        assert.equal(await focused(page), "video-quality");
+        assert.equal(await page.locator('[data-focus="video-quality"]').getAttribute("aria-description"), "This quality is unavailable.");
+        assert.equal(await text(page, ".player-quality-error"), "This quality is unavailable.");
+        await remote(page, BACK);
+        assert.equal(await focused(page), "playback");
+        assert.equal(await menuShown(page), false);
+        await remote(page, ENTER);
+        await page.locator('[data-focus="video-quality"]').focus();
+        await remote(page, ENTER);
+        assert.equal(await focused(page), "subtitle-picker:auto");
+        await remote(page, ENTER);
+        assert.equal(await menuShown(page), false);
+        await show(page, { ...playing({ ...TRACKS, quality, change: { state: "refused", message: "This quality is unavailable." } }), hud });
+        assert.equal(await menuShown(page), false, "selecting the unchanged quality cannot reopen an old refusal");
+        assert.equal(await focused(page), "playback");
     } finally { await page.close(); }
 });
 
@@ -5603,12 +6022,16 @@ test("during a direct-play subtitle switch the subtitle rows stay choosable and 
     try {
         await show(page, playing({ ...TRACKS, selectedSubtitleId: "file:42:subtitle:1", subtitleMode: "render", change: { state: "changing", kind: "subtitle" } }));
         await openTransport(page, "subtitles");
+        await remote(page, ENTER);
         assert.equal(await page.locator('[data-focus="file:42:subtitle:2"]').getAttribute("aria-disabled"), "false");
         assert.equal(await page.locator('[data-focus="subtitles-off"]').getAttribute("aria-disabled"), "false");
         await page.locator('[data-focus="file:42:subtitle:2"]').focus();
         const before = await commands(page);
         await remote(page, ENTER);
         assert.deepEqual((await commands(page)).slice(before.length), ["selectSubtitle file:42:subtitle:2"]);
+        assert.equal(await focused(page), "subtitles");
+        await remote(page, ENTER);
+        await remote(page, ENTER);
         await show(page, playing({ ...TRACKS, selectedSubtitleId: "file:42:subtitle:1", subtitleMode: "render", change: { state: "changing" } }));
         assert.equal(await page.locator('[data-focus="file:42:subtitle:2"]').getAttribute("aria-disabled"), "true", "another change still locks them");
     } finally { await page.close(); }
@@ -5685,23 +6108,28 @@ for (const [trigger, heading] of [["subtitle-delay", "Subtitle Delay"], ["subtit
     });
 }
 
-test("an unavailable subtitle row says why, stays focusable and Select does nothing", async () => {
+test("Apple exposes primary tracks with unsupported formats disabled and skips them in both directions", async () => {
     const { page } = await open();
     try {
         const subtitles = [{ id: "file:42:subtitle:0", label: "English" }, { id: "file:42:subtitle:1", label: "Japanese", detail: "Unsupported format", unavailable: true }];
-        await show(page, playing({ ...TRACKS, subtitles }));
+        await show(page, playing({ ...TRACKS, subtitles, selectedSubtitleId: "file:42:subtitle:1" }));
         await openTransport(page, "subtitles");
+        await remote(page, ENTER);
+        assert.equal(await focused(page), "subtitles-off", "an unsupported selection falls back to Off");
+        assert.equal(await page.locator('[data-focus="subtitles-off"]').getAttribute("aria-pressed"), "true");
         await remote(page, DOWN);
         await remote(page, DOWN);
-        await remote(page, DOWN);
-        assert.equal(await focused(page), "file:42:subtitle:1", "focus can rest on the row so the reason is readable");
+        assert.equal(await focused(page), "file:42:subtitle:0");
         assert.equal(await page.locator('[data-focus="file:42:subtitle:1"]').getAttribute("aria-disabled"), "true");
         assert.equal(await page.locator('[data-focus="file:42:subtitle:0"]').getAttribute("aria-disabled"), "false");
         assert.match(await text(page, '[data-focus="file:42:subtitle:1"]'), /Unsupported format/);
         const before = await commands(page);
-        await remote(page, ENTER);
+        await page.locator('[data-focus="file:42:subtitle:1"]').evaluate(node => (node as HTMLButtonElement).click());
         assert.deepEqual(await commands(page), before);
-        await remote(page, UP);
+        await page.locator('[data-focus="file:42:subtitle:1"] .player-choice-detail').dispatchEvent("click");
+        assert.deepEqual(await commands(page), before, "a click on the disabled reason cannot commit the previous row");
+        assert.equal(await focused(page), "file:42:subtitle:0");
+        await page.locator('[data-focus="file:42:subtitle:0"]').focus();
         await remote(page, ENTER);
         assert.deepEqual((await commands(page)).slice(before.length), ["selectSubtitle file:42:subtitle:0"]);
     } finally { await page.close(); }
@@ -5724,7 +6152,10 @@ test("Select on a finished AI result, and on Cancel, Try Again and Back in subti
     };
     try {
         await openSubtitleOptions(page, { ...TRACKS, ai });
+        await remote(page, ENTER);
         assert.deepEqual(await choose({ ...TRACKS, ai }, "ai-result:opaque-result"), ["selectAIResult opaque-result"]);
+        assert.equal(await focused(page), "subtitles");
+        await remote(page, ENTER);
         assert.deepEqual(await choose(searching({ phase: "searching" }), "subtitle-search-cancel"), ['subtitleTool {"kind":"search-back"}']);
         const failed = searching({ phase: "failed", message: "Providers unavailable", canRetry: true });
         assert.deepEqual(await choose(failed, "subtitle-search-retry"), ['subtitleTool {"kind":"search-retry"}']);
@@ -5732,25 +6163,25 @@ test("Select on a finished AI result, and on Cancel, Try Again and Back in subti
     } finally { await page.close(); }
 });
 
-test("an unavailable AI result says why, stays focusable and Select does nothing", async () => {
+test("an unavailable AI result explains why it cannot be selected", async () => {
     const { page } = await open();
     const ai = { ...AI_VIEW, available: { translate: false, transcribe: false }, languages: [], quota: undefined, results: [{ id: "opaque-result", label: "AI-transcribed", unavailable: true }] };
     try {
         await show(page, playing({ ...TRACKS, ai }));
         await openTransport(page, "subtitles");
+        await remote(page, ENTER);
         for (let index = 0; index < TRACKS.subtitles.length + 2; index++) await remote(page, DOWN);
-        assert.equal(await focused(page), "ai-result:opaque-result");
+        assert.equal(await focused(page), "file:42:subtitle:2");
         assert.equal(await page.locator('[data-focus="ai-result:opaque-result"]').getAttribute("aria-disabled"), "true");
         assert.match(await text(page, '[data-focus="ai-result:opaque-result"]'), /Unsupported format/);
         const before = await commands(page);
-        await remote(page, ENTER);
+        await page.locator('[data-focus="ai-result:opaque-result"]').evaluate(node => (node as HTMLButtonElement).click());
         assert.deepEqual(await commands(page), before);
     } finally { await page.close(); }
 });
 
 // SubtitlesPane.timingRows (TVPlayerInfoHUD.swift, silo-apple main): Sync to Audio, the running job's progress, Reset Timing, then the note.
 const SYNC_TIMING: NonNullable<TrackView["syncTiming"]> = { key: "stored-7", canSync: true, canReset: true, busy: false, inProgress: false, forbidden: undefined, progress: undefined, note: undefined };
-// SubtitlesPane.trackRows (TVPlayerInfoHUD.swift, silo-apple main): SECONDARY follows the tracks, with Off and the same rows, the primary's own disabled.
 const openSubtitleOptions = async (page: Page, view: TrackView): Promise<void> => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await show(page, playing(view));
@@ -5872,7 +6303,7 @@ test("focus moves to a neighbour only when its Sync or Reset row disappears", as
         await show(page, playing({ ...TRACKS, subtitleTools: { search: { ...CLOSED_SEARCH, offered: false }, overlay: false }, syncTiming: SYNC_TIMING }));
         await page.locator('[data-focus="subtitle-sync"]').focus();
         await show(page, playing({ ...TRACKS, subtitleTools: { search: { ...CLOSED_SEARCH, offered: false }, overlay: false }, syncTiming: { ...SYNC_TIMING, forbidden: "x" } }));
-        assert.equal(await focused(page), "subtitles-off", "with no Delay, focus returns to the tracks");
+        assert.equal(await focused(page), "subtitle-primary", "with no Delay, focus returns to the tracks");
     } finally { await page.close(); }
 });
 
@@ -5885,44 +6316,85 @@ const SECONDARY: NonNullable<TrackView["secondary"]> = {
     selectedId: undefined,
 };
 
-test("SECONDARY follows the tracks with Off and the other text tracks, the primary's own dimmed", async () => {
+test("Apple exposes primary and secondary subtitle rows with separate track pickers", async () => {
     const { page } = await open();
     try {
         await openSubtitleOptions(page, { ...TRACKS, selectedSubtitleId: "file:42:subtitle:0", secondary: SECONDARY });
-        const column = await page.evaluate(() => Array.from(document.querySelectorAll(".player-menu-column-tracks .player-menu-column-rows > *")).map(node => [node.tagName, node.getAttribute("data-focus") ?? node.textContent, node.getAttribute("aria-disabled"), node.getAttribute("aria-pressed")]));
-        const heading = column.findIndex(row => row[1] === "SECONDARY");
-        assert.ok(heading > 0, "a SECONDARY heading follows the tracks");
-        assert.deepEqual(column.slice(heading, heading + 5), [["H2", "SECONDARY", null, null], ["BUTTON", "secondary-off", "false", "true"], ["BUTTON", "secondary:file:42:subtitle:0", "true", "false"], ["BUTTON", "secondary:file:42:subtitle:1", "false", "false"], ["BUTTON", "secondary:file:42:subtitle:4", "false", "false"]]);
+        assert.deepEqual(await page.locator('.player-menu-column-tracks [data-focus]').evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus"))), ["subtitle-primary", "subtitle-secondary"]);
+        assert.equal(await focused(page), "subtitle-primary");
+
+        await remote(page, ENTER);
+        assert.deepEqual(await paneHeadings(page), ["SUBTITLES"]);
+        assert.deepEqual(await page.locator('.player-menu-column-tracks [data-focus]').evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus"))), ["subtitles-off", ...TRACKS.subtitles.map(track => track.id)]);
+        assert.equal(await focused(page), "file:42:subtitle:0");
+        await remote(page, BACK);
+        assert.equal(await focused(page), "subtitle-primary");
+
+        await remote(page, DOWN);
+        await remote(page, ENTER);
+        assert.deepEqual(await paneHeadings(page), ["SECONDARY SUBTITLES"]);
+        assert.equal(await focused(page), "secondary-off");
+        assert.equal(await page.locator('[data-focus="secondary:file:42:subtitle:0"]').count(), 0);
+        await remote(page, DOWN);
+        assert.equal(await focused(page), "secondary:file:42:subtitle:1");
+        await remote(page, ENTER);
+        assert.equal(await page.locator(".player-hud").isVisible(), false);
+        assert.equal(await focused(page), "subtitles");
+        assert.deepEqual(await commands(page), ["selectSecondarySubtitle file:42:subtitle:1"]);
+    } finally { await page.close(); }
+});
+
+test("the secondary picker follows live inventory and falls back to the primary row when unavailable", async () => {
+    const { page } = await open();
+    try {
+        await openSubtitleOptions(page, { ...TRACKS, selectedSubtitleId: "file:42:subtitle:0", secondary: SECONDARY });
+        assert.equal(await text(page, '[data-focus="subtitle-primary"] .player-setting-value'), "English");
+        assert.equal(await text(page, '[data-focus="subtitle-secondary"] .player-setting-value'), "Off");
+        await remote(page, DOWN);
+        await remote(page, ENTER);
+        const column = await page.evaluate(() => Array.from(document.querySelectorAll(".player-menu-column-tracks [data-focus]")).map(node => [node.getAttribute("data-focus"), node.getAttribute("aria-disabled"), node.getAttribute("aria-pressed")]));
+        assert.deepEqual(column, [["secondary-off", "false", "true"], ["secondary:file:42:subtitle:1", "false", "false"], ["secondary:file:42:subtitle:4", "false", "false"]]);
         assert.equal(await text(page, '[data-focus="secondary-off"]'), "Off");
-        assert.equal(await page.locator('[data-focus="secondary:file:42:subtitle:0"]').evaluate(node => getComputedStyle(node).opacity), "0.35");
         const style = await page.locator(".player-menu-column-tracks h2", { hasText: "SECONDARY" }).evaluate(node => { const css = getComputedStyle(node); return [css.fontSize, css.fontWeight, css.letterSpacing, css.paddingTop, css.marginTop]; });
         assert.deepEqual(style.slice(0, 3), [capped(14), "600", "1.6px"]);
         await show(page, playing({ ...TRACKS, selectedSubtitleId: "file:42:subtitle:0", secondary: { ...SECONDARY, selectedId: "file:42:subtitle:4" } }));
         assert.equal(await page.locator('[data-focus="secondary-off"]').getAttribute("aria-pressed"), "false");
         assert.equal(await page.locator('[data-focus="secondary:file:42:subtitle:4"]').getAttribute("aria-pressed"), "true");
-        await show(page, playing({ ...TRACKS, selectedSubtitleId: "file:42:subtitle:0" }));
-        assert.equal(await page.locator(".player-menu-column-tracks h2", { hasText: "SECONDARY" }).count(), 0, "no list when the app is not drawing the subtitle");
+        await remote(page, BACK);
+        assert.equal(await focused(page), "subtitle-secondary");
+        await remote(page, ENTER);
+        assert.equal(await focused(page), "secondary:file:42:subtitle:4");
+        await show(page, playing({ ...TRACKS, selectedSubtitleId: "file:42:subtitle:0", secondary: { choices: SECONDARY.choices.slice(0, 1), selectedId: undefined } }));
+        assert.equal(await page.locator('[data-focus="subtitle-secondary"]').count(), 0);
+        assert.equal(await focused(page), "subtitle-primary");
     } finally { await page.close(); }
 });
 
-test("Select on a SECONDARY row chooses it, Off clears it, and the dimmed primary does nothing", async () => {
+test("a secondary choice and Off each close the menu and return to Subtitles", async () => {
     const { page } = await open();
     try {
         await openSubtitleOptions(page, { ...TRACKS, selectedSubtitleId: "file:42:subtitle:0", secondary: SECONDARY });
-        for (const id of ["secondary:file:42:subtitle:4", "secondary-off", "secondary:file:42:subtitle:0"]) {
+        for (const id of ["secondary:file:42:subtitle:4", "secondary-off"]) {
+            await remote(page, DOWN);
+            await remote(page, ENTER);
             await page.locator(`[data-focus="${id}"]`).focus();
             await remote(page, ENTER);
+            assert.equal(await focused(page), "subtitles");
+            assert.equal(await menuShown(page), false);
+            if (id !== "secondary-off") await remote(page, ENTER);
         }
         assert.deepEqual(await commands(page), ["selectSecondarySubtitle file:42:subtitle:4", "selectSecondarySubtitle off"]);
     } finally { await page.close(); }
 });
 
-test("Up and Down skip the dimmed primary row in SECONDARY, as Apple's disabled row is skipped", async () => {
-    // HUDTrackRow: `.disabled(isDisabled)` with the primary's own row disabled (TVPlayerInfoHUD.swift:2146, :1776).
+test("Up and Down skip disabled formats in the secondary picker", async () => {
     const { page } = await open();
+    const disabled = { id: "unsupported", label: "French", unavailable: true, detail: "Unsupported format" };
     try {
-        await openSubtitleOptions(page, { ...TRACKS, selectedSubtitleId: "file:42:subtitle:0", secondary: SECONDARY });
-        await page.locator('[data-focus="secondary-off"]').focus();
+        await openSubtitleOptions(page, { ...TRACKS, selectedSubtitleId: "file:42:subtitle:0", secondary: { ...SECONDARY, choices: [disabled, ...SECONDARY.choices] } });
+        await remote(page, DOWN);
+        await remote(page, ENTER);
+        assert.equal(await page.locator('[data-focus="secondary:unsupported"]').evaluate(node => getComputedStyle(node).opacity), "0.35");
         await remote(page, DOWN);
         assert.equal(await focused(page), "secondary:file:42:subtitle:1", "Down passes the dimmed row");
         await remote(page, UP);
@@ -6072,20 +6544,24 @@ test("Chapters draws numbered cards with a play symbol for current chapter and u
         await openDetail(page, "info");
         assert.match(await text(page, ".player-menu-info"), /Chapter\s+Chapter 2/);
 
-        // Playback always shows Aspect, Speed and Auto-play (disabled when stream controls are absent), never the video-empty note.
+        // Only supported Auto-play settings are offered. AVPlay can still limit Aspect and Speed.
         await remote(page, BACK);
         await remote(page, DOWN);
         assert.equal(await page.locator('[data-focus="video-empty"]').count(), 0);
         assert.equal(await focused(page), "video-aspect");
-        for (const id of ["video-aspect", "video-speed", "auto-next"]) {
+        assert.equal(await page.locator('[data-focus="auto-next"]').count(), 0);
+        for (const id of ["video-aspect", "video-speed"]) {
             assert.equal(await page.locator(`[data-focus="${id}"]`).count(), 1);
             assert.equal(await page.locator(`[data-focus="${id}"]`).getAttribute("aria-disabled"), "true");
             assert.equal(await page.locator(`[data-focus="${id}"] .player-setting-value`).count(), 0);
         }
 
-        // Keep the original Up/Down shortcuts alongside horizontal navigation.
         await stepTo(page, UP, "playback-chapters");
         await remote(page, ENTER);
+        assert.equal(await focused(page), "chapter:1");
+        await remote(page, UP);
+        assert.equal(await focused(page), "chapter:1", "Up stays on the focused card");
+        await remote(page, LEFT);
         assert.equal(await focused(page), "chapter:0");
         const cap = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--silo-sf-cap-scale")));
         const inspect = (key: string) => page.locator(`[data-focus="${key}"]`).evaluate(row => {
@@ -6111,7 +6587,7 @@ test("Chapters draws numbered cards with a play symbol for current chapter and u
             };
         });
         assert.equal((await inspect("chapter:1")).play?.color, "rgb(255, 255, 255)");
-        await remote(page, DOWN);
+        await remote(page, RIGHT);
         assert.equal(await focused(page), "chapter:1");
         const focusedCurrent = await inspect("chapter:1");
         const unfocusedFirst = await inspect("chapter:0");
@@ -6149,7 +6625,7 @@ test("Chapters draws numbered cards with a play symbol for current chapter and u
         assert.equal(focusedCurrent.time.color, "rgb(255, 255, 255)");
         assert.equal(unfocusedFirst.time?.color, "rgb(255, 255, 255)");
 
-        await remote(page, UP);
+        await remote(page, LEFT);
         assert.equal(await focused(page), "chapter:0");
         assert.equal((await inspect("chapter:1")).play?.color, "rgb(255, 255, 255)");
         assert.deepEqual(logs, []);

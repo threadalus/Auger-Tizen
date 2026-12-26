@@ -1057,6 +1057,9 @@ test("track rows lead with the language and put codec, layout and flags on the s
         { label: "Japanese", detail: "PGS" },
         { label: "Spanish", detail: "Spanish (downloaded) · SRT · External" },
     ]);
+    assert.deepEqual(view.subtitles.map(choice => choice.summary ?? choice.label), [
+        "English", "English (English (Signs), Forced)", "French", "Japanese", "Spanish (Spanish (downloaded))",
+    ], "the Subtitles summary includes qualifiers and flags without codec or source");
 });
 
 test("the ordered inventory is sorted once per inventory and language, not on every playback tick", () => {

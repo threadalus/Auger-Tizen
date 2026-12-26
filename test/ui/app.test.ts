@@ -1849,7 +1849,10 @@ appTest("EOF during a refused subtitle change still offers manual continuation",
     assert.equal(await tv.focused(), "subtitles");
     await tv.remote(13);
     assert.equal(await tv.page.locator('.player-transport [data-focus="subtitles"]').getAttribute("aria-expanded"), "true");
+    assert.equal(await tv.focused(), "subtitle-primary");
+    await tv.remote(13);
     await tv.page.locator('.player-menu [data-focus="file:42:subtitle:0"]').click();
+    assert.equal(await tv.focused(), "subtitles");
     await tv.page.evaluate(() => window.appHarness.avplay.listener?.onstreamcompleted());
     assert.equal(tv.fake.requests.filter(r => r.method === "DELETE").length, 0);
     response.release();
@@ -2347,7 +2350,9 @@ appTest("the composed remote seeks and changes audio through the real playback o
     const hold = tv.fake.hold(`/playback/${id}/replan`);
     assert.equal(await tv.page.locator('.player-transport [data-focus="audio"]').getAttribute("aria-expanded"), "true");
     await tv.page.locator('.player-menu [data-focus="file:42:audio:1"]').click();
-    assert.equal(await tv.page.locator(".player-menu-status").innerText(), "Changing track", "a track button click must activate the same change as remote Enter");
+    assert.equal(await tv.focused(), "audio");
+    assert.equal(await tv.page.locator(".player-menu").isVisible(), false);
+    assert.equal(await tv.page.locator(".player-status").innerText(), "Changing track", "a track button click must activate the same change as remote Enter");
     hold.release();
     await prepare(tv);
     const session = [...playback.sessions.values()][0];
