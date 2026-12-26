@@ -45,6 +45,10 @@ function changeText(tracks: TrackView): string {
     }
 }
 
+function settled(tracks: TrackView | undefined): boolean {
+    return tracks?.change.state === "refused" || tracks?.change.state === "failed";
+}
+
 function selectionFeedback(view: PlayingView | undefined, selection: MenuSelection | undefined): PlayerMenu["feedback"] {
     if (view === undefined) return undefined;
     const { tracks } = view;
@@ -265,6 +269,8 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
     let aiDialog: "open" | "starting" | undefined;
     let selection: MenuSelection | undefined;
     let qualityError: string | undefined;
+    /** The refusal or failure on show was there before the last choice, so it is not that choice's result. */
+    let oldOutcome = false;
     let subtitlePane: SubtitlePane = { kind: "tracks" };
     /** Video's own picker, so opening it leaves the Subtitles pane as it was. */
     let videoPicker: Extract<SubtitlePane, { kind: "picker" }> | undefined;
@@ -515,6 +521,7 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         const pending = selectionFeedback(live(), selection)?.pending ? selection : undefined;
         close();
         selection = picked ?? pending;
+        if (picked === "track" || picked === "quality") oldOutcome = settled(live()?.tracks);
         returnTo = opener;
         if (opener !== "info") reveal();
     };
@@ -778,6 +785,7 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
             }
             const { tracks } = view;
             if (tracks.change.state !== "refused") qualityError = undefined;
+            if (!settled(tracks)) oldOutcome = false;
             if (selection === "quality" && tracks.change.state !== "changing") {
                 selection = "track";
                 // Picking the already active quality sends no request. Its next snapshot may still carry an old error.
@@ -810,7 +818,10 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
                 subtitlePane = { kind: "tracks" };
             }
         },
-        get feedback() { return root === undefined ? selectionFeedback(live(), selection) : undefined; },
+        get feedback() {
+            const stale = oldOutcome && (selection === "track" || selection === "quality");
+            return root === undefined && !stale ? selectionFeedback(live(), selection) : undefined;
+        },
         takeReturn() {
             const target = returnTo;
             returnTo = undefined;

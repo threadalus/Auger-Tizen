@@ -4394,6 +4394,27 @@ test("a slow track change and its refusal remain visible after the controls hide
     } finally { await page.close(); }
 });
 
+test("choosing the audio track already in use does not show an old refusal again", async () => {
+    const { page } = await open();
+    const refused = { ...TRACKS, change: { state: "refused" as const, message: "Track unavailable" } };
+    try {
+        await show(page, playing(refused));
+        await openTransport(page, "audio");
+        await remote(page, ENTER);
+        assert.equal(await menuShown(page), false);
+        await show(page, playing(refused));
+        assert.equal(await page.locator(".player-status").isVisible(), false, "no request was sent, so there is no result");
+        assert.equal(await focused(page), "audio");
+        await remote(page, ENTER);
+        await remote(page, DOWN);
+        await remote(page, ENTER);
+        await show(page, playing({ ...TRACKS, change: { state: "changing" } }));
+        await show(page, playing(refused));
+        assert.match(await text(page, ".player-status"), /Track unavailable/, "the same refusal of a new choice still shows");
+        assert.equal(await page.locator(".player-status").isVisible(), true);
+    } finally { await page.close(); }
+});
+
 test("the transport skips Audio while its choices are loading (#780)", async () => {
     const { page } = await open();
     try {
@@ -5848,6 +5869,11 @@ for (const [row, opener, command] of [
             if (row === "subtitle-delay") {
                 await show(page, playing({ ...TRACKS, subtitleTools: { ...ALL_TOOLS, display: { ...ALL_TOOLS.display!, message: "Could not save delay" } } }));
                 assert.equal(await text(page, ".player-status"), "Could not save delay");
+            } else {
+                await show(page, { ...playing({ ...TRACKS, subtitleTools: ALL_TOOLS }), hud: { ...hud, busy: true, message: "Could not change this setting" } });
+                await page.clock.runFor(6000);
+                assert.equal(await page.locator(".player-status").isVisible(), true, "a pending change outlasts the transport");
+                assert.equal(await text(page, ".player-status"), "Could not change this setting");
             }
         } finally { await page.close(); }
     });
@@ -5954,6 +5980,21 @@ test("Apple exposes primary controls only when tracks exist and focuses AI first
     } finally { await page.close(); }
 });
 
+test("Subtitles opens AI results when the file has no tracks of its own", async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing({ ...aiTracks({ results: [{ id: "result-1", label: "AI-translated · French" }] }), subtitles: [], selectedSubtitleId: undefined }));
+        await openTransport(page, "subtitles");
+        assert.equal(await focused(page), "subtitle-primary");
+        await remote(page, ENTER);
+        assert.equal(await page.locator('[data-focus="ai-result:result-1"]').isVisible(), true);
+        await stepTo(page, DOWN, "ai-result:result-1");
+        await remote(page, ENTER);
+        assert.equal(await menuShown(page), false);
+        assert.deepEqual((await commands(page)).slice(-1), ["selectAIResult result-1"]);
+    } finally { await page.close(); }
+});
+
 test("a refused Quality choice returns to the Quality row with its error", async () => {
     const { page } = await open();
     const quality = { choices: [{ id: "auto", label: "Auto" }, { id: "1080p", label: "1080p" }], selectedId: "auto" };
@@ -5985,6 +6026,7 @@ test("a refused Quality choice returns to the Quality row with its error", async
         await show(page, { ...playing({ ...TRACKS, quality, change: { state: "refused", message: "This quality is unavailable." } }), hud });
         assert.equal(await menuShown(page), false, "selecting the unchanged quality cannot reopen an old refusal");
         assert.equal(await focused(page), "playback");
+        assert.equal(await page.locator(".player-status").isVisible(), false, "the old refusal is not the result of the unchanged choice");
     } finally { await page.close(); }
 });
 
