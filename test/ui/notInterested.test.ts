@@ -42,8 +42,8 @@ test("a movie or series card from a server that sends the mark offers Not Intere
 
 test("a wide card (a still in a thumbnail row) offers no Not Interested, though the server sends the mark, while the same series on a poster card does", () => run(async tv => {
     await start(tv);
-    assert.equal(await tv.page.locator('[data-section="recent_tv"] .skyline-continue:not(.skyline-explore)').count(), 2, "Recently Added TV draws wide cards");
-    await hold(tv, "recent_tv", "series:s2");
+    assert.equal(await tv.page.locator('[data-section="next_up"] .skyline-continue:not(.skyline-explore)').count(), 2, "Next Up draws wide cards");
+    await hold(tv, "next_up", "series:s2");
     assert.deepEqual(await rows(tv), ["Mark as Watched", "Add to Favorites", "Add to Watchlist"], "EpisodeThumbCard's menu has no Not Interested row");
     await tv.remote(10009);
     await hold(tv, RECOMMENDED, "series:s2");
