@@ -2109,7 +2109,7 @@ html[data-performance-mode] .calendar-event:focus .browse-art { box-shadow: none
 .settings-option-detail { display: block; margin-top: 3px; font-size: calc(20px * var(--silo-sf-cap-scale)); line-height: 1.25; font-weight: 400; opacity: .72; }
 .settings-option-label { display: block; }
 .settings-font-sample { display: block; margin-top: 4px; font-size: calc(22px * var(--silo-sf-cap-scale)); line-height: 1.25; opacity: .72; }
-.settings-checkmark { position: absolute; inset-inline-end: 24px; top: 50%; margin-top: -12px; display: grid; place-items: center; width: 24px; height: 24px; background: #30d158; border-radius: 50%; }
+.settings-checkmark { position: absolute; inset-inline-end: 26px; top: 50%; margin-top: -13px; display: grid; place-items: center; width: 26px; height: 26px; background: #30d158; border-radius: 50%; }
 .settings-checkmark::after { content: "✓"; color: #15171c; font-size: 18px; }
 .settings .browse-button:focus .settings-checkmark::after { color: #fff; }
 .settings-privacy-copy .browse-button { width: 100%; margin: 0; padding: 17px 24px; border-radius: 14px; font-size: calc(26px * var(--silo-sf-cap-scale)); }

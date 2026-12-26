@@ -96,6 +96,7 @@ export class SkylineScroll {
         return Math.max(0, Math.min(range, element.offsetLeft - row.offsetLeft + element.offsetWidth / 2 - row.clientWidth / 2));
     }
     private readonly settingsPaneHeights = new WeakMap<HTMLElement, number>();
+    private settingsStop = "";
     private readonly frames = new Map<HTMLElement, number>();
     private readonly targets = new WeakMap<HTMLElement, { left: number; top: number }>();
     private readonly motions = new WeakMap<HTMLElement, Motion>();
@@ -419,6 +420,11 @@ export class SkylineScroll {
             const target = Math.min(end, top - inset, Math.max(viewport.scrollTop, bottom + inset - height));
             // A longer new caption or an inline error must still fit above the help bar.
             const required = viewport.scrollTop + settingsRevealBottom(element, rect.bottom) - bounds.bottom + 32;
+            // Down on the last row reveals the same row again. Leave it where it is.
+            const stop = `${viewport.dataset.scrollKey} ${element.dataset.focus}`;
+            const again = stop === this.settingsStop && required <= viewport.scrollTop && top - 12 >= viewport.scrollTop;
+            this.settingsStop = stop;
+            if (again) return;
             this.move(viewport, 0, Math.max(0, target, Math.min(top - 12, required)));
             return;
         }

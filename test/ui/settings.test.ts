@@ -1244,6 +1244,8 @@ test("measured Settings pickers centre the selected choice and privacy handoff",
             return mark.top + mark.height / 2 - (option.top + option.height / 2);
         });
         assert.ok(Math.abs(offset) < 1, `checkmark offset ${offset}`);
+        const check = (await tv.page.locator(".settings-checkmark").boundingBox())!;
+        assert.ok(Math.abs(check.x - 1254) <= 1, `checkmark x ${check.x}`);
         await tv.remote(10009);
         assert.equal(await tv.focused(), "remember-profile");
         assert.equal(await tv.page.locator('[data-focus="settings-back"]').count(), 0);
@@ -1552,7 +1554,7 @@ test("Settings scrolls early enough to show following controls and returns to th
         await openSettings(tv);
         const requests = tv.fake.requests.length;
         const stops = new Map<string, number>();
-        for (const category of ["appearance", "subtitles"]) {
+        for (const category of ["general", "appearance", "subtitles"]) {
             await tv.page.locator(`[data-focus="${category}"]`).focus();
             const rows = await tv.page.locator('.settings-pane [data-focus]:not([aria-disabled="true"])').evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus")!));
             for (const [index, key] of rows.entries()) {
@@ -1562,6 +1564,9 @@ test("Settings scrolls early enough to show following controls and returns to th
                 const top = await tv.page.locator(":focus").evaluate(node => Math.round(node.getBoundingClientRect().top));
                 stops.set(key, top);
             }
+            await tv.remote(40);
+            await tv.jump(350);
+            assert.equal(await tv.page.locator(":focus").evaluate(node => Math.round(node.getBoundingClientRect().top)), stops.get(rows.at(-1)!), `Down on the last ${category} row stays put`);
             for (const key of rows.slice(0, -1).reverse()) {
                 await tv.remote(38);
                 await tv.jump(350);
