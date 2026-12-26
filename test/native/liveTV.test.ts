@@ -247,32 +247,42 @@ test("a heartbeat outage leaves playback alone, 410 reads the end reason, and un
     }
 });
 
-test("heartbeat changes take effect, a long pause waits for Play and a new session starts with a new id", async () => {
-    const { fake, requests, player, clock, avplay, play } = await rig();
-    fake.script(beat, { status: 200, body: { ...ready, heartbeat_interval_seconds: 6 } }, { status: 410 });
-    fake.script(read, { status: 200, body: {
-        ...ready, state: "ended", master_url: "", end_reason: "expired", timeshift_window_seconds: 2,
-    } });
-    await play();
-    player.pause(true);
-    await clock.advance(5999);
-    assert.equal(requests(beat).length, 1);
-    await clock.advance(30000);
-    assert.equal(requests(beat).length, 2);
-    assert.equal(requests(read, "GET").length, 1);
-    assert.equal(requests(start).length, 1);
-    assert.equal(avplay.state, "NONE");
-    assert.equal(avplay.urls.length, 1);
-    fake.script(delivery, { status: 200, text: mediaBody });
-    player.pause(false);
-    assert.deepEqual(player.state, { phase: "starting", message: "tv.live.pausedTooLong" });
-    await settle();
-    assert.equal(requests(start).length, 2);
-    assert.notEqual(requests(start)[0]?.body?.attempt_id, requests(start)[1]?.body?.attempt_id);
-    avplay.finishPrepare();
-    assert.equal(avplay.state, "PLAYING");
-    player.stop();
-});
+for (const source of ["heartbeat", "session read"]) {
+    test(`expiry on a ${source} waits for Play and starts a fresh session after the heartbeat interval changes`, async () => {
+        const { fake, requests, player, clock, avplay, play } = await rig();
+        fake.script(beat, { status: 200, body: { ...ready, heartbeat_interval_seconds: 6 } });
+        if (source === "heartbeat") fake.script(beat, ended("expired"));
+        else {
+            fake.script(beat, { status: 410 });
+            fake.script(read, { status: 200, body: {
+                ...ready, state: "ended", master_url: "", end_reason: "expired", timeshift_window_seconds: 2,
+            } });
+        }
+        await play();
+        player.pause(true);
+        await clock.advance(5999);
+        assert.equal(requests(beat).length, 1);
+        await clock.advance(1);
+        assert.equal(requests(beat).length, 2);
+        assert.equal(avplay.state, "NONE");
+        await clock.advance(30000);
+        assert.equal(requests(beat).length, 2);
+        assert.equal(requests(read, "GET").length, source === "heartbeat" ? 0 : 1);
+        assert.equal(requests(start).length, 1);
+        assert.equal(avplay.state, "NONE");
+        assert.equal(avplay.urls.length, 1);
+        fake.script(delivery, { status: 200, text: mediaBody });
+        player.pause(false);
+        const message = source === "heartbeat" ? "tv.live.reconnecting" : "tv.live.pausedTooLong";
+        assert.deepEqual(player.state, { phase: "starting", message });
+        await settle();
+        assert.equal(requests(start).length, 2);
+        assert.notEqual(requests(start)[0]?.body?.attempt_id, requests(start)[1]?.body?.attempt_id);
+        avplay.finishPrepare();
+        assert.equal(avplay.state, "PLAYING");
+        player.stop();
+    });
+}
 
 test("a stream ending in AVPlay reads the session before choosing a local outcome", async () => {
     for (const event of ["error", "complete"]) {
@@ -449,11 +459,10 @@ for (const oldReadFirst of [true, false]) {
             currentBeat.release();
         } else {
             currentBeat.release();
-            await settle();
+            await clock.advance(1000);
             oldRead.release();
         }
-        await settle();
-        await clock.advance(2999);
+        await clock.advance(oldReadFirst ? 2999 : 1999);
         assert.equal(requests(beat).length, 2);
         await clock.advance(1);
         assert.equal(requests(beat).length, 3);
@@ -502,14 +511,18 @@ for (const [oldStatus, timing] of [[404, "while Play is pending"], [404, "after 
         assert.equal(requests(start).length, 1);
         assert.equal(requests(read, "GET").length, 2);
         assert.equal(avplay.urls.length, 2);
+        assert.equal(requests(read, "DELETE").length, 0);
         if (timing === "while Play is pending") player.stop();
         else core.profiles.clear();
+        await settle();
+        assert.equal(requests(read, "DELETE").length, 1);
         player.stop();
         await clock.advance(10000);
         const stops = requests(read, "DELETE");
         assert.equal(stops.length, 1);
         assert.equal(stops[0]?.headers["x-profile-id"], "p-owner");
         assert.equal(avplay.state, "NONE");
+        assert.equal(clock.scheduled, 0);
     });
 }
 
@@ -562,6 +575,11 @@ test("Play supersedes the heartbeat scheduled after a retryable paused read", as
     await settle();
     avplay.finishPrepare();
     avplay.tick(500);
+    await clock.advance(2999);
+    assert.equal(requests(beat).length, 2);
+    await clock.advance(1);
+    assert.equal(requests(beat).length, 3);
+    assert.equal(requests(read, "GET").length, 2);
     assert.equal(avplay.state, "PLAYING");
     assert.equal(avplay.urls.length, 2);
     assert.equal(requests(start).length, 1);
@@ -732,37 +750,48 @@ test("a Server without playback and a list without a playable channel never tune
     }
 });
 
-test("pressing Play while a heartbeat is unanswered leaves one retry, not two", async () => {
-    const { player, fake, avplay, clock, requests, play } = await rig();
-    await play();
-    player.pause(true);
-    await settle();
-    avplay.listener!.onerror(master);
-    fake.script(beat, { status: 404 });
-    const held = fake.hold(beat);
-    await clock.advance(3000);
-    fake.script(read, { status: 502 });
-    fake.script(delivery, { status: 200, text: mediaBody });
-    held.release();
-    player.pause(false);
-    await settle();
-    assert.equal(requests(read, "GET").length, 1);
-    await clock.advance(999);
-    assert.equal(requests(read, "GET").length, 1);
-    assert.equal(avplay.urls.length, 1);
-    await clock.advance(1);
-    assert.equal(avplay.urls.length, 2);
-    avplay.finishPrepare();
-    avplay.tick(500);
-    await clock.advance(10000);
-    assert.equal(player.state.phase, "playing");
-    assert.equal(requests(read, "GET").length, 2);
-    assert.equal(requests(start).length, 1);
-    assert.equal(avplay.urls.length, 2);
-    player.stop();
-    await settle();
-    assert.equal(clock.scheduled, 0);
-});
+for (const [pending, beforeRetry, afterRetry] of [["heartbeat", 1, 2], ["session read", 2, 3]] as const) {
+    test(`pressing Play while a ${pending} is unanswered leaves only the current read's retry`, async () => {
+        const { player, fake, avplay, clock, requests, play } = await rig();
+        await play();
+        player.pause(true);
+        await settle();
+        avplay.listener!.onerror(master);
+        fake.script(beat, { status: 404 });
+        if (pending === "session read") fake.script(read, { status: 502 });
+        const held = fake.hold(pending === "heartbeat" ? beat : read);
+        await clock.advance(3000);
+        assert.equal(requests(read, "GET").length, pending === "heartbeat" ? 0 : 1);
+        fake.script(read, { status: 502 });
+        fake.script(delivery, { status: 200, text: mediaBody });
+        if (pending === "heartbeat") held.release();
+        player.pause(false);
+        await settle();
+        assert.equal(requests(read, "GET").length, beforeRetry);
+        if (pending === "session read") held.release();
+        await clock.advance(999);
+        assert.equal(requests(read, "GET").length, beforeRetry);
+        assert.equal(avplay.urls.length, 1);
+        await clock.advance(1);
+        assert.equal(requests(read, "GET").length, afterRetry);
+        assert.equal(requests(beat).length, 2);
+        assert.equal(avplay.urls.length, 2);
+        avplay.finishPrepare();
+        avplay.tick(500);
+        await clock.advance(10000);
+        assert.equal(player.state.phase, "playing");
+        assert.equal(avplay.state, "PLAYING");
+        assert.equal(requests(read, "GET").length, afterRetry);
+        assert.equal(requests(beat).length, 5);
+        assert.equal(requests(start).length, 1);
+        assert.equal(avplay.urls.length, 2);
+        player.stop();
+        await settle();
+        assert.equal(requests(read, "DELETE").length, 1);
+        assert.equal(fake.heldReplies, 0);
+        assert.equal(clock.scheduled, 0);
+    });
+}
 
 for (const answer of ["ready", "unanswered"] as const) {
     test(`a channel lost while paused stays closed until Play when the session read is ${answer}`, async () => {
