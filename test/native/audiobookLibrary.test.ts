@@ -57,6 +57,16 @@ test("a row of only audiobooks is square; any other mix keeps Apple's layout", (
     assert.equal(homeRowLayout("recently_added", [{ type: "episode" }, book]), "poster");
 });
 
+// silo-apple aba69946 SectionRow.isEpisodeRow: only Continue Watching and the exact Next Up row are stills.
+test("only Continue Watching and Next Up are wide rows; every other episode row keeps posters", () => {
+    const [episode, series, season, book] = [{ type: "episode" }, { type: "series" }, { type: "season" }, { type: "audiobook" }] as const;
+    for (const type of ["continue_watching", "in_progress", "next_up", "NEXT_UP"]) assert.equal(homeRowLayout(type, [episode]), "thumbnail", type);
+    assert.equal(homeRowLayout("recently_released", [episode, episode]), "poster");
+    assert.equal(homeRowLayout("recently_added", [series, season, episode]), "poster");
+    assert.equal(homeRowLayout("next_in_series", [episode]), "poster");
+    assert.equal(homeRowLayout("next_in_series", [book]), "square");
+});
+
 test("Audiobooks joins the bar only with the opt-in on and a visible audiobook library", () => {
     const video = [library("1", "movies"), library("2", "series")];
     const books = library("3", "audiobooks");

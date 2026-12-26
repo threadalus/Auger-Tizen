@@ -733,18 +733,20 @@ journey("Home uses the Apple row band and marquee frame without changing library
     assert.equal(frames.title[0], 80);
 });
 
-journey("Home uses Apple's 360x200 still for TV episode rows and keeps mixed and series rows as 176x264 posters", async tv => {
+journey("Home uses Apple's 360x200 still for Continue Watching and Next Up only, and 176x264 posters for every other episode row", async tv => {
     const art = async (section: string) => tv.page.locator(`[data-section="${section}"] .browse-card:not(.skyline-explore) .browse-art`).first().evaluate(node => ({
         width: (node as HTMLElement).offsetWidth,
         height: (node as HTMLElement).offsetHeight,
         src: node.querySelector("img")?.getAttribute("src") ?? "",
     }));
     const added = await art("recent-tv");
-    assert.deepEqual({ width: added.width, height: added.height }, { width: 360, height: 200 });
-    assert.match(added.src, /tv-still\.svg$/);
-    assert.equal(await tv.page.locator('[data-section="recent-tv"] .skyline-progress').count(), 1);
+    assert.deepEqual({ width: added.width, height: added.height }, { width: 176, height: 264 });
+    assert.doesNotMatch(added.src, /tv-still/);
+    const caption = await tv.page.locator('[data-section="recent-tv"] [data-focus="episode:s1e11"]').innerText();
+    assert.equal(caption, "Harbor Lights\nS01E01 · Harbor Lights chapter 1.1");
     assert.equal(await tv.page.locator('[data-section="recent-tv"] .home-row-glyph').count(), 0);
-    assert.equal(await tv.page.locator('[data-section="recent-tv"] .skyline-explore').evaluate(node => (node as HTMLElement).offsetWidth), 360);
+    assert.equal(await tv.page.locator('[data-section="recent-tv"] .skyline-explore').evaluate(node => (node as HTMLElement).offsetWidth), 176);
+    assert.equal((await art("next-in-series")).width, 176);
     const mixed = await art("recent-mixed");
     assert.deepEqual({ width: mixed.width, height: mixed.height }, { width: 176, height: 264 });
     assert.doesNotMatch(mixed.src, /tv-still/);
@@ -763,6 +765,7 @@ journey("Home uses Apple's 360x200 still for TV episode rows and keeps mixed and
         { id: "series-only", sectionType: "recently_added", title: "Series", items: ["series:s1", "series:s2"] },
         { id: "next-up", sectionType: "next_up", title: "Next Up", items: ["movie:m0009"] },
         { id: "in-progress", sectionType: "in_progress", title: "In Progress", items: ["movie:m0010"] },
+        { id: "next-in-series", sectionType: "next_in_series", title: "Next in Series", items: ["movie:m0011"] },
     );
     enrichHome(catalog, { "episode:s1e11": { backdrop_url: "/art/tv-still.svg", position_seconds: 30, duration_seconds: 1200 }, "episode:s1e12": { backdrop_url: "/art/tv-still.svg" } });
 });
