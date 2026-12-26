@@ -4284,6 +4284,10 @@ test("the menu hides Audio until tracks exist and shows track changes, refusals 
 
         await show(page, playing({ ...TRACKS, change: { state: "changing" } }));
         assert.equal(await text(page, ".player-menu-status"), "Changing track");
+        assert.equal(await page.locator('[data-focus="playback-info"]').getAttribute("aria-disabled"), "false", "Info stays available during a track change");
+        await remote(page, ENTER);
+        assert.equal(await focused(page), "info");
+        await remote(page, BACK);
         // Above the panel the status sits over video, so it carries Apple's non-sampling HUD fill to stay readable on bright frames.
         const plate = await page.locator(".player-menu-status").evaluate((node) => {
             const style = getComputedStyle(node);
@@ -4946,6 +4950,22 @@ test("menu clearance moves the spinner, captions and long title out of the way",
         }
     } finally { await page.close(); }
 });
+
+for (const [detail, position] of [["info", "top"], ["chapters", "bottom"]] as const) {
+    test(`captions at the ${position} stay clear of ${detail}`, async () => {
+        const { page } = await open();
+        try {
+            await page.emulateMedia({ reducedMotion: "reduce" });
+            const hud = { chapters: [{ title: "Opening", seconds: 0 }], chapterState: "ready" as const, stats: STATS, speeds: [], aspects: [], speed: undefined, aspect: undefined, busy: false };
+            await show(page, { ...playing(TRACKS), hud, captions: { text: "Dialogue", appearance: { ...DEFAULT_APPEARANCE, position } } });
+            await openDetail(page, detail);
+            const caption = await page.locator(".player-captions span").boundingBox();
+            const menu = await page.locator(".player-menu").boundingBox();
+            assert.ok(caption !== null && menu !== null);
+            assert.ok(detail === "info" ? caption.y >= menu.y + menu.height : caption.y + caption.height <= menu.y, JSON.stringify({ caption, menu }));
+        } finally { await page.close(); }
+    });
+}
 
 test("compact player menus leave the timeline and transport clear at 1920x1080", async () => {
     const { page } = await open();
