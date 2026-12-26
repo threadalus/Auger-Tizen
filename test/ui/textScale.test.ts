@@ -241,7 +241,11 @@ const SETTINGS_ROLES: readonly Role[] = [
     [".settings-category-detail", 16, "400", "TVSettingsView.swift:256"],
     [".settings-pane-header .browse-section-title", 42, "700", "TVSettingsView.swift:461"],
     [".settings-pane-header .settings-blurb", 20, "400", "TVSettingsView.swift:465"],
-    [".settings-pane .settings-row-title", 26, "400", "TVSettingsComponents.swift:315"],
+    [".settings-pane :not(.settings-next-episode) > .settings-row-title", 26, "400", "TVSettingsComponents.swift:315"],
+    [".settings-next-episode .settings-row-title", 25, "500", "TVSettingsComponents.swift:490 (39fedb94)"],
+    [".settings-next-episode .settings-custom", 15, "600", "TVSettingsComponents.swift:358 (39fedb94)"],
+    [".settings-segments span[aria-current]", 19, "600", "TVSettingsComponents.swift:504 (39fedb94)"],
+    [".settings-segments span:not([aria-current])", 19, "500", "TVSettingsComponents.swift:504 (39fedb94)"],
     [".settings-pane .browse-button:not([aria-checked=\"true\"]):not(.settings-learned-limit) .settings-row-value", 24, "400", "TVSettingsComponents.swift:319"],
     [".settings-pane .browse-button[role=\"switch\"][aria-checked=\"true\"] .settings-row-value", 24, "600", "TVSettingsComponents.swift:348"],
     [".settings-info-row", 26, "400", "TVSettingsComponents.swift:401"],
@@ -265,6 +269,9 @@ test("Settings' rail and General, Playback, Subtitles and Server panes use Apple
         const routes = tv.fake.catalog;
         assert.ok(routes !== undefined);
         await signedIn(tv, routes);
+        const deviceId = tv.fake.requests.find(request => request.headers["x-silo-device-id"])?.headers["x-silo-device-id"];
+        assert.ok(deviceId);
+        settings.device("p-owner", deviceId).set("playback.next_up_prompt_seconds", 60);
         await tv.page.locator('[data-focus="profiles"]').first().focus();
         await tv.page.keyboard.press("Enter");
         await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();

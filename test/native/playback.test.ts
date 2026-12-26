@@ -3517,6 +3517,33 @@ test("Up Next appears at Apple's default 30 seconds and Keep Watching suppresses
     r.controller.destroy();
 });
 
+test("the in-player Auto-play switch and Next episode follow each other's device changes", async () => {
+    const r = await episodeRig();
+    const server = new FakeSettings(r.h.fake);
+    server.revision = 33;
+    server.remainingRows = true;
+    server.profile().set("playback.next_up_enabled", false);
+    const settings = new SettingsState(r.h.core.session, () => undefined, r.h.clock);
+    try {
+        await settings.load();
+        assert.equal(settings.nextEpisodeMode(), "off");
+        await settings.setNextEpisodeMode("ask");
+        await playMovie(r, EPISODE);
+        const view = last(r.views);
+        assert.ok(view.phase === "playing");
+        assert.equal(view.hud?.autoNext, false);
+        const before = r.h.fake.requests.length;
+        r.controller.toggleAutoNext();
+        await r.h.clock.advance(750);
+        await settings.load();
+        assert.equal(settings.error, undefined);
+        assert.equal(settings.nextEpisodeMode(), "autoPlay");
+        assert.deepEqual(r.h.fake.requests.slice(before).filter(request => request.method === "PUT").map(request => [request.path, request.body]), [
+            ["/settings/values/playback.auto_play_next?scope=profile_device", { value: true }],
+        ]);
+    } finally { settings.stop(); r.controller.destroy(); }
+});
+
 test("a saved Show Next Up value changes the before-end prompt time", async () => {
     const r = await autoplayRig(false, 30);
     r.settings.overrides.delete(NEXT_UP_KEY);
