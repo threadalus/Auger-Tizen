@@ -461,6 +461,29 @@ async function routeEpisodes(tv: Tv, details: FakeDetails, rows: readonly Record
 const FOLDED = { content_id: "episode:e1", episode_number: 1, episode_number_end: 2, title: "Aliens of London", overview: "First part.", air_date: "2018-10-16", runtime: 90, user_data: { played: false }, spanned_episodes: [{ content_id: "episode:e2", episode_number: 2, title: "World War Three", overview: "Second part." }] };
 const AFTER = { content_id: "episode:e3", episode_number: 3, title: "The Long Game", overview: "Third.", air_date: "2018-10-23", runtime: 45, user_data: { played: false } };
 
+railTest("an overflowing series description opens with the series facts and gives way to a short episode", async (tv, details) => {
+    const overview = "The harbor's night shift investigates a mystery. ".repeat(10).trim();
+    await routeEpisodes(tv, details, [FOLDED, AFTER], body => ({ ...body, overview, networks: ["Coastal TV"], first_air_date: "2018-10-16" }));
+    await tv.page.locator(SERIES).first().click();
+    await tv.page.locator('[data-focus="episode:e1"]').waitFor();
+    const opener = tv.page.locator('[data-focus="synopsis"]');
+    assert.equal(await opener.count(), 1);
+    await tv.page.locator('[data-focus="watchlist"]').focus();
+    await tv.remote(38);
+    assert.equal(await tv.focused(), "synopsis");
+    await tv.page.keyboard.press("Enter");
+    const reader = tv.page.getByRole("dialog", { name: "About" });
+    await reader.waitFor();
+    assert.equal(await reader.getByText(overview, { exact: true }).count(), 1);
+    assert.match(await reader.innerText(), /Coastal TV/);
+    assert.match(await reader.innerText(), /16 October 2018/);
+    await tv.remote(10009);
+    assert.equal(await tv.focused(), "synopsis");
+    await tv.page.locator('[data-focus="episode:e3"]').focus();
+    await tv.page.getByText("The Long Game · Third.", { exact: true }).waitFor();
+    assert.equal(await opener.count(), 0);
+});
+
 railTest("a multi-episode video is one rail card with its range code and episode count (silo-apple 45978a13)", async (tv, details) => {
     await routeEpisodes(tv, details, [FOLDED, AFTER]);
     await tv.page.locator(SERIES).first().click();
@@ -471,6 +494,38 @@ railTest("a multi-episode video is one rail card with its range code and episode
     assert.equal(await range.locator(".details-episode-range-icon").count(), 1);
     assert.equal(await tv.page.locator('[data-focus="episode:e3"] .details-episode-range').count(), 0);
     assert.equal(await tv.page.locator('[data-focus="next-episode"]').innerText(), "Play S1·E1–E2");
+});
+
+railTest("switching episode parts remeasures the synopsis and the reader uses only the selected part's facts", async (tv, details) => {
+    const overview = "News of the invasion spreads across the world. ".repeat(10).trim();
+    const second = { ...FOLDED.spanned_episodes[0], overview, machine_translated_fields: ["overview"] };
+    await routeEpisodes(tv, details, [{ ...FOLDED, spanned_episodes: [second] }, AFTER], body => ({ ...body, overview: "Series description." }));
+    await tv.page.locator(SERIES).first().click();
+    await tv.page.locator('[data-focus="episode:e1"]').focus();
+    const opener = tv.page.locator('[data-focus="synopsis"]');
+    await tv.page.locator('[data-focus="part:episode:e1"]').focus();
+    assert.equal(await opener.count(), 0);
+    await tv.remote(39);
+    await tv.page.getByText("World War Three · " + overview, { exact: true }).waitFor();
+    assert.equal(await opener.count(), 1);
+    await tv.remote(40);
+    assert.equal(await tv.focused(), "synopsis");
+    await tv.page.keyboard.press("Enter");
+    const reader = tv.page.getByRole("dialog", { name: "About" });
+    await reader.waitFor();
+    assert.equal(await reader.getByRole("heading", { name: "World War Three" }).count(), 1);
+    assert.match(await reader.innerText(), /S1 · E2/);
+    assert.doesNotMatch(await reader.innerText(), /16 October 2018|First part\./);
+    assert.equal(await reader.getByText(overview, { exact: true }).count(), 1);
+    assert.equal(await reader.getByText("Translated by AI", { exact: true }).count(), 1);
+    assert.equal(await reader.getByText("Series description.", { exact: true }).count(), 1);
+    await tv.remote(10009);
+    assert.equal(await tv.focused(), "synopsis");
+    await tv.remote(38);
+    assert.equal(await tv.focused(), "part:episode:e2");
+    await tv.remote(37);
+    await tv.page.getByText("Aliens of London · First part.", { exact: true }).waitFor();
+    assert.equal(await opener.count(), 0);
 });
 
 railTest("the hero's episode tabs sit above the action row, and focus on a tab shows that episode's synopsis", async (tv, details) => {

@@ -213,6 +213,10 @@ function diagnosticsScreen(kind: Route["kind"] | undefined): DiagnosticsScreen |
     }
 }
 
+function detailsOpener(key: string): FocusTarget {
+    return { zone: key === "synopsis" ? "synopsis" : "actions", key };
+}
+
 export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     const server = options.server;
     const session = server.session;
@@ -500,7 +504,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                     const panel = (current.kind === "item" || current.kind === "season") ? current.data?.details?.panel : undefined;
                     // Capture before stopDetails clears fetching so Back reloads and restores observation.
                     const trailerFetchInFlight = current.kind === "item" && current.data?.details?.trailers.fetching === true;
-                    current.focus = panel === undefined ? host.focused() : { zone: "actions", key: panel };
+                    current.focus = panel === undefined ? host.focused() : detailsOpener(panel);
                     if (current.kind === "homeSection") current.pendingIndex = undefined;
                     if (current.kind === "boxSet" || trailerFetchInFlight) current.stale = true;
                 } else if (action === "replace") {
@@ -1686,7 +1690,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             const focus = host.focused();
             const series = (current.kind === "item" || current.kind === "season") ? current.data?.details?.series : undefined;
             const retry = focus?.key === "retry-episodes" && series?.failed;
-            render(returnKey === undefined ? retry ? focus : undefined : { zone: "actions", key: returnKey });
+            render(returnKey === undefined ? retry ? focus : undefined : detailsOpener(returnKey));
         }
         if (deferredDetails.has(current) && (current.kind === "item" || current.kind === "audiobook") && current.data?.details?.panel === undefined && current.data?.details?.alert === undefined && !current.data?.details?.busy && !current.data?.details?.preparingPlay && !foreground.busy()) queueMicrotask(() => recoverCachedRoute(current));
     };

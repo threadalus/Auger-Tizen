@@ -170,6 +170,40 @@ test("an older TV loads only the lowered bundle and signs in, opens Details and 
     } finally { await tv.page.context().close(); }
 });
 
+test("the lowered bundle opens a clipped right-to-left description with the poster on the right", async () => {
+    const { tv, violations } = await openPackage(ageEngine);
+    try {
+        const settings = new FakeSettings(tv.fake);
+        settings.revision = 28;
+        settings.profile().set(APP_LANGUAGE_KEY, "ar");
+        await signIn(tv);
+        assert.deepEqual(bundleReads(tv), LEGACY);
+        const movie = tv.fake.catalog?.route("GET", "/catalog/items/movie%3Am0001", "p-owner")?.body;
+        assert.ok(movie && typeof movie === "object");
+        const overview = "المزيد".repeat(700);
+        await tv.page.route("**/api/v2/catalog/items/movie%3Am0001?**", route => route.fulfill({ json: { ...movie, overview } }));
+        await openDetails(tv);
+        await tv.remote(38);
+        assert.equal(await tv.focused(), "synopsis");
+        await tv.page.keyboard.press("Enter");
+        const dialog = tv.page.getByRole("dialog");
+        await dialog.waitFor();
+        assert.equal(await dialog.getByText(overview, { exact: true }).count(), 1);
+        assert.deepEqual(await dialog.evaluate(node => {
+            const poster = node.querySelector(".browse-art")!.getBoundingClientRect();
+            const body = node.querySelector(":focus")!;
+            const column = body.getBoundingClientRect();
+            return [getComputedStyle(node).direction, poster.right, poster.width, poster.height, column.left, column.right, body.scrollWidth === body.clientWidth];
+        }), ["rtl", 1750, 240, 360, 170, 1240, true]);
+        await tv.remote(40);
+        await tv.eventually(() => tv.page.evaluate(() => document.activeElement?.scrollTop === 420), "scroll the lowered reader");
+        await tv.remote(BACK);
+        assert.equal(await tv.focused(), "synopsis");
+        assert.deepEqual(violations, []);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
 test("an older TV keeps a right-to-left row's focused card where Tizen 8.0 puts it", async () => {
     const walk = async (prepare?: (page: Page) => Promise<void>): Promise<unknown[]> => {
         const { tv } = await openPackage(prepare);
