@@ -190,6 +190,7 @@ test("Not Interested mirrors the title and restore buttons in Arabic on the lowe
         await title.waitFor();
         const restore = tv.page.getByRole("button", { name: translate("cardMenu.showInRecommendations", undefined, "ar"), exact: false });
         assert.ok((await title.boundingBox())!.x > (await restore.boundingBox())!.x);
+        assert.equal(await title.locator(".not-interested-title").evaluate(node => getComputedStyle(node).unicodeBidi), "plaintext", "an English title keeps its own direction");
         assert.equal(await tv.focused(), "movie:m0001");
         await tv.remote(LEFT);
         assert.equal(await tv.focused(), "restore:movie:m0001");

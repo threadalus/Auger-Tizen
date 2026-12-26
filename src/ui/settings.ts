@@ -83,19 +83,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     const submitDiagnostics = sendDiagnostics ?? ((collector, signal, category) => sendDiagnosticsReportFor(collector.reportFor(category), (url, init) => window.fetch(url, init), { signal }));
     let category: Category = "general";
     let offersNotInterested = false;
-    let capability: AbortController | undefined;
-    const checkNotInterested = (): void => {
-        capability?.abort();
-        if (category !== "general" || offersNotInterested || actions === undefined) return;
-        capability = new AbortController();
-        const { signal } = capability;
-        session.call({ ...operations.notInterestedCapability(), profileScoped: true, signal }).then(offered => {
-            if (!signal.aborted && offered) {
-                offersNotInterested = true;
-                render(host.focused());
-            }
-        }, () => { /* General asks again on the next visit. */ });
-    };
+    const capability = new AbortController();
     let picker: Picker | undefined;
     let extraPicker: SettingsRow | undefined;
     let confirmingPlaybackReset = false;
@@ -181,7 +169,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         if (torn) return;
         torn = true;
         rowsEditor?.destroy();
-        capability?.abort();
+        capability.abort();
         connection.stop();
         stopSpoilers();
         stopPlayerSettings();
@@ -815,7 +803,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             item.element.replaceChildren(icon, copy);
             item.element.setAttribute("aria-label", `${translate(CATEGORY_LABELS[id])}, ${detail}`);
             item.element.setAttribute("aria-current", id === category ? "page" : "false");
-            item.element.addEventListener("focus", () => { if (category !== id) { category = id; checkNotInterested(); render({ zone: "settings-categories", key: id }); } });
+            item.element.addEventListener("focus", () => { if (category !== id) { category = id; render({ zone: "settings-categories", key: id }); } });
             return item;
         });
         if (actions !== undefined) {
@@ -1423,7 +1411,15 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         ], focus: { zone: "settings-categories", key: category }, back }, nextFocus);
     }
     connection.start();
-    checkNotInterested();
+    // Asked once as Settings opens: a focus move must not start a request. A failure is asked again on the next visit.
+    if (actions !== undefined) {
+        const { signal } = capability;
+        session.call({ ...operations.notInterestedCapability(), profileScoped: true, signal }).then(offered => {
+            if (signal.aborted || !offered) return;
+            offersNotInterested = true;
+            render(host.focused());
+        }, () => { /* The row stays hidden. */ });
+    }
     host.listen();
     render();
     void state.load();

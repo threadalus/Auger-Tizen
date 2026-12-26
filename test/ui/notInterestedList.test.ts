@@ -29,17 +29,21 @@ test("General waits for support, hides a refused or unsupported list and retries
         problem(404, "not_found", "old server"), offered,
     );
     const probes = () => tv.fake.requests.filter(r => r.path === capability);
-    await general(tv);
     for (let visit = 1; visit <= 3; visit++) {
-        if (visit > 1) await tv.remote(38);
+        await general(tv);
         await tv.eventually(async () => probes().length === visit && tv.pendingReplies === 0, "capability answered");
         await afterPaint(tv);
         assert.equal(await entry(tv).count(), 0);
         await tv.remote(40);
         assert.equal(await tv.focused(), "playback");
+        await tv.remote(38);
+        assert.equal(await tv.focused(), "general");
+        assert.equal(probes().length, visit, "moving through the categories asks nothing");
+        await tv.remote(10009);
+        await tv.page.locator('[data-view="home"]').waitFor();
     }
     const held = tv.fake.hold(capability, true);
-    await tv.remote(38);
+    await general(tv);
     await tv.eventually(async () => probes().length === 4, "retry");
     assert.equal(await entry(tv).count(), 0);
     held.release();
@@ -73,6 +77,14 @@ const page = (...ids: string[]) => ({
     status: 200,
     body: { items: ids.map(id => ({ content_id: id, title: id, type: id.split(":")[0], year: 2019 })), page: { has_more: false } },
 });
+
+test("a list the server does not have shows an error with Retry, not an empty list", () => runTv(browser, async tv => {
+    await startHome(tv);
+    await openList(tv, () => problem(404, "not_found", "old server"));
+    await tv.eventually(async () => await tv.focused() === "go-back", "the Not found page, whose first action is Go Back");
+    assert.equal(await list(tv).locator('[data-focus="retry"]').count(), 1);
+    assert.equal(await list(tv).locator('[data-focus="empty"]').count(), 0);
+}));
 
 test("opening the list shows loading, a safe read error with Retry, then a focused empty state and Back to General", () => runTv(browser, async tv => {
     await startHome(tv);
