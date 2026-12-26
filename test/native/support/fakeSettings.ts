@@ -16,6 +16,12 @@ const HOME_OPTION_DEFINITIONS = [
     { key: "home.hide_watched_items", introduced_in: 12, persistence: "remote", allowed_scopes: ["profile"], resolution_order: ["profile", "default"], value_schema: { type: "boolean" }, default_value: false, platforms: ["web", "ios", "tvos", "macos", "android", "android_tv"], category: "navigation", recommended_control: "switch" },
 ] as const;
 
+/** The live Server returns a saved object with its members reordered: shorter names first, then alphabetical. */
+function storedOrder(value: unknown): unknown {
+    if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
+    return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.length - b.length || (a < b ? -1 : 1)).map(([name, member]) => [name, storedOrder(member)]));
+}
+
 export class FakeSettings {
     readonly rows = new Map<string, Map<SettingsKey, SettingValue>>();
     readonly overrides = new Map<SettingsKey, SettingValue>();
@@ -178,7 +184,7 @@ export class FakeSettings {
             return { status: 204 };
         }
         if (method === "PUT") {
-            rows.set(key, body?.value as SettingValue);
+            rows.set(key, storedOrder(body?.value) as SettingValue);
             if (key === TITLE) this.rowRevisions.set(JSON.stringify([profile, scope, scope === "profile_device" ? device : undefined, key]), rowRevision(key) + 1);
         }
         return rows.has(key) ? { status: 200, body: { key, scope, profile_id: profile, ...(scope === "profile_device" ? { device_id: device } : {}), value: rows.get(key), revision: rowRevision(key) } } : problem(404, "not_found", "Unset");

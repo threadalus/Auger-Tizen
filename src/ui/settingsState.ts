@@ -20,6 +20,12 @@ type Edit = TitleEdit | { key: typeof AUTO_NEXT_KEY; kind: "next-episode"; mode:
 type SingleEdit = { key: SettingsKey; scope?: SettingsScope; snapshot?: ExplicitSetting } & ({ kind: "reset" } | { kind: "device-reset" } | { kind: "value"; value: SettingValue } | { kind: "hidden"; id: number; hidden: boolean });
 class SettingsConflict extends Error {}
 
+/** The Server returns a saved object with its members in another order, which is still the same value. */
+function sortedJson(value: SettingValue): string {
+    return JSON.stringify(value, (_key, member: unknown) => member !== null && typeof member === "object" && !Array.isArray(member)
+        ? Object.fromEntries(Object.entries(member).sort(([a], [b]) => a < b ? -1 : 1)) : member);
+}
+
 export class SettingsState {
     metadataEnabled = false;
     readonly explicit = new Map<SettingsKey, ExplicitSetting>();
@@ -217,7 +223,7 @@ export class SettingsState {
         if (!stored.isSet) return false;
         if (edit.kind === "hidden") return (Array.isArray(stored.value) && stored.value.includes(edit.id)) === edit.hidden;
         if (edit.kind !== "value") return false;
-        return edit.key === BRIGHTNESS_KEY ? sameSubtitleBrightness(stored.value, edit.value) : JSON.stringify(stored.value) === JSON.stringify(edit.value);
+        return edit.key === BRIGHTNESS_KEY ? sameSubtitleBrightness(stored.value, edit.value) : sortedJson(stored.value) === sortedJson(edit.value);
     }
 
     private async edit(edit: Edit): Promise<void> {
