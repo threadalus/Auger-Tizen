@@ -418,15 +418,20 @@ test("Restore quality pressed while the lowered plan still loads goes out once i
     r.controller.destroy();
 });
 
-test("a lowering holds across the player's own replans: a track change repeats the kept estimate without a source", async () => {
+for (const trigger of ["track change", "reconnect"]) test(`a ${trigger} repeats the kept estimate without a source after lowering`, async () => {
     const r = await rig();
     r.server.next.push(advertised(), advertised({ recipeKbps: STEP_DOWN_KBPS }), advertised({ recipeKbps: STEP_DOWN_KBPS }));
     await playPastGrace(r);
     r.avplay.listener?.onbufferingstart();
     await r.h.clock.advance(6000);
     await finishOpen(r);
-    r.controller.selectAudio("file:42:audio:1");
-    await r.h.clock.advance(0);
+    if (trigger === "reconnect") {
+        r.avplay.listener?.onerror("PLAYER_ERROR_CONNECTION_FAILED");
+        await r.h.clock.advance(1000);
+    } else {
+        r.controller.selectAudio("file:42:audio:1");
+        await r.h.clock.advance(0);
+    }
     const change = bodies(r, "/replan").find((body) => body.operation === "track_change");
     assert.ok(change !== undefined);
     assert.equal(change.bandwidth_estimate_kbps, STEP_DOWN_KBPS);

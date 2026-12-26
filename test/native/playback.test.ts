@@ -2388,6 +2388,22 @@ test("progress is sequenced source time every 10 s; stop waits for the sample in
     assert.equal(bodies(r.h, "/progress").length, 3, "no progress after the stop");
 });
 
+test("a transient progress failure leaves the next sample and final STOP in sequence", async () => {
+    const r = await rig();
+    const id = await playMovie(r);
+    r.h.fake.script(`/playback/${id}/progress`, { status: 503 });
+    r.avplay.tick(20000);
+    await r.h.clock.advance(10000);
+    r.avplay.tick(30000);
+    await r.h.clock.advance(10000);
+    assert.deepEqual(bodies(r.h, "/progress").map(body => [body.sequence, body.position]), [[1, 20], [2, 30]]);
+    assert.equal(r.avplay.state, "PLAYING");
+    r.controller.back();
+    await r.h.clock.advance(0);
+    assert.equal(only(bodies(r.h, `/playback/${id}`)).sequence, 3);
+    assert.notEqual(r.server.session(id).receipt, undefined);
+});
+
 test("a stop whose answer is lost is resent with the same stop_id and gets the stored receipt", async () => {
     const r = await rig();
     const id = await playMovie(r);

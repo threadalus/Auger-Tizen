@@ -1,8 +1,8 @@
 // One play() of the video player: everything that lives and dies with it.
 import type { operations } from "../api/operations.ts";
-import type { RequestSpec } from "../api/http.ts";
+import type { ApiError } from "../api/errors.ts";
 import type { SkipMarker, TimelineMarker } from "../contracts/v2/markers.ts";
-import type { FileVersionTracks, PlaybackMutation, PlaybackPlan, StartPlaybackBody } from "../contracts/v2/playback.ts";
+import type { FileVersionTracks, PlaybackPlan, StartPlaybackBody } from "../contracts/v2/playback.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import type { BufferingBridge } from "./bufferingBridge.ts";
 import type { BufferingQualityMode, ReplanRequest } from "./bufferingQuality.ts";
@@ -16,6 +16,23 @@ import type { SubtitleSession } from "./subtitleSession.ts";
 import type { TrackChange } from "./subtitleTypes.ts";
 
 export type TrackInfo = { readonly state: "loading" | "failed" } | { readonly state: "ready"; readonly versions: readonly FileVersionTracks[] };
+
+export class PlaybackSession {
+    readonly id: string;
+    readonly playbackAttemptId: string;
+    sequence = 0;
+    progress: Promise<void> | undefined;
+    progressRefusal: ApiError | undefined;
+    stopSpec: ReturnType<typeof operations.stopPlayback> | undefined;
+    stopRetryAt = 0;
+    stopped = false;
+    canAdvance = false;
+
+    constructor(id: string, playbackAttemptId: string) {
+        this.id = id;
+        this.playbackAttemptId = playbackAttemptId;
+    }
+}
 
 /** One play(): its session, plan, transport state and what the viewer asked for. */
 export interface Attempt {
@@ -85,13 +102,12 @@ export interface Attempt {
     pendingSkipUndo: number | undefined;
     readonly subtitles: SubtitleSession;
     readonly request: PlayRequest;
-    playbackAttemptId: string;
     /** The session's authority signal when the attempt began. */
     readonly signal: AbortSignal;
     live: boolean;
     installationId: string | undefined;
     profileId: string | undefined;
-    sessionId: string | undefined;
+    session: PlaybackSession | undefined;
     plan: PlaybackPlan | undefined;
     planAttemptId: string;
     /** The scrub preview's identity: it changes only when the transport is replaced, so a kept stream keeps an active scrub (#745). */
@@ -100,7 +116,6 @@ export interface Attempt {
     queuedReanchorSeconds: number | undefined;
     readonly attemptedKeys: string[];
     recoveries: number;
-    sequence: number;
     sourceSeconds: number;
     paused: boolean;
     qualityPreference: string;
@@ -169,14 +184,7 @@ export interface Attempt {
     seekTarget: number | undefined;
     /** The skips behind `queuedSeekSeconds`, in press order, when only skips queued it: a failed seek replays them from the real position. */
     queuedSkips: number[] | undefined;
-    progress: Promise<void> | undefined;
     cancelTimer: (() => void) | undefined;
-    stopSpec: RequestSpec<PlaybackMutation> | undefined;
-    stopped: boolean;
-    /** The advance may go on: the session stopped, or its STOP failed in a way that may clear and is left to the background (#709). */
-    ended: boolean;
-    stopRetryAt: number;
-    progressRefusal: unknown;
 }
 
 /** A track change or subtitle report holds `busy` while its replan is out; a Direct Play embedded switch never does, so a seek may hold it instead. */

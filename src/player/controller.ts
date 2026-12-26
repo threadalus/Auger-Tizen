@@ -2,7 +2,7 @@
 // transport, progress, stop, timers and cancellation. The server chooses every route; this client
 // reports failures and positions and replays opaque plan identities unchanged.
 //
-// Identities (protocol v3 §6, §9): one playback_attempt_id per play() for its start and every
+// Identities (protocol v3 §6, §9): one playback_attempt_id per session for its start and every
 // replan; one plan_attempt_id per adopted plan; a fresh replan_request_id per replan, kept on its
 // resends; a fresh stop_id per stop, kept on its resends. Every AVPlay callback and every answer
 // is checked against the attempt and transport it was made for, because the platform cannot
@@ -30,7 +30,7 @@ import { CONNECTION_SPEED_FEATURE } from "../contracts/v2/connectionSpeed.ts";
 import type { PlaybackCapabilities, PlaybackDecision, PlaybackDefaults, PlaybackPlan, ReplanOperation, ReplanPlaybackBody, SelectedTracks, StartPlaybackBody } from "../contracts/v2/playback.ts";
 import type { PublicStorage, RandomBytes } from "../session/deviceIdentity.ts";
 import type { NativeSession } from "../session/session.ts";
-import { type Attempt, changeHoldsBusy, restorePending } from "./attempt.ts";
+import { type Attempt, changeHoldsBusy, PlaybackSession, restorePending } from "./attempt.ts";
 import type { AVPlay, AVPlayListener } from "./avplay.ts";
 import { UpNext } from "./upNext.ts";
 import { refused } from "./upNextItem.ts";
@@ -541,6 +541,7 @@ export class PlaybackController implements PlayerControls {
             request,
             signal,
         );
+        const playbackAttemptId = this.newId();
         const attempt: Attempt = {
             hud: new HUDState(),
             bufferingQuality, bufferingMode: syncedWatchParty ? "never" : (this.lastBufferingMode ?? DEFAULT_BUFFERING_QUALITY_MODE), bufferingAdvertised: false, bufferingRestore: undefined, skipPillShown: false,
@@ -554,19 +555,17 @@ export class PlaybackController implements PlayerControls {
             introMode: "ask", skipCredits: false, skippedMarkers: new Set(), undoSkip: undefined, pendingSkipUndo: undefined,
             subtitles,
             request,
-            playbackAttemptId: this.newId(),
             signal,
             live: true,
             installationId: undefined,
             profileId: undefined,
-            sessionId: undefined,
+            session: undefined,
             plan: undefined,
             planAttemptId: this.newId(),
             previewKey: this.newId(),
             queuedReanchorSeconds: undefined,
             attemptedKeys: [],
             recoveries: 0,
-            sequence: 0,
             sourceSeconds: request.startSeconds ?? 0,
             paused: syncedWatchParty || this.takeSleepPause(),
             qualityPreference: "auto",
@@ -617,18 +616,12 @@ export class PlaybackController implements PlayerControls {
             queuedSeekSeconds: undefined,
             seekTarget: undefined,
             queuedSkips: undefined,
-            progress: undefined,
             cancelTimer: undefined,
-            stopSpec: undefined,
-            stopped: false,
-            ended: false,
-            stopRetryAt: 0,
-            progressRefusal: undefined,
         };
         attemptRef.current = attempt;
         this.attempt = attempt;
         this.show({ phase: "loading", title: request.title });
-        void this.begin(attempt);
+        void this.begin(attempt, playbackAttemptId);
     }
 
     subscribe(listener: (view: PlaybackView) => void): () => void {
@@ -1492,7 +1485,7 @@ export class PlaybackController implements PlayerControls {
         };
     }
 
-    private async begin(attempt: Attempt): Promise<void> {
+    private async begin(attempt: Attempt, playbackAttemptId: string): Promise<void> {
         attempt.trace.hdrProbe = probeHdr(this.deps.device.probeScope);
         attempt.hdrPanel = hdrPanelFor(attempt.trace.hdrProbe);
         attempt.panelResolution = resolutionFor(probeUhd(this.deps.device.probeScope));
@@ -1556,7 +1549,7 @@ export class PlaybackController implements PlayerControls {
                 client_features: this.features(attempt),
                 file_id: attempt.request.fileId,
                 profile_id: profile.id,
-                playback_attempt_id: attempt.playbackAttemptId,
+                playback_attempt_id: playbackAttemptId,
                 quality_preference: attempt.qualityPreference,
                 ...(attempt.bandwidthCapKbps === undefined ? {} : { bandwidth_cap_kbps: attempt.bandwidthCapKbps }),
                 ...(estimateKbps === undefined ? {} : { bandwidth_estimate_kbps: estimateKbps }),
@@ -1583,11 +1576,12 @@ export class PlaybackController implements PlayerControls {
             }
             return;
         }
-        attempt.sessionId = decision.sessionId;
+        const started = new PlaybackSession(decision.sessionId, playbackAttemptId);
         if (!attempt.live) {
-            void this.stopSession(attempt).catch(() => undefined);
+            void this.stopSession(attempt, started).catch(() => undefined);
             return;
         }
+        attempt.session = started;
         this.syncControlSocket(attempt);
         this.party.publish(attempt);
         this.scheduleProgress(attempt);
@@ -1667,21 +1661,21 @@ export class PlaybackController implements PlayerControls {
             prepareTrackReplan: (plan, selected, positionSeconds) => {
                 const attempt = currentAttempt();
                 if (attempt === undefined) return undefined;
-                const sessionId = attempt.sessionId;
+                const session = attempt.session;
                 const installationId = attempt.installationId;
-                if (sessionId === undefined || installationId === undefined) return undefined;
+                if (session === undefined || installationId === undefined) return undefined;
                 const transport = this.transport.generation;
                 enterStage(attempt.trace, REPLAN_STAGES.track_change);
                 attempt.trace.buffering = false;
-                const spec = this.buildReplanSpec(attempt, sessionId, installationId, plan, "track_change", positionSeconds, undefined, selected, attempt, undefined);
-                const isCurrent = (): boolean => attempt.live && this.attempt === attempt && attempt.sessionId === sessionId && this.transport.generation === transport;
+                const spec = this.buildReplanSpec(attempt, session, installationId, plan, "track_change", positionSeconds, selected);
+                const isCurrent = (): boolean => attempt.live && this.attempt === attempt && attempt.session === session && this.transport.generation === transport;
                 return {
-                    sessionId,
+                    sessionId: session.id,
                     isCurrent,
                     send: async () => {
                         if (!isCurrent()) throw abortedError();
                         const decision = await this.deps.session.call({ ...spec, profileScoped: true, signal: attempt.signal });
-                        if (isCurrent() && decision.outcome === "playable" && decision.sessionId === sessionId) {
+                        if (isCurrent() && decision.outcome === "playable" && decision.sessionId === session.id) {
                             attempt.trace.received = decision.plan;
                         }
                         return decision;
@@ -1823,22 +1817,22 @@ export class PlaybackController implements PlayerControls {
 
     private buildReplanSpec(
         attempt: Attempt,
-        sessionId: string,
+        session: PlaybackSession,
         installationId: string,
         plan: PlaybackPlan,
         operation: ReplanOperation,
         positionSeconds: number,
-        classification: string | undefined,
         selected: SelectedTracks,
-        quality: PlaybackDefaults,
-        buffering: ReplanRequest | undefined,
+        quality: PlaybackDefaults = attempt,
+        classification?: string,
+        buffering?: ReplanRequest,
     ) {
-        return operations.replanPlayback(sessionId, {
+        const body: ReplanPlaybackBody = {
             installation_id: installationId,
             protocol_version: 3,
             client_features: this.features(attempt),
             operation,
-            playback_attempt_id: attempt.playbackAttemptId,
+            playback_attempt_id: session.playbackAttemptId,
             replan_request_id: this.newId(),
             failed_plan_id: plan.planId,
             plan_attempt_id: attempt.planAttemptId,
@@ -1852,7 +1846,8 @@ export class PlaybackController implements PlayerControls {
             selected_tracks: selected,
             ...(classification === undefined ? {} : { failure: { classification } }),
             ...this.reportedPlayback(attempt),
-        });
+        };
+        return operations.replanPlayback(session.id, body);
     }
 
     private async replan(
@@ -1866,18 +1861,18 @@ export class PlaybackController implements PlayerControls {
         buffering?: ReplanRequest,
         bufferingRole?: BufferingReplanRole,
     ): Promise<void> {
-        const sessionId = attempt.sessionId;
+        const session = attempt.session;
         const installationId = attempt.installationId;
-        if (sessionId === undefined || installationId === undefined) {
+        if (session === undefined || installationId === undefined) {
             return;
         }
         const transport = this.transport.generation;
-        const current = (): boolean => attempt.live && attempt.sessionId === sessionId && this.transport.generation === transport;
+        const current = (): boolean => attempt.live && attempt.session === session && this.transport.generation === transport;
         // The server holds a lowered plan this TV cannot play while the stream before it plays on: this replan asks for that stream's plan back (#1112).
         const restoresStream = bufferingRole === "rollback";
         enterStage(attempt.trace, REPLAN_STAGES[operation]);
         attempt.trace.buffering = buffering !== undefined;
-        const replan = this.buildReplanSpec(attempt, sessionId, installationId, plan, operation, positionSeconds, classification, selected, quality, buffering);
+        const replan = this.buildReplanSpec(attempt, session, installationId, plan, operation, positionSeconds, selected, quality, classification, buffering);
         let decision: PlaybackDecision;
         try {
             const send = (): Promise<PlaybackDecision> => {
@@ -1952,7 +1947,7 @@ export class PlaybackController implements PlayerControls {
             return;
         }
         let checkedUrl: string | undefined;
-        if (decision.outcome === "playable" && decision.sessionId === sessionId) {
+        if (decision.outcome === "playable" && decision.sessionId === session.id) {
             if (bufferingRole === "lower" && buffering !== undefined) {
                 // The stream that plays is closed only for a plan AVPlay can open. The attempt stays busy meanwhile: another replan would name a plan the server no longer holds.
                 const checked = await this.checkPlaylist(attempt, decision.plan, current);
@@ -1973,7 +1968,7 @@ export class PlaybackController implements PlayerControls {
         if (!attempt.hidden) this.syncControlSocket(attempt);
         this.party.publish(attempt);
         if (decision.outcome === "playable") {
-            if (decision.sessionId !== sessionId) {
+            if (decision.sessionId !== session.id) {
                 this.fail(attempt, { kind: "server" }, true);
                 return;
             }
@@ -2590,30 +2585,25 @@ export class PlaybackController implements PlayerControls {
     }
 
     private sendProgress(attempt: Attempt): void {
-        const sessionId = attempt.sessionId;
+        const session = attempt.session;
         const installationId = attempt.installationId;
-        if (sessionId === undefined || installationId === undefined || attempt.progress !== undefined) {
+        if (session === undefined || installationId === undefined || session.progress !== undefined) {
             return;
         }
-        const spec = operations.updatePlaybackProgress(sessionId, {
+        const spec = operations.updatePlaybackProgress(session.id, {
             installation_id: installationId,
-            sequence: ++attempt.sequence,
+            sequence: ++session.sequence,
             position: this.reportPosition(attempt),
             is_paused: samplePaused(attempt),
         });
-        attempt.progress = this.deps.session.call({ ...spec, profileScoped: true, signal: attempt.signal }).then(
-            () => {
-                if (attempt.sessionId !== sessionId) return;
-                attempt.progress = undefined;
-            },
+        session.progress = this.deps.session.call({ ...spec, profileScoped: true, signal: attempt.signal }).then(
+            () => { session.progress = undefined; },
             (error: unknown) => {
-                if (attempt.sessionId !== sessionId) return;
-                attempt.progress = undefined;
-                if (error instanceof ApiError && (error.status === 401 || error.status === 403 || error.status === 404 || error.status === 410 || error.problemId === "installation_changed")) attempt.progressRefusal = error;
-                if (!attempt.live || !(error instanceof ApiError)) {
-                    return;
-                }
+                session.progress = undefined;
+                if (!(error instanceof ApiError)) return;
                 const status = error.status;
+                if (status === 401 || status === 403 || status === 404 || status === 410 || error.problemId === "installation_changed") session.progressRefusal = error;
+                if (!attempt.live || attempt.session !== session) return;
                 // Other answers (stale, conflict, transient) leave playback alone; the next sample is newer.
                 if (status === 410 || status === 404 || error.problemId === "installation_changed") {
                     enterStage(attempt.trace, "progress");
@@ -2624,39 +2614,34 @@ export class PlaybackController implements PlayerControls {
     }
 
     /** `once` sends the STOP a single time instead of retrying a failure that may clear; `sent` counts the sends already made. */
-    private async stopSession(attempt: Attempt, once = false, sent = 0): Promise<void> {
-        if (attempt.stopped) return;
-        const sessionId = attempt.sessionId;
+    private async stopSession(attempt: Attempt, session: PlaybackSession, once = false, sent = 0): Promise<void> {
         const installationId = attempt.installationId;
-        if (sessionId === undefined || installationId === undefined) {
-            return;
-        }
-        // Stop is the last word: it waits for the sample in flight and carries the next sequence.
-        await attempt.progress;
-        if (attempt.progressRefusal !== undefined) throw attempt.progressRefusal;
-        const spec = attempt.stopSpec ?? operations.stopPlayback(sessionId, {
+        if (session.stopped || installationId === undefined) return;
+        const finalSample = { position: this.reportPosition(attempt), is_paused: samplePaused(attempt) };
+        await session.progress;
+        if (session.progressRefusal !== undefined) throw session.progressRefusal;
+        const spec = session.stopSpec ?? operations.stopPlayback(session.id, {
             installation_id: installationId,
             stop_id: this.newId(),
-            sequence: ++attempt.sequence,
-            position: this.reportPosition(attempt),
-            is_paused: samplePaused(attempt),
+            sequence: ++session.sequence,
+            ...finalSample,
         });
-        attempt.stopSpec = spec;
-        if (attempt.stopRetryAt > this.deps.clock.now()) await sleep(this.deps.clock, attempt.stopRetryAt - this.deps.clock.now(), attempt.signal, abortedError);
+        session.stopSpec = spec;
+        if (session.stopRetryAt > this.deps.clock.now()) await sleep(this.deps.clock, session.stopRetryAt - this.deps.clock.now(), attempt.signal, abortedError);
         const send = async () => {
             try {
                 return await this.deps.session.call({ ...spec, profileScoped: true, signal: attempt.signal });
             } catch (error) {
-                if (error instanceof ApiError) attempt.stopRetryAt = this.deps.clock.now() + (error.retryAfterSeconds ?? 0) * 1000;
+                if (error instanceof ApiError) session.stopRetryAt = this.deps.clock.now() + (error.retryAfterSeconds ?? 0) * 1000;
                 throw error;
             }
         };
-        const receipt = once ? await send() : await this.resend(attempt, send, sent);
+        const receipt = once ? await send() : await this.resend(attempt, send, sent, session);
         if ((receipt.outcome !== "stopped" && receipt.outcome !== "replayed") || (receipt.stopId !== undefined && receipt.stopId !== spec.body?.stop_id)) {
             throw new ApiError({ kind: "invalid_response", path: "playback_stop.receipt" });
         }
-        attempt.stopped = true;
-        attempt.ended = true;
+        session.stopped = true;
+        session.canAdvance = true;
     }
 
     // --- endings ---
@@ -2711,15 +2696,17 @@ export class PlaybackController implements PlayerControls {
      * A refusal or an expired session still ends the advance: no successor starts without the session's authority.
      */
     private async endSession(attempt: Attempt, refusedLate: () => boolean): Promise<void> {
+        const session = attempt.session;
+        if (session === undefined) return;
         try {
-            await this.stopSession(attempt, true);
+            await this.stopSession(attempt, session, true);
         } catch (error) {
             if (!(error instanceof ApiError && error.transient)) throw error;
             // Not at once: the first resend waits the first retry delay, or longer when the server asked (Retry-After). With the
             // first send counted, the STOP goes out as many times in all as a resent STOP does elsewhere.
-            attempt.stopRetryAt = Math.max(attempt.stopRetryAt, this.deps.clock.now() + (RESEND_DELAYS_MS[0] ?? 0));
-            attempt.ended = true;
-            void this.stopSession(attempt, false, 1).catch((failure: unknown) => {
+            session.stopRetryAt = Math.max(session.stopRetryAt, this.deps.clock.now() + (RESEND_DELAYS_MS[0] ?? 0));
+            session.canAdvance = true;
+            void this.stopSession(attempt, session, false, 1).catch((failure: unknown) => {
                 if (failure instanceof ApiError && failure.aborted) return;
                 if (refused(failure) && refusedLate()) return;
                 console.warn("Auger playback: the session did not stop; the server will time it out", failure);
@@ -2749,13 +2736,13 @@ export class PlaybackController implements PlayerControls {
             this.clearRemoteNotice();
             this.closeTransport();
         }
-        if (how === "stop") {
-            void this.stopSession(attempt).catch(() => undefined);
+        if (how === "stop" && attempt.session !== undefined) {
+            void this.stopSession(attempt, attempt.session).catch(() => undefined);
         }
     }
 
     private fail(attempt: Attempt, error: PlaybackError, stopSession: boolean): void {
-        const hadSession = attempt.sessionId !== undefined;
+        const hadSession = attempt.session !== undefined;
         traceFailure(attempt.trace, "end", error.kind);
         attempt.seekReanchoring = false;
         this.leave(attempt, stopSession ? "stop" : "abandon");
@@ -3003,9 +2990,9 @@ export class PlaybackController implements PlayerControls {
             return;
         }
         const generation = recovery.generation;
-        const sessionId = attempt.sessionId;
+        const session = attempt.session;
         const step = recovery.step;
-        const current = (): boolean => this.attempt === attempt && attempt.live && recovery.active && recovery.generation === generation && attempt.sessionId === sessionId;
+        const current = (): boolean => this.attempt === attempt && attempt.live && recovery.active && recovery.generation === generation && attempt.session === session;
         attempt.recoveryPending = true;
         recovery.beginAttempt();
         try {
@@ -3020,7 +3007,7 @@ export class PlaybackController implements PlayerControls {
                 return;
             }
             if (decision.outcome === "playable") {
-                if (decision.sessionId !== attempt.sessionId) {
+                if (decision.sessionId !== session?.id) {
                     recovery.end(false, this.deps.clock.now());
                     this.fail(attempt, { kind: "server" }, true);
                     return;
@@ -3056,30 +3043,12 @@ export class PlaybackController implements PlayerControls {
 
     private recoveryReplan(attempt: Attempt): Promise<PlaybackDecision> {
         const plan = attempt.plan;
-        const sessionId = attempt.sessionId;
+        const session = attempt.session;
         const installationId = attempt.installationId;
-        if (plan === undefined || sessionId === undefined || installationId === undefined) {
+        if (plan === undefined || session === undefined || installationId === undefined) {
             return Promise.reject(new ApiError({ kind: "invalid_response", path: "playback_recovery" }));
         }
-        const replan = attempt.recoverySpec ?? operations.replanPlayback(sessionId, {
-            installation_id: installationId,
-            protocol_version: 3,
-            client_features: this.features(attempt),
-            operation: "track_change",
-            playback_attempt_id: attempt.playbackAttemptId,
-            replan_request_id: this.newId(),
-            failed_plan_id: plan.planId,
-            plan_attempt_id: attempt.planAttemptId,
-            plan_attempt_key: plan.planAttemptKey,
-            attempted_plan_keys: attempt.attemptedKeys.slice(),
-            attempt_count: Math.max(1, attempt.recoveries),
-            quality_preference: attempt.qualityPreference,
-            ...(attempt.bandwidthCapKbps === undefined ? {} : { bandwidth_cap_kbps: attempt.bandwidthCapKbps }),
-            ...this.replanBufferingMembers(attempt, "track_change", undefined),
-            position_seconds: attempt.sourceSeconds,
-            selected_tracks: attempt.subtitles.chosenTracks(plan),
-            ...this.reportedPlayback(attempt),
-        });
+        const replan = attempt.recoverySpec ?? this.buildReplanSpec(attempt, session, installationId, plan, "track_change", attempt.sourceSeconds, attempt.subtitles.chosenTracks(plan));
         attempt.recoverySpec = replan;
         return this.deps.session.call({ ...replan, profileScoped: true, signal: attempt.signal });
     }
@@ -3122,35 +3091,26 @@ export class PlaybackController implements PlayerControls {
             const body = attempt.replacementBody ?? this.replacementBody(attempt);
             attempt.replacementBody = body;
             const decision = await this.deps.session.call({ ...operations.startPlayback(body), profileScoped: true, signal: attempt.signal });
-            if (!attempt.live && decision.outcome === "playable") {
-                // A late replacement owns a separate session and cannot reuse the retired STOP.
-                const retired: Attempt = { ...attempt, playbackAttemptId: body.playback_attempt_id, sessionId: decision.sessionId, sequence: 0, stopped: false, ended: false, stopSpec: undefined, stopRetryAt: 0, progress: undefined, progressRefusal: undefined };
-                void this.stopSession(retired).catch(() => undefined);
-                return;
-            }
-            if (!current()) {
-                return;
-            }
             if (decision.outcome !== "playable") {
+                if (!current()) return;
                 recovery.end(false, this.deps.clock.now());
                 attempt.replacementBody = undefined;
                 this.fail(attempt, traceDecision(attempt.trace, decision), attempt.retirePredecessor);
                 return;
             }
-            if (attempt.retirePredecessor) {
+            const replacement = new PlaybackSession(decision.sessionId, body.playback_attempt_id);
+            if (!attempt.live) {
+                void this.stopSession(attempt, replacement).catch(() => undefined);
+                return;
+            }
+            if (!current()) return;
+            if (attempt.retirePredecessor && attempt.session !== undefined) {
                 // A stale plan does not prove the predecessor session has ended.
-                void this.stopSession({ ...attempt }).catch(() => undefined);
+                void this.stopSession(attempt, attempt.session).catch(() => undefined);
                 attempt.retirePredecessor = false;
             }
-            attempt.playbackAttemptId = body.playback_attempt_id;
-            attempt.sessionId = decision.sessionId;
+            attempt.session = replacement;
             this.syncControlSocket(attempt);
-            attempt.sequence = 0;
-            attempt.stopped = false;
-            attempt.ended = false;
-            attempt.stopSpec = undefined;
-            attempt.progress = undefined;
-            attempt.progressRefusal = undefined;
             attempt.replacementBody = undefined;
             attempt.resuming = true;
             if (this.party.synced(attempt)) attempt.paused = true;
@@ -3193,8 +3153,8 @@ export class PlaybackController implements PlayerControls {
                     if (attempt.hidden || attempt.restoring) {
                         this.scheduleRecovery(attempt, 0);
                     } else {
-                        const sessionId = attempt.sessionId;
-                        await this.recoveryStart(attempt, () => this.attempt === attempt && attempt.live && recovery.active && recovery.generation === generation && attempt.sessionId === sessionId);
+                        const session = attempt.session;
+                        await this.recoveryStart(attempt, () => this.attempt === attempt && attempt.live && recovery.active && recovery.generation === generation && attempt.session === session);
                     }
                 }
                 return;
@@ -3479,20 +3439,23 @@ export class PlaybackController implements PlayerControls {
     }
 
     /** Resends the identical request after no answer or a transient refusal; the contract replays it. */
-    private async resend<T>(attempt: Attempt, send: () => Promise<T>, sent = 0): Promise<T> {
+    private async resend<T>(attempt: Attempt, send: () => Promise<T>, sent = 0, session = attempt.session): Promise<T> {
         for (let index = sent; ; index++) {
             try {
                 return await send();
             } catch (error) {
                 const delay = RESEND_DELAYS_MS[index];
                 if (!(error instanceof ApiError) || !error.transient) throw error;
+                const trace = attempt.session === session ? attempt.trace : undefined;
                 if (delay === undefined) {
-                    if (attempt.trace.stage === "start") attempt.trace.exhausted = true;
+                    if (trace?.stage === "start") trace.exhausted = true;
                     throw error;
                 }
-                if (attempt.trace.stage === "start") traceFailure(attempt.trace, "retry", httpCode(error) ?? "no_response");
-                else traceStep(attempt.trace, "retry", httpCode(error));
-                attempt.trace.resends++;
+                if (trace !== undefined) {
+                    if (trace.stage === "start") traceFailure(trace, "retry", httpCode(error) ?? "no_response");
+                    else traceStep(trace, "retry", httpCode(error));
+                    trace.resends++;
+                }
                 await sleep(this.deps.clock, Math.max(delay, (error.retryAfterSeconds ?? 0) * 1000), attempt.signal, abortedError);
             }
         }
@@ -3642,9 +3605,9 @@ export class PlaybackController implements PlayerControls {
     // --- Remote playback control (`silo.playback-control.v2`) ---
 
     private syncControlSocket(attempt: Attempt): void {
-        if (this.controlSocket === undefined || !attempt.live || this.attempt !== attempt || attempt.sessionId === undefined) return;
+        if (this.controlSocket === undefined || !attempt.live || this.attempt !== attempt || attempt.session === undefined) return;
         this.controlSocket.setVisible(!attempt.hidden);
-        this.controlSocket.attach({ sessionId: attempt.sessionId, installationId: attempt.installationId });
+        this.controlSocket.attach({ sessionId: attempt.session.id, installationId: attempt.installationId });
     }
 
     private settleRemoteReanchor(moved: boolean, attempt?: Attempt): void {
@@ -3678,7 +3641,7 @@ export class PlaybackController implements PlayerControls {
 
     private async handleRemoteControlCommand(command: PlaybackControlCommand): Promise<PlaybackControlCommandResult> {
         const attempt = this.active();
-        if (attempt === undefined || attempt.sessionId !== command.sessionId) {
+        if (attempt === undefined || attempt.session?.id !== command.sessionId) {
             return { status: "rejected", error: "no_active_session" };
         }
         switch (command.name) {
@@ -3721,7 +3684,7 @@ export class PlaybackController implements PlayerControls {
                 const seekPromise = this.transport.seeking;
                 if (seekPromise !== undefined && seekPromise !== previousSeek) {
                     await seekPromise;
-                    return attempt.live && this.attempt === attempt && attempt.sessionId === command.sessionId && this.seekOutcomes.get(seekPromise) === true
+                    return attempt.live && this.attempt === attempt && attempt.session?.id === command.sessionId && this.seekOutcomes.get(seekPromise) === true
                         ? { status: "completed" }
                         : { status: "rejected", error: "seek_failed" };
                 }
@@ -3730,7 +3693,7 @@ export class PlaybackController implements PlayerControls {
                         this.settleRemoteReanchor(false);
                         this.remoteReanchor = { attempt, resolve };
                     });
-                    return moved && attempt.live && this.attempt === attempt && attempt.sessionId === command.sessionId
+                    return moved && attempt.live && this.attempt === attempt && attempt.session?.id === command.sessionId
                         ? { status: "completed" }
                         : { status: "rejected", error: "seek_failed" };
                 }
