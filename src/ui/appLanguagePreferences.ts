@@ -132,7 +132,7 @@ export class AppLanguagePreferences {
     }
     get footer(): string {
         const tag = this.currentChoice?.tag;
-        return tag !== undefined && tag !== null && !isShipped(tag) ? translate("settings.appLanguage.unshippedFooter", { language: languageEndonym(tag) }) : translate("settings.appLanguage.footer");
+        return tag !== undefined && tag !== null && !isShipped(tag) ? translate("settings.appLanguage.unshippedFooter", { language: languageEndonym(tag) }) : translate("settings.general.appLanguageFooter");
     }
 
     subscribe(listener: () => void): () => void {

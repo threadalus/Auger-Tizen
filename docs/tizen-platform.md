@@ -88,6 +88,6 @@ The flow is sign-in, profile, Home, Settings, Search, Details and the player, ag
 
 **Pending physical test.** Use a Profile with an available live channel and stop any background audiobook first.
 
-1. Open **Profile → Settings**. From **General**, press **Down** three times to **Diagnostics**, then **Right** to highlight **Send Diagnostics Report**. Press **Play/Pause** to tune the first playable live channel. **Select** opens the report dialog instead.
+1. Open **Profile → Settings**. From **General**, press **Down** five times to **Support & About**, then **Right** (**Left** in right-to-left layouts) to highlight **Send Diagnostics Report**. Press **Play/Pause** to tune the first playable live channel. **Select** opens the report dialog instead.
 2. Watch for at least 30 minutes with picture and sound. Pause briefly with **Play/Pause**, then press it again to resume. Press **Down** to show or hide the test stats.
-3. Press **Back** to stop. Record pass or fail, picture and sound, pause and resume, clean exit, the Server’s output video codec and resolution, audio codec, time played, rebuffer count and end reason here. Leave out stream addresses. Press **Back** again to return to Diagnostics.
+3. Press **Back** to stop. Record pass or fail, picture and sound, pause and resume, clean exit, the Server’s output video codec and resolution, audio codec, time played, rebuffer count and end reason here. Leave out stream addresses. Press **Back** again to return to Support & About.

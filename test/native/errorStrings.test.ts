@@ -7,7 +7,8 @@ import { ApiError } from "../../src/api/errors.ts";
 import { SHIPPED_LANGUAGES, setAppLanguage } from "../../src/i18n/language.ts";
 import { translate } from "../../src/i18n/translate.ts";
 import { SessionError } from "../../src/session/session.ts";
-import { errorHeadline, errorMessage, errorState, failureBody, failureText, type Route } from "../../src/ui/browseRoutes.ts";
+import { errorHeadline, errorMessage, errorState, failureBody, failureText } from "../../src/ui/errorState.ts";
+import type { Route } from "../../src/ui/browseRoutes.ts";
 import { recoveryActions } from "../../src/ui/browseViews.ts";
 import { registerSourceCatalogs } from "./support/catalogs.ts";
 
@@ -99,7 +100,7 @@ test("the route failure notes that have an Apple key read it, and the others sta
 test("every catalog key the error pages read is in the German and Arabic files", () => {
     const english = JSON.parse(readFileSync(new URL("../../src/i18n/catalog/en.json", import.meta.url), "utf8")) as Record<string, string>;
     const keys = new Set<string>();
-    for (const name of ["errorState.ts", "browseRoutes.ts", "browseViews.ts", "sectionCatalog.ts"]) {
+    for (const name of ["errorState.ts", "browseRouteView.ts", "browseViews.ts", "sectionCatalog.ts"]) {
         const source = readFileSync(new URL(`../../src/ui/${name}`, import.meta.url), "utf8");
         for (const [, key] of source.matchAll(/"([a-z][A-Za-z]*(?:\.[A-Za-z0-9]+)+)"/g)) if (key !== undefined && Object.hasOwn(english, key) && /^(shell|status|requests\.error|update|rowPage|boxSets|common|player\.goBack|settings\.accounts\.signInAgain)/.test(key)) keys.add(key);
     }
