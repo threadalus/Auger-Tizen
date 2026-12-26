@@ -552,27 +552,11 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         const focus = focusedId();
         if ((focus === "info" || focus === "stats") && (key === "up" || key === "down") && pageScrollPane(list, key)) return;
 
-        const details = list.querySelector<HTMLElement>(".player-menu-playback-details");
-        const column = document.activeElement?.closest<HTMLElement>(".player-menu-column");
-        const all = landable(column ? Array.from(column.querySelectorAll<HTMLElement>("[data-focus]")) : buttons());
+        // Each menu is one list, so Up and Down cross its sections.
+        const all = landable(buttons());
         const at = all.findIndex(button => button === document.activeElement);
         if (detail === "chapters" && (key === "left" || key === "right")) {
             key = key === "left" ? "up" : "down";
-        }
-        if (details?.contains(document.activeElement) && key !== "enter") {
-            if (key === "down") {
-                const target = focus === "playback-stats" ? "playback" : "picture";
-                list.querySelector<HTMLElement>(`.player-menu-column-${target} [data-focus]`)?.focus();
-            } else if (key === "left" || key === "right") {
-                const adjacent = key === "left" ? document.activeElement?.previousElementSibling : document.activeElement?.nextElementSibling;
-                if (adjacent instanceof HTMLElement) adjacent.focus();
-            }
-            return;
-        }
-        if (key === "up" && at <= 0 && column && details) {
-            const target = column.classList.contains("player-menu-column-playback") ? details.lastElementChild : details.firstElementChild;
-            if (target instanceof HTMLElement) target.focus();
-            return;
         }
         if (key === "up" || key === "down") {
             all[Math.max(0, Math.min(all.length - 1, at + (key === "up" ? -1 : 1)))]?.focus();

@@ -4,7 +4,7 @@ import { translate } from "../i18n/translate.ts";
 import { el } from "../ui/screen.ts";
 import { heading } from "./headings.ts";
 import type { TrackView } from "./controller.ts";
-import { chartBarIcon, episodesIcon, infoCircleIcon, moonFilledIcon, playIcon } from "./playerIcons.ts";
+import { chartBarIcon, episodesIcon, infoCircleOutlineIcon, moonFilledIcon, playIcon } from "./playerIcons.ts";
 import { aspectLabel, chapterTitle, currentChapter, type PlayerHUD, type StatsRow, statLabel } from "./playerHUD.ts";
 import { paneColumn, settingRow, type SubtitlePane } from "./subtitleMenu.ts";
 
@@ -123,10 +123,7 @@ function unavailableRow(button: HTMLButtonElement): HTMLButtonElement {
 export function fillVideoPane(list: HTMLElement, hud: PlayerHUD | undefined, tracks: TrackView, watchParty = false): void {
     const details = el("div", "player-menu-playback-details");
     if ((hud?.chapters.length ?? 0) > 0) details.appendChild(settingRow("playback-chapters", translate("options.tabChapters"), "", { icon: episodesIcon() }));
-    details.append(
-        settingRow("playback-info", translate("options.tabInfo"), "", { icon: infoCircleIcon() }),
-        settingRow("playback-stats", translate("options.tabStats"), "", { icon: chartBarIcon() }),
-    );
+    details.appendChild(settingRow("playback-info", translate("options.tabInfo"), "", { icon: infoCircleOutlineIcon() }));
     list.appendChild(details);
     const picture = paneColumn(heading("player.hud.picture"), "player-menu-column-picture");
     const playback = paneColumn(heading("player.hud.playback"), "player-menu-column-playback");
@@ -144,5 +141,6 @@ export function fillVideoPane(list: HTMLElement, hud: PlayerHUD | undefined, tra
     }
     // SleepTimerRow: the time left while it runs, else Off.
     playback.rows.append(settingRow("video-sleep", translate("player.sleepTimer.pickerTitle"), hud?.sleepTimer === undefined ? translate("player.sleepTimer.off") : sleepCountdown(hud.sleepTimer), { icon: moonFilledIcon() }));
+    playback.rows.append(settingRow("playback-stats", translate("options.tabStats"), "", { icon: chartBarIcon() }));
     list.append(picture.column, playback.column);
 }

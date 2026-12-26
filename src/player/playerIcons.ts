@@ -59,6 +59,11 @@ export function rectangleInsetFilledIcon(): string {
     return svg(`<rect x="2.5" y="5" width="19" height="14" rx="2.2" fill="none" stroke="currentColor" stroke-width="2.2"/><rect x="5.5" y="8" width="13" height="8" rx="1" fill="currentColor"/>`);
 }
 
+/** `info.circle` for Playback's Info row. */
+export function infoCircleOutlineIcon(): string {
+    return svg(`<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-9.4v.1"/></g>`);
+}
+
 /** `chart.bar` for Playback's Stats row. */
 export function chartBarIcon(): string {
     return svg(`<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M3 12h4v8H3zm7-8h4v16h-4zm7 4h4v12h-4z"/>`);

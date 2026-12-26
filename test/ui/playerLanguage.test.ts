@@ -101,7 +101,7 @@ const remote = (page: Page, keyCode: number): Promise<void> => page.evaluate(cod
     target.dispatchEvent(new KeyboardEvent("keyup", { keyCode: code, bubbles: true, cancelable: true }));
 }, keyCode);
 const show = (page: Page, view: PlaybackView): Promise<void> => page.evaluate(next => window.player.show(next), view);
-/** Transport is physical left to right. The Playback rows follow the reading direction. */
+/** Transport is physical left to right. */
 async function openPanel(page: Page, target: "audio" | "subtitles" | "playback" | "stats" | "info"): Promise<void> {
     await remote(page, DOWN);
     for (const id of ["forward", "audio", "subtitles", "playback"]) {
@@ -111,8 +111,7 @@ async function openPanel(page: Page, target: "audio" | "subtitles" | "playback" 
     }
     await remote(page, ENTER);
     if (target === "info" || target === "stats") {
-        if (await focusedId(page) === "playback-chapters") await remote(page, toEnd(page));
-        if (target === "stats") await remote(page, toEnd(page));
+        for (let step = 0; step < 10 && await focusedId(page) !== `playback-${target}`; step += 1) await remote(page, DOWN);
         await remote(page, ENTER);
         assert.equal(await focusedId(page), target);
     }
@@ -186,8 +185,8 @@ for (const language of ["de", "ar"]) {
         try {
             await show(page, playing({ hud: { ...HUD, chapterState: "failed" } }));
             await openPanel(page, "playback");
-            assert.deepEqual(await texts(page, ".player-menu-playback-details .player-setting-label"), (["options.tabChapters", "options.tabInfo", "options.tabStats"] as const).map(key => text(key, language)));
-            await remote(page, toEnd(page));
+            assert.deepEqual(await texts(page, ".player-menu-playback-details .player-setting-label"), (["options.tabChapters", "options.tabInfo"] as const).map(key => text(key, language)));
+            await remote(page, DOWN);
             await remote(page, ENTER);
             assert.deepEqual(await texts(page, ".player-menu-info .player-menu-heading"), [upper(text("player.hud.title", language), language), upper(text("player.hud.nowPlayingHeading", language), language)]);
             const labels = await texts(page, ".player-menu-info .player-info-label");
@@ -582,16 +581,16 @@ test("the options panel reads from the right in Arabic: the detail rows and the 
         await remote(page, BACK);
         assert.equal(await page.locator(".player-menu").evaluate(node => node.getBoundingClientRect().left), 160);
         const details = await page.locator(".player-menu-playback-details button").evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top));
-        assert.ok(details[0]! < details[1]! && details[1]! < details[2]!, "detail rows stay in order");
+        assert.ok(details[0]! < details[1]!, "detail rows stay in order");
         assert.equal(await focusedId(page), "playback-info");
-        await remote(page, RIGHT);
+        await remote(page, UP);
         assert.equal(await focusedId(page), "playback-chapters");
-        await remote(page, RIGHT);
-        assert.equal(await focusedId(page), "playback-chapters", "Right stops at the first row");
-        await remote(page, LEFT);
-        await remote(page, LEFT);
-        assert.equal(await focusedId(page), "playback-stats");
+        await remote(page, UP);
+        assert.equal(await focusedId(page), "playback-chapters", "Up stops at the first row");
         await remote(page, DOWN);
+        await remote(page, DOWN);
+        assert.equal(await focusedId(page), "video-aspect");
+        await remote(page, LEFT);
         assert.equal(await focusedId(page), "video-speed");
         await remote(page, RIGHT);
         assert.equal(await focusedId(page), "video-aspect");
@@ -716,7 +715,7 @@ test("English is unchanged", async () => {
         assert.equal(await page.locator('[data-focus="pause"]').getAttribute("aria-label"), "Pause");
         assert.deepEqual(await texts(page, ".player-transport-label:not([hidden])"), ["Audio", "Subtitles", "Playback"]);
         await openPanel(page, "playback");
-        assert.deepEqual(await texts(page, ".player-menu-playback-details .player-setting-label"), ["Chapters", "Info", "Stats"]);
+        assert.deepEqual(await texts(page, ".player-menu-playback-details .player-setting-label"), ["Chapters", "Info"]);
     } finally { await page.close(); }
 });
 
@@ -920,7 +919,7 @@ test("Chapters localize untitled chapter numbers, row digits and current-chapter
             assert.ok((await page.locator(".player-menu-info").innerText()).includes(expectedUntitled));
 
             await remote(page, BACK);
-            await remote(page, toStart(page));
+            await remote(page, UP);
             await remote(page, ENTER);
             assert.equal(await focusedId(page), "chapter:0");
             assert.equal(await page.locator('[data-focus="chapter:0"] .player-chapter-number').textContent(), expectedNumberPrefix);

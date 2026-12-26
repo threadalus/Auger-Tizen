@@ -539,6 +539,8 @@ test("HUD Video pane keeps only Sleep Timer in the Playback column during a Watc
         });
         assert.ok(boxes.picW > 0 && Math.abs(boxes.picW - boxes.pbW) <= 2, "Picture keeps half-width column symmetry");
         await tv.remote(DOWN);
+        assert.equal(await tv.focused(), "playback-info");
+        await tv.remote(DOWN);
         assert.equal(await tv.focused(), "video-aspect");
         await tv.remote(RIGHT);
         assert.equal(await tv.focused(), "video-sleep", "Right reaches the Sleep Timer row");
