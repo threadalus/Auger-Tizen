@@ -1712,7 +1712,10 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             const focus = host.focused();
             const series = (current.kind === "item" || current.kind === "season") ? current.data?.details?.series : undefined;
             const retry = focus?.key === "retry-episodes" && series?.failed;
-            render(returnKey === undefined ? retry ? focus : undefined : detailsOpener(returnKey));
+            // Folding at the end removes that button. Never take focus back from another row.
+            const folded = focus?.zone === "episodes" && series?.focusedGap?.kind === "fold" && series.entryEpisode !== undefined && series.entryEpisode !== focus.key
+                ? { zone: "episodes", key: series.entryEpisode } : undefined;
+            render(returnKey === undefined ? retry ? focus : folded : detailsOpener(returnKey));
         }
         if (deferredDetails.has(current) && (current.kind === "item" || current.kind === "audiobook") && current.data?.details?.panel === undefined && current.data?.details?.alert === undefined && !current.data?.details?.busy && !current.data?.details?.preparingPlay && !foreground.busy()) queueMicrotask(() => recoverCachedRoute(current));
     };
@@ -1756,7 +1759,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
 
     /** On its own so the callback holds only its page; made where a page replaces another, it would keep the replaced one in memory. */
     const seriesEpisodes = (details: DetailsState, seasons: readonly Season[], season: number | undefined, current: Extract<Route, { kind: "item" }>): SeriesEpisodes =>
-        new SeriesEpisodes(session, details.detail.id, seasons, reason => details.warmSeriesEpisodes(reason === "load"), season, current.seriesContext?.episodeId, episodeArtworkWhenKnown);
+        new SeriesEpisodes(session, details.detail.id, seasons, reason => details.warmSeriesEpisodes(reason === "load"), season, current.seriesContext?.episodeId, episodeArtworkWhenKnown, current.libraryId);
 
     const invalidateWatched = (current: Route, detail: ItemDetail): void => {
         cache.invalidate();
@@ -2701,10 +2704,15 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         }
         // A card-change failure that arrived while another owner held the screen shows once this render settles.
         queueMicrotask(() => cardActions.showDeferredAlert());
-        if (current.kind === "calendar") {
+        const series = current.kind === "item" || current.kind === "season" ? current.data?.details?.series : undefined;
+        if (current.kind === "calendar" || series) {
             const midnight = new Date(clock.now());
             midnight.setHours(24, 0, 0, 0);
-            cancelCalendarDay = clock.schedule(() => render(host.focused()), midnight.getTime() - clock.now());
+            cancelCalendarDay = clock.schedule(() => {
+                const key = series?.refreshGapDay();
+                const active = host.focused();
+                render(active?.zone === "episodes" && key !== undefined ? { zone: "episodes", key } : active);
+            }, midnight.getTime() - clock.now());
         }
         shell.setAvatar(profileName, profileAvatarUrl, context.baseUrl, profileAvatarText);
         const gridColumns = presentation.posterScale > 1 ? 5 : 6;

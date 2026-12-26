@@ -7,7 +7,7 @@ import { artworkMark } from "./defaultArtwork.ts";
 import { group, skeleton, SPINNER_ICON } from "./requestsScene.ts";
 import { el } from "./screen.ts";
 
-export type StateSymbol = "film.stack" | "tv" | "book.closed" | "square.stack" | "square.stack.3d.up.fill" | "rectangle.stack.badge.minus" | "line.3.horizontal.decrease.circle";
+export type StateSymbol = "film.stack" | "tv" | "book.closed" | "square.stack" | "square.stack.3d.up.fill" | "rectangle.stack.badge.minus" | "line.3.horizontal.decrease.circle" | "calendar" | "exclamationmark.circle" | "arrow.down.right.and.arrow.up.left";
 
 /** Drawn stand-ins for the SF Symbols; tv and book.closed reuse the default-artwork marks. */
 const STACK_3D_FILL = '<path d="M12 3.5 5 7.2 12 10.9 19 7.2Z"/><path d="M5 11.7 12 15.4 19 11.7 17.3 10.8 12 13.6 6.7 10.8Z"/><path d="M5 16.2 12 19.9 19 16.2 17.3 15.3 12 18.1 6.7 15.3Z"/>';
@@ -16,6 +16,9 @@ const STROKED: Readonly<Record<Exclude<StateSymbol, "tv" | "book.closed" | "squa
     "square.stack": '<path d="M9 2.5h6M6.5 5h11"/><rect x="4" y="8" width="16" height="13" rx="3"/>',
     "rectangle.stack.badge.minus": '<path d="M7 3.5h10M5 6.5h14M3 10.5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3.5M3 10.5v7a2 2 0 0 0 2 2h7.5M14.5 18.5h6"/>',
     "line.3.horizontal.decrease.circle": '<circle cx="12" cy="12" r="10"/><path d="M7 8.5h10M8.5 12h7M10.5 15.5h3"/>',
+    "arrow.down.right.and.arrow.up.left": '<path d="M3 3l7 7M4 10h6V4M21 21l-7-7M14 20v-6h6"/>',
+    calendar: '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/>',
+    "exclamationmark.circle": '<circle cx="12" cy="12" r="9.5"/><path d="M12 7.5v5M12 16.5h.01"/>',
 };
 
 export function stateIcon(symbol: StateSymbol, className: string): Element {

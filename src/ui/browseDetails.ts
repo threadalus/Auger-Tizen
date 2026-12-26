@@ -23,7 +23,9 @@ import { starsText } from "./ratingEditor.ts";
 import { defaultSubtitle, initialSubtitle, matchesSubtitle } from "../player/preplaySubtitles.ts";
 import { audioTitle as trackAudioTitle, languageName, orderSubtitles, subtitlePillSummary, titleIndicatesHearingImpaired } from "../player/trackLabels.ts";
 import type { SubtitleSignature } from "../contracts/v2/preplaySubtitles.ts";
-import { seasonName, seriesEpisodesView } from "./seriesEpisodesView.ts";
+import { gapArtwork, seasonName, seasonRequestLabel, seriesEpisodesView } from "./seriesEpisodesView.ts";
+import { stateIcon } from "./libraryStates.ts";
+import { upcomingCountdown, type GapCard } from "./episodeGaps.ts";
 import { shownLanguage } from "../i18n/language.ts";
 import { durationText } from "../i18n/duration.ts";
 import { integerText } from "../i18n/numbers.ts";
@@ -120,6 +122,12 @@ function advisoryAgeBadgeLabel(age: number | undefined, source: string | undefin
 /** TVHeroMetadata fact tokens. Series omits runtime; an episode uses its air date. */
 function factTokens(detail: ItemDetail, state: DetailsState | undefined, episode: Episode | undefined): string[] {
     if (episode !== undefined) {
+        const gap = state?.series?.focusedGap;
+        if (gap) {
+            if ("run" in gap) return [];
+            const label = gap.kind === "upcoming" ? upcomingCountdown(episode.airDate) ?? translate("detail.upcoming.tag") : translate("detail.missing.tag");
+            return [episodeAirDate(episode.airDate) ?? "", label];
+        }
         const playback = state?.nextEpisodeState;
         const minutes = selectedMinutes(playback?.detail, playback) ?? episode.runtimeMinutes;
         return [episodeAirDate(episode.airDate), episodeRuntime(minutes)].filter((token): token is string => token !== undefined);
@@ -143,7 +151,15 @@ function factTokens(detail: ItemDetail, state: DetailsState | undefined, episode
  * "S1·E4–E5 · 2 episodes" (silo-apple 45978a13). A date-labeled series names the episode by the air date the facts
  * already show, so it drops the synthetic numbers (silo-apple 5495cdfc TVHeroMetadata.episodeNumberLabel).
  */
-function sourceTokens(detail: ItemDetail, episode: Episode | undefined): string[] {
+function sourceTokens(detail: ItemDetail, episode: Episode | undefined, gap: GapCard | undefined): string[] {
+    if (gap) {
+        const { seasonNumber, episodeNumber, airDate } = gap.episode;
+        const dated = isNamedByDate(detail.episodeLabels, airDate);
+        if (!("run" in gap)) return dated ? [] : [episodeCode(seasonNumber, episodeNumber)];
+        const missing = translate("detail.missing.tag");
+        const end = gap.run[gap.run.length - 1]!.episodeNumber;
+        return dated ? [missing] : [missing, seasonName(seasonNumber), episodeCode(seasonNumber, episodeNumber, "paddedTag", end)];
+    }
     if (episode !== undefined) {
         if (isNamedByDate(detail.episodeLabels, episode.airDate)) return [];
         const count = rangeCountText(episode);
@@ -184,7 +200,7 @@ function metadataRow(detail: ItemDetail, state: DetailsState | undefined, episod
     }
     const facts = factTokens(detail, state, episode);
     const ratings = (episode === undefined ? detail.extra?.ratings : state?.nextEpisodeState?.detail.extra?.ratings) ?? [];
-    const sources = sourceTokens(detail, episode);
+    const sources = sourceTokens(detail, episode, state?.series?.focusedGap);
     // TVDetailHero.personalRating: on a series, the series' rating also while the line shows an episode's facts.
     const personal = detail.type === "movie" || detail.type === "series" ? state?.userRating : undefined;
     if (chips.length === 0 && facts.length === 0 && ratings.length === 0 && personal === undefined && sources.length === 0) return undefined;
@@ -407,7 +423,7 @@ function detailHeader(detail: ItemDetail, context: ViewContext, description: Ret
     const title = retainedTitle(detail, context, state, cache);
     const titleSlot = title.isConnected ? el("span", "") : undefined;
     nodes.push(titleSlot ?? title);
-    const row = metadataRow(detail, state, description.episode?.row);
+    const row = metadataRow(detail, state, state?.series?.focusedGap?.episode ?? description.episode?.row);
     if (row !== undefined) nodes.push(row);
     if (parts !== undefined) nodes.push(parts.row);
     const { episode, page } = description;
@@ -452,7 +468,9 @@ function detailHeader(detail: ItemDetail, context: ViewContext, description: Ret
     // TVMovieDetailView.actionColumn: a movie's pill sits under the action row. A series draws it in the episode block.
     const status = detail.type === "series" ? undefined : trailerStatus(state);
     if (status !== undefined) info.append(status);
-    const hero = retainedHero(detail, context, description.hideBackdrop, info, cache);
+    const gap = state?.series?.focusedGap;
+    const background = gap && state?.series ? { ...detail, backdropUrl: gapArtwork(gap.episode, state.series.seasons, context, detail.posterUrl), backdropThumbhash: undefined } : detail;
+    const hero = retainedHero(background, context, description.hideBackdrop, info, cache);
     const prepare = (): void => {
         titleSlot?.replaceWith(title);
         hero.prepare();
@@ -535,6 +553,23 @@ export function itemView(detail: ItemDetail, seasons: readonly Season[], context
         notes.push("This title has no file this TV can play.");
     }
     const next = state?.series === undefined ? state?.playbackTargetId ?? detail.playContentId : state.playbackTargetId;
+    const rail = state?.series;
+    const offer = rail?.gaps.page(rail.seasonNumber)?.request;
+    if (rail?.focusedGap?.kind === "upcoming") {
+        const airs = actionButton("airs", translate("detail.upcoming.airsButton", { date: episodeAirDate(rail.focusedGap.episode.airDate) ?? "" }), () => undefined);
+        airs.element.classList.add("details-action", "details-play");
+        airs.element.prepend(stateIcon("calendar", "details-gap-calendar"));
+        airs.element.setAttribute("disabled", "");
+        airs.element.setAttribute("aria-disabled", "true");
+        actions.unshift(airs);
+    }
+    if (rail?.focusedGap && (rail.focusedGap.kind === "missing" || rail.focusedGap.kind === "stack") && offer) {
+        const button = actionButton("request-season", seasonRequestLabel(rail, rail.focusedGap.episode, detail.episodeLabels), () => {
+            if (typeof offer === "object") void rail.gaps.submit(offer);
+        });
+        if (typeof offer !== "object") button.element.setAttribute("aria-disabled", "true");
+        actions.push(button);
+    }
     if ((detail.type === "series" || detail.type === "season") && next !== undefined) {
         const target = state?.nextEpisode;
         const targetChoices = playbackChoices;
@@ -570,7 +605,7 @@ export function itemView(detail: ItemDetail, seasons: readonly Season[], context
         const audioTrackId = cached?.audioTrackId(true);
         context.playEpisode?.(id, title, startOver, cached === undefined ? undefined : { ...(cached.selectedFileId === undefined ? {} : { fileId: cached.selectedFileId }), ...(audioTrackId === undefined ? {} : { audioTrackId }), subtitle: cached.subtitleIntent() });
     } };
-    const series = state?.series === undefined ? undefined : seriesEpisodesView(state.series, seriesContext, id => state.focusEpisode(id), next, id => state.blurEpisode(id), detail.episodeLabels);
+    const series = state?.series === undefined ? undefined : seriesEpisodesView(state.series, seriesContext, id => state.focusEpisode(id), next, id => state.blurEpisode(id), detail.episodeLabels, detail.posterUrl);
     const seasonItems = series?.zones[0]?.items ?? (detail.type === "series" ? seasons.map((season) => seasonItem(detail.id, detail.title, season, context)) : []);
     const file = playbackDetail.versions.find(file => file.fileId === playbackChoices?.fromStart.fileId);
     const autoLabel = translate("detail.auto");
@@ -940,7 +975,7 @@ export function itemView(detail: ItemDetail, seasons: readonly Season[], context
                 items.push(item);
             }
         }
-        if (detail.type === "series" && state.focusedEpisodeId !== undefined) items.unshift(actionButton("series-overview", translate("detail.more.showSeriesInfo"), () => state.showSeriesOverview()));
+        if (detail.type === "series" && (state.focusedEpisodeId !== undefined || state.series?.focusedGap)) items.unshift(actionButton("series-overview", translate("detail.more.showSeriesInfo"), () => state.showSeriesOverview()));
         // TVSeriesDetailView.moreMenu: shuffle leads, the season on screen before the series. Each keeps its label and is only
         // disabled while a shuffle starts.
         if (detail.type === "series" && state.shuffleSupported && seasons.reduce((count, season) => count + season.episodeCount, 0) >= 2) {
