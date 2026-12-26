@@ -16,7 +16,7 @@ import { afterPaint, homeDetailsRead, jumpUntil, launchBrowser, openTv, pauseTvC
 
 registerSourceCatalogs();
 
-const BACK = 10009, KEYBOARD_DONE = 65376, LEFT = 37, RIGHT = 39;
+const BACK = 10009, ENTER = 13, KEYBOARD_DONE = 65376, LEFT = 37, RIGHT = 39;
 const PACKAGE = new URL("../../dist/wgt/", import.meta.url);
 const MODERN = ["boot.js", "js/main.css", "js/main.js"];
 const LEGACY = ["boot.js", "js/legacy-dom.js", "js/main-legacy.css", "js/main-legacy.js"];
@@ -131,6 +131,12 @@ test("a Tizen 8.0 TV loads only the bundle made for it", async () => {
     } finally { await tv.page.context().close(); }
 });
 
+async function checkPlayerMenu(page: Page, width: number): Promise<void> {
+    const rect = await page.locator(".player-menu").evaluate(node => node.getBoundingClientRect());
+    assert.deepEqual([rect.width, rect.right, rect.bottom], [width, 1760, 764]);
+    assert.ok(rect.top >= 0 && rect.height > 0);
+}
+
 test("an older TV loads only the lowered bundle and signs in, opens Details and Settings, and plays", async () => {
     const { tv, violations } = await openPackage(ageEngine);
     try {
@@ -151,6 +157,20 @@ test("an older TV loads only the lowered bundle and signs in, opens Details and 
         await openDetails(tv);
         assert.notEqual(await tv.page.locator('[class*="tz-has-"]').count(), 0, "the page script stands in for :has()");
         await play(tv);
+        await tv.remote(BACK);
+        assert.equal(await tv.page.locator(".player-overlay-hidden").count(), 1);
+        await tv.remote(ENTER);
+        assert.equal(await tv.page.locator(".player-overlay-hidden").count(), 0);
+        assert.equal(await tv.page.evaluate(() => window.webapis.avplay.state), "PLAYING");
+        assert.equal(await tv.page.locator(".player-bar-preview").count(), 0);
+        for (const name of ["Audio", "Subtitles", "Playback"]) {
+            await tv.page.getByRole("button", { name, exact: true }).click();
+            assert.equal(await tv.page.locator(".player-menu [data-focus]:focus").count(), 1);
+            await checkPlayerMenu(tv.page, 570);
+            assert.equal(await tv.page.locator(".player-bar").isVisible(), true);
+            await tv.remote(BACK);
+            assert.equal(await tv.focused(), name.toLowerCase());
+        }
         await tv.remote(BACK);
         await tv.remote(BACK);
         await tv.page.locator('[data-focus="play"]').waitFor();
@@ -194,9 +214,7 @@ test("the lowered bundle edits brightness on a visible cue and returns focus to 
         const color = () => caption.evaluate(node => getComputedStyle(node).color);
         await tv.eventually(async () => await color() === "rgb(161, 161, 161)", "63% SDR cue");
         assert.equal(await caption.innerText(), "Hello");
-        await tv.page.locator(".player-tracks-button").click();
-        for (let index = 0; index < 4; index++) await tv.remote(RIGHT);
-        assert.equal(await tv.page.getByRole("tab", { name: "Subtitles" }).getAttribute("aria-selected"), "true");
+        await tv.page.getByRole("button", { name: "Subtitles", exact: true }).click();
         const button = tv.page.locator('[data-focus="subtitle-brightness"]');
         assert.equal(await button.count(), 1);
         assert.equal(await tv.page.locator('[data-focus="subtitle-device"]').getAttribute("aria-pressed"), "false");
@@ -206,8 +224,10 @@ test("the lowered bundle edits brightness on a visible cue and returns focus to 
         assert.deepEqual(await tv.page.locator(".player-appearance-dialog .player-setting-label").allTextContents(), ["SDR Brightness", "HDR Brightness"]);
         const focus = () => tv.page.evaluate(() => document.activeElement?.getAttribute("data-focus"));
         assert.equal(await focus(), "subtitle-brightness:sdr");
+        await checkPlayerMenu(tv.page, 720);
         await tv.remote(13);
         assert.equal(await focus(), "subtitle-picker:63");
+        await checkPlayerMenu(tv.page, 620);
         assert.deepEqual(await tv.page.locator('[data-focus^="subtitle-picker:"]').evaluateAll(rows => rows.map(row => row.getAttribute("data-focus"))),
             [10, 20, 30, 40, 50, 60, 63, 70, 80, 90, 100].map(value => "subtitle-picker:" + value));
         await tv.remote(38);
@@ -244,8 +264,7 @@ test("the lowered player completes a style-only override and retries the same sw
         const cue = tv.page.locator(".player-captions span");
         const color = () => cue.evaluate(node => getComputedStyle(node).color);
         await tv.eventually(async () => await color() === "rgb(161, 161, 161)", "inherited 63% SDR cue");
-        await tv.page.locator(".player-tracks-button").click();
-        for (let index = 0; index < 4; index++) await tv.remote(RIGHT);
+        await tv.page.getByRole("button", { name: "Subtitles", exact: true }).click();
         const toggle = tv.page.locator('[data-focus="subtitle-device"]');
         assert.equal(await toggle.getAttribute("aria-pressed"), "true");
         assert.deepEqual([...device], [[appearance, { fontSize: "small" }]], "starting playback does not seed missing rows");

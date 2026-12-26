@@ -78,7 +78,7 @@ export function settingRow(id: string, label: string, value: string, options: { 
     return button;
 }
 
-/** `PaneColumn` (TVPlayerInfoHUD.swift:314): an uppercase header over rows that scroll on their own. */
+/** `PaneColumn` (TVPlayerInfoHUD.swift:314): an uppercase header over a group of rows. */
 export function paneColumn(heading: string, className: string): { readonly column: HTMLElement; readonly rows: HTMLElement } {
     const column = el("div", `player-menu-column ${className}`);
     const rows = el("div", "player-menu-column-rows");
@@ -86,11 +86,7 @@ export function paneColumn(heading: string, className: string): { readonly colum
     return { column, rows };
 }
 
-/**
- * `HUDPickerDialog` (TVPlayerInfoHUD.swift:1042-1104) floats over the pane it opened from, which dims to 28% and
- * leaves the focus graph (`.disabled`, :1665-1666). Its title keeps its case; Back closes it (`onExitCommand`, :1092),
- * so it has no Back row.
- */
+/** TVPlayerInfoHUD.playerDialogCover replaces the menu and takes focus until Back. */
 export function overlayPicker(list: HTMLElement, pane: Extract<SubtitlePane, { kind: "picker" }>): void {
     const behind = el("div", "player-menu-behind");
     behind.append(...Array.from(list.childNodes));
@@ -105,11 +101,7 @@ export function overlayPicker(list: HTMLElement, pane: Extract<SubtitlePane, { k
     list.append(behind, picker);
 }
 
-/**
- * `SubtitleAppearanceDialog` (TVPlayerInfoHUD.swift:1125-1446, silo-apple 3289bedb): 720px floating dialog over the dimmed
- * Subtitles pane with eyebrow, title, 46px close button, Apple's row order, toggles, and 18px color swatches.
- * "Use device settings" is omitted because Samsung TVs have no system caption appearance API.
- */
+/** TVSubtitleStyleDialogs share their placement. Samsung has no system caption appearance API. */
 function styleDialog(list: HTMLElement, kind: "appearance" | "brightness", eyebrow: string, title: string): HTMLElement {
     const behind = el("div", "player-menu-behind");
     behind.append(...Array.from(list.childNodes));
@@ -117,6 +109,7 @@ function styleDialog(list: HTMLElement, kind: "appearance" | "brightness", eyebr
     for (const node of behind.querySelectorAll("[data-focus]")) node.removeAttribute("data-focus");
 
     const dialog = el("div", "player-appearance-dialog");
+    dialog.dataset.style = kind;
     dialog.setAttribute("role", "dialog");
     dialog.setAttribute("aria-label", title);
 
@@ -451,6 +444,7 @@ export function optionColumn(tracks: TrackView, source: readonly HTMLElement[]):
     const column = el("div", "player-menu-column player-menu-column-options");
     const rows = el("div", "player-menu-column-rows");
     rows.append(...group(heading("player.hud.options"), options), ...group(heading("player.tracks.timing"), timing), ...group(heading("player.hud.style"), style));
+    column.hidden = !rows.childElementCount;
     column.append(rows);
     return column;
 }

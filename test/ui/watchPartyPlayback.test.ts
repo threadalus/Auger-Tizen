@@ -523,8 +523,7 @@ test("HUD Video pane keeps only Sleep Timer in the Playback column during a Watc
         party.snapshot();
         await tv.eventually(() => tv.page.evaluate(() => window.appHarness.avplay.state === "PLAYING"), "playing");
 
-        await button(tv, "tracks").click();
-        await tv.page.locator('[data-focus="tab-video"]').click();
+        await button(tv, "playback").click();
         const playbackCol = tv.page.locator(".player-menu-column-playback");
         assert.equal(await playbackCol.getAttribute("aria-hidden"), null);
         assert.equal(await playbackCol.evaluate(el => el instanceof HTMLElement && el.inert), false);
@@ -539,6 +538,8 @@ test("HUD Video pane keeps only Sleep Timer in the Playback column during a Watc
             return { picW: Math.round(pic?.width ?? 0), pbW: Math.round(pb?.width ?? 0) };
         });
         assert.ok(boxes.picW > 0 && Math.abs(boxes.picW - boxes.pbW) <= 2, "Picture keeps half-width column symmetry");
+        await tv.remote(DOWN);
+        assert.equal(await tv.focused(), "playback-info");
         await tv.remote(DOWN);
         assert.equal(await tv.focused(), "video-aspect");
         await tv.remote(RIGHT);
@@ -584,9 +585,9 @@ test("enforces host_only, guest_play_pause, and host transport, scrub, skip, and
             await tv.remote(ENTER);
             assert.equal(await tv.page.locator(".player-bar-preview").count(), 0, "guest cannot enter timeline scrub");
 
-            await button(tv, "tracks").click();
-            await tv.page.locator('[data-focus="tab-chapters"]').click();
-            await tv.remote(DOWN);
+            await button(tv, "playback").click();
+            await tv.page.locator('[data-focus="playback-chapters"]').click();
+            assert.equal(await tv.focused(), "chapter:0");
             assert.equal(await tv.page.locator('[data-focus="chapter:0"]').getAttribute("aria-disabled"), "true");
             assert.equal(await tv.page.locator('[data-focus="chapter:1"]').getAttribute("aria-disabled"), "true");
             await tv.remote(ENTER);
@@ -597,6 +598,9 @@ test("enforces host_only, guest_play_pause, and host transport, scrub, skip, and
             party.guestControlPolicy = "guest_play_pause";
             party.snapshot();
             await tv.remote(BACK);
+            assert.equal(await tv.focused(), "playback-chapters");
+            await tv.remote(BACK);
+            assert.equal(await tv.focused(), "playback");
             await tv.eventually(async () => (await button(tv, "pause").getAttribute("aria-disabled")) === "false", "policy update enables play/pause");
             assert.equal(await button(tv, "forward").getAttribute("aria-disabled"), "true");
             await tv.remote(PLAY_PAUSE);
@@ -630,9 +634,9 @@ test("enforces host_only, guest_play_pause, and host transport, scrub, skip, and
 
             await tv.remote(PLAY_PAUSE);
             await tv.eventually(async () => party.sentOf("transport_request").some(f => f.action === "pause"), "host sends pause");
-            await button(tv, "tracks").click();
-            await tv.page.locator('[data-focus="tab-chapters"]').click();
-            await tv.remote(DOWN);
+            await button(tv, "playback").click();
+            await tv.page.locator('[data-focus="playback-chapters"]').click();
+            assert.equal(await tv.focused(), "chapter:0");
             await tv.remote(DOWN);
             assert.equal(await tv.focused(), "chapter:1");
             await tv.remote(ENTER);

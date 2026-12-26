@@ -23,9 +23,9 @@ function inLanguage<T>(tag: string | null, body: () => T): T {
 
 /** Each key's English is the text the player drew before it read from the catalog. */
 const ENGLISH: readonly (readonly [MessageKey, string])[] = [
-    ["common.loading", "Loading"], ["player.controls.scrubber", "Scrubber"], ["player.controls.playbackMenu", "Playback Menu"], ["player.audio.close", "Close player"],
+    ["common.loading", "Loading"], ["player.controls.scrubber", "Scrubber"], ["player.hud.playback", "Playback"], ["player.audio.close", "Close player"],
     ["player.controls.nextUp", "Next Up"], ["player.audio.play", "Play"], ["player.audio.pause", "Pause"],
-    ["options.tabInfo", "Info"], ["options.tabStats", "Stats"], ["options.tabVideo", "Video"], ["options.tabAudio", "Audio"], ["options.tabSubtitles", "Subtitles"], ["options.tabChapters", "Chapters"],
+    ["options.tabInfo", "Info"], ["options.tabStats", "Stats"], ["options.tabAudio", "Audio"], ["options.tabSubtitles", "Subtitles"], ["options.tabChapters", "Chapters"],
     ["player.hud.audio", "Audio"], ["player.hud.subtitles", "Subtitles"], ["player.hud.chapter", "Chapter"], ["player.tracks.subtitlesOff", "Off"],
     ["upNext.keepWatching", "Keep Watching"], ["common.back", "Back"], ["player.goBack", "Go Back"], ["common.retry", "Retry"], ["common.cancel", "Cancel"],
     ["introSkip.pill.skip", "Skip Intro"], ["introSkip.pill.undo", "Watch Intro"], ["introSkip.pill.undoCaption", "Intro skipped"], ["player.introSkip.undoAccessibility", "Intro skipped. Watch Intro"],

@@ -1843,9 +1843,10 @@ appTest("EOF during a refused subtitle change still offers manual continuation",
     await tv.remote(39);
     await tv.remote(39);
     await tv.remote(39);
+    await tv.remote(39);
+    assert.equal(await tv.focused(), "subtitles");
     await tv.remote(13);
-    for (let tab = 0; tab < 4; tab++) await tv.remote(39);
-    assert.equal(await tv.page.getByRole("tab", { name: "Subtitles", exact: true }).getAttribute("aria-selected"), "true");
+    assert.equal(await tv.page.locator('.player-transport [data-focus="subtitles"]').getAttribute("aria-expanded"), "true");
     await tv.page.locator('.player-menu [data-focus="file:42:subtitle:0"]').click();
     await tv.page.evaluate(() => window.appHarness.avplay.listener?.onstreamcompleted());
     assert.equal(tv.fake.requests.filter(r => r.method === "DELETE").length, 0);
@@ -2336,13 +2337,13 @@ appTest("the composed remote seeks and changes audio through the real playback o
     await tv.page.keyboard.press("ArrowRight");
     await tv.page.keyboard.press("ArrowRight");
     await tv.page.keyboard.press("ArrowRight");
-    assert.equal(await tv.focused(), "tracks");
+    assert.equal(await tv.focused(), "audio");
     await tv.page.keyboard.press("Enter");
-    for (let index = 0; index < 3; index++) await tv.page.keyboard.press("ArrowRight");
+    assert.equal(await tv.focused(), "file:42:audio:0");
     const id = [...playback.sessions.keys()][0];
     assert.ok(id !== undefined);
     const hold = tv.fake.hold(`/playback/${id}/replan`);
-    assert.equal(await tv.page.getByRole("tab", { name: "Audio", exact: true }).getAttribute("aria-selected"), "true");
+    assert.equal(await tv.page.locator('.player-transport [data-focus="audio"]').getAttribute("aria-expanded"), "true");
     await tv.page.locator('.player-menu [data-focus="file:42:audio:1"]').click();
     assert.equal(await tv.page.locator(".player-menu-status").innerText(), "Changing track", "a track button click must activate the same change as remote Enter");
     hold.release();
@@ -2356,12 +2357,13 @@ appTest("the composed remote seeks and changes audio through the real playback o
     await tv.page.keyboard.press("ArrowRight");
     await tv.page.keyboard.press("ArrowRight");
     await tv.page.keyboard.press("ArrowRight");
-    assert.equal(await tv.focused(), "tracks");
+    assert.equal(await tv.focused(), "audio");
     await tv.page.keyboard.press("Enter");
-    await tv.page.keyboard.press("ArrowRight");
+    assert.equal(await tv.focused(), "file:42:audio:1");
     assert.equal(await tv.page.locator('.player-menu [data-focus="file:42:audio:1"]').getAttribute("aria-pressed"), "true");
     await tv.remote(10009);
     assert.equal(await tv.page.locator(".player-menu").isVisible(), false);
+    assert.equal(await tv.focused(), "audio");
     assert.equal(await tv.page.evaluate(() => window.appHarness.avplay.state), "PLAYING", "menu Back does not exit playback");
 });
 

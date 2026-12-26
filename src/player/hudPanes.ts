@@ -4,11 +4,9 @@ import { translate } from "../i18n/translate.ts";
 import { el } from "../ui/screen.ts";
 import { heading } from "./headings.ts";
 import type { TrackView } from "./controller.ts";
-import { moonFilledIcon, playIcon } from "./playerIcons.ts";
+import { chartBarIcon, episodesIcon, infoCircleOutlineIcon, moonFilledIcon, playIcon } from "./playerIcons.ts";
 import { aspectLabel, chapterTitle, currentChapter, type PlayerHUD, type StatsRow, statLabel } from "./playerHUD.ts";
 import { paneColumn, settingRow, type SubtitlePane } from "./subtitleMenu.ts";
-
-type Choice = (id: string, label: string, selected: boolean, detail?: string) => HTMLButtonElement;
 
 function chapterRow(chapter: PlayerChapter, index: number, current: boolean, startTime: string): HTMLButtonElement {
     const title = chapterTitle(chapter, index);
@@ -17,23 +15,21 @@ function chapterRow(chapter: PlayerChapter, index: number, current: boolean, sta
     button.setAttribute("data-focus", `chapter:${index}`);
     button.setAttribute("aria-pressed", String(current));
     if (current) button.setAttribute("aria-description", translate("player.hud.currentlyPlaying"));
-    button.append(
-        el("span", "player-chapter-number", localizeNumerals(String(index + 1).padStart(2, "0"))),
-        el("span", "player-chapter-title", title),
-    );
+    const tile = el("span", "player-chapter-number", localizeNumerals(String(index + 1).padStart(2, "0")));
+    const caption = el("span", "player-chapter-caption");
     if (current) {
         const playing = el("span", "player-chapter-playing");
         playing.setAttribute("aria-hidden", "true");
         playing.innerHTML = playIcon();
-        button.append(playing);
+        caption.append(playing);
     }
-    button.append(el("span", "player-chapter-time", startTime));
+    caption.append(el("span", "player-chapter-title", title));
+    button.append(tile, el("span", "player-chapter-time", startTime), caption);
     return button;
 }
 
-export function fillHUDPane(list: HTMLElement, name: string, hud: PlayerHUD | undefined, seconds: number, choice: Choice, time: (seconds: number) => string): void {
-    void choice;
-    if (name === "Stats") {
+export function fillHUDPane(list: HTMLElement, name: "stats" | "chapters", hud: PlayerHUD | undefined, seconds: number, time: (seconds: number) => string): void {
+    if (name === "stats") {
         // PlaybackStatsPanel's tvOS two-column layout (PlaybackStatsPanel.swift:33-38, :74-89): Playback, a divider, then
         // Stream over Engine. Like HUDScrollablePane, the whole pane is one focus target that Up and Down scroll.
         const stats = hud?.stats;
@@ -46,8 +42,7 @@ export function fillHUDPane(list: HTMLElement, name: string, hud: PlayerHUD | un
             statsColumn([[translate("player.hud.stream"), stats?.stream ?? []], [translate("player.stats.sectionEngine"), stats?.engine ?? [], "engine"]]),
         );
         list.appendChild(body);
-    } else if (name === "Chapters") {
-        list.appendChild(el("h2", "player-menu-heading", heading("options.chapters")));
+    } else if (name === "chapters") {
         const chapters = hud?.chapters ?? [];
         const current = currentChapter(chapters, seconds);
         chapters.forEach((chapter, index) => list.appendChild(chapterRow(chapter, index, index === current, time(chapter.seconds))));
@@ -126,7 +121,10 @@ function unavailableRow(button: HTMLButtonElement): HTMLButtonElement {
  * instead of replacing the pane with a note.
  */
 export function fillVideoPane(list: HTMLElement, hud: PlayerHUD | undefined, tracks: TrackView, watchParty = false): void {
-    const columns = el("div", "player-menu-columns player-menu-columns-video");
+    const details = el("div", "player-menu-playback-details");
+    if ((hud?.chapters.length ?? 0) > 0) details.appendChild(settingRow("playback-chapters", translate("options.tabChapters"), "", { icon: episodesIcon() }));
+    details.appendChild(settingRow("playback-info", translate("options.tabInfo"), "", { icon: infoCircleOutlineIcon() }));
+    list.appendChild(details);
     const picture = paneColumn(heading("player.hud.picture"), "player-menu-column-picture");
     const playback = paneColumn(heading("player.hud.playback"), "player-menu-column-playback");
     if ((tracks.quality?.choices.length ?? 0) > 1) picture.rows.append(settingRow("video-quality", translate("options.quality"), qualityValue(tracks)));
@@ -143,6 +141,6 @@ export function fillVideoPane(list: HTMLElement, hud: PlayerHUD | undefined, tra
     }
     // SleepTimerRow: the time left while it runs, else Off.
     playback.rows.append(settingRow("video-sleep", translate("player.sleepTimer.pickerTitle"), hud?.sleepTimer === undefined ? translate("player.sleepTimer.off") : sleepCountdown(hud.sleepTimer), { icon: moonFilledIcon() }));
-    columns.append(picture.column, playback.column);
-    list.append(columns);
+    playback.rows.append(settingRow("playback-stats", translate("options.tabStats"), "", { icon: chartBarIcon() }));
+    list.append(picture.column, playback.column);
 }
