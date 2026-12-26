@@ -866,3 +866,32 @@ railTest("both Fold controls preserve the summary, remote focus and a late offer
     await toggle(false);
     assert.equal(tv.fake.requests.filter(r => r.path === "/requests").length, 0);
 });
+
+railTest("a late offer and midnight leave focus on the page's buttons", async (tv, details) => {
+    await routeEpisodes(tv, details, [AFTER]);
+    const today = await localDay(tv);
+    const gap = (n: number, day: string) => ({ ...AFTER, season_number: 1, episode_number: n, content_id: "gap:" + n, air_date: day });
+    const request = { media_type: "series", title: "Harbor Lights", tmdb_id: 42, catalog_season_id: "season:1", seasons: [1] };
+    tv.fake.script("/capabilities/unavailable-episodes", { status: 200, body: { revision: "1", state: "available", allowed: true } });
+    tv.fake.script("/catalog/items/season%3A1/unavailable-episodes", { status: 200, body: { items: [...[4, 5, 6, 7].map(n => gap(n, "2018-10-2" + n)), gap(8, shiftDay(today, 2))] } });
+    const offer = "/catalog/items/season%3A1/request-state";
+    tv.fake.script(offer, { status: 200, body: { state: "requestable", season_number: 1, request, following: false, requested_by_viewer: false } });
+    const held = tv.fake.hold(offer);
+    await tv.page.locator(SERIES).first().click();
+    const row = tv.page.locator(".details-episodes");
+    await row.locator('[data-gap="stack"]').focus();
+    await tv.page.keyboard.press("Enter");
+    const end = row.locator('[data-focus="gap-run-end:gap-run:gap:4"]');
+    await end.waitFor();
+    await end.focus();
+    await afterPaint(tv);
+    await tv.remote(38);
+    await tv.remote(38);
+    assert.equal(await tv.focused(), "watchlist");
+    held.release();
+    await tv.eventually(async () => await row.locator(".details-gap-request").count() === 4, "late offer redraws the row");
+    assert.equal(await tv.focused(), "watchlist");
+    await tv.jump(24 * 60 * 60 * 1000);
+    await tv.eventually(async () => await row.locator('[data-focus="gap:8"] .details-gap-note').innerText() === "Tomorrow", "midnight redraws the row");
+    assert.equal(await tv.focused(), "watchlist");
+});
