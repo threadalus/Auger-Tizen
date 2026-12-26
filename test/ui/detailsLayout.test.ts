@@ -10,6 +10,26 @@ import { partitionTests } from "./support/uiShards.ts";
 
 const test = partitionTests(import.meta.filename);
 
+for (const denied of ["item", "seasons"]) detailTest(`a series ${denied} refusal removes both cached Details responses`, async tv => {
+    const open = () => tv.page.evaluate(() => window.browseHarness.openItem("series:s1"));
+    const cached = () => tv.page.evaluate(() => window.browseHarness.cachedSeries("series:s1"));
+    const reads = () => tv.fake.requests.map(request => request.path).filter(path =>
+        path.startsWith("/catalog/items/series%3As1?") || path.startsWith("/catalog/series/series%3As1/seasons?"));
+    await open();
+    await tv.page.locator('[data-focus="episode:s1e11"]').waitFor();
+    assert.deepEqual(await cached(), { item: true, seasons: true });
+    await tv.remote(10009);
+    await tv.page.locator('[data-view="home"]').waitFor();
+    const [item, seasons] = reads();
+    assert.ok(item && seasons);
+    assert.equal(reads().length, 2);
+    tv.fake.script(denied === "item" ? item : seasons, problem(404, "catalog_refused", "Catalog refused"));
+    await open();
+    await tv.page.locator(".details-failure").waitFor();
+    assert.deepEqual(await cached(), { item: false, seasons: false });
+    assert.deepEqual(reads(), denied === "item" ? [item, seasons, item] : [item, seasons, item, seasons]);
+});
+
 detailTest("cached series Play retains its episode label offline", async tv => {
     const card = tv.page.locator('[data-section="recently_added"] [data-focus="series:s1"]').first();
     await card.click();
