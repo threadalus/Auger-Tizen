@@ -601,7 +601,7 @@ async function staleReplacement() {
     await r.h.clock.advance(0);
     assert.equal(r.avplay.urls.length, 2, "the late START cannot replace the playing stream");
     assert.equal(stops(r.h), 0, "a retry can still adopt the same session");
-    return { r, replacement };
+    return { r, old, replacement };
 }
 
 for (const exit of ["Back", "completion"] as const) test(`${exit} stops a stale replacement START even when the old stream resumed`, async () => {
@@ -611,6 +611,15 @@ for (const exit of ["Back", "completion"] as const) test(`${exit} stops a stale 
     await r.h.clock.advance(0);
     assert.equal(stops(r.h), 1);
     assert.equal(bodies(r.h, `/playback/${replacement}`)[0]?.sequence, 1);
+    assert.notEqual(r.server.session(replacement).receipt, undefined);
+});
+
+test("the server ending the resumed stream stops only the stale replacement START", async () => {
+    const { r, old, replacement } = await staleReplacement();
+    r.h.fake.script(`/playback/${old}/progress`, problem(410, "playback_session_ended", "Ended"));
+    await r.h.clock.advance(10000);
+    assert.deepEqual(r.exits, ["end:ended_by_server"]);
+    assert.equal(stops(r.h), 1);
     assert.notEqual(r.server.session(replacement).receipt, undefined);
 });
 
