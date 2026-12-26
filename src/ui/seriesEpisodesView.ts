@@ -1,3 +1,4 @@
+import { localDateKey } from "./calendarState.ts";
 import type { EpisodeCard } from "./episodeGaps.ts";
 import type { Episode, Season } from "../contracts/v2/catalog.ts";
 import type { FocusItem, Zone } from "./browseFocus.ts";
@@ -41,7 +42,7 @@ function episodePlaceholders(): HTMLElement {
 }
 
 interface EpisodeView { content: HTMLElement[]; zones: Zone[] }
-const visits = new WeakMap<SeriesEpisodes, { context: ViewContext; labels: string | undefined; episodes: readonly Episode[] | undefined; gaps: number; season: number | undefined; loading: boolean; failed: boolean; boundaryFailed: boolean; hidesImages: boolean; view: EpisodeView }>();
+const visits = new WeakMap<SeriesEpisodes, { context: ViewContext; labels: string | undefined; episodes: readonly Episode[] | undefined; gaps: number; day: string; season: number | undefined; loading: boolean; failed: boolean; boundaryFailed: boolean; hidesImages: boolean; view: EpisodeView }>();
 
 /** TVSeriesDetailView.swift:578-589: four pills hold the row; they show only while seasons load. */
 function seasonPlaceholders(loading: boolean): HTMLElement {
@@ -55,9 +56,11 @@ function seasonPlaceholders(loading: boolean): HTMLElement {
 /** `labels` is the series' `episode_labels`: "air_date" names its episodes by air date (silo-apple 5495cdfc TVEpisodeRail). */
 export function seriesEpisodesView(state: SeriesEpisodes, context: ViewContext, focusEpisode?: (id: string) => void, currentEpisode?: string, blurEpisode?: (id: string) => void, labels?: string, seriesPoster?: string): { content: HTMLElement[]; zones: Zone[] } {
     const previous = visits.get(state);
+    // An upcoming episode is missing once its day is over, also on a page left open.
+    const day = localDateKey(new Date());
     const hidesImages = context.spoilers?.().hidesImages === true;
     // A hero repaint must not detach the episode receiving a pointer press or held Select.
-    if (previous !== undefined && previous.context.baseUrl === context.baseUrl && previous.labels === labels && previous.episodes === state.railEpisodes && previous.gaps === state.gaps.revision && previous.season === state.seasonNumber && previous.loading === state.loading && previous.failed === state.failed && previous.boundaryFailed === state.boundaryFailed && previous.hidesImages === hidesImages) {
+    if (previous !== undefined && previous.context.baseUrl === context.baseUrl && previous.labels === labels && previous.episodes === state.railEpisodes && previous.gaps === state.gaps.revision && previous.day === day && previous.season === state.seasonNumber && previous.loading === state.loading && previous.failed === state.failed && previous.boundaryFailed === state.boundaryFailed && previous.hidesImages === hidesImages) {
         for (const node of previous.view.content) { node.inert = false; node.removeAttribute("aria-hidden"); }
         for (const item of previous.view.zones[1]?.items ?? []) {
             if (item.key === currentEpisode) item.element.setAttribute("aria-current", "true"); else item.element.removeAttribute("aria-current");
@@ -129,7 +132,7 @@ export function seriesEpisodesView(state: SeriesEpisodes, context: ViewContext, 
     }
     content.push(section);
     const view: EpisodeView = { content, zones };
-    visits.set(state, { context, labels, episodes: state.railEpisodes, gaps: state.gaps.revision, season: state.seasonNumber, loading: state.loading, failed: state.failed, boundaryFailed: state.boundaryFailed, hidesImages, view });
+    visits.set(state, { context, labels, episodes: state.railEpisodes, gaps: state.gaps.revision, day, season: state.seasonNumber, loading: state.loading, failed: state.failed, boundaryFailed: state.boundaryFailed, hidesImages, view });
     return view;
 }
 

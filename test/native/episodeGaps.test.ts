@@ -45,6 +45,8 @@ test("only the Server's exact season offer can create a non-replayable Request",
     const decode = operations.seasonRequestState("season:1", 1, "7").decode;
     const offer = decode(requestable);
     assert.ok(offer && offer !== "requested");
+    assert.equal(decode({ state: "requested", season_number: 1, requested_by_viewer: true, following: false }), "requested");
+    assert.equal(decode({ state: "requested", season_number: 2, requested_by_viewer: true, following: false }), undefined, "another season's answer");
     const spec = requestOperations.create(offer);
     assert.deepEqual([spec.method, spec.path, spec.retry, spec.replayAfterRefresh], ["POST", "/requests", "never", false]);
     assert.deepEqual(spec.body, offered);

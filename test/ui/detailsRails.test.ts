@@ -586,6 +586,42 @@ railTest("a folded run in a date-labeled series is named by its dates, never by 
     assert.equal(await tv.page.getByText(/S01E|E29\d/).count(), 0, "no synthetic number on the page");
 });
 
+railTest("the page's Request button sends the focused missing episode's season once", async (tv, details) => {
+    await routeEpisodes(tv, details, [AFTER]);
+    tv.fake.script("/capabilities/unavailable-episodes", { status: 200, body: { revision: "1", state: "available", allowed: true } });
+    tv.fake.script("/catalog/items/season%3A1/unavailable-episodes", { status: 200, body: { items: [{ ...AFTER, season_number: 1, episode_number: 5, content_id: "gap:5", title: "Chapter 5" }] } });
+    const request = { media_type: "series", title: "Harbor Lights", tmdb_id: 42, catalog_season_id: "season:1", seasons: [1] };
+    tv.fake.script("/catalog/items/season%3A1/request-state", { status: 200, body: { state: "requestable", season_number: 1, request, following: false, requested_by_viewer: false } });
+    tv.fake.script("/requests", { status: 201, body: { ...request, id: "request-1", state: "pending", status: "pending", outcome: "active" } });
+    await tv.page.locator(SERIES).first().click();
+    await tv.page.locator('.details-episodes [data-focus="gap:5"]').focus();
+    const button = tv.page.locator('[data-focus="request-season"]');
+    await tv.eventually(async () => await button.count() === 1 && await button.innerText() === "Request Season 1", "the offer reaches the buttons");
+    await button.click();
+    const posts = () => tv.fake.requests.filter(r => r.path === "/requests");
+    await tv.eventually(async () => await button.count() === 1 && await button.innerText() === "Requested", "season requested");
+    assert.equal(await button.getAttribute("aria-disabled"), "true");
+    await button.click({ force: true });
+    await afterPaint(tv);
+    assert.deepEqual(posts().map(r => [r.method, r.headers["x-profile-id"], r.body]), [["POST", "p-owner", request]]);
+});
+
+railTest("an upcoming episode becomes missing when the page is still open after its day", async (tv, details) => {
+    await routeEpisodes(tv, details, [AFTER]);
+    const today = await tv.page.evaluate(() => { const now = new Date(); return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(part => String(part).padStart(2, "0")).join("-"); });
+    tv.fake.script("/capabilities/unavailable-episodes", { status: 200, body: { revision: "1", state: "available", allowed: true } });
+    tv.fake.script("/catalog/items/season%3A1/unavailable-episodes", { status: 200, body: { items: [{ ...AFTER, season_number: 1, episode_number: 5, content_id: "gap:5", title: "Tonight", air_date: today }] } });
+    await tv.page.locator(SERIES).first().click();
+    const card = tv.page.locator('.details-episodes [data-focus="gap:5"]');
+    await card.waitFor();
+    assert.equal(await card.getAttribute("data-gap"), "upcoming");
+    await tv.jump(24 * 60 * 60 * 1000);
+    await tv.page.locator('[data-focus="episode:e3"]').focus();
+    await card.focus();
+    await tv.eventually(async () => await card.getAttribute("data-gap") === "missing", "the card follows the new day");
+    assert.equal(await tv.focused(), "gap:5");
+});
+
 railTest("gap cards show the local air date and preview without Play or a detail read", async (tv, details) => {
     await routeEpisodes(tv, details, [AFTER]);
     tv.fake.script("/capabilities/unavailable-episodes", { status: 200, body: { revision: "1", state: "available", allowed: true } });
