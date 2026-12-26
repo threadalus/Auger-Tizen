@@ -332,6 +332,10 @@ test("Watchlist controls open and close with the remote without changing the def
         assert.equal(tv.fake.requests.filter(read => read.path.startsWith("/catalog/filters")).length, 0);
         await tv.remote(38);
         assert.equal(await tv.focused(), "sort");
+        await tv.eventually(() => tv.page.evaluate(() => {
+            const pill = document.querySelector('.personal-page [data-focus="sort"]')!, page = document.querySelector(".personal-lists .skyline-content")!;
+            return document.activeElement === pill && pill.getBoundingClientRect().left < 79 && pill.getBoundingClientRect().left >= page.getBoundingClientRect().left;
+        }), "the page does not cut off the edge of the grown Sort button");
         await tv.page.keyboard.press("Enter");
         assert.equal(await tv.focused(), "sort:saved");
         assert.equal(await tv.page.locator('[data-focus="sort:plays"], [data-focus="sort:progress"], [data-focus="sort:date_viewed"]').count(), 0);
@@ -891,8 +895,8 @@ test("watchlist and favorites use Apple's 8-column 176px grid without a Back but
         assert.equal(watchlist.title.size, "64px");
         assert.equal(watchlist.title.weight, "700");
         assert.equal(watchlist.content.top, 188);
-        assert.equal(watchlist.content.left, 80);
-        assert.equal(watchlist.content.width, 1760);
+        assert.equal(watchlist.content.left, 68, "12px of room for a focused control to grow");
+        assert.equal(watchlist.content.width, 1784);
         assert.equal(watchlist.title.top, 188);
         assert.equal(watchlist.title.left, 80);
         for (let step = 0; step < 7; step++) await tv.page.keyboard.press("ArrowRight");

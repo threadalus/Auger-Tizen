@@ -1812,9 +1812,8 @@ html[data-performance-mode] .calendar-event:focus .browse-art { box-shadow: none
 .browse-icon svg { display: block; width: 100%; height: 100%; }
 /* TVBrowseControlRow's HStack(spacing: 10) between symbol and text (TVBrowseFilterUI.swift:34, :46, :65); the panel rows' 14 is the Sort panel's. */
 .browse-controls .browse-panel-row .browse-icon, .browse-empty-actions .browse-panel-row .browse-icon { margin-inline-end: 10px; }
-/* TVBrowseControlRow keeps sortDirection in siloSecondaryText (#99EDEDED).
-   The focused pill fill is siloOnSurface (#EDEDED), so that direction disappears. */
-.browse-control-detail { margin-inline-start: 10px; color: rgba(237,237,237,.6); }
+/* TVBrowseControlRow and TVBrowseSortPanel draw the direction in the control's own colour at 0.68 (TVBrowseFilterUI.swift:44-45, :183-184 at 39fedb94). */
+.browse-control-detail { margin-inline-start: 10px; opacity: .68; }
 /* TVBrowseFilterUI.swift:51: 18pt bold monospaced. Monospaced text keeps Apple's points (see .details-track-popover). */
 .browse .browse-control-count { margin-inline-start: 10px; padding: 2px 8px; border-radius: 14px; background: rgba(0,0,0,.25); font-family: var(--silo-mono); font-size: 18px; font-weight: 700; }
 .library-browse .catalog-grid { margin: 0; margin-inline-start: 80px; }
@@ -1920,8 +1919,7 @@ html[data-performance-mode] .calendar-event:focus .browse-art { box-shadow: none
 .browse-filter-panel [data-focus="facet-back"] .browse-icon { width: 20px; height: 20px; }
 .browse-panel-row .browse-panel-detail + .browse-icon { width: 18px; height: 18px; margin: 0; margin-inline-start: 14px; opacity: .55; }
 .browse-panel-row:focus { --icon-ink: #ededed; }
-/* TVBrowseFilterUI.swift:139-143: the current sort's direction is always siloSecondaryText, and its arrow is full strength at the row's 26pt. */
-.browse-sort-panel .browse-panel-detail { opacity: 1; color: rgba(237,237,237,.6); }
+/* TVBrowseFilterUI.swift:139-143: the current sort's arrow is full strength at the row's 26pt. */
 .browse-sort-panel .browse-panel-row .browse-panel-detail + .browse-icon { width: 26px; height: 26px; opacity: 1; }
 /* Facet summaries shrink to 80% before truncating (TVBrowseFilterUI.swift:346-347). */
 .browse-filter-panel [data-focus^="facet:"] .browse-panel-detail { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -1931,8 +1929,9 @@ html[data-performance-mode] .calendar-event:focus .browse-art { box-shadow: none
 
 /* Apple tvOS WatchlistView and FavoritesView (silo-apple 9723df0): contentTopInset 188,
    safePadding 80, title 64 bold, eight 176-point posters, column gap 40, row gap 60. */
-.personal-lists.skyline-grid .skyline-content { top: 188px; left: 80px; width: 1760px; height: 892px; }
-.personal-lists .personal-page { padding-bottom: 80px; }
+/* The 12px each side is room for a focused card or button to grow without being cut off. */
+.personal-lists.skyline-grid .skyline-content { top: 188px; left: 68px; width: 1784px; height: 892px; }
+.personal-lists .personal-page { padding: 0 12px 80px; }
 .personal-lists .browse-controls { margin: 0 0 40px; }
 .personal-page .details-failure { position: static; min-height: 400px; }
 .personal-lists .browse-title { margin: 0 0 40px; font-size: 64px; font-weight: 700; line-height: 77px; color: #ededed; }
