@@ -30,7 +30,10 @@ export function notInterestedView(route: ListRoute, handlers: RouteHandlers, sto
     const page = route.data?.page;
     if (route.error !== undefined && !page?.items.length) return errorView(name, route.error, () => handlers.retry(route), back);
     const header = el("div", "settings-pane-header");
-    header.append(el("h1", "browse-section-title", translate("cardMenu.notInterested")));
+    header.append(
+        el("h1", "browse-section-title", translate("settings.notInterested.title")),
+        el("p", "settings-blurb", translate("settings.notInterested.description")),
+    );
     const pane = el("div", "settings-pane");
     pane.dataset.scrollKey = name;
     const items: FocusItem[] = [];
@@ -70,7 +73,7 @@ export function notInterestedView(route: ListRoute, handlers: RouteHandlers, sto
         return { name, content: [header, pane], zones, focus: { zone: "titles", key: items[0].key }, back };
     }
     const key = route.data === undefined ? "loading" : "empty";
-    const element = el("p", "browse-text", translate(key === "loading" ? "common.loading" : "rowPage.empty"));
+    const element = el("p", "browse-text", translate(key === "loading" ? "common.loading" : "settings.notInterested.empty"));
     element.tabIndex = 0;
     element.dataset.focus = key;
     return { name, content: [header, element], zones: [{ id: "status", layout: "column", items: [{ key, element }] }], focus: { zone: "status", key }, back };

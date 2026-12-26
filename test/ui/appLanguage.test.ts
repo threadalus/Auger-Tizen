@@ -1,4 +1,4 @@
-// Apple TV's App Language row on the Tizen client: Settings > General, its picker and the storage it writes
+// Apple TV's App language row on the Tizen client: Settings > General, its picker and the storage it writes
 // (silo-apple tvOS/Screens/Settings/TVGeneralSettingsView.swift).
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -47,15 +47,16 @@ async function openGeneral(tv: Tv, anchor = '[data-focus="app-language"]', setti
     await tv.page.locator(anchor).waitFor();
 }
 
-test("Settings > General lists App Language after the startup settings, set to Match Device", async () => {
+test("Settings > General lists App language after the startup settings, set to Match Device", async () => {
     await withTv(28, async tv => {
         await openGeneral(tv);
         await tv.page.locator('[data-focus="performance-mode"]:not([aria-disabled])').waitFor();
         const row = tv.page.locator('[data-focus="app-language"]');
-        assert.match(await row.innerText(), /^App Language\s*Match Device$/);
+        assert.match(await row.innerText(), /^App language\s*Match Device$/);
+        await row.focus();
         await tv.page.getByText("Menus and buttons for this profile.", { exact: true }).waitFor();
         const order = await tv.page.locator('.settings-section-header, [data-focus="app-language"], [data-focus="remember-profile"]').evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus") ?? node.textContent ?? ""));
-        assert.deepEqual(order.slice(order.indexOf("PROFILE AT LAUNCH"), order.indexOf("app-language") + 1), ["PROFILE AT LAUNCH", "remember-profile", "LANGUAGE", "app-language"]);
+        assert.deepEqual(order.slice(order.indexOf("STARTUP"), order.indexOf("app-language") + 1), ["STARTUP", "remember-profile", "LANGUAGES", "app-language"]);
     });
 });
 
@@ -63,7 +64,7 @@ test("a server older than revision 28 does not offer the row", async () => {
     await withTv(27, async tv => {
         await openGeneral(tv, '[data-focus="performance-mode"]:not([aria-disabled])');
         assert.equal(await tv.page.locator('[data-focus="app-language"]').count(), 0);
-        assert.equal(await tv.page.locator(".settings-section-header", { hasText: "LANGUAGE" }).count(), 0);
+        assert.equal(await tv.page.locator(".settings-section-header", { hasText: "LANGUAGES" }).count(), 0);
     });
 });
 
@@ -74,7 +75,7 @@ test("the picker lists Match Device and Apple's languages sorted by name, marks 
     await withTv(28, async tv => {
         await openGeneral(tv);
         await tv.page.locator('[data-focus="app-language"]').click();
-        const dialog = tv.page.getByRole("dialog", { name: "App Language" });
+        const dialog = tv.page.getByRole("dialog", { name: "App language" });
         await dialog.waitFor();
         const radios = dialog.getByRole("radio");
         assert.deepEqual(await radios.allInnerTexts(), ["Match Device", ...APPLE_LANGUAGE_NAMES]);
@@ -91,7 +92,7 @@ test("picking English closes the picker at once, keeps focus on the row and stor
         await openGeneral(tv);
         await tv.page.locator('[data-focus="app-language"]').click();
         await tv.page.getByRole("radio", { name: "English", exact: true }).click();
-        await tv.page.getByRole("dialog", { name: "App Language" }).waitFor({ state: "detached" });
+        await tv.page.getByRole("dialog", { name: "App language" }).waitFor({ state: "detached" });
         assert.equal(await tv.focused(), "app-language");
         await tv.eventually(async () => /English$/.test(await tv.page.locator('[data-focus="app-language"]').innerText()), "the row shows English");
         assert.equal(tv.fake.paths().includes(PROFILE_WRITE), true);
@@ -104,7 +105,8 @@ test("a language another client stored that this build lacks shows as itself, wi
         await openGeneral(tv);
         // A language outside Apple's list is named by the browser's own data, which the TV decides.
         const name = await tv.page.evaluate(() => { const own = new Intl.DisplayNames(["is"], { type: "language" }).of("is") ?? "is"; return own.charAt(0).toLocaleUpperCase("is") + own.slice(1); });
-        assert.equal(await tv.page.locator('[data-focus="app-language"]').innerText(), `App Language\n${name}`);
+        assert.equal(await tv.page.locator('[data-focus="app-language"]').innerText(), `App language\n${name}`);
+        await tv.page.locator('[data-focus="app-language"]').focus();
         await tv.page.getByText(`Auger isn’t available in ${name} yet, so it uses the device language.`, { exact: true }).waitFor();
     }, settings => settings.profile().set(APP_LANGUAGE_KEY, "is"));
 });
@@ -116,7 +118,7 @@ test("a failed save keeps the stored language and shows the reason under the row
         await tv.page.locator('[data-focus="app-language"]').click();
         await tv.page.getByRole("radio", { name: "English", exact: true }).click();
         await tv.page.getByText("The server didn't save the app language. Try again.", { exact: true }).waitFor();
-        assert.match(await tv.page.locator('[data-focus="app-language"]').innerText(), /^App Language\s*Match Device$/);
+        assert.match(await tv.page.locator('[data-focus="app-language"]').innerText(), /^App language\s*Match Device$/);
     });
 });
 
@@ -129,7 +131,7 @@ test("reopening the picker while a save runs shows the saving note and takes no 
         await tv.eventually(async () => tv.fake.paths().includes(PROFILE_WRITE), "the save started");
         await tv.page.locator('[data-focus="app-language"]').click();
         await tv.page.getByText("Saving the app language…", { exact: true }).waitFor();
-        const radios = tv.page.getByRole("dialog", { name: "App Language" }).getByRole("radio");
+        const radios = tv.page.getByRole("dialog", { name: "App language" }).getByRole("radio");
         assert.deepEqual(await radios.evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-disabled"))), ["true", ...APPLE_LANGUAGE_NAMES.map(() => "true")]);
         await radios.first().click({ force: true });
         assert.deepEqual(tv.fake.paths().filter(path => path.startsWith("PUT ")), [PROFILE_WRITE]);
@@ -143,7 +145,7 @@ test("the remote opens the picker on the stored option, moves to English and pic
         await openGeneral(tv);
         await tv.page.locator('[data-focus="app-language"]').focus();
         await tv.page.keyboard.press("Enter");
-        await tv.page.getByRole("dialog", { name: "App Language" }).waitFor();
+        await tv.page.getByRole("dialog", { name: "App language" }).waitFor();
         assert.equal(await tv.focused(), "language:device");
         // Name order: Čeština, Dansk, Deutsch, then English.
         for (const next of ["language:cs", "language:da", "language:de", "language:en"]) {
@@ -151,7 +153,7 @@ test("the remote opens the picker on the stored option, moves to English and pic
             assert.equal(await tv.focused(), next);
         }
         await tv.page.keyboard.press("Enter");
-        await tv.page.getByRole("dialog", { name: "App Language" }).waitFor({ state: "detached" });
+        await tv.page.getByRole("dialog", { name: "App language" }).waitFor({ state: "detached" });
         assert.equal(await tv.focused(), "app-language");
         await tv.eventually(async () => settings.profile().get(APP_LANGUAGE_KEY) === "en", "English stored");
     });
@@ -161,7 +163,7 @@ test("opening Settings reads again, so a launch read that missed does not hide t
     await withTv(28, async (tv, settings) => {
         settings.allowed = true;
         await openGeneral(tv);
-        assert.match(await tv.page.locator('[data-focus="app-language"]').innerText(), /^App Language\s*Match Device$/);
+        assert.match(await tv.page.locator('[data-focus="app-language"]').innerText(), /^App language\s*Match Device$/);
     }, settings => { settings.allowed = false; });
 });
 
@@ -175,7 +177,7 @@ test("opening Settings reads the language again even when another settings read 
         await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
         await tv.eventually(async () => tv.fake.requests.some(request => request.path === "/user/libraries?include_hidden=true"), "Settings reads the libraries");
         await tv.page.locator('[data-focus="app-language"]').waitFor();
-        assert.match(await tv.page.locator('[data-focus="app-language"]').innerText(), /^App Language\s*Match Device$/);
+        assert.match(await tv.page.locator('[data-focus="app-language"]').innerText(), /^App language\s*Match Device$/);
     }, settings => { settings.allowed = false; });
 });
 
@@ -193,21 +195,21 @@ test("picking German shows Settings in German, and Match Device reads back in En
         assert.equal(await panes.locator("h2.browse-section-title").innerText(), "Allgemein");
         assert.equal(await panes.locator(".settings-blurb").innerText(), de("settings.category.generalSubtitle"));
         // The language section is drawn once its settings answer lands, so wait for each header instead of reading the list once.
-        for (const header of [de("settings.general.profileAtLaunchHeaderTv"), de("settings.appLanguage.headerTv"), de("settings.experimental.extraFeaturesHeaderTv")]) await tv.eventually(async () => (await panes.locator(".settings-section-header").allInnerTexts()).includes(header), `the ${header} header`);
+        for (const header of [de("settings.section.startup"), de("settings.section.languages"), de("settings.section.features")].map(text => text.toLocaleUpperCase("de"))) await tv.eventually(async () => (await panes.locator(".settings-section-header").allInnerTexts()).includes(header), `the ${header} header`);
         assert.match(await tv.page.locator('[data-focus="app-language"]').innerText(), /^App-Sprache\s*Deutsch$/);
         await tv.page.getByText(de("settings.general.appLanguageFooter"), { exact: true }).waitFor();
         assert.doesNotMatch(await panes.innerText(), /apple tv/i, "Apple's device name is not shown on this TV");
 
         await tv.page.locator('[data-focus="app-language"]').click();
-        const dialog = tv.page.getByRole("dialog", { name: de("settings.appLanguage.title") });
+        const dialog = tv.page.getByRole("dialog", { name: de("settings.control.appLanguage") });
         await dialog.waitFor();
-        await dialog.getByText(de("settings.picker.menuToClose"), { exact: true }).waitFor();
+        await dialog.getByText(de("settings.picker.backToClose"), { exact: true }).waitFor();
         await dialog.getByText(de("settings.picker.chooseOption"), { exact: true }).waitFor();
         assert.equal((await dialog.getByRole("radio").allInnerTexts())[0], de("settings.appLanguage.option.matchDevice"));
         await dialog.getByRole("radio", { name: de("settings.appLanguage.option.matchDevice"), exact: true }).click();
         await dialog.waitFor({ state: "detached" });
         await tv.eventually(async () => await panes.locator("h1.browse-title").innerText() === "Settings", "Settings reads English again");
-        await tv.eventually(async () => /^App Language\s*Match Device$/.test(await tv.page.locator('[data-focus="app-language"]').innerText()), "the row reads back Match Device");
+        await tv.eventually(async () => /^App language\s*Match Device$/.test(await tv.page.locator('[data-focus="app-language"]').innerText()), "the row reads back Match Device");
         assert.equal(settings.profile().get(APP_LANGUAGE_KEY), null, "Match Device is stored as null");
         await tv.page.getByText(translate("settings.general.appLanguageFooter"), { exact: true }).waitFor();
     });

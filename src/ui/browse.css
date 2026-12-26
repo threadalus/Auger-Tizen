@@ -31,10 +31,7 @@
 /* Platform-wide font rules must not replace the packaged face or the component's inherited weight. */
 .skyline-home * { font-family: inherit; font-weight: inherit; }
 
-/* Settings shares the browse focus grammar and one scrollable control pane. */
-
-/* TVSettingsComponents.swift:208,214,272,279 at silo-apple 08ff656f; SiloTheme.swift:164.
-   Animate only the focus value, so entering and ending a press both snap. */
+/* TVSettingsComponents.swift, silo-apple 39fedb94. Only the focus scale animates. */
 @property --settings-row-focus-scale { syntax: "<number>"; inherits: false; initial-value: 1; }
 :is(.settings-categories .browse-button, .settings-pane .browse-button, .acknowledgements-actions .browse-button, .accounts-settings > button, .watch-party-options .watch-party-option) {
     transform: scale(var(--settings-row-focus-scale));
@@ -52,35 +49,74 @@
     :is(.settings-categories .browse-button, .settings-pane .browse-button, .acknowledgements-actions .browse-button, .accounts-settings > button, .watch-party-options .watch-party-option) { transition: none; }
 }
 
-.settings-scope { margin: -12px 0 40px; color: var(--silo-secondary); font-size: 26px; }
-.browse.settings { overflow: hidden; height: 100vh; box-sizing: border-box; padding: 108px 164px 44px; }
-.settings-panes { display: flex; align-items: stretch; gap: 52px; height: 100%; min-height: 0; }
-.settings-categories { width: 490px; flex-shrink: 0; display: flex; flex-direction: column; padding: 24px 0 24px; }
-.settings-pane { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 0 22px 64px; }
-.settings-pane-header { display: flex; align-items: center; gap: 20px; padding: 0 24px; margin: 0 0 10px; }
-.settings-header-icon { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 18px; background: #ffffff12; flex-shrink: 0; }
-.settings-header-icon svg { width: 34px; height: 34px; margin: 0; }
-.settings-category-icon, .settings-signout-icon { display: grid; place-items: center; width: 34px; flex-shrink: 0; }
-/* TVSettingsView:247-249 at fc86b201 uses 22pt medium symbols, not 22px ink boxes.
-   The same-state Apple capture measures gear 24×24, play 26×20, captions 24×22 and the old server icon 24×20. */
-.settings-category-icon svg { width: 29.5px; height: 29.5px; margin: 0; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-[data-focus="playback"] .settings-category-icon svg { width: 32px; height: 32px; }
-.settings-category-icon path { transform-box: fill-box; transform-origin: center; }
-[data-focus="subtitles"] .settings-category-icon path { transform: scaleY(.92); }
-[data-focus="accountServer"] .settings-category-icon path { transform: scaleY(.8); }
-.settings-signout-icon svg { width: 22px; height: 22px; margin: 0; }
-/* TVSettingsView.swift:455-462 at silo-apple 2ef3a171. 50 + 5 + 25 keeps the header 80 tall, so the first section text starts at y 240. */
-.settings-pane-header .browse-section-title { margin: 0 0 5px; font-size: calc(42px * var(--silo-sf-cap-scale)); font-weight: 700; line-height: 50px; }
-.settings-pane-header .settings-blurb { margin: 0; font-size: calc(20px * var(--silo-sf-cap-scale)); line-height: 25px; }
-.settings-row-title { font-size: calc(26px * var(--silo-sf-cap-scale)); }
-.settings-row-value { margin-inline-start: auto; font-size: calc(24px * var(--silo-sf-cap-scale)); opacity: .68; }
-.settings-connection-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 4px; }
-/* Apple's two-line row measures 97 at 2ef3a171. Its stroke is an overlay, so the fixed height carries the border here. */
-.settings-pane .browse-button.settings-connection-speed { height: 97px; flex-shrink: 0; }
-.settings-connection-line { font-size: calc(22px * var(--silo-sf-cap-scale)); font-weight: 400; line-height: 26px; opacity: 0.7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.settings-pane .browse-button.settings-connection-speed .settings-row-value,
-.settings-pane .browse-button.settings-learned-limit .settings-row-value { font-weight: 600; opacity: 1; }
-.settings-learned-limit .settings-row-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browse.settings {
+    --silo-text: #f4f4f7;
+    --silo-secondary: rgba(244,244,247,.76);
+    overflow: hidden; height: 100vh; box-sizing: border-box; padding: 104px 168px 94px; color: var(--silo-text);
+    background: radial-gradient(circle 50vw at 18% 0%, rgba(255,255,255,.03), transparent 52%),
+        radial-gradient(circle 72vw at 50% -4%, rgba(0,52,251,.18), rgba(0,52,251,.063) 45%, transparent 82%), #060608;
+}
+html[data-performance-mode] .browse.settings { background: #060608; }
+.settings-panes { display: flex; gap: 48px; height: 100%; }
+.settings-categories { width: 472px; flex-shrink: 0; display: flex; flex-direction: column; padding: 20px 0 32px; gap: 5px; }
+.settings-categories .browse-title { font-size: calc(46px * var(--silo-sf-cap-scale)); font-weight: 700; line-height: 55px; margin: 0 20px 16px; }
+.settings-categories .browse-button {
+    display: flex; align-items: center; flex-shrink: 0; gap: 15px; box-sizing: border-box; min-height: 78px;
+    padding: 14px 20px; margin: 0; border: 0; border-radius: 14px; background: transparent; text-align: start;
+}
+.settings-category-icon, .settings-signout-icon { display: grid; place-items: center; width: 32px; flex-shrink: 0; }
+.settings-category-icon svg, .settings-signout-icon svg { overflow: visible; width: 22px; height: 22px; margin: 0; }
+.settings-category-title, .settings-profile-name { display: block; font-size: calc(24px * var(--silo-sf-cap-scale)); font-weight: 500; line-height: 1.22; }
+.settings-category-detail, .settings-profile-account { display: block; margin-top: 2px; font-size: calc(15.5px * var(--silo-sf-cap-scale)); line-height: 1.2; font-weight: 400; opacity: .62; }
+.settings-categories .settings-profile { margin-bottom: 18px; gap: 16px; }
+.settings-profile-copy { min-width: 0; flex: 1; }
+.settings-profile-name { font-size: calc(26px * var(--silo-sf-cap-scale)); font-weight: 600; }
+.settings-profile-account { font-size: calc(18px * var(--silo-sf-cap-scale)); }
+.settings-profile .navigation-avatar { background: #0e0f12; color: #ededed; }
+.settings-categories .settings-signout { margin-top: auto; min-height: 58px; font-size: calc(25px * var(--silo-sf-cap-scale)); font-weight: 500; color: #ff453a; }
+.settings-categories .browse-button[aria-current="page"]:not(:focus) { background: rgba(255,255,255,.095); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); }
+.settings .settings-categories .browse-button:focus { background: #f4f4f7; color: #060608; border: 0; box-shadow: 0 8px 20px rgba(0,0,0,.55); }
+.settings .settings-categories .settings-signout:focus { background: #ff453a; color: #fff; }
+.settings-detail, .settings-pane, .settings-split { flex: 1; min-width: 0; min-height: 0; display: flex; }
+.settings-detail { flex-direction: column; gap: 14px; }
+.settings-split { align-items: flex-start; gap: 24px; }
+.settings-split .settings-pane { height: 100%; box-sizing: border-box; }
+.settings-pane { overflow-y: auto; flex-direction: column; gap: 8px; padding: 10px 24px 50px; }
+.settings-pane-header { display: flex; align-items: center; gap: 18px; padding: 0 24px; flex-shrink: 0; }
+.settings-detail > .settings-pane-header { margin: 0 18px; }
+.settings-header-icon { display: grid; place-items: center; width: 62px; height: 62px; border-radius: 16px; background: rgba(255,255,255,.08); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); flex-shrink: 0; }
+.settings-header-icon svg { overflow: visible; width: 30px; height: 30px; margin: 0; }
+.settings-pane-header .browse-section-title { margin: 0 0 3px; font-size: calc(38px * var(--silo-sf-cap-scale)); font-weight: 700; line-height: 46px; }
+.settings-blurb { margin: 0; font-size: calc(19px * var(--silo-sf-cap-scale)); font-weight: 400; line-height: 23px; color: var(--silo-secondary); }
+.settings-pane > .settings-pane-header + * { margin-top: 10px; }
+.settings-section-header { margin: 0; padding: 22px 24px 4px; line-height: 26px; font-size: calc(21px * var(--silo-sf-cap-scale)); font-weight: 600; letter-spacing: 1.1px; color: var(--silo-secondary); }
+.settings-pane .browse-button, .settings-info-row, .settings-modal-options .browse-button {
+    box-sizing: border-box; margin: 0; padding: 16px 24px; width: 100%; border: 0; border-radius: 14px; text-align: start;
+    background: rgba(255,255,255,.045); box-shadow: inset 0 0 0 1px rgba(255,255,255,.068);
+    font-size: calc(25px * var(--silo-sf-cap-scale)); line-height: 30px; font-weight: 500;
+}
+.settings-pane .browse-button, .settings-info-row { flex-shrink: 0; display: flex; align-items: center; gap: 14px; overflow-wrap: anywhere; }
+.settings .settings-pane .browse-button[data-pressed] { transform: scale(.985); }
+.settings .settings-controls .browse-button:focus { background: #f4f4f7; color: #060608; border-color: transparent; box-shadow: 0 9px 22px rgba(0,0,0,.55); }
+.settings-row-title { font: inherit; }
+.settings-row-value { margin-inline-start: auto; font-size: calc(23px * var(--silo-sf-cap-scale)); font-weight: 400; opacity: .68; text-align: end; }
+.settings-info-row { background: rgba(255,255,255,.03); box-shadow: inset 0 0 0 1px rgba(255,255,255,.065); gap: 16px; }
+.settings-info-row .settings-row-value { max-width: 72%; }
+.settings-server-action svg, .settings-held-action svg, .settings-destructive svg { width: 21px; height: 21px; margin: 0; }
+.settings-server-action svg:not(:first-child) { margin-inline-start: auto; width: 18px; height: 18px; opacity: .55; }
+.settings-pane .settings-destructive { color: #ff453a; }
+.settings .settings-controls .settings-destructive:focus { color: #d22f3f; }
+.settings-value { margin: 0; padding: 4px 24px 0; color: var(--silo-secondary); font-size: calc(22px * var(--silo-sf-cap-scale)); font-weight: 400; line-height: 1.25; overflow-wrap: anywhere; }
+.settings-pane > .browse-text { margin: 0; }
+.settings-pane .settings-empty { font-size: calc(22px * var(--silo-sf-cap-scale)); font-weight: 400; }
+.settings-pane > .settings-controls:empty { display: none; }
+.settings-help { display: flex; flex-shrink: 0; align-items: center; gap: 18px; box-sizing: border-box; min-height: 68px; margin: 0 18px; padding: 10px 26px; border-radius: 14px; background: #0f0f11; box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); }
+.settings-help-text { color: var(--silo-secondary); font-size: calc(22px * var(--silo-sf-cap-scale)); line-height: 1.24; font-weight: 400; overflow-wrap: anywhere; }
+.settings-help-hint { margin-inline-start: auto; flex-shrink: 0; max-width: 25%; color: rgba(244,244,247,.68); font-size: calc(20px * var(--silo-sf-cap-scale)); font-weight: 500; text-align: end; }
+.settings-connection-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 3px; }
+.settings-connection-line { font-size: calc(20px * var(--silo-sf-cap-scale)); font-weight: 400; line-height: 24px; opacity: .68; }
+.settings-connection-speed .settings-row-value, .settings-learned-limit .settings-row-value { font-weight: 600; opacity: 1; }
+.settings-learned-limit .settings-row-title { font-size: calc(24px * var(--silo-sf-cap-scale)); }
 /* The nearest `dir` decides, not the document's: the profile and sign-in screens set it on their own section. */
 [dir="rtl"] .icon-forward { transform: scaleX(-1); }
 /* Apple draws the week arrows as chevron.backward and chevron.forward, which mirror. */
@@ -88,70 +124,12 @@
 /* A view that is not mirrored yet keeps its chevrons pointing right. */
 [dir="rtl"] [dir="ltr"] .icon-forward { transform: none; }
 :root[dir="rtl"] .browse-panel .icon-backward { transform: scaleX(-1); }
-.settings .settings-chevron { width: 12px; height: 18px; margin: 0 0 0 16px; flex-shrink: 0; opacity: .55; }
-.settings .settings-profile .settings-chevron { width: calc(12px * 17 / 18); height: 17px; opacity: .5; }
-.settings-controls .browse-button:has(.settings-row-value) { display: flex; align-items: center; gap: 16px; }
-.settings-version { margin: 10px 20px 24px; font-size: calc(18px * var(--silo-sf-cap-scale)); font-weight: 400; color: var(--silo-secondary); opacity: .7; }
-.settings-blurb { margin: -8px 0 28px; color: var(--silo-secondary); font-size: 24px; line-height: 1.35; }
-.settings-category-title, .settings-profile-name { display: block; font-size: 28px; line-height: 1.2; }
-.settings-category-detail, .settings-profile-account { display: block; margin-top: 4px; font-size: 20px; line-height: 1.2; color: var(--silo-secondary); }
-.settings-profile-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; }
-.settings-controls .browse-button,
-.settings-categories .browse-button { display: block; width: 100%; margin: 0 0 8px; border-radius: 14px; text-align: start; }
-.settings-categories .browse-button { display: flex; align-items: center; flex-shrink: 0; gap: 16px; box-sizing: border-box; height: 82px; padding: 15px 20px; margin-bottom: 6px; }
-/* TVSettingsRailRowStyle (TVSettingsComponents.swift:183-220): clear fill and no stroke at rest, selected fill when current, white platter on focus. */
-.settings-categories .browse-button:not(.settings-signout) { border: 0; background: transparent; box-shadow: none; }
-.settings-categories .settings-profile { height: 98px; margin-bottom: 28px; gap: 18px; }
-/* ProfileAvatarView:12-20 at fc86b201, used by TVSettingsView:214-218.
-   Keep this fill scoped to the Settings header, including while its row is focused. */
-.settings-profile .navigation-avatar { background: #0e0f12; color: #ededed; }
-/* TVSettingsView:183-205 at fc86b201: the spacer can grow beyond its 24pt minimum.
-   The 1920×1080 Apple capture has about 135px between baselines: 50px between row bounds,
-   then TVSettingsComponents:200-201's 15pt vertical / 20pt horizontal row padding.
-   Sign Out is 27pt medium (:279-280); use the existing Inter/SF cap-height adjustment. */
-.settings-categories .settings-signout { flex-shrink: 0; margin-top: 44px; height: 63px; padding: 15px 20px; border: 0; border-radius: 0; background: transparent; font-size: calc(27px * var(--silo-sf-cap-scale)); font-weight: 500; line-height: 33px; gap: 16px; white-space: nowrap; }
-.settings-categories .browse-title { font-size: calc(48px * var(--silo-sf-cap-scale)); font-weight: 700; margin: 0 20px 26px; }
-.settings-pane .browse-button, .settings-info-row { box-sizing: border-box; min-height: 66px; line-height: 32px; }
-.settings-info-row { display: flex; align-items: center; gap: 16px; padding: 17px 24px; font-size: calc(26px * var(--silo-sf-cap-scale)); margin-bottom: 8px; background: #202020d6; border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 14px; }
-.settings-info-row svg { width: 22px; height: 22px; margin: 0; }
-.settings-pane .settings-server-action { display: flex; align-items: center; gap: 16px; }
-.settings-server-action svg { width: 22px; height: 22px; margin: 0; }
-.settings-server-action svg:last-child { margin-inline-start: auto; width: 18px; height: 18px; opacity: .55; }
-/* TVSettingsComponents.swift:713-750: the title 42 bold, then 6 pt to "Choose an option" at 19, the hint at 17 medium, and a 1 pt
-   siloChromeRestingBorder divider 18 pt above the options. */
-.settings-picker-subtitle { margin: 0 0 18px; font-size: calc(19px * var(--silo-sf-cap-scale)); font-weight: 400; color: var(--silo-secondary); }
-.settings-picker-hint { position: absolute; inset-inline-end: 30px; top: 30px; font-size: calc(17px * var(--silo-sf-cap-scale)); font-weight: 500; color: var(--silo-secondary); }
-.settings-picker-divider { flex-shrink: 0; height: 1px; margin: 0 0 18px; background: rgba(255, 255, 255, .09); }
-.settings-modal { position: relative; }
-.settings-categories .settings-profile { display: flex; align-items: center; }
-/* TVSettingsRailRowStyle's destructive foreground, Theme/Colors.swift:53 at fc86b201. */
-.settings-categories .settings-signout { color: #b00020; }
-.settings .browse-button:focus .settings-category-detail,
-.settings .browse-button:focus .settings-profile-account { color: inherit; }
-.settings-controls .browse-button { padding: 17px 24px; font-size: 26px; }
-.settings-categories .browse-button[aria-current="page"],
-.settings-controls .browse-button[aria-checked="true"] { background: var(--silo-selected); }
-.settings .browse-button:focus { outline: none; background: #fff; color: #000; border-color: #fff; }
-.settings .settings-categories .browse-button:not(.settings-signout):focus { background: #ededed; color: #000; border-color: transparent; box-shadow: 0 8px 18px rgba(0, 0, 0, 0.5); }
-.settings-value { color: rgba(237,237,237,.6); font-size: 19px; line-height: 1.4; margin: 4px 0 8px; padding: 0 24px; }
-/* Apple TVSettingsSectionHeader. */
-.settings-section-header { margin: 26px 0 6px; padding: 0 24px; font-size: calc(19px * var(--silo-sf-cap-scale)); font-weight: 600; letter-spacing: 1.2px; color: rgba(237,237,237,.6); }
-/* TVSettingsView.swift:424-431 and TVSettingsComponents.swift:425-448 at silo-apple 2ef3a171.
-   The detail stack spaces children by 8, then pads the pane body by 18.
-   Section labels pad 26 above and 6 below; footers pad 4 above.
-   Flex gap keeps that 8 from collapsing into the padding. */
-.settings-pane > .settings-pane-header { margin: 0; }
-/* 19pt system text uses a 23px line box, so a three-line footer is 69px and the next label stays 34px below it. */
-.settings-pane > .settings-section-header { margin: 0; padding: 26px 24px 6px; line-height: 23px; }
-.settings-pane > .settings-pane-header + * { margin-top: 18px; }
-.settings-pane > .settings-value { margin: 0; padding: 4px 24px 0; line-height: 23px; }
-.settings-pane > .browse-text { margin: 0; }
-.settings-pane.settings-controls > .browse-button,
-.settings-pane > .settings-info-row { margin-bottom: 0; }
-.settings-pane > .settings-subtitle-preview { margin-bottom: 8px; padding-bottom: 0; }
-.settings-pane > .settings-controls:empty { display: none; }
+.settings .settings-chevron { width: 11px; height: 17px; margin: 0; flex-shrink: 0; opacity: .5; }
+.settings .settings-server-action .settings-chevron { margin-inline-start: auto; }
 .browse[data-view="settings:not-interested"] { display: flex; flex-direction: column; padding: 124px 168px 0; overflow: hidden; }
-[data-view="settings:not-interested"] > .settings-pane-header { padding: 0 42px; margin-bottom: 18px; }
+[data-view="settings:not-interested"] > .settings-pane-header { display: block; max-width: 1156px; padding: 0 42px; margin-bottom: 18px; }
+[data-view="settings:not-interested"] .browse-section-title { font-size: calc(42px * var(--silo-sf-cap-scale)); margin-bottom: 5px; }
+[data-view="settings:not-interested"] .settings-blurb { font-size: calc(20px * var(--silo-sf-cap-scale)); line-height: 1.25; }
 [data-view="settings:not-interested"] > .browse-text { margin: 0 42px; font-size: 26px; color: var(--silo-secondary); outline: none; }
 [data-view="settings:not-interested"] > .settings-pane { width: 1240px; padding: 0 18px 64px; }
 .not-interested-row { display: flex; gap: 14px; flex-shrink: 0; }
@@ -502,7 +480,8 @@
 }
 
 /* TVSettingsWarningFooter is .siloError; the rest of the app uses the ink. */
-.settings .confirm-dialog[aria-labelledby="settings-reset-playback-title"] button { height: auto; min-height: 66px; white-space: normal; overflow-wrap: anywhere; }
+.settings .confirm-dialog[aria-labelledby^="settings-reset-"] button { height: auto; min-height: 66px; white-space: normal; overflow-wrap: anywhere; }
+.settings .confirm-dialog[aria-labelledby^="settings-reset-"] button.skyline-destructive:not(:focus) { color: #ff453a; }
 .settings .confirm-dialog .skyline-confirm-message.signin-error { color: #ff6961; }
 .browse-error.settings-warning {
     color: var(--silo-error);
@@ -2114,32 +2093,37 @@ html[data-performance-mode] .calendar-event:focus .browse-art { box-shadow: none
 /* Apple ErrorView inline under the filters, not over the page: the Details failure layout in normal flow. */
 .browse .details-failure.person-filmography-failure { position: static; margin: 0; }
 
-.settings-modal-scrim { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.88); }
-.settings-modal { box-sizing: border-box; width: 760px; max-height: 760px; padding: 30px; border-radius: 30px; background: #202020; border: 1px solid rgba(255,255,255,.2); box-shadow: 0 22px 48px rgba(0,0,0,.58); display: flex; flex-direction: column; }
+.settings-modal-scrim { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: rgba(6,6,8,.88); }
+.settings-modal { position: relative; box-sizing: border-box; width: 760px; min-height: 390px; max-height: 760px; padding: 30px; border-radius: 30px; background: rgba(21,23,28,.98); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14), 0 22px 48px rgba(0,0,0,.58); display: flex; flex-direction: column; }
 .settings-modal .browse-title { font-size: calc(42px * var(--silo-sf-cap-scale)); font-weight: 700; margin: 0 0 18px; }
-.settings-modal .browse-title.settings-picker-title { margin-bottom: 6px; }
-.settings-modal-options { overflow-y: auto; min-height: 0; padding: 8px; }
-.settings-option-detail { display: block; margin-top: 6px; font-size: 20px; line-height: 1.35; }
+.settings-modal .browse-title.settings-picker-title { margin-bottom: 6px; margin-inline-end: 244px; overflow-wrap: anywhere; }
+.settings-picker-subtitle { margin: 0 0 18px; font-size: calc(19px * var(--silo-sf-cap-scale)); font-weight: 400; color: var(--silo-secondary); }
+.settings-picker-hint { display: flex; align-items: center; gap: 8px; position: absolute; inset-inline-end: 30px; top: 30px; max-width: 190px; box-sizing: content-box; font-size: calc(17px * var(--silo-sf-cap-scale)); font-weight: 500; color: var(--silo-secondary); padding: 10px 15px; background: rgba(255,255,255,.055); border-radius: 30px; }
+.settings-picker-divider { flex-shrink: 0; height: 1px; margin: 0 0 18px; background: rgba(255,255,255,.06); }
+.settings-modal-options { overflow-y: auto; min-height: 0; padding: 12px 8px; }
+.settings-modal-options .browse-button { display: block; font-size: calc(27px * var(--silo-sf-cap-scale)); line-height: 1.2; }
+.settings-modal-options .browse-button + .browse-button { margin-top: 10px; }
+.settings-modal-options [aria-checked="true"] { font-weight: 600; background: rgba(255,255,255,.095); box-shadow: inset 0 0 0 1px rgba(255,255,255,.16); }
+.settings-option-detail { display: block; margin-top: 3px; font-size: calc(20px * var(--silo-sf-cap-scale)); line-height: 1.25; font-weight: 400; opacity: .72; }
 .settings-option-label { display: block; }
 .settings-font-sample { display: block; margin-top: 4px; font-size: calc(22px * var(--silo-sf-cap-scale)); line-height: 1.25; opacity: .72; }
-.settings-checkmark { float: right; margin-inline-start: 16px; display: inline-grid; place-items: center; width: 26px; height: 26px; background: currentColor; border-radius: 50%; }
-/* float: inline-end needs Chromium 118; the checkmark moves to the leading side by hand. */
+.settings-checkmark { float: right; margin-inline-start: 16px; display: inline-grid; place-items: center; width: 24px; height: 24px; background: #30d158; border-radius: 50%; }
 :root[dir="rtl"] .settings-checkmark { float: left; }
-.settings-checkmark::after { content: "✓"; color: #202020; font-size: 18px; }
+.settings-checkmark::after { content: "✓"; color: #15171c; font-size: 18px; }
 .settings .browse-button:focus .settings-checkmark::after { color: #fff; }
-.settings-picker-hint { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #ffffff14; border-radius: 20px; }
-.settings-nested-group { margin-inline-start: 24px; padding: 8px; border: 1px solid #ffffff12; border-radius: 14px; background: #ffffff06; }
-/* SubtitleAppearancePreview.swift: tvOS height 150, grey gradient from the top-leading to the bottom-trailing corner, text padded 12 and 16. SwiftUI's gradient axis runs along the diagonal of the 958 x 150 box, which is 98.9deg; CSS "to bottom right" would slant the colour bands.
-   overflow:hidden would otherwise let this flex child shrink in a constrained pane. */
-.settings-subtitle-preview { display: flex; justify-content: center; align-items: flex-end; box-sizing: border-box; height: 150px; min-height: 150px; flex-shrink: 0; margin: 0 24px 8px; padding: 12px 16px; border-radius: 18px; background: linear-gradient(98.9deg, #525252, #0f0f0f); overflow: hidden; }
+.settings-privacy-copy .browse-button { width: 100%; margin: 0; padding: 17px 24px; border-radius: 14px; font-size: calc(26px * var(--silo-sf-cap-scale)); }
+.settings-subtitle-preview { display: flex; justify-content: center; box-sizing: border-box; height: 230px; flex-shrink: 0; margin: 0; padding: 12px 16px; border-radius: 22px; background: linear-gradient(to bottom right, #2e3645, #0d0f17); overflow: hidden; box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
 .settings-subtitle-preview span { text-align: center; font-weight: 600; line-height: 1.2; }
-.settings-modal .settings-subtitle-preview { margin: 0 0 18px; }
-/* TVSettingsPaneRowStyle isDestructive (TVSettingsComponents.swift:273-276): #B00020 at rest, #D22F3F on the white platter. */
-.settings-pane .settings-held-action { display: flex; align-items: center; gap: 16px; }
-.settings-pane .settings-held-action .skyline-menu-icon { width: 22px; height: 22px; margin: 0; }
-.settings-pane .settings-destructive { display: flex; align-items: center; gap: 16px; color: #b00020; }
-.settings-pane .settings-destructive .skyline-menu-icon { width: 22px; height: 22px; margin: 0; }
-.settings .settings-pane .browse-button.settings-destructive:focus { color: #d22f3f; background: #ededed; border-color: transparent; }
+.settings-modal .settings-subtitle-preview { margin-bottom: 18px; height: 150px; border-radius: 18px; background: linear-gradient(98.9deg, #525252, #0f0f0f); }
+.settings-dock { width: 390px; flex-shrink: 0; position: relative; margin-top: 26px; margin-inline-end: 18px; }
+.settings-dock[data-range="hdr"] .settings-subtitle-preview { background: linear-gradient(to bottom right, #424d61, #0a0d14); }
+.settings-ranges, .settings-percent { position: absolute; top: 14px; border-radius: 10px; background: rgba(0,0,0,.65); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); font-size: calc(14px * var(--silo-sf-cap-scale)); font-weight: 600; }
+.settings-ranges { inset-inline-start: 14px; display: flex; gap: 4px; padding: 3px; }
+.settings-ranges span { padding: 5px 10px; border-radius: 7px; color: var(--silo-secondary); }
+.settings-ranges [aria-current="true"] { color: #060608; background: rgba(255,255,255,.94); }
+.settings-percent { inset-inline-end: 14px; font-size: calc(16px * var(--silo-sf-cap-scale)); font-variant-numeric: tabular-nums; padding: 5px 11px; }
+.settings-low-legibility { margin: 14px 4px; color: #ff453a; font-size: calc(17px * var(--silo-sf-cap-scale)); font-weight: 400; line-height: 1.3; }
+.settings-pane [data-focus="subtitle-device"] { margin-top: 14px; }
 .settings-modal:has(.settings-privacy-card) { width: 1152px; padding: 52px 64px; border-radius: 32px; }
 .settings-privacy-card { display: flex; gap: 54px; align-items: center; }
 .settings-privacy-qr { background: white; padding: 22px; border-radius: 24px; }
@@ -2149,45 +2133,34 @@ html[data-performance-mode] .calendar-event:focus .browse-art { box-shadow: none
 .settings-privacy-copy .browse-button { text-align: center; }
 .settings-modal:has(.settings-privacy-card) > .settings-modal-options { display: none; }
 
-/* Sizes and weights: TVSettingsView.swift:185,202,223,226,253,256,461,465 and TVSettingsComponents.swift:315,319,401,436,453 at silo-apple 449ba47. */
-.settings-category-title { font-size: calc(25px * var(--silo-sf-cap-scale)); font-weight: 500; }
-.settings-category-detail { font-size: calc(16px * var(--silo-sf-cap-scale)); margin-top: 2px; font-weight: 400; color: inherit; opacity: .62; }
-.settings-profile-name { font-size: calc(27px * var(--silo-sf-cap-scale)); font-weight: 600; }
-.settings-profile-account { font-size: calc(19px * var(--silo-sf-cap-scale)); font-weight: 400; }
-/* The pane's rows and footers; Settings modals share .settings-controls and .settings-value but Apple sizes them differently. */
-.settings-pane .browse-button { font-size: calc(26px * var(--silo-sf-cap-scale)); }
-.settings-pane .settings-value { font-size: calc(19px * var(--silo-sf-cap-scale)); font-weight: 400; }
-/* Apple has no empty-category state; it takes the nearest Apple style, the pane footer (TVSettingsComponents.swift:453, 19 pt regular). */
-.settings-pane .settings-empty { font-size: calc(19px * var(--silo-sf-cap-scale)); font-weight: 400; }
-/* TVSettingsPickerRow uses .font(.system(size: 26)), regular. The resting stroke is siloChromeRestingBorder, white at 9%, 1px. On is semibold. */
-.settings-pane .browse-button,
-.settings-info-row { height: 66px; font-weight: 400; border: 1px solid rgba(255, 255, 255, 0.09); }
-.settings-pane .settings-row-title,
-.settings-pane .settings-row-value { font-weight: 400; }
-.settings-pane .settings-chevron { font-weight: 600; }
-.settings-pane .browse-button[role="switch"][aria-checked="true"] .settings-row-value { font-weight: 600; opacity: 0.9; }
-/* TVSettingsToggleRow: On at 0.9 opacity, Off at 0.55. TVSettingsPaneRowStyle fills every row with siloChromeRestingFill, whether it is on or off. */
-.settings-pane .browse-button[role="switch"][aria-checked="false"] .settings-row-value { opacity: 0.55; }
-.settings-pane .browse-button:not(:focus) { background: rgba(255, 255, 255, 0.07); }
-
-/* TVSettingsSegmentedCycleRow and TVSettingsCustomBadge, silo-apple 39fedb94. */
-.settings-pane .browse-button.settings-next-episode {
-    display: flex; align-items: center; flex-shrink: 0; gap: 12px; height: auto; padding: 16px 24px;
-    white-space: nowrap; color: #f4f4f7; background: rgba(255,255,255,.045); border-color: rgba(255,255,255,.068);
-}
-.settings-next-episode .settings-row-title { font-size: calc(25px * var(--silo-sf-cap-scale)); font-weight: 500; }
+/* The switch, meter and palette are passive parts of one focusable row. */
+.settings-switch { display: flex; width: 64px; height: 34px; box-sizing: border-box; padding: 4px; flex-shrink: 0; margin-inline-start: auto; border-radius: 17px; background: rgba(255,255,255,.18); box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); }
+.settings-switch::after { content: ""; width: 26px; height: 26px; border-radius: 50%; background: white; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
+:focus > .settings-switch { background: rgba(0,0,0,.26); box-shadow: inset 0 0 0 1px rgba(0,0,0,.14); }
+[aria-checked="true"] > .settings-switch { justify-content: flex-end; background: #30d158; box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); }
+[aria-checked="true"]:focus > .settings-switch { box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
+.settings-swatches, .settings-meter { display: flex; margin-inline-start: auto; flex-shrink: 0; gap: 9px; }
+.settings-swatch { display: inline-block; height: 22px; width: 22px; border-radius: 50%; box-shadow: inset 0 0 0 1.25px rgba(255,255,255,.26); }
+.settings-modal .settings-swatch { margin-inline-end: 16px; }
+:focus .settings-swatch { box-shadow: inset 0 0 0 1.25px rgba(0,0,0,.28); }
+.settings-swatches .settings-swatch[aria-current] { box-shadow: inset 0 0 0 2.5px currentColor; transform: scale(1.15); }
+.settings-meter { gap: 3px; }
+.settings-meter span { width: 10px; height: 7px; border-radius: 4px; background: rgba(255,255,255,.14); }
+.settings-meter .filled { background: rgba(255,255,255,.86); }
+:focus .settings-meter span { background: rgba(0,0,0,.16); }
+:focus .settings-meter .filled { background: #060608; }
+.settings-meter + .settings-row-value { min-width: 64px; font-size: calc(22px * var(--silo-sf-cap-scale)); font-variant-numeric: tabular-nums; font-weight: 600; margin-inline-start: 0; opacity: 1; }
 .settings-custom { padding: 3px 10px; border-radius: 999px; font-size: calc(15px * var(--silo-sf-cap-scale)); line-height: 18px; font-weight: 600; color: rgba(244,244,247,.76); background: rgba(255,255,255,.09); }
 .settings-segments {
-    display: flex; gap: 4px; margin-inline-start: auto; padding: 4px; border-radius: 11px;
+    display: flex; align-items: center; text-align: center; gap: 4px; margin-inline-start: auto; padding: 4px; border-radius: 11px;
     background: rgba(0,0,0,.36); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08);
     font-size: calc(19px * var(--silo-sf-cap-scale)); line-height: 23px; font-weight: 500; color: rgba(244,244,247,.76);
 }
 .settings-segments span { padding: 7px 14px; border-radius: 8px; }
 .settings-segments [aria-current] { font-weight: 600; color: white; background: rgba(255,255,255,.20); }
-.settings-pane .browse-button.settings-next-episode:focus { background: #f4f4f7; color: #060608; border-color: transparent; box-shadow: 0 9px 22px rgba(0,0,0,.55); }
-.settings-next-episode:focus .settings-custom { color: rgba(6,6,8,.76); background: rgba(0,0,0,.10); }
-.settings-next-episode:focus .settings-segments { color: rgba(6,6,8,.65); background: rgba(0,0,0,.11); box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
-.settings-next-episode:focus .settings-segments [aria-current] { background: #060608; }
+.settings-pane :focus .settings-custom { color: rgba(6,6,8,.76); background: rgba(0,0,0,.10); }
+.settings-pane :focus .settings-segments { color: rgba(6,6,8,.65); background: rgba(0,0,0,.11); box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
+.settings-pane :focus .settings-segments [aria-current] { background: #060608; }
 
 /* Audiobook covers are 1:1 (Apple MediaCardAspect.square); the width each context sets stays. */
 .browse .browse-card.browse-card-square .browse-art { height: auto; aspect-ratio: 1 / 1; }
@@ -2810,7 +2783,8 @@ html[data-performance-mode] .browse :is(
     .browse-card.card-menu-lifted .browse-art
 ),
 html[data-performance-mode] :is(.audiobook-chapter[data-current="true"]:focus, .rows-editor .rows-editor-add-card:focus),
-html[data-performance-mode] .settings .settings-categories .browse-button:not(.settings-signout):focus,
+html[data-performance-mode] .settings .settings-categories .browse-button:focus,
+html[data-performance-mode] .settings .settings-controls .browse-button:focus,
 html[data-performance-mode] .card-menu-row:focus::before { box-shadow: none; }
 html[data-performance-mode] .rows-editor .rows-editor-row:focus { box-shadow: inset 0 0 0 2px #fff; }
 html[data-performance-mode] :is(.browse.requests-scene .requests-failure, .personal-failure) .browse-button:focus { box-shadow: inset 0 0 0 2px #fff, 0 0 0 2px #fff; }

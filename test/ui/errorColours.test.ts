@@ -4,8 +4,9 @@ import { after, before, test } from "node:test";
 import type { Browser } from "playwright";
 import { launchBrowser } from "./support/tv.ts";
 
-// Apple's tvOS reds (silo-apple Theme/Colors.swift): siloError #B00020 on settings rows, siloErrorInk #FF6961 on every other error text.
+// TVSettingsPaneRowStyle uses siloSettingsDanger on reset rows. Warnings keep siloError.
 const SILO_ERROR = "rgb(176, 0, 32)";
+const SETTINGS_DANGER = "rgb(255, 69, 58)";
 const SILO_ERROR_INK = "rgb(255, 105, 97)";
 // TVPlayerErrorCard (silo-apple b4da090b): the message at white 0.65 under a siloWarning #FFC107 triangle.
 const WHITE_65 = "rgba(255, 255, 255, 0.65)";
@@ -18,7 +19,7 @@ const STYLES = SOURCES.map(name => readFileSync(new URL(`../../src/${name}`, imp
 const SURFACES: readonly (readonly [string, string, string])[] = [
     ["settings warning footer (TVSettingsWarningFooter)", '<div class="settings-pane"><p id="s" class="browse-text browse-error settings-warning">Could not save</p></div>', SILO_ERROR],
     ["settings launch-choice failure", '<div class="settings-modal"><p id="s" class="browse-error settings-warning">Could not save the launch choice.</p></div>', SILO_ERROR],
-    ["settings destructive row", '<div class="settings-pane"><button id="s" class="settings-destructive">Sign Out</button></div>', SILO_ERROR],
+    ["settings destructive row", '<div class="settings-pane"><button id="s" class="browse-button settings-destructive">Reset subtitle style</button></div>', SETTINGS_DANGER],
     ["sign-in and profile error text (MarqueeErrorText)", '<p id="s" class="signin-text signin-error">Wrong password</p>', SILO_ERROR_INK],
     ["first-run inline error (MarqueeErrorText)", '<p id="s" class="marquee-error">Could not connect</p>', SILO_ERROR_INK],
     ["PIN status", '<p id="s" class="pin-status-error">Incorrect PIN</p>', SILO_ERROR_INK],

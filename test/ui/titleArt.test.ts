@@ -176,7 +176,7 @@ test("confirmed title-art Off survives an offline cached Details revisit", async
         await settingsScreen(tv);
         await tv.page.getByRole("switch", { name: "Show Title Art", exact: true }).click();
         await tv.eventually(async () => await tv.page.getByRole("switch", { name: "Show Title Art", exact: true }).getAttribute("aria-checked") === "false", "title art confirmed off");
-        assert.equal(await tv.page.locator('[data-focus="title-art"] .settings-row-value').textContent(), "Off");
+        assert.equal(await tv.page.locator('[data-focus="title-art"]').getAttribute("aria-checked"), "false");
         assert.equal(await tv.page.getByRole("switch", { name: "Apply to All Devices", exact: true }).getAttribute("aria-checked"), "false");
         await tv.remote(10009); await tv.remote(10009);
         let logos = 0;

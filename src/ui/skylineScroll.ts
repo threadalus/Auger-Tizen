@@ -16,11 +16,7 @@ const DETAILS_CENTER_HEADING = { moviePosters: 321, seriesCast: 367 };
 /** Compact poster art height: 330 x 0.86 (MediaCard.swift:149-158, UICustomizationPreferences.swift:24-30). */
 const DETAILS_MEASURED_POSTER_HEIGHT = 330 * 0.86;
 
-/**
- * A Settings caption is not focusable. Extend the focused row through the
- * following footer so the last row cannot leave that caption below the pane
- * (measured shortfalls: Subtitles 617.5 of 732, Playback 119.5 of 194).
- */
+/** Reveal adjacent notes with the row, up to the available space above the help bar. */
 function settingsRevealBottom(element: HTMLElement, rowBottom: number): number {
     const pane = element.closest(".settings-pane");
     if (pane === null) return rowBottom;
@@ -429,7 +425,9 @@ export class SkylineScroll {
         const bottomEdge = bounds.bottom - (container.dataset.view === "search"
             ? Math.max(32, parseFloat(getComputedStyle(viewport).scrollPaddingBottom) || 0)
             : Math.max(32, parseFloat(margins.scrollMarginBottom)));
-        const revealBottom = viewport.classList.contains("settings-pane") ? settingsRevealBottom(element, rect.bottom) : rect.bottom;
+        const revealBottom = viewport.classList.contains("settings-pane")
+            ? Math.min(settingsRevealBottom(element, rect.bottom), rect.top + bottomEdge - topEdge)
+            : rect.bottom;
         const delta = posterTop < topEdge ? posterTop - topEdge : revealBottom > bottomEdge ? revealBottom - bottomEdge : 0;
         // Opening selectors scale their rectangles, while scrollTop stays in unscaled CSS pixels.
         const scale = bounds.height / viewport.offsetHeight;

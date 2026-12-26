@@ -44,10 +44,10 @@ export const bufferingQualityModes = (): readonly (readonly [string, string])[] 
     ["never", translate("settings.bufferingQuality.never")], ["ask", translate("settings.bufferingQuality.ask")], ["always", translate("settings.bufferingQuality.always")],
 ];
 
-/** The sentence under Resolution and Maximum Bitrate, plus the buffering description when that row is shown (TVPlaybackSettingsView.swift:106-110). */
-export function qualityFooter(resolution: string | null | undefined, bitrateKbps: number | null | undefined, bufferingRow = false): string {
+/** Resolution and Maximum Bitrate share a caption. Buffering has its own. */
+export function qualityFooter(resolution: string | null | undefined, bitrateKbps: number | null | undefined): string {
     const normalized = normalizeResolution(resolution);
     let text = normalized === "auto" ? translate("settings.quality.footerOriginal") : translate("settings.quality.footerUpTo", { resolution: resolutionLabel(normalized) });
     if (bitrateKbps !== null && bitrateKbps !== undefined && bitrateKbps > 0) text += ` ${translate("settings.quality.footerBitrate")}`;
-    return bufferingRow ? `${text} ${bufferingQualityDescription()}` : text;
+    return text;
 }

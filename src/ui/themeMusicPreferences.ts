@@ -1,6 +1,6 @@
 // Whether title pages play local theme music (`ui.theme_music_enabled`) and whether it repeats
 // (`ui.theme_music_loop`), following silo-apple Networking/ThemeMusicPreferences.swift. Both default to off.
-// The server resolves each key for this device (profile_device, then profile, then default); the rows write
+// The server resolves each key for this device (profile_device, then profile, then default); the mode writes
 // this TV's profile_device value, which wins over a profile value, so a change always takes effect here.
 // Nothing is cached: music plays only for an answer read from the server for this profile.
 import { ApiError } from "../api/errors.ts";
@@ -13,7 +13,7 @@ import { readSettingsCapability } from "./presentationSettings.ts";
 /** Settings manifest revision that introduced both keys (SettingKeyRevisions.swift). */
 export const THEME_MUSIC_INTRODUCED_IN = 11;
 const KEYS = [THEME_MUSIC_ENABLED_KEY, THEME_MUSIC_LOOP_KEY] as const;
-type ThemeMusicKey = (typeof KEYS)[number];
+export type ThemeMusicMode = "off" | "once" | "loop";
 
 export interface ThemeMusicSetting {
     readonly enabled: boolean;
@@ -50,7 +50,6 @@ export class ThemeMusicPreferences {
     private published = "";
     private refreshSequence = 0;
     private pendingWrites = 0;
-    private readonly generation: Record<ThemeMusicKey, number> = { [THEME_MUSIC_ENABLED_KEY]: 0, [THEME_MUSIC_LOOP_KEY]: 0 };
     private writeChain: Promise<void> = Promise.resolve();
 
     constructor(session: NativeSession) {
@@ -65,9 +64,8 @@ export class ThemeMusicPreferences {
     /** Whether title pages may play theme music right now. */
     get playsThemeMusic(): boolean { return this.confirmed !== undefined && this.shown.enabled; }
     get loops(): boolean { return this.confirmed !== undefined && this.shown.loop; }
-    /** Whether settings should show the switches. */
+    get mode(): ThemeMusicMode { return !this.playsThemeMusic ? "off" : this.loops ? "loop" : "once"; }
     get isOffered(): boolean { return this.confirmed !== undefined; }
-    get allowsEditing(): boolean { return this.confirmed !== undefined; }
     get error(): string | undefined { return this.errorMessage; }
 
     subscribe(listener: () => void): () => void {
@@ -93,17 +91,22 @@ export class ThemeMusicPreferences {
                 this.adopt(undefined);
                 return;
             }
-            const effective = await this.call(settingsOperations.effectiveSettings(KEYS));
-            if (!current()) return;
-            this.adopt({ enabled: effective.get(THEME_MUSIC_ENABLED_KEY)?.value === true, loop: effective.get(THEME_MUSIC_LOOP_KEY)?.value === true });
+            await this.read(sequence);
         } catch (error) {
             // An unreachable server keeps the last answer for this profile; nothing new to read.
             if (error instanceof ApiError && error.aborted) return;
         }
     }
 
-    setEnabled(on: boolean): void { this.write(THEME_MUSIC_ENABLED_KEY, on); }
-    setLoop(on: boolean): void { this.write(THEME_MUSIC_LOOP_KEY, on); }
+    setMode(mode: ThemeMusicMode): void {
+        const next = { enabled: mode !== "off", loop: mode === "loop" };
+        if (!this.isOffered || this.controller.signal.aborted || (this.shown.enabled === next.enabled && this.shown.loop === next.loop)) return;
+        this.shown = next;
+        this.errorMessage = undefined;
+        this.pendingWrites++;
+        this.writeChain = this.writeChain.then(() => this.perform(next));
+        this.publish();
+    }
 
     /** Resolves once every queued write, and the read-back after them, has finished. For tests. */
     async waitForPendingWrites(): Promise<void> {
@@ -114,48 +117,43 @@ export class ThemeMusicPreferences {
         } while (this.writeChain !== awaited);
     }
 
-    private write(key: ThemeMusicKey, on: boolean): void {
-        if (!this.allowsEditing) return;
-        const enabled = key === THEME_MUSIC_ENABLED_KEY;
-        if ((enabled ? this.shown.enabled : this.shown.loop) === on) return;
-        this.shown = enabled ? { ...this.shown, enabled: on } : { ...this.shown, loop: on };
-        this.errorMessage = undefined;
-        this.pendingWrites++;
-        const generation = ++this.generation[key];
-        this.publish();
-        // Serialized so quick changes reach the server in the order made.
-        this.writeChain = this.writeChain.then(() => this.perform(key, on, generation));
-    }
-
-    private async perform(key: ThemeMusicKey, on: boolean, generation: number): Promise<void> {
-        const enabled = key === THEME_MUSIC_ENABLED_KEY;
+    private async perform(next: ThemeMusicSetting): Promise<void> {
+        if (this.controller.signal.aborted) return;
+        let failure: string | undefined;
         try {
-            await this.call(settingsOperations.putSetting(key, on, "profile_device"), false);
+            // Pin both flags, even when the profile currently supplies the desired loop value.
+            await this.call(settingsOperations.putSetting(THEME_MUSIC_ENABLED_KEY, next.enabled, "profile_device"), false);
+            if (this.controller.signal.aborted) return;
+            this.confirmed = { ...this.confirmed ?? OFF, enabled: next.enabled };
+            await this.call(settingsOperations.putSetting(THEME_MUSIC_LOOP_KEY, next.loop, "profile_device"), false);
+            this.confirmed = next;
         } catch (error) {
-            this.pendingWrites--;
-            if (this.controller.signal.aborted || (error instanceof ApiError && error.aborted)) return;
-            // Roll back only the key that failed, and only when no newer change to it is queued; a change to the other key stands.
-            if (this.generation[key] === generation) {
-                const saved = this.confirmed ?? OFF;
-                this.shown = enabled ? { ...this.shown, enabled: saved.enabled } : { ...this.shown, loop: saved.loop };
-            }
-            this.errorMessage = writeFailure(error);
-            this.publish();
-            return;
+            failure = writeFailure(error);
         }
         this.pendingWrites--;
-        if (this.controller.signal.aborted) return;
-        const base = this.confirmed ?? OFF;
-        this.confirmed = enabled ? { ...base, enabled: on } : { ...base, loop: on };
-        // The last queued change landed: adopt what the server now resolves.
-        if (this.pendingWrites === 0) await this.refresh();
-        else this.publish();
+        if (this.controller.signal.aborted || this.pendingWrites > 0) return;
+        if (failure !== undefined) {
+            this.shown = this.confirmed ?? OFF;
+            this.errorMessage = failure;
+            this.publish();
+        }
+        await this.read(++this.refreshSequence, failure === undefined ? undefined : next);
     }
 
-    private adopt(value: ThemeMusicSetting | undefined): void {
+    private async read(sequence: number, failed?: ThemeMusicSetting): Promise<void> {
+        try {
+            const effective = await this.call(settingsOperations.effectiveSettings(KEYS));
+            if (this.controller.signal.aborted || sequence !== this.refreshSequence || this.pendingWrites > 0) return;
+            const enabled = effective.get(THEME_MUSIC_ENABLED_KEY)?.value === true;
+            const loop = effective.get(THEME_MUSIC_LOOP_KEY)?.value === true;
+            this.adopt({ enabled, loop }, failed !== undefined && (failed.enabled !== enabled || failed.loop !== loop));
+        } catch { /* Keep the last confirmed flags and any save error when read-back fails. */ }
+    }
+
+    private adopt(value: ThemeMusicSetting | undefined, keepError = false): void {
         this.confirmed = value;
         this.shown = value ?? OFF;
-        this.errorMessage = undefined;
+        if (!keepError) this.errorMessage = undefined;
         this.publish();
     }
 

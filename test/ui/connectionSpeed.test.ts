@@ -7,6 +7,11 @@ import { fixture, problem, type Reply } from "../native/support/fakeSilo.ts";
 import { assertDisabledRowsFullBrightness } from "./support/disabledRows.ts";
 import { afterPaint, launchBrowser, openTv, type Tv } from "./support/tv.ts";
 
+async function speedHelp(tv: Tv): Promise<string> {
+    await tv.page.locator('[data-focus="connection-speed"]').focus();
+    return tv.page.locator(".settings-help-text").innerText();
+}
+
 const NOW = "2026-01-02T03:04:05.678Z";
 const MEASURED = {
     connection: "remote",
@@ -94,7 +99,7 @@ test("Connection speed stays hidden without connection_speed_v1 or buffering_qua
         assert.equal(await tv.page.locator('[data-focus="connection-speed"]').count(), 0);
         assert.equal(tv.fake.requests.some(request => request.path === "/playback/connection"), false);
         assert.equal(probes(tv).length, 0);
-        assert.deepEqual(await tv.page.locator(".settings-section-header").allTextContents(), ["QUALITY", "AUDIO & EPISODES", "VIDEO"]);
+        assert.deepEqual(await tv.page.locator(".settings-section-header").allTextContents(), ["VIDEO QUALITY", "AUDIO & EPISODES", "VIDEO"]);
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });
@@ -117,22 +122,22 @@ test("Playback shows the stored speed and tests only from Test speed", async () 
         assert.equal(probes(tv).length, 0);
         assert.equal(await tv.page.locator(".settings-connection-line").textContent(), "48 Mbps · measured just now on Wi-Fi");
         assert.equal(await tv.page.locator('[data-focus="connection-speed"] .settings-row-value').textContent(), "Test speed");
-        // TVPlaybackSettingsView.swift:139-156: a 26pt title over a 22pt line, with a 24pt semibold action. Apple's row measures 97.
+        // The two-line speed control ends Video Quality.
         const row = await tv.page.locator('[data-focus="connection-speed"]').evaluate(node => {
             const value = node.querySelector(".settings-row-value") as Element;
             const line = node.querySelector(".settings-connection-line") as Element;
             return { shrink: getComputedStyle(node).flexShrink, height: node.getBoundingClientRect().height, value: getComputedStyle(value).fontWeight, line: getComputedStyle(line).fontWeight };
         });
-        assert.deepEqual(row, { shrink: "0", height: 97, value: "600", line: "400" });
-        assert.equal(await tv.page.locator(".settings-connection-budget").textContent(), "Auto plays videos up to 35 Mbps without converting them.");
-        assert.deepEqual(await tv.page.locator(".settings-section-header").allTextContents(), ["QUALITY", "CONNECTION", "AUDIO & EPISODES", "VIDEO"]);
+        assert.deepEqual(row, { shrink: "0", height: 89, value: "600", line: "400" });
+        assert.equal(await speedHelp(tv), "Auto plays videos up to 35 Mbps without converting them.");
+        assert.deepEqual(await tv.page.locator(".settings-section-header").allTextContents(), ["VIDEO QUALITY", "AUDIO & EPISODES", "VIDEO"]);
         const order = await tv.page.evaluate(() => {
-            const footer = document.querySelector(".settings-quality-footer");
-            const connection = [...document.querySelectorAll(".settings-section-header")].find(node => node.textContent === "CONNECTION");
+            const bitrate = document.querySelector('[data-focus="bitrate"]');
+            const connection = document.querySelector('[data-focus="connection-speed"]');
             const streaming = [...document.querySelectorAll(".settings-section-header")].find(node => node.textContent === "AUDIO & EPISODES");
-            if (footer === null || connection === undefined || streaming === undefined) return false;
-            return Boolean(footer.compareDocumentPosition(connection) & Node.DOCUMENT_POSITION_FOLLOWING)
-                && Boolean(connection.compareDocumentPosition(streaming) & Node.DOCUMENT_POSITION_FOLLOWING);
+            if (bitrate === null || connection === null || streaming === undefined) return false;
+            return Boolean(bitrate.compareDocumentPosition(connection) & Node.DOCUMENT_POSITION_FOLLOWING)
+                && connection.nextElementSibling === streaming;
         });
         assert.equal(order, true);
         const stored = tv.fake.requests.find(request => request.path === "/playback/connection");
@@ -218,7 +223,7 @@ test("an unmeasured connection and a playback sample use Apple's lines", async (
         await tv.page.locator('[data-focus="playback"]').click();
         await tv.page.locator(".settings-connection-line").waitFor();
         assert.equal(await tv.page.locator(".settings-connection-line").textContent(), "Not measured yet");
-        assert.equal(await tv.page.locator(".settings-connection-budget").count(), 0);
+        assert.doesNotMatch(await speedHelp(tv), /Auto plays videos up to/);
         assert.equal(await tv.page.locator('[data-focus="connection-speed"] .settings-row-value').textContent(), "Test speed");
     } finally { await tv.page.context().close(); }
     const sample = await setup();
@@ -229,7 +234,7 @@ test("an unmeasured connection and a playback sample use Apple's lines", async (
         await sample.tv.page.locator('[data-focus="playback"]').click();
         await sample.tv.page.locator(".settings-connection-line").waitFor();
         assert.equal(await sample.tv.page.locator(".settings-connection-line").textContent(), "Faster than 51 Mbps · seen during playback 2 hours ago");
-        assert.equal(await sample.tv.page.locator(".settings-connection-budget").count(), 0);
+        assert.doesNotMatch(await speedHelp(sample.tv), /Auto plays videos up to/);
     } finally { await sample.tv.page.context().close(); }
     const bound = await setup();
     serveConnection(bound.tv, { connection: "remote", probe: { kbps: 115000, lower_bound: true, measured_at: NOW, transport: "wifi" } });
@@ -289,7 +294,7 @@ test("a cellular connection skips the test", async () => {
         await tv.page.locator(".settings-connection-line").waitFor();
         assert.equal(await tv.page.locator(".settings-connection-line").textContent(), "Speed tests are skipped on cellular, and the Cellular Quality settings apply.");
         assert.equal(await tv.page.locator('[data-focus="connection-speed"] .settings-row-value').count(), 0);
-        assert.equal(await tv.page.locator(".settings-connection-budget").count(), 0);
+        assert.doesNotMatch(await speedHelp(tv), /Auto plays videos up to/);
         assert.equal(await tv.page.locator('[data-focus="connection-speed"]').getAttribute("aria-disabled"), "true");
         await assertDisabledRowsFullBrightness(tv, ["connection-speed"]);
         await tv.page.locator('[data-focus="connection-speed"]').click({ force: true });
@@ -334,13 +339,13 @@ test("the learned limit sits under the buffering row and Reset clears it with fo
         assert.equal(await row.locator(".settings-row-value").textContent(), "Reset");
         const order = await tv.page.evaluate(() => {
             const nodes = ["buffering-mode", "learned-limit"].map(key => document.querySelector(`[data-focus="${key}"]`));
-            const footer = document.querySelector(".settings-quality-footer");
-            if (nodes.some(node => node === null) || footer === null) return false;
+            const speed = document.querySelector('[data-focus="connection-speed"]');
+            if (nodes.some(node => node === null) || speed === null) return false;
             return ((nodes[0] as Node).compareDocumentPosition(nodes[1] as Node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
-                && ((nodes[1] as Node).compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+                && ((nodes[1] as Node).compareDocumentPosition(speed) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
         });
         assert.equal(order, true);
-        assert.equal(await tv.page.locator(".settings-connection-budget").textContent(), "Auto plays videos up to 35 Mbps without converting them.");
+        assert.equal(await speedHelp(tv), "Auto plays videos up to 35 Mbps without converting them.");
         const reads = tv.fake.requests.filter(request => request.path === "/playback/connection").length;
         await row.focus();
         await tv.page.keyboard.press("Enter");
@@ -387,17 +392,17 @@ test("choosing Never hides the learned limit and the Auto budget live, and Autom
         await openSettings(tv);
         await tv.page.locator('[data-focus="playback"]').click();
         await tv.page.locator('[data-focus="learned-limit"]').waitFor();
-        await tv.page.locator(".settings-connection-budget").waitFor();
+        assert.match(await speedHelp(tv), /Auto plays videos up to/);
         await tv.page.locator('[data-focus="buffering-mode"]').click();
         await tv.page.locator('[data-focus="choice:never"]').click();
-        await tv.page.locator('[data-focus="buffering-mode"] .settings-row-value', { hasText: "Never" }).waitFor();
+        await tv.page.locator('[data-focus="buffering-mode"] [aria-current]', { hasText: "Never" }).waitFor();
         assert.equal(await tv.page.locator('[data-focus="learned-limit"]').count(), 0);
-        assert.equal(await tv.page.locator(".settings-connection-budget").count(), 0);
+        assert.doesNotMatch(await speedHelp(tv), /Auto plays videos up to/);
         await tv.page.locator('[data-focus="buffering-mode"]').click();
         await tv.page.locator('[data-focus="choice:always"]').click();
-        await tv.page.locator('[data-focus="buffering-mode"] .settings-row-value', { hasText: "Automatically" }).waitFor();
+        await tv.page.locator('[data-focus="buffering-mode"] [aria-current]', { hasText: "Auto" }).waitFor();
         await tv.page.locator('[data-focus="learned-limit"]').waitFor();
-        await tv.page.locator(".settings-connection-budget").waitFor();
+        assert.match(await speedHelp(tv), /Auto plays videos up to/);
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });
@@ -437,10 +442,10 @@ test("the learned limit is hidden for Never, for no limit, and without buffering
         await connectionSettled(never.tv);
         await never.tv.page.locator('[data-focus="playback"]').click();
         await never.tv.page.locator(".settings-connection-line").waitFor();
-        assert.equal(await never.tv.page.locator('[data-focus="buffering-mode"] .settings-row-value').textContent(), "Never");
+        assert.equal(await never.tv.page.locator('[data-focus="buffering-mode"] [aria-current]').textContent(), "Never");
         assert.equal(await never.tv.page.locator('[data-focus="learned-limit"]').count(), 0);
         // SettingsViewModel.swift:626-632: the budget counts the limit, which Never ignores.
-        assert.equal(await never.tv.page.locator(".settings-connection-budget").count(), 0);
+        assert.doesNotMatch(await speedHelp(never.tv), /Auto plays videos up to/);
     } finally { await never.tv.page.context().close(); }
 
     const unadvertised = await setup();
@@ -475,7 +480,7 @@ test("the learned limit shows without connection_speed_v1 and without the mode r
         const row = tv.page.locator('[data-focus="learned-limit"]');
         await row.waitFor();
         assert.equal(await tv.page.locator('[data-focus="buffering-mode"]').count(), 0);
-        assert.deepEqual(await tv.page.locator(".settings-section-header").allTextContents(), ["QUALITY", "AUDIO & EPISODES", "VIDEO"]);
+        assert.deepEqual(await tv.page.locator(".settings-section-header").allTextContents(), ["VIDEO QUALITY", "AUDIO & EPISODES", "VIDEO"]);
         const reads = tv.fake.requests.filter(request => request.path === "/playback/connection").length;
         await row.focus();
         await tv.page.keyboard.press("Enter");

@@ -82,7 +82,7 @@ async function preferences(revision = 24) {
     return { ...h, settings, store };
 }
 
-test("both rows default to off and are offered on a server that serves them", async () => {
+test("theme music defaults to off and is offered on a server that serves them", async () => {
     const h = await preferences();
     try {
         assert.equal(h.store.isOffered, true);
@@ -91,12 +91,12 @@ test("both rows default to off and are offered on a server that serves them", as
     } finally { h.store.stop(); }
 });
 
-test("a server older than revision 11 hides the rows and plays nothing", async () => {
+test("a server older than revision 11 hides the row and plays nothing", async () => {
     const h = await preferences(10);
     try {
         assert.equal(h.store.isOffered, false);
         assert.equal(h.store.playsThemeMusic, false);
-        h.store.setEnabled(true);
+        h.store.setMode("once");
         await h.store.waitForPendingWrites();
         assert.equal(h.fake.paths().some(path => path.startsWith("PUT ")), false);
     } finally { h.store.stop(); }
@@ -107,14 +107,14 @@ test("a change writes this TV's device value, then adopts what the server resolv
     try {
         h.settings.profile().set(THEME_MUSIC_ENABLED_KEY, false);
         await h.store.refresh();
-        h.store.setEnabled(true);
+        h.store.setMode("once");
         assert.equal(h.store.playsThemeMusic, true, "the switch moves at once");
         await h.store.waitForPendingWrites();
         assert.equal(h.fake.paths().includes(`PUT ${enabledPath}`), true);
         assert.equal(h.settings.device("p-owner", h.core.session.http.deviceId).get(THEME_MUSIC_ENABLED_KEY), true);
         assert.equal(h.settings.profile().get(THEME_MUSIC_ENABLED_KEY), false, "the profile value is left alone");
         assert.equal(h.store.playsThemeMusic, true);
-        h.store.setLoop(true);
+        h.store.setMode("loop");
         await h.store.waitForPendingWrites();
         assert.equal(h.store.loops, true);
         assert.equal(h.fake.paths().includes(`PUT ${loopPath}`), true);
@@ -131,13 +131,14 @@ test("a device value wins over the profile's choice when read back", async () =>
     } finally { h.store.stop(); }
 });
 
-test("a failed write rolls back only its own switch and says why", async () => {
+test("a failed first write skips the loop flag, restores the mode and says why", async () => {
     const h = await preferences();
     try {
         h.fake.script(enabledPath, problem(500, "internal", "Unavailable"));
-        h.store.setEnabled(true);
+        h.store.setMode("once");
         await h.store.waitForPendingWrites();
         assert.equal(h.store.playsThemeMusic, false);
+        assert.equal(h.fake.paths().includes(`PUT ${loopPath}`), false);
         assert.equal(h.store.error, "The server didn't save the theme music setting. Try again.");
     } finally { h.store.stop(); }
 });
@@ -148,7 +149,7 @@ test("a stale read cannot overwrite a completed write", async () => {
         const read = h.fake.hold(effectivePath);
         const refresh = h.store.refresh();
         await settle();
-        h.store.setEnabled(true);
+        h.store.setMode("once");
         await h.store.waitForPendingWrites();
         read.release();
         await refresh;
@@ -238,21 +239,54 @@ test("a play() the platform refuses for a decode error reports failure; an abort
     assert.equal(failed, 1);
 });
 
-test("a failed write does not roll back a switch that a newer change supersedes", async () => {
+test("a failed write does not roll back a mode that a newer change supersedes", async () => {
     const h = await preferences();
     try {
         h.fake.script(enabledPath, problem(500, "internal", "Unavailable"));
         const first = h.fake.hold(enabledPath);
         const second = h.fake.hold(enabledPath);
-        h.store.setEnabled(true);
+        h.store.setMode("once");
         await settle();
-        h.store.setEnabled(false);
-        h.store.setEnabled(true);
+        h.store.setMode("off");
+        h.store.setMode("once");
         first.release();
         await settle();
         assert.equal(h.store.playsThemeMusic, true, "the newest choice stays shown while its write is queued");
         second.release();
         await h.store.waitForPendingWrites();
         assert.equal(h.store.playsThemeMusic, true);
+    } finally { h.store.stop(); }
+});
+
+test("Off preserves an inherited loop until a choice, then Once and Off pin both device flags", async () => {
+    const h = await preferences();
+    try {
+        h.settings.profile().set(THEME_MUSIC_LOOP_KEY, true);
+        await h.store.refresh();
+        assert.equal(h.store.mode, "off");
+        assert.equal(h.store.loops, true);
+        assert.equal(h.fake.paths().some(path => path.startsWith("PUT ")), false);
+        const device = h.settings.device("p-owner", h.core.session.http.deviceId);
+        for (const [mode, enabled, loop] of [["once", true, false], ["loop", true, true], ["off", false, false]] as const) {
+            const start = h.fake.requests.length;
+            h.store.setMode(mode);
+            await h.store.waitForPendingWrites();
+            assert.equal(h.store.mode, mode);
+            assert.deepEqual(h.fake.paths().slice(start), [`PUT ${enabledPath}`, `PUT ${loopPath}`, `GET ${effectivePath}`]);
+            assert.deepEqual([device.get(THEME_MUSIC_ENABLED_KEY), device.get(THEME_MUSIC_LOOP_KEY)], [enabled, loop]);
+            assert.equal(h.settings.profile().get(THEME_MUSIC_LOOP_KEY), true);
+        }
+    } finally { h.store.stop(); }
+});
+
+test("a partial mode write shows the effective settings and keeps the save error", async () => {
+    const h = await preferences();
+    try {
+        h.fake.script(loopPath, problem(500, "internal", "Unavailable"));
+        h.store.setMode("loop");
+        await h.store.waitForPendingWrites();
+        assert.equal(h.store.mode, "once");
+        assert.equal(h.store.error, "The server didn't save the theme music setting. Try again.");
+        assert.equal(h.fake.paths().at(-1), `GET ${effectivePath}`);
     } finally { h.store.stop(); }
 });

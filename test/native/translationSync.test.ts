@@ -69,14 +69,16 @@ test("a refresh with no --languages keeps every shipped language, so the imports
     assert.throws(() => languagesToSync(["--nope"]), /usage/);
 });
 
-/** The 18 keys whose text names the TV app, written out so the list in the script is checked, not echoed. */
+/** The 22 keys whose text names the TV app, written out so the list in the script is checked, not echoed. */
 const APP_NAMING_KEYS = [
     "player.aiTranslate.explainerShort", "player.error.connectionLost", "player.error.couldNotStart", "player.error.couldNotStartRetry",
     "player.subtitleSync.failureNoAudio", "profiles.error.rememberFailed",
     "profiles.rememberOffer.bodyAppleTv", "search.initial", "settings.about.trademarkNotice", "settings.appLanguage.footer",
     "settings.appLanguage.unshippedFooter", "settings.bufferingQuality.description", "settings.general.pairingShared",
     "settings.general.pairingSharedAskEveryTime", "settings.profileLaunch.afterOneHour.detail", "settings.profileLaunch.afterTwelveHours.detail",
-    "settings.profileLaunch.askEveryLaunch.detail", "update.appRequired",
+    "settings.overview.acknowledgementsSubtitle", "settings.profileLaunch.askEveryLaunch.detail",
+    "settingsManifest.playback.audio_language.description", "settingsManifest.playback.intro_skip_mode.description",
+    "settingsManifest.player.passout_threshold.description", "update.appRequired",
 ];
 /** An English catalog with every app-name key, each naming Silo once. */
 const englishNames = (): Record<string, string> => Object.fromEntries(APP_NAMING_KEYS.map(key => [key, `${key} by Silo`]));

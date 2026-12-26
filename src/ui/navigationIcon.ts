@@ -14,9 +14,6 @@ const PATHS = {
     qr: "M3 3H9V9H3ZM15 3H21V9H15ZM3 15H9V21H3ZM15 15H18V18H21V21H15ZM21 12H12V21",
     document: "M5 2H15L20 7V22H5ZM15 2V7H20M8 11H17M8 15H17M8 19H14",
     privacy: "M8 12V4A2 2 0 0 1 12 4V10A2 2 0 0 1 16 9V12A2 2 0 0 1 20 11V17C20 24 10 24 7 19L3 13A2 2 0 0 1 6 11L8 14Z",
-    appearance: "M3 4H21V10H3ZM3 14H10V20H3ZM14 14H21V20H14Z",
-    play: "M4 5 21 12 4 19Z",
-    info: "M12 3A9 9 0 1 1 12 21A9 9 0 1 1 12 3ZM11 11H12V16M10 16H14M12 7V7.4",
     subtitles: "M3 4H21V18H8L3 22ZM6 9H10M14 9H18M6 13H10M14 13H18",
     diagnostics: "M3 12H7L10 4L14 20L17 12H21",
     "chevron-right": "M9 5 16 12 9 19",
@@ -35,7 +32,6 @@ const PATHS = {
     history: "M4 6A9 9 0 1 1 3 14M3 3V9H9M12 6V12L16 15",
     "switch-profile": "M8 3A4 4 0 1 1 8 11 4 4 0 0 1 8 3ZM1 22V18C1 12 15 12 15 18V22M18 4A4 4 0 0 1 18 12M19 15C23 15 23 19 23 22",
     settings: "M12 3 15 7 20 6 21 12 20 18 15 17 12 21 9 17 4 18 3 12 4 6 9 7ZM12 8A4 4 0 1 1 12 16 4 4 0 0 1 12 8Z",
-    gearshape: "M9 3H15L15.3 5.3 16.2 5.7 18 4.3 19.7 6 18.3 7.8 18.7 8.7 21 9V15L18.7 15.3 18.3 16.2 19.7 18 18 19.7 16.2 18.3 15.3 18.7 15 21H9L8.7 18.7 7.8 18.3 6 19.7 4.3 18 5.7 16.2 5.3 15.3 3 15V9L5.3 8.7 5.7 7.8 4.3 6 6 4.3 7.8 5.7 8.7 5.3ZM12 8A4 4 0 1 1 12 16A4 4 0 1 1 12 8Z",
     "switch-server": "M3 3H21V10H3ZM3 14H21V21H3ZM7 6H8M7 17H8",
     signout: "M10 3H3V21H10M8 12H22M17 7 22 12 17 17",
     reset: "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5",
@@ -50,6 +46,11 @@ const PATHS = {
  * adds a stroked part; Watch Party and Sign Out are Apple's outline symbols traced at the same size.
  */
 const FILLED: Readonly<Record<string, { readonly fill: string; readonly stroke?: string; readonly strokeWidth?: number }>> = {
+    // Filled Settings symbols. The rectangles and people extend past their square frame.
+    "settings-appearance": { fill: "M-3 4Q-3 2 0 2H12Q14 2 14 4V10H-3ZM-3 13H11V20Q11 22 9 22H0Q-3 22-3 20ZM14 12H16V6Q16 4 18 4H25Q27 4 27 6V19Q27 21 25 21H16Q14 21 14 19Z" },
+    "settings-play": { fill: "M5 4Q5 1 8 2.7L22 10.5Q24 12 22 13.5L8 21.3Q5 23 5 20Z" },
+    "settings-subtitles": { fill: "M0 5Q0 2 4 2H20Q24 2 24 5V16Q24 19 20 19H11L6 23Q5 24 5 22V19H4Q0 19 0 16ZM4 8V10H10V8ZM12 8V10H20V8ZM4 12V14H13V12ZM15 12V14H20V12Z" },
+    "settings-info": { fill: "M.5 12A11.5 11.5 0 1 1 23.5 12A11.5 11.5 0 1 1 .5 12ZM10 6.5A2 2 0 1 0 14 6.5A2 2 0 1 0 10 6.5ZM9 10V12H10.6V17H9V19H15.5V17H13.5V10Z" },
     // speaker.wave.2.fill
     volume: { fill: "M3 9H7L12 4Q13 3 13 5V19Q13 21 12 20L7 15H3Q2 15 2 14V10Q2 9 3 9Z", stroke: "M16 8A6 6 0 0 1 16 16M19 5A10 10 0 0 1 19 19", strokeWidth: 2.5 },
     // person.2.fill

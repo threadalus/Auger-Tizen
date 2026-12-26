@@ -56,6 +56,7 @@ test("General waits for support, hides a refused or unsupported list and retries
     const count = await tv.page.locator(".settings-pane button").count();
     for (let i = 0; i < count && await tv.focused() !== "not-interested"; i++) await tv.remote(40);
     assert.equal(await tv.focused(), "not-interested");
+    assert.equal(await tv.page.locator(".settings-help-text").innerText(), "Titles kept out of your recommendations");
 }));
 
 async function openList(tv: Tv, read: (url: URL, profile?: string) => Reply): Promise<void> {
@@ -93,6 +94,7 @@ test("opening the list shows loading, a safe read error with Retry, then a focus
     await openList(tv, () => reply);
     await tv.eventually(async () => reads(tv).length === 1, "initial read");
     assert.equal(await tv.focused(), "loading");
+    assert.equal(await list(tv).locator(".settings-blurb").innerText(), "Titles you marked Not interested stay out of your recommendations, and similar titles rank lower. You can still find and play them anywhere else.");
     assert.equal(reads(tv)[0]?.headers["x-profile-id"], "p-owner");
     held.release();
     await tv.eventually(async () => await tv.focused() === "retry", "retry selected");
@@ -100,6 +102,7 @@ test("opening the list shows loading, a safe read error with Retry, then a focus
     reply = page();
     await tv.page.keyboard.press("Enter");
     await tv.eventually(async () => await tv.focused() === "empty", "empty list");
+    assert.equal(await list(tv).locator('[data-focus="empty"]').innerText(), "Nothing yet. Choose Not Interested from a movie or show's menu.");
     assert.equal(reads(tv).length, 2);
     await tv.remote(10009);
     assert.equal(await tv.focused(), "not-interested");

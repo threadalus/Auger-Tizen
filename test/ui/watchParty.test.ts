@@ -86,19 +86,21 @@ test("the entry stays hidden unless the server gate, the room socket and both pl
     }
 });
 
-test("Settings > General includes EXTRA FEATURES and a Watch Party row that is Off by default and turns the entry on", async () => {
+test("Settings > General includes FEATURES and a Watch Party row that is Off by default and turns the entry on", async () => {
     const tv = await openTv(browser, { app: "browse" });
     try {
         await start(tv, new FakeWatchParty(), false);
         await openGeneralSettings(tv);
+        await tv.page.locator('[data-focus="performance-mode"]:not([aria-disabled])').waitFor();
         const headers = await tv.page.locator(".settings-section-header").allTextContents();
-        assert.deepEqual(headers.slice(-2), ["EXTRA FEATURES", "PERFORMANCE"]);
+        assert.deepEqual(headers.slice(-2), ["FEATURES", "PERFORMANCE"]);
         const row = tv.page.getByRole("switch", { name: "Watch Party", exact: true });
         assert.equal(await row.getAttribute("aria-checked"), "false");
-        assert.equal(await row.locator(".settings-row-value").textContent(), "Off");
+        await row.focus();
+        assert.equal(await row.locator(".settings-switch").evaluate(node => getComputedStyle(node).backgroundColor), "rgba(0, 0, 0, 0.26)");
         await row.click();
         assert.equal(await row.getAttribute("aria-checked"), "true");
-        assert.equal(await row.locator(".settings-row-value").textContent(), "On");
+        assert.equal(await row.locator(".settings-switch").evaluate(node => getComputedStyle(node).backgroundColor), "rgb(48, 209, 88)");
         assert.equal(await tv.focused(), "experimental-watchParty", "focus stays on the toggled row");
         await leaveSettings(tv);
         await tv.eventually(async () => (await menuTitles(tv)).includes("Watch Party"), "entry appears after the toggle");

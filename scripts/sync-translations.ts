@@ -48,7 +48,9 @@ export const APP_NAME_KEYS: readonly string[] = [
     "profiles.rememberOffer.bodyAppleTv", "search.initial", "settings.about.trademarkNotice", "settings.appLanguage.footer",
     "settings.appLanguage.unshippedFooter", "settings.bufferingQuality.description", "settings.general.pairingShared",
     "settings.general.pairingSharedAskEveryTime", "settings.profileLaunch.afterOneHour.detail", "settings.profileLaunch.afterTwelveHours.detail",
-    "settings.profileLaunch.askEveryLaunch.detail", "update.appRequired",
+    "settings.overview.acknowledgementsSubtitle", "settings.profileLaunch.askEveryLaunch.detail",
+    "settingsManifest.playback.audio_language.description", "settingsManifest.playback.intro_skip_mode.description",
+    "settingsManifest.player.passout_threshold.description", "update.appRequired",
 ];
 // Plain text, not a word match: a translation can inflect the name ("Silos", "Silo'nun"), so the stem is substituted.
 const UPSTREAM_APP_NAME = /Silo/g;

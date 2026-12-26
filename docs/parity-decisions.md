@@ -19,6 +19,17 @@ Deliberate divergences from `silo-apple`, owner layout decisions, and backend/se
   - Held-request blocking covers every AI job for that file until answered or discarded (stricter than Apple's identical-request hold) to prevent duplicate billable jobs; `listStoredSubtitles` can omit unrecognized provider languages, so never map list indices to playback ordinals (`sync_key=stored-{id}` only).
   - Subtitle Sync uses 3 s polling (5 min cap) without realtime events, floating video card, tab-open re-arming, or legacy fallback; retimed non-shown tracks rely on server `Cache-Control: private, no-cache`. Secondary sidecars decode on their own per-track timing origin (`timingOriginSeconds ?? 0`, matching `silo-server/internal/api/handlers/playback_v3.go:4960` and Apple TV `AetherPlaybackController.swift:940-952`) rather than inheriting the primary artifact's origin (#1077); AVPlay-rendered primary support remains gated off by default pending S95C clock/position verification.
 
+## Samsung TV Settings
+
+The reference for #1212 is `silo-apple` at `39fedb946d5af37801246083ca9bd50092b3d8b1`.
+
+- **Navigation and text.** The remote uses Back in place of Menu. The help bar grows for longer explanations and the controls scroll above it. Long labels can wrap. The Samsung app uses its bundled font and drawn icons. Performance Mode in General removes the background gradients.
+- **General.** The Server can use existing translations and artwork without generating a translation. Show Metadata Language when the settings contract offers `catalog.metadata_language`. The metadata AI capability governs the separate translation action. Keep the Samsung profile pairing explanation and the existing Audiobooks gate.
+- **Appearance.** Keep the actions that clear a TV poster override or restore the Profile default. Theme music reads both existing flags. Disabled means Off regardless of the loop flag. Enabled means Once or Loop. A selection saves both flags for the current Profile on this TV. The Server can accept one write and reject the other, so read the effective values back.
+- **Playback.** Keep the per-setting **Use Profile Setting** action in the buffering and episode skip pickers. Audio keeps **No preference** distinct from **Original language**. The video skip hint describes the Samsung remote. HDR is the only supported advanced switch, so it stays in the pane above the device reset.
+- **Subtitles.** Preview SDR and HDR on Samsung. The reset confirmation names the affected Profile or TV and stays open through a failed save so the viewer can retry. Keep the background controls available when the box is off because editing them can restore the box. The switch for system captions requires a platform API that Tizen web apps lack.
+- **Support & About.** Keep Auger's public issue disclosure, QR handoff, device information and session log. Apple TV's diagnostics destinations and crash reporting controls do not apply to Auger.
+
 ## Owner layout and product decisions
 
 - **Requests status detail hero clip (owner decision):** hero stays fixed at 810 px (`TVDetailLayout.heroHeight` + 120) so action rows clip at `y=810` matching Apple TV rather than expanding; no provisional page on first-read failure; Inter cap-scale / tracking / pill min-widths compensate for Inter setting narrower than SF Pro.
