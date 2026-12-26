@@ -19,7 +19,7 @@ let browser: Browser;
 before(async () => { browser = await launchBrowser(); });
 after(async () => { await browser.close(); });
 
-async function setup(devicePlayback = false, accountRole?: string | null, allowAudiobooks = false, inventoryRevision?: 4 | 33) {
+async function setup(devicePlayback = false, accountRole?: string | null, allowAudiobooks = false, inventoryRevision?: 4 | 15 | 33) {
     const tv = await openTv(browser, { app: "browse", ...(process.env.SETTINGS_CAPTURE_DIR === undefined ? {} : { video: process.env.SETTINGS_CAPTURE_DIR }) });
     tv.fake.catalog = new FakeCatalog();
     const settings = new FakeSettings(tv.fake);
@@ -112,6 +112,19 @@ for (const full of [true, false]) test(`Settings inventory on a ${full ? "fully 
         assert.equal(tv.fake.requests.length, requests);
         assert.deepEqual(tv.fake.requests.slice(start).filter(r => r.method !== "GET"), []);
         assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("Appearance keeps the Title Pages heading for its other rows on a server without title art", async () => {
+    const { tv, settings } = await setup(false, undefined, true, 15);
+    settings.remainingRows = true;
+    try {
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="appearance"]').click();
+        await tv.page.locator('[data-focus="advisory-age"]').waitFor();
+        assert.equal(await tv.page.locator('[data-focus="title-art"]').count(), 0);
+        const order = await tv.page.locator('.settings-pane .settings-section-header, [data-focus="advisory-age"]').evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus") ?? node.textContent));
+        assert.equal(order[order.indexOf("advisory-age") - 1], "TITLE PAGES");
     } finally { await tv.page.context().close(); }
 });
 
@@ -1475,7 +1488,8 @@ test("Settings pane spacing matches Apple's section gaps", async () => {
             const paired = document.querySelector('[data-focus="remember-profile"]');
             const footer = document.querySelector('[data-focus="remember-profile"] + .settings-value');
             const launch = [...document.querySelectorAll(".settings-pane > .settings-section-header")][1];
-            if (!header || !user || !paired || !footer || !launch) return null;
+            const pairedFooter = document.querySelector('[data-focus="paired-profile"] + .settings-value');
+            if (!header || !user || !paired || !footer || !launch || !pairedFooter || launch.previousElementSibling !== pairedFooter) return null;
             const userStyle = getComputedStyle(user);
             const footerStyle = getComputedStyle(footer);
             const launchStyle = getComputedStyle(launch);
@@ -1491,7 +1505,7 @@ test("Settings pane spacing matches Apple's section gaps", async () => {
                 rowToFooterText: box(footer).top + parseFloat(footerStyle.paddingTop) - box(paired).bottom,
                 footerPaddingTop: footerStyle.paddingTop,
                 footerLineHeight: footerStyle.lineHeight,
-                footerToNextSectionText: box(launch).top + parseFloat(launchStyle.paddingTop) - box(launch.previousElementSibling!).bottom,
+                footerToNextSectionText: box(launch).top + parseFloat(launchStyle.paddingTop) - box(pairedFooter).bottom,
                 sectionText: labels.slice(0, 3).map(textTop),
                 firstRow: box(paired).top,
                 captionHeight,
