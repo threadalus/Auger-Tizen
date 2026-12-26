@@ -65,7 +65,7 @@ test("a profile with no language shows Match Device, with Match Device and Engli
         assert.deepEqual(h.store.currentChoice, { tag: null, isDeviceValue: false });
         assert.equal(h.store.selectedLabel, "Match Device");
         assert.deepEqual(h.store.options, [{ tag: null, label: "Match Device" }, ...APPLE_LANGUAGES.map(([tag, label]) => ({ tag, label }))]);
-        assert.equal(h.store.footer, "The language of Auger’s menus and buttons on this profile. Audio and subtitle languages are set in Playback.");
+        assert.equal(h.store.footer, "Menus and buttons for this profile.");
     } finally { h.store.stop(); }
 });
 
@@ -131,11 +131,11 @@ test("a shipped language shows by Apple's name for it, and a regional tag counts
         h.settings.profile().set(APP_LANGUAGE_KEY, "de");
         await h.store.refresh();
         assert.equal(h.store.selectedLabel, "Deutsch");
-        assert.equal(h.store.footer, translate("settings.appLanguage.footer", undefined, "de"), "the row reads in the language it picked");
-        assert.notEqual(h.store.footer, translate("settings.appLanguage.footer", undefined, "en"));
+        assert.equal(h.store.footer, translate("settings.general.appLanguageFooter", undefined, "de"), "the row reads in the language it picked");
+        assert.notEqual(h.store.footer, translate("settings.general.appLanguageFooter", undefined, "en"));
         h.settings.profile().set(APP_LANGUAGE_KEY, "en-GB");
         await h.store.refresh();
-        assert.equal(h.store.footer, translate("settings.appLanguage.footer", undefined, "en"));
+        assert.equal(h.store.footer, translate("settings.general.appLanguageFooter", undefined, "en"));
         assert.deepEqual(h.store.options.map(option => option.tag), [null, ...APPLE_LANGUAGES.map(([tag]) => tag), "en-GB"], "kept as stored, as Apple lists it");
     } finally { h.store.stop(); }
 });

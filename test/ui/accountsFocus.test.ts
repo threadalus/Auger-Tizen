@@ -106,7 +106,7 @@ test("Change Account after Who's watching keeps the warm light, and focused rows
         await tv.page.locator('[data-view="home"]').waitFor();
         await tv.page.locator('[data-focus="profiles"]').click();
         await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
-        await tv.page.locator('[data-focus="server"]').click();
+        await tv.page.locator('[data-focus="accountServer"]').click();
         await tv.page.getByRole("button", { name: "Accounts", exact: true }).click();
         await tv.page.locator('[data-view="accounts-settings"]').waitFor();
         const row = await focusedPaint(tv, ".accounts-settings button:focus", "focused accounts row");

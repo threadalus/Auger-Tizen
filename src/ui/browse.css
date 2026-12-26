@@ -62,12 +62,12 @@
 .settings-header-icon svg { width: 34px; height: 34px; margin: 0; }
 .settings-category-icon, .settings-signout-icon { display: grid; place-items: center; width: 34px; flex-shrink: 0; }
 /* TVSettingsView:247-249 at fc86b201 uses 22pt medium symbols, not 22px ink boxes.
-   The same-state Apple capture measures gear 24×24, play 26×20, captions 24×22 and server 24×20. */
+   The same-state Apple capture measures gear 24×24, play 26×20, captions 24×22 and the old server icon 24×20. */
 .settings-category-icon svg { width: 29.5px; height: 29.5px; margin: 0; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 [data-focus="playback"] .settings-category-icon svg { width: 32px; height: 32px; }
 .settings-category-icon path { transform-box: fill-box; transform-origin: center; }
 [data-focus="subtitles"] .settings-category-icon path { transform: scaleY(.92); }
-[data-focus="server"] .settings-category-icon path { transform: scaleY(.84); }
+[data-focus="accountServer"] .settings-category-icon path { transform: scaleY(.8); }
 .settings-signout-icon svg { width: 22px; height: 22px; margin: 0; }
 /* TVSettingsView.swift:455-462 at silo-apple 2ef3a171. 50 + 5 + 25 keeps the header 80 tall, so the first section text starts at y 240. */
 .settings-pane-header .browse-section-title { margin: 0 0 5px; font-size: calc(42px * var(--silo-sf-cap-scale)); font-weight: 700; line-height: 50px; }
@@ -502,6 +502,8 @@
 }
 
 /* TVSettingsWarningFooter is .siloError; the rest of the app uses the ink. */
+.settings .confirm-dialog[aria-labelledby="settings-reset-playback-title"] button { height: auto; min-height: 66px; white-space: normal; overflow-wrap: anywhere; }
+.settings .confirm-dialog .skyline-confirm-message.signin-error { color: #ff6961; }
 .browse-error.settings-warning {
     color: var(--silo-error);
 }

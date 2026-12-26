@@ -65,6 +65,7 @@ async function openEditor(tv: Tv, page = "home", settingsLoaded = false): Promis
     await tv.page.locator('[data-focus="profiles"]').focus();
     await tv.page.keyboard.press("Enter");
     await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
+    await tv.page.locator('[data-focus="appearance"]').click();
     if (settingsLoaded) await tv.page.getByRole("switch", { name: "Show Title Art", exact: true }).waitFor();
     const entry = tv.page.locator(`[data-focus="customize-rows:${page}"]`);
     await entry.waitFor();
@@ -87,12 +88,13 @@ const rowTitles = (tv: Tv): Promise<string[]> => tv.page.locator(".rows-editor-r
 const positions = (body: unknown): [string, unknown, unknown][] =>
     (body as { overrides: { id: string; section_id?: string; position: unknown; hidden: unknown }[] }).overrides.map(entry => [entry.section_id ?? entry.id, entry.position, entry.hidden]);
 
-test("General offers Customize Rows for Home and each visible library, and the editor lists Home's rows with artwork", async () => {
+test("Appearance offers Customize Rows for Home and each visible library, and the editor lists Home's rows with artwork", async () => {
     const { tv } = await setup();
     try {
         await tv.page.locator('[data-focus="profiles"]').focus();
         await tv.page.keyboard.press("Enter");
         await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
+        await tv.page.locator('[data-focus="appearance"]').click();
         await tv.page.locator('[data-focus="customize-rows:home"]').waitFor();
         const group = await tv.page.locator('[data-focus^="customize-rows:"]').evaluateAll(nodes => nodes.map(node => [node.getAttribute("data-focus"), node.querySelector(".settings-row-title")?.textContent, node.querySelector(".settings-row-value")?.textContent]));
         assert.deepEqual(group, [
