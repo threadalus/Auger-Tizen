@@ -3,11 +3,15 @@
 
 import { decodeServerBranding } from "../contracts/v2/branding.ts";
 import { decodeAvatarCatalog } from "../contracts/v2/avatarCatalog.ts";
+import { decodeSeasonRequest } from "../contracts/v2/requests.ts";
 import { ratingOperations } from "./ratingOperations.ts";
 import { profileSectionOperations } from "./profileSectionOperations.ts";
 import { shuffleOperations } from "./shuffleOperations.ts";
 import { recommendationOperations } from "./recommendationOperations.ts";
 import {
+    boolean,
+    object,
+    string,
     decodeAuthProviders,
     decodeDeviceLoginCancel,
     decodeDeviceLoginCapability,
@@ -397,6 +401,21 @@ export const operations = {
         path: `/catalog/series/${encodeURIComponent(seriesId)}/seasons${query({ image_size: LIST_IMAGES })}`,
         retry: "safe",
         decode: decodeSeasons,
+    }),
+    unavailableEpisodesCapability: (): Spec<boolean> => ({
+        method: "GET", path: "/capabilities/unavailable-episodes", retry: "never",
+        decode: value => {
+            const row = object(value, "unavailable_episodes");
+            return string(row, "state", "unavailable_episodes") === "available" && boolean(row, "allowed", "unavailable_episodes");
+        },
+    }),
+    unavailableEpisodes: (id: string, libraryId?: string): Spec<Episode[]> => ({
+        method: "GET", path: `/catalog/items/${encodeURIComponent(id)}/unavailable-episodes${query({ library_id: libraryId })}`,
+        retry: "never", decode: decodeEpisodes,
+    }),
+    seasonRequestState: (id: string, season: number, libraryId?: string): Spec<ReturnType<typeof decodeSeasonRequest>> => ({
+        method: "GET", path: `/catalog/items/${encodeURIComponent(id)}/request-state${query({ library_id: libraryId })}`,
+        retry: "never", decode: value => decodeSeasonRequest(value, id, season),
     }),
     /** listSeasonEpisodes: bounded, unpaginated; season 0 is specials. `artwork` (per-slot widths) replaces the one-size still. */
     listSeasonEpisodes: (seriesId: string, seasonNumber: number, artwork: Readonly<Record<string, string>> = {}): Spec<Episode[]> => ({
