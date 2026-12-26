@@ -1749,7 +1749,7 @@ test("quality footer and bitrate labels follow Apple TV", async () => {
         const order = await tv.page.evaluate(() => {
             const bitrate = document.querySelector('[data-focus="bitrate"]');
             const note = document.querySelector(".settings-quality-footer");
-            const streaming = [...document.querySelectorAll(".settings-section-header")].find(node => node.textContent === "Audio & episodes");
+            const streaming = [...document.querySelectorAll(".settings-section-header")].find(node => node.textContent === "AUDIO & EPISODES");
             if (bitrate === null || note === null || streaming === undefined) return false;
             return Boolean(bitrate.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING)
                 && Boolean(note.compareDocumentPosition(streaming) & Node.DOCUMENT_POSITION_FOLLOWING);
@@ -1787,7 +1787,7 @@ test("Lower quality when buffering follows Apple's QUALITY rows and saves for th
         const order = await tv.page.evaluate(() => {
             const keys = ["quality", "bitrate", "buffering-mode"].map(key => document.querySelector(`[data-focus="${key}"]`));
             const footer = document.querySelector(".settings-quality-footer");
-            const streaming = [...document.querySelectorAll(".settings-section-header")].find(node => node.textContent === "Audio & episodes");
+            const streaming = [...document.querySelectorAll(".settings-section-header")].find(node => node.textContent === "AUDIO & EPISODES");
             const nodes = [...keys, footer, streaming];
             if (nodes.some(node => node === null || node === undefined)) return false;
             return nodes.every((node, index) => index === 0 || (((nodes[index - 1] as Node).compareDocumentPosition(node as Node)) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
@@ -1840,7 +1840,7 @@ test("Playback restores video skip intervals after episodes and focus moves do n
         await openSettings(tv);
         await tv.page.locator('[data-focus="playback"]').click();
         assert.equal(await tv.page.locator('[data-focus="seek-back"], [data-focus="seek-forward"]').count(), 2);
-        assert.deepEqual(await tv.page.locator(".settings-section-header").allTextContents(), ["QUALITY", "Audio & episodes", "VIDEO"]);
+        assert.deepEqual(await tv.page.locator(".settings-section-header").allTextContents(), ["QUALITY", "AUDIO & EPISODES", "VIDEO"]);
         const requests = tv.fake.requests.length;
         await tv.page.locator('[data-focus="quality"]').focus();
         await tv.remote(40); await tv.remote(40);
@@ -2201,13 +2201,13 @@ test("Playback shows HDR under Advanced and never shows or writes Dolby Vision",
         assert.equal(order.includes("dolby-vision"), false, order.join(","));
         assert.equal(await tv.page.getByRole("switch", { name: "Dolby Vision", exact: true }).count(), 0);
         assert.ok(audio >= 0 && order[audio + 1] === "still-watching" && hdr === order.length - 1, order.join(","));
-        assert.deepEqual(await tv.page.locator(".settings-section-header").allTextContents(), ["QUALITY", "Audio & episodes", "VIDEO", "Advanced"]);
+        assert.deepEqual(await tv.page.locator(".settings-section-header").allTextContents(), ["QUALITY", "AUDIO & EPISODES", "VIDEO", "ADVANCED"]);
         assert.equal(await tv.page.locator('[data-focus="hdr"] .settings-row-value').innerText(), "On");
         assert.equal(await tv.page.getByRole("switch", { name: "HDR", exact: true }).getAttribute("aria-checked"), "true");
         // HDR is the only Advanced control Auger supports.
         assert.equal(await tv.page.locator(".settings-hdr-footer").innerText(), "With HDR off, videos the server converts for this device are sent in SDR.");
         const place = await tv.page.evaluate(() => {
-            const advanced = [...document.querySelectorAll(".settings-section-header")].find(node => node.textContent === "Advanced");
+            const advanced = [...document.querySelectorAll(".settings-section-header")].find(node => node.textContent === "ADVANCED");
             const hdrRow = document.querySelector('[data-focus="hdr"]');
             const note = document.querySelector(".settings-hdr-footer");
             if (advanced === undefined || hdrRow === null || note === null) return false;

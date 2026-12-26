@@ -23,6 +23,7 @@ import { profileMenuAvatar } from "./navigationAvatar.ts";
 import { centredDialog } from "./confirmationDialog.ts";
 import { navigationIcon } from "./navigationIcon.ts";
 import { decodeAppearance, type SubtitleAppearance, type SubtitleBrightness, type SubtitleRange } from "../contracts/v2/subtitles.ts";
+import { heading } from "../player/headings.ts";
 import { isLowLegibilitySubtitleAppearance } from "../player/subtitleAppearance.ts";
 import { applySubtitleAppearance, subtitleFontFamily } from "../player/subtitleView.ts";
 import { pairedProfileDescription, pairedProfileLabel, profileSelectionCaption } from "./pairedProfile.ts";
@@ -1310,7 +1311,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         }
         if (state.loaded) {
             if (category === "playback") {
-                body.appendChild(el("h3", "settings-section-header", translate("settings.playback.audioEpisodesSection")));
+                body.appendChild(el("h3", "settings-section-header", heading("settings.playback.audioEpisodesSection")));
                 addPicker("audio");
                 const episode = nextEpisodeRow();
                 if (episode !== undefined) {
@@ -1375,7 +1376,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                     body.appendChild(el("p", "settings-value", group.footer));
                 }
                 if (state.definitions.some(def => def.key === HDR_KEY)) {
-                    body.appendChild(el("h3", "settings-section-header", translate("settings.playback.advanced")));
+                    body.appendChild(el("h3", "settings-section-header", heading("settings.playback.advanced")));
                     const hdrOn = state.effective.get(HDR_KEY)?.value === true;
                     const item = hdrSwitch("hdr", translate("settingsManifest.player.hdr_enabled.label"), hdrOn, () => { void state.save(HDR_KEY, !hdrOn); });
                     rows.push(item);
