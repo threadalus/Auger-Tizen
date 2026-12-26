@@ -29,6 +29,9 @@ test("Watchlist queries omit library and media scope and send only the chosen so
             { match: "all", rules: [{ field: "watched", op: "is", value: false }] },
         ],
     });
+    assert.deepEqual(browseQuery(toggled(recentlySaved, "itemType", "series"), "watchlist", 100).groups, [
+        { match: "all", rules: [{ field: "type", op: "is", value: "series" }] },
+    ], "Type narrows a list that holds every media type");
     const release = withSort(recentlySaved, "release_date");
     assert.deepEqual(browseQuery(release, "watchlist", 100), {
         source: "watchlist", skip_total: true, limit: 100, match: "all", sort: "release_date", order: "desc",

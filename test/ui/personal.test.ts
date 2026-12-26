@@ -347,6 +347,17 @@ test("Watchlist controls open and close with the remote without changing the def
         assert.equal(listReads(tv).length, 1);
     } finally { await tv.page.context().close(); }
 });
+test("Watchlist controls offer a rating sort once the server says it shows that source", async () => {
+    const { tv } = await setup();
+    try {
+        await tv.page.route("**/api/v2/capabilities/ratings", route => route.fulfill({ json: { state: "available", allowed: true, revision: "r", sources: [{ source: "rt_critic", name: "Rotten Tomatoes" }] } }));
+        await openList(tv, "watchlist");
+        await tv.remote(38);
+        await tv.page.keyboard.press("Enter");
+        await tv.page.locator('[data-focus="sort:rating_rt_critic"]').waitFor({ timeout: 2000 });
+        assert.equal(await tv.focused(), "sort:saved", "the late answer leaves focus where it was");
+    } finally { await tv.page.context().close(); }
+});
 test("Watchlist controls retry missing Filter choices on reopening and reuse a successful read", async () => {
     const { tv, catalog } = await setup();
     try {
