@@ -1710,12 +1710,35 @@ html[data-performance-mode] .skyline-title { text-shadow: none; }
 .details-gap .browse-art-image { filter: grayscale(1) brightness(.4); }
 .details-gap .browse-art::before { content: ""; position: absolute; inset: 0; z-index: 1; border: 2px solid rgba(245,158,11,.6); border-radius: inherit; }
 .details-gap[data-gap="upcoming"] .browse-art::before { border: 2px dashed rgba(255,255,255,.3); background: repeating-linear-gradient(135deg, rgba(255,255,255,.08) 0 1px, transparent 1px 13px); }
-.details-gap-pill { position: absolute; z-index: 1; top: 50%; left: 50%; transform: translate(-50%, -50%); max-width: 92%; padding: 7px 15px; border-radius: 30px; font-size: 18px; font-weight: 600; color: #000; background: var(--gap-color); white-space: nowrap; }
+/* TVEpisodeGapMetrics scales the still by 1.6, its caption tag by 1.45 and the Fold label by 2.2. */
+.details-gap-center { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 0 12px; }
+.details-gap-pill { display: flex; align-items: center; gap: 8px; box-sizing: border-box; max-width: 100%; padding: 8px 16px; border-radius: 30px; font-size: calc(19.2px * var(--silo-sf-cap-scale)); font-weight: 600; color: #000; background: var(--gap-color); white-space: nowrap; }
+.details-gap-pill-icon, .details-gap-pill-icon svg { display: block; width: 1em; height: 1em; flex: none; }
+.details-gap-pill-detail { color: rgba(255,255,255,.8); font-size: calc(17.6px * var(--silo-sf-cap-scale)); font-weight: 500; }
 .details-gap[data-gap="upcoming"] .browse-card-title { font-style: italic; }
-.details-series-rail .details-gap .details-episode-meta { color: var(--gap-color); }
+.browse .details-gap:focus .browse-card-title { color: rgba(237,237,237,.75); }
+.details-series-rail .details-gap .details-gap-caption { display: flex; align-items: center; }
+.details-gap-tag { margin-inline-end: 10px; padding: 2px 7px; border-color: currentColor; border-radius: 6px; color: var(--gap-color); font-size: calc(13.8px * var(--silo-sf-cap-scale)); font-weight: 800; letter-spacing: .87px; line-height: 16px; text-transform: uppercase; }
+.details-gap-note { color: var(--silo-secondary); }
+.details-gap-pill > :last-child, .details-gap-pill-detail, .details-gap-note { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.details-play[data-focus="airs"] { opacity: .45; }
+.details-gap-calendar svg { display: block; }
 .details-gap-request { position: absolute; z-index: 1; bottom: 12px; inset-inline-end: 12px; max-width: 90%; padding: 6px 12px; border-radius: 24px; background: rgba(0,0,0,.8); color: var(--gap-color); font-size: 17px; font-weight: 600; }
 .details-gap:focus .details-gap-request { background: var(--gap-color); color: #000; }
-.details-gap[data-gap="stack"] .browse-art::before { box-shadow: inset 0 -5px #141414, inset 0 -7px rgba(245,158,11,.6), inset 0 -12px #141414, inset 0 -14px rgba(245,158,11,.6); }
+/* Both edges lift with the picture inside the existing 18px caption gap. */
+.details-gap[data-gap="stack"] .browse-art { overflow: visible; }
+.details-gap[data-gap="stack"] .browse-art > :is(img, .default-artwork) { border-radius: inherit; overflow: hidden; }
+.details-gap[data-gap="stack"]:focus .browse-art::before { border-color: transparent; }
+.details-gap-edges { position: absolute; top: 100%; left: 0; width: 100%; }
+.details-gap-edges::before, .details-gap-edges::after { content: ""; display: block; box-sizing: border-box; width: 92%; height: 7px; margin: auto; border: 2px solid rgba(245,158,11,.45); border-top: 0; border-radius: 0 0 18px 18px; background: var(--silo-elevated); }
+.details-gap-edges::after { width: 84%; border-color: rgba(245,158,11,.25); }
+.details-gap-fold-art { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 13px; color: var(--gap-color); background: rgba(245,158,11,.08); }
+.details-gap .details-gap-fold-art::before { border: 3px dashed rgba(245,158,11,.7); }
+.details-gap-fold-icon, .details-gap-fold-icon svg { display: block; width: 40px; height: 40px; }
+.details-gap-fold-label { font-size: calc(28.6px * var(--silo-sf-cap-scale)); font-weight: 600; }
+.details-gap-fold-count { max-width: 95%; font-size: calc(24.2px * var(--silo-sf-cap-scale)); font-weight: 500; text-align: center; color: var(--silo-secondary); }
+.browse .details-gap:focus .details-gap-fold-art { background: var(--gap-color); color: #000; outline-color: transparent; }
+.details-gap:focus .details-gap-fold-count { color: rgba(0,0,0,.75); }
 /* EpisodeCardCaption.railMetadata: 17pt medium, two spaces each side of the dot. Tracking is tuned so
    "16 Oct 2018  ·  43m" inks 151px wide, as in the Apple TV capture (150-152). */
 .browse .details-series-rail .browse-card .details-episode-meta { font-size: calc(17px * var(--silo-sf-cap-scale)); font-weight: 500; letter-spacing: .17px; white-space: pre; }

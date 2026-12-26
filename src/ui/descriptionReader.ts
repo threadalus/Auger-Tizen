@@ -10,7 +10,8 @@ import { artworkSymbol, defaultArtwork } from "./defaultArtwork.ts";
 import { descriptionTranslationStatus, type DescriptionTranslationStatus } from "./descriptionTranslation.ts";
 import type { DetailsState } from "./detailsState.ts";
 import { detailDate, episodeAirDate } from "./episodeDate.ts";
-import { episodeText, type EpisodePart } from "./episodeLabel.ts";
+import { gapRunAired } from "./episodeGaps.ts";
+import { airDateLabel, episodeText, type EpisodePart } from "./episodeLabel.ts";
 import { blurEpisodeStill, episodeDetailPresentation, episodeWatch, hidesEpisodeOverview, type EpisodeSpoilerSettings } from "./episodeSpoilers.ts";
 import { remoteKey } from "./keys.ts";
 import { SkylineScroll } from "./skylineScroll.ts";
@@ -47,7 +48,7 @@ function episodeDescription(row: Episode, part: EpisodePart | undefined, state: 
     const later = part?.id !== row.id ? part : undefined;
     const number = part?.episodeNumber ?? row.episodeNumber;
     const fallback = later ? undefined : playback?.title.trim() || row.title.trim();
-    const title = part?.title.trim() || fallback || translate("detail.episode", { number: integerText(number) });
+    const title = part?.title.trim() || fallback || airDateLabel(state.detail.episodeLabels, row.airDate) || translate("detail.episode", { number: integerText(number) });
     // Apple TV also shows the text when the playback detail says started. That detail can outlive a season marked unwatched, so the row decides here.
     const hidden = hidesEpisodeOverview(spoilers, episodeWatch(row));
     const overview = hidden ? undefined : later ? later.overview : row.overview || playback?.overview;
@@ -62,11 +63,10 @@ export function descriptionFor(detail: ItemDetail, context: ViewContext, state: 
     const { overview, hideBackdrop } = episodeDetailPresentation(detail, spoilers, state?.values.get("watched"));
     const gap = state?.series?.focusedGap;
     // A folded run of missing episodes says how many there are and when they aired. It has no description to open.
-    if (gap?.kind === "stack") {
-        const last = gap.run[gap.run.length - 1]!;
+    if (gap?.kind === "stack" || gap?.kind === "fold") {
         const summary = [
             translate("detail.missing.stackCount", { count: gap.run.length }),
-            translate("detail.missing.stackAired", { first: episodeAirDate(gap.episode.airDate) ?? "", last: episodeAirDate(last.airDate) ?? "" }),
+            gapRunAired(gap.run),
         ].join(" · ");
         return { page: { overview: summary, status: undefined }, episode: undefined, hideBackdrop };
     }

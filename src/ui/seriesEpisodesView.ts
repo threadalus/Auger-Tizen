@@ -1,5 +1,5 @@
 import { localDateKey } from "./calendarState.ts";
-import type { EpisodeCard } from "./episodeGaps.ts";
+import { gapRunAired, upcomingCountdown, type GapCard } from "./episodeGaps.ts";
 import type { Episode, Season } from "../contracts/v2/catalog.ts";
 import type { FocusItem, Zone } from "./browseFocus.ts";
 import { actionButton, artwork, mediaItem, thumbnailProgress, type ViewContext, zoneNode } from "./browseViews.ts";
@@ -90,9 +90,9 @@ export function seriesEpisodesView(state: SeriesEpisodes, context: ViewContext, 
     const episodes = state.cards.map(card => {
         const { episode } = card;
         const item = card.kind === "playable" ? episodeCard(episode, context, labels) : gapCard(state, card, context, labels, seriesPoster);
-        if (episode.id === currentEpisode) item.element.setAttribute("aria-current", "true");
-        item.element.addEventListener("focus", () => { state.entryEpisode = episode.id; delete row.dataset.scrollEntry; state.focus(episode.id); focusEpisode?.(episode.id); });
-        item.element.addEventListener("blur", () => { state.blur(); blurEpisode?.(episode.id); });
+        if (item.key === currentEpisode) item.element.setAttribute("aria-current", "true");
+        item.element.addEventListener("focus", () => { state.entryEpisode = item.key; delete row.dataset.scrollEntry; state.focus(item.key); focusEpisode?.(item.key); });
+        item.element.addEventListener("blur", () => { state.blur(); blurEpisode?.(item.key); });
         return item;
     });
     const row = zoneNode("browse-row details-episodes", episodes);
@@ -141,42 +141,63 @@ export function gapArtwork(episode: Episode, seasons: readonly Season[], context
     return still || seasons.find(season => season.seasonNumber === episode.seasonNumber)?.posterUrl || seriesPoster;
 }
 
-function gapCard(state: SeriesEpisodes, card: EpisodeCard, context: ViewContext, labels: string | undefined, seriesPoster: string | undefined): FocusItem {
-    const { episode, kind } = card;
+function gapCard(state: SeriesEpisodes, card: GapCard, context: ViewContext, labels: string | undefined, seriesPoster: string | undefined): FocusItem {
+    const { episode, kind, id: key } = card;
     const element = el("button", "browse-card skyline-continue details-gap");
     element.type = "button";
     element.tabIndex = -1;
-    element.dataset.focus = episode.id;
+    element.dataset.focus = key;
     element.dataset.gap = kind;
-    const art = artwork("browse-art browse-still", gapArtwork(episode, state.seasons, context, seriesPoster), context.baseUrl, defaultArtwork("tv"));
     const date = episodeAirDate(episode.airDate) ?? "";
     const upcoming = kind === "upcoming";
-    const stack = card.kind === "stack" ? card.run : undefined;
-    const pill = stack ? translate("detail.missing.stackCount", { count: stack.length })
-        : upcoming ? translate("detail.upcoming.airs", { date }) : translate("detail.missing.aired", { date });
-    art.append(el("span", "details-gap-pill", pill));
-    const request = upcoming || stack ? undefined : state.gaps.page(episode.seasonNumber)?.request;
-    if (request) art.append(el("span", "details-gap-request", seasonRequestLabel(state, episode)));
-    const tag = upcoming ? translate("detail.upcoming.tag") : translate("detail.missing.tag");
-    const title = stack && labels === "air_date"
-        // Apple TV shows the synthetic numbers here (EpisodeGapStack.rangeCode at 39fedb94); a dated series names nothing else by them.
-        ? translate("detail.missing.stackAired", { first: date, last: episodeAirDate(stack[stack.length - 1]!.airDate) ?? "" })
-        : stack ? episodeCode(episode.seasonNumber, episode.episodeNumber, "paddedTag", stack[stack.length - 1]!.episodeNumber) : railTitle(episode, labels);
-    const caption = stack ? [tag, translate("detail.missing.showAll")].join("  ·  ") : tag;
-    element.append(art, el("span", "browse-card-title", title), el("span", "browse-card-subtitle details-episode-meta", caption));
+    const countdown = upcoming ? upcomingCountdown(episode.airDate) : undefined;
+    const run = "run" in card ? card.run : undefined;
+    // Date-labeled series use the aired range even on the Fold controls, where tvOS shows synthetic codes.
+    const title = !run ? railTitle(episode, labels) : labels === "air_date" ? gapRunAired(run)
+        : episodeCode(episode.seasonNumber, episode.episodeNumber, "paddedTag", run[run.length - 1]!.episodeNumber);
+    const caption = el("span", "browse-card-subtitle details-episode-meta details-gap-caption");
+    caption.append(el("span", "details-rating-badge details-gap-tag", upcoming ? translate("detail.upcoming.tag") : translate("detail.missing.tag")));
+    const note = kind === "stack" ? translate("detail.missing.showAll") : countdown;
+    if (note) caption.append(el("span", "details-gap-note", note));
+
+    const request = kind === "missing" ? state.gaps.page(episode.seasonNumber)?.request : undefined;
+    let art: HTMLElement;
+    if (card.kind === "fold") {
+        art = el("div", "browse-art browse-still details-gap-fold-art");
+        art.append(stateIcon("arrow.down.right.and.arrow.up.left", "details-gap-fold-icon"),
+            el("span", "details-gap-fold-label", translate("detail.missing.fold")),
+            el("span", "details-gap-fold-count", translate("detail.missing.stackCount", { count: card.run.length })));
+    } else {
+        art = artwork("browse-art browse-still", gapArtwork(episode, state.seasons, context, seriesPoster), context.baseUrl, defaultArtwork("tv"));
+        const text = run ? translate("detail.missing.stackCount", { count: run.length })
+            : !upcoming ? translate("detail.missing.aired", { date })
+            : countdown ? translate("detail.upcoming.airs", { date }) : translate("detail.upcoming.airsToday");
+        const center = el("span", "details-gap-center");
+        const pill = el("span", "details-gap-pill");
+        pill.append(stateIcon(upcoming ? "calendar" : "exclamationmark.circle", "details-gap-pill-icon"), el("span", "", text));
+        center.append(pill);
+        if (run) {
+            center.append(el("span", "details-gap-pill-detail", gapRunAired(run)));
+            art.append(el("span", "details-gap-edges"));
+        }
+        art.append(center);
+        if (request) art.append(el("span", "details-gap-request", seasonRequestLabel(state, episode, labels)));
+    }
+    element.append(art, el("span", "browse-card-title", title), caption);
     element.addEventListener("mousedown", event => event.preventDefault());
     element.addEventListener("click", () => {
         element.focus({ preventScroll: true });
-        if (stack) state.gaps.expand(episode.id);
+        if (card.kind === "stack" || card.kind === "fold") state.toggleGap(card);
         else if (typeof request === "object") void state.gaps.submit(request);
     });
-    return { key: episode.id, element };
+    return { key, element };
 }
 
-export function seasonRequestLabel(state: SeriesEpisodes, episode: Episode): string {
+export function seasonRequestLabel(state: SeriesEpisodes, episode: Episode, labels: string | undefined): string {
     const request = state.gaps.page(episode.seasonNumber)?.request;
     if (request === "requested") return translate("detail.missing.requested");
     if (request === "pending") return translate("detail.missing.requesting");
+    if (labels === "air_date") return translate("requests.action.request");
     return translate("detail.missing.requestSeason", { season: integerText(episode.seasonNumber) });
 }
 

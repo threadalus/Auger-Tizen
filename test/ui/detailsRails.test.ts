@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Browser } from "playwright";
 import { CARD_PRESENTATION_KEY } from "../../src/contracts/v2/settings.ts";
+import { shiftDay } from "../../src/ui/calendarState.ts";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { afterPaint, launchBrowser, openTv, pauseTvClock, type Tv } from "./support/tv.ts";
@@ -576,20 +577,37 @@ railTest("a folded run in a date-labeled series is named by its dates, never by 
     const game = { season_number: 1, runtime: 150, user_data: { played: false } };
     await routeEpisodes(tv, details, [{ ...game, content_id: "episode:g1", episode_number: 290, title: "Lakers vs Celtics", air_date: "2020-11-01" }], body => ({ ...body, episode_labels: "air_date" }));
     tv.fake.script("/capabilities/unavailable-episodes", { status: 200, body: { revision: "1", state: "available", allowed: true } });
-    tv.fake.script("/catalog/items/season%3A1/unavailable-episodes", { status: 200, body: { items: [296, 297, 298, 299].map((number, index) =>
-        ({ ...game, content_id: `gap:${number}`, episode_number: number, title: `Game ${number}`, air_date: `2020-11-2${index}` })) } });
+    tv.fake.script("/catalog/items/season%3A1/unavailable-episodes", { status: 200, body: { items: [...[296, 297, 298, 299].map((number, index) =>
+        ({ ...game, content_id: `gap:${number}`, episode_number: number, title: index === 0 ? "" : `Game ${number}`, air_date: `2020-11-2${index}` })),
+        { ...game, content_id: "gap:300", episode_number: 300, title: "", air_date: "2099-01-17" }] } });
+    const request = { media_type: "series", title: "Harbor Lights", tmdb_id: 42, catalog_season_id: "season:1", seasons: [1] };
+    tv.fake.script("/catalog/items/season%3A1/request-state", { status: 200, body: { state: "requestable", season_number: 1, request, following: false, requested_by_viewer: false } });
     await tv.page.locator(SERIES).first().click();
-    const card = tv.page.locator('[data-focus="gap:296"]');
+    const card = tv.page.locator('[data-focus="gap-run:gap:296"]');
     await card.waitFor();
     assert.equal(await card.locator(".browse-card-title").innerText(), "Aired 20 Nov 2020 – 23 Nov 2020");
     await card.focus();
+    await afterPaint(tv);
     assert.equal(await tv.page.getByText(/S01E|E29\d/).count(), 0, "no synthetic number on the page");
+    await tv.eventually(async () => await tv.page.locator('[data-focus="request-season"]').innerText() === "Request", "request without a synthetic season number");
+    await tv.page.keyboard.press("Enter");
+    await tv.eventually(async () => await tv.page.locator('[data-gap="fold"]').count() === 2, "two date-labelled Fold controls");
+    for (const id of ["gap-run:gap:296", "gap:296", "gap-run-end:gap-run:gap:296", "gap:300"]) {
+        await tv.page.locator(`[data-focus="${id}"]`).focus();
+        await afterPaint(tv);
+        assert.doesNotMatch(await tv.page.locator(".details-series-scene").innerText(), /S01E|E29\d|Episode (29\d|300)|Request Season/);
+        if (id === "gap:296" || id === "gap:300") {
+            assert.deepEqual(await tv.page.locator(".details-hero .details-source").allInnerTexts(), []);
+            assert.equal(await tv.page.locator(".details-hero .browse-overview").innerText(), id === "gap:296" ? "20 Nov 2020" : "17 Jan 2099");
+        }
+    }
 });
 
 railTest("the page's Request button sends the focused missing episode's season once", async (tv, details) => {
     await routeEpisodes(tv, details, [AFTER]);
     tv.fake.script("/capabilities/unavailable-episodes", { status: 200, body: { revision: "1", state: "available", allowed: true } });
-    tv.fake.script("/catalog/items/season%3A1/unavailable-episodes", { status: 200, body: { items: [{ ...AFTER, season_number: 1, episode_number: 5, content_id: "gap:5", title: "Chapter 5" }] } });
+    tv.fake.script("/catalog/items/season%3A1/unavailable-episodes", { status: 200, body: { items: [{ ...AFTER, season_number: 1, episode_number: 5, content_id: "gap:5", title: "Chapter 5" },
+        { ...AFTER, season_number: 1, episode_number: 6, content_id: "gap:6", air_date: "2099-01-01" }] } });
     const request = { media_type: "series", title: "Harbor Lights", tmdb_id: 42, catalog_season_id: "season:1", seasons: [1] };
     tv.fake.script("/catalog/items/season%3A1/request-state", { status: 200, body: { state: "requestable", season_number: 1, request, following: false, requested_by_viewer: false } });
     tv.fake.script("/requests", { status: 201, body: { ...request, id: "request-1", state: "pending", status: "pending", outcome: "active" } });
@@ -597,6 +615,13 @@ railTest("the page's Request button sends the focused missing episode's season o
     await tv.page.locator('.details-episodes [data-focus="gap:5"]').focus();
     const button = tv.page.locator('[data-focus="request-season"]');
     await tv.eventually(async () => await button.count() === 1 && await button.innerText() === "Request Season 1", "the offer reaches the buttons");
+    await tv.remote(39);
+    assert.equal(await tv.focused(), "gap:6");
+    await tv.page.keyboard.press("Enter");
+    await afterPaint(tv);
+    assert.equal(tv.fake.requests.filter(r => r.path === "/requests").length, 0, "an upcoming card cannot use a missing episode's offer");
+    await tv.remote(37);
+    assert.equal(await tv.focused(), "gap:5");
     await button.click();
     const posts = () => tv.fake.requests.filter(r => r.path === "/requests");
     await tv.eventually(async () => await button.count() === 1 && await button.innerText() === "Requested", "season requested");
@@ -606,20 +631,55 @@ railTest("the page's Request button sends the focused missing episode's season o
     assert.deepEqual(posts().map(r => [r.method, r.headers["x-profile-id"], r.body]), [["POST", "p-owner", request]]);
 });
 
+function localDay(tv: Tv): Promise<string> {
+    return tv.page.evaluate(() => {
+        const now = new Date();
+        return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(part => String(part).padStart(2, "0")).join("-");
+    });
+}
+
 railTest("an upcoming episode becomes missing when the page is still open after its day", async (tv, details) => {
     await routeEpisodes(tv, details, [AFTER]);
-    const today = await tv.page.evaluate(() => { const now = new Date(); return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(part => String(part).padStart(2, "0")).join("-"); });
+    const today = await localDay(tv);
     tv.fake.script("/capabilities/unavailable-episodes", { status: 200, body: { revision: "1", state: "available", allowed: true } });
-    tv.fake.script("/catalog/items/season%3A1/unavailable-episodes", { status: 200, body: { items: [{ ...AFTER, season_number: 1, episode_number: 5, content_id: "gap:5", title: "Tonight", air_date: today }] } });
+    tv.fake.script("/catalog/items/season%3A1/unavailable-episodes", { status: 200, body: { items: [{ ...AFTER, season_number: 1, episode_number: 5, content_id: "gap:5", title: "Tonight", air_date: shiftDay(today, 2) }] } });
     await tv.page.locator(SERIES).first().click();
     const card = tv.page.locator('.details-episodes [data-focus="gap:5"]');
     await card.waitFor();
-    assert.equal(await card.getAttribute("data-gap"), "upcoming");
-    await tv.jump(24 * 60 * 60 * 1000);
+    await card.focus();
+    for (const countdown of ["In 2 days", "Tomorrow", undefined]) {
+        await afterPaint(tv);
+        assert.equal(await card.getAttribute("data-gap"), "upcoming");
+        assert.equal(await tv.focused(), "gap:5");
+        assert.deepEqual(await card.locator(".details-episode-meta > span").allInnerTexts(), countdown ? ["UPCOMING", countdown] : ["UPCOMING"]);
+        if (!countdown) assert.equal(await card.locator(".details-gap-pill").innerText(), "Airs today");
+        assert.equal(await tv.page.locator(".details-hero .details-fact").last().innerText(), countdown ?? "Upcoming");
+        await tv.jump(24 * 60 * 60 * 1000);
+    }
+    await tv.eventually(async () => await card.getAttribute("data-gap") === "missing", "midnight while still focused");
+    assert.equal(await tv.page.locator(".details-hero .details-fact").last().innerText(), "Missing");
+    assert.equal(await tv.page.locator('[data-focus="airs"]').count(), 0);
+    assert.equal(tv.fake.requests.filter(r => r.path.endsWith("/request-state")).length, 0);
     await tv.page.locator('[data-focus="episode:e3"]').focus();
     await card.focus();
     await tv.eventually(async () => await card.getAttribute("data-gap") === "missing", "the card follows the new day");
     assert.equal(await tv.focused(), "gap:5");
+});
+
+railTest("midnight keeps focus on a gap that joins a new stack", async (tv, details) => {
+    await routeEpisodes(tv, details, [AFTER]);
+    const today = await localDay(tv);
+    tv.fake.script("/capabilities/unavailable-episodes", { status: 200, body: { revision: "1", state: "available", allowed: true } });
+    const items = [4, 5, 6, 7].map(n => ({ ...AFTER, season_number: 1, episode_number: n, content_id: "gap:" + n, air_date: n === 7 ? today : shiftDay(today, -1) }));
+    tv.fake.script("/catalog/items/season%3A1/unavailable-episodes", { status: 200, body: { items } });
+    await tv.page.locator(SERIES).first().click();
+    await tv.page.locator('[data-focus="gap:7"]').focus();
+    await afterPaint(tv);
+    assert.equal(await tv.page.locator(":focus .details-gap-pill").innerText(), "Airs today");
+    await tv.jump(24 * 60 * 60 * 1000);
+    await tv.eventually(async () => await tv.focused() === "gap-run:gap:4", "the new stack regains focus");
+    assert.deepEqual(await tv.page.locator(".details-hero .details-source").allInnerTexts(), ["Missing", "Season 1", "S01E04–E07"]);
+    assert.equal(tv.fake.requests.filter(r => r.path === "/requests").length, 0);
 });
 
 railTest("gap cards show the local air date and preview without Play or a detail read", async (tv, details) => {
@@ -641,6 +701,35 @@ railTest("gap cards show the local air date and preview without Play or a detail
         await card.focus();
         await tv.jump(200);
         await tv.eventually(async () => (await tv.page.locator(".details-editorial .browse-overview").textContent())?.includes(preview) === true, "gap preview");
+        const missing = id === "gap:2";
+        const tag = card.locator(".details-gap-tag");
+        assert.equal(await tag.innerText(), missing ? "MISSING" : "UPCOMING");
+        assert.deepEqual(await tag.evaluate(node => {
+            const style = getComputedStyle(node);
+            return [style.borderStyle, style.borderTopColor, style.color];
+        }), missing ? ["solid", "rgb(245, 158, 11)", "rgb(245, 158, 11)"] : ["solid", "rgb(255, 255, 255)", "rgb(255, 255, 255)"]);
+        assert.equal(await card.locator(".details-gap-pill [data-symbol]").getAttribute("data-symbol"), missing ? "exclamationmark.circle" : "calendar");
+        assert.deepEqual(await tv.page.locator(".details-editorial .details-source").allInnerTexts(), [missing ? "S01E02" : "S01E04"]);
+        const facts = await tv.page.locator(".details-editorial .details-fact").allInnerTexts();
+        const airs = tv.page.locator('[data-focus="airs"]');
+        if (missing) {
+            assert.deepEqual(facts, ["23 Oct 2018", "Missing"]);
+            assert.equal(await airs.count(), 0);
+        } else {
+            assert.equal(facts[0], "17 Jan 2099");
+            assert.match(facts[1]!, /^In [\d,]+ days$/);
+            assert.equal(await card.locator(".details-episode-meta > span").last().innerText(), facts[1]);
+            assert.equal(await tv.page.locator(".details-editorial .browse-actions button").first().getAttribute("data-focus"), "airs");
+            assert.equal(await airs.innerText(), "Airs 17 Jan 2099");
+            assert.equal(await airs.isDisabled(), true);
+            assert.deepEqual(await airs.evaluate(node => [getComputedStyle(node).opacity, getComputedStyle(node).width]), ["0.45", "340px"]);
+            await tv.remote(38);
+            await tv.remote(38);
+            assert.equal(await tv.focused(), "watchlist");
+            await tv.remote(40);
+            await tv.remote(40);
+            assert.equal(await tv.focused(), id);
+        }
         if (id === "gap:2") {
             assert.match(await card.locator("img").getAttribute("src") ?? "", /\/art\/past\.svg$/);
             assert.match(await tv.page.locator(".details-hero img.skyline-backdrop").getAttribute("src") ?? "", /\/art\/past\.svg$/);
@@ -695,15 +784,18 @@ railTest("gap cards unfold in place and Select requests the season only once for
     await tv.page.locator(SERIES).first().click();
     const row = tv.page.locator(".details-episodes");
     const keys = () => row.locator(".browse-card").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus")));
-    await row.locator('[data-focus="gap:4"]').focus();
-    assert.deepEqual(await keys(), ["episode:e3", "gap:4", "episode:e8"]);
+    const start = "gap-run:gap:4", end = "gap-run-end:gap-run:gap:4";
+    await row.locator(`[data-focus="${start}"]`).focus();
+    assert.deepEqual(await keys(), ["episode:e3", start, "episode:e8"]);
     assert.match(await row.innerText(), /4 missing episodes/);
     await tv.page.keyboard.press("Enter");
-    await tv.eventually(async () => (await keys()).length === 6, "all four missing episodes");
-    assert.deepEqual(await keys(), ["episode:e3", "gap:4", "gap:5", "gap:6", "gap:7", "episode:e8"]);
-    assert.equal(await tv.focused(), "gap:4");
+    await tv.eventually(async () => (await keys()).length === 8, "all four missing episodes and two controls");
+    assert.deepEqual(await keys(), ["episode:e3", start, "gap:4", "gap:5", "gap:6", "gap:7", end, "episode:e8"]);
+    assert.equal(await tv.focused(), start);
     const posts = () => tv.fake.requests.filter(r => r.path === "/requests");
     assert.equal(posts().length, 0);
+    await tv.remote(39);
+    assert.equal(await tv.focused(), "gap:4");
     await tv.remote(39);
     assert.equal(await tv.focused(), "gap:5");
     await tv.eventually(async () => (await row.locator(":focus").textContent())?.includes("Request Season 1") === true, "season offer");
@@ -715,4 +807,62 @@ railTest("gap cards unfold in place and Select requests the season only once for
     await tv.page.keyboard.press("Enter");
     assert.equal(await tv.focused(), "gap:5");
     assert.deepEqual(posts().map(r => [r.method, r.headers["x-profile-id"], r.body]), [["POST", "p-owner", request]]);
+});
+
+railTest("both Fold controls preserve the summary, remote focus and a late offer redraw", async (tv, details) => {
+    await routeEpisodes(tv, details, [AFTER, { ...AFTER, content_id: "episode:e8", episode_number: 8 }]);
+    const gaps = [4, 5, 6, 7].map(n => ({ ...AFTER, season_number: 1, episode_number: n, content_id: "gap:" + n, air_date: "2018-10-2" + n }));
+    const request = { media_type: "series", title: "Harbor Lights", tmdb_id: 42, catalog_season_id: "season:1", seasons: [1] };
+    tv.fake.script("/capabilities/unavailable-episodes", { status: 200, body: { revision: "1", state: "available", allowed: true } });
+    tv.fake.script("/catalog/items/season%3A1/unavailable-episodes", { status: 200, body: { items: gaps } });
+    const offer = "/catalog/items/season%3A1/request-state";
+    tv.fake.script(offer, { status: 200, body: { state: "requestable", season_number: 1, request, following: false, requested_by_viewer: false } });
+    const held = tv.fake.hold(offer);
+    await tv.page.locator(SERIES).first().click();
+    const start = "gap-run:gap:4", end = "gap-run-end:gap-run:gap:4";
+    const row = tv.page.locator(".details-episodes");
+    const stack = row.locator('[data-gap="stack"]');
+    await stack.focus();
+    const summary = async () => {
+        await afterPaint(tv);
+        assert.deepEqual(await tv.page.locator(".details-hero .details-source").allInnerTexts(), ["Missing", "Season 1", "S01E04–E07"]);
+        assert.deepEqual(await tv.page.locator(".details-hero .details-fact").allInnerTexts(), []);
+        assert.equal(await tv.page.locator(".details-hero .browse-overview").innerText(), "4 missing episodes · Aired 24 Oct 2018 – 27 Oct 2018");
+    };
+    await summary();
+    assert.equal(await stack.locator(".details-gap-pill").innerText(), "4 missing episodes");
+    assert.equal(await stack.locator(".details-gap-pill-detail").innerText(), "Aired 24 Oct 2018 – 27 Oct 2018");
+    assert.deepEqual(await stack.locator(".details-gap-edges").evaluate(node => {
+        return ["::before", "::after"].map(side => {
+            const style = getComputedStyle(node, side);
+            return [Math.round(parseFloat(style.width) * 100 / node.clientWidth), style.height, style.borderBottomWidth];
+        });
+    }), [[92, "7px", "2px"], [84, "7px", "2px"]]);
+    const toggle = async (opening: boolean) => {
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => await row.locator('[data-gap="fold"]').count() === (opening ? 2 : 0), "toggle the run");
+        assert.equal(await tv.focused(), start);
+        await summary();
+    };
+    await toggle(true);
+    assert.deepEqual(await row.locator(".details-gap-fold-label").allInnerTexts(), ["Fold", "Fold"]);
+    assert.deepEqual(await row.locator(":focus .details-gap-fold-art").evaluate(node => [getComputedStyle(node).backgroundColor, getComputedStyle(node).color]), ["rgb(245, 158, 11)", "rgb(0, 0, 0)"]);
+    await tv.remote(37);
+    assert.equal(await tv.focused(), "episode:e3");
+    for (const id of [start, "gap:4", "gap:5", "gap:6", "gap:7", end, "episode:e8"]) {
+        await tv.remote(39);
+        assert.equal(await tv.focused(), id);
+    }
+    await tv.remote(37);
+    assert.equal(await tv.focused(), end);
+    held.release();
+    await tv.eventually(async () => await row.locator(".details-gap-request").count() === 4, "late offer redraws the row");
+    assert.equal(await tv.focused(), end);
+    await summary();
+    assert.equal(await tv.page.locator('[data-focus="request-season"]').count(), 0);
+    await toggle(false);
+    assert.equal(await tv.page.locator('[data-focus="request-season"]').count(), 1);
+    await toggle(true);
+    await toggle(false);
+    assert.equal(tv.fake.requests.filter(r => r.path === "/requests").length, 0);
 });

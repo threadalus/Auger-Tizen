@@ -4,7 +4,7 @@ import type { Episode, Season } from "../contracts/v2/catalog.ts";
 import type { NativeSession } from "../session/session.ts";
 import { contiguousNeighborSeasons, episodeWindow, episodeWindowReachesSeriesStart, orderedEpisodeSeasons, retainEpisodePages } from "./episodeRail.ts";
 import { rowFor } from "./episodeLabel.ts";
-import { EpisodeGaps, type EpisodeCard } from "./episodeGaps.ts";
+import { EpisodeGaps, gapRunId, type EpisodeCard, type GapCard, type GapRun } from "./episodeGaps.ts";
 
 const BOUNDARY_DWELL_MS = 70;
 // TVSeriesDetailView.swift:780-793 at 7baff3ef.
@@ -17,7 +17,7 @@ export class SeriesEpisodes {
     episodes: readonly Episode[] | undefined;
     railEpisodes: readonly Episode[] | undefined;
     readonly gaps: EpisodeGaps;
-    focusedGap: EpisodeCard | undefined;
+    focusedGap: GapCard | undefined;
     get cards(): EpisodeCard[] { return this.gaps.cards(this.railEpisodes ?? []); }
     private readonly failedNeighbors = new Set<number>();
     private readonly failedSelections = new Set<number>();
@@ -347,12 +347,13 @@ export class SeriesEpisodes {
         this.blur();
         if (!this.active || this.focusedSeason !== undefined) return;
         this.selectionOwnsHero = false;
-        const episodes = this.railEpisodes ?? [];
-        const index = episodes.findIndex(episode => episode.id === id);
-        const gap = index < 0 ? this.cards.find(card => card.episode.id === id) : undefined;
-        const episode = gap?.episode ?? episodes[index];
-        if (!episode) return;
-        const sameGap = gap !== undefined && gap.episode === this.focusedGap?.episode && gap.kind === this.focusedGap.kind;
+        const cards = this.cards;
+        const at = cards.findIndex(card => card.id === id);
+        const card = cards[at];
+        if (!card) return;
+        const { episode } = card;
+        const gap = card.kind === "playable" ? undefined : card;
+        const sameGap = this.focusedGap?.id === id && this.focusedGap.kind === card.kind && this.focusedGap.episode === episode;
         this.focusedGap = gap;
         if (episode.seasonNumber !== this.seasonNumber) {
             this.gaps.cancel();
@@ -366,8 +367,6 @@ export class SeriesEpisodes {
         } else if (gap && !sameGap) this.changed("focus");
         // Only the outer loaded edge needs another page; a cached-season crossing does not.
         // Missing and upcoming cards beyond the outermost file belong to that edge too.
-        const cards = this.cards;
-        const at = cards.findIndex(card => card.episode.id === id);
         const hasFile = (card: EpisodeCard): boolean => card.kind === "playable";
         const direction = !cards.slice(0, at).some(hasFile) ? -1 : !cards.slice(at + 1).some(hasFile) ? 1 : 0;
         if (direction === 0) return;
@@ -408,6 +407,24 @@ export class SeriesEpisodes {
     blur(): void {
         clearTimeout(this.boundaryDwell);
         this.boundaryDwell = undefined;
+    }
+
+    toggleGap(card: GapRun): void {
+        this.entryEpisode = gapRunId(card.episode);
+        this.gaps.toggle(card);
+    }
+
+    /** Midnight can turn the focused gap into the fourth member of a stack. */
+    refreshGapDay(): string | undefined {
+        const gap = this.focusedGap;
+        if (!gap) return;
+        const cards = this.cards;
+        const current = cards.find(card => card.id === gap.id)
+            ?? cards.find(card => card.kind === "stack" && card.run.includes(gap.episode));
+        if (!current || current.kind === "playable") return;
+        this.focusedGap = current;
+        this.entryEpisode = current.id;
+        return current.id;
     }
 
     /** The painted rail's loaded run includes this series' first season. */

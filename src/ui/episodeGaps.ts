@@ -3,17 +3,40 @@ import { operations } from "../api/operations.ts";
 import { requestOperations } from "../api/requestOperations.ts";
 import type { Episode, Season } from "../contracts/v2/catalog.ts";
 import type { SeasonOffer } from "../contracts/v2/requests.ts";
+import { translate } from "../i18n/translate.ts";
 import type { NativeSession } from "../session/session.ts";
 import { dayDate, localDateKey } from "./calendarState.ts";
 import { unconfirmedWriteMessage, writeFailureMessage, writeMayHaveApplied } from "./errorState.ts";
+import { episodeAirDate } from "./episodeDate.ts";
 
-export type EpisodeCard =
-    | { kind: "playable" | "missing" | "upcoming"; episode: Episode }
-    | { kind: "stack"; episode: Episode; run: readonly Episode[] };
+export type GapRun = { kind: "stack" | "fold"; episode: Episode; run: readonly Episode[]; id: string };
 
-/** EpisodeGapRules at silo-apple 600d45a3. Only the rail sees fileless episodes. */
+export type GapCard = { kind: "missing" | "upcoming"; episode: Episode; id: string } | GapRun;
+export type EpisodeCard = { kind: "playable"; episode: Episode; id: string } | GapCard;
+
+export function gapRunId(episode: Episode): string {
+    return `gap-run:${episode.id}`;
+}
+
+export function gapRunAired(run: readonly Episode[]): string {
+    return translate("detail.missing.stackAired", {
+        first: episodeAirDate(run[0]!.airDate) ?? "",
+        last: episodeAirDate(run[run.length - 1]!.airDate) ?? "",
+    });
+}
+
+export function upcomingCountdown(airDate: string | undefined, today = new Date()): string | undefined {
+    if (!airDate) return undefined;
+    // Compare local noons. Rounding keeps a 23- or 25-hour day one calendar day apart.
+    const days = Math.round((dayDate(airDate).getTime() - dayDate(localDateKey(today)).getTime()) / 86_400_000);
+    if (days <= 0) return undefined;
+    if (days === 1) return translate("detail.upcoming.tomorrow");
+    return translate("detail.upcoming.inDays", { count: days });
+}
+
+/** EpisodeGapRules at silo-apple 39fedb946d5af37801246083ca9bd50092b3d8b1. Only the rail sees fileless episodes. */
 export function seasonCards(library: readonly Episode[], unavailable: readonly Episode[], today = new Date(), opened: ReadonlySet<string> = new Set()): EpisodeCard[] {
-    const cards: EpisodeCard[] = library.map(episode => ({ kind: "playable", episode }));
+    const cards: EpisodeCard[] = library.map(episode => ({ kind: "playable", episode, id: episode.id }));
     const ids = new Set(library.map(episode => episode.id));
     const numbers = new Set(library.map(episode => episode.episodeNumber));
     for (const episode of library) for (const part of episode.spannedEpisodes ?? []) ids.add(part.id);
@@ -25,7 +48,7 @@ export function seasonCards(library: readonly Episode[], unavailable: readonly E
         if (ids.has(id) || numbers.has(episodeNumber) || ranges.some(row => row.episodeNumber < episodeNumber && episodeNumber <= row.episodeNumberEnd!)) continue;
         ids.add(id);
         numbers.add(episodeNumber);
-        cards.push({ kind: airDate < day ? "missing" : "upcoming", episode });
+        cards.push({ kind: airDate < day ? "missing" : "upcoming", episode, id });
     }
     cards.sort((a, b) => a.episode.episodeNumber - b.episode.episodeNumber);
     const result: EpisodeCard[] = [];
@@ -35,8 +58,13 @@ export function seasonCards(library: readonly Episode[], unavailable: readonly E
         const start = i;
         while (cards[i]?.kind === "missing") i++;
         const run = cards.slice(start, i);
-        if (run.length < 4 || opened.has(card.episode.id)) result.push(...run);
-        else result.push({ kind: "stack", episode: card.episode, run: run.map(item => item.episode) });
+        if (run.length < 4) { result.push(...run); continue; }
+        // The first slot keeps the run's identity while every episode has its own slot between the controls.
+        const id = gapRunId(card.episode);
+        const stack = { id, episode: card.episode, run: run.map(item => item.episode) };
+        if (opened.has(card.episode.id)) {
+            result.push({ ...stack, kind: "fold" }, ...run, { ...stack, kind: "fold", id: `gap-run-end:${id}` });
+        } else result.push({ ...stack, kind: "stack" });
     }
     return result;
 }
@@ -81,6 +109,7 @@ export class EpisodeGaps {
     reset(): void {
         this.cancel();
         this.pages.clear();
+        this.opened.clear();
         this.revision++;
     }
 
@@ -95,7 +124,7 @@ export class EpisodeGaps {
             const first = i, season = rail[first]!.seasonNumber;
             const page = this.page(season);
             while (rail[i]?.seasonNumber === season) {
-                if (!page) cards.push({ kind: "playable", episode: rail[i]! });
+                if (!page) cards.push({ kind: "playable", episode: rail[i]!, id: rail[i]!.id });
                 i++;
             }
             if (page) cards.push(...seasonCards(rail.slice(first, i), page.items, today, this.opened));
@@ -108,8 +137,9 @@ export class EpisodeGaps {
         this.changed();
     }
 
-    expand(id: string): void {
-        this.opened.add(id);
+    toggle(card: GapRun): void {
+        if (card.kind === "stack") this.opened.add(card.episode.id);
+        else this.opened.delete(card.episode.id);
         this.publish();
     }
 

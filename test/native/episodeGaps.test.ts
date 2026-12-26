@@ -6,7 +6,7 @@ import { connected, signIn } from "./support/harness.ts";
 import { problem } from "./support/fakeSilo.ts";
 import { SeriesEpisodes } from "../../src/ui/seriesEpisodes.ts";
 import type { Episode } from "../../src/contracts/v2/catalog.ts";
-import { seasonCards } from "../../src/ui/episodeGaps.ts";
+import { seasonCards, upcomingCountdown } from "../../src/ui/episodeGaps.ts";
 
 const today = new Date(2026, 11, 26, 0, 15);
 function episode(number: number, date = "2026-12-25"): Episode {
@@ -21,7 +21,13 @@ test("library files win over gaps including spanned episodes, and today starts a
     ]);
 });
 
-test("three missing stay separate, four fold up to the next shown card and open on the same key", () => {
+test("upcoming countdown uses the viewer's local day", () => {
+    assert.equal(upcomingCountdown("2026-12-26", today), undefined, "today is on the pill only");
+    assert.equal(upcomingCountdown("2026-12-27", today), "Tomorrow");
+    assert.equal(upcomingCountdown("2027-01-02", today), "In 7 days");
+});
+
+test("three missing stay separate, four fold up to the next shown card and open with Fold controls", () => {
     const gaps = [1, 2, 3, 5, 6, 7, 8, 10].map(n => episode(n));
     gaps.push(episode(9, "2026-12-26"));
     const cards = seasonCards([episode(4)], gaps, today);
@@ -31,7 +37,11 @@ test("three missing stay separate, four fold up to the next shown card and open 
     assert.deepEqual(stack.run.map(item => item.id), ["ep:5", "ep:6", "ep:7", "ep:8"]);
     const opened = seasonCards([episode(4)], gaps, today, new Set([stack.episode.id]));
     assert.equal(opened[4]!.episode.id, stack.episode.id);
-    assert.deepEqual(opened.map(card => card.episode.episodeNumber), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    assert.equal(stack.id, "gap-run:ep:5");
+    assert.deepEqual(opened.slice(4, 10).map(card => [card.kind, card.id]), [
+        ["fold", stack.id], ["missing", "ep:5"], ["missing", "ep:6"], ["missing", "ep:7"], ["missing", "ep:8"], ["fold", "gap-run-end:gap-run:ep:5"],
+    ]);
+    assert.deepEqual(opened.filter(card => card.kind !== "fold").map(card => card.episode.episodeNumber), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
 });
 
 const offered = {
@@ -216,6 +226,23 @@ test("the rail warms adjacent gaps before crossing seasons and keeps the matchin
     assert.deepEqual(h.series.gaps.page(h.series.seasonNumber)?.request, offered);
     await h.settle();
     assert.equal(h.fake.requests.length, before);
+});
+
+test("a new visit folds an opened run again", async t => {
+    const h = await rail();
+    t.after(() => h.series.stop());
+    h.fake.script(capability, available);
+    const page = { status: 200, body: { items: [2, 3, 4, 5].map(n => ({ ...gap, content_id: "ep:" + n, episode_number: n })) } };
+    h.fake.script(list, page, page);
+    h.series.start(); await h.settle();
+    const stack = h.series.cards[1]!;
+    assert.equal(stack.kind, "stack");
+    h.series.toggleGap(stack);
+    assert.equal(h.series.cards[1]!.kind, "fold");
+    h.series.stop();
+    h.series.start(); await h.settle();
+    assert.equal(h.series.cards[1]!.kind, "stack");
+    assert.equal(h.series.cards.some(card => card.kind === "fold"), false);
 });
 
 test("returning to a cached rail restores gaps beside both the selected and adjacent library pages", async t => {
