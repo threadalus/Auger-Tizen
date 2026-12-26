@@ -110,8 +110,19 @@ SELECTED=(
 
 # Fixtures newer than the retained snapshot that are kept until promoted into SELECTED.
 # See src/contracts/v2/README.md.
+# Live TV at silo-server 8050e77854ea9c338970dccb3293591790a44186.
 KEPT=(
   get_avatar_catalog_ok
+  tv_capabilities_available
+  tv_capabilities_disabled
+  tv_channels_live_only
+  tv_channels_none_allowed
+  tv_live_session_channel_not_found
+  tv_live_session_heartbeat_unknown
+  tv_live_session_not_available
+  tv_live_session_ready
+  tv_live_session_replaced
+  tv_live_session_started
 )
 
 # The Settings manifest subset in settings_contract_ok.json (src/contracts/v2/README.md).

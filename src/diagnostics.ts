@@ -193,6 +193,7 @@ const LONG_TOKEN_PATTERN = /\b[A-Za-z0-9_-]{28,}\b/g;
 export function redactDiagnosticText(raw: string, maxLength = 160): string {
     const cleaned = raw
         .replace(URL_PATTERN, "<url>")
+        .replace(/\/api\/v2\/tv\/live\/s\/[^\s"'<>]+/gi, "<url>")
         .replace(BEARER_PATTERN, "Bearer <redacted>")
         .replace(SECRET_ASSIGN_PATTERN, "<redacted>")
         .replace(IPV4_PATTERN, "<ip>")
