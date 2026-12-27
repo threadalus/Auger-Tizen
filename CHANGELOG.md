@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.10.3] - 2026-12-27
+
+### Fixes
+
+- **Test**: Start UI Chromium only when a test runs ([`083532be`](https://github.com/threadalus/Auger-Tizen/commit/083532be))
+
 ## [1.10.2] - 2026-12-27
 
 ### Fixes
