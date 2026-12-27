@@ -275,6 +275,8 @@ journey("Home keeps one tint wash while its backdrop changes, and a new tint fad
     assert.deepEqual(await box(".skyline-hero-scrim"), [0, 0, 1920, 190]);
     assert.equal(await tv.page.locator(".skyline-hero-backdrop .skyline-top-scrim").count(), 0);
     assert.equal(await tv.page.evaluate(() => { const z = (selector: string): number => Number(getComputedStyle(document.querySelector(selector) as Element).zIndex); return z(".skyline-hero-scrim") > z(".skyline-hero-backdrop") && z(".skyline-hero-backdrop") > z(".skyline-wash"); }), true, "wash, art, scrim stack in that order");
+    // Browser round trips must not consume the gap between the art and wash deadlines.
+    await pauseTvClock(tv);
     await tv.page.keyboard.press("ArrowRight");
     await tv.jump(150);
     await tv.eventually(async () => await tv.page.locator(".skyline-marquee-art.skyline-outgoing").count() === 1, "the next backdrop is swapping in");
