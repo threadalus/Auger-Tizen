@@ -74,9 +74,10 @@ for (const language of ["en", "de", "ar"] as const) {
         await withPlayback(language, () => undefined, async tv => {
             for (const row of ["seek-back", "audiobook-seek-back"]) assert.equal(await rowValue(tv, row), text.back, row);
             for (const row of ["seek-forward", "audiobook-seek-forward"]) assert.equal(await rowValue(tv, row), text.forward, row);
-            const lines = await tv.page.locator(".settings-pane .settings-value").allTextContents();
-            assert.ok(lines.includes(text.videoFooter), `the Video help line is Apple TV's key, in ${language}`);
-            assert.ok(lines.includes(text.audiobookFooter), `the Audiobooks help line is Apple's key, in ${language}`);
+            for (const [key, caption] of [["seek-back", text.videoFooter], ["audiobook-seek-back", text.audiobookFooter]]) {
+                await tv.page.locator(`[data-focus="${key}"]`).focus();
+                assert.equal(await tv.page.locator(".settings-help-text").innerText(), caption, `${language} ${key}`);
+            }
             await tv.page.locator('[data-focus="seek-back"]').click();
             await tv.page.getByRole("radio", { name: text.back, exact: true }).waitFor();
             await tv.page.getByRole("radio", { name: text.rewind45, exact: true }).waitFor();

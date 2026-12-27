@@ -71,7 +71,7 @@ test("one tracking token brings Inter titles to Apple's width", async () => {
         assert.equal(measured.kitchen.weight, "600");
         assert.equal(measured.kitchen.lines, 1);
         assert.ok(measured.kitchen.width <= measured.kitchen.card, `${measured.kitchen.width} > ${measured.kitchen.card}`);
-        assert.equal(measured.header, "1.2px");
+        assert.equal(measured.header, "1.1px");
     } finally {
         await browser.close();
     }

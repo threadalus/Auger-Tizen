@@ -402,8 +402,9 @@ audiobookTest("Audiobooks stays off until Show Audiobooks is on, then opens the 
     const row = tv.page.locator('[data-focus="show-audiobooks"]');
     await row.waitFor();
     assert.equal(await row.getAttribute("aria-checked"), "false");
-    assert.equal(await tv.page.locator(".settings-section-header", { hasText: "TOP MENU" }).count(), 1);
-    assert.match(await tv.page.locator("body").innerText(), /Adds an Audiobooks tab when an audiobook library is available\./);
+    assert.equal(await tv.page.locator(".settings-section-header", { hasText: "FEATURES" }).count(), 1);
+    await row.focus();
+    assert.equal(await tv.page.locator(".settings-help-text").innerText(), "Show audiobooks in navigation.");
     await row.click();
     assert.equal(await row.getAttribute("aria-checked"), "true");
     await leaveSettings(tv);

@@ -56,7 +56,7 @@ interface ProfileMenu {
     readonly requests?: () => void;
     readonly watchParty?: () => void;
     readonly settings?: () => void;
-    readonly personal?: (source: PersonalSource, anchor?: "for_you" | "profiles") => void;
+    readonly personal?: (source: PersonalSource) => void;
     readonly name: string;
     readonly switchProfile: () => void;
     readonly addProfile?: () => void;
@@ -1113,7 +1113,7 @@ export class Skyline {
             spoken = translate("menu.forYou.spoken");
             this.panelTitle = translate("menu.forYou.header");
             const personal = this.profiles.personal;
-            this.panel = personal === undefined ? [] : (["watchlist", "favorites"] as const).map(source => this.menuItem(source, translate(PERSONAL_MENU_TITLES[source]), () => { this.close(); personal(source, "for_you"); }));
+            this.panel = personal === undefined ? [] : (["watchlist", "favorites"] as const).map(source => this.menuItem(source, translate(PERSONAL_MENU_TITLES[source]), () => { this.close(); personal(source); }));
             this.panel.push(this.menuItem("recommendations", translate("forYou.recommendations"), () => this.commit("for_you"), "Recommended"));
             // bookmark.fill, heart.fill and sparkles are solid glyphs (TVTopMenuBar.swift:1034-1037).
             for (const row of this.panel) row.element.querySelector("svg")?.setAttribute("fill", "currentColor");

@@ -16,8 +16,8 @@ import { calendarView } from "./calendarView.ts";
 import { boxSetView } from "./boxSetView.ts";
 import { el, loadingSpinner, loadingWordmark } from "./screen.ts";
 import { translate } from "../i18n/translate.ts";
+import { hasData } from "./browseNavigation.ts";
 import {
-    hasData,
     newPages,
     newRoute,
     pageLoadingView,

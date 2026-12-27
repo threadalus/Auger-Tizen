@@ -65,6 +65,17 @@ journey("disabled capability leaves Skyline tabs and profile menu without Notifi
     assert.deepEqual(tv.fake.paths().filter(path => path.includes("/notifications")), ["GET /notifications/capabilities"]);
 }, false);
 
+journey("losing notification access on foreground closes the open inbox and returns to Home", async tv => {
+    await enter(tv, page([row(1, "request.fulfilled")]));
+    await key(tv, id(1)).waitFor();
+    tv.fake.script("/notifications/capabilities", { status: 200, body: { in_app: { enabled: false } } });
+    await tv.page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await tv.page.locator('[data-view="home"] .browse-card').first().waitFor();
+    await key(tv, "profiles").click();
+    await key(tv, "settings").waitFor();
+    assert.equal(await key(tv, "notifications").count(), 0);
+});
+
 journey("profile badge refreshes on entry and foreground; rich and fallback rows, mark all and exact Back focus", async tv => {
     const menu = key(tv, "notifications");
     await tv.eventually(async () => (await menu.textContent()) === "Notifications3", "initial count");

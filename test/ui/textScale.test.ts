@@ -231,30 +231,26 @@ test("Calendar's week, cards, empty week and failure use Apple's points times th
     } finally { await tv.page.context().close(); }
 });
 
-/** Settings' text roles, paths under iosApp/iosApp/tvOS/Screens/Settings/ (silo-apple 449ba47). */
+/** Settings text roles in tvOS/Screens/Settings at silo-apple 39fedb94. */
 const SETTINGS_ROLES: readonly Role[] = [
-    [".settings-categories .browse-title", 48, "700", "TVSettingsView.swift:185"],
-    [".settings-version", 18, "400", "TVSettingsView.swift:202"],
-    [".settings-profile-name", 27, "600", "TVSettingsView.swift:223"],
-    [".settings-profile-account", 19, "400", "TVSettingsView.swift:226"],
-    [".settings-category-title", 25, "500", "TVSettingsView.swift:253"],
-    [".settings-category-detail", 16, "400", "TVSettingsView.swift:256"],
-    [".settings-pane-header .browse-section-title", 42, "700", "TVSettingsView.swift:461"],
-    [".settings-pane-header .settings-blurb", 20, "400", "TVSettingsView.swift:465"],
-    [".settings-pane :not(.settings-next-episode) > .settings-row-title", 26, "400", "TVSettingsComponents.swift:315"],
-    [".settings-next-episode .settings-row-title", 25, "500", "TVSettingsComponents.swift:490 (39fedb94)"],
-    [".settings-next-episode .settings-custom", 15, "600", "TVSettingsComponents.swift:358 (39fedb94)"],
-    [".settings-segments span[aria-current]", 19, "600", "TVSettingsComponents.swift:504 (39fedb94)"],
-    [".settings-segments span:not([aria-current])", 19, "500", "TVSettingsComponents.swift:504 (39fedb94)"],
-    [".settings-pane .browse-button:not([aria-checked=\"true\"]):not(.settings-learned-limit) .settings-row-value", 24, "400", "TVSettingsComponents.swift:319"],
-    [".settings-pane .browse-button[role=\"switch\"][aria-checked=\"true\"] .settings-row-value", 24, "600", "TVSettingsComponents.swift:348"],
-    [".settings-info-row", 26, "400", "TVSettingsComponents.swift:401"],
-    [".settings-info-row .settings-row-value", 24, "400", "TVSettingsComponents.swift:405"],
-    [".settings-section-header", 19, "600", "TVSettingsComponents.swift:436"],
-    [".settings-pane .settings-value", 19, "400", "TVSettingsComponents.swift:453"],
+    [".settings-categories .browse-title", 46, "700", "TVSettingsView.swift:222"],
+    [".settings-profile-name", 26, "600", "TVSettingsView.swift:287"],
+    [".settings-profile-account", 18, "400", "TVSettingsView.swift:290"],
+    [".settings-category-title", 24, "500", "TVSettingsView.swift:324"],
+    [".settings-category-detail", 15.5, "400", "TVSettingsView.swift:328"],
+    [".settings-pane-header .browse-section-title", 38, "700", "TVSettingsView.swift:506"],
+    [".settings-pane-header .settings-blurb", 19, "400", "TVSettingsView.swift:510"],
+    [".settings-pane .settings-row-title", 25, "500", "TVSettingsComponents.swift:393"],
+    [".settings-pane .settings-custom", 15, "600", "TVSettingsComponents.swift:358"],
+    [".settings-segments span[aria-current]", 19, "600", "TVSettingsComponents.swift:504"],
+    [".settings-segments span:not([aria-current])", 19, "500", "TVSettingsComponents.swift:504"],
+    [".settings-pane .browse-button:not(.settings-connection-speed):not(.settings-learned-limit) .settings-row-value:not(.settings-meter + span)", 23, "400", "TVSettingsComponents.swift:401"],
+    [".settings-info-row", 25, "500", "TVSettingsComponents.swift:736"],
+    [".settings-info-row .settings-row-value", 23, "400", "TVSettingsComponents.swift:744"],
+    [".settings-section-header", 21, "600", "TVSettingsComponents.swift:776"],
+    [".settings-help-text", 22, "400", "TVSettingsComponents.swift:699"],
+    [".settings-pane .settings-value", 22, "400", "TVSettingsComponents.swift:699"],
 ];
-// The connection-speed line (22 pt, TVPlaybackSettingsView.swift:146) shows only after a speed is measured, which this
-// fixture never does; the whole-point check still covers it whenever it is drawn.
 
 test("Settings' rail and all six panes use Apple's points times the cap scale", async () => {
     const tv = await openTv(browser, { app: "browse" });
@@ -284,7 +280,7 @@ test("Settings' rail and all six panes use Apple's points times the cap scale", 
             await tv.page.locator(`.settings-pane[data-scroll-key="settings-pane:${pane}"]`).waitFor();
             await tv.jump(1000);
             assert.equal(await tv.page.locator(".settings-pane").getAttribute("data-scroll-key"), `settings-pane:${pane}`);
-            for (const entry of await tv.page.evaluate(unscaledText, ".settings")) found.add(`${pane}: ${entry}`);
+            for (const entry of await tv.page.evaluate(unscaledText, [".settings", SETTINGS_ROLES] as const)) found.add(`${pane}: ${entry}`);
             const roles = await tv.page.evaluate(offRoles, SETTINGS_ROLES);
             for (const entry of roles.off) found.add(`${pane}: ${entry}`);
             for (const role of roles.seen) seen.add(role);
@@ -312,8 +308,8 @@ test("Settings' empty category message takes the pane footer's size", async () =
         await tv.page.locator('[data-focus="performance-mode"]:not([aria-disabled])').waitFor();
         await tv.page.locator('[data-focus="subtitles"]').click();
         await tv.page.locator(".settings-pane .settings-empty").waitFor();
-        assert.deepEqual(await tv.page.evaluate(unscaledText, ".settings"), []);
-        const roles = await tv.page.evaluate(offRoles, [[".settings-pane .settings-empty", 19, "400", "tvOS/Screens/Settings/TVSettingsComponents.swift:453 (nearest Apple style)"]] as const);
+        assert.deepEqual(await tv.page.evaluate(unscaledText, [".settings", SETTINGS_ROLES] as const), []);
+        const roles = await tv.page.evaluate(offRoles, [[".settings-pane .settings-empty", 22, "400", "TVSettingsComponents.swift:699"]] as const);
         assert.deepEqual(roles, { off: [], seen: [".settings-pane .settings-empty"] });
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }

@@ -188,16 +188,7 @@ export class EpisodeSpoilerPreferences {
     get allowsEditing(): boolean { return this.sync === "supported" && this.confirmed !== undefined; }
 
     get footer(): string {
-        const parts = [
-            translate("settingsManifest.catalog.hide_unwatched_episode_images.description"),
-            translate("settingsManifest.catalog.hide_unwatched_episode_overviews.description"),
-            translate("settings.spoilers.footer"),
-        ];
-        const status = this.statusMessage;
-        if (status !== undefined) parts.push(status);
-        if (this.writeErrors.images !== undefined) parts.push(this.writeErrors.images);
-        if (this.writeErrors.overviews !== undefined) parts.push(this.writeErrors.overviews);
-        return parts.join(" ");
+        return [this.statusMessage, this.writeErrors.images, this.writeErrors.overviews].filter(Boolean).join(" ");
     }
 
     subscribe(listener: () => void): () => void {
