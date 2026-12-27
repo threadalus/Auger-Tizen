@@ -1537,6 +1537,7 @@ test("Pause and a seek during a channel track change land paused at the new posi
         if (!refused) {
             r.avplay.finishPrepare();
             if (r.avplay.calls.at(-1) !== "seekTo 5000") r.avplay.finishSeek();
+            assert.equal(r.avplay.state, "PAUSED", "the new stream starts paused, before the waiting seek lands");
             await r.h.clock.advance(0);
         }
         assert.equal(r.avplay.calls.filter(c => c.startsWith("seekTo")).at(-1), "seekTo 5000");

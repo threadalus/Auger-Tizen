@@ -1280,15 +1280,22 @@ async function watchStream() {
     return { tv, tune, watch };
 }
 
-test("a paused live station whose stream dropped stays paused when the app returns", async () => {
+for (const how of ["dropped", "expired"] as const) test(`a paused live station whose stream ${how} stays paused when the app returns`, async () => {
     const { tv } = await watchStream();
     try {
         tv.fake.script(probe, { status: 200, body: { ...available, supported_modes: ["live"] } });
         await tv.remote(19);
         assert.equal(await transportState(tv), "PAUSED");
-        await tv.page.evaluate(() => window.webapis.avplay.listener?.onerror("PLAYER_ERROR_CONNECTION_FAILED"));
+        if (how === "dropped") await tv.page.evaluate(() => window.webapis.avplay.listener?.onerror("PLAYER_ERROR_CONNECTION_FAILED"));
+        else {
+            const ended = { status: 200, body: { ...ready, state: "ended", master_url: "", end_reason: "expired", timeshift_window_seconds: 2 } };
+            tv.fake.scripted.set(sessionPath + "/heartbeat", [ended]);
+            await tv.jump(31000);
+            await message(tv, "You were paused for longer than this channel keeps. Playing live again.");
+            tv.fake.scripted.set(sessionPath + "/heartbeat", [{ status: 200, body: ready }]);
+        }
         await visibility(tv, true);
-        await stopped(tv, sessionPath, 1);
+        if (how === "dropped") await stopped(tv, sessionPath, 1);
         await visibility(tv, false);
         await finishStreamStart(tv);
         assert.equal(await transportState(tv), "PAUSED");
