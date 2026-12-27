@@ -147,10 +147,14 @@ test("each title has Apple TV's 140px row, with its whole poster inside and 8px 
     await startHome(tv);
     await openList(tv, () => page("movie:1", "movie:2", "series:s2"));
     await tv.eventually(async () => await tv.focused() === "movie:1", "first movie");
-    const rows = await readLive(tv, () => Array.from(document.querySelectorAll(".not-interested-row")).map(row => {
-        const [title, restore] = Array.from(row.querySelectorAll("button")).map(button => button.getBoundingClientRect());
-        const art = row.querySelector(".browse-art")!.getBoundingClientRect();
-        return { top: title!.top, lefts: [title!.left, restore!.left], heights: [title!.height, restore!.height], poster: [art.top - title!.top, title!.bottom - art.bottom] };
+    // Measure the layout beneath the 120 ms focus scale. Keep focus on the first title.
+    const rows = await readLive(tv, () => Array.from(document.querySelectorAll<HTMLElement>(".not-interested-row")).map(row => {
+        const buttons = Array.from(row.querySelectorAll("button"));
+        const title = buttons[0]!;
+        const art = title.querySelector<HTMLElement>(".browse-art")!;
+        const box = row.getBoundingClientRect();
+        return { top: box.top, lefts: buttons.map(button => box.left + button.offsetLeft - row.offsetLeft),
+            heights: buttons.map(button => button.offsetHeight), poster: [art.offsetTop, title.offsetHeight - art.offsetTop - art.offsetHeight] };
     }), null, value => value.length === 3, "three rows");
     assert.deepEqual(rows.map(row => row.lefts), Array(3).fill([186, 1286]), "the columns start where the Apple TV capture has them");
     assert.equal(await list(tv).locator("h1").evaluate(node => node.getBoundingClientRect().top), 128);

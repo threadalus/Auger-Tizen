@@ -750,6 +750,10 @@ test("the lowered stylesheet puts everything where Tizen 8.0's does", async () =
         await signIn(tv);
         await look("Home");
         await openSettings(tv);
+        // An unavailable avatar switches to its fallback on error. Compare the same
+        // image state in both stylesheets, including during the RTL pass.
+        await tv.eventually(() => tv.page.evaluate(() => Array.from(document.querySelectorAll<HTMLImageElement>(".navigation-avatar img"))
+            .every(image => image.complete && (image.naturalWidth > 0 || image.hidden))), "Settings avatars settled");
         await look("Settings");
         await tv.remote(BACK);
         await tv.page.locator('[data-focus="search"]').click();
