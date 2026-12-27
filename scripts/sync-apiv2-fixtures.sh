@@ -128,6 +128,12 @@ SELECTED=(
 # Fixtures newer than the retained snapshot that are kept until promoted into SELECTED.
 # See src/contracts/v2/README.md.
 KEPT=(
+  tv_guide_block
+  tv_guide_page
+  tv_guide_offset_change
+  tv_groups_list
+  tv_collections_list_with_hidden
+  tv_program_read
 )
 
 # The Settings manifest subset in settings_contract_ok.json (src/contracts/v2/README.md).

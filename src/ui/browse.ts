@@ -1,5 +1,5 @@
 import type { ChannelRequest } from "../player/channelPlayer.ts";
-import { OnNow } from "./liveTVOnNow.ts";
+import { LiveBrowse } from "./liveTVBrowse.ts";
 import { LiveTVFeature } from "./liveTVFeature.ts";
 import type { PlayerPlatform } from "../player/startPlayback.ts";
 // Native Movies and Series browsing for the active profile: Home, libraries, search and item
@@ -610,7 +610,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         }
         detailWork?.stop(); detailWork = undefined;
         const active = top();
-        if (active?.kind === "live") active.onNow.cover();
+        if (active?.kind === "live") active.live.cover();
         else if (active?.kind === "person") active.person.cover();
         else if (active?.kind === "search") active.search.cover();
         else if (active?.kind === "notifications") active.inbox.cover();
@@ -784,19 +784,19 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         const focus = host.focused();
         shell.setLiveEnabled(enabled);
         if (!enabled) {
-            onNow.clear();
+            live.clear();
             browseStack.deleteRoot("live");
             if (browseStack.closeInadmissible()) return;
         }
         refreshChrome(!enabled && focus?.zone === "nav" && focus.key === "live" ? { zone: "nav", key: "home" } : focus);
     });
     let enterLiveAt: number | undefined;
-    const onNow = new OnNow(session, clock, () => {
+    const live = new LiveBrowse(session, clock, options.publicStorage, target => {
         if (torn || playing || settingsScreen || top()?.kind !== "live") return;
         const focus = host.focused();
-        const enter = enterLiveAt === inputRevision || focus?.key === "retry";
-        enterLiveAt = undefined;
-        render(enter ? undefined : focus);
+        const enter = target === "enter" || target === "pending" || (target === undefined && (enterLiveAt === inputRevision || focus?.key === "retry"));
+        enterLiveAt = target === "pending" ? inputRevision : undefined;
+        render(typeof target === "object" ? target : enter ? undefined : focus);
         if (enter) host.focusDefault();
     }, () => liveFeature.refused());
     const requestsController = new AbortController();
@@ -1063,11 +1063,11 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             // A libraries miss is read again on the next foreground, as Apple does
             // after backgrounding (TVMainTabView scenePhase, TVMainTabView.swift:334-342).
             homeLibrariesNeedForeground = true;
-            onNow.cover();
+            live.cover();
             return;
         }
         void liveFeature.refresh();
-        if (!playing && !settingsScreen && top()?.kind === "live") void onNow.refresh();
+        if (!playing && !settingsScreen && top()?.kind === "live") void live.refresh();
         void requests.probe();
         void notifications.probe();
         const current = top();
@@ -1106,7 +1106,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         if (activePersonal !== undefined) stopFeed(activePersonal);
         homeDetails.stop();
         homeRealtime?.stop();
-        onNow.cover();
+        live.cover();
         liveFeature.destroy();
         navigation.destroy();
         requestsController.abort();
@@ -2455,8 +2455,8 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         homeDetails.suspend();
         render(focus);
         if (current.kind === "live") {
-            enterLiveAt = current.onNow.loaded || focus ? undefined : inputRevision;
-            void current.onNow.refresh();
+            enterLiveAt = current.live.loaded || focus ? undefined : inputRevision;
+            void current.live.refresh();
             return;
         }
         if (current.kind === "notifications") {
@@ -2794,9 +2794,9 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             const preview = (current.kind === "home" && current.data !== undefined && !view.zones.some(zone => zone.id === "empty")) || (current.kind === "for_you" && (shownRows(current)?.length ?? 0) > 0) || (current.kind === "library" && current.library.type !== "music" && (current.discovery?.mode ?? "Recommended") === "Recommended");
             // A marquee rest armed on remembered rows must not read their card once Home is empty.
             if (current.kind === "home" && !preview) homeDetails.suspend();
-            const modal = current.kind === "personal" ? current.watchlist?.panel !== undefined : browsing && (current.discovery?.panel !== undefined || shuffleFailure?.route === current);
+            const modal = current.kind === "live" ? !!current.live.panel : current.kind === "personal" ? current.watchlist?.panel !== undefined : browsing && (current.discovery?.panel !== undefined || shuffleFailure?.route === current);
             lastRoot = modal ? undefined : { route: current, viewName: view.name, baseZones: view.zones };
-            const decorated = shell.decorate(view, selected, preview, modal ? () => { view.back?.(); } : current.kind === "personal" || isRequestsHub(current) ? () => {
+            const decorated = shell.decorate(view, selected, preview, current.kind === "live" ? view.back : modal ? () => { view.back?.(); } : current.kind === "personal" || isRequestsHub(current) ? () => {
                 if (host.focused()?.zone === "nav") pop();
                 else render(tabFocus(current));
             } : current.kind === "library" && browseStack.entries().at(-2)?.kind === "notifications" ? pop : undefined, current.kind === "library" ? `library:${current.library.id}:${current.library.type}:${current.discovery?.mode ?? "Recommended"}` : undefined);
@@ -2804,6 +2804,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             if (preview && host.name !== view.name) previews.get(current)?.();
             const nav = container.querySelector<HTMLElement>(".browse-nav");
             if (nav !== null) { nav.inert = modal || nav.inert; if (nav.inert) nav.setAttribute("aria-hidden", "true"); else nav.removeAttribute("aria-hidden"); }
+            if (current.kind === "live" && focus?.zone === "channels") focus = view.focus;
             host.show({ ...decorated, ...(current.kind === "library" ? { ready: hasData(current) } : {}), ...(modal ? { zones: view.zones, back: view.back } : {}) }, focus);
         } else {
             lastRoot = undefined;
@@ -2983,7 +2984,10 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             const open = options.onPlayChannel;
             const route = top();
             if (open && liveFeature.enabled && route?.kind === "live") hideForOverlay(() => open({
-                ...request, access: liveFeature.accessSignal, onSelect: id => { route.focus = { zone: "channels", key: "channel:" + id }; },
+                ...request, access: liveFeature.accessSignal, onSelect: id => {
+                    live.selectChannel(id);
+                    route.focus = live.loaded ? { zone: "channels", key: "channel:" + id } : undefined;
+                },
             }));
         },
         playAudiobook: options.onPlayAudiobook === undefined ? undefined : (request: AudiobookPlayRequest) => { handoffAudiobook(request); },
@@ -3025,7 +3029,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         let route = browseStack.root(key);
         if (route === undefined) {
             route = typeof target === "string"
-                ? target === "live" ? newRoute({ kind: "live", onNow })
+                ? target === "live" ? newRoute({ kind: "live", live })
                     : target === "for_you" ? newRoute({ kind: "for_you", data: undefined }) : newRoute({ kind: "calendar", calendar: calendarState(readCalendarFilter()) })
                 : newRoute({ kind: "library", library: target, pages: newPages() });
             browseStack.setRoot(key, route);

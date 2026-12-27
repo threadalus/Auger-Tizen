@@ -5,7 +5,7 @@ import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { fixture, problem } from "../native/support/fakeSilo.ts";
 import { signIn } from "./support/accounts.ts";
-import { launchBrowser, openTv, pauseTvClock, type Tv } from "./support/tv.ts";
+import { launchBrowser, openTv, pauseTvClock, trackReplyBodies, type Tv } from "./support/tv.ts";
 
 let browser: Browser;
 before(async () => { browser = await launchBrowser(); });
@@ -20,6 +20,7 @@ async function open(timezone?: string) {
     const tv = await openTv(browser, { packaged: true, async prepare(page) {
         if (timezone) await (await page.context().newCDPSession(page)).send("Emulation.setTimezoneOverride", { timezoneId: timezone });
     } });
+    await tv.page.evaluate(() => localStorage.setItem("auger.liveView", "onNow"));
     tv.fake.catalog = new FakeCatalog();
     const playback = new FakePlayback(tv.fake);
     return { tv, playback };
@@ -293,6 +294,8 @@ test("Live On Now shows 204 channels, moves locally and restores the same channe
         await tv.eventually(async () => await tiles.first().getAttribute("data-focus") === "channel:ch-001", "boundary");
         assert.equal(await tv.focused(), "channel:ch-001");
         assert.deepEqual(paths(tv), [...reads, ...reads.slice(1)]);
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), "onNow");
         await tv.remote(10009);
         assert.equal(await tv.focused(), "live");
         await tv.page.locator('[data-focus="home"]').click();
@@ -1089,7 +1092,13 @@ test("the physical-right Channels list keeps the picture, moves without reads, r
         assert.equal(await drawer.locator(".live-tv-progress").count() > 0, true);
         assert.ok(Math.abs((await tv.page.locator(".player-caption-viewport").boundingBox())!.width - 1920 * .54) < 1);
         assert.deepEqual(await tv.page.evaluate(() => window.webapis.avplay.displayRects.at(-1)), [0, 248, 1036, 584]);
-        await tv.eventually(async () => !tv.pendingReplies, "loaded drawer");
+        await tv.eventually(async () => !tv.pendingReplies && await drawer.evaluate(root => {
+            const tiles = Array.from(root.querySelectorAll<HTMLElement>(".live-tv-logo"));
+            return tiles.length > 0 && tiles.every(tile => {
+                const image = tile.querySelector<HTMLImageElement>("img");
+                return image === null ? tile.classList.contains("browse-art-missing") : image.complete && image.naturalWidth > 0;
+            });
+        }), "loaded drawer logos");
         const reads = tv.fake.requests.length;
         await tv.remote(40);
         assert.equal(await tv.focused(), "station:ch-001");
@@ -1284,15 +1293,22 @@ for (const how of ["dropped", "expired"] as const) test(`a paused live station w
     const { tv } = await watchStream();
     try {
         tv.fake.script(probe, { status: 200, body: { ...available, supported_modes: ["live"] } });
+        const heartbeat = sessionPath + "/heartbeat";
+        const pauseReply = how === "expired" ? tv.fake.hold(heartbeat) : undefined;
         await tv.remote(19);
         assert.equal(await transportState(tv), "PAUSED");
-        if (how === "dropped") await tv.page.evaluate(() => window.webapis.avplay.listener?.onerror("PLAYER_ERROR_CONNECTION_FAILED"));
+        if (!pauseReply) await tv.page.evaluate(() => window.webapis.avplay.listener?.onerror("PLAYER_ERROR_CONNECTION_FAILED"));
         else {
+            await tv.eventually(async () => tv.fake.heldReplies === 1, "paused heartbeat");
+            assert.equal(tv.fake.requests.find(r => r.path === heartbeat)?.body?.is_paused, true);
+            const replies = await trackReplyBodies(tv, heartbeat, 200);
+            pauseReply.release();
+            await tv.eventually(async () => await replies() === 1, "player read the paused heartbeat");
             const ended = { status: 200, body: { ...ready, state: "ended", master_url: "", end_reason: "expired", timeshift_window_seconds: 2 } };
-            tv.fake.scripted.set(sessionPath + "/heartbeat", [ended]);
+            tv.fake.scripted.set(heartbeat, [ended]);
             await tv.jump(31000);
             await message(tv, "You were paused for longer than this channel keeps. Playing live again.");
-            tv.fake.scripted.set(sessionPath + "/heartbeat", [{ status: 200, body: ready }]);
+            tv.fake.scripted.set(heartbeat, [{ status: 200, body: ready }]);
         }
         await visibility(tv, true);
         if (how === "dropped") await stopped(tv, sessionPath, 1);

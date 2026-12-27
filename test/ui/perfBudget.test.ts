@@ -388,6 +388,7 @@ test("4x CPU-throttled On Now handles 250 stations within the TV row budget", as
                 ...page, items, page: { has_more: i < 2, next_cursor: String(i + 1) },
             } });
         }
+        await tv.page.evaluate(() => localStorage.setItem("auger.liveView", "onNow"));
         await signIn(tv);
         await tv.page.locator('[data-focus="live"]').focus();
         await cdp.send("Performance.enable");
