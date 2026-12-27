@@ -10,6 +10,7 @@ import { build } from "esbuild";
 import { type Browser, chromium, type Page } from "playwright";
 import type { PlaybackView } from "../../src/player/controller.ts";
 import type { BufferingNoticeView, BufferingPillView } from "../../src/player/bufferingBridge.ts";
+import { suiteBrowser } from "./support/tv.ts";
 
 const ORIGIN = "https://tv.example.test";
 const CSS = ["theme.css", "app.css", "player/player.css"].map((name) => readFileSync(new URL(`../../src/${name}`, import.meta.url), "utf8")).join("\n");
@@ -33,7 +34,7 @@ const playing = (extra: { bufferingPill?: BufferingPillView; bufferingNotice?: B
     phase: "playing", title: "The Movie", positionSeconds: 754, durationSeconds: 7200, buffering: true, seekIntervals: { backward: 10, forward: 10 }, tracks: NO_TRACKS, ...extra,
 });
 
-let browser: Browser;
+const browser = suiteBrowser(() => chromium.launch());
 let script: string;
 before(async () => {
     const result = await build({
@@ -45,7 +46,6 @@ before(async () => {
         logLevel: "silent",
     });
     script = result.outputFiles[0]?.text ?? "";
-    browser = await chromium.launch();
 });
 after(async () => {
     await browser.close();

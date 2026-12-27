@@ -2,7 +2,7 @@
 // Screens/Sections/SectionCatalogView.swift): the headline, the message and the recovery buttons read from the catalog and
 // are drawn again when the language's file lands late; text the server sent stays as it sent it; English is unchanged.
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser, Page, Route } from "playwright";
 import { APP_LANGUAGE_KEY } from "../../src/contracts/v2/settings.ts";
 import { translate } from "../../src/i18n/translate.ts";
@@ -10,12 +10,11 @@ import { FakeHome } from "../native/support/fakeHome.ts";
 import { registerSourceCatalogs } from "../native/support/catalogs.ts";
 import { PROBLEM_BASE } from "../native/support/fakeSilo.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
-import { homeDetailsRead, launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { homeDetailsRead, suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 
 registerSourceCatalogs();
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 const BACK = 10009;

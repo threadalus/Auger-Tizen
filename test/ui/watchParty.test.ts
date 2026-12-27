@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { FakeWatchParty } from "../native/support/fakeWatchParty.ts";
 import { problem } from "../native/support/fakeSilo.ts";
-import { afterPaint, launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { afterPaint, suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 import { button, menuTitles, openHub, pressDisabled, start } from "./support/watchParty.ts";
 
 // Requests and Watch Party each come from their own read, so list the menu once Requests is in and the answers have landed and painted.
@@ -14,8 +14,7 @@ async function settledMenu(tv: Tv): Promise<string[]> {
     return await menuTitles(tv);
 }
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 async function leaveSettings(tv: Tv): Promise<void> {
@@ -495,6 +494,33 @@ test("a Watch Party row that appears while the profile menu is open leaves focus
         capabilities.hold?.release();
         await tv.eventually(async () => await button(tv, "watch-party").count() > 0, "Watch Party row appears");
         assert.equal(await tv.focused(), "settings", "the rebuild keeps focus on the row it was on");
+    } finally { await tv.page.context().close(); }
+});
+
+test("Back from Watch Party restores More on the title opened from Favorites", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    try {
+        const fake = await start(tv);
+        fake.favorite = true;
+        const movie = fake.route("GET", "/catalog/items/movie%3Am0001", "p-owner")?.body;
+        assert.ok(movie);
+        tv.fake.extraRoutes.push((method, path) => method === "GET" && path.startsWith("/favorites?")
+            ? { status: 200, body: { items: [movie], page: { has_more: false } } } : undefined);
+        await tv.eventually(async () => (await menuTitles(tv)).includes("Watch Party"), "entry offered");
+        await tv.remote(10009);
+        await tv.page.locator('[data-focus="for_you"]').focus();
+        await tv.remote(40);
+        await button(tv, "favorites").click();
+        await tv.page.locator('[data-view="personal:favorites"] [data-focus="movie:m0001"]').click();
+        await button(tv, "more").click();
+        await button(tv, "watch-party").click();
+        await tv.page.locator('[data-view="watchParty:lobby"]').waitFor();
+        await tv.remote(10009);
+        assert.equal(await tv.page.locator(".browse").getAttribute("data-view"), "item:movie:m0001");
+        assert.equal(await tv.focused(), "more");
+        await tv.remote(10009);
+        await tv.page.locator('[data-view="personal:favorites"]').waitFor();
+        assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });
 

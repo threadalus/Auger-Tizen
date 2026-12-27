@@ -3,16 +3,15 @@
 // recommendation rows and lands focus on the card that took its place when Back returns, a clear keeps everything, and a
 // refused write leaves the page and Home as they were and shows the update-failed alert.
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { problem } from "../native/support/fakeSilo.ts";
-import { afterPaint, launchBrowser, type Tv } from "./support/tv.ts";
+import { afterPaint, suiteBrowser, type Tv } from "./support/tv.ts";
 import { card, hold, ids, menu, RECOMMENDED, rows, runTv, startHome } from "./support/notInterestedFake.ts";
 
 const start = startHome;
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 const BACK = 10009;

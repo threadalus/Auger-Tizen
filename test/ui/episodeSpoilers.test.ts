@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { SPOILER_IMAGE_KEY, SPOILER_OVERVIEW_KEY } from "../../src/contracts/v2/settings.ts";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { problem } from "../native/support/fakeSilo.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
-import { launchBrowser, openTv, readLive, type Tv } from "./support/tv.ts";
+import { suiteBrowser, openTv, readLive, type Tv } from "./support/tv.ts";
 import { selectLibraryMode } from "./support/library.ts";
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 async function mount(options: { stills: boolean; images?: boolean; overviews?: boolean; revision?: number; gridEpisode?: boolean }): Promise<{ tv: Tv; settings: FakeSettings }> {

@@ -1,11 +1,11 @@
 // Details hero, meta lines and screen states against silo-apple 85679e7 tvOS (issue #395).
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser, Route } from "playwright";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { CARD_PRESENTATION_KEY } from "../../src/contracts/v2/settings.ts";
-import { afterPaint, launchBrowser, openTv, pauseTvClock, readLive, type Tv } from "./support/tv.ts";
+import { afterPaint, suiteBrowser, openTv, pauseTvClock, readLive, type Tv } from "./support/tv.ts";
 
 const CAP = 0.9685;
 const px = (points: number): string => `${Math.round(points * CAP * 1e4) / 1e4}px`;
@@ -13,8 +13,7 @@ const near = (actual: string, expected: string): boolean => Math.abs(parseFloat(
 const MOVIE = '[data-section="recently_added"] [data-focus="movie:m0001"]';
 const SERIES = '[data-section="recently_added"] [data-focus="series:s1"]';
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 function detailTest(name: string, body: (tv: Tv) => Promise<void>, size?: "large"): void {

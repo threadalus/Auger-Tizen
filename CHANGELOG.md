@@ -6,6 +6,34 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.10.3] - 2026-12-27
+
+### Fixes
+
+- **Test**: Start UI Chromium only when a test runs ([`083532be`](https://github.com/threadalus/Auger-Tizen/commit/083532be))
+
+## [1.10.2] - 2026-12-27
+
+### Fixes
+
+- **Notifications**: Keep the selected inbox row visible when the unread count refreshes ([#1261](https://github.com/threadalus/Auger-Tizen/pull/1261), [`5560095c`](https://github.com/threadalus/Auger-Tizen/commit/5560095c))
+
+## [1.10.1] - 2026-12-27
+
+### Fixes
+
+- **Settings**: Cover cancelling a partially completed playback reset ([#1259](https://github.com/threadalus/Auger-Tizen/pull/1259), [`051cdf3a`](https://github.com/threadalus/Auger-Tizen/commit/051cdf3a))
+
+### Refactors & Maintenance
+
+- **Browse**: Share navigation rules between the app and stack tests ([#1257](https://github.com/threadalus/Auger-Tizen/pull/1257), [`7687db57`](https://github.com/threadalus/Auger-Tizen/commit/7687db57))
+
+## [1.10.0] - 2026-12-27
+
+### Features
+
+- **Settings**: Give Settings a clearer look with a help bar and live previews ([#1255](https://github.com/threadalus/Auger-Tizen/pull/1255), [`d3285ddd`](https://github.com/threadalus/Auger-Tizen/commit/d3285ddd))
+
 ## [1.9.5] - 2026-12-27
 
 ### Fixes

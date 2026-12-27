@@ -8,14 +8,13 @@ import { build } from "esbuild";
 import type { Browser } from "playwright";
 import { translate } from "../../src/i18n/translate.ts";
 import { registerSourceCatalogs } from "../native/support/catalogs.ts";
-import { launchBrowser } from "./support/tv.ts";
+import { suiteBrowser } from "./support/tv.ts";
 
 registerSourceCatalogs();
 
-let browser: Browser;
+const browser = suiteBrowser();
 let bundle: string;
 before(async () => {
-    browser = await launchBrowser();
     const built = await build({
         stdin: { contents: `import { mountExitDialog } from "./src/ui/exitDialog.ts"; import { startupFailure } from "./src/bootstrap.ts"; import { unavailablePlayer } from "./src/app.ts"; import { setAppLanguage, SHIPPED_LANGUAGES } from "./src/i18n/language.ts"; import { registerCatalog } from "./src/i18n/translate.ts"; Object.assign(window, { mountExitDialog, startupFailure, unavailablePlayer, setAppLanguage, SHIPPED_LANGUAGES, registerCatalog });`, resolveDir: fileURLToPath(new URL("../..", import.meta.url)), loader: "ts" },
         bundle: true, write: false, format: "iife", platform: "browser",

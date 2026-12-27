@@ -1,11 +1,11 @@
 // The native sign-in screens, driven by remote keys in Chromium against the fake Silo.
 
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { encode } from "uqr";
 import { FAKE_PASSWORD, fixture, problem, type Reply } from "../native/support/fakeSilo.ts";
-import { afterPaint, jumpUntil, launchBrowser, openTv, readLive, trackReplyBodies, type Tv } from "./support/tv.ts";
+import { afterPaint, jumpUntil, suiteBrowser, openTv, readLive, trackReplyBodies, type Tv } from "./support/tv.ts";
 
 const BACK = 10009;
 const IME_DONE = 65376;
@@ -16,10 +16,7 @@ const PLAIN = "http://silo.example.test";
 const CAP = 0.9685;
 const capped = (points: number): string => `${Math.round(points * CAP * 10000) / 10000}px`;
 
-let browser: Browser;
-before(async () => {
-    browser = await launchBrowser();
-});
+const browser = suiteBrowser();
 after(async () => {
     await browser.close();
 });

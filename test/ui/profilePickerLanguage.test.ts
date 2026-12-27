@@ -3,17 +3,16 @@
 // tiles read from the right and Left steps to the next tile, and English is unchanged. Text with no Apple key stays English.
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { translate, translateTv } from "../../src/i18n/translate.ts";
 import { registerSourceCatalogs } from "../native/support/catalogs.ts";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
-import { launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 
 registerSourceCatalogs();
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 const LEFT = 37;

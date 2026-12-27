@@ -1,7 +1,7 @@
 // Calendar in German and Arabic (silo-apple Screens/Calendar/*): the filters, week strip, cards and empty state read from the
 // catalog and the shown language's dates and clock; in Arabic the page mirrors as SwiftUI's leading and trailing alignments do.
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser, CDPSession } from "playwright";
 import { APP_LANGUAGE_KEY } from "../../src/contracts/v2/settings.ts";
 import { formattingLocale } from "../../src/i18n/language.ts";
@@ -10,12 +10,11 @@ import { registerSourceCatalogs } from "../native/support/catalogs.ts";
 import { FakeCalendar } from "../native/support/fakeCalendar.ts";
 import { problem } from "../native/support/fakeSilo.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
-import { afterPaint, launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { afterPaint, suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 
 registerSourceCatalogs();
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 const LEFT = 37;

@@ -4,13 +4,12 @@
 // 48 pt edge fades that clear only on the side with hidden rows, hidden when scrollTop is within 1 pt of an end).
 
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser, Page } from "playwright";
 import { ACTIVE, openChangeAccount, openSettingsAccounts, seedAccounts, withSignedInTv, type SeedRow } from "./support/accounts.ts";
-import { launchBrowser, type Tv } from "./support/tv.ts";
+import { suiteBrowser, type Tv } from "./support/tv.ts";
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 const DOWN = 40;

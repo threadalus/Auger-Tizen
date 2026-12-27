@@ -10,6 +10,7 @@ import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { FakeTrickplay } from "../native/support/fakeTrickplay.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { SEEK_BACK_KEY, SEEK_FORWARD_KEY } from "../../src/contracts/v2/settings.ts";
+import { suiteBrowser } from "./support/tv.ts";
 
 const ORIGIN = "https://silo.example.test";
 const CAPTURE = process.env.TRICKPLAY_CAPTURE_DIR;
@@ -17,7 +18,7 @@ const BASELINE = process.env.TRICKPLAY_BASELINE_ROOT;
 const CSS_ROOT = BASELINE ?? new URL("../../", import.meta.url).pathname;
 const CSS = ["src/theme.css", "src/player/player.css"].map((path) => readFileSync(join(CSS_ROOT, path), "utf8")).join("\n");
 const HTML = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Silo</title><link rel="stylesheet" href="app.css"></head><body style="margin:0;background:#000"><main id="root"></main><script src="harness.js"></script></body></html>';
-let browser: Browser;
+const browser = suiteBrowser(() => chromium.launch());
 let script: string;
 const sprites = new Map<number, Buffer>();
 
@@ -31,7 +32,11 @@ before(async () => {
             });
         } }], logLevel: "silent" });
     script = built.outputFiles[0]?.text ?? "";
-    browser = await chromium.launch();
+});
+after(async () => { await browser.close(); });
+
+async function ensureSprites(): Promise<void> {
+    if (sprites.size > 0) return;
     const page = await browser.newPage();
     for (const sheet of [0, 1, 10]) {
         const encoded = await page.evaluate((sheetIndex) => {
@@ -63,10 +68,10 @@ before(async () => {
         if (CAPTURE !== undefined) { mkdirSync(CAPTURE, { recursive: true }); writeFileSync(join(CAPTURE, `sprite-${sheet}.jpg`), sprites.get(sheet) ?? Buffer.alloc(0)); }
     }
     await page.close();
-});
-after(async () => { await browser.close(); });
+}
 
 async function open(timelineOffset = 0, intervals?: { backward: number; forward: number }, episode = false) {
+    await ensureSprites();
     const context = await browser.newContext({ viewport: { width: 1920, height: 1080 },
         ...(CAPTURE === undefined ? {} : { recordVideo: { dir: join(CAPTURE, "journeys"), size: { width: 1920, height: 1080 } } }) });
     const page = await context.newPage();

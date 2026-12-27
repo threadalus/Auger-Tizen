@@ -1,16 +1,15 @@
 // Apple TV theme music on the Tizen client: the Settings › Appearance row, and the Details page that plays
 // the title's theme, hands off to the video player and stops when the page goes away.
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { THEME_MUSIC_ENABLED_KEY, THEME_MUSIC_LOOP_KEY } from "../../src/contracts/v2/settings.ts";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { FakeThemes } from "../native/support/fakeThemes.ts";
-import { launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 interface Options { readonly enabled?: boolean; readonly loop?: boolean; readonly available?: boolean }

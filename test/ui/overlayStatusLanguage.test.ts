@@ -8,14 +8,13 @@ import { build } from "esbuild";
 import type { Browser } from "playwright";
 import { translate } from "../../src/i18n/translate.ts";
 import { registerSourceCatalogs } from "../native/support/catalogs.ts";
-import { launchBrowser } from "./support/tv.ts";
+import { suiteBrowser } from "./support/tv.ts";
 
 registerSourceCatalogs();
 
-let browser: Browser;
+const browser = suiteBrowser();
 let bundle: string;
 before(async () => {
-    browser = await launchBrowser();
     const built = await build({
         stdin: { contents: `import { overlayLayer, parseOverlayPrefs } from "./src/ui/cardOverlays.ts"; import { setAppLanguage, SHIPPED_LANGUAGES } from "./src/i18n/language.ts"; import { registerCatalog } from "./src/i18n/translate.ts"; Object.assign(window, { overlayLayer, parseOverlayPrefs, registerCatalog, setAppLanguage, SHIPPED_LANGUAGES });`, resolveDir: new URL("../..", import.meta.url).pathname, loader: "ts" },
         bundle: true, write: false, format: "iife", platform: "browser",

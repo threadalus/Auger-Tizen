@@ -14,14 +14,13 @@ import { translate } from "../../src/i18n/translate.ts";
 import { registerSourceCatalogs } from "../native/support/catalogs.ts";
 import { FakeAudiobooks } from "../native/support/fakeAudiobooks.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
-import { homeDetailsRead, launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { homeDetailsRead, suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 
 registerSourceCatalogs();
 
-let browser: Browser;
+const browser = suiteBrowser();
 let bundle: string;
 before(async () => {
-    browser = await launchBrowser();
     const built = await build({
         stdin: { contents: `import { audiobookView } from "./src/ui/audiobookView.ts"; import { setAppLanguage, SHIPPED_LANGUAGES } from "./src/i18n/language.ts"; import { registerCatalog } from "./src/i18n/translate.ts"; Object.assign(window, { audiobookView, setAppLanguage, SHIPPED_LANGUAGES, registerCatalog });`, resolveDir: fileURLToPath(new URL("../..", import.meta.url)), loader: "ts" },
         bundle: true, write: false, format: "iife", platform: "browser",

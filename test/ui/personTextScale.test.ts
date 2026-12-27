@@ -1,16 +1,15 @@
 // Every Person text size is Apple's tvOS point size times --silo-sf-cap-scale, and each line runs about as wide as
 // SF Pro's (issue #418, the method from #399's detailsTextScale.test.ts).
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
-import { launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 
 const PAGE = '.browse[data-view="person:7"]';
 const BIO = "A synthetic performer whose work spans film and television.";
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 function personTest(name: string, person: Record<string, unknown>, body: (tv: Tv) => Promise<void>): void {

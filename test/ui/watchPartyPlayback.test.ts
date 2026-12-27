@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname } from "node:path";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import { build } from "esbuild";
 import { type Browser, type Page, type WebSocketRoute } from "playwright";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { fixture } from "../native/support/fakeSilo.ts";
 import { FakeWatchParty, ROOM_FILE_ID, ROOM_ID } from "../native/support/fakeWatchParty.ts";
-import { afterPaint, launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { afterPaint, suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 import { button } from "./support/watchParty.ts";
 
 const ROOT_DIR = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -31,8 +31,7 @@ const REWIND = 412;
 const FAST_FORWARD = 417;
 const S95C_TIME_UPDATE_MS = 500;
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 class SyncFakeWatchParty extends FakeWatchParty {

@@ -1,17 +1,16 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import { build } from "esbuild";
 import type { Browser } from "playwright";
-import { launchBrowser } from "./support/tv.ts";
+import { suiteBrowser } from "./support/tv.ts";
 
 const theme = readFileSync(new URL("../../src/theme.css", import.meta.url), "utf8");
 const browse = readFileSync(new URL("../../src/ui/browse.css", import.meta.url), "utf8");
 const accounts = readFileSync(new URL("../../src/ui/accounts.css", import.meta.url), "utf8");
 const font = readFileSync(new URL("../../app/fonts/InterVariable.woff2", import.meta.url)).toString("base64");
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 async function styledPage(html: string) {
