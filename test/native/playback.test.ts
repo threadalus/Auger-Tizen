@@ -1464,6 +1464,31 @@ test("Go to live during a replacement load plays when the file is ready", async 
     r.controller.destroy();
 });
 
+for (const refused of [false, true]) test(`a channel timeline seek during a track change lands and plays (${refused ? "refused" : "accepted"})`, async () => {
+    const r = await rig();
+    const id = await playMovie(r, { ...MOVIE, tvReceivedAt: r.h.clock.now() });
+    r.controller.setPaused(true);
+    const held = r.h.fake.hold(`/playback/${id}/replan`);
+    if (refused) r.server.next.push({ terminal: "adaptation_unavailable" });
+    r.controller.selectAudio("file:42:audio:1");
+    await r.h.clock.advance(2000);
+    const before = r.avplay.calls.length;
+    // The timeline commits its seek, then releases the pause it took while the viewer was choosing.
+    r.controller.seekToSeconds(5);
+    r.controller.setPaused(false);
+    held.release();
+    await r.h.clock.advance(0);
+    if (!refused) {
+        r.avplay.finishPrepare();
+        if (r.avplay.calls.at(-1) === "seekTo 12500") r.avplay.finishSeek();
+        await r.h.clock.advance(0);
+    }
+    assert.equal(r.avplay.calls.slice(before).filter(c => c.startsWith("seekTo")).at(-1), "seekTo 5000");
+    r.avplay.finishSeek();
+    assert.equal(r.avplay.state, "PLAYING");
+    r.controller.destroy();
+});
+
 test("a newer channel seek or pause supersedes Go to live during a track change", async () => {
     for (const latest of ["seek", "pause", "pause-subtitles"]) {
         const r = await rig();

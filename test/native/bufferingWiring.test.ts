@@ -490,6 +490,27 @@ test("a lowering the server refuses leaves the plan playing and shows no error",
     }
 });
 
+test("a channel seek made while the server refuses a lowering still runs", async () => {
+    const r = await rig();
+    r.server.next.push(advertised(), { terminal: "adaptation_unavailable" });
+    r.controller.play({ ...MOVIE, tvReceivedAt: r.h.clock.now() });
+    await r.h.clock.advance(0);
+    await finishOpen(r);
+    r.avplay.tick(13_000);
+    await r.h.clock.advance(11_000);
+    const id = [...r.server.sessions.keys()].pop();
+    const held = r.h.fake.hold(`/playback/${id}/replan`);
+    r.avplay.listener?.onbufferingstart();
+    await r.h.clock.advance(6000);
+    assert.equal(last(r).phase === "playing" && (last(r) as { tracks: { change: { state: string } } }).tracks.change.state, "changing");
+    const before = r.avplay.calls.length;
+    r.controller.seekToSeconds(5);
+    held.release();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.avplay.calls.slice(before).filter(call => call.startsWith("seekTo")), ["seekTo 5000"]);
+    r.controller.destroy();
+});
+
 test("a refused lowering restores the playing context, so a later missing session is not a buffering failure (#873)", async () => {
     for (const how of ["terminal", "refused"] as const) {
         const r = await rig();

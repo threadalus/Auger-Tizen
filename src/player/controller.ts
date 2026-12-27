@@ -854,7 +854,11 @@ export class PlaybackController implements PlayerControls {
 
     setPaused(paused: boolean): void {
         const attempt = this.active();
-        if (attempt) attempt.pendingChannelAction = undefined;
+        if (attempt) {
+            // The timeline commits its seek, then releases its own pause: Play keeps a seek that is still waiting.
+            const waiting = attempt.pendingChannelAction;
+            attempt.pendingChannelAction = !paused && typeof waiting === "object" ? { ...waiting, play: true } : undefined;
+        }
         const channel = this.deps.channel;
         if (channel) {
             if (paused) channel.pause ??= { at: attempt?.request };
@@ -1019,14 +1023,14 @@ export class PlaybackController implements PlayerControls {
         this.seekChannel(attempt, "live");
     }
 
-    private seekChannel(attempt: Attempt, target: "live" | number): void {
+    private seekChannel(attempt: Attempt, target: "live" | { readonly seconds: number; readonly play?: boolean }): void {
         if (changeHoldsBusy(attempt) || attempt.subtitles.subtitleSwitchOut) {
             attempt.pendingChannelAction = target;
             return;
         }
         attempt.pendingChannelAction = undefined;
         if (target === "live") this.seekAbsolute(channelPosition(attempt.request, this.deps.clock.now()), false);
-        else this.seekAbsolute(target);
+        else this.seekAbsolute(target.seconds, target.play ? false : undefined);
     }
 
     seekToSeconds(seconds: number): void {
@@ -1035,7 +1039,7 @@ export class PlaybackController implements PlayerControls {
         this.stillWatching.recordViewerAction();
         if (attempt?.request.tvReceivedAt !== undefined) {
             if (this.deps.channel && (attempt.paused || this.deps.channel.pause)) this.deps.channel.pause = { at: attempt.request };
-            return this.seekChannel(attempt, seconds);
+            return this.seekChannel(attempt, { seconds });
         }
         this.seekAbsolute(seconds);
     }
@@ -2111,6 +2115,7 @@ export class PlaybackController implements PlayerControls {
         const failure = attempt.changeFailure;
         attempt.changeFailure = undefined;
         if (failure !== undefined) this.routeFailed(attempt, failure);
+        else if (attempt.pendingChannelAction !== undefined) this.runQueuedReanchor(attempt);
     }
 
     /** The server holds `held` while the stream of the attempt's own plan plays on, so the next replan must name `held`. */

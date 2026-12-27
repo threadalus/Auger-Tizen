@@ -628,6 +628,26 @@ for (const at of ["gap", "tune", "prepare"] as const) test(`channel visit honour
     } finally { await tv.page.context().close(); }
 });
 
+test("a sleep timer that runs out while the app is hidden holds the channel paused on return", async () => {
+    const tv = await watchScheduled(undefined, true);
+    try {
+        tv.fake.scripted.set(tunePath, [airing("a", "42", 600000)]);
+        tv.fake.script(list, lineup(rows.map(row => row.channel)));
+        tv.fake.script(probe, { status: 200, body: available });
+        tv.fake.script("/tv/on-now?channel_id=ch-000&upcoming=5", { status: 200, body: fixture("tv_on_now_channel") });
+        await fiveMinutes(tv);
+        await visibility(tv, true);
+        await stopped(tv, "/playback/", 1);
+        // A suspended TV stops the page's timers while the time goes on.
+        await tv.page.clock.setSystemTime(await tv.page.evaluate(() => Date.now()) + 301000);
+        await visibility(tv, false);
+        await finishProgrammeStart(tv);
+        assert.equal(await transportState(tv), "PAUSED");
+        await playbackSetting(tv, "sleep");
+        assert.match(await tv.page.locator('[data-focus="video-sleep"]').innerText(), /Off/);
+    } finally { await tv.page.context().close(); }
+});
+
 test("scheduled channel transport shows station, time, status and the library track menus without auto-next or speed", async () => {
     const tv = await watchScheduled();
     try {
@@ -684,7 +704,7 @@ test("scheduled channel transport shows station, time, status and the library tr
 });
 
 test("scheduled Audio and Subtitles change the selected tracks on the same playback session", async () => {
-    const tv = await watchScheduled();
+    const tv = await watchScheduled(undefined, true);
     try {
         const replans = () => tv.fake.requests.filter(r => r.path.endsWith("/replan"));
         async function finishChange(button: string): Promise<void> {
@@ -713,6 +733,16 @@ test("scheduled Audio and Subtitles change the selected tracks on the same playb
         assert.deepEqual(replans()[1]?.body?.selected_tracks, { audio: { id: "file:42:audio:1", index: 1 }, subtitle: { id: "file:42:subtitle:1" } });
         assert.equal(starts(tv).length, 1);
         assert.deepEqual(tunes(tv), [tunePath]);
+        tv.fake.scripted.set(tunePath, [{ status: 200, body: { ...tuned, file_id: "42", media_item_id: "movie-1", start_position_seconds: 90, program: { ...now.program as object, is_new: true } } }]);
+        tv.fake.script(list, lineup(rows.map(row => row.channel)));
+        tv.fake.script(probe, { status: 200, body: available });
+        tv.fake.script("/tv/on-now?channel_id=ch-000&upcoming=5", { status: 200, body: fixture("tv_on_now_channel") });
+        await visibility(tv, true);
+        await stopped(tv, "/playback/", 1);
+        await visibility(tv, false);
+        await finishProgrammeStart(tv);
+        const { audio_track_id: audio, subtitle_track_id: subtitle } = starts(tv)[1]?.body ?? {};
+        assert.deepEqual([audio, subtitle], ["file:42:audio:1", "file:42:subtitle:1"], "returning to the app keeps both tracks");
     } finally { await tv.page.context().close(); }
 });
 
