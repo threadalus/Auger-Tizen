@@ -340,6 +340,22 @@ test("the subtitle preview draws sans-serif in the bundled semibold face", async
     } finally { await tv.page.context().close(); }
 });
 
+test("meters fill to the saved level and a preview at the top clears its SDR and HDR chips", async () => {
+    const { tv, settings } = await setup();
+    settings.revision = 32;
+    settings.remainingRows = settings.subtitleBrightness = true;
+    settings.profile().set("playback.subtitle_brightness", { sdr: 50, hdr: 10 });
+    settings.profile().set("playback.subtitle_appearance", { position: "top", backgroundOpacity: 75 });
+    try {
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="subtitles"]').click();
+        const filled = (key: string): Promise<number> => tv.page.locator(`[data-focus="${key}"] .settings-meter .filled`).count();
+        // Brightness starts at 10%, so 50% is four ninths of the way, and the lowest level still shows one segment.
+        assert.deepEqual([await filled("brightness-sdr"), await filled("brightness-hdr"), await filled("appearance-backgroundOpacity"), await filled("appearance-textOpacity")], [4, 1, 8, 10]);
+        assert.equal(await tv.page.locator(".settings-dock .settings-subtitle-preview").evaluate(node => getComputedStyle(node).paddingTop), "56px");
+    } finally { await tv.page.context().close(); }
+});
+
 test("Settings pins its rail, resets pane scroll and keeps modal background geometry", async () => {
     const { tv, settings } = await setup();
     settings.remainingRows = settings.profileSubtitles = true;
