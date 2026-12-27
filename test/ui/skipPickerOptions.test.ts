@@ -2,15 +2,14 @@
 // `SeekIntervalContract.choices.map { … }` with no `TVSettingsOptions.useProfileSetting` in front (silo-apple 648091a7, line 556), unlike Resolution
 // and Maximum Bitrate. So a stored value cannot be cleared from the picker, only replaced, which is also how Apple TV behaves.
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { AUDIOBOOK_SEEK_BACK_KEY, AUDIOBOOK_SEEK_FORWARD_KEY, SEEK_BACK_KEY, SEEK_FORWARD_KEY } from "../../src/contracts/v2/settings.ts";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
-import { launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 const CHOICES = ["5 seconds", "10 seconds", "15 seconds", "30 seconds", "45 seconds", "60 seconds", "90 seconds"];

@@ -1,17 +1,16 @@
 import assert from "node:assert/strict";
-import { after, before } from "node:test";
+import { after } from "node:test";
 import type { Browser } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { FakeRequests } from "../native/support/fakeRequests.ts";
 import { problem } from "../native/support/fakeSilo.ts";
-import { afterPaint, launchBrowser, openTv, pauseTvClock, type Tv } from "./support/tv.ts";
+import { afterPaint, suiteBrowser, openTv, pauseTvClock, type Tv } from "./support/tv.ts";
 import { assertPressedLook } from "./support/pressed.ts";
 import { partitionTests } from "./support/uiShards.ts";
 
 const test = partitionTests(import.meta.filename);
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 const CAP = 0.9685;
 const capped = (points: number): string => `${Math.round(points * CAP * 10000) / 10000}px`;

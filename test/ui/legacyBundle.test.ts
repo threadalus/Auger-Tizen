@@ -2,7 +2,7 @@
 // Desktop Chromium runs both bundles here; what an old engine is missing is taken away first. It is not a Samsung TV.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser, Page } from "playwright";
 import { lowerCssSource } from "../../scripts/lower-css.ts";
 import { APP_LANGUAGE_KEY, CARD_PRESENTATION_KEY, QUALITY_KEY, SPOILER_IMAGE_KEY, SPOILER_OVERVIEW_KEY } from "../../src/contracts/v2/settings.ts";
@@ -12,7 +12,7 @@ import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { fixture, problem } from "../native/support/fakeSilo.ts";
-import { afterPaint, homeDetailsRead, jumpUntil, launchBrowser, openTv, pauseTvClock, type Tv } from "./support/tv.ts";
+import { afterPaint, homeDetailsRead, jumpUntil, suiteBrowser, openTv, pauseTvClock, type Tv } from "./support/tv.ts";
 
 registerSourceCatalogs();
 
@@ -21,8 +21,7 @@ const PACKAGE = new URL("../../dist/wgt/", import.meta.url);
 const MODERN = ["boot.js", "js/main.css", "js/main.js"];
 const LEGACY = ["boot.js", "js/legacy-dom.js", "js/main-legacy.css", "js/main-legacy.js"];
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 /** Takes away what Chromium 63 does not have, before any of the package runs. */

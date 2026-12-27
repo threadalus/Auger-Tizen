@@ -17,6 +17,7 @@ import { formattingLocale, SHIPPED_LANGUAGES } from "../../src/i18n/language.ts"
 import { integerText } from "../../src/i18n/numbers.ts";
 import { type MessageKey, translate, translateTv } from "../../src/i18n/translate.ts";
 import { registerSourceCatalogs } from "../native/support/catalogs.ts";
+import { suiteBrowser } from "./support/tv.ts";
 
 registerSourceCatalogs();
 
@@ -62,12 +63,11 @@ const playing = (extra: Partial<Extract<PlaybackView, { phase: "playing" | "paus
     phase: "playing", title: "The Movie", positionSeconds: 754, durationSeconds: 7200, buffering: false, seekIntervals: { backward: 10, forward: 10 }, tracks: TRACKS, hud: HUD, ...extra,
 });
 
-let browser: Browser;
+const browser = suiteBrowser(() => chromium.launch());
 let script: string;
 before(async () => {
     const result = await build({ entryPoints: [new URL("./playerHarness.ts", import.meta.url).pathname], bundle: true, format: "iife", target: "chrome108", write: false, logLevel: "silent" });
     script = result.outputFiles[0]?.text ?? "";
-    browser = await chromium.launch();
 });
 after(async () => { await browser.close(); });
 

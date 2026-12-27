@@ -1,7 +1,7 @@
 // Apple TV's App language row on the Tizen client: Settings > General, its picker and the storage it writes
 // (silo-apple tvOS/Screens/Settings/TVGeneralSettingsView.swift).
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { APP_LANGUAGE_KEY } from "../../src/contracts/v2/settings.ts";
 import { translate } from "../../src/i18n/translate.ts";
@@ -9,11 +9,10 @@ import { registerSourceCatalogs } from "../native/support/catalogs.ts";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { problem } from "../native/support/fakeSilo.ts";
-import { launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 
-let browser: Browser;
+const browser = suiteBrowser();
 registerSourceCatalogs();
-before(async () => { browser = await launchBrowser(); });
 after(async () => { await browser.close(); });
 
 const PROFILE_WRITE = `PUT /settings/values/${APP_LANGUAGE_KEY}?scope=profile`;

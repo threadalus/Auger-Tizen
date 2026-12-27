@@ -5,14 +5,13 @@
 // Who's watching row stillness is abf4ac45aa0ded295dd1443b91457cdf42dffbf2.
 
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { assertSignOutDialog } from "./support/signOutDialog.ts";
-import { homeDetailsRead, launchBrowser, openTv, readLive, type Tv } from "./support/tv.ts";
+import { homeDetailsRead, suiteBrowser, openTv, readLive, type Tv } from "./support/tv.ts";
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 /** MarqueeScrim .leading, the same stops as the sign-in screen. */

@@ -2,7 +2,7 @@
 // Screens join this file as they are matched; Details and Person keep their own files.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import { build } from "esbuild";
 import type { Browser, Page } from "playwright";
 import { DEFAULT_APPEARANCE } from "../../src/contracts/v2/subtitles.ts";
@@ -16,12 +16,11 @@ import { FAKE_PASSWORD, problem, type CatalogRoutes, type Reply } from "../nativ
 import { FakeWatchParty, ROOM_ID } from "../native/support/fakeWatchParty.ts";
 import { selectLibraryMode } from "./support/library.ts";
 import { ACTIVE, openChangeAccount, openSettingsAccounts, seedAccounts, withSignedInTv } from "./support/accounts.ts";
-import { launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 import { button as watchPartyButton, menuTitles, openHub as openWatchPartyHub, start as startWatchParty } from "./support/watchParty.ts";
 
 const IME_DONE = 65376;
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 /**

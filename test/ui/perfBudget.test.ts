@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser, CDPSession } from "playwright";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { PRIMARY_MENU_KEY } from "../../src/contracts/v2/navigation.ts";
 import { HIDDEN_KEY } from "../../src/contracts/v2/settings.ts";
-import { afterPaint, detailReads, homeDetailsRead, launchBrowser, openTv, pauseTvClock, trackReplyBodies, type Tv } from "./support/tv.ts";
+import { afterPaint, detailReads, homeDetailsRead, suiteBrowser, openTv, pauseTvClock, trackReplyBodies, type Tv } from "./support/tv.ts";
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 interface PerfMetrics {

@@ -9,15 +9,14 @@ import { FakeAudiobooks } from "../native/support/fakeAudiobooks.ts";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { registerSourceCatalogs } from "../native/support/catalogs.ts";
-import { afterPaint, launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { afterPaint, suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 
 registerSourceCatalogs();
 
-let browser: Browser;
+const browser = suiteBrowser();
 let overlayBundle: string;
 let requestsBundle: string;
 before(async () => {
-    browser = await launchBrowser();
     const built = await build({
         stdin: { contents: `import { overlayLayer, parseOverlayPrefs } from "./src/ui/cardOverlays.ts"; import { setAppLanguage, SHIPPED_LANGUAGES } from "./src/i18n/language.ts"; Object.assign(window, { overlayLayer, parseOverlayPrefs, setAppLanguage, SHIPPED_LANGUAGES });`, resolveDir: new URL("../..", import.meta.url).pathname, loader: "ts" },
         bundle: true, write: false, format: "iife", platform: "browser",

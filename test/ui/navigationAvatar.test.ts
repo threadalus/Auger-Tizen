@@ -2,12 +2,11 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { build } from "esbuild";
 import type { Browser } from "playwright";
-import { launchBrowser } from "./support/tv.ts";
+import { suiteBrowser } from "./support/tv.ts";
 
-let browser: Browser;
+const browser = suiteBrowser();
 let script: string;
 before(async () => {
-    browser = await launchBrowser();
     const result = await build({ entryPoints: ["src/ui/navigationAvatar.ts"], bundle: true, write: false, format: "iife", globalName: "avatarFixture", platform: "browser" });
     script = result.outputFiles[0]?.text ?? "";
     assert.ok(script);

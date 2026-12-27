@@ -10,7 +10,7 @@ import type { PlaybackView, TrackView } from "../../src/player/controller.ts";
 import { DEFAULT_APPEARANCE } from "../../src/contracts/v2/subtitles.ts";
 import type { SkipMarker } from "../../src/contracts/v2/markers.ts";
 import { decodeItemDetail, type ItemDetail } from "../../src/contracts/v2/catalog.ts";
-import { readLive } from "./support/tv.ts";
+import { suiteBrowser, readLive } from "./support/tv.ts";
 
 const ORIGIN = "https://tv.example.test";
 const CSS = ["theme.css", "app.css", "ui/browse.css", "player/player.css"].map((name) => readFileSync(new URL(`../../src/${name}`, import.meta.url), "utf8")).join("\n");
@@ -340,7 +340,7 @@ test("Video actions and Stats are remote reachable and updates preserve the sele
     } finally { await page.close(); }
 });
 
-let browser: Browser;
+const browser = suiteBrowser(() => chromium.launch());
 let script: string;
 before(async () => {
     const result = await build({
@@ -352,7 +352,6 @@ before(async () => {
         logLevel: "silent",
     });
     script = result.outputFiles[0]?.text ?? "";
-    browser = await chromium.launch();
 });
 after(async () => {
     await browser.close();

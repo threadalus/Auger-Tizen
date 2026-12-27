@@ -2,7 +2,7 @@
 // TVLibraryCollectionsView. Desktop Chromium proves behaviour and layout, not TV rendering.
 
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import { build } from "esbuild";
 import type { Browser } from "playwright";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
@@ -10,11 +10,10 @@ import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { problem } from "../native/support/fakeSilo.ts";
 import { HIDDEN_KEY } from "../../src/contracts/v2/settings.ts";
-import { afterPaint, homeDetailsRead, launchBrowser, openTv, readLive, type Tv } from "./support/tv.ts";
+import { afterPaint, homeDetailsRead, suiteBrowser, openTv, readLive, type Tv } from "./support/tv.ts";
 import { selectLibraryMode } from "./support/library.ts";
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 const CAP = 0.9685;

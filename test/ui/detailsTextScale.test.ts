@@ -1,9 +1,9 @@
 // Every Details text size is Apple's tvOS point size times --silo-sf-cap-scale (issue #399).
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
-import { afterPaint, launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { afterPaint, suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 
 const MOVIE = '[data-section="recently_added"] [data-focus="movie:m0001"]';
 const SERIES = '[data-section="recently_added"] [data-focus="series:s1"]';
@@ -13,8 +13,7 @@ const BOX_SET = {
     items: [{ content_id: "movie:m0001", type: "movie", title: "Philosopher's Stone", year: 2001, poster_url: "/art/hp1.svg" }, { content_id: "movie:m0002", type: "movie", title: "Chamber of Secrets", year: 2002, poster_url: "/art/hp2.svg" }],
 };
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 function detailTest(name: string, body: (tv: Tv, details: FakeDetails) => Promise<void>): void {

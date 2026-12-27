@@ -3,12 +3,12 @@
 // language instead of carrying lang=en, and in Arabic the whole screen mirrors as MarqueeTVScreen's leading and
 // trailing alignments do. English stays as it was.
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { translate } from "../../src/i18n/translate.ts";
 import { fixture } from "../native/support/fakeSilo.ts";
 import { registerSourceCatalogs } from "../native/support/catalogs.ts";
-import { launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 
 registerSourceCatalogs();
 
@@ -18,8 +18,7 @@ const DOWN = 40;
 const IME_DONE = 65376;
 const text = (key: Parameters<typeof translate>[0], language: string, args?: Parameters<typeof translate>[1]): string => translate(key, args, language);
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 async function withTv(locale: string | undefined, body: (tv: Tv) => Promise<void>, origin?: string): Promise<void> {

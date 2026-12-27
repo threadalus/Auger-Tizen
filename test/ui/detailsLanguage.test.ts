@@ -1,19 +1,18 @@
 // Details facts' dates follow the language the app shows, not the TV's own locale (#592).
 // silo-apple DetailDateFormatting.longDate: `.long` date style in AppLanguage.formattingLocale.
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { APP_LANGUAGE_KEY } from "../../src/contracts/v2/settings.ts";
 import { translate } from "../../src/i18n/translate.ts";
 import { registerSourceCatalogs } from "../native/support/catalogs.ts";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
-import { afterPaint, homeDetailsRead, launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { afterPaint, homeDetailsRead, suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 
 registerSourceCatalogs();
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 const DATE_FACTS = [["release_date", "detail.released"], ["air_date", "detail.aired"], ["first_air_date", "detail.firstAired"], ["last_air_date", "detail.lastAired"]] as const;

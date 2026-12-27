@@ -1,14 +1,14 @@
 // The title page's star rating against silo-apple c4cbdeb4 (TVRatingActionButton.swift, TVDetailActions.swift, TVDetailHero.swift):
 // a star button between Watchlist and More on movies and series, edited with the remote, saved with PUT and removed with DELETE.
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { APP_LANGUAGE_KEY } from "../../src/contracts/v2/settings.ts";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { registerSourceCatalogs } from "../native/support/catalogs.ts";
 import { problem } from "../native/support/fakeSilo.ts";
-import { launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 
 registerSourceCatalogs();
 
@@ -20,8 +20,7 @@ const DOWN = 40;
 const PLAY_PAUSE = 10252;
 const STAR = '[data-focus="rating"]';
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 interface Options {
