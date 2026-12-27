@@ -265,9 +265,7 @@ journey("mirrors a resized grid and restores Shuffle and protected artwork in Pe
     settings.overlayConfig = { enabled: false };
     const size = tv.fake.hold("/settings/values/effective?keys=ui.card_presentation", true);
     const badges = tv.fake.hold("/settings/overlay-config", true);
-    let showArabic = () => {};
-    const language = new Promise<void>(resolve => { showArabic = resolve; });
-    await tv.page.route("**/tv/catalog/ar.js", async route => { await language; await route.fallback(); });
+    const language = tv.fake.hold(`/settings/values/effective?keys=${APP_LANGUAGE_KEY}`, true);
     try {
         await signIn(tv);
         await tv.page.emulateMedia({ reducedMotion: "no-preference" });
@@ -288,8 +286,8 @@ journey("mirrors a resized grid and restores Shuffle and protected artwork in Pe
         await cards.nth(2).locator(".episode-spoiler-blur").waitFor();
         assert.equal(await columns(), 6);
         assert.equal(await tv.page.locator(COUNT).innerText(), "60+ items");
-        showArabic();
-        await tv.eventually(async () => (await tv.page.locator(COUNT).innerText()).includes("٦٠+"), "Arabic count");
+        language.release();
+        await tv.eventually(async () => await tv.page.locator(COUNT).innerText() === "٦٠+ عنصرًا", "Arabic count");
         await tv.page.locator('[data-focus="shuffle"]').click();
         await tv.page.getByRole("alertdialog").waitFor();
         assert.deepEqual(tv.fake.requests.filter(r => r.path === "/shuffles").map(r => r.body), [{ scope: { kind: "user_collection", id: "u1" } }]);
@@ -305,13 +303,13 @@ journey("mirrors a resized grid and restores Shuffle and protected artwork in Pe
         assert.equal(await tv.focused(), id(2));
         assert.equal(await cards.nth(2).locator(".episode-spoiler-blur").count(), 1);
         assert.equal(await cards.evaluateAll(nodes => nodes[0]!.getBoundingClientRect().left > nodes[1]!.getBoundingClientRect().left), true);
-        assert.match(await tv.page.locator(COUNT).innerText(), /٦٠\+/);
+        assert.equal(await tv.page.locator(COUNT).innerText(), "٦٠+ عنصرًا");
         assert.deepEqual(cursors(tv), [undefined]);
         await cards.nth(50).focus();
         await tv.remote(40);
         await cards.nth(119).waitFor();
         assert.equal(await tv.focused(), id(56));
-        assert.match(await tv.page.locator(COUNT).innerText(), /^١٢٠ /);
+        assert.equal(await tv.page.locator(COUNT).innerText(), "١٢٠ عنصرًا");
         assert.deepEqual(cursors(tv), [undefined, "cursor-60"]);
-    } finally { showArabic(); size.release(); badges.release(); }
+    } finally { language.release(); size.release(); badges.release(); }
 });
