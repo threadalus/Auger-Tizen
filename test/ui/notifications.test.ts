@@ -360,6 +360,7 @@ journey("overlapping foreground refresh coalesces with post-bulk count and a lat
         await tv.eventually(async () => await capabilityReads() > readsBefore, "foreground probe read capabilities");
         await afterPaint(tv);
         assert.equal(countRequests(), countRequestsBefore, "overlapping foreground refresh coalesces");
+        return countRequestsBefore;
     };
 
     // S6: Foreground visibilitychange while post-bulk count is in flight coalesces instead of starting a competing request.
@@ -369,9 +370,10 @@ journey("overlapping foreground refresh coalesces with post-bulk count and a lat
     const heldCount = tv.fake.hold("/notifications/unread-count", true);
     await key(tv, "mark-all").click();
     await tv.eventually(async () => tv.fake.heldReplies > 0, "post-bulk count held");
-    await checkForegroundOverlap();
+    const countBeforeArrival = await checkForegroundOverlap();
     heldCount.release();
     await tv.page.getByText("Coalesced Arrival", { exact: true }).waitFor();
+    assert.equal(countRequests(), countBeforeArrival, "the refreshed inbox used the shared count");
     assert.equal(await key(tv, "mark-all").count(), 1);
 
     // S7: After post-bulk count returns 0, a later positive foreground count reloads the spent-cutoff inbox with a fresh cutoff.
@@ -393,10 +395,11 @@ journey("overlapping foreground refresh coalesces with post-bulk count and a lat
     const heldAfterBack = tv.fake.hold("/notifications/unread-count", true);
     await key(tv, "mark-all").click();
     await tv.eventually(async () => tv.fake.heldReplies > 0, "second post-bulk count held");
-    await checkForegroundOverlap();
+    const countBeforeBack = await checkForegroundOverlap();
     await tv.remote(10009);
     heldAfterBack.release();
     await tv.eventually(async () => (await key(tv, "notifications").textContent()) === "Notifications1", "profile menu badge updates after Back");
+    assert.equal(countRequests(), countBeforeBack, "the badge after Back used the shared count");
 });
 
 journey("active inbox rejects mismatched profile rows and deduplicates repeated IDs within one page", async tv => {
@@ -466,14 +469,16 @@ journey("ambiguous write reconciles without rolling back, multi-page foreground 
     await key(tv, "mark-all").click();
     await bulkReached;
     await key(tv, id(2)).click();
-    const readReplies = await trackReplyBodies(tv, "/notifications/" + id(2) + "/read", 204);
+    const readPath = `/notifications/${id(2)}/read`;
+    const readReplies = await trackReplyBodies(tv, readPath, 204);
     const beforeBulkCount = await countReads();
     const reload = tv.fake.hold(list);
     releaseBulk();
     await tv.eventually(async () => await countReads() === beforeBulkCount + 1, "bulk reconciliation count read before queued write");
+    assert.equal(tv.fake.paths().includes(`POST ${readPath}`), false, "queued read waits for the refreshed list");
     reload.release();
     await tv.eventually(
-        async () => tv.fake.paths().includes(`POST /notifications/${id(2)}/read`) && await key(tv, id(2)).getAttribute("data-unread") === "false" && await readReplies() === 1,
+        async () => tv.fake.paths().includes(`POST ${readPath}`) && await key(tv, id(2)).getAttribute("data-unread") === "false" && await readReplies() === 1,
         "queued read replayed after ambiguous bulk failure reload",
     );
 
