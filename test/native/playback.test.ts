@@ -1451,6 +1451,21 @@ for (const change of ["audio", "subtitle", "refused"] as const) {
     });
 }
 
+test("Go to live while a channel seek is outstanding resumes at the live point", async () => {
+    const r = await rig();
+    await playMovie(r, { ...MOVIE, tvReceivedAt: r.h.clock.now() });
+    await r.h.clock.advance(30000);
+    r.controller.setPaused(true);
+    r.controller.seekToSeconds(20);
+    assert.equal(r.avplay.calls.at(-1), "seekTo 20000");
+    r.controller.goLive();
+    r.avplay.finishSeek();
+    assert.equal(r.avplay.calls.filter(c => c.startsWith("seekTo")).at(-1), "seekTo 42500");
+    r.avplay.finishSeek();
+    assert.equal(r.avplay.state, "PLAYING");
+    r.controller.destroy();
+});
+
 test("Go to live during a replacement load plays when the file is ready", async () => {
     const r = await rig();
     await playMovie(r, { ...MOVIE, tvReceivedAt: r.h.clock.now() });
@@ -1489,6 +1504,31 @@ for (const refused of [false, true]) test(`a channel timeline seek during a trac
     r.avplay.finishSeek();
     assert.equal(r.avplay.state, "PLAYING");
     r.controller.destroy();
+});
+
+test("Pause and a seek during a channel track change land paused at the new position, in either order", async () => {
+    for (const [refused, pauseFirst] of [[true, true], [true, false], [false, true], [false, false]] as const) {
+        const r = await rig();
+        const id = await playMovie(r, { ...MOVIE, tvReceivedAt: r.h.clock.now() });
+        const held = r.h.fake.hold(`/playback/${id}/replan`);
+        if (refused) r.server.next.push({ terminal: "adaptation_unavailable" });
+        r.controller.selectAudio("file:42:audio:1");
+        await r.h.clock.advance(2000);
+        if (pauseFirst) r.controller.setPaused(true);
+        r.controller.seekToSeconds(5);
+        if (!pauseFirst) r.controller.setPaused(true);
+        held.release();
+        await r.h.clock.advance(0);
+        if (!refused) {
+            r.avplay.finishPrepare();
+            if (r.avplay.calls.at(-1) !== "seekTo 5000") r.avplay.finishSeek();
+            await r.h.clock.advance(0);
+        }
+        assert.equal(r.avplay.calls.filter(c => c.startsWith("seekTo")).at(-1), "seekTo 5000");
+        r.avplay.finishSeek();
+        assert.equal(r.avplay.state, "PAUSED");
+        r.controller.destroy();
+    }
 });
 
 test("skips pressed during a channel track change add up from the newest target", async () => {
@@ -1534,8 +1574,8 @@ for (const intent of ["live", "play", "live-then-pause"] as const) test(`a waiti
     held.release();
     await r.h.clock.advance(0);
     const paused = intent === "live-then-pause";
-    assert.deepEqual(r.avplay.calls.slice(before).filter(c => c.startsWith("seekTo")), paused ? [] : [intent === "play" ? "seekTo 32000" : "seekTo 62500"]);
-    if (!paused) r.avplay.finishSeek();
+    assert.deepEqual(r.avplay.calls.slice(before).filter(c => c.startsWith("seekTo")), [intent === "play" ? "seekTo 32000" : "seekTo 62500"], "a pause decides how the skip lands, not whether it runs");
+    r.avplay.finishSeek();
     assert.equal(r.avplay.state, paused ? "PAUSED" : "PLAYING");
     assert.equal(!!channel!.pause, paused);
     r.controller.destroy();

@@ -572,7 +572,7 @@ test("revoking Live while a scheduled channel is open retires the player and ret
     } finally { await tv.page.context().close(); }
 });
 
-test("a refused change to live returns to the previous picture and the next press skips the refused station", async () => {
+for (const key of [427, 428]) test(`a refused change to live returns to the previous picture and ${key === 427 ? "the next press skips the refused station" : "pressing back passes the picture on the second press"}`, async () => {
     const { tv } = await open();
     try {
         const channels = [channel("ch-000"), channel("ch-104", "live"), channel("ch-002")];
@@ -601,7 +601,9 @@ test("a refused change to live returns to the previous picture and the next pres
         assert.match(notice, /Couldn’t switch to .*ch-104/);
         assert.match(notice, /No stream is free/);
         assert.doesNotMatch(notice, /private/);
-        await tv.remote(427);
+        // Back from the refused station is the one on screen, so the press after it moves on.
+        if (key === 428) await tv.remote(key);
+        await tv.remote(key);
         await tv.jump(300);
         await message(tv, "Nothing playing right now");
         assert.deepEqual(tunes(tv), [tunePath, station("ch-104"), tunePath, station("ch-002")]);
@@ -1277,6 +1279,21 @@ async function watchStream() {
     await finishStreamStart(tv);
     return { tv, tune, watch };
 }
+
+test("a paused live station whose stream dropped stays paused when the app returns", async () => {
+    const { tv } = await watchStream();
+    try {
+        tv.fake.script(probe, { status: 200, body: { ...available, supported_modes: ["live"] } });
+        await tv.remote(19);
+        assert.equal(await transportState(tv), "PAUSED");
+        await tv.page.evaluate(() => window.webapis.avplay.listener?.onerror("PLAYER_ERROR_CONNECTION_FAILED"));
+        await visibility(tv, true);
+        await stopped(tv, sessionPath, 1);
+        await visibility(tv, false);
+        await finishStreamStart(tv);
+        assert.equal(await transportState(tv), "PAUSED");
+    } finally { await tv.page.context().close(); }
+});
 
 test("live visibility releases the stream, stops heartbeats and watch retries, then retunes the paused station", async () => {
     const { tv, tune, watch } = await watchStream();

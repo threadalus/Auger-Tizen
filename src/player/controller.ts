@@ -856,9 +856,9 @@ export class PlaybackController implements PlayerControls {
     setPaused(paused: boolean): void {
         const attempt = this.active();
         if (attempt) {
-            // The timeline commits its seek, then releases its own pause: Play keeps a seek that is still waiting.
+            // Play or Pause keeps a seek that is still waiting, such as the timeline's, and decides how it lands.
             const waiting = attempt.pendingChannelAction;
-            attempt.pendingChannelAction = !paused && typeof waiting === "object" ? { ...waiting, play: true } : undefined;
+            attempt.pendingChannelAction = typeof waiting === "object" ? { ...waiting, paused } : undefined;
         }
         const channel = this.deps.channel;
         if (channel) {
@@ -872,7 +872,7 @@ export class PlaybackController implements PlayerControls {
         if (this.applyPaused(attempt, paused)) {
             if (!paused) delete attempt.offer.sleepHeld;
         } else if (paused && attempt.request.tvReceivedAt !== undefined && changeHoldsBusy(attempt)) {
-            attempt.pendingChannelAction = "pause";
+            attempt.pendingChannelAction ??= "pause";
         }
     }
 
@@ -1026,14 +1026,16 @@ export class PlaybackController implements PlayerControls {
         this.seekChannel(attempt, "live");
     }
 
-    private seekChannel(attempt: Attempt, target: "live" | { readonly seconds: number; readonly play?: boolean }): void {
+    private seekChannel(attempt: Attempt, target: "live" | { readonly seconds: number; readonly paused?: boolean | undefined }): void {
         if (changeHoldsBusy(attempt) || attempt.subtitles.subtitleSwitchOut) {
             attempt.pendingChannelAction = target;
             return;
         }
         attempt.pendingChannelAction = undefined;
-        if (target === "live") this.seekAbsolute(channelPosition(attempt.request, this.deps.clock.now()), false);
-        else this.seekAbsolute(target.seconds, target.play ? false : undefined);
+        const paused = target === "live" ? false : target.paused;
+        // A seek already on its way queues only the position, and reads whether to pause when it ends.
+        if (paused !== undefined && attempt.busy && this.transport.seeking !== undefined) attempt.pauseAfterSeek = paused;
+        this.seekAbsolute(target === "live" ? channelPosition(attempt.request, this.deps.clock.now()) : target.seconds, paused);
     }
 
     seekToSeconds(seconds: number): void {
@@ -1041,12 +1043,11 @@ export class PlaybackController implements PlayerControls {
         if (attempt !== undefined && this.party.requestSeek(attempt, seconds)) return;
         this.stillWatching.recordViewerAction();
         if (attempt?.request.tvReceivedAt !== undefined) {
-            // A queued Play or Go to live has already lifted the viewer's pause, even if
-            // the track change still holds AVPlay paused. Only replace the seek target.
+            // The viewer's last Play, Pause or Go to live still counts while the track change holds AVPlay. Only replace the seek target.
             const waiting = attempt.pendingChannelAction;
-            const play = waiting === "live" || (typeof waiting === "object" && waiting.play === true);
-            if (!play && this.deps.channel && (attempt.paused || this.deps.channel.pause)) this.deps.channel.pause = { at: attempt.request };
-            return this.seekChannel(attempt, { seconds, play });
+            const paused = waiting === "live" ? false : waiting === "pause" ? true : waiting?.paused;
+            if (paused !== false && this.deps.channel && (attempt.paused || this.deps.channel.pause)) this.deps.channel.pause = { at: attempt.request };
+            return this.seekChannel(attempt, { seconds, paused });
         }
         this.seekAbsolute(seconds);
     }
@@ -2320,10 +2321,9 @@ export class PlaybackController implements PlayerControls {
         reachedStage(attempt.trace, attempt.trace.stage);
         this.clearThumbnails(attempt);
         attempt.plan = plan;
-        if (attempt.pendingChannelAction === "pause") {
-            attempt.pendingChannelAction = undefined;
-            attempt.paused = true;
-        }
+        const waiting = attempt.pendingChannelAction;
+        if (waiting === "pause") attempt.pendingChannelAction = undefined;
+        if (waiting === "pause" || (typeof waiting === "object" && waiting.paused)) attempt.paused = true;
         // The new stream has not started: what the old one reported must not reach the buffering controller while this adoption redraws.
         attempt.started = false;
         attempt.buffering = false;

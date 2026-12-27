@@ -211,6 +211,8 @@ export function mountChannelPlayer(
         const index = lineup.findIndex(item => item.id === from);
         const target = lineup[index < 0 ? 0 : (index + delta + lineup.length) % lineup.length];
         if (target && target.id !== channel.id) select(target);
+        // The press reached the station on screen, so the next one counts from there.
+        else refused = undefined;
     }
 
     function select(target: LiveTVChannel): void {
@@ -420,7 +422,8 @@ export function mountChannelPlayer(
         suspended = document.hidden;
         if (suspended) {
             if (currentProgramId) resume = scheduled?.channelResume(currentProgramId);
-            if (live?.state.phase === "playing" && live.state.mode === "paused") visit.pause = { at: undefined };
+            // A stream that drops, or waits too long, while paused is still the viewer's pause.
+            if (live?.state.phase === "playing" && ["paused", "interrupted", "expired"].includes(live.state.mode)) visit.pause = { at: undefined };
             clearNotice();
             lastPicture = refused = undefined;
             cancelSwitch?.();
