@@ -11,6 +11,7 @@ const start = Date.parse("2026-01-02T18:00:00Z");
 const iso = (time: number) => new Date(time).toISOString();
 const sample = fixture("tv_program_read");
 const base = fixture("tv_guide_page");
+const zoneSettings = "/settings/values/effective?keys=tv.timezone";
 const guide = (tv: Tv) => tv.fake.requests.filter(r => r.path.startsWith("/tv/guide?"));
 const details = (tv: Tv) => tv.fake.requests.filter(r => r.path.startsWith("/tv/programs/"));
 const select = (tv: Tv) => tv.page.keyboard.press("Enter");
@@ -30,9 +31,14 @@ function display(from: number, index: number) {
     return { channel, cells };
 }
 
-async function open(count = 320) {
-    const tv = await openTv(browser, { packaged: true, time: start + 10 * 60000 });
+async function open(count = 320, timezone = "Future/City", source = "profile") {
+    const tv = await openTv(browser, { packaged: true, time: start + 10 * 60000, async prepare(page) {
+        if (timezone === "UTC") await (await page.context().newCDPSession(page)).send("Emulation.setTimezoneOverride", { timezoneId: "Australia/Melbourne" });
+    } });
     tv.fake.catalog = new FakeCatalog();
+    tv.fake.script(zoneSettings, { status: 200, body: {
+        revision: 30, items: [{ key: "tv.timezone", value: timezone, source, definition_revision: 26 }],
+    } });
     const state = { revision: "a", removed: -1, fail: false, count };
     tv.fake.extraRoutes.push((method, path) => {
         if (path === "/tv/capabilities") return { status: 200, body: { ...fixture("tv_capabilities_available"), supported_modes: ["live", "scheduled"] } };
@@ -46,7 +52,7 @@ async function open(count = 320) {
             const limit = Number(query.get("limit"));
             const items = query.get("q") === "missing" ? [] : ids.slice(offset, offset + limit).map(id => display(from, id));
             return { status: 200, body: { ...base, items, start: iso(from), end: iso(from + 21600000), server_time: iso(start + 600000),
-                lineup_revision: state.revision, timezone: "Future/City", utc_offsets: [{ from: iso(from), utc_offset_seconds: 19800 }],
+                lineup_revision: state.revision, timezone, utc_offsets: [{ from: iso(from), utc_offset_seconds: timezone === "UTC" ? 0 : 19800 }],
                 page: { has_more: items.length > 0 && offset + items.length < ids.length, next_cursor: "more" }, position: { offset, total: ids.length } } };
         }
         if (path.startsWith("/tv/programs/")) {
@@ -68,6 +74,26 @@ async function open(count = 320) {
     await pauseTvClock(tv);
     await key(tv, "live").focus();
     return { tv, state };
+}
+
+for (const [source, tick, range] of [
+    ["default", "5:00 AM", "5:00 AM – 5:30 AM"],
+    ["profile", "6:00 PM", "6:00 PM – 6:30 PM UTC"],
+] as const) {
+    test(`Guide zone with ${source} UTC on a Melbourne TV`, async () => {
+        const { tv } = await open(5, "UTC", source);
+        try {
+            await select(tv);
+            await on(tv, "channel:0");
+            assert.equal(await tv.page.locator(".guide-tick").first().innerText(), tick);
+            assert.equal((await tv.page.locator(".guide-times").innerText()).replace(/[\u2066-\u2069]/g, ""), range);
+            await key(tv, "time").click();
+            assert.equal(await tv.page.locator(".live-panel h2").count(), source === "profile" ? 1 : 0);
+            await key(tv, "later").click();
+            await on(tv, "channel:0");
+            assert.deepEqual(tv.fake.requests.filter(r => r.path === zoneSettings).map(r => r.headers["x-profile-id"]), ["p-owner"]);
+        } finally { await tv.page.context().close(); }
+    });
 }
 
 test("Guide keeps an instant through a long broadcast and a gap, dwells once, and hands Back to the switch and bar", async () => {

@@ -184,6 +184,47 @@ async function browse() {
         requests: () => h.fake.requests.filter(r => r.path.startsWith("/tv/")) };
 }
 
+const zoneSettings = "/settings/values/effective?keys=tv.timezone";
+const chosenZone = { status: 200, body: {
+    revision: 30, items: [{ key: "tv.timezone", source: "profile", value: "Europe/Berlin", definition_revision: 26 }],
+} };
+
+test("Guide retries a failed zone read on refresh, then shares the Profile choice with On Now", async () => {
+    const { store, fake } = await browse();
+    const reads = () => fake.requests.filter(r => r.path === zoneSettings);
+    fake.script(zoneSettings, problem(404, "not_found", "private"), chosenZone);
+    await store.refresh();
+    assert.equal(store.guide!.zone(store.now), undefined);
+    await store.nearEdge(28);
+    assert.equal(store.guide!.items.length, 80);
+    assert.equal(reads().length, 1);
+    await store.refresh();
+    assert.equal(store.guide!.zone(store.now), "Europe/Berlin");
+    fake.script("/tv/on-now?limit=100", { status: 200, body: fixture("tv_on_now") });
+    store.choose("onNow");
+    await settle();
+    assert.equal(store.onNow.loaded, true);
+    store.choose("guide");
+    await settle();
+    assert.equal(store.guide!.zone(store.now), "Europe/Berlin");
+    assert.deepEqual(reads().map(r => r.headers["x-profile-id"]), ["p-owner", "p-owner"]);
+    store.cover();
+});
+
+test("a delayed settings reply cannot publish a guide after a Profile change", async () => {
+    const { store, fake, core, paints } = await browse();
+    fake.script(zoneSettings, chosenZone);
+    const hold = fake.hold(zoneSettings, true);
+    const pending = store.refresh();
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    core.profiles.clear();
+    hold.release();
+    await pending;
+    assert.equal(store.guide, undefined);
+    assert.equal(paints(), 0);
+});
+
 test("paging in both directions bounds retained rows and a new revision reloads around the last station", async () => {
     const { store, change, requests } = await browse();
     await store.refresh();
