@@ -448,29 +448,34 @@ test("Not Interested mirrors the title and restore buttons in Arabic on the lowe
     } finally { await tv.page.context().close(); }
 });
 
+const similarPath = "/recommendations/similar/movie%3Am0001";
+
+async function openArabicReader(tv: Tv, overview = "المزيد".repeat(700)) {
+    const settings = new FakeSettings(tv.fake);
+    settings.revision = 28;
+    settings.profile().set(APP_LANGUAGE_KEY, "ar");
+    await signIn(tv);
+    assert.deepEqual(bundleReads(tv), LEGACY);
+    const movie = tv.fake.catalog?.route("GET", "/catalog/items/movie%3Am0001", "p-owner")?.body;
+    assert.ok(movie && typeof movie === "object");
+    await tv.page.route("**/api/v2/catalog/items/movie%3Am0001?**", route => route.fulfill({ json: { ...movie, overview } }));
+    await openDetails(tv);
+    await tv.remote(38);
+    assert.equal(await tv.focused(), "synopsis");
+    await tv.page.keyboard.press("Enter");
+    const dialog = tv.page.getByRole("dialog");
+    await dialog.waitFor();
+    assert.equal(await dialog.getByText(overview, { exact: true }).count(), 1);
+    await tv.eventually(async () => tv.fake.heldReplies === 1 && tv.pendingReplies === 1, "similar titles as the only pending Details reply");
+    await afterPaint(tv);
+    return dialog;
+}
+
 test("the lowered bundle opens a clipped right-to-left description with the poster on the right", async () => {
     const { tv, violations } = await openPackage(ageEngine);
-    const similarPath = "/recommendations/similar/movie%3Am0001";
     const similar = tv.fake.hold(similarPath, true);
     try {
-        const settings = new FakeSettings(tv.fake);
-        settings.revision = 28;
-        settings.profile().set(APP_LANGUAGE_KEY, "ar");
-        await signIn(tv);
-        assert.deepEqual(bundleReads(tv), LEGACY);
-        const movie = tv.fake.catalog?.route("GET", "/catalog/items/movie%3Am0001", "p-owner")?.body;
-        assert.ok(movie && typeof movie === "object");
-        const overview = "المزيد".repeat(700);
-        await tv.page.route("**/api/v2/catalog/items/movie%3Am0001?**", route => route.fulfill({ json: { ...movie, overview } }));
-        await openDetails(tv);
-        await tv.remote(38);
-        assert.equal(await tv.focused(), "synopsis");
-        await tv.page.keyboard.press("Enter");
-        const dialog = tv.page.getByRole("dialog");
-        await dialog.waitFor();
-        assert.equal(await dialog.getByText(overview, { exact: true }).count(), 1);
-        await tv.eventually(async () => tv.fake.heldReplies === 1 && tv.pendingReplies === 1, "similar titles as the only pending Details reply");
-        await afterPaint(tv);
+        const dialog = await openArabicReader(tv);
         await dialog.evaluate(reader => reader.setAttribute("data-before-similar-reply", ""));
         const reply = tv.page.waitForResponse(response => new URL(response.url()).pathname === `/api/v2${similarPath}`);
         similar.release();
@@ -497,6 +502,62 @@ test("the lowered bundle opens a clipped right-to-left description with the post
         await tv.page.context().close();
     }
 });
+
+for (const [delay, target, overview] of [
+    [80, 420],
+    [300, 420],
+    [80, 840, "المزيد".repeat(1200)],
+    [80, "bottom", "المزيد من هذه القصة\n".repeat(34).trim()],
+] as const) {
+    test(`the lowered reader reaches ${target} when Similar Titles arrives ${delay} ms after Down`, async () => {
+        const { tv, violations } = await openPackage(ageEngine);
+        const similar = tv.fake.hold(similarPath, true);
+        try {
+            tv.fake.script(`${similarPath}?limit=12&image_size=small`, { status: 200, body: { items: [] } });
+            const dialog = await openArabicReader(tv, overview);
+            await pauseTvClock(tv);
+            const position = () => tv.page.evaluate(() => document.querySelector(".details-description-body:focus")?.scrollTop);
+            const bottom = await dialog.locator(":focus").evaluate(body => {
+                body.setAttribute("data-before-similar-reply", "");
+                return body.scrollHeight - body.clientHeight;
+            });
+            if (target === "bottom") assert.ok(bottom > 420 && bottom < 840, `a partial second step to ${bottom}`);
+            else assert.ok(bottom >= target);
+
+            await tv.remote(40);
+            await tv.page.clock.runFor(delay);
+            const before = await position();
+            if (delay === 300) assert.equal(before, 420);
+            else assert.ok(before !== undefined && before > 0 && before < 420, `mid-scroll at ${before}`);
+            const reply = tv.page.waitForResponse(response => new URL(response.url()).pathname === `/api/v2${similarPath}`);
+            similar.release();
+            const response = await reply;
+            assert.equal(response.status(), 200);
+            assert.equal(await response.finished(), null);
+            await tv.eventually(async () => {
+                await tv.page.clock.runFor(16);
+                return await tv.page.locator(".details-description-body:focus:not([data-before-similar-reply])").count() === 1;
+            }, "the replacement reader has focus");
+            const replaced = await position();
+            if (delay === 300) assert.equal(replaced, 420);
+            else assert.ok(replaced !== undefined && replaced > 0 && replaced < 420, `repaint during the first step at ${replaced}`);
+
+            if (target !== 420) await tv.remote(40);
+            await tv.page.clock.runFor(500);
+            assert.equal(await tv.focused(), "description");
+            assert.equal(await position(), target === "bottom" ? bottom : target);
+            await tv.remote(BACK);
+            assert.equal(await tv.focused(), "synopsis");
+            await tv.page.keyboard.press("Enter");
+            assert.equal(await position(), 0);
+            assert.deepEqual(violations, []);
+            assert.deepEqual(tv.console, []);
+        } finally {
+            similar.release();
+            await tv.page.context().close();
+        }
+    });
+}
 
 test("an older TV keeps a right-to-left row's focused card where Tizen 8.0 puts it", async () => {
     const walk = async (prepare?: (page: Page) => Promise<void>): Promise<unknown[]> => {
