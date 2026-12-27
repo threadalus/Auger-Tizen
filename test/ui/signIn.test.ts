@@ -5,7 +5,7 @@ import { after, before, test } from "node:test";
 import type { Browser } from "playwright";
 import { encode } from "uqr";
 import { FAKE_PASSWORD, fixture, problem, type Reply } from "../native/support/fakeSilo.ts";
-import { afterPaint, jumpUntil, launchBrowser, openTv, readLive, type Tv } from "./support/tv.ts";
+import { afterPaint, jumpUntil, launchBrowser, openTv, readLive, trackReplyBodies, type Tv } from "./support/tv.ts";
 
 const BACK = 10009;
 const IME_DONE = 65376;
@@ -672,6 +672,8 @@ tvTest("a poll outage keeps the code and the password for 30 seconds before sayi
 });
 
 tvTest("a failing start retries with backoff and says the server can't be reached after 10 seconds", async (tv) => {
+    await holdClock(tv);
+    const failures = await trackReplyBodies(tv, "/auth/device/start", 503);
     const outage = { status: 503 };
     tv.fake.script("/auth/device/start", outage, outage, outage, outage, outage);
     await connectTo(tv);
@@ -679,7 +681,7 @@ tvTest("a failing start retries with backoff and says the server can't be reache
     const starts = (): number => tv.fake.paths().filter((path) => path === "POST /auth/device/start").length;
     await tv.eventually(async () => starts() === 1, "the first start");
     // The retry timer is set when a failure lands, so each failure must have landed before the clock moves.
-    const answered = (): Promise<void> => tv.eventually(async () => tv.pendingReplies === 0, "the start answered");
+    const answered = (): Promise<void> => tv.eventually(async () => tv.pendingReplies === 0 && await failures() === starts(), "the start answered");
     for (const [wait, count] of [[1000, 2], [2000, 3], [4000, 4]] as const) {
         await answered();
         await tv.jump(wait);
@@ -693,6 +695,7 @@ tvTest("a failing start retries with backoff and says the server can't be reache
     await shows(tv, "Can't reach silo.example.test. Check this TV's connection.");
     assert.equal(await retryButton(tv), "Try again");
     assert.equal(await tv.focused(), "password");
+    await answered();
     await tv.jump(16000);
     await codeScreen(tv);
     await shows(tv, "Waiting for approval");

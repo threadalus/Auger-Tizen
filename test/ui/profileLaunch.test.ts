@@ -136,8 +136,8 @@ test("Settings Accounts uses pane rows and Back returns to Settings", async () =
         await tv.page.locator('[data-view="home"]').waitFor();
         await tv.page.locator('[data-focus="profiles"]').click();
         await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
-        await tv.page.locator('[data-focus="server"]').click();
-        assert.deepEqual(await tv.page.locator('.settings-pane').evaluate(node => [...node.children].filter(child => child.matches('h2, h3, button')).map(child => child.textContent)), ["ACTIVE SERVER", "Accounts", "ABOUT", "Privacy Policy", "Acknowledgements", "EXTRA FEATURES", "Watch PartyOff"]);
+        await tv.page.locator('[data-focus="accountServer"]').click();
+        assert.deepEqual(await tv.page.locator('.settings-pane').evaluate(node => [...node.children].filter(child => child.matches('h2, h3, button')).map(child => child.textContent)), ["ACTIVE SERVER", "Accounts"]);
         await tv.page.getByRole("button", { name: "Accounts", exact: true }).click();
         await tv.page.locator('[data-view="accounts-settings"]').waitFor();
         const pane = await tv.page.evaluate(() => {
@@ -185,8 +185,9 @@ test("Settings Accounts uses pane rows and Back returns to Settings", async () =
         assert.equal(pane.destructiveChevron, false);
         await tv.remote(10009);
         await tv.page.locator('[data-view="settings"]').waitFor();
-        assert.equal(await tv.focused(), "general");
-        await tv.page.locator('[data-focus="server"]').click();
+        assert.equal(await tv.focused(), "accounts");
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), "accountServer");
         assert.equal(await tv.page.getByRole("button", { name: "Manage Servers", exact: true }).count(), 0, "Accounts owns server management");
         await tv.remote(10009);
         await tv.page.locator('[data-focus="profiles"]').click();
@@ -208,7 +209,7 @@ test("Accounts Back stays usable after signing out the active account", async ()
         await tv.page.locator('[data-view="home"]').waitFor();
         await tv.page.locator('[data-focus="profiles"]').click();
         await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
-        await tv.page.locator('[data-focus="server"]').click();
+        await tv.page.locator('[data-focus="accountServer"]').click();
         await tv.page.getByRole("button", { name: "Accounts", exact: true }).click();
         await tv.page.locator('.accounts-settings button').first().click();
         await tv.page.locator('[data-focus="confirm"]').click();
@@ -321,7 +322,9 @@ test("fresh TV offers remember; protected restart skips PIN; Settings opt-out re
     } finally { await tv.page.context().close(); await browser.close(); }
 });
 
-test("dismissed Settings launch save preserves the current General control focus", async () => {
+for (const scenario of ["save", "retry", "move"]) test(scenario !== "move"
+    ? `a late Settings launch ${scenario} leaves Profile Selection focused after a pointer reopens it`
+    : "dismissed Settings launch save preserves the current General control focus", async () => {
     const browser = await launchBrowser();
     const tv = await openTv(browser, { app: "application" });
     tv.fake.catalog = new FakeDetails();
@@ -333,21 +336,61 @@ test("dismissed Settings launch save preserves the current General control focus
         await tv.page.locator('[data-focus="profiles"]').click();
         await tv.page.locator('[data-focus="settings"]').click();
         await tv.page.locator('[data-focus="remember-profile"]').click();
+        const automatic = tv.page.getByRole("radio", { name: "Automatic", exact: true });
+        if (scenario === "retry") {
+            await tv.page.evaluate(() => { window.appHarness.keyManager.failSave = true; });
+            await automatic.click();
+            await tv.page.getByText("Could not save the launch choice. Try again.", { exact: true }).waitFor();
+            await tv.remote(10009);
+            assert.equal(await tv.page.getByRole("alert").textContent(), "Could not save the launch choice.");
+        }
         await tv.page.evaluate(() => {
+            window.appHarness.keyManager.failSave = false;
             const hold = window.appHarness.keyManager.holdSaves();
             Object.assign(window, { launchSaveHold: hold });
         });
-        await tv.page.getByRole("radio", { name: "Automatic", exact: true }).click();
-        await tv.page.getByText("Saving launch choice…", { exact: true }).waitFor();
-        await tv.remote(10009);
-        await tv.page.locator('[data-focus="title-art"]').focus();
+        if (scenario === "retry") {
+            await tv.page.getByRole("button", { name: "Retry launch choice" }).click();
+        } else {
+            await automatic.click();
+            await tv.page.getByText("Saving launch choice…", { exact: true }).waitFor();
+            await tv.remote(10009);
+            assert.equal(await tv.focused(), "remember-profile");
+        }
+        const reopen = scenario !== "move";
+        const dialog = tv.page.getByRole("dialog", { name: "Profile Selection" });
+        if (reopen) {
+            const row = tv.page.locator('[data-focus="remember-profile"]');
+            assert.equal(await row.getAttribute("aria-disabled"), "true");
+            if (scenario === "save") {
+                await tv.page.keyboard.press("Enter");
+                assert.equal(await dialog.count(), 0, "Select ignores the disabled row");
+            }
+            // A pointer can still open the picker while Select is blocked. Its choices cannot start a second save.
+            const bounds = await row.boundingBox();
+            assert.ok(bounds);
+            await tv.page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+            await dialog.getByText("Saving launch choice…", { exact: true }).waitFor();
+            await tv.remote(40);
+            assert.equal(await tv.focused(), "launch:afterOneHour");
+            await tv.page.keyboard.press("Enter");
+        } else {
+            await tv.page.locator('[data-focus="paired-profile"]').focus();
+        }
         await tv.page.evaluate(() => {
             const held = window as unknown as { launchSaveHold: { waiting(): number; release(): void } };
             if (held.launchSaveHold.waiting() !== 1) throw new Error("expected one pending protected save");
             held.launchSaveHold.release();
         });
+        if (reopen) {
+            await dialog.getByText("Saving launch choice…", { exact: true }).waitFor({ state: "detached" });
+            assert.equal(await dialog.count(), 1);
+            assert.equal(await dialog.getByRole("radio", { name: "Automatic", exact: true }).getAttribute("aria-checked"), "true");
+            assert.equal(await tv.focused(), "launch:afterOneHour");
+            await tv.remote(10009);
+        }
         await tv.page.getByRole("button", { name: /Profile Selection.*Automatic/ }).waitFor();
-        assert.equal(await tv.focused(), "title-art");
+        assert.equal(await tv.focused(), reopen ? "remember-profile" : "paired-profile");
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); await browser.close(); }
 });

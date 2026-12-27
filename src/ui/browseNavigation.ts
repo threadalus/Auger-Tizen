@@ -32,14 +32,13 @@ export function tabFocus(route: BrowseNavigationRoute): FocusTarget {
     return { zone: "nav", key };
 }
 
-export function pushProfileDestination<T extends BrowseNavigationRoute>(
-    stack: BrowseStack<T>, makeRoute: (anchor: string) => T, historyAnchor?: string,
-): void {
-    if (historyAnchor === undefined) stack.clearPersonalRoot();
+export function pushProfileDestination<T extends BrowseNavigationRoute>(stack: BrowseStack<T>, next: T): void {
+    const history = next.kind === "personal" && next.source === "history";
+    if (!history) stack.clearPersonalRoot();
     const origin = stack.top();
     if (origin === undefined) return;
-    const anchor = historyAnchor ?? tabFocus(origin).key;
-    stack.push(makeRoute(anchor));
+    const anchor = (history ? next.anchor : undefined) ?? tabFocus(origin).key;
+    stack.push({ ...next, anchor });
     origin.focus = { zone: "nav", key: anchor };
 }
 
@@ -88,7 +87,7 @@ export function createBrowseAdapter<T extends BrowseNavigationRoute>(
         admissible: route => route.kind === "requests" ? route.page.admissible() : route.kind !== "notifications" || notificationsEnabled(),
         entersContentOnClose: isRequestsHub,
         isPersonalRoot,
-        returnFocus: (revealed, popped) => popped.kind === "personal" || isPersonalRoot(popped) ? tabFocus(revealed) : revealed.focus,
+        returnFocus: (revealed, popped) => isPersonalRoot(popped) ? tabFocus(revealed) : revealed.focus,
         deliverSignal: (entry, signal, visible, inStack) => {
             switch (signal.kind) {
                 case "catalog.changed":

@@ -18,8 +18,8 @@ function library(type: "movies" | "series") {
     return newRoute({ kind: "library", library: { id: type, name: type, type, sortOrder: 0 }, pages: newPages() });
 }
 
-function personal(source: "history" | "watchlist" | "favorites") {
-    return (anchor: string) => newRoute({ kind: "personal", source, anchor, filter: "movie", pages: newPages(), pendingIndex: undefined });
+function personal(source: "history" | "watchlist" | "favorites", anchor?: string) {
+    return newRoute({ kind: "personal", source, ...(anchor && { anchor }), filter: "movie", pages: newPages(), pendingIndex: undefined });
 }
 
 const item = (id: string) => newRoute({ kind: "item", id, title: id, data: undefined });
@@ -37,6 +37,7 @@ async function setup() {
     const arrivals: { route: BrowseNavigationRoute; paint: Paint }[] = [];
     const retired: BrowseNavigationRoute[] = [];
     const trace: string[] = [];
+    const signals: { route: BrowseNavigationRoute; visible: boolean }[] = [];
     let disposals = 0;
     const label = (route: BrowseNavigationRoute) => route.kind === "item" ? route.id : route.kind;
     const stack = createBrowseStack<BrowseNavigationRoute>({
@@ -44,6 +45,7 @@ async function setup() {
         home,
         clock: h.clock,
         adapter: createBrowseAdapter({
+            deliverSignal(route, _signal, visible) { signals.push({ route, visible }); },
             cover(route) {
                 trace.push(`${label(route)}:cover`);
                 if (route.kind === "requests") route.page.cover();
@@ -85,7 +87,7 @@ async function setup() {
         audiobooksEnabled: () => false,
         requestsEnabled: () => requests.capability.enabled,
     });
-    return { ...h, catalog, stack, requests, search, home, arrivals, retired, trace, disposals: () => disposals };
+    return { ...h, catalog, stack, requests, search, home, arrivals, retired, trace, signals, disposals: () => disposals };
 }
 
 test("BrowseStack covers before arriving and retires only unretained routes on Back and replacement", async () => {
@@ -137,7 +139,7 @@ test("History stays pushed over the selected tab and Back restores its entry foc
     const movies = library("movies");
     stack.setRoot("movies", movies);
     stack.selectRoot(movies);
-    pushProfileDestination(stack, personal("history"), "profiles");
+    pushProfileDestination(stack, personal("history", "profiles"));
     const history = stack.top();
     assert.ok(history);
     assert.equal(isBrowseShellRoot(history), false);
@@ -145,11 +147,11 @@ test("History stays pushed over the selected tab and Back restores its entry foc
     assert.equal(stack.top(), history);
     stack.pop();
     assert.equal(stack.top(), movies);
-    assert.deepEqual(arrivals.at(-1)?.paint.focus, nav("movies"));
+    assert.deepEqual(arrivals.at(-1)?.paint.focus, nav("profiles"));
 
     pushProfileDestination(stack, personal("watchlist"));
     const watchlist = stack.top();
-    pushProfileDestination(stack, personal("history"), "profiles");
+    pushProfileDestination(stack, personal("history"));
     stack.pop();
     assert.equal(stack.top(), watchlist);
     assert.deepEqual(arrivals.at(-1)?.paint.focus, nav("movies"));
@@ -162,7 +164,11 @@ test("Watch Party returns to the originating tab from the Profile menu and to th
     stack.setRoot("series", series);
     stack.selectRoot(series);
     pushProfileDestination(stack, personal("watchlist"));
-    pushProfileDestination(stack, anchor => ({ kind: "watchParty", anchor, focus: undefined, stale: false }));
+    pushProfileDestination(stack, { kind: "watchParty", focus: undefined, stale: false });
+    const party = stack.top();
+    assert.ok(party?.kind === "watchParty");
+    assert.equal(party.anchor, "series");
+    assert.equal(isBrowseShellRoot(party), false);
     stack.pop();
     assert.equal(stack.top(), series);
     assert.deepEqual(arrivals.at(-1)?.paint.focus, nav("series"));
@@ -182,14 +188,16 @@ test("Requests capability loss closes exposed Requests pages and Back skips a di
     const { stack, requests, search, catalog, clock, home, arrivals, retired } = await setup();
     await requests.probe();
     assert.equal(requests.capability.enabled, true);
-    const openHub = (anchor: string) => newRoute({ kind: "requests", page: requests.open({ kind: "hub" }), anchor });
+    const openHub = () => newRoute({ kind: "requests", page: requests.open({ kind: "hub" }) });
     stack.start();
-    pushProfileDestination(stack, openHub);
+    pushProfileDestination(stack, openHub());
     const firstHub = stack.top();
-    pushProfileDestination(stack, openHub);
+    pushProfileDestination(stack, openHub());
     const hub = stack.top();
     assert.deepEqual(stack.entries(), [home, hub]);
     const detail = newRoute({ kind: "requests", page: requests.open({ kind: "request", id: catalog.record.id }) });
+    assert.ok(hub && isBrowseShellRoot(hub));
+    assert.equal(isBrowseShellRoot(detail), false);
     stack.push(detail);
     await settle();
 
@@ -201,7 +209,7 @@ test("Requests capability loss closes exposed Requests pages and Back skips a di
 
     catalog.enabled = true;
     await requests.probe();
-    pushProfileDestination(stack, openHub);
+    pushProfileDestination(stack, openHub());
     const searchRoute = newRoute({ kind: "search", search });
     stack.push(searchRoute);
     search.setQuery("Heat");
@@ -227,6 +235,7 @@ test("A Requests detail opened from Search closes without entering the content b
     fromSearch.focus = focus;
     stack.push(fromSearch);
     stack.push(newRoute({ kind: "requests", page: requests.open({ kind: "request", id: catalog.record.id }) }));
+    assert.equal(stack.clearPersonalRoot(), false);
     catalog.enabled = false;
     await requests.probe();
     assert.equal(stack.top(), fromSearch);
@@ -235,7 +244,7 @@ test("A Requests detail opened from Search closes without entering the content b
 });
 
 test("Browse signals are deduplicated across retained and stacked routes and target the appropriate modules", async () => {
-    const { stack, requests, search, home } = await setup();
+    const { stack, requests, search, home, signals } = await setup();
     const calendar = newRoute({ kind: "calendar", calendar: calendarState() });
     const movies = library("movies");
     const page = requests.open({ kind: "hub" });
@@ -253,6 +262,11 @@ test("Browse signals are deduplicated across retained and stacked routes and tar
     stack.push(hub);
     stack.push(searchRoute);
 
+    stack.publish({ kind: "title.personal" });
+    assert.deepEqual(signals, [
+        { route: home, visible: false }, { route: movies, visible: false }, { route: calendar, visible: false },
+        { route: hub, visible: false }, { route: searchRoute, visible: true },
+    ]);
     stack.publish({ kind: "catalog.changed" });
     assert.equal(markStale.mock.callCount(), 1);
     assert.equal(home.stale, true);
@@ -288,6 +302,7 @@ test("A pending Person read cannot paint or change focus after Back", async () =
     stack.start();
     stack.push(newRoute({ kind: "person", id: "7", title: "River Vale", person }));
     await settle();
+    assert.equal(fake.heldReplies, 4);
     assert.equal(stack.foreground.busy(), true);
     stack.pop();
     const paintCount = paints.length;
@@ -295,6 +310,8 @@ test("A pending Person read cannot paint or change focus after Back", async () =
     held.release();
     for (const credits of heldCredits) credits.release();
     await settle();
+    assert.equal(fake.heldReplies, 0);
+    assert.equal(person.snapshot().page, undefined);
     assert.equal(person.snapshot().person, undefined);
     assert.equal(paints.length, paintCount);
     assert.deepEqual(arrivals.at(-1), { route: home, paint: { focus: nav("home") } });
@@ -318,6 +335,7 @@ test("A Profile switch aborts pending reads and retires retained and stacked rou
     fake.catalog = new FakeDetails();
     stack.push(personRoute);
     await settle();
+    assert.equal(fake.heldReplies, 4);
     assert.equal(stack.foreground.busy(), true);
 
     const other = (await core.profiles.list()).find(profile => profile.id !== "p-owner");
@@ -331,6 +349,8 @@ test("A Profile switch aborts pending reads and retires retained and stacked rou
     held.release();
     for (const credits of heldCredits) credits.release();
     await settle();
+    assert.equal(fake.heldReplies, 0);
+    assert.equal(person.snapshot().page, undefined);
     assert.equal(person.snapshot().person, undefined);
     stack.push(item("late"));
     stack.pop();

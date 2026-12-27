@@ -10,7 +10,6 @@ import type { PlayerPlatform } from "../player/startPlayback.ts";
 
 import { type Clock, systemClock } from "../api/clock.ts";
 import { ApiError } from "../api/errors.ts";
-import { browseCache } from "../session/browseCache.ts";
 import type { CatalogPage, Season } from "../contracts/v2/catalog.ts";
 import { NotificationBadge, NotificationsInbox } from "./notifications.ts";
 import type { MediaRequest } from "../contracts/v2/requests.ts";
@@ -38,12 +37,13 @@ import { CardActions } from "./cardActions.ts";
 import type { ConnectedServer } from "../session/core.ts";
 import { SessionError } from "../session/session.ts";
 import type { PublicStorage } from "../session/deviceIdentity.ts";
-import type { TizenKeyManager } from "../session/secretStore.ts";
 import { Skyline, type SkylineNowPlaying } from "./skyline.ts";
 import { decodeImageCapabilities, detailArtworkQuery, episodeArtworkQuery, type ImageCapabilities, homeArtworkQuery } from "../contracts/v2/images.ts";
 import { FocusHost, type FocusTarget, type Zone } from "./browseFocus.ts";
 import { type Destination, type PlayRequest, applySeriesLine, artworkUrl, destinationOf, seriesLineFor, playChoices, visibleLibraries, withStartAudioLanguage } from "./browseModel.ts";
-import { errorState, failureBody, failureState, failureText, newPages, newRoute, PAGE_SIZE, type BrowseRoute, type Pages, type Route, routeView } from "./browseRoutes.ts";
+import { newPages, newRoute, PAGE_SIZE, type BrowseRoute, type Pages, type Route } from "./browseRoutes.ts";
+import { errorState, failureBody, failureState, failureText } from "./errorState.ts";
+import { routeView } from "./browseRouteView.ts";
 import { browsableRows, shownRows } from "./recommendationsView.ts";
 import { collectionRowPreview } from "./collectionCards.ts";
 import { clearArtworkCopies, homeRows, removingDismissed, removingNotInterested, removingNotInterestedFromAll, withNotInterested, type ViewContext } from "./browseViews.ts";
@@ -129,8 +129,6 @@ export interface BrowseOptions {
     readonly diagnostics?: DiagnosticsCollector;
     readonly sendDiagnostics?: (collector: DiagnosticsCollector, signal: AbortSignal, category?: DiagnosticsCategory) => Promise<DiagnosticsSendResult>;
     readonly publicStorage?: PublicStorage;
-    /** Protected storage for the Home and For You snapshot artwork, which is signed. */
-    readonly keyManager?: TizenKeyManager;
     /** Replaces the `<audio>` element behind theme music. For tests. */
     readonly themeOutput?: (grant: ThemePlayback) => ThemeAudioOutput;
     /** Shows audiobooks: the Audiobooks tab and its Settings, filters, and cards. The Samsung TV app leaves it off, so its audiobook code stays unreachable. */
@@ -225,16 +223,17 @@ function detailsOpener(key: string): FocusTarget {
 export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     const server = options.server;
     const session = server.session;
-    if (session.activeProfile === undefined) {
+    const cache = session.browseCache;
+    if (session.activeProfile === undefined || cache === undefined) {
         throw new Error("mountBrowse needs a selected profile");
     }
     const allowAudiobooks = options.allowAudiobooks === true;
     let knownLibrariesLoaded = false;
     let knownAudiobookLibraryIds: ReadonlySet<string> = new Set();
-    const librariesKnown = (): boolean => knownLibrariesLoaded || cache?.peek(apiOperations.listUserLibraries()) !== undefined;
+    const librariesKnown = (): boolean => knownLibrariesLoaded || cache.peek(apiOperations.listUserLibraries()) !== undefined;
     const audiobookLibraryIds = (): ReadonlySet<string> => {
         const ids = new Set(knownAudiobookLibraryIds);
-        for (const list of [pendingHomeLibraries, home?.kind === "home" ? home.data?.libraries : undefined, cache?.peek(apiOperations.listUserLibraries())]) {
+        for (const list of [pendingHomeLibraries, home?.kind === "home" ? home.data?.libraries : undefined, cache.peek(apiOperations.listUserLibraries())]) {
             if (list === undefined) continue;
             for (const library of list) if (library.type === "audiobooks") ids.add(library.id);
         }
@@ -264,17 +263,6 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     let profileAvatarUrl = options.profileAvatarUrl;
     let profileAvatarText = options.profileAvatarText;
     const clock = options.clock ?? systemClock;
-    const cache = browseCache(options.publicStorage, [server.server.serverId, session.account?.id ?? "", session.activeProfile.id], session.authoritySignal, options.keyManager);
-    // Route reads already discard through cache.read. Card menus, episode owners and
-    // other session.call readers do not, so a 403 or 404 from any of them drops the
-    // title here too. A transport failure is not a refusal and leaves the cache.
-    const originalCall = session.call;
-    const call = originalCall.bind(session);
-    const wrappedCall = ((spec: Parameters<typeof session.call>[0]) => call(spec).then((value) => value, (error: unknown) => {
-        if (error instanceof ApiError && (error.status === 403 || error.status === 404) && refusedCatalogPath(spec.path)) cache.discard(spec);
-        throw error;
-    })) as typeof session.call;
-    session.call = wrappedCall;
     const cachedDetailOwners = new WeakSet<DetailsState>();
     const visitedDetails = new Map<string, DetailsState>();
     const deferredDetails = new WeakSet<Route>();
@@ -539,13 +527,6 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     let homeLibrariesNeedForeground = false;
     let retryHomeLibraries: (() => void) | undefined;
     let menuOrigin: { route: Route; focus: FocusTarget | undefined } | undefined;
-    const discardVisitedDetails = (id: string): boolean => {
-        if (detailWork?.detail.id === id) { detailWork.stop(); detailWork = undefined; }
-        cache.discard(operations.getCatalogItem(id));
-        cache.discard(operations.getAudiobook(id));
-        cache.discard(operations.listSeriesSeasons(id));
-        return visitedDetails.delete(id);
-    };
     // One record per title for the card menu, Details and Settings.
     const notInterestedStore = new NotInterestedStore();
     /** The store's stamp when each route's latest read began; a write answered since is not undone by that read. */
@@ -1074,7 +1055,6 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
 
     const teardown = (): void => {
         cancelOfflineRefresh();
-        if (session.call === wrappedCall) session.call = originalCall;
         if (torn) {
             return;
         }
@@ -1179,7 +1159,10 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 }
                 const text = error instanceof CalendarTimezoneError ? error.message : failureText(error, current);
                 if ((current.kind === "item" || current.kind === "audiobook" || current.kind === "home") && error instanceof ApiError && (error.status === 403 || error.status === 404)) {
-                    if (current.kind === "item" || current.kind === "audiobook") discardVisitedDetails(current.id);
+                    if (current.kind === "item" || current.kind === "audiobook") {
+                        if (detailWork?.detail.id === current.id) { detailWork.stop(); detailWork = undefined; }
+                        visitedDetails.delete(current.id);
+                    }
                     current.data = undefined;
                     if (current.kind === "home") shell.update([]);
                 }
@@ -1233,7 +1216,8 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         });
     };
 
-    const read = <T>(spec: RequestSpec<T>, signal: AbortSignal): Promise<T> => cache.read({ ...spec, signal }, request => session.call({ ...request, profileScoped: true }));
+    const read = <T>(spec: RequestSpec<T>, signal: AbortSignal, sibling?: RequestSpec<unknown>): Promise<T> =>
+        cache.read({ ...spec, signal }, request => session.call({ ...request, profileScoped: true }), sibling);
     const routeOffline = (current: Route): boolean => {
         if ((current.kind === "item" || current.kind === "season" || current.kind === "audiobook") && current.data?.details?.offline === true) return true;
         const specs = current.kind === "home" ? [operations.listHomeSections(), operations.listUserLibraries(), operations.hiddenLibraries()]
@@ -1397,30 +1381,25 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     const fetchHomeRefreshData = async (
         request: HomeRealtimeRefreshRequest,
         artworkQuery: ReturnType<typeof homeArtworkQuery>,
-    ): Promise<{
-        readonly sections: HomeSection[] | undefined;
-        readonly sectionsError: ApiError | SessionError | undefined;
-        readonly libraries: { readonly all: UserLibrary[]; readonly visible: UserLibrary[] } | undefined;
-        readonly librariesFailed: boolean;
-    }> => {
-        if (!request.refreshLibraries) {
-            const sectionsResult = await readQuietly(readHomeSections(request.signal, artworkQuery), request.signal);
-            return {
-                sections: sectionsResult.ok ? sectionsResult.value : undefined,
-                sectionsError: sectionsResult.ok ? undefined : sectionsResult.error,
-                libraries: undefined,
-                librariesFailed: false,
-            };
-        }
-        const [sectionsResult, librariesResult] = await Promise.all([
-            readQuietly(readHomeSections(request.signal, artworkQuery), request.signal),
-            readQuietly(readVisibleLibraries(request.signal), request.signal),
+        isCurrent: () => boolean,
+    ) => {
+        const sections = readQuietly(readHomeSections(request.signal, artworkQuery), request.signal).then(result => {
+            const refusal = !result.ok && result.error instanceof ApiError && (result.error.status === 403 || result.error.status === 404)
+                ? result.error : undefined;
+            // Dismissing Card Actions can cancel the refresh before the parallel library read finishes.
+            if (refusal !== undefined && isCurrent() && isHomeOverlayOpen()) {
+                pendingHomeRefusal = { error: refusal, libraries: undefined };
+            }
+            return { sections: result.ok ? result.value : undefined, refusal };
+        });
+        const [rows, libraries] = await Promise.all([
+            sections,
+            request.refreshLibraries ? readQuietly(readVisibleLibraries(request.signal), request.signal) : undefined,
         ]);
         return {
-            sections: sectionsResult.ok ? sectionsResult.value : undefined,
-            sectionsError: sectionsResult.ok ? undefined : sectionsResult.error,
-            libraries: librariesResult.ok ? librariesResult.value : undefined,
-            librariesFailed: !librariesResult.ok,
+            ...rows,
+            libraries: libraries?.ok ? libraries.value : undefined,
+            librariesFailed: libraries?.ok === false,
         };
     };
     const refreshHomeQuietly = async (request: HomeRealtimeRefreshRequest): Promise<void> => {
@@ -1450,30 +1429,22 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         if (request.reason === "access_changed") {
             cache.invalidate();
         }
-        let result: {
-            readonly sections: HomeSection[] | undefined;
-            readonly sectionsError: ApiError | SessionError | undefined;
-            readonly libraries: { readonly all: UserLibrary[]; readonly visible: UserLibrary[] } | undefined;
-            readonly librariesFailed: boolean;
-        };
+        const isCurrent = (): boolean => !torn && !playing && top() === home && !request.signal.aborted
+            && !homeLoadInFlight && homeLoadToken === loadToken && homeAccessToken === accessToken
+            && session.authorityGeneration === generation && session.activeProfile?.id === profileId;
+        let result: Awaited<ReturnType<typeof fetchHomeRefreshData>>;
         try {
-            result = await fetchHomeRefreshData(request, artworkQuery);
+            result = await fetchHomeRefreshData(request, artworkQuery, isCurrent);
         } catch (error) {
             if (request.signal.aborted || torn || (error instanceof ApiError && error.aborted)) return;
             if (error instanceof ApiError || error instanceof SessionError) return;
             clock.schedule(() => { throw error; }, 0);
             return;
         }
-        if (torn || playing || top() !== home || request.signal.aborted
-            || homeLoadInFlight || homeLoadToken !== loadToken || homeAccessToken !== accessToken
-            || session.authorityGeneration !== generation || session.activeProfile?.id !== profileId) {
-            return;
-        }
+        if (!isCurrent()) return;
         if (isHomeOverlayOpen()) {
-            const sectionsRefused = result.sectionsError instanceof ApiError
-                && (result.sectionsError.status === 403 || result.sectionsError.status === 404);
-            if (sectionsRefused && result.sectionsError instanceof ApiError) {
-                pendingHomeRefusal = { error: result.sectionsError, libraries: result.libraries };
+            if (result.refusal !== undefined) {
+                pendingHomeRefusal = { error: result.refusal, libraries: result.libraries };
                 return;
             }
             homeRealtime?.defer({
@@ -1497,12 +1468,10 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         if (request.reason === "access_changed" || (onlineRefresh && request.refreshLibraries && request.reason !== "catalog")) {
             browseStack.publish({ kind: "catalog.changed" });
         }
-        const sectionsRefused = result.sectionsError instanceof ApiError
-            && (result.sectionsError.status === 403 || result.sectionsError.status === 404);
-        if (result.sections === undefined && result.libraries === undefined && !sectionsRefused) return;
+        if (result.sections === undefined && result.libraries === undefined && result.refusal === undefined) return;
         const focus = host.focused();
-        if (sectionsRefused && result.sectionsError instanceof ApiError) {
-            applyHomeRefusal(result.sectionsError, result.libraries);
+        if (result.refusal !== undefined) {
+            applyHomeRefusal(result.refusal, result.libraries);
             return;
         }
         if (result.libraries !== undefined) {
@@ -2145,8 +2114,9 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 load(current, async (signal) => {
                     // Slots follow response fields: backdrop_width also sizes a still returned in backdrop_url.
                     const artwork = detailArtworkQuery(imageCapability, window.devicePixelRatio);
-                    const detail = await read(operations.getCatalogItem(current.id, artwork), signal);
-                    const seasons = detail.type === "series" ? await read(operations.listSeriesSeasons(detail.id), signal) : [];
+                    const item = operations.getCatalogItem(current.id, artwork);
+                    const detail = await read(item, signal, operations.listSeriesSeasons(current.id));
+                    const seasons = detail.type === "series" ? await read(operations.listSeriesSeasons(detail.id), signal, item) : [];
                     const episodeId = current.seriesContext?.episodeId;
                     const episode = detail.type === "series" && current.seriesContext?.seasonNumber === undefined && episodeId !== undefined
                         ? await read(operations.getCatalogItem(episodeId), signal).catch((error: unknown) => { if (error instanceof ApiError && error.status === 404) return undefined; throw error; }) : undefined;
@@ -2860,27 +2830,24 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     };
     const openRequests = (source: RequestsSource): void => {
         if (!requests.capability.enabled) return;
-        if (source.kind === "hub") {
-            pushProfileDestination(browseStack, anchor => newRoute({ kind: "requests", page: requests.open(source), anchor }));
-        } else push(newRoute({ kind: "requests", page: requests.open(source) }));
+        const route = newRoute({ kind: "requests", page: requests.open(source) });
+        if (source.kind === "hub") pushProfileDestination(browseStack, route);
+        else push(route);
     };
     const openWatchParty = (choice?: MediaChoice): void => {
         if (!watchPartyOffered) return;
-        if (choice === undefined) {
-            pushProfileDestination(browseStack, anchor => {
-                const hub = ensureWatchPartyHub();
-                return newRoute({ kind: "watchParty", watchParty: watchPartyScreen(hub), anchor });
-            });
-            const hub = watchPartyHub;
-            if (hub !== undefined && hub.state.room === undefined) void hub.check();
-        } else {
-            const hub = ensureWatchPartyHub();
+        const hub = ensureWatchPartyHub();
+        if (choice !== undefined) {
             const room = hub.state.room;
             if (room === undefined) void hub.createWithChoice(choice);
             else if (room.selfCanManageRoom && room.selectionMode === "host_pick") void hub.stage(choice);
             else void hub.suggest(choice);
-            push(newRoute({ kind: "watchParty", watchParty: watchPartyScreen(hub) }));
         }
+        const route = newRoute({ kind: "watchParty", watchParty: watchPartyScreen(hub) });
+        if (choice === undefined) {
+            pushProfileDestination(browseStack, route);
+            if (hub.state.room === undefined) void hub.check();
+        } else push(route);
     };
     const prepareCalendar = (current: Extract<Route, { kind: "calendar" }>): void => {
         const state = current.calendar;
@@ -3142,14 +3109,14 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             }, options.onAccounts, episodeSpoilers, experimental, themePrefs, languagePrefs, diagnostics, options.sendDiagnostics);
             syncThemeMusic();
         },
-        personal: (source, anchor = "profiles") => {
+        personal: (source, anchor) => {
             const watchlist = source === "watchlist" ? {
                 filter: browsePrefs.saved("watchlist") ?? { ...DEFAULT_FILTER, sort: undefined },
                 panel: undefined, data: undefined, facetsRequested: false,
             } : undefined;
-            pushProfileDestination(browseStack, selected => newRoute({
-                kind: "personal", source, anchor: selected, filter: "movie", pages: newPages(), pendingIndex: undefined, ...(watchlist && { watchlist }),
-            }), source === "history" ? anchor : undefined);
+            pushProfileDestination(browseStack, newRoute({
+                kind: "personal", source, ...(anchor && { anchor }), filter: "movie", pages: newPages(), pendingIndex: undefined, ...(watchlist && { watchlist }),
+            }));
         },
         switchProfile: chooseProfile,
         ...(options.onAddProfile === undefined ? {} : { addProfile: () => {
@@ -3301,11 +3268,6 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             notifyHomeOverlayClosed();
         },
     };
-}
-
-function refusedCatalogPath(path: string): boolean {
-    const bare = path.split("?")[0] ?? "";
-    return /^\/catalog\/items\/[^/]+$/.test(bare) || /^\/catalog\/series\/[^/]+\/seasons$/.test(bare);
 }
 
 function rememberedImages(raw: string | null | undefined): ImageCapabilities | undefined {

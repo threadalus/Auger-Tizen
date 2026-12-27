@@ -107,8 +107,10 @@ appTest("the shipped app shows no audiobooks, even with Show Audiobooks stored o
     assert.equal(await tv.page.locator('.browse [data-focus^="audiobook:"]').count(), 0, "no audiobook card on Home");
     await tv.page.locator('[data-focus="profiles"]').click();
     await tv.page.locator('[data-focus="settings"]').click();
-    await tv.page.locator('[data-focus="customize-rows:home"]').waitFor();
-    assert.equal(await tv.page.locator('[data-focus="show-audiobooks"], [data-focus="customize-rows:14"]').count(), 0, "no Show Audiobooks switch or audiobook library rows");
+    await tv.page.locator('[data-focus="remember-profile"]').waitFor();
+    assert.equal(await tv.page.locator('[data-focus="show-audiobooks"]').count(), 0, "no Show Audiobooks switch");
+    await tv.page.locator('[data-focus="appearance"]').click();
+    assert.equal(await tv.page.locator('[data-focus="customize-rows:14"]').count(), 0, "no audiobook library rows");
 }, true);
 
 appTest("cold saved session rejected by the server returns to sign-in", async tv => {
@@ -351,7 +353,7 @@ appTest("pending account removal blocks Cancel and Back until it settles", async
     });
     await tv.page.locator('[data-focus="profiles"]').click();
     await tv.page.locator('[data-focus="settings"]').click();
-    await tv.page.locator('[data-focus="server"]').click();
+    await tv.page.locator('[data-focus="accountServer"]').click();
     await tv.page.getByRole("button", { name: "Accounts", exact: true }).click();
     await tv.page.locator('[data-focus="inactive"]').click();
     const hold = tv.fake.hold("/system/info");
@@ -940,7 +942,7 @@ for (const column of ["accounts-rail", "accounts-pane", "accounts-settings"]) ap
     await tv.page.locator('[data-focus="profiles"]').click();
     if (column === "accounts-settings") {
         await tv.page.locator('[data-focus="settings"]').click();
-        await tv.page.locator('[data-focus="server"]').click();
+        await tv.page.locator('[data-focus="accountServer"]').click();
         await tv.page.getByRole("button", { name: "Accounts", exact: true }).click();
     } else await tv.page.locator('[data-focus="switch-server"]').click();
     const first = tv.page.locator(`.${column} button`).first();
@@ -1282,7 +1284,7 @@ appTest("Remove Server holds focus while pending and reports protected-storage f
     await signIn(tv);
     await tv.page.locator('[data-focus="profiles"]').click();
     await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
-    await tv.page.locator('[data-focus="server"]').click();
+    await tv.page.locator('[data-focus="accountServer"]').click();
     await tv.page.getByRole("button", { name: "Accounts", exact: true }).click();
     await tv.page.getByRole("button", { name: "Remove Server", exact: true }).click();
     assert.equal(await tv.focused(), "cancel");
@@ -1309,7 +1311,7 @@ appTest("Remove Server confirmation matches the settings alert and dismissal ret
     await signIn(tv);
     await tv.page.locator('[data-focus="profiles"]').click();
     await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
-    await tv.page.locator('[data-focus="server"]').click();
+    await tv.page.locator('[data-focus="accountServer"]').click();
     await tv.page.getByRole("button", { name: "Accounts", exact: true }).click();
     const first = await tv.page.locator(".accounts-settings button").first().getAttribute("data-focus");
     assert.ok(first !== null && !first.startsWith("remove:"));
@@ -1402,7 +1404,7 @@ appTest("Remove Server names every account it will sign out", async tv => {
     });
     await tv.page.locator('[data-focus="profiles"]').click();
     await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
-    await tv.page.locator('[data-focus="server"]').click();
+    await tv.page.locator('[data-focus="accountServer"]').click();
     await tv.page.getByRole("button", { name: "Accounts", exact: true }).click();
     await tv.page.getByRole("button", { name: "Remove Server", exact: true }).click();
     const alert = tv.page.getByRole("alertdialog");
@@ -2695,7 +2697,7 @@ appTest("a new profile cannot send an incident recorded before the switch", asyn
     const sendFromSettings = async (): Promise<void> => {
         await tv.page.locator('[data-focus="profiles"]').click();
         await tv.page.locator('[data-focus="settings"]').click();
-        await tv.page.locator('[data-focus="diagnostics"]').click();
+        await tv.page.locator('[data-focus="supportAbout"]').click();
         await tv.page.locator('[data-focus="send-diagnostics"]').click();
         await tv.page.locator('[data-focus="send-diagnostics-playback"]').click();
         await tv.page.getByText(/AUG-902/).first().waitFor();
@@ -2715,7 +2717,7 @@ appTest("a new profile cannot send an incident recorded before the switch", asyn
     assert.equal(reports[1]?.play?.e, undefined);
 });
 
-appTest("playback stats and structured playback errors flow into Settings Diagnostics without leaking server text (#847)", async (tv, playback) => {
+appTest("playback stats and structured playback errors flow into Support & About without leaking server text (#847)", async (tv, playback) => {
     const autoPayloads: string[] = [];
     await tv.page.route(DIAGNOSTICS_RELAY_URL, async route => {
         autoPayloads.push(route.request().postData() ?? "");
@@ -2733,10 +2735,10 @@ appTest("playback stats and structured playback errors flow into Settings Diagno
     await tv.remote(10009);
     await tv.page.locator('[data-view="home"]').waitFor();
 
-    // Open Settings > Diagnostics and confirm the recorded playback plan, source/stream/subtitle telemetry, AVPlay error, and fallback event appear.
+    // Open Settings > Support & About and confirm the recorded playback plan, source/stream/subtitle telemetry, AVPlay error, and fallback event appear.
     await tv.page.locator('[data-focus="profiles"]').click();
     await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
-    await tv.page.locator('[data-focus="diagnostics"]').click();
+    await tv.page.locator('[data-focus="supportAbout"]').click();
     await tv.page.getByText("Direct play · MP4", { exact: true }).waitFor();
     await tv.page.getByText("Original HTTP", { exact: true }).waitFor();
     await tv.page.getByText("HTTP · MP4", { exact: true }).waitFor();
@@ -2773,7 +2775,7 @@ appTest("playback stats and structured playback errors flow into Settings Diagno
 
     await tv.page.locator('[data-focus="profiles"]').click();
     await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
-    await tv.page.locator('[data-focus="diagnostics"]').click();
+    await tv.page.locator('[data-focus="supportAbout"]').click();
     await tv.page.getByText("terminal: source_unreadable", { exact: true }).waitFor();
     await tv.remote(10009);
     await tv.page.locator('[data-view="home"]').waitFor();
@@ -2796,7 +2798,7 @@ appTest("playback stats and structured playback errors flow into Settings Diagno
 
     await tv.page.locator('[data-focus="profiles"]').click();
     await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
-    await tv.page.locator('[data-focus="diagnostics"]').click();
+    await tv.page.locator('[data-focus="supportAbout"]').click();
     await tv.page.getByText("server: HTTP 422", { exact: true }).waitFor();
     assert.equal(autoPayloads.length, 1, "non-fatal server errors and cooldown must not send duplicate automatic reports");
     const paneText = await tv.page.locator(".settings-pane").innerText();
