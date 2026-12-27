@@ -151,12 +151,11 @@ export function titleDescription(detail: ItemDetail, context: ViewContext, state
         const top = (readerScroll.motion(body)?.top ?? body.scrollTop) + (key === "down" ? 420 : -420);
         readerScroll.move(body, 0, Math.min(body.scrollHeight - body.clientHeight, Math.max(0, top)), 220);
     });
-    // A late Details reply replaces the focused body, even partway through a step.
     const name = `item:${detail.id}:synopsis`;
     const focused = document.activeElement?.closest<HTMLElement>(".details-description-body");
-    const previous = focused?.closest<HTMLElement>("[data-view]")?.dataset.view === name ? focused : undefined;
-    const position = previous?.scrollTop ?? 0;
-    const motion = previous && readerScroll.motion(previous);
+    const previousBody = focused?.closest<HTMLElement>("[data-view]")?.dataset.view === name ? focused : undefined;
+    const position = previousBody?.scrollTop ?? 0;
+    const motion = previousBody && readerScroll.motion(previousBody);
     return {
         name, content: [root],
         afterPlace: () => {
