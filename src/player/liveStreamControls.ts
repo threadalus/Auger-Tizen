@@ -24,18 +24,27 @@ export function mountStreamControls(
     let cancel: (() => void) | undefined;
     let hide: (() => void) | undefined;
     let captions: number | undefined;
-    const text = transportButton("captions", () => {
-        if (captions === undefined) return;
-        const enable = text.getAttribute("aria-pressed") !== "true";
+    function canSelectText(): boolean {
         try {
-            if (enable) av.setSelectTrack?.("TEXT", captions);
-            av.setSilentSubtitle?.(!enable);
-            text.setAttribute("aria-pressed", String(enable));
-        } catch {
-            // A new stream may no longer carry this track.
-            row.pause.focus();
-            text.hidden = true;
+            const state = av.getState();
+            return state === "PLAYING" || state === "PAUSED";
+        } catch { return false; }
+    }
+    const text = transportButton("captions", () => {
+        if (captions === undefined || !canSelectText()) return;
+        const enable = text.getAttribute("aria-pressed") !== "true";
+        if (enable) {
+            try { av.setSelectTrack?.("TEXT", captions); }
+            catch {
+                if (!canSelectText()) return;
+                row.pause.focus();
+                text.hidden = true;
+                return;
+            }
         }
+        try { av.setSilentSubtitle?.(!enable); }
+        catch { return; }
+        text.setAttribute("aria-pressed", String(enable));
     });
     setIcon(text, translate("options.tabSubtitles"), transportSubtitlesIcon());
     text.hidden = true;

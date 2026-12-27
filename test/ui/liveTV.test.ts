@@ -993,7 +993,7 @@ test("live visibility releases the stream, stops heartbeats and watch retries, t
     } finally { await tv.page.context().close(); }
 });
 
-test("live captions ignore interrupted AVPlay and hide only for a refused track in a ready player", async () => {
+test("live captions ignore interrupted AVPlay and keep the current selection", async () => {
     const { tv } = await watchStream();
     try {
         const button = tv.page.locator('[data-focus="captions"]');
@@ -1012,9 +1012,39 @@ test("live captions ignore interrupted AVPlay and hide only for a refused track 
         await tv.page.evaluate(() => { window.webapis.avplay.state = "PLAYING"; });
         await tv.page.keyboard.press("Enter");
         assert.equal(await button.getAttribute("aria-pressed"), "false");
+    } finally { await tv.page.context().close(); }
+});
+
+test("live captions survive a mute failure but a refused text track returns focus to Pause", async () => {
+    const { tv } = await watchStream();
+    try {
+        const button = tv.page.locator('[data-focus="captions"]');
+        await tv.remote(39);
+        await button.focus();
+        await tv.page.evaluate(() => {
+            window.webapis.avplay.setSilentSubtitle = () => { throw new DOMException("Interrupted", "InvalidStateError"); };
+        });
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await button.isVisible(), true);
+        assert.equal(await button.getAttribute("aria-pressed"), "false");
         await tv.page.evaluate(() => { window.webapis.avplay.tracks = []; });
         await tv.page.keyboard.press("Enter");
         assert.equal(await button.isVisible(), false);
         assert.equal(await tv.focused(), "pause");
+    } finally { await tv.page.context().close(); }
+});
+
+test("Select on the timeline joins a programme that came up paused", async () => {
+    const tv = await watchScheduled(6000);
+    try {
+        await tv.remote(19);
+        await tv.jump(6400);
+        await finishProgrammeStart(tv);
+        await tv.jump(2000);
+        assert.equal(await tv.focused(), "position");
+        await tv.page.keyboard.press("Enter");
+        assert.equal((await seekCalls(tv)).at(-1), "seekTo 14500");
+        await tv.page.evaluate(() => window.webapis.avplay.finishSeek());
+        assert.equal(await transportState(tv), "PLAYING");
     } finally { await tv.page.context().close(); }
 });
