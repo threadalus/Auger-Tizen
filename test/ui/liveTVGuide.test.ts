@@ -274,7 +274,12 @@ test("collection visibility handles refusal, hide and restore, and favorites sha
         await key(tv, "collection:col-1").click();
         await on(tv, "channel:0");
         assert.match(guide(tv).at(-1)!.path, /collection_id=col-1/);
-        await key(tv, "scope").click();
+        const held = tv.fake.hold("/tv/collections?include_hidden=true");
+        try {
+            await key(tv, "scope").click();
+            await tv.eventually(async () => tv.fake.heldReplies === 1, "collection list held");
+            assert.equal(await key(tv, "collections").count(), 0);
+        } finally { held.release(); }
         await key(tv, "collections").click();
         await on(tv, "hide:col-1");
         const toggle = key(tv, "hide:col-1");
