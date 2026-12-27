@@ -10,6 +10,7 @@ import { build } from "esbuild";
 import { type Browser, chromium, type Page } from "playwright";
 import type { PlaybackView } from "../../src/player/controller.ts";
 import type { BufferingNoticeView, BufferingPillView } from "../../src/player/bufferingBridge.ts";
+import { suiteBrowser } from "./support/tv.ts";
 
 const ORIGIN = "https://tv.example.test";
 const CSS = ["theme.css", "app.css", "player/player.css"].map((name) => readFileSync(new URL(`../../src/${name}`, import.meta.url), "utf8")).join("\n");
@@ -33,7 +34,7 @@ const playing = (extra: { bufferingPill?: BufferingPillView; bufferingNotice?: B
     phase: "playing", title: "The Movie", positionSeconds: 754, durationSeconds: 7200, buffering: true, seekIntervals: { backward: 10, forward: 10 }, tracks: NO_TRACKS, ...extra,
 });
 
-let browser: Browser;
+const browser = suiteBrowser(() => chromium.launch());
 let script: string;
 before(async () => {
     const result = await build({
@@ -45,7 +46,6 @@ before(async () => {
         logLevel: "silent",
     });
     script = result.outputFiles[0]?.text ?? "";
-    browser = await chromium.launch();
 });
 after(async () => {
     await browser.close();
@@ -270,23 +270,28 @@ test("sits at the top-trailing corner, 760px wide at most, with the countdown on
     } finally { await page.close(); }
 });
 
-test("buffering card and notice move below the open options panel at y 560 (#777)", async () => {
+test("buffering card and notice leave room beside Playback and below Info (#777)", async () => {
     const { page } = await open();
     try {
         await page.emulateMedia({ reducedMotion: "reduce" });
         await show(page, playing({ bufferingPill: PROMPT, bufferingNotice: LOWERED }));
         const before = await page.locator(".player-alerts").evaluate(node => node.getBoundingClientRect().top);
         assert.equal(before, 112);
-        await page.getByRole("button", { name: "Playback Menu", exact: true }).click();
+        await page.getByRole("button", { name: "Playback", exact: true }).click();
         assert.equal(await page.locator(".player-hud").isVisible(), true);
         const layout = await page.evaluate(() => {
             const menu = document.querySelector<HTMLElement>(".player-menu")!.getBoundingClientRect();
             const alerts = document.querySelector<HTMLElement>(".player-alerts")!.getBoundingClientRect();
             const card = document.querySelector<HTMLElement>(".player-buffering")!.getBoundingClientRect();
-            return { menuBottom: menu.bottom, alertsTop: alerts.top, cardTop: card.top };
+            return { menuLeft: menu.left, alertsTop: alerts.top, alertsRight: alerts.right, cardRight: card.right, alertsLeft: alerts.left };
         });
-        assert.equal(layout.alertsTop, 560);
-        assert.ok(layout.alertsTop > layout.menuBottom && layout.cardTop > layout.menuBottom, JSON.stringify(layout));
+        assert.equal(layout.alertsTop, 112);
+        assert.equal(layout.alertsRight, 720);
+        assert.ok(layout.alertsLeft >= 0 && layout.alertsRight < layout.menuLeft && layout.cardRight < layout.menuLeft, JSON.stringify(layout));
+        await page.locator('[data-focus="playback-info"]').click();
+        assert.equal(await page.locator(".player-alerts").evaluate(node => node.getBoundingClientRect().top), 560);
+        await page.keyboard.press("Escape");
+        assert.equal(await page.locator(".player-alerts").evaluate(node => node.getBoundingClientRect().right), 720);
         await page.evaluate(() => {
             const target = document.activeElement ?? document.body;
             target.dispatchEvent(new KeyboardEvent("keydown", { keyCode: 10009, bubbles: true, cancelable: true }));

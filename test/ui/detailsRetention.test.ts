@@ -1,17 +1,16 @@
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import { build } from "esbuild";
 import type { Browser } from "playwright";
 import { APP_LANGUAGE_KEY, TITLE_ART_KEY } from "../../src/contracts/v2/settings.ts";
 import { registerSourceCatalogs } from "../native/support/catalogs.ts";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
-import { afterPaint, launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { afterPaint, suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 
 registerSourceCatalogs();
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 const LOCAL_TRAILER = { content_id: "extra:1", title: "Official Trailer", kind: "trailer", duration: 90 };

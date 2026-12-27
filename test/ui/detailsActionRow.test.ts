@@ -1,18 +1,17 @@
 // The Details action row against TVDetailActionRow (silo-apple 85679e7, TVDetailActions.swift).
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { assertPressedLook } from "./support/pressed.ts";
-import { afterPaint, launchBrowser, openTv, readLive, type Tv } from "./support/tv.ts";
+import { afterPaint, suiteBrowser, openTv, readLive, type Tv } from "./support/tv.ts";
 
 const BACK = 10009;
 const LEFT = 37;
 const RIGHT = 39;
 const MOVIE = '[data-section="recently_added"] [data-focus="movie:m0001"]';
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 interface Control { key: string; label: string; spoken: string; disabled: boolean }

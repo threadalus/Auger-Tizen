@@ -23,7 +23,7 @@ export const DELAY_STEP = 100;
 type NamedChoices = readonly (readonly [string, MessageKey])[];
 export const FONT_SIZES = [["small", "player.subtitles.size.small"], ["medium", "player.subtitles.size.medium"], ["large", "player.subtitles.size.large"], ["xlarge", "player.subtitles.size.xLarge"], ["xxlarge", "player.subtitles.size.xxLarge"]] as const satisfies NamedChoices;
 export const POSITIONS = [["bottom", "player.subtitles.position.bottom"], ["lower-third", "player.subtitles.position.lowerThirdTitleCase"], ["top", "player.subtitles.position.top"]] as const satisfies NamedChoices;
-export const STYLES = [["box", "player.subtitles.background.box"], ["shadow", "player.subtitles.background.dropShadow"], ["none", "player.subtitles.background.none"]] as const satisfies NamedChoices;
+export const STYLES = [["box", "player.subtitles.background.box"], ["shadow", "player.subtitles.background.dropShadow"], ["outline", "player.subtitles.background.outline"], ["none", "player.subtitles.background.none"]] as const satisfies NamedChoices;
 export const FONT_FAMILIES = [["sans-serif", "player.subtitles.font.sansSerif"], ["serif", "player.subtitles.font.serif"], ["monospace", "player.subtitles.font.monospace"]] as const satisfies NamedChoices;
 export const FONT_COLORS = [["#ffffff", "player.subtitles.color.white"], ["#facc15", "player.subtitles.color.yellow"], ["#22c55e", "player.subtitles.color.green"], ["#06b6d4", "player.subtitles.color.cyan"], ["#d946ef", "player.subtitles.color.magenta"], ["#ef4444", "player.subtitles.color.red"], ["#3b82f6", "player.subtitles.color.blue"], ["#9ca3af", "player.subtitles.color.gray"], ["#000000", "player.subtitles.color.black"]] as const satisfies NamedChoices;
 export const BACKGROUND_COLORS = [["#000000", "player.subtitles.color.black"], ["#374151", "player.subtitles.color.darkGrayTitleCase"], ["#1e3a5f", "player.subtitles.color.navy"], ["#7f1d1d", "player.subtitles.color.darkRedTitleCase"], ["#14532d", "player.subtitles.color.darkGreenTitleCase"]] as const satisfies NamedChoices;
@@ -60,7 +60,8 @@ export function clampDelay(milliseconds: number): number {
 
 /** The choice's name in the shown language, or the stored value when the table has no such choice. */
 export function choiceLabel(table: NamedChoices, id: string): string {
-    const key = table.find(row => row[0] === id)?.[1];
+    const normalized = id.toLowerCase();
+    const key = table.find(row => row[0] === normalized)?.[1];
     return key === undefined ? id : translate(key);
 }
 
@@ -69,8 +70,13 @@ export function choiceOptions(table: NamedChoices, swatch = false): readonly Lab
     return table.map(([id, key]) => swatch ? { id, label: translate(key), colorHex: id } : { id, label: translate(key) });
 }
 
+/** The Outline background draws the same edge as the independent text outline switch. */
+export function hasOutline(appearance: SubtitleAppearance | undefined): boolean {
+    return appearance?.textOutline === true || appearance?.backgroundStyle === "outline";
+}
+
 export function appearanceSummary(appearance: SubtitleAppearance): string {
-    const style = appearance.backgroundStyle === "outline" ? translate("player.subtitles.background.outline") : choiceLabel(STYLES, appearance.backgroundStyle);
+    const style = choiceLabel(STYLES, appearance.backgroundStyle);
     return [choiceLabel(FONT_SIZES, appearance.fontSize), style, choiceLabel(POSITIONS, appearance.position)].join(" · ");
 }
 
@@ -103,7 +109,7 @@ export function editAppearance(appearance: SubtitleAppearance, member: Appearanc
             }
             return next;
         case "backgroundStyle":
-            if (value === "box" || value === "shadow" || value === "none") {
+            if (value === "box" || value === "shadow" || value === "outline" || value === "none") {
                 next.backgroundStyle = value;
                 if (value === "box" && next.backgroundOpacity === 0) next.backgroundOpacity = 75;
             }
@@ -119,6 +125,7 @@ export function editAppearance(appearance: SubtitleAppearance, member: Appearanc
             return next;
         case "textOutline":
             if (typeof value === "boolean") next.textOutline = value;
+            if (value === false && next.backgroundStyle === "outline") next.backgroundStyle = "none";
             return next;
         default: {
             const unexpected: never = member;
@@ -251,7 +258,7 @@ export function resultDetail(result: { readonly language: string; readonly downl
 export function isLowLegibilitySubtitleAppearance(appearance: SubtitleAppearance): boolean {
     if (appearance.textOpacity < 30) return true;
     if (appearance.backgroundStyle === "box" && appearance.backgroundOpacity !== 0) return false;
-    if (appearance.textOutline || appearance.backgroundStyle === "outline") return false;
+    if (hasOutline(appearance)) return false;
     const trimmed = appearance.fontColor.startsWith("#") ? appearance.fontColor.slice(1) : appearance.fontColor;
     if (!/^[0-9a-f]{6}$/i.test(trimmed)) return false;
     const value = Number.parseInt(trimmed, 16);

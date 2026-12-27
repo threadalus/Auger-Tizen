@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser, Locator } from "playwright";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import type { SettingsKey } from "../../src/contracts/v2/settings.ts";
 import { problem } from "../native/support/fakeSilo.ts";
-import { afterPaint, launchBrowser, openTv, readLive, type Tv } from "./support/tv.ts";
+import { afterPaint, suiteBrowser, openTv, readLive, type Tv } from "./support/tv.ts";
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 const BACK = 10009;
 const grid = (tv: Tv) => tv.page.locator('.browse[data-view^="person:"] .browse-grid .browse-card');

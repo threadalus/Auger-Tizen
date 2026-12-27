@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { createServer } from "node:http";
 import { once } from "node:events";
@@ -14,15 +14,28 @@ import { type SettingsKey, HIDDEN_KEY, QUALITY_KEY, TITLE_ART_KEY } from "../../
 const CARD_OVERLAYS_KEY = "ui.card_overlays" as SettingsKey;
 const CARD_OVERLAYS_ENABLED_KEY = "ui.card_overlays_enabled" as SettingsKey;
 const CARD_PRESENTATION_KEY = "ui.card_presentation" as SettingsKey;
-import { afterPaint, detailReads, homeDetailsRead, jumpUntil, launchBrowser, openTv, pauseTvClock, readLive, type Tv } from "./support/tv.ts";
+import { afterPaint, detailReads, homeDetailsRead, jumpUntil, suiteBrowser, openTv, pauseTvClock, readLive, type Tv } from "./support/tv.ts";
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 /** Every distinct title Home drew. */
 const homeTitles = (tv: Tv): Promise<string[]> => tv.page.locator('[data-view="home"] [data-section] .browse-card:not(.skyline-explore)').evaluateAll(nodes => [...new Set(nodes.map(node => node.getAttribute("data-focus") ?? ""))]);
 const detailsRead = homeDetailsRead;
+
+journey("mounting and unmounting Browse preserves the shared session call", async tv => {
+    const stable = await tv.page.evaluate(() => {
+        const harness = window.browseHarness;
+        const firstMount = harness.sessionCall;
+        harness.destroy();
+        const unmounted = harness.sessionCall;
+        harness.mount();
+        const secondMount = harness.sessionCall;
+        harness.destroy();
+        return firstMount === unmounted && unmounted === secondMount && secondMount === harness.sessionCall;
+    });
+    assert.equal(stable, true);
+});
 
 journey("an explicit Home access refusal removes hydrated cached rows", async tv => {
     await tv.page.route("**/api/v2/home/sections**", route => route.fulfill({ status: 403, contentType: "application/problem+json", body: JSON.stringify({ type: "about:blank", title: "Forbidden", status: 403 }) }));

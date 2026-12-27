@@ -1,14 +1,34 @@
 import assert from "node:assert/strict";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { CARD_PRESENTATION_KEY, CARD_OVERLAYS_KEY, QUALITY_KEY } from "../../src/contracts/v2/settings.ts";
-import { after, before } from "node:test";
+import { after } from "node:test";
 import type { Browser, Locator } from "playwright";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { problem } from "../native/support/fakeSilo.ts";
-import { homeDetailsRead, jumpUntil, launchBrowser, openTv, pauseTvClock, readLive, type Tv } from "./support/tv.ts";
+import { homeDetailsRead, jumpUntil, suiteBrowser, openTv, pauseTvClock, readLive, type Tv } from "./support/tv.ts";
 import { partitionTests } from "./support/uiShards.ts";
 
 const test = partitionTests(import.meta.filename);
+
+for (const denied of ["item", "seasons"]) detailTest(`a series ${denied} refusal removes both cached Details responses`, async tv => {
+    const open = () => tv.page.evaluate(() => window.browseHarness.openItem("series:s1"));
+    const cached = () => tv.page.evaluate(() => window.browseHarness.cachedSeries("series:s1"));
+    const reads = () => tv.fake.requests.map(request => request.path).filter(path =>
+        path.startsWith("/catalog/items/series%3As1?") || path.startsWith("/catalog/series/series%3As1/seasons?"));
+    await open();
+    await tv.page.locator('[data-focus="episode:s1e11"]').waitFor();
+    assert.deepEqual(await cached(), { item: true, seasons: true });
+    await tv.remote(10009);
+    await tv.page.locator('[data-view="home"]').waitFor();
+    const [item, seasons] = reads();
+    assert.ok(item && seasons);
+    assert.equal(reads().length, 2);
+    tv.fake.script(denied === "item" ? item : seasons, problem(404, "catalog_refused", "Catalog refused"));
+    await open();
+    await tv.page.locator(".details-failure").waitFor();
+    assert.deepEqual(await cached(), { item: false, seasons: false });
+    assert.deepEqual(reads(), denied === "item" ? [item, seasons, item] : [item, seasons, item, seasons]);
+});
 
 detailTest("cached series Play retains its episode label offline", async tv => {
     const card = tv.page.locator('[data-section="recently_added"] [data-focus="series:s1"]').first();
@@ -2048,7 +2068,7 @@ detailTest("episode focus swaps cached hero and selectors without starting a rea
     assert.equal(await tv.page.evaluate(() => window.browseHarness.plays.at(-1)?.contentId), 'episode:s1e12');
 });
 
-let browser: Browser;
+const browser = suiteBrowser();
 
 detailTest('a Details repaint during the return to Play finishes at the hero anchor', async tv => {
     const held = tv.fake.hold('/recommendations/similar/movie%3Am0001', true);
@@ -2534,7 +2554,6 @@ for (const media of ['movie:m0001', 'series:s1']) {
     });
 }
 
-before(async () => { browser = await launchBrowser(); });
 after(async () => { await browser.close(); });
 
 for (const media of ['movie:m0001', 'series:s1']) detailTest(`274 Find Trailers offers ${media} in Apple menu order and publishes the polled rail`, async tv => {

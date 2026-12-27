@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
-import { afterPaint, launchBrowser, openTv, pauseTvClock, readLive, type Tv } from "./support/tv.ts";
+import { afterPaint, suiteBrowser, openTv, pauseTvClock, readLive, type Tv } from "./support/tv.ts";
 import { leavePlayer } from "./support/leavePlayer.ts";
 import { object } from "../../src/contracts/v2/wire.ts";
 
@@ -22,8 +22,7 @@ class AudioPreferenceDetails extends FakeDetails {
     }
 }
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 async function details(tv: Tv, ready = '[data-focus="resume"]'): Promise<void> {
@@ -677,7 +676,7 @@ preplay("Auto keeps initial selectors omitted and resolves subtitles before adop
     await prepare(tv);
     const body = starts(tv)[0]?.body;
     for (const field of ["audio_track_id", "audio_track_index", "subtitle_track_id", "subtitle_track_index", "allow_alternate_versions"]) assert.equal(Object.prototype.hasOwnProperty.call(body, field), false, field);
-    await tv.page.getByRole("button", { name: "Playback Menu", exact: true }).click();
+    await tv.page.getByRole("button", { name: "Audio", exact: true }).click();
     assert.equal(await tv.page.locator('[data-focus="file:42:audio:2"]').getAttribute("aria-pressed"), "true");
 });
 

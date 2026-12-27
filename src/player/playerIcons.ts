@@ -24,6 +24,10 @@ export function closeIcon(): string {
     return svg(`<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/>`);
 }
 
+export function sunIcon(): string {
+    return svg(`<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="5"/><path d="M12 1v2.5M12 20.5V23M1 12h2.5M20.5 12H23M4.2 4.2 6 6m12 12 1.8 1.8M4.2 19.8 6 18M18 6l1.8-1.8"/></g>`);
+}
+
 /** `forward.end.fill`: the Skip Recap and Skip Credits symbol. */
 export function skipToEndIcon(): string {
     return svg(`<g fill="currentColor"><path d="M3.5 5.6v12.8L14 12z"/><rect x="15.6" y="5.6" width="3.4" height="12.8" rx="1"/></g>`);
@@ -57,16 +61,6 @@ export function warningTriangleOutlineIcon(): string {
 /** `rectangle.inset.filled`: Up Next's Keep Watching symbol, a picture frame with the picture inset (semibold stroke). */
 export function rectangleInsetFilledIcon(): string {
     return svg(`<rect x="2.5" y="5" width="19" height="14" rx="2.2" fill="none" stroke="currentColor" stroke-width="2.2"/><rect x="5.5" y="8" width="13" height="8" rx="1" fill="currentColor"/>`);
-}
-
-/** `rectangle.stack.fill`. */
-export function episodesIcon(): string {
-    return svg(`<g fill="currentColor"><path opacity="0.55" d="M7 3.2h11.2A1.6 1.6 0 0 1 19.8 4.8V6H6.2V4.8A1.6 1.6 0 0 1 7 3.2z"/><path opacity="0.8" d="M5 6.2h13.2A1.6 1.6 0 0 1 19.8 7.8V9H4.2V7.8A1.6 1.6 0 0 1 5 6.2z"/><rect x="3" y="9" width="18" height="11" rx="1.8"/></g>`);
-}
-
-/** `slider.horizontal.3`: three rules with a knob on each. */
-export function optionsIcon(): string {
-    return svg(`<g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></g><g fill="currentColor"><circle cx="9" cy="7" r="1.8"/><circle cx="15" cy="12" r="1.8"/><circle cx="8" cy="17" r="1.8"/></g>`);
 }
 
 /**
@@ -199,4 +193,80 @@ export function stopIcon(): string {
 /** `checkmark`: selected speed or sleep preset indicator. */
 export function checkmarkIcon(): string {
     return svg(`<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="m5.5 12.5 4.2 4.2 8.8-9.2"/>`);
+}
+
+/*
+ * TVPlayerTransportCluster's symbols (silo-apple 39fedb94), traced from the tvOS capture at one unit per pixel.
+ * The disc symbols share a 44px box around the disc's center. A labeled symbol is as wide as its SF Symbol frame, which sets the pill's width.
+ */
+function transportSvg(body: string, x = 0, width = 44): string {
+    return `<svg viewBox="${x} 1 ${width} 44" focusable="false" aria-hidden="true">${body}</svg>`;
+}
+
+/** `play.fill` at 30pt semibold. */
+export function transportPlayIcon(): string {
+    return transportSvg(`<path fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M13 11v24l21.4-12z"/>`);
+}
+
+/** `pause.fill` at 30pt semibold. */
+export function transportPauseIcon(): string {
+    return transportSvg(`<g fill="currentColor"><rect x="12.4" y="10.4" width="7.9" height="25.2" rx="1.2"/><rect x="23.7" y="10.4" width="7.9" height="25.2" rx="1.2"/></g>`);
+}
+
+/** Numbered `gobackward.N` / `goforward.N` at 25pt semibold, or the plain arrow when Apple has no numbered symbol. */
+export function transportSkipIcon(direction: "backward" | "forward", seconds: number): string {
+    const mirror = direction === "forward" ? ` transform="matrix(-1 0 0 1 44 0)"` : "";
+    const digits = String(seconds);
+    const number = NUMBERED_SECONDS.has(seconds) ? `<text x="22" y="29" text-anchor="middle" font-size="13.8" font-weight="600" textLength="${6.3 * digits.length}" lengthAdjust="spacingAndGlyphs" fill="currentColor">${digits}</text>` : "";
+    return transportSvg(`<g${mirror}><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M24.5 11.6A11.7 11.7 0 1 1 15.6 13.2"/><path fill="currentColor" d="M18.3 12l6.6-3.9v7.8z"/></g>${number}`);
+}
+
+/** `forward.end.fill` at 25pt semibold. */
+export function transportNextIcon(): string {
+    return transportSvg(`<g fill="currentColor"><path stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M9.8 12.8v18.8L26 22.2z"/><rect x="26.4" y="12" width="7.4" height="20.4" rx="1.2"/></g>`);
+}
+
+/** `xmark` at 25pt semibold. */
+export function transportCloseIcon(): string {
+    return transportSvg(`<path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" d="M13.6 14.6l16.8 16.8M30.4 14.6L13.6 31.4"/>`);
+}
+
+/** `speaker.wave.2` at 25pt semibold, in its 38px frame. */
+export function transportAudioIcon(): string {
+    return transportSvg(`<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path stroke-width="2.6" d="M7.2 19.2h5.9l7.3-5.9v19.4l-7.3-5.9H7.2z"/><path stroke-width="2" d="M26.2 18.2a8 8 0 0 1 0 9.6M31.4 15.2a14.4 14.4 0 0 1 0 15.6"/></g>`, 3, 38);
+}
+
+/** `captions.bubble` at 25pt semibold, in its 34px frame. */
+export function transportSubtitlesIcon(): string {
+    return transportSvg(`<g fill="none" stroke="currentColor" stroke-linecap="round"><path stroke-width="2.7" stroke-linejoin="round" d="M12.4 11.3h17.2a4 4 0 0 1 4 4V26a4 4 0 0 1-4 4h-9l-5.4 4.7V30h-2.8a4 4 0 0 1-4-4V15.3a4 4 0 0 1 4-4z"/><path stroke-width="1.9" d="M13.8 21h3.8M21 21h7.2M13.8 24.4h1.4M18 24.4h4.8M26.2 24.4h2"/></g>`, 4, 34);
+}
+
+/** `slider.horizontal.3` at 25pt semibold, in its 32px frame. */
+export function transportPlaybackIcon(): string {
+    return transportSvg(`<g fill="none" stroke="currentColor" stroke-linecap="round"><path stroke-width="2.5" d="M10.3 14.5h11.2M31 14.5h2.7M10.3 22.2h1.9M21.8 22.2h11.9M10.3 29.9h11.2M31 29.9h2.7"/><g stroke-width="1.9"><ellipse cx="26.2" cy="14.5" rx="3.2" ry="2.5"/><ellipse cx="17" cy="22.2" rx="3.2" ry="2.5"/><ellipse cx="26.2" cy="29.9" rx="3.2" ry="2.5"/></g></g>`, 6, 32);
+}
+
+/** Playback's row symbols, each in its SF Symbol frame at 20pt semibold and 28px tall (TVPlayerHUDVideoPane.swift, silo-apple 39fedb94). */
+function menuRowSvg(width: number, body: string): string {
+    return `<svg viewBox="0 0 ${width} 28" focusable="false" aria-hidden="true">${body}</svg>`;
+}
+
+/** `rectangle.stack`: Chapters. */
+export function menuChaptersIcon(): string {
+    return menuRowSvg(26, `<g fill="none" stroke="currentColor" stroke-linecap="round"><rect x="3.8" y="10.6" width="18.4" height="13" rx="2.6" stroke-width="2.1"/><path stroke-width="1.6" d="M6 7.3h14M8.2 4.3h9.6"/></g>`);
+}
+
+/** `info.circle`: Info. */
+export function menuInfoIcon(): string {
+    return menuRowSvg(24, `<circle cx="12" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="11.8" cy="9.8" r="1.4" fill="currentColor"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M10.4 12.8h1.9v5.1M10 18h4.4"/>`);
+}
+
+/** `moon.zzz.fill`: Sleep Timer. */
+export function menuSleepIcon(): string {
+    return menuRowSvg(24, `<path fill="currentColor" d="M9.2 9A8.2 8.2 0 1 0 18.7 18.6 7.8 7.8 0 0 1 9.2 9z"/><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path stroke-width="1.5" d="M13.2 3.9h3.3l-3.3 3.6h3.4"/><path stroke-width="1.4" d="M18.9 8h2.9L18.9 11h3"/><path stroke-width="1.2" d="M14.6 12.4H17l-2.4 2.4H17"/></g>`);
+}
+
+/** `chart.bar`: Stats. */
+export function menuStatsIcon(): string {
+    return menuRowSvg(31, `<g fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="12" width="5.6" height="10.2" rx="1.6"/><rect x="12.6" y="8.8" width="5.6" height="13.4" rx="1.6"/><rect x="22.2" y="6" width="5.6" height="16.2" rx="1.6"/></g>`);
 }

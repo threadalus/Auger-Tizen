@@ -6,6 +6,62 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.10.3] - 2026-12-27
+
+### Fixes
+
+- **Test**: Start UI Chromium only when a test runs ([`083532be`](https://github.com/threadalus/Auger-Tizen/commit/083532be))
+
+## [1.10.2] - 2026-12-27
+
+### Fixes
+
+- **Notifications**: Keep the selected inbox row visible when the unread count refreshes ([#1261](https://github.com/threadalus/Auger-Tizen/pull/1261), [`5560095c`](https://github.com/threadalus/Auger-Tizen/commit/5560095c))
+
+## [1.10.1] - 2026-12-27
+
+### Fixes
+
+- **Settings**: Cover cancelling a partially completed playback reset ([#1259](https://github.com/threadalus/Auger-Tizen/pull/1259), [`051cdf3a`](https://github.com/threadalus/Auger-Tizen/commit/051cdf3a))
+
+### Refactors & Maintenance
+
+- **Browse**: Share navigation rules between the app and stack tests ([#1257](https://github.com/threadalus/Auger-Tizen/pull/1257), [`7687db57`](https://github.com/threadalus/Auger-Tizen/commit/7687db57))
+
+## [1.10.0] - 2026-12-27
+
+### Features
+
+- **Settings**: Give Settings a clearer look with a help bar and live previews ([#1255](https://github.com/threadalus/Auger-Tizen/pull/1255), [`d3285ddd`](https://github.com/threadalus/Auger-Tizen/commit/d3285ddd))
+
+## [1.9.5] - 2026-12-27
+
+### Fixes
+
+- **Settings**: Keep reopened dialogs and reading position during updates ([#1254](https://github.com/threadalus/Auger-Tizen/pull/1254), [`7a1198b8`](https://github.com/threadalus/Auger-Tizen/commit/7a1198b8))
+
+### Documentation
+
+- **Live TV**: Record the S95C live channel and HDR subtitle results ([#1253](https://github.com/threadalus/Auger-Tizen/pull/1253), [`5a6c3b28`](https://github.com/threadalus/Auger-Tizen/commit/5a6c3b28))
+
+## [1.9.4] - 2026-12-27
+
+### Fixes
+
+- **Home**: Keep access refusals and stop the random screen test failures ([#1252](https://github.com/threadalus/Auger-Tizen/pull/1252), [`5e1fcf18`](https://github.com/threadalus/Auger-Tizen/commit/5e1fcf18))
+
+## [1.9.3] - 2026-12-26
+
+### Fixes
+
+- **Live TV**: Keep late replies from interrupting resumed playback ([#1251](https://github.com/threadalus/Auger-Tizen/pull/1251), [`cbddbc4a`](https://github.com/threadalus/Auger-Tizen/commit/cbddbc4a))
+
+## [1.9.2] - 2026-12-26
+
+### Fixes
+
+- **Browse**: Keep newer offline snapshots when an older request finishes late ([#1246](https://github.com/threadalus/Auger-Tizen/pull/1246), [`aba894e7`](https://github.com/threadalus/Auger-Tizen/commit/aba894e7))
+
 ## [1.9.1] - 2026-12-26
 
 ### Fixes

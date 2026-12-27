@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { PersonalCatalog } from "../native/support/personalCatalog.ts";
 import { problem } from "../native/support/fakeSilo.ts";
-import { afterPaint, jumpUntil, launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { afterPaint, jumpUntil, suiteBrowser, openTv, trackReplyBodies, type Tv } from "./support/tv.ts";
 import { availablePersonalFilters, personalQuery, readPersonalPage, resolvePersonalFilter } from "../../src/ui/personalLists.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { CARD_PRESENTATION_KEY } from "../../src/contracts/v2/settings.ts";
@@ -18,7 +18,7 @@ function listReads(tv: Tv) {
     }).filter(request => request.path.startsWith("/catalog/query") || /^\/(watchlist|favorites)\?/.test(request.path));
 }
 function holdList(tv: Tv, source = "watchlist") { return tv.fake.hold(source === "history" ? "/catalog/query" : `/${source}`, true); }
-let browser: Browser;
+const browser = suiteBrowser();
 test("native comparison: saved-list requests use Apple's endpoint and preserve tied order", () => {
     const catalog = new PersonalCatalog();
     const reply = catalog.route("POST", "/catalog/query", "p-owner", { source: "watchlist", type: "video", limit: 24 });
@@ -284,7 +284,6 @@ test("History count uses exact totals and ignores server estimates", async () =>
         }
     } finally { await tv.page.context().close(); }
 });
-before(async () => { browser = await launchBrowser(); });
 after(async () => { await browser.close(); });
 async function setup(record = false, poster: boolean | "compact" = false, configure?: (tv: Tv) => void, allowAudiobooks = false): Promise<{ tv: Tv; catalog: PersonalCatalog }> {
     const tv = await openTv(browser, { app: "browse", ...(!record || process.env.PERSONAL_VIDEO === undefined ? {} : { video: process.env.PERSONAL_VIDEO }) });
@@ -1159,6 +1158,7 @@ test("a failed later page keeps the rows, and an invalid cursor restarts from th
     tv.fake.script(invalidPath, problem(400, "invalid_cursor", "Invalid cursor"));
     try {
         await openList(tv, "watchlist");
+        const failures = await trackReplyBodies(tv, "/watchlist", 503);
         catalog.pageReplies.push(problem(503, "service_unavailable", "Unavailable"), problem(503, "service_unavailable", "Unavailable"));
         const before = listReads(tv).length;
         await tv.eventually(async () => {
@@ -1170,6 +1170,7 @@ test("a failed later page keeps the rows, and an invalid cursor restarts from th
         // The feed also re-arms only on the end leaving and re-entering view, which it ignores while
         // the read is in flight, so both attempts must have been answered before the test scrolls.
         await jumpUntil(tv, 1000, async () => listReads(tv).length >= before + 2 && tv.pendingReplies === 0, "failed read retried and answered");
+        await tv.eventually(async () => await failures() === 2, "both failed Watchlist replies read before scrolling");
         assert.equal(await tv.page.locator(".browse .browse-card").count(), 24);
         assert.equal(await tv.page.locator(".browse .browse-card").first().getAttribute("data-focus"), "movie:m0001");
         assert.equal(await tv.page.locator('[data-focus="retry"]').count(), 0);

@@ -86,6 +86,53 @@ export function launchBrowser(): Promise<Browser> {
     return chromium.launch({ args: ["--font-render-hinting=none"] });
 }
 
+/**
+ * One Chromium per test file, started on first use. Node still runs file-level
+ * `before()` / `after()` when `--test-name-pattern` matches nothing, so launching
+ * in `before()` races `after()` and leaves Chromium open.
+ */
+export function suiteBrowser(start: () => Promise<Browser> = launchBrowser): Browser {
+    let pending: Promise<Browser> | undefined;
+    let live: Browser | undefined;
+    let closed = false;
+    const ready = (): Promise<Browser> => {
+        if (closed) return Promise.reject(new Error("suiteBrowser is closed"));
+        pending ??= start().then((browser) => {
+            live = browser;
+            return browser;
+        }).catch((error: unknown) => {
+            pending = undefined;
+            throw error;
+        });
+        return pending;
+    };
+    return new Proxy({} as Browser, {
+        get(_target, property) {
+            if (property === "then") return undefined;
+            if (property === "close") {
+                return async (...args: Parameters<Browser["close"]>) => {
+                    closed = true;
+                    const launching = pending;
+                    pending = undefined;
+                    let browser: Browser | undefined;
+                    try {
+                        browser = live ?? (launching === undefined ? undefined : await launching);
+                    } catch {
+                        live = undefined;
+                        return;
+                    }
+                    live = undefined;
+                    if (browser !== undefined) await browser.close(...args);
+                };
+            }
+            return (...args: unknown[]) => ready().then((browser) => {
+                const value = Reflect.get(browser, property, browser) as unknown;
+                return typeof value === "function" ? (value as (...fnArgs: unknown[]) => unknown).apply(browser, args) : value;
+            });
+        },
+    });
+}
+
 export interface Tv {
     readonly page: Page;
     readonly fake: FakeSilo;
@@ -323,6 +370,25 @@ export async function jumpUntil(tv: Pick<Tv, "jump" | "eventually" | "pendingRep
 /** Resolves after the page has painted what an answer that has just landed changed; Details repaints a frame later. */
 export async function afterPaint(tv: Pick<Tv, "page">): Promise<void> {
     await tv.page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+}
+
+/** A fulfilled route can still be waiting for the page to read its body. Count those reads in this TV's page. */
+export async function trackReplyBodies(tv: Tv, path: string | RegExp, status: number): Promise<() => Promise<number>> {
+    const reads = await tv.page.evaluateHandle(({ path, status }) => {
+        const state = { count: 0 };
+        const text = Response.prototype.text;
+        Response.prototype.text = function () {
+            const body = text.call(this);
+            const read = new URL(this.url).pathname.replace(/^\/api\/v2/, "");
+            if (this.status !== status || !(typeof path === "string" ? read === path : path.test(read))) return body;
+            return body.then(value => {
+                state.count++;
+                return value;
+            });
+        };
+        return state;
+    }, { path, status });
+    return () => reads.evaluate(state => state.count);
 }
 
 /** Call before starting a deadline or intermediate animation under test. */

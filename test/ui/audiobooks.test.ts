@@ -4,21 +4,20 @@
 
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser, Route } from "playwright";
 import { FakeAudiobooks } from "../native/support/fakeAudiobooks.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { problem } from "../native/support/fakeSilo.ts";
 import { selectLibraryMode } from "./support/library.ts";
-import { afterPaint, launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { afterPaint, suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 
 const BACK = 10009;
 const ENTER = 13;
 const IME_DONE = 65376;
 const TIDE = "audiobook:tide";
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 /** Mounts Browse with `allowAudiobooks`, which the app never passes, unless `allowAudiobooks` is false. */
@@ -402,8 +401,9 @@ audiobookTest("Audiobooks stays off until Show Audiobooks is on, then opens the 
     const row = tv.page.locator('[data-focus="show-audiobooks"]');
     await row.waitFor();
     assert.equal(await row.getAttribute("aria-checked"), "false");
-    assert.equal(await tv.page.locator(".settings-section-header", { hasText: "TOP MENU" }).count(), 1);
-    assert.match(await tv.page.locator("body").innerText(), /Adds an Audiobooks tab when an audiobook library is available\./);
+    assert.equal(await tv.page.locator(".settings-section-header", { hasText: "FEATURES" }).count(), 1);
+    await row.focus();
+    assert.equal(await tv.page.locator(".settings-help-text").innerText(), "Show audiobooks in navigation.");
     await row.click();
     assert.equal(await row.getAttribute("aria-checked"), "true");
     await leaveSettings(tv);

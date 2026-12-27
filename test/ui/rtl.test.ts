@@ -2,7 +2,7 @@
 // the document takes dir="rtl" with the language, at launch and on a change, and Left and Right on the remote follow
 // the mirrored layout, as `MoveCommandDirection.inLayout` makes them on tvOS.
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { APP_LANGUAGE_KEY } from "../../src/contracts/v2/settings.ts";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
@@ -11,12 +11,11 @@ import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { registerSourceCatalogs } from "../native/support/catalogs.ts";
 import { openChangeAccount, withSignedInTv } from "./support/accounts.ts";
 import { selectLibraryMode } from "./support/library.ts";
-import { launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 
 registerSourceCatalogs();
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 const BACK = 10009;

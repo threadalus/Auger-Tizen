@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { problem } from "../native/support/fakeSilo.ts";
 import type { SettingsKey } from "../../src/contracts/v2/settings.ts";
-import { afterPaint, launchBrowser, openTv, readLive, type Tv } from "./support/tv.ts";
+import { afterPaint, suiteBrowser, openTv, readLive, type Tv } from "./support/tv.ts";
 
 const TITLE = "ui.title_art" as SettingsKey;
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 /** `prepare` runs before Home mounts, so Home's own title-art read sees it and Details inherits that answer. */
@@ -176,7 +175,7 @@ test("confirmed title-art Off survives an offline cached Details revisit", async
         await settingsScreen(tv);
         await tv.page.getByRole("switch", { name: "Show Title Art", exact: true }).click();
         await tv.eventually(async () => await tv.page.getByRole("switch", { name: "Show Title Art", exact: true }).getAttribute("aria-checked") === "false", "title art confirmed off");
-        assert.equal(await tv.page.locator('[data-focus="title-art"] .settings-row-value').textContent(), "Off");
+        assert.equal(await tv.page.locator('[data-focus="title-art"]').getAttribute("aria-checked"), "false");
         assert.equal(await tv.page.getByRole("switch", { name: "Apply to All Devices", exact: true }).getAttribute("aria-checked"), "false");
         await tv.remote(10009); await tv.remote(10009);
         let logos = 0;

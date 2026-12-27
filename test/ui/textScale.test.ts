@@ -2,7 +2,7 @@
 // Screens join this file as they are matched; Details and Person keep their own files.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import { build } from "esbuild";
 import type { Browser, Page } from "playwright";
 import { DEFAULT_APPEARANCE } from "../../src/contracts/v2/subtitles.ts";
@@ -16,12 +16,11 @@ import { FAKE_PASSWORD, problem, type CatalogRoutes, type Reply } from "../nativ
 import { FakeWatchParty, ROOM_ID } from "../native/support/fakeWatchParty.ts";
 import { selectLibraryMode } from "./support/library.ts";
 import { ACTIVE, openChangeAccount, openSettingsAccounts, seedAccounts, withSignedInTv } from "./support/accounts.ts";
-import { launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 import { button as watchPartyButton, menuTitles, openHub as openWatchPartyHub, start as startWatchParty } from "./support/watchParty.ts";
 
 const IME_DONE = 65376;
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 /**
@@ -231,30 +230,26 @@ test("Calendar's week, cards, empty week and failure use Apple's points times th
     } finally { await tv.page.context().close(); }
 });
 
-/** Settings' text roles, paths under iosApp/iosApp/tvOS/Screens/Settings/ (silo-apple 449ba47). */
+/** Settings text roles in tvOS/Screens/Settings at silo-apple 39fedb94. */
 const SETTINGS_ROLES: readonly Role[] = [
-    [".settings-categories .browse-title", 48, "700", "TVSettingsView.swift:185"],
-    [".settings-version", 18, "400", "TVSettingsView.swift:202"],
-    [".settings-profile-name", 27, "600", "TVSettingsView.swift:223"],
-    [".settings-profile-account", 19, "400", "TVSettingsView.swift:226"],
-    [".settings-category-title", 25, "500", "TVSettingsView.swift:253"],
-    [".settings-category-detail", 16, "400", "TVSettingsView.swift:256"],
-    [".settings-pane-header .browse-section-title", 42, "700", "TVSettingsView.swift:461"],
-    [".settings-pane-header .settings-blurb", 20, "400", "TVSettingsView.swift:465"],
-    [".settings-pane :not(.settings-next-episode) > .settings-row-title", 26, "400", "TVSettingsComponents.swift:315"],
-    [".settings-next-episode .settings-row-title", 25, "500", "TVSettingsComponents.swift:490 (39fedb94)"],
-    [".settings-next-episode .settings-custom", 15, "600", "TVSettingsComponents.swift:358 (39fedb94)"],
-    [".settings-segments span[aria-current]", 19, "600", "TVSettingsComponents.swift:504 (39fedb94)"],
-    [".settings-segments span:not([aria-current])", 19, "500", "TVSettingsComponents.swift:504 (39fedb94)"],
-    [".settings-pane .browse-button:not([aria-checked=\"true\"]):not(.settings-learned-limit) .settings-row-value", 24, "400", "TVSettingsComponents.swift:319"],
-    [".settings-pane .browse-button[role=\"switch\"][aria-checked=\"true\"] .settings-row-value", 24, "600", "TVSettingsComponents.swift:348"],
-    [".settings-info-row", 26, "400", "TVSettingsComponents.swift:401"],
-    [".settings-info-row .settings-row-value", 24, "400", "TVSettingsComponents.swift:405"],
-    [".settings-section-header", 19, "600", "TVSettingsComponents.swift:436"],
-    [".settings-pane .settings-value", 19, "400", "TVSettingsComponents.swift:453"],
+    [".settings-categories .browse-title", 46, "700", "TVSettingsView.swift:222"],
+    [".settings-profile-name", 26, "600", "TVSettingsView.swift:287"],
+    [".settings-profile-account", 18, "400", "TVSettingsView.swift:290"],
+    [".settings-category-title", 24, "500", "TVSettingsView.swift:324"],
+    [".settings-category-detail", 15.5, "400", "TVSettingsView.swift:328"],
+    [".settings-pane-header .browse-section-title", 38, "700", "TVSettingsView.swift:506"],
+    [".settings-pane-header .settings-blurb", 19, "400", "TVSettingsView.swift:510"],
+    [".settings-pane .settings-row-title", 25, "500", "TVSettingsComponents.swift:393"],
+    [".settings-pane .settings-custom", 15, "600", "TVSettingsComponents.swift:358"],
+    [".settings-segments span[aria-current]", 19, "600", "TVSettingsComponents.swift:504"],
+    [".settings-segments span:not([aria-current])", 19, "500", "TVSettingsComponents.swift:504"],
+    [".settings-pane .browse-button:not(.settings-connection-speed):not(.settings-learned-limit) .settings-row-value:not(.settings-meter + span)", 23, "400", "TVSettingsComponents.swift:401"],
+    [".settings-info-row", 25, "500", "TVSettingsComponents.swift:736"],
+    [".settings-info-row .settings-row-value", 23, "400", "TVSettingsComponents.swift:744"],
+    [".settings-section-header", 21, "600", "TVSettingsComponents.swift:776"],
+    [".settings-help-text", 22, "400", "TVSettingsComponents.swift:699"],
+    [".settings-pane .settings-value", 22, "400", "TVSettingsComponents.swift:699"],
 ];
-// The connection-speed line (22 pt, TVPlaybackSettingsView.swift:146) shows only after a speed is measured, which this
-// fixture never does; the whole-point check still covers it whenever it is drawn.
 
 test("Settings' rail and all six panes use Apple's points times the cap scale", async () => {
     const tv = await openTv(browser, { app: "browse" });
@@ -284,7 +279,7 @@ test("Settings' rail and all six panes use Apple's points times the cap scale", 
             await tv.page.locator(`.settings-pane[data-scroll-key="settings-pane:${pane}"]`).waitFor();
             await tv.jump(1000);
             assert.equal(await tv.page.locator(".settings-pane").getAttribute("data-scroll-key"), `settings-pane:${pane}`);
-            for (const entry of await tv.page.evaluate(unscaledText, ".settings")) found.add(`${pane}: ${entry}`);
+            for (const entry of await tv.page.evaluate(unscaledText, [".settings", SETTINGS_ROLES] as const)) found.add(`${pane}: ${entry}`);
             const roles = await tv.page.evaluate(offRoles, SETTINGS_ROLES);
             for (const entry of roles.off) found.add(`${pane}: ${entry}`);
             for (const role of roles.seen) seen.add(role);
@@ -312,8 +307,8 @@ test("Settings' empty category message takes the pane footer's size", async () =
         await tv.page.locator('[data-focus="performance-mode"]:not([aria-disabled])').waitFor();
         await tv.page.locator('[data-focus="subtitles"]').click();
         await tv.page.locator(".settings-pane .settings-empty").waitFor();
-        assert.deepEqual(await tv.page.evaluate(unscaledText, ".settings"), []);
-        const roles = await tv.page.evaluate(offRoles, [[".settings-pane .settings-empty", 19, "400", "tvOS/Screens/Settings/TVSettingsComponents.swift:453 (nearest Apple style)"]] as const);
+        assert.deepEqual(await tv.page.evaluate(unscaledText, [".settings", SETTINGS_ROLES] as const), []);
+        const roles = await tv.page.evaluate(offRoles, [[".settings-pane .settings-empty", 22, "400", "TVSettingsComponents.swift:699"]] as const);
         assert.deepEqual(roles, { off: [], seen: [".settings-pane .settings-empty"] });
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
@@ -1400,7 +1395,7 @@ const PLAYER_ROLES: readonly Role[] = [
     [".player-buffering .player-alert-title", 30, "600", "Screens/Player/PlayerNoticeOverlay.swift:77"],
     [".player-buffering .player-alert-detail", 24, "400", "Screens/Player/PlayerNoticeOverlay.swift:78"],
     [".player-buffering-actions .player-buffering-action", 28, "600", "Screens/Player/tvOS/TVBufferingQualityPill.swift:53; Screens/Player/tvOS/TVIntroSkipPill.swift:71"],
-    [".player-tab", 22, "600", "Screens/Player/tvOS/TVPlayerInfoHUD.swift:284"],
+    [".player-menu-playback-details .player-setting-label", 22, "500", "Screens/Player/tvOS/TVPlayerHUDVideoPane.swift:39"],
     [".player-menu-heading", 14, "600", "Screens/Player/tvOS/TVPlayerInfoHUD.swift:326,1758; Sheets/SubtitleTranslateMenu.swift:556; Sheets/SubtitleSearchMenu.swift:580"],
     [".player-info-series", 16, "600", "Screens/Player/tvOS/TVPlayerInfoHUD.swift:626"],
     [".player-info-title", 34, "600", "Screens/Player/tvOS/TVPlayerInfoHUD.swift:631"],
@@ -1424,9 +1419,9 @@ const PLAYER_ROLES: readonly Role[] = [
     [".player-sync-percent", 20, "400", "Screens/Player/Subtitles/SubtitleSyncIndicator.swift:149"],
     [".player-sync-phase", 17, "400", "Screens/Player/tvOS/TVPlayerInfoHUD.swift:1856"],
     [".player-sync-note", 17, "400", "Screens/Player/tvOS/TVPlayerInfoHUD.swift:1879"],
-    [".player-chapter-number", 20, "600", "Screens/Player/tvOS/TVPlayerInfoHUD.swift:2118"],
-    [".player-chapter-title", 22, "500", "Screens/Player/tvOS/TVPlayerInfoHUD.swift:2124"],
-    [".player-chapter-time", 20, "500", "Screens/Player/tvOS/TVPlayerInfoHUD.swift:2137"],
+    [".player-chapter-number", 48, "700", "Screens/Player/tvOS/TVPlayerHUDChaptersPane.swift:126"],
+    [".player-chapter-title", 22, "600", "Screens/Player/tvOS/TVPlayerHUDChaptersPane.swift:160"],
+    [".player-chapter-time", 18, "600", "Screens/Player/tvOS/TVPlayerHUDChaptersPane.swift:132"],
     [".player-menu-status", 17, "400", "Screens/Player/tvOS/TVPlayerInfoHUD.swift:573 (status plate below HUD panel)"],
     [".player-menu-picker-title", 30, "600", "Screens/Player/tvOS/TVPlayerInfoHUD.swift:1022"],
     [".player-menu-picker-options .player-choice-label", 24, "500", "Screens/Player/tvOS/TVPlayerInfoHUD.swift:1102"],
@@ -1575,6 +1570,7 @@ test("Player controls, panels, dialogs, Up Next, and error view use Apple's poin
     const player = await openPlayer();
     const { page } = player;
     const ENTER = 13;
+    const UP = 38;
     const RIGHT = 39;
     const BACK = 10009;
     try {
@@ -1732,19 +1728,22 @@ test("Player controls, panels, dialogs, Up Next, and error view use Apple's poin
         assert.match((await fontStyle(player, ".player-buffering .player-alert-title")).fontFamily, /^"?Inter\b/);
 
         await player.show(basePlaying({ hud: { ...baseHud, chapters: [], chapterState: "failed" } }));
-        await page.locator('[data-focus="tracks"]').focus();
+        await player.remote(UP);
+        await page.locator('[data-focus="playback"]').focus();
+        await player.remote(ENTER);
         await player.remote(ENTER);
         await page.locator(".player-hud:not([hidden]) .player-menu-note").waitFor();
         await collect("hud-info-failed");
         assert.match((await fontStyle(player, ".player-info-title")).fontFamily, /^"?Inter\b/);
 
         await player.show(basePlaying());
-        await page.locator('[data-focus="tab-stats"]').click();
+        await player.remote(BACK);
+        await page.locator('[data-focus="playback-stats"]').click();
         await page.locator(".player-stats-heading").first().waitFor();
         await collect("hud-stats");
         assert.match((await fontStyle(player, ".player-stats-label")).fontFamily, /^"?Inter\b/);
 
-        await page.locator('[data-focus="tab-video"]').click();
+        await player.remote(BACK);
         await page.locator('[data-focus="video-speed"]').waitFor();
         await collect("hud-video");
         await page.locator('[data-focus="video-speed"]').click();
@@ -1752,17 +1751,25 @@ test("Player controls, panels, dialogs, Up Next, and error view use Apple's poin
         await collect("hud-video-picker");
         await player.remote(BACK);
 
-        await page.locator('[data-focus="tab-audio"]').click();
+        await player.remote(BACK);
+        await page.locator('[data-focus="audio"]').click();
         await page.locator(".player-menu-audio .player-choice-label").first().waitFor();
         await collect("hud-audio");
 
-        await page.locator('[data-focus="tab-chapters"]').click();
+        await player.remote(BACK);
+        await page.locator('[data-focus="playback"]').click();
+        await page.locator('[data-focus="playback-chapters"]').click();
         await page.locator(".player-chapter-row").first().waitFor();
         await collect("hud-chapters");
 
-        await page.locator('[data-focus="tab-subtitles"]').click();
+        await player.remote(BACK);
+        await player.remote(BACK);
+        await page.locator('[data-focus="subtitles"]').click();
         await page.locator('[data-focus="subtitle-appearance"]').waitFor();
         await collect("hud-subtitles");
+        await page.locator('[data-focus="subtitle-primary"]').click();
+        await collect("hud-subtitle-tracks");
+        await player.remote(BACK);
         await page.locator('[data-focus="subtitle-appearance"]').click();
         await page.locator(".player-appearance-dialog").waitFor();
         await collect("hud-appearance");

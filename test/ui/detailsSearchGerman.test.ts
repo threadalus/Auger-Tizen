@@ -1,18 +1,17 @@
 // Details and Search in German, the language a profile stores in ui.app_language: the text comes from the
 // vendored catalog (silo-translations a0142c1a), and a key German lacks shows English.
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { APP_LANGUAGE_KEY } from "../../src/contracts/v2/settings.ts";
 import { translate } from "../../src/i18n/translate.ts";
 import { registerSourceCatalogs } from "../native/support/catalogs.ts";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
-import { launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 
-let browser: Browser;
+const browser = suiteBrowser();
 registerSourceCatalogs();
-before(async () => { browser = await launchBrowser(); });
 after(async () => { await browser.close(); });
 
 const IME_DONE = 65376;

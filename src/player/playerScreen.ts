@@ -2,12 +2,10 @@
 // errors. Opening is the Auger wordmark and spinner on black. Remote matches the Apple TV transport: Left/Right
 // step the profile skip interval, Select enters timeline scrub, Select again commits or
 // resumes, Menu cancels, and a held arrow auto-seeks. Down from the scrubber focuses
-// Play/Pause and Up returns. Up from hidden controls reveals that transport on the scrubber;
-// Down from hidden opens the panel, which hides the transport until Back shows it again.
-// In that panel Up/Down move within a list, Left/Right switch tabs, Enter chooses and Back
-// closes it; no key reaches playback while it is open. The screen owns one child of the
-// root and removes only that child, so a screen the parent already showed (after a profile
-// switch, say) is never erased.
+// Play/Pause and Up returns. With hidden controls, Select or Up reveals the transport
+// and Down opens Quick Info. A transport menu owns navigation until Back dismisses it.
+// The screen removes only its own child of the root, so a screen the parent already
+// showed (after a profile switch, say) is never erased.
 
 import type { Clock } from "../api/clock.ts";
 import { applyScreenDirection } from "../i18n/direction.ts";
@@ -21,7 +19,7 @@ import { el, loadingWordmark } from "../ui/screen.ts";
 import type { WatchPartyHub } from "../ui/watchPartyHub.ts";
 import { mountWatchPartyRoomPanel, type WatchPartyRoomPanel } from "../ui/watchPartyRoomPanel.ts";
 import { type PlaybackView, type PlayerControls } from "./controller.ts";
-import { backwardFillIcon, closeIcon, episodesIcon, forwardFillIcon, optionsIcon, pauseIcon, playIcon, skipIcon, spinnerIcon } from "./playerIcons.ts";
+import { backwardFillIcon, forwardFillIcon, spinnerIcon, transportAudioIcon, transportCloseIcon, transportNextIcon, transportPauseIcon, transportPlayIcon, transportPlaybackIcon, transportSkipIcon, transportSubtitlesIcon } from "./playerIcons.ts";
 import { mountHoldSeekIndicator } from "./holdSeekIndicator.ts";
 import { LoadingSpinnerTimer } from "./loadingSpinner.ts";
 import { mountSeekThumbnail } from "./seekThumbnailView.ts";
@@ -32,7 +30,7 @@ import { mountPlayerAlerts } from "./playerAlerts.ts";
 import { mountSkipPill } from "./skipPill.ts";
 import { mountWatchPartyCapsule } from "./watchPartyCapsule.ts";
 import { mountScrub } from "./scrub.ts";
-import { mountPlayerMenu } from "./playerMenu.ts";
+import { hasAudio, hasSubtitles, mountPlayerMenu, type PlayerMenuEntry } from "./playerMenu.ts";
 import { clockText, episodeTag } from "./playerText.ts";
 import { mountPlayerCard } from "./playerCard.ts";
 import { labelWithSymbol } from "./symbolLabel.ts";
@@ -84,16 +82,11 @@ export function mountPlayerScreen(
         scrub.pendingTarget = target;
         if (kind === "credits") controls.skipCredits(target);
         else controls.seekToSeconds(target);
-        // The options panel keeps its focus.
-        if (!menu.open) {
-            overlay.focus();
-            reveal();
-        }
+        overlay.focus();
+        reveal();
         render();
     });
     const skip = pill.button;
-    // A pointer press with the options panel up must not move focus off the panel.
-    skip.addEventListener("mousedown", event => { if (menu.open) event.preventDefault(); });
     const alerts = mountPlayerAlerts(controls);
     const thumbnail = mountSeekThumbnail(overlay, controls, clock);
     const title = el("h1", "player-title");
@@ -107,6 +100,8 @@ export function mountPlayerScreen(
     const status = el("p", "player-status");
     status.setAttribute("role", "status");
     status.hidden = true;
+    let cancelStatus: (() => void) | undefined;
+    let statusPending = false;
     const capsule = mountWatchPartyCapsule(clock, status);
     const spinner = el("div", "player-spinner");
     spinner.setAttribute("role", "progressbar");
@@ -142,38 +137,38 @@ export function mountPlayerScreen(
     const elapsed = el("span", "player-time-elapsed");
     const remaining = el("span", "player-time-remaining");
     time.append(elapsed, remaining);
-    const episodesButton = el("button", "player-button player-transport-label");
+    const menuButtons = {
+        audio: el("button", "player-button player-transport-label"),
+        subtitles: el("button", "player-button player-transport-label"),
+        playback: el("button", "player-button player-transport-label"),
+    };
+    const episodesButton = el("button", "player-button");
     episodesButton.hidden = true;
-    const tracksButton = el("button", "player-button player-tracks-button player-transport-label");
-    tracksButton.type = "button";
-    tracksButton.tabIndex = -1;
-    tracksButton.setAttribute("data-focus", "tracks");
-    tracksButton.addEventListener("click", () => openMenu("remembered"));
     const closeButton = el("button", "player-button player-close-button");
-    closeButton.type = "button";
-    closeButton.tabIndex = -1;
-    closeButton.setAttribute("data-focus", "close");
-    closeButton.appendChild(el("span", "player-glyph"));
-    closeButton.firstElementChild?.setAttribute("aria-hidden", "true");
     closeButton.addEventListener("click", () => dismissPlayer());
     const transport = el("div", "player-transport");
     transport.setAttribute("dir", "ltr");
     const primaryGroup = el("div", "player-transport-group");
     const secondaryGroup = el("div", "player-transport-group player-transport-secondary");
     const backward = el("button", "player-button");
-    const pause = el("button", "player-button player-button-primary");
+    const pause = el("button", "player-button");
     const forward = el("button", "player-button");
-    const transportButtons = [backward, pause, forward, episodesButton, tracksButton, closeButton];
-    for (const [index, button] of transportButtons.entries()) {
+    const transportControls = { backward, pause, forward, "up-next": episodesButton, ...menuButtons, close: closeButton };
+    const transportButtons = Object.values(transportControls);
+    for (const [id, button] of Object.entries(transportControls)) {
         button.type = "button";
         button.tabIndex = -1;
-        button.setAttribute("data-focus", ["backward", "pause", "forward", "up-next", "tracks", "close"][index] ?? "");
-        if (button !== episodesButton && button !== tracksButton && button !== closeButton) button.appendChild(el("span", "player-glyph"));
-        button.firstElementChild?.setAttribute("aria-hidden", "true");
+        button.setAttribute("data-focus", id);
+        if (id === "audio" || id === "subtitles" || id === "playback") button.addEventListener("click", () => openMenu(id));
+        else {
+            const glyph = el("span", "player-glyph");
+            glyph.setAttribute("aria-hidden", "true");
+            button.appendChild(glyph);
+        }
     }
     episodesButton.addEventListener("click", () => controls.showUpNext());
     primaryGroup.append(backward, pause, forward);
-    secondaryGroup.append(episodesButton, tracksButton, closeButton);
+    secondaryGroup.append(episodesButton, ...Object.values(menuButtons), closeButton);
     transport.append(primaryGroup, secondaryGroup);
     backward.addEventListener("click", () => scrub.skip("backward"));
     forward.addEventListener("click", () => scrub.skip("forward"));
@@ -184,7 +179,6 @@ export function mountPlayerScreen(
         live: () => playingView(view),
         render: () => render(),
         reveal: () => reveal(),
-        focusBar: () => bar.focus(),
     });
     const card = mountPlayerCard(controls, baseUrl, {
         // PlayerNextUpScreen(onClose: dismissPlayer) (silo-apple fc86b201): Up Next's Exit Playback always leaves the player.
@@ -200,11 +194,12 @@ export function mountPlayerScreen(
     const labelStatics = (): void => {
         spinner.setAttribute("aria-label", translate("common.loading"));
         bar.setAttribute("aria-label", translate("player.controls.scrubber"));
-        // TVPlayerTransportCluster.labeledButton (silo-apple b4da090b, :138-179).
-        labelWithSymbol(episodesButton, episodesIcon(), translate("player.controls.nextUp"));
-        labelWithSymbol(tracksButton, optionsIcon(), translate("player.controls.playbackMenu"));
+        // TVPlayerTransportCluster.secondaryRow (silo-apple 39fedb94).
+        setIcon(episodesButton, translate("player.controls.nextUp"), transportNextIcon());
+        labelWithSymbol(menuButtons.audio, transportAudioIcon(), translate("options.tabAudio"));
+        labelWithSymbol(menuButtons.subtitles, transportSubtitlesIcon(), translate("options.tabSubtitles"));
+        labelWithSymbol(menuButtons.playback, transportPlaybackIcon(), translate("player.hud.playback"));
         closeButton.setAttribute("aria-label", translate("player.audio.close"));
-        menu.relabel();
         card.relabel();
         holdSeekIndicator.refreshLabels();
     };
@@ -224,6 +219,9 @@ export function mountPlayerScreen(
     let revealedInitialPlay = false;
     let roomPanel: WatchPartyRoomPanel | undefined;
     let roomPanelEnded = false;
+    // A stream switch can hide the opener during prepare, and its track list can arrive after the picture.
+    let switchFocus: HTMLButtonElement | undefined;
+    section.addEventListener("pointerdown", () => { switchFocus = undefined; });
     const setPlayerBackdropInert = (inert: boolean, hostedInRoot = section.parentElement !== null): void => {
         if (hostedInRoot) {
             section.inert = inert;
@@ -279,7 +277,7 @@ export function mountPlayerScreen(
             : undefined;
         capsule.draw(syncStatus);
         if ((!active || !canSeek()) && scrub.active) scrub.cancel();
-        pill.draw(view, canSeek(), scrub.timeline);
+        pill.draw(view, canSeek(), scrub.timeline, menu.open);
         alerts.draw(view);
         if (roomPanel === undefined && !pill.usable && document.activeElement === skip) bar.focus();
         if (roomPanel === undefined && alerts.buttons.length === 0 && alerts.holdsFocus()) bar.focus();
@@ -288,29 +286,29 @@ export function mountPlayerScreen(
             controls.setSkipPillShown(skipShown);
         }
         if (scrub.preview === undefined) thumbnail.clear();
-        transport.hidden = !active || menu.open;
         bar.setAttribute("aria-disabled", String(!active || !canSeek()));
         const upNextOpen = upNextShown();
         overlay.style.display = view.phase === "error" || upNextOpen ? "none" : "block";
-        if (menu.open && !active) menu.close();
+        const showingInfo = menu.panel === "info";
+        transport.hidden = !active || showingInfo;
+        // Keep the visible overlay out of the menu's focus graph and clear of the skip pill.
+        overlay.toggleAttribute("inert", menu.open || roomPanel !== undefined);
         menu.element.hidden = !menu.open;
-        alerts.element.classList.toggle("player-alerts-hud", menu.open);
-        spinner.classList.toggle("player-spinner-hud", menu.open);
-        tracksButton.setAttribute("aria-expanded", String(menu.open));
+        if (menu.panel) section.dataset.menu = menu.panel;
+        else delete section.dataset.menu;
+        for (const [id, button] of Object.entries(menuButtons)) button.setAttribute("aria-expanded", String(menu.root === id));
         const stopEndTick = (): void => {
             cancelEndTick?.();
             cancelEndTick = undefined;
         };
         if (upNextOpen) {
             scrub.cancel();
-            menu.close();
-            menu.element.hidden = true;
             pill.cover();
-            alerts.element.classList.remove("player-alerts-hud");
-            spinner.classList.remove("player-spinner-hud");
         }
         const covered = card.draw(view, roomPanel === undefined) !== undefined;
+        if (menu.open || roomPanel || (view.phase === "loading" && (view.nextPart || view.detail))) switchFocus = undefined;
         if (covered || view.phase === "completion" || view.phase === "error" || view.phase === "closed") {
+            switchFocus = undefined;
             stopEndTick();
             spinnerTimer.reset();
             spinner.hidden = true;
@@ -322,9 +320,15 @@ export function mountPlayerScreen(
         series.hidden = !series.textContent;
         episode.textContent = episodeTag(activeView?.seasonNumber, activeView?.episodeNumber, activeView?.episodeLabels, activeView?.airDate) ?? "";
         episode.hidden = !episode.textContent;
-        status.textContent = "";
-        status.hidden = true;
-        const conceal = view.phase === "loading" || menu.open;
+        const { message = "", pending = false } = menu.feedback ?? {};
+        if (message !== status.textContent || pending !== statusPending) {
+            cancelStatus?.();
+            statusPending = pending;
+            status.textContent = message;
+            status.hidden = !message;
+            if (message && !pending) cancelStatus = clock.schedule(() => { status.hidden = true; }, OVERLAY_MS);
+        }
+        const conceal = view.phase === "loading" || showingInfo;
         footer.hidden = conceal;
         footerSlot.hidden = conceal;
         bar.hidden = conceal;
@@ -337,7 +341,9 @@ export function mountPlayerScreen(
             remaining.hidden = true;
             remaining.textContent = "";
             episodesButton.hidden = true;
-            tracksButton.hidden = true;
+            menuButtons.audio.hidden = true;
+            menuButtons.subtitles.hidden = true;
+            menuButtons.playback.hidden = true;
             fill.style.width = "0";
             puck.style.left = "0";
             if (drawnBandsKey !== "") { drawnBandsKey = ""; bands.replaceChildren(); }
@@ -345,17 +351,17 @@ export function mountPlayerScreen(
         } else {
             const backwardSeconds = view.seekIntervals.backward;
             const forwardSeconds = view.seekIntervals.forward;
-            setIcon(backward, translate("player.skip.back", { seconds: backwardSeconds }), skipIcon("backward", backwardSeconds));
-            setIcon(forward, translate("player.skip.forward", { seconds: forwardSeconds }), skipIcon("forward", forwardSeconds));
-            // A hidden button cannot hold focus, and a TV engine need not move it on its own: hand it to the scrubber. Focus is read before
-            // the button hides, because desktop Chromium clears it as the attribute lands.
-            const upNextHeldFocus = document.activeElement === episodesButton;
+            setIcon(backward, translate("player.skip.back", { seconds: backwardSeconds }), transportSkipIcon("backward", backwardSeconds));
+            setIcon(forward, translate("player.skip.forward", { seconds: forwardSeconds }), transportSkipIcon("forward", forwardSeconds));
+            // Some TV engines drop focus as soon as the button is hidden.
+            const held = document.activeElement;
             episodesButton.hidden = view.episodes !== true;
-            // The draw's fallback below makes the same choice: a usable skip pill before the scrubber.
-            if (episodesButton.hidden && upNextHeldFocus) (pill.usable ? skip : bar).focus();
-            tracksButton.hidden = false;
-            setIcon(closeButton, translate("player.audio.close"), closeIcon());
-            setIcon(pause, view.phase === "paused" ? translate("player.audio.play") : translate("player.audio.pause"), view.phase === "paused" ? playIcon() : pauseIcon());
+            menuButtons.audio.hidden = !hasAudio(view.tracks);
+            menuButtons.subtitles.hidden = !hasSubtitles(view.tracks);
+            menuButtons.playback.hidden = false;
+            if (!menu.open && transportButtons.some(button => button === held && button.hidden)) (pill.usable ? skip : bar).focus();
+            setIcon(closeButton, translate("player.audio.close"), transportCloseIcon());
+            setIcon(pause, view.phase === "paused" ? translate("player.audio.play") : translate("player.audio.pause"), view.phase === "paused" ? transportPlayIcon() : transportPauseIcon());
             pause.setAttribute("aria-disabled", String(!canPlayPause()));
             backward.setAttribute("aria-disabled", String(!canSeek()));
             forward.setAttribute("aria-disabled", String(!canSeek()));
@@ -424,7 +430,7 @@ export function mountPlayerScreen(
         }
         const hidden = controlsHidden();
         overlay.className = ["player-overlay", hidden ? "player-overlay-hidden" : "", conceal ? "player-overlay-clear" : ""].filter(Boolean).join(" ");
-        pill.style(hidden, menu.open);
+        pill.style(hidden);
         // The controls hiding takes the pill out of the focus graph, as on tvOS: Select then acts on the button that held focus.
         if (hidden && alerts.holdsFocus()) {
             alerts.target = document.activeElement === alerts.buttons[1] ? "secondary" : "primary";
@@ -439,7 +445,7 @@ export function mountPlayerScreen(
             if (roomPanel === undefined && document.activeElement !== overlay) overlay.focus();
         } else if (active) {
             const focusedNode = document.activeElement;
-            const held = (menu.open && menu.holdsFocus()) || transport.contains(focusedNode) || focusedNode === bar || (focusedNode === skip && pill.usable) || alerts.holdsFocus();
+            const held = transport.contains(focusedNode) || focusedNode === bar || (focusedNode === skip && pill.usable) || alerts.holdsFocus();
             if (roomPanel === undefined && !held) {
                 if (pill.usable) skip.focus();
                 else bar.focus();
@@ -449,14 +455,22 @@ export function mountPlayerScreen(
         if (roomPanel === undefined && pillAppeared && active && !menu.open && !hidden && alerts.buttons.length > 0 && !scrub.active && (document.activeElement === bar || document.activeElement === overlay || document.activeElement === document.body)) {
             alerts.buttons[0]?.focus();
         }
-        if (roomPanel === undefined && active && !menu.open && menu.takeReturn()) bar.focus();
+        if (roomPanel === undefined && active && !menu.open) {
+            const origin = menu.takeReturn();
+            if (origin !== undefined) {
+                const { opener } = origin;
+                const button = opener === "info" ? undefined : menuButtons[opener];
+                switchFocus = origin.switching ? button : undefined;
+                (button && !button.hidden ? button : bar).focus();
+            }
+        }
     };
 
-    const setIcon = (button: HTMLButtonElement, label: string, mark: string): void => {
+    function setIcon(button: HTMLButtonElement, label: string, mark: string): void {
         button.setAttribute("aria-label", label);
         const glyph = button.querySelector(".player-glyph");
         if (glyph !== null) glyph.innerHTML = mark;
-    };
+    }
 
     const scrubberOwnsArrows = (): boolean => {
         if (menu.open || playingView(view) === undefined) return false;
@@ -472,7 +486,7 @@ export function mountPlayerScreen(
         }, OVERLAY_MS);
     };
 
-    const openMenu = (entry: "remembered" | "info"): void => {
+    const openMenu = (entry: PlayerMenuEntry): void => {
         if (playingView(view) !== undefined && scrub.timeline) scrub.cancel(true);
         menu.openAt(entry);
     };
@@ -482,7 +496,7 @@ export function mountPlayerScreen(
         if (watchParty !== undefined && watchParty.hub.state.room?.phase === "playing") {
             if (roomPanel !== undefined) return;
             scrub.cancel();
-            if (menu.open) menu.close(false);
+            if (menu.open) menu.close();
             const panelHost = section.parentElement ?? section;
             const hostedInRoot = panelHost !== section;
             setPlayerBackdropInert(true, hostedInRoot);
@@ -522,7 +536,8 @@ export function mountPlayerScreen(
             if (target !== undefined) return `up-next:play-next:${target}`;
             return "up-next";
         }
-        return [pill.offer, view.phase, false, menu.open, scrub.timeline, scrub.holding, scrub.preview !== undefined, scrub.holding ? undefined : scrub.rate, overlay.classList.contains("player-overlay-hidden"), pill.usable, alerts.buttons.length, alerts.target].join("|");
+        // A hidden Skip offer cannot change the action of a press on a menu row.
+        return [menu.open ? undefined : pill.offer, view.phase, false, menu.open, scrub.timeline, scrub.holding, scrub.preview !== undefined, scrub.holding ? undefined : scrub.rate, overlay.classList.contains("player-overlay-hidden"), pill.usable, alerts.buttons.length, alerts.target].join("|");
     };
     const onKey = (event: KeyboardEvent, released = false): void => {
         const key = physicalKey(event);
@@ -537,6 +552,7 @@ export function mountPlayerScreen(
         if (key === undefined || view.phase === "closed") {
             return;
         }
+        if (key === "up" || key === "down" || key === "left" || key === "right" || key === "back" || key === "enter") switchFocus = undefined;
         // The transport, the scrubber and a held seek read `key`, the remote's own Left and Right; Up Next, the buffering card and the panel read `layout`, which follows the screen's mirrored layout.
         const layout = remoteKey(event, section) ?? key;
         event.preventDefault();
@@ -633,7 +649,7 @@ export function mountPlayerScreen(
             return;
         }
         if (menu.open) {
-            menu.key(layout);
+            menu.key(menu.panel === "chapters" ? key : layout);
             render();
             return;
         }
@@ -644,7 +660,7 @@ export function mountPlayerScreen(
             return;
         }
         if (hiddenPrompt) {
-            if (key === "up") {
+            if (key === "up" || (key === "enter" && view.phase === "playing" && !scrub.active)) {
                 reveal();
                 if (pill.usable) skip.focus();
                 else bar.focus();
@@ -783,12 +799,15 @@ export function mountPlayerScreen(
         // A replacement plan still invalidates that preview.
         const active = playingView(view);
         const nextActive = playingView(next);
+        // A load unrelated to this choice (including a no-op choice) has no focus to restore.
+        if (next.phase === "loading" && active && active.tracks.change.state !== "changing") switchFocus = undefined;
         const samePlanLanding = active !== undefined && next.phase === active.phase && active.previewKey === undefined && next.previewKey !== undefined && (readyPreviewKey === undefined || next.previewKey === readyPreviewKey);
         const heldLanding = samePlanLanding && (scrub.timeline || scrub.preview !== undefined);
         if (!heldLanding && active !== undefined && nextActive !== undefined && nextActive.previewKey !== active.previewKey) {
             scrub.cancel();
         }
         view = next;
+        menu.update(active?.tracks);
         if (next.phase !== "playing" || !next.buffering) dismissed = false;
         if (next.phase !== "playing" && next.phase !== "paused") readyPreviewKey = undefined;
         else if (next.previewKey !== undefined) readyPreviewKey = next.previewKey;
@@ -799,6 +818,13 @@ export function mountPlayerScreen(
             reveal();
         }
         render();
+        if (switchFocus && nextActive && nextActive.tracks.change.state !== "changing") {
+            const button = switchFocus;
+            if (!button.hidden || nextActive.tracks.audio.state !== "loading") {
+                switchFocus = undefined;
+                if (!button.hidden && !controlsHidden() && document.activeElement === bar) button.focus();
+            }
+        }
         if (roomPanel !== undefined && watchParty !== undefined) {
             const ended = watchParty.isEnded();
             if (ended !== roomPanelEnded) {
@@ -837,6 +863,7 @@ export function mountPlayerScreen(
             stopCatalog();
             late.clear();
             cancelHide?.();
+            cancelStatus?.();
             cancelEndTick?.();
             // A Select still down when the player closes must not reach the screen underneath.
             swallowSelect();

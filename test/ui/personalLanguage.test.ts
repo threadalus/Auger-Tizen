@@ -3,7 +3,7 @@
 // follow the page's direction (in Arabic the grid reads from the right and Left steps toward the next card), and English is
 // unchanged. The error page and its buttons are the shared error row's text and stay English here.
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { APP_LANGUAGE_KEY, type SettingsKey } from "../../src/contracts/v2/settings.ts";
 import { formattingLocale } from "../../src/i18n/language.ts";
@@ -12,12 +12,11 @@ import { translate } from "../../src/i18n/translate.ts";
 import { registerSourceCatalogs } from "../native/support/catalogs.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { PersonalCatalog } from "../native/support/personalCatalog.ts";
-import { afterPaint, homeDetailsRead, launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { afterPaint, homeDetailsRead, suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 
 registerSourceCatalogs();
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 const LEFT = 37;

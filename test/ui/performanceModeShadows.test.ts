@@ -2,12 +2,11 @@
 // or glow, and controls that mark focus with a white ring keep only that ring. Fixtures carry the class chains the
 // selectors match, so every rule is checked on and off without driving each screen to that control.
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
-import { launchBrowser, openTv } from "./support/tv.ts";
+import { suiteBrowser, openTv } from "./support/tv.ts";
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 interface Fixture {

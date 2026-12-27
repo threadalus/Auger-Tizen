@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { fixture, problem, type Reply } from "../native/support/fakeSilo.ts";
-import { launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 function settingsBody(): unknown {
@@ -91,6 +90,8 @@ const positions = (body: unknown): [string, unknown, unknown][] =>
 test("Appearance offers Customize Rows for Home and each visible library, and the editor lists Home's rows with artwork", async () => {
     const { tv } = await setup();
     try {
+        const capabilities = (): number => tv.fake.paths().filter(path => path === "GET /settings/contract/capabilities").length;
+        const beforeSettings = capabilities();
         await tv.page.locator('[data-focus="profiles"]').focus();
         await tv.page.keyboard.press("Enter");
         await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
@@ -98,15 +99,17 @@ test("Appearance offers Customize Rows for Home and each visible library, and th
         await tv.page.locator('[data-focus="customize-rows:home"]').waitFor();
         const group = await tv.page.locator('[data-focus^="customize-rows:"]').evaluateAll(nodes => nodes.map(node => [node.getAttribute("data-focus"), node.querySelector(".settings-row-title")?.textContent, node.querySelector(".settings-row-value")?.textContent]));
         assert.deepEqual(group, [
-            ["customize-rows:home", "Home", "Customize Rows"],
-            ["customize-rows:12", "Movies", "Customize Rows"],
-            ["customize-rows:13", "Shows", "Customize Rows"],
+            ["customize-rows:home", "Home screen", "Customize rows"],
+            ["customize-rows:12", "Movies", "Customize rows"],
+            ["customize-rows:13", "Shows", "Customize rows"],
         ], "neither the hidden Archive library nor, with audiobooks hidden, the Audiobooks library is offered");
-        assert.equal(await tv.page.locator(".settings-section-header", { hasText: "HOME AND LIBRARY ROWS" }).count(), 1);
-        assert.equal(await tv.page.locator(".settings-value", { hasText: "Reorder, hide, and add rows on Home and library pages." }).count(), 1, "the group's footer line, as TVGeneralSettingsView.swift:143");
+        assert.equal(await tv.page.locator(".settings-section-header", { hasText: "HOME" }).count(), 1);
+        // Settings checks capabilities, then refreshes the app language with a second check.
+        await tv.eventually(async () => capabilities() === beforeSettings + 2 && tv.pendingReplies === 0, "Settings and app language loaded");
         const before = tv.fake.requests.length;
         await tv.page.locator('[data-focus="customize-rows:home"]').focus();
         assert.equal(tv.fake.requests.length, before, "focus reads nothing");
+        assert.equal(await tv.page.locator(".settings-help-text").textContent(), "Reorder, hide, and add rows on Home and library pages.");
         await tv.page.keyboard.press("Enter");
         await tv.page.locator(".rows-editor-row").first().waitFor();
         assert.equal(await tv.page.locator(".rows-editor-title").textContent(), "Customize Home");

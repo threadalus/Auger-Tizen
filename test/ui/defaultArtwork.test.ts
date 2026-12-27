@@ -7,10 +7,9 @@ import type { Browser } from "playwright";
 import { FakeCalendar } from "../native/support/fakeCalendar.ts";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
-import { launchBrowser, openTv, homeDetailsRead, type Tv } from "./support/tv.ts";
+import { suiteBrowser, openTv, homeDetailsRead, type Tv } from "./support/tv.ts";
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 /** `before` runs ahead of Home mounting: an image Home already decoded is served from Chromium's cache, past any route. */

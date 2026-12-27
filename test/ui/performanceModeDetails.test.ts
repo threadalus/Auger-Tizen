@@ -2,13 +2,12 @@
 // in place (browseFocus.ts focusedTop), and focused Play and cast cards draw no drop shadow. The browse harness never
 // runs initPerformanceMode, so each test sets the root attribute itself before mount.
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser, Route } from "playwright";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
-import { afterPaint, launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { afterPaint, suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 const MOVIE = '[data-section="recently_added"] [data-focus="movie:m0001"]';

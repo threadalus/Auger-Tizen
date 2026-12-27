@@ -3,14 +3,14 @@ import { selectLibraryMode } from "./support/library.ts";
 
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { FakeCalendar } from "../native/support/fakeCalendar.ts";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { type Reply } from "../native/support/fakeSilo.ts";
-import { launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 
 class SeamCatalog extends FakeDetails {
     override route(method: string, path: string, profile: string | undefined, body?: Record<string, unknown>): Reply | undefined {
@@ -29,8 +29,7 @@ class SeamCatalog extends FakeDetails {
 const BACK = 10009;
 const ENTER = 13;
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 async function signedIn(tv: Tv, catalog: FakeCatalog = new FakeCatalog()): Promise<FakeCatalog> {

@@ -1,16 +1,15 @@
 // Details seasons, episodes and lower rails against Apple TV (silo-apple 85679e7, tvOS); issue #398.
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { CARD_PRESENTATION_KEY } from "../../src/contracts/v2/settings.ts";
 import { shiftDay } from "../../src/ui/calendarState.ts";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
-import { afterPaint, launchBrowser, openTv, pauseTvClock, type Tv } from "./support/tv.ts";
+import { afterPaint, suiteBrowser, openTv, pauseTvClock, type Tv } from "./support/tv.ts";
 import { assertPressedLook } from "./support/pressed.ts";
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 function railTest(name: string, body: (tv: Tv, details: FakeDetails) => Promise<void>, size?: "compact" | "standard" | "large"): void {

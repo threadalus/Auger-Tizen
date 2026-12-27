@@ -1,18 +1,17 @@
 // The Home marquee keeps its card's runtime in the language the app shows when the profile's language lands
 // after the marquee settled, while a top-bar button has focus (silo-apple tvOS/Components/TVFocusMarquee.swift).
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { APP_LANGUAGE_KEY } from "../../src/contracts/v2/settings.ts";
 import { FakeHome } from "../native/support/fakeHome.ts";
 import { registerSourceCatalogs } from "../native/support/catalogs.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
-import { launchBrowser, openTv } from "./support/tv.ts";
+import { suiteBrowser, openTv } from "./support/tv.ts";
 
 registerSourceCatalogs();
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 test("a language that arrives while a top-bar button has focus repaints the marquee's runtime", async () => {

@@ -4,11 +4,9 @@ import { translate } from "../i18n/translate.ts";
 import { el } from "../ui/screen.ts";
 import { heading } from "./headings.ts";
 import type { TrackView } from "./controller.ts";
-import { moonFilledIcon, playIcon } from "./playerIcons.ts";
+import { menuChaptersIcon, menuInfoIcon, menuSleepIcon, menuStatsIcon, playIcon } from "./playerIcons.ts";
 import { aspectLabel, chapterTitle, currentChapter, type PlayerHUD, type StatsRow, statLabel } from "./playerHUD.ts";
 import { paneColumn, settingRow, type SubtitlePane } from "./subtitleMenu.ts";
-
-type Choice = (id: string, label: string, selected: boolean, detail?: string) => HTMLButtonElement;
 
 function chapterRow(chapter: PlayerChapter, index: number, current: boolean, startTime: string): HTMLButtonElement {
     const title = chapterTitle(chapter, index);
@@ -17,23 +15,21 @@ function chapterRow(chapter: PlayerChapter, index: number, current: boolean, sta
     button.setAttribute("data-focus", `chapter:${index}`);
     button.setAttribute("aria-pressed", String(current));
     if (current) button.setAttribute("aria-description", translate("player.hud.currentlyPlaying"));
-    button.append(
-        el("span", "player-chapter-number", localizeNumerals(String(index + 1).padStart(2, "0"))),
-        el("span", "player-chapter-title", title),
-    );
+    const tile = el("span", "player-chapter-number", localizeNumerals(String(index + 1).padStart(2, "0")));
+    const caption = el("span", "player-chapter-caption");
     if (current) {
         const playing = el("span", "player-chapter-playing");
         playing.setAttribute("aria-hidden", "true");
         playing.innerHTML = playIcon();
-        button.append(playing);
+        caption.append(playing);
     }
-    button.append(el("span", "player-chapter-time", startTime));
+    caption.append(el("span", "player-chapter-title", title));
+    button.append(tile, el("span", "player-chapter-time", startTime), caption);
     return button;
 }
 
-export function fillHUDPane(list: HTMLElement, name: string, hud: PlayerHUD | undefined, seconds: number, choice: Choice, time: (seconds: number) => string): void {
-    void choice;
-    if (name === "Stats") {
+export function fillHUDPane(list: HTMLElement, name: "stats" | "chapters", hud: PlayerHUD | undefined, seconds: number, time: (seconds: number) => string): void {
+    if (name === "stats") {
         // PlaybackStatsPanel's tvOS two-column layout (PlaybackStatsPanel.swift:33-38, :74-89): Playback, a divider, then
         // Stream over Engine. Like HUDScrollablePane, the whole pane is one focus target that Up and Down scroll.
         const stats = hud?.stats;
@@ -46,8 +42,7 @@ export function fillHUDPane(list: HTMLElement, name: string, hud: PlayerHUD | un
             statsColumn([[translate("player.hud.stream"), stats?.stream ?? []], [translate("player.stats.sectionEngine"), stats?.engine ?? [], "engine"]]),
         );
         list.appendChild(body);
-    } else if (name === "Chapters") {
-        list.appendChild(el("h2", "player-menu-heading", heading("options.chapters")));
+    } else if (name === "chapters") {
         const chapters = hud?.chapters ?? [];
         const current = currentChapter(chapters, seconds);
         chapters.forEach((chapter, index) => list.appendChild(chapterRow(chapter, index, index === current, time(chapter.seconds))));
@@ -69,9 +64,9 @@ function statsColumn(sections: readonly (readonly [string, readonly StatsRow[], 
     return column;
 }
 
-/** "1.0×", "2.00×": VideoPane.speedLabel (TVPlayerInfoHUD.swift:973). */
+/** PlaybackSpeedOptions.label uses the displayed locale's digits without fractional padding. */
 function speedLabel(speed: number): string {
-    return `${speed === 1 ? "1.0" : speed.toFixed(2)}×`;
+    return localizeNumerals(String(speed)) + "×";
 }
 
 /** The selected quality's label, or "Switching..." while a switch runs (VideoPane.qualityValue, TVPlayerInfoHUD.swift:938; Switching... is `player.hud.qualitySwitching`). */
@@ -125,11 +120,21 @@ function unavailableRow(button: HTMLButtonElement): HTMLButtonElement {
  * PLAYBACK shows Speed, Auto-play next and Sleep Timer (silo-apple 8b41df2e); unsupported controls stay rendered as disabled rows
  * instead of replacing the pane with a note.
  */
-export function fillVideoPane(list: HTMLElement, hud: PlayerHUD | undefined, tracks: TrackView, watchParty = false): void {
-    const columns = el("div", "player-menu-columns player-menu-columns-video");
+export function fillVideoPane(list: HTMLElement, hud: PlayerHUD | undefined, tracks: TrackView, watchParty = false, qualityError?: string): void {
+    const details = el("div", "player-menu-playback-details");
+    if ((hud?.chapters.length ?? 0) > 0) details.appendChild(settingRow("playback-chapters", translate("options.tabChapters"), "", { icon: menuChaptersIcon() }));
+    details.appendChild(settingRow("playback-info", translate("options.tabInfo"), "", { icon: menuInfoIcon() }));
+    list.appendChild(details);
     const picture = paneColumn(heading("player.hud.picture"), "player-menu-column-picture");
     const playback = paneColumn(heading("player.hud.playback"), "player-menu-column-playback");
-    if ((tracks.quality?.choices.length ?? 0) > 1) picture.rows.append(settingRow("video-quality", translate("options.quality"), qualityValue(tracks)));
+    if ((tracks.quality?.choices.length ?? 0) > 1) {
+        const quality = settingRow("video-quality", translate("options.quality"), qualityValue(tracks));
+        picture.rows.append(quality);
+        if (qualityError) {
+            quality.setAttribute("aria-description", qualityError);
+            picture.rows.append(el("p", "player-quality-error", qualityError));
+        }
+    }
     const aspectRow = settingRow("video-aspect", translate("player.hud.aspect"), hud?.aspect === undefined ? "" : aspectLabel(hud.aspect));
     picture.rows.append((hud?.aspects.length ?? 0) > 0 ? aspectRow : unavailableRow(aspectRow));
     // A Watch Party sets the speed and what plays next for the room. The sleep timer stays: it is this viewer's own, and at zero it
@@ -137,12 +142,12 @@ export function fillVideoPane(list: HTMLElement, hud: PlayerHUD | undefined, tra
     if (!watchParty) {
         const speedRow = settingRow("video-speed", translate("player.settings.speed"), hud?.speed === undefined ? "" : speedLabel(hud.speed));
         playback.rows.append((hud?.speeds.length ?? 0) > 0 ? speedRow : unavailableRow(speedRow));
-        const autoNextOn = hud?.autoNext === true;
-        const autoNextRow = settingRow("auto-next", translate("options.autoplayNext"), hud?.autoNext === undefined ? "" : translate(autoNextOn ? "options.on" : "options.off"), { chevron: false, pressed: autoNextOn });
-        playback.rows.append(hud?.autoNext !== undefined ? autoNextRow : unavailableRow(autoNextRow));
+        if (hud?.autoNext !== undefined) {
+            playback.rows.append(settingRow("auto-next", translate("options.autoplayNext"), translate(hud.autoNext ? "options.on" : "options.off"), { chevron: false, pressed: hud.autoNext }));
+        }
     }
     // SleepTimerRow: the time left while it runs, else Off.
-    playback.rows.append(settingRow("video-sleep", translate("player.sleepTimer.pickerTitle"), hud?.sleepTimer === undefined ? translate("player.sleepTimer.off") : sleepCountdown(hud.sleepTimer), { icon: moonFilledIcon() }));
-    columns.append(picture.column, playback.column);
-    list.append(columns);
+    playback.rows.append(settingRow("video-sleep", translate("player.sleepTimer.pickerTitle"), hud?.sleepTimer === undefined ? translate("player.sleepTimer.off") : sleepCountdown(hud.sleepTimer), { icon: menuSleepIcon() }));
+    playback.rows.append(settingRow("playback-stats", translate("options.tabStats"), "", { icon: menuStatsIcon() }));
+    list.append(picture.column, playback.column);
 }

@@ -4,19 +4,18 @@
 // language lacks cannot pass by falling back to English. A picker opens focused on the stored option, or on the first when it is not offered, as
 // TVSettingsPickerSheet.focusSelection does (silo-apple 648091a7, TVSettingsComponents.swift lines 837-839).
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { APP_LANGUAGE_KEY, AUDIOBOOK_SEEK_BACK_KEY } from "../../src/contracts/v2/settings.ts";
 import { translate } from "../../src/i18n/translate.ts";
 import { registerSourceCatalogs } from "../native/support/catalogs.ts";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
-import { launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 
 registerSourceCatalogs();
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 const LANGUAGES = {
@@ -74,9 +73,10 @@ for (const language of ["en", "de", "ar"] as const) {
         await withPlayback(language, () => undefined, async tv => {
             for (const row of ["seek-back", "audiobook-seek-back"]) assert.equal(await rowValue(tv, row), text.back, row);
             for (const row of ["seek-forward", "audiobook-seek-forward"]) assert.equal(await rowValue(tv, row), text.forward, row);
-            const lines = await tv.page.locator(".settings-pane .settings-value").allTextContents();
-            assert.ok(lines.includes(text.videoFooter), `the Video help line is Apple TV's key, in ${language}`);
-            assert.ok(lines.includes(text.audiobookFooter), `the Audiobooks help line is Apple's key, in ${language}`);
+            for (const [key, caption] of [["seek-back", text.videoFooter], ["audiobook-seek-back", text.audiobookFooter]]) {
+                await tv.page.locator(`[data-focus="${key}"]`).focus();
+                assert.equal(await tv.page.locator(".settings-help-text").innerText(), caption, `${language} ${key}`);
+            }
             await tv.page.locator('[data-focus="seek-back"]').click();
             await tv.page.getByRole("radio", { name: text.back, exact: true }).waitFor();
             await tv.page.getByRole("radio", { name: text.rewind45, exact: true }).waitFor();

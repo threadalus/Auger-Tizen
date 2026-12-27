@@ -6,17 +6,21 @@ import { heading } from "./headings.ts";
 import type { SubtitleAppearance, SubtitleRange } from "../contracts/v2/subtitles.ts";
 import type { TrackView } from "./controller.ts";
 import type { SyncTimingView } from "./subtitleSync.ts";
-import { arrowDownCircleOutlineIcon, chevronBackwardIcon, chevronForwardIcon, closeIcon, globeIcon, magnifyingGlassIcon, spinnerIcon, starFillIcon, uturnBackwardIcon, warningTriangleOutlineIcon, waveformIcon } from "./playerIcons.ts";
-import { appearanceSummary, BACKGROUND_COLORS, choiceLabel, choiceOptions, delayLabel, delayOptions, FONT_COLORS, FONT_FAMILIES, FONT_SIZES, type LabeledChoice, languageLabel, opacityOptions, POSITIONS, providerLabel, resultDetail, scoreTier, STYLES, type LanguageChoice } from "./subtitleAppearance.ts";
+import { arrowDownCircleOutlineIcon, chevronBackwardIcon, chevronForwardIcon, closeIcon, globeIcon, magnifyingGlassIcon, spinnerIcon, starFillIcon, sunIcon, uturnBackwardIcon, warningTriangleOutlineIcon, waveformIcon } from "./playerIcons.ts";
+import { appearanceSummary, BACKGROUND_COLORS, choiceLabel, choiceOptions, delayLabel, delayOptions, FONT_COLORS, FONT_FAMILIES, FONT_SIZES, hasOutline, type LabeledChoice, languageLabel, opacityOptions, POSITIONS, providerLabel, resultDetail, scoreTier, STYLES, type LanguageChoice } from "./subtitleAppearance.ts";
 import { renderSubtitleDialog } from "./subtitleDialog.ts";
 import type { SubtitleSearchView } from "./subtitleSearch.ts";
 
-/** The Subtitles pane's state. A picker floats over the pane it opened from, including Video's PICTURE and PLAYBACK rows. */
-export type SubtitlePane =
+type SubtitleSettings =
     | { readonly kind: "tracks" }
     | { readonly kind: "appearance" }
-    | { readonly kind: "brightness" }
-    | { readonly kind: "picker"; readonly title: string; readonly field: string; readonly selected: string; readonly options: readonly LabeledChoice[]; readonly origin: { readonly pane: "tracks" | "appearance" | "brightness" | "video"; readonly focusId: string } };
+    | { readonly kind: "brightness"; readonly first: SubtitleRange };
+
+/** Keep the parent dialog intact while its picker has focus. */
+export type SubtitlePane =
+    | SubtitleSettings
+    | { readonly kind: "primary" | "secondary" }
+    | { readonly kind: "picker"; readonly title: string; readonly field: string; readonly selected: string; readonly options: readonly LabeledChoice[]; readonly origin: { readonly pane: SubtitleSettings | { readonly kind: "video" }; readonly focusId: string } };
 
 function colorSwatch(hex: string): HTMLElement {
     const swatch = el("span", "player-color-swatch");
@@ -78,7 +82,7 @@ export function settingRow(id: string, label: string, value: string, options: { 
     return button;
 }
 
-/** `PaneColumn` (TVPlayerInfoHUD.swift:314): an uppercase header over rows that scroll on their own. */
+/** `PaneColumn` (TVPlayerInfoHUD.swift:314): an uppercase header over a group of rows. */
 export function paneColumn(heading: string, className: string): { readonly column: HTMLElement; readonly rows: HTMLElement } {
     const column = el("div", `player-menu-column ${className}`);
     const rows = el("div", "player-menu-column-rows");
@@ -86,30 +90,29 @@ export function paneColumn(heading: string, className: string): { readonly colum
     return { column, rows };
 }
 
-/**
- * `HUDPickerDialog` (TVPlayerInfoHUD.swift:1042-1104) floats over the pane it opened from, which dims to 28% and
- * leaves the focus graph (`.disabled`, :1665-1666). Its title keeps its case; Back closes it (`onExitCommand`, :1092),
- * so it has no Back row.
- */
+/** TVPlayerInfoHUD.playerDialogCover replaces the menu and takes focus until Back. */
 export function overlayPicker(list: HTMLElement, pane: Extract<SubtitlePane, { kind: "picker" }>): void {
     const behind = el("div", "player-menu-behind");
     behind.append(...Array.from(list.childNodes));
     behind.inert = true;
     for (const node of behind.querySelectorAll("[data-focus]")) node.removeAttribute("data-focus");
+    if (pane.origin.pane.kind === "appearance" || pane.origin.pane.kind === "brightness") {
+        behind.classList.add("player-menu-behind-dimmed");
+        behind.setAttribute("aria-hidden", "true");
+        // Older TVs do not implement inert.
+        for (const button of behind.querySelectorAll("button")) button.disabled = true;
+    }
     const picker = el("div", "player-menu-picker");
     picker.setAttribute("role", "dialog");
     picker.setAttribute("aria-label", pane.title);
     const options = el("div", "player-menu-picker-options");
-    for (const option of pane.options) options.append(choice(`subtitle-picker:${option.id}`, option.label, option.id === pane.selected, undefined, option.colorHex));
+    const selected = pane.selected.toLowerCase();
+    for (const option of pane.options) options.append(choice(`subtitle-picker:${option.id}`, option.label, option.id.toLowerCase() === selected, undefined, option.colorHex));
     picker.append(el("h2", "player-menu-picker-title", pane.title), options);
     list.append(behind, picker);
 }
 
-/**
- * `SubtitleAppearanceDialog` (TVPlayerInfoHUD.swift:1125-1446, silo-apple 3289bedb): 720px floating dialog over the dimmed
- * Subtitles pane with eyebrow, title, 46px close button, Apple's row order, toggles, and 18px color swatches.
- * "Use device settings" is omitted because Samsung TVs have no system caption appearance API.
- */
+/** TVSubtitleStyleDialogs share their placement. Samsung has no system caption appearance API. */
 function styleDialog(list: HTMLElement, kind: "appearance" | "brightness", eyebrow: string, title: string): HTMLElement {
     const behind = el("div", "player-menu-behind");
     behind.append(...Array.from(list.childNodes));
@@ -117,6 +120,7 @@ function styleDialog(list: HTMLElement, kind: "appearance" | "brightness", eyebr
     for (const node of behind.querySelectorAll("[data-focus]")) node.removeAttribute("data-focus");
 
     const dialog = el("div", "player-appearance-dialog");
+    dialog.dataset.style = kind;
     dialog.setAttribute("role", "dialog");
     dialog.setAttribute("aria-label", title);
 
@@ -143,17 +147,25 @@ function rangeLabel(range: SubtitleRange): string {
     return translate(range === "sdr" ? "player.subtitles.brightnessSdr" : "player.subtitles.brightnessHdr");
 }
 
-export function overlayBrightness(list: HTMLElement, tracks: TrackView): void {
-    const brightness = tracks.subtitleTools?.display?.brightness;
-    if (!brightness) return;
-    const { range, levels } = brightness;
-    const title = translate("player.subtitles.brightnessActiveRange", { range: rangeLabel(range) });
-    const rows = styleDialog(list, "brightness", translate("player.subtitles.brightness"), title);
-    const other = range === "sdr" ? "hdr" : "sdr";
-    rows.append(
-        settingRow(`subtitle-brightness:${range}`, title, percentText(levels[range] ?? 100)),
-        settingRow(`subtitle-brightness:${other}`, translate(other === "hdr" ? "settings.subtitles.brightnessHdr" : "settings.subtitles.brightnessSdr"), percentText(levels[other] ?? 100)),
-    );
+function brightnessTitle(range: SubtitleRange, active: SubtitleRange): string {
+    return range === active ? translate("player.subtitles.brightnessActiveRange", { range: rangeLabel(range) })
+        : translate(range === "hdr" ? "settings.subtitles.brightnessHdr" : "settings.subtitles.brightnessSdr");
+}
+
+export function overlayBrightness(list: HTMLElement, tracks: TrackView, first: SubtitleRange): void {
+    const display = tracks.subtitleTools?.display;
+    if (!display?.brightness) return;
+    const { range, levels } = display.brightness;
+    const rows = styleDialog(list, "brightness", heading("player.subtitles.brightness"), brightnessTitle(range, range));
+    for (const field of [first, first === "sdr" ? "hdr" : "sdr"] as const) {
+        rows.append(settingRow(`subtitle-brightness:${field}`, brightnessTitle(field, range), percentText(levels[field] ?? 100)));
+    }
+    if (display.deviceScope) rows.append(deviceRow(display.deviceOverride));
+    rows.append(el("p", "player-brightness-note", translate("player.subtitles.brightnessNote")));
+}
+
+function deviceRow(enabled: boolean): HTMLButtonElement {
+    return settingRow("subtitle-device", translateTv("player.hud.onlyOnThisAppleTv"), translate(enabled ? "options.on" : "options.off"), { chevron: false, pressed: enabled });
 }
 
 export function overlayAppearance(list: HTMLElement, tracks: TrackView): void {
@@ -171,8 +183,8 @@ export function overlayAppearance(list: HTMLElement, tracks: TrackView): void {
         rows.append(settingRow("subtitle-appearance:textOpacity", translate("player.subtitles.style.textOpacityLabel"), appearanceDetail(appearance, "textOpacity")));
     }
     rows.append(
-        settingRow("subtitle-appearance:textOutline", translate("player.subtitles.style.textOutline"), appearanceDetail(appearance, "textOutline"), { chevron: false, pressed: appearance.textOutline }),
-        settingRow("subtitle-appearance:textOutlineColor", translate("player.hud.subtitleOutline"), appearanceDetail(appearance, "textOutlineColor"), appearance.textOutline ? { swatchHex: appearance.textOutlineColor } : {}),
+        settingRow("subtitle-appearance:textOutline", translate("player.subtitles.style.textOutline"), appearanceDetail(appearance, "textOutline"), { chevron: false, pressed: hasOutline(appearance) }),
+        settingRow("subtitle-appearance:textOutlineColor", translate("player.hud.subtitleOutline"), appearanceDetail(appearance, "textOutlineColor"), hasOutline(appearance) ? { swatchHex: appearance.textOutlineColor } : {}),
         settingRow("subtitle-appearance:backgroundColor", translate("player.subtitles.style.background"), appearanceDetail(appearance, "backgroundColor"), appearance.backgroundStyle === "box" ? { swatchHex: appearance.backgroundColor } : {}),
         settingRow("subtitle-appearance:backgroundOpacity", translate("player.subtitles.style.opacity"), appearanceDetail(appearance, "backgroundOpacity")),
         settingRow("subtitle-appearance:position", translate("player.subtitles.style.position"), appearanceDetail(appearance, "position")),
@@ -185,7 +197,7 @@ export function pickerFor(tracks: TrackView, field: string): Omit<Extract<Subtit
     const appearance = display.appearance;
     if ((field === "sdr" || field === "hdr") && display.brightness) {
         const current = display.brightness.levels[field] ?? 100;
-        const title = translate("player.subtitles.brightnessActiveRange", { range: rangeLabel(field) });
+        const title = brightnessTitle(field, display.brightness.range);
         return { kind: "picker", title, field, selected: String(current), options: opacityOptions(current, 10, 10) };
     }
     if (field === "delay") return { kind: "picker", title: translate("player.settings.subtitleDelayTitle"), field, selected: String(display.delayMs), options: delayOptions(display.delayMs) };
@@ -209,9 +221,9 @@ export function appearanceDetail(appearance: SubtitleAppearance, field: string):
         case "fontFamily": return choiceLabel(FONT_FAMILIES, appearance.fontFamily);
         case "fontColor": return choiceLabel(FONT_COLORS, appearance.fontColor);
         case "textOpacity": return percentText(appearance.textOpacity);
-        case "textOutline": return appearance.textOutline ? translate("options.on") : translate("options.off");
-        case "textOutlineColor": return appearance.textOutline ? choiceLabel(BACKGROUND_COLORS, appearance.textOutlineColor) : "—";
-        case "backgroundStyle": return appearance.backgroundStyle === "outline" ? translate("player.subtitles.background.outline") : choiceLabel(STYLES, appearance.backgroundStyle);
+        case "textOutline": return hasOutline(appearance) ? translate("options.on") : translate("options.off");
+        case "textOutlineColor": return hasOutline(appearance) ? choiceLabel(BACKGROUND_COLORS, appearance.textOutlineColor) : "—";
+        case "backgroundStyle": return choiceLabel(STYLES, appearance.backgroundStyle);
         case "backgroundColor": return appearance.backgroundStyle === "box" ? choiceLabel(BACKGROUND_COLORS, appearance.backgroundColor) : "—";
         case "backgroundOpacity": return appearance.backgroundStyle === "box" && appearance.backgroundOpacity > 0 ? percentText(appearance.backgroundOpacity) : translate("options.off");
         default: return "";
@@ -443,14 +455,15 @@ export function optionColumn(tracks: TrackView, source: readonly HTMLElement[]):
     if (display?.styling === true) {
         style.push(settingRow("subtitle-appearance", translate("player.hud.subtitleAppearance"), "", { detail: appearanceSummary(display.appearance), glyph: "Aa" }));
     }
-    if (display?.deviceScope) style.push(settingRow("subtitle-device", translateTv("player.hud.onlyOnThisAppleTv"), display.deviceOverride ? translate("options.on") : translate("options.off"), { chevron: false, pressed: display.deviceOverride }));
+    if (display?.deviceScope) style.push(deviceRow(display.deviceOverride));
     if (display?.brightness) {
         const { levels, range } = display.brightness;
-        style.push(settingRow("subtitle-brightness", translate("player.subtitles.brightness"), "", { detail: `${rangeLabel(range)} · ${percentText(levels[range] ?? 100)}` }));
+        style.push(settingRow("subtitle-brightness", translate("player.subtitles.brightness"), "", { icon: sunIcon(), detail: `${rangeLabel(range)} · ${percentText(levels[range] ?? 100)}` }));
     }
     const column = el("div", "player-menu-column player-menu-column-options");
     const rows = el("div", "player-menu-column-rows");
     rows.append(...group(heading("player.hud.options"), options), ...group(heading("player.tracks.timing"), timing), ...group(heading("player.hud.style"), style));
+    column.hidden = !rows.childElementCount;
     column.append(rows);
     return column;
 }

@@ -3,19 +3,18 @@
 // Source: silo-apple d49d7bd174ce46aa20979106b5f1518e931ec9ea, iosApp/iosApp/tvOS/Screens/Settings/TVPlaybackSettingsView.swift
 // (the same four titles on main 648091a7d9b7d4fa715c1e08230de2b37861b05d); this is the source revision, not an installed Apple TV build.
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { APP_LANGUAGE_KEY } from "../../src/contracts/v2/settings.ts";
 import { translate } from "../../src/i18n/translate.ts";
 import { registerSourceCatalogs } from "../native/support/catalogs.ts";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
-import { launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 
 registerSourceCatalogs();
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 /** The title each picker opens with, from silo-translations a0142c1a08e87b1dc84239e9ac43c5cb7cf6a929 (`settings.skipIntervals.picker.*`). */

@@ -73,6 +73,10 @@ test("delay, size, position and appearance use Apple's picker values and write s
     assert.equal(options.at(-1)?.id, "2500");
     assert.equal(appearanceSummary(DEFAULT_APPEARANCE), "Large · Box · Bottom");
     assert.equal(editAppearance(DEFAULT_APPEARANCE, "textOutlineColor", "#374151").textOutline, true);
+    const outlined = editAppearance(DEFAULT_APPEARANCE, "backgroundStyle", "outline");
+    assert.deepEqual(outlined, { ...DEFAULT_APPEARANCE, backgroundStyle: "outline" });
+    assert.equal(appearanceSummary(outlined), "Large · Outline · Bottom");
+    assert.deepEqual(editAppearance(outlined, "textOutline", false), { ...DEFAULT_APPEARANCE, backgroundStyle: "none" });
     const colored = editAppearance(DEFAULT_APPEARANCE, "backgroundColor", "#1e3a5f");
     assert.equal(colored.backgroundStyle, "box");
     assert.equal(colored.backgroundColor, "#1e3a5f");

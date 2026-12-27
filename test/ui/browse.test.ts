@@ -4,7 +4,7 @@ import { selectLibraryMode } from "./support/library.ts";
 
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
-import { after, before } from "node:test";
+import { after } from "node:test";
 import type { Browser } from "playwright";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
@@ -14,7 +14,7 @@ import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { CARD_OVERLAYS_KEY, CARD_PRESENTATION_KEY, QUALITY_KEY } from "../../src/contracts/v2/settings.ts";
 import { fixture, problem } from "../native/support/fakeSilo.ts";
 import { assertPressedLook } from "./support/pressed.ts";
-import { afterPaint, detailReads, homeDetailsRead, launchBrowser, openTv, jumpUntil, pauseTvClock, readLive, type Tv } from "./support/tv.ts";
+import { afterPaint, detailReads, homeDetailsRead, suiteBrowser, openTv, jumpUntil, pauseTvClock, readLive, type Tv } from "./support/tv.ts";
 import { partitionTests } from "./support/uiShards.ts";
 
 const test = partitionTests(import.meta.filename);
@@ -2654,10 +2654,7 @@ function videoOnlyCatalog(): FakeCatalog {
     return catalog;
 }
 
-let browser: Browser;
-before(async () => {
-    browser = await launchBrowser();
-});
+const browser = suiteBrowser();
 after(async () => {
     await browser.close();
 });

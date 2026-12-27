@@ -8,7 +8,7 @@ const SCREEN_WIDTH = 1920;
 
 export function mountSubtitles(parent: HTMLElement): (view: PlaybackView) => void {
     const viewport = document.createElement("div");
-    Object.assign(viewport.style, { position: "absolute", inset: "0", width: `${SCREEN_WIDTH}px`, height: "1080px", pointerEvents: "none", transformOrigin: "0 0" });
+    viewport.className = "player-caption-viewport";
     parent.appendChild(viewport);
     const layer = document.createElement("div");
     layer.className = "player-captions";
