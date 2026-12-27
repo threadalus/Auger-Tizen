@@ -20,6 +20,7 @@ async function open(timezone?: string) {
     const tv = await openTv(browser, { packaged: true, async prepare(page) {
         if (timezone) await (await page.context().newCDPSession(page)).send("Emulation.setTimezoneOverride", { timezoneId: timezone });
     } });
+    await tv.page.evaluate(() => localStorage.setItem("auger.liveView", "onNow"));
     tv.fake.catalog = new FakeCatalog();
     const playback = new FakePlayback(tv.fake);
     return { tv, playback };
@@ -293,6 +294,8 @@ test("Live On Now shows 204 channels, moves locally and restores the same channe
         await tv.eventually(async () => await tiles.first().getAttribute("data-focus") === "channel:ch-001", "boundary");
         assert.equal(await tv.focused(), "channel:ch-001");
         assert.deepEqual(paths(tv), [...reads, ...reads.slice(1)]);
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), "onNow");
         await tv.remote(10009);
         assert.equal(await tv.focused(), "live");
         await tv.page.locator('[data-focus="home"]').click();

@@ -117,6 +117,12 @@ KEPT=(
   tv_capabilities_disabled
   tv_channel_read
   tv_channels_list
+  tv_guide_block
+  tv_guide_page
+  tv_guide_offset_change
+  tv_groups_list
+  tv_collections_list_with_hidden
+  tv_program_read
   tv_on_now
   tv_on_now_channel
   tv_tune_on_air

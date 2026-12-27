@@ -44,7 +44,7 @@ export function pushProfileDestination<T extends BrowseNavigationRoute>(stack: B
 
 export function hasData(current: BrowseNavigationRoute): boolean {
     switch (current.kind) {
-        case "live": return current.onNow.loaded;
+        case "live": return current.live.loaded;
         case "notifications":
         case "watchParty": return true;
         case "requests": return current.page.hasData();

@@ -467,6 +467,7 @@ export function mountChannelPlayer(
     authority.addEventListener("abort", destroy, { once: true });
     section.addEventListener("keydown", onKey);
     document.addEventListener("visibilitychange", visibility);
+    request.onSelect?.(channel.id);
     readChannels();
     tuner.start(channel);
     return { destroy };

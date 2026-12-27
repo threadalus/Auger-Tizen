@@ -1,0 +1,281 @@
+import type { GuideCell, GuideRow, LiveTVChannel } from "../contracts/v2/liveTV.ts";
+import { isolated, textIsRightToLeft } from "../i18n/direction.ts";
+import { shownLocale } from "../i18n/format.ts";
+import { translate } from "../i18n/translate.ts";
+import type { FocusItem, View } from "./browseFocus.ts";
+import { actionButton, artwork } from "./browseViews.ts";
+import { remoteKey } from "./keys.ts";
+import type { LiveBrowse, Selection } from "./liveTVBrowse.ts";
+import { destination, STEP, type GuideWindow } from "./liveTVGuide.ts";
+import { scheduleTime, type ScheduleZone } from "./liveTVTime.ts";
+import { episodeLine, facts, markedHeading, programTitle, stationLogo } from "./liveTVView.ts";
+import { menuIcon } from "./navigationIcon.ts";
+import { el } from "./screen.ts";
+
+const WIDTH = 1420;
+const VISIBLE = 6;
+const px = (interval: number) => interval * 270 / STEP;
+const current = (cell: GuideCell | undefined, now: number) => !!cell && cell.start <= now && cell.end > now;
+
+function title(cell?: GuideCell): string {
+    if (cell?.count) return translate("tv.guide.shortPrograms", { count: cell.count });
+    if (cell?.program?.listing === "none") return translate("tv.guide.noListings");
+    return cell?.program?.title ?? translate("tv.guide.nothingScheduled");
+}
+
+function day(time: number, zone: ScheduleZone): string {
+    const date = new Date(time + (typeof zone === "number" ? zone * 1000 : 0));
+    return new Intl.DateTimeFormat(shownLocale(), { weekday: "short", day: "numeric", month: "short",
+        ...(zone === undefined ? {} : { timeZone: typeof zone === "number" ? "UTC" : zone }) }).format(date);
+}
+
+function when(time: number, zone: (time: number) => ScheduleZone, now: number, suffix = true): string {
+    const date = day(time, zone(time));
+    return (date === day(now, zone(now)) ? "" : date + " · ") + scheduleTime(time, zone(time), suffix);
+}
+
+function position(node: HTMLElement, x: number): void {
+    node.style[textIsRightToLeft() ? "right" : "left"] = x + "px";
+}
+
+export function programPanel(store: LiveBrowse, selection: Selection, base: string,
+    options: { detail: true; description: string | undefined } | { detail: false; rest: () => void }): HTMLElement {
+    const { detail } = options;
+    const description = detail ? options.description : undefined;
+    const { cell, slot, channel, zone, next } = selection;
+    const now = store.now;
+    const panel = el("div", detail ? "guide-detail" : "guide-hero");
+    const copy = el("div", "guide-copy");
+    panel.append(copy);
+    const info = el("div", "guide-info");
+    const listed = !!(slot || cell?.count);
+    const times = detail ? el("div", "guide-info") : info;
+    if (listed && current(cell, now)) times.append(el("span", "guide-air", translate("tv.guide.onNow")));
+    const name = el("bdi", "guide-name", [channel.number, channel.name].filter(Boolean).join(" "));
+    info.append(name);
+    if (channel.unplayable) info.append(el("span", "", translate("tv.live.unplayable")));
+    if (listed && cell) {
+        const from = slot?.program.startAt ?? cell.start, to = slot?.program.endAt ?? cell.end;
+        times.append(el("span", "guide-times", translate("tv.time.range", {
+            start: isolated(when(from, zone, now, false)), end: isolated(scheduleTime(to, zone(to))),
+        })));
+        if (detail && current(cell, now)) {
+            const track = el("div", "guide-elapsed");
+            const progress = el("span", "live-tv-progress");
+            progress.style.width = (now - from) * 100 / (to - from) + "%";
+            track.append(progress);
+            panel.append(track);
+        }
+    }
+    const program = slot?.program;
+    copy.append(info, markedHeading("guide-title", title(cell), program?.isLive && !current(cell, now) ? { ...program, isLive: false } : program));
+    const metadata = slot && facts(slot, "expanded");
+    if (metadata) copy.append(el("bdi", "guide-facts", metadata));
+    if (detail && listed) copy.append(times);
+    const overview = el("bdi", "guide-overview", description || slot?.summary?.overview || program?.description || "");
+    if (!listed && !cell?.program && !next && channel.mode === "scheduled" && current(cell, now)) {
+        overview.textContent = translate("tv.player.nothingPlaying.body");
+    } else if (!listed && detail) overview.textContent = translate(cell?.program ? "tv.detail.noListingsBody" : "tv.detail.nothingScheduledBody");
+    const body = detail ? panel : copy;
+    body.append(overview);
+    if (next) body.append(el("div", "guide-next", translate("tv.onNow.next", {
+        time: scheduleTime(next.program.startAt, zone(next.program.startAt)), title: isolated(programTitle(next)),
+    })));
+    const picture = (text?: string) => {
+        if (text) overview.textContent = text;
+        if (info.querySelector(".live-tv-logo")) return;
+        const image = slot?.summary?.backdropUrl || program?.imageUrl || slot?.summary?.posterUrl;
+        const art = artwork("guide-art", image || channel.logoUrl, base, channel.callsign || channel.name);
+        if (!image || image === slot?.summary?.posterUrl) art.classList.add("contain");
+        if (!detail || slot) copy.after(art);
+        const logo = stationLogo(channel, base, panel);
+        name.before(logo);
+    };
+    if (detail) picture();
+    else store.previewHero(selection, text => { picture(text); options.rest(); });
+    return panel;
+}
+
+export function guideGrid(store: LiveBrowse, page: GuideWindow, base: string, watch: (channel: LiveTVChannel) => void): View {
+    let index = destination(page.items, store.place, page.offset);
+    const now = store.now;
+    const saved = store.place.ahead && (store.place.instant ?? Infinity) <= now ? undefined : store.place.instant;
+    let instant = saved !== undefined && saved >= page.start && saved < page.end ? saved : now >= page.start && now < page.end ? now : page.start;
+    let program = !!store.place.program;
+    let first = Math.min(Math.max(0, index - 2), Math.max(0, page.items.length - VISIBLE));
+    let left = instant - page.start < 4 * STEP ? 0 : Math.min(px(page.end - page.start) - WIDTH, px(instant - page.start - STEP));
+    const hero = el("div", "guide-header");
+    const ruler = el("div", "guide-ruler");
+    const time = actionButton("time", "", () => store.open({ kind: "time" }));
+    time.element.className = "live-pill guide-time";
+    const ticks = el("div", "guide-ticks");
+    ruler.append(time.element, ticks);
+    const grid = el("div", "guide-grid");
+    grid.setAttribute("aria-label", translate("tv.guide.gridLabel"));
+    const marker = el("div", "guide-now");
+    grid.append(marker);
+    const items: FocusItem[] = [];
+    const rows = new Map<number, { element: HTMLElement; items: FocusItem[]; pictures: (() => void)[] }>();
+    const at = (row: GuideRow) => row.cells.find(cell => current(cell, instant))!;
+    const key = (row: GuideRow, cell?: GuideCell) => cell ? "program:" + row.channel.id + ":" + cell.start : "channel:" + row.channel.id;
+    const target = () => {
+        const row = page.items[index]!;
+        return key(row, program ? at(row) : undefined);
+    };
+    function moveMarker(time: number): void {
+        const x = px(time - page.start) - left;
+        marker.hidden = x < 0 || x >= WIDTH || time >= page.end;
+        position(marker, 340 + x);
+    }
+    const setTime = () => {
+        ticks.textContent = "";
+        const start = page.start + left * STEP / 270;
+        time.element.textContent = start <= now && now < start + STEP ? translate("tv.guide.now") : when(start, page.zone, now, false);
+        time.element.prepend(menuIcon("clock"));
+        for (let tick = page.start; tick < page.end; tick += STEP) {
+            const x = px(tick - page.start) - left;
+            if (x < 0 || x >= WIDTH) continue;
+            const label = el("span", "guide-tick", scheduleTime(tick, page.zone(tick), false));
+            position(label, x);
+            ticks.append(label);
+        }
+        moveMarker(store.now);
+    };
+
+    function makeRow(row: GuideRow, i: number) {
+        const element = el("div", "guide-row");
+        const pictures: (() => void)[] = [];
+        const { channel } = row;
+        const button = (cell?: GuideCell): FocusItem => {
+            const selected = () => store.selection(row, cell ?? row.cells.find(entry => current(entry, store.now)));
+            const details = () => store.open({ kind: "details", selection: selected() });
+            const item = actionButton(key(row, cell), "", () => cell && !current(cell, store.now) ? details() : watch(channel));
+            item.element.dataset.channel = channel.id;
+            item.element.addEventListener("focus", () => {
+                index = i;
+                program = !!cell;
+                if (cell && !current(cell, instant)) instant = current(cell, store.now) ? store.now : cell.start;
+                store.place = { channel: channel.id, index: page.offset + index, program, instant, ahead: instant > store.now };
+                updateHero();
+                void store.nearEdge(index);
+            });
+            return { ...item, play: details, quickAction: () => store.open({ kind: "menu", selection: selected() }) };
+        };
+        const station = button();
+        station.element.className = "guide-station" + (channel.unplayable ? " unplayable" : "");
+        const logo = el("div", "live-tv-logo", channel.callsign || channel.name.slice(0, 2));
+        pictures.push(() => logo.replaceWith(stationLogo(channel, base, station.element)));
+        const name = el("div", "guide-label");
+        if (channel.number) name.append(el("bdi", "", channel.number));
+        name.append(el("bdi", "", channel.name));
+        station.element.append(logo, name);
+        if (channel.favorite) station.element.append(el("span", "live-tv-star"));
+        element.append(station.element);
+        const stops = [station];
+        for (const cell of row.cells) {
+            const x = px(cell.start - page.start) - left, end = px(cell.end - page.start) - left;
+            if (end <= 0 || x >= WIDTH) continue;
+            const item = button(cell);
+            const width = Math.min(WIDTH, end) - Math.max(0, x);
+            const isNow = current(cell, now);
+            item.element.className = "guide-cell" + (isNow ? " airing" : "") + (!cell.program && !cell.count ? " gap" : "");
+            position(item.element, 343 + Math.max(x, 0));
+            item.element.style.width = Math.max(1, width - 6) + "px";
+            const label = title(cell);
+            const p = cell.program?.listing === "none" ? undefined : cell.program;
+            const line = p && episodeLine(p.seasonNumber, p.episodeNumber, p.subtitle, "expanded");
+            item.element.setAttribute("aria-label", [channel.name, label, line, isNow && translate("tv.guide.onNow")].filter(Boolean).join(", "));
+            if (width >= 110) {
+                const text = el("div", "guide-label");
+                text.append(markedHeading("guide-program", label, p?.isLive && !isNow ? { ...p, isLive: false } : p));
+                if (line) text.append(el("bdi", "guide-subtitle", line));
+                const url = p?.mediaItemId && page.summaries.get(p.mediaItemId)?.backdropUrl;
+                if (url && width >= 380) pictures.push(() => item.element.prepend(artwork("guide-thumb", url, base, "")));
+                item.element.append(text);
+            }
+            element.append(item.element);
+            stops.push(item);
+        }
+        grid.append(element);
+        return { element, items: stops, pictures };
+    }
+
+    function updateHero(): void {
+        const row = page.items[index]!;
+        const cell = program ? at(row) : row.cells.find(entry => current(entry, store.now)) ?? at(row);
+        hero.textContent = "";
+        hero.append(programPanel(store, store.selection(row, cell), base, {
+            detail: false,
+            rest() {
+                for (const row of rows.values()) for (const draw of row.pictures.splice(0)) draw();
+            },
+        }));
+    }
+
+    function draw(movedTime: boolean): void {
+        if (movedTime) setTime();
+        items.length = 0;
+        for (const [i, row] of rows) {
+            if (movedTime || i < first || i >= first + VISIBLE) {
+                row.element.remove();
+                rows.delete(i);
+            }
+        }
+        for (let i = first; i < first + VISIBLE && i < page.items.length; i++) {
+            const row = rows.get(i) ?? makeRow(page.items[i]!, i);
+            rows.set(i, row);
+            row.element.style.top = (i - first) * 84 + "px";
+            items.push(...row.items);
+        }
+    }
+
+    grid.addEventListener("keydown", event => {
+        const direction = remoteKey(event);
+        if (direction !== "up" && direction !== "down" && direction !== "left" && direction !== "right") return;
+        event.preventDefault();
+        const row = page.items[index]!;
+        const oldLeft = left;
+        if (direction === "up" || direction === "down") {
+            if (!index && direction === "up") {
+                if (!page.offset) time.element.focus({ preventScroll: true });
+                return;
+            }
+            if (direction === "down" && index + 1 >= page.items.length) return;
+            index += direction === "down" ? 1 : -1;
+            first = Math.max(index - VISIBLE + 1, Math.min(first, index));
+        } else if (!program) {
+            if (direction === "left") return;
+            program = true;
+        } else {
+            const next = row.cells[row.cells.indexOf(at(row)) + (direction === "left" ? -1 : 1)];
+            if (!next && direction === "right") return;
+            program = !!next;
+            if (next) instant = current(next, store.now) ? store.now : next.start;
+        }
+        const selected = at(page.items[index]!);
+        const x = px(instant - page.start);
+        if (x < left || x >= left + WIDTH || (direction === "right" && px(selected.end - page.start) > left + WIDTH)) {
+            left = Math.max(0, Math.min(px(page.end - page.start) - WIDTH, Math.floor((x - 270) / 270) * 270));
+        }
+        draw(oldLeft !== left);
+        items.find(item => item.key === target())?.element.focus({ preventScroll: true });
+    });
+    if (!store.panel) store.tick = () => {
+        const time = store.now;
+        for (const i of rows.keys()) {
+            if (page.items[i]!.cells.some(cell => current(cell, time) !== current(cell, now))) {
+                store.paint();
+                return;
+            }
+        }
+        moveMarker(time);
+    };
+    draw(true);
+    updateHero();
+    return {
+        name: "live:guide", content: [hero, ruler, grid], back: undefined,
+        zones: [{ id: "time", layout: "row", items: [time], down: "channels" },
+            { id: "channels", layout: "row", items, get entry() { return target(); } }],
+        focus: { zone: "channels", key: target() },
+    };
+}

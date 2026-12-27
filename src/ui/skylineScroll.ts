@@ -234,7 +234,7 @@ export class SkylineScroll {
     }
 
     reveal(element: HTMLElement, container: HTMLElement, previous?: Element | null, movingUp?: boolean): void {
-        if (element.classList.contains("live-tv-card")) {
+        if (element.matches(".live-tv-grid > .live-tv-card")) {
             const grid = element.parentElement!;
             // Use unscaled bounds throughout the 130 ms focus lift. Restore deep
             // selections at centre, then scroll only as far as a move requires.

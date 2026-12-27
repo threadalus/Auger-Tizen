@@ -143,7 +143,7 @@ export class Skyline {
         if (this.profileOpen) this.rebuildProfile();
     }
 
-    private routeBack: (() => void) | undefined;
+    private routeBack: (() => boolean | void) | undefined;
     private readonly nav = el("nav", "browse-nav");
     private readonly tabs = el("div", "skyline-tabs");
     private readonly roots = el("div", "skyline-roots");
@@ -498,7 +498,7 @@ export class Skyline {
         return this.confirmation ? zones.filter(zone => zone.id === "selector") : [...zones, ...baseZones];
     }
 
-    decorate(view: View, selected: string, preview: boolean, routeBack?: () => void, libraryKey?: string): View {
+    decorate(view: View, selected: string, preview: boolean, routeBack?: () => boolean | void, libraryKey?: string): View {
         const libraryRoot = selected === "movies" || selected === "series" || selected === "music" || selected === "audiobooks";
         if (libraryRoot && this.shortcutSelection !== undefined && libraryKey?.startsWith(`${this.shortcutSelection}:`)) selected = this.shortcutSelection;
         this.routeBack = routeBack;
@@ -1213,7 +1213,7 @@ export class Skyline {
         const back = key === "back";
         if (back && this.selector.hidden && this.routeBack !== undefined) {
             event.preventDefault();
-            this.routeBack();
+            if (this.routeBack() === false) this.back();
         } else if (back && (!this.selector.hidden || (this.selected !== "search" && !(this.selected === "home" && anchor?.key === "home")))) {
             event.preventDefault();
             this.back();
