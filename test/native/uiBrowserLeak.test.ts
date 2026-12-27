@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import type { Browser } from "playwright";
 import { suiteBrowser } from "../ui/support/tv.ts";
 
@@ -24,10 +25,23 @@ function liveSuiteLock(): boolean {
     }
 }
 
+const LAUNCH_PRELOAD = pathToFileURL(resolve("test/native/support/recordChromiumLaunch.mjs")).href;
+
 /** Empty browsers path so this child cannot start Chromium from the host cache. */
-function isolatedUiEnv(): { env: NodeJS.ProcessEnv; browsersPath: string } {
-    const browsersPath = mkdtempSync(join(tmpdir(), "auger-empty-browsers-"));
-    return { browsersPath, env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: browsersPath } };
+function isolatedUiEnv(): { env: NodeJS.ProcessEnv; dir: string; launchMarker: string } {
+    const dir = mkdtempSync(join(tmpdir(), "auger-empty-browsers-"));
+    const launchMarker = join(dir, "chromium-launch");
+    const nodeOptions = [process.env.NODE_OPTIONS, `--import ${LAUNCH_PRELOAD}`].filter(Boolean).join(" ");
+    return {
+        dir,
+        launchMarker,
+        env: {
+            ...process.env,
+            AUGER_CHROMIUM_LAUNCH_MARKER: launchMarker,
+            NODE_OPTIONS: nodeOptions,
+            PLAYWRIGHT_BROWSERS_PATH: dir,
+        },
+    };
 }
 
 async function run(args: readonly string[], timeoutMs: number, env: NodeJS.ProcessEnv = process.env): Promise<{ code: number | null; output: string; elapsedMs: number }> {
@@ -117,8 +131,20 @@ test("Chromium launch fails when PLAYWRIGHT_BROWSERS_PATH is an empty directory"
         const result = await run(["--input-type=module", "-e", "const { chromium } = await import('playwright'); await chromium.launch();"], 20000, isolated.env);
         assert.notEqual(result.code, 0, result.output);
         assert.match(result.output, /Executable doesn't exist/);
+        assert.equal(existsSync(isolated.launchMarker), true);
     } finally {
-        rmSync(isolated.browsersPath, { recursive: true, force: true });
+        rmSync(isolated.dir, { recursive: true, force: true });
+    }
+});
+
+test("a swallowed suiteBrowser launch still records the Chromium launch marker", { timeout: 30000 }, async () => {
+    const isolated = isolatedUiEnv();
+    try {
+        const result = await run(["--input-type=module", "-e", "const { suiteBrowser } = await import('./test/ui/support/tv.ts'); const browser = suiteBrowser(); const page = browser.newPage(); await browser.close(); await page.catch(() => {});"], 20000, isolated.env);
+        assert.equal(result.code, 0, result.output);
+        assert.equal(existsSync(isolated.launchMarker), true);
+    } finally {
+        rmSync(isolated.dir, { recursive: true, force: true });
     }
 });
 
@@ -131,9 +157,9 @@ test("an unmatched --test-name-pattern exits without launching Chromium", { time
         assert.equal(result.code, 0, result.output);
         assert.ok(result.elapsedMs < 20000, `unmatched run took ${result.elapsedMs}ms`);
         assert.doesNotMatch(result.output, /Cannot read properties of undefined \(reading 'close'\)/);
-        assert.doesNotMatch(result.output, /Executable doesn't exist/);
+        assert.equal(existsSync(isolated.launchMarker), false, "unmatched run attempted to launch Chromium");
     } finally {
-        rmSync(isolated.browsersPath, { recursive: true, force: true });
+        rmSync(isolated.dir, { recursive: true, force: true });
     }
 });
 
@@ -148,8 +174,8 @@ test("run-ui-tests releases the suite lock after an unmatched --test-name-patter
         assert.equal(result.code, 0, result.output);
         assert.ok(result.elapsedMs < 20000, `unmatched run took ${result.elapsedMs}ms`);
         assert.equal(existsSync(SUITE_LOCK), false);
-        assert.doesNotMatch(result.output, /Executable doesn't exist/);
+        assert.equal(existsSync(isolated.launchMarker), false, "unmatched run attempted to launch Chromium");
     } finally {
-        rmSync(isolated.browsersPath, { recursive: true, force: true });
+        rmSync(isolated.dir, { recursive: true, force: true });
     }
 });
