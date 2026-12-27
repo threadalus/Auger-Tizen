@@ -3,7 +3,7 @@ import { after, before, test } from "node:test";
 import type { Browser } from "playwright";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { problem, type Reply } from "../native/support/fakeSilo.ts";
-import { afterPaint, jumpUntil, launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { afterPaint, jumpUntil, launchBrowser, openTv, pauseTvClock, trackReplyBodies, type Tv } from "./support/tv.ts";
 
 let browser: Browser;
 before(async () => { browser = await launchBrowser(); });
@@ -150,11 +150,45 @@ journey("single read rolls back after navigation and after a non-navigable notic
 
 journey("reaching the last rows requests the opaque cursor once; Retry preserves rows and the first cutoff", async tv => {
     const rows = Array.from({ length: 24 }, (_, i) => row(i + 1, "request.fulfilled"));
+    const menu = key(tv, "notifications");
+    await tv.eventually(async () => (await menu.textContent()) === "Notifications3", "initial count");
+    const entry = tv.fake.hold("/notifications/unread-count");
+    const counts = await trackReplyBodies(tv, "/notifications/unread-count", 200);
+    const pageError = tv.fake.hold(more);
     tv.fake.script(more, problem(422, "invalid_request", "Page unavailable"), { status: 200, body: { items: [row(25, "next.type")], read_cutoff: "later-page", page: { has_more: false } } });
     await enter(tv, page(rows, cursor));
+    await tv.eventually(async () => tv.fake.heldReplies === 1, "entry count held");
     assert.equal(tv.fake.paths().includes("GET " + more), false);
+    await tv.page.emulateMedia({ reducedMotion: "no-preference" });
+    await pauseTvClock(tv);
     for (let i = 0; i < rows.length; i++) await tv.remote(40);
+    assert.equal(await tv.focused(), id(24));
+    const last = key(tv, id(24));
+    const start = await last.boundingBox();
+    await tv.page.clock.runFor(48);
+    const moving = await last.boundingBox();
+    assert.ok(start && moving && moving.y < start.y && moving.y > 1080, "row 24 is moving toward the screen");
+    assert.equal(tv.fake.paths().includes("GET " + more), false);
+    entry.release();
+    await tv.eventually(async () => await counts() === 1, "entry count read during scroll");
+    const assertLastVisible = async (after: string, ms = 240) => {
+        await tv.page.clock.runFor(ms);
+        assert.equal(await tv.focused(), id(24));
+        const box = await last.boundingBox();
+        assert.ok(box && box.y >= 0 && box.y + box.height <= 1080, `row 24 visible after ${after}: ${JSON.stringify(box)}`);
+        return box.y;
+    };
+    // At 48 + 176 ms the original 200 ms scroll has finished, but a restarted one has not.
+    const settled = await assertLastVisible("badge refresh", 176);
+    await tv.eventually(async () => tv.fake.heldReplies === 1, "cursor request held");
+    await tv.page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await tv.eventually(async () => await counts() === 2, "foreground count read after scroll");
+    assert.equal(await assertLastVisible("foreground count"), settled);
+    assert.equal(tv.fake.paths().filter(p => p === "GET " + list).length, 1);
+    pageError.release();
     await key(tv, "retry").waitFor();
+    await assertLastVisible("page error");
+    await tv.page.clock.resume();
     assert.equal(await tv.page.locator(".inbox-row").count(), 24);
     assert.equal(tv.fake.paths().filter(p => p === "GET " + more).length, 1);
     await key(tv, "retry").click();
