@@ -1489,6 +1489,26 @@ for (const refused of [false, true]) test(`a channel timeline seek during a trac
     r.controller.destroy();
 });
 
+test("skips pressed during a channel track change add up from the newest target", async () => {
+    for (const first of ["skip", "live"] as const) {
+        const r = await rig();
+        const id = await playMovie(r, { ...MOVIE, tvReceivedAt: r.h.clock.now() });
+        await r.h.clock.advance(60000);
+        const held = r.h.fake.hold(`/playback/${id}/replan`);
+        r.server.next.push({ terminal: "adaptation_unavailable" });
+        r.controller.selectAudio("file:42:audio:1");
+        await r.h.clock.advance(0);
+        const before = r.avplay.calls.length;
+        if (first === "skip") r.controller.seekBy(10);
+        else r.controller.goLive();
+        r.controller.seekBy(first === "skip" ? 10 : -10);
+        held.release();
+        await r.h.clock.advance(0);
+        assert.deepEqual(r.avplay.calls.slice(before).filter(c => c.startsWith("seekTo")), [first === "skip" ? "seekTo 32500" : "seekTo 62500"]);
+        r.controller.destroy();
+    }
+});
+
 test("a newer channel seek or pause supersedes Go to live during a track change", async () => {
     for (const latest of ["seek", "pause", "pause-subtitles"]) {
         const r = await rig();

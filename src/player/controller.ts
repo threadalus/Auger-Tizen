@@ -971,7 +971,9 @@ export class PlaybackController implements PlayerControls {
         const pending = inFlight ? attempt.queuedSeekSeconds ?? attempt.seekTarget : undefined;
         const skips = attempt.queuedSeekSeconds === undefined ? [] : attempt.queuedSkips;
         // A reanchor queued behind a subtitle switch is the newest target, so a skip adds to it (#756).
-        this.seekToSeconds((pending ?? attempt.queuedReanchorSeconds ?? attempt.sourceSeconds) + seconds);
+        const waiting = attempt.pendingChannelAction;
+        const channelTarget = typeof waiting === "object" ? waiting.seconds : waiting === "live" ? channelPosition(attempt.request, this.deps.clock.now()) : undefined;
+        this.seekToSeconds((pending ?? channelTarget ?? attempt.queuedReanchorSeconds ?? attempt.sourceSeconds) + seconds);
         if (inFlight && attempt.queuedSeekSeconds !== undefined && skips !== undefined) attempt.queuedSkips = [...skips, seconds];
     }
 
