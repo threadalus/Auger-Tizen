@@ -8,7 +8,7 @@ import { remoteKey } from "./keys.ts";
 import type { LiveBrowse, Selection } from "./liveTVBrowse.ts";
 import { destination, STEP, type GuideWindow } from "./liveTVGuide.ts";
 import { scheduleTime, type ScheduleZone } from "./liveTVTime.ts";
-import { facts, markedHeading, programTitle, stationLogo } from "./liveTVView.ts";
+import { episodeLine, facts, markedHeading, programTitle, stationLogo } from "./liveTVView.ts";
 import { menuIcon } from "./navigationIcon.ts";
 import { el } from "./screen.ts";
 
@@ -46,6 +46,7 @@ export function programPanel(store: LiveBrowse, selection: Selection, base: stri
     const now = store.now;
     const panel = el("div", detail ? "guide-detail" : "guide-hero");
     const copy = el("div", "guide-copy");
+    panel.append(copy);
     const info = el("div", "guide-info");
     const listed = !!(slot || cell?.count);
     const times = detail ? el("div", "guide-info") : info;
@@ -58,10 +59,17 @@ export function programPanel(store: LiveBrowse, selection: Selection, base: stri
         times.append(el("span", "guide-times", translate("tv.time.range", {
             start: isolated(when(from, zone, now, false)), end: isolated(scheduleTime(to, zone(to))),
         })));
+        if (detail && current(cell, now)) {
+            const track = el("div", "guide-elapsed");
+            const progress = el("span", "live-tv-progress");
+            progress.style.width = (now - from) * 100 / (to - from) + "%";
+            track.append(progress);
+            panel.append(track);
+        }
     }
     const program = slot?.program;
     copy.append(info, markedHeading("guide-title", title(cell), program?.isLive && !current(cell, now) ? { ...program, isLive: false } : program));
-    const metadata = slot && facts(slot);
+    const metadata = slot && facts(slot, "expanded");
     if (metadata) copy.append(el("bdi", "guide-facts", metadata));
     if (detail && listed) copy.append(times);
     const overview = el("bdi", "guide-overview", description || slot?.summary?.overview || program?.description || "");
@@ -69,7 +77,6 @@ export function programPanel(store: LiveBrowse, selection: Selection, base: stri
         overview.textContent = translate("tv.player.nothingPlaying.body");
     } else if (!listed && detail) overview.textContent = translate(cell?.program ? "tv.detail.noListingsBody" : "tv.detail.nothingScheduledBody");
     const body = detail ? panel : copy;
-    panel.append(copy);
     body.append(overview);
     if (next) body.append(el("div", "guide-next", translate("tv.onNow.next", {
         time: scheduleTime(next.program.startAt, zone(next.program.startAt)), title: isolated(programTitle(next)),
@@ -81,7 +88,7 @@ export function programPanel(store: LiveBrowse, selection: Selection, base: stri
         const art = artwork("guide-art", image || channel.logoUrl, base, channel.callsign || channel.name);
         if (!image || image === slot?.summary?.posterUrl) art.classList.add("contain");
         if (!detail || slot) copy.after(art);
-        const logo = stationLogo(channel, base, info);
+        const logo = stationLogo(channel, base, panel);
         name.before(logo);
     };
     if (detail) picture();
@@ -175,12 +182,13 @@ export function guideGrid(store: LiveBrowse, page: GuideWindow, base: string, wa
             position(item.element, 343 + Math.max(x, 0));
             item.element.style.width = Math.max(1, width - 6) + "px";
             const label = title(cell);
-            item.element.setAttribute("aria-label", channel.name + ", " + label + (isNow ? ", " + translate("tv.guide.onNow") : ""));
+            const p = cell.program?.listing === "none" ? undefined : cell.program;
+            const line = p && episodeLine(p.seasonNumber, p.episodeNumber, p.subtitle, "expanded");
+            item.element.setAttribute("aria-label", [channel.name, label, line, isNow && translate("tv.guide.onNow")].filter(Boolean).join(", "));
             if (width >= 110) {
-                const p = cell.program?.listing === "none" ? undefined : cell.program;
                 const text = el("div", "guide-label");
                 text.append(markedHeading("guide-program", label, p?.isLive && !isNow ? { ...p, isLive: false } : p));
-                if (p?.subtitle) text.append(el("bdi", "guide-subtitle", p.subtitle));
+                if (line) text.append(el("bdi", "guide-subtitle", line));
                 const url = p?.mediaItemId && page.summaries.get(p.mediaItemId)?.backdropUrl;
                 if (url && width >= 380) pictures.push(() => item.element.prepend(artwork("guide-thumb", url, base, "")));
                 item.element.append(text);

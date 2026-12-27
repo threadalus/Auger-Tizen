@@ -168,6 +168,43 @@ test("held arrows through 320 stations mount only visible rows and cells, withou
     } finally { await tv.page.context().close(); }
 });
 
+test("Guide shows episode captions, expanded facts and channel progress above the description", async () => {
+    const { tv } = await open(1);
+    try {
+        const row = display(start, 0);
+        const [current, ...later] = row.cells;
+        const summary = { media_item_id: "episode:landfall", type: "episode", title: "Landfall", genres: [], runtime: 52 };
+        tv.fake.extraRoutes.unshift((_, path) => path.startsWith("/tv/guide?") ? { status: 200, body: {
+            ...base, end: iso(start + 21600000), server_time: iso(start + 600000), page: { has_more: false },
+            position: { offset: 0, total: 1 }, summaries: { [summary.media_item_id]: summary },
+            items: [{ channel: { ...row.channel, color: "indigo" }, cells: [
+                { ...current, program: { ...current!.program, media_item_id: summary.media_item_id } }, ...later,
+            ] }],
+        } } : undefined);
+        await select(tv);
+        await on(tv, "channel:0");
+        await tv.remote(39);
+        assert.equal(await tv.page.locator(":focus .guide-subtitle").innerText(), "S2 · E5 · Landfall");
+        const facts = "S2 · E5 · Landfall · TV-14 · 52m";
+        assert.equal(await tv.page.locator(".guide-hero .guide-facts").innerText(), facts);
+        await tv.remote(10252);
+        await on(tv, "watch");
+        await key(tv, "library").waitFor();
+        assert.equal(await tv.page.locator(".guide-detail .guide-facts").innerText(), facts);
+        const track = tv.page.locator(".guide-elapsed");
+        const bar = (await track.boundingBox())!;
+        const art = (await tv.page.locator(".guide-art").boundingBox())!;
+        const description = (await tv.page.locator(".guide-overview").boundingBox())!;
+        assert.ok(art.y + art.height < bar.y && bar.y + bar.height < description.y);
+        const fill = track.locator(".live-tv-progress");
+        assert.equal(await fill.evaluate(node => getComputedStyle(node).backgroundColor), "rgb(129, 140, 248)");
+        assert.ok(Math.abs((await fill.boundingBox())!.width / bar.width - 1 / 3) < .001);
+        assert.equal(await tv.page.locator(".live-panel").evaluate(node => getComputedStyle(node).backgroundColor), "rgb(21, 21, 25)");
+        const actions = (await tv.page.locator(".live-choices").boundingBox())!;
+        assert.ok((await key(tv, "watch").boundingBox())!.y >= actions.y + 16);
+    } finally { await tv.page.context().close(); }
+});
+
 test("Guide details check library access, roll back a refused favorite, and never tune a future program", async () => {
     const { tv } = await open(4);
     try {
@@ -179,6 +216,7 @@ test("Guide details check library access, roll back a refused favorite, and neve
         await on(tv, "favorite");
         await key(tv, "library").waitFor();
         assert.equal(await key(tv, "watch").count(), 0);
+        assert.equal(await tv.page.locator(".guide-elapsed").count(), 0);
         assert.equal(tv.fake.requests.filter(r => r.path.endsWith("/tune")).length, 0);
         tv.fake.script("/tv/favorites/0", problem(404, "not_found", "private"), { status: 204 }, { status: 204 });
         await select(tv);

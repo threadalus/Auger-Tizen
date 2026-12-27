@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { liveTV } from "../../src/api/liveTVOperations.ts";
 import { WireError } from "../../src/contracts/v2/wire.ts";
+import { setAppLanguage } from "../../src/i18n/language.ts";
 import { LiveBrowse } from "../../src/ui/liveTVBrowse.ts";
 import { loadGuide, gridCells, guideZone, destination, terms, windowStart } from "../../src/ui/liveTVGuide.ts";
+import { facts } from "../../src/ui/liveTVView.ts";
+import { registerSourceCatalogs } from "./support/catalogs.ts";
 import { connected, signIn } from "./support/harness.ts";
 import { fixture, problem } from "./support/fakeSilo.ts";
 import { settle } from "./support/clock.ts";
@@ -25,8 +28,23 @@ test("Guide, On Now and search share the same encoded listing filters", () => {
     assert.equal(page.items[0]?.cells[1]?.count, 12);
     assert.equal(page.items[0]?.cells[1]?.program, undefined);
     assert.equal(page.summaries.get("movie:the-glass-horizon")?.year, 1995);
+    assert.equal(page.summaries.get("movie:the-glass-horizon")?.runtimeMinutes, 112);
     assert.throws(() => spec.decode({ ...fixture("tv_guide_block"), end: new Date(start).toISOString() }), WireError);
     assert.throws(() => spec.decode({ ...fixture("tv_guide_block"), page: { has_more: true } }), WireError);
+});
+
+test("expanded guide facts add the library runtime without changing compact On Now facts", () => {
+    const { now, next } = liveTV.onNow().decode(fixture("tv_on_now")).items[0]!;
+    assert.equal(facts(now!), "Science Fiction · Thriller · 2024 · PG-13");
+    assert.equal(facts(next!), "S2 E5 · Landfall · TV-14");
+    assert.equal(facts(now!, "expanded"), "Science Fiction · Thriller · 2024 · PG-13 · 1h 52m");
+    assert.equal(facts(next!, "expanded"), "S2 · E5 · Landfall · TV-14 · 52m");
+    assert.equal(facts({ program: next!.program, summary: undefined }, "expanded"), "S2 · E5 · Landfall · TV-14");
+    registerSourceCatalogs();
+    setAppLanguage("es");
+    try {
+        assert.equal(facts(next!, "expanded"), "T2 · E5 · Landfall · TV-14 · 52 min");
+    } finally { setAppLanguage(null); }
 });
 
 test("Guide actions validate the requested program, decode hidden choices and send idempotent Profile writes", () => {

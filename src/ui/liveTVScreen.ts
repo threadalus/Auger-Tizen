@@ -237,14 +237,6 @@ function dialog(store: LiveBrowse, handlers: RouteHandlers, watch: Watch): View 
         const airing = cell && cell.start <= store.now && store.now < cell.end;
         if (panel.kind === "details") {
             body.append(programPanel(store, selection, base, { detail: true, description: panel.description }));
-            if (airing && selection.slot) {
-                const track = el("div", "guide-elapsed");
-                const progress = el("span", "live-tv-progress");
-                const program = selection.slot.program;
-                progress.style.width = (store.now - program.startAt) * 100 / (program.endAt - program.startAt) + "%";
-                track.append(progress);
-                body.append(track);
-            }
         }
         if (airing || panel.kind === "menu") add("watch", translate("tv.menu.watch"), () => {
             if (panel.kind === "menu" || (cell && cell.start <= store.now && store.now < cell.end)) watch(channel);
