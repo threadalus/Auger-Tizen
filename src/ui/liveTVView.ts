@@ -6,6 +6,7 @@ import { translate } from "../i18n/translate.ts";
 import type { FocusItem } from "./browseFocus.ts";
 import { actionButton, artwork } from "./browseViews.ts";
 import { runtimeText } from "./cardPresentation.ts";
+import { episodeCode } from "./episodeLabel.ts";
 import { menuIcon } from "./navigationIcon.ts";
 import { el } from "./screen.ts";
 
@@ -41,15 +42,23 @@ export function programTitle(slot: LiveTVOnNowProgram): string {
     return slot.summary?.seriesTitle || slot.summary?.title || slot.program.title;
 }
 
-export function facts({ program, summary }: LiveTVOnNowProgram): string {
+export function episodeLine(season: number | undefined, episode: number | undefined, subtitle: string | undefined,
+    style: "compact" | "expanded"): string | undefined {
+    if (season === undefined || episode === undefined) return subtitle;
+    const code = style === "expanded" ? episodeCode(season, episode, "caption")
+        : translate("home.seasonEpisode", { season: integerText(season), episode: integerText(episode) });
+    return subtitle ? code + " · " + subtitle : code;
+}
+
+export function facts({ program, summary }: LiveTVOnNowProgram, style: "compact" | "expanded" = "compact"): string {
     const season = summary?.seasonNumber ?? program.seasonNumber;
     const episode = summary?.episodeNumber ?? program.episodeNumber;
     const year = summary?.year ?? program.year;
     const parts = summary?.type === "episode" || season !== undefined || episode !== undefined
-        ? [season !== undefined && episode !== undefined ? translate("home.seasonEpisode", { season: integerText(season), episode: integerText(episode) }) : undefined,
-            summary?.seriesTitle ? summary.title : program.subtitle]
+        ? [episodeLine(season, episode, summary?.seriesTitle ? summary.title : program.subtitle, style)]
         : [program.subtitle, ...(summary?.genres ?? program.categories).slice(0, 2), year ? integerText(year) : undefined];
-    return [...parts, summary?.contentRating || program.rating].filter(Boolean).join(" · ");
+    const runtime = style === "expanded" ? runtimeText(summary?.runtimeMinutes) : undefined;
+    return [...parts, summary?.contentRating || program.rating, runtime].filter(Boolean).join(" · ");
 }
 
 export function updateClock(program: LiveTVProgram, time: number, progress: HTMLElement, badge: HTMLElement | undefined): void {

@@ -178,6 +178,7 @@ export interface LiveTVOnNowProgram {
         readonly seasonNumber: number | undefined;
         readonly episodeNumber: number | undefined;
         readonly year: number | undefined;
+        readonly runtimeMinutes: number | undefined;
         readonly genres: readonly string[];
         readonly contentRating: string | undefined;
         readonly overview: string | undefined;
@@ -201,6 +202,7 @@ function decodeSummary(value: unknown): NonNullable<LiveTVOnNowProgram["summary"
         seasonNumber: optionalInteger(rawSummary, "season_number", "summary"),
         episodeNumber: optionalInteger(rawSummary, "episode_number", "summary"),
         year: optionalInteger(rawSummary, "year", "summary"),
+        runtimeMinutes: optionalInteger(rawSummary, "runtime", "summary"),
         contentRating: optionalString(rawSummary, "content_rating", "summary"),
         overview: optionalString(rawSummary, "overview", "summary"),
         genres: stringArray(rawSummary, "genres", "summary"),
