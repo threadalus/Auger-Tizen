@@ -114,7 +114,8 @@ export class SettingsState {
         if (!this.originalAudioByDefault && this.negotiatedRevision >= 9) options.add(ORIGINAL_AUDIO_LANGUAGE);
         const languages = this.definitions.find(def => def.key === AUDIO_KEY)?.options.map(option => option.value) ?? [];
         const effective = this.effective.get(AUDIO_KEY);
-        for (const value of [...languages, ...(effective?.suggestedValues ?? []), effective?.value, current]) {
+        const resolved = this.originalAudioByDefault ? effective?.value : undefined;
+        for (const value of [...languages, ...(effective?.suggestedValues ?? []), resolved, current]) {
             if (typeof value === "string" && !isOriginalAudioLanguage(value)) options.add(value);
         }
         return [...options];

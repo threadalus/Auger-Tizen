@@ -896,6 +896,20 @@ test("audio choices merge original-language aliases from revision 35 and retain 
     }
 });
 
+test("an unlisted Profile language stays inherited and only joins this TV's choices from revision 35", async () => {
+    const { state, fakeSettings } = await setup(true);
+    fakeSettings.profile().set(AUDIO_KEY, "yue-Hant-HK");
+    for (const revision of [34, 35]) {
+        fakeSettings.revision = revision;
+        await state.load();
+        assert.equal(state.error, undefined);
+        assert.equal(state.audioSelection, undefined);
+        assert.equal(state.effective.get(AUDIO_KEY)?.value, "yue-Hant-HK");
+        assert.equal(state.audioOptions.includes("yue-Hant-HK"), revision === 35);
+    }
+    state.stop();
+});
+
 test("choosing Original language on this TV overrides the Profile until Use Profile Setting clears it", async () => {
     const { state, fakeSettings, fake } = await setup(true);
     fakeSettings.revision = 35;
