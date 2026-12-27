@@ -1,9 +1,26 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Browser } from "playwright";
 import { suiteBrowser } from "../ui/support/tv.ts";
+
+const SUITE_LOCK = "/tmp/auger-ui-suite.lock";
+
+function liveSuiteLock(): boolean {
+    if (!existsSync(SUITE_LOCK)) return false;
+    try {
+        const holder = JSON.parse(readFileSync(`${SUITE_LOCK}/owner.json`, "utf8")) as { pid: number };
+        try {
+            process.kill(holder.pid, 0);
+            return true;
+        } catch (error) {
+            return (error as NodeJS.ErrnoException).code === "EPERM";
+        }
+    } catch {
+        return true;
+    }
+}
 
 function playwrightChrome(): string {
     const headless = spawnSync("pgrep", ["-lf", "chrome-headless-shell"], { encoding: "utf8" });
@@ -36,16 +53,48 @@ async function run(args: readonly string[], timeoutMs: number): Promise<{ code: 
 
 test("suiteBrowser does not launch until a test uses it, and close is a no-op before that", async () => {
     let launches = 0;
-    const browser = suiteBrowser(async () => {
+    const start = async () => {
         launches++;
         return { close: async () => undefined, newPage: async () => ({}) } as unknown as Browser;
-    });
-    await browser.close();
+    };
+    const unused = suiteBrowser(start);
+    await unused.close();
     assert.equal(launches, 0);
+    const browser = suiteBrowser(start);
     await browser.newPage();
     assert.equal(launches, 1);
     await browser.newPage();
     assert.equal(launches, 1);
+    await browser.close();
+    await assert.rejects(() => browser.newPage(), /suiteBrowser is closed/);
+    assert.equal(launches, 1);
+});
+
+test("close during an in-flight launch closes the browser once it lands", async () => {
+    let resolveLaunch!: (browser: Browser) => void;
+    let closes = 0;
+    const fake = { close: async () => { closes++; }, newPage: async () => ({}) } as unknown as Browser;
+    const browser = suiteBrowser(() => new Promise<Browser>((resolve) => { resolveLaunch = resolve; }));
+    const page = browser.newPage();
+    const closing = browser.close();
+    resolveLaunch(fake);
+    await closing;
+    await page;
+    assert.equal(closes, 1);
+    await assert.rejects(() => browser.newPage(), /suiteBrowser is closed/);
+});
+
+test("a failed suiteBrowser launch can be retried, and close still returns", async () => {
+    let attempts = 0;
+    const fake = { close: async () => undefined, newPage: async () => ({}) } as unknown as Browser;
+    const browser = suiteBrowser(async () => {
+        attempts++;
+        if (attempts === 1) throw new Error("launch failed");
+        return fake;
+    });
+    await assert.rejects(() => browser.newPage(), /launch failed/);
+    await browser.newPage();
+    assert.equal(attempts, 2);
     await browser.close();
 });
 
@@ -60,7 +109,7 @@ test("an unmatched --test-name-pattern exits without launching Chromium", { time
 });
 
 test("run-ui-tests releases the suite lock after an unmatched --test-name-pattern", { timeout: 30000 }, async (t) => {
-    if (existsSync("/tmp/auger-ui-suite.lock")) {
+    if (liveSuiteLock()) {
         t.skip("another UI suite holds the lock");
         return;
     }
@@ -68,6 +117,6 @@ test("run-ui-tests releases the suite lock after an unmatched --test-name-patter
     const result = await run(["scripts/run-ui-tests.ts", "--test-name-pattern=NO_SUCH_TEST_XYZ_FLEET1026", "test/ui/app.test.ts"], 20000);
     assert.equal(result.code, 0, result.output);
     assert.ok(result.elapsedMs < 20000, `unmatched run took ${result.elapsedMs}ms`);
-    assert.equal(existsSync("/tmp/auger-ui-suite.lock"), false);
+    assert.equal(existsSync(SUITE_LOCK), false);
     assert.equal(playwrightChrome(), beforeChrome);
 });

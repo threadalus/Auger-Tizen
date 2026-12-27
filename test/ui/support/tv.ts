@@ -94,10 +94,15 @@ export function launchBrowser(): Promise<Browser> {
 export function suiteBrowser(start: () => Promise<Browser> = launchBrowser): Browser {
     let pending: Promise<Browser> | undefined;
     let live: Browser | undefined;
+    let closed = false;
     const ready = (): Promise<Browser> => {
+        if (closed) return Promise.reject(new Error("suiteBrowser is closed"));
         pending ??= start().then((browser) => {
             live = browser;
             return browser;
+        }).catch((error: unknown) => {
+            pending = undefined;
+            throw error;
         });
         return pending;
     };
@@ -106,9 +111,16 @@ export function suiteBrowser(start: () => Promise<Browser> = launchBrowser): Bro
             if (property === "then") return undefined;
             if (property === "close") {
                 return async (...args: Parameters<Browser["close"]>) => {
+                    closed = true;
                     const launching = pending;
                     pending = undefined;
-                    const browser = live ?? (launching === undefined ? undefined : await launching);
+                    let browser: Browser | undefined;
+                    try {
+                        browser = live ?? (launching === undefined ? undefined : await launching);
+                    } catch {
+                        live = undefined;
+                        return;
+                    }
                     live = undefined;
                     if (browser !== undefined) await browser.close(...args);
                 };
