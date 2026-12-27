@@ -158,6 +158,57 @@ test("in an Info pane that fits, Down reaches Retry and one Up returns to Info (
     } finally { await page.close(); }
 });
 
+test("a title with no series line sits where an episode's title does", async () => {
+    const { page } = await open();
+    try {
+        const top = async (series: boolean): Promise<number | undefined> => {
+            await show(page, { ...playing(TRACKS), ...(series ? { title: "Pilot", seriesTitle: "Series", episodeTag: "S1 · E1" } : { title: "Movie" }) } as PlaybackView);
+            return (await page.locator(".player-overlay .player-title").boundingBox())?.y;
+        };
+        assert.equal(await top(false), await top(true));
+    } finally { await page.close(); }
+});
+
+test("transport symbols draw at Apple's sizes", async () => {
+    const { page } = await open();
+    const ink = (): Promise<Record<string, number[]>> => page.locator(".player-transport button:not([hidden])").evaluateAll(async buttons => {
+        const sizes: Record<string, number[]> = {};
+        for (const button of buttons as HTMLElement[]) {
+            const node = button.querySelector("svg")!;
+            const box = node.getBoundingClientRect();
+            const copy = node.cloneNode(true) as SVGElement;
+            copy.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+            copy.setAttribute("width", String(box.width));
+            copy.setAttribute("height", String(box.height));
+            copy.style.color = "#000";
+            const image = new Image();
+            image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(copy.outerHTML);
+            await image.decode();
+            const canvas = document.createElement("canvas");
+            canvas.width = canvas.height = 100;
+            const context = canvas.getContext("2d")!;
+            context.drawImage(image, 0, 0, box.width, box.height);
+            const { data } = context.getImageData(0, 0, 100, 100);
+            const xs: number[] = [], ys: number[] = [];
+            for (let i = 0; i < 10000; i++) if (data[i * 4 + 3]! > 127) { xs.push(i % 100); ys.push(Math.floor(i / 100)); }
+            sizes[button.dataset.focus!] = [Math.max(...xs) - Math.min(...xs) + 1, Math.max(...ys) - Math.min(...ys) + 1];
+        }
+        return sizes;
+    });
+    try {
+        // Symbol sizes in the tvOS 27.2 capture at silo-apple 39fedb94; pause.fill is measured from SF Symbols at 30pt semibold.
+        const expected: Record<string, readonly [number, number]> = { backward: [26, 28], pause: [19, 25], forward: [26, 28], "up-next": [25, 21], audio: [30, 23], subtitles: [28, 27], playback: [26, 22], close: [20, 20] };
+        await show(page, { ...playing(TRACKS), phase: "playing" });
+        const drawn = await ink();
+        await show(page, { ...playing(TRACKS), phase: "paused" });
+        drawn.play = (await ink()).pause!;
+        for (const [id, size] of Object.entries({ ...expected, play: [23, 26] as const })) {
+            if (drawn[id] === undefined && id === "up-next") continue;
+            assert.ok(drawn[id]!.every((value, axis) => Math.abs(value - size[axis]!) <= 1), `${id}: ${drawn[id]}, expected ${size}`);
+        }
+    } finally { await page.close(); }
+});
+
 test("Audio opens a long list with the current track centered", async () => {
     const { page } = await open();
     try {
@@ -768,7 +819,7 @@ test("hidden Down opens Info and hidden Right returns to scrubber", async () => 
         await page.clock.runFor(5000);
         await remote(page, DOWN);
         assert.equal(await page.locator(".player-hud").isVisible(), true);
-        assert.equal((await page.locator(".player-menu").boundingBox())?.y, 60);
+        assert.equal((await page.locator(".player-menu").boundingBox())?.y, 120, "Down opens Info inside the safe area");
         assert.equal(await page.locator(".player-overlay .player-title").isVisible(), false);
         assert.equal(await page.locator(".player-bar").isVisible(), false);
         assert.equal(await page.locator(".player-transport").isVisible(), false);
@@ -813,18 +864,19 @@ test("Up Next is a labelled disc beside the menu capsules and draws nothing when
         await show(page, { ...playing(TRACKS), episodes: true });
         assert.equal(await page.getByRole("button", { name: "Next Up", exact: true }).count(), 1, "the icon keeps its spoken name");
         assert.equal(await page.getByRole("button", { name: "Playback", exact: true }).count(), 1, "the spoken name is the visible name");
-        const unfocused = { height: 66, radius: "33px", clipped: false, icon: 25, gap: 10, fill: "rgba(0, 0, 0, 0.35)", ink: "rgb(255, 255, 255)", stroke: "rgba(255, 255, 255, 0.22)" };
-        const disc = { ...unfocused, text: "", radius: "50%", gap: 0 };
+        const unfocused = { height: 66, radius: "33px", clipped: false, icon: 32, gap: 10, fill: "rgba(0, 0, 0, 0.35)", ink: "rgb(255, 255, 255)", stroke: "rgba(255, 255, 255, 0.22)" };
+        const symbolWidth: Record<string, number> = { Audio: 38, Subtitles: 34, Playback: 32 };
+        const disc = { ...unfocused, text: "", radius: "50%", icon: 44, gap: 0 };
         assert.deepEqual(await capsule("up-next"), disc);
         for (const key of ["backward", "forward", "pause"]) {
             assert.equal(await width(key), 66);
-            assert.equal((await capsule(key)).icon, key === "pause" ? 30 : 25, key);
+            assert.equal((await capsule(key)).icon, 44, key);
         }
         await show(page, { ...playing(TRACKS), episodes: true, phase: "paused" });
-        assert.equal((await capsule("pause")).icon, 30, "Play");
+        assert.equal((await capsule("pause")).icon, 44, "Play");
         await show(page, { ...playing(TRACKS), episodes: true });
         for (const name of ["Audio", "Subtitles", "Playback"]) {
-            assert.deepEqual(await capsule(name.toLowerCase()), { ...unfocused, text: name });
+            assert.deepEqual(await capsule(name.toLowerCase()), { ...unfocused, icon: symbolWidth[name], text: name });
         }
         assert.equal(await width("up-next"), 66);
         assert.ok(await width("playback") > 66);
@@ -838,9 +890,9 @@ test("Up Next is a labelled disc beside the menu capsules and draws nothing when
         const focusedLook = { fill: "rgb(255, 255, 255)", ink: "rgb(0, 0, 0)", stroke: "rgba(0, 0, 0, 0)" };
         assert.deepEqual(await capsule("playback"), { ...unfocused, ...focusedLook, text: "Playback" });
         await remote(page, LEFT);
-        assert.deepEqual(await capsule("subtitles"), { ...unfocused, ...focusedLook, text: "Subtitles" });
+        assert.deepEqual(await capsule("subtitles"), { ...unfocused, ...focusedLook, icon: 34, text: "Subtitles" });
         await remote(page, LEFT);
-        assert.deepEqual(await capsule("audio"), { ...unfocused, ...focusedLook, text: "Audio" });
+        assert.deepEqual(await capsule("audio"), { ...unfocused, ...focusedLook, icon: 38, text: "Audio" });
         await remote(page, LEFT);
         assert.deepEqual(await capsule("up-next"), { ...disc, ...focusedLook });
         await show(page, { ...playing(TRACKS), episodes: false });
@@ -3489,13 +3541,13 @@ test("skip digits match the 25pt semibold symbol", async () => {
     try {
         await show(page, { ...playing(TRACKS), seekIntervals: { backward: 30, forward: 30 } });
         await page.evaluate(() => document.fonts.ready);
-        // SF Symbol goforward.30 at 25pt semibold has 9.25px of digit ink. The old mark used font-size 7 in this 25px icon.
+        // goforward.30's digits are 10px tall in the tvOS capture, which Inter's 0.727 cap height reaches at 13.8px.
         const height = await page.locator("[data-focus='forward'] text").evaluate((node) => {
             if (!(node instanceof SVGGraphicsElement) || node.ownerSVGElement === null) return 0;
             const fontSize = Number(node.getAttribute("font-size"));
             return fontSize * node.ownerSVGElement.getBoundingClientRect().height / node.ownerSVGElement.viewBox.baseVal.height;
         });
-        assert.ok(Math.abs(height - 9.25) < 0.15, `digit height ${height}`);
+        assert.ok(Math.abs(height - 13.8) < 0.15, `digit height ${height}`);
     } finally { await page.close(); }
 });
 
@@ -3566,7 +3618,7 @@ test("the scrubber steps, scrubs and seeks like the Apple TV remote", async () =
         assert.equal(await focused(page), "close");
         assert.equal(await page.getByRole("button", { name: "Close player", exact: true }).count(), 1);
         assert.equal(await page.locator(".player-glyph").first().locator("svg").count(), 1);
-        assert.equal(await page.locator(".player-button-primary").innerText(), "");
+        assert.equal(await page.locator("[data-focus='pause']").innerText(), "");
         assert.deepEqual(logs, []);
     } finally { await page.close(); }
 });
@@ -5532,6 +5584,9 @@ for (const field of ["appearance", "brightness"] as const) {
             const picker = await focused(page);
             assert.match(picker ?? "", /^subtitle-picker:/);
             assert.deepEqual(await dialog.boundingBox(), before);
+            const cover = await page.locator(".player-menu-picker").evaluate(node => getComputedStyle(node).backgroundColor);
+            assert.equal(cover, "rgba(28, 28, 28, 0.94)", "the dialog's words do not show through the choices");
+            assert.equal(await page.locator(".player-menu-picker-options .player-choice").first().evaluate(node => node.getBoundingClientRect().height), 51);
             const parent = page.locator(".player-menu-list > .player-menu-behind");
             assert.equal(await parent.evaluate(node => getComputedStyle(node).opacity), "0.28");
             assert.equal(await parent.locator("[data-focus]").count(), 0);

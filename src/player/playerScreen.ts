@@ -19,7 +19,7 @@ import { el, loadingWordmark } from "../ui/screen.ts";
 import type { WatchPartyHub } from "../ui/watchPartyHub.ts";
 import { mountWatchPartyRoomPanel, type WatchPartyRoomPanel } from "../ui/watchPartyRoomPanel.ts";
 import { type PlaybackView, type PlayerControls } from "./controller.ts";
-import { backwardFillIcon, captionsBubbleIcon, closeIcon, forwardFillIcon, optionsIcon, pauseIcon, playIcon, skipIcon, skipToEndIcon, speakerWaveIcon, spinnerIcon } from "./playerIcons.ts";
+import { backwardFillIcon, forwardFillIcon, spinnerIcon, transportAudioIcon, transportCloseIcon, transportNextIcon, transportPauseIcon, transportPlayIcon, transportPlaybackIcon, transportSkipIcon, transportSubtitlesIcon } from "./playerIcons.ts";
 import { mountHoldSeekIndicator } from "./holdSeekIndicator.ts";
 import { LoadingSpinnerTimer } from "./loadingSpinner.ts";
 import { mountSeekThumbnail } from "./seekThumbnailView.ts";
@@ -151,7 +151,7 @@ export function mountPlayerScreen(
     const primaryGroup = el("div", "player-transport-group");
     const secondaryGroup = el("div", "player-transport-group player-transport-secondary");
     const backward = el("button", "player-button");
-    const pause = el("button", "player-button player-button-primary");
+    const pause = el("button", "player-button");
     const forward = el("button", "player-button");
     const transportControls = { backward, pause, forward, "up-next": episodesButton, ...menuButtons, close: closeButton };
     const transportButtons = Object.values(transportControls);
@@ -195,10 +195,10 @@ export function mountPlayerScreen(
         spinner.setAttribute("aria-label", translate("common.loading"));
         bar.setAttribute("aria-label", translate("player.controls.scrubber"));
         // TVPlayerTransportCluster.secondaryRow (silo-apple 39fedb94).
-        setIcon(episodesButton, translate("player.controls.nextUp"), skipToEndIcon());
-        labelWithSymbol(menuButtons.audio, speakerWaveIcon(), translate("options.tabAudio"));
-        labelWithSymbol(menuButtons.subtitles, captionsBubbleIcon(), translate("options.tabSubtitles"));
-        labelWithSymbol(menuButtons.playback, optionsIcon(), translate("player.hud.playback"));
+        setIcon(episodesButton, translate("player.controls.nextUp"), transportNextIcon());
+        labelWithSymbol(menuButtons.audio, transportAudioIcon(), translate("options.tabAudio"));
+        labelWithSymbol(menuButtons.subtitles, transportSubtitlesIcon(), translate("options.tabSubtitles"));
+        labelWithSymbol(menuButtons.playback, transportPlaybackIcon(), translate("player.hud.playback"));
         closeButton.setAttribute("aria-label", translate("player.audio.close"));
         card.relabel();
         holdSeekIndicator.refreshLabels();
@@ -351,8 +351,8 @@ export function mountPlayerScreen(
         } else {
             const backwardSeconds = view.seekIntervals.backward;
             const forwardSeconds = view.seekIntervals.forward;
-            setIcon(backward, translate("player.skip.back", { seconds: backwardSeconds }), skipIcon("backward", backwardSeconds));
-            setIcon(forward, translate("player.skip.forward", { seconds: forwardSeconds }), skipIcon("forward", forwardSeconds));
+            setIcon(backward, translate("player.skip.back", { seconds: backwardSeconds }), transportSkipIcon("backward", backwardSeconds));
+            setIcon(forward, translate("player.skip.forward", { seconds: forwardSeconds }), transportSkipIcon("forward", forwardSeconds));
             // Some TV engines drop focus as soon as the button is hidden.
             const held = document.activeElement;
             episodesButton.hidden = view.episodes !== true;
@@ -360,8 +360,8 @@ export function mountPlayerScreen(
             menuButtons.subtitles.hidden = !hasSubtitles(view.tracks);
             menuButtons.playback.hidden = false;
             if (!menu.open && transportButtons.some(button => button === held && button.hidden)) (pill.usable ? skip : bar).focus();
-            setIcon(closeButton, translate("player.audio.close"), closeIcon());
-            setIcon(pause, view.phase === "paused" ? translate("player.audio.play") : translate("player.audio.pause"), view.phase === "paused" ? playIcon() : pauseIcon());
+            setIcon(closeButton, translate("player.audio.close"), transportCloseIcon());
+            setIcon(pause, view.phase === "paused" ? translate("player.audio.play") : translate("player.audio.pause"), view.phase === "paused" ? transportPlayIcon() : transportPauseIcon());
             pause.setAttribute("aria-disabled", String(!canPlayPause()));
             backward.setAttribute("aria-disabled", String(!canSeek()));
             forward.setAttribute("aria-disabled", String(!canSeek()));

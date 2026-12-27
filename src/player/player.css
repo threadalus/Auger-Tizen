@@ -664,12 +664,18 @@
 /* The slot keeps the scrubber at y 792. The footer itself is lifted to the measured lines:
    series 711, title 737, and the episode tag centered beside the title at 747. */
 .player-footer-slot { height: 65.59375px; }
+/* titleFooter's stack ends at a fixed height, so a title with no series line sits where an episode's title does. */
 .player-footer {
     position: absolute;
     top: -15.40625px;
     right: 160px;
     left: 160px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    height: 70px;
 }
+.player-footer[hidden] { display: none; }
 .player-overlay .player-title { line-height: 44px; }
 .player-series { margin: 0 0 2px; font-size: calc(20px * var(--silo-sf-cap-scale)); font-weight: 500; line-height: 24px; color: rgba(255, 255, 255, 0.65); }
 .player-title-row { display: flex; align-items: center; gap: 10px; }
@@ -980,16 +986,21 @@
 
 /* TVPlayerTransportCluster.labeledButton (silo-apple b4da090b, :138-179). */
 .player-transport .player-transport-label {
-    --player-symbol-size: 25px;
     --player-symbol-gap: 10px;
     flex: none;
     width: auto;
-    padding: 0 22px;
+    padding: 0 19px;
     border-radius: 33px;
     font-size: calc(24px * var(--silo-sf-cap-scale));
     font-weight: 600;
     white-space: nowrap;
 }
+
+/* The symbols' SF Symbol frame widths at 25pt semibold. */
+.player-transport [data-focus="audio"] { --player-symbol-size: 38px; }
+.player-transport [data-focus="subtitles"] { --player-symbol-size: 34px; }
+.player-transport [data-focus="playback"] { --player-symbol-size: 32px; }
+.player-transport-label .player-button-symbol { height: 44px; }
 
 .player-glyph {
     display: flex;
@@ -1000,14 +1011,9 @@
 }
 
 .player-glyph svg {
-    width: 25px;
-    height: 25px;
+    width: 44px;
+    height: 44px;
     display: block;
-}
-
-.player-transport .player-button-primary .player-glyph svg {
-    width: 30px;
-    height: 30px;
 }
 
 .player-rate {
@@ -1381,8 +1387,10 @@
     inset-inline-end: 80px;
 }
 
+/* Down opens Info 60pt below the safe area. From Playback it is a cover, which ignores the safe area (TVPlayerInfoHUD.infoPanel). */
+.player[data-menu="info"] .player-hud-cover { top: 60px; }
+.player[data-menu="info"] .player-hud:not(.player-hud-cover) { top: 120px; }
 .player[data-menu="info"] .player-hud {
-    top: 60px;
     bottom: auto;
     left: 410px;
     right: 410px;
@@ -1711,10 +1719,11 @@
     cursor: pointer;
 }
 
+/* `xmark` at 20pt bold draws 17px of ink. */
 .player-appearance-close svg {
     display: block;
-    width: 20px;
-    height: 20px;
+    width: 29px;
+    height: 29px;
 }
 
 .player-appearance-close:focus {
@@ -1773,6 +1782,9 @@
     background: rgba(32, 32, 32, 0.37);
 }
 
+/* tvOS blurs what a picker covers. Without that blur the dimmed dialog's words would show through the choices. */
+.player-menu-behind-dimmed + .player-menu-picker { background: rgba(28, 28, 28, 0.94); }
+
 .player-menu-picker-options {
     max-height: 520px;
     overflow-y: auto;
@@ -1781,6 +1793,7 @@
 
 /* HUDPickerOptionLabel: 24pt medium rows 4pt apart, a 22pt checkmark and the 14% selected wash (HUDRowButtonStyle isSelected, :1107-1144). */
 .player-menu-picker-options .player-choice {
+    min-height: 51px;
     margin-bottom: 4px;
     border-radius: 10px;
     font-size: calc(24px * var(--silo-sf-cap-scale));
@@ -1847,6 +1860,10 @@
     width: 22px;
     height: 22px;
 }
+[data-focus="playback-chapters"] .player-setting-glyph svg { width: 26px; height: 28px; }
+[data-focus="playback-info"] .player-setting-glyph svg,
+[data-focus="video-sleep"] .player-setting-glyph svg { width: 24px; height: 28px; }
+[data-focus="playback-stats"] .player-setting-glyph svg { width: 31px; height: 28px; }
 
 .player-setting-label {
     flex: 1 1 auto;
@@ -2304,9 +2321,11 @@
     height: calc(16px * var(--silo-sf-cap-scale));
 }
 
+/* The symbol draws 12x13px of ink around the box's center. */
 .player-chapter-playing svg {
     width: 100%;
     height: 100%;
+    transform: scale(1.65);
 }
 
 /* Keep status messages outside the panel and away from the timeline. */

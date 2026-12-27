@@ -401,7 +401,7 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
             if (!menu.classList.contains("player-menu-dialog")) menuScroll = list.scrollTop;
             const dialogOpen = openPicker() !== undefined || subtitlePane.kind === "appearance" || subtitlePane.kind === "brightness";
             const trackPicker = subtitlePane.kind === "primary" || subtitlePane.kind === "secondary" ? subtitlePane.kind : undefined;
-            hud.classList.toggle("player-hud-cover", dialogOpen || trackPicker !== undefined || name === "chapters" || name === "stats");
+            hud.classList.toggle("player-hud-cover", dialogOpen || trackPicker !== undefined || name === "chapters" || name === "stats" || (name === "info" && root !== "info"));
             menu.classList.toggle("player-menu-dialog", dialogOpen);
             list.textContent = "";
             list.className = `player-menu-list player-menu-${name === "playback" ? "quality" : name}`;
