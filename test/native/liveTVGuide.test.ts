@@ -162,7 +162,13 @@ async function browse() {
     }, () => paints++, () => assert.fail("unexpected refusal"));
     const from = windowStart(h.clock.now());
     let revision = "a";
-    h.fake.extraRoutes.push((_method, path) => {
+    let favorite = false;
+    h.fake.extraRoutes.push((method, path) => {
+        if (path === "/tv/favorites/0") {
+            favorite = method === "PUT";
+            revision = "b";
+            return { status: 204 };
+        }
         if (!path.startsWith("/tv/guide?")) return undefined;
         const query = new URLSearchParams(path.split("?")[1]);
         const offset = query.has("around") ? Math.max(0, Number(query.get("around")) - 20) : Number(query.get("offset"));
@@ -171,7 +177,8 @@ async function browse() {
         const to = from + 6 * hour;
         const page = chunk(from, to, ids, "more", revision);
         return { status: 200, body: { ...page.body, server_time: iso(h.clock.now()), position: { offset, total: 500 },
-            items: page.body.items.map(item => ({ ...item, cells: [{ status: "unavailable", start_at: iso(from), end_at: iso(to) }] })) } };
+            items: page.body.items.map(item => ({ channel: { ...item.channel, favorite: favorite && item.channel.id === "0" },
+                cells: [{ status: "unavailable", start_at: iso(from), end_at: iso(to) }] })) } };
     });
     return { ...h, storage, store, paints: () => paints, change: () => { revision = "b"; },
         requests: () => h.fake.requests.filter(r => r.path.startsWith("/tv/")) };
@@ -223,6 +230,104 @@ test("a held page cannot commit across an identical later Guide visit or start a
     assert.equal(requests().length, 3);
     assert.equal(paints(), 2);
 });
+
+for (const staleFirst of [true, false]) {
+    test(`paging after a refresh ignores an old page that returns ${staleFirst ? "before" : "during"} the next read`, async () => {
+        const { store, fake, requests } = await browse();
+        await store.refresh();
+        store.place = { channel: "27", index: 27 };
+        const refresh = fake.hold("/tv/guide", true);
+        const refreshing = store.refresh();
+        await settle();
+        const stale = fake.hold("/tv/guide", true);
+        if (!staleFirst) fake.extraRoutes.unshift((_, path) => path.endsWith("&offset=40") ? problem(404, "not_found", "old page") : undefined);
+        store.place = { channel: "28", index: 28 };
+        const oldRead = store.nearEdge(28);
+        await settle();
+        assert.equal(fake.heldReplies, 2);
+        refresh.release();
+        await refreshing;
+        assert.equal(store.guide?.offset, 7);
+        if (staleFirst) { stale.release(); await oldRead; }
+        const next = fake.hold("/tv/guide");
+        store.place = { channel: "35", index: 35 };
+        const currentRead = store.nearEdge(28);
+        await settle();
+        assert.equal(requests().length, 4);
+        assert.match(requests().at(-1)!.path, /offset=47/);
+        if (!staleFirst) { stale.release(); await oldRead; }
+        assert.equal(store.failed, false);
+        await store.nearEdge(29);
+        assert.equal(requests().length, 4);
+        next.release();
+        await currentRead;
+        assert.equal(store.guide?.items.at(-1)?.channel.id, "86");
+        store.cover();
+    });
+}
+
+async function closeDuringFavorite() {
+    const h = await browse();
+    const { store, fake } = h;
+    await store.refresh();
+    store.open({ kind: "menu", selection: store.selection(store.guide!.items[0]!) });
+    const hold = fake.hold("/tv/favorites/0", true);
+    const pending = store.mark("favorites", "0", true);
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    store.close();
+    return { ...h, hold, pending };
+}
+
+test("Back before a favorite reply reconciles the committed change on the open guide", async () => {
+    const { store, hold, pending, requests } = await closeDuringFavorite();
+    hold.release();
+    await pending;
+    await settle();
+    assert.equal(store.panel, undefined);
+    assert.equal(store.guide?.items[0]?.channel.favorite, true);
+    assert.equal(store.guide?.lineupRevision, "b");
+    assert.deepEqual(requests().map(r => r.method), ["GET", "PUT", "GET"]);
+    store.cover();
+});
+
+test("Back before the active collection is hidden restores the unfiltered guide", async () => {
+    const { store, fake, requests } = await browse();
+    store.filter = { kind: "collection", id: "col-1", name: "News" };
+    await store.refresh();
+    const { items } = liveTV.collections().decode(fixture("tv_collections_list_with_hidden"));
+    store.open({ kind: "collections", groups: [], collections: items, loading: false, failed: false });
+    const path = "/tv/hidden-collections/col-1";
+    fake.script(path, { status: 204 });
+    const hold = fake.hold(path, true);
+    const pending = store.mark("hidden-collections", "col-1", true);
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    store.close();
+    hold.release();
+    await pending;
+    await settle();
+    assert.equal(store.filter.kind, "all");
+    assert.deepEqual(requests().map(r => r.method), ["GET", "PUT", "GET"]);
+    assert.match(requests()[0]!.path, /collection_id=col-1/);
+    assert.doesNotMatch(requests()[2]!.path, /collection_id/);
+    store.cover();
+});
+
+for (const leave of ["cover", "profile"] as const) {
+    test(`a delayed favorite reply after Back cannot refresh or paint after ${leave}`, async () => {
+        const { store, hold, pending, core, requests, paints, clock } = await closeDuringFavorite();
+        if (leave === "cover") store.cover();
+        else core.profiles.clear();
+        const before = paints();
+        hold.release();
+        await pending;
+        await clock.advance(60000);
+        assert.equal(paints(), before);
+        assert.deepEqual(requests().map(r => r.method), ["GET", "PUT"]);
+        assert.equal(store.guide?.items[0]?.channel.favorite, leave === "cover" ? false : undefined);
+    });
+}
 
 test("On Now repeats an empty partial search after 1.5 seconds and stops on a complete result", async () => {
     const { store, clock, fake, requests } = await browse();
