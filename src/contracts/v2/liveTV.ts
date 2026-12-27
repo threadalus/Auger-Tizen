@@ -1,3 +1,5 @@
+import { decodePlayerChapters } from "./chapters.ts";
+import { decodeCatalogSubtitles, decodeSubtitlePreferences } from "./preplaySubtitles.ts";
 import { boolean, integer, instant, nonEmptyString, object, optionalString, string, WireError } from "./wire.ts";
 
 const LIVE_MODES = ["scheduled", "live"] as const;
@@ -222,6 +224,7 @@ export interface LiveTVOnNowPage {
     readonly page: PageInfo | undefined;
     readonly serverTime: number;
     readonly timezone: string;
+    readonly utcOffsetSeconds: number | undefined;
     readonly offset: number;
     readonly total: number;
 }
@@ -236,10 +239,35 @@ export function decodeLiveTVOnNowPage(value: unknown): LiveTVOnNowPage {
         page: pageInfo(body.page),
         serverTime: instant(body, "server_time", "on_now"),
         timezone: nonEmptyString(body, "timezone", "on_now"),
+        utcOffsetSeconds: Array.isArray(body.utc_offsets) && body.utc_offsets.length
+            ? optionalInteger(object(body.utc_offsets[0], "utc_offset"), "utc_offset_seconds", "utc_offset") : undefined,
         offset: position === undefined ? 0 : integer(position, "offset", "position"),
         total: position === undefined ? 0 : integer(position, "total", "position"),
     };
 }
+
+// PlaybackSessionBridge.playerMetadata and initialProtocolV3SubtitleIntent use the
+// same /watch file. The tune names a schedule slot and may lack episode details.
+export function decodeChannelFile(value: unknown, contentId: string, fileId: string, audioId: string | undefined) {
+    const preferences = decodeSubtitlePreferences(value, contentId, fileId, audioId);
+    const body = object(value, "watch");
+    const version = Array.isArray(body.versions) && body.versions.find(row => object(row, "version").file_id === fileId);
+    const subtitleTracks = decodeCatalogSubtitles(version, "watch.version");
+    const episode = body.type === "episode" ? {
+        title: nonEmptyString(body, "title", "watch"),
+        seriesTitle: optionalString(body, "series_title", "watch"),
+        seasonNumber: optionalInteger(body, "season_number", "watch"),
+        episodeNumber: optionalInteger(body, "episode_number", "watch"),
+        episodeLabels: optionalString(body, "episode_labels", "watch"),
+        airDate: optionalString(body, "air_date", "watch"),
+    } : undefined;
+    let chapters;
+    try { chapters = decodePlayerChapters(value, fileId); }
+    catch { /* A bad chapter must not discard the file's subtitle preferences. */ }
+    return { fileId, preferences, subtitleTracks, episode, chapters };
+}
+
+export type ChannelFile = ReturnType<typeof decodeChannelFile>;
 
 export type LiveTVTune =
     | { readonly status: "on_air"; readonly mode: "scheduled"; readonly serverTime: number; readonly lineupRevision: string; readonly fileId: string; readonly mediaItemId: string; readonly startPositionSeconds: number; readonly slotEndAt: number; readonly program: LiveTVProgram; }

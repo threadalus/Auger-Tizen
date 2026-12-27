@@ -1,5 +1,6 @@
 import { watchChapters } from "../api/chapterOperations.ts";
 import { operations } from "../api/operations.ts";
+import type { ChannelFile } from "../contracts/v2/liveTV.ts";
 import type { ItemDetail } from "../contracts/v2/catalog.ts";
 import type { NativeSession } from "../session/session.ts";
 import type { PlaybackPlan } from "../contracts/v2/playback.ts";
@@ -19,6 +20,15 @@ export class HUDState {
     private contentId: string | undefined;
     private fileId: string | undefined;
     private generation = 0;
+
+    channelEpisode: ChannelFile["episode"];
+
+    seedChannelFile(file: ChannelFile): void {
+        this.channelEpisode = file.episode;
+        this.fileId = file.fileId;
+        this.chapters = file.chapters ?? [];
+        this.chapterState = file.chapters ? "ready" : "failed";
+    }
 
     read(session: NativeSession, contentId: string, fileId: string, signal: AbortSignal, changed: () => void, retry = false): void {
         if (this.contentId !== contentId || retry && this.metadataFailed) {

@@ -273,15 +273,15 @@ export function menuStatsIcon(): string {
 
 /** chevron.up / chevron.down at 25pt semibold. */
 export function transportChannelIcon(previous: boolean): string {
-    return transportSvg(`<path fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" d="${previous ? "M11 28l11-11 11 11" : "M11 17l11 11 11-11"}"/>`);
+    return transportSvg(`<path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="${previous ? "M12.5 27.5l9.5-10 9.5 10" : "M12.5 17.5l9.5 10 9.5-10"}"/>`);
 }
 
 /** list.bullet in its 34px frame. */
 export function transportChannelsIcon(): string {
-    return transportSvg(`<g fill="currentColor"><circle cx="9.9" cy="13.6" r="1.95"/><circle cx="9.9" cy="22.6" r="1.95"/><circle cx="9.9" cy="31.6" r="1.95"/></g><path fill="none" stroke="currentColor" stroke-width="2.65" stroke-linecap="round" d="M16.5 13.6H35M16.5 22.6H35M16.5 31.6H35"/>`, 5, 34);
+    return transportSvg(`<g fill="currentColor"><circle cx="10.8" cy="14.8" r="1.8"/><circle cx="10.8" cy="22.5" r="1.8"/><circle cx="10.8" cy="30.2" r="1.8"/></g><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M17 14.8H33.7M17 22.5H33.7M17 30.2H33.7"/>`, 5, 34);
 }
 
 /** dot.radiowaves.left.and.right in its 40px frame. */
 export function transportLiveIcon(): string {
-    return transportSvg(`<circle cx="22" cy="22.5" r="3.9" fill="currentColor"/><path fill="none" stroke="currentColor" stroke-width="2.65" stroke-linecap="round" d="M14.5 16a10 10 0 0 0 0 13M29.5 16a10 10 0 0 1 0 13M10.4 11.8a16 16 0 0 0 0 21.4M33.6 11.8a16 16 0 0 1 0 21.4"/>`, 2, 40);
+    return transportSvg(`<circle cx="22" cy="22.5" r="3.9" fill="currentColor"/><path fill="none" stroke="currentColor" stroke-width="2.65" stroke-linecap="round" d="M14.5 16a10 10 0 0 0 0 13M29.5 16a10 10 0 0 1 0 13M10.3 12.3a15.2 15.2 0 0 0 0 19.4M33.7 12.3a15.2 15.2 0 0 1 0 19.4"/>`, 2, 40);
 }

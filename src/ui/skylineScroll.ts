@@ -234,6 +234,22 @@ export class SkylineScroll {
     }
 
     reveal(element: HTMLElement, container: HTMLElement, previous?: Element | null, movingUp?: boolean): void {
+        if (element.classList.contains("live-tv-card")) {
+            const grid = element.parentElement!;
+            // Use unscaled bounds throughout the 130 ms focus lift. Restore deep
+            // selections at centre, then scroll only as far as a move requires.
+            const top = element.offsetTop;
+            const height = element.offsetHeight;
+            if (!previous || !grid.contains(previous)) {
+                grid.scrollTop = element.matches(":nth-child(-n+8)") ? 0 : top - (grid.clientHeight - height) / 2;
+            } else {
+                const end = grid.scrollHeight - grid.clientHeight;
+                const lower = top + height - grid.clientHeight + 88;
+                const upper = top - 88;
+                this.move(grid, 0, Math.max(0, Math.min(end, Math.max(lower, Math.min(grid.scrollTop, upper)))));
+            }
+            return;
+        }
         if (element.closest(".settings-categories") !== null) return;
         if (element.closest(".browse-nav, .skyline-selector:not(.details-audio-picker)") !== null) return;
         const viewport = element.closest<HTMLElement>(".browse-panel-list, .browse-letters, .details-popover-scroll, .details-audio-picker, .settings-modal-options, .settings-pane, .skyline-content, .accounts-rail, .accounts-pane, .accounts-settings, .audiobook-description-body, .audio-player-modal-list, .rows-editor-list") ?? container;

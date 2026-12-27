@@ -1,4 +1,4 @@
-import { decodeLiveCapabilities, decodeLivePage, decodeLiveSession, decodeLiveTVChannelPage, decodeLiveTVOnNowPage, decodeLiveTVTune, liveAvailable, type LivePage, type LiveSession, type LiveTVCapabilities, type LiveTVChannelPage, type LiveTVMode, type LiveTVOnNowPage, type LiveTVTune } from "../contracts/v2/liveTV.ts";
+import { decodeChannelFile, type ChannelFile, decodeLiveCapabilities, decodeLivePage, decodeLiveSession, decodeLiveTVChannelPage, decodeLiveTVOnNowPage, decodeLiveTVTune, liveAvailable, type LivePage, type LiveSession, type LiveTVCapabilities, type LiveTVChannelPage, type LiveTVMode, type LiveTVOnNowPage, type LiveTVTune } from "../contracts/v2/liveTV.ts";
 import type { RequestSpec } from "./http.ts";
 
 function tvQuery(params: Record<string, string | number | boolean | undefined>): string {
@@ -8,6 +8,10 @@ function tvQuery(params: Record<string, string | number | boolean | undefined>):
 
 // The player owns start replays and heartbeat timing. Transport retries could replay a final 503 refusal.
 export const liveTV = {
+    channelFile: (id: string, file: string, audio: string | undefined): RequestSpec<ChannelFile> => ({
+        method: "GET", path: `/watch/${encodeURIComponent(id)}?file_id=${encodeURIComponent(file)}`, retry: "safe",
+        decode: value => decodeChannelFile(value, id, file, audio),
+    }),
     capabilities: (): RequestSpec<boolean> => ({ method: "GET", path: "/tv/capabilities", retry: "safe", decode: liveAvailable }),
     capabilityDetails: (): RequestSpec<LiveTVCapabilities> => ({ method: "GET", path: "/tv/capabilities", retry: "safe", decode: decodeLiveCapabilities }),
     channels: (cursor?: string): RequestSpec<LivePage> => ({

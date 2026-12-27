@@ -25,6 +25,7 @@ import { type MessageKey, translate } from "../i18n/translate.ts";
 import { type Clock, sleep } from "../api/clock.ts";
 import { ApiError } from "../api/errors.ts";
 import { abortedError } from "../api/http.ts";
+import { liveTV } from "../api/liveTVOperations.ts";
 import { operations } from "../api/operations.ts";
 import { CONNECTION_SPEED_FEATURE } from "../contracts/v2/connectionSpeed.ts";
 import type { PlaybackCapabilities, PlaybackDecision, PlaybackDefaults, PlaybackPlan, ReplanOperation, ReplanPlaybackBody, SelectedTracks, StartPlaybackBody } from "../contracts/v2/playback.ts";
@@ -1701,8 +1702,20 @@ export class PlaybackController implements PlayerControls {
             this.fail(attempt, { kind: "terminal", reason: "version_unavailable", message: "The selected version is no longer available. Choose another version in Details.", retryable: false }, true);
             return;
         }
-        if (attempt.request.tvResume) this.adopt(attempt, decision.plan, decision.serverFeatures);
-        else await attempt.subtitles.resolveInitialSubtitles(decision.plan, decision.serverFeatures);
+        if (attempt.request.tvResume) return this.adopt(attempt, decision.plan, decision.serverFeatures);
+        if (attempt.request.tvReceivedAt !== undefined) {
+            const plan = decision.plan;
+            const file = await session.call({
+                ...liveTV.channelFile(attempt.request.contentId, plan.effectiveMediaFileId, plan.selectedTracks.audio?.id),
+                profileScoped: true, signal: attempt.signal,
+            }).catch(() => undefined);
+            if (!attempt.live) return;
+            // A missing optional watch detail leaves the server's selection intact.
+            if (!file) return this.adopt(attempt, plan, decision.serverFeatures);
+            attempt.hud.seedChannelFile(file);
+            return attempt.subtitles.resolveInitialSubtitles(plan, decision.serverFeatures, file);
+        }
+        await attempt.subtitles.resolveInitialSubtitles(decision.plan, decision.serverFeatures);
     }
 
     private createSubtitleHost(attemptRef: { current?: Attempt }): SubtitleHost {
@@ -2317,7 +2330,7 @@ export class PlaybackController implements PlayerControls {
         // The Info pane's catalog detail and chapters wait for this plan's first frame (silo-apple e7a40904 defers startup metadata), so
         // they do not compete with the stream's first segments; a plan replaced before then never reads them.
         attempt.subtitles.onPlanAdopted(plan, attempt.profileId);
-        this.readMarkers(attempt, plan.effectiveMediaFileId);
+        if (attempt.request.tvReceivedAt === undefined) this.readMarkers(attempt, plan.effectiveMediaFileId);
         attempt.serverFeatures = serverFeatures;
         attempt.recoverySpec = undefined;
         attempt.recoveryRetryAt = 0;
@@ -3608,15 +3621,18 @@ export class PlaybackController implements PlayerControls {
                 ),
                 attempt.sourceSeconds,
             );
+        const detail = attempt.hud.metadata;
+        const episode = attempt.hud.channelEpisode ?? (attempt.request.tvReceivedAt !== undefined && detail?.type === "episode" && detail.id === attempt.request.contentId ? detail : undefined);
+        const labels = episode ?? attempt.request;
         this.show({
             phase: attempt.paused ? "paused" : "playing",
-            title: attempt.request.title,
+            title: labels.title,
             positionSeconds: this.party.position(attempt),
-            seriesTitle: attempt.request.seriesTitle,
-            seasonNumber: attempt.request.seasonNumber,
-            episodeNumber: attempt.request.episodeNumber,
-            ...(attempt.request.episodeLabels === undefined ? {} : { episodeLabels: attempt.request.episodeLabels }),
-            ...(attempt.request.airDate === undefined ? {} : { airDate: attempt.request.airDate }),
+            seriesTitle: labels.seriesTitle,
+            seasonNumber: labels.seasonNumber,
+            episodeNumber: labels.episodeNumber,
+            ...(labels.episodeLabels === undefined ? {} : { episodeLabels: labels.episodeLabels }),
+            ...(labels.airDate === undefined ? {} : { airDate: labels.airDate }),
             durationSeconds: plan.durationSeconds,
             buffering: attempt.buffering,
             ...this.upNext.view(attempt, plan),

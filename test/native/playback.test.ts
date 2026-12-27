@@ -1400,7 +1400,7 @@ test("a failed automatic skip seek offers no undo", async () => {
     r.controller.destroy();
 });
 
-for (const kind of ["intro", "credits"]) test(`a scheduled file never auto-skips ${kind} with both settings enabled`, async () => {
+for (const kind of ["intro", "recap", "credits"]) test(`a scheduled file never offers or auto-skips ${kind} with both settings enabled`, async () => {
     const r = await rig();
     const settings = new FakeSettings(r.h.fake);
     settings.remainingRows = true;
@@ -1408,13 +1408,14 @@ for (const kind of ["intro", "credits"]) test(`a scheduled file never auto-skips
     settings.profile().set("playback.auto_skip_credits", true);
     r.h.fake.script("/markers/files/42", { status: 200, body: { file_id: "42", marker_segments: [
         { kind: "intro", start_seconds: 20, end_seconds: 60 },
+        { kind: "recap", start_seconds: 65, end_seconds: 85 },
         { kind: "credits", start_seconds: 90, end_seconds: 100 },
     ] } });
     await playMovie(r, { ...MOVIE, tvReceivedAt: r.h.clock.now() });
-    assert.equal(r.h.fake.requests.filter(req => req.path === "/markers/files/42").length, 1);
     await r.h.clock.advance(87500);
+    assert.equal(r.h.fake.requests.filter(req => req.path === "/markers/files/42").length, 0);
     const before = r.avplay.calls.length;
-    const position = kind === "intro" ? 20000 : 90000;
+    const position = kind === "intro" ? 20000 : kind === "recap" ? 70000 : 90000;
     r.avplay.tick(position);
     assert.deepEqual(r.avplay.calls.slice(before).filter(c => c.startsWith("seekTo")), []);
     assert.equal(r.avplay.positionMs, position);

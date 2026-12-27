@@ -134,6 +134,8 @@ export function mountPlayerScreen(
     const rateValue = el("span", "player-rate-value");
     rate.append(rateGlyph, rateValue);
     bar.append(track, ticks, puck, rate);
+    const edge = channel?.livePosition && el("span", "channel-edge");
+    if (edge) bar.append(edge);
     // `.mediaLayoutDirection()` (TVPlayerControls.swift lines 325, 555, 557 and 575): media timelines and transport read left to right in every language.
     bar.setAttribute("dir", "ltr");
     const time = el("p", "player-time");
@@ -148,6 +150,7 @@ export function mountPlayerScreen(
         render();
     }, () => dismissPlayer(), channel);
     const { element: transport, pause, close: closeButton } = row;
+    const defaultControl = channel ? pause : bar;
     const menuButtons = {
         audio: transportButton("audio", () => openMenu("audio"), true),
         subtitles: transportButton("subtitles", () => openMenu("subtitles"), true),
@@ -350,7 +353,8 @@ export function mountPlayerScreen(
             menuButtons.subtitles.hidden = !hasSubtitles(view.tracks);
             menuButtons.playback.hidden = false;
             if (!menu.open && transportButtons.some(button => button === held && button.hidden)) (pill.usable ? skip : bar).focus();
-            const behind = channel?.livePosition !== undefined && channel.livePosition() - view.positionSeconds > 20;
+            const live = channel?.livePosition?.();
+            const behind = live !== undefined && live - view.positionSeconds > 20;
             row.update(view.phase === "paused", behind);
             station?.(view.phase === "paused", behind);
             pause.setAttribute("aria-disabled", String(!canPlayPause()));
@@ -366,7 +370,7 @@ export function mountPlayerScreen(
             } else {
                 remaining.hidden = false;
                 const left = Math.max(0, duration - position);
-                remaining.textContent = withEndTime(`−${clockText(left)}`, clock.now(), left, view.hud?.speed ?? 1);
+                remaining.textContent = withEndTime(`−${clockText(left)}`, clock.now(), left, view.hud?.speed ?? 1, channel?.schedule.timezone);
                 if (time.hidden || controlsHidden()) stopEndTick();
                 // TimelineView(.periodic(by: 1)): the finish moves with the clock even while the position stands still.
                 else if (cancelEndTick === undefined) cancelEndTick = clock.schedule(() => { cancelEndTick = undefined; render(); }, 1000);
@@ -389,7 +393,13 @@ export function mountPlayerScreen(
                 }
                 rateValue.textContent = `${localizeNumerals(String(Math.abs(scrub.rate)))}x`;
             }
-            const fraction = duration === undefined || duration <= 0 ? 0 : Math.min(100, (position / duration) * 100);
+            const percent = (seconds: number) => duration === undefined || duration <= 0 ? 0 : Math.min(100, (seconds / duration) * 100);
+            const fraction = percent(live === undefined ? position : Math.min(position, live));
+            if (edge && live !== undefined) {
+                edge.hidden = !duration;
+                edge.style.left = percent(live) + "%";
+                track.style.setProperty("--aired", edge.style.left);
+            }
             fill.style.width = `${fraction}%`;
             puck.style.left = `${fraction}%`;
             const nextBands = markerBands(view.markers, duration);
@@ -434,17 +444,17 @@ export function mountPlayerScreen(
         }
         // With the controls hidden, or a load on screen, Select acts on the pill, so the button it acts on is drawn lit.
         alerts.style(hidden || view.phase === "loading");
-        if (hidden && transport.contains(document.activeElement)) bar.focus();
+        if (!channel && hidden && transport.contains(document.activeElement)) bar.focus();
         if (menu.open && view.phase !== "loading") {
             menu.draw(view.tracks);
-        } else if (view.phase === "loading") {
+        } else if (view.phase === "loading" || (channel && hidden)) {
             if (roomPanel === undefined && document.activeElement !== overlay) overlay.focus();
         } else if (active) {
             const focusedNode = document.activeElement;
             const held = transport.contains(focusedNode) || focusedNode === bar || (focusedNode === skip && pill.usable) || alerts.holdsFocus();
             if (roomPanel === undefined && !held) {
                 if (pill.usable) skip.focus();
-                else bar.focus();
+                else defaultControl.focus();
             }
         }
         const pillAppeared = alerts.takeAppeared();
@@ -655,7 +665,7 @@ export function mountPlayerScreen(
             if ((key === "up" || key === "down") && channel.canStep()) return channel.step(key === "up" ? -1 : 1);
             if (key === "right" || key === "up" || key === "down") {
                 reveal();
-                bar.focus();
+                pause.focus();
                 render();
                 return;
             }
@@ -664,7 +674,7 @@ export function mountPlayerScreen(
             if (key === "up" || (key === "enter" && view.phase === "playing" && !scrub.active)) {
                 reveal();
                 if (pill.usable) skip.focus();
-                else bar.focus();
+                else defaultControl.focus();
                 render();
                 return;
             }
@@ -817,7 +827,8 @@ export function mountPlayerScreen(
         if (document.hidden && next.phase !== "closed" && next.phase !== "error") {
             onVisibility();
         }
-        if (starting) {
+        // A new channel picture starts clear. A paused programme offers Play immediately.
+        if (starting && (!channel || pictureShown && cancelHide !== undefined)) {
             reveal();
         }
         render();
@@ -825,7 +836,7 @@ export function mountPlayerScreen(
             const button = switchFocus;
             if (!button.hidden || nextActive.tracks.audio.state !== "loading") {
                 switchFocus = undefined;
-                if (!button.hidden && !controlsHidden() && document.activeElement === bar) button.focus();
+                if (!button.hidden && !controlsHidden() && document.activeElement === defaultControl) button.focus();
             }
         }
         if (roomPanel !== undefined && watchParty !== undefined) {

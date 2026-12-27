@@ -1,6 +1,6 @@
-import type { LiveTVOnNowItem, LiveTVOnNowProgram, LiveTVProgram } from "../contracts/v2/liveTV.ts";
+import type { LiveTVChannel, LiveTVOnNowItem, LiveTVOnNowProgram, LiveTVProgram } from "../contracts/v2/liveTV.ts";
 import { isolated } from "../i18n/direction.ts";
-import { shortTime } from "../i18n/format.ts";
+import { scheduleTime, type ScheduleZone } from "./liveTVTime.ts";
 import { integerText } from "../i18n/numbers.ts";
 import { translate } from "../i18n/translate.ts";
 import type { ChannelRequest } from "../player/channelPlayer.ts";
@@ -10,6 +10,34 @@ import { runtimeText } from "./cardPresentation.ts";
 import type { OnNow } from "./liveTVOnNow.ts";
 import { menuIcon } from "./navigationIcon.ts";
 import { el } from "./screen.ts";
+
+// LiveTVChannelTile: server values are palette names. Never apply a raw style from the lineup.
+const palette = new Map<string, [string, string]>([
+    ["red", ["#dc2626", "#f87171"]], ["orange", ["#c2410c", "#fb923c"]], ["amber", ["#b45309", "#fbbf24"]],
+    ["green", ["#15803d", "#4ade80"]], ["teal", ["#0f766e", "#2dd4bf"]], ["cyan", ["#0e7490", "#22d3ee"]],
+    ["blue", ["#2563eb", "#60a5fa"]], ["indigo", ["#4f46e5", "#818cf8"]], ["purple", ["#7e22ce", "#c084fc"]],
+    ["pink", ["#be185d", "#f472b6"]], ["slate", ["#475569", "#94a3b8"]],
+]);
+
+export function stationLogo(channel: LiveTVChannel, base: string, host: HTMLElement): HTMLElement {
+    const colors = palette.get(channel.color ?? "");
+    if (colors) host.style.setProperty("--station-tint", colors[1]);
+    const initials = channel.name.split(/\s+/).slice(0, 2).map(word => word.charAt(0)).join("").toUpperCase();
+    const logo = artwork("live-tv-logo", channel.logoUrl, base, initials);
+    logo.style.backgroundColor = colors?.[0] ?? "#2a2d34";
+    if (channel.logoTone === "dark") logo.classList.add("dark-logo");
+    if (!colors || ["indigo", "purple", "slate"].includes(channel.color ?? "")) logo.classList.add("outlined");
+    return logo;
+}
+
+export function markedHeading(className: string, title: string, program: LiveTVProgram | undefined): HTMLElement {
+    const line = el("span", "live-tv-heading-row");
+    line.append(el("bdi", className, title));
+    // LiveTVProgram.mark gives a live broadcast precedence over a premiere, then New.
+    const mark = program?.isLive ? "tv.program.live" : program?.isPremiere ? "tv.program.premiere" : program?.isNew ? "tv.onNow.new" : undefined;
+    if (mark) line.append(el("span", program?.isLive ? "live-tv-mark broadcast" : "live-tv-mark", translate(mark)));
+    return line;
+}
 
 export function programTitle(slot: LiveTVOnNowProgram): string {
     return slot.summary?.seriesTitle || slot.summary?.title || slot.program.title;
@@ -33,7 +61,7 @@ export function updateClock(program: LiveTVProgram, time: number, progress: HTML
 }
 
 // LiveTVOnNowTile: one focus stop for the entire card, including the play symbol.
-function tile({ channel, now, next }: LiveTVOnNowItem, time: number, zone: string | undefined, base: string, select: () => void): FocusItem & { tick?: (instant: number) => void } {
+function tile({ channel, now, next }: LiveTVOnNowItem, time: number, zone: ScheduleZone, base: string, select: () => void): FocusItem & { tick?: (instant: number) => void } {
     const item = { ...actionButton("channel:" + channel.id, "", select), play: select };
     const card = item.element;
     card.className = "live-tv-card";
@@ -42,7 +70,6 @@ function tile({ channel, now, next }: LiveTVOnNowItem, time: number, zone: strin
     const slot = unlisted ? undefined : now;
     const summary = slot?.summary;
     const source = summary?.backdropUrl || summary?.posterUrl || slot?.program.imageUrl;
-    const fallback = channel.callsign || channel.name.slice(0, 2);
     const picture = artwork("live-tv-picture", source || channel.logoUrl, base, channel.callsign || channel.name);
     if (!summary?.backdropUrl && (summary?.posterUrl || !source)) picture.classList.add("contain");
     const program = slot?.program;
@@ -66,23 +93,31 @@ function tile({ channel, now, next }: LiveTVOnNowItem, time: number, zone: strin
     if (program) {
         const track = el("span", "live-tv-track");
         const progress = el("span", "live-tv-progress");
-        tick = instant => updateClock(program, instant, progress, channel.unplayable ? undefined : badge);
+        let minutesLeft: number | undefined;
+        tick = instant => {
+            // Intersection changes can fire for every move. Only a minute
+            // boundary changes the visible badge or its progress bar.
+            const minutes = Math.ceil((program.endAt - instant) / 60000);
+            if (minutes === minutesLeft) return;
+            minutesLeft = minutes;
+            updateClock(program, instant, progress, channel.unplayable ? undefined : badge);
+        };
         tick(time);
         track.append(progress);
         picture.append(track);
     }
     const name = el("span", "live-tv-name");
-    name.append(artwork("live-tv-logo", channel.logoUrl, base, fallback), el("bdi", "", [channel.number, channel.name].filter(Boolean).join(" ")));
+    name.append(stationLogo(channel, base, card));
+    if (channel.number) name.append(el("bdi", "live-tv-number", channel.number));
+    name.append(el("bdi", "live-tv-station", channel.name));
     const heading = unlisted ? translate("tv.guide.noListings") : !slot ? translate("tv.onNow.reason.noProgram")
         : programTitle(slot) === channel.name ? translate("tv.player.live") : programTitle(slot);
-    card.append(picture, name, el("bdi", "live-tv-heading", heading));
+    card.append(picture, name, markedHeading("live-tv-heading", heading, program));
     const info = slot && facts(slot);
     if (info) card.append(el("bdi", "live-tv-facts", info));
     if (!unlisted && next && programTitle(next) !== channel.name) {
-        const start = new Date(next.program.startAt);
-        let at: string;
-        try { at = shortTime(start, zone); } catch { at = shortTime(start); }
-        card.append(el("span", "live-tv-facts", translate("tv.onNow.next", { time: at, title: isolated(programTitle(next)) })));
+        const at = scheduleTime(next.program.startAt, zone);
+        card.append(el("span", "live-tv-facts live-tv-next", translate("tv.onNow.next", { time: at, title: isolated(programTitle(next)) })));
     }
     return tick ? { ...item, tick } : item;
 }

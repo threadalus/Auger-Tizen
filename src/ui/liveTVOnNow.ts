@@ -2,6 +2,9 @@ import type { Clock } from "../api/clock.ts";
 import { ApiError } from "../api/errors.ts";
 import { liveTV } from "../api/liveTVOperations.ts";
 import type { LiveTVChannel, LiveTVChannelPage, LiveTVOnNowItem, LiveTVOnNowPage } from "../contracts/v2/liveTV.ts";
+import { settingsOperations } from "../api/settingsOperations.ts";
+import { TV_TIMEZONE_KEY } from "../contracts/v2/settings.ts";
+import { displayZone, type ScheduleZone } from "./liveTVTime.ts";
 import type { NativeSession } from "../session/session.ts";
 
 // LiveTVOnNowLoader and LiveTVGuideLoader.restarting at silo-apple 39fedb94.
@@ -73,7 +76,20 @@ export class OnNow {
     private loading = false;
     loaded = false;
     failed = false;
-    timezone: string | undefined;
+    timezone: ScheduleZone;
+    private zoneChosen: boolean | undefined;
+
+    private async readZoneChoice(signal: AbortSignal): Promise<boolean | undefined> {
+        if (this.zoneChosen !== undefined) return this.zoneChosen;
+        try {
+            const settings = await this.session.call({ ...settingsOperations.effectiveSettings([TV_TIMEZONE_KEY]), profileScoped: true, signal });
+            const source = settings.get(TV_TIMEZONE_KEY)?.source;
+            return !!source && source !== "default";
+        } catch {
+            // The listing is usable in local time. Try settings again on the next refresh.
+            return undefined;
+        }
+    }
 
     constructor(session: NativeSession, clock: Clock, paint: () => void, refused: () => void) {
         this.session = session;
@@ -115,7 +131,7 @@ export class OnNow {
                 const item = page.items[0];
                 if (!item || item.channel.id !== channelId) throw new Error("Unexpected TV station");
                 this.offset = page.serverTime - this.clock.now();
-                this.timezone = page.timezone;
+                this.timezone = displayZone(page, this.zoneChosen);
                 this.items = this.items.map(row => row.channel.id === channelId ? item : row);
                 schedule(item);
             } catch (error) {
@@ -142,12 +158,16 @@ export class OnNow {
         const signal = this.active.signal;
         this.loading = true;
         try {
-            const result = await pages<LiveTVOnNowItem, LiveTVOnNowPage>(signal,
-                cursor => this.session.call({ ...liveTV.onNow(cursor), signal, profileScoped: true }),
-                page => page.items, item => item.channel.id, () => this.clock.now());
+            const [result, chosen] = await Promise.all([
+                pages<LiveTVOnNowItem, LiveTVOnNowPage>(signal,
+                    cursor => this.session.call({ ...liveTV.onNow(cursor), signal, profileScoped: true }),
+                    page => page.items, item => item.channel.id, () => this.clock.now()),
+                this.readZoneChoice(signal),
+            ]);
             if (signal.aborted) return;
             this.items = result.items;
-            this.timezone = result.first.timezone;
+            this.zoneChosen = chosen;
+            this.timezone = displayZone(result.first, chosen);
             this.offset = result.first.serverTime - result.received;
             this.readAt = result.received;
             this.failed = false;
@@ -223,6 +243,7 @@ export class OnNow {
     clear(): void {
         this.cover();
         this.items = [];
+        this.timezone = this.zoneChosen = undefined;
         this.loaded = this.failed = false;
     }
 

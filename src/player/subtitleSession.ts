@@ -3,6 +3,7 @@ import { ApiError } from "../api/errors.ts";
 import { abortedError } from "../api/http.ts";
 import { operations } from "../api/operations.ts";
 import type { PlaybackDecision, PlaybackPlan, SelectedTracks } from "../contracts/v2/playback.ts";
+import type { ChannelFile } from "../contracts/v2/liveTV.ts";
 import type { SubtitlePreferences } from "../contracts/v2/preplaySubtitles.ts";
 import type { NativeSession } from "../session/session.ts";
 import { initialSubtitle, playableIntent } from "./preplaySubtitles.ts";
@@ -149,7 +150,7 @@ export class SubtitleSession {
     get holdsTransportBusy(): boolean { return this.state.phase === "hls_reporting" || this.state.phase === "replanning_blocking"; }
     get nativeSubtitleUnavailable(): boolean { return this.nativeUnavailable; }
 
-    async resolveInitialSubtitles(plan: PlaybackPlan, serverFeatures: readonly string[]): Promise<void> {
+    async resolveInitialSubtitles(plan: PlaybackPlan, serverFeatures: readonly string[], file?: ChannelFile): Promise<void> {
         const implicit = this.request.subtitle === undefined;
         const intent = playableIntent(this.request.subtitle ?? { kind: "auto" }, plan.subtitle.inventory);
         try {
@@ -157,7 +158,7 @@ export class SubtitleSession {
             let preferences: SubtitlePreferences | undefined;
             if (intent.kind === "auto") {
                 try {
-                    preferences = await this.readSubtitlePreferences(plan);
+                    preferences = await this.readSubtitlePreferences(plan, file?.preferences);
                 } catch (error) {
                     if (!implicit) throw error;
                     if (this.alive()) this.host.adoptPlan(plan, serverFeatures, false);
@@ -165,7 +166,7 @@ export class SubtitleSession {
                 }
             }
             if (!this.alive()) return;
-            const subtitle = initialSubtitle(intent, plan.subtitle.inventory, preferences, startingDefault(this.request, plan) ?? plan.subtitle.trackId);
+            const subtitle = initialSubtitle(intent, plan.subtitle.inventory, preferences, startingDefault(file ?? this.request, plan) ?? plan.subtitle.trackId);
             if (subtitle === plan.subtitle.trackId) {
                 this.host.adoptPlan(plan, serverFeatures, false);
                 return;
@@ -1048,8 +1049,8 @@ export class SubtitleSession {
         return true;
     }
 
-    private async readSubtitlePreferences(plan: PlaybackPlan): Promise<SubtitlePreferences> {
-        const preferences = await this.session.call({
+    private async readSubtitlePreferences(plan: PlaybackPlan, supplied?: SubtitlePreferences): Promise<SubtitlePreferences> {
+        const preferences = supplied ?? await this.session.call({
             ...operations.preplaySubtitlePreferences(this.request.contentId, plan.effectiveMediaFileId, plan.selectedTracks.audio?.id),
             profileScoped: true,
             signal: this.signal,

@@ -3,6 +3,10 @@ import type { LiveTVChannel } from "../contracts/v2/liveTV.ts";
 import { applyScreenDirection, isolated } from "../i18n/direction.ts";
 import { translate, type MessageKey } from "../i18n/translate.ts";
 import type { NativeSession } from "../session/session.ts";
+import { programTitle, stationLogo } from "../ui/liveTVView.ts";
+import { spinnerIcon, transportChannelIcon, transportChannelsIcon } from "./playerIcons.ts";
+import { labelWithSymbol } from "./symbolLabel.ts";
+import { setIcon, transportButton } from "./transportRow.ts";
 import { readLineup, type OnNow } from "../ui/liveTVOnNow.ts";
 import { physicalKey, remoteKey } from "../ui/keys.ts";
 import { el } from "../ui/screen.ts";
@@ -54,11 +58,15 @@ export function mountChannelPlayer(
     const frame = el("div", "channel-frame");
     section.append(frame);
     const panel = el("div", "channel-card");
-    const name = el("bdi", "channel-name");
+    const spinner = el("div", "player-spinner-mark");
+    spinner.setAttribute("role", "progressbar");
+    spinner.innerHTML = spinnerIcon();
+    const name = el("div", "channel-name");
+    const programme = el("bdi", "channel-programme");
     const heading = el("h1", "channel-heading");
     const detail = el("p", "channel-detail");
     panel.setAttribute("role", "status");
-    panel.append(name, heading, detail);
+    panel.append(spinner, name, programme, heading, detail);
     const notice = el("div", "channel-notice");
     notice.setAttribute("role", "status");
     section.append(panel, notice);
@@ -79,18 +87,16 @@ export function mountChannelPlayer(
     let lastPicture: LiveTVChannel | undefined;
     let refused: { id: string; at: number } | undefined;
     const actions = el("div", "channel-actions");
-    const button = (key: string, label: MessageKey, click: () => void) => {
-        const control = el("button", "channel-action", translate(label));
-        control.type = "button";
-        control.dataset.focus = key;
-        control.addEventListener("click", click);
-        actions.append(control);
-        return control;
-    };
-    const previous = button("previous-channel", "tv.player.channelDown", () => step(-1));
-    const next = button("next-channel", "tv.player.channelUp", () => step(1));
-    const returnButton = button("on-now", "tv.view.onNow", leave);
-    const channelsButton = button("channels", "tv.player.channels", channels);
+    const previous = transportButton("previous-channel", () => step(-1));
+    const next = transportButton("next-channel", () => step(1));
+    const channelsButton = transportButton("channels", channels, true);
+    setIcon(previous, translate("tv.player.channelDown"), transportChannelIcon(true));
+    setIcon(next, translate("tv.player.channelUp"), transportChannelIcon(false));
+    labelWithSymbol(channelsButton, transportChannelsIcon(), translate("tv.player.channels"));
+    for (const button of [previous, next, channelsButton]) {
+        button.className = "channel-action";
+        actions.append(button);
+    }
 
     let live: LivePlayer | undefined;
     let scheduled: PlaybackController | undefined;
@@ -119,7 +125,7 @@ export function mountChannelPlayer(
         void readLineup(session, signal).then(items => {
             if (signal.aborted || !items.length) return;
             lineup = items;
-            if (lineup.length === 1 && actions.contains(document.activeElement)) returnButton.focus();
+            if (lineup.length === 1 && actions.contains(document.activeElement)) channelsButton.focus();
             previous.hidden = next.hidden = !canStep();
             scheduled?.refreshView();
             streamControls?.update();
@@ -160,7 +166,7 @@ export function mountChannelPlayer(
         scheduled?.refreshView();
         streamControls?.update();
         if (opener?.isConnected && !opener.closest("[hidden], .player-overlay-hidden")) opener.focus();
-        else if (!panel.hidden) returnButton.focus();
+        else if (!panel.hidden) channelsButton.focus();
         else if (!player) section.focus();
         opener = undefined;
     }
@@ -238,7 +244,7 @@ export function mountChannelPlayer(
     }
 
     function move(delta: number): void {
-        const buttons = [previous, next, returnButton, channelsButton].filter(control => !control.hidden);
+        const buttons = [previous, next, channelsButton].filter(control => !control.hidden);
         const index = buttons.findIndex(control => control === document.activeElement);
         buttons[Math.max(0, Math.min(index + delta, buttons.length - 1))]?.focus();
     }
@@ -252,14 +258,21 @@ export function mountChannelPlayer(
 
     function card(title: MessageKey, body?: MessageKey): void {
         if (title !== "tv.player.tuning") lastPicture = undefined;
-        name.textContent = [channel.number, channel.name].filter(Boolean).join(" ");
+        spinner.hidden = title !== "tv.player.tuning" && title !== "tv.player.unreachable.title";
+        const slot = title === "tv.player.tuning" ? request.schedule.item(channel.id)?.now : undefined;
+        const current = slot && programTitle(slot);
+        programme.textContent = current && current !== channel.name ? current : "";
+        if (name.dataset.station !== channel.id) {
+            name.dataset.station = channel.id;
+            name.replaceChildren(stationLogo(channel, request.base, name), el("bdi", "", [channel.number, channel.name].filter(Boolean).join(" ")));
+        }
         heading.textContent = translate(title);
         detail.textContent = body ? translate(body) : "";
         clearScreen();
         panel.hidden = false;
         if (!actions.isConnected) panel.append(actions);
         previous.hidden = next.hidden = !canStep();
-        if (!drawer && (!actions.contains(document.activeElement) || previous.hidden)) returnButton.focus();
+        if (!drawer && (!actions.contains(document.activeElement) || previous.hidden)) channelsButton.focus();
     }
 
     function stopMedia(): void {

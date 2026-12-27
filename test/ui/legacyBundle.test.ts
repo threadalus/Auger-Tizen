@@ -950,12 +950,12 @@ test("the lowered Arabic Live grid and channel controls mirror and return to the
         const tiles = tv.page.locator(".browse .live-tv-card");
         const bounds = await tiles.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
         assert.ok(bounds[0]!.left > bounds[1]!.left);
-        assert.equal(bounds[0]!.top, bounds[1]!.top);
+        assert.deepEqual(await tiles.evaluateAll(nodes => nodes.slice(0, 2).map(node => (node as HTMLElement).offsetTop)), [12, 12]);
         assert.ok(bounds[0]!.bottom <= 1080);
         await tv.remote(LEFT);
         assert.equal(await tv.focused(), "channel:ch-001");
         await tv.page.keyboard.press("Enter");
-        await tv.eventually(async () => await tv.focused() === "on-now", "channel row");
+        await tv.eventually(async () => await tv.focused() === "channels", "channel row");
         await tv.remote(RIGHT);
         assert.equal(await tv.focused(), "next-channel");
         await tv.remote(BACK);
