@@ -6,7 +6,7 @@ import type { decodeCollections, decodeGroups, GuideCell, GuideRow, LiveTVChanne
 import type { PublicStorage } from "../session/deviceIdentity.ts";
 import type { NativeSession } from "../session/session.ts";
 import type { FocusTarget } from "./browseFocus.ts";
-import { loadGuide, PAGE, STEP, terms, WINDOW, windowStart, type GuideWindow, type LivePlace } from "./liveTVGuide.ts";
+import { guideZone, loadGuide, PAGE, STEP, terms, WINDOW, windowStart, type GuideWindow, type LivePlace } from "./liveTVGuide.ts";
 import { OnNow } from "./liveTVOnNow.ts";
 import type { ScheduleZone } from "./liveTVTime.ts";
 
@@ -128,8 +128,9 @@ export class LiveBrowse {
         const start = this.start ?? windowStart(this.now);
         const place = this.place;
         try {
+            const choice = this.onNow.readZoneChoice(signal);
             const read = (around?: string, offset?: number) => loadGuide(this.session, this.clock, signal, this.listing(), start, { limit: PAGE, around, offset });
-            let page: GuideWindow | undefined;
+            let page: Awaited<ReturnType<typeof read>> | undefined;
             for (const id of new Set([place.channel, place.previous])) {
                 if (!id) continue;
                 try {
@@ -147,9 +148,10 @@ export class LiveBrowse {
                 if (signal.aborted) return;
                 if (offset && !page.items.length && page.total) page = await read(undefined, Math.max(0, page.total - PAGE));
             }
+            const chosen = await choice;
             if (signal.aborted) return;
             this.serverOffset = page.serverTime - page.received;
-            this.guide = page;
+            this.guide = { ...page, zone: chosen ? guideZone(page) : () => undefined };
             this.descriptions.clear();
             this.failed = false;
         } catch (error) {
@@ -263,7 +265,7 @@ export class LiveBrowse {
         this.query = query;
         this.searchSince = undefined;
         this.guide = undefined;
-        this.onNow.clear();
+        this.onNow.clearListing();
         this.failed = false;
         void this.refresh();
         this.paint("pending");

@@ -201,7 +201,7 @@ function dialog(store: LiveBrowse, handlers: RouteHandlers, watch: Watch): View 
         return item.element;
     };
     if (panel.kind === "time") {
-        if (store.guide) body.append(el("h2", "", store.guide.timezone));
+        if (store.guide && store.guide.zone(store.guide.start) !== undefined) body.append(el("h2", "", store.guide.timezone));
         add("now", translate("tv.guide.now"), () => store.showTime(0), false, "clock");
         if (store.shift(-6 * STEP) < store.guide!.start) add("earlier", translate("tv.guide.earlier"), () => store.showTime(-6 * STEP));
         if (store.shift(6 * STEP) > store.guide!.start) add("later", translate("tv.guide.later"), () => store.showTime(6 * STEP));

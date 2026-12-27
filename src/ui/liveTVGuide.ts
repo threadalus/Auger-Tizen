@@ -71,7 +71,7 @@ function append(cells: GuideCell[], cell: GuideCell): void {
     else cells.push({ ...cell, start: last.end });
 }
 
-export type GuideWindow = Awaited<ReturnType<typeof loadGuide>>;
+export type GuideWindow = Awaited<ReturnType<typeof loadGuide>> & { zone: ReturnType<typeof guideZone> };
 
 // A cursor moves down the same window. A time cut starts a new pass across the same channel positions.
 export async function loadGuide(session: NativeSession, clock: Clock, signal: AbortSignal, listing: TVListing, start: number, position: GuidePosition) {
@@ -132,7 +132,7 @@ export async function loadGuide(session: NativeSession, clock: Clock, signal: Ab
         if (!first || from < end) throw new Error("Incomplete guide window");
         for (const row of rows) row.cells = gridCells(row.cells);
         first.offsets.sort((a, b) => a.from - b.from);
-        return { ...first, end, items: rows, offset: first.offset ?? position.offset ?? 0, more, received, zone: guideZone(first) };
+        return { ...first, end, items: rows, offset: first.offset ?? position.offset ?? 0, more, received };
     }
     throw new Error("Unstable guide lineup");
 }

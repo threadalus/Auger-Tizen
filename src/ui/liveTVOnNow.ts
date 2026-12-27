@@ -83,12 +83,14 @@ export class OnNow {
     timezone: ScheduleZone;
     private zoneChosen: boolean | undefined;
 
-    private async readZoneChoice(signal: AbortSignal): Promise<boolean | undefined> {
+    async readZoneChoice(signal: AbortSignal): Promise<boolean | undefined> {
         if (this.zoneChosen !== undefined) return this.zoneChosen;
         try {
             const settings = await this.session.call({ ...settingsOperations.effectiveSettings([TV_TIMEZONE_KEY]), profileScoped: true, signal });
             const source = settings.get(TV_TIMEZONE_KEY)?.source;
-            return !!source && source !== "default";
+            if (signal.aborted) return undefined;
+            this.zoneChosen = !!source && source !== "default";
+            return this.zoneChosen;
         } catch {
             // The listing is usable in local time. Try settings again on the next refresh.
             return undefined;
@@ -186,7 +188,6 @@ export class OnNow {
             this.items = result.items;
             this.revision = result.first.lineupRevision;
             this.searchPartial = result.first.searchPartial === true;
-            this.zoneChosen = chosen;
             this.timezone = displayZone(result.first, chosen);
             this.offset = result.first.serverTime - result.received;
             this.readAt = result.received;
@@ -261,11 +262,16 @@ export class OnNow {
     }
 
     clear(): void {
+        this.zoneChosen = undefined;
+        this.clearListing();
+    }
+
+    clearListing(): void {
         this.cover();
         this.items = [];
         this.revision = undefined;
         this.searchPartial = false;
-        this.timezone = this.zoneChosen = undefined;
+        this.timezone = undefined;
         this.loaded = this.failed = false;
     }
 
