@@ -1,5 +1,7 @@
 // The places browse can show and what each route holds. Rendering belongs to browseRouteView.ts.
 
+import type { ChannelRequest } from "../player/channelPlayer.ts";
+import type { OnNow } from "./liveTVOnNow.ts";
 import type { Audiobook } from "../contracts/v2/audiobooks.ts";
 import type { AudiobookPlayRequest } from "../player/audiobookController.ts";
 import type { CatalogPage, Episode, HomeSection, ItemDetail, Season, SectionCollectionCard, UserLibrary } from "../contracts/v2/catalog.ts";
@@ -39,6 +41,7 @@ export interface Pages {
     inexact?: boolean;
 }
 export type RouteData =
+    | { readonly kind: "live"; readonly onNow: OnNow }
     | { readonly kind: "for_you"; data: RecommendationRow[] | undefined }
     | { readonly kind: "notifications"; readonly inbox: NotificationsInbox }
     | { readonly kind: "notInterested"; readonly settings: SettingsScreen; data: SectionSnapshot | undefined; failedId?: string }
@@ -80,6 +83,7 @@ export function newPages(): Pages {
 export type BrowseRoute = Extract<Route, { kind: "library" | "personal" }>;
 
 export interface RouteHandlers {
+    readonly playChannel?: ((request: ChannelRequest) => void) | undefined;
     readonly browse: (route: BrowseRoute, change: BrowseChange) => void;
     readonly more: (route: Extract<Route, { kind: "library" }>) => void;
     readonly preserve: (route: BrowseRoute) => boolean;

@@ -813,3 +813,41 @@ for (const answer of ["ready", "unanswered"] as const) {
         player.stop();
     });
 }
+
+test("viewer playback starts only the tuned live channel and accepts a zero play clock", async () => {
+    const { player, fake, avplay, clock, requests } = await rig();
+    const target = "/tv/channels/ch-104/session";
+    const granted = { ...ready, channel_id: "ch-104" };
+    fake.script(target, { status: 201, body: granted });
+    fake.script(beat, { status: 200, body: granted });
+    player.start("ch-104");
+    await settle();
+    assert.equal(requests(target).length, 1);
+    assert.equal(requests(start).length, 0);
+    assert.equal(requests("/tv/capabilities").length, 0);
+    assert.equal(requests("/tv/channels?mode=live").length, 0);
+    assert.equal(requests(delivery).length, 1);
+    avplay.finishPrepare();
+    avplay.tick(0);
+    await clock.advance(3500);
+    assert.equal(requests(beat).length, 1);
+    assert.equal(requests(read, "GET").length, 0);
+    assert.equal(player.stats.buffering, 0);
+    player.stop();
+    await settle();
+    assert.equal(requests(read, "DELETE").length, 1);
+});
+
+test("leaving during a selected live start releases a late grant without loading a playlist", async () => {
+    const { player, fake, requests } = await rig();
+    const held = fake.hold(start, true);
+    player.start("ch-000");
+    await settle();
+    assert.equal(requests(start).length, 1);
+    assert.equal(requests("/tv/capabilities").length, 0);
+    player.stop();
+    held.release();
+    await settle();
+    assert.equal(requests(delivery).length, 0);
+    assert.equal(requests(read, "DELETE").length, 1);
+});

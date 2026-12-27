@@ -26,6 +26,7 @@ export interface ScrubHost {
     readonly thumbnail: ReturnType<typeof mountSeekThumbnail>;
     readonly holdSeekIndicator: ReturnType<typeof mountHoldSeekIndicator>;
     readonly isWatchParty: boolean;
+    readonly livePosition?: (() => number) | undefined;
     live(): PlayingView | undefined;
     canSeek(): boolean;
     render(): void;
@@ -113,6 +114,7 @@ export function mountScrub(host: ScrubHost): Scrub {
 
     const clampSeek = (raw: number): number => {
         const duration = live()?.durationSeconds;
+        if (host.livePosition) raw = Math.min(raw, host.livePosition());
         if (duration !== undefined && duration > 0) return Math.min(Math.max(0, raw), duration);
         return Math.max(0, raw);
     };
@@ -280,6 +282,7 @@ export function mountScrub(host: ScrubHost): Scrub {
     const enterTimeline = (): void => {
         const view = live();
         if (view === undefined || !canSeek()) return;
+        if (view.joinLiveOnPlay) return controls.setPaused(false);
         const duration = view.durationSeconds;
         if (duration === undefined || duration <= 0) return;
         cancelDebounce?.();

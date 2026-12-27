@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { operations } from "../../src/api/operations.ts";
-import { AUDIO_KEY, HDR_KEY, HIDDEN_KEY, HIDE_WATCHED_KEY, HOME_PREFERENCE_KEYS, NEW_RELEASES_FIRST_KEY, NEXT_UP_MODE_KEY, SETTINGS_KEYS, SUBTITLE_SYNC_KEY, decodeEffectiveSettings, decodeExplicitSettings, decodeOverlayConfig, decodeSettingsCapabilities, decodeSettingsContract, decodeSettingValue, numericLibraryId, profileSettings, type SettingsKey } from "../../src/contracts/v2/settings.ts";
+import { AUDIO_KEY, HDR_KEY, HIDDEN_KEY, HIDE_WATCHED_KEY, HOME_PREFERENCE_KEYS, NEW_RELEASES_FIRST_KEY, NEXT_UP_MODE_KEY, SETTINGS_KEYS, SUBTITLE_SYNC_KEY, TV_TIMEZONE_KEY, decodeEffectiveSettings, decodeExplicitSettings, decodeOverlayConfig, decodeSettingsCapabilities, decodeSettingsContract, decodeSettingValue, numericLibraryId, profileSettings, type SettingsKey } from "../../src/contracts/v2/settings.ts";
 import { DEFAULT_APPEARANCE } from "../../src/contracts/v2/subtitles.ts";
 import { PlaybackController } from "../../src/player/controller.ts";
 import { FakePlayback } from "./support/fakePlayback.ts";
@@ -1103,4 +1103,10 @@ test("overlay-config lists its badge images, an older server none, and a malform
     assert.deepEqual(decodeOverlayConfig(base).images, []);
     assert.throws(() => decodeOverlayConfig({ ...base, images: {} }), WireError);
     assert.throws(() => decodeOverlayConfig({ ...base, images: [{ ...image, width: "300" }] }), WireError);
+});
+
+test("the TV time zone setting is a non-blank name", () => {
+    const zone = "Australia/Melbourne";
+    assert.equal(decodeSettingValue(TV_TIMEZONE_KEY, zone), zone);
+    for (const value of [null, undefined, "", " ", 0, true]) assert.throws(() => decodeSettingValue(TV_TIMEZONE_KEY, value), WireError, String(value));
 });

@@ -349,6 +349,20 @@ journey("post-bulk reload Retry retries the first page, navigation resumes an ab
 });
 
 journey("overlapping foreground refresh coalesces with post-bulk count and a later positive count reloads a spent-cutoff inbox", async tv => {
+    const countRequests = () => tv.fake.requests.filter(r => r.path === "/notifications/unread-count").length;
+    const capabilityReads = await trackReplyBodies(tv, "/notifications/capabilities", 200);
+    const checkForegroundOverlap = async () => {
+        const countRequestsBefore = countRequests();
+        const capsBefore = tv.fake.requests.filter(r => r.path === "/notifications/capabilities").length;
+        const readsBefore = await capabilityReads();
+        await tv.page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+        await tv.eventually(async () => tv.fake.requests.filter(r => r.path === "/notifications/capabilities").length > capsBefore, "foreground probe reached capabilities");
+        await tv.eventually(async () => await capabilityReads() > readsBefore, "foreground probe read capabilities");
+        await afterPaint(tv);
+        assert.equal(countRequests(), countRequestsBefore, "overlapping foreground refresh coalesces");
+        return countRequestsBefore;
+    };
+
     // S6: Foreground visibilitychange while post-bulk count is in flight coalesces instead of starting a competing request.
     await enter(tv, page([row(1, "request.fulfilled")]));
     tv.fake.script("/notifications/unread-count", count(1));
@@ -356,25 +370,24 @@ journey("overlapping foreground refresh coalesces with post-bulk count and a lat
     const heldCount = tv.fake.hold("/notifications/unread-count", true);
     await key(tv, "mark-all").click();
     await tv.eventually(async () => tv.fake.heldReplies > 0, "post-bulk count held");
-    const countRequestsBefore = tv.fake.requests.filter(r => r.path === "/notifications/unread-count").length;
-    const capsBefore = tv.fake.requests.filter(r => r.path === "/notifications/capabilities").length;
-    await tv.page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-    await tv.eventually(async () => tv.fake.requests.filter(r => r.path === "/notifications/capabilities").length > capsBefore, "foreground probe reached capabilities");
-    await afterPaint(tv);
-    assert.equal(tv.fake.requests.filter(r => r.path === "/notifications/unread-count").length, countRequestsBefore, "overlapping foreground refresh coalesces");
+    const countBeforeArrival = await checkForegroundOverlap();
     heldCount.release();
     await tv.page.getByText("Coalesced Arrival", { exact: true }).waitFor();
+    assert.equal(countRequests(), countBeforeArrival, "the refreshed inbox used the shared count");
     assert.equal(await key(tv, "mark-all").count(), 1);
 
     // S7: After post-bulk count returns 0, a later positive foreground count reloads the spent-cutoff inbox with a fresh cutoff.
     tv.fake.script("/notifications/unread-count", count(0), count(1));
     tv.fake.script(list, { status: 200, body: { items: [row(12, "episode.available", { series_title: "Later Foreground Arrival" })], read_cutoff: "snapshot-v6", page: { has_more: false } } });
-    const countBeforeS7 = tv.fake.requests.filter(r => r.path === "/notifications/unread-count").length;
+    const countBeforeS7 = countRequests();
+    const countReads = await trackReplyBodies(tv, "/notifications/unread-count", 200);
     await key(tv, "mark-all").click();
-    await tv.eventually(async () => await key(tv, "mark-all").count() === 0 && tv.fake.requests.filter(r => r.path === "/notifications/unread-count").length > countBeforeS7, "post-bulk zero count completed");
+    await tv.eventually(async () => await key(tv, "mark-all").count() === 0 && await countReads() === 1, "post-bulk zero count completed");
     await afterPaint(tv);
+    assert.equal(countRequests(), countBeforeS7 + 1, "one post-bulk count");
     await tv.page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await tv.page.getByText("Later Foreground Arrival", { exact: true }).waitFor();
+    assert.equal(countRequests(), countBeforeS7 + 2, "later foreground refresh requests one new count");
     assert.equal(await key(tv, "mark-all").count(), 1);
 
     // S8: Pressing Back while a shared post-bulk/foreground count is in flight still updates the profile menu badge.
@@ -382,10 +395,11 @@ journey("overlapping foreground refresh coalesces with post-bulk count and a lat
     const heldAfterBack = tv.fake.hold("/notifications/unread-count", true);
     await key(tv, "mark-all").click();
     await tv.eventually(async () => tv.fake.heldReplies > 0, "second post-bulk count held");
-    await tv.page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    const countBeforeBack = await checkForegroundOverlap();
     await tv.remote(10009);
     heldAfterBack.release();
     await tv.eventually(async () => (await key(tv, "notifications").textContent()) === "Notifications1", "profile menu badge updates after Back");
+    assert.equal(countRequests(), countBeforeBack, "the badge after Back used the shared count");
 });
 
 journey("active inbox rejects mismatched profile rows and deduplicates repeated IDs within one page", async tv => {
@@ -402,13 +416,18 @@ journey("active inbox rejects mismatched profile rows and deduplicates repeated 
 
 journey("ambiguous write reconciles without rolling back, multi-page foreground refresh preserves focus, and episode notifications preserve season context", async tv => {
     // 1. Ambiguous single-read failure reloads server state instead of prematurely rolling back optimistic read.
+    await tv.eventually(async () => (await key(tv, "notifications").textContent()) === "Notifications3", "initial count");
+    const countReads = await trackReplyBodies(tv, "/notifications/unread-count", 200);
     await enter(tv, page([row(1, "request.fulfilled"), row(2, "webhook.auto_disabled")], cursor));
+    await tv.eventually(async () => await countReads() === 1, "inbox entry count read");
+    const listReads = await trackReplyBodies(tv, "/notifications", 200);
     tv.fake.dropNextAnswer(`/notifications/${id(1)}/read`);
     tv.fake.script("/notifications/unread-count", count(2));
     tv.fake.script(list, page([row(1, "request.fulfilled", { read_at: "2026-01-02T03:05:00Z" }), row(2, "webhook.auto_disabled")], cursor));
     await key(tv, id(1)).click();
     await tv.eventually(async () => await key(tv, id(1)).getAttribute("data-unread") === "false"
-        && tv.fake.requests.filter(r => r.path === list).length >= 2, "ambiguous read reconciled from server");
+        && tv.fake.requests.filter(r => r.path === list).length >= 2
+        && await listReads() === 1 && await countReads() === 2, "ambiguous read reconciled from server");
     assert.equal(await key(tv, id(1)).getAttribute("data-unread"), "false");
 
     // 2. Foreground refresh on a multi-page inbox reloads newer deliveries and keeps focus on the surviving row.
@@ -450,9 +469,16 @@ journey("ambiguous write reconciles without rolling back, multi-page foreground 
     await key(tv, "mark-all").click();
     await bulkReached;
     await key(tv, id(2)).click();
+    const readPath = `/notifications/${id(2)}/read`;
+    const readReplies = await trackReplyBodies(tv, readPath, 204);
+    const beforeBulkCount = await countReads();
+    const reload = tv.fake.hold(list);
     releaseBulk();
+    await tv.eventually(async () => await countReads() === beforeBulkCount + 1, "bulk reconciliation count read before queued write");
+    assert.equal(tv.fake.paths().includes(`POST ${readPath}`), false, "queued read waits for the refreshed list");
+    reload.release();
     await tv.eventually(
-        async () => tv.fake.paths().includes(`POST /notifications/${id(2)}/read`) && await key(tv, id(2)).getAttribute("data-unread") === "false",
+        async () => tv.fake.paths().includes(`POST ${readPath}`) && await key(tv, id(2)).getAttribute("data-unread") === "false" && await readReplies() === 1,
         "queued read replayed after ambiguous bulk failure reload",
     );
 

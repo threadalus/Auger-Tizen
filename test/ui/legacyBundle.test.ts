@@ -16,7 +16,7 @@ import { afterPaint, homeDetailsRead, jumpUntil, suiteBrowser, openTv, pauseTvCl
 
 registerSourceCatalogs();
 
-const BACK = 10009, KEYBOARD_DONE = 65376, LEFT = 37, RIGHT = 39;
+const BACK = 10009, ENTER = 13, KEYBOARD_DONE = 65376, LEFT = 37, RIGHT = 39;
 const PACKAGE = new URL("../../dist/wgt/", import.meta.url);
 const MODERN = ["boot.js", "js/main.css", "js/main.js"];
 const LEGACY = ["boot.js", "js/legacy-dom.js", "js/main-legacy.css", "js/main-legacy.js"];
@@ -185,6 +185,12 @@ test("a Tizen 8.0 TV loads only the bundle made for it", async () => {
     } finally { await tv.page.context().close(); }
 });
 
+async function checkPlayerMenu(page: Page, width: number): Promise<void> {
+    const rect = await page.locator(".player-menu").evaluate(node => node.getBoundingClientRect());
+    assert.deepEqual([rect.width, rect.right, rect.bottom], width === 570 ? [570, 1760, 764] : [width, 1840, 824]);
+    assert.ok(rect.top >= 0 && rect.height > 0);
+}
+
 test("an older TV loads only the lowered bundle and signs in, opens Details and Settings, and plays", async () => {
     const { tv, violations } = await openPackage(ageEngine);
     try {
@@ -205,6 +211,20 @@ test("an older TV loads only the lowered bundle and signs in, opens Details and 
         await openDetails(tv);
         assert.notEqual(await tv.page.locator('[class*="tz-has-"]').count(), 0, "the page script stands in for :has()");
         await play(tv);
+        await tv.remote(BACK);
+        assert.equal(await tv.page.locator(".player-overlay-hidden").count(), 1);
+        await tv.remote(ENTER);
+        assert.equal(await tv.page.locator(".player-overlay-hidden").count(), 0);
+        assert.equal(await tv.page.evaluate(() => window.webapis.avplay.state), "PLAYING");
+        assert.equal(await tv.page.locator(".player-bar-preview").count(), 0);
+        for (const name of ["Audio", "Subtitles", "Playback"]) {
+            await tv.page.getByRole("button", { name, exact: true }).click();
+            assert.equal(await tv.page.locator(".player-menu [data-focus]:focus").count(), 1);
+            await checkPlayerMenu(tv.page, 570);
+            assert.equal(await tv.page.locator(".player-bar").isVisible(), true);
+            await tv.remote(BACK);
+            assert.equal(await tv.focused(), name.toLowerCase());
+        }
         await tv.remote(BACK);
         await tv.remote(BACK);
         await tv.page.locator('[data-focus="play"]').waitFor();
@@ -248,20 +268,24 @@ test("the lowered bundle edits brightness on a visible cue and returns focus to 
         const color = () => caption.evaluate(node => getComputedStyle(node).color);
         await tv.eventually(async () => await color() === "rgb(161, 161, 161)", "63% SDR cue");
         assert.equal(await caption.innerText(), "Hello");
-        await tv.page.locator(".player-tracks-button").click();
-        for (let index = 0; index < 4; index++) await tv.remote(RIGHT);
-        assert.equal(await tv.page.getByRole("tab", { name: "Subtitles" }).getAttribute("aria-selected"), "true");
+        await tv.page.getByRole("button", { name: "Subtitles", exact: true }).click();
         const button = tv.page.locator('[data-focus="subtitle-brightness"]');
         assert.equal(await button.count(), 1);
         assert.equal(await tv.page.locator('[data-focus="subtitle-device"]').getAttribute("aria-pressed"), "false");
         assert.equal(await button.locator(".player-choice-detail").textContent(), "SDR · 63%");
         await button.focus();
         await tv.remote(13);
-        assert.deepEqual(await tv.page.locator(".player-appearance-dialog .player-setting-label").allTextContents(), ["SDR Brightness", "HDR Brightness"]);
+        assert.deepEqual(await tv.page.locator(".player-appearance-dialog .player-setting-label").allTextContents(), ["SDR Brightness", "HDR Brightness", "Only on this TV"]);
         const focus = () => tv.page.evaluate(() => document.activeElement?.getAttribute("data-focus"));
         assert.equal(await focus(), "subtitle-brightness:sdr");
+        await checkPlayerMenu(tv.page, 720);
         await tv.remote(13);
         assert.equal(await focus(), "subtitle-picker:63");
+        await checkPlayerMenu(tv.page, 620);
+        assert.equal(await tv.page.locator(".player-appearance-dialog").isVisible(), true);
+        assert.equal(await tv.page.locator(".player-appearance-dialog button:not(:disabled)").count(), 0, "covered buttons are disabled for TVs without inert");
+        await tv.page.locator(".player-appearance-dialog button").first().evaluate(node => (node as HTMLElement).focus());
+        assert.equal(await focus(), "subtitle-picker:63", "the covered dialog cannot take focus even without inert");
         assert.deepEqual(await tv.page.locator('[data-focus^="subtitle-picker:"]').evaluateAll(rows => rows.map(row => row.getAttribute("data-focus"))),
             [10, 20, 30, 40, 50, 60, 63, 70, 80, 90, 100].map(value => "subtitle-picker:" + value));
         await tv.remote(38);
@@ -298,8 +322,7 @@ test("the lowered player completes a style-only override and retries the same sw
         const cue = tv.page.locator(".player-captions span");
         const color = () => cue.evaluate(node => getComputedStyle(node).color);
         await tv.eventually(async () => await color() === "rgb(161, 161, 161)", "inherited 63% SDR cue");
-        await tv.page.locator(".player-tracks-button").click();
-        for (let index = 0; index < 4; index++) await tv.remote(RIGHT);
+        await tv.page.getByRole("button", { name: "Subtitles", exact: true }).click();
         const toggle = tv.page.locator('[data-focus="subtitle-device"]');
         assert.equal(await toggle.getAttribute("aria-pressed"), "true");
         assert.deepEqual([...device], [[appearance, { fontSize: "small" }]], "starting playback does not seed missing rows");
@@ -743,6 +766,10 @@ test("the lowered stylesheet puts everything where Tizen 8.0's does", async () =
         await signIn(tv);
         await look("Home");
         await openSettings(tv);
+        // An unavailable avatar switches to its fallback on error. Compare the same
+        // image state in both stylesheets, including during the RTL pass.
+        await tv.eventually(() => tv.page.evaluate(() => Array.from(document.querySelectorAll<HTMLImageElement>(".navigation-avatar img"))
+            .every(image => image.complete && (image.naturalWidth > 0 || image.hidden))), "Settings avatars settled");
         await look("Settings");
         await tv.remote(BACK);
         await tv.page.locator('[data-focus="search"]').click();
@@ -763,14 +790,14 @@ test("the lowered stylesheet puts everything where Tizen 8.0's does", async () =
     } finally { await tv.page.context().close(); }
 });
 
-for (const legacy of [false, true]) test(`Live TV is private to Support & About and releases on ${legacy ? "suspension in the lowered bundle" : "Back in the modern bundle"}`, async () => {
+for (const legacy of [false, true]) test(`The Live TV diagnostic stays private to Support & About and releases on ${legacy ? "suspension in the lowered bundle" : "Back in the modern bundle"}`, async () => {
     const { tv, violations } = await openPackage(legacy ? ageEngine : undefined);
     try {
         await signIn(tv);
         await openSettings(tv);
         for (const key of [40, 40, 40, 40, 40, RIGHT]) await tv.remote(key);
         assert.equal(await tv.focused(), "send-diagnostics");
-        assert.equal(tv.fake.requests.some(r => r.path.startsWith("/tv/")), false);
+        assert.deepEqual(tv.fake.requests.filter(r => r.path.startsWith("/tv/")).map(r => r.path), ["/tv/capabilities"], "only the tab probe, no diagnostic reads");
         assert.equal(await tv.page.locator(".live-test").count(), 0);
         await pauseTvClock(tv);
         const session = { ...fixture("tv_live_session_ready"), channel_id: "ch-000" };
@@ -917,5 +944,39 @@ test("lowered RTL gap cards keep unwatched images and descriptions out of the ra
         assert.equal(tv.fake.requests.filter(r => r.path === "/requests").length, 0);
         assert.deepEqual(violations, []);
         assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("the lowered Arabic Live grid and channel controls mirror and return to the selected channel", async () => {
+    const { tv, violations } = await openPackage(ageEngine);
+    try {
+        const settings = new FakeSettings(tv.fake);
+        settings.revision = 33;
+        settings.profile().set(APP_LANGUAGE_KEY, "ar");
+        const onNow = { status: 200, body: fixture("tv_on_now") };
+        tv.fake.script("/tv/capabilities", { status: 200, body: fixture("tv_capabilities_available") });
+        tv.fake.script("/tv/on-now?limit=100", onNow, onNow);
+        tv.fake.script("/tv/channels", { status: 200, body: fixture("tv_channels_list") });
+        tv.fake.script("/tv/channels/ch-001/tune", { status: 200, body: fixture("tv_tune_unavailable") });
+        await signIn(tv);
+        await tv.page.locator('html[dir="rtl"]').waitFor();
+        await tv.page.locator('[data-focus="live"]').focus();
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => await tv.focused() === "channel:ch-000", "Arabic channel row");
+        const tiles = tv.page.locator(".browse .live-tv-card");
+        const bounds = await tiles.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
+        assert.ok(bounds[0]!.left > bounds[1]!.left);
+        assert.deepEqual(await tiles.evaluateAll(nodes => nodes.slice(0, 2).map(node => (node as HTMLElement).offsetTop)), [12, 12]);
+        assert.ok(bounds[0]!.bottom <= 1080);
+        await tv.remote(LEFT);
+        assert.equal(await tv.focused(), "channel:ch-001");
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => await tv.focused() === "channels", "channel row");
+        await tv.remote(RIGHT);
+        assert.equal(await tv.focused(), "next-channel");
+        await tv.remote(BACK);
+        await tv.eventually(async () => await tv.focused() === "channel:ch-001", "selected channel");
+        assert.deepEqual(bundleReads(tv), LEGACY);
+        assert.deepEqual(violations, []);
     } finally { await tv.page.context().close(); }
 });

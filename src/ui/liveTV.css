@@ -1,0 +1,131 @@
+.live-tv-state { margin: 280px auto 0; text-align: center; font-size: 28px; }
+.browse[data-view="live:onNow"] .skyline-content { left: 80px; width: 1760px; top: 138px; height: 850px; }
+.live-tv-title { margin: 0 12px; height: 70px; line-height: 62px; font-size: 38px; }
+.live-tv-grid { display: grid; position: relative; overflow: hidden; box-sizing: border-box; height: 780px; align-content: start; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-gap: 12px 22px; padding: 12px 12px 50px; }
+.live-tv-card { display: block; min-width: 0; padding: 8px; border: none; border-radius: 24px; background: transparent; color: #ededed; line-height: 1.2; font-family: inherit; font-size: 23px; font-weight: 500; text-align: start; align-self: start; transform: scale(1); transition: transform .13s ease-out; }
+.live-tv-card:focus { outline: none; color: black; background: white; transform: scale(1.035); }
+.live-tv-card.unplayable:not(:focus) { opacity: .5; }
+.live-tv-picture, .live-tv-logo { display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden; background: #23252c; color: white; }
+.live-tv-picture { width: 100%; height: 226px; border-radius: 20px; margin-bottom: 8px; font-size: 34px; font-weight: bold; }
+.live-tv-logo { flex: none; width: 30px; height: 30px; border-radius: 26%; font-size: 12px; font-weight: 700; }
+.live-tv-picture img, .live-tv-logo img { width: 100%; height: 100%; object-fit: cover; }
+.live-tv-picture.contain img, .live-tv-logo img { object-fit: contain; }
+.live-tv-logo img { box-sizing: border-box; padding: 14%; }
+.live-tv-logo.dark-logo img { background: white; }
+.live-tv-logo.outlined { box-shadow: inset 0 0 0 1px rgba(255,255,255,.28); }
+.live-tv-badge, .live-tv-star, .live-tv-play { position: absolute; background: rgba(0,0,0,.72); color: white; border-radius: 30px; }
+.live-tv-badge { top: 8px; left: 8px; padding: 4px 8px; max-width: 78%; font-size: 23px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.live-tv-star, .live-tv-play { display: flex; align-items: center; justify-content: center; right: 8px; width: 50px; height: 50px; }
+.live-tv-star { top: 8px; }
+.live-tv-star::before { content: ""; width: 25px; height: 25px; background: #ffda44; clip-path: polygon(50% 0,62% 35%,100% 36%,70% 59%,81% 96%,50% 74%,19% 96%,30% 59%,0 36%,38% 35%); }
+.live-tv-play { bottom: 14px; background: rgba(0,0,0,.64); }
+.live-tv-play svg { width: 24px; height: 24px; fill: currentColor; }
+.live-tv-card:focus .live-tv-play { background: white; color: black; }
+.live-tv-track { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: rgba(0,0,0,.5); }
+.live-tv-progress { display: block; height: 100%; background: var(--station-tint, #f75259); }
+.live-tv-name { display: flex; align-items: center; font-weight: 600; margin: 0 2px; }
+.live-tv-name bdi, .live-tv-facts, .live-tv-badge { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.live-tv-name bdi { margin-inline-start: 5px; }
+.live-tv-number { flex: none; font-variant-numeric: tabular-nums; opacity: .64; }
+.live-tv-station { opacity: .82; }
+.live-tv-facts, .live-tv-card .live-tv-heading-row { margin: 4.2px 2px 0; }
+.live-tv-card .live-tv-facts { font-weight: 500; }
+.live-tv-facts { opacity: .72; line-height: 27.5px; }
+.live-tv-next { opacity: .70; }
+.live-tv-heading-row { display: flex; align-items: center; flex-wrap: wrap; }
+.live-tv-mark { padding: 1px 5px; margin-inline-start: 6px; border: 1px solid currentColor; border-radius: 5px; font-size: 17px; font-weight: 700; text-transform: uppercase; }
+.live-tv-mark.broadcast { background: #ff453a; border-color: #ff453a; color: white; }
+.live-tv-heading { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 27px; font-weight: 700; line-height: 33px; }
+[dir="rtl"] .live-tv-badge { right: 8px; left: auto; }
+[dir="rtl"] .live-tv-star, [dir="rtl"] .live-tv-play { left: 8px; right: auto; }
+
+.channel-player { outline: none; }
+.channel-notice { position: absolute; top: 72px; left: 20%; right: 20%; border-radius: 24px; padding: 20px 32px; background: rgba(24,24,28,.94); color: white; text-align: center; font-size: 28px; line-height: 1.35; white-space: pre-line; }
+.channel-notice:empty { display: none; }
+.channel-card { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; background: black; text-align: center; }
+.channel-card[hidden] { display: none; }
+.channel-card > * { max-width: 1450px; flex: none; }
+.channel-card > * + * { margin: 28px 0 0; }
+.channel-card .player-spinner-mark, .channel-card .player-spinner-mark svg { width: 40px; height: 40px; }
+.channel-card .player-spinner-mark[hidden], .channel-card .channel-detail:empty, .channel-programme:empty { display: none; }
+.channel-card .channel-name { display: flex; align-items: center; font-size: 22px; color: rgba(255,255,255,.7); }
+.channel-card .live-tv-logo { width: 52px; height: 52px; margin-inline-end: 16px; font-size: 20px; }
+.channel-card .channel-heading, .channel-programme { font-size: 36px; line-height: 44px; font-weight: 600; }
+.channel-programme:not(:empty) { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.channel-card .channel-detail, .channel-programme:not(:empty) + .channel-heading { font-size: 26px; line-height: 32px; font-weight: 400; opacity: .75; }
+.channel-card .channel-actions { display: flex; justify-content: center; margin-top: 36px; }
+.channel-action { display: flex; align-items: center; justify-content: center; height: 66px; padding: 0 24px; border: 0; border-radius: 42px; background: rgba(46,46,50,.92); color: white; font-size: 26px; font-weight: 600; }
+.channel-action + .channel-action { margin-inline-start: 28px; }
+.channel-action[hidden] { display: none; }
+.channel-action .player-button-symbol { width: 34px; height: 44px; margin-inline-end: 12px; }
+.channel-action:focus { background: white; color: black; outline: none; transform: scale(1.12); }
+
+.channel-frame .player-bar-track { background: linear-gradient(to right, rgba(255,255,255,.24) var(--aired), rgba(255,255,255,.12) var(--aired)); }
+.channel-edge { position: absolute; top: 50%; width: 5px; height: 54px; margin: -27px 0 0 -2.5px; border-radius: 3px; background: #ff453a; box-shadow: 0 0 4px rgba(0,0,0,.6); }
+
+/* The channel keeps the AVPlay plane across programme changes. */
+.channel-frame { position: absolute; top: 0; left: 0; }
+.channel-frame .player-footer { top: -90px; height: 142px; }
+.channel-frame .player-title { font-size: 36px; }
+.channel-frame .player-series, .channel-frame .player-episode { font-size: 20px; }
+.channel-frame .player-episode { flex: none; }
+.channel-frame .channel-next, .channel-frame .channel-live-badge { font-size: 24px; }
+.channel-player .player-transport .player-transport-label { --player-symbol-gap: 7px; padding: 0 14px; }
+.channel-player .player-transport [data-focus="channels"] { --player-symbol-size: 34px; }
+.channel-player .player-transport [data-focus="go-live"] { --player-symbol-size: 40px; }
+.channel-line { display: flex; align-items: center; gap: 16px; margin-bottom: 6px; font-size: 20px; font-weight: 600; white-space: nowrap; text-shadow: 0 1px 4px rgba(0,0,0,.55); }
+.channel-line .live-tv-logo { width: 40px; height: 40px; margin: 0; }
+.channel-station, .channel-next, .channel-player .player-title, .channel-station-copy > * { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.channel-station, .channel-range { color: rgba(255,255,255,.8); }
+.channel-range { flex: none; font-weight: 500; font-variant-numeric: tabular-nums; }
+.channel-next { flex-shrink: 3; opacity: .75; }
+.channel-mark, .channel-live-badge { flex: none; padding: 6px 18px; border-radius: 23px; background: rgba(255,255,255,.14); font-weight: 600; }
+.channel-live-badge::before { content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: #ff453a; margin-inline-end: 6px; }
+.channel-live-badge.paused::before { width: 5px; height: 16px; border-radius: 0; background: none; border-left: 5px solid white; border-right: 5px solid white; }
+.channel-range:empty, .channel-next:empty, .channel-mark:empty { display: none; }
+.channel-mark { font-size: 21px; }
+.channel-stream .live-tv-logo { width: 48px; height: 48px; }
+.channel-stream .channel-live-badge { background: transparent; text-transform: uppercase; font-size: 24px; }
+.channel-stream .channel-live-badge.paused { text-transform: none; }
+.channel-stream-footer { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+.channel-stream-copy { flex: 1; min-width: 0; }
+.channel-stream-copy .channel-next { font-size: 24px; margin-top: 4px; }
+.channel-stream-copy .channel-line { gap: 8px; margin-bottom: 4px; }
+.channel-progress { margin-top: 12px; height: 6px; background: rgba(255,255,255,.28); border-radius: 3px; overflow: hidden; }
+.channel-stream[hidden], .channel-progress[hidden] { display: none; }
+.channel-frame .player[data-menu="audio"] .player-caption-viewport,
+.channel-frame .player[data-menu="subtitles"] .player-caption-viewport,
+.channel-frame .player[data-menu="playback"] .player-caption-viewport,
+.channel-frame .player[data-menu="stats"] .player-caption-viewport { margin-inline-end: calc(var(--player-menu-clearance) + 80px); }
+.channel-frame .player.channel-raised .player-caption-viewport .player-captions { bottom: var(--channel-clearance) !important; }
+.channel-frame .player.channel-raised .player-caption-viewport .player-captions-secondary { bottom: calc(var(--channel-clearance) + 97px) !important; }
+.channel-player.browsing-channels .player-overlay,
+.channel-player.browsing-channels .channel-actions { visibility: hidden; }
+.channel-player.browsing-channels .player-caption-viewport { transform: translateY(248px) scale(.54); }
+.channel-player.browsing-channels .channel-frame .player { --channel-clearance: 86px; }
+.channel-player.browsing-channels .channel-card { width: 54%; }
+.channel-player.browsing-channels .player-video { width: 54%; height: 584px; top: 248px; }
+.channel-drawer { box-sizing: border-box; position: absolute; top: 0; bottom: 0; right: 0; width: 46%; background: #131313; z-index: 4; }
+.channel-drawer h1 { margin: 0; padding: 68px 25px 0; font-size: 36px; }
+.channel-stations { position: absolute; top: 135px; left: 25px; right: 90px; bottom: 90px; overflow: hidden; padding: 0 0 90px; }
+.channel-station-row { box-sizing: border-box; width: 100%; min-height: 117px; display: flex; align-items: center; text-align: start; padding: 9px 22px; background: transparent; border: none; border-radius: 14px; color: #ededed; }
+.channel-station-row + .channel-station-row { margin-top: 4px; }
+.channel-station-row:focus { outline: none; background: white; color: black; }
+.channel-station-row.unplayable:not(:focus) { opacity: .5; }
+.channel-station-row[aria-current]:not(:focus) { background: rgba(255,255,255,.12); }
+.channel-station-tile { flex: none; width: 70px; text-align: center; font-size: 22px; font-weight: 600; margin-inline-end: 22px; }
+.channel-station-tile bdi { opacity: .65; font-variant-numeric: tabular-nums; }
+.channel-station-tile .live-tv-logo { width: 64px; height: 64px; font-size: 24px; margin: 0 auto 5px; }
+.channel-station-copy { flex: 1; min-width: 0; font-size: 24px; font-weight: 600; line-height: 1.2; }
+.channel-station-copy .channel-station-line { display: flex; align-items: center; margin-bottom: 4px; }
+.channel-station-line .channel-station { opacity: .76; color: inherit; }
+.channel-station-line .live-tv-star, .channel-wave { position: static; flex: none; margin-inline-end: 5px; width: 25px; height: 25px; background: none; }
+.channel-station-row:focus .live-tv-star::before { background: black; }
+.channel-wave { color: var(--station-tint, #f75259); }
+.channel-wave svg { width: 100%; height: 100%; }
+.channel-remaining { flex: none; margin-inline-start: auto; font-weight: 400; opacity: .76; }
+.channel-station-copy .channel-station-title { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 31px; }
+.channel-station-row .channel-progress { height: 5px; margin-top: 7px; }
+.channel-station-row:focus .channel-progress { background: rgba(0,0,0,.2); }
+.channel-station-row:focus .live-tv-progress { background: black; }
+.channel-station-row:focus .channel-wave { color: black; }

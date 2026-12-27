@@ -115,6 +115,12 @@ KEPT=(
   get_avatar_catalog_ok
   tv_capabilities_available
   tv_capabilities_disabled
+  tv_channel_read
+  tv_channels_list
+  tv_on_now
+  tv_on_now_channel
+  tv_tune_on_air
+  tv_tune_unavailable
   tv_channels_live_only
   tv_channels_none_allowed
   tv_live_session_channel_not_found

@@ -114,6 +114,8 @@ export interface Attempt {
     previewKey: string;
     /** A seek outside the window made while a subtitle switch is out: its reanchor waits for the switch's answer (#745). */
     queuedReanchorSeconds: number | undefined;
+    /** A station keeps moving while a track switch owns AVPlay. Resolve "live" only once the switch settles. */
+    pendingChannelAction: "pause" | "live" | { readonly seconds: number; readonly paused?: boolean | undefined } | undefined;
     readonly attemptedKeys: string[];
     recoveries: number;
     sourceSeconds: number;

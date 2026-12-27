@@ -87,7 +87,7 @@ const FILLED: Readonly<Record<string, { readonly fill: string; readonly stroke?:
 
 /** A top-bar menu row's icon: Apple's filled glyph where it draws one, else the shared line drawing. */
 export function menuIcon(name: string): SVGSVGElement {
-    const shape = FILLED[name];
+    const shape = FILLED[name === "play" ? "settings-play" : name];
     const icon = navigationIcon(name);
     if (shape === undefined) return icon;
     icon.replaceChildren();

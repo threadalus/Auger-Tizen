@@ -22,6 +22,8 @@ export interface PlayerPlatform {
     readonly appVersion: string;
     readonly clock?: Clock;
     readonly controlSocket?: RoomSocketFactory;
+    /** Leave Samsung's broadcast keys alone outside the channel player. */
+    readonly registerChannelKeys?: () => () => void;
 }
 
 /**

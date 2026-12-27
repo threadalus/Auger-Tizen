@@ -607,7 +607,8 @@ export type StartPlaybackBody = {
     /** `ignore` when the viewer turned buffering quality off. Only with `buffering_quality_v1`. */
     readonly learned_limit?: "ignore";
     readonly subtitle_fidelity_preference: "preserve" | "compatible";
-    /** Sent by clients owning whole-book progress sync (audiobooks). */
+    readonly origin?: "tv";
+    /** Audiobooks sync their own progress. A scheduled TV play saves none. */
     readonly progress_persistence?: "client";
     /** Omitted: the server resumes from the profile's saved position. */
     readonly start_position?: number;

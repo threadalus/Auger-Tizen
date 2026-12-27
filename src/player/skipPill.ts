@@ -15,8 +15,8 @@ export interface SkipPill {
     readonly transient: boolean;
     /** What the pill would do now, for a held Select. */
     readonly offer: string;
-    draw(view: PlaybackView, canSeek: boolean, scrubbing: boolean): void;
-    style(controlsHidden: boolean, menuOpen: boolean): void;
+    draw(view: PlaybackView, canSeek: boolean, scrubbing: boolean, menuOpen: boolean): void;
+    style(controlsHidden: boolean): void;
     /** Select or Back took the pill: an intro or its undo is decided for good. */
     decide(): void;
     /** Up Next covers it at once. */
@@ -71,7 +71,7 @@ export function mountSkipPill(clock: Clock, render: () => void, taken: (kind: "s
     /** Drawn and enabled: the only state in which the pill may take focus or a press. */
     const usable = (): boolean => !skip.hidden && !skip.disabled;
 
-    const draw = (view: PlaybackView, canSeek: boolean, scrubbing: boolean): void => {
+    const draw = (view: PlaybackView, canSeek: boolean, scrubbing: boolean, menuOpen: boolean): void => {
         if (!canSeek) {
             skipPrompt.reset();
             skipKind = undefined;
@@ -113,8 +113,7 @@ export function mountSkipPill(clock: Clock, render: () => void, taken: (kind: "s
             skipKind = "intro";
             skipTarget = marker.endSeconds;
         }
-        // Drawn over the panel and a scrub, as Apple draws it. Only a timeline scrub takes it out of the focus graph
-        // (`.disabled(isTimelineScrubbing)`), so a drifting D-pad cannot land on it and cancel the scrub.
+        // TVPlayerControls omits the skip layer under the HUD. The offer's timer still runs.
         const currentOffer = skipKind === undefined ? undefined : `${skipKind}:${skipTarget}`;
         if (skipKind !== undefined && currentOffer !== decidedSegmentOffer) {
             skipInstantHide = false;
@@ -125,10 +124,10 @@ export function mountSkipPill(clock: Clock, render: () => void, taken: (kind: "s
             decidedSegmentOffer = undefined;
             skip.classList.toggle("player-skip-instant", skipInstantHide);
         }
-        skip.hidden = skipKind === undefined;
-        skip.disabled = scrubbing;
-        skipCaption.hidden = skipKind !== "undo";
-        if (skipKind === undefined) {
+        skip.hidden = menuOpen || skipKind === undefined;
+        skip.disabled = menuOpen || scrubbing;
+        skipCaption.hidden = menuOpen || skipKind !== "undo";
+        if (menuOpen || skipKind === undefined) {
             // Hidden pills lose their CSS animation; a later showing must restart it from where the timer stands.
             drawnFill = -1;
             return;
@@ -163,8 +162,8 @@ export function mountSkipPill(clock: Clock, render: () => void, taken: (kind: "s
         get transient() { return skipKind === "intro" || skipKind === "undo"; },
         get offer() { return `${skipKind}|${skipTarget}`; },
         draw,
-        style(controlsHidden, menuOpen) {
-            skip.className = ["player-button", "player-skip", skipKind === "recap" || skipKind === "credits" ? "player-skip-segment" : "player-skip-intro", controlsHidden ? "player-skip-lit" : "", menuOpen ? "player-skip-hud" : "", skip.hidden && skipInstantHide ? "player-skip-instant" : ""].filter(Boolean).join(" ");
+        style(controlsHidden) {
+            skip.className = ["player-button", "player-skip", skipKind === "recap" || skipKind === "credits" ? "player-skip-segment" : "player-skip-intro", controlsHidden ? "player-skip-lit" : "", skip.hidden && skipInstantHide ? "player-skip-instant" : ""].filter(Boolean).join(" ");
         },
         decide,
         cover() {

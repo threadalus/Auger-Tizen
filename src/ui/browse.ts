@@ -1,3 +1,6 @@
+import type { ChannelRequest } from "../player/channelPlayer.ts";
+import { OnNow } from "./liveTVOnNow.ts";
+import { LiveTVFeature } from "./liveTVFeature.ts";
 import type { PlayerPlatform } from "../player/startPlayback.ts";
 // Native Movies and Series browsing for the active profile: Home, libraries, search and item
 // pages, ending in a typed handoff to the player. Every read is profile-scoped through
@@ -112,6 +115,7 @@ export interface BrowseOptions {
     readonly server: ConnectedServer;
     /** Browse hides itself and ignores keys until `resumeAfterPlayback`. */
     readonly onPlay: (request: PlayRequest) => void;
+    readonly onPlayChannel?: (request: ChannelRequest) => void;
     readonly onPlayAudiobook?: (request: AudiobookPlayRequest) => void;
     /** App-wide synchronized Watch Party player lifecycle. */
     readonly onWatchPartyContext?: (context: WatchPartyPlaybackContext | undefined, hub: WatchPartyHub) => void;
@@ -208,6 +212,7 @@ const EPISODE_PROBE_WAIT_MILLISECONDS = 2000;
 /** The diagnostics screen a route belongs to: Details covers items, seasons and box sets. */
 function diagnosticsScreen(kind: Route["kind"] | undefined): DiagnosticsScreen | undefined {
     switch (kind) {
+        case "live": return undefined;
         case "notInterested": return "personal";
         case "item": case "season": case "boxSet": return "details";
         case "homeSection": case "resume": return "home";
@@ -502,7 +507,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 if (enter && hasData(route)) host.focusDefault();
             },
             deliverSignal,
-        }, () => notifications.enabled),
+        }, kind => kind === "live" ? liveFeature.enabled : notifications.enabled),
         onDispose: () => teardown(),
     });
     const foreground = browseStack.foreground;
@@ -605,7 +610,8 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         }
         detailWork?.stop(); detailWork = undefined;
         const active = top();
-        if (active?.kind === "person") active.person.cover();
+        if (active?.kind === "live") active.onNow.cover();
+        else if (active?.kind === "person") active.person.cover();
         else if (active?.kind === "search") active.search.cover();
         else if (active?.kind === "notifications") active.inbox.cover();
         else if (active?.kind === "requests") active.page.cover();
@@ -773,6 +779,26 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     // A retained route can return after another view has owned the screen.
     let shuffleGeneration = 0;
     let shuffleFailure: { route: Route; text: string } | undefined;
+    const liveFeature = new LiveTVFeature(session, enabled => {
+        if (torn) return;
+        const focus = host.focused();
+        shell.setLiveEnabled(enabled);
+        if (!enabled) {
+            onNow.clear();
+            browseStack.deleteRoot("live");
+            if (browseStack.closeInadmissible()) return;
+        }
+        refreshChrome(!enabled && focus?.zone === "nav" && focus.key === "live" ? { zone: "nav", key: "home" } : focus);
+    });
+    let enterLiveAt: number | undefined;
+    const onNow = new OnNow(session, clock, () => {
+        if (torn || playing || settingsScreen || top()?.kind !== "live") return;
+        const focus = host.focused();
+        const enter = enterLiveAt === inputRevision || focus?.key === "retry";
+        enterLiveAt = undefined;
+        render(enter ? undefined : focus);
+        if (enter) host.focusDefault();
+    }, () => liveFeature.refused());
     const requestsController = new AbortController();
     const notifications = new NotificationBadge(session, requestsController.signal, () => {
         if (torn) return;
@@ -1037,8 +1063,11 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             // A libraries miss is read again on the next foreground, as Apple does
             // after backgrounding (TVMainTabView scenePhase, TVMainTabView.swift:334-342).
             homeLibrariesNeedForeground = true;
+            onNow.cover();
             return;
         }
+        void liveFeature.refresh();
+        if (!playing && !settingsScreen && top()?.kind === "live") void onNow.refresh();
         void requests.probe();
         void notifications.probe();
         const current = top();
@@ -1077,6 +1106,8 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         if (activePersonal !== undefined) stopFeed(activePersonal);
         homeDetails.stop();
         homeRealtime?.stop();
+        onNow.cover();
+        liveFeature.destroy();
         navigation.destroy();
         requestsController.abort();
         requests.dispose();
@@ -2423,6 +2454,11 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         syncHomeRealtime();
         homeDetails.suspend();
         render(focus);
+        if (current.kind === "live") {
+            enterLiveAt = current.onNow.loaded || focus ? undefined : inputRevision;
+            void current.onNow.refresh();
+            return;
+        }
         if (current.kind === "notifications") {
             current.inbox.arrive();
             return;
@@ -2943,6 +2979,13 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         openCollection,
         pop,
         play,
+        playChannel: (request: ChannelRequest) => {
+            const open = options.onPlayChannel;
+            const route = top();
+            if (open && liveFeature.enabled && route?.kind === "live") hideForOverlay(() => open({
+                ...request, access: liveFeature.accessSignal, onSelect: id => { route.focus = { zone: "channels", key: "channel:" + id }; },
+            }));
+        },
         playAudiobook: options.onPlayAudiobook === undefined ? undefined : (request: AudiobookPlayRequest) => { handoffAudiobook(request); },
         chooseProfile,
         retry,
@@ -2982,7 +3025,8 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         let route = browseStack.root(key);
         if (route === undefined) {
             route = typeof target === "string"
-                ? target === "for_you" ? newRoute({ kind: "for_you", data: undefined }) : newRoute({ kind: "calendar", calendar: calendarState(readCalendarFilter()) })
+                ? target === "live" ? newRoute({ kind: "live", onNow })
+                    : target === "for_you" ? newRoute({ kind: "for_you", data: undefined }) : newRoute({ kind: "calendar", calendar: calendarState(readCalendarFilter()) })
                 : newRoute({ kind: "library", library: target, pages: newPages() });
             browseStack.setRoot(key, route);
         }
@@ -3174,6 +3218,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     // update here would drop Movies and Series that a later failed read should keep.
     shell.setShowAudiobooks(showAudiobooks?.value === true);
     shell.update(pendingHomeLibraries ?? []);
+    void liveFeature.refresh();
     void navigation.reload();
     void notifications.probe();
     void requests.probe();

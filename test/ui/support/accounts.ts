@@ -62,7 +62,7 @@ export async function openSettingsAccounts(tv: Tv): Promise<void> {
 export const keys = (tv: Tv, selector: string): Promise<string[]> =>
     tv.page.locator(selector).evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus") ?? ""));
 
-export async function signIn(tv: Tv): Promise<void> {
+export async function signIn(tv: Tv, remember = false): Promise<void> {
     await tv.page.fill("#signin-address", "silo.example.test");
     await tv.page.getByRole("button", { name: "Connect", exact: true }).click();
     await tv.page.locator('[data-screen="code"]').waitFor();
@@ -76,7 +76,7 @@ export async function signIn(tv: Tv): Promise<void> {
     if (await tv.screen() === "notice") await tv.page.getByRole("button", { name: "Continue", exact: true }).click();
     await tv.page.locator('[data-screen="profiles"]').waitFor();
     await tv.page.locator('[data-focus="profile:p-owner"]').click();
-    await tv.page.locator('[data-focus="ask-every-launch"]').click();
+    await tv.page.locator(remember ? '[data-focus="remember"]' : '[data-focus="ask-every-launch"]').click();
     await tv.page.locator('[data-view="home"] [data-focus="movie:m0001"]').first().waitFor();
     await homeDetailsRead(tv);
 }

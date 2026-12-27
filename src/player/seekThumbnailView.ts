@@ -38,7 +38,9 @@ function placeThumbnail(frame: HTMLElement, parent: HTMLElement, seconds: number
     const left = Math.min(Math.max(playhead - CARD_WIDTH / 2, minimum), maximum);
     const handleCenter = track.top + track.height / 2;
     frame.style.left = `${left - host.left}px`;
-    frame.style.bottom = `${host.bottom - (handleCenter - ABOVE_HANDLE)}px`;
+    // The extra station line raises channelPreviewBottomInset from 300 to 380.
+    const lift = parent.closest(".channel-player") ? 80 : 0;
+    frame.style.bottom = `${host.bottom - (handleCenter - ABOVE_HANDLE) + lift}px`;
 }
 
 /** Shared sprite-sheet thumbnail renderer: one loaded sheet and at most one in-flight request. */

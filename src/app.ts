@@ -1,5 +1,6 @@
 import type { AudiobookPlayRequest } from "./player/audiobookController.ts";
 import { AudiobookHost } from "./player/audiobookHost.ts";
+import { mountChannelPlayer, type ChannelRequest } from "./player/channelPlayer.ts";
 import type { PlayerScreen } from "./player/playerScreen.ts";
 import { startPlayback, type PlayerPlatform } from "./player/startPlayback.ts";
 import { samePlaybackContext, type WatchPartyPlaybackContext } from "./player/watchPartySync.ts";
@@ -387,6 +388,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
                 profiles.addProfile(done);
             },
             onPlay: (request) => { void play(server, active, content, request); },
+            onPlayChannel: request => { void play(server, active, content, request); },
             onPlayAudiobook: (request) => playAudiobook(active, content, request),
             onWatchPartyContext: (context, hub) => { handleWatchPartyContext(server, active, content, context, hub); },
             isExternalOverlayOpen: appOverlayActive,
@@ -505,11 +507,12 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
         void play(server, active, content, hub.playbackRequestFor(context));
     };
 
-    const play = async (server: ConnectedServer, active: ProfileHandoff, content: Browse, request: PlayRequest): Promise<void> => {
+    const play = async (server: ConnectedServer, active: ProfileHandoff, content: Browse, request: PlayRequest | ChannelRequest): Promise<void> => {
         cancelPendingVideoStart();
         const gen = videoStartGen;
-        const isWatchParty = request.watchPartyContext !== undefined;
-        activeWatchPartyContext = request.watchPartyContext;
+        const room = "channel" in request ? undefined : request.watchPartyContext;
+        const isWatchParty = room !== undefined;
+        activeWatchPartyContext = room;
         if (!isWatchParty) {
             deferredWatchParty = undefined;
         }
@@ -553,17 +556,22 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
             }
             if (!isPending()) return;
         }
+        if ("channel" in request && request.access?.aborted) {
+            resume();
+            return;
+        }
         const hub = isWatchParty ? content.watchPartyHub() : undefined;
         if (isWatchParty && appOverlayActive()) {
             activeWatchPartyContext = undefined;
             deferredResumeAfterPlayback = true;
-            if (request.watchPartyContext !== undefined && hub !== undefined) {
-                deferredWatchParty = { server, active, content, context: request.watchPartyContext, hub };
+            if (room !== undefined && hub !== undefined) {
+                deferredWatchParty = { server, active, content, context: room, hub };
             }
             return;
         }
         player = options.player === undefined
             ? unavailablePlayer(root, resume)
+            : "channel" in request ? mountChannelPlayer(root, server.session, request, options.player, content.playerSettings(), content.startupSettings(), resume)
             : startPlayback(root, server, request, { onBack: resume, onEnd: resume, onError: resume }, options.player, () => content.spoilers(), activeCore.publicStorage, content.resolutionCap(), diagnostics, record => triggerAutoReport(record), content.playerSettings(), () => content.stillWatchingThreshold(), hub === undefined ? undefined : { hub }, content.startupSettings());
     };
 

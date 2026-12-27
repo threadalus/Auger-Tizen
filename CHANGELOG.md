@@ -6,6 +6,22 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.11.1] - 2026-12-27
+
+### Fixes
+
+- **Test**: Isolate browser-leak checks from host Chromium ([#1268](https://github.com/threadalus/Auger-Tizen/pull/1268), [`1daa3ea6`](https://github.com/threadalus/Auger-Tizen/commit/1daa3ea6))
+
+## [1.11.0] - 2026-12-27
+
+### Features
+
+- **Playback**: Add Audio, Subtitles and Playback buttons ([#1243](https://github.com/threadalus/Auger-Tizen/pull/1243), [`3005c8e3`](https://github.com/threadalus/Auger-Tizen/commit/3005c8e3))
+
+### Tests
+
+- **Notifications**: Wait for unread counts before starting a new refresh ([#1265](https://github.com/threadalus/Auger-Tizen/pull/1265), [`9195c2ac`](https://github.com/threadalus/Auger-Tizen/commit/9195c2ac))
+
 ## [1.10.3] - 2026-12-27
 
 ### Fixes

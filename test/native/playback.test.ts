@@ -4,6 +4,7 @@
 
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
+import { AudiobookSleepTimer } from "../../src/player/audiobookSleepTimer.ts";
 import { type PlaybackDeps, type PlaybackError, PlaybackController, type PlaybackView, type PlayRequest } from "../../src/player/controller.ts";
 import type { EpisodeSpoilerSettings } from "../../src/ui/episodeSpoilers.ts";
 import { FakeAVPlay } from "./support/fakeAVPlay.ts";
@@ -1397,6 +1398,243 @@ test("a failed automatic skip seek offers no undo", async () => {
     assert.ok(view.phase === "playing");
     assert.equal(view.undoSkipSeconds, undefined);
     r.controller.destroy();
+});
+
+for (const kind of ["intro", "recap", "credits"]) test(`a scheduled file never offers or auto-skips ${kind} with both settings enabled`, async () => {
+    const r = await rig();
+    const settings = new FakeSettings(r.h.fake);
+    settings.remainingRows = true;
+    settings.profile().set("playback.intro_skip_mode", "always");
+    settings.profile().set("playback.auto_skip_credits", true);
+    r.h.fake.script("/markers/files/42", { status: 200, body: { file_id: "42", marker_segments: [
+        { kind: "intro", start_seconds: 20, end_seconds: 60 },
+        { kind: "recap", start_seconds: 65, end_seconds: 85 },
+        { kind: "credits", start_seconds: 90, end_seconds: 100 },
+    ] } });
+    await playMovie(r, { ...MOVIE, tvReceivedAt: r.h.clock.now() });
+    await r.h.clock.advance(87500);
+    assert.equal(r.h.fake.requests.filter(req => req.path === "/markers/files/42").length, 0);
+    const before = r.avplay.calls.length;
+    const position = kind === "intro" ? 20000 : kind === "recap" ? 70000 : 90000;
+    r.avplay.tick(position);
+    assert.deepEqual(r.avplay.calls.slice(before).filter(c => c.startsWith("seekTo")), []);
+    assert.equal(r.avplay.positionMs, position);
+    r.controller.destroy();
+});
+
+for (const change of ["audio", "subtitle", "refused"] as const) {
+    test(`Go to live during a channel track change joins at settlement (${change})`, async () => {
+        const r = await rig();
+        const id = await playMovie(r, { ...MOVIE, tvReceivedAt: r.h.clock.now() });
+        r.controller.setPaused(true);
+        const held = r.h.fake.hold(`/playback/${id}/replan`);
+        if (change === "refused") r.server.next.push({ terminal: "adaptation_unavailable" });
+        if (change === "subtitle") r.controller.selectSubtitle("file:42:subtitle:3");
+        else r.controller.selectAudio("file:42:audio:1");
+        await r.h.clock.advance(2000);
+        assert.equal(bodies(r.h, "/replan").length, 1);
+        const before = r.avplay.calls.length;
+        r.controller.goLive();
+        assert.equal(r.avplay.calls.length, before);
+        await r.h.clock.advance(4000);
+        held.release();
+        await r.h.clock.advance(0);
+        if (change !== "refused") {
+            r.avplay.finishPrepare();
+            if (r.avplay.calls.at(-1) === "seekTo 12500") r.avplay.finishSeek();
+            await r.h.clock.advance(0);
+        }
+        assert.equal(r.avplay.calls.slice(before).filter(c => c.startsWith("seekTo")).at(-1), "seekTo 18500");
+        r.avplay.finishSeek();
+        assert.equal(r.avplay.state, "PLAYING");
+        r.controller.destroy();
+    });
+}
+
+test("a channel hidden during a seek returns to where the seek was going", async () => {
+    const r = await rig();
+    await playMovie(r, { ...MOVIE, tvReceivedAt: r.h.clock.now() });
+    await r.h.clock.advance(60000);
+    assert.equal(r.controller.channelResume("a")?.position, 12.5);
+    r.controller.seekToSeconds(20);
+    assert.equal(r.controller.channelResume("a")?.position, 20, "in flight");
+    r.controller.seekToSeconds(40);
+    assert.equal(r.controller.channelResume("a")?.position, 40, "queued behind it");
+    r.avplay.finishSeek();
+    r.avplay.finishSeek();
+    assert.equal(r.controller.channelResume("a")?.position, 40, "landed");
+    r.controller.destroy();
+});
+
+test("a channel hidden while a seek reloads the stream returns to where the seek was going", async () => {
+    const r = await rig();
+    r.server.next.push({ timeline: { can_seek_anywhere: true, seek_window_end_seconds: 60 } });
+    const id = await playMovie(r, { ...MOVIE, tvReceivedAt: r.h.clock.now() });
+    await r.h.clock.advance(120000);
+    r.server.next.push({ timeline: { can_seek_anywhere: true, source_start_seconds: 75 } });
+    const held = r.h.fake.hold(`/playback/${id}/replan`);
+    r.controller.seekToSeconds(75);
+    await r.h.clock.advance(0);
+    assert.equal(only(bodies(r.h, "/replan")).operation, "seek_reanchor");
+    assert.equal(r.controller.channelResume("a")?.position, 75, "while the server answers");
+    held.release();
+    await r.h.clock.advance(0);
+    assert.equal(r.controller.channelResume("a")?.position, 75, "while the new stream opens");
+    r.controller.destroy();
+});
+
+test("Go to live while a channel seek is outstanding resumes at the live point", async () => {
+    const r = await rig();
+    await playMovie(r, { ...MOVIE, tvReceivedAt: r.h.clock.now() });
+    await r.h.clock.advance(30000);
+    r.controller.setPaused(true);
+    r.controller.seekToSeconds(20);
+    assert.equal(r.avplay.calls.at(-1), "seekTo 20000");
+    r.controller.goLive();
+    r.avplay.finishSeek();
+    assert.equal(r.avplay.calls.filter(c => c.startsWith("seekTo")).at(-1), "seekTo 42500");
+    r.avplay.finishSeek();
+    assert.equal(r.avplay.state, "PLAYING");
+    r.controller.destroy();
+});
+
+test("Go to live during a replacement load plays when the file is ready", async () => {
+    const r = await rig();
+    await playMovie(r, { ...MOVIE, tvReceivedAt: r.h.clock.now() });
+    r.controller.setPaused(true);
+    r.controller.selectAudio("file:42:audio:1");
+    await r.h.clock.advance(0);
+    assert.equal(r.avplay.pendingPrepares, 1);
+    r.controller.goLive();
+    r.avplay.finishPrepare();
+    if (r.avplay.calls.at(-1)?.startsWith("seekTo")) r.avplay.finishSeek();
+    await r.h.clock.advance(0);
+    assert.equal(r.avplay.state, "PLAYING");
+    r.controller.destroy();
+});
+
+for (const refused of [false, true]) test(`a channel timeline seek during a track change lands and plays (${refused ? "refused" : "accepted"})`, async () => {
+    const r = await rig();
+    const id = await playMovie(r, { ...MOVIE, tvReceivedAt: r.h.clock.now() });
+    r.controller.setPaused(true);
+    const held = r.h.fake.hold(`/playback/${id}/replan`);
+    if (refused) r.server.next.push({ terminal: "adaptation_unavailable" });
+    r.controller.selectAudio("file:42:audio:1");
+    await r.h.clock.advance(2000);
+    const before = r.avplay.calls.length;
+    // The timeline commits its seek, then releases the pause it took while the viewer was choosing.
+    r.controller.seekToSeconds(5);
+    r.controller.setPaused(false);
+    held.release();
+    await r.h.clock.advance(0);
+    if (!refused) {
+        r.avplay.finishPrepare();
+        if (r.avplay.calls.at(-1) === "seekTo 12500") r.avplay.finishSeek();
+        await r.h.clock.advance(0);
+    }
+    assert.equal(r.avplay.calls.slice(before).filter(c => c.startsWith("seekTo")).at(-1), "seekTo 5000");
+    r.avplay.finishSeek();
+    assert.equal(r.avplay.state, "PLAYING");
+    r.controller.destroy();
+});
+
+test("Pause and a seek during a channel track change land paused at the new position, in either order", async () => {
+    for (const [refused, pauseFirst] of [[true, true], [true, false], [false, true], [false, false]] as const) {
+        const r = await rig();
+        const id = await playMovie(r, { ...MOVIE, tvReceivedAt: r.h.clock.now() });
+        const held = r.h.fake.hold(`/playback/${id}/replan`);
+        if (refused) r.server.next.push({ terminal: "adaptation_unavailable" });
+        r.controller.selectAudio("file:42:audio:1");
+        await r.h.clock.advance(2000);
+        if (pauseFirst) r.controller.setPaused(true);
+        r.controller.seekToSeconds(5);
+        if (!pauseFirst) r.controller.setPaused(true);
+        held.release();
+        await r.h.clock.advance(0);
+        if (!refused) {
+            r.avplay.finishPrepare();
+            if (r.avplay.calls.at(-1) !== "seekTo 5000") r.avplay.finishSeek();
+            assert.equal(r.avplay.state, "PAUSED", "the new stream starts paused, before the waiting seek lands");
+            await r.h.clock.advance(0);
+        }
+        assert.equal(r.avplay.calls.filter(c => c.startsWith("seekTo")).at(-1), "seekTo 5000");
+        r.avplay.finishSeek();
+        assert.equal(r.avplay.state, "PAUSED");
+        r.controller.destroy();
+    }
+});
+
+test("skips pressed during a channel track change add up from the newest target", async () => {
+    for (const first of ["skip", "live"] as const) {
+        const r = await rig();
+        const id = await playMovie(r, { ...MOVIE, tvReceivedAt: r.h.clock.now() });
+        await r.h.clock.advance(60000);
+        const held = r.h.fake.hold(`/playback/${id}/replan`);
+        r.server.next.push({ terminal: "adaptation_unavailable" });
+        r.controller.selectAudio("file:42:audio:1");
+        await r.h.clock.advance(0);
+        const before = r.avplay.calls.length;
+        if (first === "skip") r.controller.seekBy(10);
+        else r.controller.goLive();
+        r.controller.seekBy(first === "skip" ? 10 : -10);
+        held.release();
+        await r.h.clock.advance(0);
+        assert.deepEqual(r.avplay.calls.slice(before).filter(c => c.startsWith("seekTo")), [first === "skip" ? "seekTo 32500" : "seekTo 62500"]);
+        r.controller.destroy();
+    }
+});
+
+for (const intent of ["live", "play", "live-then-pause"] as const) test(`a waiting channel skip keeps ${intent} during a track change`, async () => {
+    let channel: NonNullable<PlaybackDeps["channel"]>;
+    const r = await rig("p-owner", undefined, undefined, undefined, undefined, h => {
+        channel = { pause: undefined, aspect: "Fit", sleepTimer: new AudiobookSleepTimer(h.clock, () => {}, () => {}) };
+        return { channel };
+    });
+    const id = await playMovie(r, { ...MOVIE, tvReceivedAt: r.h.clock.now() });
+    r.controller.setPaused(true);
+    await r.h.clock.advance(60000);
+    const held = r.h.fake.hold(`/playback/${id}/replan`);
+    r.server.next.push({ terminal: "adaptation_unavailable" });
+    r.controller.selectAudio("file:42:audio:1");
+    await r.h.clock.advance(0);
+    if (intent === "play") {
+        r.controller.seekToSeconds(42);
+        r.controller.setPaused(false);
+    } else r.controller.goLive();
+    r.controller.seekBy(-10);
+    if (intent === "live-then-pause") r.controller.setPaused(true);
+    const before = r.avplay.calls.length;
+    held.release();
+    await r.h.clock.advance(0);
+    const paused = intent === "live-then-pause";
+    assert.deepEqual(r.avplay.calls.slice(before).filter(c => c.startsWith("seekTo")), [intent === "play" ? "seekTo 32000" : "seekTo 62500"], "a pause decides how the skip lands, not whether it runs");
+    r.avplay.finishSeek();
+    assert.equal(r.avplay.state, paused ? "PAUSED" : "PLAYING");
+    assert.equal(!!channel!.pause, paused);
+    r.controller.destroy();
+});
+
+test("a newer channel seek changes the live target and a newer pause cancels playback during a track change", async () => {
+    for (const latest of ["seek", "pause", "pause-subtitles"]) {
+        const r = await rig();
+        const id = await playMovie(r, { ...MOVIE, tvReceivedAt: r.h.clock.now() });
+        if (latest === "seek") r.controller.setPaused(true);
+        const held = r.h.fake.hold(`/playback/${id}/replan`);
+        r.server.next.push({ terminal: "adaptation_unavailable" });
+        if (latest === "pause-subtitles") r.controller.selectSubtitle("file:42:subtitle:3");
+        else r.controller.selectAudio("file:42:audio:1");
+        await r.h.clock.advance(2000);
+        r.controller.goLive();
+        if (latest === "seek") r.controller.seekToSeconds(5);
+        else r.controller.setPaused(true);
+        const before = r.avplay.calls.length;
+        held.release();
+        await r.h.clock.advance(0);
+        assert.deepEqual(r.avplay.calls.slice(before).filter(c => c.startsWith("seekTo")), latest === "seek" ? ["seekTo 5000"] : []);
+        if (latest === "seek") r.avplay.finishSeek();
+        assert.equal(r.avplay.state, latest === "seek" ? "PLAYING" : "PAUSED");
+        r.controller.destroy();
+    }
 });
 
 test("intro and credits settings control markers and automatic skips can be undone", async () => {

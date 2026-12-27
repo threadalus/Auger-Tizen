@@ -16,6 +16,8 @@ import type { NativeTextTrack } from "./subtitleTransportRules.ts";
 export interface TrackChoice {
     readonly id: string;
     readonly label: string;
+    /** Subtitle name and flags for the collapsed selection row. */
+    readonly summary?: string;
     /** Codec, layout and flags. Absent when the name already says everything. */
     readonly detail?: string;
     /** Shown but not choosable: the server has no route to show this track. */

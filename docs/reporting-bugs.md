@@ -62,26 +62,21 @@ If you installed through **Apps2Samsung**, the connected TV model also appears a
 2. Under **Device**, look for **Silo Server**.
 3. If the version is unavailable, leave the field blank.
 
-## 4. Playback problems: how to open the Stats tab
+## 4. Playback problems: how to open Stats
 
-For Direct Play, Remux, Transcode, audio, subtitle, HDR, or stuttering issues, the **Stats** tab inside Auger's player gives the exact plan your server sent to the TV.
+For Direct Play, Remux, Transcode, audio, subtitle, HDR, or stuttering issues, **Stats** inside Auger's player gives the exact plan your server sent to the TV.
 
-### Reaching the Stats tab on a Samsung remote
+### Reaching Stats on a Samsung remote
 
-- **Fastest way (while video is playing and controls are hidden):**
-  1. Press **Down** on the remote to open the player options panel (it opens on **Video**).
-  2. Move one tab toward **Info** (**Left** in left-to-right layouts) to highlight **Stats**.
-- **From the playback controls:**
-  1. Press **Up** to show the timeline and transport bar.
-  2. Press **Down** to move onto the transport buttons, then move **Right** to the **Playback Menu** button (beside Close) and press **Select**.
-  3. Move along the top tab bar (`Info`, `Stats`, `Video`, `Audio`, `Subtitles`, `Chapters`) to **Stats**.
+1. Press **Select** to show the player controls.
+2. Press **Down** to move onto the buttons, then move **Right** to **Playback** and press **Select**.
+3. Move to **Stats** and press **Select**.
 
-Press **Down** to focus and scroll the **Stats** pane.
-Press **Back** to close the options panel.
+Press **Down** to scroll. Press **Back** to return to Playback, and again to close it.
 
 ### What to copy or photograph from Stats
 
-A quick phone photo of the **Stats** tab is fine (crop or blur the **Source** host if it is private).
+A quick phone photo of **Stats** is fine (crop or blur the **Source** host if it is private).
 Otherwise, note these rows:
 
 - **Playback:** play method and container (for example, `Direct play · MKV`, `Remuxed · MKV`, or `Transcoded · MKV`)

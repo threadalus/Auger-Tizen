@@ -4,6 +4,7 @@ import { translate, type MessageKey } from "../i18n/translate.ts";
 import { bufferingQualityModes, bufferingQualityTitle } from "./qualitySettings.ts";
 import { CARD_PRESENTATION_KEY, type SettingValue, type SettingsKey } from "../contracts/v2/settings.ts";
 import { DEFAULT_APPEARANCE } from "../contracts/v2/subtitles.ts";
+import { STYLES } from "../player/subtitleAppearance.ts";
 import type { SettingsState } from "./settingsState.ts";
 
 export type Choice = readonly [SettingValue, string];
@@ -30,7 +31,7 @@ export function settingsRows(category: string, state: SettingsState): readonly S
         appearance("fontFamily", "settings.subtitles.fontFamily", [["sans-serif", translate("player.subtitles.font.sansSerif")], ["serif", translate("player.subtitles.font.serif")], ["monospace", translate("player.subtitles.font.monospace")]]),
         appearance("fontColor", "settings.subtitles.fontColor", colors()),
         appearance("textOpacity", "settings.subtitles.textOpacity", Array.from({ length: 20 }, (_, index) => [(index + 1) * 5, percentText((index + 1) * 5)])),
-        appearance("backgroundStyle", "settings.subtitles.backgroundStyle", [["box", translate("player.subtitles.background.box")], ["shadow", translate("player.subtitles.background.dropShadow")], ["none", translate("player.subtitles.background.none")]]),
+        appearance("backgroundStyle", "settings.subtitles.backgroundStyle", STYLES.map(([id, key]) => [id, translate(key)] as const)),
         appearance("backgroundOpacity", "settings.subtitles.backgroundOpacity", Array.from({ length: 21 }, (_, index) => [index * 5, percentText(index * 5)])),
         appearance("backgroundColor", "settings.subtitles.backgroundColor", backgrounds()),
         appearance("textOutline", "settings.subtitles.textOutline", onOff()),
@@ -61,6 +62,7 @@ export function rowValue(row: SettingsRow, state: SettingsState): SettingValue {
     if (row.member === undefined) return value;
     const document = value !== null && typeof value === "object" && !Array.isArray(value) ? value as Readonly<Record<string, SettingValue>> : {};
     if (row.key === BRIGHTNESS_KEY) return Number(document[row.member] ?? 100);
+    if (row.member === "textOutline" && document.backgroundStyle === "outline") return true;
     return document[row.member] as SettingValue ?? (row.key === APPEARANCE_KEY ? DEFAULT_APPEARANCE[row.member as keyof typeof DEFAULT_APPEARANCE] : "standard");
 }
 
@@ -71,6 +73,7 @@ export function rowEdit(row: SettingsRow, value: SettingValue, state: SettingsSt
     const document = old !== null && typeof old === "object" && !Array.isArray(old) ? old as Readonly<Record<string, SettingValue>> : {};
     const next: Record<string, SettingValue> = { ...document, [row.member]: value };
     if (row.key === CARD_PRESENTATION_KEY) next.caption = "title_metadata";
+    if (row.member === "textOutline" && value === false && next.backgroundStyle === "outline") next.backgroundStyle = "none";
     if (row.member === "backgroundColor" || (row.member === "backgroundOpacity" && Number(value) > 0)) next.backgroundStyle = "box";
     if ((row.member === "backgroundColor" || (row.member === "backgroundStyle" && value === "box")) && next.backgroundOpacity === 0) next.backgroundOpacity = 75;
     return next;

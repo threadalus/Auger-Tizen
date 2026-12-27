@@ -38,6 +38,13 @@ test("withEndTime appends localized Ends time and isolates RTL labels", () => {
     assert.ok(arabic.startsWith("−1:47:26 · \u2068") && arabic.endsWith("\u2069"), `expected isolated RTL label: ${arabic}`);
 });
 
+test("Ends follows the selected channel zone including a fixed server offset", () => {
+    const now = Date.parse("2026-01-02T13:00:00Z");
+    assert.equal(withEndTime("−7:00", now, 420, 1, "Australia/Melbourne"), "−7:00 · Ends 12:07 AM");
+    assert.equal(withEndTime("−7:00", now, 420, 1, "UTC"), "−7:00 · Ends 1:07 PM");
+    assert.equal(withEndTime("−7:00", now, 420, 1, 19800), "−7:00 · Ends 6:37 PM");
+});
+
 test("episodeTag uses catalog.episodeCaption and falls back to seasonShort or episodeShort", () => {
     assert.equal(episodeTag(1, 25), "S1 · E25");
     assert.equal(episodeTag(2, undefined), "S2");

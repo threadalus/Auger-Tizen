@@ -1,0 +1,260 @@
+import type { Clock } from "../api/clock.ts";
+import { ApiError } from "../api/errors.ts";
+import { liveTV } from "../api/liveTVOperations.ts";
+import type { LiveTVChannel, LiveTVChannelPage, LiveTVOnNowItem, LiveTVOnNowPage } from "../contracts/v2/liveTV.ts";
+import { settingsOperations } from "../api/settingsOperations.ts";
+import { TV_TIMEZONE_KEY } from "../contracts/v2/settings.ts";
+import { displayZone, type ScheduleZone } from "./liveTVTime.ts";
+import type { NativeSession } from "../session/session.ts";
+
+// LiveTVOnNowLoader and LiveTVGuideLoader.restarting at silo-apple 39fedb94.
+// A cursor expires with its revision. Publish a whole list or keep the last good one.
+async function pages<T, P extends LiveTVChannelPage | LiveTVOnNowPage>(
+    signal: AbortSignal, read: (cursor?: string) => Promise<P>, items: (page: P) => readonly T[], id: (item: T) => string,
+    now: () => number,
+) {
+    for (let restart = 0; restart <= 3; restart++) {
+        const seen = new Set<string>();
+        const cursors = new Set<string>();
+        const result: T[] = [];
+        let first: P | undefined;
+        let received = 0;
+        let cursor: string | undefined;
+        for (let i = 0; i < 50; i++) {
+            if (signal.aborted) throw new Error("Cancelled");
+            let page: P;
+            try { page = await read(cursor); }
+            catch (error) {
+                if (cursor && error instanceof ApiError && error.problemId === "invalid_cursor") break;
+                throw error;
+            }
+            if (signal.aborted) throw new Error("Cancelled");
+            if (!first) { first = page; received = now(); }
+            if (first.lineupRevision !== page.lineupRevision) break;
+            for (const item of items(page)) {
+                const key = id(item);
+                if (seen.has(key)) continue;
+                seen.add(key);
+                result.push(item);
+            }
+            if (!page.page?.hasMore) return { items: result, first, received };
+            cursor = page.page.nextCursor;
+            if (!cursor || cursors.has(cursor) || i === 49) throw new Error("Invalid TV cursor");
+            cursors.add(cursor);
+        }
+    }
+    throw new Error("Unstable TV lineup");
+}
+
+export async function readLineup(session: NativeSession, signal: AbortSignal): Promise<LiveTVChannel[]> {
+    const result = await pages<LiveTVChannel, LiveTVChannelPage>(signal,
+        cursor => session.call({ ...liveTV.channelList(undefined, cursor), profileScoped: true, signal }),
+        page => page.items, channel => channel.id, Date.now);
+    return result.items.filter(channel => channel.listed);
+}
+
+function at(item: LiveTVOnNowItem, instant: number): LiveTVOnNowItem {
+    const following = item.upcoming ?? (item.next ? [item.next] : []);
+    const now = [item.now, ...following].find(slot => slot && slot.program.startAt <= instant && instant < slot.program.endAt);
+    return { ...item, now, next: following.find(slot => slot.program.startAt > instant) };
+}
+
+export class OnNow {
+    private readonly session: NativeSession;
+    private readonly clock: Clock;
+    private readonly paint: () => void;
+    private readonly refused: () => void;
+    private active: AbortController | undefined;
+    private cancelRead: (() => void) | undefined;
+    private cancelPaint: (() => void) | undefined;
+    private tick: ((time: number, shown: ReadonlySet<string> | undefined) => void) | undefined;
+    private observer: IntersectionObserver | undefined;
+    private shown: ReadonlySet<string> | undefined;
+    private items: readonly LiveTVOnNowItem[] = [];
+    private offset = 0;
+    private readAt = 0;
+    private loading = false;
+    loaded = false;
+    failed = false;
+    timezone: ScheduleZone;
+    private zoneChosen: boolean | undefined;
+
+    private async readZoneChoice(signal: AbortSignal): Promise<boolean | undefined> {
+        if (this.zoneChosen !== undefined) return this.zoneChosen;
+        try {
+            const settings = await this.session.call({ ...settingsOperations.effectiveSettings([TV_TIMEZONE_KEY]), profileScoped: true, signal });
+            const source = settings.get(TV_TIMEZONE_KEY)?.source;
+            return !!source && source !== "default";
+        } catch {
+            // The listing is usable in local time. Try settings again on the next refresh.
+            return undefined;
+        }
+    }
+
+    constructor(session: NativeSession, clock: Clock, paint: () => void, refused: () => void) {
+        this.session = session;
+        this.clock = clock;
+        this.paint = paint;
+        this.refused = refused;
+    }
+
+    get now(): number { return this.clock.now() + this.offset; }
+    item(channelId: string): LiveTVOnNowItem | undefined {
+        const row = this.items.find(item => item.channel.id === channelId);
+        return row && at(row, this.now);
+    }
+
+    // LiveTVStore.watchChannel keeps now/next current while the grid is covered.
+    // Consume short clips locally until the last known programme becomes current.
+    watch(channelId: string): () => void {
+        const controller = new AbortController();
+        const signal = controller.signal;
+        const authority = this.session.authoritySignal;
+        let cancel: (() => void) | undefined;
+        const stop = () => {
+            authority.removeEventListener("abort", stop);
+            controller.abort();
+            cancel?.();
+        };
+        const schedule = (item: LiveTVOnNowItem) => {
+            const boundary = item.now?.program.endAt ?? item.next?.program.startAt;
+            cancel = this.clock.schedule(() => {
+                const current = this.item(channelId);
+                if (current?.next) schedule(current);
+                else void read();
+            }, boundary === undefined ? 300000 : Math.max(3000, boundary - this.now));
+        };
+        const read = async () => {
+            try {
+                const page = await this.session.call({ ...liveTV.watched(channelId), signal, profileScoped: true });
+                if (signal.aborted) return;
+                const item = page.items[0];
+                if (!item || item.channel.id !== channelId) throw new Error("Unexpected TV station");
+                this.offset = page.serverTime - this.clock.now();
+                this.timezone = displayZone(page, this.zoneChosen);
+                this.items = this.items.map(row => row.channel.id === channelId ? item : row);
+                schedule(item);
+            } catch (error) {
+                if (signal.aborted) return;
+                if (error instanceof ApiError && (error.status === 403 || error.status === 404)) return;
+                cancel = this.clock.schedule(() => { void read(); }, 20000);
+            }
+        };
+        if (!authority.aborted) {
+            authority.addEventListener("abort", stop, { once: true });
+            void read();
+        }
+        return stop;
+    }
+
+    get rows(): readonly LiveTVOnNowItem[] {
+        const time = this.now;
+        return this.items.map(item => at(item, time));
+    }
+
+    async refresh(): Promise<void> {
+        this.cover();
+        this.active = new AbortController();
+        const signal = this.active.signal;
+        this.loading = true;
+        try {
+            const [result, chosen] = await Promise.all([
+                pages<LiveTVOnNowItem, LiveTVOnNowPage>(signal,
+                    cursor => this.session.call({ ...liveTV.onNow(cursor), signal, profileScoped: true }),
+                    page => page.items, item => item.channel.id, () => this.clock.now()),
+                this.readZoneChoice(signal),
+            ]);
+            if (signal.aborted) return;
+            this.items = result.items;
+            this.zoneChosen = chosen;
+            this.timezone = displayZone(result.first, chosen);
+            this.offset = result.first.serverTime - result.received;
+            this.readAt = result.received;
+            this.failed = false;
+            this.loaded = true;
+        } catch (error) {
+            if (signal.aborted) return;
+            if (error instanceof ApiError && (error.problemId === "capability_disabled" || error.status === 403)) {
+                this.refused();
+                return;
+            }
+            this.failed = true;
+            this.readAt = this.clock.now();
+        }
+        this.loading = false;
+        this.paint();
+        this.schedule();
+    }
+
+    observe(cards: readonly HTMLElement[], tick: (time: number, shown: ReadonlySet<string> | undefined) => void): void {
+        this.tick = tick;
+        this.observer?.disconnect();
+        if (!this.active || typeof IntersectionObserver === "undefined" || !cards.length) return;
+        const ids = new Set<string>();
+        this.observer = new IntersectionObserver((entries, observer) => {
+            if (this.observer !== observer) return;
+            for (const entry of entries) {
+                const id = (entry.target as HTMLElement).dataset.channel!;
+                if (entry.isIntersecting) ids.add(id);
+                else ids.delete(id);
+            }
+            this.visible(ids);
+        });
+        for (const card of cards) this.observer.observe(card);
+    }
+
+    visible(ids: ReadonlySet<string>): void {
+        this.shown = ids;
+        this.tick?.(this.now, ids);
+        this.schedule();
+    }
+
+    private schedule(): void {
+        this.cancelRead?.();
+        this.cancelPaint?.();
+        if (!this.active || this.loading || this.shown?.size === 0) return;
+        // LiveTVOnNowRefresh: short clips can change locally between two server reads.
+        const time = this.now;
+        let due = Infinity;
+        let redraw = Infinity;
+        let countdown = Infinity;
+        for (const item of this.items) {
+            if (this.shown && !this.shown.has(item.channel.id)) continue;
+            const boundary = item.now?.program.endAt ?? item.next?.program.startAt;
+            if (boundary !== undefined) due = Math.min(due, boundary - this.offset);
+            const current = at(item, time);
+            const end = current.now?.program.endAt;
+            const change = end ?? current.next?.program.startAt;
+            if (change !== undefined) redraw = Math.min(redraw, change - time);
+            if (end !== undefined && current.now?.program.listing !== "none") countdown = Math.min(countdown, ((end - time - 1) % 60000) + 1);
+        }
+        const next = this.failed ? this.readAt + 20000 : Number.isFinite(due) ? Math.max(this.readAt + 20000, due) : this.readAt + 300000;
+        const delay = Math.max(0, next - this.clock.now());
+        this.cancelRead = this.clock.schedule(() => { void this.refresh(); }, delay);
+        const repaint = Math.min(redraw, countdown);
+        if (repaint < delay) this.cancelPaint = this.clock.schedule(() => {
+            // A minute badge is a local update. Leave the grid, held Select and artwork mounted.
+            if (this.tick && this.now < time + redraw) this.tick(this.now, this.shown);
+            else this.paint();
+            this.schedule();
+        }, repaint);
+    }
+
+    clear(): void {
+        this.cover();
+        this.items = [];
+        this.timezone = this.zoneChosen = undefined;
+        this.loaded = this.failed = false;
+    }
+
+    cover(): void {
+        this.active?.abort();
+        this.active = undefined;
+        this.observer?.disconnect();
+        this.observer = undefined;
+        this.shown = undefined;
+        this.tick = undefined;
+        this.cancelRead?.();
+        this.cancelPaint?.();
+    }
+}

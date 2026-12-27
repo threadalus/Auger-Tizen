@@ -25,6 +25,7 @@ import { type MessageKey, translate } from "../i18n/translate.ts";
 import { type Clock, sleep } from "../api/clock.ts";
 import { ApiError } from "../api/errors.ts";
 import { abortedError } from "../api/http.ts";
+import { liveTV } from "../api/liveTVOperations.ts";
 import { operations } from "../api/operations.ts";
 import { CONNECTION_SPEED_FEATURE } from "../contracts/v2/connectionSpeed.ts";
 import type { PlaybackCapabilities, PlaybackDecision, PlaybackDefaults, PlaybackPlan, ReplanOperation, ReplanPlaybackBody, SelectedTracks, StartPlaybackBody } from "../contracts/v2/playback.ts";
@@ -65,7 +66,7 @@ import { seekableAt, streamUrl, withMediaToken } from "./streamUrl.ts";
 import { sameDirectTransport } from "./subtitleTransportRules.ts";
 import { textIsRightToLeft } from "../i18n/direction.ts";
 import { UP_NEXT_PREVIEW, upNextPreviewLeft } from "./upNextPreview.ts";
-import { type LiveStats, type PlaybackStatus, planStats, videoOptions, type PlayerHUD } from "./playerHUD.ts";
+import { type LiveStats, type PlaybackStatus, planStats, videoOptions, type PlayerAspect, type PlayerHUD } from "./playerHUD.ts";
 import { PlayerSettingsFlusher, sessionPlayerSettingsTransport } from "./playerSettingsFlusher.ts";
 import { DEFAULT_STILL_WATCHING_THRESHOLD, PlayerStillWatchingGuard } from "./stillWatchingGuard.ts";
 import type { DiagnosticsPlanDetails } from "../diagnostics.ts";
@@ -97,6 +98,9 @@ import { EMPTY_WATCH_PARTY_SNAPSHOT, isBeforeNaturalEnd, type WatchPartyPlayback
 
 export { AUTOPLAY_COUNTDOWN_SECONDS, endCreditsStart } from "./upNextItem.ts";
 export { orderedInventory, unsupportedFormat, type SubtitleToolAction, type TrackChange, type TrackChoice };
+
+/** LiveTVChannelsLayout leaves 54% of the width for a centred 16:9 picture. */
+export const CHANNEL_LIST_RECT = [0, 248, 1036, 584] as const;
 
 /** What browse hands over: one file of one catalog item. */
 export interface PlayRequest {
@@ -140,6 +144,15 @@ export interface PlayRequest {
     readonly title: string;
     /** Source seconds; undefined lets the server resume from the profile's saved position. */
     readonly startSeconds: number | undefined;
+    /** Device clock when a scheduled TV tune answered. TV never saves a library resume point. */
+    readonly tvReceivedAt?: number;
+    /** Restore a torn-down airing without moving the live point from the new tune. */
+    readonly tvResume?: { readonly position: number; readonly subtitle: string | undefined };
+}
+
+/** ChannelTuner.livePosition, counted on this device from the tune response. */
+export function channelPosition(request: PlayRequest, now: number): number {
+    return (request.startSeconds ?? 0) + Math.max(0, now - (request.tvReceivedAt ?? now)) / 1000;
 }
 
 export type EndReason = "completed" | "ended_by_server" | "authority_changed";
@@ -239,6 +252,7 @@ export type PlaybackView =
           readonly episodes?: boolean;
           readonly upNext?: { readonly next: PlayRequest | undefined; readonly deck: readonly PlayRequest[]; readonly countdown: number | undefined; /** The countdown's full length, for the ring (Apple's `nextUpCountdownTotalSeconds`). */ readonly countdownTotal?: number; readonly status: string; readonly loading?: boolean; readonly failed?: boolean; readonly shuffle?: true; readonly shuffleScopeLabel?: string; readonly shuffleActionError?: MessageKey; readonly finishedTitle?: string; readonly episode?: true };
           readonly resumePending?: boolean;
+          readonly joinLiveOnPlay?: true;
           readonly transportCommandCount?: number;
           readonly tracks: TrackView;
           readonly hud?: PlayerHUD;
@@ -325,7 +339,15 @@ export interface PlayerControls {
     refreshView(): void;
 }
 
+/** The tuner issues one request per airing. A pause between airings has no request. */
+export interface ChannelVisit {
+    readonly sleepTimer: AudiobookSleepTimer;
+    pause: { readonly at: PlayRequest | undefined } | undefined;
+    aspect: PlayerAspect;
+}
+
 export interface PlaybackDeps {
+    readonly channel?: ChannelVisit;
     readonly session: NativeSession;
     readonly avplay: AVPlay;
     readonly clock: Clock;
@@ -426,7 +448,7 @@ export class PlaybackController implements PlayerControls {
         this.deps = deps;
         this.ownsFlusher = deps.settingsFlusher === undefined;
         this.readStillWatchingThreshold = deps.stillWatchingThreshold ?? (() => DEFAULT_STILL_WATCHING_THRESHOLD);
-        this.sleepTimer = new AudiobookSleepTimer(deps.clock, () => this.sleepTimerDidExpire(), () => {
+        this.sleepTimer = deps.channel?.sleepTimer ?? new AudiobookSleepTimer(deps.clock, () => this.sleepTimerDidExpire(), () => {
             const attempt = this.active();
             if (attempt !== undefined && !attempt.hidden) this.showPlayback(attempt);
         });
@@ -497,7 +519,16 @@ export class PlaybackController implements PlayerControls {
      */
     refreshView(): void {
         const attempt = this.attempt;
-        if (attempt === undefined || (this.current.phase !== "playing" && this.current.phase !== "paused")) return;
+        if (this.current.phase !== "playing" && this.current.phase !== "paused") return;
+        if (attempt === undefined) {
+            // Natural end can precede the next tune. Pause still controls the channel in that interval.
+            const channel = this.deps.channel;
+            if (channel) this.show({
+                ...this.current, phase: channel.pause ? "paused" : "playing",
+                ...(this.current.hud && { hud: { ...this.current.hud, sleepTimer: this.sleepTimer.active ? this.sleepTimer.remainingSeconds : undefined } }),
+            });
+            return;
+        }
         // The Up Next preview sits on the side the language reads from, so a direction that changes moves the video with the panel.
         if (attempt.prompt !== undefined) this.paintRect(attempt);
         this.showPlayback(attempt);
@@ -542,8 +573,10 @@ export class PlaybackController implements PlayerControls {
             signal,
         );
         const playbackAttemptId = this.newId();
+        const hud = new HUDState();
+        if (this.deps.channel) hud.aspect = this.deps.channel.aspect;
         const attempt: Attempt = {
-            hud: new HUDState(),
+            hud,
             bufferingQuality, bufferingMode: syncedWatchParty ? "never" : (this.lastBufferingMode ?? DEFAULT_BUFFERING_QUALITY_MODE), bufferingAdvertised: false, bufferingRestore: undefined, skipPillShown: false,
             autoNextSupported: false,
             promptSeconds: 30, promptDismissed: false, promptPending: false, promptLookedUp: false, prompt: undefined,
@@ -564,10 +597,11 @@ export class PlaybackController implements PlayerControls {
             planAttemptId: this.newId(),
             previewKey: this.newId(),
             queuedReanchorSeconds: undefined,
+            pendingChannelAction: undefined,
             attemptedKeys: [],
             recoveries: 0,
             sourceSeconds: request.startSeconds ?? 0,
-            paused: syncedWatchParty || this.takeSleepPause(),
+            paused: syncedWatchParty || !!this.deps.channel?.pause || this.takeSleepPause(),
             qualityPreference: "auto",
             bandwidthCapKbps: undefined,
             autoBandwidthCapKbps: undefined,
@@ -773,6 +807,7 @@ export class PlaybackController implements PlayerControls {
         if (this.party.synced(attempt) && kind === "speed") return;
         this.stillWatching.recordViewerAction();
         attempt.hud.setVideo(this.deps.avplay, attempt.plan, kind, value);
+        if (this.deps.channel && kind === "aspect" && attempt.hud.aspect === value) this.deps.channel.aspect = value;
         this.showPlayback(attempt);
     }
 
@@ -810,21 +845,43 @@ export class PlaybackController implements PlayerControls {
     togglePause(): void {
         const attempt = this.active();
         if (attempt !== undefined) this.setPaused(!(attempt.pauseAfterSeek ?? attempt.paused));
+        else if (this.deps.channel) this.setPaused(!this.deps.channel.pause);
+    }
+
+    private cameUpPaused(attempt: Attempt): boolean {
+        const pause = this.deps.channel?.pause;
+        return pause !== undefined && pause.at !== attempt.request;
     }
 
     setPaused(paused: boolean): void {
         const attempt = this.active();
-        if (attempt === undefined) {
-            return;
+        if (attempt) {
+            // Play or Pause keeps a seek that is still waiting, such as the timeline's, and decides how it lands.
+            const waiting = attempt.pendingChannelAction;
+            attempt.pendingChannelAction = typeof waiting === "object" ? { ...waiting, paused } : undefined;
         }
+        const channel = this.deps.channel;
+        if (channel) {
+            if (paused) channel.pause ??= { at: attempt?.request };
+            else if (attempt?.started && this.cameUpPaused(attempt)) return this.goLive();
+            else channel.pause = undefined;
+            if (!attempt) return this.refreshView();
+        }
+        if (attempt === undefined) return;
         if (this.party.requestPause(attempt, paused)) return;
-        if (this.applyPaused(attempt, paused) && !paused) {
-            delete attempt.offer.sleepHeld;
+        if (this.applyPaused(attempt, paused)) {
+            if (!paused) delete attempt.offer.sleepHeld;
+        } else if (paused && attempt.request.tvReceivedAt !== undefined && changeHoldsBusy(attempt)) {
+            attempt.pendingChannelAction ??= "pause";
         }
     }
 
     setSleepTimer(minutes: number): void {
         this.sleepTimer.start(minutes);
+    }
+
+    private cancelOwnedSleepTimer(): void {
+        if (!this.deps.channel) this.sleepTimer.cancel();
     }
 
     private takeSleepPause(): boolean {
@@ -867,7 +924,7 @@ export class PlaybackController implements PlayerControls {
         attempt.transportCommandCount++;
         // A seek reanchor replaces the transport; preparation must use the latest intent.
         if (!attempt.started) {
-            if (attempt.presented) {
+            if (attempt.presented || this.deps.channel) {
                 attempt.paused = paused;
                 return true;
             }
@@ -904,18 +961,27 @@ export class PlaybackController implements PlayerControls {
         }
     }
 
+    /**
+     * PlayerViewModel.queueSkipDebounce (RelativeSeek.target(current:pending:delta:)): the target already asked for, the queued one first,
+     * never the position from before that seek. A reanchor queued behind a subtitle switch is the newest target too (#756).
+     */
+    private newestPosition(attempt: Attempt): number {
+        // A seek outside the stream's window reloads it, so AVPlay is not seeking while the server answers.
+        const seeking = attempt.seekReanchoring || (attempt.busy && this.transport.seeking !== undefined);
+        const pending = seeking ? attempt.queuedSeekSeconds ?? attempt.seekTarget : undefined;
+        const waiting = attempt.pendingChannelAction;
+        const channelTarget = typeof waiting === "object" ? waiting.seconds : waiting === "live" ? channelPosition(attempt.request, this.deps.clock.now()) : undefined;
+        return pending ?? channelTarget ?? attempt.queuedReanchorSeconds ?? attempt.sourceSeconds;
+    }
+
     seekBy(seconds: number): void {
         const attempt = this.active();
         if (attempt === undefined) return;
         if (this.party.requestSkip(attempt, seconds)) return;
         this.stillWatching.recordViewerAction();
-        // PlayerViewModel.queueSkipDebounce (RelativeSeek.target(current:pending:delta:)): a skip pressed while a seek is in flight adds
-        // to the target already asked for, the queued one first, never to the position from before that seek.
         const inFlight = attempt.busy && this.transport.seeking !== undefined;
-        const pending = inFlight ? attempt.queuedSeekSeconds ?? attempt.seekTarget : undefined;
         const skips = attempt.queuedSeekSeconds === undefined ? [] : attempt.queuedSkips;
-        // A reanchor queued behind a subtitle switch is the newest target, so a skip adds to it (#756).
-        this.seekToSeconds((pending ?? attempt.queuedReanchorSeconds ?? attempt.sourceSeconds) + seconds);
+        this.seekToSeconds(this.newestPosition(attempt) + seconds);
         if (inFlight && attempt.queuedSeekSeconds !== undefined && skips !== undefined) attempt.queuedSkips = [...skips, seconds];
     }
 
@@ -944,10 +1010,52 @@ export class PlaybackController implements PlayerControls {
         attempt.thumbnails = undefined;
     }
 
+    channelResume(programId: string) {
+        const attempt = this.active();
+        if (!attempt?.presented || !attempt.plan) return undefined;
+        const tracks = attempt.subtitles.chosenTracks(attempt.plan);
+        return {
+            programId, play: attempt.request, position: this.newestPosition(attempt),
+            audio: tracks.audio?.id, subtitle: tracks.subtitle?.id,
+        };
+    }
+
+    goLive(): void {
+        if (this.deps.channel) this.deps.channel.pause = undefined;
+        const attempt = this.active();
+        if (!attempt) return this.refreshView();
+        if (attempt.request.tvReceivedAt === undefined) return;
+        if (!attempt.started) {
+            attempt.pendingChannelAction = undefined;
+            attempt.paused = false;
+            return;
+        }
+        this.seekChannel(attempt, "live");
+    }
+
+    private seekChannel(attempt: Attempt, target: "live" | { readonly seconds: number; readonly paused?: boolean | undefined }): void {
+        if (changeHoldsBusy(attempt) || attempt.subtitles.subtitleSwitchOut) {
+            attempt.pendingChannelAction = target;
+            return;
+        }
+        attempt.pendingChannelAction = undefined;
+        const paused = target === "live" ? false : target.paused;
+        // A seek already on its way queues only the position, and reads whether to pause when it ends.
+        if (paused !== undefined && attempt.busy && this.transport.seeking !== undefined) attempt.pauseAfterSeek = paused;
+        this.seekAbsolute(target === "live" ? channelPosition(attempt.request, this.deps.clock.now()) : target.seconds, paused);
+    }
+
     seekToSeconds(seconds: number): void {
         const attempt = this.active();
         if (attempt !== undefined && this.party.requestSeek(attempt, seconds)) return;
         this.stillWatching.recordViewerAction();
+        if (attempt?.request.tvReceivedAt !== undefined) {
+            // The viewer's last Play, Pause or Go to live still counts while the track change holds AVPlay. Only replace the seek target.
+            const waiting = attempt.pendingChannelAction;
+            const paused = waiting === "live" ? false : waiting === "pause" ? true : waiting?.paused;
+            if (paused !== false && this.deps.channel && (attempt.paused || this.deps.channel.pause)) this.deps.channel.pause = { at: attempt.request };
+            return this.seekChannel(attempt, { seconds, paused });
+        }
         this.seekAbsolute(seconds);
     }
 
@@ -966,7 +1074,8 @@ export class PlaybackController implements PlayerControls {
             return;
         }
         const duration = plan.durationSeconds;
-        const target = Math.max(0, Math.min(seconds, duration ?? Number.MAX_VALUE));
+        const limit = attempt.request.tvReceivedAt === undefined ? Infinity : channelPosition(attempt.request, this.deps.clock.now());
+        const target = Math.max(0, Math.min(seconds, duration ?? Infinity, limit));
         if (attempt.busy) {
             if (this.transport.seeking !== undefined && !changeHoldsBusy(attempt) && !attempt.hidden && !attempt.restoring) {
                 attempt.queuedSeekSeconds = target;
@@ -1005,6 +1114,7 @@ export class PlaybackController implements PlayerControls {
             if (requestedPaused !== undefined) attempt.paused = requestedPaused;
             attempt.pauseAfterSeek = undefined;
             attempt.seekReanchoring = true;
+            attempt.seekTarget = target;
             // An open or partial window has no bytes there yet: the server re-anchors the timeline.
             this.closeTransport();
             attempt.started = false;
@@ -1180,7 +1290,7 @@ export class PlaybackController implements PlayerControls {
     }
 
     private closePlayback(reason: "back" | "completed"): void {
-        this.sleepTimer.cancel();
+        this.cancelOwnedSleepTimer();
         this.upNext.close();
         if (this.shownError !== undefined) {
             this.dismissError();
@@ -1193,7 +1303,8 @@ export class PlaybackController implements PlayerControls {
             this.leave(attempt, "stop");
         }
         this.attempt = undefined;
-        this.show({ phase: "closed" });
+        if (reason === "completed" && this.deps.channel) this.refreshView();
+        else this.show({ phase: "closed" });
         if (notifyExit) this.watchPartyAdapter.playerDidExit();
         if (reason === "completed") this.deps.exits.onEnd(reason);
         else this.deps.exits.onBack();
@@ -1303,7 +1414,7 @@ export class PlaybackController implements PlayerControls {
         if (error === undefined) {
             return;
         }
-        this.sleepTimer.cancel();
+        this.cancelOwnedSleepTimer();
         const attempt = this.attempt;
         const notifyExit = this.party.synced(attempt);
         this.shownError = undefined;
@@ -1319,7 +1430,7 @@ export class PlaybackController implements PlayerControls {
 
     /** Stops playback without an exit callback, for a parent that is tearing the screen down. */
     destroy(): void {
-        this.sleepTimer.cancel();
+        this.cancelOwnedSleepTimer();
         this.party.reset();
         this.upNext.cancel();
         const attempt = this.attempt;
@@ -1555,9 +1666,12 @@ export class PlaybackController implements PlayerControls {
                 ...(estimateKbps === undefined ? {} : { bandwidth_estimate_kbps: estimateKbps }),
                 ...this.startBufferingMembers(attempt, estimateKbps !== undefined),
                 subtitle_fidelity_preference: "compatible",
-                ...(attempt.request.startSeconds === undefined ? {} : { start_position: attempt.request.startSeconds }),
+                ...(attempt.request.tvReceivedAt !== undefined ? {
+                    origin: "tv", progress_persistence: "client",
+                    start_position: Math.min(attempt.request.tvResume?.position ?? Infinity, channelPosition(attempt.request, this.deps.clock.now())),
+                } : attempt.request.startSeconds === undefined ? {} : { start_position: attempt.request.startSeconds }),
                 ...(attempt.request.audioTrackId === undefined ? {} : { audio_track_id: attempt.request.audioTrackId }),
-                ...subtitleStart(attempt.request),
+                ...(attempt.request.tvResume?.subtitle ? { subtitle_track_id: attempt.request.tvResume.subtitle } : subtitleStart(attempt.request)),
                 ...(attempt.request.allowAlternateVersions === undefined ? {} : { allow_alternate_versions: attempt.request.allowAlternateVersions }),
                 ...this.reportedPlayback(attempt),
             });
@@ -1596,6 +1710,19 @@ export class PlaybackController implements PlayerControls {
         if (attempt.request.allowAlternateVersions === false && decision.plan.effectiveMediaFileId !== attempt.request.fileId) {
             this.fail(attempt, { kind: "terminal", reason: "version_unavailable", message: "The selected version is no longer available. Choose another version in Details.", retryable: false }, true);
             return;
+        }
+        if (attempt.request.tvResume) return this.adopt(attempt, decision.plan, decision.serverFeatures);
+        if (attempt.request.tvReceivedAt !== undefined) {
+            const plan = decision.plan;
+            const file = await session.call({
+                ...liveTV.channelFile(attempt.request.contentId, plan.effectiveMediaFileId, plan.selectedTracks.audio?.id),
+                profileScoped: true, signal: attempt.signal,
+            }).catch(() => undefined);
+            if (!attempt.live) return;
+            // A missing optional watch detail leaves the server's selection intact.
+            if (!file) return this.adopt(attempt, plan, decision.serverFeatures);
+            attempt.hud.seedChannelFile(file);
+            return attempt.subtitles.resolveInitialSubtitles(plan, decision.serverFeatures, file);
         }
         await attempt.subtitles.resolveInitialSubtitles(decision.plan, decision.serverFeatures);
     }
@@ -2016,6 +2143,7 @@ export class PlaybackController implements PlayerControls {
         const failure = attempt.changeFailure;
         attempt.changeFailure = undefined;
         if (failure !== undefined) this.routeFailed(attempt, failure);
+        else if (attempt.pendingChannelAction !== undefined) this.runQueuedReanchor(attempt);
     }
 
     /** The server holds `held` while the stream of the attempt's own plan plays on, so the next replan must name `held`. */
@@ -2172,7 +2300,7 @@ export class PlaybackController implements PlayerControls {
         attempt.changeFailure = undefined;
         if (failure !== undefined) {
             this.routeFailed(attempt, failure);
-        }
+        } else if (attempt.pendingChannelAction !== undefined) this.runQueuedReanchor(attempt);
     }
 
     private readTracks(attempt: Attempt): void {
@@ -2201,13 +2329,16 @@ export class PlaybackController implements PlayerControls {
         reachedStage(attempt.trace, attempt.trace.stage);
         this.clearThumbnails(attempt);
         attempt.plan = plan;
+        const waiting = attempt.pendingChannelAction;
+        if (waiting === "pause") attempt.pendingChannelAction = undefined;
+        if (waiting === "pause" || (typeof waiting === "object" && waiting.paused)) attempt.paused = true;
         // The new stream has not started: what the old one reported must not reach the buffering controller while this adoption redraws.
         attempt.started = false;
         attempt.buffering = false;
         // The Info pane's catalog detail and chapters wait for this plan's first frame (silo-apple e7a40904 defers startup metadata), so
         // they do not compete with the stream's first segments; a plan replaced before then never reads them.
         attempt.subtitles.onPlanAdopted(plan, attempt.profileId);
-        this.readMarkers(attempt, plan.effectiveMediaFileId);
+        if (attempt.request.tvReceivedAt === undefined) this.readMarkers(attempt, plan.effectiveMediaFileId);
         attempt.serverFeatures = serverFeatures;
         attempt.recoverySpec = undefined;
         attempt.recoveryRetryAt = 0;
@@ -2442,6 +2573,11 @@ export class PlaybackController implements PlayerControls {
 
     /** A seek queued behind a switch whose answer replaced the transport runs once the new stream plays (#756). */
     private runQueuedReanchor(attempt: Attempt): void {
+        if (attempt.pendingChannelAction !== undefined && attempt.started && !attempt.busy) {
+            attempt.queuedReanchorSeconds = undefined;
+            if (attempt.pendingChannelAction === "pause") return this.setPaused(true);
+            return this.seekChannel(attempt, attempt.pendingChannelAction);
+        }
         const reanchor = attempt.queuedReanchorSeconds;
         if (reanchor === undefined || attempt.subtitles.subtitleSwitchOut || attempt.busy) return;
         attempt.queuedReanchorSeconds = undefined;
@@ -2480,7 +2616,7 @@ export class PlaybackController implements PlayerControls {
                         }
                     }
                     const marker = markerAt(attempt.markers?.segments ?? [], attempt.sourceSeconds);
-                    if (!this.party.synced(attempt) && !attempt.busy && marker !== undefined && !attempt.skippedMarkers.has(marker) && ((marker.kind === "intro" && attempt.introMode === "always") || (marker.kind === "credits" && attempt.skipCredits))) {
+                    if (attempt.request.tvReceivedAt === undefined && !this.party.synced(attempt) && !attempt.busy && marker !== undefined && !attempt.skippedMarkers.has(marker) && ((marker.kind === "intro" && attempt.introMode === "always") || (marker.kind === "credits" && attempt.skipCredits))) {
                         attempt.skippedMarkers.add(marker);
                         attempt.undoSkip = undefined;
                         // Apple offers Watch Intro after an automatic intro skip and nothing after a credits skip.
@@ -3080,6 +3216,7 @@ export class PlaybackController implements PlayerControls {
             ...this.startBufferingMembers(attempt, false),
             subtitle_fidelity_preference: "compatible",
             start_position: attempt.sourceSeconds,
+            ...(attempt.request.tvReceivedAt === undefined ? {} : { origin: "tv", progress_persistence: "client" }),
             ...(audio === undefined ? {} : { audio_track_id: audio }),
             ...(subtitle === undefined ? {} : { subtitle_track_id: subtitle }),
             ...(attempt.request.allowAlternateVersions === undefined ? {} : { allow_alternate_versions: attempt.request.allowAlternateVersions }),
@@ -3492,19 +3629,23 @@ export class PlaybackController implements PlayerControls {
                 ),
                 attempt.sourceSeconds,
             );
+        const detail = attempt.hud.metadata;
+        const episode = attempt.hud.channelEpisode ?? (attempt.request.tvReceivedAt !== undefined && detail?.type === "episode" && detail.id === attempt.request.contentId ? detail : undefined);
+        const labels = episode ?? attempt.request;
         this.show({
             phase: attempt.paused ? "paused" : "playing",
-            title: attempt.request.title,
+            title: labels.title,
             positionSeconds: this.party.position(attempt),
-            seriesTitle: attempt.request.seriesTitle,
-            seasonNumber: attempt.request.seasonNumber,
-            episodeNumber: attempt.request.episodeNumber,
-            ...(attempt.request.episodeLabels === undefined ? {} : { episodeLabels: attempt.request.episodeLabels }),
-            ...(attempt.request.airDate === undefined ? {} : { airDate: attempt.request.airDate }),
+            seriesTitle: labels.seriesTitle,
+            seasonNumber: labels.seasonNumber,
+            episodeNumber: labels.episodeNumber,
+            ...(labels.episodeLabels === undefined ? {} : { episodeLabels: labels.episodeLabels }),
+            ...(labels.airDate === undefined ? {} : { airDate: labels.airDate }),
             durationSeconds: plan.durationSeconds,
             buffering: attempt.buffering,
             ...this.upNext.view(attempt, plan),
             resumePending: attempt.paused && attempt.pauseAfterSeek === false,
+            ...(this.cameUpPaused(attempt) ? { joinLiveOnPlay: true } : {}),
             transportCommandCount: attempt.transportCommandCount,
             tracks: trackView(attempt, plan),
             hud: {
@@ -3568,7 +3709,16 @@ export class PlaybackController implements PlayerControls {
         }
     }
 
+    private channelListOpen = false;
+
+    setChannelListOpen(open: boolean): void {
+        this.channelListOpen = open;
+        const attempt = this.active();
+        if (attempt) this.paintRect(attempt);
+    }
+
     private displayRect(attempt: Attempt): readonly [number, number, number, number] {
+        if (this.channelListOpen) return CHANNEL_LIST_RECT;
         // tvOS standard-card column: 4 × 360 + 3 × 40; preview spans two cards.
         return attempt.prompt !== undefined
             ? [upNextPreviewLeft(SCREEN.width, textIsRightToLeft()), UP_NEXT_PREVIEW.top, UP_NEXT_PREVIEW.width, UP_NEXT_PREVIEW.height]
@@ -3762,7 +3912,7 @@ export class PlaybackController implements PlayerControls {
             }, !isTerminate);
             return;
         }
-        this.sleepTimer.cancel();
+        this.cancelOwnedSleepTimer();
         this.endedByServer(attempt, isTerminate ? "abandon" : "stop");
     }
 
@@ -3783,7 +3933,7 @@ export class PlaybackController implements PlayerControls {
 
     /** The room took its playback away: the player closes without an exit. */
     private closeForRoom(): void {
-        this.sleepTimer.cancel();
+        this.cancelOwnedSleepTimer();
         this.shownError = undefined;
         const attempt = this.attempt;
         if (attempt === undefined || attempt.request.watchParty !== true) return;

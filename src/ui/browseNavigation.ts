@@ -18,7 +18,7 @@ function isPersonalRoot(route: BrowseNavigationRoute): boolean {
 }
 
 export function isBrowseShellRoot(route: BrowseNavigationRoute): boolean {
-    return route.kind === "home" || route.kind === "for_you" || route.kind === "library" || route.kind === "calendar"
+    return route.kind === "home" || route.kind === "for_you" || route.kind === "library" || route.kind === "calendar" || route.kind === "live"
         || isSavedList(route) || isRequestsHub(route);
 }
 
@@ -44,6 +44,7 @@ export function pushProfileDestination<T extends BrowseNavigationRoute>(stack: B
 
 export function hasData(current: BrowseNavigationRoute): boolean {
     switch (current.kind) {
+        case "live": return current.onNow.loaded;
         case "notifications":
         case "watchParty": return true;
         case "requests": return current.page.hasData();
@@ -77,12 +78,12 @@ export function markEntryStale(entry: BrowseNavigationRoute): void {
 
 export function createBrowseAdapter<T extends BrowseNavigationRoute>(
     effects: Pick<StackAdapter<T>, "cover" | "retire" | "arrive" | "onBeforeCover" | "onBeforeReveal" | "deliverSignal">,
-    notificationsEnabled: () => boolean,
+    enabled: (kind: "notifications" | "live") => boolean,
 ): StackAdapter<T> {
     return {
         ...effects,
         hasData,
-        admissible: route => route.kind === "requests" ? route.page.admissible() : route.kind !== "notifications" || notificationsEnabled(),
+        admissible: route => route.kind === "requests" ? route.page.admissible() : (route.kind !== "notifications" && route.kind !== "live") || enabled(route.kind),
         entersContentOnClose: isRequestsHub,
         isPersonalRoot,
         returnFocus: (revealed, popped) => isPersonalRoot(popped) ? tabFocus(revealed) : revealed.focus,
