@@ -216,7 +216,7 @@ function settlePage(pane: HTMLElement, reset: boolean): void {
 
 export interface PlayerMenuHost {
     readonly controls: PlayerControls;
-    readonly isWatchParty: boolean;
+    readonly fixedSpeed: boolean;
     live(): PlayingView | undefined;
     canSeek(): boolean;
     render(): void;
@@ -247,7 +247,7 @@ export interface PlayerMenu {
 }
 
 export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
-    const { controls, isWatchParty, live, canSeek, render, reveal } = host;
+    const { controls, fixedSpeed, live, canSeek, render, reveal } = host;
     let root: PlayerMenuEntry | undefined;
     let detail: PlaybackDetail | undefined;
     let returnTo: MenuReturn | undefined;
@@ -386,7 +386,7 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         const modalKind = activeSubtitleDialog(tracks);
         if (searchDialogWasOpen && modalKind !== "search") menuRestoreFocus = menuRestoreFocus ?? "subtitle-search";
         searchDialogWasOpen = modalKind === "search";
-        const identity = view === undefined ? [] : [isWatchParty, canSeek(), view.title, view.durationSeconds, view.hud, currentChapter(view.hud?.chapters ?? [], view.positionSeconds)];
+        const identity = view === undefined ? [] : [fixedSpeed, canSeek(), view.title, view.durationSeconds, view.hud, currentChapter(view.hud?.chapters ?? [], view.positionSeconds)];
         const key = JSON.stringify([name, tracks, aiDialog, subtitlePane, videoPicker, identity]);
         if (key !== drawn) {
             drawn = key;
@@ -415,7 +415,7 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
                 if (pane.kind === "brightness") overlayBrightness(list, tracks, pane.first);
                 if (subtitlePicker !== undefined) overlayPicker(list, subtitlePicker);
             } else if (name === "playback") {
-                fillVideoPane(list, activeHud, tracks, isWatchParty, qualityError);
+                fillVideoPane(list, activeHud, tracks, fixedSpeed, qualityError);
                 if (videoPicker !== undefined) overlayPicker(list, videoPicker);
             } else fillHUDPane(list, name, activeHud, view?.positionSeconds ?? 0, clockText);
             if (changedPane || name === "info" || name === "stats") settlePage(list, changedPane);

@@ -83,6 +83,54 @@ export class OnNow {
     }
 
     get now(): number { return this.clock.now() + this.offset; }
+    item(channelId: string): LiveTVOnNowItem | undefined {
+        const row = this.items.find(item => item.channel.id === channelId);
+        return row && at(row, this.now);
+    }
+
+    // LiveTVStore.watchChannel keeps now/next current while the grid is covered.
+    // Consume short clips locally until the last known programme becomes current.
+    watch(channelId: string): () => void {
+        const controller = new AbortController();
+        const signal = controller.signal;
+        const authority = this.session.authoritySignal;
+        let cancel: (() => void) | undefined;
+        const stop = () => {
+            authority.removeEventListener("abort", stop);
+            controller.abort();
+            cancel?.();
+        };
+        const schedule = (item: LiveTVOnNowItem) => {
+            const boundary = item.now?.program.endAt ?? item.next?.program.startAt;
+            cancel = this.clock.schedule(() => {
+                const current = this.item(channelId);
+                if (current?.next) schedule(current);
+                else void read();
+            }, boundary === undefined ? 300000 : Math.max(3000, boundary - this.now));
+        };
+        const read = async () => {
+            try {
+                const page = await this.session.call({ ...liveTV.watched(channelId), signal, profileScoped: true });
+                if (signal.aborted) return;
+                const item = page.items[0];
+                if (!item || item.channel.id !== channelId) throw new Error("Unexpected TV station");
+                this.offset = page.serverTime - this.clock.now();
+                this.timezone = page.timezone;
+                this.items = this.items.map(row => row.channel.id === channelId ? item : row);
+                schedule(item);
+            } catch (error) {
+                if (signal.aborted) return;
+                if (error instanceof ApiError && (error.status === 403 || error.status === 404)) return;
+                cancel = this.clock.schedule(() => { void read(); }, 20000);
+            }
+        };
+        if (!authority.aborted) {
+            authority.addEventListener("abort", stop, { once: true });
+            void read();
+        }
+        return stop;
+    }
+
     get rows(): readonly LiveTVOnNowItem[] {
         const time = this.now;
         return this.items.map(item => at(item, time));

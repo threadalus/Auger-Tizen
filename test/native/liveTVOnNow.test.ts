@@ -97,3 +97,51 @@ test("leaving a pending On Now read ignores even an uncancellable response", asy
     assert.equal(paints(), 0);
     assert.equal(store.loaded, false);
 });
+
+const one = "/tv/on-now?channel_id=ch-000&upcoming=5";
+
+test("watching uses one Profile-scoped station read, advances cached clips and refills with no next slot", async () => {
+    const { store, fake, clock, paths, paints } = await rig();
+    const clip = (id: string, start: number, end: number) => ({
+        ...now, program: { ...now.program as object, id, start_at: at(start), end_at: at(end) },
+    });
+    const a = clip("a", 0, 1000), b = clip("b", 1000, 6000), c = clip("c", 6000, 15000);
+    fake.script(path, ok([first]));
+    fake.script(one, ok([{ ...first, now: a, next: b, upcoming: [b, c] }]), { status: 200, body: {
+        ...page, server_time: at(6000), items: [{ ...first, now: c, next: clip("d", 15000, 20000) }],
+    } });
+    await store.refresh();
+    store.cover();
+    const stop = store.watch("ch-000");
+    await settle();
+    assert.equal(fake.requests.find(r => r.path === one)?.headers["x-profile-id"], "p-owner");
+    assert.equal(store.item("ch-000")?.now?.program.id, "a");
+    await clock.advance(1000);
+    assert.equal(store.item("ch-000")?.now?.program.id, "b");
+    assert.equal(store.item("ch-000")?.next?.program.id, "c");
+    await clock.advance(4999);
+    assert.deepEqual(paths(), [path, one]);
+    await clock.advance(1);
+    assert.equal(store.item("ch-000")?.next?.program.id, "d");
+    stop();
+    await clock.advance(300000);
+    assert.equal(paints(), 1);
+    assert.deepEqual(paths(), [path, one, one]);
+});
+
+test("a retired station read cannot overwrite the schedule or arm another timer", async () => {
+    const { store, fake, clock, paths } = await rig();
+    fake.script(path, ok([first]));
+    await store.refresh();
+    store.cover();
+    const hold = fake.hold(one, true);
+    fake.script(one, ok([{ ...first, next: undefined }]));
+    const stop = store.watch("ch-000");
+    await settle();
+    stop();
+    hold.release();
+    await settle();
+    assert.equal(store.item("ch-000")?.next?.program.id, "prog-2");
+    await clock.advance(300000);
+    assert.deepEqual(paths(), [path, one]);
+});

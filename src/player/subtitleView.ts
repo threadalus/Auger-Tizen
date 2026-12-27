@@ -30,7 +30,7 @@ export function mountSubtitles(parent: HTMLElement): (view: PlaybackView) => voi
     return view => {
         // Apple's `player.subtitles.dataLoadFailed`, read on every draw so a language that lands later shows.
         status.textContent = translate("player.subtitles.dataLoadFailed");
-        viewport.style.transform = (view.phase === "playing" || view.phase === "paused") && view.upNext !== undefined ? `translate(${upNextPreviewLeft(SCREEN_WIDTH, textIsRightToLeft())}px, ${UP_NEXT_PREVIEW.top}px) scale(${UP_NEXT_PREVIEW.width / SCREEN_WIDTH})` : "none";
+        viewport.style.transform = (view.phase === "playing" || view.phase === "paused") && view.upNext !== undefined ? `translate(${upNextPreviewLeft(SCREEN_WIDTH, textIsRightToLeft())}px, ${UP_NEXT_PREVIEW.top}px) scale(${UP_NEXT_PREVIEW.width / SCREEN_WIDTH})` : "";
         const captions = view.phase === "playing" || view.phase === "paused" ? view.captions : undefined;
         text.textContent = captions?.text ?? "";
         layer.hidden = !captions?.text;

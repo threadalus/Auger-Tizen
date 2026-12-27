@@ -120,7 +120,7 @@ function unavailableRow(button: HTMLButtonElement): HTMLButtonElement {
  * PLAYBACK shows Speed, Auto-play next and Sleep Timer (silo-apple 8b41df2e); unsupported controls stay rendered as disabled rows
  * instead of replacing the pane with a note.
  */
-export function fillVideoPane(list: HTMLElement, hud: PlayerHUD | undefined, tracks: TrackView, watchParty = false, qualityError?: string): void {
+export function fillVideoPane(list: HTMLElement, hud: PlayerHUD | undefined, tracks: TrackView, fixedSpeed = false, qualityError?: string): void {
     const details = el("div", "player-menu-playback-details");
     if ((hud?.chapters.length ?? 0) > 0) details.appendChild(settingRow("playback-chapters", translate("options.tabChapters"), "", { icon: menuChaptersIcon() }));
     details.appendChild(settingRow("playback-info", translate("options.tabInfo"), "", { icon: menuInfoIcon() }));
@@ -137,9 +137,9 @@ export function fillVideoPane(list: HTMLElement, hud: PlayerHUD | undefined, tra
     }
     const aspectRow = settingRow("video-aspect", translate("player.hud.aspect"), hud?.aspect === undefined ? "" : aspectLabel(hud.aspect));
     picture.rows.append((hud?.aspects.length ?? 0) > 0 ? aspectRow : unavailableRow(aspectRow));
-    // A Watch Party sets the speed and what plays next for the room. The sleep timer stays: it is this viewer's own, and at zero it
+    // A room or channel sets the speed and what plays next. The sleep timer stays: it is this viewer's own, and at zero it
     // leaves the party (silo-apple 8b41df2e, TVPlayerInfoHUD.swift VideoPane).
-    if (!watchParty) {
+    if (!fixedSpeed) {
         const speedRow = settingRow("video-speed", translate("player.settings.speed"), hud?.speed === undefined ? "" : speedLabel(hud.speed));
         playback.rows.append((hud?.speeds.length ?? 0) > 0 ? speedRow : unavailableRow(speedRow));
         if (hud?.autoNext !== undefined) {

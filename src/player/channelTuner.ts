@@ -1,14 +1,14 @@
 import type { Clock } from "../api/clock.ts";
 import { ApiError } from "../api/errors.ts";
 import { liveTV } from "../api/liveTVOperations.ts";
-import type { LiveTVChannel, LiveTVTune } from "../contracts/v2/liveTV.ts";
+import type { LiveTVChannel, LiveTVProgram, LiveTVTune } from "../contracts/v2/liveTV.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import { failure } from "./liveTVTrouble.ts";
 import type { NativeSession } from "../session/session.ts";
 import type { PlayRequest } from "./controller.ts";
 
-type Scheduled = { readonly kind: "scheduled"; readonly program: string; readonly request: PlayRequest };
-export type TuneState = Scheduled | { readonly kind: "live" } | { readonly kind: "refused"; readonly message: MessageKey } | { readonly kind: "tuning" | "between" | "offAir" | "gone" | "unreachable" };
+type Scheduled = { readonly kind: "scheduled"; readonly program: LiveTVProgram; readonly request: PlayRequest };
+export type TuneState = Scheduled | { readonly kind: "live"; readonly program: LiveTVProgram | undefined } | { readonly kind: "refused"; readonly message: MessageKey } | { readonly kind: "tuning" | "between" | "offAir" | "gone" | "unreachable" };
 const retries = [2, 5, 15, 30, 60];
 
 // ChannelTuner.swift at 39fedb94. The object handed to the player identifies one
@@ -111,7 +111,7 @@ export class ChannelTuner {
             return;
         }
         if (answer.status === "session_required") {
-            this.show({ kind: "live" });
+            this.show({ kind: "live", program: answer.program });
             return;
         }
         if (answer.status === "unavailable") {
@@ -121,13 +121,13 @@ export class ChannelTuner {
             return;
         }
         this.schedule(Math.max(1000, answer.slotEndAt - answer.serverTime + 400));
-        if (this.current?.program === answer.program.id && this.current.request.fileId === answer.fileId) {
+        if (this.current?.program.id === answer.program.id && this.current.request.fileId === answer.fileId) {
             if (this.finished) this.show({ kind: "between" });
             return;
         }
         this.finished = false;
         this.current = {
-            kind: "scheduled", program: answer.program.id,
+            kind: "scheduled", program: answer.program,
             request: {
                 fileId: answer.fileId, contentId: answer.mediaItemId, title: answer.program.title,
                 startSeconds: answer.startPositionSeconds, tvReceivedAt: this.clock.now(), allowAlternateVersions: false,

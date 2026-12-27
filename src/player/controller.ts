@@ -98,6 +98,9 @@ import { EMPTY_WATCH_PARTY_SNAPSHOT, isBeforeNaturalEnd, type WatchPartyPlayback
 export { AUTOPLAY_COUNTDOWN_SECONDS, endCreditsStart } from "./upNextItem.ts";
 export { orderedInventory, unsupportedFormat, type SubtitleToolAction, type TrackChange, type TrackChoice };
 
+/** LiveTVChannelsLayout leaves 54% of the width for a centred 16:9 picture. */
+export const CHANNEL_LIST_RECT = [0, 248, 1036, 584] as const;
+
 /** What browse hands over: one file of one catalog item. */
 export interface PlayRequest {
     readonly overview?: string | undefined;
@@ -142,6 +145,11 @@ export interface PlayRequest {
     readonly startSeconds: number | undefined;
     /** Device clock when a scheduled TV tune answered. TV never saves a library resume point. */
     readonly tvReceivedAt?: number;
+}
+
+/** ChannelTuner.livePosition, counted on this device from the tune response. */
+export function channelPosition(request: PlayRequest, now: number): number {
+    return (request.startSeconds ?? 0) + Math.max(0, now - (request.tvReceivedAt ?? now)) / 1000;
 }
 
 export type EndReason = "completed" | "ended_by_server" | "authority_changed";
@@ -946,6 +954,11 @@ export class PlaybackController implements PlayerControls {
         attempt.thumbnails = undefined;
     }
 
+    goLive(): void {
+        const attempt = this.active();
+        if (attempt?.request.tvReceivedAt !== undefined) this.seekAbsolute(channelPosition(attempt.request, this.deps.clock.now()), false);
+    }
+
     seekToSeconds(seconds: number): void {
         const attempt = this.active();
         if (attempt !== undefined && this.party.requestSeek(attempt, seconds)) return;
@@ -968,7 +981,8 @@ export class PlaybackController implements PlayerControls {
             return;
         }
         const duration = plan.durationSeconds;
-        const target = Math.max(0, Math.min(seconds, duration ?? Number.MAX_VALUE));
+        const limit = attempt.request.tvReceivedAt === undefined ? Infinity : channelPosition(attempt.request, this.deps.clock.now());
+        const target = Math.max(0, Math.min(seconds, duration ?? Infinity, limit));
         if (attempt.busy) {
             if (this.transport.seeking !== undefined && !changeHoldsBusy(attempt) && !attempt.hidden && !attempt.restoring) {
                 attempt.queuedSeekSeconds = target;
@@ -1559,7 +1573,7 @@ export class PlaybackController implements PlayerControls {
                 subtitle_fidelity_preference: "compatible",
                 ...(attempt.request.tvReceivedAt !== undefined ? {
                     origin: "tv", progress_persistence: "client",
-                    start_position: (attempt.request.startSeconds ?? 0) + Math.max(0, this.deps.clock.now() - attempt.request.tvReceivedAt) / 1000,
+                    start_position: channelPosition(attempt.request, this.deps.clock.now()),
                 } : attempt.request.startSeconds === undefined ? {} : { start_position: attempt.request.startSeconds }),
                 ...(attempt.request.audioTrackId === undefined ? {} : { audio_track_id: attempt.request.audioTrackId }),
                 ...subtitleStart(attempt.request),
@@ -3574,7 +3588,16 @@ export class PlaybackController implements PlayerControls {
         }
     }
 
+    private channelListOpen = false;
+
+    setChannelListOpen(open: boolean): void {
+        this.channelListOpen = open;
+        const attempt = this.active();
+        if (attempt) this.paintRect(attempt);
+    }
+
     private displayRect(attempt: Attempt): readonly [number, number, number, number] {
+        if (this.channelListOpen) return CHANNEL_LIST_RECT;
         // tvOS standard-card column: 4 × 360 + 3 × 40; preview spans two cards.
         return attempt.prompt !== undefined
             ? [upNextPreviewLeft(SCREEN.width, textIsRightToLeft()), UP_NEXT_PREVIEW.top, UP_NEXT_PREVIEW.width, UP_NEXT_PREVIEW.height]

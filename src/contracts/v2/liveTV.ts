@@ -119,6 +119,7 @@ export interface LiveTVProgram {
     readonly imageUrl: string | undefined;
     readonly isLive: boolean;
     readonly isNew: boolean;
+    readonly isPremiere: boolean;
 }
 
 function stringArray(obj: Record<string, unknown>, key: string, path: string): readonly string[] {
@@ -150,6 +151,7 @@ function decodeProgram(value: unknown): LiveTVProgram {
         imageUrl: optionalString(body, "image_url", "program"),
         isLive: boolean(body, "is_live", "program"),
         isNew: boolean(body, "is_new", "program"),
+        isPremiere: body.is_premiere === true,
     };
 }
 

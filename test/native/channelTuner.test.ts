@@ -117,6 +117,10 @@ test("the normal playback start pins the scheduled file, includes startup time a
     await settle();
     if (avplay.calls.at(-1)?.startsWith("seekTo")) avplay.finishSeek();
     await settle();
+    controller.seekToSeconds(300);
+    assert.equal(avplay.calls.at(-1), "seekTo 13750");
+    avplay.finishSeek();
+    await settle();
     avplay.tick(20000);
     avplay.listener!.onstreamcompleted();
     await settle();

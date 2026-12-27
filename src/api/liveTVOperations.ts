@@ -22,6 +22,10 @@ export const liveTV = {
         method: "GET", path: `/tv/on-now${tvQuery({ limit: 100, cursor })}`,
         retry: "safe", decode: decodeLiveTVOnNowPage,
     }),
+    watched: (channelId: string): RequestSpec<LiveTVOnNowPage> => ({
+        method: "GET", path: `/tv/on-now${tvQuery({ channel_id: channelId, upcoming: 5 })}`,
+        retry: "safe", decode: decodeLiveTVOnNowPage,
+    }),
     tune: (channel: string): RequestSpec<LiveTVTune> => ({
         method: "POST", path: `/tv/channels/${encodeURIComponent(channel)}/tune`, retry: "safe", replayAfterRefresh: true, decode: value => decodeLiveTVTune(value, channel),
     }),
