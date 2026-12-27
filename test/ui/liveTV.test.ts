@@ -155,9 +155,9 @@ test("an On Now read that arrives after leaving the Live tab cannot move focus",
 
 const tuned = fixture("tv_tune_on_air");
 const tunePath = "/tv/channels/ch-000/tune";
-const airing = (id: string, file: string) => ({ status: 200, body: {
-    ...tuned, program: { ...tuned.program as object, id }, file_id: file, media_item_id: "movie-1", start_position_seconds: 12.5,
-    slot_end_at: new Date(Date.parse(String(tuned.server_time)) + 6000).toISOString(),
+const airing = (id: string, file: string, slotMs = 6000, channelId = "ch-000") => ({ status: 200, body: {
+    ...tuned, program: { ...tuned.program as object, id, channel_id: channelId }, file_id: file, media_item_id: "movie-1", start_position_seconds: 12.5,
+    slot_end_at: new Date(Date.parse(String(tuned.server_time)) + slotMs).toISOString(),
 } });
 const starts = (tv: Tv) => tv.fake.requests.filter(request => request.path === "/playback/start");
 
@@ -417,12 +417,12 @@ test("a refused change to live returns to the previous picture and the next pres
     } finally { await tv.page.context().close(); }
 });
 
-async function watchScheduled(advance = false) {
+async function watchScheduled(firstSlotMs?: number) {
     const { tv } = await open();
     tv.fake.script(feed, { status: 200, body: page }, { status: 200, body: page });
     tv.fake.script(list, lineup(rows.map(row => row.channel)));
     tv.fake.script("/tv/on-now?channel_id=ch-000&upcoming=5", { status: 200, body: fixture("tv_on_now_channel") });
-    if (advance) tv.fake.script(tunePath, airing("a", "42"), airing("b", "43"));
+    if (firstSlotMs) tv.fake.script(tunePath, airing("a", "42", firstSlotMs), airing("b", "43"));
     else tv.fake.script(tunePath, { status: 200, body: {
         ...tuned, file_id: "42", media_item_id: "movie-1", start_position_seconds: 90,
         program: { ...now.program as object, is_new: true },
@@ -430,17 +430,196 @@ async function watchScheduled(advance = false) {
     await enter(tv);
     await tv.eventually(async () => await tv.focused() === "channel:ch-000", "scheduled station");
     await tv.page.keyboard.press("Enter");
-    await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "scheduled prepare");
+    await finishProgrammeStart(tv);
+    assert.equal(await transportState(tv), "PLAYING");
+    return tv;
+}
+
+const buttons = (tv: Tv) => tv.page.locator(".player-transport button:visible").evaluateAll(items => items.map(b => b.getAttribute("data-focus")));
+
+const transportState = (tv: Tv) => tv.page.evaluate(() => window.webapis.avplay.state);
+const seekCalls = (tv: Tv) => tv.page.evaluate(() => window.webapis.avplay.calls.filter(c => c.startsWith("seekTo")));
+const pauseButton = (tv: Tv) => tv.page.locator('.player-transport [data-focus="pause"]');
+
+async function finishProgrammeStart(tv: Tv): Promise<void> {
+    await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "programme prepare");
     await tv.page.evaluate(() => {
         const { avplay } = window.webapis;
         avplay.finishPrepare();
         if (avplay.calls.at(-1)?.startsWith("seekTo")) avplay.finishSeek();
     });
-    await tv.eventually(async () => !tv.pendingReplies && await tv.page.evaluate(() => window.webapis.avplay.state === "PLAYING"), "scheduled picture");
-    return tv;
+    await tv.eventually(async () => !tv.pendingReplies && await pauseButton(tv).isVisible(), "programme controls");
 }
 
-const buttons = (tv: Tv) => tv.page.locator(".player-transport button:visible").evaluateAll(items => items.map(b => b.getAttribute("data-focus")));
+async function playbackSetting(tv: Tv, setting: string): Promise<void> {
+    await tv.page.locator('[data-focus="playback"]').focus();
+    await tv.page.keyboard.press("Enter");
+    await tv.page.locator('[data-focus="video-' + setting + '"]').focus();
+}
+
+async function fiveMinutes(tv: Tv): Promise<void> {
+    await playbackSetting(tv, "sleep");
+    await tv.page.keyboard.press("Enter");
+    await tv.remote(40);
+    assert.equal(await tv.focused(), "subtitle-picker:5");
+    await tv.page.keyboard.press("Enter");
+}
+
+test("channel visit holds pause across programmes and Play joins the untouched programme live", async () => {
+    const tv = await watchScheduled(6000);
+    try {
+        await tv.remote(19);
+        await tv.jump(6400);
+        await finishProgrammeStart(tv);
+        assert.equal(await transportState(tv), "PAUSED");
+        assert.equal(await pauseButton(tv).getAttribute("aria-label"), "Play");
+        await tv.jump(3000);
+        await pauseButton(tv).focus();
+        await tv.page.keyboard.press("Enter");
+        assert.equal((await seekCalls(tv)).at(-1), "seekTo 15500");
+        await tv.page.evaluate(() => window.webapis.avplay.finishSeek());
+        assert.equal(await transportState(tv), "PLAYING");
+        await tv.remote(19);
+        await tv.jump(1000);
+        const before = await seekCalls(tv);
+        await tv.remote(415);
+        assert.deepEqual(await seekCalls(tv), before);
+        assert.equal(await transportState(tv), "PLAYING");
+        assert.equal(starts(tv).length, 2);
+    } finally { await tv.page.context().close(); }
+});
+
+test("channel visit honours a seek in a programme that came up paused and clears pause on a switch", async () => {
+    const tv = await watchScheduled(6000);
+    try {
+        tv.fake.script(station("ch-001"), airing("c", "42", 6000, "ch-001"));
+        await tv.remote(10252);
+        await tv.jump(6400);
+        await finishProgrammeStart(tv);
+        await tv.remote(412);
+        assert.equal((await seekCalls(tv)).at(-1), "seekTo 2500");
+        await tv.page.evaluate(() => window.webapis.avplay.finishSeek());
+        assert.equal(await transportState(tv), "PAUSED");
+        await tv.jump(1500);
+        const before = await seekCalls(tv);
+        await tv.remote(10252);
+        assert.equal(await transportState(tv), "PLAYING");
+        assert.deepEqual(await seekCalls(tv), before);
+        await tv.remote(19);
+        await tv.remote(427);
+        await tv.jump(300);
+        await finishProgrammeStart(tv);
+        assert.equal(await transportState(tv), "PLAYING");
+    } finally { await tv.page.context().close(); }
+});
+
+test("channel visit still offers Pause at natural end and holds the next programme", async () => {
+    const tv = await watchScheduled(6000);
+    try {
+        await tv.jump(4000);
+        await tv.remote(40);
+        await tv.page.evaluate(() => window.webapis.avplay.listener?.onstreamcompleted());
+        assert.equal(await pauseButton(tv).isVisible(), true);
+        assert.equal(await pauseButton(tv).getAttribute("aria-label"), "Pause");
+        await pauseButton(tv).focus();
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await pauseButton(tv).getAttribute("aria-label"), "Play");
+        await tv.jump(2400);
+        await finishProgrammeStart(tv);
+        assert.equal(await transportState(tv), "PAUSED");
+    } finally { await tv.page.context().close(); }
+});
+
+test("channel visit restores the chosen picture aspect on the next file", async () => {
+    const tv = await watchScheduled(6000);
+    try {
+        await tv.page.evaluate(() => {
+            const { avplay } = window.webapis;
+            Object.assign(avplay, { setDisplayMethod: (mode: string) => avplay.calls.push("display " + mode) });
+        });
+        await tv.remote(19);
+        await playbackSetting(tv, "aspect");
+        await tv.page.keyboard.press("Enter");
+        await tv.remote(40);
+        await tv.page.keyboard.press("Enter");
+        const display = () => tv.page.evaluate(() => window.webapis.avplay.calls.filter(c => c.startsWith("display ")));
+        assert.deepEqual(await display(), ["display PLAYER_DISPLAY_MODE_FULL_SCREEN"]);
+        await tv.jump(6400);
+        await finishProgrammeStart(tv);
+        assert.deepEqual(await display(), ["display PLAYER_DISPLAY_MODE_FULL_SCREEN", "display PLAYER_DISPLAY_MODE_FULL_SCREEN"]);
+    } finally { await tv.page.context().close(); }
+});
+
+test("channel visit keeps one sleep deadline through programme and channel changes and cancels it on exit", async () => {
+    const tv = await watchScheduled(6000);
+    try {
+        tv.fake.script(station("ch-001"), airing("c", "42", 600000, "ch-001"));
+        await fiveMinutes(tv);
+        await tv.jump(6400);
+        await finishProgrammeStart(tv);
+        await playbackSetting(tv, "sleep");
+        const countdown = tv.page.locator('[data-focus="video-sleep"]');
+        assert.equal(await countdown.innerText(), "Sleep Timer\n4:54");
+        await tv.remote(427);
+        await tv.jump(600);
+        await finishProgrammeStart(tv);
+        await playbackSetting(tv, "sleep");
+        assert.equal(await countdown.innerText(), "Sleep Timer\n4:53");
+        await tv.jump(292000);
+        assert.equal(await countdown.innerText(), "Sleep Timer\n0:01");
+        assert.equal(await transportState(tv), "PLAYING");
+        await tv.jump(1000);
+        assert.equal(await transportState(tv), "PAUSED");
+        assert.equal(await countdown.innerText(), "Sleep Timer\nOff");
+        await tv.remote(10009);
+        await fiveMinutes(tv);
+        await tv.remote(413);
+        await tv.eventually(async () => await tv.focused() === "channel:ch-001", "left channel player");
+        tv.fake.script(station("ch-001"), airing("return", "42", 6000, "ch-001"));
+        await tv.page.keyboard.press("Enter");
+        await finishProgrammeStart(tv);
+        await playbackSetting(tv, "sleep");
+        assert.equal(await countdown.innerText(), "Sleep Timer\nOff");
+    } finally { await tv.page.context().close(); }
+});
+
+test("channel visit carries an expired timer pause forward across two programmes", async () => {
+    const tv = await watchScheduled(301000);
+    try {
+        tv.fake.script(tunePath, airing("c", "42"));
+        await fiveMinutes(tv);
+        await tv.jump(300000);
+        assert.equal(await transportState(tv), "PAUSED");
+        await tv.jump(1400);
+        await finishProgrammeStart(tv);
+        assert.equal(await transportState(tv), "PAUSED");
+        await tv.jump(6400);
+        await finishProgrammeStart(tv);
+        assert.equal(await transportState(tv), "PAUSED");
+    } finally { await tv.page.context().close(); }
+});
+
+for (const at of ["gap", "tune", "prepare"] as const) test(`channel visit honours sleep expiry during ${at}`, async () => {
+    const tv = await watchScheduled();
+    try {
+        if (at === "gap") tv.fake.script(station("ch-001"), { ...gap, body: { ...gap.body, retry_after_seconds: 1 } });
+        tv.fake.script(station("ch-001"), airing("c", "43", 600000, "ch-001"));
+        const held = at === "tune" ? tv.fake.hold(station("ch-001")) : undefined;
+        await fiveMinutes(tv);
+        await tv.jump(299000);
+        await tv.remote(427);
+        await tv.jump(300);
+        if (at === "gap") await message(tv, "Nothing playing right now");
+        if (at === "tune") await tv.eventually(async () => tunes(tv).length === 2, "waiting for tune");
+        if (at === "prepare") await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "preparing");
+        await tv.jump(700);
+        held?.release();
+        if (at === "gap") await tv.jump(300);
+        await finishProgrammeStart(tv);
+        assert.equal(await transportState(tv), "PAUSED");
+        assert.equal(starts(tv).length, 2);
+    } finally { await tv.page.context().close(); }
+});
 
 test("scheduled channel transport shows station, time, status and the library track menus without auto-next or speed", async () => {
     const tv = await watchScheduled();
@@ -653,7 +832,7 @@ test("the scheduled player changes station from a visible channel button", async
 });
 
 test("a scheduled change under Channels keeps the picture small, the captions with it and focus on the chosen station", async () => {
-    const tv = await watchScheduled(true);
+    const tv = await watchScheduled(6000);
     try {
         await tv.jump(6000);
         await tv.remote(37);
