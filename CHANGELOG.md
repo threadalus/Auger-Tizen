@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.12.2] - 2026-12-27
+
+### Fixes
+
+- **Test**: Avoid false positives in the Profile PIN storage check ([#1275](https://github.com/threadalus/Auger-Tizen/pull/1275), [`5432d3f3`](https://github.com/threadalus/Auger-Tizen/commit/5432d3f3))
+
 ## [1.12.1] - 2026-12-27
 
 ### Fixes
