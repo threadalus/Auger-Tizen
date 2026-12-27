@@ -282,6 +282,7 @@ export function mountScrub(host: ScrubHost): Scrub {
     const enterTimeline = (): void => {
         const view = live();
         if (view === undefined || !canSeek()) return;
+        if (view.joinLiveOnPlay) return controls.setPaused(false);
         const duration = view.durationSeconds;
         if (duration === undefined || duration <= 0) return;
         cancelDebounce?.();

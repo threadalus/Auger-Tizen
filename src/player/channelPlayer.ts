@@ -6,8 +6,9 @@ import type { NativeSession } from "../session/session.ts";
 import { readLineup, type OnNow } from "../ui/liveTVOnNow.ts";
 import { physicalKey, remoteKey } from "../ui/keys.ts";
 import { el } from "../ui/screen.ts";
+import { AudiobookSleepTimer } from "./audiobookSleepTimer.ts";
 import { ChannelTuner, type TuneState } from "./channelTuner.ts";
-import { CHANNEL_LIST_RECT, channelPosition, PlaybackController, type PlaybackError } from "./controller.ts";
+import { CHANNEL_LIST_RECT, channelPosition, PlaybackController, type ChannelVisit, type PlaybackError } from "./controller.ts";
 import { LivePlayer } from "./liveTV.ts";
 import type { PlayerSettingsFlusher } from "./playerSettingsFlusher.ts";
 import type { PlayerPlatform } from "./startPlayback.ts";
@@ -93,11 +94,23 @@ export function mountChannelPlayer(
 
     let live: LivePlayer | undefined;
     let scheduled: PlaybackController | undefined;
+    let resume: ReturnType<PlaybackController["channelResume"]>;
+    let currentProgramId: string | undefined;
     let cancelRetry: (() => void) | undefined;
     let failures = 0;
     let closed = false;
     let suspended = false;
     const tuner = new ChannelTuner(session, clock, update);
+    const visit: ChannelVisit = {
+        sleepTimer: new AudiobookSleepTimer(clock, () => setPaused(true), () => scheduled?.refreshView()),
+        pause: undefined, aspect: "Fit",
+    };
+
+    function setPaused(paused: boolean): void {
+        if (scheduled) return scheduled.setPaused(paused);
+        if (live?.state.phase === "playing") return live.pause(paused);
+        visit.pause = paused ? { at: undefined } : undefined;
+    }
 
     function readChannels(): void {
         lineupRead?.abort();
@@ -195,6 +208,8 @@ export function mountChannelPlayer(
     }
 
     function select(target: LiveTVChannel): void {
+        resume = undefined;
+        if (target.id !== channel.id) visit.pause = undefined;
         refused = undefined;
         clearNotice();
         cancelSwitch?.();
@@ -256,6 +271,7 @@ export function mountChannelPlayer(
         clearScreen();
         const controller = scheduled;
         scheduled = undefined;
+        currentProgramId = undefined;
         controller?.destroy();
     }
 
@@ -269,6 +285,10 @@ export function mountChannelPlayer(
                 if (live !== stream) return;
                 const view = stream.state;
                 if (view.phase === "playing") {
+                    if (visit.pause && view.mode === "waiting") {
+                        visit.pause = undefined;
+                        return stream.pause(true);
+                    }
                     if (view.mode === "expired") card("tv.live.pausedTooLong");
                     else {
                         picture();
@@ -307,6 +327,7 @@ export function mountChannelPlayer(
             cancelRetry = clock.schedule(() => update(state), 1000 * startDelay[Math.min(failures++, startDelay.length - 1)]!);
         };
         const controller = new PlaybackController({
+            channel: visit,
             session, clock, settingsFlusher, startupSettings, avplay: platform.avplay, randomBytes: platform.randomBytes,
             device: { model: platform.model, appVersion: platform.appVersion },
             exits: {
@@ -320,6 +341,16 @@ export function mountChannelPlayer(
             },
         });
         scheduled = controller;
+        currentProgramId = state.program.id;
+        let play = state.request;
+        if (resume && resume.programId === state.program.id && resume.play.fileId === play.fileId) {
+            play = {
+                ...play, tvResume: { position: resume.position, subtitle: resume.subtitle },
+                ...(resume.audio && { audioTrackId: resume.audio }),
+            };
+            if (visit.pause?.at === resume.play) visit.pause = { at: play };
+        }
+        resume = undefined;
         controller.subscribe(view => {
             if (scheduled !== controller) return;
             if (view.phase === "error") failed(view.error);
@@ -332,7 +363,7 @@ export function mountChannelPlayer(
                 }
             }
         });
-        controller.play(state.request);
+        controller.play(play);
     }
 
     function onKey(event: KeyboardEvent): void {
@@ -365,13 +396,18 @@ export function mountChannelPlayer(
         if (key === "down" || key === "up") step(key === "down" ? 1 : -1);
         else if (key === "left" || key === "right") move(key === "left" ? -1 : 1);
         else if (key === "back" || key === "stop") leave();
-        else if (key === "play_pause" || key === "play") live?.pause(false);
+        else if (key === "play_pause" || key === "play" || key === "pause") {
+            if (key === "play_pause" && live?.state.phase === "playing") live.pause(false);
+            else setPaused(key === "play_pause" ? !visit.pause : key === "pause");
+        }
     }
 
     function visibility(): void {
         if (suspended === document.hidden) return;
         suspended = document.hidden;
         if (suspended) {
+            if (currentProgramId) resume = scheduled?.channelResume(currentProgramId);
+            if (live?.state.phase === "playing" && live.state.mode === "paused") visit.pause = { at: undefined };
             clearNotice();
             lastPicture = refused = undefined;
             cancelSwitch?.();
@@ -381,6 +417,7 @@ export function mountChannelPlayer(
             stopWatching();
             stopMedia();
         } else {
+            visit.sleepTimer.reconcile();
             readChannels();
             tuner.start(channel);
         }
@@ -401,6 +438,7 @@ export function mountChannelPlayer(
         tuner.stop();
         stopWatching();
         stopMedia();
+        visit.sleepTimer.cancel();
         section.remove();
     }
 

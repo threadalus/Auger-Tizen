@@ -1465,13 +1465,14 @@ test("Go to live during a replacement load plays when the file is ready", async 
 });
 
 test("a newer channel seek or pause supersedes Go to live during a track change", async () => {
-    for (const latest of ["seek", "pause"]) {
+    for (const latest of ["seek", "pause", "pause-subtitles"]) {
         const r = await rig();
         const id = await playMovie(r, { ...MOVIE, tvReceivedAt: r.h.clock.now() });
-        r.controller.setPaused(true);
+        if (latest === "seek") r.controller.setPaused(true);
         const held = r.h.fake.hold(`/playback/${id}/replan`);
         r.server.next.push({ terminal: "adaptation_unavailable" });
-        r.controller.selectAudio("file:42:audio:1");
+        if (latest === "pause-subtitles") r.controller.selectSubtitle("file:42:subtitle:3");
+        else r.controller.selectAudio("file:42:audio:1");
         await r.h.clock.advance(2000);
         r.controller.goLive();
         if (latest === "seek") r.controller.seekToSeconds(5);
