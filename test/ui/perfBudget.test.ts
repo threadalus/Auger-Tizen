@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { Browser, CDPSession } from "playwright";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
+import { fixture } from "../native/support/fakeSilo.ts";
+import { signIn } from "./support/accounts.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { PRIMARY_MENU_KEY } from "../../src/contracts/v2/navigation.ts";
 import { HIDDEN_KEY } from "../../src/contracts/v2/settings.ts";
@@ -364,6 +366,65 @@ test("4x CPU-throttled Home row scroll and top-bar sweep keep the same budgets o
         assert.ok(sweepDiff.styleRecalcs <= 120, `expected <= 120 style recalcs across 20 throttled top-bar moves, got ${sweepDiff.styleRecalcs}`);
     } finally {
         await throttled?.send("Emulation.setCPUThrottlingRate", { rate: 1 }).catch(() => undefined);
+        await tv.page.context().close();
+    }
+});
+
+test("4x CPU-throttled On Now handles 250 stations within the TV row budget", async () => {
+    const tv = await openTv(browser, { packaged: true });
+    const cdp = await tv.page.context().newCDPSession(tv.page);
+    try {
+        tv.fake.catalog = new FakeCatalog();
+        tv.fake.script("/tv/capabilities", { status: 200, body: fixture("tv_capabilities_available") });
+        const page = fixture("tv_on_now");
+        const card = (page.items as { channel: Record<string, unknown>; now: { summary: Record<string, unknown> } }[])[0]!;
+        for (let i = 0; i < 3; i++) {
+            const items = Array.from({ length: i === 2 ? 50 : 100 }, (_, index) => {
+                const id = String(100 * i + index);
+                return { ...card, channel: { ...card.channel, id, name: "Station " + id, number: id, logo_url: "/art/logo-" + id },
+                    now: { ...card.now, summary: { ...card.now.summary, backdrop_url: "/art/show-" + id } } };
+            });
+            tv.fake.script("/tv/on-now?limit=100" + (i ? "&cursor=" + i : ""), { status: 200, body: {
+                ...page, items, page: { has_more: i < 2, next_cursor: String(i + 1) },
+            } });
+        }
+        await signIn(tv);
+        await tv.page.locator('[data-focus="live"]').focus();
+        await cdp.send("Performance.enable");
+        await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+        const start = await readMetrics(cdp);
+        const entered = performance.now();
+        await tv.page.keyboard.press("Enter");
+        await tv.page.locator('[data-focus="channel:249"]').waitFor({ state: "attached" });
+        await tv.eventually(async () => await tv.focused() === "channel:0" && !tv.pendingReplies, "three On Now pages");
+        await tv.eventually(() => tv.page.evaluate(() => {
+            const images = document.querySelectorAll<HTMLImageElement>(".live-tv-card:first-child img");
+            return images.length === 2 && Array.from(images).every(image => image.naturalWidth > 0);
+        }), "first station logo and programme art");
+        await afterPaint(tv);
+        const openMs = Math.round(performance.now() - entered);
+        const opening = delta(start, await readMetrics(cdp));
+        assert.equal(tv.fake.requests.filter(r => r.path.startsWith("/tv/on-now")).length, 3);
+        await pauseTvClock(tv);
+        const requests = tv.fake.requests.length;
+        const before = await readMetrics(cdp);
+        const times: number[] = [];
+        let index = 0;
+        for (const key of [40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 38, 38, 38, 38]) {
+            const at = performance.now();
+            await tv.remote(key);
+            await tv.jump(16);
+            times.push(performance.now() - at);
+            index += key === 40 ? 4 : -4;
+            assert.equal(await tv.focused(), "channel:" + index);
+        }
+        const moves = delta(before, await readMetrics(cdp));
+        console.log("[perf-budget] On Now", JSON.stringify({ openMs, opening, moves, p50: percentile(times, 50), p95: percentile(times, 95), reads: tv.fake.requests.length - requests }));
+        assert.equal(tv.fake.requests.length, requests);
+        assert.ok(moves.layouts <= 65, `expected <= 65 layouts across 14 On Now moves, got ${moves.layouts}`);
+        assert.ok(moves.styleRecalcs <= 120, `expected <= 120 style recalcs across 14 On Now moves, got ${moves.styleRecalcs}`);
+    } finally {
+        await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 }).catch(() => undefined);
         await tv.page.context().close();
     }
 });
