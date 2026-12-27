@@ -8,6 +8,7 @@ import type { ProfileSummary } from "../../src/contracts/v2/wire.ts";
 import { fixture, problem } from "../native/support/fakeSilo.ts";
 import { pressPin } from "./support/pin.ts";
 import { assertSelectLook } from "./support/pressed.ts";
+import { ACCOUNT_LIST_KEY, DEVICE_ID_KEY, assertNoKeptProfilePin, savedLastUsedAt } from "./support/profilePinStorage.ts";
 import { assertSignOutDialog } from "./support/signOutDialog.ts";
 import { suiteBrowser, openTv, readLive, type Tv } from "./support/tv.ts";
 
@@ -247,9 +248,9 @@ after(async () => {
     await browser.close();
 });
 
-function tvTest(name: string, body: (tv: Tv) => Promise<void>): void {
+function tvTest(name: string, body: (tv: Tv) => Promise<void>, time?: number): void {
     test(name, async () => {
-        const tv = await openTv(browser, { profiles: true });
+        const tv = await openTv(browser, time === undefined ? { profiles: true } : { profiles: true, time });
         try {
             await body(tv);
             assert.deepEqual(tv.console, [], "the page logs nothing");
@@ -406,13 +407,123 @@ tvTest("a large household wraps into rows that Up and Down move between", async 
     assert.equal(await tv.focused(), "profile:p-1");
 });
 
-tvTest("wrong PINs are reported, never kept or resent, and the right PIN unlocks the profile", async (tv) => {
+const PIN_COLLISION_TIME = 1767246800000;
+const CLEAN_TIME = 1767247000000;
+const CREDENTIAL_ALIAS = "silo.native.v1.1234abcd.a";
+const localAccountId = "abcdef012468abcdef0123456789abcd";
+const cleanAccountId = "a".repeat(32);
+const escapedPin = "\\u0032\\u0034\\u0036\\u0038";
+const savedAccount = {
+    id: localAccountId, baseUrl: "https://silo.invalid", serverId: "server", accountId: "account",
+    username: "viewer", profileCount: 2, needsSignIn: false, lastUsedAt: PIN_COLLISION_TIME,
+};
+const savedCredential = {
+    v: 1, generation: 1, baseUrl: "https://silo.invalid", serverId: "server", accountId: "account",
+    username: "viewer", accessToken: "test-access", refreshToken: "test-refresh",
+    accessExpiresAt: PIN_COLLISION_TIME, signInEpoch: "0123456789abcdef0123456789ab2468",
+};
+const accountList = (row: object = savedAccount, selected: string | number = localAccountId): string => JSON.stringify({ accounts: [row], selected });
+
+test("the PIN storage assertion accepts coincidental digits in generated Account and credential values", () => {
+    assertNoKeptProfilePin(KID_PIN, {
+        dom: "<html></html>",
+        publicEntries: [[ACCOUNT_LIST_KEY, accountList()]],
+        protectedEntries: [[CREDENTIAL_ALIAS, JSON.stringify(savedCredential)]],
+    });
+});
+
+test("the PIN storage assertion accepts a generated Account ID and selection with JSON escapes", () => {
+    assertNoKeptProfilePin(KID_PIN, {
+        dom: "",
+        publicEntries: [[ACCOUNT_LIST_KEY, accountList().replaceAll(localAccountId, localAccountId.replace(KID_PIN, escapedPin))]],
+        protectedEntries: [],
+    });
+});
+
+const publicPinCases = [
+    ["a public string", "silo.native.other", JSON.stringify(`marker-${KID_PIN}`), "public storage"],
+    ["a non-JSON value", ACCOUNT_LIST_KEY, `marker-${KID_PIN}`, "public storage account list"],
+    ["a bare timestamp", ACCOUNT_LIST_KEY, accountList({ ...savedAccount, lastUsedAt: +KID_PIN }), "public storage account list.accounts[0].lastUsedAt"],
+    ["a timestamp string", ACCOUNT_LIST_KEY, accountList({ ...savedAccount, id: cleanAccountId, lastUsedAt: String(PIN_COLLISION_TIME) }, cleanAccountId), "public storage account list.accounts[0].lastUsedAt"],
+    ["a short local ID", ACCOUNT_LIST_KEY, accountList({ ...savedAccount, id: KID_PIN }, KID_PIN), "public storage account list.accounts[0].id"],
+    ["an unpaired local ID", ACCOUNT_LIST_KEY, accountList(savedAccount, cleanAccountId), "public storage account list.accounts[0].id"],
+    ["an unpaired selected ID", ACCOUNT_LIST_KEY, accountList({ ...savedAccount, id: cleanAccountId }), "public storage account list.selected"],
+    ["an unexpected Account shape", ACCOUNT_LIST_KEY, accountList({ lastUsedAt: PIN_COLLISION_TIME }), "public storage account list.accounts[0].lastUsedAt"],
+    ["an invalid selection beside a timestamp", ACCOUNT_LIST_KEY, accountList({ ...savedAccount, id: cleanAccountId }, 1), "public storage account list.accounts[0].lastUsedAt"],
+    ["an invalid Profile limit beside a timestamp", ACCOUNT_LIST_KEY, accountList({ ...savedAccount, id: cleanAccountId, maxProfiles: "2" }, cleanAccountId), "public storage account list.accounts[0].lastUsedAt"],
+    ["an invalid timestamp beside a local ID", ACCOUNT_LIST_KEY, accountList({ ...savedAccount, lastUsedAt: "yesterday" }), "public storage account list.accounts[0].id"],
+    ["a timestamp in a different record", "silo.native.other", accountList({ ...savedAccount, id: cleanAccountId }, cleanAccountId), "public storage.accounts[0].lastUsedAt"],
+    ["a public Account username", ACCOUNT_LIST_KEY, accountList({ ...savedAccount, username: `marker-${KID_PIN}` }), "public storage account list.accounts[0].username"],
+    ["a numeric Profile count", ACCOUNT_LIST_KEY, accountList({ ...savedAccount, profileCount: +KID_PIN }), "public storage account list.accounts[0].profileCount"],
+    ["a misplaced last-used time", ACCOUNT_LIST_KEY, accountList({ ...savedAccount, extra: { lastUsedAt: PIN_COLLISION_TIME } }), "public storage account list.accounts[0][field 9].lastUsedAt"],
+    ["an unknown property name", ACCOUNT_LIST_KEY, accountList({ ...savedAccount, [`marker-${KID_PIN}`]: true }), "public storage account list.accounts[0][field 9] (property name)"],
+    ["a duplicate property", ACCOUNT_LIST_KEY, accountList().replace('"username":', `"username":"marker-${KID_PIN}","username":`), "public storage account list"],
+    ["an escaped PIN in a duplicate property", ACCOUNT_LIST_KEY, accountList({ ...savedAccount, id: cleanAccountId, lastUsedAt: CLEAN_TIME }, cleanAccountId).replace('"username":', `"username":"${escapedPin}","username":`), "public storage account list"],
+] as const;
+
+for (const [description, key, raw, location] of publicPinCases) {
+    test(`the PIN storage assertion rejects ${description}`, () => {
+        assert.throws(() => assertNoKeptProfilePin(KID_PIN, {
+            dom: "", publicEntries: [[key, raw]], protectedEntries: [],
+        }), { message: `Profile PIN found in ${location}` });
+    });
+}
+
+const protectedPinCases = [
+    ["another protected string", CREDENTIAL_ALIAS, { ...savedCredential, refreshToken: `marker-${KID_PIN}` }, "protected storage credential.refreshToken"],
+    ["a bare expiry time", CREDENTIAL_ALIAS, { ...savedCredential, accessExpiresAt: +KID_PIN }, "protected storage credential.accessExpiresAt"],
+    ["a fractional expiry time", CREDENTIAL_ALIAS, { ...savedCredential, accessExpiresAt: PIN_COLLISION_TIME + 0.5 }, "protected storage credential.accessExpiresAt"],
+    ["a short sign-in epoch", CREDENTIAL_ALIAS, { ...savedCredential, signInEpoch: KID_PIN }, "protected storage credential.signInEpoch"],
+    ["a non-hex sign-in epoch", CREDENTIAL_ALIAS, { ...savedCredential, signInEpoch: `z${savedCredential.signInEpoch.slice(1)}` }, "protected storage credential.signInEpoch"],
+    ["a sign-in epoch under a different alias", "silo.profile.fixture", { ...savedCredential, accessExpiresAt: CLEAN_TIME }, "protected storage.signInEpoch"],
+    ["an unexpected credential shape", CREDENTIAL_ALIAS, { signInEpoch: savedCredential.signInEpoch }, "protected storage credential.signInEpoch"],
+    ["a missing expiry beside a sign-in epoch", CREDENTIAL_ALIAS, { ...savedCredential, accessExpiresAt: undefined }, "protected storage credential.signInEpoch"],
+    ["an invalid expiry beside a sign-in epoch", CREDENTIAL_ALIAS, { ...savedCredential, accessExpiresAt: 1.5 }, "protected storage credential.signInEpoch"],
+    ["an empty required credential field beside a sign-in epoch", CREDENTIAL_ALIAS, { ...savedCredential, accessExpiresAt: CLEAN_TIME, accessToken: "" }, "protected storage credential.signInEpoch"],
+    ["an invalid role beside a sign-in epoch", CREDENTIAL_ALIAS, { ...savedCredential, accessExpiresAt: CLEAN_TIME, role: 1 }, "protected storage credential.signInEpoch"],
+    ["an invalid sign-in epoch beside an expiry", CREDENTIAL_ALIAS, { ...savedCredential, signInEpoch: null }, "protected storage credential.accessExpiresAt"],
+    ["an unknown protected field", CREDENTIAL_ALIAS, { ...savedCredential, extra: `marker-${KID_PIN}` }, "protected storage credential[field 11]"],
+] as const;
+
+for (const [description, alias, record, location] of protectedPinCases) {
+    test(`the PIN storage assertion rejects ${description}`, () => {
+        assert.throws(() => assertNoKeptProfilePin(KID_PIN, {
+            dom: "", publicEntries: [], protectedEntries: [[alias, JSON.stringify(record)]],
+        }), { message: `Profile PIN found in ${location}` });
+    });
+}
+
+test("the PIN storage assertion rejects a PIN in page content", () => {
+    assert.throws(() => assertNoKeptProfilePin(KID_PIN, {
+        dom: `<input value="${KID_PIN}">`, publicEntries: [], protectedEntries: [],
+    }), { message: "Profile PIN found in page content" });
+});
+
+test("the PIN storage assertion checks every stored value for the Profile proof", () => {
+    const proof = "pvt-fixture";
+    const cases = [
+        { publicEntries: [[DEVICE_ID_KEY, proof]], protectedEntries: [], location: "public storage device ID" },
+        { publicEntries: [[ACCOUNT_LIST_KEY, accountList({ ...savedAccount, id: cleanAccountId, lastUsedAt: proof }, cleanAccountId)]], protectedEntries: [], location: "public storage account list.accounts[0].lastUsedAt" },
+        { publicEntries: [], protectedEntries: [[CREDENTIAL_ALIAS, JSON.stringify({ ...savedCredential, signInEpoch: proof })]], location: "protected storage credential.signInEpoch" },
+        { publicEntries: [], protectedEntries: [["silo.profile.fixture", proof]], location: "protected storage" },
+    ] as const;
+    for (const { publicEntries, protectedEntries, location } of cases) {
+        assert.throws(() => assertNoKeptProfilePin(KID_PIN, { dom: "", publicEntries, protectedEntries }),
+            { message: `Profile proof found in ${location}` });
+    }
+});
+
+const wrongPinTest = "wrong PINs are reported, never kept or resent, and the right PIN unlocks the profile";
+tvTest(wrongPinTest, verifyWrongPin);
+tvTest(`${wrongPinTest} (saved timestamp contains the PIN digits)`, tv => verifyWrongPin(tv, true), PIN_COLLISION_TIME);
+
+async function verifyWrongPin(tv: Tv, expectTimestampCollision = false): Promise<void> {
     await tv.page.evaluate(() => {
         window.harness.storage.setItem("silo.native.deviceId", "01232468-89ab-4cde-8fab-0123456789ab");
     });
     await picker(tv);
     const deviceIdBeforePin = await tv.page.evaluate(() => window.harness.storage.getItem("silo.native.deviceId"));
-    assert.equal(deviceIdBeforePin, "01232468-89ab-4cde-8fab-0123456789ab", "sign-in retains the synthetic install identity containing the PIN digits");
+    assert.ok(deviceIdBeforePin === "01232468-89ab-4cde-8fab-0123456789ab", "sign-in retains the synthetic install identity containing the PIN digits");
     await openKid(tv);
     await tv.page.getByRole("heading", { name: "Kid", exact: true }).waitFor();
     await pressPin(tv.page, "000");
@@ -443,18 +554,16 @@ tvTest("wrong PINs are reported, never kept or resent, and the right PIN unlocks
         return {
             dom: document.documentElement.outerHTML,
             publicEntries: [...window.harness.storage.items],
-            protectedValues: [...(window.harness.keyManager?.items.values() ?? [])],
+            protectedEntries: [...(window.harness.keyManager?.items ?? [])],
         };
     });
-    assert.equal(kept.publicEntries.find(([key]) => key === "silo.native.deviceId")?.[1], deviceIdBeforePin, "unlock leaves the public device ID unchanged");
-    const stored = [
-        ...kept.publicEntries.filter(([key]) => key !== "silo.native.deviceId").map(([, value]) => value),
-        ...kept.protectedValues,
-    ].join("\n");
-    assert.ok(!kept.dom.includes(KID_PIN) && !stored.includes(KID_PIN), "the PIN stays nowhere except the unchanged public device ID's coincidental digits");
-    const allStored = [...kept.publicEntries.map(([, value]) => value), ...kept.protectedValues].join("\n");
-    assert.ok(!allStored.includes("pvt-"), "the PIN proof is kept in memory only");
-});
+    if (expectTimestampCollision) {
+        const accounts = kept.publicEntries.find(([key]) => key === ACCOUNT_LIST_KEY)?.[1];
+        assert.ok(String(savedLastUsedAt(accounts)).includes(KID_PIN), "the saved last-used time contains the test PIN digits");
+    }
+    assert.ok(kept.publicEntries.find(([key]) => key === DEVICE_ID_KEY)?.[1] === deviceIdBeforePin, "unlock leaves the public device ID unchanged");
+    assertNoKeptProfilePin(KID_PIN, kept);
+}
 
 tvTest("a lockout's Retry-After is shown and honored without sending checks, then the PIN works", async (tv) => {
     await picker(tv);
