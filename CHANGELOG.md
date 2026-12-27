@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.10.0] - 2026-12-27
+
+### Features
+
+- **Settings**: Give Settings a clearer look with a help bar and live previews ([#1255](https://github.com/threadalus/Auger-Tizen/pull/1255), [`d3285ddd`](https://github.com/threadalus/Auger-Tizen/commit/d3285ddd))
+
 ## [1.9.5] - 2026-12-27
 
 ### Fixes
