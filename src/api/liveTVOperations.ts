@@ -1,9 +1,23 @@
-import { decodeChannelFile, type ChannelFile, decodeLiveCapabilities, decodeLivePage, decodeLiveSession, decodeLiveTVChannelPage, decodeLiveTVOnNowPage, decodeLiveTVTune, liveAvailable, type LivePage, type LiveSession, type LiveTVCapabilities, type LiveTVChannelPage, type LiveTVMode, type LiveTVOnNowPage, type LiveTVTune } from "../contracts/v2/liveTV.ts";
+import { decodeCollections, decodeGroups, decodeGuidePage, decodeProgram, type GuidePage, type LiveTVProgram, decodeChannelFile, type ChannelFile, decodeLiveCapabilities, decodeLivePage, decodeLiveSession, decodeLiveTVChannelPage, decodeLiveTVOnNowPage, decodeLiveTVTune, liveAvailable, type LivePage, type LiveSession, type LiveTVCapabilities, type LiveTVChannelPage, type LiveTVMode, type LiveTVOnNowPage, type LiveTVTune } from "../contracts/v2/liveTV.ts";
 import type { RequestSpec } from "./http.ts";
 
 function tvQuery(params: Record<string, string | number | boolean | undefined>): string {
     const parts = Object.entries(params).filter(([, value]) => value !== undefined).map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`);
     return parts.length === 0 ? "" : `?${parts.join("&")}`;
+}
+
+export interface TVListing {
+    readonly q?: string;
+    readonly group?: string;
+    readonly collection_id?: string;
+    readonly favorites_only?: true;
+}
+
+export interface GuidePosition {
+    limit: number;
+    cursor?: string | undefined;
+    offset?: number | undefined;
+    around?: string | undefined;
 }
 
 // The player owns start replays and heartbeat timing. Transport retries could replay a final 503 refusal.
@@ -22,8 +36,30 @@ export const liveTV = {
         method: "GET", path: `/tv/channels${tvQuery({ mode, cursor })}`,
         retry: "safe", decode: decodeLiveTVChannelPage,
     }),
-    onNow: (cursor?: string): RequestSpec<LiveTVOnNowPage> => ({
-        method: "GET", path: `/tv/on-now${tvQuery({ limit: 100, cursor })}`,
+    guide: (start: number, end: number, listing: TVListing, position: GuidePosition): RequestSpec<GuidePage> => {
+        const { limit, cursor, offset, around } = position;
+        if (end <= start || end - start > 21600000 || !Number.isInteger(limit) || limit < 1 || limit > 50) throw new RangeError("Invalid guide window");
+        const query = tvQuery({
+            start: new Date(start).toISOString(), end: new Date(end).toISOString(), limit, include: "summary", backdrop_width: 640,
+            cursor, ...(!cursor && (around ? { around } : offset ? { offset } : {})), ...listing,
+        });
+        return { method: "GET", path: `/tv/guide${query}`, retry: "safe", decode: decodeGuidePage };
+    },
+    groups: (cursor?: string): RequestSpec<ReturnType<typeof decodeGroups>> => ({
+        method: "GET", path: `/tv/groups${tvQuery({ cursor })}`, retry: "safe", decode: decodeGroups,
+    }),
+    collections: (): RequestSpec<ReturnType<typeof decodeCollections>> => ({
+        method: "GET", path: "/tv/collections?include_hidden=true", retry: "safe", decode: decodeCollections,
+    }),
+    program: (id: string, channel: string): RequestSpec<LiveTVProgram> => ({
+        method: "GET", path: `/tv/programs/${encodeURIComponent(id)}`, retry: "safe", decode: value => decodeProgram(value, id, channel),
+    }),
+    mark: (kind: "favorites" | "hidden-collections", id: string, marked: boolean): RequestSpec<undefined> => ({
+        method: marked ? "PUT" : "DELETE", path: `/tv/${kind}/${encodeURIComponent(id)}`, successStatus: 204,
+        retry: "safe", replayAfterRefresh: true, decode: () => undefined,
+    }),
+    onNow: (cursor?: string, listing: TVListing = {}, limit = 100): RequestSpec<LiveTVOnNowPage> => ({
+        method: "GET", path: `/tv/on-now${tvQuery({ limit, cursor, ...listing })}`,
         retry: "safe", decode: decodeLiveTVOnNowPage,
     }),
     watched: (channelId: string): RequestSpec<LiveTVOnNowPage> => ({

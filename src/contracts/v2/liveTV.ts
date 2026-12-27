@@ -52,12 +52,14 @@ export interface LiveTVChannel {
     readonly color: string | undefined;
     readonly logoTone: string | undefined;
     readonly logoUrl: string | undefined;
+    readonly matched?: { by: string; title: string | undefined; start: number | undefined } | undefined;
     readonly unplayable: string | undefined;
 }
 
 function decodeChannel(value: unknown): LiveTVChannel {
     const body = object(value, "channel");
     const mode = string(body, "mode", "channel");
+    const match = body.matched === undefined ? undefined : object(body.matched, "matched");
     if (!LIVE_MODES.includes(mode as LiveTVMode)) throw new WireError("channel.mode", "scheduled or live");
     return {
         id: nonEmptyString(body, "id", "channel"),
@@ -71,6 +73,11 @@ function decodeChannel(value: unknown): LiveTVChannel {
         color: optionalString(body, "color", "channel"),
         logoTone: optionalString(body, "logo_tone", "channel"),
         logoUrl: optionalString(body, "logo_url", "channel"),
+        matched: match && {
+            by: string(match, "by", "matched"),
+            title: optionalString(match, "program_title", "matched"),
+            start: match.program_start_at === undefined ? undefined : instant(match, "program_start_at", "matched"),
+        },
         unplayable: optionalString(body, "unplayable", "channel"),
     };
 }
@@ -121,6 +128,7 @@ export interface LiveTVProgram {
     readonly imageUrl: string | undefined;
     readonly isLive: boolean;
     readonly isNew: boolean;
+    readonly description?: string | undefined;
     readonly isPremiere: boolean;
 }
 
@@ -134,8 +142,10 @@ function optionalInteger(obj: Record<string, unknown>, key: string, path: string
     return obj[key] === undefined ? undefined : integer(obj, key, path);
 }
 
-function decodeProgram(value: unknown): LiveTVProgram {
+export function decodeProgram(value: unknown, id?: string, channel?: string): LiveTVProgram {
     const body = object(value, "program");
+    if (id !== undefined && body.id !== id) throw new WireError("program.id", "the requested program");
+    if (channel !== undefined && body.channel_id !== channel) throw new WireError("program.channel_id", "the requested channel");
     return {
         id: nonEmptyString(body, "id", "program"),
         channelId: nonEmptyString(body, "channel_id", "program"),
@@ -153,6 +163,7 @@ function decodeProgram(value: unknown): LiveTVProgram {
         imageUrl: optionalString(body, "image_url", "program"),
         isLive: boolean(body, "is_live", "program"),
         isNew: boolean(body, "is_new", "program"),
+        description: optionalString(body, "description", "program"),
         isPremiere: body.is_premiere === true,
     };
 }
@@ -167,6 +178,7 @@ export interface LiveTVOnNowProgram {
         readonly seasonNumber: number | undefined;
         readonly episodeNumber: number | undefined;
         readonly year: number | undefined;
+        readonly runtimeMinutes: number | undefined;
         readonly genres: readonly string[];
         readonly contentRating: string | undefined;
         readonly overview: string | undefined;
@@ -177,23 +189,25 @@ export interface LiveTVOnNowProgram {
 
 function decodeOnNowProgram(value: unknown): LiveTVOnNowProgram {
     const body = object(value, "on_now_program");
-    const rawSummary = body.summary === undefined ? undefined : object(body.summary, "summary");
+    return { program: decodeProgram(body.program), summary: body.summary === undefined ? undefined : decodeSummary(body.summary) };
+}
+
+function decodeSummary(value: unknown): NonNullable<LiveTVOnNowProgram["summary"]> {
+    const rawSummary = object(value, "summary");
     return {
-        program: decodeProgram(body.program),
-        summary: rawSummary === undefined ? undefined : {
-            mediaItemId: nonEmptyString(rawSummary, "media_item_id", "summary"),
-            type: nonEmptyString(rawSummary, "type", "summary"),
-            title: string(rawSummary, "title", "summary"),
-            seriesTitle: optionalString(rawSummary, "series_title", "summary"),
-            seasonNumber: optionalInteger(rawSummary, "season_number", "summary"),
-            episodeNumber: optionalInteger(rawSummary, "episode_number", "summary"),
-            year: optionalInteger(rawSummary, "year", "summary"),
-            contentRating: optionalString(rawSummary, "content_rating", "summary"),
-            overview: optionalString(rawSummary, "overview", "summary"),
-            genres: stringArray(rawSummary, "genres", "summary"),
-            posterUrl: optionalString(rawSummary, "poster_url", "summary"),
-            backdropUrl: optionalString(rawSummary, "backdrop_url", "summary"),
-        },
+        mediaItemId: nonEmptyString(rawSummary, "media_item_id", "summary"),
+        type: nonEmptyString(rawSummary, "type", "summary"),
+        title: string(rawSummary, "title", "summary"),
+        seriesTitle: optionalString(rawSummary, "series_title", "summary"),
+        seasonNumber: optionalInteger(rawSummary, "season_number", "summary"),
+        episodeNumber: optionalInteger(rawSummary, "episode_number", "summary"),
+        year: optionalInteger(rawSummary, "year", "summary"),
+        runtimeMinutes: optionalInteger(rawSummary, "runtime", "summary"),
+        contentRating: optionalString(rawSummary, "content_rating", "summary"),
+        overview: optionalString(rawSummary, "overview", "summary"),
+        genres: stringArray(rawSummary, "genres", "summary"),
+        posterUrl: optionalString(rawSummary, "poster_url", "summary"),
+        backdropUrl: optionalString(rawSummary, "backdrop_url", "summary"),
     };
 }
 
@@ -219,6 +233,8 @@ function decodeOnNowItem(value: unknown): LiveTVOnNowItem {
 }
 
 export interface LiveTVOnNowPage {
+    readonly searchRevision?: string | undefined;
+    readonly searchPartial?: boolean;
     readonly items: readonly LiveTVOnNowItem[];
     readonly lineupRevision: string;
     readonly page: PageInfo | undefined;
@@ -235,6 +251,8 @@ export function decodeLiveTVOnNowPage(value: unknown): LiveTVOnNowPage {
     const position = body.position === undefined ? undefined : object(body.position, "position");
     return {
         items: body.items.map(decodeOnNowItem),
+        searchRevision: optionalString(body, "search_revision", "on_now"),
+        searchPartial: body.search_partial === true,
         lineupRevision: nonEmptyString(body, "lineup_revision", "on_now"),
         page: pageInfo(body.page),
         serverTime: instant(body, "server_time", "on_now"),
@@ -371,5 +389,105 @@ export function decodeLiveSession(value: unknown): LiveSession {
             retryAfterSeconds: refusal.retry_after_seconds === undefined ? undefined : integer(refusal, "retry_after_seconds", "refusal"),
         },
         playlist: base => state === "ready" && /^\/api\/v2\/tv\/live\/s\/[\w.~-]+\/master\.m3u8$/.test(path) && !path.includes("/./") && !path.includes("..") ? base + path : undefined,
+    };
+}
+
+export interface GuideCell {
+    start: number;
+    end: number;
+    program?: LiveTVProgram;
+    count?: number;
+}
+
+export interface GuideRow { channel: LiveTVChannel; cells: GuideCell[]; }
+
+function decodeGuideRow(value: unknown, start: number, end: number): GuideRow {
+    const row = object(value, "row");
+    const channel = decodeChannel(row.channel);
+    if (!Array.isArray(row.cells)) throw new WireError("row.cells", "an array");
+    let edge = start;
+    const cells = row.cells.map((entry): GuideCell => {
+        const raw = object(entry, "cell");
+        const cell: GuideCell = { start: instant(raw, "start_at", "cell"), end: instant(raw, "end_at", "cell") };
+        if (cell.start !== edge || cell.end <= edge || cell.end > end) throw new WireError("cell", "a contiguous interval");
+        edge = cell.end;
+        switch (string(raw, "status", "cell")) {
+            case "program":
+                cell.program = decodeProgram(raw.program, undefined, channel.id);
+                if (cell.program.startAt > cell.start || cell.program.endAt < cell.end) throw new WireError("program", "a broadcast covering its cell");
+                break;
+            case "block":
+                cell.count = integer(object(raw.block, "block"), "program_count", "block");
+                if (cell.count < 2) throw new WireError("block.program_count", "two or more programs");
+                break;
+            // Unknown statuses carry no usable programme information.
+        }
+        return cell;
+    });
+    if (edge !== end) throw new WireError("row.cells", "the whole page interval");
+    return { channel, cells };
+}
+
+export function decodeGuidePage(value: unknown) {
+    const body = object(value, "guide");
+    const start = instant(body, "start", "guide");
+    const end = instant(body, "end", "guide");
+    if (end <= start || end - start > 21600000) throw new WireError("guide.end", "a window of at most six hours");
+    if (!Array.isArray(body.items) || body.items.length > 50) throw new WireError("guide.items", "up to 50 channels");
+    const summaries = new Map<string, NonNullable<LiveTVOnNowProgram["summary"]>>();
+    if (body.summaries !== undefined) {
+        for (const [key, raw] of Object.entries(object(body.summaries, "summaries"))) {
+            const summary = decodeSummary(raw);
+            if (summary.mediaItemId !== key) throw new WireError("summary.media_item_id", "the requested item");
+            summaries.set(key, summary);
+        }
+    }
+    const position = body.position === undefined ? undefined : object(body.position, "position");
+    const offsets = body.utc_offsets ?? [];
+    if (!Array.isArray(offsets)) throw new WireError("guide.utc_offsets", "an array");
+    return {
+        start, end, summaries, items: body.items.map(row => decodeGuideRow(row, start, end)),
+        lineupRevision: nonEmptyString(body, "lineup_revision", "guide"),
+        searchRevision: optionalString(body, "search_revision", "guide"),
+        searchPartial: body.search_partial === true,
+        page: pageInfo(body.page),
+        offset: position && integer(position, "offset", "position"),
+        total: position && integer(position, "total", "position"),
+        serverTime: instant(body, "server_time", "guide"),
+        timezone: nonEmptyString(body, "timezone", "guide"),
+        offsets: offsets.map(entry => {
+            const item = object(entry, "utc_offset");
+            const seconds = integer(item, "utc_offset_seconds", "utc_offset");
+            if (Math.abs(seconds) > 86400) throw new WireError("utc_offset", "a valid UTC offset");
+            return { from: instant(item, "from", "utc_offset"), seconds };
+        }),
+    };
+}
+export type GuidePage = ReturnType<typeof decodeGuidePage>;
+
+export function decodeGroups(value: unknown) {
+    const body = object(value, "groups");
+    if (!Array.isArray(body.items)) throw new WireError("groups.items", "an array");
+    return {
+        page: pageInfo(body.page), lineupRevision: nonEmptyString(body, "lineup_revision", "groups"),
+        items: body.items.map(value => {
+            const group = object(value, "group");
+            return { name: nonEmptyString(group, "name", "group"), count: integer(group, "channel_count", "group") };
+        }),
+    };
+}
+
+export function decodeCollections(value: unknown) {
+    const body = object(value, "collections");
+    if (!Array.isArray(body.items)) throw new WireError("collections.items", "an array");
+    return {
+        lineupRevision: nonEmptyString(body, "lineup_revision", "collections"),
+        items: body.items.map(value => {
+            const item = object(value, "collection");
+            return {
+                id: nonEmptyString(item, "id", "collection"), name: nonEmptyString(item, "name", "collection"),
+                count: integer(item, "channel_count", "collection"), hidden: boolean(item, "hidden", "collection"),
+            };
+        }),
     };
 }

@@ -6,6 +6,28 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.13.0] - 2026-12-27
+
+### Features
+
+- **Live TV**: Add the channel guide ([#1276](https://github.com/threadalus/Auger-Tizen/pull/1276), [`b629daf0`](https://github.com/threadalus/Auger-Tizen/commit/b629daf0))
+
+## [1.12.2] - 2026-12-27
+
+### Fixes
+
+- **Test**: Avoid false positives in the Profile PIN storage check ([#1275](https://github.com/threadalus/Auger-Tizen/pull/1275), [`5432d3f3`](https://github.com/threadalus/Auger-Tizen/commit/5432d3f3))
+
+## [1.12.1] - 2026-12-27
+
+### Fixes
+
+- **Details**: Finish scrolling a description when similar titles arrive ([#1272](https://github.com/threadalus/Auger-Tizen/pull/1272), [`82f1fe92`](https://github.com/threadalus/Auger-Tizen/commit/82f1fe92))
+
+### Tests
+
+- **Details**: Wait for membership reads before moving focus ([#1271](https://github.com/threadalus/Auger-Tizen/pull/1271), [`94e7ef87`](https://github.com/threadalus/Auger-Tizen/commit/94e7ef87))
+
 ## [1.12.0] - 2026-12-27
 
 ### Features
