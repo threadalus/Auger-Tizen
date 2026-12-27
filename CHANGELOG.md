@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.9.4] - 2026-12-27
+
+### Fixes
+
+- **Home**: Keep access refusals and stop the random screen test failures ([#1252](https://github.com/threadalus/Auger-Tizen/pull/1252), [`5e1fcf18`](https://github.com/threadalus/Auger-Tizen/commit/5e1fcf18))
+
 ## [1.9.3] - 2026-12-26
 
 ### Fixes
