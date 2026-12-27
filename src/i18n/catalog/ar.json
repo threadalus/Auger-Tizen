@@ -1229,7 +1229,7 @@
  "settings.general.savedProfile": "ملف شخصي محفوظ",
  "settings.general.serverSupportHeaderTv": "دعم الخادم",
  "settings.general.showAdvisoryAge": "عرض العمر الموصى به",
- "settings.general.showAdvisoryAgeFooter": "اعرض الحد الأدنى المقترح لعمر المشاهد، مثل تصنيف Common Sense Media، في تفاصيل الأفلام والمسلسلات. لا يغيّر هذا ما يُسمح للملف الشخصي بمشاهدته.",
+ "settings.general.showAdvisoryAgeFooter": "الأعمار المقترحة للمشاهدين. لا يقيّد التشغيل.",
  "settings.general.syncSourceHeaderTv": "مصدر المزامنة",
  "settings.general.useSyncedTvSettings": "استخدام إعدادات التلفزيون المتزامنة",
  "settings.general.watchPartySubtitle": "المشاهدة الجماعية بشكل متزامن.",

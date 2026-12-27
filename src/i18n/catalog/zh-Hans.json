@@ -1229,7 +1229,7 @@
  "settings.general.savedProfile": "已保存的个人资料",
  "settings.general.serverSupportHeaderTv": "服务器支持",
  "settings.general.showAdvisoryAge": "显示建议年龄",
- "settings.general.showAdvisoryAgeFooter": "在电影和剧集详情中显示建议的最低观看年龄，例如Common Sense Media给出的年龄。这不会改变此个人资料可观看的内容。",
+ "settings.general.showAdvisoryAgeFooter": "建议的观看年龄。不会限制播放。",
  "settings.general.syncSourceHeaderTv": "同步来源",
  "settings.general.useSyncedTvSettings": "使用同步的电视设置",
  "settings.general.watchPartySubtitle": "同步一起看。",

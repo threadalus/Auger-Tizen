@@ -1229,7 +1229,7 @@
  "settings.general.savedProfile": "Zapisany profil",
  "settings.general.serverSupportHeaderTv": "OBSŁUGA PRZEZ SERWER",
  "settings.general.showAdvisoryAge": "Pokazuj zalecany wiek",
- "settings.general.showAdvisoryAgeFooter": "Pokazuje sugerowany minimalny wiek widza, np. według Common Sense Media, w szczegółach filmów i seriali. Nie zmienia to tego, co profil może oglądać.",
+ "settings.general.showAdvisoryAgeFooter": "Sugerowany wiek widzów. Nie ogranicza odtwarzania.",
  "settings.general.syncSourceHeaderTv": "ŹRÓDŁO SYNCHRONIZACJI",
  "settings.general.useSyncedTvSettings": "Użyj synchronizowanych ustawień TV",
  "settings.general.watchPartySubtitle": "Wspólne oglądanie w synchronizacji.",

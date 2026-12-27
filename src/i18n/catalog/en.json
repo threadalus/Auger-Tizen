@@ -2792,7 +2792,7 @@
  "settings.general.savedProfile": "Saved profile",
  "settings.general.serverSupportHeaderTv": "SERVER SUPPORT",
  "settings.general.showAdvisoryAge": "Show Advisory Age",
- "settings.general.showAdvisoryAgeFooter": "Show a suggested minimum viewer age, such as Common Sense Media’s, on movie and show details. This does not change what the profile may watch.",
+ "settings.general.showAdvisoryAgeFooter": "Suggested viewer ages. Doesn’t restrict playback.",
  "settings.general.syncSourceHeaderTv": "SYNC SOURCE",
  "settings.general.themeMusicFooterTv": "Play a title's theme song from your library while its page is open. Only affects this Apple TV.",
  "settings.general.themeMusicFooterTvDevice": "Play a title’s theme song from your library while its page is open. Only affects this TV.",

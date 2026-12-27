@@ -131,7 +131,7 @@ for (const full of [true, false]) test(`Settings inventory on a ${full ? "fully 
     } finally { await tv.page.context().close(); }
 });
 
-test("Appearance keeps the Title Pages heading for its other rows on a server without title art", async () => {
+test("Appearance keeps the Title Pages heading and Show Advisory Age help on a server without title art", async () => {
     const { tv, settings } = await setup(false, undefined, true, 15);
     settings.remainingRows = true;
     try {
@@ -141,6 +141,7 @@ test("Appearance keeps the Title Pages heading for its other rows on a server wi
         assert.equal(await tv.page.locator('[data-focus="title-art"]').count(), 0);
         const order = await tv.page.locator('.settings-pane .settings-section-header, [data-focus="advisory-age"]').evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus") ?? node.textContent));
         assert.equal(order[order.indexOf("advisory-age") - 1], "TITLE PAGES");
+        assert.equal(await helpFor(tv, "advisory-age"), "Suggested viewer ages. Doesn’t restrict playback.");
     } finally { await tv.page.context().close(); }
 });
 

@@ -1229,7 +1229,7 @@
  "settings.general.savedProfile": "Opgeslagen profiel",
  "settings.general.serverSupportHeaderTv": "SERVERONDERSTEUNING",
  "settings.general.showAdvisoryAge": "Adviesleeftijd tonen",
- "settings.general.showAdvisoryAgeFooter": "Toon een aanbevolen minimumleeftijd, zoals die van Common Sense Media, bij film- en seriedetails. Dit verandert niet wat het profiel mag bekijken.",
+ "settings.general.showAdvisoryAgeFooter": "Aanbevolen kijkleeftijden. Beperkt het afspelen niet.",
  "settings.general.syncSourceHeaderTv": "SYNCHRONISATIEBRON",
  "settings.general.useSyncedTvSettings": "Gesynchroniseerde tv-instellingen gebruiken",
  "settings.general.watchPartySubtitle": "Samen synchroon kijken.",
