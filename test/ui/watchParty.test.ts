@@ -498,6 +498,33 @@ test("a Watch Party row that appears while the profile menu is open leaves focus
     } finally { await tv.page.context().close(); }
 });
 
+test("Back from Watch Party restores More on the title opened from Favorites", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    try {
+        const fake = await start(tv);
+        fake.favorite = true;
+        const movie = fake.route("GET", "/catalog/items/movie%3Am0001", "p-owner")?.body;
+        assert.ok(movie);
+        tv.fake.extraRoutes.push((method, path) => method === "GET" && path.startsWith("/favorites?")
+            ? { status: 200, body: { items: [movie], page: { has_more: false } } } : undefined);
+        await tv.eventually(async () => (await menuTitles(tv)).includes("Watch Party"), "entry offered");
+        await tv.remote(10009);
+        await tv.page.locator('[data-focus="for_you"]').focus();
+        await tv.remote(40);
+        await button(tv, "favorites").click();
+        await tv.page.locator('[data-view="personal:favorites"] [data-focus="movie:m0001"]').click();
+        await button(tv, "more").click();
+        await button(tv, "watch-party").click();
+        await tv.page.locator('[data-view="watchParty:lobby"]').waitFor();
+        await tv.remote(10009);
+        assert.equal(await tv.page.locator(".browse").getAttribute("data-view"), "item:movie:m0001");
+        assert.equal(await tv.focused(), "more");
+        await tv.remote(10009);
+        await tv.page.locator('[data-view="personal:favorites"]').waitFor();
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
 test("starting Watch Party from a title holds on its artwork with a focused spinner instead of flashing the entry page (#783)", async () => {
     const tv = await openTv(browser, { app: "browse" });
     try {
