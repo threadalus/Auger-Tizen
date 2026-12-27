@@ -198,13 +198,12 @@ test("transport symbols draw at Apple's sizes", async () => {
     try {
         // Symbol sizes in the tvOS 27.2 capture at silo-apple 39fedb94; pause.fill is measured from SF Symbols at 30pt semibold.
         const expected: Record<string, readonly [number, number]> = { backward: [26, 28], pause: [19, 25], forward: [26, 28], "up-next": [25, 21], audio: [30, 23], subtitles: [28, 27], playback: [26, 22], close: [20, 20] };
-        await show(page, { ...playing(TRACKS), phase: "playing" });
+        await show(page, { ...playing(TRACKS), episodes: true, phase: "playing" });
         const drawn = await ink();
-        await show(page, { ...playing(TRACKS), phase: "paused" });
+        await show(page, { ...playing(TRACKS), episodes: true, phase: "paused" });
         drawn.play = (await ink()).pause!;
         for (const [id, size] of Object.entries({ ...expected, play: [23, 26] as const })) {
-            if (drawn[id] === undefined && id === "up-next") continue;
-            assert.ok(drawn[id]!.every((value, axis) => Math.abs(value - size[axis]!) <= 1), `${id}: ${drawn[id]}, expected ${size}`);
+            assert.ok(drawn[id]?.every((value, axis) => Math.abs(value - size[axis]!) <= 1), `${id}: ${drawn[id]}, expected ${size}`);
         }
     } finally { await page.close(); }
 });
