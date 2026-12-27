@@ -116,6 +116,7 @@ collectionsTest("a 404 or an empty answer leaves no row and no error", id => id 
 collectionsTest("coming back to the row lands on the card last left, and moving through it reads nothing", () => ({ status: 200, json: fixture("list_catalog_item_collections_ok") }), async (tv, reads) => {
     await tv.page.locator(MOVIE).first().click();
     await tv.page.locator(`${ROW} .browse-card`).first().waitFor();
+    await tv.page.locator('[data-focus="watchlist"][aria-pressed]').waitFor();
     await tv.page.locator(`${ROW} .browse-card`).first().focus();
     await tv.jump(500);
     const before = tv.fake.requests.length;
