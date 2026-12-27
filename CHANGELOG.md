@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.12.0] - 2026-12-27
+
+### Features
+
+- **Live TV**: Add On Now and the channel player ([#1267](https://github.com/threadalus/Auger-Tizen/pull/1267), [`c3b3eec4`](https://github.com/threadalus/Auger-Tizen/commit/c3b3eec4))
+
 ## [1.11.1] - 2026-12-27
 
 ### Fixes
