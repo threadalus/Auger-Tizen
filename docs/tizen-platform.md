@@ -31,13 +31,14 @@ Auger stays a web app; a native `.tpk` client is [out of scope](../.out-of-scope
 ## Remote, focus, and Chromium 108 quirks
 
 - **Remote and IME:** Samsung remotes have no `Tab` key; Chromium fires `click` on `Enter` `keydown` (so `selectRelease.ts` defers activation to `keyup`) and may omit `KeyboardEvent.repeat` on held Enter (`SELECT_HOLD_MS = 650` is untuned on TV). Samsung's IME shrinks `visualViewport.height` (`568` on S95C, with `1079` transient frames while closing) without shrinking the layout viewport, so CSS media queries miss it (`824` px threshold).
-- **Focus-move fetch policy (zero fetches on focus move except these 6 parity exceptions):**
+- **Focus-move fetch policy (zero fetches on focus move except these 7 parity exceptions):**
   1. `filter`: focusing a filter option or chip that scopes a server-filtered list.
   2. `season-pill`: 70 ms dwell on a season chip loads that season's episodes.
   3. `episode-detail`: 120 ms dwell on a focused episode loads missing playback detail (fired before the loading repaint because synchronous Details repaint costs 130–180 ms on S95C).
   4. `outer-edge`: reaching the prefetch margin near the end of a paged grid/rail requests the next page.
   5. `featured-card`: 150 ms dwell on Home/For You cards enriches marquee metadata.
   6. `marquee-rest`: 1500 ms dwell triggers opt-in description translation.
+  7. `guide`: after 180 ms on one channel or programme, Guide loads the picture and any missing live programme description. The grid requests adjacent pages within 12 rows of an edge.
 - **`.browse-row` scroll-key contract:** `FocusHost` saves and restores horizontal scroll offsets by `[data-section]` when present and otherwise by `.browse-row` DOM index (`src/ui/browseFocus.ts`). Reserve `.browse-row` exclusively for horizontally scrollable rails — giving a conditional control strip (such as `.details-episode-parts`) `.browse-row` shifts every downstream rail index and snaps scrolled rails back to `0`.
 - **Chromium 108 gaps:**
   - Lacks logical gradients/masks (use `:root[dir="rtl"]` overrides; register RTL server text in the `unicode-bidi: plaintext` list at the top of `src/ui/browse.css`). `color-mix()`, `float: inline-end`, and `text-wrap: pretty` are banned in `src/**/*.css` by `repoInvariants`.
