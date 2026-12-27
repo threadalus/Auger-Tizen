@@ -83,6 +83,8 @@ export function selectedMinutes(detail: ItemDetail | undefined, state: DetailsSt
     return seconds ? Math.round(seconds / 60) : undefined;
 }
 
+const readerScroll = new SkylineScroll();
+
 /** TVDescriptionView keeps the poster still and scrolls half the 840pt reading area per press. */
 export function titleDescription(detail: ItemDetail, context: ViewContext, state: DetailsState, description: ReturnType<typeof descriptionFor>): View {
     const { root, identity, body, about } = descriptionReader("details");
@@ -142,19 +144,24 @@ export function titleDescription(detail: ItemDetail, context: ViewContext, state
     }
     body.tabIndex = -1;
     body.dataset.focus = "description";
-    const scroll = new SkylineScroll();
     body.addEventListener("keydown", event => {
         const key = remoteKey(event);
         if (key !== "up" && key !== "down") return;
         event.preventDefault();
-        const top = (scroll.motion(body)?.top ?? body.scrollTop) + (key === "down" ? 420 : -420);
-        scroll.move(body, 0, Math.min(body.scrollHeight - body.clientHeight, Math.max(0, top)), 220);
+        const top = (readerScroll.motion(body)?.top ?? body.scrollTop) + (key === "down" ? 420 : -420);
+        readerScroll.move(body, 0, Math.min(body.scrollHeight - body.clientHeight, Math.max(0, top)), 220);
     });
-    // A late Details reply repaints the open reader. A fresh Select starts at the top.
-    const position = document.activeElement?.closest(".details-description-body")?.scrollTop ?? 0;
+    const name = `item:${detail.id}:synopsis`;
+    const focused = document.activeElement?.closest<HTMLElement>(".details-description-body");
+    const previousBody = focused?.closest<HTMLElement>("[data-view]")?.dataset.view === name ? focused : undefined;
+    const position = previousBody?.scrollTop ?? 0;
+    const motion = previousBody && readerScroll.motion(previousBody);
     return {
-        name: `item:${detail.id}:synopsis`, content: [root],
-        afterPlace: () => { body.scrollTop = position; },
+        name, content: [root],
+        afterPlace: () => {
+            body.scrollTop = position;
+            if (motion) readerScroll.resume(body, motion);
+        },
         zones: [{ id: "description", layout: "column", items: [{ key: "description", element: body }] }],
         focus: { zone: "description", key: "description" }, back: () => state.closePanel(),
     };
