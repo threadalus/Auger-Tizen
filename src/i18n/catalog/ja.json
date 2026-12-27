@@ -1776,5 +1776,7 @@
  "watchParty.whoSeen.notWatched": "未視聴",
  "watchParty.whoSeen.title": "視聴済みのメンバー",
  "watchParty.whoSeen.watched": "視聴済み",
- "watchParty.whoSeen.watchlist": "{state} · ウォッチリスト"
+ "watchParty.whoSeen.watchlist": "{state} · ウォッチリスト",
+ "settingsManifest.playback.auto_skip_recap.description": "Siloが「前回までのあらすじ」を検出できた場合、自動的にスキップします。",
+ "settingsManifest.playback.auto_skip_recap.label": "あらすじを自動スキップ"
 }

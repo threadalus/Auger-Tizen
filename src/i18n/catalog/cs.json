@@ -1776,5 +1776,7 @@
  "watchParty.whoSeen.notWatched": "Nezhlédnuto",
  "watchParty.whoSeen.title": "Kdo už viděl",
  "watchParty.whoSeen.watched": "Zhlédnuto",
- "watchParty.whoSeen.watchlist": "{state} · na seznamu ke zhlédnutí"
+ "watchParty.whoSeen.watchlist": "{state} · na seznamu ke zhlédnutí",
+ "settingsManifest.playback.auto_skip_recap.description": "Automaticky přeskočit shrnutí „v minulém díle“, pokud je Silo dokáže rozpoznat.",
+ "settingsManifest.playback.auto_skip_recap.label": "Automaticky přeskakovat shrnutí"
 }

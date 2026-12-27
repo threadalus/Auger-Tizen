@@ -1776,5 +1776,7 @@
  "watchParty.whoSeen.notWatched": "Non vu",
  "watchParty.whoSeen.title": "Qui l’a vu",
  "watchParty.whoSeen.watched": "Vu",
- "watchParty.whoSeen.watchlist": "{state} · Dans la liste à voir"
+ "watchParty.whoSeen.watchlist": "{state} · Dans la liste à voir",
+ "settingsManifest.playback.auto_skip_recap.description": "Passe automatiquement les récapitulatifs « Précédemment dans… » quand Silo peut les détecter.",
+ "settingsManifest.playback.auto_skip_recap.label": "Passer automatiquement les récaps"
 }

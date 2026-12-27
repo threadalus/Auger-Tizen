@@ -95,8 +95,11 @@ export interface Attempt {
     /** Auto-play toggles advance this so an older settings read cannot overwrite them. */
     settingsEpoch: number;
     introMode: "never" | "ask" | "always";
+    skipRecap: boolean;
     skipCredits: boolean;
     skippedMarkers: Set<SkipMarker>;
+    /** A replan can return to the same file with freshly decoded marker objects. */
+    readonly skippedRecaps: Set<string>;
     /** Where Watch Intro returns to. The player screen's skip timer decides how long it is offered, as Apple's IntroSkipPrompt does. */
     undoSkip: number | undefined;
     pendingSkipUndo: number | undefined;

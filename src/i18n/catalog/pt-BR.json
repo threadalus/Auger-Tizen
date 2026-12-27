@@ -1776,5 +1776,7 @@
  "watchParty.whoSeen.notWatched": "Não assistido",
  "watchParty.whoSeen.title": "Quem já assistiu",
  "watchParty.whoSeen.watched": "Assistido",
- "watchParty.whoSeen.watchlist": "{state} · Lista para assistir"
+ "watchParty.whoSeen.watchlist": "{state} · Lista para assistir",
+ "settingsManifest.playback.auto_skip_recap.description": "Pula as recapitulações “anteriormente em” automaticamente quando o Silo consegue detectá-las.",
+ "settingsManifest.playback.auto_skip_recap.label": "Pular recapitulações automaticamente"
 }

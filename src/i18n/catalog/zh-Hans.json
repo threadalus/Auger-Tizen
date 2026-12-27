@@ -1776,5 +1776,7 @@
  "watchParty.whoSeen.notWatched": "未观看",
  "watchParty.whoSeen.title": "谁看过",
  "watchParty.whoSeen.watched": "已观看",
- "watchParty.whoSeen.watchlist": "{state} · 待看清单"
+ "watchParty.whoSeen.watchlist": "{state} · 待看清单",
+ "settingsManifest.playback.auto_skip_recap.description": "Silo检测到“前情提要”时自动跳过。",
+ "settingsManifest.playback.auto_skip_recap.label": "自动跳过前情提要"
 }

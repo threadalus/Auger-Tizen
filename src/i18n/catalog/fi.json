@@ -1776,5 +1776,7 @@
  "watchParty.whoSeen.notWatched": "Ei katsottu",
  "watchParty.whoSeen.title": "Kuka on nähnyt",
  "watchParty.whoSeen.watched": "Katsottu",
- "watchParty.whoSeen.watchlist": "{state} · Katselulistalla"
+ "watchParty.whoSeen.watchlist": "{state} · Katselulistalla",
+ "settingsManifest.playback.auto_skip_recap.description": "Ohita ”aiemmin tapahtunutta” -kertaukset automaattisesti, kun Silo tunnistaa ne.",
+ "settingsManifest.playback.auto_skip_recap.label": "Kertausten automaattinen ohitus"
 }

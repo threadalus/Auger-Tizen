@@ -1776,5 +1776,7 @@
  "watchParty.whoSeen.notWatched": "Inte sedd",
  "watchParty.whoSeen.title": "Vilka har sett den",
  "watchParty.whoSeen.watched": "Sedd",
- "watchParty.whoSeen.watchlist": "{state} · Bevakningslista"
+ "watchParty.whoSeen.watchlist": "{state} · Bevakningslista",
+ "settingsManifest.playback.auto_skip_recap.description": "Hoppa automatiskt över sammanfattningar (”tidigare i serien”) när Silo kan identifiera dem.",
+ "settingsManifest.playback.auto_skip_recap.label": "Hoppa över sammanfattningar automatiskt"
 }

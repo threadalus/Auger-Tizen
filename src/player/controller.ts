@@ -585,7 +585,7 @@ export class PlaybackController implements PlayerControls {
             appliedRect: undefined,
             transportCommandCount: 0,
             autoNext: false, settingsEpoch: 0,
-            introMode: "ask", skipCredits: false, skippedMarkers: new Set(), undoSkip: undefined, pendingSkipUndo: undefined,
+            introMode: "ask", skipRecap: false, skipCredits: false, skippedMarkers: new Set(), skippedRecaps: new Set(), undoSkip: undefined, pendingSkipUndo: undefined,
             subtitles,
             request,
             signal,
@@ -1462,6 +1462,7 @@ export class PlaybackController implements PlayerControls {
         const nextUpEnabled = attempt.request.shuffleId !== undefined || settings.nextUpEnabled;
         attempt.promptSeconds = nextUpEnabled === false ? undefined : settings.promptSeconds;
         attempt.introMode = settings.introMode;
+        attempt.skipRecap = settings.skipRecap;
         attempt.skipCredits = settings.skipCredits;
         // A Watch Party's buffering mode is the room's.
         if (!this.party.synced(attempt)) {
@@ -2616,20 +2617,7 @@ export class PlaybackController implements PlayerControls {
                         }
                     }
                     const marker = markerAt(attempt.markers?.segments ?? [], attempt.sourceSeconds);
-                    if (attempt.request.tvReceivedAt === undefined && !this.party.synced(attempt) && !attempt.busy && marker !== undefined && !attempt.skippedMarkers.has(marker) && ((marker.kind === "intro" && attempt.introMode === "always") || (marker.kind === "credits" && attempt.skipCredits))) {
-                        attempt.skippedMarkers.add(marker);
-                        attempt.undoSkip = undefined;
-                        // Apple offers Watch Intro after an automatic intro skip and nothing after a credits skip.
-                        attempt.pendingSkipUndo = marker.kind === "intro" ? marker.startSeconds : undefined;
-                        if (marker.kind === "credits") {
-                            this.upNext.performCreditsSkip(attempt, marker.endSeconds);
-                            return;
-                        }
-                        this.seekAbsolute(marker.endSeconds);
-                        // Apple arms Watch Intro's five seconds as it issues the skip, so the seek counts against them.
-                        this.showPlayback(attempt);
-                        return;
-                    }
+                    if (marker && this.autoSkipMarker(attempt, marker)) return;
                     this.upNext.updatePrompt(attempt);
                     this.showPlayback(attempt);
                     this.party.ticked(attempt);
@@ -3569,6 +3557,31 @@ export class PlaybackController implements PlayerControls {
 
     // --- helpers ---
 
+    /** Claim the marker before seeking, since AVPlay can report another time synchronously. */
+    private autoSkipMarker(attempt: Attempt, marker: SkipMarker): boolean {
+        if (!attempt.started || attempt.busy || attempt.request.tvReceivedAt !== undefined || this.party.synced(attempt)) return false;
+        if (marker.kind === "recap") {
+            if (!attempt.skipRecap || !attempt.markers) return false;
+            const key = `${attempt.markers.fileId}:${marker.startSeconds}:${marker.endSeconds}`;
+            if (attempt.skippedRecaps.has(key)) return false;
+            attempt.skippedRecaps.add(key);
+        } else {
+            if (marker.kind === "intro" ? attempt.introMode !== "always" : !attempt.skipCredits) return false;
+            if (attempt.skippedMarkers.has(marker)) return false;
+            attempt.skippedMarkers.add(marker);
+        }
+        attempt.undoSkip = undefined;
+        attempt.pendingSkipUndo = marker.kind === "intro" ? marker.startSeconds : undefined;
+        if (marker.kind === "credits") {
+            this.upNext.performCreditsSkip(attempt, marker.endSeconds);
+        } else {
+            this.seekAbsolute(marker.endSeconds);
+            // Apple arms Watch Intro's five seconds as it issues the skip, so the seek counts against them.
+            this.showPlayback(attempt);
+        }
+        return true;
+    }
+
     private readMarkers(attempt: Attempt, fileId: string): void {
         if (attempt.markers?.fileId === fileId) return;
         const markers = { fileId, segments: [] as readonly TimelineMarker[] };
@@ -3577,6 +3590,8 @@ export class PlaybackController implements PlayerControls {
             segments => {
                 if (!attempt.live || attempt.markers !== markers) return;
                 markers.segments = segments;
+                const marker = markerAt(segments, attempt.sourceSeconds);
+                if (marker?.kind === "recap" && this.autoSkipMarker(attempt, marker)) return;
                 this.showPlayback(attempt);
             },
             () => { /* Optional markers never interrupt playback. */ },
@@ -3625,7 +3640,8 @@ export class PlaybackController implements PlayerControls {
             ? undefined
             : markerAt(
                 (attempt.markers?.segments ?? []).filter(
-                    marker => marker.kind !== "intro" || attempt.introMode === "ask" || (watchParty && attempt.introMode === "always"),
+                    marker => marker.kind === "recap" ? watchParty || !attempt.skipRecap
+                        : marker.kind !== "intro" || attempt.introMode === "ask" || (watchParty && attempt.introMode === "always"),
                 ),
                 attempt.sourceSeconds,
             );

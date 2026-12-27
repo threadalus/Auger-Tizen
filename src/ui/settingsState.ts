@@ -6,12 +6,12 @@ import type { UserLibrary } from "../contracts/v2/catalog.ts";
 import { translate, type MessageKey } from "../i18n/translate.ts";
 import { AUDIO_KEY, AUDIOBOOK_SEEK_BACK_KEY, AUDIOBOOK_SEEK_FORWARD_KEY, AUTO_NEXT_KEY, BITRATE_KEY, CARD_PRESENTATION_KEY, SEEK_BACK_KEY, SEEK_FORWARD_KEY, HDR_KEY, HIDDEN_KEY, NEXT_UP_KEY, NEXT_UP_ENABLED_KEY, QUALITY_KEY, SUBTITLE_SYNC_KEY, TITLE_ART_KEY, isSkipKey, SETTINGS_KEYS, SHOW_FORCED_KEY, SUBTITLE_LANGUAGE_KEY, SUBTITLE_MODE_KEY, decodeSettingValue, numericLibraryId, profileSettings, type SettingsIdentity, type SettingsScope, type EffectiveSetting, type ExplicitSetting, type SettingDefinition, type SettingsKey, type SettingValue } from "../contracts/v2/settings.ts";
 import { NativeSession, SessionError } from "../session/session.ts";
-import { APPEARANCE_KEY, BRIGHTNESS_KEY, BUFFERING_MODE_KEY, METADATA_KEY, INTRO_SKIP_KEY, CREDITS_SKIP_KEY } from "../contracts/v2/settingsRows.ts";
+import { APPEARANCE_KEY, BRIGHTNESS_KEY, BUFFERING_MODE_KEY, METADATA_KEY, INTRO_SKIP_KEY, RECAP_SKIP_KEY, CREDITS_SKIP_KEY } from "../contracts/v2/settingsRows.ts";
 import { DEFAULT_APPEARANCE, completeSubtitleBrightness, sameSubtitleBrightness } from "../contracts/v2/subtitles.ts";
 
 type TitleEdit = { key: typeof TITLE_ART_KEY; kind: "title"; profile: ExplicitSetting; steps: { scope: SettingsScope; value?: boolean; done?: boolean }[] };
 const NEXT_EPISODE_KEYS = [AUTO_NEXT_KEY, NEXT_UP_KEY, NEXT_UP_ENABLED_KEY] as const;
-const PLAYBACK_RESET_KEYS: readonly SettingsKey[] = [QUALITY_KEY, BITRATE_KEY, AUDIO_KEY, ...NEXT_EPISODE_KEYS, BUFFERING_MODE_KEY, INTRO_SKIP_KEY, CREDITS_SKIP_KEY];
+const PLAYBACK_RESET_KEYS: readonly SettingsKey[] = [QUALITY_KEY, BITRATE_KEY, AUDIO_KEY, ...NEXT_EPISODE_KEYS, BUFFERING_MODE_KEY, INTRO_SKIP_KEY, RECAP_SKIP_KEY, CREDITS_SKIP_KEY];
 export type NextEpisodeMode = "autoPlay" | "ask" | "off";
 const SUBTITLE_KEYS: readonly SettingsKey[] = [APPEARANCE_KEY, BRIGHTNESS_KEY, SUBTITLE_SYNC_KEY];
 type SubtitleDeviceEdit = { kind: "subtitle-device"; enabled: boolean };

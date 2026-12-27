@@ -1776,5 +1776,7 @@
  "watchParty.whoSeen.notWatched": "시청 안 함",
  "watchParty.whoSeen.title": "본 사람",
  "watchParty.whoSeen.watched": "시청 완료",
- "watchParty.whoSeen.watchlist": "{state} · 보고 싶은 목록"
+ "watchParty.whoSeen.watchlist": "{state} · 보고 싶은 목록",
+ "settingsManifest.playback.auto_skip_recap.description": "Silo에서 “지난 이야기” 요약을 감지할 수 있으면 자동으로 건너뛰어요.",
+ "settingsManifest.playback.auto_skip_recap.label": "지난 이야기 자동 건너뛰기"
 }

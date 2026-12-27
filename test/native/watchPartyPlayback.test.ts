@@ -1096,6 +1096,31 @@ test("attempt failure invalidates Watch Party snapshot so stale state reports st
     assert.equal(rig.clock.scheduled, 0);
 });
 
+test("a Watch Party host keeps manual Skip Recap even when Auto-skip recaps is on", async () => {
+    const rig = await setupParty();
+    const settings = new FakeSettings(rig.h.fake);
+    settings.recapRows = true;
+    settings.profile().set("playback.auto_skip_recap", true);
+    rig.h.fake.script("/markers/files/42", { status: 200, body: { file_id: "42", marker_segments: [
+        { kind: "recap", start_seconds: 120, end_seconds: 150 },
+    ] } });
+    const sessionId = await mountPartyPlayback(rig);
+    rig.snapshotFrames({ attached_session_id: sessionId });
+    await rig.clock.advance(0);
+    const before = rig.avplay.calls.length;
+    rig.avplay.tick(121000);
+    const view = lastPlaybackView(rig.views);
+    assert.equal(view.watchParty?.canSeek, true);
+    assert.deepEqual(view.skipMarker, { kind: "recap", startSeconds: 120, endSeconds: 150 });
+    assert.equal(rig.h.fake.requests.filter(q => q.path.includes("playback.auto_skip_recap")).length, 1);
+    assert.deepEqual(rig.sentOf("transport_request"), []);
+    rig.controller.seekToSeconds(view.skipMarker.endSeconds);
+    assert.deepEqual(rig.sentOf("transport_request").map(frame => [frame.action, frame.position_seconds]), [["seek", 150]]);
+    assert.deepEqual(rig.avplay.calls.slice(before).filter(call => call.startsWith("seekTo")), []);
+    rig.controller.destroy();
+    rig.hub.stop();
+});
+
 test("Show Next Up Off leaves the Watch Party room in control at natural EOF", async () => {
     const rig = await setupParty({ durationSeconds: 1800 });
     const settings = new FakeSettings(rig.h.fake);

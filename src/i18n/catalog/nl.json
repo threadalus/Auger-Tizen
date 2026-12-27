@@ -1776,5 +1776,7 @@
  "watchParty.whoSeen.notWatched": "Niet bekeken",
  "watchParty.whoSeen.title": "Wie heeft het gezien",
  "watchParty.whoSeen.watched": "Bekeken",
- "watchParty.whoSeen.watchlist": "{state} · Kijklijst"
+ "watchParty.whoSeen.watchlist": "{state} · Kijklijst",
+ "settingsManifest.playback.auto_skip_recap.description": "Sla samenvattingen van “eerder in” automatisch over wanneer Silo ze kan detecteren.",
+ "settingsManifest.playback.auto_skip_recap.label": "Samenvattingen automatisch overslaan"
 }

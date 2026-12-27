@@ -1776,5 +1776,7 @@
  "watchParty.whoSeen.notWatched": "Nije gledano",
  "watchParty.whoSeen.title": "Tko je gledao",
  "watchParty.whoSeen.watched": "Gledano",
- "watchParty.whoSeen.watchlist": "{state} · popis za gledanje"
+ "watchParty.whoSeen.watchlist": "{state} · popis za gledanje",
+ "settingsManifest.playback.auto_skip_recap.description": "Automatski preskače sažetke „u prethodnim epizodama“ kada ih Silo može prepoznati.",
+ "settingsManifest.playback.auto_skip_recap.label": "Automatski preskoči sažetke"
 }

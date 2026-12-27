@@ -1776,5 +1776,7 @@
  "watchParty.whoSeen.notWatched": "Не переглянуто",
  "watchParty.whoSeen.title": "Хто вже бачив",
  "watchParty.whoSeen.watched": "Переглянуто",
- "watchParty.whoSeen.watchlist": "{state} · у списку перегляду"
+ "watchParty.whoSeen.watchlist": "{state} · у списку перегляду",
+ "settingsManifest.playback.auto_skip_recap.description": "Автоматично пропускати перекази «Раніше в серіалі», коли Silo може їх розпізнати.",
+ "settingsManifest.playback.auto_skip_recap.label": "Автопропуск переказів"
 }

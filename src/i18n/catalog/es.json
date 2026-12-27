@@ -1776,5 +1776,7 @@
  "watchParty.whoSeen.notWatched": "No visto",
  "watchParty.whoSeen.title": "Quién lo ha visto",
  "watchParty.whoSeen.watched": "Visto",
- "watchParty.whoSeen.watchlist": "{state} · Lista para ver"
+ "watchParty.whoSeen.watchlist": "{state} · Lista para ver",
+ "settingsManifest.playback.auto_skip_recap.description": "Omite los resúmenes “anteriormente en” automáticamente cuando Silo pueda detectarlos.",
+ "settingsManifest.playback.auto_skip_recap.label": "Omitir resúmenes automáticamente"
 }

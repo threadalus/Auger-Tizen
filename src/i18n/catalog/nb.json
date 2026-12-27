@@ -1776,5 +1776,7 @@
  "watchParty.whoSeen.notWatched": "Ikke sett",
  "watchParty.whoSeen.title": "Hvem har sett den",
  "watchParty.whoSeen.watched": "Sett",
- "watchParty.whoSeen.watchlist": "{state} · Huskeliste"
+ "watchParty.whoSeen.watchlist": "{state} · Huskeliste",
+ "settingsManifest.playback.auto_skip_recap.description": "Hopp automatisk over sammendrag av tidligere episoder når Silo kan oppdage dem.",
+ "settingsManifest.playback.auto_skip_recap.label": "Hopp over sammendrag automatisk"
 }

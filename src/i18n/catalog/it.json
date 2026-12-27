@@ -1776,5 +1776,7 @@
  "watchParty.whoSeen.notWatched": "Non visto",
  "watchParty.whoSeen.title": "Chi l’ha visto",
  "watchParty.whoSeen.watched": "Visto",
- "watchParty.whoSeen.watchlist": "{state} · Da guardare"
+ "watchParty.whoSeen.watchlist": "{state} · Da guardare",
+ "settingsManifest.playback.auto_skip_recap.description": "Salta automaticamente i riassunti “nelle puntate precedenti” quando Silo riesce a rilevarli.",
+ "settingsManifest.playback.auto_skip_recap.label": "Salta riassunti automaticamente"
 }

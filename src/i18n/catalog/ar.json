@@ -1776,5 +1776,7 @@
  "watchParty.whoSeen.notWatched": "لم تتم المشاهدة",
  "watchParty.whoSeen.title": "من شاهده",
  "watchParty.whoSeen.watched": "تمت المشاهدة",
- "watchParty.whoSeen.watchlist": "{state} · قائمة المشاهدة"
+ "watchParty.whoSeen.watchlist": "{state} · قائمة المشاهدة",
+ "settingsManifest.playback.auto_skip_recap.description": "تخطي ملخصات «في الحلقات السابقة» تلقائيًا عندما يتمكن Silo من اكتشافها.",
+ "settingsManifest.playback.auto_skip_recap.label": "تخطي الملخصات تلقائيًا"
 }

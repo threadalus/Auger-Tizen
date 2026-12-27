@@ -1776,5 +1776,7 @@
  "watchParty.whoSeen.notWatched": "İzlenmedi",
  "watchParty.whoSeen.title": "Kimler izledi",
  "watchParty.whoSeen.watched": "İzlendi",
- "watchParty.whoSeen.watchlist": "{state} · İzleme listesi"
+ "watchParty.whoSeen.watchlist": "{state} · İzleme listesi",
+ "settingsManifest.playback.auto_skip_recap.description": "Silo algılayabildiğinde “önceki bölümlerde” özetlerini otomatik olarak atlar.",
+ "settingsManifest.playback.auto_skip_recap.label": "Özetleri otomatik atla"
 }

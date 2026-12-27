@@ -1776,5 +1776,7 @@
  "watchParty.whoSeen.notWatched": "Не просмотрено",
  "watchParty.whoSeen.title": "Кто уже смотрел",
  "watchParty.whoSeen.watched": "Просмотрено",
- "watchParty.whoSeen.watchlist": "{state} · В списке просмотра"
+ "watchParty.whoSeen.watchlist": "{state} · В списке просмотра",
+ "settingsManifest.playback.auto_skip_recap.description": "Автоматически пропускать краткое содержание предыдущих серий, когда Silo может его распознать.",
+ "settingsManifest.playback.auto_skip_recap.label": "Автопропуск краткого содержания"
 }

@@ -1776,5 +1776,7 @@
  "watchParty.whoSeen.notWatched": "Nicht gesehen",
  "watchParty.whoSeen.title": "Wer es gesehen hat",
  "watchParty.whoSeen.watched": "Gesehen",
- "watchParty.whoSeen.watchlist": "{state} · Merkliste"
+ "watchParty.whoSeen.watchlist": "{state} · Merkliste",
+ "settingsManifest.playback.auto_skip_recap.description": "Überspringt Rückblicke („Was bisher geschah“) automatisch, wenn Silo sie erkennen kann.",
+ "settingsManifest.playback.auto_skip_recap.label": "Rückblicke automatisch überspringen"
 }
