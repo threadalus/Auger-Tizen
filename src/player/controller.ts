@@ -1040,8 +1040,12 @@ export class PlaybackController implements PlayerControls {
         if (attempt !== undefined && this.party.requestSeek(attempt, seconds)) return;
         this.stillWatching.recordViewerAction();
         if (attempt?.request.tvReceivedAt !== undefined) {
-            if (this.deps.channel && (attempt.paused || this.deps.channel.pause)) this.deps.channel.pause = { at: attempt.request };
-            return this.seekChannel(attempt, { seconds });
+            // A queued Play or Go to live has already lifted the viewer's pause, even if
+            // the track change still holds AVPlay paused. Only replace the seek target.
+            const waiting = attempt.pendingChannelAction;
+            const play = waiting === "live" || (typeof waiting === "object" && waiting.play === true);
+            if (!play && this.deps.channel && (attempt.paused || this.deps.channel.pause)) this.deps.channel.pause = { at: attempt.request };
+            return this.seekChannel(attempt, { seconds, play });
         }
         this.seekAbsolute(seconds);
     }
