@@ -7,7 +7,7 @@ import type { MemberWatchState, PickerEntry } from "../contracts/v2/watchTogethe
 import { integerText } from "../i18n/numbers.ts";
 import { translate } from "../i18n/translate.ts";
 import type { FocusItem, View, Zone } from "./browseFocus.ts";
-import { errorHeadline, errorMessage } from "./browseRoutes.ts";
+import { errorHeadline, errorMessage } from "./errorState.ts";
 import { actionButton, artwork, cardItem, searchLoading, searchState, thumbnailProgress, zoneNode } from "./browseViews.ts";
 import { feedGrid } from "./catalogFeed.ts";
 import { defaultArtwork } from "./defaultArtwork.ts";

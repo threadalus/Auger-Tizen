@@ -5,7 +5,7 @@ import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { PRIMARY_MENU_KEY } from "../../src/contracts/v2/navigation.ts";
 import { HIDDEN_KEY } from "../../src/contracts/v2/settings.ts";
-import { afterPaint, detailReads, homeDetailsRead, launchBrowser, openTv, pauseTvClock, type Tv } from "./support/tv.ts";
+import { afterPaint, detailReads, homeDetailsRead, launchBrowser, openTv, pauseTvClock, trackReplyBodies, type Tv } from "./support/tv.ts";
 
 let browser: Browser;
 before(async () => { browser = await launchBrowser(); });
@@ -54,6 +54,9 @@ async function mountHome(tv: Tv, wideRow = false): Promise<void> {
             owner.sections = [{ id: "recently_added", title: "Recently Added", items: movieIds }, ...owner.sections];
         }
     }
+    const startup = /^\/(settings\/values\/effective|catalog\/items\/[^/]+)$/;
+    const bodies = await trackReplyBodies(tv, startup, 200);
+    const started = (): number => tv.fake.paths().filter(path => startup.test(path.replace(/^GET /, "").split("?")[0]!)).length;
     tv.fake.catalog = catalog;
     const settings = new FakeSettings(tv.fake);
     settings.profile().set(PRIMARY_MENU_KEY, null);
@@ -67,6 +70,13 @@ async function mountHome(tv: Tv, wideRow = false): Promise<void> {
     await tv.page.evaluate(() => window.browseHarness.mount(false));
     await tv.page.locator('.browse[data-view="home"] .browse-card').first().waitFor();
     await homeDetailsRead(tv);
+    // The Settings contract starts the title-art read. Continue Watching redraws when the page reads its saved files.
+    await tv.eventually(
+        async () => tv.fake.paths().includes("GET /settings/values/effective?keys=ui.title_art") && detailReads(tv).length > 0
+            && tv.pendingReplies === 0 && await bodies() === started(),
+        "Home settings and saved files read before measuring remote presses",
+    );
+    await afterPaint(tv);
 }
 
 test("top-bar tab sweep stays within TV layout/recalc budget without mutating closed panel DOM (#846, #960)", async () => {

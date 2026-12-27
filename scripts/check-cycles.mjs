@@ -1,31 +1,5 @@
-// Fail the build when a new runtime import cycle enters src/ (including new edges
-// inside legacy cyclic components), and ratchet down the baseline as edges are removed.
+// Fail the build when any runtime import cycle enters src/.
 import { isAbsolute, relative, resolve, sep } from "node:path";
-
-/**
- * Existing directed import edges inside strongly connected components in src/ as of v0.32.1.
- * New cycle edges must never be added here; remove entries as legacy cycles are broken.
- */
-export const BASELINE_CYCLE_EDGES = [
-    "src/player/watchPartyCatchup.ts -> src/player/watchPartySync.ts",
-    "src/player/watchPartySync.ts -> src/player/watchPartyCatchup.ts",
-    "src/ui/browseRoutes.ts -> src/ui/libraryDiscoveryViews.ts",
-    "src/ui/browseRoutes.ts -> src/ui/personalLists.ts",
-    "src/ui/browseRoutes.ts -> src/ui/recommendationsView.ts",
-    "src/ui/browseRoutes.ts -> src/ui/watchParty.ts",
-    "src/ui/libraryDiscoveryViews.ts -> src/ui/browseRoutes.ts",
-    "src/ui/personalLists.ts -> src/ui/browseRoutes.ts",
-    "src/ui/recommendationsView.ts -> src/ui/browseRoutes.ts",
-    "src/ui/watchParty.ts -> src/ui/watchPartyHub.ts",
-    "src/ui/watchParty.ts -> src/ui/watchPartyLobby.ts",
-    "src/ui/watchParty.ts -> src/ui/watchPartyPicker.ts",
-    "src/ui/watchPartyApi.ts -> src/ui/browseRoutes.ts",
-    "src/ui/watchPartyHub.ts -> src/ui/browseRoutes.ts",
-    "src/ui/watchPartyHub.ts -> src/ui/watchPartyApi.ts",
-    "src/ui/watchPartyLobby.ts -> src/ui/watchPartyHub.ts",
-    "src/ui/watchPartyPicker.ts -> src/ui/browseRoutes.ts",
-    "src/ui/watchPartyPicker.ts -> src/ui/watchPartyHub.ts",
-];
 
 const asciiOrder = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -119,24 +93,10 @@ export function findCycleEdges(metafile, options) {
     return edges.sort(asciiOrder);
 }
 
-/**
- * Verify `src/` has no cyclic runtime import edges outside `baseline`, and fail if a
- * baselined edge has been eliminated so the allowlist ratchets down.
- */
-export function checkCycles(metafile, baseline = BASELINE_CYCLE_EDGES, options) {
+/** Verify `src/` has no cyclic runtime import edges. */
+export function checkCycles(metafile, options) {
     const actual = findCycleEdges(metafile, options);
-    const actualSet = new Set(actual);
-    const baselineSet = new Set(baseline);
-
-    const added = actual.filter((edge) => !baselineSet.has(edge));
-    const removed = baseline.filter((edge) => !actualSet.has(edge));
-
-    if (added.length > 0) {
-        const list = added.map((edge) => `  - ${edge}`).join("\n");
-        throw new Error(`New runtime import cycle edge(s) in src/:\n${list}`);
-    }
-    if (removed.length > 0) {
-        const list = removed.map((edge) => `  - ${edge}`).join("\n");
-        throw new Error(`Resolved runtime cycle edge(s) still in BASELINE_CYCLE_EDGES (remove them):\n${list}`);
-    }
+    if (actual.length === 0) return;
+    const list = actual.map((edge) => `  - ${edge}`).join("\n");
+    throw new Error(`Runtime import cycle edge(s) in src/:\n${list}`);
 }

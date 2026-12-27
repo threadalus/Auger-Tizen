@@ -107,7 +107,7 @@ export class UpNext {
     /** The attempt behind the finished card, once its session has ended. */
     get finished(): Attempt | undefined {
         const attempt = this.completion?.attempt;
-        return attempt !== undefined && attempt === this.player.attempt() && attempt.ended ? attempt : undefined;
+        return attempt !== undefined && attempt === this.player.attempt() && attempt.session?.canAdvance ? attempt : undefined;
     }
 
     private liveAttempt(): Attempt | undefined {
@@ -214,12 +214,13 @@ export class UpNext {
         else if (current()) this.player.show({ phase: "loading", title: attempt.request.title, nextPart: true });
         try {
             // A Retry after a failed lookup finds the session ended already, and sends no STOP of its own.
-            if (!attempt.ended) await this.player.endSession(attempt, () => {
+            const session = attempt.session;
+            if (session !== undefined && !session.canAdvance) await this.player.endSession(attempt, () => {
                 // A resend refused like a first send ends the advance while it is still on screen. A 404 after a failure that may
                 // clear most likely means the first STOP landed, so it is only logged, as Apple logs a failed stop and goes on.
                 if (!current()) return false;
                 // As after a refused first send, the session never ended: Keep Watching and Back leave instead of replaying.
-                attempt.ended = false;
+                session.canAdvance = false;
                 this.cancelAutoplay();
                 stage = "session";
                 show("failed");
@@ -291,7 +292,7 @@ export class UpNext {
             ...(sessionFailed ? { failure: "session" } : {}),
             ...(attempt.autoNextSupported ? { autoNext: attempt.autoNext } : {}),
             // PlayerViewModel.nextUpOffersKeepWatching (silo-apple fc86b201)
-            ...(attempt.ended && attempt.stoppedEarlyAt !== undefined ? { offersKeepWatching: true } : {}),
+            ...(attempt.session?.canAdvance && attempt.stoppedEarlyAt !== undefined ? { offersKeepWatching: true } : {}),
         };
     }
 
@@ -404,7 +405,7 @@ export class UpNext {
         }
         // An On Deck card plays without an Up Next pick: after a finale or a movie there is none (silo-apple 199deab1).
         const completion = this.completion;
-        if (view.phase !== "completion" || view.state !== "ready" || completion?.attempt.ended !== true) return;
+        if (view.phase !== "completion" || view.state !== "ready" || completion?.attempt.session?.canAdvance !== true) return;
         const request = selected ?? view.next;
         if (request === undefined || (request !== view.next && !view.deck?.includes(request))) return;
         const shuffleId = completion.attempt.request.shuffleId;
@@ -519,7 +520,7 @@ export class UpNext {
         const deadline = this.clock.now() + seconds * 1000;
         const tick = (): void => {
             const view = this.player.view();
-            if (this.completion !== completion || completion.abort.signal.aborted || completion.attempt.signal.aborted || completion.attempt.signal !== this.session.authoritySignal || !completion.attempt.ended || view.phase !== "completion" || view.state !== "ready" || view.next === undefined || completion.pickingAnother !== undefined || completion.advancingShuffle || this.player.gated()) return;
+            if (this.completion !== completion || completion.abort.signal.aborted || completion.attempt.signal.aborted || completion.attempt.signal !== this.session.authoritySignal || !completion.attempt.session?.canAdvance || view.phase !== "completion" || view.state !== "ready" || view.next === undefined || completion.pickingAnother !== undefined || completion.advancingShuffle || this.player.gated()) return;
             const remaining = Math.max(0, Math.ceil((deadline - this.clock.now()) / 1000));
             if (remaining === 0) { this.advanceNext(undefined, true); return; }
             this.player.show({ ...view, countdown: remaining });
@@ -561,7 +562,7 @@ export class UpNext {
         if (attempt?.live === true) {
             this.cancelAutoplay();
             this.player.resume();
-        } else if (attempt?.ended === true && this.completion !== undefined) {
+        } else if (attempt?.session?.canAdvance === true && this.completion !== undefined) {
             const end = attempt.plan?.durationSeconds ?? attempt.sourceSeconds;
             // PlayerViewModel.keepWatchingCurrentEpisode (silo-apple fc86b201)
             const request = { ...attempt.request, startSeconds: Math.max(0, Math.min(attempt.stoppedEarlyAt ?? end, end - 10)) };
@@ -662,7 +663,7 @@ export class UpNext {
 
     /** PlayerViewModel.presentNextUpOverCredits: returns true when Up Next takes over instead of seeking to EOF. */
     private presentNextUpOverCredits(attempt: Attempt): boolean {
-        if (attempt.promptSeconds === undefined || attempt.request.watchParty === true || attempt.ended || this.completion !== undefined || attempt.hidden || attempt.busy || !attempt.started) return false;
+        if (attempt.promptSeconds === undefined || attempt.request.watchParty === true || attempt.session?.canAdvance || this.completion !== undefined || attempt.hidden || attempt.busy || !attempt.started) return false;
         if (!this.episodesVisible(attempt)) return false;
         attempt.offer.credits = true;
         attempt.promptDismissed = false;

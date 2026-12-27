@@ -325,6 +325,25 @@ export async function afterPaint(tv: Pick<Tv, "page">): Promise<void> {
     await tv.page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 }
 
+/** A fulfilled route can still be waiting for the page to read its body. Count those reads in this TV's page. */
+export async function trackReplyBodies(tv: Tv, path: string | RegExp, status: number): Promise<() => Promise<number>> {
+    const reads = await tv.page.evaluateHandle(({ path, status }) => {
+        const state = { count: 0 };
+        const text = Response.prototype.text;
+        Response.prototype.text = function () {
+            const body = text.call(this);
+            const read = new URL(this.url).pathname.replace(/^\/api\/v2/, "");
+            if (this.status !== status || !(typeof path === "string" ? read === path : path.test(read))) return body;
+            return body.then(value => {
+                state.count++;
+                return value;
+            });
+        };
+        return state;
+    }, { path, status });
+    return () => reads.evaluate(state => state.count);
+}
+
 /** Call before starting a deadline or intermediate animation under test. */
 export async function pauseTvClock(tv: Tv): Promise<void> {
     // pauseAt advances existing timers; leave room for the protocol round trip

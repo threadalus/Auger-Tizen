@@ -14,6 +14,7 @@ import {
     launchBrowser,
     openTv,
     pauseTvClock,
+    trackReplyBodies,
     type Tv,
 } from "./support/tv.ts";
 
@@ -563,8 +564,8 @@ test("defers refresh while Card Actions or Settings is open and flushes after di
 
         await tv.remote(BACK);
         await tv.eventually(async () => await tv.page.getByRole("menu").count() === 0, "Card Actions closed");
-        await tv.eventually(async () => homeReads(tv) === beforeMenu + 1 && tv.pendingReplies === 0, "flushed after Card Actions close");
-        assert.equal((await homeCardKeys(tv, "resume/opaque"))[0], "movie:m0002");
+        await tv.eventually(async () => tv.pendingReplies === 0 && (await homeCardKeys(tv))[0] === "movie:m0002", "flushed after Card Actions close");
+        assert.equal(homeReads(tv), beforeMenu + 1);
 
         // 2. Settings overlay defers refresh until closed.
         await tv.page.locator('[data-focus="profiles"]').click();
@@ -579,11 +580,11 @@ test("defers refresh while Card Actions or Settings is open and flushes after di
 
         await tv.remote(BACK);
         await tv.eventually(
-            async () => homeReads(tv) === beforeSettings + 1 && tv.pendingReplies === 0,
+            async () => tv.pendingReplies === 0 && (await homeCardKeys(tv))[0] === "movie:m0003",
             "flushed after Settings close",
         );
         await tv.page.locator('[data-view="home"]').waitFor();
-        assert.equal((await homeCardKeys(tv, "resume/opaque"))[0], "movie:m0003");
+        assert.equal(homeReads(tv), beforeSettings + 1);
         assert.deepEqual(tv.console, []);
     } finally {
         await tv.page.context().close();
@@ -668,12 +669,17 @@ test("leaving Home and visibilitychange teardown/reconnect plus 404 visibility c
 
         await tv.remote(BACK);
         await tv.page.locator('[data-view="home"]').waitFor();
+        // An event during catch-up queues an immediate follow-up. Wait for the new rows before testing debounce cancellation.
+        const cw = catalog.households.get("p-owner")?.sections.find(s => s.id === "resume/opaque");
+        assert.ok(cw !== undefined);
+        cw.items = ["movie:m0004", ...cw.items];
         const secondSocket = await events.acceptSubscribe(tv, 1);
         await tv.jump(1200);
         await tv.eventually(
-            async () => homeReads(tv) === readsBeforeLeave + 1 && tv.pendingReplies === 0,
+            async () => tv.pendingReplies === 0 && (await homeCardKeys(tv))[0] === "movie:m0004",
             "reconnect catch-up settled",
         );
+        assert.equal(homeReads(tv), readsBeforeLeave + 1);
 
         // 2. visibilitychange hidden closes socket & cancels timer; visible reconnects & runs catch-up.
         const readsBeforeHide = homeReads(tv);
@@ -687,8 +693,6 @@ test("leaving Home and visibilitychange teardown/reconnect plus 404 visibility c
         await tv.jump(2000);
         assert.equal(homeReads(tv), readsBeforeHide, "pending refresh cancelled while hidden");
 
-        const cw = catalog.households.get("p-owner")?.sections.find(s => s.id === "resume/opaque");
-        assert.ok(cw !== undefined);
         cw.items = ["movie:m0002", ...cw.items];
 
         // Return visible AND make subsequent ticket return 404 to prove visibility catch-up + silent pull-only fallback.
@@ -701,9 +705,10 @@ test("leaving Home and visibilitychange teardown/reconnect plus 404 visibility c
         });
         await tv.jump(1000);
         await tv.eventually(
-            async () => homeReads(tv) === readsBeforeHide + 1 && tv.pendingReplies === 0,
+            async () => tv.pendingReplies === 0 && (await homeCardKeys(tv))[0] === "movie:m0002",
             "visibility return catch-up even when events socket returns 404",
         );
+        assert.equal(homeReads(tv), readsBeforeHide + 1);
         await tv.jump(10_000);
         assert.equal(events.sockets.length, socketsBeforeReturn, "404 permanently stops socket attempts without UI error");
         assert.equal(await tv.page.locator('[data-view="home:failed"]').count(), 0);
@@ -761,12 +766,13 @@ test("handles access_changed/4001 library & nav update, 4003 rotation, 4004 back
 
         await pauseTvClock(tv);
         const socketsBefore4004 = events.sockets.length;
+        const ticketFailures = await trackReplyBodies(tv, "/events/ws-ticket", 503);
         events.scriptTicket(problem(503, "service_unavailable", "Busy", { "Retry-After": "4" }));
         await events.close(tv, 4004, "authority_unavailable", 2);
         await tv.jump(999);
         assert.equal(events.sockets.length, socketsBefore4004, "4004 waits 1s before minting retry ticket");
         await tv.jump(1);
-        await tv.eventually(async () => events.ticketRequests.length >= 4 && tv.pendingReplies === 0, "Retry-After 503 answered");
+        await tv.eventually(async () => events.ticketRequests.length >= 4 && tv.pendingReplies === 0 && await ticketFailures() === 1, "Retry-After 503 read");
         await tv.jump(3999);
         assert.equal(events.sockets.length, socketsBefore4004, "honors 4s Retry-After ceiling on 503");
         await tv.jump(1);
@@ -1515,7 +1521,7 @@ test("pre-4001 artwork upgrade response cannot erase a newer 403 Home refusal", 
     }
 });
 
-test("403 refusal received while Card Actions is open is preserved and applied on dismissal even if later reads return 500", async () => {
+for (const [status, code] of [[403, "forbidden"], [404, "not_found"]] as const) test(`${status} refusal received while Card Actions is open is preserved and applied on dismissal even if later reads return 500`, async t => {
     const tv = await openTv(browser, { app: "browse" });
     const catalog = new FakeHome();
     const events = new FakeEventsServer();
@@ -1523,12 +1529,15 @@ test("403 refusal received while Card Actions is open is preserved and applied o
         await signInBrowse(tv, catalog, events);
         await settleInitialSubscribe(tv, events);
 
-        // Start a quiet refresh that will return 403 while Card Actions is open.
-        catalog.failNext("/home/sections", problem(403, "forbidden", "Profile access denied"));
-        const held403 = tv.fake.hold("/home/sections", true);
+        // Start a quiet refresh that will be refused while Card Actions is open.
+        catalog.failNext("/home/sections", problem(status, code, "Profile access denied"));
+        const refusals = await trackReplyBodies(tv, "/home/sections", status);
+        const heldRefusal = tv.fake.hold("/home/sections", true);
+        const libraries = tv.fake.hold("/user/libraries", true);
+        t.after(libraries.release);
         events.scriptTicket(problem(404, "not_found", "Events disabled"));
         await events.close(tv, 4001, "access_changed", 0);
-        await tv.eventually(async () => tv.fake.heldReplies === 1, "403 quiet refresh held in flight");
+        await tv.eventually(async () => tv.fake.heldReplies === 2, "Home and libraries held in flight");
 
         const card = tv.page.locator('[data-section="resume/opaque"] [data-focus="movie:m0001"]');
         await card.focus();
@@ -1537,17 +1546,19 @@ test("403 refusal received while Card Actions is open is preserved and applied o
         await tv.up(ENTER);
         await tv.page.getByRole("menu").waitFor();
 
-        // Release the 403 while the menu is open, and make any subsequent Home read return 500.
+        // Release the refusal while the menu is open, and make any subsequent Home read return 500.
         catalog.failNext("/home/sections", problem(500, "internal", "Follow-up 500"));
-        held403.release();
-        await tv.eventually(async () => tv.fake.heldReplies === 0 && tv.pendingReplies === 0, "403 settled while menu open");
+        heldRefusal.release();
+        await tv.eventually(async () => await refusals() === 1 && tv.fake.heldReplies === 1 && tv.pendingReplies === 1, "refusal read before libraries while menu open");
         assert.equal(await tv.page.getByRole("menu").count(), 1, "Card Actions stays open until viewer dismisses it");
 
         await tv.remote(BACK);
         await tv.eventually(async () => await tv.page.getByRole("menu").count() === 0, "Card Actions closed");
         await afterPaint(tv);
 
-        assert.equal(await tv.page.locator('[data-view="home:failed"]').count(), 1, "preserved 403 refusal rendered immediately on dismissal");
+        assert.equal(await tv.page.locator('[data-view="home:failed"]').count(), 1, "preserved refusal rendered immediately on dismissal");
+        libraries.release();
+        await tv.eventually(async () => tv.fake.heldReplies === 0 && tv.pendingReplies === 0, "late libraries settled");
         assert.equal(await tv.page.locator('[data-focus="episode:s1e12"]').count(), 0, "stale cards cleared");
         assert.deepEqual(tv.console, []);
     } finally {

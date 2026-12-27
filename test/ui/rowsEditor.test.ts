@@ -91,6 +91,8 @@ const positions = (body: unknown): [string, unknown, unknown][] =>
 test("Appearance offers Customize Rows for Home and each visible library, and the editor lists Home's rows with artwork", async () => {
     const { tv } = await setup();
     try {
+        const capabilities = (): number => tv.fake.paths().filter(path => path === "GET /settings/contract/capabilities").length;
+        const beforeSettings = capabilities();
         await tv.page.locator('[data-focus="profiles"]').focus();
         await tv.page.keyboard.press("Enter");
         await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
@@ -103,6 +105,8 @@ test("Appearance offers Customize Rows for Home and each visible library, and th
             ["customize-rows:13", "Shows", "Customize rows"],
         ], "neither the hidden Archive library nor, with audiobooks hidden, the Audiobooks library is offered");
         assert.equal(await tv.page.locator(".settings-section-header", { hasText: "HOME" }).count(), 1);
+        // Settings checks capabilities, then refreshes the app language with a second check.
+        await tv.eventually(async () => capabilities() === beforeSettings + 2 && tv.pendingReplies === 0, "Settings and app language loaded");
         const before = tv.fake.requests.length;
         await tv.page.locator('[data-focus="customize-rows:home"]').focus();
         assert.equal(tv.fake.requests.length, before, "focus reads nothing");

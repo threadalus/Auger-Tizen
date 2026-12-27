@@ -39,6 +39,7 @@ export interface BrowseHarness {
     connect(): Promise<void>;
     selectProfile(id: string, pin?: string): Promise<string>;
     mount(offerSignOut?: boolean): void;
+    readonly sessionCall: ConnectedServer["session"]["call"];
     openItem(id: string, title?: string): void;
     resume(): void;
     destroy(): void;
@@ -56,6 +57,7 @@ export interface BrowseHarness {
     /** Monotonic count of PlayerSettingsFlusher state notifications (incremented after drain schedules retries). */
     playerSettingsNotificationCount(): number;
     cacheOffline(route?: "home" | "for_you" | "movie:m0004"): boolean;
+    cachedSeries(id: string): { item: boolean; seasons: boolean };
     failPublicStorage(read: boolean, write: boolean): void;
     /** Turns a device experimental feature on before mount, as Settings does. */
     setExperimental(feature: ExperimentalFeature, enabled: boolean): void;
@@ -171,6 +173,7 @@ const harness: BrowseHarness = {
         }
         return (await profiles.verifyPin(id, pin ?? "")).status;
     },
+    get sessionCall() { return connected().session.call; },
     mount(offerSignOut = false) {
         document.getElementById("successor")?.remove();
         diagnostics ??= new DiagnosticsCollector({ appVersion: APP_VERSION, tvModel: "Samsung TV", serverVersion: connected().server.serverVersion });
@@ -249,6 +252,10 @@ const harness: BrowseHarness = {
     },
     playerSettingsNotificationCount() {
         return playerSettingsNotifications;
+    },
+    cachedSeries(id) {
+        const cache = connected().session.browseCache!;
+        return { item: cache.peek(operations.getCatalogItem(id)) !== undefined, seasons: cache.peek(operations.listSeriesSeasons(id)) !== undefined };
     },
     cacheOffline(route = "home") {
         const server = connected();

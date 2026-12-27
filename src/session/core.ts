@@ -128,8 +128,10 @@ async function openServerSession(server: ServerConnection, deps: SessionCoreDeps
         if (saved.status !== "found") return { status: "unreachable", ...(saved.status === "corrupt" ? { restore: "storage_corrupt" as const } : saved.status === "unavailable" ? { restore: "storage_unavailable" as const } : {}) };
         if (saved.credential.serverId !== server.serverId) return { status: "unreachable" };
     }
-    session = new NativeSession(server, vault, clock, deps.randomBytes, async accountId => {
-        await deps.beforeAccountSignIn?.(server.http.base.baseUrl, accountId);
+    session = new NativeSession(server, vault, clock, deps.randomBytes, {
+        beforeInstall: async accountId => { await deps.beforeAccountSignIn?.(server.http.base.baseUrl, accountId); },
+        publicStorage: deps.publicStorage,
+        keyManager: deps.keyManager,
     });
     watchBrowseCache(session, deps.publicStorage, deps.keyManager, server.serverId, vault.directory.list().find(row => row.id === vault.localAccountId)?.accountId);
     watchBandwidthReadings(session);
