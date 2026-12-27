@@ -1,4 +1,3 @@
-// The build steps that turn the Tizen 8.0 bundle's regexes and stylesheet into ones Chromium 63 can read.
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -126,6 +125,26 @@ test("a font without the size axis stops the build", () => {
     const inter = readFileSync(new URL("../../app/fonts/InterVariable.woff2", import.meta.url));
     assert.throws(() => lowerFontSource(lowerFontSource(inter)), /size axis/);
     assert.throws(() => lowerFontSource(readFileSync(new URL("../../app/fonts/RobotoMono-Variable.ttf", import.meta.url))), /WOFF2/);
+});
+
+test("legacy CSS uses prefixed placeholders and clip paths, and RGBA for hex alpha borders", () => {
+    const style = css(".a::placeholder { border: 1px solid #ff000080; clip-path: inset(2px) }");
+    assert.match(style, /::-webkit-input-placeholder/);
+    assert.match(style, /-webkit-clip-path: inset\(2px\)/);
+    assert.match(style, /border: 1px solid rgba\(255, 0, 0, 0\.50/);
+});
+
+test("a grid outside the supported column layouts stops the build", () => {
+    assert.throws(() => lowerCssSource(".a { display: grid; grid-template-columns: 1fr 2fr 1fr }"), /grid-template-columns/);
+    assert.throws(() => lowerCssSource(".a { display: grid; grid-template-rows: auto 1fr }"), /grid-template-rows/);
+});
+
+test("the legacy parser checks static regex constructors as well as literals", () => {
+    for (const input of ['new RegExp("(?<=a)b")', "/(?<!a)b/", 'RegExp(".", "s")', 'new RegExp("(?<label>a)")']) {
+        assert.throws(() => lowerRegexSource(input), SyntaxError, input);
+    }
+    const text = 'var example = "(?<=a)b";';
+    assert.equal(lowerRegexSource(text).code, text);
 });
 
 test("a value nobody has taught the build to lower stops it", () => {

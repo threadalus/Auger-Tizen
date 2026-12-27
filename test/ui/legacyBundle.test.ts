@@ -24,17 +24,29 @@ const LEGACY = ["boot.js", "js/legacy-dom.js", "js/main-legacy.css", "js/main-le
 const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
-/** Takes away what Chromium 63 does not have, before any of the package runs. */
 async function ageEngine(page: Page): Promise<void> {
     await page.addInitScript(() => {
         const drop = (from: object, ...names: string[]): void => { for (const name of names) Reflect.deleteProperty(from, name); };
         drop(Object, "hasOwn", "fromEntries");
         drop(Array.prototype, "at", "flat", "flatMap", "findLast", "findLastIndex");
-        drop(String.prototype, "at", "replaceAll", "matchAll");
+        drop(String.prototype, "padStart", "padEnd", "at", "replaceAll", "matchAll");
         drop(Promise, "allSettled", "any");
+        drop(Promise.prototype, "finally");
+        const Params = URLSearchParams;
+        window.URLSearchParams = class extends Params {
+            constructor(input?: ConstructorParameters<typeof Params>[0]) {
+                super(input === undefined ? "" : String(input));
+            }
+        };
+        drop(DOMTokenList.prototype, "replace");
+        drop(IntersectionObserverEntry.prototype, "isIntersecting");
+        drop(window, "DOMRect");
+        drop(Intl, "PluralRules", "Locale");
+        drop(Intl.NumberFormat.prototype, "formatToParts");
+        drop(Intl.DateTimeFormat.prototype, "formatToParts");
         drop(Element.prototype, "replaceChildren", "toggleAttribute");
         drop(HTMLImageElement.prototype, "decode");
-        drop(window, "ResizeObserver", "AbortController", "AbortSignal", "queueMicrotask", "structuredClone", "OffscreenCanvas");
+        drop(window, "IntersectionObserver", "ResizeObserver", "AbortController", "AbortSignal", "queueMicrotask", "structuredClone", "OffscreenCanvas");
         drop(Request.prototype, "signal");
         const supports = CSS.supports.bind(CSS);
         CSS.supports = (...query: [string] | [string, string]) => !String(query[0]).startsWith("selector(") && (supports as (...each: string[]) => boolean)(...query);
@@ -42,7 +54,7 @@ async function ageEngine(page: Page): Promise<void> {
         const scroll = Object.getOwnPropertyDescriptor(Element.prototype, "scrollLeft")!;
         const past = (node: Element): number => getComputedStyle(node).direction === "rtl" ? node.scrollWidth - node.clientWidth : 0;
         Object.defineProperty(Element.prototype, "scrollLeft", { configurable: true, get(this: Element) { return scroll.get!.call(this) as number + past(this); }, set(this: Element, left: number) { scroll.set!.call(this, left - past(this)); } });
-        // Chromium 63 ignores the two styles and prints its default numeric date.
+        // Chromium 56 ignores the two styles and prints its default numeric date.
         const Native = Intl.DateTimeFormat;
         Object.defineProperty(Intl, "DateTimeFormat", { configurable: true, writable: true, value: new Proxy(Native, {
             construct: (target, [tag, options]: [string | undefined, Intl.DateTimeFormatOptions | undefined]) => {
@@ -196,6 +208,19 @@ test("an older TV loads only the lowered bundle and signs in, opens Details and 
     try {
         await signIn(tv);
         assert.deepEqual(bundleReads(tv), LEGACY);
+        assert.deepEqual(await tv.page.evaluate(() => {
+            const url = new URL("https://example.test/");
+            url.searchParams.set("page", "2");
+            const box = new DOMRect(10, 20, 30, 40);
+            const token = document.createElement("span").classList;
+            token.add("open");
+            token.replace("open", "leaving");
+            const intersects = Object.getOwnPropertyDescriptor(IntersectionObserverEntry.prototype, "isIntersecting")!.get!;
+            return [box.left, box.top, box.right, box.bottom, token.value, intersects.call({ intersectionRatio: 0 }), intersects.call({ intersectionRatio: 0.5 }),
+                url.search, new URLSearchParams({ limit: "5" }).toString(),
+                new Intl.PluralRules("ar").select(3), "1".padEnd(3, "0"),
+                new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" }).formatToParts(0).map(p => p.value).join("")];
+        }), [10, 20, 40, 60, "leaving", false, true, "?page=2", "limit=5", "few", "100", "Jan 1, 1970"]);
         assert.equal(await tv.page.evaluate(async () => {
             const abort = new AbortController();
             const answer = await window.fetch("index.html", { signal: abort.signal });
@@ -576,6 +601,35 @@ async function openLowered(css: string, body: string): Promise<Page> {
     await page.evaluate(lowered.domScript);
     return page;
 }
+
+test("without CSS Grid, PIN keys keep three columns and field focus follows the input", async () => {
+    const page = await browser.newPage();
+    try {
+        const css = readFileSync(new URL("js/main-legacy.css", PACKAGE), "utf8")
+            .replaceAll("@supports not (display: grid)", "@supports (display: grid)")
+            .replace("@supports not (appearance: none)", "@supports (appearance: none)");
+        await page.setContent('<style>' + css + '* { gap: 0 !important; transition: none !important }</style>'
+            + '<div class="pin-pad">' + '<button class="pin-key"></button>'.repeat(12) + '</div>'
+            + '<div class="marquee-field"><input class="marquee-input"></div>');
+        await page.evaluate(readFileSync(new URL("js/legacy-dom.js", PACKAGE), "utf8"));
+        const pad = page.locator(".pin-pad");
+        assert.equal(await pad.evaluate(node => getComputedStyle(node).display), "flex");
+        for (const direction of ["ltr", "rtl"]) {
+            await pad.evaluate((node, dir) => node.setAttribute("dir", dir), direction);
+            const keys = await pad.locator("button").evaluateAll(nodes => nodes.map(n => { const r = n.getBoundingClientRect(); return [r.left, r.top] as const; }));
+            const start = direction === "ltr" ? 0 : 248;
+            assert.deepEqual(keys.map(([x, y]) => [x - keys[0]![0] + start, y - keys[0]![1]]),
+                Array.from({ length: 12 }, (_, i) => [direction === "ltr" ? (i % 3) * 124 : 248 - (i % 3) * 124, Math.floor(i / 3) * 120]));
+        }
+        const input = page.locator("input");
+        const ink = () => input.evaluate(node => getComputedStyle(node).color);
+        const resting = await ink();
+        await input.focus();
+        assert.notEqual(await ink(), resting);
+        await pad.locator("button").first().focus();
+        assert.equal(await ink(), resting);
+    } finally { await page.close(); }
+});
 
 test("an auto margin takes its gap from the last element that shows", async () => {
     const page = await openLowered(".row { display: flex; gap: 20px } .end { margin-inline-start: auto } .off { display: none }",

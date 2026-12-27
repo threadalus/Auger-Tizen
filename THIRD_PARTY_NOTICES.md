@@ -14,7 +14,7 @@ Chromium 108's own `Intl.Segmenter` lacks the Unicode 15.1 Indic conjunct rule.
 
 ## Support for older TVs
 
-The bundle for Tizen 5.0 to 7.0 also contains these, all distributed under the MIT license:
+The bundle for Tizen 4.0 to 7.0 also contains these, all distributed under the MIT license:
 
 - [`core-js` 3.51.0](https://github.com/zloirock/core-js)
 - [`abortcontroller-polyfill` 1.7.8](https://github.com/mo/abortcontroller-polyfill)

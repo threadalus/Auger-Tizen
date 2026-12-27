@@ -1,9 +1,9 @@
-// The Tizen 5.0-7.0 bundle's runtime shims, run against stand-ins for an engine that lacks each API.
 import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
-import { installAbortSignalShim, installBodyAbortShim, installDateTimeStyleShim, installDomShims, installFocusScrollShim, installNumberFormatPartsShim, installResizeObserverShim } from "../../src/compat/tizen5.ts";
+import { SHIPPED_LANGUAGES } from "../../src/i18n/language.ts";
+import { CountRules, installAbortSignalShim, installBodyAbortShim, installDateTimeStyleShim, installDomShims, installFocusScrollShim, installIntersectionObserverShim, installNumberFormatPartsShim, installResizeObserverShim } from "../../src/compat/tizen5.ts";
 
 type FormatOptions = Intl.DateTimeFormatOptions;
 
@@ -34,6 +34,34 @@ test("date and time styles the engine ignores are written out as their parts", (
     assert.equal(shown({ dateStyle: "long" }), "December 19, 2026");
     assert.match(shown({ timeStyle: "short" }), /^12:05\sAM$/);
     assert.deepEqual(seen.at(-1), { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
+});
+
+test("the date is still readable without formatToParts", () => {
+    const intl = oldIntl([]);
+    installDateTimeStyleShim(intl);
+    const date = new intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" });
+    assert.equal(date.formatToParts(AT).map(part => part.value).join(""), "Dec 19, 2026");
+});
+
+test("legacy catalog counts use each shipped language's cardinal forms", () => {
+    for (const tag of SHIPPED_LANGUAGES) {
+        const native = new Intl.PluralRules(tag), legacy = new CountRules(tag);
+        for (const n of [...Array(201).keys(), 1000, 1_000_000]) {
+            assert.equal(legacy.select(n), native.select(n), tag + " " + n);
+        }
+    }
+});
+
+test("audio layout and bitrate boundaries keep title digits without lookbehind", async () => {
+    Reflect.set(globalThis, "LEGACY_REGEX", true);
+    try {
+        const { audioTitle }: typeof import("../../src/player/trackLabels.ts") = await import(new URL("../../src/player/trackLabels.ts?legacy", import.meta.url).href);
+        assert.equal(audioTitle("Commentary 7.1.4 AC3 640kbps 48 kHz", undefined), "Commentary");
+        assert.equal(audioTitle("Chapter 15.1 Remastered 6ch", undefined), "Chapter 15.1 Remastered");
+        assert.equal(audioTitle("MixA192kbps Stereo", undefined), "MixA192kbps");
+    } finally {
+        Reflect.deleteProperty(globalThis, "LEGACY_REGEX");
+    }
 });
 
 test("a 24-hour clock setting survives an engine that ignores hourCycle", () => {
@@ -102,6 +130,79 @@ test("a size observer reports once watching starts, when fonts land and when the
     assert.equal(calls, 3, "a stopped observer hears nothing, even a report already on its way");
     const native = Object.assign(new EventTarget(), { document: {}, ResizeObserver: scope.ResizeObserver });
     assert.equal(installResizeObserverShim(native), false);
+});
+
+class IntersectionTarget extends EventTarget {
+    isConnected = true;
+    reads = 0;
+    rect: { top: number; right: number; bottom: number; left: number; width: number; height: number };
+    constructor(rect: { top: number; right: number; bottom: number; left: number; width: number; height: number }) { super(); this.rect = rect; }
+    getBoundingClientRect(): DOMRect { this.reads += 1; return this.rect as DOMRect; }
+}
+
+test("an engine without IntersectionObserver reports attached visible cards", async () => {
+    const scope = Object.assign(new EventTarget(), { innerWidth: 100, innerHeight: 100, IntersectionObserver: undefined as typeof IntersectionObserver | undefined });
+    assert.equal(installIntersectionObserverShim(scope), true);
+    assert.ok(scope.IntersectionObserver);
+    const target = new IntersectionTarget({ top: 10, right: 50, bottom: 50, left: 10, width: 40, height: 40 }) as IntersectionTarget & Element;
+    let seen: IntersectionObserverEntry[] = [];
+    const observer = new scope.IntersectionObserver(entries => { seen = entries; });
+    observer.observe(target);
+    await delay(5);
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0]?.target, target);
+    assert.equal(seen[0]?.isIntersecting, true);
+    observer.unobserve(target);
+    observer.disconnect();
+    assert.equal(installIntersectionObserverShim(scope), false);
+});
+
+test("the IntersectionObserver shim ignores detached and off-viewport cards, then notices them after a scroll", async () => {
+    const scope = Object.assign(new EventTarget(), { innerWidth: 100, innerHeight: 100, IntersectionObserver: undefined as typeof IntersectionObserver | undefined });
+    installIntersectionObserverShim(scope);
+    assert.ok(scope.IntersectionObserver);
+    const detached = new IntersectionTarget({ top: 10, right: 50, bottom: 50, left: 10, width: 40, height: 40 }) as IntersectionTarget & Element;
+    detached.isConnected = false;
+    const offscreen = new IntersectionTarget({ top: 120, right: 50, bottom: 160, left: 10, width: 40, height: 40 }) as IntersectionTarget & Element;
+    const entries: IntersectionObserverEntry[] = [];
+    const observer = new scope.IntersectionObserver(next => entries.push(...next));
+    observer.observe(detached);
+    observer.observe(offscreen);
+    await delay(5);
+    assert.deepEqual(entries.map(entry => [entry.target, entry.isIntersecting]), [[detached, false], [offscreen, false]]);
+
+    detached.isConnected = true;
+    offscreen.rect = { top: 20, right: 50, bottom: 60, left: 10, width: 40, height: 40 };
+    scope.dispatchEvent(new Event("scroll"));
+    await delay(5);
+    assert.deepEqual(entries.slice(-2).map(entry => [entry.target, entry.isIntersecting]), [[detached, true], [offscreen, true]]);
+
+    observer.disconnect();
+});
+
+test("the IntersectionObserver shim applies root margins and releases connected cards after detachment", async () => {
+    const scope = Object.assign(new EventTarget(), { innerWidth: 100, innerHeight: 100, IntersectionObserver: undefined as typeof IntersectionObserver | undefined });
+    installIntersectionObserverShim(scope);
+    assert.ok(scope.IntersectionObserver);
+    const root = Object.assign(new EventTarget(), { getBoundingClientRect: () => ({ top: 0, right: 100, bottom: 100, left: 0, width: 100, height: 100 }) }) as EventTarget & Element;
+    const target = new IntersectionTarget({ top: 10, right: 130, bottom: 50, left: 90, width: 40, height: 40 }) as IntersectionTarget & Element;
+    const entries: IntersectionObserverEntry[] = [];
+    const observer = new scope.IntersectionObserver(next => entries.push(...next), { root, rootMargin: "0px -20px" });
+    observer.observe(target);
+    await delay(5);
+    assert.deepEqual(entries.map(entry => entry.isIntersecting), [false], "the negative right margin shrinks the root");
+    target.rect = { top: 10, right: 90, bottom: 50, left: 50, width: 40, height: 40 };
+    root.dispatchEvent(new Event("scroll"));
+    await delay(5);
+    assert.deepEqual(entries.map(entry => entry.isIntersecting), [false, true]);
+    target.isConnected = false;
+    const reads = target.reads;
+    scope.dispatchEvent(new Event("scroll"));
+    await delay(5);
+    assert.deepEqual(entries.map(entry => entry.isIntersecting), [false, true, false]);
+    assert.equal(target.reads, reads, "a detached target is not measured again");
+    assert.equal(getEventListeners(scope, "scroll").length, 0, "detached targets release the viewport listener");
+    observer.disconnect();
 });
 
 test("an abort signal without throwIfAborted or timeout gains both", async () => {
