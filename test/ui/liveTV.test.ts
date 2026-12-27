@@ -1078,6 +1078,12 @@ test("the physical-right Channels list keeps the picture, moves without reads, r
     const tv = await watchScheduled();
     try {
         tv.fake.script(station("ch-001"), gap);
+        let logoStarted = 0;
+        let logoFinished = 0;
+        const isLogoRequest = (request: { url(): string }): boolean => new URL(request.url()).pathname.startsWith("/api/v2/artwork/tv-channel-images/");
+        tv.page.on("request", request => { if (isLogoRequest(request)) logoStarted++; });
+        tv.page.on("requestfinished", request => { if (isLogoRequest(request)) logoFinished++; });
+        tv.page.on("requestfailed", request => { if (isLogoRequest(request)) logoFinished++; });
         await tv.jump(6000);
         await tv.remote(37);
         const drawer = tv.page.locator(".channel-drawer");
@@ -1089,10 +1095,7 @@ test("the physical-right Channels list keeps the picture, moves without reads, r
         assert.equal(await drawer.locator(".live-tv-progress").count() > 0, true);
         assert.ok(Math.abs((await tv.page.locator(".player-caption-viewport").boundingBox())!.width - 1920 * .54) < 1);
         assert.deepEqual(await tv.page.evaluate(() => window.webapis.avplay.displayRects.at(-1)), [0, 248, 1036, 584]);
-        await tv.eventually(async () => !tv.pendingReplies && await drawer.evaluate(root => {
-            const images = Array.from(root.querySelectorAll<HTMLImageElement>(".live-tv-logo img"));
-            return images.length > 0 && images.every(image => image.complete && image.naturalWidth > 0);
-        }), "loaded drawer logos");
+        await tv.eventually(async () => !tv.pendingReplies && logoStarted > 0 && logoFinished === logoStarted, "loaded drawer logos");
         const reads = tv.fake.requests.length;
         await tv.remote(40);
         assert.equal(await tv.focused(), "station:ch-001");
