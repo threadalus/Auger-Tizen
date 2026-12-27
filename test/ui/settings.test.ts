@@ -1041,6 +1041,56 @@ for (const failure of [undefined, QUALITY_KEY, BITRATE_KEY]) test(
     } finally { await tv.page.context().close(); }
 });
 
+test("Cancelling a partial Playback reset lets the next reset clear the new device override", async () => {
+    const { tv, settings } = await setup(true);
+    const profile = settings.profile();
+    profile.set(QUALITY_KEY, "720p");
+    const deviceId = tv.fake.requests.find(request => request.headers["x-silo-device-id"])?.headers["x-silo-device-id"];
+    assert.ok(deviceId);
+    const device = settings.device("p-owner", deviceId);
+    device.set(QUALITY_KEY, "1080p");
+    device.set(BITRATE_KEY, 1500);
+    try {
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="playback"]').click();
+        const reset = tv.page.getByRole("button", { name: "Reset playback for this device", exact: true });
+        const dialog = tv.page.getByRole("alertdialog", { name: "Reset playback for this device?" });
+        const confirm = dialog.getByRole("button", { name: "Reset", exact: true });
+        await reset.click();
+        tv.fake.script(`/settings/values/${BITRATE_KEY}?scope=profile_device`, problem(503, "unavailable", "Try again"));
+        await confirm.click();
+        await dialog.getByRole("button", { name: "Check and retry", exact: true }).waitFor();
+        assert.equal(device.has(QUALITY_KEY), false);
+        assert.equal(device.get(BITRATE_KEY), 1500);
+
+        await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+        await dialog.waitFor({ state: "detached" });
+        const retry = tv.page.locator(".settings-pane").getByRole("button", { name: "Check and retry", exact: true });
+        const qualityRow = tv.page.locator('[data-focus="quality"]:not([aria-disabled="true"])');
+        await tv.jump(5000);
+        await retry.click();
+        await qualityRow.waitFor();
+        assert.equal(device.has(BITRATE_KEY), false);
+
+        await qualityRow.click();
+        const quality = tv.page.getByRole("radio", { name: "480p", exact: true });
+        await quality.click();
+        await quality.waitFor({ state: "detached" });
+        assert.equal(device.get(QUALITY_KEY), "480p");
+        assert.equal(profile.get(QUALITY_KEY), "720p");
+
+        const requestsBefore = tv.fake.requests.length;
+        await reset.click();
+        await confirm.click();
+        await dialog.waitFor({ state: "detached" });
+        const deletes = tv.fake.requests.slice(requestsBefore).filter(request => request.method === "DELETE");
+        assert.deepEqual(deletes.map(request => request.path), [`/settings/values/${QUALITY_KEY}?scope=profile_device`]);
+        assert.equal(device.has(QUALITY_KEY), false);
+        assert.equal(device.has(BITRATE_KEY), false);
+        assert.equal(profile.get(QUALITY_KEY), "720p");
+    } finally { await tv.page.context().close(); }
+});
+
 test("Playback reset alert grows for long wrapped button labels without vertical clipping", async () => {
     const { tv, settings } = await setup(true);
     settings.device('p-owner', tv.fake.requests.find(r => r.headers['x-silo-device-id'])!.headers['x-silo-device-id']!).set(QUALITY_KEY, "1080p");
