@@ -4,7 +4,7 @@ import { el } from "../ui/screen.ts";
 import { type PlayerControls, type SubtitleToolAction, type TrackView, unsupportedFormat } from "./controller.ts";
 import { aiRows, firstServiceableLanguage, renderAIDialog } from "./subtitleAIMenu.ts";
 import { optionColumn, overlayAppearance, overlayBrightness, overlayPicker, paneColumn, pickerFor, renderSearchDialog, settingRow, type SubtitlePane } from "./subtitleMenu.ts";
-import type { AppearanceMember } from "./subtitleAppearance.ts";
+import { type AppearanceMember, hasOutline } from "./subtitleAppearance.ts";
 import { sparklesIcon } from "./playerIcons.ts";
 import { fillHUDPane, fillVideoPane, videoPickerFor } from "./hudPanes.ts";
 import { chapterTitle, currentChapter, statLabel } from "./playerHUD.ts";
@@ -15,6 +15,7 @@ import { clockText, episodeTag, runtimeText } from "./playerText.ts";
 export type PlayerMenuEntry = "info" | "audio" | "subtitles" | "playback";
 type PlaybackDetail = "chapters" | "info" | "stats";
 type MenuSelection = "track" | "quality" | "video" | "delay" | "ai";
+type MenuReturn = { readonly opener: PlayerMenuEntry; readonly switching: boolean };
 
 export function hasAudio(tracks: TrackView): boolean {
     return tracks.audio.state === "ready" && tracks.audio.choices.length > 1;
@@ -195,7 +196,7 @@ function pageScrollPane(pane: HTMLElement, key: "up" | "down"): boolean {
  */
 function scrollTargets(pane: HTMLElement): number[] {
     const end = Math.max(0, pane.scrollHeight - pane.clientHeight);
-    // Layout offsets, not client rects: the focused pane is scaled to 1.01.
+    // Use layout offsets relative to the scrolling pane.
     const offset = (node: HTMLElement): number => { let y = 0; for (let at: HTMLElement | null = node; at !== null && at !== pane; at = at.offsetParent as HTMLElement | null) y += at.offsetTop; return y; };
     const sections = Array.from(pane.querySelectorAll<HTMLElement>("[data-page-target]"), section => Math.min(end, offset(section)));
     return [0, ...sections, end].filter((target, index, all) => index === 0 || target !== all[index - 1]);
@@ -236,7 +237,7 @@ export interface PlayerMenu {
     /** Reconcile a new playback snapshot before drawing the transport. */
     update(previous: TrackView | undefined): void;
     readonly feedback: { readonly message: string; readonly pending: boolean } | undefined;
-    takeReturn(): PlayerMenuEntry | undefined;
+    takeReturn(): MenuReturn | undefined;
     draw(tracks: TrackView): void;
     key(key: string): void;
     /** A panel above the player takes the remote, or gives it back. */
@@ -249,7 +250,7 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
     const { controls, isWatchParty, live, canSeek, render, reveal } = host;
     let root: PlayerMenuEntry | undefined;
     let detail: PlaybackDetail | undefined;
-    let returnTo: PlayerMenuEntry | undefined;
+    let returnTo: MenuReturn | undefined;
     const hud = el("div", "player-hud");
     hud.hidden = true;
     const menu = el("div", "player-menu");
@@ -399,13 +400,15 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
             const activeHud = view?.hud;
             if (!menu.classList.contains("player-menu-dialog")) menuScroll = list.scrollTop;
             const dialogOpen = openPicker() !== undefined || subtitlePane.kind === "appearance" || subtitlePane.kind === "brightness";
+            const trackPicker = subtitlePane.kind === "primary" || subtitlePane.kind === "secondary" ? subtitlePane.kind : undefined;
+            hud.classList.toggle("player-hud-cover", dialogOpen || trackPicker !== undefined || name === "chapters" || name === "stats");
             menu.classList.toggle("player-menu-dialog", dialogOpen);
             list.textContent = "";
             list.className = `player-menu-list player-menu-${name === "playback" ? "quality" : name}`;
             if (name === "info") fillInfo(list);
             else if (name === "audio") fillAudio(list, tracks);
             else if (name === "subtitles") {
-                if (subtitlePane.kind === "primary" || subtitlePane.kind === "secondary") fillTrackPicker(list, tracks, subtitlePane.kind);
+                if (trackPicker) fillTrackPicker(list, tracks, trackPicker);
                 else fillSubtitles(list, tracks);
                 const pane = subtitlePicker?.origin.pane ?? subtitlePane;
                 if (pane.kind === "appearance") overlayAppearance(list, tracks);
@@ -487,7 +490,14 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
                 ?? ((returnFocus ?? keep) === "video-quality" ? choices.find(button => button.dataset.focus === "video-aspect") : undefined);
             const selected = choices.find(button => button.classList.contains("player-choice-current"));
             const target = same ?? selected ?? choices[0];
-            target?.focus();
+            // HUDPaneEntry centers the selection once. Arrow presses and live redraws use nearest-edge scrolling.
+            if (same === undefined && selected && (name === "audio" || trackPicker || openPicker())) {
+                const viewport = selected.closest<HTMLElement>(".player-menu-picker-options") ?? list;
+                viewport.style.scrollBehavior = "auto";
+                selected.focus();
+                selected.scrollIntoView({ block: "center", inline: "nearest" });
+                viewport.style.scrollBehavior = "";
+            } else target?.focus();
             // HUDChaptersPane centers the playing chapter on entry. Updates keep the viewer's place.
             if (name === "chapters" && changedPane) target?.scrollIntoView({ block: "nearest", inline: "center" });
         }
@@ -521,8 +531,9 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         const pending = selectionFeedback(live(), selection)?.pending ? selection : undefined;
         close();
         selection = picked ?? pending;
-        if (picked === "track" || picked === "quality") oldOutcome = settled(live()?.tracks);
-        returnTo = opener;
+        const switching = picked === "track" || picked === "quality";
+        if (switching) oldOutcome = settled(live()?.tracks);
+        if (opener) returnTo = { opener, switching };
         if (opener !== "info") reveal();
     };
 
@@ -670,7 +681,7 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         }],
         ["subtitle-brightness:", (value, view, id) => openSubtitlePicker(view, value, id)],
         ["subtitle-appearance:", (value, view, id) => {
-            if (value === "textOutline") controls.subtitleTool({ kind: "appearance", member: "textOutline", value: view.tracks.subtitleTools?.display?.appearance.textOutline !== true });
+            if (value === "textOutline") controls.subtitleTool({ kind: "appearance", member: "textOutline", value: !hasOutline(view.tracks.subtitleTools?.display?.appearance) });
             else openSubtitlePicker(view, value, id);
         }],
         ["subtitle-picker:", value => {

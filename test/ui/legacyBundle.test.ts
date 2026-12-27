@@ -188,7 +188,7 @@ test("a Tizen 8.0 TV loads only the bundle made for it", async () => {
 
 async function checkPlayerMenu(page: Page, width: number): Promise<void> {
     const rect = await page.locator(".player-menu").evaluate(node => node.getBoundingClientRect());
-    assert.deepEqual([rect.width, rect.right, rect.bottom], [width, 1760, 764]);
+    assert.deepEqual([rect.width, rect.right, rect.bottom], width === 570 ? [570, 1760, 764] : [width, 1840, 824]);
     assert.ok(rect.top >= 0 && rect.height > 0);
 }
 
@@ -283,6 +283,9 @@ test("the lowered bundle edits brightness on a visible cue and returns focus to 
         await tv.remote(13);
         assert.equal(await focus(), "subtitle-picker:63");
         await checkPlayerMenu(tv.page, 620);
+        assert.equal(await tv.page.locator(".player-appearance-dialog").isVisible(), true);
+        await tv.page.locator(".player-appearance-dialog button").first().evaluate(node => (node as HTMLElement).focus());
+        assert.equal(await focus(), "subtitle-picker:63", "the covered dialog cannot take focus even without inert");
         assert.deepEqual(await tv.page.locator('[data-focus^="subtitle-picker:"]').evaluateAll(rows => rows.map(row => row.getAttribute("data-focus"))),
             [10, 20, 30, 40, 50, 60, 63, 70, 80, 90, 100].map(value => "subtitle-picker:" + value));
         await tv.remote(38);

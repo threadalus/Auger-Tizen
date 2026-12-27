@@ -221,6 +221,11 @@ for (const language of ["de", "ar"]) {
             const names = await texts(page, ".player-menu-quality .player-setting-label");
             assert.ok(names.includes(text("player.hud.aspect", language)) && names.includes(text("player.settings.speed", language)) && names.includes(text("options.autoplayNext", language)), names.join(" | "));
             assert.ok((await texts(page, ".player-menu-quality .player-setting-value")).includes(text("options.on", language)));
+            const speeds = language === "ar" ? ["١×", "٢×"] : ["1×", "2×"];
+            assert.equal(await page.locator('[data-focus="video-speed"] .player-setting-value').textContent(), speeds[0]);
+            await page.locator('[data-focus="video-speed"]').click();
+            assert.deepEqual(await texts(page, ".player-menu-picker .player-choice-label"), speeds);
+            await remote(page, BACK);
             await remote(page, BACK);
             await openPanel(page, "audio");
             assert.deepEqual(await texts(page, ".player-menu-audio .player-menu-heading"), [upper(text("options.tabAudio", language), language)]);
@@ -239,6 +244,10 @@ for (const language of ["de", "ar"]) {
             assert.deepEqual(await texts(page, ".player-menu-subtitles .player-menu-heading"), [upper(text("options.tabSubtitles", language), language)]);
             assert.equal(await page.locator('[data-focus="subtitles-off"]').textContent(), text("player.tracks.subtitlesOff", language));
             await remote(page, BACK);
+            const subtitles = [{ id: "s0", label: "Original English subtitle track ".repeat(10) }];
+            await show(page, playing({ tracks: { ...TRACKS, subtitles, selectedSubtitleId: "s0" } }));
+            const labelFits = await page.locator('[data-focus="subtitle-primary"] .player-setting-label').evaluate(node => node.clientWidth >= node.scrollWidth);
+            assert.ok(labelFits, "a long track name keeps the localized label whole");
             assert.equal(await page.locator('.player-menu-subtitles [data-focus="subtitle-search"] .player-setting-label').textContent(), text("options.searchSubtitles", language));
             assert.equal(await page.locator('.player-menu-subtitles [data-focus="subtitle-delay"] .player-setting-label').textContent(), text("player.hud.delay", language));
             assert.equal(await page.locator('.player-menu-subtitles [data-focus="subtitle-appearance"] .player-setting-label').textContent(), text("player.hud.subtitleAppearance", language));
@@ -247,7 +256,7 @@ for (const language of ["de", "ar"]) {
             await page.locator('[data-focus="subtitle-appearance"]').focus();
             await remote(page, ENTER);
             const appearance = await page.locator(".player-appearance-dialog").evaluate(node => node.getBoundingClientRect());
-            assert.deepEqual([appearance.left, appearance.bottom, appearance.width], [language === "ar" ? 160 : 1040, 764, 720]);
+            assert.deepEqual([appearance.left, appearance.bottom, appearance.width], [language === "ar" ? 80 : 1120, 824, 720]);
             assert.equal(await page.locator(".player-appearance-eyebrow").textContent(), text("player.hud.appearanceEyebrow", language));
             assert.equal(await page.locator(".player-appearance-title").textContent(), text("player.hud.styleAndColors", language));
             assert.equal(await label(page, "subtitle-appearance-close"), text("player.hud.closeAppearance", language));
@@ -261,7 +270,7 @@ for (const language of ["de", "ar"]) {
             await page.locator('[data-focus="subtitle-appearance:textOpacity"]').focus();
             await remote(page, ENTER);
             const dialog = await page.locator(".player-menu-picker").evaluate(node => node.getBoundingClientRect());
-            assert.deepEqual([dialog.left, dialog.bottom, dialog.width], [language === "ar" ? 160 : 1140, 764, 620]);
+            assert.deepEqual([dialog.left, dialog.bottom, dialog.width], [language === "ar" ? 80 : 1220, 824, 620]);
             const pickerOptions = await texts(page, ".player-menu-picker .player-choice-label");
             assert.ok(pickerOptions.includes(expected100) && pickerOptions.includes(expected75), `expected localized percents in ${JSON.stringify(pickerOptions)}`);
             await remote(page, 10009);

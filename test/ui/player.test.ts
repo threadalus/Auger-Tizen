@@ -231,38 +231,36 @@ test("a paged Stats pane keeps its Engine target, recomputed, when its rows chan
     } finally { await page.close(); }
 });
 
-// HUDScrollablePane's ring (TVPlayerInfoHUD.swift:361-375): a 2 pt stroke at 86 % white, 10 pt outside the 18 pt rounded pane, scaled to 1.01.
-test("a focused Info or Stats pane draws Apple's ring outside it and grows to 1.01 (#556)", async () => {
+// TVPlayerHUDInfoPanes disables the focus effect on both scroll panes.
+test("focused Info and Stats have no inner ring or zoom and keep their text clear of the corners", async () => {
     const { page } = await open();
     try {
         await page.emulateMedia({ reducedMotion: "reduce" });
         await show(page, { ...playing(TRACKS), hud: { chapters: [], chapterState: "failed", stats: STATS, speeds: [], aspects: [], speed: 1, aspect: "Fit", autoNext: false, busy: false } });
         await openDetail(page, "info");
-        const ring = (selector: string): Promise<{ outline: string; offset: string; radius: string; transform: string }> => page.locator(selector).evaluate(node => {
-            const style = getComputedStyle(node);
-            return { outline: `${style.outlineStyle} ${style.outlineWidth} ${style.outlineColor}`, offset: style.outlineOffset, radius: style.borderTopLeftRadius, transform: style.transform };
-        });
-        // The ring is drawn on the pane's edge, which sits 10 px outside its content (Apple's `.padding(-10)` around the ScrollView).
-        const focusedRing = { outline: "solid 2px rgba(255, 255, 255, 0.86)", offset: "0px", radius: "18px", transform: "matrix(1.01, 0, 0, 1.01, 0, 0)" };
-        assert.equal(await focused(page), "info");
-        assert.deepEqual(await ring(".player-menu-info"), focusedRing);
-        // The S95C at 17789b8: the pane's rounded corner clipped "TITLE". The first label sits inside the ring's inner edge, clear of the corner.
+        const checkPane = async (name: string): Promise<void> => {
+            assert.equal(await focused(page), name);
+            const styles = await page.locator(".player-menu-list, .player-menu-list > :focus").evaluateAll(nodes => nodes.map(node => {
+                const style = getComputedStyle(node);
+                return [style.outlineWidth, style.transform];
+            }));
+            assert.deepEqual(styles, [["0px", "none"], ["0px", "none"]]);
+        };
+        await checkPane("info");
+        // On the S95C the pane's rounded corner used to clip TITLE.
         const clearance = await page.locator(".player-menu-info").evaluate(node => {
             const pane = node.getBoundingClientRect();
             const label = node.querySelector(".player-menu-heading")!.getBoundingClientRect();
             return { left: label.left - pane.left, top: label.top - pane.top, right: pane.right - label.right };
         });
         assert.ok(clearance.left >= 10 && clearance.top >= 10 && clearance.right >= 0, `TITLE clears the rounded edge by 10 px (${JSON.stringify(clearance)})`);
-        assert.equal(await page.locator(".player-menu-info").evaluate(node => getComputedStyle(node).transitionProperty), "none", "reduced motion drops the ring's transition");
         await remote(page, DOWN);
         assert.equal(await focused(page), "chapters-retry");
-        assert.equal((await ring(".player-menu-info")).transform, "none", "the unfocused pane has no ring");
-        assert.match((await ring(".player-menu-info")).outline, /rgba\(0, 0, 0, 0\)$/, "a clear stroke, as Apple's Color.clear");
+        assert.equal(await page.locator(".player-menu-info").evaluate(node => getComputedStyle(node).transform), "none");
         await remote(page, BACK);
         await stepTo(page, DOWN, "playback-stats");
         await remote(page, ENTER);
-        assert.equal(await focused(page), "stats");
-        assert.deepEqual(await ring(".player-menu-stats"), focusedRing);
+        await checkPane("stats");
     } finally { await page.close(); }
 });
 
@@ -348,7 +346,7 @@ test("Video actions and Stats are remote reachable and updates preserve the sele
         await remote(page, DOWN);
         // VideoPane rows open pickers (TVPlayerInfoHUD.swift:816-876): Aspect tops PICTURE when there is no quality choice.
         assert.equal(await focused(page), "video-aspect");
-        assert.equal(await text(page, '[data-focus="video-speed"]'), "Speed\n1.0×");
+        assert.equal(await text(page, '[data-focus="video-speed"]'), "Speed\n1×");
         assert.equal(await text(page, '[data-focus="video-aspect"]'), "Aspect\nFit");
         await remote(page, DOWN);
         assert.equal(await focused(page), "video-speed");
@@ -362,7 +360,7 @@ test("Video actions and Stats are remote reachable and updates preserve the sele
         await show(page, { ...playing(TRACKS), hud: { ...hud, speed: 2 } });
         await remote(page, ENTER);
         await stepTo(page, DOWN, "video-speed");
-        assert.equal(await text(page, '[data-focus="video-speed"]'), "Speed\n2.00×");
+        assert.equal(await text(page, '[data-focus="video-speed"]'), "Speed\n2×");
         await remote(page, UP);
         await remote(page, ENTER);
         assert.equal(await text(page, ".player-menu-quality .player-menu-picker-title"), "Aspect");
@@ -754,6 +752,7 @@ test("hidden Down opens Info and hidden Right returns to scrubber", async () => 
         await page.clock.runFor(5000);
         await remote(page, DOWN);
         assert.equal(await page.locator(".player-hud").isVisible(), true);
+        assert.equal((await page.locator(".player-menu").boundingBox())?.y, 60);
         assert.equal(await page.locator(".player-overlay .player-title").isVisible(), false);
         assert.equal(await page.locator(".player-bar").isVisible(), false);
         assert.equal(await page.locator(".player-transport").isVisible(), false);
@@ -801,6 +800,13 @@ test("Up Next is a labelled disc beside the menu capsules and draws nothing when
         const unfocused = { height: 66, radius: "33px", clipped: false, icon: 25, gap: 10, fill: "rgba(0, 0, 0, 0.35)", ink: "rgb(255, 255, 255)", stroke: "rgba(255, 255, 255, 0.22)" };
         const disc = { ...unfocused, text: "", radius: "50%", gap: 0 };
         assert.deepEqual(await capsule("up-next"), disc);
+        for (const key of ["backward", "forward", "pause"]) {
+            assert.equal(await width(key), 66);
+            assert.equal((await capsule(key)).icon, key === "pause" ? 30 : 25, key);
+        }
+        await show(page, { ...playing(TRACKS), episodes: true, phase: "paused" });
+        assert.equal((await capsule("pause")).icon, 30, "Play");
+        await show(page, { ...playing(TRACKS), episodes: true });
         for (const name of ["Audio", "Subtitles", "Playback"]) {
             assert.deepEqual(await capsule(name.toLowerCase()), { ...unfocused, text: name });
         }
@@ -1358,7 +1364,7 @@ test("Info panel measured placement and Up Down Menu focus", async () => {
             const r = document.querySelector(".player-menu")!.getBoundingClientRect();
             return { y: r.y, width: r.width, height: r.height };
         }, undefined, () => true, "settled Info panel");
-        assert.deepEqual({ ...rect, height: Math.round(rect.height) }, { y: 120, width: 1100, height: 166 });
+        assert.deepEqual({ ...rect, height: Math.round(rect.height) }, { y: 60, width: 1100, height: 166 });
         await remote(page, BACK);
         assert.equal(await focused(page), "playback-info");
         await remote(page, BACK);
@@ -4184,8 +4190,11 @@ test("Info sizes to its content at 1100 wide and the clock is elapsed and remain
         assert.match(panel.shadow, /rgba\(0, 0, 0, 0\.5\)/);
         assert.equal(await page.getByRole("tablist").count(), 0);
         for (const selector of [".player-overlay .player-title", ".player-bar", ".player-time", ".player-transport"]) {
-            assert.equal(await page.locator(selector).isVisible(), true);
+            assert.equal(await page.locator(selector).isVisible(), false, selector);
         }
+        await remote(page, BACK);
+        assert.equal(await focused(page), "playback-info");
+        assert.equal(await page.locator(".player-transport").isVisible(), true);
     } finally {
         await page.close();
     }
@@ -5103,7 +5112,7 @@ const ALL_TOOLS: NonNullable<TrackView["subtitleTools"]> = {
     overlay: true,
 };
 
-// TVPlayerInfoHUD.playerMenuPosition adds 80/256 to the transport's 80/60 safe area.
+// Only the menu roots add the transport's 80/60 safe area to playerMenuPosition.
 async function checkMenu(page: Page, name: string, width: number, maxHeight: number): Promise<void> {
     const { panel, timeline, transport } = await page.evaluate(() => {
         const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().toJSON();
@@ -5111,9 +5120,15 @@ async function checkMenu(page: Page, name: string, width: number, maxHeight: num
     });
     assert.equal(panel.width, width, name);
     assert.ok(panel.height > 0 && panel.height <= maxHeight && panel.top >= 0, JSON.stringify(panel));
-    if (name === "info") assert.deepEqual([panel.left, panel.top], [410, 120]);
-    else assert.deepEqual([panel.right, panel.bottom], [1760, 764], name);
-    for (const row of [timeline, transport]) assert.ok(row.height > 0 && panel.bottom < row.top, JSON.stringify({ panel, row }));
+    if (name === "info") {
+        assert.deepEqual([panel.left, panel.top], [410, 60]);
+        assert.deepEqual([timeline.height, transport.height], [0, 0]);
+    } else {
+        const root = ["audio", "subtitles", "playback"].includes(name);
+        assert.deepEqual([panel.right, panel.bottom], root ? [1760, 764] : [1840, 824], name);
+        assert.ok(transport.height > 0 && panel.bottom < transport.top, JSON.stringify({ panel, transport }));
+        assert.ok(timeline.height > 0 && (root ? panel.bottom < timeline.top : panel.bottom < timeline.bottom), JSON.stringify({ panel, timeline }));
+    }
     if (name === "info" || name === "stats") {
         const inset = await page.locator(`.player-${name}`).evaluate(node => getComputedStyle(node).paddingInlineEnd);
         assert.equal(inset, "8px", "HUDScrollablePane leaves room for its scroll indicator");
@@ -5139,49 +5154,57 @@ async function walkRows(page: Page, selector: string, direction = DOWN): Promise
     }
 }
 
-test("menu clearance moves the spinner, captions and long title out of the way", async () => {
+const captionBoxes = (page: Page) => page.locator(".player-captions, .player-captions-secondary").evaluateAll(nodes => nodes.map(node => {
+    const { x, y, width, height } = node.getBoundingClientRect();
+    return { x, y, width, height };
+}));
+
+test("menu clearance moves the spinner and long title but leaves both captions centered at full width", async () => {
     const { page } = await open();
     try {
         await page.emulateMedia({ reducedMotion: "reduce" });
         const captions = { text: "Untertitel", secondaryText: "Subtitle", appearance: { ...DEFAULT_APPEARANCE, position: "lower-third" as const } };
         await show(page, { ...playing(TRACKS), title: "Ein sehr langer Titel ".repeat(10), captions, buffering: true });
         await page.clock.runFor(500);
+        const before = await captionBoxes(page);
+        assert.equal(before.length, 2);
+        for (const box of before) assert.ok(box.width > 1600 && box.height > 0 && Math.abs(box.x + box.width / 2 - 960) < 1);
         for (const [name, clearance] of [["audio", 650], ["subtitles", 800], ["playback", 1120]] as const) {
             await page.locator(`[data-focus="${name}"]`).click();
             const boxes = await page.evaluate(() => {
                 const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
                 const spinner = rect(".player-spinner-mark");
-                const others = [".player-footer", ".player-captions", ".player-captions-secondary", ".player-spinner-mark"];
+                const others = [".player-footer", ".player-spinner-mark"];
                 return { center: spinner.x + spinner.width / 2, left: rect(".player-menu").left, right: Math.max(...others.map(s => rect(s).right)) };
             });
             assert.equal(boxes.center, (1920 - clearance) / 2);
             assert.ok(boxes.right < boxes.left, JSON.stringify(boxes));
+            assert.deepEqual(await captionBoxes(page), before, name);
             await remote(page, BACK);
         }
     } finally { await page.close(); }
 });
 
-for (const [detail, position] of [["info", "top"], ["chapters", "bottom"]] as const) {
-    test(`captions at the ${position} stay clear of ${detail}`, async () => {
+for (const [detail, position] of [["info", "top"], ["chapters", "bottom"], ["stats", "bottom"]] as const) {
+    test(`captions at the ${position} keep their placement under ${detail}`, async () => {
         const { page } = await open();
         try {
             await page.emulateMedia({ reducedMotion: "reduce" });
             const hud = { chapters: [{ title: "Opening", seconds: 0 }], chapterState: "ready" as const, stats: STATS, speeds: [], aspects: [], speed: undefined, aspect: undefined, busy: false };
             await show(page, { ...playing(TRACKS), hud, captions: { text: "Dialogue", appearance: { ...DEFAULT_APPEARANCE, position } } });
+            const before = await captionBoxes(page);
+            assert.ok(before[0] && before[0].height > 0);
             await openDetail(page, detail);
-            const caption = await page.locator(".player-captions span").boundingBox();
-            const menu = await page.locator(".player-menu").boundingBox();
-            assert.ok(caption !== null && menu !== null);
-            assert.ok(detail === "info" ? caption.y >= menu.y + menu.height : caption.y + caption.height <= menu.y, JSON.stringify({ caption, menu }));
+            assert.deepEqual(await captionBoxes(page), before);
         } finally { await page.close(); }
     });
 }
 
-test("compact player menus leave the timeline and transport clear at 1920x1080", async () => {
+test("compact player menus and their covers use Apple TV insets at 1920x1080", async () => {
     const { page } = await open();
     const quality = { choices: Array.from({ length: 16 }, (_, i) => ({ id: String(i), label: i ? `Quality ${i}` : "Auto" })), selectedId: "0" };
     const brightness = { range: "hdr" as const, levels: { sdr: 80, hdr: 40, dolbyVision: 75 }, deviceScope: true, deviceOverride: false };
-    const tracks = { ...TRACKS, quality, subtitleTools: { ...ALL_TOOLS, display: { ...ALL_TOOLS.display!, brightness } } };
+    const tracks = { ...TRACKS, quality, selectedSubtitleId: "file:42:subtitle:0", secondary: SECONDARY, subtitleTools: { ...ALL_TOOLS, display: { ...ALL_TOOLS.display!, brightness } } };
     const chapters = Array.from({ length: 12 }, (_, i) => ({ title: `Chapter ${i + 1}`, seconds: i * 120 }));
     const hud = { chapters, chapterState: "ready" as const, stats: STATS, speeds: [1, 2], aspects: ["Fit", "Stretch"] as const, speed: 1, aspect: "Fit" as const, autoNext: true, busy: false };
     try {
@@ -5195,13 +5218,26 @@ test("compact player menus leave the timeline and transport clear at 1920x1080",
         await page.locator('[data-focus="subtitles"]').click();
         await checkMenu(page, "subtitles", 570, 580);
         await walkRows(page, ".player-menu-column-tracks");
+        for (const field of ["primary", "secondary"]) {
+            await page.locator(`[data-focus="subtitle-${field}"]`).click();
+            await checkMenu(page, field, 570, 580);
+            await remote(page, BACK);
+            assert.equal(await focused(page), `subtitle-${field}`);
+        }
         await remote(page, DOWN);
         await page.locator('[data-focus="subtitle-search"]').focus();
         await walkRows(page, ".player-menu-column-options");
         for (const [field, width, height] of [["appearance", 720, 705], ["brightness", 720, 645], ["delay", 620, 640]] as const) {
             await page.locator(`[data-focus="subtitle-${field}"]`).click();
             await checkMenu(page, field, width, height);
-            if (field !== "delay") await walkRows(page, ".player-appearance-rows");
+            if (field !== "delay") {
+                const origin = await focused(page);
+                await remote(page, ENTER);
+                await checkMenu(page, field + "-picker", 620, 640);
+                await remote(page, BACK);
+                assert.equal(await focused(page), origin);
+                await walkRows(page, ".player-appearance-rows");
+            }
             await remote(page, BACK);
             assert.equal(await focused(page), `subtitle-${field}`);
         }
@@ -5209,7 +5245,7 @@ test("compact player menus leave the timeline and transport clear at 1920x1080",
         await page.locator('[data-focus="playback"]').click();
         await checkMenu(page, "playback", 570, 580);
         await walkRows(page, ".player-menu-playback-details");
-        for (const [field, width, height] of [["chapters", 1600, 242], ["stats", 1040, 450], ["info", 1100, 380]] as const) {
+        for (const [field, width, height] of [["chapters", 1760, 242], ["stats", 1040, 450], ["info", 1100, 380]] as const) {
             await page.locator(`[data-focus="playback-${field}"]`).click();
             await checkMenu(page, field, width, height);
             if (field === "chapters") {
@@ -5226,7 +5262,7 @@ test("compact player menus leave the timeline and transport clear at 1920x1080",
         await walkRows(page, ".player-menu-column-picture");
         await page.locator('[data-focus="video-speed"]').focus();
         await walkRows(page, ".player-menu-column-playback");
-        for (const field of ["speed", "quality"]) {
+        for (const field of ["speed", "quality", "aspect", "sleep"]) {
             await page.locator(`[data-focus="video-${field}"]`).click();
             await checkMenu(page, field, 620, field === "speed" ? 230 : 640);
             await walkRows(page, ".player-menu-picker-options");
@@ -5266,7 +5302,7 @@ test("Subtitles stacks TRACKS above the OPTIONS, TIMING and STYLE groups like Ap
                 panel: document.querySelector(".player-menu")!.getBoundingClientRect(),
                 trackIds: Array.from(pane?.querySelectorAll(".player-menu-column-tracks [data-focus]") ?? []).map(node => node.getAttribute("data-focus")),
                 optionIds: Array.from(pane?.querySelectorAll(".player-menu-column-options [data-focus]") ?? []).map(node => node.getAttribute("data-focus")),
-                delay: row("subtitle-delay"), device: row("subtitle-device"), appearance: row("subtitle-appearance"),
+                primary: row("subtitle-primary"), delay: row("subtitle-delay"), device: row("subtitle-device"), appearance: row("subtitle-appearance"),
                 appearanceDetail: pane?.querySelector('[data-focus="subtitle-appearance"] .player-choice-detail')?.textContent,
             };
         });
@@ -5281,6 +5317,8 @@ test("Subtitles stacks TRACKS above the OPTIONS, TIMING and STYLE groups like Ap
         assert.equal(layout.options.left, layout.tracks.left);
         assert.equal(layout.tracks.left - layout.panel.left, 20);
         assert.equal(layout.options.top - layout.tracks.bottom, 18);
+        assert.ok(layout.primary.chevron);
+        assert.equal(layout.primary.row.right - layout.primary.chevron.right, 14, "Off keeps the track chevron at the trailing edge");
         assert.ok(layout.delay.value && layout.delay.chevron, "the Delay row shows a value and a chevron");
         assert.equal(Math.round(layout.delay.row.right - 14 - layout.delay.chevron.right), 0, "the chevron ends at the row's trailing padding");
         assert.equal(Math.round(layout.delay.chevron.left - layout.delay.value.right), 10, "the value sits 10px before the chevron");
@@ -5359,6 +5397,170 @@ test("Subtitles moves through stacked sections with Up and Down only", async () 
         assert.equal(await focused(page), "subtitle-primary", "Up stops at the first row");
         assert.equal(await page.locator(".player-menu-subtitles").isVisible(), true);
         assert.deepEqual(await commands(page), []);
+    } finally { await page.close(); }
+});
+
+for (const opener of ["audio", "subtitles", "playback"] as const) {
+    test(`a stream switch restores ${opener} after changing, loading and playback`, async () => {
+        const { page } = await open();
+        const quality = { choices: [{ id: "auto", label: "Auto" }, { id: "720p", label: "720p" }], selectedId: "auto" };
+        const tracks = { ...TRACKS, quality };
+        try {
+            await show(page, playing(tracks));
+            await openTransport(page, opener);
+            if (opener === "playback") await remote(page, DOWN);
+            if (opener !== "audio") await remote(page, ENTER);
+            await remote(page, DOWN);
+            await remote(page, ENTER);
+            const expected = { audio: "selectAudio file:42:audio:1", subtitles: "selectSubtitle file:42:subtitle:0", playback: "selectQuality 720p" };
+            assert.deepEqual(await commands(page), [expected[opener]]);
+            assert.equal(await focused(page), opener);
+            const kind = opener === "audio" ? undefined : opener === "playback" ? "quality" : "subtitle";
+            await show(page, playing({ ...tracks, change: kind ? { state: "changing", kind } : { state: "changing" } }));
+            assert.equal(await focused(page), opener);
+            await show(page, { phase: "loading", title: "The Movie" });
+            assert.equal(await focused(page), "player");
+            if (opener !== "playback") {
+                await show(page, playing(NO_TRACKS));
+                assert.equal(await focused(page), "position", "the track inventory has not arrived");
+            }
+            await show(page, playing(tracks));
+            assert.equal(await focused(page), opener);
+            await remote(page, LEFT);
+            const moved = await focused(page);
+            assert.notEqual(moved, opener);
+            await show(page, playing(tracks));
+            assert.equal(await focused(page), moved);
+            await show(page, { phase: "loading", title: "The Movie" });
+            await show(page, playing(tracks));
+            assert.equal(await focused(page), "position", "a subsequent load has no pending switch");
+        } finally { await page.close(); }
+    });
+}
+
+for (const reason of ["viewer moved", "viewer moved before loading", "one track", "next part"] as const) {
+    test(`a stream switch gives up its pending Audio focus when ${reason}`, async () => {
+        const { page } = await open();
+        try {
+            await show(page, playing(TRACKS));
+            await openTransport(page, "audio");
+            await remote(page, DOWN);
+            await remote(page, ENTER);
+            await show(page, playing({ ...TRACKS, change: { state: "changing" } }));
+            if (reason === "viewer moved before loading") {
+                await remote(page, RIGHT);
+                assert.equal(await focused(page), "subtitles");
+            }
+            await show(page, { phase: "loading", title: "The Movie", ...(reason === "next part" ? { nextPart: true } : {}) });
+            await show(page, playing(NO_TRACKS));
+            if (reason === "viewer moved") await remote(page, DOWN);
+            if (reason === "one track") await show(page, playing({ ...TRACKS, audio: { state: "ready", choices: [{ id: "one", label: "English" }] } }));
+            await show(page, playing(TRACKS));
+            assert.equal(await focused(page), reason === "viewer moved" ? "pause" : "position");
+        } finally { await page.close(); }
+    });
+}
+
+test("long track names truncate the values while both subtitle labels stay whole", async () => {
+    const { page } = await open();
+    const subtitles = TRACKS.subtitles.map(track => ({ ...track, summary: track.label.repeat(20) }));
+    try {
+        await openSubtitleOptions(page, { ...TRACKS, subtitles, selectedSubtitleId: "file:42:subtitle:0", secondary: { ...SECONDARY, selectedId: "file:42:subtitle:1" } });
+        const widths = await page.locator(".player-menu-column-tracks .player-setting").evaluateAll(rows => rows.map(row => {
+            const label = row.querySelector(".player-setting-label")!;
+            const value = row.querySelector(".player-setting-value")!;
+            return [label.scrollWidth <= label.clientWidth, value.clientWidth > 0 && value.clientWidth < value.scrollWidth, getComputedStyle(value).textOverflow];
+        }));
+        assert.deepEqual(widths, [[true, true, "ellipsis"], [true, true, "ellipsis"]]);
+    } finally { await page.close(); }
+});
+
+for (const field of ["primary", "delay"] as const) {
+    test(`the ${field} picker centers the selected row on entry only`, async () => {
+        const { page } = await open();
+        const subtitles = Array.from({ length: 40 }, (_, i) => ({ id: "track-" + i, label: "Track " + (i + 1) }));
+        const subtitleTools = { ...ALL_TOOLS, display: { ...ALL_TOOLS.display!, delayMs: -1300 } };
+        try {
+            await show(page, playing({ ...TRACKS, subtitles, selectedSubtitleId: "track-6", subtitleTools }));
+            await openTransport(page, "subtitles");
+            await page.locator(`[data-focus="subtitle-${field}"]`).click();
+            assert.equal(await focused(page), field === "primary" ? "track-6" : "subtitle-picker:-1300");
+            const viewport = page.locator(field === "primary" ? ".player-menu-list" : ".player-menu-picker-options");
+            const { offset, top } = await viewport.evaluate(node => {
+                const view = node.getBoundingClientRect();
+                const row = document.activeElement!.getBoundingClientRect();
+                return { offset: row.top + row.height / 2 - (view.top + view.height / 2), top: node.scrollTop };
+            });
+            assert.ok(Math.abs(offset) < 1, `offset ${offset}`);
+            await remote(page, DOWN);
+            assert.equal(await viewport.evaluate(node => node.scrollTop), top);
+            await remote(page, BACK);
+            assert.equal(await focused(page), "subtitle-" + field);
+        } finally { await page.close(); }
+    });
+}
+
+for (const field of ["appearance", "brightness"] as const) {
+    test(`the nested picker dims ${field} and keeps its buttons out of focus`, async () => {
+        const { page } = await open();
+        const brightness = { range: "hdr" as const, levels: { sdr: 80, hdr: 40, dolbyVision: 75 }, deviceScope: true, deviceOverride: false };
+        const subtitleTools = { ...ALL_TOOLS, display: { ...ALL_TOOLS.display!, brightness } };
+        try {
+            await openSubtitleOptions(page, { ...TRACKS, subtitleTools });
+            await page.locator(`[data-focus="subtitle-${field}"]`).click();
+            const origin = await focused(page);
+            const dialog = page.locator(".player-appearance-dialog");
+            const before = await dialog.boundingBox();
+            assert.ok(before);
+            await remote(page, ENTER);
+            const picker = await focused(page);
+            assert.match(picker ?? "", /^subtitle-picker:/);
+            assert.deepEqual(await dialog.boundingBox(), before);
+            const parent = page.locator(".player-menu-list > .player-menu-behind");
+            assert.equal(await parent.evaluate(node => getComputedStyle(node).opacity), "0.28");
+            assert.equal(await parent.locator("[data-focus]").count(), 0);
+            await dialog.locator("button").first().evaluate(node => (node as HTMLElement).focus());
+            assert.equal(await focused(page), picker);
+            await remote(page, BACK);
+            assert.equal(await focused(page), origin);
+            await remote(page, ENTER);
+            await remote(page, DOWN);
+            await remote(page, ENTER);
+            assert.equal(await focused(page), origin);
+            assert.equal((await commands(page)).length, 1);
+        } finally { await page.close(); }
+    });
+}
+
+test("Style offers Outline independently of the text outline toggle", async () => {
+    const { page } = await open();
+    try {
+        await openSubtitleOptions(page, { ...TRACKS, subtitleTools: ALL_TOOLS });
+        await page.locator('[data-focus="subtitle-appearance"]').click();
+        await remote(page, ENTER);
+        assert.deepEqual(await page.locator(".player-menu-picker .player-choice-label").allTextContents(), ["Box", "Drop Shadow", "Outline", "None"]);
+        await remote(page, DOWN);
+        await remote(page, DOWN);
+        assert.equal(await focused(page), "subtitle-picker:outline");
+        await remote(page, ENTER);
+        assert.deepEqual(await commands(page), ['subtitleTool {"kind":"appearance","member":"backgroundStyle","value":"outline"}']);
+        assert.equal(await focused(page), "subtitle-appearance:backgroundStyle");
+    } finally { await page.close(); }
+});
+
+test("a saved Outline style shows its color and can be turned off in Appearance", async () => {
+    const { page } = await open();
+    const appearance = { ...DEFAULT_APPEARANCE, backgroundStyle: "outline" as const };
+    try {
+        await openSubtitleOptions(page, { ...TRACKS, subtitleTools: { ...ALL_TOOLS, display: { ...ALL_TOOLS.display!, appearance } } });
+        await page.locator('[data-focus="subtitle-appearance"]').click();
+        const toggle = page.locator('[data-focus="subtitle-appearance:textOutline"]');
+        assert.equal(await toggle.getAttribute("aria-pressed"), "true");
+        assert.equal(await toggle.locator(".player-setting-value").textContent(), "On");
+        assert.equal(await page.locator('[data-focus="subtitle-appearance:textOutlineColor"] .player-color-swatch').count(), 1);
+        await toggle.click();
+        assert.deepEqual(await commands(page), ['subtitleTool {"kind":"appearance","member":"textOutline","value":false}']);
+        assert.equal(await focused(page), "subtitle-appearance:textOutline");
     } finally { await page.close(); }
 });
 
@@ -5811,7 +6013,7 @@ test("Video groups Quality and Aspect under PICTURE and Speed, Auto-play next an
         assert.deepEqual(await page.locator(".player-menu-quality .player-menu-column > .player-menu-heading").allTextContents(), ["PICTURE", "PLAYBACK"]);
         const rows = (column: string): Promise<string[]> => page.locator(`.player-menu-column-${column} [data-focus]`).evaluateAll(nodes => nodes.map(node => (node as HTMLElement).innerText.replace("\n", " = ")));
         assert.deepEqual(await rows("picture"), ["Quality = Auto", "Aspect = Fit"]);
-        assert.deepEqual(await rows("playback"), ["Speed = 1.0×", "Auto-play next = On", "Sleep Timer = Off", "Stats"]);
+        assert.deepEqual(await rows("playback"), ["Speed = 1×", "Auto-play next = On", "Sleep Timer = Off", "Stats"]);
         assert.equal(await page.locator(".player-menu-column-picture .player-setting-chevron").count(), 2);
         assert.equal(await page.locator(".player-menu-column-playback .player-setting-chevron").count(), 3, "the toggle has no chevron");
         assert.equal(await page.locator('.player-menu-quality [data-focus="subtitle-video-delay"]').count(), 0);
@@ -5829,7 +6031,7 @@ test("Video groups Quality and Aspect under PICTURE and Speed, Auto-play next an
         assert.equal(await focused(page), "video-speed");
         await remote(page, ENTER);
         assert.equal(await text(page, ".player-menu-picker-title"), "Playback Speed");
-        assert.deepEqual(await page.locator(".player-menu-picker [data-focus]").evaluateAll(nodes => nodes.map(node => (node as HTMLElement).innerText)), ["1.0×", "2.00×"]);
+        assert.deepEqual(await page.locator(".player-menu-picker [data-focus]").evaluateAll(nodes => nodes.map(node => (node as HTMLElement).innerText)), ["1×", "2×"]);
         await remote(page, BACK);
         assert.equal(await focused(page), "video-speed");
         await remote(page, LEFT);

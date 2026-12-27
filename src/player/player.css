@@ -160,9 +160,6 @@
     transform-origin: 0 0;
 }
 
-.player[data-menu="info"] .player-caption-viewport { top: 500px; }
-.player[data-menu="chapters"] .player-caption-viewport { bottom: 560px; }
-
 .player-captions,
 .player-captions-secondary {
     position: absolute;
@@ -485,8 +482,6 @@
 
 .player-alerts,
 .player-footer,
-.player-captions,
-.player-captions-secondary,
 .player-skip,
 .player-skip-caption {
     margin-inline-end: var(--player-menu-clearance, 0px);
@@ -1380,8 +1375,14 @@
     z-index: 2;
 }
 
+/* PlayerDialogCover and the playback detail covers ignore the transport safe area. */
+.player-hud-cover {
+    bottom: 256px;
+    inset-inline-end: 80px;
+}
+
 .player[data-menu="info"] .player-hud {
-    top: 120px;
+    top: 60px;
     bottom: auto;
     left: 410px;
     right: 410px;
@@ -1580,7 +1581,7 @@
 }
 
 .player[data-menu="chapters"] .player-menu {
-    width: 1600px;
+    width: 1760px;
     padding: 16px;
 }
 
@@ -1616,6 +1617,16 @@
     display: none;
 }
 
+/* TVSubtitleStyleDialogs leaves its dialog dimmed under the active picker. */
+.player-menu-behind-dimmed {
+    display: block;
+    position: absolute;
+    bottom: 0;
+    inset-inline-end: 0;
+    opacity: 0.28;
+    pointer-events: none;
+}
+
 .player-menu-dialog > .player-menu-list {
     max-height: none;
     overflow: visible;
@@ -1627,45 +1638,20 @@
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18), 0 14px 26px rgba(0, 0, 0, 0.6);
 }
 
-/*
- * HUDScrollablePane's focus (TVPlayerInfoHUD.swift:361-375): a 2 pt stroke at 86 % white, 10 pt outside the pane's 18 pt
- * continuous rounded rectangle, and the pane scaled to 1.01, easeOut fastDuration. The ring sits on the scroll container,
- * so its own overflow cannot clip it.
- */
+/* HUDScrollablePane disables its focus effect. Keep text clear of the scroll container's rounded corners. */
 .player-menu-info,
 .player-menu-stats {
     border-radius: 18px;
-    outline: 2px solid transparent;
-    /*
-     * A scroll container clips its content to its rounded corners, so the pane takes Apple's 10 pt ring gap as padding inside its edge, with
-     * the ring drawn on that edge, and a matching negative margin keeps the content where it was. The rounded edge then never reaches the text.
-     */
+    outline: 0;
     margin: -10px;
     padding: 10px;
-    /* Focus scrolls the pane's content into view: the same inset keeps that from hiding the padding. */
     scroll-padding: 10px;
-    outline-offset: 0;
-    transition: transform var(--silo-fast) ease-out, outline-color var(--silo-fast) ease-out;
 }
 
-/* Include the 10px focus inset on each edge of the 320/394pt viewports. */
+/* Include the 10px inset on each edge of the 320/394pt viewports. */
 .player-menu-info { max-height: 340px; }
 .player-menu-stats { max-height: 414px; }
 
-.player-menu-info:has(> [data-focus="info"]:focus),
-.player-menu-stats:has(> [data-focus="stats"]:focus) {
-    outline-color: rgba(255, 255, 255, 0.86);
-    transform: scale(1.01);
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .player-menu-info,
-    .player-menu-stats {
-        transition: none;
-    }
-}
-
-/* playerDialogCover replaces the menu at the same trailing and bottom edges. */
 .player-menu-picker,
 .player-appearance-dialog {
     box-sizing: border-box;
@@ -1782,6 +1768,7 @@
 }
 
 .player-menu-picker {
+    position: relative;
     width: 620px;
     background: rgba(32, 32, 32, 0.37);
 }
@@ -1867,6 +1854,13 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+/* Keep the track label intact and truncate the selected name in the remaining space. */
+.player-menu-column-tracks .player-setting-label {
+    flex-shrink: 0;
+    max-width: 75%;
+    margin-inline-end: auto;
 }
 
 /*
@@ -1982,7 +1976,7 @@
 .player-info,
 .player-stats {
     padding-inline-end: 8px;
-    outline: none;
+    outline: 0;
 }
 
 .player-info {

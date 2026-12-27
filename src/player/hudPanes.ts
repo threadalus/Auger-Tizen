@@ -64,9 +64,9 @@ function statsColumn(sections: readonly (readonly [string, readonly StatsRow[], 
     return column;
 }
 
-/** "1.0×", "2.00×": VideoPane.speedLabel (TVPlayerInfoHUD.swift:973). */
+/** PlaybackSpeedOptions.label uses the displayed locale's digits without fractional padding. */
 function speedLabel(speed: number): string {
-    return `${speed === 1 ? "1.0" : speed.toFixed(2)}×`;
+    return localizeNumerals(String(speed)) + "×";
 }
 
 /** The selected quality's label, or "Switching..." while a switch runs (VideoPane.qualityValue, TVPlayerInfoHUD.swift:938; Switching... is `player.hud.qualitySwitching`). */

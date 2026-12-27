@@ -219,6 +219,9 @@ export function mountPlayerScreen(
     let revealedInitialPlay = false;
     let roomPanel: WatchPartyRoomPanel | undefined;
     let roomPanelEnded = false;
+    // A stream switch can hide the opener during prepare, and its track list can arrive after the picture.
+    let switchFocus: HTMLButtonElement | undefined;
+    section.addEventListener("pointerdown", () => { switchFocus = undefined; });
     const setPlayerBackdropInert = (inert: boolean, hostedInRoot = section.parentElement !== null): void => {
         if (hostedInRoot) {
             section.inert = inert;
@@ -286,8 +289,8 @@ export function mountPlayerScreen(
         bar.setAttribute("aria-disabled", String(!active || !canSeek()));
         const upNextOpen = upNextShown();
         overlay.style.display = view.phase === "error" || upNextOpen ? "none" : "block";
-        const quickInfo = menu.root === "info";
-        transport.hidden = !active || quickInfo;
+        const showingInfo = menu.panel === "info";
+        transport.hidden = !active || showingInfo;
         // Keep the visible overlay out of the menu's focus graph and clear of the skip pill.
         overlay.toggleAttribute("inert", menu.open || roomPanel !== undefined);
         menu.element.hidden = !menu.open;
@@ -303,7 +306,9 @@ export function mountPlayerScreen(
             pill.cover();
         }
         const covered = card.draw(view, roomPanel === undefined) !== undefined;
+        if (menu.open || roomPanel || (view.phase === "loading" && (view.nextPart || view.detail))) switchFocus = undefined;
         if (covered || view.phase === "completion" || view.phase === "error" || view.phase === "closed") {
+            switchFocus = undefined;
             stopEndTick();
             spinnerTimer.reset();
             spinner.hidden = true;
@@ -323,7 +328,7 @@ export function mountPlayerScreen(
             status.hidden = !message;
             if (message && !pending) cancelStatus = clock.schedule(() => { status.hidden = true; }, OVERLAY_MS);
         }
-        const conceal = view.phase === "loading" || quickInfo;
+        const conceal = view.phase === "loading" || showingInfo;
         footer.hidden = conceal;
         footerSlot.hidden = conceal;
         bar.hidden = conceal;
@@ -451,9 +456,11 @@ export function mountPlayerScreen(
             alerts.buttons[0]?.focus();
         }
         if (roomPanel === undefined && active && !menu.open) {
-            const opener = menu.takeReturn();
-            if (opener !== undefined) {
+            const origin = menu.takeReturn();
+            if (origin !== undefined) {
+                const { opener } = origin;
                 const button = opener === "info" ? undefined : menuButtons[opener];
+                switchFocus = origin.switching ? button : undefined;
                 (button && !button.hidden ? button : bar).focus();
             }
         }
@@ -545,6 +552,7 @@ export function mountPlayerScreen(
         if (key === undefined || view.phase === "closed") {
             return;
         }
+        if (key === "up" || key === "down" || key === "left" || key === "right" || key === "back" || key === "enter") switchFocus = undefined;
         // The transport, the scrubber and a held seek read `key`, the remote's own Left and Right; Up Next, the buffering card and the panel read `layout`, which follows the screen's mirrored layout.
         const layout = remoteKey(event, section) ?? key;
         event.preventDefault();
@@ -791,6 +799,8 @@ export function mountPlayerScreen(
         // A replacement plan still invalidates that preview.
         const active = playingView(view);
         const nextActive = playingView(next);
+        // A load unrelated to this choice (including a no-op choice) has no focus to restore.
+        if (next.phase === "loading" && active && active.tracks.change.state !== "changing") switchFocus = undefined;
         const samePlanLanding = active !== undefined && next.phase === active.phase && active.previewKey === undefined && next.previewKey !== undefined && (readyPreviewKey === undefined || next.previewKey === readyPreviewKey);
         const heldLanding = samePlanLanding && (scrub.timeline || scrub.preview !== undefined);
         if (!heldLanding && active !== undefined && nextActive !== undefined && nextActive.previewKey !== active.previewKey) {
@@ -808,6 +818,13 @@ export function mountPlayerScreen(
             reveal();
         }
         render();
+        if (switchFocus && nextActive && nextActive.tracks.change.state !== "changing") {
+            const button = switchFocus;
+            if (!button.hidden || nextActive.tracks.audio.state !== "loading") {
+                switchFocus = undefined;
+                if (!button.hidden && !controlsHidden() && document.activeElement === bar) button.focus();
+            }
+        }
         if (roomPanel !== undefined && watchParty !== undefined) {
             const ended = watchParty.isEnded();
             if (ended !== roomPanelEnded) {

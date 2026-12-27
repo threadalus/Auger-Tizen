@@ -7,7 +7,7 @@ import type { SubtitleAppearance, SubtitleRange } from "../contracts/v2/subtitle
 import type { TrackView } from "./controller.ts";
 import type { SyncTimingView } from "./subtitleSync.ts";
 import { arrowDownCircleOutlineIcon, chevronBackwardIcon, chevronForwardIcon, closeIcon, globeIcon, magnifyingGlassIcon, spinnerIcon, starFillIcon, sunIcon, uturnBackwardIcon, warningTriangleOutlineIcon, waveformIcon } from "./playerIcons.ts";
-import { appearanceSummary, BACKGROUND_COLORS, choiceLabel, choiceOptions, delayLabel, delayOptions, FONT_COLORS, FONT_FAMILIES, FONT_SIZES, type LabeledChoice, languageLabel, opacityOptions, POSITIONS, providerLabel, resultDetail, scoreTier, STYLES, type LanguageChoice } from "./subtitleAppearance.ts";
+import { appearanceSummary, BACKGROUND_COLORS, choiceLabel, choiceOptions, delayLabel, delayOptions, FONT_COLORS, FONT_FAMILIES, FONT_SIZES, hasOutline, type LabeledChoice, languageLabel, opacityOptions, POSITIONS, providerLabel, resultDetail, scoreTier, STYLES, type LanguageChoice } from "./subtitleAppearance.ts";
 import { renderSubtitleDialog } from "./subtitleDialog.ts";
 import type { SubtitleSearchView } from "./subtitleSearch.ts";
 
@@ -96,6 +96,12 @@ export function overlayPicker(list: HTMLElement, pane: Extract<SubtitlePane, { k
     behind.append(...Array.from(list.childNodes));
     behind.inert = true;
     for (const node of behind.querySelectorAll("[data-focus]")) node.removeAttribute("data-focus");
+    if (pane.origin.pane.kind === "appearance" || pane.origin.pane.kind === "brightness") {
+        behind.classList.add("player-menu-behind-dimmed");
+        behind.setAttribute("aria-hidden", "true");
+        // Older TVs do not implement inert.
+        for (const button of behind.querySelectorAll("button")) button.disabled = true;
+    }
     const picker = el("div", "player-menu-picker");
     picker.setAttribute("role", "dialog");
     picker.setAttribute("aria-label", pane.title);
@@ -177,8 +183,8 @@ export function overlayAppearance(list: HTMLElement, tracks: TrackView): void {
         rows.append(settingRow("subtitle-appearance:textOpacity", translate("player.subtitles.style.textOpacityLabel"), appearanceDetail(appearance, "textOpacity")));
     }
     rows.append(
-        settingRow("subtitle-appearance:textOutline", translate("player.subtitles.style.textOutline"), appearanceDetail(appearance, "textOutline"), { chevron: false, pressed: appearance.textOutline }),
-        settingRow("subtitle-appearance:textOutlineColor", translate("player.hud.subtitleOutline"), appearanceDetail(appearance, "textOutlineColor"), appearance.textOutline ? { swatchHex: appearance.textOutlineColor } : {}),
+        settingRow("subtitle-appearance:textOutline", translate("player.subtitles.style.textOutline"), appearanceDetail(appearance, "textOutline"), { chevron: false, pressed: hasOutline(appearance) }),
+        settingRow("subtitle-appearance:textOutlineColor", translate("player.hud.subtitleOutline"), appearanceDetail(appearance, "textOutlineColor"), hasOutline(appearance) ? { swatchHex: appearance.textOutlineColor } : {}),
         settingRow("subtitle-appearance:backgroundColor", translate("player.subtitles.style.background"), appearanceDetail(appearance, "backgroundColor"), appearance.backgroundStyle === "box" ? { swatchHex: appearance.backgroundColor } : {}),
         settingRow("subtitle-appearance:backgroundOpacity", translate("player.subtitles.style.opacity"), appearanceDetail(appearance, "backgroundOpacity")),
         settingRow("subtitle-appearance:position", translate("player.subtitles.style.position"), appearanceDetail(appearance, "position")),
@@ -215,9 +221,9 @@ export function appearanceDetail(appearance: SubtitleAppearance, field: string):
         case "fontFamily": return choiceLabel(FONT_FAMILIES, appearance.fontFamily);
         case "fontColor": return choiceLabel(FONT_COLORS, appearance.fontColor);
         case "textOpacity": return percentText(appearance.textOpacity);
-        case "textOutline": return appearance.textOutline ? translate("options.on") : translate("options.off");
-        case "textOutlineColor": return appearance.textOutline ? choiceLabel(BACKGROUND_COLORS, appearance.textOutlineColor) : "—";
-        case "backgroundStyle": return appearance.backgroundStyle === "outline" ? translate("player.subtitles.background.outline") : choiceLabel(STYLES, appearance.backgroundStyle);
+        case "textOutline": return hasOutline(appearance) ? translate("options.on") : translate("options.off");
+        case "textOutlineColor": return hasOutline(appearance) ? choiceLabel(BACKGROUND_COLORS, appearance.textOutlineColor) : "—";
+        case "backgroundStyle": return choiceLabel(STYLES, appearance.backgroundStyle);
         case "backgroundColor": return appearance.backgroundStyle === "box" ? choiceLabel(BACKGROUND_COLORS, appearance.backgroundColor) : "—";
         case "backgroundOpacity": return appearance.backgroundStyle === "box" && appearance.backgroundOpacity > 0 ? percentText(appearance.backgroundOpacity) : translate("options.off");
         default: return "";

@@ -326,6 +326,43 @@ test("Settings Sign Out uses Apple's medium font, cap height and destructive col
     } finally { await tv.page.context().close(); }
 });
 
+test("Settings offers Outline between Drop Shadow and None and saves it without a second text outline", async () => {
+    const { tv, settings } = await setup();
+    settings.remainingRows = true;
+    try {
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="subtitles"]').click();
+        await tv.page.getByRole("button", { name: /Background Style/ }).click();
+        const options = tv.page.getByRole("radio");
+        assert.deepEqual(await options.allInnerTexts(), ["Box", "Drop Shadow", "Outline", "None"]);
+        await tv.page.getByRole("radio", { name: "Outline", exact: true }).click();
+        await tv.eventually(async () => JSON.stringify(settings.profile().get("playback.subtitle_appearance"))?.includes('"backgroundStyle":"outline"') === true, "Outline saved");
+        assert.equal(tv.fake.requests.filter(request => request.method === "PUT" && request.path.includes("playback.subtitle_appearance")).length, 1);
+        assert.deepEqual(settings.profile().get("playback.subtitle_appearance"), { backgroundStyle: "outline" });
+        assert.equal(await tv.page.getByRole("switch", { name: /Text Outline/ }).getAttribute("aria-checked"), "true");
+        const shadow = await tv.page.locator(".settings-pane .settings-subtitle-preview span").evaluate(node => getComputedStyle(node).textShadow);
+        assert.match(shadow, /0\.87px 0\.87px 0px/);
+        assert.doesNotMatch(shadow, /0\.75px 1px 1\.5px/);
+    } finally { await tv.page.context().close(); }
+});
+
+test("Settings treats a saved Outline style as on and clears the style when switched off", async () => {
+    const { tv, settings } = await setup();
+    settings.remainingRows = true;
+    const key = "playback.subtitle_appearance";
+    settings.profile().set(key, { backgroundStyle: "outline", textOutline: false, position: "top" });
+    try {
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="subtitles"]').click();
+        const toggle = tv.page.getByRole("switch", { name: /Text Outline/ });
+        assert.equal(await toggle.getAttribute("aria-checked"), "true");
+        await toggle.click();
+        await tv.eventually(async () => await toggle.getAttribute("aria-checked") === "false", "Outline disabled");
+        assert.deepEqual(settings.profile().get(key), { backgroundStyle: "none", textOutline: false, position: "top" });
+        assert.equal(tv.fake.requests.filter(request => request.method === "PUT" && request.path.includes(key)).length, 1);
+    } finally { await tv.page.context().close(); }
+});
+
 test("the subtitle preview draws sans-serif in the bundled semibold face", async () => {
     const { tv, settings } = await setup();
     settings.remainingRows = true;
