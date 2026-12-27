@@ -80,7 +80,7 @@ File pointers are repository-relative.
 | Library modes: Recommended, Browse, Collections | ✅ | 🟡 | 🟡 | Apple: `TVLibraryTypeTabView`. Recommended shares Home's Skyline scene. Android: Recommended, Browse (with A–Z rail) and Collections in `TvLibraryDetailScreen`; Genres and Recently Added not found as separate modes. Apple: three modes (`TVLibraryPill`); Genres is a filter, Recently Added a Date Added sort, A–Z the rail in Browse |
 | Browse grid: sort, filters, A–Z rail, remembered choices | ✅ | ✅ | ✅ | 100 cards per read. Apple: `TVLibraryGridView`, `TVBrowseFilterUI`. Android: `TvFilterSheet`, `TvAlphabetRail` |
 | Expanded section grid (60-card reads) | ✅ | ✅ | ✅ | Apple: `SectionCatalogView`. Android: `TvSectionBrowseScreen` |
-| Collections (fan-card grid, personal collections) | ✅ | ✅ | ✅ | Android: `TvCollectionsScreen` |
+| Collections (fan-card grid, personal collections) | ✅ | ✅ | ✅ | Personal Collections load more titles as you reach the end. Back from Details restores your poster and scroll position. On Samsung TV, you can retry a failed load without losing the titles you already have. Apple TV uses `CollectionDetailView`. Android TV uses `TvCollectionsScreen`. |
 | Rows of collections on Home and library pages | ✅ | ✅ | ? | `collection_posters` sections decoded into `SectionCollectionCard`s and drawn as rows on Home and library pages (`src/ui/browse.ts`). Apple: `TVCollectionsRow`. Android TV not checked |
 | Library Shuffle | ✅ | ✅ | ✅ | Server-owned; hidden in mixed-library scope. Apple: `ShuffleFeatureStore`. Android: no mixed-library screen on TV |
 | Music | 🚧 | ✅ | 🟡 | Blocked on the server parity contract (#56). Android: Music tab browses the library (`TvLibraryTabType.Music`); no music player found in `androidTvApp` |

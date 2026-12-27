@@ -58,6 +58,7 @@ export function hasData(current: BrowseNavigationRoute): boolean {
             return current.discovery?.mode === "Browse" ? current.discovery.snapshot !== undefined : current.discovery?.data !== undefined;
         case "person": return current.person.hasData();
         case "libraryResults":
+            return "snapshot" in current ? current.snapshot !== undefined : current.pages.page !== undefined;
         case "homeSection":
             return current.pages.page !== undefined;
         case "search":
