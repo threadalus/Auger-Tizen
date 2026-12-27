@@ -284,6 +284,7 @@ test("the lowered bundle edits brightness on a visible cue and returns focus to 
         assert.equal(await focus(), "subtitle-picker:63");
         await checkPlayerMenu(tv.page, 620);
         assert.equal(await tv.page.locator(".player-appearance-dialog").isVisible(), true);
+        assert.equal(await tv.page.locator(".player-appearance-dialog button:not(:disabled)").count(), 0, "covered buttons are disabled for TVs without inert");
         await tv.page.locator(".player-appearance-dialog button").first().evaluate(node => (node as HTMLElement).focus());
         assert.equal(await focus(), "subtitle-picker:63", "the covered dialog cannot take focus even without inert");
         assert.deepEqual(await tv.page.locator('[data-focus^="subtitle-picker:"]').evaluateAll(rows => rows.map(row => row.getAttribute("data-focus"))),

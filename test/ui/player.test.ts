@@ -158,6 +158,23 @@ test("in an Info pane that fits, Down reaches Retry and one Up returns to Info (
     } finally { await page.close(); }
 });
 
+test("Audio opens a long list with the current track centered", async () => {
+    const { page } = await open();
+    try {
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        const choices = Array.from({ length: 40 }, (_, index) => ({ id: `audio-${index}`, label: `Audio ${index + 1}`, summary: `Audio ${index + 1}` }));
+        await show(page, playing({ ...TRACKS, audio: { state: "ready", choices }, selectedAudioId: "audio-7" }));
+        await openTransport(page, "audio");
+        assert.equal(await focused(page), "audio-7", "a row already in view, which focus alone leaves where it is");
+        const offset = await page.locator(".player-menu-list").evaluate(node => {
+            const pane = node.getBoundingClientRect();
+            const row = document.activeElement!.getBoundingClientRect();
+            return row.y + row.height / 2 - (pane.y + pane.height / 2);
+        });
+        assert.ok(Math.abs(offset) <= 1, `center offset ${offset}`);
+    } finally { await page.close(); }
+});
+
 test("Chapters centers the current chapter on entry and preserves navigation across updates", async () => {
     const { page } = await open();
     try {
