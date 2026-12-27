@@ -1089,8 +1089,10 @@ test("the physical-right Channels list keeps the picture, moves without reads, r
         assert.equal(await drawer.locator(".live-tv-progress").count() > 0, true);
         assert.ok(Math.abs((await tv.page.locator(".player-caption-viewport").boundingBox())!.width - 1920 * .54) < 1);
         assert.deepEqual(await tv.page.evaluate(() => window.webapis.avplay.displayRects.at(-1)), [0, 248, 1036, 584]);
-        await tv.eventually(async () => !tv.pendingReplies && await drawer.evaluate(root =>
-            Array.from(root.querySelectorAll<HTMLImageElement>(".live-tv-logo img")).every(image => image.complete)), "loaded drawer logos");
+        await tv.eventually(async () => !tv.pendingReplies && await drawer.evaluate(root => {
+            const images = Array.from(root.querySelectorAll<HTMLImageElement>(".live-tv-logo img"));
+            return images.length > 0 && images.every(image => image.complete && image.naturalWidth > 0);
+        }), "loaded drawer logos");
         const reads = tv.fake.requests.length;
         await tv.remote(40);
         assert.equal(await tv.focused(), "station:ch-001");
