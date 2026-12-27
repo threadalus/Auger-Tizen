@@ -98,6 +98,17 @@ test("a failed suiteBrowser launch can be retried, and close still returns", asy
     await browser.close();
 });
 
+test("close during a failing in-flight launch still returns", async () => {
+    let rejectLaunch!: (error: Error) => void;
+    const browser = suiteBrowser(() => new Promise<Browser>((_resolve, reject) => { rejectLaunch = reject; }));
+    const page = browser.newPage();
+    const pageRejection = assert.rejects(page, /launch failed/);
+    const closing = browser.close();
+    rejectLaunch(new Error("launch failed"));
+    await pageRejection;
+    await closing;
+});
+
 test("an unmatched --test-name-pattern exits without launching Chromium", { timeout: 30000 }, async () => {
     const beforeChrome = playwrightChrome();
     // CI native checks install no Playwright browsers. node --test is the same unmatched path CI shards use.
