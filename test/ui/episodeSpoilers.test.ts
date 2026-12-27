@@ -3,6 +3,7 @@ import { after, before, test } from "node:test";
 import type { Browser } from "playwright";
 import { SPOILER_IMAGE_KEY, SPOILER_OVERVIEW_KEY } from "../../src/contracts/v2/settings.ts";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
+import { problem } from "../native/support/fakeSilo.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { launchBrowser, openTv, readLive, type Tv } from "./support/tv.ts";
 import { selectLibraryMode } from "./support/library.ts";
@@ -223,17 +224,27 @@ test("Appearance saves the image switch for the profile", async () => {
         await tv.page.locator('[data-focus="appearance"]').click();
         const swatch = tv.page.locator('[data-focus="spoiler-images"][aria-disabled="false"]');
         await swatch.waitFor();
-        assert.deepEqual(await tv.page.locator(".settings-pane .settings-section-header").allTextContents(), ["HOME AND LIBRARY ROWS", "SERVER SUPPORT", "TITLE PAGES"]);
-        assert.equal(await tv.page.locator('[data-focus="spoiler-images"] .settings-row-value').innerText(), "Off");
-        assert.equal(await tv.page.locator('[data-focus="spoiler-overviews"] .settings-row-value').innerText(), "Off");
-        assert.match(await tv.page.getByText("Blur an episode's thumbnail until you start watching it, so the image does not give away the story.", { exact: false }).innerText(), /Blur an episode's thumbnail until you start watching it/);
+        assert.deepEqual(await tv.page.locator(".settings-pane .settings-section-header").allTextContents(), ["HOME", "SERVER SUPPORT", "TITLE PAGES"]);
+        assert.equal(await tv.page.locator('[data-focus="spoiler-images"]').getAttribute("aria-checked"), "false");
+        assert.equal(await tv.page.locator('[data-focus="spoiler-overviews"]').getAttribute("aria-checked"), "false");
+        for (const key of ["spoiler-images", "spoiler-overviews"]) {
+            await tv.page.locator(`[data-focus="${key}"]`).focus();
+            assert.equal(await tv.page.locator(".settings-help-text").innerText(), "Hides spoilers until you start an episode.");
+        }
         await swatch.click();
         await tv.eventually(async () => settings.profile().get(SPOILER_IMAGE_KEY) === true, "image setting saved");
-        assert.equal(await tv.page.locator('[data-focus="spoiler-images"] .settings-row-value').innerText(), "On");
-        assert.equal(await tv.page.locator('[data-focus="spoiler-overviews"] .settings-row-value').innerText(), "Off");
         assert.equal(await tv.page.locator('[data-focus="spoiler-images"]').getAttribute("aria-checked"), "true");
+        assert.equal(await tv.page.locator('[data-focus="spoiler-overviews"]').getAttribute("aria-checked"), "false");
+        assert.equal(await swatch.locator(".settings-switch").evaluate(node => getComputedStyle(node).backgroundColor), "rgb(48, 209, 88)");
         const saved = tv.fake.requests.find(request => request.method === "PUT" && request.path === `/settings/values/${SPOILER_IMAGE_KEY}?scope=profile`);
         assert.deepEqual(saved?.body, { value: true });
+        tv.fake.script(`/settings/values/${SPOILER_OVERVIEW_KEY}?scope=profile`, problem(503, "unavailable", "Try again"));
+        await tv.page.locator('[data-focus="spoiler-overviews"]').click();
+        const error = tv.page.getByText("The server didn't save the description setting. Try again.", { exact: true });
+        await error.waitFor();
+        assert.equal(await tv.page.locator('[data-focus="spoiler-overviews"]').getAttribute("aria-checked"), "false");
+        assert.equal(await tv.page.locator(".settings-help-text").innerText(), "Hides spoilers until you start an episode.");
+        assert.ok(await error.evaluate(node => node.getBoundingClientRect().bottom <= document.querySelector(".settings-pane")!.getBoundingClientRect().bottom));
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });

@@ -16,11 +16,7 @@ const DETAILS_CENTER_HEADING = { moviePosters: 321, seriesCast: 367 };
 /** Compact poster art height: 330 x 0.86 (MediaCard.swift:149-158, UICustomizationPreferences.swift:24-30). */
 const DETAILS_MEASURED_POSTER_HEIGHT = 330 * 0.86;
 
-/**
- * A Settings caption is not focusable. Extend the focused row through the
- * following footer so the last row cannot leave that caption below the pane
- * (measured shortfalls: Subtitles 617.5 of 732, Playback 119.5 of 194).
- */
+/** Reveal adjacent notes with the row, up to the available space above the help bar. */
 function settingsRevealBottom(element: HTMLElement, rowBottom: number): number {
     const pane = element.closest(".settings-pane");
     if (pane === null) return rowBottom;
@@ -99,6 +95,8 @@ export class SkylineScroll {
         }
         return Math.max(0, Math.min(range, element.offsetLeft - row.offsetLeft + element.offsetWidth / 2 - row.clientWidth / 2));
     }
+    private readonly settingsPaneHeights = new WeakMap<HTMLElement, number>();
+    private settingsStop = "";
     private readonly frames = new Map<HTMLElement, number>();
     private readonly targets = new WeakMap<HTMLElement, { left: number; top: number }>();
     private readonly motions = new WeakMap<HTMLElement, Motion>();
@@ -410,6 +408,32 @@ export class SkylineScroll {
             this.move(viewport, 0, viewport.scrollTop + aligned.getBoundingClientRect().top - bounds.top);
             return;
         }
+        if (viewport.matches(".settings-pane.settings-controls")) {
+            // tvOS reveals against the pane before its caption changes. Mid-list stops leave
+            // 180 px for following controls. At either end the ScrollView's padding wins.
+            const height = this.settingsPaneHeights.get(viewport) ?? bounds.height;
+            this.settingsPaneHeights.set(viewport, bounds.height);
+            const inset = 180;
+            const top = viewport.scrollTop + rect.top - bounds.top;
+            const bottom = top + rect.height;
+            const end = viewport.scrollHeight - height;
+            const target = Math.min(end, top - inset, Math.max(viewport.scrollTop, bottom + inset - height));
+            // A longer new caption or an inline error must still fit above the help bar.
+            const required = viewport.scrollTop + settingsRevealBottom(element, rect.bottom) - bounds.bottom + 32;
+            // Down on the last row reveals the same row again. Leave it where it is.
+            const stop = `${viewport.dataset.scrollKey} ${element.dataset.focus}`;
+            const again = stop === this.settingsStop && required <= viewport.scrollTop && top - 12 >= viewport.scrollTop;
+            this.settingsStop = stop;
+            if (again) return;
+            this.move(viewport, 0, Math.max(0, target, Math.min(top - 12, required)));
+            return;
+        }
+        if (viewport.classList.contains("settings-modal-options")) {
+            // TVSettingsComponents.scrollToFocusedOption centres the selection where space permits.
+            const centre = viewport.scrollTop + (rect.top + rect.bottom - bounds.top - bounds.bottom) / 2;
+            this.move(viewport, 0, Math.max(0, Math.min(viewport.scrollHeight - viewport.clientHeight, centre)));
+            return;
+        }
         const margins = getComputedStyle(element);
         let posterTop = rect.top;
         const searchPoster = container.dataset.view === "search" && element.closest(".browse-grid") !== null;
@@ -429,7 +453,9 @@ export class SkylineScroll {
         const bottomEdge = bounds.bottom - (container.dataset.view === "search"
             ? Math.max(32, parseFloat(getComputedStyle(viewport).scrollPaddingBottom) || 0)
             : Math.max(32, parseFloat(margins.scrollMarginBottom)));
-        const revealBottom = viewport.classList.contains("settings-pane") ? settingsRevealBottom(element, rect.bottom) : rect.bottom;
+        const revealBottom = viewport.classList.contains("settings-pane")
+            ? Math.min(settingsRevealBottom(element, rect.bottom), rect.top + bottomEdge - topEdge)
+            : rect.bottom;
         const delta = posterTop < topEdge ? posterTop - topEdge : revealBottom > bottomEdge ? revealBottom - bottomEdge : 0;
         // Opening selectors scale their rectangles, while scrollTop stays in unscaled CSS pixels.
         const scale = bounds.height / viewport.offsetHeight;

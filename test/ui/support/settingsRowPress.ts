@@ -34,5 +34,6 @@ export async function holdSettingsRow(tv: Tv, row: Locator): Promise<void> {
         const css = getComputedStyle(node);
         return { transform: css.transform, duration: css.transitionDuration, animations: node.getAnimations().length };
     });
-    assert.deepEqual(style, { transform: "matrix(0.98, 0, 0, 0.98, 0, 0)", duration: "0s", animations: 0 });
+    const scale = await row.evaluate(node => node.closest(".settings .settings-pane") ? .985 : .98);
+    assert.deepEqual(style, { transform: `matrix(${scale}, 0, 0, ${scale}, 0, 0)`, duration: "0s", animations: 0 });
 }

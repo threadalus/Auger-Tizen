@@ -6,6 +6,16 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.9.5] - 2026-12-27
+
+### Fixes
+
+- **Settings**: Keep reopened dialogs and reading position during updates ([#1254](https://github.com/threadalus/Auger-Tizen/pull/1254), [`7a1198b8`](https://github.com/threadalus/Auger-Tizen/commit/7a1198b8))
+
+### Documentation
+
+- **Live TV**: Record the S95C live channel and HDR subtitle results ([#1253](https://github.com/threadalus/Auger-Tizen/pull/1253), [`5a6c3b28`](https://github.com/threadalus/Auger-Tizen/commit/5a6c3b28))
+
 ## [1.9.4] - 2026-12-27
 
 ### Fixes
