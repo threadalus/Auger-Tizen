@@ -23,6 +23,13 @@ async function open() {
     return { tv, playback };
 }
 
+/** The page sends a stop before the fake Server records it, so wait for it to arrive. An extra one fails the count. */
+async function stopped(tv: Tv, path: string, count: number): Promise<void> {
+    const stops = (): number => tv.fake.requests.filter(r => r.method === "DELETE" && r.path.startsWith(path)).length;
+    await tv.eventually(async () => stops() >= count, "playback stopped");
+    assert.equal(stops(), count);
+}
+
 async function visibility(tv: Tv, hidden: boolean) {
     await tv.page.evaluate(value => {
         Object.defineProperty(document, "hidden", { configurable: true, value });
@@ -183,7 +190,7 @@ test("a scheduled selection starts at the tuned position, changes programme auto
         await tv.eventually(async () => await tv.focused() === "channel:ch-000" && !tv.pendingReplies, "restored channel");
         await tv.jump(30000);
         assert.equal(starts(tv).length, 2);
-        assert.equal(tv.fake.requests.filter(r => r.method === "DELETE" && r.path.startsWith("/playback/")).length, 2);
+        await stopped(tv, "/playback/", 2);
     } finally { await tv.page.context().close(); }
 });
 
@@ -223,7 +230,7 @@ test("the selected live channel waits for tune, preflights, plays, pauses and re
         assert.equal(await tv.page.evaluate(() => window.webapis.avplay.state), "PAUSED");
         await tv.remote(10009);
         await tv.eventually(async () => await tv.focused() === "channel:ch-104" && !tv.pendingReplies, "live exit");
-        assert.equal(tv.fake.requests.filter(r => r.path === sessionPath && r.method === "DELETE").length, 1);
+        await stopped(tv, sessionPath, 1);
     } finally { await tv.page.context().close(); }
 });
 
@@ -373,7 +380,7 @@ test("revoking Live while a scheduled channel is open retires the player and ret
         await tv.eventually(async () => await tv.page.locator(".channel-player").count() === 0 && !tv.pendingReplies, "revoked");
         assert.equal(await tv.page.locator(tab).count(), 0);
         assert.equal(await tv.page.locator(".browse").getAttribute("data-view"), "home");
-        assert.equal(tv.fake.requests.filter(r => r.method === "DELETE" && r.path.startsWith("/playback/")).length, 1);
+        await stopped(tv, "/playback/", 1);
         await tv.jump(30000);
         assert.deepEqual(tunes(tv), [tunePath]);
     } finally { await tv.page.context().close(); }
@@ -919,17 +926,18 @@ test("scheduled visibility stops the tuner and watch, then restores the same pau
         await tv.page.evaluate(() => window.webapis.avplay.finishSeek());
         assert.equal(await transportState(tv), "PAUSED");
         await visibility(tv, true);
+        await stopped(tv, "/playback/", 1);
         await tv.eventually(async () => !tv.pendingReplies && await transportState(tv) === "NONE", "released file");
-        assert.equal(tv.fake.requests.filter(r => r.method === "DELETE" && r.path.startsWith("/playback/")).length, 1);
         await tv.jump(31000);
+        await stopped(tv, "/playback/", 1);
         assert.deepEqual(tunes(tv), [tunePath]);
         assert.equal(paths(tv).filter(p => p === watch).length, 1);
         assert.equal(starts(tv).length, 1);
         await visibility(tv, false);
         await finishProgrammeStart(tv);
+        await tv.eventually(async () => paths(tv).filter(p => p === watch).length === 2, "schedule watched again");
         assert.deepEqual(tunes(tv), [tunePath, tunePath]);
         assert.equal(paths(tv).filter(p => p === list).length, 2);
-        assert.equal(paths(tv).filter(p => p === watch).length, 2);
         assert.deepEqual(starts(tv).map(r => r.body?.start_position), [12.5, 2.5]);
         assert.equal(await transportState(tv), "PAUSED");
         const before = await seekCalls(tv);
@@ -976,7 +984,7 @@ test("live visibility releases the stream, stops heartbeats and watch retries, t
         assert.equal(await transportState(tv), "PAUSED");
         await visibility(tv, true);
         await tv.eventually(async () => !tv.pendingReplies && await transportState(tv) === "NONE", "released stream");
-        assert.equal(tv.fake.requests.filter(r => r.method === "DELETE" && r.path === sessionPath).length, 1);
+        await stopped(tv, sessionPath, 1);
         const beats = () => paths(tv).filter(p => p.endsWith("/heartbeat")).length;
         const paused = beats();
         await tv.jump(31000);
