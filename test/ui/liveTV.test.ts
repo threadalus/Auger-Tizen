@@ -63,9 +63,9 @@ const now = first.now as Record<string, unknown>;
 const channel = (id: string, mode = "scheduled") => ({ ...first.channel as object, id, mode, name: "Channel " + id, logo_url: undefined });
 const card = (id: string, mode = "scheduled") => ({ channel: channel(id, mode), reason: "no_program" });
 
-async function enter(tv: Tv, modes = ["scheduled"]) {
+async function enter(tv: Tv, modes = ["scheduled"], remember = false) {
     tv.fake.script(probe, { status: 200, body: { ...available, supported_modes: modes } });
-    await signIn(tv);
+    await signIn(tv, remember);
     await pauseTvClock(tv);
     await tv.page.locator(tab).focus();
     await tv.page.keyboard.press("Enter");
@@ -417,7 +417,7 @@ test("a refused change to live returns to the previous picture and the next pres
     } finally { await tv.page.context().close(); }
 });
 
-async function watchScheduled(firstSlotMs?: number) {
+async function watchScheduled(firstSlotMs?: number, remember = false) {
     const { tv } = await open();
     tv.fake.script(feed, { status: 200, body: page }, { status: 200, body: page });
     tv.fake.script(list, lineup(rows.map(row => row.channel)));
@@ -427,7 +427,7 @@ async function watchScheduled(firstSlotMs?: number) {
         ...tuned, file_id: "42", media_item_id: "movie-1", start_position_seconds: 90,
         program: { ...now.program as object, is_new: true },
     } });
-    await enter(tv);
+    await enter(tv, ["scheduled"], remember);
     await tv.eventually(async () => await tv.focused() === "channel:ch-000", "scheduled station");
     await tv.page.keyboard.press("Enter");
     await finishProgrammeStart(tv);
@@ -903,5 +903,118 @@ for (const captions of [false, true]) test(`the live stream banner offers progra
         await tv.remote(10009);
         await tv.eventually(async () => await tv.focused() === "channel:ch-104" && !tv.pendingReplies, "closed live player");
         assert.equal(paths(tv).filter(p => p === liveStart).length, 1);
+    } finally { await tv.page.context().close(); }
+});
+
+test("scheduled visibility stops the tuner and watch, then restores the same paused airing at the viewer's position", async () => {
+    const tv = await watchScheduled(6000, true);
+    try {
+        const watch = "/tv/on-now?channel_id=ch-000&upcoming=5";
+        tv.fake.scripted.set(tunePath, [airing("a", "42", 60000)]);
+        tv.fake.script(list, lineup(rows.map(row => row.channel)));
+        tv.fake.script(probe, { status: 200, body: available });
+        tv.fake.script(watch, { status: 200, body: fixture("tv_on_now_channel") });
+        await tv.remote(19);
+        await tv.remote(412);
+        await tv.page.evaluate(() => window.webapis.avplay.finishSeek());
+        assert.equal(await transportState(tv), "PAUSED");
+        await visibility(tv, true);
+        await tv.eventually(async () => !tv.pendingReplies && await transportState(tv) === "NONE", "released file");
+        assert.equal(tv.fake.requests.filter(r => r.method === "DELETE" && r.path.startsWith("/playback/")).length, 1);
+        await tv.jump(31000);
+        assert.deepEqual(tunes(tv), [tunePath]);
+        assert.equal(paths(tv).filter(p => p === watch).length, 1);
+        assert.equal(starts(tv).length, 1);
+        await visibility(tv, false);
+        await finishProgrammeStart(tv);
+        assert.deepEqual(tunes(tv), [tunePath, tunePath]);
+        assert.equal(paths(tv).filter(p => p === list).length, 2);
+        assert.equal(paths(tv).filter(p => p === watch).length, 2);
+        assert.deepEqual(starts(tv).map(r => r.body?.start_position), [12.5, 2.5]);
+        assert.equal(await transportState(tv), "PAUSED");
+        const before = await seekCalls(tv);
+        await tv.remote(415);
+        assert.deepEqual(await seekCalls(tv), before);
+        assert.equal(await transportState(tv), "PLAYING");
+    } finally { await tv.page.context().close(); }
+});
+
+async function finishStreamStart(tv: Tv) {
+    await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "live prepare");
+    await tv.page.evaluate(() => { window.webapis.avplay.finishPrepare(); window.webapis.avplay.tick(0); });
+    await tv.eventually(async () => !tv.pendingReplies && await tv.page.locator(".channel-stream").isVisible(), "stream banner");
+}
+
+async function watchStream() {
+    const { tv } = await open();
+    const tune = station("ch-104");
+    const watch = "/tv/on-now?channel_id=ch-104&upcoming=5";
+    const stream = lineup([channel("ch-104", "live")]);
+    const playlist = { status: 200, text: "#EXTM3U\n#EXTINF:5,\ns.ts" };
+    tv.fake.script(feed, livePage, livePage);
+    tv.fake.script(list, stream, stream);
+    tv.fake.script(watch, problem(500, "unexpected", "private"), problem(500, "unexpected", "private"));
+    tv.fake.script(tune, liveTune, liveTune);
+    tv.fake.script(liveStart, { status: 201, body: ready }, { status: 201, body: ready });
+    tv.fake.script(String(fixture("tv_live_session_ready").master_url).slice("/api/v2".length), playlist, playlist);
+    tv.fake.script(sessionPath + "/heartbeat", { status: 200, body: ready }, { status: 200, body: ready });
+    tv.fake.script(sessionPath, { status: 204 }, { status: 204 });
+    await enter(tv, ["live"], true);
+    await tv.eventually(async () => await tv.focused() === "channel:ch-104", "live channel");
+    await tv.page.keyboard.press("Enter");
+    await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "live prepare");
+    await tv.page.evaluate(() => { window.webapis.avplay.tracks = [{ type: "TEXT", index: 7, extra_info: "{}" }]; });
+    await finishStreamStart(tv);
+    return { tv, tune, watch };
+}
+
+test("live visibility releases the stream, stops heartbeats and watch retries, then retunes the paused station", async () => {
+    const { tv, tune, watch } = await watchStream();
+    try {
+        tv.fake.script(probe, { status: 200, body: { ...available, supported_modes: ["live"] } });
+        await tv.remote(19);
+        assert.equal(await transportState(tv), "PAUSED");
+        await visibility(tv, true);
+        await tv.eventually(async () => !tv.pendingReplies && await transportState(tv) === "NONE", "released stream");
+        assert.equal(tv.fake.requests.filter(r => r.method === "DELETE" && r.path === sessionPath).length, 1);
+        const beats = () => paths(tv).filter(p => p.endsWith("/heartbeat")).length;
+        const paused = beats();
+        await tv.jump(31000);
+        assert.deepEqual(tunes(tv), [tune]);
+        assert.equal(beats(), paused);
+        assert.equal(paths(tv).filter(p => p === watch).length, 1);
+        await visibility(tv, false);
+        await finishStreamStart(tv);
+        assert.deepEqual(tunes(tv), [tune, tune]);
+        for (const path of [list, liveStart, watch]) assert.equal(paths(tv).filter(p => p === path).length, 2);
+        assert.equal(await transportState(tv), "PAUSED");
+        await tv.remote(415);
+        assert.equal(await transportState(tv), "PLAYING");
+    } finally { await tv.page.context().close(); }
+});
+
+test("live captions ignore interrupted AVPlay and hide only for a refused track in a ready player", async () => {
+    const { tv } = await watchStream();
+    try {
+        const button = tv.page.locator('[data-focus="captions"]');
+        await tv.remote(39);
+        await button.focus();
+        await tv.page.evaluate(() => { window.webapis.avplay.state = "IDLE"; });
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await button.isVisible(), true);
+        assert.equal(await button.getAttribute("aria-pressed"), "false");
+        await tv.page.evaluate(() => { window.webapis.avplay.state = "PAUSED"; });
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await button.getAttribute("aria-pressed"), "true");
+        await tv.page.evaluate(() => { window.webapis.avplay.state = "READY"; });
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await button.getAttribute("aria-pressed"), "true");
+        await tv.page.evaluate(() => { window.webapis.avplay.state = "PLAYING"; });
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await button.getAttribute("aria-pressed"), "false");
+        await tv.page.evaluate(() => { window.webapis.avplay.tracks = []; });
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await button.isVisible(), false);
+        assert.equal(await tv.focused(), "pause");
     } finally { await tv.page.context().close(); }
 });

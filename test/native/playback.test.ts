@@ -1399,6 +1399,93 @@ test("a failed automatic skip seek offers no undo", async () => {
     r.controller.destroy();
 });
 
+for (const kind of ["intro", "credits"]) test(`a scheduled file never auto-skips ${kind} with both settings enabled`, async () => {
+    const r = await rig();
+    const settings = new FakeSettings(r.h.fake);
+    settings.remainingRows = true;
+    settings.profile().set("playback.intro_skip_mode", "always");
+    settings.profile().set("playback.auto_skip_credits", true);
+    r.h.fake.script("/markers/files/42", { status: 200, body: { file_id: "42", marker_segments: [
+        { kind: "intro", start_seconds: 20, end_seconds: 60 },
+        { kind: "credits", start_seconds: 90, end_seconds: 100 },
+    ] } });
+    await playMovie(r, { ...MOVIE, tvReceivedAt: r.h.clock.now() });
+    assert.equal(r.h.fake.requests.filter(req => req.path === "/markers/files/42").length, 1);
+    await r.h.clock.advance(87500);
+    const before = r.avplay.calls.length;
+    const position = kind === "intro" ? 20000 : 90000;
+    r.avplay.tick(position);
+    assert.deepEqual(r.avplay.calls.slice(before).filter(c => c.startsWith("seekTo")), []);
+    assert.equal(r.avplay.positionMs, position);
+    r.controller.destroy();
+});
+
+for (const change of ["audio", "subtitle", "refused"] as const) {
+    test(`Go to live during a channel track change joins at settlement (${change})`, async () => {
+        const r = await rig();
+        const id = await playMovie(r, { ...MOVIE, tvReceivedAt: r.h.clock.now() });
+        r.controller.setPaused(true);
+        const held = r.h.fake.hold(`/playback/${id}/replan`);
+        if (change === "refused") r.server.next.push({ terminal: "adaptation_unavailable" });
+        if (change === "subtitle") r.controller.selectSubtitle("file:42:subtitle:3");
+        else r.controller.selectAudio("file:42:audio:1");
+        await r.h.clock.advance(2000);
+        assert.equal(bodies(r.h, "/replan").length, 1);
+        const before = r.avplay.calls.length;
+        r.controller.goLive();
+        assert.equal(r.avplay.calls.length, before);
+        await r.h.clock.advance(4000);
+        held.release();
+        await r.h.clock.advance(0);
+        if (change !== "refused") {
+            r.avplay.finishPrepare();
+            if (r.avplay.calls.at(-1) === "seekTo 12500") r.avplay.finishSeek();
+            await r.h.clock.advance(0);
+        }
+        assert.equal(r.avplay.calls.slice(before).filter(c => c.startsWith("seekTo")).at(-1), "seekTo 18500");
+        r.avplay.finishSeek();
+        assert.equal(r.avplay.state, "PLAYING");
+        r.controller.destroy();
+    });
+}
+
+test("Go to live during a replacement load plays when the file is ready", async () => {
+    const r = await rig();
+    await playMovie(r, { ...MOVIE, tvReceivedAt: r.h.clock.now() });
+    r.controller.setPaused(true);
+    r.controller.selectAudio("file:42:audio:1");
+    await r.h.clock.advance(0);
+    assert.equal(r.avplay.pendingPrepares, 1);
+    r.controller.goLive();
+    r.avplay.finishPrepare();
+    if (r.avplay.calls.at(-1)?.startsWith("seekTo")) r.avplay.finishSeek();
+    await r.h.clock.advance(0);
+    assert.equal(r.avplay.state, "PLAYING");
+    r.controller.destroy();
+});
+
+test("a newer channel seek or pause supersedes Go to live during a track change", async () => {
+    for (const latest of ["seek", "pause"]) {
+        const r = await rig();
+        const id = await playMovie(r, { ...MOVIE, tvReceivedAt: r.h.clock.now() });
+        r.controller.setPaused(true);
+        const held = r.h.fake.hold(`/playback/${id}/replan`);
+        r.server.next.push({ terminal: "adaptation_unavailable" });
+        r.controller.selectAudio("file:42:audio:1");
+        await r.h.clock.advance(2000);
+        r.controller.goLive();
+        if (latest === "seek") r.controller.seekToSeconds(5);
+        else r.controller.setPaused(true);
+        const before = r.avplay.calls.length;
+        held.release();
+        await r.h.clock.advance(0);
+        assert.deepEqual(r.avplay.calls.slice(before).filter(c => c.startsWith("seekTo")), latest === "seek" ? ["seekTo 5000"] : []);
+        if (latest === "seek") r.avplay.finishSeek();
+        assert.equal(r.avplay.state, "PAUSED");
+        r.controller.destroy();
+    }
+});
+
 test("intro and credits settings control markers and automatic skips can be undone", async () => {
     for (const mode of ["never", "ask", "always"] as const) {
         const r = await rig();
