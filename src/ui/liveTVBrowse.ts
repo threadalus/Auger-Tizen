@@ -355,8 +355,8 @@ export class LiveBrowse {
     open(panel: Panel): void {
         const signal = this.begin();
         this.panel = panel;
-        this.paint("enter");
         if (panel.kind === "filters") void this.filters();
+        this.paint("enter");
         if (panel.kind === "search") this.search(panel);
         if (panel.kind !== "details") return;
         const cell = panel.selection.cell;
