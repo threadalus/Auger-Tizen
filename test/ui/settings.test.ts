@@ -10,7 +10,7 @@ import { fixture, problem } from "../native/support/fakeSilo.ts";
 import { assertSignOutDialog } from "./support/signOutDialog.ts";
 import { assertDisabledRowsFullBrightness } from "./support/disabledRows.ts";
 import { focusSettingsRow, holdSettingsRow } from "./support/settingsRowPress.ts";
-import { launchBrowser, openTv, pauseTvClock, readLive, type Tv } from "./support/tv.ts";
+import { afterPaint, launchBrowser, openTv, pauseTvClock, readLive, trackReplyBodies, type Tv } from "./support/tv.ts";
 
 const DOLBY_VISION_KEY = "player.dolby_vision_enabled";
 const SEEK_CACHE_KEY = "player.seek_cache_enabled";
@@ -39,6 +39,21 @@ async function setup(devicePlayback = false, accountRole?: string | null, allowA
     if (settings.revision >= 16) await tv.eventually(async () => ["keys=ui.title_art", "keys=ui.card_overlays"].every(key => tv.fake.requests.some(request => request.path.startsWith("/settings/values/effective?") && request.path.includes(key))), "Home settings reads");
     return { tv, settings };
 }
+/**
+ * Call before Settings opens, then await the result before counting requests. Once its rows are ready, Settings still checks
+ * capabilities a second time and then reads the app language where the Server offers one.
+ */
+async function trackSettingsReads(tv: Tv): Promise<() => Promise<void>> {
+    const checks = (): number => tv.fake.paths().filter(path => path === "GET /settings/contract/capabilities").length;
+    const before = checks();
+    const read = await trackReplyBodies(tv, "/settings/contract/capabilities", 200);
+    return async () => {
+        await tv.eventually(async () => checks() >= before + 2 && await read() >= checks() - before, "Settings checked capabilities twice");
+        await afterPaint(tv);
+        await tv.eventually(async () => tv.pendingReplies === 0, "Settings and app language loaded");
+    };
+}
+
 async function openSettings(tv: Tv): Promise<void> {
     await tv.page.locator('[data-focus="profiles"]').focus();
     await tv.page.keyboard.press("Enter");
@@ -55,10 +70,10 @@ for (const full of [true, false]) test(`Settings inventory on a ${full ? "fully 
     const video = ["seek-back", "seek-forward", "audiobook-seek-back", "audiobook-seek-forward"];
     const subtitles = ["subtitle-language", "subtitle-mode", "subtitle-forced",
         "appearance-fontSize", "appearance-fontFamily", "appearance-fontColor", "appearance-textOpacity", "appearance-backgroundStyle", "appearance-backgroundOpacity",
-        "appearance-backgroundColor", "appearance-textOutline", "appearance-textOutlineColor", "appearance-position", "brightness-sdr", "brightness-hdr", "subtitle-device", "reset-appearance"];
+        "appearance-backgroundColor", "appearance-textOutline", "appearance-position", "brightness-sdr", "brightness-hdr", "subtitle-device", "reset-appearance"];
     const expected = {
         general: [...general, ...full ? ["app-language", "metadata-language"] : [], "show-audiobooks", "experimental-watchParty", ...full ? ["not-interested"] : [], "performance-mode"],
-        appearance: full ? [...pages, "poster-size", "poster-profile-default", "title-art", "title-art-all", "theme-music", "theme-music-loop", "advisory-age", "spoiler-images", "spoiler-overviews"] : pages,
+        appearance: full ? [...pages, "poster-size", "poster-profile-default", "title-art", "title-art-all", "theme-music", "advisory-age", "spoiler-images", "spoiler-overviews"] : pages,
         playback: full ? [...playback, "buffering-mode", "learned-limit", "connection-speed", "audio", "next-episode", "skip-intros", "skip-credits", "still-watching", ...video, "hdr", "reset-playback"] : [...playback, "audio", "still-watching"],
         subtitles: full ? subtitles : [],
         accountServer: ["manage-servers"],
@@ -78,12 +93,14 @@ for (const full of [true, false]) test(`Settings inventory on a ${full ? "fully 
             tv.fake.script("/playback/connection", { status: 200, body: { connection: "remote", learned_limit: { kbps: 44000, observed_at: "2026-01-02T12:00:00Z", expires_at: "2026-01-09T12:00:00Z" } } });
         }
         const start = tv.fake.requests.length;
+        const settled = await trackSettingsReads(tv);
         await tv.page.locator('[data-focus="profiles"]').focus();
         await tv.page.keyboard.press("Enter");
         await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
         await tv.page.locator('[data-focus="performance-mode"]:not([aria-disabled])').waitFor();
         const keys = (selector: string) => tv.page.locator(selector).evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus")));
         assert.deepEqual(await keys(".settings-categories [data-focus]"), ["settings-profile", ...Object.keys(expected), "settings-signout"]);
+        await settled();
         const requests = tv.fake.requests.length;
         const actual: Record<string, (string | null)[]> = {};
         for (const category of Object.keys(expected)) {
@@ -148,11 +165,12 @@ test("General ends with a PERFORMANCE row that is Off by default and turns Perfo
         await openSettings(tv);
         const row = tv.page.getByRole("switch", { name: "Performance Mode", exact: true });
         assert.equal(await row.getAttribute("aria-checked"), "false");
-        assert.equal(await row.locator(".settings-row-value").textContent(), "Off");
+        await row.focus();
+        assert.equal(await row.locator(".settings-switch").evaluate(node => getComputedStyle(node).backgroundColor), "rgba(0, 0, 0, 0.26)");
         assert.equal(await tv.page.evaluate(() => document.documentElement.hasAttribute("data-performance-mode")), false);
         await row.click();
         assert.equal(await row.getAttribute("aria-checked"), "true");
-        assert.equal(await row.locator(".settings-row-value").textContent(), "On");
+        assert.equal(await row.locator(".settings-switch").evaluate(node => getComputedStyle(node).backgroundColor), "rgb(48, 209, 88)");
         assert.equal(await tv.focused(), "performance-mode", "focus stays on the toggled row");
         assert.equal(await tv.page.evaluate(() => document.documentElement.hasAttribute("data-performance-mode")), true);
         const headers = await tv.page.locator(".settings-pane .settings-section-header").allTextContents();
@@ -164,15 +182,15 @@ test("General ends with a PERFORMANCE row that is Off by default and turns Perfo
     } finally { await tv.page.context().close(); }
 });
 
-test("Settings rail keeps medium strokes and the intended size of all six symbols", async () => {
+test("Settings rail paints the six filled category symbols", async () => {
     const { tv } = await setup();
     try {
         await openSettings(tv);
         await tv.page.keyboard.press("ArrowRight");
         await tv.jump(300);
-        for (const [key, width, height] of [["general", 24, 24], ["playback", 26, 20], ["subtitles", 24, 22], ["appearance", 24, 22], ["accountServer", 28, 20], ["supportAbout", 24, 24]] as const) {
+        for (const [key, width, height] of [["general", 22, 22], ["playback", 16, 18], ["subtitles", 22, 20], ["appearance", 28, 18], ["accountServer", 28, 18], ["supportAbout", 21, 21]] as const) {
             const icon = tv.page.locator(`[data-focus="${key}"] .settings-category-icon svg`);
-            const encoded = (await icon.screenshot()).toString("base64");
+            const encoded = (await icon.locator("..").screenshot()).toString("base64");
             const ink = await tv.page.evaluate(async data => {
                 const image = new Image(); image.src = `data:image/png;base64,${data}`; await image.decode();
                 const canvas = document.createElement("canvas"); canvas.width = image.width; canvas.height = image.height;
@@ -187,12 +205,9 @@ test("Settings rail keeps medium strokes and the intended size of all six symbol
                 return { width: right - left + 1, height: bottom - top + 1 };
             }, encoded);
             assert.ok(Math.abs(ink.width - width) <= 1 && Math.abs(ink.height - height) <= 1, `${key}: painted ${ink.width}×${ink.height}, expected approximately ${width}×${height}`);
-            const stroke = await icon.evaluate(node => Number.parseFloat(getComputedStyle(node).strokeWidth) * Number.parseFloat(getComputedStyle(node).width) / (node as SVGSVGElement).viewBox.baseVal.width);
-            assert.ok(stroke >= 1.7 && stroke <= 2, `${key}: medium stroke is 1.7–2px, got ${stroke}`);
+            assert.equal(await icon.locator('path[fill="currentColor"]').count(), 1);
         }
-        const gear = tv.page.locator('[data-focus="general"] svg path');
-        assert.match(await gear.getAttribute("d") ?? "", /^M9 3H15/);
-        assert.equal(await tv.page.locator('.settings-category-icon').first().evaluate(node => getComputedStyle(node).width), "34px");
+        assert.equal(await tv.page.locator('.settings-category-icon').first().evaluate(node => getComputedStyle(node).width), "32px");
     } finally { await tv.page.context().close(); }
 });
 
@@ -205,11 +220,11 @@ test("Settings rail subtitles stay regular and muted through focus changes", asy
             const style = getComputedStyle(node);
             return { weight: style.fontWeight, size: style.fontSize, opacity: style.opacity, color: style.color };
         });
-        assert.deepEqual(await appearance(), { weight: "400", size: "15.496px", opacity: "0.62", color: "rgb(0, 0, 0)" });
+        assert.deepEqual(await appearance(), { weight: "400", size: "15.0118px", opacity: "0.62", color: "rgb(6, 6, 8)" });
         await tv.page.keyboard.press("ArrowRight");
-        assert.deepEqual(await appearance(), { weight: "400", size: "15.496px", opacity: "0.62", color: "rgb(237, 237, 237)" });
+        assert.deepEqual(await appearance(), { weight: "400", size: "15.0118px", opacity: "0.62", color: "rgb(244, 244, 247)" });
         await tv.page.keyboard.press("ArrowLeft");
-        assert.deepEqual(await appearance(), { weight: "400", size: "15.496px", opacity: "0.62", color: "rgb(0, 0, 0)" });
+        assert.deepEqual(await appearance(), { weight: "400", size: "15.0118px", opacity: "0.62", color: "rgb(6, 6, 8)" });
     } finally { await tv.page.context().close(); }
 });
 
@@ -217,7 +232,7 @@ test("Settings uses drawn semibold chevrons for profile and picker rows", async 
     const { tv } = await setup();
     try {
         await openSettings(tv);
-        for (const [key, height, opacity] of [["settings-profile", "17px", "0.5"], ["paired-profile", "18px", "0.55"], ["remember-profile", "18px", "0.55"]]) {
+        for (const [key, height, opacity] of [["settings-profile", "17px", "0.5"], ["paired-profile", "17px", "0.5"], ["remember-profile", "17px", "0.5"]]) {
             const chevron = tv.page.locator(`[data-focus="${key}"] .settings-chevron`);
             assert.deepEqual(await chevron.evaluate(node => ({ tag: node.tagName, height: getComputedStyle(node).height, opacity: getComputedStyle(node).opacity, hidden: node.getAttribute("aria-hidden"), text: node.textContent })),
                 { tag: "svg", height, opacity, hidden: "true", text: "" });
@@ -244,38 +259,22 @@ test("Settings aligns Sign Out with Apple's category icon and text columns", asy
                 padding: getComputedStyle(signout).paddingLeft,
             };
         });
-        assert.deepEqual(columns, { rowLeft: 0, width: 490, iconLeft: 0, textLeft: 0, padding: "20px" });
+        assert.deepEqual(columns, { rowLeft: 0, width: 472, iconLeft: 0, textLeft: 0, padding: "20px" });
     } finally { await tv.page.context().close(); }
 });
 
-test("Settings places Sign Out below Support & About with Apple's captured baseline gap", async () => {
+test("Settings pins Sign Out below the categories at the foot of the rail", async () => {
     const { tv } = await setup();
     try {
         await openSettings(tv);
         for (const height of [1080, 1200]) {
             await tv.page.setViewportSize({ width: 1920, height });
             const placement = await tv.page.evaluate(() => {
-                const server = document.querySelector('[data-focus="supportAbout"]')!.getBoundingClientRect();
-                const signoutNode = document.querySelector('[data-focus="settings-signout"]')!;
-                const signout = signoutNode.getBoundingClientRect();
-                const padding = Number.parseFloat(getComputedStyle(signoutNode).paddingTop);
-                const version = document.querySelector('.settings-version')!.getBoundingClientRect();
-                const title = document.querySelector('[data-focus="supportAbout"] .settings-category-title')!;
-                const titleStyle = getComputedStyle(title);
-                const style = getComputedStyle(signoutNode);
-                const context = document.createElement("canvas").getContext("2d")!;
-                const baseline = (top: number, lineHeight: number, font: CSSStyleDeclaration): number => {
-                    context.font = `${font.fontWeight} ${font.fontSize} ${font.fontFamily}`;
-                    const metrics = context.measureText("Server");
-                    return top + (lineHeight - metrics.fontBoundingBoxAscent - metrics.fontBoundingBoxDescent) / 2 + metrics.fontBoundingBoxAscent;
-                };
-                const baselineGap = baseline(signout.top + padding, Number.parseFloat(style.lineHeight), style)
-                    - baseline(title.getBoundingClientRect().top, Number.parseFloat(titleStyle.lineHeight), titleStyle);
-                return { afterCategories: signout.top - server.bottom, contentAfterCategories: signout.top + padding - server.bottom, height: signout.height, versionGap: version.top - signout.bottom, baselineGap };
+                const last = document.querySelector('[data-focus="supportAbout"]')!.getBoundingClientRect();
+                const signout = document.querySelector('[data-focus="settings-signout"]')!.getBoundingClientRect();
+                return { gap: signout.top - last.bottom, height: signout.height, bottom: innerHeight - signout.bottom };
             });
-            assert.ok(Math.abs(placement.baselineGap - 135) <= 2, `Server to Sign Out baseline gap at ${height}: ${placement.baselineGap}, expected about 135px`);
-            const { baselineGap: _baselineGap, ...bounds } = placement;
-            assert.deepEqual(bounds, { afterCategories: 50, contentAfterCategories: 65, height: 63, versionGap: 16 });
+            assert.deepEqual(placement, { gap: height - 990, height: 58, bottom: 126 });
         }
     } finally { await tv.page.context().close(); }
 });
@@ -302,7 +301,7 @@ test("Settings profile placeholder paints Apple's dark circle at rest and on foc
                 const style = getComputedStyle(node);
                 const fallback = node.querySelector('.navigation-avatar-fallback')!;
                 return { width: style.width, height: style.height, radius: style.borderRadius, color: style.color, size: getComputedStyle(fallback).fontSize, weight: getComputedStyle(fallback).fontWeight, initial: fallback.textContent };
-            }), { width: "68px", height: "68px", radius: "50%", color: "rgb(237, 237, 237)", size: "23.12px", weight: "600", initial: "L" });
+            }), { width: "62px", height: "62px", radius: "50%", color: "rgb(237, 237, 237)", size: "21.08px", weight: "600", initial: "L" });
         }
     } finally { await tv.page.context().close(); }
 });
@@ -318,10 +317,10 @@ test("Settings Sign Out uses Apple's medium font, cap height and destructive col
             const metrics = context.measureText("Sign Out");
             return { size: Number.parseFloat(style.fontSize), weight: style.fontWeight, color: style.color, capHeight: context.measureText("H").actualBoundingBoxAscent, inkWidth: metrics.actualBoundingBoxLeft + metrics.actualBoundingBoxRight };
         });
-        assert.ok(Math.abs(appearance.size - 27 * .9685) < .001, `27pt in the existing Inter/SF cap-height scale: ${appearance.size}`);
+        assert.ok(Math.abs(appearance.size - 25 * .9685) < .001, `25pt in the existing Inter/SF cap-height scale: ${appearance.size}`);
         assert.equal(appearance.weight, "500");
-        assert.equal(appearance.color, "rgb(176, 0, 32)");
-        assert.ok(Math.abs(appearance.capHeight - 27 * .7046) < 1, `Apple's cap height: ${appearance.capHeight}`);
+        assert.equal(appearance.color, "rgb(255, 69, 58)");
+        assert.ok(Math.abs(appearance.capHeight - 25 * .7046) < 1, `Apple's cap height: ${appearance.capHeight}`);
         assert.ok(appearance.inkWidth < 105, `Sign Out ink should be smaller than the previous bold label: ${appearance.inkWidth}`);
     } finally { await tv.page.context().close(); }
 });
@@ -332,7 +331,7 @@ test("the subtitle preview draws sans-serif in the bundled semibold face", async
     try {
         await openSettings(tv);
         await tv.page.locator('[data-focus="subtitles"]').click();
-        const preview = tv.page.locator(".settings-pane .settings-subtitle-preview span");
+        const preview = tv.page.locator(".settings-dock .settings-subtitle-preview span");
         await preview.waitFor();
         const face = (): Promise<{ family: string; weight: string }> => preview.evaluate(node => {
             const style = getComputedStyle(node);
@@ -358,9 +357,25 @@ test("the subtitle preview draws sans-serif in the bundled semibold face", async
     } finally { await tv.page.context().close(); }
 });
 
+test("meters fill to the saved level and a preview at the top clears its SDR and HDR chips", async () => {
+    const { tv, settings } = await setup();
+    settings.revision = 32;
+    settings.remainingRows = settings.subtitleBrightness = true;
+    settings.profile().set("playback.subtitle_brightness", { sdr: 50, hdr: 10 });
+    settings.profile().set("playback.subtitle_appearance", { position: "top", backgroundOpacity: 75 });
+    try {
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="subtitles"]').click();
+        const filled = (key: string): Promise<number> => tv.page.locator(`[data-focus="${key}"] .settings-meter .filled`).count();
+        // Brightness starts at 10%, so 50% is four ninths of the way, and the lowest level still shows one segment.
+        assert.deepEqual([await filled("brightness-sdr"), await filled("brightness-hdr"), await filled("appearance-backgroundOpacity"), await filled("appearance-textOpacity")], [4, 1, 8, 10]);
+        assert.equal(await tv.page.locator(".settings-dock .settings-subtitle-preview").evaluate(node => getComputedStyle(node).paddingTop), "56px");
+    } finally { await tv.page.context().close(); }
+});
+
 test("Settings pins its rail, resets pane scroll and keeps modal background geometry", async () => {
     const { tv, settings } = await setup();
-    settings.remainingRows = true;
+    settings.remainingRows = settings.profileSubtitles = true;
     try {
         await openSettings(tv);
         await pauseTvClock(tv);
@@ -370,25 +385,25 @@ test("Settings pins its rail, resets pane scroll and keeps modal background geom
             for (const animation of first.getAnimations()) animation.finish();
             return { width: Number(first.getBoundingClientRect().width.toFixed(3)), height: Number(first.getBoundingClientRect().height.toFixed(3)), pitch: Number((second.getBoundingClientRect().top - first.getBoundingClientRect().top).toFixed(3)), icons: document.querySelectorAll('.settings-category-icon').length };
         });
-        // The focused 490×82 row grows around its centre by Apple's 1.012.
-        assert.deepEqual(rail, { width: 495.88, height: 82.984, pitch: 88.492, icons: 6 });
+        // The focused 472×78 row grows around its centre by Apple's 1.012.
+        assert.deepEqual(rail, { width: 477.664, height: 78.936, pitch: 83.468, icons: 6 });
         const railDetails = await tv.page.evaluate(() => ({
             signOutIcon: document.querySelector('[data-focus="settings-signout"] svg') !== null,
             iconSize: getComputedStyle(document.querySelector('.settings-category-icon svg')!).width,
             profileGap: getComputedStyle(document.querySelector('.settings-profile')!).gap,
-            versionTop: getComputedStyle(document.querySelector('.settings-version')!).marginTop,
+            versionInRail: !!document.querySelector(".settings-categories .settings-version"),
         }));
-        assert.deepEqual(railDetails, { signOutIcon: true, iconSize: "29.5px", profileGap: "18px", versionTop: "10px" });
+        assert.deepEqual(railDetails, { signOutIcon: true, iconSize: "22px", profileGap: "16px", versionInRail: false });
         await tv.page.locator('[data-focus="subtitles"]').click();
         const appearance = await tv.page.evaluate(() => {
             const first = document.querySelector('[data-focus="appearance-fontSize"]')!.getBoundingClientRect();
             const second = document.querySelector('[data-focus="appearance-fontFamily"]')!.getBoundingClientRect();
             return { height: first.height, pitch: second.top - first.top,
-                order: [...document.querySelectorAll('.settings-pane .settings-subtitle-preview, .settings-pane [data-focus^="appearance-"], .settings-pane [data-focus="reset-appearance"]')].map(node => node.getAttribute('data-focus') ?? 'preview') };
+                order: [...document.querySelectorAll('.settings-dock .settings-subtitle-preview, .settings-pane [data-focus^="appearance-"], .settings-pane [data-focus="reset-appearance"]')].map(node => node.getAttribute('data-focus') ?? 'preview') };
         });
-        assert.equal(appearance.height, 66);
-        assert.equal(appearance.pitch, 74);
-        assert.deepEqual(appearance.order.slice(0, 2), ["preview", "appearance-fontSize"]);
+        assert.equal(appearance.height, 62);
+        assert.equal(appearance.pitch, 70);
+        assert.deepEqual(appearance.order.slice(0, 2), ["appearance-fontSize", "appearance-fontFamily"]);
         const previewBox = await tv.page.evaluate(() => {
             const pane = document.querySelector<HTMLElement>(".settings-pane");
             const preview = document.querySelector<HTMLElement>(".settings-subtitle-preview");
@@ -408,19 +423,19 @@ test("Settings pins its rail, resets pane scroll and keeps modal background geom
             pane.style.maxHeight = previous;
             return result;
         });
-        assert.deepEqual(previewBox, { height: 150, width: 958, flexShrink: "0", minHeight: "150px", constrained: true, direction: "column" });
-        assert.equal(appearance.order.at(-1), "reset-appearance");
-        assert.equal(await tv.page.locator('[data-focus="metadata-language"]').count(), 0, "metadata AI is unavailable");
-        assert.equal(await tv.page.locator('[data-focus="appearance-textOutlineColor"] .settings-row-value').textContent(), "—");
-        await tv.page.locator('[data-focus="appearance-position"]').focus();
+        assert.deepEqual(previewBox, { height: 230, width: 390, flexShrink: "0", minHeight: "0px", constrained: true, direction: "column" });
+        assert.deepEqual(appearance.order.slice(-2), ["reset-appearance", "preview"]);
+        assert.equal(await tv.page.locator('[data-focus="metadata-language"]').count(), 0, "Metadata Language belongs to General");
+        assert.equal(await tv.page.locator('[data-focus="appearance-textOutlineColor"]').count(), 0);
+        await focusPaneRow(tv, "appearance-backgroundStyle");
         await tv.jump(300);
         const before = await tv.page.evaluate(() => ({ rail: document.querySelector('.settings-categories')!.getBoundingClientRect().top, header: document.querySelector('.settings-pane-header')!.getBoundingClientRect().top, top: document.querySelector('.settings-pane')!.scrollTop }));
         assert.ok(before.top > 0);
-        await tv.page.locator('[data-focus="appearance-position"]').click();
-        assert.deepEqual(await tv.page.getByRole("radio").allTextContents(), ["Bottom", "Lower Third", "Top"]);
+        await tv.page.locator('[data-focus="appearance-backgroundStyle"]').click();
+        assert.deepEqual(await tv.page.getByRole("radio").allTextContents(), ["Box", "Drop Shadow", "None"]);
         assert.equal(await tv.page.getByText("Choose an option", { exact: true }).count(), 1);
-        assert.equal(await tv.page.getByText("Menu to close", { exact: true }).count(), 1);
-        // TVSettingsComponents.swift:713-724, 748-750 (#773): title and "Choose an option" 6 pt apart, 42 bold and 19 regular, the hint 17
+        assert.equal(await tv.page.getByRole("dialog").getByText("Back to close", { exact: true }).count(), 1);
+        // TVSettingsComponents.swift:1073-1104 (39fedb94): title and "Choose an option" 6 pt apart, 42 bold and 19 regular, the hint 17
         // medium, then a 1 pt siloChromeRestingBorder divider above the options, all times the cap scale.
         const header = await tv.page.evaluate(() => {
             const card = document.querySelector<HTMLElement>(".settings-modal[role=dialog]")!;
@@ -439,12 +454,12 @@ test("Settings pins its rail, resets pane scroll and keeps modal background geom
                 divider: { height: divider.getBoundingClientRect().height, color: css(divider).backgroundColor, beforeOptions: divider.nextElementSibling === options },
             };
         });
-        assert.deepEqual(header, { follows: true, gap: 6, sizes: [42, 19, 17], weights: ["700", "400", "500"], divider: { height: 1, color: "rgba(255, 255, 255, 0.09)", beforeOptions: true } });
+        assert.deepEqual(header, { follows: true, gap: 6, sizes: [42, 19, 17], weights: ["700", "400", "500"], divider: { height: 1, color: "rgba(255, 255, 255, 0.06)", beforeOptions: true } });
         const during = await tv.page.evaluate(() => ({ rail: document.querySelector('.settings-categories')!.getBoundingClientRect().top, header: document.querySelector('.settings-pane-header')!.getBoundingClientRect().top }));
         assert.equal(during.rail, before.rail, JSON.stringify(await tv.page.evaluate(() => [...document.querySelectorAll(".settings, .settings-panes, .settings-pane, .settings-categories")].map(n => ({name: n.className, height: n.clientHeight, scroll: n.scrollTop, rect: n.getBoundingClientRect().toJSON(), style: getComputedStyle(n).overflowY})))));
         assert.equal(during.header, before.header);
         const save = tv.fake.hold("/settings/values/playback.subtitle_appearance", true);
-        await tv.page.getByRole("radio", { name: "Top", exact: true }).click();
+        await tv.page.getByRole("radio", { name: "Drop Shadow", exact: true }).click();
         await tv.eventually(async () => tv.fake.requests.some(request => request.method === "PUT" && request.path.includes("playback.subtitle_appearance")), "appearance save pending");
         const savingHeader = await tv.page.locator('.settings-pane-header').evaluate(node => node.getBoundingClientRect().top);
         save.release();
@@ -553,6 +568,7 @@ test("subtitle brightness saves both Profile levels, reopens and clears only the
         await toggle.click();
         await tv.eventually(async () => await toggle.getAttribute("aria-checked") === "true", "brightness override on");
         assert.equal(await tv.focused(), "subtitle-device", "focus stays on the unified switch after enabling it");
+        assert.equal(await tv.page.locator(".settings-help-text").innerText(), "Style, timing, and brightness stay on this device.");
         await choose("SDR", 70);
         assert.equal(await previewColor(), "rgba(179, 179, 179, 0.88)", "preview follows the edited SDR range");
         const warning = tv.page.locator(".settings-low-legibility");
@@ -570,6 +586,7 @@ test("subtitle brightness saves both Profile levels, reopens and clears only the
         await toggle.click();
         await tv.eventually(async () => await toggle.getAttribute("aria-checked") === "false", "brightness override off");
         assert.equal(await tv.focused(), "subtitle-device", "focus stays on the unified switch after disabling it");
+        assert.equal(await tv.page.locator(".settings-help-text").innerText(), "Shared across your devices.");
         assert.deepEqual(await levels(), ["40%", "35%"]);
         assert.equal(await warning.count(), 0);
         await choose("SDR", 20);
@@ -680,14 +697,16 @@ test("Settings omits subtitle brightness below revision 32 and without the key",
 test("remaining settings expose only honoured rows and save profile appearance", async () => {
     const { tv, settings } = await setup();
     settings.remainingRows = true;
-    tv.fake.script("/capabilities/metadata-ai", { status: 200, body: { revision: "test", allowed: true, state: "available", on_view: "button" } });
+    const aiReads = () => tv.fake.requests.filter(request => request.path === "/capabilities/metadata-ai").length;
     try {
+        // Browse checks translation support independently when Home starts.
+        const before = aiReads();
         await openSettings(tv);
+        assert.equal(aiReads(), before, "Settings needs no metadata AI request");
         await tv.page.locator('[data-focus="appearance"]').click();
         assert.equal(await tv.page.getByRole("button", { name: /Poster Size/ }).count(), 1, "Poster Size row is available");
         await tv.page.getByRole("button", { name: /Poster Size/ }).click();
-        await tv.page.getByRole("radio", { name: "Large", exact: true }).click();
-        await tv.page.locator('[data-focus="poster-size"]').waitFor();
+        await tv.page.locator('[data-focus="poster-size"]:not([aria-disabled])').waitFor();
         assert.deepEqual(settings.device("p-owner", "client:tv").get("ui.card_presentation"), { poster_size: "large", caption: "title_metadata" });
         const posterWrite = tv.fake.requests.find(request => request.method === "PUT" && request.path.includes("ui.card_presentation"));
         assert.equal(posterWrite?.path, "/settings/values/ui.card_presentation?scope=profile_client");
@@ -716,6 +735,7 @@ test("remaining settings expose only honoured rows and save profile appearance",
             const rect = text.getBoundingClientRect();
             const style = getComputedStyle(node);
             const textStyle = getComputedStyle(text);
+            const range = document.createRange(); range.selectNodeContents(text);
             return {
                 gradient: style.backgroundImage,
                 border: style.borderTopWidth,
@@ -723,14 +743,14 @@ test("remaining settings expose only honoured rows and save profile appearance",
                 padding: textStyle.padding,
                 textRadius: textStyle.borderTopLeftRadius,
                 centred: Math.abs((rect.left + rect.right) / 2 - (box.left + box.right) / 2) < 1,
-                hugsText: rect.width < box.width / 2,
+                hugsText: rect.width < box.width - 32 && Math.abs(rect.width - range.getBoundingClientRect().width - 20) < 1,
                 bottomGap: Math.round(box.bottom - rect.bottom),
             };
         });
         assert.deepEqual(await previewLook(), {
-            gradient: "linear-gradient(98.9deg, rgb(82, 82, 82), rgb(15, 15, 15))",
+            gradient: "linear-gradient(to right bottom, rgb(46, 54, 69), rgb(13, 15, 23))",
             border: "0px",
-            radius: "18px",
+            radius: "22px",
             padding: "4px 10px",
             textRadius: "4px",
             centred: true,
@@ -739,19 +759,16 @@ test("remaining settings expose only honoured rows and save profile appearance",
         });
         assert.equal(await tv.page.locator(".settings-subtitle-preview span").evaluate(node => getComputedStyle(node).lineHeight), "24.9873px", "the line scales with the Small preview size (25.8 px times the cap scale)");
         await tv.page.getByRole("button", { name: /Position/ }).click();
-        await tv.page.getByRole("radio", { name: "Lower Third", exact: true }).click();
-        await tv.page.locator('[data-focus="appearance-position"]').waitFor();
+        await tv.page.locator('[data-focus="appearance-position"]:not([aria-disabled]) [aria-current]', { hasText: "Lower Third" }).waitFor();
         assert.equal((await previewLook()).bottomGap, 33);
         await tv.page.getByRole("button", { name: /Position/ }).click();
-        await tv.page.getByRole("radio", { name: "Top", exact: true }).click();
-        await tv.page.locator('[data-focus="appearance-position"]').waitFor();
+        await tv.page.locator('[data-focus="appearance-position"]:not([aria-disabled]) [aria-current]', { hasText: "Top" }).waitFor();
         assert.equal(await tv.page.locator(".settings-subtitle-preview").evaluate(node => Math.round((node.querySelector("span") as Element).getBoundingClientRect().top - node.getBoundingClientRect().top)), 12);
         await tv.page.getByRole("button", { name: /Position/ }).click();
-        await tv.page.getByRole("radio", { name: "Bottom", exact: true }).click();
-        await tv.page.locator('[data-focus="appearance-position"]').waitFor();
+        await tv.page.locator('[data-focus="appearance-position"]:not([aria-disabled]) [aria-current]', { hasText: "Bottom" }).waitFor();
         const deviceId = tv.fake.requests.find(request => request.path === "/settings/contract/capabilities")?.headers["x-silo-device-id"];
         assert.ok(deviceId);
-        await tv.page.getByRole("switch", { name: "Only on This TV", exact: true }).click();
+        await tv.page.getByRole("switch", { name: "This device only", exact: true }).click();
         await tv.eventually(async () => settings.device("p-owner", deviceId).has("playback.subtitle_appearance"), "device appearance copied");
         await tv.page.getByRole("button", { name: /Font Color/ }).click();
         await tv.page.getByRole("radio", { name: "Red", exact: true }).click();
@@ -760,13 +777,13 @@ test("remaining settings expose only honoured rows and save profile appearance",
         await tv.page.locator('[data-focus="appearance-fontColor"]').waitFor();
         await tv.page.getByRole("button", { name: /Font Color/ }).click();
         await tv.remote(10009);
-        await tv.page.getByRole("switch", { name: "Only on This TV", exact: true }).click();
-        await tv.eventually(async () => await tv.page.getByRole("switch", { name: "Only on This TV", exact: true }).getAttribute("aria-checked") === "false", "profile appearance restored");
+        await tv.page.getByRole("switch", { name: "This device only", exact: true }).click();
+        await tv.eventually(async () => await tv.page.getByRole("switch", { name: "This device only", exact: true }).getAttribute("aria-checked") === "false", "profile appearance restored");
         assert.equal(await tv.page.getByRole("alert").count(), 0, "device reset is confirmed at the deleted scope");
         assert.deepEqual(settings.profile().get("playback.subtitle_appearance"), { fontSize: "small", position: "bottom" });
-        await tv.page.getByRole("switch", { name: "Only on This TV", exact: true }).click();
-        await tv.eventually(async () => await tv.page.getByRole("switch", { name: "Only on This TV", exact: true }).getAttribute("aria-checked") === "true", "device override enabled again");
-        await tv.page.getByRole("button", { name: "Reset Appearance", exact: true }).click();
+        await tv.page.getByRole("switch", { name: "This device only", exact: true }).click();
+        await tv.eventually(async () => await tv.page.getByRole("switch", { name: "This device only", exact: true }).getAttribute("aria-checked") === "true", "device override enabled again");
+        await tv.page.getByRole("button", { name: "Reset subtitle style", exact: true }).click();
         await tv.page.getByRole("button", { name: "Reset", exact: true }).click();
         await tv.page.locator('[data-focus="reset-appearance"]').waitFor();
         assert.equal(JSON.stringify(settings.device("p-owner", deviceId).get("playback.subtitle_appearance")).includes('"fontSize":"large"'), true);
@@ -776,8 +793,8 @@ test("remaining settings expose only honoured rows and save profile appearance",
         await tv.page.getByRole("radio", { name: "fr", exact: true }).click();
         await tv.eventually(async () => settings.profile().get("catalog.metadata_language") === "fr", "metadata profile write");
         await tv.page.locator('[data-focus="metadata-language"]').waitFor();
-        // The Metadata Language footer moved with the row to General (#773).
-        assert.equal(await tv.page.locator('[data-focus="metadata-language"] + .settings-value').textContent(), "Translates descriptions and taglines into your preferred language when available. Titles are never translated.");
+        assert.equal(await helpFor(tv, "metadata-language"), "Titles, descriptions, and artwork when available.");
+        assert.equal(aiReads(), before, "Metadata Language works without an AI capability check");
         await tv.page.locator('[data-focus="accountServer"]').click();
         // TVSettingsView.swift:514-517: Address shows only when the server's name is not its URL (#773).
         await tv.page.locator(".settings-info-row").first().waitFor();
@@ -786,7 +803,7 @@ test("remaining settings expose only honoured rows and save profile appearance",
         await tv.page.getByRole("button", { name: "Privacy Policy", exact: true }).click();
         assert.equal(await tv.page.getByRole("img", { name: "Privacy Policy QR code" }).count(), 1);
         assert.equal(await tv.page.getByRole("button", { name: /HDR|Dolby Vision|Lossless|Seek Cache/ }).count(), 0);
-        assert.equal(await tv.page.locator(".settings-hdr-footer").count(), 0);
+        assert.doesNotMatch(await tv.page.locator(".settings-detail").innerText(), /With HDR off/);
         await tv.remote(10009);
         assert.equal(await tv.focused(), "privacy");
     } finally { await tv.page.context().close(); }
@@ -827,6 +844,7 @@ test("Next episode is one button, Select cycles the available modes and Left ret
     settings.remainingRows = true;
     settings.profile().set("playback.next_up_prompt_seconds", 30);
     try {
+        const settled = await trackSettingsReads(tv);
         await openSettings(tv);
         await tv.page.locator('[data-focus="playback"]').click();
         const row = tv.page.locator('[data-focus="next-episode"]');
@@ -837,6 +855,7 @@ test("Next episode is one button, Select cycles the available modes and Left ret
         assert.equal(await row.locator(".settings-custom").count(), 0);
         assert.equal(await row.getAttribute("aria-label"), "Next episode, Auto-play");
         assert.equal(await selected.evaluate(node => getComputedStyle(node).backgroundColor), "rgba(255, 255, 255, 0.2)");
+        await settled();
         const reads = tv.fake.requests.length;
         await focusSettingsRow(row);
         assert.equal(await row.evaluate(node => getComputedStyle(node).backgroundColor), "rgb(244, 244, 247)");
@@ -1002,7 +1021,7 @@ for (const failure of [undefined, QUALITY_KEY, BITRATE_KEY]) test(
         });
         assert.ok(playbackLayout !== null && playbackLayout.confirmLeft > playbackLayout.cancelLeft);
         assert.equal(playbackLayout.destructive, true);
-        assert.equal(playbackLayout.confirmColor, 'rgb(176, 0, 32)');
+        assert.equal(playbackLayout.confirmColor, 'rgb(255, 69, 58)');
         await tv.remote(10009);
         assert.equal(await tv.focused(), "reset-playback");
         assert.equal(device.get(QUALITY_KEY), '1080p');
@@ -1059,7 +1078,7 @@ test("Playback reset alert grows for long wrapped button labels without vertical
     } finally { await tv.page.context().close(); }
 });
 
-test("Subtitle appearance reset uses centred alert dialog for profile and device scopes with retry", async () => {
+test("Subtitle appearance reset uses the Settings confirmation for profile and device scopes with retry", async () => {
     const { tv, settings } = await setup(true);
     settings.remainingRows = true;
     settings.profile().set("playback.subtitle_appearance", { fontSize: "small", position: "bottom" });
@@ -1069,39 +1088,39 @@ test("Subtitle appearance reset uses centred alert dialog for profile and device
     try {
         await openSettings(tv);
         await tv.page.locator('[data-focus="subtitles"]').click();
-        await tv.page.getByRole("button", { name: "Reset Appearance", exact: true }).click();
+        await tv.page.getByRole("button", { name: "Reset subtitle style", exact: true }).click();
         const alertDialog = tv.page.getByRole("alertdialog");
         await alertDialog.waitFor();
-        assert.equal(await tv.page.locator(".dialog-behind-dimmed").count(), 1);
+        assert.equal(await tv.page.locator(".dialog-behind").count(), 1);
         assert.equal(await tv.focused(), "cancel");
-        assert.equal(await alertDialog.getByText("Reset Appearance?", { exact: true }).count(), 1);
+        assert.equal(await alertDialog.getByText("Reset subtitle style?", { exact: true }).count(), 1);
         assert.equal(await alertDialog.getByText("This restores this profile's subtitle appearance to the defaults on all devices.", { exact: true }).count(), 1);
         const appearanceLayout = await tv.page.evaluate(() => {
             const confirm = document.querySelector('[data-focus="reset"]');
             const cancel = document.querySelector('[data-focus="cancel"]');
             if (confirm === null || cancel === null) return null;
             return {
-                confirmTop: confirm.getBoundingClientRect().top,
-                cancelTop: cancel.getBoundingClientRect().top,
+                confirmLeft: confirm.getBoundingClientRect().left,
+                cancelLeft: cancel.getBoundingClientRect().left,
                 confirmColor: getComputedStyle(confirm).color,
                 destructive: confirm.classList.contains("skyline-destructive"),
             };
         });
-        assert.ok(appearanceLayout !== null && appearanceLayout.confirmTop < appearanceLayout.cancelTop);
+        assert.ok(appearanceLayout !== null && appearanceLayout.confirmLeft > appearanceLayout.cancelLeft);
         assert.equal(appearanceLayout.destructive, true);
         assert.equal(appearanceLayout.confirmColor, "rgb(255, 69, 58)");
         await tv.remote(10009);
         assert.equal(await alertDialog.count(), 0);
         assert.equal(await tv.focused(), "reset-appearance");
         assert.deepEqual(settings.profile().get("playback.subtitle_appearance"), { fontSize: "small", position: "bottom" });
-        await tv.page.getByRole("switch", { name: "Only on This TV", exact: true }).click();
-        await tv.eventually(async () => await tv.page.getByRole("switch", { name: "Only on This TV", exact: true }).getAttribute("aria-checked") === "true", "device override enabled");
-        await tv.page.getByRole("button", { name: "Reset Appearance", exact: true }).click();
+        await tv.page.getByRole("switch", { name: "This device only", exact: true }).click();
+        await tv.eventually(async () => await tv.page.getByRole("switch", { name: "This device only", exact: true }).getAttribute("aria-checked") === "true", "device override enabled");
+        await tv.page.getByRole("button", { name: "Reset subtitle style", exact: true }).click();
         await alertDialog.waitFor();
         assert.equal(await alertDialog.getByText("This restores this TV's subtitle appearance to the defaults.", { exact: true }).count(), 1);
         tv.fake.script(`/settings/values/playback.subtitle_appearance?scope=profile_device`, problem(503, "unavailable", "Try again"));
         held = tv.fake.hold("/settings/values/playback.subtitle_appearance", true);
-        await tv.remote(38);
+        await tv.remote(39);
         assert.equal(await tv.focused(), "reset");
         await tv.page.keyboard.press("Enter");
         await tv.eventually(async () => await tv.page.locator('[data-focus="cancel"]').getAttribute("aria-disabled") === "true", "Cancel disabled while reset is in flight");
@@ -1112,8 +1131,9 @@ test("Subtitle appearance reset uses centred alert dialog for profile and device
         held.release();
         await alertDialog.getByRole("button", { name: "Check and retry", exact: true }).waitFor();
         assert.equal(await alertDialog.locator('[role="alert"]').evaluate(node => getComputedStyle(node).color), "rgb(255, 105, 97)");
-        await tv.remote(40);
-        await tv.remote(40);
+        await tv.remote(37);
+        assert.equal(await tv.focused(), "cancel");
+        await tv.remote(39);
         assert.equal(await tv.focused(), "retry");
         await tv.jump(5000);
         await tv.page.keyboard.press("Enter");
@@ -1185,11 +1205,11 @@ test("Subtitles warns on low legibility below the preview and previews Font Fami
         await warning.waitFor();
         assert.equal(await warning.textContent(), "Low legibility — very transparent or dark text without a box or outline can be hard to read.");
         const ordered = await tv.page.evaluate(() => {
-            const preview = document.querySelector(".settings-pane .settings-subtitle-preview");
-            const footer = document.querySelector(".settings-pane .settings-low-legibility");
+            const preview = document.querySelector(".settings-dock .settings-subtitle-preview");
+            const footer = document.querySelector(".settings-dock .settings-low-legibility");
             const toggle = document.querySelector('[data-focus="subtitle-device"]');
             const follows = (a: Element | null, b: Element | null): boolean => Boolean(a && b && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
-            return follows(preview, footer) && follows(footer, toggle);
+            return follows(preview, footer) && follows(toggle, preview);
         });
         assert.equal(ordered, true);
 
@@ -1224,8 +1244,39 @@ test("Subtitles warns on low legibility below the preview and previews Font Fami
         await tv.remote(10009);
         await dialog.waitFor({ state: "detached" });
         assert.equal(await tv.focused(), "appearance-fontFamily");
-        assert.equal(await tv.page.locator(".settings-pane .settings-subtitle-preview span").evaluate(node => (node as HTMLElement).style.fontFamily), "Inter, sans-serif");
+        assert.equal(await tv.page.locator(".settings-dock .settings-subtitle-preview span").evaluate(node => (node as HTMLElement).style.fontFamily), "Inter, sans-serif");
         assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("Settings color pickers have text-only options and use the same focus bounds as size and opacity", async () => {
+    const { tv, settings } = await setup();
+    settings.remainingRows = true;
+    settings.profile().set("playback.subtitle_appearance", { textOutline: true });
+    try {
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="subtitles"]').click();
+        for (const key of ["fontColor", "backgroundColor", "textOutlineColor", "fontSize", "textOpacity"]) {
+            const row = tv.page.locator(`[data-focus="appearance-${key}"]`);
+            if (key.endsWith("Color")) assert.ok(await row.locator(".settings-swatch").count() > 0);
+            await row.click();
+            await tv.jump(350);
+            const dialog = tv.page.getByRole("dialog");
+            const selected = dialog.getByRole("radio", { checked: true });
+            assert.equal(await selected.evaluate(node => node === document.activeElement), true);
+            assert.equal(await dialog.locator(".settings-swatch").count(), 0);
+            const box = (await selected.boundingBox())!;
+            // The rounded focus fill measures 690 × 65 inside the scaled CSS box.
+            assert.deepEqual([Math.round(box.width), Math.round(box.height)], [692, 66]);
+            if (key === "fontColor") assert.ok(Math.abs(box.y - 319) <= 1, JSON.stringify(box));
+            if (key === "textOpacity") assert.ok(Math.abs(box.y - 813) <= 1, JSON.stringify(box));
+            if (key === "fontSize") {
+                assert.equal(Math.round((await dialog.boundingBox())!.height), 518);
+                assert.ok(Math.abs(box.y - 566) <= 1, JSON.stringify(box));
+            }
+            await tv.remote(10009);
+            assert.equal(await tv.focused(), "appearance-" + key);
+        }
     } finally { await tv.page.context().close(); }
 });
 
@@ -1239,6 +1290,13 @@ test("measured Settings pickers centre the selected choice and privacy handoff",
         assert.equal(await tv.page.getByRole("radio", { checked: true }).evaluate(node => node === document.activeElement), true);
         assert.equal(await tv.page.getByRole("dialog").getByText("Show Who's Watching whenever you return to Auger.", { exact: true }).count(), 1);
         assert.equal(await tv.page.locator('.settings-checkmark').count(), 1);
+        const offset = await tv.page.locator(".settings-checkmark").evaluate(node => {
+            const mark = node.getBoundingClientRect(), option = node.parentElement!.getBoundingClientRect();
+            return mark.top + mark.height / 2 - (option.top + option.height / 2);
+        });
+        assert.ok(Math.abs(offset) < 1, `checkmark offset ${offset}`);
+        const check = (await tv.page.locator(".settings-checkmark").boundingBox())!;
+        assert.ok(Math.abs(check.x - 1254) <= 1, `checkmark x ${check.x}`);
         await tv.remote(10009);
         assert.equal(await tv.focused(), "remember-profile");
         assert.equal(await tv.page.locator('[data-focus="settings-back"]').count(), 0);
@@ -1282,7 +1340,7 @@ test("measured Settings pickers centre the selected choice and privacy handoff",
 
 for (const openPrivacy of [false, true]) test(openPrivacy
     ? "a delayed poster save leaves the Privacy dialog and its focus intact"
-    : "a settling poster save preserves navigation after leaving its picker", async () => {
+    : "a settling poster save preserves navigation after leaving its row", async () => {
     const { tv, settings } = await setup();
     settings.remainingRows = true;
     const held = tv.fake.hold("/settings/values/ui.card_presentation", true);
@@ -1290,7 +1348,6 @@ for (const openPrivacy of [false, true]) test(openPrivacy
         await openSettings(tv);
         await tv.page.locator('[data-focus="appearance"]').click();
         await tv.page.getByRole("button", { name: /Poster Size/ }).click();
-        await tv.page.getByRole("radio", { name: "Large", exact: true }).click();
         await tv.eventually(async () => tv.fake.requests.some(request => request.method === "PUT" && request.path.includes("ui.card_presentation")), "poster save waiting");
         await tv.remote(10009);
         await tv.page.locator('[data-focus="supportAbout"]').click();
@@ -1324,8 +1381,8 @@ for (const retry of [false, true]) test(`a delayed Poster Size ${retry ? "retry"
     try {
         await openSettings(tv);
         await tv.page.locator('[data-focus="appearance"]').click();
-        await tv.page.locator('[data-focus="poster-size"]').click();
-        const large = tv.page.getByRole("radio", { name: "Large", exact: true });
+        // Each press on the row moves to the next size, so one press from Standard saves Large.
+        const large = tv.page.locator('[data-focus="poster-size"]');
         if (retry) {
             tv.fake.script(path, problem(503, "unavailable", "Try again"));
             await large.click();
@@ -1335,11 +1392,11 @@ for (const retry of [false, true]) test(`a delayed Poster Size ${retry ? "retry"
         held = tv.fake.hold(path, true);
         await (retry ? tv.page.getByRole("button", { name: "Check and retry" }) : large).click();
         await tv.eventually(async () => writes().length === (retry ? 2 : 1), "poster write pending");
-        await tv.page.keyboard.press("Enter");
-        await tv.remote(10009);
+        if (retry) await large.focus();
         assert.equal(await tv.focused(), "poster-size");
         await tv.page.keyboard.press("Enter");
-        assert.equal(await tv.page.getByRole("dialog").count(), 0, "a pending write blocks the same row");
+        await tv.jump(0);
+        assert.equal(writes().length, retry ? 2 : 1, "a pending write blocks the same row");
         await tv.page.locator('[data-focus="general"]').click();
         await tv.page.locator('[data-focus="remember-profile"]').click();
         await tv.remote(40);
@@ -1391,7 +1448,7 @@ test("poster controls are omitted and Server Support is shown when the server ca
             assert.equal(await tv.page.locator('[data-focus="poster-size"]').count(), 0);
             const headers = await tv.page.locator(".settings-pane .settings-section-header").allTextContents();
             assert.ok(headers.includes("SERVER SUPPORT"), missing);
-            assert.equal(headers.includes("CARDS & POSTERS"), false, "no empty poster section");
+            assert.equal(headers.includes("CARDS"), false, "no empty poster section");
             await tv.page.getByText("Update this Silo server to use synced interface settings.", { exact: true }).waitFor();
             await tv.page.locator('[data-focus="playback"]').click();
             await tv.page.locator('[data-focus="quality"]').waitFor();
@@ -1434,12 +1491,13 @@ test("Use Synced TV Settings appears under Sync Source above Cards and removes o
         await tv.page.locator('[data-focus="appearance"]').click();
         assert.equal(await tv.page.locator('[data-focus="poster-size"]').getAttribute("aria-disabled"), "true");
         assert.equal(await tv.page.locator('[data-focus="poster-profile-default"]').count(), 0);
+        await tv.page.locator('[data-focus="use-synced-tv"]').focus();
         const layout = await tv.page.evaluate(() => {
             const headers = [...document.querySelectorAll(".settings-pane .settings-section-header")].map(node => node.textContent);
             const syncSource = [...document.querySelectorAll(".settings-pane .settings-section-header")].find(node => node.textContent === "SYNC SOURCE");
-            const cards = [...document.querySelectorAll(".settings-pane .settings-section-header")].find(node => node.textContent === "CARDS & POSTERS");
+            const cards = [...document.querySelectorAll(".settings-pane .settings-section-header")].find(node => node.textContent === "CARDS");
             const button = document.querySelector('[data-focus="use-synced-tv"]');
-            const footer = button?.nextElementSibling;
+            const footer = document.querySelector(".settings-help-text");
             const poster = document.querySelector('[data-focus="poster-size"]');
             const follows = (a: Element | null | undefined, b: Element | null | undefined): boolean => Boolean(a && b && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
             return {
@@ -1457,7 +1515,7 @@ test("Use Synced TV Settings appears under Sync Source above Cards and removes o
         await tv.page.locator('[data-focus="use-synced-tv"]').waitFor({ state: "detached" });
         assert.equal(await tv.focused(), "poster-size");
         assert.equal(await tv.page.locator('[data-focus="poster-size"]').getAttribute("aria-disabled"), null);
-        assert.equal(await tv.page.locator('[data-focus="poster-size"] .settings-row-value').textContent(), "Large");
+        assert.equal(await tv.page.locator('[data-focus="poster-size"] [aria-current]').textContent(), "Large");
         assert.equal(settings.device("p-owner", "client:tv").has("ui.card_presentation"), true);
         assert.equal(await tv.page.locator('[data-focus="use-synced-tv"]').count(), 0);
         assert.equal(await tv.page.getByText("SYNC SOURCE", { exact: true }).count(), 0);
@@ -1506,7 +1564,7 @@ test("profile subtitle editors read and compare profile values while narrower ov
         await openSettings(tv);
         await tv.page.locator('[data-focus="subtitles"]').click();
         assert.equal(await tv.page.locator('[data-focus="subtitle-language"] .settings-row-value').textContent(), "en");
-        assert.equal(await tv.page.locator('[data-focus="subtitle-mode"] .settings-row-value').textContent(), "Always");
+        assert.equal(await tv.page.locator('[data-focus="subtitle-mode"] [aria-current]').textContent(), "Always");
         assert.equal(await tv.page.locator('[data-focus="subtitle-forced"]').getAttribute("aria-checked"), "false");
         await tv.page.locator('[data-focus="subtitle-language"]').click();
         assert.equal(await tv.page.getByRole("radio", { name: "en", exact: true }).getAttribute("aria-checked"), "true");
@@ -1514,8 +1572,7 @@ test("profile subtitle editors read and compare profile values while narrower ov
         await tv.page.locator('[data-focus="subtitle-language"]').waitFor();
         assert.equal(settings.profile().get(SUBTITLE_LANGUAGE_KEY), "fr", "a value equal to the override still updates the profile");
         await tv.page.locator('[data-focus="subtitle-mode"]').click();
-        await tv.page.getByRole("radio", { name: "Off", exact: true }).click();
-        await tv.page.locator('[data-focus="subtitle-mode"]').waitFor();
+        await tv.page.locator('[data-focus="subtitle-mode"]:not([aria-disabled])').waitFor();
         assert.equal(settings.profile().get(SUBTITLE_MODE_KEY), "off");
         await tv.page.locator('[data-focus="subtitle-forced"]').click();
         await tv.eventually(async () => settings.profile().get(SHOW_FORCED_KEY) === true, "toggle the profile value");
@@ -1525,6 +1582,11 @@ test("profile subtitle editors read and compare profile values while narrower ov
         await tv.page.getByText(/Override active/).waitFor();
     } finally { await tv.page.context().close(); }
 });
+
+async function helpFor(tv: Tv, key: string): Promise<string | null> {
+    await tv.page.locator(`[data-focus="${key}"]`).focus();
+    return tv.page.locator(".settings-help-text").textContent();
+}
 
 test("Profile Selection caption follows the chosen launch behavior", async () => {
     const { tv } = await setup();
@@ -1536,7 +1598,7 @@ test("Profile Selection caption follows the chosen launch behavior", async () =>
     } as const;
     try {
         await openSettings(tv);
-        const caption = async (): Promise<string | null> => tv.page.locator('[data-focus="remember-profile"] + .settings-value').textContent();
+        const caption = () => helpFor(tv, "remember-profile");
         assert.equal(await caption(), captions["Every Time"]);
         for (const [name, text] of Object.entries(captions)) {
             if (name === "Every Time") continue;
@@ -1556,47 +1618,22 @@ test("Settings pane spacing matches Apple's section gaps", async () => {
     try {
         await openSettings(tv);
         const general = await tv.page.evaluate(() => {
-            const header = document.querySelector(".settings-pane-header");
-            const user = document.querySelector(".settings-pane > .settings-section-header");
-            const paired = document.querySelector('[data-focus="remember-profile"]');
-            const footer = document.querySelector('[data-focus="remember-profile"] + .settings-value');
-            const launch = [...document.querySelectorAll(".settings-pane > .settings-section-header")][1];
-            const pairedFooter = document.querySelector('[data-focus="paired-profile"] + .settings-value');
-            if (!header || !user || !paired || !footer || !launch || !pairedFooter || launch.previousElementSibling !== pairedFooter) return null;
-            const userStyle = getComputedStyle(user);
-            const footerStyle = getComputedStyle(footer);
-            const launchStyle = getComputedStyle(launch);
-            const box = (node: Element) => node.getBoundingClientRect();
-            const textTop = (node: Element): number => node.getBoundingClientRect().top + parseFloat(getComputedStyle(node).paddingTop);
-            const labels = [...document.querySelectorAll(".settings-pane > .settings-section-header")];
-            const captionHeight = box(footer).height - parseFloat(footerStyle.paddingTop) - parseFloat(footerStyle.paddingBottom);
+            const header = document.querySelector(".settings-pane-header")!.getBoundingClientRect();
+            const section = document.querySelector(".settings-pane > .settings-section-header")!;
+            const row = document.querySelector('[data-focus="remember-profile"]')!.getBoundingClientRect();
+            const paired = document.querySelector('[data-focus="remember-profile"] + [data-focus="paired-profile"]')!;
+            const nextSection = document.querySelector('[data-focus="paired-profile"] + .settings-section-header')!;
+            const help = document.querySelector(".settings-help")!.getBoundingClientRect();
             return {
-                headerToSectionText: box(user).top + parseFloat(userStyle.paddingTop) - box(header).bottom,
-                sectionPaddingTop: userStyle.paddingTop,
-                sectionPaddingBottom: userStyle.paddingBottom,
-                sectionToRow: box(paired).top - box(user).bottom,
-                rowToFooterText: box(footer).top + parseFloat(footerStyle.paddingTop) - box(paired).bottom,
-                footerPaddingTop: footerStyle.paddingTop,
-                footerLineHeight: footerStyle.lineHeight,
-                footerToNextSectionText: box(launch).top + parseFloat(launchStyle.paddingTop) - box(pairedFooter).bottom,
-                sectionText: labels.slice(0, 3).map(textTop),
-                firstRow: box(paired).top,
-                captionHeight,
+                headerToSection: section.getBoundingClientRect().top - header.bottom,
+                padding: getComputedStyle(section).padding,
+                gap: row.top - section.getBoundingClientRect().bottom,
+                firstRow: [row.top, row.height],
+                pairedGaps: [paired.getBoundingClientRect().top - row.bottom, nextSection.getBoundingClientRect().top - paired.getBoundingClientRect().bottom],
+                help: [help.x, help.y, help.width, help.height],
             };
         });
-        assert.deepEqual(general, {
-            headerToSectionText: 52,
-            sectionPaddingTop: "26px",
-            sectionPaddingBottom: "6px",
-            sectionToRow: 8,
-            rowToFooterText: 12,
-            footerPaddingTop: "4px",
-            footerLineHeight: "23px",
-            footerToNextSectionText: 34,
-            sectionText: [240, 567, 704],
-            firstRow: 277,
-            captionHeight: 23,
-        });
+        assert.deepEqual(general, { headerToSection: 18, padding: "22px 24px 4px", gap: 8, firstRow: [264, 62], pairedGaps: [8, 8], help: [706, 918, 1028, 68] });
         await tv.page.locator('[data-focus="appearance"]').focus();
         const rowPitch = await tv.page.evaluate(() => {
             const titleArt = document.querySelector('[data-focus="title-art"]')!;
@@ -1611,43 +1648,89 @@ test("Settings pane spacing matches Apple's section gaps", async () => {
             if (!header || !row) return null;
             return { gap: row.getBoundingClientRect().top - header.getBoundingClientRect().bottom, row: row.getBoundingClientRect().top };
         });
-        assert.deepEqual(playback, { gap: 8, row: 277 });
+        assert.deepEqual(playback, { gap: 8, row: 264 });
         await tv.page.locator('[data-focus="subtitles"]').click();
         const subtitles = await tv.page.evaluate(() => document.querySelector('[data-focus="subtitle-language"]')?.getBoundingClientRect().top ?? null);
-        assert.equal(subtitles, 277);
+        assert.equal(subtitles, 260);
     } finally { await tv.page.context().close(); }
 });
 
-test("Settings rows use Apple's regular label and resting stroke", async () => {
+test("Settings scrolls early enough to show following controls and returns to the header on Up", async () => {
+    const { tv, settings } = await setup(false, undefined, true, 33);
+    settings.remainingRows = settings.subtitleBrightness = settings.profileSubtitles = settings.homeOptionRows = true;
+    try {
+        const settled = await trackSettingsReads(tv);
+        await openSettings(tv);
+        await settled();
+        const requests = tv.fake.requests.length;
+        const stops = new Map<string, number>();
+        for (const category of ["general", "appearance", "subtitles"]) {
+            await tv.page.locator(`[data-focus="${category}"]`).focus();
+            const rows = await tv.page.locator('.settings-pane [data-focus]:not([aria-disabled="true"])').evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus")!));
+            for (const [index, key] of rows.entries()) {
+                await tv.remote(index === 0 ? 39 : 40);
+                await tv.jump(350);
+                assert.equal(await tv.focused(), key);
+                const top = await tv.page.locator(":focus").evaluate(node => Math.round(node.getBoundingClientRect().top));
+                stops.set(key, top);
+            }
+            await tv.remote(40);
+            await tv.jump(350);
+            assert.equal(await tv.page.locator(":focus").evaluate(node => Math.round(node.getBoundingClientRect().top)), stops.get(rows.at(-1)!), `Down on the last ${category} row stays put`);
+            for (const key of rows.slice(0, -1).reverse()) {
+                await tv.remote(38);
+                await tv.jump(350);
+                assert.equal(await tv.focused(), key);
+            }
+            assert.equal(await tv.page.locator(".settings-pane").evaluate(node => node.scrollTop), 0);
+            await tv.remote(37);
+            assert.equal(await tv.focused(), category);
+        }
+        for (const [key, target] of Object.entries({
+            "theme-music": 647, "spoiler-overviews": 788, "appearance-fontColor": 631, "appearance-textOutline": 627,
+            "brightness-sdr": 631, "brightness-hdr": 657, "reset-appearance": 792,
+        })) {
+            assert.ok(Math.abs(stops.get(key)! - target) <= 1, `${key}: y${stops.get(key)}, expected ${target}`);
+        }
+        assert.deepEqual(tv.fake.paths().slice(requests), []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("Settings rows use Apple's medium label, inset border and switches", async () => {
     const { tv } = await setup();
     try {
         await openSettings(tv);
         await tv.page.locator('[data-focus="appearance"]').click();
         const row = await tv.page.locator('[data-focus="title-art"]').evaluate(node => {
             const style = getComputedStyle(node);
-            const on = getComputedStyle(node.querySelector(".settings-row-value")!);
-            const off = getComputedStyle(document.querySelector('[data-focus="title-art-all"] .settings-row-value')!);
-            const offRow = document.querySelector('[data-focus="title-art-all"]')!;
-            return { weight: style.fontWeight, border: style.borderTopWidth, borderColor: style.borderTopColor, on: on.fontWeight, off: off.fontWeight, onOpacity: on.opacity, offOpacity: off.opacity, fill: style.backgroundColor, offFill: getComputedStyle(offRow).backgroundColor };
+            const on = getComputedStyle(node.querySelector(".settings-switch")!);
+            const off = getComputedStyle(document.querySelector('[data-focus="title-art-all"] .settings-switch')!);
+            return { weight: style.fontWeight, radius: style.borderRadius, stroke: style.boxShadow,
+                size: [on.width, on.height], on: on.backgroundColor, off: off.backgroundColor, fill: style.backgroundColor };
         });
-        // Colors.swift:70 siloChromeRestingFill, and TVSettingsToggleRow's opacity for each state.
-        assert.deepEqual(row, { weight: "400", border: "1px", borderColor: "rgba(255, 255, 255, 0.09)", on: "600", off: "400", onOpacity: "0.9", offOpacity: "0.55", fill: "rgba(255, 255, 255, 0.07)", offFill: "rgba(255, 255, 255, 0.07)" });
+        assert.deepEqual(row, { weight: "500", radius: "14px", stroke: "rgba(255, 255, 255, 0.067) 0px 0px 0px 1px inset",
+            size: ["64px", "34px"], on: "rgb(48, 209, 88)", off: "rgba(255, 255, 255, 0.18)", fill: "rgba(255, 255, 255, 0.043)" });
     } finally { await tv.page.context().close(); }
 });
 
-test("Title Art caption uses Apple's sentence for the current scope", async () => {
+test("Title Art and Apply to All Devices each describe their own switch at both scopes", async () => {
     const { tv } = await setup();
-    const device = "Use logo artwork as the title when available. Only affects this TV. Your other devices keep their own setting.";
-    const every = (state: "on" | "off"): string => `Title art is ${state} on every device signed into this profile. Changing it here changes it everywhere. Turn off Apply to All Devices to choose for this TV only.`;
+    const checkHelp = async () => {
+        assert.equal(await helpFor(tv, "title-art"), "Show logo artwork instead of plain text.");
+        assert.equal(await helpFor(tv, "title-art-all"), "Use this choice everywhere on this profile.");
+    };
     try {
         await openSettings(tv);
         await tv.page.locator('[data-focus="appearance"]').click();
-        const caption = async (): Promise<string | null> => tv.page.locator('[data-focus="title-art-all"] + .settings-value').textContent();
-        assert.equal(await caption(), device);
-        await tv.page.getByRole("switch", { name: "Apply to All Devices", exact: true }).click();
-        await tv.eventually(async () => await caption() === every("on"), "profile title art caption");
-        await tv.page.getByRole("switch", { name: "Show Title Art", exact: true }).click();
-        await tv.eventually(async () => await caption() === every("off"), "title art off caption");
+        await checkHelp();
+        const scope = tv.page.getByRole("switch", { name: "Apply to All Devices", exact: true });
+        await scope.click();
+        await tv.eventually(async () => await scope.getAttribute("aria-checked") === "true" && tv.pendingReplies === 0, "title art on all devices");
+        await checkHelp();
+        const title = tv.page.getByRole("switch", { name: "Show Title Art", exact: true });
+        await title.click();
+        await tv.eventually(async () => await title.getAttribute("aria-checked") === "false" && tv.pendingReplies === 0, "title art off");
+        await checkHelp();
     } finally { await tv.page.context().close(); }
 });
 
@@ -1657,10 +1740,12 @@ test("Paired Silo Profile shows the profile this TV reopens and opens the profil
         await openSettings(tv);
         assert.equal(await tv.page.locator('.settings-section-header:first-of-type ~ [data-focus="paired-profile"]').count(), 1, "it shares the first section with Profile Selection");
         assert.equal(await tv.page.locator('[data-focus="paired-profile"] .settings-row-value').textContent(), "Not paired");
-        await tv.page.getByText("This TV user context is not set to keep separate app preferences. Auger uses the profile pairing available to the current app context, and you can change it here at any time. Ask Every Time is on, so Auger will still show Who's Watching at launch.", { exact: true }).waitFor();
+        await tv.page.locator('[data-focus="paired-profile"]').focus();
+        await tv.page.locator(".settings-help").getByText("This TV user context is not set to keep separate app preferences. Auger uses the profile pairing available to the current app context, and you can change it here at any time. Ask Every Time is on, so Auger will still show Who's Watching at launch.", { exact: true }).waitFor();
         await tv.page.locator('[data-focus="remember-profile"]').click();
         await tv.page.getByRole("radio", { name: "Automatic", exact: true }).click();
         await tv.eventually(async () => await tv.page.locator('[data-focus="paired-profile"] .settings-row-value').textContent() === "Laura", "remembered profile name");
+        await tv.page.locator('[data-focus="paired-profile"]').focus();
         assert.equal(await tv.page.getByText(/Ask Every Time is on/).count(), 0);
         await tv.page.locator('[data-focus="paired-profile"]').click();
         assert.equal(await tv.page.evaluate(() => window.browseHarness.chooseProfileCalls.length), 1);
@@ -1677,17 +1762,17 @@ test("Subtitles, the profile account line and sign-out confirmation follow Apple
         const profile = tv.page.locator('[data-focus="settings-profile"]');
         assert.equal(await profile.locator(".settings-profile-name").textContent(), "Laura");
         assert.equal(await profile.locator(".settings-profile-account").textContent(), "laura");
-        assert.equal(await tv.page.locator(".settings-version").textContent(), "Auger 0.0.1");
+        await tv.page.locator('[data-focus="supportAbout"]').click();
+        assert.equal(await tv.page.locator(".settings-info-row", { hasText: "App Version" }).locator(".settings-row-value").textContent(), "0.0.1");
         assert.equal(await tv.page.getByRole("button", { name: /^Support & About,/ }).count(), 1);
         assert.equal(await tv.page.locator('[data-focus="subtitles"] .settings-category-detail').textContent(), "Tracks and caption style");
-        // The version uses siloSecondaryText at 0.7 (TVSettingsView.swift:201-203, #773); category subtitles dim the row foreground instead.
-        const secondary = await tv.page.locator('[data-focus="subtitles"] .settings-category-detail, .settings-version').evaluateAll(nodes => nodes.map(node => ({ color: getComputedStyle(node).color, opacity: getComputedStyle(node).opacity })));
-        assert.deepEqual(secondary, [{ color: "rgb(237, 237, 237)", opacity: "0.62" }, { color: "rgba(237, 237, 237, 0.6)", opacity: "0.7" }]);
+        assert.equal(await tv.page.locator('[data-focus="subtitles"] .settings-category-detail').evaluate(node => getComputedStyle(node).opacity), "0.62");
         await tv.page.locator('[data-focus="subtitles"]').click();
         assert.equal(await tv.page.locator(".settings-blurb").textContent(), "Tracks and caption style");
         assert.equal(await tv.page.locator('[data-focus="subtitle-language"] .settings-row-value').textContent(), "None");
-        assert.equal(await tv.page.locator('[data-focus="subtitle-mode"] .settings-row-value').textContent(), "Auto");
+        assert.equal(await tv.page.locator('[data-focus="subtitle-mode"] [aria-current]').textContent(), "Auto");
         assert.equal(await tv.page.locator('[data-focus="subtitle-forced"]').getAttribute("aria-checked"), "true");
+        await tv.page.locator('[data-focus="subtitle-language"]').focus();
         await tv.page.getByText("Used to pick a matching track when one is available. Forced subtitles cover foreign-language dialogue even when subtitles are off or set to auto.", { exact: true }).waitFor();
         await tv.page.locator('[data-focus="subtitle-language"]').click();
         await tv.page.getByRole("radio", { name: "en", exact: true }).click();
@@ -1695,9 +1780,8 @@ test("Subtitles, the profile account line and sign-out confirmation follow Apple
         assert.equal(settings.profile().get(SUBTITLE_LANGUAGE_KEY), "en");
         assert.equal(await tv.page.locator('[data-focus="subtitle-language"] .settings-row-value').textContent(), "en");
         await tv.page.locator('[data-focus="subtitle-mode"]').click();
-        assert.deepEqual(await tv.page.getByRole("radio").allTextContents(), ["Auto", "Always", "Off"]);
-        await tv.page.getByRole("radio", { name: "Always", exact: true }).click();
-        await tv.page.locator('[data-focus="subtitle-mode"]').waitFor();
+        assert.deepEqual(await tv.page.locator('[data-focus="subtitle-mode"] .settings-segments span').allTextContents(), ["Off", "Auto", "Always"]);
+        await tv.page.locator('[data-focus="subtitle-mode"]:not([aria-disabled])').waitFor();
         assert.equal(settings.profile().get(SUBTITLE_MODE_KEY), "always");
         await tv.page.locator('[data-focus="subtitle-forced"]').click();
         await tv.eventually(async () => settings.profile().get(SHOW_FORCED_KEY) === false, "forced subtitles off");
@@ -1739,7 +1823,8 @@ test("Apple Settings rail enters the first row, shows separate values and restor
         await tv.page.locator('[data-focus="settings-signout"]').click();
         await tv.page.getByRole("button", { name: "Cancel", exact: true }).click();
         assert.equal(await tv.page.locator(":focus").getAttribute("data-focus"), "settings-signout");
-        assert.equal(await tv.page.getByText(/Auger 0\.0\.1/).count(), 1);
+        await tv.page.locator('[data-focus="supportAbout"]').focus();
+        assert.equal(await tv.page.locator(".settings-info-row", { hasText: "Auger Version" }).locator(".settings-row-value").textContent(), "0.0.1");
         assert.equal(await tv.page.getByRole("button", { name: /nav.*menu|synced.*menu/i }).count(), 0);
     } finally { await tv.page.context().close(); }
 });
@@ -1834,17 +1919,15 @@ test("quality footer and bitrate labels follow Apple TV", async () => {
     try {
         await openSettings(tv);
         await tv.page.locator('[data-focus="playback"]').click();
-        const footer = "Plays the original file up to 4K. Larger files are converted. Files above this bitrate are converted to fit.";
-        await tv.page.getByText(footer, { exact: true }).waitFor();
+        const footer = "Auto plays the original file when your connection allows.";
+        assert.equal(await helpFor(tv, "quality"), footer);
+        assert.equal(await helpFor(tv, "bitrate"), footer);
         assert.equal(await tv.page.locator('[data-focus="bitrate"] .settings-row-value').textContent(), "999 kbps");
         assert.equal(await tv.page.locator('[data-focus="quality"] .settings-row-value').textContent(), "4K");
         const order = await tv.page.evaluate(() => {
             const bitrate = document.querySelector('[data-focus="bitrate"]');
-            const note = document.querySelector(".settings-quality-footer");
             const streaming = [...document.querySelectorAll(".settings-section-header")].find(node => node.textContent === "AUDIO & EPISODES");
-            if (bitrate === null || note === null || streaming === undefined) return false;
-            return Boolean(bitrate.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING)
-                && Boolean(note.compareDocumentPosition(streaming) & Node.DOCUMENT_POSITION_FOLLOWING);
+            return bitrate?.nextElementSibling === streaming;
         });
         assert.equal(order, true);
         await tv.page.locator('[data-focus="bitrate"]').click();
@@ -1859,9 +1942,9 @@ test("quality footer and bitrate labels follow Apple TV", async () => {
 });
 
 const BUFFERING_MODE_KEY = "playback.buffering_quality_mode";
-const BUFFERING_SENTENCES = "What Auger does on Auto when playback keeps buffering. Auger always asks before lowering a quality you picked.";
+const BUFFERING_SENTENCES = "Applies when quality is set to Auto.";
 
-test("Lower quality when buffering follows Apple's QUALITY rows and saves for this TV only", async () => {
+test("Lower quality when buffering follows Apple's VIDEO QUALITY rows and saves for this TV only", async () => {
     const { tv, settings } = await setup(true);
     settings.bufferingRows = true;
     try {
@@ -1874,18 +1957,17 @@ test("Lower quality when buffering follows Apple's QUALITY rows and saves for th
         const row = tv.page.locator('[data-focus="buffering-mode"]');
         await row.waitFor();
         assert.equal(await row.locator(".settings-row-title").textContent(), "Lower quality when buffering");
-        assert.equal(await row.locator(".settings-row-value").textContent(), "Ask first");
-        // TVPlaybackSettingsView.swift:60-90: Resolution, Maximum Bitrate, the buffering row, then one footer with both sentences.
+        assert.equal(await row.locator("[aria-current]").textContent(), "Ask");
         const order = await tv.page.evaluate(() => {
             const keys = ["quality", "bitrate", "buffering-mode"].map(key => document.querySelector(`[data-focus="${key}"]`));
-            const footer = document.querySelector(".settings-quality-footer");
             const streaming = [...document.querySelectorAll(".settings-section-header")].find(node => node.textContent === "AUDIO & EPISODES");
-            const nodes = [...keys, footer, streaming];
+            const nodes = [...keys, streaming];
             if (nodes.some(node => node === null || node === undefined)) return false;
             return nodes.every((node, index) => index === 0 || (((nodes[index - 1] as Node).compareDocumentPosition(node as Node)) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
         });
         assert.equal(order, true);
-        assert.equal(await tv.page.locator(".settings-quality-footer").textContent(), `Plays the original file whenever your device and connection can handle it. ${BUFFERING_SENTENCES}`);
+        assert.equal(await helpFor(tv, "quality"), "Auto plays the original file when your connection allows.");
+        assert.equal(await helpFor(tv, "buffering-mode"), BUFFERING_SENTENCES);
         await row.click();
         const dialog = tv.page.getByRole("dialog", { name: "Lower quality when buffering" });
         await dialog.waitFor();
@@ -1898,12 +1980,12 @@ test("Lower quality when buffering follows Apple's QUALITY rows and saves for th
         assert.equal(await tv.focused(), "buffering-mode");
         assert.equal(device.get(BUFFERING_MODE_KEY), "never");
         assert.equal(settings.profile().get(BUFFERING_MODE_KEY), "ask");
-        assert.equal(await row.locator(".settings-row-value").textContent(), "Never");
+        assert.equal(await row.locator("[aria-current]").textContent(), "Never");
         await row.click();
         await tv.page.locator('[data-focus="reset-row"]').click();
         await row.waitFor();
         assert.equal(device.has(BUFFERING_MODE_KEY), false);
-        assert.equal(await row.locator(".settings-row-value").textContent(), "Ask first");
+        assert.equal(await row.locator("[aria-current]").textContent(), "Ask");
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });
@@ -1914,7 +1996,7 @@ test("Lower quality when buffering defaults to Automatically and is hidden where
     try {
         await openSettings(shown.tv);
         await shown.tv.page.locator('[data-focus="playback"]').click();
-        assert.equal(await shown.tv.page.locator('[data-focus="buffering-mode"] .settings-row-value').textContent(), "Automatically");
+        assert.equal(await shown.tv.page.locator('[data-focus="buffering-mode"] [aria-current]').textContent(), "Auto");
     } finally { await shown.tv.page.context().close(); }
     const hidden = await setup(true);
     try {
@@ -1922,17 +2004,19 @@ test("Lower quality when buffering defaults to Automatically and is hidden where
         await hidden.tv.page.locator('[data-focus="playback"]').click();
         await hidden.tv.page.locator('[data-focus="quality"]').waitFor();
         assert.equal(await hidden.tv.page.locator('[data-focus="buffering-mode"]').count(), 0);
-        assert.equal(await hidden.tv.page.locator(".settings-quality-footer").textContent(), "Plays the original file whenever your device and connection can handle it.");
+        assert.equal(await helpFor(hidden.tv, "quality"), "Auto plays the original file when your connection allows.");
     } finally { await hidden.tv.page.context().close(); }
 });
 
 test("Playback restores video skip intervals after episodes and focus moves do not write settings", async () => {
     const { tv } = await setup();
     try {
+        const settled = await trackSettingsReads(tv);
         await openSettings(tv);
         await tv.page.locator('[data-focus="playback"]').click();
         assert.equal(await tv.page.locator('[data-focus="seek-back"], [data-focus="seek-forward"]').count(), 2);
-        assert.deepEqual(await tv.page.locator(".settings-section-header").allTextContents(), ["QUALITY", "AUDIO & EPISODES", "VIDEO"]);
+        assert.deepEqual(await tv.page.locator(".settings-section-header").allTextContents(), ["VIDEO QUALITY", "AUDIO & EPISODES", "VIDEO"]);
+        await settled();
         const requests = tv.fake.requests.length;
         await tv.page.locator('[data-focus="quality"]').focus();
         await tv.remote(40); await tv.remote(40);
@@ -1949,7 +2033,7 @@ test("Playback offers audiobook skip intervals in their own group, saved apart f
         await tv.page.locator('[data-focus="audiobook-seek-back"]').waitFor();
         assert.equal(await tv.page.locator('[data-focus="audiobook-seek-back"], [data-focus="audiobook-seek-forward"]').count(), 2);
         assert.deepEqual(await tv.page.locator('[data-focus="audiobook-seek-back"] .settings-row-value, [data-focus="audiobook-seek-forward"] .settings-row-value').allTextContents(), ["10 seconds", "30 seconds"]);
-        assert.equal(await tv.page.locator(".settings-value", { hasText: "Used by the audiobook player's skip buttons." }).count(), 1);
+        assert.equal(await helpFor(tv, "audiobook-seek-back"), "Used by the audiobook player's skip buttons. Applies to every device signed in to this profile.");
         await tv.page.locator('[data-focus="audiobook-seek-back"]').click();
         await tv.page.getByRole("heading", { name: "Audiobook Skip Back", exact: true }).waitFor();
         await tv.page.getByRole("radio", { name: "45 seconds", exact: true }).click();
@@ -1976,8 +2060,8 @@ test("Settings uses the measured Apple pane margins and borderless sign out", as
             const signoutBox = signout.getBoundingClientRect();
             return { rail: Number(rail.getBoundingClientRect().x.toFixed(3)), row: row.getBoundingClientRect().x, width: row.getBoundingClientRect().width, header: header.getBoundingClientRect().y, signoutX: signoutBox.x, signoutWidth: signoutBox.width, signoutHeight: signoutBox.height, border: getComputedStyle(signout).borderWidth };
         }, null, () => true, "live Settings geometry");
-        // Focus moves the rail's drawn left edge to 164 - 490 × (1.012 - 1) / 2.
-        assert.deepEqual(geometry, { rail: 161.06, row: 728, width: 1006, header: 108, signoutX: 164, signoutWidth: 490, signoutHeight: 63, border: "0px" });
+        // Focus moves the rail's drawn left edge to 168 - 472 × (1.012 - 1) / 2.
+        assert.deepEqual(geometry, { rail: 165.168, row: 712, width: 1016, header: 114, signoutX: 168, signoutWidth: 472, signoutHeight: 58, border: "0px" });
     } finally { await tv.page.context().close(); }
 });
 
@@ -1992,7 +2076,7 @@ test("Settings rail rows are unframed at rest and on focus", async () => {
             const style = getComputedStyle(row);
             return { border: style.borderTopWidth, background: style.backgroundColor, color: style.color, width: Number(row.getBoundingClientRect().width.toFixed(3)), height: Number(row.getBoundingClientRect().height.toFixed(3)) };
         }, null, () => true, "focused rail row");
-        assert.deepEqual(focused, { border: "0px", background: "rgb(237, 237, 237)", color: "rgb(0, 0, 0)", width: 495.88, height: 82.984 });
+        assert.deepEqual(focused, { border: "0px", background: "rgb(244, 244, 247)", color: "rgb(6, 6, 8)", width: 477.664, height: 78.936 });
         const resting = await tv.page.locator('[data-focus="supportAbout"]').evaluate(node => {
             const style = getComputedStyle(node);
             return { border: style.borderTopWidth, background: style.backgroundColor };
@@ -2003,7 +2087,7 @@ test("Settings rail rows are unframed at rest and on focus", async () => {
             const style = getComputedStyle(node);
             return { border: style.borderTopWidth, background: style.backgroundColor, current: node.getAttribute("aria-current") };
         });
-        assert.deepEqual(selected, { border: "0px", background: "rgba(255, 255, 255, 0.14)", current: "page" });
+        assert.deepEqual(selected, { border: "0px", background: "rgba(255, 255, 255, 0.094)", current: "page" });
     } finally { await tv.page.context().close(); }
 });
 
@@ -2021,7 +2105,7 @@ test("Playback reset is red with an icon at rest and while focused", async () =>
             const style = getComputedStyle(node);
             return { color: style.color, icon: node.querySelector("svg") !== null, name: node.textContent };
         });
-        assert.deepEqual(resting, { color: "rgb(176, 0, 32)", icon: true, name: "Reset playback for this device" });
+        assert.deepEqual(resting, { color: "rgb(255, 69, 58)", icon: true, name: "Reset playback for this device" });
         await focusPaneRow(tv, "reset-playback");
         const focused = await readLive(tv, () => {
             const row = document.querySelector<HTMLElement>('[data-focus="reset-playback"]');
@@ -2029,7 +2113,7 @@ test("Playback reset is red with an icon at rest and while focused", async () =>
             const style = getComputedStyle(row);
             return { color: style.color, background: style.backgroundColor };
         }, null, () => true, "focused playback reset");
-        assert.deepEqual(focused, { color: "rgb(210, 47, 63)", background: "rgb(237, 237, 237)" });
+        assert.deepEqual(focused, { color: "rgb(210, 47, 63)", background: "rgb(244, 244, 247)" });
     } finally { await tv.page.context().close(); }
 });
 
@@ -2055,43 +2139,46 @@ async function focusPaneRow(tv: Tv, key: string): Promise<void> {
     await tv.jump(400);
 }
 
-test("Subtitles keeps its descriptive footer visible below Reset", async () => {
+test("The help bar stays below focus through the final subtitle, playback and diagnostic controls", async () => {
     const { tv, settings } = await setup();
     settings.remainingRows = true;
     try {
         await openSettings(tv);
-        await tv.page.locator('[data-focus="subtitles"]').click();
-        await focusPaneRow(tv, "reset-appearance");
-        const visible = await readLive(tv, () => {
-            const footer = document.querySelector('.settings-appearance-footer');
-            const pane = document.querySelector<HTMLElement>('.settings-pane');
-            if (!footer?.isConnected || !pane?.isConnected) return null;
-            return { bottom: footer.getBoundingClientRect().bottom, paneBottom: pane.getBoundingClientRect().bottom, scrollTop: pane.scrollTop, max: pane.scrollHeight - pane.clientHeight };
-        }, null, value => value.bottom <= value.paneBottom + 0.5, 'subtitle footer geometry');
-        assert.ok(visible.bottom <= visible.paneBottom, JSON.stringify(visible));
-        assert.ok(visible.max - visible.scrollTop < 96, JSON.stringify(visible));
-        assert.equal(await tv.page.locator('[data-focus="subtitle-device"] .settings-row-value').textContent(), 'Off');
-        assert.equal(await tv.page.locator('.settings-nested-group [data-focus="appearance-textOutline"][role="switch"]').count(), 1);
-        await tv.page.locator('[data-focus="playback"]').click();
-        const playbackLast = await tv.page.locator('.settings-pane [data-focus]').last().getAttribute('data-focus');
-        assert.ok(playbackLast);
-        await focusPaneRow(tv, playbackLast);
-        const playback = await readLive(tv, () => {
-            const pane = document.querySelector<HTMLElement>('.settings-pane');
-            const footer = pane?.querySelector('.settings-value:last-of-type');
-            if (!footer?.isConnected || !pane?.isConnected) return null;
-            return { bottom: footer.getBoundingClientRect().bottom, paneBottom: pane.getBoundingClientRect().bottom, scrollTop: pane.scrollTop, max: pane.scrollHeight - pane.clientHeight };
-        }, null, value => value.bottom <= value.paneBottom + 0.5, 'playback footer geometry');
-        assert.ok(playback.bottom <= playback.paneBottom, JSON.stringify(playback));
-        assert.ok(playback.max - playback.scrollTop < 96, JSON.stringify(playback));
+        for (const category of ["subtitles", "playback", "supportAbout"]) {
+            await tv.page.locator(`[data-focus="${category}"]`).click();
+            await tv.remote(39);
+            const enabled = await tv.page.locator('.settings-pane [data-focus]:not([aria-disabled="true"])').evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus")));
+            for (const [i, key] of enabled.entries()) {
+                if (i > 0) await tv.remote(40);
+                await tv.jump(350);
+                assert.equal(await tv.focused(), key);
+                const bounds = await tv.page.evaluate(() => {
+                    const pane = document.querySelector(".settings-pane")!;
+                    const help = document.querySelector(".settings-help")!.getBoundingClientRect();
+                    const row = document.activeElement!.getBoundingClientRect();
+                    return { visible: row.top >= pane.getBoundingClientRect().top && row.bottom <= pane.getBoundingClientRect().bottom
+                        && row.bottom < help.top && help.bottom <= innerHeight, remaining: pane.scrollHeight - pane.scrollTop - pane.clientHeight };
+                });
+                assert.ok(bounds.visible, `${category} ${key}`);
+                if (i === enabled.length - 1) assert.ok(bounds.remaining < 96);
+            }
+            if (category === "subtitles") {
+                assert.equal(await tv.focused(), "reset-appearance");
+                assert.equal(await tv.page.locator('[data-focus="subtitle-device"]').getAttribute("aria-checked"), "false");
+                assert.equal(await tv.page.locator('[data-focus="appearance-textOutline"][role="switch"]').count(), 1);
+                assert.equal(await tv.page.locator(".settings-help-text").innerText(), "This restores this profile's subtitle appearance to the defaults on all devices.");
+            }
+        }
     } finally { await tv.page.context().close(); }
 });
 
 test("Settings uses category, row and picker Back focus with no requests on focus", async () => {
     const { tv } = await setup();
     try {
+        const settled = await trackSettingsReads(tv);
         await openSettings(tv);
         assert.equal(await tv.focused(), "general");
+        await settled();
         const requests = tv.fake.requests.length;
         await tv.page.keyboard.press("ArrowDown");
         assert.equal(await tv.focused(), "appearance");
@@ -2313,19 +2400,15 @@ test("Playback shows HDR under Advanced and never shows or writes Dolby Vision",
         assert.equal(order.includes("dolby-vision"), false, order.join(","));
         assert.equal(await tv.page.getByRole("switch", { name: "Dolby Vision", exact: true }).count(), 0);
         assert.ok(audio >= 0 && order[audio + 1] === "still-watching" && hdr === order.length - 1, order.join(","));
-        assert.deepEqual(await tv.page.locator(".settings-section-header").allTextContents(), ["QUALITY", "AUDIO & EPISODES", "VIDEO", "ADVANCED"]);
-        assert.equal(await tv.page.locator('[data-focus="hdr"] .settings-row-value').innerText(), "On");
+        assert.deepEqual(await tv.page.locator(".settings-section-header").allTextContents(), ["VIDEO QUALITY", "AUDIO & EPISODES", "VIDEO", "ADVANCED"]);
+        assert.equal(await tv.page.locator('[data-focus="hdr"] .settings-switch').count(), 1);
         assert.equal(await tv.page.getByRole("switch", { name: "HDR", exact: true }).getAttribute("aria-checked"), "true");
         // HDR is the only Advanced control Auger supports.
-        assert.equal(await tv.page.locator(".settings-hdr-footer").innerText(), "With HDR off, videos the server converts for this device are sent in SDR.");
+        assert.equal(await helpFor(tv, "hdr"), "With HDR off, videos the server converts for this device are sent in SDR.");
         const place = await tv.page.evaluate(() => {
             const advanced = [...document.querySelectorAll(".settings-section-header")].find(node => node.textContent === "ADVANCED");
             const hdrRow = document.querySelector('[data-focus="hdr"]');
-            const note = document.querySelector(".settings-hdr-footer");
-            if (advanced === undefined || hdrRow === null || note === null) return false;
-            return Boolean(advanced.compareDocumentPosition(hdrRow) & Node.DOCUMENT_POSITION_FOLLOWING)
-                && Boolean(hdrRow.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING)
-                && note.previousElementSibling === hdrRow;
+            return advanced?.nextElementSibling === hdrRow;
         });
         assert.equal(place, true);
         const deviceId = tv.fake.requests.find(request => request.headers["x-silo-device-id"])?.headers["x-silo-device-id"];
@@ -2368,12 +2451,14 @@ test("Playback offers no Streaming row AVPlay cannot honour, even when the serve
 test("Support & About opens Acknowledgements with TMDB's logo and required notice, and Back returns to the row", async () => {
     const { tv } = await setup();
     try {
+        const settled = await trackSettingsReads(tv);
         await openSettings(tv);
         await tv.page.locator('[data-focus="supportAbout"]').click();
-        assert.deepEqual(await tv.page.locator(".settings-section-header").allTextContents(), ["DEVICE", "LAST PLAYBACK", "SESSION LOG", "ABOUT"]);
+        assert.deepEqual(await tv.page.locator(".settings-section-header").allTextContents(), ["DIAGNOSTICS", "DEVICE", "LAST PLAYBACK", "SESSION LOG", "ABOUT"]);
         await tv.page.getByRole("button", { name: "Acknowledgements", exact: true }).click();
         const credits = tv.page.locator(".acknowledgements-document");
         await credits.waitFor();
+        await settled();
         const count = tv.fake.requests.length;
         assert.equal(await tv.focused(), "document", "the document is the first focus stop, as Apple's overlay");
         assert.equal(await tv.page.locator(".acknowledgements-eyebrow").innerText(), "CREDITS");
@@ -2497,6 +2582,9 @@ test("Diagnostics sends a redacted report to the relay and offers the QR helper 
         await tv.page.locator('[data-focus="supportAbout"]').click();
         await tv.page.locator('[data-focus="send-diagnostics"]').waitFor();
         assert.equal(await tv.page.locator(".settings-blurb").textContent(), "Diagnostics, version, and legal");
+        const iconStarts = await tv.page.locator('[data-focus="send-diagnostics"] svg:first-child, [data-focus="clear-diagnostics"] svg:first-child').evaluateAll(icons => icons.map(icon => icon.getBoundingClientRect().left));
+        assert.equal(iconStarts.length, 2);
+        assert.equal(iconStarts[1], iconStarts[0], "Clear Session Log keeps its leading icon aligned with Send");
 
         // A viewer can report a symptom even when the app has not detected an error.
         await tv.page.locator('[data-focus="send-diagnostics"]').click();
@@ -2733,5 +2821,67 @@ test("Settings sign-out confirmation fades scrim and card together over 0.2 s ea
         });
         assert.deepEqual(reduced, ["none", "none"]);
         assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("Subtitles keeps the preview and warning in sight, tracks brightness focus and preserves custom colors", async () => {
+    const { tv, settings } = await setup(false, undefined, true, 33);
+    settings.remainingRows = settings.subtitleBrightness = settings.profileSubtitles = true;
+    settings.profile().set("playback.subtitle_brightness", { sdr: 15, hdr: 57 });
+    settings.profile().set("playback.subtitle_appearance", { fontColor: "#AbCDEF", textOutline: false, textOutlineColor: "#1e3a5f" });
+    try {
+        const settled = await trackSettingsReads(tv);
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="subtitles"]').focus();
+        const dock = tv.page.locator(".settings-dock");
+        const warning = dock.locator(".settings-low-legibility");
+        await warning.waitFor();
+        const triangle = warning.locator('svg[aria-hidden="true"]');
+        assert.equal(await triangle.count(), 1);
+        assert.equal(await triangle.evaluate(node => getComputedStyle(node).color), "rgb(255, 69, 58)");
+        const original = await dock.boundingBox();
+        await settled();
+        const requests = tv.fake.requests.length;
+        await tv.remote(39);
+        const keys = await tv.page.locator(".settings-pane [data-focus]").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus")));
+        assert.equal(keys.includes("appearance-textOutlineColor"), false);
+        for (const [index, key] of keys.entries()) {
+            if (index > 0) await tv.remote(40);
+            await tv.jump(350);
+            assert.equal(await tv.focused(), key);
+            assert.deepEqual(await dock.boundingBox(), original);
+            assert.ok(await tv.page.evaluate(() => {
+                const row = document.activeElement!.getBoundingClientRect();
+                const pane = document.querySelector(".settings-pane")!.getBoundingClientRect();
+                return row.top >= pane.top && row.bottom <= pane.bottom && pane.bottom < document.querySelector(".settings-help")!.getBoundingClientRect().top;
+            }), key ?? "");
+            if (key === "brightness-sdr" || key === "brightness-hdr") {
+                const hdr = key === "brightness-hdr";
+                assert.equal(await dock.locator('[aria-current="true"]').textContent(), hdr ? "HDR" : "SDR");
+                assert.equal(await dock.locator(".settings-percent").textContent(), hdr ? "57%" : "15%");
+                assert.equal(await tv.page.locator(":focus .settings-meter span").count(), 10);
+            }
+            if (key === "reset-appearance") {
+                assert.equal(await tv.page.locator(".settings-help-text").innerText(), "Saved for this profile on all devices. Restores font, color, background, position, and brightness to defaults.");
+            }
+        }
+        assert.equal(tv.fake.requests.length, requests);
+        const color = tv.page.locator('[data-focus="appearance-fontColor"]');
+        assert.equal(await color.locator(".settings-swatch").count(), 10);
+        await color.click();
+        assert.equal(await tv.page.getByRole("radio", { checked: true }).evaluate(node => node === document.activeElement), true);
+        assert.equal((await tv.focused())?.toLowerCase(), "choice:#abcdef");
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), "appearance-fontColor");
+        assert.equal(tv.fake.requests.length, requests);
+        await tv.page.locator('[data-focus="appearance-textOutline"]').click();
+        await tv.page.locator('[data-focus="appearance-textOutlineColor"]').waitFor();
+        assert.equal(await tv.focused(), "appearance-textOutline");
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "appearance-textOutlineColor");
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.focused(), "choice:#1e3a5f", "turning the outline on keeps the saved color");
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), "appearance-textOutlineColor");
     } finally { await tv.page.context().close(); }
 });

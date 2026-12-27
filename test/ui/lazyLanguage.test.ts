@@ -133,7 +133,7 @@ test("a language file that is missing leaves English and breaks nothing", async 
         await openSettings(tv, "Settings");
         await tv.eventually(async () => await tv.page.locator('[data-focus="app-language"]').count() === 1, "the language row");
         assert.equal(await tv.page.locator(".settings-panes h1.browse-title").innerText(), "Settings");
-        assert.match(await tv.page.locator('[data-focus="app-language"]').innerText(), /^App Language\s*Deutsch$/, "the stored choice still shows by its own name");
+        assert.match(await tv.page.locator('[data-focus="app-language"]').innerText(), /^App language\s*Deutsch$/, "the stored choice still shows by its own name");
     });
 });
 
