@@ -299,6 +299,34 @@ test("time menu contains focus, opens three hours later and returns to now", asy
     } finally { await tv.page.context().close(); }
 });
 
+for (const [by, station] of [["channel", 3], ["program", 71]] as const) {
+    test(`Back after tuning a ${by} search result returns to that station without a channel switch`, async () => {
+        const { tv } = await open(120);
+        try {
+            await select(tv);
+            await on(tv, "channel:0");
+            await tv.remote(39);
+            await on(tv, "program:0:" + start);
+            await key(tv, "search-live").click();
+            const { channel, cells } = display(start, station);
+            const result = { channel: { ...channel, matched: { by } }, now: { program: cells[0]!.program } };
+            tv.fake.script("/tv/on-now?limit=100&q=show", { status: 200, body: { ...fixture("tv_on_now"), items: [result] } });
+            await tv.page.locator(".live-search-input").fill("show");
+            await tv.jump(260);
+            const tune = "/tv/channels/" + station + "/tune";
+            tv.fake.script(tune, { status: 200, body: { ...fixture("tv_tune_unavailable"), mode: "live" } });
+            await key(tv, "channel:" + station).click();
+            await tv.eventually(async () => tv.fake.requests.some(r => r.path === tune), "search station handed to player");
+            const read = await trackReplyBodies(tv, "/tv/guide", 200);
+            await tv.remote(10009);
+            await tv.eventually(async () => await read() === 1, "guide resumed");
+            assert.equal(await tv.focused(), "channel:" + station);
+            assert.equal(new URLSearchParams(guide(tv).at(-1)!.path.split("?")[1]).get("around"), String(station));
+            assert.deepEqual(tv.fake.requests.filter(r => r.path.endsWith("/tune")).map(r => r.path), [tune]);
+        } finally { await tv.page.context().close(); }
+    });
+}
+
 test("a later search result lands on the requested broadcast and cancels a pending hero", async () => {
     const { tv } = await open(5);
     try {
