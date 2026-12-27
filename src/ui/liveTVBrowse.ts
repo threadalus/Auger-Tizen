@@ -37,7 +37,8 @@ export class LiveBrowse {
     private readonly refused: () => void;
     private readonly authority: AbortSignal;
     private visit = new AbortController();
-    private more = false;
+    private paging: { page: GuideWindow } | undefined;
+    private saving: AbortController | undefined;
     private serverOffset = 0;
     private cancelTick: (() => void) | undefined;
     tick: (() => void) | undefined;
@@ -54,7 +55,6 @@ export class LiveBrowse {
     place: LivePlace = { index: 0 };
     guide: GuideWindow | undefined;
     failed = false;
-    saving = false;
     writeFailed = false;
 
     constructor(session: NativeSession, clock: Clock, storage: PublicStorage | undefined, paint: (focus?: LiveFocus) => void, refused: () => void) {
@@ -86,12 +86,19 @@ export class LiveBrowse {
     }
 
     cover(): void {
+        this.saving?.abort();
+        this.saving = undefined;
+        this.stopReading();
+    }
+
+    private stopReading(): void {
         this.visit.abort();
         this.onNow.cover();
         this.stopPreview();
         this.cancelTick?.();
         this.tick = undefined;
-        this.more = this.saving = this.writeFailed = false;
+        this.paging = undefined;
+        this.writeFailed = false;
         this.panel = undefined;
     }
 
@@ -108,7 +115,7 @@ export class LiveBrowse {
     }
 
     private begin(): AbortSignal {
-        this.cover();
+        this.stopReading();
         this.visit = new AbortController();
         return this.visit.signal;
     }
@@ -179,10 +186,10 @@ export class LiveBrowse {
     async nearEdge(index: number): Promise<void> {
         const page = this.guide;
         const signal = this.visit.signal;
-        if (!page || signal.aborted || this.more || this.failed || this.panel) return;
+        if (!page || signal.aborted || this.paging?.page === page || this.failed || this.panel) return;
         const before = page.offset > 0 && index < 12;
         if (!before && (!page.more || index < page.items.length - 12)) return;
-        this.more = true;
+        const request = this.paging = { page };
         const limit = before ? Math.min(PAGE, page.offset) : PAGE;
         const offset = before ? page.offset - limit : page.offset + page.items.length;
         try {
@@ -201,7 +208,7 @@ export class LiveBrowse {
             if (excess > 0) {
                 const current = this.place.index - page.offset;
                 if (before ? current >= page.items.length - excess : current < excess) {
-                    this.more = false;
+                    this.paging = undefined;
                     void this.nearEdge(current);
                     return;
                 }
@@ -230,14 +237,13 @@ export class LiveBrowse {
             for (const offset of next.offsets) if (!page.offsets.some(entry => entry.from === offset.from)) page.offsets.push(offset);
             page.offsets.sort((a, b) => a.from - b.from);
         } catch (error) {
-            if (signal.aborted) return;
+            if (signal.aborted || this.guide !== page) return;
             if (error instanceof ApiError && (error.status === 403 || error.problemId === "capability_disabled")) return this.refused();
             this.failed = true;
+        } finally {
+            if (this.paging === request) this.paging = undefined;
         }
-        if (!signal.aborted) {
-            this.more = false;
-            this.paint();
-        }
+        if (!signal.aborted) this.paint();
     }
 
     choose(view: "guide" | "onNow", filter = this.filter, query = this.query, place?: LivePlace): void {
@@ -408,30 +414,34 @@ export class LiveBrowse {
 
     async mark(kind: "favorites" | "hidden-collections", id: string, marked: boolean): Promise<void> {
         if (this.saving || this.visit.signal.aborted) return;
-        const panel = this.panel;
-        const signal = this.visit.signal;
-        this.saving = true;
+        const origin = this.panel;
+        const { signal } = this.saving = new AbortController();
         this.writeFailed = false;
         try {
             await this.session.call({ ...liveTV.mark(kind, id, marked), profileScoped: true, signal });
             if (signal.aborted) return;
             this.dirty = true;
-            if (panel?.kind === "details" || panel?.kind === "menu") {
-                panel.selection.channel = { ...panel.selection.channel, favorite: marked };
+            const panel = this.panel;
+            if (kind === "favorites") {
+                if ((panel?.kind === "details" || panel?.kind === "menu") && panel.selection.channel.id === id) {
+                    panel.selection.channel = { ...panel.selection.channel, favorite: marked };
+                }
                 this.onNow.favorite(id, marked);
                 const row = this.guide?.items.find(item => item.channel.id === id);
-                if (row) row.channel = panel.selection.channel;
-            } else if (panel?.kind === "collections") {
-                const collection = panel.collections.find(entry => entry.id === id);
+                if (row) row.channel = { ...row.channel, favorite: marked };
+            } else {
+                const collection = (panel?.kind === "collections" || panel?.kind === "filters") && panel.collections.find(entry => entry.id === id);
                 if (collection) collection.hidden = marked;
                 if (marked && this.filter.kind === "collection" && this.filter.id === id) this.filter = { kind: "all" };
             }
         } catch {
-            if (signal.aborted) return;
+            if (signal.aborted || this.panel !== origin) return;
             this.writeFailed = true;
+        } finally {
+            if (!signal.aborted) this.saving = undefined;
         }
-        this.saving = false;
-        this.paint();
+        if (this.panel) this.paint();
+        else await this.refresh();
     }
 
     search(panel: Extract<Panel, { kind: "search" }>): void {
