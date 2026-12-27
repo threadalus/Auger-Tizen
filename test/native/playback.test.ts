@@ -1451,6 +1451,21 @@ for (const change of ["audio", "subtitle", "refused"] as const) {
     });
 }
 
+test("a channel hidden during a seek returns to where the seek was going", async () => {
+    const r = await rig();
+    await playMovie(r, { ...MOVIE, tvReceivedAt: r.h.clock.now() });
+    await r.h.clock.advance(60000);
+    assert.equal(r.controller.channelResume("a")?.position, 12.5);
+    r.controller.seekToSeconds(20);
+    assert.equal(r.controller.channelResume("a")?.position, 20, "in flight");
+    r.controller.seekToSeconds(40);
+    assert.equal(r.controller.channelResume("a")?.position, 40, "queued behind it");
+    r.avplay.finishSeek();
+    r.avplay.finishSeek();
+    assert.equal(r.controller.channelResume("a")?.position, 40, "landed");
+    r.controller.destroy();
+});
+
 test("Go to live while a channel seek is outstanding resumes at the live point", async () => {
     const r = await rig();
     await playMovie(r, { ...MOVIE, tvReceivedAt: r.h.clock.now() });

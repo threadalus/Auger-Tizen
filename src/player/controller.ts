@@ -961,20 +961,25 @@ export class PlaybackController implements PlayerControls {
         }
     }
 
+    /**
+     * PlayerViewModel.queueSkipDebounce (RelativeSeek.target(current:pending:delta:)): the target already asked for, the queued one first,
+     * never the position from before that seek. A reanchor queued behind a subtitle switch is the newest target too (#756).
+     */
+    private newestPosition(attempt: Attempt): number {
+        const pending = attempt.busy && this.transport.seeking !== undefined ? attempt.queuedSeekSeconds ?? attempt.seekTarget : undefined;
+        const waiting = attempt.pendingChannelAction;
+        const channelTarget = typeof waiting === "object" ? waiting.seconds : waiting === "live" ? channelPosition(attempt.request, this.deps.clock.now()) : undefined;
+        return pending ?? channelTarget ?? attempt.queuedReanchorSeconds ?? attempt.sourceSeconds;
+    }
+
     seekBy(seconds: number): void {
         const attempt = this.active();
         if (attempt === undefined) return;
         if (this.party.requestSkip(attempt, seconds)) return;
         this.stillWatching.recordViewerAction();
-        // PlayerViewModel.queueSkipDebounce (RelativeSeek.target(current:pending:delta:)): a skip pressed while a seek is in flight adds
-        // to the target already asked for, the queued one first, never to the position from before that seek.
         const inFlight = attempt.busy && this.transport.seeking !== undefined;
-        const pending = inFlight ? attempt.queuedSeekSeconds ?? attempt.seekTarget : undefined;
         const skips = attempt.queuedSeekSeconds === undefined ? [] : attempt.queuedSkips;
-        // A reanchor queued behind a subtitle switch is the newest target, so a skip adds to it (#756).
-        const waiting = attempt.pendingChannelAction;
-        const channelTarget = typeof waiting === "object" ? waiting.seconds : waiting === "live" ? channelPosition(attempt.request, this.deps.clock.now()) : undefined;
-        this.seekToSeconds((pending ?? channelTarget ?? attempt.queuedReanchorSeconds ?? attempt.sourceSeconds) + seconds);
+        this.seekToSeconds(this.newestPosition(attempt) + seconds);
         if (inFlight && attempt.queuedSeekSeconds !== undefined && skips !== undefined) attempt.queuedSkips = [...skips, seconds];
     }
 
@@ -1008,7 +1013,7 @@ export class PlaybackController implements PlayerControls {
         if (!attempt?.presented || !attempt.plan) return undefined;
         const tracks = attempt.subtitles.chosenTracks(attempt.plan);
         return {
-            programId, play: attempt.request, position: attempt.sourceSeconds,
+            programId, play: attempt.request, position: this.newestPosition(attempt),
             audio: tracks.audio?.id, subtitle: tracks.subtitle?.id,
         };
     }
