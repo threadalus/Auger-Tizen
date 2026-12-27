@@ -2,12 +2,11 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { build } from "esbuild";
 import type { Browser, Page } from "playwright";
-import { launchBrowser } from "./support/tv.ts";
+import { suiteBrowser } from "./support/tv.ts";
 
-let browser: Browser;
+const browser = suiteBrowser();
 let bundle = "";
 before(async () => {
-    browser = await launchBrowser();
     const fixture = await build({ entryPoints: [new URL("../../src/ui/heroBackdrop.ts", import.meta.url).pathname], bundle: true, format: "iife", globalName: "HeroFixture", target: "chrome108", write: false });
     bundle = fixture.outputFiles[0]?.text ?? "";
 });

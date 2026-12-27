@@ -2,17 +2,16 @@
 // TVActionPopoverMenu.swift, TVTopMenuBar.swift TVSkylinePanelHeader, DetailPlaybackFormatting.swift,
 // TVSeriesDetailView.swift moreMenu, ShuffleLauncher.swift and WatchPartyEntry.swift.
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { orderSubtitles } from "../../src/player/trackLabels.ts";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { problem } from "../native/support/fakeSilo.ts";
-import { afterPaint, launchBrowser, openTv, readLive, type Tv } from "./support/tv.ts";
+import { afterPaint, suiteBrowser, openTv, readLive, type Tv } from "./support/tv.ts";
 import { start } from "./support/watchParty.ts";
 import { assertPressedLook } from "./support/pressed.ts";
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 const LEFT = 37, RIGHT = 39, DOWN = 40;

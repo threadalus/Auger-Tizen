@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { FakeWatchParty } from "../native/support/fakeWatchParty.ts";
 import { problem } from "../native/support/fakeSilo.ts";
-import { afterPaint, launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { afterPaint, suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 import { button, menuTitles, openHub, pressDisabled, start } from "./support/watchParty.ts";
 
 // Requests and Watch Party each come from their own read, so list the menu once Requests is in and the answers have landed and painted.
@@ -14,8 +14,7 @@ async function settledMenu(tv: Tv): Promise<string[]> {
     return await menuTitles(tv);
 }
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 async function leaveSettings(tv: Tv): Promise<void> {

@@ -5,15 +5,14 @@
 // ChangeAccountModel.swift:77-80, :115 (profile count, server order); ServerRegistry.swift sortedEntries.
 
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { ACTIVE, keys, openChangeAccount, openSettingsAccounts, seedAccounts, withSignedInTv } from "./support/accounts.ts";
-import { launchBrowser, type Tv } from "./support/tv.ts";
+import { suiteBrowser, type Tv } from "./support/tv.ts";
 import { assertSelectLook } from "./support/pressed.ts";
 import { focusSettingsRow, holdSettingsRow } from "./support/settingsRowPress.ts";
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 const CAP = 0.9685;
 const capped = (points: number): string => `${Math.round(points * CAP * 10000) / 10000}px`;

@@ -1,14 +1,13 @@
 // The collections row on movie and series Details (silo-apple b4da090b TVItemCollectionsRow.swift).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { selectLibraryMode } from "./support/library.ts";
-import { launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 const fixture = (name: string): Record<string, unknown> => JSON.parse(readFileSync(new URL(`../../src/contracts/v2/fixtures/${name}.json`, import.meta.url), "utf8")) as Record<string, unknown>;

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser, WebSocketRoute } from "playwright";
 import { HIDDEN_KEY } from "../../src/contracts/v2/settings.ts";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
@@ -11,7 +11,7 @@ import {
     afterPaint,
     homeDetailsRead,
     jumpUntil,
-    launchBrowser,
+    suiteBrowser,
     openTv,
     pauseTvClock,
     trackReplyBodies,
@@ -140,8 +140,7 @@ async function deliver(tv: Tv): Promise<void> {
     }));
 }
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 const homeReads = (tv: Tv): number =>

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser, Route } from "playwright";
 import { FakeHome } from "../native/support/fakeHome.ts";
 import { PROBLEM_BASE } from "../native/support/fakeSilo.ts";
-import { homeDetailsRead, launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { homeDetailsRead, suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 
 const BACK = 10009;
 const CARD = '[data-section="recent/12"] [data-focus="movie:m0004"]';
@@ -12,8 +12,7 @@ const SERVER_PROBLEM = { type: "about:blank", title: "Server error", status: 500
 /** Apple `shell.error.serverProblem` (ErrorState.humanize for a 5xx). */
 const SERVER_PROBLEM_MESSAGE = "The server ran into a problem. Try again in a moment.";
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 function journey(name: string, body: (tv: Tv, catalog: FakeHome) => Promise<void>, offerSignOut = false): void {

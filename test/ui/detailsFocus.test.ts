@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser, Page } from "playwright";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
-import { afterPaint, jumpUntil, launchBrowser, openTv, pauseTvClock, type Tv } from "./support/tv.ts";
+import { afterPaint, jumpUntil, suiteBrowser, openTv, pauseTvClock, type Tv } from "./support/tv.ts";
 
 const IME_DONE = 65376;
 const ENTER = 13;
@@ -54,9 +54,8 @@ async function recordSeasonAnswers(page: Page): Promise<void> {
     });
 }
 
-let browser: Browser;
+const browser = suiteBrowser();
 
-before(async () => { browser = await launchBrowser(); });
 after(async () => { await browser.close(); });
 
 test("opening a movie from Search leaves Play focused when the opening claim does not stick", async () => {

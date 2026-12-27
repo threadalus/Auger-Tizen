@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser, Page } from "playwright";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { fixture, problem, type Reply } from "../native/support/fakeSilo.ts";
 import { assertDisabledRowsFullBrightness } from "./support/disabledRows.ts";
-import { afterPaint, launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { afterPaint, suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 
 async function speedHelp(tv: Tv): Promise<string> {
     await tv.page.locator('[data-focus="connection-speed"]').focus();
@@ -19,8 +19,7 @@ const MEASURED = {
     auto_budget_kbps: 35280,
 };
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 async function setup(prepare?: (page: Page) => Promise<void>) {

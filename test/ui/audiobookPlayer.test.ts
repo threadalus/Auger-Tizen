@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
-import type { Browser } from "playwright";
+import { after, test } from "node:test";
+import { chromium, type Browser } from "playwright";
 import { APP_LANGUAGE_KEY, AUDIOBOOK_SEEK_BACK_KEY, AUDIOBOOK_SEEK_FORWARD_KEY, THEME_MUSIC_ENABLED_KEY } from "../../src/contracts/v2/settings.ts";
 import { FakeAudiobooks } from "../native/support/fakeAudiobooks.ts";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
@@ -8,7 +8,7 @@ import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { FakeThemes } from "../native/support/fakeThemes.ts";
 import { problem } from "../native/support/fakeSilo.ts";
 import { pressPin } from "./support/pin.ts";
-import { openTv, pauseTvClock, type Tv } from "./support/tv.ts";
+import { suiteBrowser, openTv, pauseTvClock, type Tv } from "./support/tv.ts";
 
 const ENTER = 13;
 const BACK = 10009;
@@ -21,11 +21,7 @@ const REWIND = 412;
 const STOP = 413;
 const FAST_FORWARD = 417;
 
-let browser: Browser;
-before(async () => {
-    const { chromium } = await import("playwright");
-    browser = await chromium.launch();
-});
+const browser = suiteBrowser(() => chromium.launch());
 after(async () => { await browser.close(); });
 
 interface Rig {

@@ -2,14 +2,14 @@
 // unlocking and switching household profiles, and leaving them when the sign-in ends.
 
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser, Locator } from "playwright";
 import type { ProfileSummary } from "../../src/contracts/v2/wire.ts";
 import { fixture, problem } from "../native/support/fakeSilo.ts";
 import { pressPin } from "./support/pin.ts";
 import { assertSelectLook } from "./support/pressed.ts";
 import { assertSignOutDialog } from "./support/signOutDialog.ts";
-import { launchBrowser, openTv, readLive, type Tv } from "./support/tv.ts";
+import { suiteBrowser, openTv, readLive, type Tv } from "./support/tv.ts";
 
 const BACK = 10009;
 const IME_DONE = 65376;
@@ -242,10 +242,7 @@ tvTest("a focused profile tile follows ProfileTile: the name drops by an offset 
     assert.deepEqual(reducedRingHit, ["none", "1", "rgb(237, 237, 237)", "6px", true], "the ring stays visible without the focus scale");
 });
 
-let browser: Browser;
-before(async () => {
-    browser = await launchBrowser();
-});
+const browser = suiteBrowser();
 after(async () => {
     await browser.close();
 });

@@ -1,12 +1,11 @@
 // Performance Mode on the sign-in backdrop (src/ui/marqueeBackdrop.ts): the light stops drifting when the mode turns on
 // mid-screen and drifts again when it turns off, with the viewer's reduced-motion preference left off throughout.
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
-import { afterPaint, launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { afterPaint, suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 /** The drawn light buffer, as one string to compare across clock steps. */

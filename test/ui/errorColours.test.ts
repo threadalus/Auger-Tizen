@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser } from "playwright";
-import { launchBrowser } from "./support/tv.ts";
+import { suiteBrowser } from "./support/tv.ts";
 
 // TVSettingsPaneRowStyle uses siloSettingsDanger on reset rows. Warnings keep siloError.
 const SILO_ERROR = "rgb(176, 0, 32)";
@@ -31,8 +31,7 @@ const SURFACES: readonly (readonly [string, string, string])[] = [
     ["player error card mark", '<div class="player-error player-error-wall"><div id="s" class="player-error-mark"></div></div>', SILO_WARNING],
 ];
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 for (const [name, markup, expected] of SURFACES) {

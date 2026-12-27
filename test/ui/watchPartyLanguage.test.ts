@@ -2,20 +2,19 @@
 // ballot, picker, confirmation page and invitation read from the catalog under Apple's keys; the host's and members' names stay as the
 // server sent them, isolated inside an Arabic sentence; in Arabic the pages mirror and Left and Right follow the layout.
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser, Page } from "playwright";
 import { APP_LANGUAGE_KEY } from "../../src/contracts/v2/settings.ts";
 import { translate } from "../../src/i18n/translate.ts";
 import { registerSourceCatalogs } from "../native/support/catalogs.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { FakeWatchParty } from "../native/support/fakeWatchParty.ts";
-import { launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 import { button, menuTitles, openHub, start } from "./support/watchParty.ts";
 
 registerSourceCatalogs();
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 const RIGHT = 39;

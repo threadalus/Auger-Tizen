@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { build } from "esbuild";
 import type { Browser, Page } from "playwright";
-import { launchBrowser } from "./support/tv.ts";
+import { suiteBrowser } from "./support/tv.ts";
 
 // theme.css's Inter face points at the package path, which fails here and would shadow the embedded face.
 const theme = readFileSync(new URL("../../src/theme.css", import.meta.url), "utf8").replace(/@font-face\s*\{[^}]*\}/, "");
@@ -12,10 +12,9 @@ const browse = readFileSync(new URL("../../src/ui/browse.css", import.meta.url),
 const font = readFileSync(new URL("../../app/fonts/InterVariable.woff2", import.meta.url)).toString("base64");
 const CAP_SCALE = 0.9685;
 
-let browser: Browser;
+const browser = suiteBrowser();
 let bundle: string;
 before(async () => {
-    browser = await launchBrowser();
     const built = await build({
         stdin: { contents: `import { overlayLayer, parseOverlayPrefs } from "./src/ui/cardOverlays.ts"; Object.assign(window, { overlayLayer, parseOverlayPrefs });`, resolveDir: new URL("../..", import.meta.url).pathname, loader: "ts" },
         bundle: true, write: false, format: "iife", platform: "browser",

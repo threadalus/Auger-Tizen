@@ -1,16 +1,15 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import type { Browser, Request } from "playwright";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
-import { afterPaint, launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { afterPaint, suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 
 const BACK = 10009;
 const OPAQUE = "1QcSHQRnh493V4dIh4eXh1h4kJUI";
 const CAPTURE = process.env.PERSON_HERO_CAPTURE_DIR;
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 async function signIn(tv: Tv, catalog = new FakeDetails()): Promise<FakeDetails> {

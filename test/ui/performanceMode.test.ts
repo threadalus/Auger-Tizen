@@ -2,7 +2,7 @@
 // backdrop, and route changes leave no snapshot to fade. The browse harness never runs initPerformanceMode, so each
 // test sets the root attribute itself before mount, as a stored choice would at start.
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import { crc32, deflateSync } from "node:zlib";
 import { build } from "esbuild";
 import type { Browser, Route } from "playwright";
@@ -10,10 +10,9 @@ import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakeHome } from "../native/support/fakeHome.ts";
 import { FakeRequests } from "../native/support/fakeRequests.ts";
 import { selectLibraryMode } from "./support/library.ts";
-import { afterPaint, homeDetailsRead, launchBrowser, openTv, type Tv } from "./support/tv.ts";
+import { afterPaint, homeDetailsRead, suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 
-let browser: Browser;
-before(async () => { browser = await launchBrowser(); });
+const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 async function start(tv: Tv, catalog: FakeCatalog, on: boolean): Promise<void> {
