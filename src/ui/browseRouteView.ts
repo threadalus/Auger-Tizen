@@ -12,7 +12,7 @@ import { discoveryView, resultsView } from "./libraryDiscoveryViews.ts";
 import { personalView } from "./personalLists.ts";
 import { recommendationsView } from "./recommendationsView.ts";
 import { watchPartyView } from "./watchParty.ts";
-import { liveTVView } from "./liveTVView.ts";
+import { liveTVView } from "./liveTVScreen.ts";
 import { calendarView } from "./calendarView.ts";
 import { boxSetView } from "./boxSetView.ts";
 import { el, loadingSpinner, loadingWordmark } from "./screen.ts";
@@ -32,7 +32,7 @@ export function routeView(current: Route, handlers: RouteHandlers): View {
     if (current.kind === "for_you") return recommendationsView(current, handlers);
     if (current.kind === "watchParty") return watchPartyView(current.watchParty, handlers.pop, handlers.context.baseUrl, handlers.context.spoilers?.());
     const { context, pop } = handlers;
-    if (current.kind === "live") return liveTVView(current.onNow, context.baseUrl, handlers.playChannel);
+    if (current.kind === "live") return liveTVView(current.live, handlers);
     if (current.kind === "calendar") return calendarView(current.calendar, handlers.calendar(current));
     const back = current.kind === "home" ? undefined : pop;
     const escape = back === undefined ? actionButton("profiles", translate("account.profiles"), handlers.chooseProfile) : actionButton("back", translate("common.back"), back);
