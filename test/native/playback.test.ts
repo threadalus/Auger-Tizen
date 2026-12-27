@@ -1466,6 +1466,23 @@ test("a channel hidden during a seek returns to where the seek was going", async
     r.controller.destroy();
 });
 
+test("a channel hidden while a seek reloads the stream returns to where the seek was going", async () => {
+    const r = await rig();
+    r.server.next.push({ timeline: { can_seek_anywhere: true, seek_window_end_seconds: 60 } });
+    const id = await playMovie(r, { ...MOVIE, tvReceivedAt: r.h.clock.now() });
+    await r.h.clock.advance(120000);
+    r.server.next.push({ timeline: { can_seek_anywhere: true, source_start_seconds: 75 } });
+    const held = r.h.fake.hold(`/playback/${id}/replan`);
+    r.controller.seekToSeconds(75);
+    await r.h.clock.advance(0);
+    assert.equal(only(bodies(r.h, "/replan")).operation, "seek_reanchor");
+    assert.equal(r.controller.channelResume("a")?.position, 75, "while the server answers");
+    held.release();
+    await r.h.clock.advance(0);
+    assert.equal(r.controller.channelResume("a")?.position, 75, "while the new stream opens");
+    r.controller.destroy();
+});
+
 test("Go to live while a channel seek is outstanding resumes at the live point", async () => {
     const r = await rig();
     await playMovie(r, { ...MOVIE, tvReceivedAt: r.h.clock.now() });

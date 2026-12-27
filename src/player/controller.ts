@@ -966,7 +966,9 @@ export class PlaybackController implements PlayerControls {
      * never the position from before that seek. A reanchor queued behind a subtitle switch is the newest target too (#756).
      */
     private newestPosition(attempt: Attempt): number {
-        const pending = attempt.busy && this.transport.seeking !== undefined ? attempt.queuedSeekSeconds ?? attempt.seekTarget : undefined;
+        // A seek outside the stream's window reloads it, so AVPlay is not seeking while the server answers.
+        const seeking = attempt.seekReanchoring || (attempt.busy && this.transport.seeking !== undefined);
+        const pending = seeking ? attempt.queuedSeekSeconds ?? attempt.seekTarget : undefined;
         const waiting = attempt.pendingChannelAction;
         const channelTarget = typeof waiting === "object" ? waiting.seconds : waiting === "live" ? channelPosition(attempt.request, this.deps.clock.now()) : undefined;
         return pending ?? channelTarget ?? attempt.queuedReanchorSeconds ?? attempt.sourceSeconds;
@@ -1112,6 +1114,7 @@ export class PlaybackController implements PlayerControls {
             if (requestedPaused !== undefined) attempt.paused = requestedPaused;
             attempt.pauseAfterSeek = undefined;
             attempt.seekReanchoring = true;
+            attempt.seekTarget = target;
             // An open or partial window has no bytes there yet: the server re-anchors the timeline.
             this.closeTransport();
             attempt.started = false;
