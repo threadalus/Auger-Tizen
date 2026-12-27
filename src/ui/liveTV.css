@@ -29,6 +29,7 @@
 .live-tv-number { flex: none; font-variant-numeric: tabular-nums; opacity: .64; }
 .live-tv-station { opacity: .82; }
 .live-tv-facts, .live-tv-card .live-tv-heading-row { margin: 4.2px 2px 0; }
+.live-tv-card .live-tv-facts { font-weight: 500; }
 .live-tv-facts { opacity: .72; line-height: 27.5px; }
 .live-tv-next { opacity: .70; }
 .live-tv-heading-row { display: flex; align-items: center; flex-wrap: wrap; }
@@ -105,7 +106,7 @@
 .channel-player.browsing-channels .channel-card { width: 54%; }
 .channel-player.browsing-channels .player-video { width: 54%; height: 584px; top: 248px; }
 .channel-drawer { box-sizing: border-box; position: absolute; top: 0; bottom: 0; right: 0; width: 46%; background: #131313; z-index: 4; }
-.channel-drawer h1 { margin: 0; padding: 56px 25px 0; font-size: 36px; }
+.channel-drawer h1 { margin: 0; padding: 68px 25px 0; font-size: 36px; }
 .channel-stations { position: absolute; top: 135px; left: 25px; right: 90px; bottom: 90px; overflow: hidden; padding: 0 0 90px; }
 .channel-station-row { box-sizing: border-box; width: 100%; min-height: 117px; display: flex; align-items: center; text-align: start; padding: 9px 22px; background: transparent; border: none; border-radius: 14px; color: #ededed; }
 .channel-station-row + .channel-station-row { margin-top: 4px; }
