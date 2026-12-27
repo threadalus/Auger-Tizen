@@ -12,7 +12,7 @@ import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { fixture, problem } from "../native/support/fakeSilo.ts";
-import { afterPaint, homeDetailsRead, jumpUntil, suiteBrowser, openTv, pauseTvClock, type Tv } from "./support/tv.ts";
+import { afterPaint, homeDetailsRead, jumpUntil, suiteBrowser, openTv, pauseTvClock, readLive, type Tv } from "./support/tv.ts";
 
 registerSourceCatalogs();
 
@@ -427,6 +427,8 @@ test("Not Interested mirrors the title and restore buttons in Arabic on the lowe
 
 test("the lowered bundle opens a clipped right-to-left description with the poster on the right", async () => {
     const { tv, violations } = await openPackage(ageEngine);
+    const similarPath = "/recommendations/similar/movie%3Am0001";
+    const similar = tv.fake.hold(similarPath, true);
     try {
         const settings = new FakeSettings(tv.fake);
         settings.revision = 28;
@@ -444,19 +446,33 @@ test("the lowered bundle opens a clipped right-to-left description with the post
         const dialog = tv.page.getByRole("dialog");
         await dialog.waitFor();
         assert.equal(await dialog.getByText(overview, { exact: true }).count(), 1);
-        assert.deepEqual(await dialog.evaluate(node => {
-            const poster = node.querySelector(".browse-art")!.getBoundingClientRect();
-            const body = node.querySelector(":focus")!;
+        await tv.eventually(async () => tv.fake.heldReplies === 1 && tv.pendingReplies === 1, "similar titles as the only pending Details reply");
+        await afterPaint(tv);
+        await dialog.evaluate(reader => reader.setAttribute("data-before-similar-reply", ""));
+        const reply = tv.page.waitForResponse(response => new URL(response.url()).pathname === `/api/v2${similarPath}`);
+        similar.release();
+        assert.equal(await (await reply).finished(), null, "the similar titles reply finishes");
+        await afterPaint(tv);
+        const geometry = await readLive(tv, () => {
+            const reader = document.querySelector('.details-description[role="dialog"]:not([data-before-similar-reply])');
+            const artwork = reader?.querySelector(".browse-art");
+            const body = reader?.querySelector(".details-description-body:focus");
+            if (!reader || !artwork || !body) return null;
+            const poster = artwork.getBoundingClientRect();
             const column = body.getBoundingClientRect();
-            return [getComputedStyle(node).direction, poster.right, poster.width, poster.height, column.left, column.right, body.scrollWidth === body.clientWidth];
-        }), ["rtl", 1750, 240, 360, 170, 1240, true]);
+            return [getComputedStyle(reader).direction, poster.right, poster.width, poster.height, column.left, column.right, body.scrollWidth === body.clientWidth];
+        }, null, () => true, "the focused replacement description reader and poster");
+        assert.deepEqual(geometry, ["rtl", 1750, 240, 360, 170, 1240, true], "right-to-left reader geometry after the Details repaint");
         await tv.remote(40);
         await tv.eventually(() => tv.page.evaluate(() => document.activeElement?.scrollTop === 420), "scroll the lowered reader");
         await tv.remote(BACK);
         assert.equal(await tv.focused(), "synopsis");
         assert.deepEqual(violations, []);
         assert.deepEqual(tv.console, []);
-    } finally { await tv.page.context().close(); }
+    } finally {
+        similar.release();
+        await tv.page.context().close();
+    }
 });
 
 test("an older TV keeps a right-to-left row's focused card where Tizen 8.0 puts it", async () => {
