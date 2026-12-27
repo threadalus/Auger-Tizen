@@ -326,20 +326,21 @@ export async function afterPaint(tv: Pick<Tv, "page">): Promise<void> {
 }
 
 /** A fulfilled route can still be waiting for the page to read its body. Count those reads in this TV's page. */
-export async function trackReplyBodies(tv: Tv, path: string, status: number): Promise<() => Promise<number>> {
+export async function trackReplyBodies(tv: Tv, path: string | RegExp, status: number): Promise<() => Promise<number>> {
     const reads = await tv.page.evaluateHandle(({ path, status }) => {
         const state = { count: 0 };
         const text = Response.prototype.text;
         Response.prototype.text = function () {
             const body = text.call(this);
-            if (this.status !== status || new URL(this.url).pathname !== path) return body;
+            const read = new URL(this.url).pathname.replace(/^\/api\/v2/, "");
+            if (this.status !== status || !(typeof path === "string" ? read === path : path.test(read))) return body;
             return body.then(value => {
                 state.count++;
                 return value;
             });
         };
         return state;
-    }, { path: `/api/v2${path}`, status });
+    }, { path, status });
     return () => reads.evaluate(state => state.count);
 }
 

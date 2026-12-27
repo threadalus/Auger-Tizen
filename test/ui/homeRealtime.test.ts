@@ -1521,7 +1521,7 @@ test("pre-4001 artwork upgrade response cannot erase a newer 403 Home refusal", 
     }
 });
 
-test("403 refusal received while Card Actions is open is preserved and applied on dismissal even if later reads return 500", async t => {
+for (const [status, code] of [[403, "forbidden"], [404, "not_found"]] as const) test(`${status} refusal received while Card Actions is open is preserved and applied on dismissal even if later reads return 500`, async t => {
     const tv = await openTv(browser, { app: "browse" });
     const catalog = new FakeHome();
     const events = new FakeEventsServer();
@@ -1529,10 +1529,10 @@ test("403 refusal received while Card Actions is open is preserved and applied o
         await signInBrowse(tv, catalog, events);
         await settleInitialSubscribe(tv, events);
 
-        // Start a quiet refresh that will return 403 while Card Actions is open.
-        catalog.failNext("/home/sections", problem(403, "forbidden", "Profile access denied"));
-        const refusals = await trackReplyBodies(tv, "/home/sections", 403);
-        const held403 = tv.fake.hold("/home/sections", true);
+        // Start a quiet refresh that will be refused while Card Actions is open.
+        catalog.failNext("/home/sections", problem(status, code, "Profile access denied"));
+        const refusals = await trackReplyBodies(tv, "/home/sections", status);
+        const heldRefusal = tv.fake.hold("/home/sections", true);
         const libraries = tv.fake.hold("/user/libraries", true);
         t.after(libraries.release);
         events.scriptTicket(problem(404, "not_found", "Events disabled"));
@@ -1546,17 +1546,17 @@ test("403 refusal received while Card Actions is open is preserved and applied o
         await tv.up(ENTER);
         await tv.page.getByRole("menu").waitFor();
 
-        // Release the 403 while the menu is open, and make any subsequent Home read return 500.
+        // Release the refusal while the menu is open, and make any subsequent Home read return 500.
         catalog.failNext("/home/sections", problem(500, "internal", "Follow-up 500"));
-        held403.release();
-        await tv.eventually(async () => await refusals() === 1 && tv.fake.heldReplies === 1 && tv.pendingReplies === 1, "403 read before libraries while menu open");
+        heldRefusal.release();
+        await tv.eventually(async () => await refusals() === 1 && tv.fake.heldReplies === 1 && tv.pendingReplies === 1, "refusal read before libraries while menu open");
         assert.equal(await tv.page.getByRole("menu").count(), 1, "Card Actions stays open until viewer dismisses it");
 
         await tv.remote(BACK);
         await tv.eventually(async () => await tv.page.getByRole("menu").count() === 0, "Card Actions closed");
         await afterPaint(tv);
 
-        assert.equal(await tv.page.locator('[data-view="home:failed"]').count(), 1, "preserved 403 refusal rendered immediately on dismissal");
+        assert.equal(await tv.page.locator('[data-view="home:failed"]').count(), 1, "preserved refusal rendered immediately on dismissal");
         libraries.release();
         await tv.eventually(async () => tv.fake.heldReplies === 0 && tv.pendingReplies === 0, "late libraries settled");
         assert.equal(await tv.page.locator('[data-focus="episode:s1e12"]').count(), 0, "stale cards cleared");
