@@ -3109,13 +3109,13 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             }, options.onAccounts, episodeSpoilers, experimental, themePrefs, languagePrefs, diagnostics, options.sendDiagnostics);
             syncThemeMusic();
         },
-        personal: (source, anchor) => {
+        personal: source => {
             const watchlist = source === "watchlist" ? {
                 filter: browsePrefs.saved("watchlist") ?? { ...DEFAULT_FILTER, sort: undefined },
                 panel: undefined, data: undefined, facetsRequested: false,
             } : undefined;
             pushProfileDestination(browseStack, newRoute({
-                kind: "personal", source, ...(anchor && { anchor }), filter: "movie", pages: newPages(), pendingIndex: undefined, ...(watchlist && { watchlist }),
+                kind: "personal", source, filter: "movie", pages: newPages(), pendingIndex: undefined, ...(watchlist && { watchlist }),
             }));
         },
         switchProfile: chooseProfile,

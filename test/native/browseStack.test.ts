@@ -18,8 +18,8 @@ function library(type: "movies" | "series") {
     return newRoute({ kind: "library", library: { id: type, name: type, type, sortOrder: 0 }, pages: newPages() });
 }
 
-function personal(source: "history" | "watchlist" | "favorites", anchor?: string) {
-    return newRoute({ kind: "personal", source, ...(anchor && { anchor }), filter: "movie", pages: newPages(), pendingIndex: undefined });
+function personal(source: "history" | "watchlist" | "favorites") {
+    return newRoute({ kind: "personal", source, filter: "movie", pages: newPages(), pendingIndex: undefined });
 }
 
 const item = (id: string) => newRoute({ kind: "item", id, title: id, data: undefined });
@@ -139,7 +139,7 @@ test("History stays pushed over the selected tab and Back restores its entry foc
     const movies = library("movies");
     stack.setRoot("movies", movies);
     stack.selectRoot(movies);
-    pushProfileDestination(stack, personal("history", "profiles"));
+    pushProfileDestination(stack, personal("history"));
     const history = stack.top();
     assert.ok(history);
     assert.equal(isBrowseShellRoot(history), false);
@@ -147,7 +147,7 @@ test("History stays pushed over the selected tab and Back restores its entry foc
     assert.equal(stack.top(), history);
     stack.pop();
     assert.equal(stack.top(), movies);
-    assert.deepEqual(arrivals.at(-1)?.paint.focus, nav("profiles"));
+    assert.deepEqual(arrivals.at(-1)?.paint.focus, nav("movies"));
 
     pushProfileDestination(stack, personal("watchlist"));
     const watchlist = stack.top();

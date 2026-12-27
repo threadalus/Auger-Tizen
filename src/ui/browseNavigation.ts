@@ -37,17 +37,16 @@ export function pushProfileDestination<T extends BrowseNavigationRoute>(stack: B
     if (!history) stack.clearPersonalRoot();
     const origin = stack.top();
     if (origin === undefined) return;
-    const anchor = (history ? next.anchor : undefined) ?? tabFocus(origin).key;
-    stack.push({ ...next, anchor });
-    origin.focus = { zone: "nav", key: anchor };
+    const focus = tabFocus(origin);
+    stack.push({ ...next, anchor: focus.key });
+    origin.focus = focus;
 }
 
 export function hasData(current: BrowseNavigationRoute): boolean {
     switch (current.kind) {
-        case "notifications": return true;
-        case "requests": return current.page.hasData();
-        // The hub reads nothing to open: its support answer comes with the entry point.
+        case "notifications":
         case "watchParty": return true;
+        case "requests": return current.page.hasData();
         case "calendar":
             return current.calendar.data !== undefined;
         case "resume":
@@ -56,7 +55,6 @@ export function hasData(current: BrowseNavigationRoute): boolean {
             return current.pages.page !== undefined;
         case "library":
             return current.discovery?.mode === "Browse" ? current.discovery.snapshot !== undefined : current.discovery?.data !== undefined;
-        // A loaded filmography is kept; only a missing person is read again (Apple loadInitial: person == nil, items.isEmpty).
         case "person": return current.person.hasData();
         case "libraryResults":
         case "homeSection":
