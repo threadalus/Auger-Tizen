@@ -2986,7 +2986,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             if (open && liveFeature.enabled && route?.kind === "live") hideForOverlay(() => open({
                 ...request, access: liveFeature.accessSignal, onSelect: id => {
                     live.selectChannel(id);
-                    route.focus = live.view === "guide" ? undefined : { zone: "channels", key: "channel:" + id };
+                    route.focus = live.loaded ? { zone: "channels", key: "channel:" + id } : undefined;
                 },
             }));
         },

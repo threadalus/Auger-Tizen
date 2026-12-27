@@ -290,7 +290,7 @@ export class LiveBrowse {
     selectChannel(id: string): void {
         if (this.place.channel === id) return;
         const previous = this.place.previous ?? this.place.channel;
-        this.place = { ...this.place, channel: id, ...(previous ? { previous } : {}) };
+        this.place = { channel: id, index: this.place.index, ...(previous ? { previous } : {}) };
         if (this.view === "guide" && !this.guide?.items.some(row => row.channel.id === id)) this.guide = undefined;
     }
 
