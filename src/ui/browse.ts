@@ -1411,30 +1411,25 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     const fetchHomeRefreshData = async (
         request: HomeRealtimeRefreshRequest,
         artworkQuery: ReturnType<typeof homeArtworkQuery>,
-    ): Promise<{
-        readonly sections: HomeSection[] | undefined;
-        readonly sectionsError: ApiError | SessionError | undefined;
-        readonly libraries: { readonly all: UserLibrary[]; readonly visible: UserLibrary[] } | undefined;
-        readonly librariesFailed: boolean;
-    }> => {
-        if (!request.refreshLibraries) {
-            const sectionsResult = await readQuietly(readHomeSections(request.signal, artworkQuery), request.signal);
-            return {
-                sections: sectionsResult.ok ? sectionsResult.value : undefined,
-                sectionsError: sectionsResult.ok ? undefined : sectionsResult.error,
-                libraries: undefined,
-                librariesFailed: false,
-            };
-        }
-        const [sectionsResult, librariesResult] = await Promise.all([
-            readQuietly(readHomeSections(request.signal, artworkQuery), request.signal),
-            readQuietly(readVisibleLibraries(request.signal), request.signal),
+        isCurrent: () => boolean,
+    ) => {
+        const sections = readQuietly(readHomeSections(request.signal, artworkQuery), request.signal).then(result => {
+            const refusal = !result.ok && result.error instanceof ApiError && (result.error.status === 403 || result.error.status === 404)
+                ? result.error : undefined;
+            // Dismissing Card Actions can cancel the refresh before the parallel library read finishes.
+            if (refusal !== undefined && isCurrent() && isHomeOverlayOpen()) {
+                pendingHomeRefusal = { error: refusal, libraries: undefined };
+            }
+            return { sections: result.ok ? result.value : undefined, refusal };
+        });
+        const [rows, libraries] = await Promise.all([
+            sections,
+            request.refreshLibraries ? readQuietly(readVisibleLibraries(request.signal), request.signal) : undefined,
         ]);
         return {
-            sections: sectionsResult.ok ? sectionsResult.value : undefined,
-            sectionsError: sectionsResult.ok ? undefined : sectionsResult.error,
-            libraries: librariesResult.ok ? librariesResult.value : undefined,
-            librariesFailed: !librariesResult.ok,
+            ...rows,
+            libraries: libraries?.ok ? libraries.value : undefined,
+            librariesFailed: libraries?.ok === false,
         };
     };
     const refreshHomeQuietly = async (request: HomeRealtimeRefreshRequest): Promise<void> => {
@@ -1464,30 +1459,22 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         if (request.reason === "access_changed") {
             cache.invalidate();
         }
-        let result: {
-            readonly sections: HomeSection[] | undefined;
-            readonly sectionsError: ApiError | SessionError | undefined;
-            readonly libraries: { readonly all: UserLibrary[]; readonly visible: UserLibrary[] } | undefined;
-            readonly librariesFailed: boolean;
-        };
+        const isCurrent = (): boolean => !torn && !playing && top() === home && !request.signal.aborted
+            && !homeLoadInFlight && homeLoadToken === loadToken && homeAccessToken === accessToken
+            && session.authorityGeneration === generation && session.activeProfile?.id === profileId;
+        let result: Awaited<ReturnType<typeof fetchHomeRefreshData>>;
         try {
-            result = await fetchHomeRefreshData(request, artworkQuery);
+            result = await fetchHomeRefreshData(request, artworkQuery, isCurrent);
         } catch (error) {
             if (request.signal.aborted || torn || (error instanceof ApiError && error.aborted)) return;
             if (error instanceof ApiError || error instanceof SessionError) return;
             clock.schedule(() => { throw error; }, 0);
             return;
         }
-        if (torn || playing || top() !== home || request.signal.aborted
-            || homeLoadInFlight || homeLoadToken !== loadToken || homeAccessToken !== accessToken
-            || session.authorityGeneration !== generation || session.activeProfile?.id !== profileId) {
-            return;
-        }
+        if (!isCurrent()) return;
         if (isHomeOverlayOpen()) {
-            const sectionsRefused = result.sectionsError instanceof ApiError
-                && (result.sectionsError.status === 403 || result.sectionsError.status === 404);
-            if (sectionsRefused && result.sectionsError instanceof ApiError) {
-                pendingHomeRefusal = { error: result.sectionsError, libraries: result.libraries };
+            if (result.refusal !== undefined) {
+                pendingHomeRefusal = { error: result.refusal, libraries: result.libraries };
                 return;
             }
             homeRealtime?.defer({
@@ -1511,12 +1498,10 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         if (request.reason === "access_changed" || (onlineRefresh && request.refreshLibraries && request.reason !== "catalog")) {
             browseStack.publish({ kind: "catalog.changed" });
         }
-        const sectionsRefused = result.sectionsError instanceof ApiError
-            && (result.sectionsError.status === 403 || result.sectionsError.status === 404);
-        if (result.sections === undefined && result.libraries === undefined && !sectionsRefused) return;
+        if (result.sections === undefined && result.libraries === undefined && result.refusal === undefined) return;
         const focus = host.focused();
-        if (sectionsRefused && result.sectionsError instanceof ApiError) {
-            applyHomeRefusal(result.sectionsError, result.libraries);
+        if (result.refusal !== undefined) {
+            applyHomeRefusal(result.refusal, result.libraries);
             return;
         }
         if (result.libraries !== undefined) {

@@ -1407,6 +1407,8 @@ html[data-performance-mode] .skyline-route-outgoing { display: none; }
 /* TVCardFocusStyle.swift:150-153: Select scales the lifted card by 0.97. Reduce Motion keeps it unscaled. */
 :is(.browse, .player-next-deck) .browse-card:focus[data-pressed] .browse-art { transform: scale(calc(var(--card-focus-scale) * .97)); }
 :is(.browse, .player-next-deck) .browse-card-title, :is(.browse, .player-next-deck) .browse-card-subtitle { transition: color var(--silo-fast) ease-out, transform var(--silo-fast) ease-out, text-shadow var(--silo-fast) ease-out; }
+/* Animating the caption glow forces layout on every frame during a Home row sweep. */
+.browse[data-view="home"] .home-section :is(.browse-card-title, .browse-card-subtitle) { transition-property: color, transform; }
 :is(.browse, .player-next-deck) .browse-card:is(:focus, [aria-current="true"]) .browse-card-title { color: #fff; }
 :is(.browse, .player-next-deck) .browse-card:is(:focus, [aria-current="true"]) .browse-card-subtitle { color: rgba(255,255,255,.92); }
 :is(.browse, .player-next-deck) .browse-card:is(:focus, [aria-current="true"]) :is(.browse-card-title, .browse-card-subtitle) { transform: translateY(max(0px, calc(var(--card-art-height) * .025 + 8px - var(--card-caption-gap)))); text-shadow: 0 0 8px rgba(255,255,255,.22), 0 0 3px rgba(255,255,255,.12); }
