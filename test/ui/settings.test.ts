@@ -10,7 +10,7 @@ import { fixture, problem } from "../native/support/fakeSilo.ts";
 import { assertSignOutDialog } from "./support/signOutDialog.ts";
 import { assertDisabledRowsFullBrightness } from "./support/disabledRows.ts";
 import { focusSettingsRow, holdSettingsRow } from "./support/settingsRowPress.ts";
-import { launchBrowser, openTv, pauseTvClock, readLive, type Tv } from "./support/tv.ts";
+import { afterPaint, launchBrowser, openTv, pauseTvClock, readLive, trackReplyBodies, type Tv } from "./support/tv.ts";
 
 const DOLBY_VISION_KEY = "player.dolby_vision_enabled";
 const SEEK_CACHE_KEY = "player.seek_cache_enabled";
@@ -39,6 +39,21 @@ async function setup(devicePlayback = false, accountRole?: string | null, allowA
     if (settings.revision >= 16) await tv.eventually(async () => ["keys=ui.title_art", "keys=ui.card_overlays"].every(key => tv.fake.requests.some(request => request.path.startsWith("/settings/values/effective?") && request.path.includes(key))), "Home settings reads");
     return { tv, settings };
 }
+/**
+ * Call before Settings opens, then await the result before counting requests. Once its rows are ready, Settings still checks
+ * capabilities a second time and then reads the app language where the Server offers one.
+ */
+async function trackSettingsReads(tv: Tv): Promise<() => Promise<void>> {
+    const checks = (): number => tv.fake.paths().filter(path => path === "GET /settings/contract/capabilities").length;
+    const before = checks();
+    const read = await trackReplyBodies(tv, "/settings/contract/capabilities", 200);
+    return async () => {
+        await tv.eventually(async () => checks() >= before + 2 && await read() >= checks() - before, "Settings checked capabilities twice");
+        await afterPaint(tv);
+        await tv.eventually(async () => tv.pendingReplies === 0, "Settings and app language loaded");
+    };
+}
+
 async function openSettings(tv: Tv): Promise<void> {
     await tv.page.locator('[data-focus="profiles"]').focus();
     await tv.page.keyboard.press("Enter");
@@ -78,12 +93,14 @@ for (const full of [true, false]) test(`Settings inventory on a ${full ? "fully 
             tv.fake.script("/playback/connection", { status: 200, body: { connection: "remote", learned_limit: { kbps: 44000, observed_at: "2026-01-02T12:00:00Z", expires_at: "2026-01-09T12:00:00Z" } } });
         }
         const start = tv.fake.requests.length;
+        const settled = await trackSettingsReads(tv);
         await tv.page.locator('[data-focus="profiles"]').focus();
         await tv.page.keyboard.press("Enter");
         await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
         await tv.page.locator('[data-focus="performance-mode"]:not([aria-disabled])').waitFor();
         const keys = (selector: string) => tv.page.locator(selector).evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus")));
         assert.deepEqual(await keys(".settings-categories [data-focus]"), ["settings-profile", ...Object.keys(expected), "settings-signout"]);
+        await settled();
         const requests = tv.fake.requests.length;
         const actual: Record<string, (string | null)[]> = {};
         for (const category of Object.keys(expected)) {
@@ -827,6 +844,7 @@ test("Next episode is one button, Select cycles the available modes and Left ret
     settings.remainingRows = true;
     settings.profile().set("playback.next_up_prompt_seconds", 30);
     try {
+        const settled = await trackSettingsReads(tv);
         await openSettings(tv);
         await tv.page.locator('[data-focus="playback"]').click();
         const row = tv.page.locator('[data-focus="next-episode"]');
@@ -837,6 +855,7 @@ test("Next episode is one button, Select cycles the available modes and Left ret
         assert.equal(await row.locator(".settings-custom").count(), 0);
         assert.equal(await row.getAttribute("aria-label"), "Next episode, Auto-play");
         assert.equal(await selected.evaluate(node => getComputedStyle(node).backgroundColor), "rgba(255, 255, 255, 0.2)");
+        await settled();
         const reads = tv.fake.requests.length;
         await focusSettingsRow(row);
         assert.equal(await row.evaluate(node => getComputedStyle(node).backgroundColor), "rgb(244, 244, 247)");
@@ -1640,7 +1659,9 @@ test("Settings scrolls early enough to show following controls and returns to th
     const { tv, settings } = await setup(false, undefined, true, 33);
     settings.remainingRows = settings.subtitleBrightness = settings.profileSubtitles = settings.homeOptionRows = true;
     try {
+        const settled = await trackSettingsReads(tv);
         await openSettings(tv);
+        await settled();
         const requests = tv.fake.requests.length;
         const stops = new Map<string, number>();
         for (const category of ["general", "appearance", "subtitles"]) {
@@ -1671,7 +1692,7 @@ test("Settings scrolls early enough to show following controls and returns to th
         })) {
             assert.ok(Math.abs(stops.get(key)! - target) <= 1, `${key}: y${stops.get(key)}, expected ${target}`);
         }
-        assert.equal(tv.fake.requests.length, requests);
+        assert.deepEqual(tv.fake.paths().slice(requests), []);
     } finally { await tv.page.context().close(); }
 });
 
@@ -1990,10 +2011,12 @@ test("Lower quality when buffering defaults to Automatically and is hidden where
 test("Playback restores video skip intervals after episodes and focus moves do not write settings", async () => {
     const { tv } = await setup();
     try {
+        const settled = await trackSettingsReads(tv);
         await openSettings(tv);
         await tv.page.locator('[data-focus="playback"]').click();
         assert.equal(await tv.page.locator('[data-focus="seek-back"], [data-focus="seek-forward"]').count(), 2);
         assert.deepEqual(await tv.page.locator(".settings-section-header").allTextContents(), ["VIDEO QUALITY", "AUDIO & EPISODES", "VIDEO"]);
+        await settled();
         const requests = tv.fake.requests.length;
         await tv.page.locator('[data-focus="quality"]').focus();
         await tv.remote(40); await tv.remote(40);
@@ -2152,8 +2175,10 @@ test("The help bar stays below focus through the final subtitle, playback and di
 test("Settings uses category, row and picker Back focus with no requests on focus", async () => {
     const { tv } = await setup();
     try {
+        const settled = await trackSettingsReads(tv);
         await openSettings(tv);
         assert.equal(await tv.focused(), "general");
+        await settled();
         const requests = tv.fake.requests.length;
         await tv.page.keyboard.press("ArrowDown");
         assert.equal(await tv.focused(), "appearance");
@@ -2426,12 +2451,14 @@ test("Playback offers no Streaming row AVPlay cannot honour, even when the serve
 test("Support & About opens Acknowledgements with TMDB's logo and required notice, and Back returns to the row", async () => {
     const { tv } = await setup();
     try {
+        const settled = await trackSettingsReads(tv);
         await openSettings(tv);
         await tv.page.locator('[data-focus="supportAbout"]').click();
         assert.deepEqual(await tv.page.locator(".settings-section-header").allTextContents(), ["DIAGNOSTICS", "DEVICE", "LAST PLAYBACK", "SESSION LOG", "ABOUT"]);
         await tv.page.getByRole("button", { name: "Acknowledgements", exact: true }).click();
         const credits = tv.page.locator(".acknowledgements-document");
         await credits.waitFor();
+        await settled();
         const count = tv.fake.requests.length;
         assert.equal(await tv.focused(), "document", "the document is the first focus stop, as Apple's overlay");
         assert.equal(await tv.page.locator(".acknowledgements-eyebrow").innerText(), "CREDITS");
@@ -2803,6 +2830,7 @@ test("Subtitles keeps the preview and warning in sight, tracks brightness focus 
     settings.profile().set("playback.subtitle_brightness", { sdr: 15, hdr: 57 });
     settings.profile().set("playback.subtitle_appearance", { fontColor: "#AbCDEF", textOutline: false, textOutlineColor: "#1e3a5f" });
     try {
+        const settled = await trackSettingsReads(tv);
         await openSettings(tv);
         await tv.page.locator('[data-focus="subtitles"]').focus();
         const dock = tv.page.locator(".settings-dock");
@@ -2812,6 +2840,7 @@ test("Subtitles keeps the preview and warning in sight, tracks brightness focus 
         assert.equal(await triangle.count(), 1);
         assert.equal(await triangle.evaluate(node => getComputedStyle(node).color), "rgb(255, 69, 58)");
         const original = await dock.boundingBox();
+        await settled();
         const requests = tv.fake.requests.length;
         await tv.remote(39);
         const keys = await tv.page.locator(".settings-pane [data-focus]").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus")));
