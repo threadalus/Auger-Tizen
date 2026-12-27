@@ -301,16 +301,43 @@ test("buffering card and notice leave room beside Playback and below Info (#777)
     } finally { await page.close(); }
 });
 
-test("the countdown restarts from where the controller's timer stands and holds while it is frozen", async () => {
+test("a prompt shown after loading starts its own countdown even when the revision repeats (#1203)", async () => {
     const { page } = await open();
     try {
-        await show(page, playing({ bufferingPill: { ...PROMPT, remainingMs: 9000, revision: 4 } }));
+        const fill = page.locator(".player-buffering-fill");
+        await show(page, playing({ bufferingPill: { ...PROMPT, remainingMs: 9000 } }));
+        assert.equal(await fill.evaluate(node => getComputedStyle(node).animationDelay), "-6s");
+
+        await show(page, { phase: "loading", title: "Next episode" });
+        assert.equal(await fill.isVisible(), false);
+
+        await show(page, playing({ bufferingPill: PROMPT }));
+        assert.equal(await fill.isVisible(), true);
+        assert.equal(await fill.evaluate(node => getComputedStyle(node).animationDuration), "15s");
+        assert.equal(await fill.evaluate(node => getComputedStyle(node).animationDelay), "0s");
+    } finally { await page.close(); }
+});
+
+test("the countdown keeps its progress on redraw and follows the controller's pause and resume", async () => {
+    const { page } = await open();
+    try {
+        const prompt = { ...PROMPT, remainingMs: 9000, revision: 4 };
+        await show(page, playing({ bufferingPill: prompt }));
         const fill = page.locator(".player-buffering-fill");
         assert.equal(await fill.evaluate(node => getComputedStyle(node).animationDuration), "15s");
         assert.equal(await fill.evaluate(node => getComputedStyle(node).animationDelay), "-6s");
         assert.equal(await fill.evaluate(node => getComputedStyle(node).animationPlayState), "running");
-        await show(page, playing({ bufferingPill: { ...PROMPT, remainingMs: 9000, revision: 5, running: false } }));
+
+        await fill.evaluate(node => { node.getAnimations()[0]!.currentTime = 2000; });
+        await show(page, playing({ bufferingPill: prompt }));
+        assert.ok(await fill.evaluate(node => Number(node.getAnimations()[0]?.currentTime)) >= 2000, "a redraw does not restart the countdown");
+
+        await show(page, playing({ bufferingPill: { ...PROMPT, remainingMs: 7000, revision: 5, running: false } }));
         assert.equal(await fill.evaluate(node => getComputedStyle(node).animationPlayState), "paused");
+        assert.equal(await fill.evaluate(node => getComputedStyle(node).animationDelay), "-8s");
+        await show(page, playing({ bufferingPill: { ...PROMPT, remainingMs: 7000, revision: 6 } }));
+        assert.equal(await fill.evaluate(node => getComputedStyle(node).animationPlayState), "running");
+        assert.equal(await fill.evaluate(node => getComputedStyle(node).animationDelay), "-8s");
     } finally { await page.close(); }
 });
 
