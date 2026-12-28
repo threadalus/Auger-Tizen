@@ -36,8 +36,9 @@ test("a Watch Party catalog read keeps the selected preview backdrop until a bac
     assert.equal(keepBackdrop({ ...loaded, backdropUrl: "https://party.example/room.jpg" }, preview).backdropUrl, "https://party.example/room.jpg");
 });
 
-test("a request's metadata line reads its year in Arabic digits, and English is unchanged", () => {
+test("a request's metadata line reads its year and type in Arabic, and English is unchanged", () => {
     const title = { year: 2023, mediaType: "movie" } as Parameters<typeof requestMetadata>[0];
-    assert.equal(inLanguage("ar", () => requestMetadata(title)), "٢٠٢٣ · Movie");
+    assert.equal(inLanguage("ar", () => requestMetadata(title)), "٢٠٢٣ · فيلم");
+    assert.equal(inLanguage("ar", () => requestMetadata({ ...title, mediaType: "series" })), "٢٠٢٣ · مسلسل");
     assert.equal(requestMetadata(title), "2023 · Movie");
 });

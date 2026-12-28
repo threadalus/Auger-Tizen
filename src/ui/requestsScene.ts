@@ -26,7 +26,8 @@ export function requestTrack(progress: RequestProgress, labels = false): HTMLEle
 /** Apple's `marqueeContent` meta parts, which `TVFocusMarquee.metaText` joins with " · " into one `Text`. */
 function requestMetadataParts(title: RequestTitle | MediaRequest): string[] {
     const requested = "createdAt" in title && title.createdAt !== undefined ? translate("requests.requestedOn", { date: requestDate(title.createdAt) }) : undefined;
-    return [title.year !== undefined && title.year > 0 ? integerText(title.year) : undefined, title.mediaType === "series" ? "Series" : "Movie", requested].filter((value): value is string => value !== undefined && value !== "");
+    const type = translate(title.mediaType === "series" ? "requests.mediaType.series" : "requests.mediaType.movie");
+    return [title.year !== undefined && title.year > 0 ? integerText(title.year) : undefined, type, requested].filter((value): value is string => value !== undefined && value !== "");
 }
 export function requestMetadata(title: RequestTitle | MediaRequest): string { return requestMetadataParts(title).join(" · "); }
 
