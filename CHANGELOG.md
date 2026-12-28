@@ -6,6 +6,18 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.14.14] - 2026-12-28
+
+### Fixes
+
+- **Calendar**: Place event details directly below short titles ([#1323](https://github.com/threadalus/Auger-Tizen/pull/1323), [`f9ee5e85`](https://github.com/threadalus/Auger-Tizen/commit/f9ee5e85))
+
+## [1.14.13] - 2026-12-28
+
+### Fixes
+
+- **Live TV**: Show programme pictures only in the guide preview ([#1320](https://github.com/threadalus/Auger-Tizen/pull/1320), [`782d637c`](https://github.com/threadalus/Auger-Tizen/commit/782d637c))
+
 ## [1.14.12] - 2026-12-28
 
 ### Fixes

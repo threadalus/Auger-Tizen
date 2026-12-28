@@ -115,7 +115,7 @@ export function guideGrid(store: LiveBrowse, page: GuideWindow, base: string, wa
     const marker = el("div", "guide-now");
     grid.append(marker);
     const items: FocusItem[] = [];
-    const rows = new Map<number, { element: HTMLElement; items: FocusItem[]; pictures: (() => void)[] }>();
+    const rows = new Map<number, { element: HTMLElement; items: FocusItem[]; loadLogo: (() => void) | undefined }>();
     const at = (row: GuideRow) => row.cells.find(cell => current(cell, instant))!;
     const key = (row: GuideRow, cell?: GuideCell) => cell ? "program:" + row.channel.id + ":" + cell.start : "channel:" + row.channel.id;
     const target = () => {
@@ -144,7 +144,6 @@ export function guideGrid(store: LiveBrowse, page: GuideWindow, base: string, wa
 
     function makeRow(row: GuideRow, i: number) {
         const element = el("div", "guide-row");
-        const pictures: (() => void)[] = [];
         const { channel } = row;
         const button = (cell?: GuideCell): FocusItem => {
             const selected = () => store.selection(row, cell ?? row.cells.find(entry => current(entry, store.now)));
@@ -164,7 +163,7 @@ export function guideGrid(store: LiveBrowse, page: GuideWindow, base: string, wa
         const station = button();
         station.element.className = "guide-station" + (channel.unplayable ? " unplayable" : "");
         const logo = el("div", "live-tv-logo", channel.callsign || channel.name.slice(0, 2));
-        pictures.push(() => logo.replaceWith(stationLogo(channel, base, station.element)));
+        const loadLogo = () => logo.replaceWith(stationLogo(channel, base, station.element));
         const name = el("div", "guide-label");
         if (channel.number) name.append(el("bdi", "", channel.number));
         name.append(el("bdi", "", channel.name));
@@ -189,15 +188,13 @@ export function guideGrid(store: LiveBrowse, page: GuideWindow, base: string, wa
                 const text = el("div", "guide-label");
                 text.append(markedHeading("guide-program", label, p?.isLive && !isNow ? { ...p, isLive: false } : p));
                 if (line) text.append(el("bdi", "guide-subtitle", line));
-                const url = p?.mediaItemId && page.summaries.get(p.mediaItemId)?.backdropUrl;
-                if (url && width >= 380) pictures.push(() => item.element.prepend(artwork("guide-thumb", url, base, "")));
                 item.element.append(text);
             }
             element.append(item.element);
             stops.push(item);
         }
         grid.append(element);
-        return { element, items: stops, pictures };
+        return { element, items: stops, loadLogo };
     }
 
     function updateHero(): void {
@@ -207,7 +204,10 @@ export function guideGrid(store: LiveBrowse, page: GuideWindow, base: string, wa
         hero.append(programPanel(store, store.selection(row, cell), base, {
             detail: false,
             rest() {
-                for (const row of rows.values()) for (const draw of row.pictures.splice(0)) draw();
+                for (const row of rows.values()) {
+                    row.loadLogo?.();
+                    row.loadLogo = undefined;
+                }
             },
         }));
     }
