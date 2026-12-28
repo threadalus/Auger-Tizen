@@ -1442,33 +1442,63 @@ test("the lowered Arabic Live grid and channel controls mirror and return to the
     } finally { await tv.page.context().close(); }
 });
 
-test("the lowered Arabic Guide mirrors the time axis, programme focus and return to the switch", async () => {
-    const { tv, violations } = await openPackage(ageEngine);
+for (const legacy of [true, false]) for (const rtl of [true, false]) test(
+    `the ${legacy ? "lowered" : "modern"} ${rtl ? "Arabic" : "English"} Guide restores focus after scrolling and shows pictures only in the preview`, async () => {
+    const { tv, violations } = await openPackage(legacy ? ageEngine : undefined);
     try {
         const settings = new FakeSettings(tv.fake);
         settings.revision = 33;
-        settings.profile().set(APP_LANGUAGE_KEY, "ar");
-        tv.fake.script("/tv/capabilities", { status: 200, body: fixture("tv_capabilities_available") });
+        if (rtl) settings.profile().set(APP_LANGUAGE_KEY, "ar");
+        const forward = rtl ? LEFT : RIGHT, back = rtl ? RIGHT : LEFT;
+        let revision = 1;
         tv.fake.extraRoutes.push((_method, path) => {
+            if (path === "/tv/capabilities") return { status: 200, body: fixture("tv_capabilities_available") };
             if (!path.startsWith("/tv/guide?")) return undefined;
             const query = new URLSearchParams(path.split("?")[1]);
-            const start = query.get("start"), end = query.get("end");
-            return { status: 200, body: { ...fixture("tv_guide_page"), start, end, server_time: start,
-                items: [{ channel: { id: "abc", name: "News", mode: "live", favorite: true, listed: true },
-                    cells: [{ start_at: start, end_at: end, status: "unavailable" }] }], page: { has_more: false } } };
+            const start = query.get("start")!, end = query.get("end")!;
+            const later = new Date(Date.parse(start) + 3 * 3600000).toISOString();
+            const channel = { id: "abc", name: "News", mode: "live", favorite: true, listed: true };
+            const summary = { media_item_id: "episode:news", type: "episode", title: "Bulletin " + revision,
+                genres: [], overview: "Headlines", backdrop_url: "/art/bulletin" };
+            const program = { ...fixture("tv_program_read"), channel_id: "abc", start_at: later, end_at: end,
+                title: summary.title, media_item_id: summary.media_item_id };
+            return { status: 200, body: { ...fixture("tv_guide_page"), start, end, server_time: start, lineup_revision: String(revision),
+                summaries: { [summary.media_item_id]: summary }, page: { has_more: false }, items: [
+                    { channel, cells: [{ start_at: start, end_at: later, status: "unavailable" },
+                        { start_at: later, end_at: end, status: "program", program }] },
+                    { channel: { ...channel, id: "xyz" }, cells: [{ start_at: start, end_at: end, status: "unavailable" }] },
+                ] } };
         });
         await signIn(tv);
-        assert.deepEqual(bundleReads(tv), LEGACY);
-        await tv.page.locator('html[dir="rtl"]').waitFor();
+        await pauseTvClock(tv);
+        assert.deepEqual(bundleReads(tv), legacy ? LEGACY : MODERN);
+        if (rtl) await tv.page.locator('html[dir="rtl"]').waitFor();
         await tv.page.locator('[data-focus="live"]').focus();
         await tv.page.keyboard.press("Enter");
-        await tv.eventually(async () => await tv.focused() === "channel:abc", "Arabic Guide");
+        await tv.eventually(async () => await tv.focused() === "channel:abc", "Guide station");
         const bounds = await tv.page.locator(".guide-row button").evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
-        assert.ok(bounds[0]!.left > bounds[1]!.right);
-        assert.ok(bounds[0]!.right <= 1920 && bounds[1]!.left >= 0);
-        await tv.remote(LEFT);
+        const left = bounds[rtl ? 1 : 0]!, right = bounds[rtl ? 0 : 1]!;
+        assert.ok(right.left > left.right);
+        assert.ok(right.right <= 1920 && left.left >= 0);
+        await tv.remote(forward);
         assert.match((await tv.focused())!, /^program:abc:/);
-        await tv.remote(RIGHT);
+        await tv.remote(forward);
+        const focused = await tv.focused();
+        assert.equal(await tv.page.locator(":focus .guide-program").textContent(), "Bulletin 1");
+        await tv.remote(40);
+        assert.match((await tv.focused())!, /^program:xyz:/);
+        await tv.remote(38);
+        assert.equal(await tv.focused(), focused);
+        revision++;
+        await tv.page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+        await tv.eventually(async () => await tv.page.locator(":focus .guide-program").textContent() === "Bulletin 2", "refreshed programme");
+        assert.equal(await tv.focused(), focused);
+        await tv.jump(180);
+        await tv.eventually(() => tv.page.locator(".guide-art img").evaluate(img => (img as HTMLImageElement).naturalWidth > 0), "focused picture");
+        assert.equal(await tv.page.locator(".guide-cell img, .guide-cell .guide-thumb").count(), 0);
+        assert.equal(await tv.page.locator(":focus .guide-label").evaluate(node => node.clientWidth), 1116);
+        await tv.remote(back);
+        await tv.remote(back);
         assert.equal(await tv.focused(), "channel:abc");
         await tv.remote(BACK);
         assert.equal(await tv.focused(), "guide");
