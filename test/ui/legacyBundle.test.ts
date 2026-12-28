@@ -41,7 +41,7 @@ async function ageEngine(page: Page): Promise<void> {
         };
         drop(DOMTokenList.prototype, "replace");
         drop(IntersectionObserverEntry.prototype, "isIntersecting");
-        drop(window, "DOMRect");
+        drop(window, "DOMRect", "DOMMatrixReadOnly");
         drop(Intl, "PluralRules", "Locale");
         drop(Intl.NumberFormat.prototype, "formatToParts");
         drop(Intl.DateTimeFormat.prototype, "formatToParts");
