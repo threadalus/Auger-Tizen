@@ -12,6 +12,7 @@ import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { fixture, problem } from "../native/support/fakeSilo.ts";
+import { leavePlayer } from "./support/leavePlayer.ts";
 import { selectLibraryMode } from "./support/library.ts";
 import { afterPaint, homeDetailsRead, jumpUntil, suiteBrowser, openTv, pauseTvClock, readLive, trackReplyBodies, type Tv } from "./support/tv.ts";
 
@@ -352,6 +353,64 @@ test("an older TV loads only the lowered bundle and signs in, opens Details and 
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });
+
+for (const [bundle, prepare] of [["modern", undefined], ["legacy", ageEngine]] as const) {
+    for (const order of ["completed", "held", "held on More"] as const) {
+        test(`${bundle} bundle refreshes Details when Stop finishes after the return read (${order})`, async () => {
+            const held = order !== "completed";
+            const moveFocus = order !== "held";
+            const { tv, playback, violations } = await openPackage(prepare);
+            let releaseStop!: () => void;
+            const gate = new Promise<void>(resolve => { releaseStop = resolve; });
+            const item = "/catalog/items/movie%3Am0001";
+            try {
+                await signIn(tv);
+                assert.deepEqual(bundleReads(tv), prepare ? LEGACY : MODERN);
+                await openDetails(tv);
+                await play(tv);
+                await tv.eventually(async () => tv.pendingReplies === 0, "player metadata delivered");
+                assert.equal(playback.sessions.size, 1);
+                const [id] = playback.sessions.keys();
+                assert.ok(id);
+                const stop = `/playback/${id}`;
+                // The fake saves progress on receipt, before it holds a reply.
+                await tv.page.route(`**/api/v2${stop}`, async route => {
+                    await gate;
+                    await route.fallback();
+                }, { times: 1 });
+                const first = tv.fake.requests.length;
+                const stale = held ? tv.fake.hold(item, true) : undefined;
+                try {
+                    await leavePlayer(tv);
+                    await tv.page.getByRole("button", { name: "Resume 20:00", exact: true }).waitFor();
+                    await tv.eventually(async () => held ? tv.fake.heldReplies === 1
+                        : tv.fake.requests.slice(first).some(r => r.path.split("?")[0] === `${item}/collections`), "return read before Stop");
+                    assert.equal(playback.session(id).receipt, undefined);
+                    assert.equal(await tv.focused(), "start-over");
+                    if (moveFocus) await tv.page.locator('[data-focus="more"]').focus();
+                    releaseStop();
+                    // The legacy body-abort shim creates a URL-less Response. The new GET proves the player consumed Stop.
+                    await tv.eventually(async () => tv.fake.requests.slice(first).filter(r => r.method === "GET" && r.path.split("?")[0] === item).length === 2, "post-Stop Details read");
+                    assert.ok(playback.session(id).receipt);
+                    await tv.page.getByRole("button", { name: "Play", exact: true }).waitFor();
+                } finally { stale?.release(); }
+                await tv.eventually(async () => tv.pendingReplies === 0 && tv.fake.heldReplies === 0, "late return reply delivered");
+                await afterPaint(tv);
+                assert.equal(await tv.focused(), moveFocus ? "more" : "play");
+                assert.equal(await tv.page.locator('[data-focus="resume"], [data-focus="start-over"]').count(), 0);
+                assert.deepEqual(tv.fake.requests.slice(first).filter(r => r.path === stop || r.path.split("?")[0] === item).map(r => r.method), ["GET", "DELETE", "GET"]);
+                await tv.remote(BACK);
+                await tv.page.locator('.browse-card:not(.skyline-continue)[data-focus="movie:m0001"]').first().click();
+                await tv.page.getByRole("button", { name: "Play", exact: true }).waitFor();
+                assert.deepEqual(violations, []);
+                assert.deepEqual(tv.console, []);
+            } finally {
+                releaseStop();
+                await tv.page.context().close();
+            }
+        });
+    }
+}
 
 test("the lowered bundle edits brightness on a visible cue and returns focus to the active range", async () => {
     const { tv, playback, violations } = await openPackage(ageEngine);

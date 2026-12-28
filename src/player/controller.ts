@@ -189,6 +189,10 @@ export interface PlaybackExits {
     onEnd(reason: EndReason): void;
     /** After the viewer dismissed the error the player showed. */
     onError(error: PlaybackError): void;
+    /** An abandoned start never takes ownership of an earlier save. */
+    onMovieSession?(): void;
+    /** Only a confirmed library movie position may invalidate cached Details. */
+    onStopAccepted?(contentId: string): void;
 }
 
 export type AudioTracks = { readonly state: "loading" } | { readonly state: "failed" } | { readonly state: "ready"; readonly choices: readonly TrackChoice[] };
@@ -420,6 +424,7 @@ export class PlaybackController implements PlayerControls {
     private readonly stopFlusherCommit: () => void;
     private readonly transport: AVPlayTransport;
     private attempt: Attempt | undefined;
+    private latestMovie: { contentId: string; session: PlaybackSession } | undefined;
     private cancelStartup: (() => void) | undefined;
     private releaseStartupSeek: (() => void) | undefined;
     private shownError: PlaybackError | undefined;
@@ -1695,7 +1700,7 @@ export class PlaybackController implements PlayerControls {
             void this.stopSession(attempt, started).catch(() => undefined);
             return;
         }
-        attempt.session = started;
+        this.adoptSession(attempt, started);
         this.syncControlSocket(attempt);
         this.party.publish(attempt);
         this.scheduleProgress(attempt);
@@ -2749,6 +2754,13 @@ export class PlaybackController implements PlayerControls {
         );
     }
 
+    private adoptSession(attempt: Attempt, session: PlaybackSession): void {
+        attempt.session = session;
+        if (attempt.request.episode || attempt.request.tvReceivedAt !== undefined) return;
+        this.latestMovie = { contentId: attempt.request.contentId, session };
+        this.deps.exits.onMovieSession?.();
+    }
+
     /** `once` sends the STOP a single time instead of retrying a failure that may clear; `sent` counts the sends already made. */
     private async stopSession(attempt: Attempt, session: PlaybackSession, once = false, sent = 0): Promise<void> {
         const installationId = attempt.installationId;
@@ -2778,6 +2790,12 @@ export class PlaybackController implements PlayerControls {
         }
         session.stopped = true;
         session.canAdvance = true;
+        if (attempt.session !== session || attempt.request.episode || attempt.request.tvReceivedAt !== undefined) return;
+        // A newer session owns its own title, even after it exits.
+        if (!attempt.signal.aborted && attempt.signal === this.deps.session.authoritySignal &&
+            (this.latestMovie?.contentId !== attempt.request.contentId || this.latestMovie.session === session)) {
+            this.deps.exits.onStopAccepted?.(attempt.request.contentId);
+        }
     }
 
     // --- endings ---
@@ -3255,7 +3273,7 @@ export class PlaybackController implements PlayerControls {
                 void this.stopSession(attempt, attempt.session).catch(() => undefined);
                 attempt.retirePredecessor = false;
             }
-            attempt.session = replacement;
+            this.adoptSession(attempt, replacement);
             attempt.replacementStart = undefined;
             this.syncControlSocket(attempt);
             attempt.resuming = true;
