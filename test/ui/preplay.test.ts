@@ -4,7 +4,7 @@ import type { Browser } from "playwright";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
-import { afterPaint, suiteBrowser, openTv, pauseTvClock, readLive, type Tv } from "./support/tv.ts";
+import { afterPaint, detailReads, suiteBrowser, openTv, pauseTvClock, readLive, type Tv } from "./support/tv.ts";
 import { leavePlayer } from "./support/leavePlayer.ts";
 import { object } from "../../src/contracts/v2/wire.ts";
 
@@ -764,6 +764,35 @@ preplay("Details subtitles resolve a catalog stream choice through the server in
     { index: 2, external: false, language: "fre", codec: "dvd_subtitle", title: "French" },
     { external: true, language: "eng", codec: "srt", title: "English", file_name: "English.srt" },
 ]));
+
+preplay("a delayed movie refresh moves focus from cached Play to Resume and Select uses the saved position", async (tv, catalog) => {
+    const focusedAction = () => tv.page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+    assert.equal(await focusedAction(), "Play");
+    await tv.remote(10009);
+    await tv.page.locator('[data-view="home"]').waitFor();
+    assert.equal(await tv.focused(), "movie:m0001");
+
+    catalog.progress.set("movie:m0001", 1500);
+    const movieReads = () => detailReads(tv).filter(id => id === "movie:m0001").length;
+    const before = movieReads();
+    const refresh = tv.fake.hold("/catalog/items/movie%3Am0001");
+    try {
+        await tv.page.keyboard.press("Enter");
+        await tv.page.getByRole("button", { name: "Play", exact: true }).waitFor();
+        await tv.eventually(async () => tv.fake.heldReplies === 1 && tv.pendingReplies === 1, "only the movie refresh pending");
+        assert.equal(await focusedAction(), "Play", "cached movie before the reply");
+    } finally { refresh.release(); }
+
+    await tv.page.getByRole("button", { name: "Resume 25:00", exact: true }).waitFor();
+    assert.equal(await tv.page.getByRole("button", { name: "Start Over", exact: true }).count(), 1);
+    assert.equal(await focusedAction(), "Resume 25:00");
+    assert.equal(movieReads(), before + 1);
+    assert.equal(starts(tv).length, 0);
+    await tv.page.keyboard.press("Enter");
+    await prepare(tv);
+    assert.deepEqual(starts(tv).map(request => request.body?.start_position), [1500]);
+    assert.equal(await tv.page.evaluate(() => window.appHarness.avplay.positionMs), 1_500_000);
+}, true, false, catalog => catalog.progress.delete("movie:m0001"), '[data-focus="watchlist"][aria-pressed]');
 
 preplay("fresh no-progress wins over cached Resume", async (tv, catalog) => {
     catalog.progress.delete("movie:m0001");
