@@ -89,6 +89,8 @@ const KEYS: readonly MessageKey[] = [
     "library.clearFilters", "library.sortPill", "library.filterPill", "library.shufflePill", "library.sortBy", "library.startsWithLetter", "library.startsWithSymbol",
     "library.collectionCard.movies", "library.collectionCard.shows", "library.collectionCard.albums", "library.collectionCard.books", "library.collectionCard.spoken",
     "library.collectionCard.spokenCount", "library.titleCount", "collections.empty", "collections.emptyBody", "collections.itemCount", "collections.itemCountMore",
+    "collections.collection", "collections.emptyItemsHint", "collections.error.unconfirmedChange", "detail.moreOptions", "collections.pin.onHome",
+    "collections.pin.onlyThisProfile", "collections.pin.pinToHome", "collections.pin.pinnedOnLibrary", "collections.pin.shareWithProfilesTv", "collections.pin.visibleToHousehold",
     "collections.emptyItemsTitle", "collections.emptyItemsBody", "catalog.letters.all", "common.loading", "common.back", "common.tryAgain", "shuffle.failedTitle",
     "shuffle.ok", "shuffle.failed", "shuffle.notFound", "shuffle.nothingToPlay", "filters.any", "filters.selected", "filters.none", "filters.match", "filters.matchAll",
     "filters.matchAny", "filters.options", "filters.preserve", "filters.reset", "filters.done", "filters.allFilters", "filters.clearFacet", "filters.title",

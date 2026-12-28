@@ -49,7 +49,7 @@ browseTest("collection detail matches measured Apple layout and truncates long c
     await tv.page.route("**/api/v2/shuffles/capabilities", route => route.fulfill({ json: { allowed: true, state: "available", scope_kinds: ["library_collection"] } }));
     await tv.page.locator('[data-focus="movies"]').click();
     await showing(tv, "library:12");
-    const collection = { id: "highlights", library_id: "12", library_ids: ["12"], group_id: null, title: "Now Playing in Theaters", poster_url: "", item_count: 12, poster_is_collage: false };
+    const collection = { id: "highlights", library_id: "12", library_ids: ["12"], group_id: null, title: "Now Playing in Theaters", description: "Festival selections", backdrop_url: "/art/festival.svg", poster_url: "", item_count: 12, poster_is_collage: false };
     catalog.failNext("/library/12/collections", { status: 200, body: { library_id: "12", collections: [collection], groups: [], ungrouped: { sort_order: 1, collections: [collection] } } });
     await selectLibraryMode(tv, "Collections");
     const items = Array.from({ length: 12 }, (_, i) => ({ content_id: `movie:layout-${i}`, type: "movie", title: "Now Playing in Theaters", year: 2026 }));
@@ -57,7 +57,11 @@ browseTest("collection detail matches measured Apple layout and truncates long c
     await tv.page.locator('[data-focus="collection:highlights"]').click();
     await shows(tv, "12 items");
     await tv.page.locator('[data-focus="shuffle"]').waitFor();
-    assert.equal(await tv.page.locator('.collection-detail-title').innerText(), "Now Playing in Theaters");
+    assert.equal(await tv.page.locator('.collection-detail-title').textContent(), "Now Playing in Theaters");
+    assert.equal(await tv.page.locator('.collection-hero .browse-overview').textContent(), "Festival selections");
+    assert.equal(await tv.page.locator('.collection-hero .skyline-backdrop').evaluate(node => new URL((node as HTMLImageElement).src).pathname), "/art/festival.svg");
+    assert.equal(tv.fake.requests.filter(request => request.path === "/library/12/collections").length, 1);
+    assert.equal(await tv.page.locator('[data-focus="more"]').count(), 0, "older server has no placement");
     const layout = await tv.page.locator('.collection-detail-grid').evaluate(grid => {
         const rect = (selector: string) => {
             const node = document.querySelector(selector)!;
@@ -65,22 +69,23 @@ browseTest("collection detail matches measured Apple layout and truncates long c
             return { x: box.x, y: box.y, width: box.width, height: box.height, font: getComputedStyle(node).fontSize };
         };
         const caption = grid.querySelector('.browse-card-title')!;
-        return { poster: rect('.collection-detail-grid .browse-art'), title: rect('.collection-detail-title'), count: rect('.collection-detail-actions .browse-text'),
+        return { poster: rect('.collection-detail-grid .browse-art'), title: rect('.collection-detail-title'), count: rect('.collection-count'), eyebrow: rect('.collection-hero .browse-kicker'),
             caption: rect('.collection-detail-grid .browse-card-title'), metadata: rect('.collection-detail-grid .browse-card-subtitle'),
             columns: getComputedStyle(grid).gridTemplateColumns.split(' ').length,
             truncation: [getComputedStyle(caption).whiteSpace, getComputedStyle(caption).textOverflow, getComputedStyle(caption).overflow, caption.scrollWidth > caption.clientWidth] };
     });
     assert.equal(layout.caption.y - (layout.poster.y + layout.poster.height), 22);
-    assert.deepEqual({ x: Math.round(layout.poster.x), y: layout.poster.y, columns: layout.columns, titleFont: layout.title.font, titleCentre: layout.title.y + layout.title.height / 2,
-        countFont: layout.count.font, countCentre: layout.count.y + layout.count.height / 2, caption: layout.caption.font, metadata: layout.metadata.font, truncation: layout.truncation },
-    { x: 138, y: 262, columns: 6, titleFont: "59px", titleCentre: 97.5, countFont: "22px", countCentre: 187.5, caption: "24px", metadata: "22px", truncation: ["nowrap", "ellipsis", "hidden", true] });
+    assert.deepEqual({ x: Math.round(layout.poster.x), y: layout.poster.y, width: Math.round(layout.poster.width), columns: layout.columns,
+        title: layout.title.x, eyebrow: layout.eyebrow.y, caption: layout.caption.font, metadata: layout.metadata.font, truncation: layout.truncation },
+    { x: 115, y: 620, width: 189, columns: 6, title: 100, eyebrow: 80, caption: "24px", metadata: "22px", truncation: ["nowrap", "ellipsis", "hidden", true] });
+    assert.ok(layout.count.y > layout.title.y && layout.count.y < layout.poster.y);
     const secondRow = await tv.page.locator('.collection-detail-grid .browse-art').nth(6).boundingBox();
     assert.ok(secondRow !== null);
     assert.equal(secondRow.y - layout.poster.y, layout.poster.height + 22 + 29 + 4 + 27 + 57);
-    assert.equal(await tv.page.locator('.collection-detail-actions .browse-text').evaluate(node => getComputedStyle(node).color), "rgba(237, 237, 237, 0.6)");
+    assert.equal(await tv.page.locator('.collection-count').evaluate(node => getComputedStyle(node).color), "rgba(255, 255, 255, 0.88)");
     await tv.eventually(async () => {
         const box = await tv.page.locator('[data-focus="shuffle"]').boundingBox();
-        return box !== null && Math.abs(box.y - 159.94) < 1 && Math.abs(box.x - 124.5) < 1 && Math.abs(box.width - 182) < 1 && Math.abs(box.height - 55) < 1;
+        return box !== null && box.y > layout.count.y && box.y + box.height < layout.poster.y && box.x === 100 && box.width === 340 && box.height === 76;
     }, "Apple Shuffle pill geometry");
 }, { beforeConnect: tv => { new FakeSettings(tv.fake).profile().set(CARD_PRESENTATION_KEY, { poster_size: "compact", caption: "title_metadata" }); } });
 
@@ -157,7 +162,7 @@ for (const check of ["icon", "title", "badges", "focus"] as const) browseTest(`c
         assert.equal(await svg.count(), 1);
         assert.ok(await svg.evaluate(node => node instanceof SVGSVGElement && node.getBoundingClientRect().width > 0));
     } else if (check === "title") {
-        assert.equal(await tv.page.locator('.collection-detail-title').evaluate(node => getComputedStyle(node).color), "rgb(64, 64, 64)");
+        assert.equal(await tv.page.locator('.collection-detail-title').evaluate(node => getComputedStyle(node).color), "rgb(255, 255, 255)");
     } else if (check === "badges") {
         await tv.eventually(async () => await card.locator('.card-overlay').count() > 0, "collection profile badges");
         assert.equal(await card.locator('.card-watch-status-played').count(), 1);
@@ -213,22 +218,32 @@ browseTest("collection members do not wait for optional Shuffle capabilities", a
     } finally { release?.(); }
 });
 
-browseTest("Large collection detail posters fit and D-pad follows five columns", async tv => {
+for (const [size, width, columns] of [["compact", 189.2, 6], ["large", 264, 5]] as const) browseTest(`${size} collection detail posters scale badges and D-pad follows ${columns} columns`, async (tv, catalog) => {
     await tv.page.emulateMedia({ reducedMotion: "reduce" });
     await tv.page.locator('[data-focus="movies"]').click();
     await showing(tv, "library:12");
     await selectLibraryMode(tv, "Collections");
+    const items = Array.from({ length: 12 }, (_, i) => ({ content_id: `movie:badge-${i}`, type: "movie", title: "Badge movie",
+        overlay_summary: { resolution: "2160p" }, user_state: { played: true } }));
+    catalog.failNext("/catalog/query", { status: 200, body: { window_cursor: "badges", items, total: items.length, total_exact: true, page: { has_more: false } } });
     await tv.page.locator('[data-focus="collection:highlights"]').click();
     const cards = tv.page.locator(".collection-detail-grid .browse-card");
     await cards.first().waitFor();
-    assert.equal(await tv.page.locator(".collection-detail-grid").evaluate(node => getComputedStyle(node).gridTemplateColumns.split(" ").length), 5);
+    assert.equal(await tv.page.locator(".collection-detail-grid").evaluate(node => getComputedStyle(node).gridTemplateColumns.split(" ").length), columns);
     const first = await cards.nth(0).boundingBox(), second = await cards.nth(1).boundingBox();
     assert.ok(first !== null && second !== null && first.x + first.width <= second.x);
+    const art = cards.nth(1).locator(".browse-art");
+    assert.equal(await art.evaluate(node => Math.round(parseFloat(getComputedStyle(node).width) * 10) / 10), width);
+    const scaled = (points: number) => `${Math.round(points * width / 185 * 100) / 100}px`;
+    assert.equal(await art.locator(".card-overlay-top-left").evaluate(node => (node as HTMLElement).style.left), scaled(8));
+    assert.equal(await art.locator(".card-watch-status-played").evaluate(node => (node as HTMLElement).style.height), scaled(22));
     await cards.first().focus();
-    const nextRow = await cards.nth(5).getAttribute("data-focus");
+    const nextRow = await cards.nth(columns).getAttribute("data-focus");
     await tv.remote(40);
     assert.equal(await tv.focused(), nextRow);
-}, { beforeConnect: tv => { new FakeSettings(tv.fake).profile().set(CARD_PRESENTATION_KEY, { poster_size: "large", caption: "title_metadata" }); } });
+    await tv.remote(38);
+    assert.equal(await tv.focused(), "movie:badge-0");
+}, { beforeConnect: tv => { new FakeSettings(tv.fake).profile().set(CARD_PRESENTATION_KEY, { poster_size: size, caption: "title_metadata" }); } });
 
 browseTest("collection detail accepts inexact totals and starts on Shuffle without playback", async (tv, catalog) => {
     await tv.page.route("**/api/v2/shuffles/capabilities", route => route.fulfill({ json: { allowed: true, state: "available", scope_kinds: ["library_collection"] } }));
@@ -243,10 +258,9 @@ browseTest("collection detail accepts inexact totals and starts on Shuffle witho
     assert.equal(await tv.focused(), "shuffle");
     assert.equal(await tv.page.locator('.browse [data-focus="back"]').count(), 0);
     const title = await tv.page.locator(".collection-detail-title").boundingBox();
-    assert.ok(title !== null && Math.abs(title.x + title.width / 2 - 960) < 1);
+    assert.equal(title?.x, 100);
     const poster = await tv.page.locator(".collection-detail-grid .browse-art").first().boundingBox();
-    assert.equal(poster?.width, 260);
-    assert.equal(poster?.height, 390);
+    assert.deepEqual(poster, { x: 100, y: 620, width: 220, height: 330 });
     await tv.remote(40);
     assert.equal(await tv.focused(), "movie:collection-0");
     await tv.remote(38);

@@ -246,6 +246,17 @@ function overviewText(overview: string, status: DescriptionTranslationStatus | u
     return text;
 }
 
+/** TVHeroTitle: one line, or a lead and subtitle via shared `titleParts` (TVDetailHero.swift:571-583). */
+export function heroTitle(title: string): HTMLElement {
+    const node = heading(title);
+    node.classList.add("requests-detail-title");
+    const parts = titleParts(title);
+    node.textContent = "";
+    node.appendChild(el("span", "requests-title-primary", parts.primary));
+    if (parts.subtitle !== undefined) node.appendChild(el("span", "requests-title-secondary", parts.subtitle));
+    return node;
+}
+
 /** TVHeroTitle.split: the first of ": ", " — ", " – " or " - " whose trimmed halves are both non-empty. */
 export function titleParts(raw: string): { primary: string; subtitle: string | undefined } {
     for (const separator of [": ", " \u2014 ", " \u2013 ", " - "]) {

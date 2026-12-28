@@ -2,7 +2,8 @@ import { decodeCollectionItemsPage, decodeHomeSections, decodePersonalListPage }
 import {
     type CatalogFiltersRequest, type CatalogQueryRequest,
     decodeCatalogFilters, decodeCatalogQueryPage, decodeNotInterestedCapability,
-    decodeCatalogSearchCapabilities, decodeLibraryCollections, decodeLibrarySection, decodePersonalCollections,
+    decodeCatalogSearchCapabilities, decodeCollectionSharing, decodeLibraryCollections, decodeLibrarySection,
+    decodePersonalCollection, decodePersonalCollections, type PersonalCollectionDetails,
 } from "../contracts/v2/discovery.ts";
 import type { RequestSpec } from "./http.ts";
 
@@ -34,6 +35,14 @@ export const discoveryOperations = {
     getLibraryCollections: (libraryId: string) =>
         read(`/library/${encodeURIComponent(libraryId)}/collections`, decodeLibraryCollections),
     listCollections: () => read("/collections", decodePersonalCollections),
+    getCollectionCapabilities: () => read("/collections/capabilities", decodeCollectionSharing),
+    getCollection: (id: string, onEtag: (etag: string | undefined) => void): RequestSpec<PersonalCollectionDetails> => ({
+        ...read(`/collections/${encodeURIComponent(id)}`, value => decodePersonalCollection(value, id)), onEtag,
+    }),
+    setCollectionShared: (id: string, sharedVersion: string, shared: boolean, onEtag: (etag: string | undefined) => void): RequestSpec<PersonalCollectionDetails> => ({
+        method: "PATCH", path: `/collections/${encodeURIComponent(id)}`, retry: "never", replayAfterRefresh: false,
+        headers: { "If-Match": sharedVersion }, body: { is_shared: shared }, onEtag, decode: value => decodePersonalCollection(value, id),
+    }),
     getLibraryCollectionItems: (libraryId: string, collectionId: string, page: CollectionPageRequest) => {
         bounded(page.limit, 1, 200);
         return read(`/library/${encodeURIComponent(libraryId)}/collections/${encodeURIComponent(collectionId)}/items${params({ limit: page.limit, cursor: page.cursor })}`, decodeCollectionItemsPage);

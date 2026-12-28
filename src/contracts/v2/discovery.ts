@@ -151,7 +151,18 @@ export function decodeCatalogLetters(value: unknown): CatalogLetters {
     };
 }
 
-export interface CollectionSummary {
+export interface CollectionDetails {
+    readonly description?: string | undefined;
+    readonly backdropUrl?: string | undefined;
+    readonly backdropThumbhash?: string | undefined;
+}
+
+function collectionDetails(obj: Obj): CollectionDetails {
+    const text = (value: unknown) => typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
+    return { description: text(obj.description), backdropUrl: text(obj.backdrop_url), backdropThumbhash: text(obj.backdrop_thumbhash) };
+}
+
+export interface CollectionSummary extends CollectionDetails {
     readonly id: string;
     readonly title: string;
     readonly posterUrl: string;
@@ -183,6 +194,7 @@ export interface LibraryCollections {
 function collection(value: unknown, path: string): CollectionSummary {
     const obj = object(value, path);
     return {
+        ...collectionDetails(obj),
         id: string(obj, "id", path), title: string(obj, "title", path),
         posterUrl: string(obj, "poster_url", path), posterThumbhash: optionalString(obj, "poster_thumbhash", path),
         itemCount: count(obj, "item_count", path),
@@ -204,7 +216,7 @@ export function decodeLibraryCollections(value: unknown): LibraryCollections {
             const entry = object(v, p);
             return {
                 ...collection(v, p), libraryId: string(entry, "library_id", p),
-                libraryIds: strings(entry, "library_ids", p),
+                libraryIds: optionalStrings(entry, "library_ids", p),
                 groupId: entry.group_id === null ? null : string(entry, "group_id", p),
             };
         }),
@@ -240,6 +252,29 @@ export function decodePersonalCollections(value: unknown): PersonalCollection[] 
         const entry = object(v, p);
         return { id: string(entry, "id", p), name: string(entry, "name", p), itemCount: count(entry, "item_count", p), posterUrl: string(entry, "poster_url", p), posterThumbhash: optionalString(entry, "poster_thumbhash", p) };
     });
+}
+
+export interface PersonalCollectionDetails extends CollectionDetails {
+    readonly name: string;
+    readonly creatorProfileId: string | undefined;
+    readonly isShared: boolean | undefined;
+}
+
+export function decodePersonalCollection(value: unknown, id: string): PersonalCollectionDetails {
+    const path = "personal_collection";
+    const obj = object(value, path);
+    if (string(obj, "id", path) !== id) throw new WireError(path + ".id", "the requested collection");
+    return {
+        ...collectionDetails(obj),
+        name: string(obj, "name", path),
+        creatorProfileId: optionalString(obj, "creator_profile_id", path) ?? optionalString(obj, "profile_id", path),
+        isShared: optionalBoolean(obj, "is_shared", path),
+    };
+}
+
+export function decodeCollectionSharing(value: unknown): boolean {
+    const obj = object(value, "collection_capabilities");
+    return obj.state === "available" && obj.allowed === true && obj.login_sharing === true;
 }
 
 export function decodeNotInterestedCapability(value: unknown): boolean {
