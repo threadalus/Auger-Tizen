@@ -2400,7 +2400,7 @@ browseTest("a late Recommended artwork probe upgrades only image fields", async 
 }, { catalog: libraryImagesCatalog, beforeConnect: tv => { lateLibraryImages = tv.fake.hold("/images/capabilities", true); } });
 
 const detailImageCapabilities = { status: 200, body: {
-    revision: "r1", state: "available", allowed: true, param: "image_size", sizes: ["small", "medium", "large", "original"], widths: {}, original_max_width_px: 3840,
+    revision: "r1", state: "available", allowed: true, param: "image_size", sizes: ["small", "medium", "large", "original"], widths: { backdrop: { small: 300, medium: 1920, large: 2560 } }, original_max_width_px: 3840,
     episode_still_provenance: true, episode_parent_artwork: true, extended_item_artwork: true, season_list_artwork_param: "include_artwork", storage_backend: "local", delivery: "server",
     slot_width_params: { poster: "poster_width", backdrop: "backdrop_width", logo: "logo_width", still: "still_width", photo: "photo_width" },
 } };
@@ -2415,6 +2415,18 @@ browseTest("Details reads its title at Apple TV's detail widths, Home's hero bac
     assert.ok(tv.fake.requests.some(request => request.path === "/catalog/items/movie%3Am0002?image_size=medium&logo_width=880&backdrop_width=1344&poster_width=460&photo_width=200"),
         tv.fake.requests.filter(request => request.path.startsWith("/catalog/items/movie%3Am0002")).map(request => request.path).join("\n"));
 }, { catalog: detailImagesCatalog });
+
+const detailTwoXCatalog = new FakeCatalog();
+detailTwoXCatalog.failNext("/images/capabilities", detailImageCapabilities);
+browseTest("2x Details uses the same 2560px backdrop hint as Home", async tv => {
+    await tv.eventually(async () => tv.fake.requests.some(request => request.path === "/images/capabilities"), "capability probe");
+    await tv.page.locator('.browse-card[data-focus="movie:m0002"]').first().click();
+    await showing(tv, "item:movie:m0002");
+    assert.ok(tv.fake.requests.some(request => request.path === "/catalog/items/movie%3Am0002?image_size=medium&logo_width=1760&backdrop_width=2560&poster_width=920&photo_width=400"),
+        tv.fake.requests.filter(request => request.path.startsWith("/catalog/items/movie%3Am0002")).map(request => request.path).join("\n"));
+}, { catalog: detailTwoXCatalog, beforeMount: async tv => {
+    await tv.page.evaluate(() => Object.defineProperty(window, "devicePixelRatio", { value: 2, configurable: true }));
+} });
 
 const episodeImagesCatalog = new FakeCatalog();
 episodeImagesCatalog.failNext("/images/capabilities", { status: 200, body: {
@@ -2675,6 +2687,7 @@ after(async () => {
 
 interface Start {
     readonly beforeConnect?: (tv: Tv) => void;
+    readonly beforeMount?: (tv: Tv) => void | Promise<void>;
     readonly catalog?: FakeCatalog;
     readonly multipleLibraries?: boolean;
     readonly profile?: string;
@@ -2691,7 +2704,7 @@ function browseTest(name: string, body: (tv: Tv, catalog: FakeCatalog) => Promis
                 assert.ok(household);
                 household.hidden = [];
             }
-            await signedInBrowse(tv, catalog, start.profile ?? "p-owner", start.pin, start.beforeConnect);
+            await signedInBrowse(tv, catalog, start.profile ?? "p-owner", start.pin, start.beforeConnect, start.beforeMount);
             if (await tv.page.locator('[data-view="home"]').count() === 1) {
                 await homeDetailsRead(tv);
                 // Late Home answers repaint the rows and the bar; start once they have, so a press or a read finds the nodes the test means.
@@ -2706,7 +2719,7 @@ function browseTest(name: string, body: (tv: Tv, catalog: FakeCatalog) => Promis
     });
 }
 
-async function signedInBrowse(tv: Tv, catalog: FakeCatalog, profile: string, pin?: string, beforeConnect?: (tv: Tv) => void): Promise<void> {
+async function signedInBrowse(tv: Tv, catalog: FakeCatalog, profile: string, pin?: string, beforeConnect?: (tv: Tv) => void, beforeMount?: (tv: Tv) => void | Promise<void>): Promise<void> {
     tv.fake.catalog = catalog;
     beforeConnect?.(tv);
     await tv.page.evaluate(() => window.browseHarness.connect());
@@ -2715,6 +2728,7 @@ async function signedInBrowse(tv: Tv, catalog: FakeCatalog, profile: string, pin
     await tv.jump(5000);
     await tv.eventually(async () => (await tv.page.evaluate(() => window.browseHarness.loginPhase)) === "signed_in", "sign-in");
     assert.equal(await tv.page.evaluate(([id, code]) => window.browseHarness.selectProfile(id ?? "", code), [profile, pin]), pin === undefined ? "selected" : "verified");
+    await beforeMount?.(tv);
     await tv.page.evaluate(() => window.browseHarness.mount());
     await showing(tv, "home");
 }

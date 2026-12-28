@@ -41,7 +41,7 @@ import type { ConnectedServer } from "../session/core.ts";
 import { SessionError } from "../session/session.ts";
 import type { PublicStorage } from "../session/deviceIdentity.ts";
 import { Skyline, type SkylineNowPlaying } from "./skyline.ts";
-import { decodeImageCapabilities, detailArtworkQuery, episodeArtworkQuery, type ImageCapabilities, homeArtworkQuery } from "../contracts/v2/images.ts";
+import { decodeImageCapabilities, detailArtworkQuery, episodeArtworkQuery, type ImageCapabilities, homeArtworkQuery, watchPartyArtworkQuery } from "../contracts/v2/images.ts";
 import { FocusHost, type FocusTarget, type Zone } from "./browseFocus.ts";
 import { type Destination, type PlayRequest, applySeriesLine, artworkUrl, destinationOf, seriesLineFor, playChoices, visibleLibraries, withStartAudioLanguage } from "./browseModel.ts";
 import { isPersonalCollection, libraryResults, newPages, newRoute, PAGE_SIZE, type BrowseRoute, type Pages, type PersonalCollectionRoute, type Route } from "./browseRoutes.ts";
@@ -889,6 +889,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     const experimental = new ExperimentalFeatures(options.publicStorage);
     let watchPartyOffered = false;
     let watchPartyHub: WatchPartyHub | undefined;
+    let imageCapability: ImageCapabilities | undefined;
     let pendingWatchPartyContext: WatchPartyPlaybackContext | undefined;
     let watchPartyPlayerMounted = false;
     const isWatchPartySecondarySheetOpen = (hub: WatchPartyHub): boolean => {
@@ -915,7 +916,12 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     const ensureWatchPartyHub = (): WatchPartyHub => {
         if (watchPartyHub !== undefined) return watchPartyHub;
         const onWatchPartyContext = options.onWatchPartyContext;
-        const hub: WatchPartyHub = new WatchPartyHub(watchPartyApi(session), () => {
+        const hub: WatchPartyHub = new WatchPartyHub(watchPartyApi(session, () => {
+            const capability = imageCapability;
+            const shelves = capability?.state === "available" && Object.keys(capability.slotWidthParams).length > 0
+                ? homeArtworkQuery(capability, window.devicePixelRatio) : undefined;
+            return { item: watchPartyArtworkQuery(capability, window.devicePixelRatio), ...(shelves === undefined ? {} : { shelves }) };
+        }), () => {
             syncWatchPartyMenu();
             if (!torn && top()?.kind === "watchParty") render(hub.takeRefocus() ? undefined : host.focused());
             if (onWatchPartyContext !== undefined) queueMicrotask(flushPendingWatchPartyContext);
@@ -995,7 +1001,6 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         try { options.publicStorage?.setItem(homeLimitKey, homeLimitMax === null ? "none" : String(homeLimitMax)); }
         catch { /* The in-memory answer still decides this Browse. */ }
     };
-    let imageCapability: ImageCapabilities | undefined;
     try { imageCapability = rememberedImages(options.publicStorage?.getItem(imageKey)); }
     catch { /* Missing optional cache data leaves the capability probe in charge. */ }
     let imageProbe: Promise<ImageCapabilities | undefined> | undefined;
@@ -1080,7 +1085,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     const probeImages = (): Promise<ImageCapabilities | undefined> => imageProbe ??= session.call({ ...operations.imageCapabilities(), profileScoped: true, signal: requestsController.signal }).then(found => {
         if (torn) return undefined;
         imageCapability = found;
-        try { options.publicStorage?.setItem(imageKey, JSON.stringify({ state: found.state, param: found.param, sizes: found.sizes, slot_width_params: found.slotWidthParams })); }
+        try { options.publicStorage?.setItem(imageKey, JSON.stringify({ state: found.state, param: found.param, sizes: found.sizes, widths: found.widths, slot_width_params: found.slotWidthParams })); }
         catch { /* Cache persistence cannot turn a successful capability probe into a failure. */ }
         upgradeHomeArtwork();
         upgradeLibraryArtwork();
