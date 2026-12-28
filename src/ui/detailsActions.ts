@@ -99,7 +99,7 @@ export function shadeResume(item: FocusItem, fraction: number | undefined): Focu
     return item;
 }
 
-export function detailPanel(view: View, state: DetailsState, title: string, items: FocusItem[], notes: HTMLElement[] = []): View {
+export function detailPanel(view: View, state: DetailsState | { panel: "more"; closePanel(): void }, title: string, items: FocusItem[], notes: HTMLElement[] = []): View {
     const underlying = view.content.filter(node => !notes.includes(node));
     const name = state.panel ?? "more";
     const panel = el("div", "skyline-selector details-audio-picker");
@@ -126,7 +126,7 @@ export function detailPanel(view: View, state: DetailsState, title: string, item
             const title = item.element.firstChild;
             if (title?.nodeType === Node.TEXT_NODE) title.replaceWith(el("span", "details-option-title", title.textContent ?? ""));
             if (item.element.getAttribute("aria-checked") === "true") item.element.prepend(checkmark());
-            if (name === "more" && ["shuffle-season", "shuffle-series", "favorites", "watched", "season-watched", "series-overview", "find-trailers", "translate-description", "watch-party"].includes(item.key)) {
+            if (name === "more" && "values" in state && ["shuffle-season", "shuffle-series", "favorites", "watched", "season-watched", "series-overview", "find-trailers", "translate-description", "watch-party"].includes(item.key)) {
                 const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
                 icon.setAttribute("viewBox", "0 0 24 24");
                 icon.setAttribute("aria-hidden", "true");

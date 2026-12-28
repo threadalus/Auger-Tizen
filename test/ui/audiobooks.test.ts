@@ -652,11 +652,11 @@ test("hidden audiobooks withhold unknown Home library collections until librarie
 
         // Open the multi-page mixed user collection: page 0 drops 1 audiobook (59+ items), page 1 shows 60 items (not 61).
         await tv.page.locator('[data-view="home"] [data-focus="collection:user:u-mix"]').click();
-        await tv.page.locator('.collection-detail-actions .browse-text').waitFor();
-        assert.equal(await tv.page.locator('.collection-detail-actions .browse-text').innerText(), "59+ items");
+        await tv.page.locator('.collection-count').waitFor();
+        assert.equal(await tv.page.locator('.collection-count').innerText(), "59+ items");
         await tv.page.locator('.collection-detail-grid [data-focus="movie:m0049"]').focus();
         await tv.remote(40);
-        await tv.eventually(async () => (await tv.page.locator('.collection-detail-actions .browse-text').innerText()) === "60 items", "later collection page counts actual visible items");
+        await tv.eventually(async () => (await tv.page.locator('.collection-count').innerText()) === "60 items", "later collection page counts actual visible items");
         assert.equal(await tv.page.locator(".collection-detail-grid .browse-card").count(), 60);
         assert.deepEqual(tv.fake.requests.filter(r => r.body?.collection_id === "u-mix").map(r => r.body?.cursor), [undefined, "p2"]);
         await tv.remote(BACK);
@@ -668,7 +668,7 @@ test("hidden audiobooks withhold unknown Home library collections until librarie
         assert.equal(await tv.page.locator('[data-detail-section="collections"] [data-focus="movie:m0002"]').count(), 1, "video preview card stays in Details collection row");
         await tv.page.locator('[data-focus="item-collections-explore"]').click();
         await tv.page.locator(".collection-detail-grid .browse-card").nth(58).waitFor();
-        assert.equal(await tv.page.locator('.collection-detail-actions .browse-text').innerText(), "59+ items");
+        assert.equal(await tv.page.locator('.collection-count').innerText(), "59+ items");
         assert.deepEqual(tv.fake.requests.filter(r => r.body?.collection_id === "u-mix").map(r => r.body?.cursor), [undefined, "p2", undefined]);
         await tv.remote(BACK);
         assert.equal(await tv.focused(), "item-collections-explore");

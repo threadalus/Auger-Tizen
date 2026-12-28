@@ -428,7 +428,8 @@ test("Home keeps the rows around a row of collections, and a row of collections 
 test("a server collection opens in its library and a personal collection opens on its own page, and Back returns to the card", () => open(withRow(), async tv => {
     await tv.page.locator('[data-focus="collection:library:c1"]').click();
     await tv.page.locator('[data-view^="results:12:"]').waitFor();
-    assert.equal(await tv.page.locator(".browse-title").innerText(), "Franchises");
+    assert.equal(await tv.page.locator(".collection-detail-title").textContent(), "Franchises");
+    assert.equal(await tv.page.locator(".collection-detail-title").innerText(), "FRANCHISES");
     const server = tv.fake.requests.filter(request => request.path.startsWith("/catalog/query")).at(-1)?.body as Record<string, unknown>;
     assert.equal(server.source, "library_collection");
     assert.equal(server.collection_id, "c1");

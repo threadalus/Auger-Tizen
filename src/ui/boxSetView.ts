@@ -5,8 +5,8 @@ import type { CatalogBoxSetDetail } from "../contracts/v2/boxSets.ts";
 import { boxSetFacts, boxSetNextMovie, boxSetPlayVerb } from "../contracts/v2/boxSets.ts";
 import { artworkUrl } from "./browseModel.ts";
 import type { FocusItem, View, Zone } from "./browseFocus.ts";
-import { actionButton, cardItems, GRID_COLUMNS, heading, type ViewContext, zoneNode } from "./browseViews.ts";
-import { titleParts } from "./browseDetails.ts";
+import { actionButton, cardItems, GRID_COLUMNS, type ViewContext, zoneNode } from "./browseViews.ts";
+import { heroTitle } from "./browseDetails.ts";
 import { detailAction } from "./detailsActions.ts";
 import { heroBackdrop, type Tints } from "./heroBackdrop.ts";
 import { el } from "./screen.ts";
@@ -66,17 +66,6 @@ export function boxSetView(detail: CatalogBoxSetDetail, context: ViewContext, pl
         focus: first === undefined ? undefined : { zone: "actions", key: first.key },
         back,
     };
-}
-
-/** TVHeroTitle: one line, or a lead and subtitle via shared `titleParts` (TVDetailHero.swift:571-583). */
-function heroTitle(title: string): HTMLElement {
-    const node = heading(title);
-    node.classList.add("requests-detail-title");
-    const parts = titleParts(title);
-    node.textContent = "";
-    node.appendChild(el("span", "requests-title-primary", parts.primary));
-    if (parts.subtitle !== undefined) node.appendChild(el("span", "requests-title-secondary", parts.subtitle));
-    return node;
 }
 
 /** factsLine tokens separated by the metadata dot (TVDetailHero.swift:371,409-431). */

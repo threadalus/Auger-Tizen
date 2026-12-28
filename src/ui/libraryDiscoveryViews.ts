@@ -11,7 +11,8 @@ import { emptyState, pageOwner, recommendedLoading, type StateSymbol } from "./l
 import type { DiscoveryState, LibrarySource } from "./libraryDiscovery.ts";
 import { el } from "./screen.ts";
 import { fitCentredLines } from "./textLayout.ts";
-import { browsePage, collectionShuffleButton, panelFocus, shuffleAlert } from "./libraryBrowseViews.ts";
+import { collectionHero, collectionMenu } from "./collectionHero.ts";
+import { browsePage, panelFocus, shuffleAlert } from "./libraryBrowseViews.ts";
 
 type LibraryRoute = Extract<Route, { kind: "library" }>;
 
@@ -98,7 +99,10 @@ export function discoveryView(route: LibraryRoute, state: DiscoveryState, handle
     function collectionRow(id: string, title: string, collections: readonly CollectionSummary[], groupKind: "admin" | "user_collections", grid: boolean, types: ReadonlyMap<string, string | undefined>): void {
         if (collections.length === 0) return;
         const items = collections.map(collection => {
-            const item = actionButton(`collection:${collection.id}`, "", () => open(collection.title, { kind: "collection", id: collection.id, groupKind }));
+            const item = actionButton(`collection:${collection.id}`, "", () => open(collection.title, groupKind === "user_collections"
+                ? { kind: "collection", id: collection.id, groupKind }
+                : { kind: "collection", id: collection.id, groupKind, opener: collection,
+                    curated: state.data?.collections?.collections.find(full => full.id === collection.id) }));
             item.element.classList.add("browse-card", "discovery-collection", ...(grid ? ["collection-poster"] : []));
             item.element.setAttribute("data-collage", String(collection.posterIsCollage));
             const art = collectionArt(collection, grid ? "browse-art" : "discovery-collection-art", handlers.context.baseUrl);
@@ -129,17 +133,12 @@ function collectionCount(collections: LibraryCollections | undefined): number {
 export function resultsView(route: Extract<Route, { kind: "libraryResults" }>, grid: { content: HTMLElement[]; zones: Zone[] }, handlers: RouteHandlers): View {
     const personal = isPersonalCollection(route);
     const page = personal ? route.snapshot?.page : route.pages.page;
-    if (route.source.kind === "collection" && (personal || route.failure === undefined) && page !== undefined && page.items.length > 0) {
-        const shuffle = handlers.shuffle;
-        const button = collectionShuffleButton(shuffle);
-        const prior = personal ? 0 : route.pages.counts !== undefined && route.pages.counts.length >= route.pages.index
-            ? route.pages.counts.slice(0, route.pages.index).reduce((sum, n) => sum + n, 0)
-            : route.pages.index * 60;
-        const more = page.nextCursor !== undefined;
-        const count = page.totalExact && page.total !== undefined && !more ? page.total : prior + page.items.length;
-        const controls = button === undefined ? [] : [button];
-        const actions = zoneNode("browse-actions collection-detail-actions", controls);
-        actions.append(el("span", "browse-text", translate(more ? "collections.itemCountMore" : "collections.itemCount", { count, count_text: groupedCount(count) })));
+    if (route.placement && page) {
+        const model = route.placement;
+        const { hero, wash, controls, shuffle } = collectionHero(route, page, model, handlers);
+        const name = `results:${route.library.id}:${route.title}`;
+        wash.inert = false;
+        wash.removeAttribute("aria-hidden");
         for (const node of grid.content) if (node.classList.contains("browse-grid")) {
             if (personal) {
                 // The retained grid uses the Collection layout and survives a Shuffle alert.
@@ -152,17 +151,27 @@ export function resultsView(route: Extract<Route, { kind: "libraryResults" }>, g
             node.style.setProperty("--collection-detail-columns", String(handlers.gridColumns));
         }
         grid.zones = grid.zones.map(zone => zone.id === "grid" ? { ...zone, columns: handlers.gridColumns } : zone);
-        const content = [el("h1", "browse-title collection-detail-title", route.title), actions, ...grid.content];
+        const content = [wash, hero, ...grid.content];
         const zones: Zone[] = [{ id: "controls", layout: "row", items: controls }, ...grid.zones];
+        if (!page.items.length) {
+            const back = actionButton("back", translate("common.back"), handlers.pop);
+            const empty = emptyState("square.stack", translate("collections.emptyItemsTitle"),
+                translate(personal && !route.library.id ? "collections.emptyItemsHint" : "collections.emptyItemsBody"));
+            empty.append(back.element);
+            content.push(empty);
+            zones.push({ id: "empty", layout: "row", items: [back] });
+        }
         if (route.failure !== undefined) {
             const retry = actionButton("retry", translate("shell.errorView.tryAgain"), () => handlers.retry(route));
             content.push(...lines([route.failure], "error"), zoneNode("browse-actions", [retry]));
             zones.push({ id: "retry", layout: "row", items: [retry] });
         }
         const alert = shuffleAlert(content, zones, handlers);
-        if (alert !== undefined) return { name: `results:${route.library.id}:${route.title}`, ...alert, focus: { zone: "panel", key: "alert-ok" }, back: alert.back ?? handlers.pop };
-        return { name: `results:${route.library.id}:${route.title}`, content, zones,
-            focus: button === undefined ? { zone: "grid", key: grid.zones[0]?.items[0]?.key ?? "" } : { zone: "controls", key: "shuffle" }, back: handlers.pop };
+        if (alert !== undefined) return { name, ...alert, focus: { zone: "panel", key: "alert-ok" }, back: alert.back ?? handlers.pop };
+        const first = grid.zones[0]?.items[0];
+        const focus = shuffle ? { zone: "controls", key: "shuffle" } : first ? { zone: "grid", key: first.key } : { zone: "empty", key: "back" };
+        const view = { name, content, zones, focus, back: handlers.pop };
+        return model.menuVisible ? collectionMenu(view, model) : view;
     }
     const back = actionButton("back", translate("common.back"), handlers.pop);
     const controls = [back];
