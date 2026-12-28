@@ -119,10 +119,10 @@ read its details.
   the next channel and **Up** goes to the previous one.
 - **Choose a channel.** With controls hidden, press **Left** to open the
   **Channels** drawer. Move up or down and press **Select** to tune in.
-- **Show controls.** Press **Right** with controls hidden. Live channel streams
-  use simpler controls and do not expose **Playback → Stats**. Scheduled videos
-  from a Library use the full player, including **Playback → Stats** and a
-  timeline for seeking.
+- **Show controls.** Press **Right** or **Select** with controls hidden. Live
+  channel streams can pause and resume, use simpler controls, and do not expose
+  **Playback → Stats**. Scheduled videos from a Library use the full player,
+  including **Playback → Stats** and a timeline for seeking.
 
 ## Find something to watch
 
