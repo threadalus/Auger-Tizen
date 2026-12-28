@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.16.1] - 2026-12-28
+
+### Performance
+
+- **Artwork**: Reuse a smaller backdrop for Home and Details ([#1330](https://github.com/threadalus/Auger-Tizen/pull/1330), [`30921ef0`](https://github.com/threadalus/Auger-Tizen/commit/30921ef0))
+
 ## [1.16.0] - 2026-12-28
 
 ### Features
