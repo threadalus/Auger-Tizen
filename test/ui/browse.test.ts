@@ -3771,34 +3771,52 @@ browseTest("Browse Shuffle waits for the Resolution cap and starts the file that
 }, { beforeConnect: tv => { new FakeSettings(tv.fake).profile().set(QUALITY_KEY, "1080p"); heldQuality = tv.fake.hold("/settings/values/effective?keys=playback.preferred_quality", true); } });
 
 for (const departure of ["mode", "settings", "route"] as const) browseTest(`a pending Shuffle is discarded after leaving and returning through ${departure}`, async tv => {
-    await tv.page.route("**/api/v2/shuffles/capabilities", route => route.fulfill({ json: { allowed: true, state: "available", scope_kinds: ["library"] } }));
-    let release = (): void => undefined;
-    const gate = new Promise<void>(resolve => { release = resolve; });
-    await tv.page.route("**/api/v2/shuffles", async route => { await gate; await route.fulfill({ status: 201, json: { id: "old", current: { content_id: "movie:m0001" }, next: { content_id: "movie:m0002" } } }); });
-    await tv.page.route("**/api/v2/watch/**", route => route.fulfill({ json: { content_id: "movie:m0001", type: "movie", title: "Movie 0001", versions: [{ file_id: "f1", duration_seconds: 6000 }] } }));
+    tv.fake.script("/shuffles/capabilities", { status: 200, body: { allowed: true, state: "available", scope_kinds: ["library"] } });
+    tv.fake.script("/shuffles", { status: 201, body: { id: "old", current: { content_id: "movie:m0001" }, next: { content_id: "movie:m0002" } } });
+    const pending = tv.fake.hold("/shuffles", true);
+    const creates = () => tv.fake.requests.filter(request => request.path === "/shuffles");
     await tv.page.locator('[data-focus="movies"]').click(); await showing(tv, "library:12");
     await selectLibraryMode(tv, "Browse");
+    const posted = tv.page.waitForRequest(request => request.method() === "POST" && new URL(request.url()).pathname === "/api/v2/shuffles");
     await tv.page.locator('.browse-controls [data-focus="shuffle"]').click();
+    const create = await posted;
+    await tv.eventually(async () => tv.fake.heldReplies === 1, "Shuffle create in flight");
+    assert.equal(creates().length, 1);
+    assert.deepEqual(create.postDataJSON(), { scope: { kind: "library", id: "12" } });
+    const cancelled = tv.page.waitForEvent("requestfailed", request => request === create);
     if (departure === "mode") {
         await selectLibraryMode(tv, "Collections");
-        await selectLibraryMode(tv, "Browse");
     } else if (departure === "settings") {
         await tv.page.locator('[data-focus="profiles"]').click();
         await tv.page.locator('[data-focus="settings"]').click();
         await tv.page.locator('.browse.library-browse').waitFor({ state: "hidden" });
+    } else {
+        await tv.page.locator('[data-focus="home"]').click();
+        await showing(tv, "home");
+    }
+    assert.equal((await cancelled).failure()?.errorText, "net::ERR_ABORTED");
+    if (departure === "settings") {
         await tv.remote(BACK);
         await tv.page.locator('[data-view="home"]').waitFor();
         assert.equal(await tv.focused(), "home", "Settings Back selects Home");
-        await tv.page.locator('[data-focus="movies"]').click();
-    } else {
-        await tv.page.locator('[data-focus="home"]').click();
-        await tv.page.locator('[data-focus="movies"]').click();
     }
-    const answer = tv.page.waitForResponse(response => new URL(response.url()).pathname === "/api/v2/shuffles" && response.request().method() === "POST");
-    release(); assert.equal(await (await answer).finished(), null); await tv.page.clock.runFor(0);
+    if (departure === "mode") await selectLibraryMode(tv, "Browse");
+    else await tv.page.locator('[data-focus="movies"]').click();
+    await showing(tv, "library:12");
+    await quiet(tv);
+    const focus = await tv.focused();
+    assert.ok(focus, "library focus restored before the delayed answer");
+    assert.equal(tv.fake.heldReplies, 1);
+    pending.release();
+    await tv.eventually(async () => tv.pendingReplies === 0, "late Shuffle answer delivered");
+    await tv.page.clock.runFor(0);
     await tv.jump(300);
+    await quiet(tv);
+    assert.equal(creates().length, 1);
+    assert.equal(tv.fake.requests.filter(request => request.path.startsWith("/watch/")).length, 0);
     assert.equal(await tv.page.evaluate(() => window.browseHarness.plays.length), 0);
     assert.equal(await view(tv), "library:12");
+    assert.equal(await tv.focused(), focus);
 });
 
 for (const [kind, value, label, lost] of [["favorites", "favorited", "favorite", false], ["watchlist", "watchlist", "from watchlist", false], ["favorites", "favorited", "favorite", true]] as const) {
