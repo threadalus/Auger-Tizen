@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.14.10] - 2026-12-28
+
+### Fixes
+
+- **Details**: Refresh movie progress after playback Stop ([#1308](https://github.com/threadalus/Auger-Tizen/pull/1308), [`c1f9795a`](https://github.com/threadalus/Auger-Tizen/commit/c1f9795a))
+
 ## [1.14.9] - 2026-12-28
 
 ### Fixes
