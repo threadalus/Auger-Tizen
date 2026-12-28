@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.14.11] - 2026-12-28
+
+### Fixes
+
+- **Interface**: Align movie controls, Browse panels and episode focus ([#1317](https://github.com/threadalus/Auger-Tizen/pull/1317), [`f35ce007`](https://github.com/threadalus/Auger-Tizen/commit/f35ce007))
+
 ## [1.14.10] - 2026-12-28
 
 ### Fixes
