@@ -14,6 +14,7 @@ import { FakeSilo, fixture, problem, type RecordedRequest, type Reply } from "./
 import { ManualClock } from "./support/clock.ts";
 import { FakeSettings } from "./support/fakeSettings.ts";
 import { SettingsState } from "../../src/ui/settingsState.ts";
+import { PreplayAudioPreference } from "../../src/ui/preplayAudioPreference.ts";
 import { NEXT_UP_KEY } from "../../src/contracts/v2/settings.ts";
 import { FakeCatalog } from "./support/fakeCatalog.ts";
 import { BITRATE_KEY, HDR_KEY, SEEK_BACK_KEY, SEEK_FORWARD_KEY, SEEK_KEYS } from "../../src/contracts/v2/settings.ts";
@@ -3767,6 +3768,57 @@ test("explicit Off on an already silent episode saves Off without changing the s
     await r.h.clock.advance(0);
     assert.equal(bodies(r.h, "/replan").length, 0);
     assert.equal(only(episodeWrites(r)).body?.subtitle_mode, "off");
+});
+
+test("confirming the current episode tracks remembers them without reopening the file (#1333)", async t => {
+    const r = await episodeTracks();
+    t.after(() => r.controller.destroy());
+    r.server.next.push({ subtitle: 3 });
+    await playMovie(r, EPISODE);
+    assert.deepEqual(playingTracks(r), ["file:42:audio:0", "file:42:subtitle:3"]);
+    assert.deepEqual(episodeWrites(r), []);
+    r.controller.selectAudio("file:42:audio:0");
+    r.controller.selectSubtitle("file:42:subtitle:3");
+    await r.h.clock.advance(0);
+    assert.equal(bodies(r.h, "/replan").length, 0);
+    assert.equal(opens(r).length, 1);
+    assert.deepEqual(episodeWrites(r).map(req => [req.path, req.body?.audio_track_index ?? req.body?.subtitle_track_index]),
+        [[SERIES_AUDIO, 0], [SERIES_SUBTITLES, 2]]);
+});
+
+test("Back to Details waits for the player's series save without holding another series (#1333)", async t => {
+    const r = await episodeTracks();
+    t.after(() => r.controller.destroy());
+    const refreshed: string[] = [];
+    const details = (key: string) => new PreplayAudioPreference(r.h.core.session, key, () => undefined, async () => { refreshed.push(key); });
+    const same = details("series:s1"), other = details("series:s2");
+    const second = "/audio-prefs/series%3As2";
+    r.h.fake.extraRoutes.unshift((method, path) => {
+        if (path !== SERIES_AUDIO && path !== second) return;
+        if (method === "DELETE") return { status: 204 };
+        if (method === "GET") return problem(404, "not_found", "No preference");
+        return;
+    });
+    await playMovie(r, EPISODE);
+    const held = r.h.fake.hold(SERIES_AUDIO);
+    await changeEpisodeTrack(r, "audio", 1);
+    r.controller.back();
+    same.start();
+    same.choose(undefined);
+    other.start();
+    other.choose(undefined);
+    await r.h.clock.advance(0);
+    assert.deepEqual(refreshed, ["series:s2"]);
+    assert.deepEqual(episodeWrites(r).map(req => [req.path, req.method]),
+        [[SERIES_AUDIO, "PUT"], [second, "DELETE"], [second, "GET"]]);
+    held.release();
+    await r.h.clock.advance(0);
+    assert.deepEqual(episodeWrites(r).slice(3).map(req => [req.path, req.method]), [[SERIES_AUDIO, "DELETE"], [SERIES_AUDIO, "GET"]]);
+    assert.equal(same.failed, false);
+    assert.equal(same.pending, false);
+    assert.deepEqual(refreshed, ["series:s2", "series:s1", "series:s1"]);
+    same.stop();
+    other.stop();
 });
 
 test("an external episode subtitle needs a catalog selection index to persist (#1333)", async t => {
