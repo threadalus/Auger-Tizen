@@ -8,6 +8,7 @@ import type { BufferingBridge } from "./bufferingBridge.ts";
 import type { BufferingQualityMode, ReplanRequest } from "./bufferingQuality.ts";
 import type { HdrPanel, PanelResolution } from "./capabilities.ts";
 import type { PlayRequest } from "./controller.ts";
+import type { EpisodeTrackPick } from "./episodeTracks.ts";
 import type { HUDState } from "./hudState.ts";
 import type { PlaybackRecovery } from "./playbackRecovery.ts";
 import type { AttemptTrace } from "./playbackTrace.ts";
@@ -181,6 +182,8 @@ export interface Attempt {
     /** The item's versions, read once per attempt for the audio menu. */
     tracks: TrackInfo | undefined;
     trackRead: number;
+    /** Only saved when this exact replacement plan plays. */
+    trackPick?: EpisodeTrackPick;
     change: TrackChange;
     /** A failed route reported while a track change was pending; recovered once it settles. */
     changeFailure: string | undefined;

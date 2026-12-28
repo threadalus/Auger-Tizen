@@ -11,6 +11,7 @@ export interface CatalogSubtitleTrack extends SubtitleSignature {
 }
 export type SubtitleIntent = { readonly kind: "auto" } | { readonly kind: "off" } | { readonly kind: "track"; readonly signature: SubtitleSignature; /** Seeded from a saved preference, not picked on Details. */ readonly saved?: true };
 export interface SubtitlePreferences {
+    readonly episode?: { readonly seriesId: string; readonly fileId: string; readonly external: readonly CatalogSubtitleTrack[] };
     readonly mode: "auto" | "always" | "off";
     readonly language: string | undefined;
     readonly audioLanguage: string | undefined;
@@ -48,5 +49,7 @@ export function decodeSubtitlePreferences(value: unknown, contentId: string, fil
         const source = rawSource === "embedded" || rawSource === "external" || rawSource === "downloaded" ? rawSource : "unknown";
         signature = { source, language: optionalString(item, "language", "watch_subtitles.signature"), codec: optionalString(item, "codec", "watch_subtitles.signature"), label: optionalString(item, "label", "watch_subtitles.signature"), forced: item.forced === undefined ? false : boolean(item, "forced", "watch_subtitles.signature"), hearingImpaired: item.hearing_impaired === undefined ? false : boolean(item, "hearing_impaired", "watch_subtitles.signature") };
     }
-    return { mode, language: optionalString(body, "effective_subtitle_language", "watch_subtitles"), audioLanguage: selected?.language, showForced: body.effective_show_forced_subtitles === undefined ? true : boolean(body, "effective_show_forced_subtitles", "watch_subtitles"), signature };
+    const seriesId = body.type === "episode" ? optionalString(body, "series_id", "watch_subtitles") : undefined;
+    const episode = seriesId ? { seriesId, fileId, external: decodeCatalogSubtitles(version, "watch_subtitles.version").filter(track => track.source === "external") } : undefined;
+    return { ...(episode ? { episode } : {}), mode, language: optionalString(body, "effective_subtitle_language", "watch_subtitles"), audioLanguage: selected?.language, showForced: body.effective_show_forced_subtitles === undefined ? true : boolean(body, "effective_show_forced_subtitles", "watch_subtitles"), signature };
 }

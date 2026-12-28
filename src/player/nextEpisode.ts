@@ -70,7 +70,7 @@ export async function nextEpisode(read: Read, contentId: string, effectiveFileId
             const airDate = row.airDate ?? detail.airDate;
             const episodeLabels = detail.episodeLabels ?? current.episodeLabels;
             return {
-                contentId: detail.id, fileId: version.fileId, title: detail.title, startSeconds: resume ?? 0, episode: true, ...(seriesTitle === undefined ? {} : { seriesTitle }), seasonNumber: detail.seasonNumber, episodeNumber: detail.episodeNumber, ...(watch === undefined ? {} : { watch }),
+                contentId: detail.id, fileId: version.fileId, title: detail.title, startSeconds: resume ?? 0, episode: true, seriesId: next.series, ...(seriesTitle === undefined ? {} : { seriesTitle }), seasonNumber: detail.seasonNumber, episodeNumber: detail.episodeNumber, ...(watch === undefined ? {} : { watch }),
                 ...(row.overview === undefined ? {} : { overview: row.overview }),
                 ...(airDate === undefined ? {} : { airDate }),
                 ...(row.episodeNumberEnd === undefined ? {} : { episodeNumberEnd: row.episodeNumberEnd }),

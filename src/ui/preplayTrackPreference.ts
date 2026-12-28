@@ -1,5 +1,6 @@
 import { ApiError } from "../api/errors.ts";
 import type { RequestSpec } from "../api/http.ts";
+import { trackPreferenceDelivery } from "../session/trackPreferenceDelivery.ts";
 import type { NativeSession } from "../session/session.ts";
 
 export interface TrackPreferenceOperations<Pick, Actual> {
@@ -8,15 +9,13 @@ export interface TrackPreferenceOperations<Pick, Actual> {
     matches(actual: Actual | undefined, pick: Pick | undefined): boolean;
 }
 
-const trackDeliveries = new WeakMap<NativeSession, Map<string, { writing: Promise<void>; count: number }>>();
-
 /** One Details owner serializes its track choices, including a retained return from playback. */
 export class PreplayTrackPreference<Pick, Actual> {
     pending = false;
     failed = false;
     private latest: { pick: Pick | undefined } | undefined;
     private controller: AbortController | undefined;
-    private readonly delivery: { writing: Promise<void>; count: number };
+    private readonly delivery: ReturnType<typeof trackPreferenceDelivery>;
 
     private readonly session: NativeSession;
     private readonly key: string;
@@ -31,11 +30,7 @@ export class PreplayTrackPreference<Pick, Actual> {
         this.key = key;
         this.changed = changed;
         this.refresh = refresh;
-        let owners = trackDeliveries.get(session);
-        if (owners === undefined) { owners = new Map(); trackDeliveries.set(session, owners); }
-        let delivery = owners.get(operations.write(key, undefined).path);
-        if (delivery === undefined) { delivery = { writing: Promise.resolve(), count: 0 }; owners.set(operations.write(key, undefined).path, delivery); }
-        this.delivery = delivery;
+        this.delivery = trackPreferenceDelivery(session, operations.write(key, undefined).path);
     }
 
     start(): void {
@@ -96,17 +91,10 @@ export class PreplayTrackPreference<Pick, Actual> {
         const controller = this.controller, target = this.latest;
         if (controller === undefined || target === undefined) return;
         const reconcile = this.failed;
-        const before = this.delivery.writing;
-        let release = (): void => undefined;
-        this.delivery.writing = new Promise<void>(resolve => { release = resolve; });
-        this.delivery.count++;
-        const finish = (): void => { this.delivery.count--; release(); };
         this.pending = true;
         this.failed = false;
-        this.changed();
         const current = (): boolean => this.controller === controller && !controller.signal.aborted;
         const run = async (): Promise<void> => {
-            await before;
             if (!current()) return;
             if (reconcile && this.operations.matches(await this.read(controller), target.pick)) {
                 if (current()) await this.refresh(controller.signal);
@@ -120,18 +108,17 @@ export class PreplayTrackPreference<Pick, Actual> {
             if (!this.operations.matches(await this.read(controller), target.pick)) throw new Error("Track preference was not applied");
             if (current()) await this.refresh(controller.signal);
         };
-        run().then(() => {
-            finish();
+        this.delivery.enqueue(run).then(() => {
             if (!current()) return;
             this.pending = false;
             if (this.latest !== target) this.send();
             else { this.latest = undefined; this.changed(); }
         }, () => {
-            finish();
             if (!current()) return;
             this.pending = false;
             this.failed = true;
             this.changed();
         });
+        this.changed();
     }
 }

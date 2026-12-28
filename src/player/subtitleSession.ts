@@ -125,6 +125,7 @@ export class SubtitleSession {
     private readonly tools: SubtitleTools;
 
     private state: SubtitleSwitchState = { phase: "idle" };
+    episode: SubtitlePreferences["episode"];
     private orderingLanguage: string | undefined;
     private nativeUnavailable = false;
     private destroyed = false;
@@ -295,6 +296,15 @@ export class SubtitleSession {
     shownSubtitleId(plan: PlaybackPlan): string | undefined {
         const override = this.activeNativeOverride();
         return override !== undefined ? override.id : selectedSubtitle(plan);
+    }
+
+    /** Only an acknowledged viewer choice can replace the series preference. */
+    confirmsViewerPick(plan: PlaybackPlan): boolean {
+        const state = this.state;
+        if (state.phase === "idle" || plan.subtitle.mode === "unknown") return false;
+        if (state.phase === "replanning_blocking") return state.origin === "viewer_pick" && state.targetId === selectedSubtitle(plan);
+        const target = state.phase === "hls_reporting" ? state.reportedId : state.targetId;
+        return target === selectedSubtitle(plan) && (state.pending === undefined || state.pending.id === target);
     }
 
     chosenTracks(plan: PlaybackPlan): SelectedTracks {
@@ -722,8 +732,8 @@ export class SubtitleSession {
         if (current !== undefined && sameOverlayTransport(current, next, reported) && this.applyKeptSubtitle(next, serverFeatures)) {
             return;
         }
-        this.state = { phase: "idle" };
         if (state.endedWhileOut) {
+            this.state = { phase: "idle" };
             this.host.settleSwitch(false, { kind: "complete_stream" });
             return;
         }
@@ -737,7 +747,6 @@ export class SubtitleSession {
         pending: { readonly id: string | undefined; readonly applied: boolean },
         kept: boolean,
     ): void {
-        state.pending = undefined;
         if (!kept || state.endedWhileOut) {
             this.state = { phase: "idle", queuedAfterReopen: { id: pending.id } };
             if (state.endedWhileOut) this.host.settleSwitch(false, { kind: "complete_stream" });
@@ -745,6 +754,7 @@ export class SubtitleSession {
             return;
         }
         this.rememberKeptPlan(next, serverFeatures);
+        state.pending = undefined;
         if (!pending.applied || !renditionSwitch(next, pending.id)) {
             if (!this.applyStreamSubtitle(next, selectedSubtitle(next))) {
                 this.state = { phase: "idle", queuedAfterReopen: { id: pending.id } };
@@ -1066,6 +1076,7 @@ export class SubtitleSession {
             profileScoped: true,
             signal: this.signal,
         });
+        this.episode = preferences.episode;
         if (this.alive() && this.orderingLanguage !== preferences.language) {
             this.orderingLanguage = preferences.language;
             this.notifyChanged();
