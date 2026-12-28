@@ -2642,6 +2642,20 @@ test("an accepted Stop reports its title after Back has already exited", async (
     assert.deepEqual(r.stops, [MOVIE.contentId]);
 });
 
+test("a Stop from an older playback attempt cannot report after its replacement exits", async () => {
+    const r = await rig();
+    const first = await playMovie(r);
+    const hold = r.h.fake.hold(`/playback/${first}`);
+    const second = await playMovie(r);
+    r.controller.back();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.stops, [MOVIE.contentId]);
+    hold.release();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.stops, [MOVIE.contentId]);
+    assert.notEqual(second, first);
+});
+
 test("a transient progress failure leaves the next sample and final STOP in sequence", async () => {
     const r = await rig();
     const id = await playMovie(r);

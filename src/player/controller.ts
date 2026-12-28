@@ -421,6 +421,8 @@ export class PlaybackController implements PlayerControls {
     private readonly stopFlusherCommit: () => void;
     private readonly transport: AVPlayTransport;
     private attempt: Attempt | undefined;
+    private readonly attemptEpochs = new WeakMap<Attempt, number>();
+    private attemptEpoch = 0;
     private cancelStartup: (() => void) | undefined;
     private releaseStartupSeek: (() => void) | undefined;
     private shownError: PlaybackError | undefined;
@@ -547,6 +549,7 @@ export class PlaybackController implements PlayerControls {
 
     private startPlay(request: PlayRequest, preserveGuard: boolean): void {
         if (this.upNext.finishing) return;
+        const epoch = ++this.attemptEpoch;
         const previous = this.attempt;
         if (!preserveGuard && previous !== undefined && previous.request.contentId !== request.contentId) {
             this.stillWatching.recordViewerAction();
@@ -653,6 +656,7 @@ export class PlaybackController implements PlayerControls {
             queuedSkips: undefined,
             cancelTimer: undefined,
         };
+        this.attemptEpochs.set(attempt, epoch);
         attemptRef.current = attempt;
         this.attempt = attempt;
         this.show({ phase: "loading", title: request.title });
@@ -2779,7 +2783,9 @@ export class PlaybackController implements PlayerControls {
         }
         session.stopped = true;
         session.canAdvance = true;
-        if (!attempt.signal.aborted && attempt.signal === this.deps.session.authoritySignal) this.deps.exits.onStopAccepted?.(attempt.request.contentId);
+        if (!attempt.signal.aborted && attempt.signal === this.deps.session.authoritySignal && this.attemptEpochs.get(attempt) === this.attemptEpoch) {
+            this.deps.exits.onStopAccepted?.(attempt.request.contentId);
+        }
     }
 
     // --- endings ---
