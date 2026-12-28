@@ -1103,6 +1103,10 @@ export class PlaybackController implements PlayerControls {
             }
             return;
         }
+        // runQueuedReanchor drains the queue before calling us. A target still there is being replaced.
+        if (attempt.queuedReanchorSeconds !== undefined) {
+            this.settlePendingRecapSkip(attempt, attempt.pendingRecapSkip, false);
+        }
         if (attempt.undoSkip === target) attempt.undoSkip = undefined;
         // AVPlay takes no seek until the restore answers: it runs then.
         if (restorePending(attempt)) {
@@ -2082,10 +2086,7 @@ export class PlaybackController implements PlayerControls {
                 else this.recoverConnection(attempt);
                 return;
             }
-            if (operation === "seek_reanchor") {
-                this.settleRemoteReanchor(false, attempt);
-                this.settlePendingRecapSkip(attempt, attempt.pendingRecapSkip, false);
-            }
+            if (operation === "seek_reanchor") this.settleRemoteReanchor(false, attempt);
             this.sessionFailure(attempt, error);
             return;
         }
@@ -3150,6 +3151,8 @@ export class PlaybackController implements PlayerControls {
         if (!attempt.live) {
             return;
         }
+        // Either progress or the seek can report the missing session first. Recovery resumes at the old position.
+        if (attempt.seekReanchoring) this.settlePendingRecapSkip(attempt, attempt.pendingRecapSkip, false);
         const recovery = attempt.recovery;
         if (recovery?.active === true) {
             recovery.step = "start";
