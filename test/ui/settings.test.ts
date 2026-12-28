@@ -2322,6 +2322,83 @@ test("changing Metadata Language invalidates catalogs on Settings Back", async (
     } finally { await tv.page.context().close(); }
 });
 
+for (const revision of [34, 35]) test(`Profile audio picker translates the unset row at revision ${revision}`, async () => {
+    const { tv, settings } = await setup();
+    try {
+        settings.revision = revision;
+        settings.audioSuggestions = ["original", "x-silo-original", "is"];
+        settings.profile().set(AUDIO_KEY, null);
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="app-language"]').click();
+        await tv.page.locator('[data-focus="language:es"]').click();
+        await tv.page.getByRole("heading", { name: "Configuración", exact: true }).waitFor();
+        await tv.page.locator('[data-focus="playback"]').click();
+        const audio = tv.page.locator('[data-focus="audio"]');
+        const unset = revision === 34 ? "Sin preferencia" : "Idioma original";
+        assert.equal(await audio.locator(".settings-row-value").textContent(), unset);
+        await audio.click();
+        const original = tv.page.getByRole("radio", { name: "Idioma original", exact: true });
+        assert.equal(await original.count(), 1);
+        assert.equal(await tv.page.getByRole("radio", { name: "Sin preferencia", exact: true }).count(), revision === 34 ? 1 : 0);
+        assert.deepEqual(await tv.page.getByRole("radio", { checked: true }).allTextContents(), [unset]);
+        await tv.page.getByRole("radio", { name: "is", exact: true }).click();
+        await audio.waitFor();
+        assert.equal(settings.profile().get(AUDIO_KEY), "is");
+        await audio.click();
+        await original.click();
+        await audio.waitFor();
+        assert.equal(settings.profile().get(AUDIO_KEY), revision === 34 ? "x-silo-original" : null);
+        assert.equal(await audio.locator(".settings-row-value").textContent(), "Idioma original");
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("this TV's audio picker distinguishes Original language from inheritance after reopening Settings", async () => {
+    const { tv, settings } = await setup(true);
+    try {
+        settings.revision = 35;
+        settings.audioSuggestions = ["original", "x-silo-original"];
+        settings.profile().set(AUDIO_KEY, "fr");
+        const deviceId = tv.fake.requests.find(r => r.headers["x-silo-device-id"])?.headers["x-silo-device-id"];
+        assert.ok(deviceId);
+        const device = settings.device("p-owner", deviceId);
+        const audio = tv.page.locator('[data-focus="audio"]');
+        const summary = audio.locator(".settings-row-value");
+        const original = tv.page.getByRole("radio", { name: "Original language", exact: true });
+        const inherit = tv.page.getByRole("radio", { name: "Use Profile Setting", exact: true });
+        const openAudio = async (expectedSummary: string, checked: string): Promise<void> => {
+            await openSettings(tv);
+            await tv.page.locator('[data-focus="playback"]').click();
+            assert.equal(await summary.textContent(), expectedSummary);
+            await audio.click();
+            assert.equal(await original.count(), 1);
+            assert.equal(await tv.page.getByRole("radio", { name: "No preference", exact: true }).count(), 0);
+            assert.deepEqual(await tv.page.getByRole("radio", { checked: true }).allTextContents(), [checked]);
+        };
+        await openAudio("fr", "Use Profile Setting");
+        await original.click();
+        await audio.waitFor();
+        assert.equal(device.get(AUDIO_KEY), "x-silo-original");
+        await tv.remote(10009);
+        await tv.remote(10009);
+        await openAudio("Original language", "Original language");
+        await inherit.click();
+        assert.equal(await summary.textContent(), "fr");
+        assert.equal(device.has(AUDIO_KEY), false);
+        assert.equal(settings.profile().get(AUDIO_KEY), "fr");
+        settings.profile().set(AUDIO_KEY, "x-silo-original");
+        for (const value of [undefined, null, "original"]) {
+            await tv.remote(10009);
+            await tv.remote(10009);
+            if (value !== undefined) device.set(AUDIO_KEY, value);
+            await openAudio("Original language", value === undefined ? "Use Profile Setting" : "Original language");
+            await tv.remote(10009);
+            assert.equal(device.get(AUDIO_KEY), value);
+        }
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
 test("audio picker preserves unfamiliar explicit tags, null and inherited reset with narrower override", async () => {
     const { tv, settings } = await setup();
     try {

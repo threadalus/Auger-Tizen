@@ -216,8 +216,9 @@ export class FocusHost {
         // Keep the original scroll timing through inbox repaints. Details also needs the original
         // direction because the old focused node can disappear during the repaint.
         const inbox = view.name === "notifications";
+        const collection = sameVisit && this.container.classList.contains("personal-collection");
         const revealViewport = this.viewport();
-        const revealing = sameVisit && (view.name.startsWith("item:") || inbox) ? this.scroll.motion(revealViewport) : undefined;
+        const revealing = sameVisit && (view.name.startsWith("item:") || inbox || collection) ? this.scroll.motion(revealViewport) : undefined;
         const previous = sameVisit ? this.locate(document.activeElement) : undefined;
         // An instant reveal leaves no motion to resume: rows a Details repaint adds above focus must not move the focused card.
         const focusedTop = performanceMode() && revealing === undefined && sameVisit && view.name.startsWith("item:") ? previous?.item.element.getBoundingClientRect().top : undefined;
@@ -283,7 +284,7 @@ export class FocusHost {
                 const shift = element.getBoundingClientRect().top - focusedTop;
                 if (Math.abs(shift) >= 1) this.viewport().scrollTop += shift;
             }
-            if ((this.container.dataset.view === "search" || this.container.dataset.view === "live:onNow" || (inbox && revealing === undefined) || this.container.dataset.view?.startsWith("person:") || this.container.classList.contains("section-catalog") || this.container.classList.contains("library-browse") || this.container.classList.contains("requests-hub") || this.container.classList.contains("details-series-scene") || this.container.classList.contains("accounts-screen") || this.container.dataset.view === "watchParty:lobby" || element?.closest(".settings-modal-options, .audiobook-description-body") != null) && element !== undefined) {
+            if ((this.container.dataset.view === "search" || this.container.dataset.view === "live:onNow" || ((inbox || collection) && revealing === undefined) || this.container.dataset.view?.startsWith("person:") || this.container.classList.contains("section-catalog") || this.container.classList.contains("library-browse") || this.container.classList.contains("requests-hub") || this.container.classList.contains("details-series-scene") || this.container.classList.contains("accounts-screen") || this.container.dataset.view === "watchParty:lobby" || element?.closest(".settings-modal-options, .audiobook-description-body") != null) && element !== undefined) {
                 const viewport = element.closest<HTMLElement>(".browse-panel-list, .settings-modal-options, .settings-pane, .skyline-content, .accounts-rail, .accounts-pane, .accounts-settings, .audiobook-description-body") ?? this.container;
                 const card = element.getBoundingClientRect(), bounds = viewport.getBoundingClientRect();
                 if (card.top < bounds.top + 12 || card.bottom > bounds.bottom - 32 || !this.insideRow(element)) this.scroll.reveal(element, this.container);

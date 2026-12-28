@@ -83,6 +83,7 @@ test("a server collection opens in its library and a personal collection opens o
     const server = tv.fake.requests.filter(request => request.path.startsWith("/catalog/query")).at(-1)?.body as Record<string, unknown>;
     assert.equal(server.source, "library_collection");
     assert.equal(server.collection_id, "c1");
+    assert.equal(await tv.page.locator('[data-focus="next"]').count(), 1);
     await tv.remote(BACK);
     await tv.page.locator('[data-view="home"]').waitFor();
     assert.equal(await tv.focused(), "collection:library:c1", "Back keeps the card");
@@ -142,4 +143,66 @@ test("a library page's Recommended shelves include a row of collections, in the 
     await tv.page.locator('[data-view^="results:12:"]').waitFor();
     await tv.remote(BACK);
     assert.equal(await tv.focused(), "collection:library:c1");
+    await tv.page.locator('[data-focus="collection:user:u1"]').click();
+    const cards = tv.page.locator(".collection-detail-grid .browse-card");
+    await cards.nth(59).waitFor();
+    await cards.nth(55).focus();
+    await cards.nth(69).waitFor();
+    assert.equal(await tv.focused(), "movie:m0056");
+    const query = { source: "user_collection", collection_id: "u1", match: "all", limit: 60 };
+    assert.deepEqual(tv.fake.requests.filter(r => r.body?.source === "user_collection").map(r => r.body), [query, { ...query, cursor: "cursor-60" }]);
+    await tv.remote(BACK);
+    assert.equal(await tv.focused(), "collection:user:u1");
+}));
+
+test("Shuffle cancels a personal Collection continuation before playback", () => open(withRow(), async tv => {
+    tv.fake.script("/shuffles/capabilities", { status: 200, body: { allowed: true, state: "available", scope_kinds: ["user_collection"] } });
+    tv.fake.script("/shuffles", { status: 200, body: { id: "sh1", current: { content_id: "movie:m0001" }, next: { content_id: "movie:m0002" } } });
+    await tv.page.locator('[data-focus="collection:user:u1"]').click();
+    const shuffle = tv.page.locator('[data-focus="shuffle"]');
+    await shuffle.waitFor();
+    const cards = tv.page.locator(".collection-detail-grid .browse-card");
+    const cursors = () => tv.fake.requests.filter(r => r.body?.source === "user_collection").map(r => r.body?.cursor);
+    const held = tv.fake.hold("/catalog/query", true);
+    const refresh = tv.fake.hold("/catalog/query", true);
+    try {
+        await cards.nth(55).focus();
+        await tv.eventually(async () => cursors().length === 2, "pending continuation");
+        const cancelled = tv.page.waitForEvent("requestfailed", { predicate: req => new URL(req.url()).pathname === "/api/v2/catalog/query", timeout: 5000 });
+        await shuffle.click();
+        await cancelled;
+        await tv.eventually(() => tv.page.evaluate(() => window.browseHarness.plays.length === 1), "Shuffle started playback");
+        assert.deepEqual(await tv.page.evaluate(() => window.browseHarness.plays.map(play => play.contentId)), ["movie:m0001"]);
+        held.release();
+        await tv.eventually(async () => tv.fake.heldReplies === 0, "late continuation released");
+        await tv.page.evaluate(() => window.browseHarness.resume());
+        await tv.eventually(async () => cursors().length === 3, "Collection refresh after playback");
+        assert.equal(await cards.count(), 60);
+        assert.equal(await tv.focused(), "shuffle");
+        assert.deepEqual(cursors(), [undefined, "cursor-60", undefined]);
+    } finally { held.release(); refresh.release(); }
+}));
+
+test("a personal Collection cannot append after a Profile switch", () => open(withRow(), async tv => {
+    await tv.page.locator('[data-focus="collection:user:u1"]').click();
+    await tv.page.locator('.collection-detail-grid [data-focus="movie:m0056"]').waitFor();
+    const held = tv.fake.hold("/catalog/query", true);
+    try {
+        await tv.page.locator('.collection-detail-grid [data-focus="movie:m0056"]').focus();
+        await tv.eventually(async () => tv.fake.requests.some(r => r.body?.cursor === "cursor-60"), "pending continuation");
+        const cancelled = tv.page.waitForEvent("requestfailed", request => new URL(request.url()).pathname === "/api/v2/catalog/query");
+        await tv.page.evaluate(() => window.browseHarness.clearProfile());
+        await cancelled;
+        assert.equal(await tv.page.evaluate(() => window.browseHarness.selectProfile("p-kid", "2468")), "verified");
+        await tv.page.evaluate(() => window.browseHarness.mount());
+        await tv.page.locator('[data-view="home"] [data-section="kids_picks"]').waitFor();
+        const focus = await tv.focused();
+        held.release();
+        await tv.eventually(async () => tv.fake.heldReplies === 0, "old reply released");
+        await afterPaint(tv);
+        assert.equal(await tv.focused(), focus);
+        assert.equal(await tv.page.locator(".collection-detail-grid").count(), 0);
+        assert.equal(await tv.page.locator('[data-section="kids_picks"]').count(), 1);
+        assert.deepEqual(tv.fake.requests.filter(r => r.body?.source === "user_collection").map(r => r.body?.cursor), [undefined, "cursor-60"]);
+    } finally { held.release(); }
 }));
