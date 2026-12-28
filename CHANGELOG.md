@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.14.18] - 2026-12-28
+
+### Fixes
+
+- **Live TV**: Release old streams and refresh the Channels list ([#1327](https://github.com/threadalus/Auger-Tizen/pull/1327), [`cf630223`](https://github.com/threadalus/Auger-Tizen/commit/cf630223))
+
 ## [1.14.17] - 2026-12-28
 
 ### Fixes
