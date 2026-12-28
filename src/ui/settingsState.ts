@@ -13,6 +13,14 @@ import { DEFAULT_APPEARANCE, completeSubtitleBrightness, sameSubtitleBrightness 
 type TitleEdit = { key: typeof TITLE_ART_KEY; kind: "title"; row: "title-art" | "title-art-all"; profile: ExplicitSetting; steps: { scope: SettingsScope; value?: boolean; done?: boolean }[] };
 type AppearanceRow = TitleEdit["row"] | "advisory-age";
 type SettingsFailure = { key: MessageKey; row?: AppearanceRow; english?: string } | string;
+
+function failureText(failure: SettingsFailure | undefined): string | undefined {
+    if (typeof failure !== "object") return failure;
+    if (failure.english !== undefined && textLanguage() === "en") return failure.english;
+    if (failure.row === "title-art" && failure.key === "shell.error.generic") return `${translate("settings.control.titleArt")} · ${translate(failure.key)}`;
+    return translate(failure.key, failure.row === "advisory-age" ? { setting: translate("settings.general.showAdvisoryAge") } : undefined);
+}
+
 const NEXT_EPISODE_KEYS = [AUTO_NEXT_KEY, NEXT_UP_KEY, NEXT_UP_ENABLED_KEY] as const;
 const PLAYBACK_RESET_KEYS: readonly SettingsKey[] = [QUALITY_KEY, BITRATE_KEY, AUDIO_KEY, ...NEXT_EPISODE_KEYS, BUFFERING_MODE_KEY, INTRO_SKIP_KEY, CREDITS_SKIP_KEY];
 export type NextEpisodeMode = "autoPlay" | "ask" | "off";
@@ -48,14 +56,11 @@ export class SettingsState {
     }
     /** The failure on screen: a catalog key resolved each time it is read, so a language file that lands later translates it, or a plain line. */
     private failure: SettingsFailure | undefined;
+    private titleReadFailure: SettingsFailure | undefined;
     lastTitleArt: boolean | undefined;
+    get titleArtReadError(): string | undefined { return failureText(this.titleReadFailure); }
     get errorRow(): AppearanceRow | undefined { return typeof this.failure === "object" ? this.failure.row : undefined; }
-    get error(): string | undefined {
-        if (typeof this.failure !== "object") return this.failure;
-        if (this.failure.english !== undefined && textLanguage() === "en") return this.failure.english;
-        if (this.failure.key === "shell.error.generic") return `${translate("settings.control.titleArt")} · ${translate(this.failure.key)}`;
-        return translate(this.failure.key, this.failure.row === "advisory-age" ? { setting: translate("settings.general.showAdvisoryAge") } : undefined);
-    }
+    get error(): string | undefined { return failureText(this.failure); }
     set error(value: string | undefined) { this.failure = value; }
     hiddenChanged = false;
     private retryEdit: Edit | undefined;
@@ -134,6 +139,7 @@ export class SettingsState {
         this.client.clear();
         const previousTitle = this.effective.get(TITLE_ART_KEY)?.value;
         if (typeof previousTitle === "boolean") this.lastTitleArt = previousTitle;
+        this.titleReadFailure = undefined;
         this.effective.clear();
         this.titleDevice = undefined;
         this.libraries = [];
@@ -176,7 +182,8 @@ export class SettingsState {
     }
 
     private titleReadFailed(): void {
-        this.failure = { row: "title-art", key: this.lastTitleArt === undefined ? "shell.error.generic" : "settings.titleArt.readFailed" };
+        this.titleReadFailure = { row: "title-art", key: this.lastTitleArt === undefined ? "shell.error.generic" : "settings.titleArt.readFailed" };
+        this.failure = this.titleReadFailure;
     }
 
     private async readValues(keys: readonly SettingsKey[]): Promise<void> {
@@ -435,6 +442,7 @@ export class SettingsState {
         this.effective.clear();
         this.titleDevice = undefined;
         this.lastTitleArt = undefined;
+        this.titleReadFailure = undefined;
         this.definitions = [];
         this.libraries = [];
         this.audioOptions = [];

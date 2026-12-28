@@ -151,6 +151,26 @@ test("a failed Title Art read shows the last confirmed choice and reloads withou
     } finally { setAppLanguage(null); state.stop(); }
 });
 
+test("saving another supported Appearance setting keeps a failed Title Art read recoverable", async () => {
+    const { fake, settings, state } = await setup();
+    try {
+        settings.remainingRows = true;
+        settings.supportsBatchedEffective = false;
+        fake.script("/settings/values/effective?keys=ui.title_art", problem(403, "forbidden", "Private server reason"));
+        await state.load();
+        const warning = state.error;
+        assert.equal(warning, "Couldn't reach the server. Showing the last saved title art setting.");
+        await state.save("catalog.show_advisory_age", true);
+        assert.equal(settings.profile().get("catalog.show_advisory_age"), true);
+        assert.equal(state.error, undefined, "the new save succeeded");
+        assert.equal(state.titleArtReadError, warning);
+        await state.retry();
+        assert.equal(state.titleArtReadError, undefined);
+        assert.equal(state.effective.get(TITLE)?.value, true);
+        assert.deepEqual(fake.paths().filter(entry => entry.startsWith("PUT ")), ["PUT /settings/values/catalog.show_advisory_age?scope=profile"]);
+    } finally { state.stop(); }
+});
+
 test("an incompatible supported definition leaves a reachable reload instead of silently hiding title-art support", async () => {
     const { fake, state } = await setup();
     try {

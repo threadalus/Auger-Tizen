@@ -1195,7 +1195,8 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             }
         }
         const titleArt = state.effective.get(TITLE_ART_KEY);
-        if (appearanceError === "title-art" || (category === "appearance" && state.loaded && (titleArt !== undefined || themeMusic?.isOffered === true || choices.some(row => row.id === "advisory-age") || spoilers?.showsSettings === true))) {
+        const titleReadError = category === "appearance" ? state.titleArtReadError : undefined;
+        if (titleReadError || (category === "appearance" && state.loaded && (titleArt !== undefined || themeMusic?.isOffered === true || choices.some(row => row.id === "advisory-age") || spoilers?.showsSettings === true))) {
             body.appendChild(el("h3", "settings-section-header", heading("settings.section.titlePages")));
         }
         if (category === "appearance" && state.loaded && titleArt !== undefined) {
@@ -1211,11 +1212,17 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             }
             captions.set("title-art", translate("settings.titleArt.footer"));
             captions.set("title-art-all", translate("settings.interface.applyToAllDevicesSubtitle"));
-        } else if (appearanceError === "title-art") {
-            const item = button("title-art", translate("settings.control.titleArt"), () => { void state.retry(); });
+        } else if (titleReadError) {
+            const reload = (): void => { void state.load(); };
+            const item = button("title-art", translate("settings.control.titleArt"), reload);
             if (state.lastTitleArt !== undefined) toggle(item, state.lastTitleArt);
             rows.push(item);
             body.appendChild(item.element);
+            if (appearanceError !== "title-art") {
+                const retry = button("title-art-retry", translate("common.retry"), reload);
+                rows.push(retry);
+                body.append(warning(titleReadError), retry.element);
+            }
         }
         if (category === "appearance" && state.loaded && themeMusic?.isOffered === true) {
             const title = translate("settings.themeMusic.title");
