@@ -2542,7 +2542,9 @@ export class PlaybackController implements PlayerControls {
         if (attempt.recovery?.active === true) attempt.recovery.recovered(this.deps.clock.now());
         if (resumed) this.restartProgress(attempt);
         else if (attempt.cancelTimer === undefined) this.scheduleProgress(attempt);
-        this.settlePendingRecapSkip(attempt, attempt.pendingRecapSkip, true);
+        if (attempt.queuedReanchorSeconds === undefined && attempt.pendingChannelAction === undefined) {
+            this.settlePendingRecapSkip(attempt, attempt.pendingRecapSkip, true);
+        }
         if (attempt.subtitles.alignOpenStream(plan) !== "aligned") return true;
         // Apple reads the next episode and On Deck once the item loads (PlayerViewModel.swift:6604-6607), so Show Up Next is offered from the start.
         this.upNext.beginDiscovery(attempt);
