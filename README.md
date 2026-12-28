@@ -1,151 +1,217 @@
 # Auger
 
-<img src="./app/icon.png" align="right" width="76" alt="Auger app icon on Samsung TV">
+Watch movies, series, and live channels from your self-hosted
+[Silo](https://siloserver.org) Server on a Samsung TV. Browse your Libraries,
+add titles to your Watchlist, and pick up an episode where you left off.
 
-Auger is a free, independent Samsung TV app for [Silo](https://siloserver.org), a self-hosted media server.
-Watch movies, series, and live channels from your Server on **Tizen 8.0 or later**.
-Support for [Tizen 4.0 to 7.0](docs/tizen-platform.md#tizen-40-to-70) is experimental.
+Auger is free and open source. It runs on **Tizen 4.0 or later**, with
+[experimental support](#install) below 8.0. Auger is an independent project with
+no affiliation with Silo Media L.L.C.
 
-**[Install Auger](#install)** · [Connect to Silo](#connect-to-silo) · [Remote controls](#remote-controls) · [Troubleshooting](#troubleshooting)
+**[Install Auger](#install)** · [Connect to Silo](#connect-to-silo) ·
+[Remote controls](#remote-controls) · [Troubleshooting](#troubleshooting)
 
-![Auger Home with a selected episode above the Continue Watching row](./assets/readme/home.jpg)
+![Auger Home with an episode selected above the Continue Watching row](./assets/readme/home.jpg)
 
 ## Install
 
-You'll need a Silo Account and the address of a Server your TV can reach.
-Check the installed Tizen version in Apps2Samsung. A software update can change which version your TV runs.
+You'll need a Silo Account, the address of a Server your TV can reach, and a
+Samsung TV running Tizen 4.0 or later. Check the installed Tizen version in
+Apps2Samsung. It can change with a TV software update.
 
-- **Tizen 8.0 and later** are supported. [Tests on a Samsung S95C running Tizen 9](docs/tizen-platform.md#hardware-validation-status) confirmed sign-in, browsing, Direct Play, resume, and seeking. Tizen 8.0 hardware remains unverified.
-- **Tizen 4.0, 5.0, 5.5, 6.0, 6.5, and 7.0** are experimental. The [Apps2Samsung catalog](https://github.com/Apps2Samsung/tizen-community-packages/blob/main/packages/Artic0din__Auger-Tizen.json) lists 8.0+, but the package declares a 4.0 minimum. Sign-in and browsing passed in [desktop browser tests](docs/tizen-platform.md#tizen-40-to-70). Installation, launch, and playback on these TVs remain unverified.
+- **Tizen 8.0 and later** use the modern app.
+  [Hardware tests on a Samsung S95C running Tizen 9](docs/tizen-platform.md#hardware-validation-status)
+  covered sign-in, browsing, Direct Play, resume, seeking, and about five
+  minutes of live TV. Tizen 8.0 hardware and the TV keyboard remain unverified.
+- **Tizen 4.0 to 7.0** support is
+  [experimental](docs/tizen-platform.md#tizen-40-to-70). The
+  [community catalog](https://github.com/Apps2Samsung/tizen-community-packages/blob/main/packages/Artic0din__Auger-Tizen.json)
+  lists 8.0+. Since
+  [v1.14.0](https://github.com/threadalus/Auger-Tizen/releases/tag/v1.14.0), the
+  package accepts 4.0 and later. Sign-in and browsing passed desktop browser
+  tests. Installation and playback on these TVs remain unverified.
 
 ### Install with Apps2Samsung (recommended)
 
-1. [Get Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung#get-it) on a computer or phone on the same network as your TV.
-2. [Enable Developer Mode on the TV](https://github.com/Apps2Samsung/Apps2Samsung#how-it-works). Open Apps2Samsung and select your TV.
-3. In the community catalog, open **Media servers & players**, choose **Auger**, and select **Install**.
-4. Sign in to Samsung when prompted. Apps2Samsung creates a certificate for your TV and signs the app. You'll sign in to Silo when you open Auger.
+1. [Get Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung#get-it) on a
+   computer or phone on the same network as your TV.
+2. [Enable Developer Mode on the TV](https://github.com/Apps2Samsung/Apps2Samsung#how-it-works).
+   Open Apps2Samsung and select your TV.
+3. In the community catalog, choose **Media servers & players → Auger →
+   Install**.
+4. Sign in to Samsung when prompted. Apps2Samsung creates a certificate for your
+   TV and signs the app.
 
-Update Auger from the catalog. Adding this repository as a custom source creates a duplicate **Unverified · Auger-Tizen** entry.
-Remove the extra source in Apps2Samsung under **Settings → Installing → Your sources**.
+Use the catalog for updates. Don't add this repository as a custom source. That
+creates a duplicate **Unverified · Auger-Tizen** entry. Remove the extra source
+under **Settings → Installing → Your sources**.
 
 ### Update or change install methods
 
-You can update in place with the same install method and signing certificate.
-**Uninstall Auger first** in either of these cases. This clears Auger's data on the TV, so you'll need to sign in again.
+Updates install in place with the same method and certificate. **Uninstall Auger
+first** when switching between Apps2Samsung and a locally signed build, or
+upgrading from `0.1.0-beta.*` to the new app ID `AugerTv001.Auger`. Uninstalling
+clears local data, so you'll sign in again.
 
-- You're switching between Apps2Samsung and a local build in either direction. The signatures differ.
-- You're upgrading from `0.1.0-beta.*`. The app ID changed to `AugerTv001.Auger`.
-
-The [latest GitHub release](https://github.com/threadalus/Auger-Tizen/releases/latest) includes release notes, the TV package (`Auger.wgt`), and its checksum.
-The public Tizen certificate doesn't include your TV's device ID. To install directly with Tizen Studio, [build and sign your own copy](#sign-package-and-release).
+The [latest release](https://github.com/threadalus/Auger-Tizen/releases/latest)
+includes `Auger.wgt`, its checksum, and release notes. The public certificate
+doesn't include your TV's device ID. To install directly with Tizen Studio,
+[sign your own build](#sign-package-and-release).
 
 ## Connect to Silo
 
-1. Open Auger. Enter your Server's address, such as `https://media.example.com`, and choose **Connect**. Auger can't find local Servers automatically.
-2. Scan the QR code with your phone, or open the displayed address on another device and enter the code. Approve the sign-in there. Some Servers also offer **Sign in with a password** on the TV.
-3. Choose your Profile and enter its PIN if prompted. Each Profile has its own history and settings.
-4. Open **Movies**, **Series**, or **Search**. Choose a title, then **Play** or **Resume**. Pick it up later in **Continue Watching** on Home.
+Auger can't discover a Server on the local network or pair automatically with a
+nearby phone. Ask your Server administrator for the address if you need it.
 
-Open the **Profile** icon in the top bar for **Settings** and **Change Account**. You can change Servers here too.
-If your Household has more than one Profile, choose **Switch Profile** to change viewers.
+1. Enter the Server address, such as `https://media.example.com`, and choose
+   **Connect**. Auger tries HTTPS first for a bare name. Open **Advanced
+   options** to set a port or choose HTTP. Use HTTP only on a trusted network.
+2. On your phone, scan the QR code or visit the address shown on the TV and
+   enter the eight-digit code. Approve the sign-in on your phone. If your Server
+   allows it, you can also choose **Sign in with a password** on the TV.
+3. Choose your Profile from your Household and enter its PIN if prompted. Each
+   Profile has its own watch history and settings.
+4. Open **Movies**, **Series**, or **Search**. Choose a title and select
+   **Play** or **Resume**. Find it again on Home under **Continue Watching**.
 
-![Series details with Play, version, audio, and subtitle choices above the season's episodes](./assets/readme/series-details.jpg)
+Open **Profile** in the top bar to **Switch Profile**. If there's only one,
+you'll see **Add Profile** instead. Choose **Change Account** to select another
+Account, switch Servers, or **Add server**.
+
+![Series details with playback, audio, and subtitle choices above the season's episodes](./assets/readme/series-details.jpg)
 
 ## Remote controls
 
-Use the arrows to move, the center button (**Select**) to choose, and **Back** to return.
-Hold **Select** on a movie or episode to add it to your Watchlist or mark it watched.
+Use the arrows to move, the center button (**Select**) to choose, and **Back**
+to return. Hold **Select** on a movie or episode card for actions such as **Add
+to Watchlist** or **Mark Watched**.
 
 ### Movies and episodes
 
-| Action | Samsung remote |
-| --- | --- |
-| Show controls | With controls hidden, press **Select** to show the timeline without pausing. |
-| Pause or resume | Press **Play/Pause** or choose the on-screen play or pause button. |
-| Skip back or ahead | With controls hidden, tap **Left** or **Right**. **Rewind** and **Fast Forward** also work. |
-| Preview a position | Press **Select** on the timeline. Move **Left** or **Right**, then press **Select** to jump or **Back** to cancel. |
-| Change tracks | From the timeline, press **Down**. Move right to **Audio** or **Subtitles** when available. |
-| Open playback options | From the timeline, press **Down** and move right to **Playback** for **Stats** and **Sleep Timer**. Some titles also offer **Quality** and **Chapters**. |
-| Stop watching | Press **Back** to close menus and hide controls, then **Back** to leave. **Stop** exits directly. |
+- **Play or pause.** Press **Play/Pause**. With controls hidden, press
+  **Select** to show the timeline or **Down** to open Quick Info.
+- **Skip or seek.** Use **Rewind** or **Fast Forward**, or tap **Left** or
+  **Right** with controls hidden. For a precise jump, press **Select** on the
+  timeline, move left or right, and press **Select** again. **Back** cancels the
+  preview.
+- **Change tracks.** From the timeline, press **Down** and move right to
+  **Audio** or **Subtitles**.
+- **Open playback options.** Choose **Playback** on the same row for **Stats**
+  and **Sleep Timer**. Some titles also offer **Quality** and **Chapters**.
+- **Stop watching.** Press **Back** to close menus and hide controls, then
+  **Back** to leave. **Stop** exits directly.
 
 ### Live TV
 
-If your Server allows Live TV for your Profile, open **Live**. Select a channel in **On Now** or a current program in **Guide** to watch.
-Select a future program to read its details.
+If your Profile has channel access, open **Live**. Choose a channel in **On
+Now** or a current program in **Guide** to watch. Select a future program to
+read its details.
 
-With channel controls hidden, press **Down** for the next channel, **Up** for the previous one, **Left** for the channel list, or **Right** for controls.
-You can pause and resume a live stream. Only channels playing scheduled Library videos have a timeline for seeking.
+- **Change channels.** Press **Channel Up** for the next channel or **Channel
+  Down** for the previous one. With controls hidden, the **Down** arrow goes to
+  the next channel and **Up** goes to the previous one.
+- **Choose a channel.** With controls hidden, press **Left** to open the
+  **Channels** drawer. Move up or down and press **Select** to tune in.
+- **Show controls.** Press **Right** with controls hidden. You can pause and
+  resume live streams. Only scheduled videos from a Library have a timeline for
+  seeking.
 
 ## Find something to watch
 
-- Filter a Library in **Browse** or explore **Collections**. Open **Calendar** to see what's airing this week.
-- Highlight **For You** and wait for the menu to see **Watchlist**, **Favorites**, and **Recommendations**.
-- Open your **Profile** for **History** and any **Notifications**. If you see **Requests**, you can ask for a missing movie or series and track it in **My Requests**.
-- To try **Watch Party** on a compatible Server, turn it on under **Settings → General → Features**. It's experimental and off by default.
+- Filter a Library in **Browse**, explore **Collections**, or check **Calendar**
+  for this week's shows.
+- Highlight **For You** to open **Watchlist**, **Favorites**, and
+  **Recommendations**.
+- Open **Profile** for **History** and **Notifications**. If **Requests** is
+  available, ask for a movie or series and follow it in **My Requests**.
+- Try **Watch Party** on a compatible Server under **Settings → General →
+  Features**. It's experimental and off by default.
 
-Auger doesn't support music or audiobook Libraries, voice search, or YouTube trailers.
-See the [feature list](FEATURES.md) for supported features, limits, and comparisons with the Apple TV and Android TV apps.
+Auger doesn't support music or audiobook Libraries, voice search, or YouTube
+trailers. The [feature list](FEATURES.md) compares Auger with Silo's Apple TV
+and Android TV apps.
 
 ### Screenshots
 
 | New releases in Movies | Search results for Dune |
 | --- | --- |
-| ![Movie posters with the selected film's synopsis above](./assets/readme/movies.jpg) | ![Search results with filters for movies and series and a row of titles available to request](./assets/readme/search.jpg) |
+| ![Movies](assets/readme/movies.jpg) | ![Search](assets/readme/search.jpg) |
 
 ## How it works
 
-Auger needs a Server that supports Silo's version 2 interface (`/api/v2`) to read your Libraries and save progress.
-The Server chooses how to send each video to Samsung's built-in player, AVPlay.
+Auger uses Silo's `/api/v2` interface to read your Libraries and save progress.
+Your Server chooses how to send each video to Samsung's built-in player, AVPlay.
 
 - **Direct Play** sends the original file.
-- **Remux** repackages the video and audio without re-encoding them.
-- **Transcode** converts the stream as you watch to meet the TV's limits, lower the bitrate, or add subtitles to the picture.
+- **Remux** repackages the stream without re-encoding the video.
+- **Transcode** converts the stream as you watch to match the TV's capabilities,
+  lower the bitrate, or add subtitles to the picture.
 
-Full Remux and Transcode testing on a physical TV is still pending.
-4K and HDR10 depend on the TV and playback settings. Samsung TVs don't support Dolby Vision.
-Auger shows styled ASS subtitles as plain text unless the Server adds them to the video. Image-based subtitles always need that conversion.
+Full Remux and Transcode testing on a physical TV is still pending. 4K and HDR10
+depend on the TV and playback settings. Samsung TVs don't support Dolby Vision.
+Auger displays styled ASS subtitles as plain text unless the Server adds them to
+the video. Image-based subtitles always need that conversion.
 
 ## Troubleshooting
 
-**Can't connect?** Open the Server address in a browser to check it. In Auger, leave off `/api/v2`.
-Auger tries HTTPS first if you enter just the server name. Use **Advanced options** to set the port or choose HTTP.
-Only accept unencrypted HTTP on a network you trust.
+**TV missing from Apps2Samsung?** Check that both devices are on the same
+network. In Developer Mode on the TV, set **Host PC IP** to the address of the
+device running Apps2Samsung. Restart the TV after changing it.
 
-**"This server isn't ready"** means the Server administrator needs to finish setup in the web app. Then choose **Check again** on the TV.
+**Can't connect?** Open the Server address in a browser on the same network. On
+the TV, leave off `/api/v2` and check the port under **Advanced options**.
 
-**Video stalls or won't play?** Try the same title in the Silo web app.
-In Auger, check **Settings → Playback → Connection speed** and **Maximum Bitrate**.
-During playback, try a lower **Quality** if available.
+**“This server isn't ready”** means the administrator needs to finish setup in
+the Silo web app. Once that's done, choose **Check again** on the TV.
 
-**Audio or subtitles missing?** Check the selected tracks. For another subtitle language, try **Subtitles → Search Subtitles** when available.
-For captions that appear too early or late, adjust **Subtitles → Delay**.
+**Slow menus?** Turn on **Settings → General → Performance Mode** to reduce
+background artwork and animations outside the player.
+
+**Video stalls or won't play?** Try the same title in the web app. Check
+**Settings → Playback → Connection speed** and **Maximum Bitrate**. Try a lower
+**Quality** during playback if available.
+
+**No sound?** Open **Audio** and try another track. Auger can't decode DTS
+directly. Choose an AAC or Dolby Digital track if available, or check whether
+the Server can convert the audio.
+
+**Missing or mistimed subtitles?** Check the selected track. Try **Subtitles →
+Search Subtitles** for another language or **Subtitles → Delay** to adjust
+timing.
 
 ### Send a report
 
-For playback problems, open **Playback → Stats** and note the playback method, audio format, subtitle mode, and warnings.
-Open **Profile → Settings → Support & About** for the Auger and Silo Server versions and these reporting options.
+For playback problems, open **Playback → Stats** and note the playback method,
+audio format, subtitle mode, and warnings. Find the app and Server versions
+under **Profile → Settings → Support & About**.
 
-- **Send Diagnostics Report** posts a redacted report to a **public GitHub issue** as soon as you choose a category. No GitHub account is required. Keep the reference number shown on the TV.
-- **Share via QR Code** lets you review the report on your phone before sharing it.
-- **Automatic Error Reports** is off by default. Turning it on sends eligible errors from **all Profiles on this TV** to public GitHub issues.
+- **Share via QR Code** lets you review the report on your phone before sharing
+  it.
+- **Send Diagnostics Report** posts a redacted report to a **public GitHub
+  issue** when you choose a category. No GitHub account is required. Keep the
+  reference number.
+- **Automatic Error Reports** is off by default. Enabling it sends eligible
+  errors from **all Profiles on this TV** to public GitHub issues.
 
-You can also [report a bug](https://github.com/threadalus/Auger-Tizen/issues/new?template=bug-report.yml).
-Include steps, the TV model, software versions, install method, and relevant Stats.
-[Remove private details](docs/reporting-bugs.md#privacy-before-posting) from logs and photos first.
-Report [security issues privately](SECURITY.md).
+You can also
+[report a bug](https://github.com/threadalus/Auger-Tizen/issues/new?template=bug-report.yml)
+with steps, TV model, software versions, install method, and relevant Stats.
+Without a GitHub account, share the same details in the Silo Discord thread.
+[Remove private details](docs/reporting-bugs.md#privacy-before-posting) from
+logs and photos. Report [security issues privately](SECURITY.md).
 
 ## Build from source
 
-With Node.js 26 or later, run these commands in the repository root.
+Install Node.js 26 or later. From the repository root, run
 
 ```sh
 npm ci
 npm run build
 ```
 
-The build puts [both versions of the app](docs/tizen-platform.md#tizen-40-to-70) in `dist/wgt/`.
-The TV chooses one at launch. When `app/config.xml` has the placeholder version `0.0.1`, the build uses the checked-out `vX.Y.Z` release tag if present.
-You need a running Silo Server to try sign-in, browsing, and playback.
+The build puts [both Tizen bundles](docs/tizen-platform.md#tizen-40-to-70) in
+`dist/wgt/`. The TV chooses one at launch. Live sign-in, browsing, and playback
+require a running Silo Server.
 
 ### Test
 
@@ -154,48 +220,60 @@ npx playwright install chromium
 npm test
 ```
 
-The suite runs strict type checks, the production build, native tests, and Playwright screen tests.
-See the [test guide](test/README.md) and [Samsung simulator instructions](docs/evidence/simulator-evidence.md).
-A simulator can't verify playback or remote behavior on a physical TV.
+The suite runs strict type checks, the production build, native tests, and
+Playwright screen tests. See the [test guide](test/README.md) and
+[simulator instructions](docs/evidence/simulator-evidence.md) for coverage and
+hardware limits.
 
 ### Sign, package, and release
 
-Install the Tizen Studio Web CLI and add `tizen` to your path.
-In Certificate Manager, create a Samsung author and distributor certificate profile for your TV's device ID (DUID).
-Keep certificates, profile files, and passwords out of Git.
+Install the Tizen Studio Web CLI and add `tizen` to your path. In Certificate
+Manager, create a Samsung author and distributor certificate profile for your
+TV's device ID (DUID). Keep certificates, profiles, and passwords out of Git.
 
 ```sh
-export TIZEN_SECURITY_PROFILE="YourProfileName"
+export TIZEN_SECURITY_PROFILE="MyTV"
 ./scripts/build-wgt.sh
 ```
 
-The script builds and signs `dist/Auger.wgt`. Install it on your TV in Developer Mode with Tizen Studio Device Manager.
-To reproduce a release, follow the [instructions for building from a release tag](docs/releasing.md#sideloading-a-build).
-The [release guide](docs/releasing.md) covers versioning, public signing, and publishing.
+Replace `MyTV` with your profile name. Install the signed `dist/Auger.wgt` on
+your TV in Developer Mode using Tizen Studio Device Manager. The
+[release guide](docs/releasing.md#sideloading-a-build) covers building from a
+release tag, versioning, and signing.
 
 ## Contributing
 
-Search [existing issues](https://github.com/threadalus/Auger-Tizen/issues) first.
-A clear [bug report](docs/reporting-bugs.md) is the most helpful contribution. Pull requests need an accompanying issue.
-Report Server and API problems to [silo-server](https://github.com/Silo-Server/silo-server/issues/new/choose).
+Search [existing issues](https://github.com/threadalus/Auger-Tizen/issues)
+first. A clear [bug report](docs/reporting-bugs.md) is the most helpful
+contribution. Pull requests need an accompanying issue. Report Server and API
+problems to
+[silo-server](https://github.com/Silo-Server/silo-server/issues/new/choose).
 
-Read [Contributing](CONTRIBUTING.md) for validation and pull request requirements, [repository guidelines](AGENTS.md) for platform rules, and the [glossary](GLOSSARY.md) for Silo terms.
+Read [Contributing](CONTRIBUTING.md) for validation and pull request
+requirements, [repository guidelines](AGENTS.md) for platform rules, and the
+[glossary](GLOSSARY.md) for Silo terms.
 
 ## Credits
 
-Auger's interface follows Silo's [Skyline design guide](https://github.com/Silo-Server/silo-apple/blob/main/docs/skyline-design-guide.md).
-Contributors adapt TV behavior from [silo-apple](https://github.com/Silo-Server/silo-apple) and check it against [silo-android](https://github.com/Silo-Server/silo-android).
+Auger follows Silo's
+[Skyline design guide](https://github.com/Silo-Server/silo-apple/blob/main/docs/skyline-design-guide.md).
+Contributors adapt TV behavior from
+[silo-apple](https://github.com/Silo-Server/silo-apple) and check it against
+[silo-android](https://github.com/Silo-Server/silo-android).
 
 ## License and trademarks
 
-Auger is open source under [AGPL-3.0-or-later](LICENSE).
-The [section 7 permission](PLATFORM-EXCEPTION.md) allows combining it with platform libraries and SDKs.
-Third-party code and fonts retain their [own licenses](THIRD_PARTY_NOTICES.md).
+Auger is open source under [AGPL-3.0-or-later](LICENSE) with the
+[Platform Library Exception](PLATFORM-EXCEPTION.md) under section 7 for platform
+libraries and SDKs. Third-party code and fonts retain their
+[own licenses](THIRD_PARTY_NOTICES.md).
 
-Silo and the Silo logo are trademarks of Silo Media L.L.C., which does not make, endorse, or sponsor Auger.
-Auger is independent of Silo Media L.L.C. and has its [own name, mark, and wordmark](TRADEMARK.md).
-Samsung, Tizen, Apple TV, TMDB, and other marks belong to their respective owners.
+The [Auger mark and wordmark](TRADEMARK.md) belong to this project. Silo and the
+Silo logo are trademarks of Silo Media L.L.C., which does not make or endorse
+Auger. Samsung, Tizen, Apple TV, TMDB, and other marks belong to their
+respective owners.
 
 ## Support me
 
-You can support independent development of Auger on [Buy Me a Coffee](https://buymeacoffee.com/plaintextlab).
+You can support independent development of Auger on
+[Buy Me a Coffee](https://buymeacoffee.com/plaintextlab).
