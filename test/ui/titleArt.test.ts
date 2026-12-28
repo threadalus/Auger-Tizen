@@ -126,7 +126,7 @@ test("a remembered Off answer keeps the loading frame and Details as text with z
         await tv.jump(240);
         assert.equal(await tv.page.locator(".details-editorial h1").textContent(), "The Last Signal");
         assert.equal(logos, 0, "confirmed false must never fetch a logo");
-        await tv.page.locator('[data-focus="play"]').waitFor();
+        await tv.page.locator('[data-focus="start-over"]').waitFor();
     } finally { await tv.page.context().close(); }
 });
 
@@ -250,7 +250,7 @@ for (const mode of ["logo", "broken", "default-false"] as const) test(`Details s
             assert.equal(await tv.page.locator(".details-logo").count(), 0);
             if (mode === "default-false") assert.equal(logos, 0);
         }
-        await tv.page.locator('[data-focus="play"]').focus();
+        await tv.page.locator('[data-focus="start-over"]').focus();
         await tv.page.keyboard.press("Enter");
         assert.equal(await tv.page.evaluate(() => window.browseHarness.plays.length), 1);
     } finally { await tv.page.context().close(); }
@@ -263,7 +263,7 @@ test("a failed title-art read keeps Apple's logos-on fallback with no Details er
         await tv.page.locator(".details-editorial h1 .details-logo").waitFor();
         assert.equal(await tv.page.getByText("Could not load title-art settings.").count(), 0);
         assert.equal(await tv.page.getByRole("button", { name: "Retry title art", exact: true }).count(), 0, "Apple's row has no title-art button");
-        assert.ok(await tv.page.locator('[data-focus="play"]').isVisible());
+        assert.ok(await tv.page.locator('[data-focus="start-over"]').isVisible());
     } finally { await tv.page.context().close(); }
 });
 
@@ -437,7 +437,7 @@ test("delayed image load cannot replace a hidden heading and a new generation re
     try {
         await details(tv, catalog);
         await tv.eventually(async () => started, "held logo");
-        await tv.page.locator('[data-focus="play"]').click();
+        await tv.page.locator('[data-focus="start-over"]').click();
         release();
         await tv.jump(240);
         assert.equal(await tv.page.locator(".details-editorial h1").textContent(), "The Last Signal");

@@ -274,7 +274,7 @@ for (const media of ['movie:m0001', 'series:s1']) detailTest(`${media} hero Up r
     const below = media.startsWith('movie') ? '.details-people [data-focus]' : '[data-focus="season:1"]';
     // The episode has one version, so its Versions is disabled and takes no focus (#720); the movie's two versions keep it.
     if (media.startsWith('series')) assert.equal(await tv.page.locator('[data-focus="version"]').getAttribute('aria-disabled'), 'true');
-    const keys = [primary, ...(media.startsWith('movie') ? ['play', 'version'] : []), 'audio', 'subtitles', 'watchlist', 'more'];
+    const keys = [primary, ...(media.startsWith('movie') ? ['start-over', 'version'] : []), 'audio', 'subtitles', 'watchlist', 'more'];
     for (const key of keys) {
         await tv.page.locator(`.browse-actions [data-focus="${key}"]`).focus();
         if (key === 'more') {
@@ -952,7 +952,8 @@ for (const id of ['movie:m0001', 'series:s1']) detailTest(`${id} Start Over shar
         await tv.page.route('**/api/v2/catalog/items/episode%3As1e11?**', route => route.fulfill({ json: { ...body, user_data: { played: false, position_seconds: 120 } } }));
     }
     await tv.page.locator(`[data-section="recently_added"] [data-focus="${id}"]`).first().click();
-    const start = tv.page.locator(`[data-focus="${id.startsWith('movie') ? 'play' : 'start-over-episode'}"]`);
+    const selector = `[data-focus="${id.startsWith('movie') ? 'start-over' : 'start-over-episode'}"]`;
+    const start = tv.page.locator(selector);
     await start.waitFor();
     assert.equal(await start.getAttribute('aria-label'), 'Start Over');
     assert.equal(await start.locator('svg').getAttribute('data-symbol'), 'backward.end.fill');
@@ -961,7 +962,7 @@ for (const id of ['movie:m0001', 'series:s1']) detailTest(`${id} Start Over shar
         if (node === null || !node.isConnected) return null;
         const bounds = node.getBoundingClientRect();
         return [bounds.width, bounds.height];
-    }, `[data-focus="${id.startsWith("movie") ? "play" : "start-over-episode"}"]`, bounds => bounds[0] === 76 && bounds[1] === 76, "Start Over circle");
+    }, selector, bounds => bounds[0] === 76 && bounds[1] === 76, "Start Over circle");
     assert.deepEqual(startOver, [76, 76]);
     await start.focus();
     assert.equal(await start.locator('.details-action-label').textContent(), 'Start Over');
@@ -1622,7 +1623,7 @@ detailTest('Details picker selection uses a check without a resting fill', async
 
 detailTest('Details More and Subtitles use white ellipsis and caption bubble glyphs', async tv => {
     await tv.page.locator('[data-section="recently_added"] [data-focus="movie:m0001"]').first().click();
-    await tv.page.locator('[data-focus="play"]').focus();
+    await tv.page.locator('[data-focus="start-over"]').focus();
     assert.equal(await readLive(tv, () => {
         const node = document.querySelector('[data-focus="more"]');
         if (node === null || !node.isConnected) return null;
@@ -2018,7 +2019,8 @@ for (const [kind, id] of [['Movie', 'movie:m0001'], ['Episode', 'episode:s1e11']
     assert.ok(geometry.actionBottom <= geometry.heroBottom, JSON.stringify(geometry));
     // Programmatic focus does not end the opening Play claim the way a remote key does; let the last answers paint first.
     await answersPainted(tv);
-    for (const key of [kind === 'Season' ? 'next-episode' : 'play', 'audio', 'subtitles', 'more']) {
+    const playback = kind === 'Season' ? 'next-episode' : kind === 'Movie' ? 'start-over' : 'play';
+    for (const key of [playback, 'audio', 'subtitles', 'more']) {
         await tv.page.locator(`[data-focus="${key}"]`).focus();
         const revealed = await readLive(tv, focusKey => {
             const node = document.querySelector(`[data-focus="${focusKey}"]`);
@@ -2397,7 +2399,7 @@ for (const media of ['movie:m0001', 'episode:s1e11']) detailTest(`ordinary Play 
         await tv.page.locator('[data-section="recently_added"] [data-focus="series:s1"]').first().click();
         await tv.page.evaluate(() => window.browseHarness.openItem('episode:s1e11'));
     } else await tv.page.locator(`[data-section="recently_added"] [data-focus="${media}"]`).first().click();
-    await tv.page.locator('[data-focus="play"]').click();
+    await tv.page.locator(`[data-focus="${media.startsWith('movie:') ? 'start-over' : 'play'}"]`).click();
     await tv.eventually(() => tv.page.evaluate(() => window.browseHarness.plays.length > 0), 'handoff');
     assert.equal(await tv.page.evaluate(() => window.browseHarness.plays.at(-1)?.audioTrackId), undefined);
 });
@@ -3058,7 +3060,7 @@ detailTest('A position saved on the listed cut still offers Resume', async (tv, 
     }));
     await openMovie(tv);
     await tv.page.locator('[data-focus="resume"]').waitFor();
-    assert.equal(await tv.page.locator('[data-focus="play"]').count(), 1);
+    assert.equal(await tv.page.locator('[data-focus="start-over"]').count(), 1);
 });
 
 detailTest('Auto subtitle summary uses the Apple None fallback without effective preference fields', async tv => {
