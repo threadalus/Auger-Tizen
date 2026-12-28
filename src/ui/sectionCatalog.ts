@@ -1,6 +1,8 @@
 import type { Card } from "../contracts/v2/catalog.ts";
-import type { Pages, Route } from "./browseRoutes.ts";
-import type { FocusItem, View } from "./browseFocus.ts";
+import type { Pages, Route, RouteHandlers } from "./browseRoutes.ts";
+import type { FocusItem, View, Zone } from "./browseFocus.ts";
+import type { CollectionShuffleScope } from "./profileHomeLayout.ts";
+import { collectionShuffleButton, shuffleAlert } from "./libraryBrowseViews.ts";
 import { actionButton, cardItem, errorView, failureError, type ViewContext } from "./browseViews.ts";
 import { loadingMore } from "./catalogFeed.ts";
 import { isolated, markEnglishOnly } from "../i18n/direction.ts";
@@ -29,6 +31,8 @@ export function isSectionRoute(route: Route): route is SectionRoute {
 /** One retained grid per expanded row; the route's existing load owner publishes its snapshot. */
 export class SectionCatalog {
     snapshot: SectionSnapshot | undefined;
+    shuffleScope: CollectionShuffleScope | undefined;
+    shuffleLookup: AbortController | undefined;
     private grid = el("div", "browse-grid section-catalog-grid");
     private cards: readonly Card[] = [];
     private items: FocusItem[] = [];
@@ -41,7 +45,7 @@ export class SectionCatalog {
     stop(): void { this.observer?.disconnect(); this.observer = undefined; }
     invalidate(): void { this.dirty = true; }
 
-    view(route: SectionRoute, context: ViewContext, busy: boolean, back: () => void, retry: () => void, more: () => void, signIn?: () => void): View {
+    view(route: SectionRoute, context: ViewContext, busy: boolean, back: () => void, retry: () => void, more: () => void, signIn?: () => void, shuffle?: RouteHandlers["shuffle"]): View {
         this.stop();
         const title = el("h1", "section-catalog-title", route.title);
         const page = route.pages.page;
@@ -66,8 +70,17 @@ export class SectionCatalog {
             content.push(owner);
             return { name, content, zones: [{ id: "state", layout: "column", items: [{ key: "state", element: owner }] }], focus: { zone: "state", key: "state" }, back };
         }
+        const zones: Zone[] = [];
         const count = sectionCountLabel(page);
-        if (count !== undefined) {
+        const button = collectionShuffleButton(shuffle);
+        if (button !== undefined) {
+            const header = el("div", "collection-detail-actions section-catalog-actions");
+            header.style.width = `${width}px`;
+            header.append(button.element);
+            if (count !== undefined) header.append(el("span", "browse-text", count));
+            content.push(header);
+            zones.push({ id: "controls", layout: "row", items: [button] });
+        } else if (count !== undefined) {
             const label = el("p", "section-catalog-count", count);
             label.style.width = `${width}px`;
             content.push(label);
@@ -98,12 +111,19 @@ export class SectionCatalog {
         }
         this.cards = page.items;
         content.push(this.grid);
+        zones.push({ id: "grid", layout: "grid", columns, items: this.items });
+        // The grid survives the modal, including the attributes shuffleAlert puts on it.
+        this.grid.inert = false;
+        this.grid.removeAttribute("aria-hidden");
+        const alert = shuffleAlert(content, zones, { shuffle });
+        if (alert !== undefined) return { name, ...alert, focus: { zone: "panel", key: "alert-ok" }, back: alert.back };
         if (busy) content.push(loadingMore());
         const actions = route.failure === undefined ? [] : [actionButton("retry", translate("common.tryAgain"), retry)];
         if (route.failure !== undefined) {
             const error = failureNote(route.failure);
             error.setAttribute("role", "alert");
             content.push(error, ...actions.map(item => item.element));
+            zones.push({ id: "actions", layout: "row", items: actions });
         }
         if (!busy && route.failure === undefined && page.nextCursor !== undefined) {
             this.observer = new IntersectionObserver(entries => {
@@ -111,6 +131,6 @@ export class SectionCatalog {
             });
             for (const item of this.items.slice(-6)) this.observer.observe(item.element);
         }
-        return { name, content, zones: [{ id: "grid", layout: "grid", columns, items: this.items }, ...(actions.length === 0 ? [] : [{ id: "actions", layout: "row" as const, items: actions }])], focus: this.items[0] === undefined ? undefined : { zone: "grid", key: this.items[0].key }, back };
+        return { name, content, zones, focus: this.items[0] === undefined ? undefined : { zone: "grid", key: this.items[0].key }, back };
     }
 }

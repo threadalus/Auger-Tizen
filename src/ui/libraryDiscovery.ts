@@ -38,7 +38,7 @@ export interface DiscoveryState extends BrowseState {
 export type LibrarySource =
     | { readonly kind: "collection"; readonly id: string; readonly groupKind: "admin" }
     | { readonly kind: "collection"; readonly id: string; readonly groupKind: "user_collections" }
-    | { readonly kind: "section"; readonly id: string };
+    | { readonly kind: "section"; readonly id: string; readonly isCollection: boolean };
 export function discoveryState(): DiscoveryState {
     return { mode: "Recommended", data: undefined, filter: DEFAULT_FILTER, panel: undefined, snapshot: undefined, emptyReason: "libraryEmpty", facets: undefined, facetsRequested: false };
 }

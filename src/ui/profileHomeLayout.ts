@@ -109,6 +109,22 @@ export function pinnedCollectionRow(collectionId: string, isUserCollection: bool
     return matchingCollectionRow(collectionId, isUserCollection, rows.filter(row => !row.hidden));
 }
 
+export interface CollectionShuffleScope {
+    readonly kind: "user_collection" | "library_collection";
+    readonly id: string;
+}
+
+/** The Server resolves a personal Collection first when both keys are present. */
+export function rowShuffleScope(sectionId: string, rows: readonly ProfileSectionSetting[]): CollectionShuffleScope | undefined {
+    const row = rows.find(entry => entry.id === sectionId);
+    if (!row || row.hidden || !COLLECTION_ROW_TYPES.has(row.sectionType.toLowerCase())) return undefined;
+    const personal = row.config?.[USER_COLLECTION_KEY];
+    if (typeof personal === "string" && personal.trim() !== "") return { kind: "user_collection", id: personal };
+    const library = row.config?.[LIBRARY_COLLECTION_KEY];
+    if (typeof library === "string" && library.trim() !== "") return { kind: "library_collection", id: library };
+    return undefined;
+}
+
 function pageIsOrdered(rows: readonly ProfileSectionSetting[], baseline: readonly ProfileSectionSetting[], saved: readonly SectionOverride[]): boolean {
     const before = sharedOrder(baseline, rows);
     return sharedOrder(rows, baseline).some((id, index) => id !== before[index])

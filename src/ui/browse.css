@@ -1407,6 +1407,8 @@ html[data-performance-mode] .skyline-title { text-shadow: none; }
 .browse:has(> .collection-detail-title) { padding: 62px 128px 60px; }
 .collection-detail-title { text-align: center; width: 100%; margin: 0 0 28px; font-size: 59px; line-height: 71px; color: #404040; }
 .collection-detail-actions { display: flex; align-items: center; gap: 48px; height: 53px; margin: 0 0 48px; }
+.section-catalog-actions { gap: 12px; margin: 15px auto 0; }
+.section-catalog-actions .browse-shuffle[aria-busy="true"] { opacity: .6; }
 .collection-detail-actions .browse-text { margin: 0; font-size: 22px; line-height: 27px; color: rgba(237,237,237,.6); }
 .browse .collection-detail-actions .browse-button { display: inline-flex; align-items: center; justify-content: center; width: 175px; height: 53px; margin: 0; padding: 12px 22px; border: 1px solid rgba(255,255,255,.09); border-radius: 27px; font-size: 24px; font-weight: 500; background: rgba(255,255,255,.07); }
 .browse .collection-detail-actions .browse-button:focus { transform: scale(1.04); background: #ededed; color: #000; border-color: transparent; }
