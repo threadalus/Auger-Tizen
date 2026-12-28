@@ -51,39 +51,44 @@ Auger stays a web app; a native `.tpk` client is [out of scope](../.out-of-scope
   - Tizen has no OS per-app language setting; bundling all catalogs into `main.js` added 277 ms to S95C first paint (#595).
   - `navSampling` stays off by default: S95C p95 noise (top-bar dropdown swing ~22 ms) exceeded the 4.2 ms overhead ceiling (#876).
 
-## Tizen 5.0 to 7.0
+## Tizen 4.0 to 7.0
 
-One `.wgt` holds two builds of the same source.
+One `.wgt` holds two builds of the same source. Both use the existing `AugerTv001.Auger` identity.
+The TV checks `required_version` before it runs JavaScript. A widget declaring `5.0` cannot install on Tizen 4.0.
+`scripts/legacy-target.ts` sets the minimum version, esbuild target and syntax check. The build fails if `app/config.xml` disagrees.
 `app/boot.js` asks for three features Chromium 108 has (`Object.hasOwn`, `AbortSignal.prototype.throwIfAborted`, `:has()`) and loads `main.css` and `main.js` when all are there, or `main-legacy.css`, `legacy-dom.js` and `main-legacy.js` when any is missing.
-Tizen 8.0 and later never reads the second set.
+Tizen 8.0 and later load only the modern bundle.
 
-| Tizen | Chromium | Flow checked in that Chromium, on Linux and a Mac |
-|---|---|---|
-| 5.0 | 63 | yes |
-| 5.5 | 69 | yes |
-| 6.0 | 76 | yes |
-| 6.5 | 85 | yes |
-| 7.0 | 94 | yes |
+| Tizen | 4.0 | 5.0 | 5.5 | 6.0 | 6.5 | 7.0 |
+|---|---|---|---|---|---|---|
+| Desktop Chromium tested on Linux | 56 | 63 | 69 | 76 | 85 | 94 |
 
-The flow is sign-in, profile, Home, Settings, Search, Details and the player, against fake Silo and AVPlay. **None of these versions has been tested on a TV.**
+Each browser loaded the signed widget’s web files with fake Silo and AVPlay. Sign-in, profile selection, Home and Browse passed.
+Browse loaded 260 titles in three requests. Focus stayed on the last title while the second page loaded. Down and Up then revealed the whole selected card.
+Chromium 56 passed both with its native observer, which lacks `isIntersecting`, and with `IntersectionObserver` removed.
+The automated suite also simulates missing APIs in newer Chromium.
 
-- **Missing web APIs:** `src/compat/tizen5.ts`, imported first by `src/mainLegacy.ts`. It also ends stalled downloads, stops `focus({ preventScroll: true })` from scrolling on Chromium 63, and gives right-to-left rows the standard `scrollLeft` below Chromium 85.
-- **Regular expressions and syntax:** esbuild targets `chrome63`, and `scripts/lower-regex.ts` turns `\p{…}` into plain ranges.
-- **CSS:** `scripts/lower-css.ts` rewrites the finished stylesheet, and stops the build at an `:is()` or `:where()` it cannot expand, an `aspect-ratio` that is not square, a container or new viewport unit, or a `min()`, `max()` or `clamp()` it has no rule for. Anything else it does not know passes through unchecked, such as a newer pseudo-class, `conic-gradient`, `backdrop-filter` or `color-mix()`, so a new use needs a look on Chromium 63.
+Earlier desktop checks covered Settings, Search, Details and simulated playback in Chromium 63 to 94. **Installation, launch and AVPlay on Tizen 4.0 to 7.0 hardware remain unverified.**
+
+- **Missing web APIs:** `src/compat/tizen5.ts`, imported first by `src/mainLegacy.ts`. The shared compatibility code covers string padding, promise cleanup, query parameters, count and date formatting, focus geometry and visibility tracking. It also ends stalled downloads and corrects scrolling on older engines.
+- **Regular expressions and syntax:** esbuild targets `chrome56`. `scripts/lower-regex.ts` turns Unicode property escapes into plain ranges, rejects lookbehind and checks the output against ES2017. The legacy audio label formatter checks the preceding characters in JavaScript.
+- **CSS:** `scripts/lower-css.ts` rewrites the finished stylesheet, and stops the build at an `:is()` or `:where()` it cannot expand, an `aspect-ratio` that is not square, a container or new viewport unit, or a `min()`, `max()` or `clamp()` it has no rule for. Anything else it does not know passes through unchecked, such as a newer pseudo-class, `conic-gradient`, `backdrop-filter` or `color-mix()`, so check each new use on the oldest engine.
+  - Without CSS Grid, flex rows keep the column counts used for remote navigation. The build rejects unknown column templates. The PIN pad and Profile picker use fixed button sizes. The player statistics pane uses two equal columns.
+  - `legacy-dom.js` tracks focused ancestors for `:focus-within`, including inside `:has()`. The stylesheet uses prefixed placeholders and clip paths, and converts hex alpha colors to RGBA.
   - Flex `gap` (Chromium 84) becomes margins worked out from `--tz-*` custom properties, inside `@supports not (appearance: none)`, so 6.5 and 7.0 keep real gaps.
   - `legacy-dom.js` adds `tz-*` classes where a selector is not enough: `:has()`, `:where()`, and text or `auto` margins beside a gap.
   - Children of a scrolling column get `flex-shrink: 0`, because a flex box there has no smallest height before Chromium 72.
   - `src/compat/tizen5.css` holds the few styles written for these versions only.
 - **Font:** Inter has a shape for each text size, which Chromium picks itself from 79. `scripts/lower-font.ts` writes a copy of Inter whose size axis answers to `font-stretch`, and `lower-css.ts` sets that beside each size. Do not use `font-variation-settings` for it: below 79 that makes a new font for every element, and 146 Home cards took 3 seconds to lay out on Chromium 63 instead of 14 ms.
 - **Checking a change:** `test/ui/legacyBundle.test.ts` boots the package both ways and compares where the two stylesheets put everything, in both directions.
-- **Known differences:** language names are codes below Chromium 81; Chromium 63 has no `scroll-margin` and no audiobook progress ring; panels have no background blur below 76; posters load all at once instead of as they come near below 77; Performance Mode also stills the player's own motion below 74 (`prefers-reduced-motion`); focus in Settings and Accounts changes size at once below 85 (`@property`); Settings category icons grow from a corner and scrolling lists have no `scroll-padding` on 5.0; watch party and player info outlines and the Requests rating chip have square corners below 94; the glow on missing artwork is an ellipse.
-- **Unproven:** playback. Samsung's [2019](https://developer.samsung.com/smarttv/develop/specifications/media-specifications/2019-tv-video-specifications.html) and [2020](https://developer.samsung.com/smarttv/develop/specifications/media-specifications/2020-tv-video-specifications.html) tables list every format `src/player/capabilities.ts` declares, but nothing has been played on one of those TVs.
+- **Known differences:** Chromium 56 uses the default font shape or a system fallback, whole formatted dates and zone IDs when date parts are unavailable. Language names are codes below Chromium 81; Chromium 56 and 63 have no `scroll-margin` and no audiobook progress ring; panels have no background blur below 76; posters load all at once instead of as they come near below 77; Performance Mode also stills the player's own motion below 74 (`prefers-reduced-motion`); focus in Settings and Accounts changes size at once below 85 (`@property`); Settings category icons grow from a corner and scrolling lists have no `scroll-padding` on 4.0 and 5.0; watch party and player info outlines and the Requests rating chip have square corners below 94; the glow on missing artwork is an ellipse.
+- **Unproven:** playback. The Tizen 4.0 codec profile needs hardware checks. Samsung's [2019](https://developer.samsung.com/smarttv/develop/specifications/media-specifications/2019-tv-video-specifications.html) and [2020](https://developer.samsung.com/smarttv/develop/specifications/media-specifications/2020-tv-video-specifications.html) tables list every format `src/player/capabilities.ts` declares, but nothing has been played on one of those TVs.
 - **Size, 19 Dec 2026:** `main.js` 3.31 MB, `main.css` 0.38 MB, `main-legacy.js` 4.20 MB, `main-legacy.css` 0.55 MB, `legacy-dom.js` 19 KB, the second Inter 0.40 MB. Zipped, the package goes from 1.93 MB to 3.30 MB.
 
 ## Hardware validation status
 
 - **Proven on S95C (Tizen 9):** HTTPS discovery, device-code sign-in, profile/catalog reads, relaunch restore, Direct Play with 60 s resume/seek/progress, one audio-track replan, mp3 theme music release before AVPlay, sign-out revocation.
-- **Still open on hardware:** every version from Tizen 5.0 to 7.0, Tizen 8.0 physical TV (#14), TV IME keyboard, full Remux/Transcode acceptance, audible track switches, suspend/restore, Watch Party S95C mixed-client gate (#54), live Subtitle Sync / AI subtitles, `2×` audio speed.
+- **Still open on hardware:** every version from Tizen 4.0 to 7.0, Tizen 8.0 physical TV (#14), TV IME keyboard, full Remux/Transcode acceptance, audible track switches, suspend/restore, Watch Party S95C mixed-client gate (#54), live Subtitle Sync / AI subtitles, `2×` audio speed.
 
 ### Live TV on the S95C (#1215)
 
