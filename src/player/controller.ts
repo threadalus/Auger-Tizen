@@ -25,7 +25,7 @@ import { type MessageKey, translate } from "../i18n/translate.ts";
 import { type Clock, sleep } from "../api/clock.ts";
 import { ApiError } from "../api/errors.ts";
 import { abortedError } from "../api/http.ts";
-import { liveTV } from "../api/liveTVOperations.ts";
+import { liveTV, type PreparedChannelFile } from "../api/liveTVOperations.ts";
 import { operations } from "../api/operations.ts";
 import { CONNECTION_SPEED_FEATURE } from "../contracts/v2/connectionSpeed.ts";
 import type { PlaybackCapabilities, PlaybackDecision, PlaybackDefaults, PlaybackPlan, ReplanOperation, ReplanPlaybackBody, SelectedTracks, StartPlaybackBody } from "../contracts/v2/playback.ts";
@@ -146,6 +146,7 @@ export interface PlayRequest {
     readonly startSeconds: number | undefined;
     /** Device clock when a scheduled TV tune answered. TV never saves a library resume point. */
     readonly tvReceivedAt?: number;
+    readonly tvWatch?: PreparedChannelFile;
     /** Restore a torn-down airing without moving the live point from the new tune. */
     readonly tvResume?: { readonly position: number; readonly subtitle: string | undefined };
 }
@@ -342,6 +343,7 @@ export interface PlayerControls {
 /** The tuner issues one request per airing. A pause between airings has no request. */
 export interface ChannelVisit {
     readonly sleepTimer: AudiobookSleepTimer;
+    releasing?: Promise<void>;
     pause: { readonly at: PlayRequest | undefined } | undefined;
     aspect: PlayerAspect;
 }
@@ -1602,6 +1604,7 @@ export class PlaybackController implements PlayerControls {
         attempt.panelResolution = resolutionFor(probeUhd(this.deps.device.probeScope));
         const session = this.deps.session;
         let decision: PlaybackDecision;
+        let finishStart: (() => void) | undefined;
         const trace = attempt.trace;
         try {
             enterStage(trace, "capabilities");
@@ -1650,6 +1653,11 @@ export class PlaybackController implements PlayerControls {
             this.adoptStartupSettings(attempt, settings, epoch, unsettled);
             trace.settingsRead = true;
             reachedStage(trace, "settings");
+            const channel = this.deps.channel;
+            if (channel?.releasing) {
+                await channel.releasing;
+                if (!attempt.live) return;
+            }
             enterStage(trace, "start");
             const stored = this.storedEstimate(capabilities);
             const estimateKbps = stored.kbps;
@@ -1675,14 +1683,23 @@ export class PlaybackController implements PlayerControls {
                 ...(attempt.request.allowAlternateVersions === undefined ? {} : { allow_alternate_versions: attempt.request.allowAlternateVersions }),
                 ...this.reportedPlayback(attempt),
             });
-            // Back does not abort the start: its answer names the session that must then be stopped.
+            // A short slot can end before START answers. Its successor must wait
+            // for that session to be released, even if the old player is gone.
+            if (channel) channel.releasing = new Promise<void>(resolve => { finishStart = resolve; });
             decision = await this.resend(attempt, () => session.call({ ...start, profileScoped: true, signal: attempt.signal }));
+            if (!attempt.live && decision.outcome === "playable") {
+                const releasing = this.stopSession(attempt, new PlaybackSession(decision.sessionId, playbackAttemptId)).catch(() => undefined);
+                if (channel) await releasing;
+                return;
+            }
         } catch (error) {
             noteApiError(trace, error);
             if (attempt.live) {
                 this.fail(attempt, startFailure(error), false);
             }
             return;
+        } finally {
+            finishStart?.();
         }
         if (decision.outcome !== "playable") {
             if (attempt.live) {
@@ -1690,12 +1707,7 @@ export class PlaybackController implements PlayerControls {
             }
             return;
         }
-        const started = new PlaybackSession(decision.sessionId, playbackAttemptId);
-        if (!attempt.live) {
-            void this.stopSession(attempt, started).catch(() => undefined);
-            return;
-        }
-        attempt.session = started;
+        attempt.session = new PlaybackSession(decision.sessionId, playbackAttemptId);
         this.syncControlSocket(attempt);
         this.party.publish(attempt);
         this.scheduleProgress(attempt);
@@ -1714,8 +1726,9 @@ export class PlaybackController implements PlayerControls {
         if (attempt.request.tvResume) return this.adopt(attempt, decision.plan, decision.serverFeatures);
         if (attempt.request.tvReceivedAt !== undefined) {
             const plan = decision.plan;
-            const file = await session.call({
-                ...liveTV.channelFile(attempt.request.contentId, plan.effectiveMediaFileId, plan.selectedTracks.audio?.id),
+            const audioId = plan.selectedTracks.audio?.id;
+            const file = attempt.request.tvWatch?.(plan.effectiveMediaFileId, audioId) ?? await session.call({
+                ...liveTV.channelFile(attempt.request.contentId, plan.effectiveMediaFileId, audioId),
                 profileScoped: true, signal: attempt.signal,
             }).catch(() => undefined);
             if (!attempt.live) return;
@@ -2878,7 +2891,8 @@ export class PlaybackController implements PlayerControls {
             if (!attempt.signal.aborted) void this.stopSession(attempt, pending).catch(() => undefined);
         }
         if (how === "stop" && attempt.session !== undefined) {
-            void this.stopSession(attempt, attempt.session).catch(() => undefined);
+            const releasing = this.stopSession(attempt, attempt.session).catch(() => undefined);
+            if (this.deps.channel) this.deps.channel.releasing = releasing;
         }
     }
 

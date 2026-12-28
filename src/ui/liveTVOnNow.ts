@@ -1,7 +1,7 @@
 import type { Clock } from "../api/clock.ts";
 import { ApiError } from "../api/errors.ts";
 import { liveTV, type TVListing } from "../api/liveTVOperations.ts";
-import type { LiveTVChannel, LiveTVChannelPage, LiveTVOnNowItem, LiveTVOnNowPage } from "../contracts/v2/liveTV.ts";
+import type { LiveTVChannel, LiveTVChannelPage, LiveTVOnNowItem, LiveTVOnNowPage, LiveTVProgram } from "../contracts/v2/liveTV.ts";
 import { settingsOperations } from "../api/settingsOperations.ts";
 import { TV_TIMEZONE_KEY } from "../contracts/v2/settings.ts";
 import { displayZone, type ScheduleZone } from "./liveTVTime.ts";
@@ -113,7 +113,7 @@ export class OnNow {
 
     // LiveTVStore.watchChannel keeps now/next current while the grid is covered.
     // Consume short clips locally until the last known programme becomes current.
-    watch(channelId: string): () => void {
+    watch(channelId: string, changed?: (next: LiveTVProgram | undefined) => void): () => void {
         const controller = new AbortController();
         const signal = controller.signal;
         const authority = this.session.authoritySignal;
@@ -123,7 +123,11 @@ export class OnNow {
             controller.abort();
             cancel?.();
         };
+        const announce = (item: LiveTVOnNowItem) => {
+            changed?.(item.channel.mode === "scheduled" ? item.next?.program : undefined);
+        };
         const schedule = (item: LiveTVOnNowItem) => {
+            announce(item);
             const boundary = item.now?.program.endAt ?? item.next?.program.startAt;
             cancel = this.clock.schedule(() => {
                 const current = this.item(channelId);
@@ -150,6 +154,8 @@ export class OnNow {
         };
         if (!authority.aborted) {
             authority.addEventListener("abort", stop, { once: true });
+            const cached = this.item(channelId);
+            if (cached) announce(cached);
             void read();
         }
         return stop;
