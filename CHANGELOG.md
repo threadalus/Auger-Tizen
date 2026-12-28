@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.14.12] - 2026-12-28
+
+### Fixes
+
+- **Browse**: Retry a failed page when the viewer returns to the end ([#1319](https://github.com/threadalus/Auger-Tizen/pull/1319), [`62c292c5`](https://github.com/threadalus/Auger-Tizen/commit/62c292c5))
+
 ## [1.14.11] - 2026-12-28
 
 ### Fixes
