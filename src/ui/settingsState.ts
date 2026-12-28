@@ -4,7 +4,7 @@ import type { RequestSpec } from "../api/http.ts";
 import { operations } from "../api/operations.ts";
 import type { UserLibrary } from "../contracts/v2/catalog.ts";
 import { translate, type MessageKey } from "../i18n/translate.ts";
-import { AUDIO_KEY, AUDIOBOOK_SEEK_BACK_KEY, AUDIOBOOK_SEEK_FORWARD_KEY, AUTO_NEXT_KEY, BITRATE_KEY, CARD_PRESENTATION_KEY, SEEK_BACK_KEY, SEEK_FORWARD_KEY, HDR_KEY, HIDDEN_KEY, NEXT_UP_KEY, NEXT_UP_ENABLED_KEY, QUALITY_KEY, SUBTITLE_SYNC_KEY, TITLE_ART_KEY, isSkipKey, SETTINGS_KEYS, SHOW_FORCED_KEY, SUBTITLE_LANGUAGE_KEY, SUBTITLE_MODE_KEY, decodeSettingValue, numericLibraryId, profileSettings, type SettingsIdentity, type SettingsScope, type EffectiveSetting, type ExplicitSetting, type SettingDefinition, type SettingsKey, type SettingValue } from "../contracts/v2/settings.ts";
+import { AUDIO_KEY, AUDIOBOOK_SEEK_BACK_KEY, AUDIOBOOK_SEEK_FORWARD_KEY, AUTO_NEXT_KEY, BITRATE_KEY, CARD_PRESENTATION_KEY, SEEK_BACK_KEY, SEEK_FORWARD_KEY, HDR_KEY, HIDDEN_KEY, NEXT_UP_KEY, NEXT_UP_ENABLED_KEY, ORIGINAL_AUDIO_LANGUAGE, QUALITY_KEY, SUBTITLE_SYNC_KEY, TITLE_ART_KEY, isOriginalAudioLanguage, isSkipKey, SETTINGS_KEYS, SHOW_FORCED_KEY, SUBTITLE_LANGUAGE_KEY, SUBTITLE_MODE_KEY, decodeSettingValue, numericLibraryId, profileSettings, type SettingsIdentity, type SettingsScope, type EffectiveSetting, type ExplicitSetting, type SettingDefinition, type SettingsKey, type SettingValue } from "../contracts/v2/settings.ts";
 import { NativeSession, SessionError } from "../session/session.ts";
 import { APPEARANCE_KEY, BRIGHTNESS_KEY, BUFFERING_MODE_KEY, METADATA_KEY, INTRO_SKIP_KEY, CREDITS_SKIP_KEY } from "../contracts/v2/settingsRows.ts";
 import { DEFAULT_APPEARANCE, completeSubtitleBrightness, sameSubtitleBrightness } from "../contracts/v2/subtitles.ts";
@@ -34,7 +34,6 @@ export class SettingsState {
     titleDevice: ExplicitSetting | undefined;
     definitions: readonly SettingDefinition[] = [];
     libraries: readonly UserLibrary[] = [];
-    audioOptions: readonly (string | null)[] = [];
     subtitleOptions: readonly string[] = [];
     busy = false;
     loaded = false;
@@ -55,6 +54,7 @@ export class SettingsState {
     private retryAt = 0;
     private batchedEffective = false;
     private manifestRevision: number | undefined;
+    private negotiatedRevision = 0;
     private readonly controller = new AbortController();
     private readonly stopAuthority: () => void;
 
@@ -98,6 +98,33 @@ export class SettingsState {
         return (key === HDR_KEY || PLAYBACK_RESET_KEYS.includes(key)) && this.definitions.some(def => def.key === key && def.device) ? "profile_device" : "profile";
     }
     stored(key: SettingsKey): ExplicitSetting | undefined { return (this.scope(key) === "profile_device" ? this.device : this.scope(key) === "profile_client" ? this.client : this.explicit).get(key); }
+    private get originalAudioByDefault(): boolean { return this.negotiatedRevision >= 35; }
+    get audioSelection(): string | null | undefined {
+        const stored = this.stored(AUDIO_KEY);
+        const value = stored?.isSet ? stored.value : this.scope(AUDIO_KEY) === "profile" ? this.effective.get(AUDIO_KEY)?.value : undefined;
+        if (typeof value !== "string") return value === null ? null : undefined;
+        if (!isOriginalAudioLanguage(value)) return value;
+        return this.originalAudioByDefault ? null : ORIGINAL_AUDIO_LANGUAGE;
+    }
+    get audioOptions(): readonly (string | null)[] {
+        if (!this.loaded) return [];
+        const current = this.audioSelection;
+        const options = new Set<string | null>();
+        if (this.originalAudioByDefault || this.scope(AUDIO_KEY) === "profile" || current === null) options.add(null);
+        if (!this.originalAudioByDefault && (this.negotiatedRevision >= 9 || current === ORIGINAL_AUDIO_LANGUAGE)) options.add(ORIGINAL_AUDIO_LANGUAGE);
+        const languages = this.definitions.find(def => def.key === AUDIO_KEY)?.options.map(option => option.value) ?? [];
+        const effective = this.effective.get(AUDIO_KEY);
+        const resolved = this.originalAudioByDefault ? effective?.value : undefined;
+        for (const value of [...languages, ...(effective?.suggestedValues ?? []), resolved, current]) {
+            if (typeof value === "string" && !isOriginalAudioLanguage(value)) options.add(value);
+        }
+        return [...options];
+    }
+    audioLabel(value: SettingValue): string {
+        if (value === null && !this.originalAudioByDefault) return translate("settings.noPreference");
+        if (value === null || (typeof value === "string" && isOriginalAudioLanguage(value))) return translate("settingsManifest.playback.audio_language.unsetLabel");
+        return String(value);
+    }
     subtitleProfileValue(key: typeof SUBTITLE_LANGUAGE_KEY | typeof SUBTITLE_MODE_KEY | typeof SHOW_FORCED_KEY): SettingValue {
         const stored = this.explicit.get(key);
         return stored?.isSet ? stored.value : key === SUBTITLE_LANGUAGE_KEY ? null : key === SUBTITLE_MODE_KEY ? "auto" : true;
@@ -125,7 +152,6 @@ export class SettingsState {
         this.effective.clear();
         this.titleDevice = undefined;
         this.libraries = [];
-        this.audioOptions = [];
         this.subtitleOptions = [];
         this.error = undefined;
         this.changed();
@@ -142,14 +168,13 @@ export class SettingsState {
             this.definitions = profileSettings(contract, capability).filter(def => def.key !== CARD_PRESENTATION_KEY || (supportsUiCustomization && def.client));
             this.uiCustomizationUnsupported = !this.definitions.some(def => def.key === CARD_PRESENTATION_KEY);
             this.manifestRevision = contract.revision;
+            this.negotiatedRevision = revision;
             this.batchedEffective = capability.supportsBatchedEffective;
             const keys: SettingsKey[] = [...SETTINGS_KEYS, SUBTITLE_LANGUAGE_KEY, SUBTITLE_MODE_KEY, SHOW_FORCED_KEY].filter(key => this.definitions.some(def => def.key === key));
             if (keys.length > 0) await this.readValues(keys);
             const libraries = keys.includes(HIDDEN_KEY) ? await this.call(operations.listUserLibraries(true)) : [];
             if (!this.active) return;
             this.libraries = libraries;
-            const options = this.definitions.find(def => def.key === AUDIO_KEY)?.options.filter(option => option.introducedIn <= revision).map(option => option.value).filter((value): value is string => typeof value === "string") ?? [];
-            this.audioOptions = [null, ...(revision >= 9 ? ["x-silo-original"] : []), ...options];
             this.subtitleOptions = this.definitions.find(def => def.key === SUBTITLE_LANGUAGE_KEY)?.options.filter(option => option.introducedIn <= revision && typeof option.value === "string").map(option => String(option.value)) ?? [];
             this.loaded = true;
             this.retryEdit = undefined;
@@ -185,8 +210,9 @@ export class SettingsState {
     }
 
     save(key: SettingsKey, value: SettingValue): Promise<void> {
-        // Legacy stored null stays selected; new device no-preference choices clear the row.
         if (key === AUDIO_KEY && value === null && this.scope(key) === "profile_device") {
+            if (this.originalAudioByDefault) return this.edit({ key, kind: "value", value: ORIGINAL_AUDIO_LANGUAGE });
+            // On older servers, preserve a stored null but clear the row for a new No preference choice.
             const stored = this.stored(key);
             if (stored?.isSet && stored.value === null) return Promise.resolve();
             return this.reset(key);
@@ -405,7 +431,6 @@ export class SettingsState {
         this.titleDevice = undefined;
         this.definitions = [];
         this.libraries = [];
-        this.audioOptions = [];
         this.subtitleOptions = [];
         this.retryEdit = undefined;
         this.loaded = false;
