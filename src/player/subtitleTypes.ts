@@ -113,7 +113,7 @@ export interface SubtitleHost {
     /** Updates active plan metadata without reopening AVPlay. */
     keepPlan(plan: PlaybackPlan, serverFeatures: readonly string[]): void;
     /** Adopts a replacement transport plan. `alignToPlayhead` applies `startAt` + queued reanchor semantics for Direct Play switches. */
-    adoptPlan(plan: PlaybackPlan, serverFeatures: readonly string[], alignToPlayhead: boolean): void;
+    adoptPlan(plan: PlaybackPlan, serverFeatures: readonly string[], alignToPlayhead: boolean, requestedPosition?: number): void;
     /** Clears busy (preserving an active seek only when `keepBusyIfSeeking` is true), runs post-settle completion or route recovery, and redraws. */
     settleSwitch(keepBusyIfSeeking: boolean, postSettle: SubtitlePostSettle): void;
     /** Clears busy right before re-selecting an unapplied pending HLS pick on a kept stream. */

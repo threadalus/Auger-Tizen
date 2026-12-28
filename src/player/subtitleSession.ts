@@ -538,7 +538,8 @@ export class SubtitleSession {
     }
 
     private async executeReplan(plan: PlaybackPlan, selected: SelectedTracks, kind: "blocking" | "direct_embedded" | "hls_reporting"): Promise<void> {
-        const replan = this.host.prepareTrackReplan(plan, selected, this.host.snapshot().sourceSeconds);
+        const requestedPosition = this.host.snapshot().sourceSeconds;
+        const replan = this.host.prepareTrackReplan(plan, selected, requestedPosition);
         if (replan === undefined) return;
         const isCurrent = (): boolean => !this.destroyed && replan.isCurrent();
 
@@ -567,6 +568,12 @@ export class SubtitleSession {
             this.host.fail({ kind: "server" }, true);
             return;
         }
+        if (this.request.tvReceivedAt !== undefined && decision.plan.effectiveMediaFileId !== plan.effectiveMediaFileId) {
+            // A channel can switch files. No queued track ID belongs to the new inventory.
+            this.state = { phase: "idle" };
+            this.host.adoptPlan(decision.plan, decision.serverFeatures, false, requestedPosition);
+            return;
+        }
         await this.applyPlayableDecision(plan, selected, decision, isCurrent);
     }
 
@@ -578,12 +585,6 @@ export class SubtitleSession {
     ): Promise<void> {
         const snap = this.host.snapshot();
         const currentPlan = snap.plan;
-        if (this.request.tvReceivedAt !== undefined && decision.plan.effectiveMediaFileId !== plan.effectiveMediaFileId) {
-            // A channel can switch files. No queued track ID belongs to the new inventory.
-            this.state = { phase: "idle" };
-            this.host.adoptPlan(decision.plan, decision.serverFeatures, false);
-            return;
-        }
         if (currentPlan === undefined) {
             if (decision.plan.effectiveMediaFileId !== plan.effectiveMediaFileId) {
                 this.state = { phase: "idle" };

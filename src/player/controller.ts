@@ -1943,7 +1943,7 @@ export class PlaybackController implements PlayerControls {
                 attempt.started = started;
                 attempt.presented = presented;
             },
-            adoptPlan: (plan, serverFeatures, alignToPlayhead) => {
+            adoptPlan: (plan, serverFeatures, alignToPlayhead, requestedPosition) => {
                 const attempt = currentAttempt();
                 if (attempt === undefined) return;
                 attempt.trace.received = plan;
@@ -1956,7 +1956,7 @@ export class PlaybackController implements PlayerControls {
                     }
                     return;
                 }
-                this.adopt(attempt, plan, serverFeatures);
+                this.adopt(attempt, plan, serverFeatures, undefined, undefined, requestedPosition);
             },
             recordSwitch: (result, code, error) => {
                 const attempt = currentAttempt();
