@@ -883,6 +883,7 @@ test("audio choices merge original-language aliases from revision 35 and retain 
                 assert.equal(labels.filter(label => label === "Original language").length, 1);
                 assert.equal(labels.includes("No preference"), revision === 34 && (!deviceScope || value === null));
                 assert.equal(labels.filter(label => label === "is").length, 1);
+                assert.ok(options.includes("fr"));
                 const selected = value === "yue-Hant-HK" ? value : value === null && revision === 34 ? "No preference" : "Original language";
                 const effective = state.effective.get(AUDIO_KEY);
                 assert.ok(effective);
@@ -894,6 +895,25 @@ test("audio choices merge original-language aliases from revision 35 and retain 
         assert.equal(fake.requests.filter(r => r.method === "PUT" || r.method === "DELETE").length, 0);
         state.stop();
     }
+});
+
+test("a stored original-language alias remains selectable before revision 9", async () => {
+    const { state, core, fakeSettings } = await setup(true);
+    fakeSettings.revision = 8;
+    fakeSettings.device("p-owner", core.session.http.deviceId).set(AUDIO_KEY, "original");
+    await state.load();
+    assert.equal(state.audioSelection, "x-silo-original");
+    assert.deepEqual(state.audioOptions.filter(value => state.audioLabel(value) === "Original language"), ["x-silo-original"]);
+    state.stop();
+});
+
+test("profile-scope audio selection follows an inherited effective language", async () => {
+    const { state, fakeSettings } = await setup();
+    fakeSettings.overrides.set(AUDIO_KEY, "fr");
+    await state.load();
+    assert.deepEqual(state.stored(AUDIO_KEY), { isSet: false });
+    assert.equal(state.audioSelection, "fr");
+    state.stop();
 });
 
 test("an unlisted Profile language stays inherited and only joins this TV's choices from revision 35", async () => {

@@ -111,7 +111,7 @@ export class SettingsState {
         const current = this.audioSelection;
         const options = new Set<string | null>();
         if (this.originalAudioByDefault || this.scope(AUDIO_KEY) === "profile" || current === null) options.add(null);
-        if (!this.originalAudioByDefault && this.negotiatedRevision >= 9) options.add(ORIGINAL_AUDIO_LANGUAGE);
+        if (!this.originalAudioByDefault && (this.negotiatedRevision >= 9 || current === ORIGINAL_AUDIO_LANGUAGE)) options.add(ORIGINAL_AUDIO_LANGUAGE);
         const languages = this.definitions.find(def => def.key === AUDIO_KEY)?.options.map(option => option.value) ?? [];
         const effective = this.effective.get(AUDIO_KEY);
         const resolved = this.originalAudioByDefault ? effective?.value : undefined;
