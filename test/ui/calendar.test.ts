@@ -1025,7 +1025,7 @@ for (const [action, id, expected] of [["favorites", "movie:m0001", 2], ["watchli
 calendarTest("S-C2 Calendar re-entry refreshes playback completed through Home", async (tv, catalog) => {
     await activate(tv, "calendar"); await ready(tv, 3);
     await homeDetails(tv);
-    await activate(tv, "play");
+    await activate(tv, "start-over");
     assert.equal(await tv.page.evaluate(() => window.browseHarness.plays.length), 1);
     catalog.watched = true;
     await tv.page.evaluate(() => window.browseHarness.resume());
