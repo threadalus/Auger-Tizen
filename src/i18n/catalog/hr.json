@@ -1229,7 +1229,7 @@
  "settings.general.savedProfile": "Spremljeni profil",
  "settings.general.serverSupportHeaderTv": "PODRŠKA POSLUŽITELJA",
  "settings.general.showAdvisoryAge": "Prikaži preporučenu dob",
- "settings.general.showAdvisoryAgeFooter": "Prikazuje preporučenu minimalnu dob gledatelja, primjerice onu organizacije Common Sense Media, u pojedinostima filma i serije. To ne mijenja što profil smije gledati.",
+ "settings.general.showAdvisoryAgeFooter": "Preporučena dob gledatelja. Ne ograničava reprodukciju.",
  "settings.general.syncSourceHeaderTv": "IZVOR SINKRONIZACIJE",
  "settings.general.useSyncedTvSettings": "Koristi sinkronizirane TV postavke",
  "settings.general.watchPartySubtitle": "Gledajte zajedno, sinkronizirano.",
