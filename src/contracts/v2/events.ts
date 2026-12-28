@@ -153,7 +153,7 @@ export function decodeEventsServerFrame(raw: string): EventsServerMessage {
     }
     if (parsed.channel === "tv" && (parsed.type === "snapshot" ||
         (parsed.type === "event" && (parsed.event === "tv.guide_changed" || parsed.event === "tv.collections_changed")))) {
-        // silo-server 44e2fde2 docs/realtime-api.md: a null lineup is still a change.
+        // silo-server/docs/realtime-api.md at 44e2fde2 treats a null lineup as a change.
         const data = parsed.data;
         if (data !== null && (!isRecord(data) || typeof data.lineup_revision !== "string" || !data.lineup_revision)) {
             return { type: "ignored" };
