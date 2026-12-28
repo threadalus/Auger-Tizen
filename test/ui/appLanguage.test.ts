@@ -230,6 +230,40 @@ test("a picker title that wraps in German leaves its options in view", async () 
     }, settings => { settings.bufferingRows = true; settings.profile().set(APP_LANGUAGE_KEY, "de"); });
 });
 
+test("Arabic Appearance warnings keep the failed control and retry together in remote order", async () => {
+    await withTv(28, async tv => {
+        await tv.eventually(async () => (await tv.page.locator(".skyline-roots [data-focus]").allInnerTexts()).includes(translate("topBar.forYou", undefined, "ar")), "Arabic top bar");
+        await openGeneral(tv, undefined, translate("menu.settings", undefined, "ar"));
+        await tv.page.locator('[data-focus="appearance"]').click();
+        const pane = tv.page.locator(".settings-pane");
+        const alert = pane.getByRole("alert");
+        for (const [row, setting, message] of [
+            ["title-art", "ui.title_art?scope=profile_device", "لم يحفظ الخادم إعداد صورة العنوان. حاول مرة أخرى."],
+            ["theme-music", "ui.theme_music_enabled?scope=profile_device", "لم يحفظ الخادم إعداد موسيقى الشارة. حاول مرة أخرى."],
+            ["advisory-age", "catalog.show_advisory_age?scope=profile", "لم يحفظ الخادم «عرض العمر الموصى به». حاول مرة أخرى."],
+        ] as const) {
+            const path = `/settings/values/${setting}`;
+            tv.fake.script(path, problem(503, "internal", "Private server reason"));
+            await pane.locator(`[data-focus="${row}"]`).focus();
+            await tv.page.keyboard.press("Enter");
+            await alert.waitFor();
+            assert.equal(await alert.textContent(), message);
+            assert.equal(await tv.focused(), row);
+            await tv.remote(40);
+            const retry = pane.getByRole("button", { name: "إعادة المحاولة", exact: true });
+            assert.equal(await retry.evaluate(button => button === document.activeElement), true);
+            assert.equal(await alert.evaluate(node => getComputedStyle(node).direction === "rtl" && node.scrollWidth <= node.clientWidth
+                && node.getBoundingClientRect().bottom <= node.nextElementSibling!.getBoundingClientRect().top), true);
+            await tv.remote(38);
+            assert.equal(await tv.focused(), row);
+            assert.equal(tv.fake.paths().filter(entry => entry === `PUT ${path}`).length, 1);
+            await tv.remote(40);
+            await tv.page.keyboard.press("Enter");
+            await tv.eventually(async () => tv.fake.paths().filter(entry => entry === `PUT ${path}`).length === 2 && tv.pendingReplies === 0 && await alert.count() === 0, `retried ${row}`);
+        }
+    }, settings => { settings.remainingRows = true; settings.profile().set(APP_LANGUAGE_KEY, "ar"); });
+});
+
 test("no Settings pane or picker shows a catalog key as text in German", async () => {
     const keyShaped = /\b(?:settings|settingsManifest|player|common|accounts|servers|detail|shell)\.[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*/;
     await withTv(28, async tv => {

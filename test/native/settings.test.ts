@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { operations } from "../../src/api/operations.ts";
+import { ADVISORY_KEY } from "../../src/contracts/v2/settingsRows.ts";
+import { setAppLanguage } from "../../src/i18n/language.ts";
+import { registerSourceCatalogs } from "./support/catalogs.ts";
 import { AUDIO_KEY, HDR_KEY, HIDDEN_KEY, HIDE_WATCHED_KEY, HOME_PREFERENCE_KEYS, NEW_RELEASES_FIRST_KEY, NEXT_UP_MODE_KEY, SETTINGS_KEYS, SUBTITLE_SYNC_KEY, TV_TIMEZONE_KEY, decodeEffectiveSettings, decodeExplicitSettings, decodeOverlayConfig, decodeSettingsCapabilities, decodeSettingsContract, decodeSettingValue, numericLibraryId, profileSettings, type SettingsKey } from "../../src/contracts/v2/settings.ts";
 import { DEFAULT_APPEARANCE } from "../../src/contracts/v2/subtitles.ts";
 import { PlaybackController } from "../../src/player/controller.ts";
@@ -829,6 +832,27 @@ async function setup(deviceScope = false, hdrRows = false) {
     await state.load();
     return { ...harness, fakeSettings: fake, state };
 }
+
+test("Show Advisory Age failures name the switch in the active language and never show server text", async () => {
+    const { state, fake, fakeSettings } = await setup();
+    try {
+        fakeSettings.remainingRows = true;
+        await state.load();
+        const path = `/settings/values/${ADVISORY_KEY}?scope=profile`;
+        fake.script(path, problem(403, "forbidden", "Private profile detail"));
+        await state.save(ADVISORY_KEY, true);
+        assert.equal(state.error, "The server didn't save Show Advisory Age. Try again.");
+        assert.equal(state.canRetry, false);
+        registerSourceCatalogs();
+        setAppLanguage("de");
+        assert.equal(state.error, "Der Server hat „Altersempfehlung anzeigen“ nicht gespeichert. Versuche es erneut.");
+        setAppLanguage("ar");
+        assert.equal(state.error, "لم يحفظ الخادم «عرض العمر الموصى به». حاول مرة أخرى.");
+        await state.retry();
+        assert.equal(state.error, undefined);
+        assert.deepEqual(fake.paths().filter(entry => entry.startsWith("PUT ")), [`PUT ${path}`]);
+    } finally { setAppLanguage(null); state.stop(); }
+});
 
 test("settings boundaries retain unfamiliar language tags and reject unsafe library IDs", () => {
     for (const value of [null, "en-AU", "x-silo-original", "yue-Hant-HK", "de-CH-1901"]) assert.equal(decodeSettingValue(AUDIO_KEY, value), value);
