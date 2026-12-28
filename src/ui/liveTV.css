@@ -164,8 +164,8 @@
 .guide-overview { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
 .guide-overview:last-child { -webkit-line-clamp: 2; }
 .guide-next { font-size: 22px; }
-.guide-art, .guide-thumb { width: 348px; height: 196px; overflow: hidden; border-radius: 18px; background: #202124; display: flex; align-items: center; justify-content: center; font-size: 28px; }
-.guide-art img, .guide-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.guide-art { width: 348px; height: 196px; overflow: hidden; border-radius: 18px; background: #202124; display: flex; align-items: center; justify-content: center; font-size: 28px; }
+.guide-art img { width: 100%; height: 100%; object-fit: cover; }
 .guide-art.contain img { object-fit: contain; }
 .guide-ruler { height: 44px; display: flex; align-items: center; }
 .guide-time { height: 42px; max-width: 328px; font-size: 24px; margin-inline-end: auto; }
@@ -175,8 +175,8 @@
 .guide-now { position: absolute; width: 2px; top: -3px; bottom: 0; background: #ff453a; z-index: 2; pointer-events: none; }
 .guide-now::before { content: ""; position: absolute; top: 0; left: -14px; width: 30px; height: 7px; border-radius: 7px; background: #ff453a; }
 .guide-row { position: absolute; width: 100%; height: 84px; }
-.guide-station, .guide-cell { position: absolute; top: 5px; height: 74px; overflow: hidden; border-radius: 12px; color: white; padding: 0 14px; gap: 12px; }
-.guide-station { width: 330px; padding: 0 8px; background: transparent; }
+.guide-station, .guide-cell { position: absolute; top: 5px; height: 74px; overflow: hidden; border-radius: 12px; color: white; padding: 0 14px; }
+.guide-station { width: 330px; padding: 0 8px; gap: 12px; background: transparent; }
 .guide-station.unplayable:not(:focus) { opacity: .45; }
 .guide-station .live-tv-logo { width: 60px; height: 60px; font-size: 20px; }
 .guide-label { flex: 1; min-width: 0; }
@@ -188,7 +188,6 @@
 .guide-cell:empty { padding: 0; }
 .guide-cell.airing { background: rgba(255,255,255,.20); }
 .guide-cell.gap { background: rgba(255,255,255,.04); }
-.guide-thumb { width: 128px; height: 72px; border-radius: 8px; flex: none; }
 .guide-row button:focus { transform: scale(1.015); z-index: 3; }
 .guide-cell:focus:empty { min-width: 6px; }
 .browse[data-view^="live:"] .browse-nav[aria-hidden=true] { visibility: hidden; }
