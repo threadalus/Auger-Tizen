@@ -864,8 +864,16 @@ page("Browse pills keep Apple's padding, symbol frames and spacing", async tv =>
     await tv.page.route("**/api/v2/shuffles/capabilities", route => route.fulfill({ json: { allowed: true, state: "available", scope_kinds: ["library"] } }));
     await browseReady(tv);
     await tv.page.locator('[data-focus="shuffle"]').waitFor();
-    await tv.page.locator(".catalog-grid .browse-card").first().focus();
-    await tv.page.waitForTimeout(300); // Sort's 1.04 focus scale eases out over 120 ms.
+    await tv.eventually(async () => tv.pendingReplies === 0, "Browse's answers delivered");
+    await tv.page.evaluate(async () => { await document.fonts.ready; });
+    await afterPaint(tv);
+    const firstPoster = tv.page.locator(".catalog-grid .browse-card").first();
+    await firstPoster.focus();
+    await tv.eventually(() => firstPoster.evaluate(poster => {
+        const sort = document.querySelector('.browse-controls [data-focus="sort"]');
+        return document.activeElement === poster && sort !== null && getComputedStyle(sort).transform === "none"
+            && !sort.getAnimations().some(animation => animation instanceof CSSTransition && animation.transitionProperty === "transform");
+    }), "the first poster to hold focus and Sort to finish shrinking");
     const pills = await tv.page.evaluate(() => [...document.querySelectorAll(".browse-controls .browse-button")].map(pill => {
         const box = pill.getBoundingClientRect();
         const parts = [...pill.children].map(part => part.getBoundingClientRect());

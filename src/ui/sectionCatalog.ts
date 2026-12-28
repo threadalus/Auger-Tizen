@@ -1,5 +1,5 @@
 import type { Card } from "../contracts/v2/catalog.ts";
-import type { Route, RouteHandlers } from "./browseRoutes.ts";
+import type { Pages, Route, RouteHandlers } from "./browseRoutes.ts";
 import type { FocusItem, View, Zone } from "./browseFocus.ts";
 import type { CollectionShuffleScope } from "./profileHomeLayout.ts";
 import { collectionShuffleButton, shuffleAlert } from "./libraryBrowseViews.ts";
@@ -22,7 +22,7 @@ const MIN_GRID_WIDTH = 1664;
 const POSTER_WIDTH = 260;
 const COLUMN_GAP = 40;
 
-export type SectionRoute = Extract<Route, { kind: "homeSection" }> | (Extract<Route, { kind: "libraryResults" }> & { source: { readonly kind: "section"; readonly id: string } });
+export type SectionRoute = Extract<Route, { kind: "homeSection" }> | (Extract<Route, { kind: "libraryResults"; pages: Pages }> & { source: { readonly kind: "section"; readonly id: string } });
 
 export function isSectionRoute(route: Route): route is SectionRoute {
     return route.kind === "homeSection" || (route.kind === "libraryResults" && route.source.kind === "section");
