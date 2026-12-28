@@ -258,8 +258,10 @@ test("a rejected Theme Music change stays visible above the German help bar with
 });
 
 test("a failed German Title Art read labels reload instead of retry", async () => {
-    await withTv(28, async tv => {
+    await withTv(28, async (tv, settings) => {
         await tv.eventually(async () => (await tv.page.locator(".skyline-roots [data-focus]").allInnerTexts()).includes(translate("topBar.forYou", undefined, "de")), "German top bar");
+        // Keep the cached profile language in place, then isolate Title Art as the non-batched read under test.
+        settings.supportsBatchedEffective = false;
         tv.fake.script("/settings/values/effective?keys=ui.title_art", problem(403, "forbidden", "Private server reason"));
         await openGeneral(tv, undefined, translate("menu.settings", undefined, "de"));
         await tv.page.locator('[data-focus="appearance"]').click();
@@ -269,7 +271,6 @@ test("a failed German Title Art read labels reload instead of retry", async () =
         assert.equal(await reload.innerText(), "Reload settings");
     }, settings => {
         settings.remainingRows = true;
-        settings.supportsBatchedEffective = false;
         settings.profile().set(APP_LANGUAGE_KEY, "de");
     });
 });
