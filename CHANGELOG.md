@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.14.6] - 2026-12-28
+
+### Fixes
+
+- **Test**: Wait for Browse Sort to finish shrinking ([#1314](https://github.com/threadalus/Auger-Tizen/pull/1314), [`d386c777`](https://github.com/threadalus/Auger-Tizen/commit/d386c777))
+
 ## [1.14.5] - 2026-12-28
 
 ### Performance
