@@ -1632,6 +1632,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             // Apple's panes are focus sections: Up at the first row and Down at the last stay in the pane, and only Left leaves it.
             { id: "settings-rows", layout: "column", left: "settings-categories", up: "settings-rows", down: "settings-rows", skipDisabled: !state.busy, items: rows },
         ], focus: { zone: "settings-categories", key: category }, back }, nextFocus);
+        if (category === "appearance" && body.querySelector(":focus + .settings-warning")) host.revealFocused();
     }
     connection.start();
     // Asked once as Settings opens: a focus move must not start a request. A failure is asked again on the next visit.

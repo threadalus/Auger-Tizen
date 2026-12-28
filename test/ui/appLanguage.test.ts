@@ -230,6 +230,33 @@ test("a picker title that wraps in German leaves its options in view", async () 
     }, settings => { settings.bufferingRows = true; settings.profile().set(APP_LANGUAGE_KEY, "de"); });
 });
 
+test("a rejected Theme Music change stays visible above the German help bar without another keypress", async () => {
+    await withTv(28, async tv => {
+        await tv.eventually(async () => (await tv.page.locator(".skyline-roots [data-focus]").allInnerTexts()).includes(translate("topBar.forYou", undefined, "de")), "German top bar");
+        await openGeneral(tv, undefined, translate("menu.settings", undefined, "de"));
+        await tv.page.locator('[data-focus="appearance"]').click();
+        const pane = tv.page.locator(".settings-pane");
+        const path = "/settings/values/ui.theme_music_enabled?scope=profile_device";
+        tv.fake.script(path, problem(503, "internal", "Private server reason"));
+        await pane.locator('[data-focus="title-art-all"]').focus();
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "theme-music");
+        await tv.page.keyboard.press("Enter");
+        const alert = pane.getByRole("alert");
+        await alert.waitFor();
+        assert.equal(await alert.textContent(), translate("settings.themeMusic.saveRejected", undefined, "de"));
+        await tv.eventually(async () => await alert.evaluate(node => {
+            const pane = node.closest(".settings-pane")!.getBoundingClientRect();
+            const row = document.activeElement!.getBoundingClientRect();
+            return row.top >= pane.top && node.getBoundingClientRect().bottom <= pane.bottom;
+        }), "the selected row and its entire warning fit in the pane");
+        assert.equal(await tv.focused(), "theme-music");
+        assert.equal(tv.fake.paths().filter(entry => entry === `PUT ${path}`).length, 1);
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "theme-music-retry");
+    }, settings => { settings.remainingRows = true; settings.profile().set(APP_LANGUAGE_KEY, "de"); });
+});
+
 test("Arabic Appearance warnings keep the failed control and retry together in remote order", async () => {
     await withTv(28, async tv => {
         await tv.eventually(async () => (await tv.page.locator(".skyline-roots [data-focus]").allInnerTexts()).includes(translate("topBar.forYou", undefined, "ar")), "Arabic top bar");
