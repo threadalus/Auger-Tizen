@@ -23,9 +23,9 @@ before(async () => {
 });
 after(async () => { await browser.close(); });
 
-interface Badge { readonly text: string; readonly left: number; readonly right: number; readonly top: number; readonly bottom: number; readonly style: Record<string, string>; readonly ring: Record<string, string>; readonly labelShadow: string; readonly labelSpacing: string; readonly labelWidth: number; readonly labelLeft: number; readonly icon?: { readonly width: number; readonly height: number; readonly path: string; readonly fillRule: string; readonly color: string; readonly frameWidth: number; readonly beforeLabel: boolean }; readonly mark?: { readonly text: string; readonly width: number; readonly height: number; readonly fontSize: string; readonly fontWeight: string; readonly letterSpacing: string; readonly color: string } }
+interface Badge { readonly text: string; readonly left: number; readonly right: number; readonly top: number; readonly bottom: number; readonly style: Record<string, string>; readonly ring: Record<string, string>; readonly labelShadow: string; readonly labelSpacing: string; readonly labelWidth: number; readonly labelLeft: number; readonly icon?: { readonly width: number; readonly height: number; readonly path: string; readonly fillRule: string; readonly color: string; readonly frameWidth: number; readonly beforeLabel: boolean }; readonly mark?: { readonly text: string; readonly width: number; readonly height: number; readonly fontSize: string; readonly fontWeight: string; readonly letterSpacing: string; readonly color: string; readonly shadow: string } }
 interface Band { readonly edge: string; readonly left: number; readonly right: number; readonly top: number; readonly bottom: number; readonly backgroundImage: string; readonly padding: string; readonly shown: string[]; readonly dividers: { readonly width: number; readonly height: number; readonly color: string; readonly gapBefore: number; readonly gapAfter: number }[]; readonly rowLeft: number; readonly rowRight: number; readonly shownLeft: number; readonly shownRight: number }
-interface Render { readonly badges: Badge[]; readonly stacks: Record<string, { left: number; right: number; top: number; bottom: number }>; readonly bands: Band[]; readonly chips: { readonly text: string; readonly color: string; readonly background: string; readonly padding: string; readonly radius: string; readonly height: number; readonly truncated: boolean; readonly overflow: string; readonly textOverflow: string; readonly whiteSpace: string }[]; readonly pictures: { readonly src: string; readonly width: number; readonly height: number; readonly whole: boolean }[] }
+interface Render { readonly badges: Badge[]; readonly stacks: Record<string, { left: number; right: number; top: number; bottom: number }>; readonly bands: Band[]; readonly chips: { readonly text: string; readonly color: string; readonly shadow: string; readonly background: string; readonly padding: string; readonly radius: string; readonly height: number; readonly truncated: boolean; readonly overflow: string; readonly textOverflow: string; readonly whiteSpace: string }[]; readonly pictures: { readonly src: string; readonly width: number; readonly height: number; readonly whole: boolean }[] }
 
 /** Renders one card's badge layer on a `width` × `height` artwork at the page origin. */
 type Images = readonly (readonly [string, { readonly url: string; readonly aspect: number }])[];
@@ -66,7 +66,7 @@ async function render(doc: unknown, card: Record<string, unknown>, width: number
                 const ring = getComputedStyle(node, "::before");
                 const label = node.querySelector(".card-overlay-label");
                 const labelLeft = label?.getBoundingClientRect().left ?? 0;
-                return { text: node.textContent ?? "", left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, style: Object.fromEntries(props.map(prop => [prop, style[prop]])), ring: { content: ring.content, boxShadow: ring.boxShadow, left: ring.left, right: ring.right, clipPath: ring.clipPath }, labelShadow: label === null ? "" : getComputedStyle(label).textShadow, labelSpacing: label === null ? "" : getComputedStyle(label).letterSpacing, labelWidth: label?.getBoundingClientRect().width ?? 0, labelLeft, ...(icon === undefined ? {} : { icon: { ...icon, path: [...(svg?.querySelectorAll("path") ?? [])].map(path => path.getAttribute("d")).join(" "), fillRule: svg?.querySelector("path") === null || svg?.querySelector("path") === undefined ? "" : getComputedStyle(svg.querySelector("path") as Element).fillRule } }), ...(markNode === null || markRect === undefined || markStyle === undefined ? {} : { mark: { text: markNode.textContent ?? "", width: markRect.width, height: markRect.height, fontSize: markStyle.fontSize, fontWeight: markStyle.fontWeight, letterSpacing: markStyle.letterSpacing, color: markStyle.color } }) };
+                return { text: node.textContent ?? "", left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, style: Object.fromEntries(props.map(prop => [prop, style[prop]])), ring: { content: ring.content, boxShadow: ring.boxShadow, left: ring.left, right: ring.right, clipPath: ring.clipPath }, labelShadow: label === null ? "" : getComputedStyle(label).textShadow, labelSpacing: label === null ? "" : getComputedStyle(label).letterSpacing, labelWidth: label?.getBoundingClientRect().width ?? 0, labelLeft, ...(icon === undefined ? {} : { icon: { ...icon, path: [...(svg?.querySelectorAll("path") ?? [])].map(path => path.getAttribute("d")).join(" "), fillRule: svg?.querySelector("path") === null || svg?.querySelector("path") === undefined ? "" : getComputedStyle(svg.querySelector("path") as Element).fillRule } }), ...(markNode === null || markRect === undefined || markStyle === undefined ? {} : { mark: { text: markNode.textContent ?? "", width: markRect.width, height: markRect.height, fontSize: markStyle.fontSize, fontWeight: markStyle.fontWeight, letterSpacing: markStyle.letterSpacing, color: markStyle.color, shadow: markStyle.textShadow } }) };
             });
             const stacks = Object.fromEntries([...layer.querySelectorAll<HTMLElement>(".card-overlay-stack")].map(stack => {
                 const name = [...stack.classList].find(cls => cls !== "card-overlay-stack" && cls.startsWith("card-overlay-"))?.slice("card-overlay-".length) ?? "";
@@ -88,7 +88,7 @@ async function render(doc: unknown, card: Record<string, unknown>, width: number
                 });
                 return { edge: strip.classList.contains("card-overlay-band-top") ? "top" : "bottom", left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, backgroundImage: getComputedStyle(strip).backgroundImage, padding: getComputedStyle(strip).padding, shown: visible.map(item => item.querySelector(".card-overlay")?.textContent ?? ""), dividers, rowLeft: row?.left ?? 0, rowRight: row?.right ?? 0, shownLeft: Math.min(...shownBadges.map(box => box?.left ?? 0)), shownRight: Math.max(...shownBadges.map(box => box?.right ?? 0)) };
             });
-            const chips = [...layer.querySelectorAll<HTMLElement>(".card-overlay-chip")].map(chip => { const style = getComputedStyle(chip); return { text: chip.textContent ?? "", color: style.color, background: style.backgroundColor, padding: style.padding, radius: style.borderTopLeftRadius, height: chip.getBoundingClientRect().height, truncated: chip.scrollWidth > chip.clientWidth, overflow: style.overflowX, textOverflow: style.textOverflow, whiteSpace: style.whiteSpace }; });
+            const chips = [...layer.querySelectorAll<HTMLElement>(".card-overlay-chip")].map(chip => { const style = getComputedStyle(chip); return { text: chip.textContent ?? "", color: style.color, shadow: style.textShadow, background: style.backgroundColor, padding: style.padding, radius: style.borderTopLeftRadius, height: chip.getBoundingClientRect().height, truncated: chip.scrollWidth > chip.clientWidth, overflow: style.overflowX, textOverflow: style.textOverflow, whiteSpace: style.whiteSpace }; });
             const pictures = [...layer.querySelectorAll<HTMLImageElement>(".card-overlay-image")].map(image => { const box = image.getBoundingClientRect(); return { src: image.src, width: box.width, height: box.height, whole: image.parentElement?.classList.contains("card-overlay-value-image") === true }; });
             return { badges, stacks, bands, chips, pictures };
         }, { doc, card, width, variant, images });
@@ -359,6 +359,32 @@ test("wordmarks are black-weight text at 10/12 of the icon size, ATMOS at 9/12 w
     assert.equal(truehd.badges[0]?.text, "TrueHD Atmos");
 });
 
+test("a wordmark that replaces the badge label keeps its text shadow on artwork", async () => {
+    const items = only({
+        hdr: { enabled: true, showIcon: true },
+        audio: { enabled: true, showIcon: true },
+        video_codec: { enabled: true, showIcon: true },
+        year: { enabled: true, position: "bottom-left" },
+    });
+    for (const [preset, hdr, style, shadow] of [
+        ["minimal", "HDR", undefined, "rgba(0, 0, 0, 0.85) 0px 1px 2px"],
+        ["band", "HDR10", undefined, "rgba(0, 0, 0, 0.75) 0px 1px 3px"],
+        ["vibrant", "HDR10", { background: "#ffffff40", shadow: true }, "rgba(0, 0, 0, 0.85) 0px 1px 2px"],
+        ["minimal", "HDR", { background: "#00000000", textColor: "#102030", shadow: false }, "none"],
+    ] as const) {
+        const card = { year: 2025, overlay: { hdr, audio: "Atmos", videoCodec: "AV1" } };
+        const { badges } = await render({ ...items, preset, style }, card, 185, 278);
+        const marks = badges.filter(badge => badge.mark);
+        assert.deepEqual(marks.map(badge => badge.text), [hdr, "ATMOS", "AV1"], preset);
+        for (const badge of marks) {
+            assert.equal(badge.labelShadow, "", "no duplicate label");
+            assert.equal(badge.mark?.shadow, shadow, `${preset} ${badge.text}`);
+            if (style?.shadow === false) assert.equal(badge.mark?.color, "rgb(16, 32, 48)");
+        }
+        assert.equal(badges.find(badge => badge.text === "2025")?.labelShadow, shadow, preset);
+    }
+});
+
 test("Dolby Vision is a drawn ring with its right half filled, beside the whole label", async () => {
     const scale = 220 / 185;
     const dv = await render({ ...only({ hdr: { enabled: true, position: "top-left" } }), preset: "pill" }, { overlay: { hdr: "DV HDR10" } }, 220, 330);
@@ -372,6 +398,24 @@ test("Dolby Vision is a drawn ring with its right half filled, beside the whole 
 });
 
 // OverlayPresets.swift:174-201 and CardOverlays.swift:364-449 at silo-apple 5780c84.
+test("a rating uses the contrast of its own solid fill on Vibrant badges and Plate source chips", async () => {
+    const ratings = only({
+        rating_imdb: { enabled: true },
+        rating_tmdb: { enabled: true },
+        rating_rt: { enabled: true, accentColor: "#757575" },
+        rating_rt_audience: { enabled: true, accentColor: "#767676" },
+    });
+    const card = { ratingImdb: 8.5, ratingTmdb: 7.1, ratingRtCritic: 74, ratingRtAudience: 85 };
+    const black = "rgb(0, 0, 0)", white = "rgb(255, 255, 255)";
+    const vibrant = await render({ ...ratings, preset: "vibrant" }, card, 185, 278);
+    assert.deepEqual(vibrant.badges.map(badge => badge.style.color), [black, black, white, black]);
+    const plate = await render({ ...ratings, preset: "plate", style: { background: "#00000000" } }, card, 320, 180, "wide");
+    assert.deepEqual(plate.chips.map(chip => chip.color), [black, black, white, black]);
+    assert.deepEqual(plate.chips.map(chip => chip.text), ["IMDb", "TMDB", "RT", "RT Audience"]);
+    assert.ok(plate.chips.every(chip => chip.shadow === "none"), "chips have their own solid fill");
+    assert.ok(plate.badges.every(badge => badge.labelShadow === "rgba(0, 0, 0, 0.85) 0px 1px 2px"), "scores sit on artwork");
+});
+
 test("plate draws a heavy rounded plate, and a rating's source as an accent chip ahead of its score", async () => {
     const scale = 220 / 185;
     const { badges, chips } = await render({ ...only({ rating_imdb: { enabled: true } }), preset: "plate" }, { ratingImdb: 8.46 }, 220, 330);

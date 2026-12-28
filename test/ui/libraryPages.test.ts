@@ -11,7 +11,7 @@ import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { problem } from "../native/support/fakeSilo.ts";
 import { HIDDEN_KEY } from "../../src/contracts/v2/settings.ts";
 import { afterPaint, homeDetailsRead, suiteBrowser, openTv, readLive, type Tv } from "./support/tv.ts";
-import { selectLibraryMode } from "./support/library.ts";
+import { assertNoMatchesLayout, selectLibraryMode } from "./support/library.ts";
 
 const browser = suiteBrowser();
 after(async () => { await browser.close(); });
@@ -502,22 +502,12 @@ page("no filter matches shows Apple's icon and a Clear filters pill that Left fr
     await tv.eventually(async () => await clear.evaluate(node => getComputedStyle(node).transform) === "matrix(1.04, 0, 0, 1.04, 0, 0)", "the pill grows on focus");
 });
 
-page("the no-matches block keeps EmptyStateView's frames: a 52pt symbol frame, 28pt title and Clear filters 32 below", async (tv, catalog) => {
-    // EmptyStateView.swift:10-17 (5780c84): the 44pt symbol's image is 52 square, 12 above the 28pt semibold title, whose
-    // SF Pro line is 332.2 wide and 34 tall; TVLibraryGridView.swift:268-284 puts Clear filters 32 below, the whole block
-    // centred in the 400-tall area under the controls (Apple TV: 442 to 625).
+page("no matches centres the filter symbol, title and Clear filters under the controls", async (tv, catalog) => {
     await openBrowse(tv);
     await tv.page.locator(".catalog-grid .browse-card").first().waitFor();
     catalog.failNext("/catalog/query", { status: 200, body: emptyPage });
     await chooseLetter(tv, "Q");
-    await tv.page.locator(".browse-empty-state .library-empty").waitFor();
-    const layout = await tv.page.evaluate(() => {
-        const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
-        const icon = box(".browse-empty-state .library-empty-icon"), ink = box(".browse-empty-state .library-empty-icon svg"), title = box(".browse-empty-state .library-empty-title"), clear = box('[data-focus="clear-filters"]');
-        const text = document.createRange(); text.selectNodeContents(document.querySelector(".browse-empty-state .library-empty-title")!);
-        return { icon: [icon.width, icon.height], ink: [ink.width, ink.top - icon.top], gaps: [title.top - icon.bottom, clear.top - title.bottom], title: title.height, text: Math.round(text.getBoundingClientRect().width * 10) / 10, top: Math.round(icon.top), bottom: Math.round(clear.bottom) };
-    });
-    assert.deepEqual({ ...layout, text: Math.abs(layout.text - 332) <= 1 }, { icon: [52, 52], ink: [44, 4], gaps: [12, 32], title: 34, text: true, top: 442, bottom: 625 });
+    await assertNoMatchesLayout(tv, 410);
 });
 
 page("a failed library probe keeps the no-matches message", async (tv, catalog) => {
@@ -623,9 +613,7 @@ page("Sort keeps Apple's text: monospaced eyebrow, capped rows and a quiet direc
     assert.deepEqual(await style(tv, '[data-focus="sort:title"] .browse-panel-detail + .browse-icon', "width", "opacity"), { width: "26px", opacity: "1" });
 });
 
-page("with no grid, Browse keeps the plain 1870 column: pills at 80, the rail at its edge, the block at the column's centre", async (tv, catalog) => {
-    // TVLibraryGridView.swift:98-108, :206-213 (5780c84): only the grid's 260 cards hold the column at 1920. A no-matches page
-    // has nothing that wide, so the column is 1920 - 18 - 32 and nothing overflows; its centred block follows the column.
+page("expanding the alphabet rail keeps the no-matches message centred on screen", async (tv, catalog) => {
     await tv.page.emulateMedia({ reducedMotion: "reduce" });
     await openBrowse(tv);
     await tv.page.locator(".catalog-grid .browse-card").first().waitFor();
@@ -639,10 +627,10 @@ page("with no grid, Browse keeps the plain 1870 column: pills at 80, the rail at
         return { controls: box(".browse-controls").left, rail: [rail.left, rail.right], centre: Math.round((icon.left + icon.right) / 2) };
     });
     await tv.page.locator('[data-focus="clear-filters"]').focus();
-    assert.deepEqual(await layout(), { controls: 80, rail: [1870, 1888], centre: 935 });
+    assert.deepEqual(await layout(), { controls: 80, rail: [1870, 1888], centre: 960 });
     await tv.page.locator('[data-focus="letter:Q"]').focus();
     await tv.page.waitForTimeout(300);
-    assert.deepEqual(await layout(), { controls: 80, rail: [1792, 1888], centre: 896 });
+    assert.deepEqual(await layout(), { controls: 80, rail: [1792, 1888], centre: 960 });
 });
 
 page("Clear filters and a counted Filter pill keep Apple's widths", async (tv, catalog) => {
@@ -696,6 +684,7 @@ page("Filter text is Apple's: capped rows, monospaced headers and count, and lon
     await afterPaint(tv);
     await tv.page.locator('[data-focus="facet:genre"]').focus();
     assert.equal(await tv.focused(), "facet:genre");
+    assert.deepEqual(await tv.page.locator(".browse-filter-panel").boundingBox(), { x: 620, y: 200, width: 680, height: 680 });
     assert.equal((await style(tv, ".browse-filter-panel .browse-panel-title", "font-size"))["font-size"], capped(34));
     const section = await style(tv, ".browse-filter-panel .browse-panel-section", "font-family", "font-size");
     assert.match(section["font-family"] ?? "", /monospace/);
@@ -897,7 +886,7 @@ page("Browse pills keep Apple's padding, symbol frames and spacing", async tv =>
 });
 
 page("the Sort panel keeps Apple's stack: 4 between parts, 58-point rows and SF Mono tracking", async tv => {
-    // TVBrowseFilterUI.swift:125-155: a 4pt VStack inside 14 padding, centred on y510 and 720 tall at most (a movie library's 13 sorts
+    // TVBrowseFilterUI.swift:125-155: a 4pt VStack inside 14 padding, centred on y540 and 720 tall at most (a movie library's 13 sorts
     // are more than that holds, so its rows scroll); rows 13 + 32 + 13; the eyebrow 18pt mono, tracking 2.
     await browseReady(tv);
     await tv.page.locator('[data-focus="sort"]').focus();
@@ -915,7 +904,7 @@ page("the Sort panel keeps Apple's stack: 4 between parts, 58-point rows and SF 
         };
     });
     assert.deepEqual(layout, {
-        top: 150, height: 720, eyebrow: 14, first: 14 + 21 + 8 + 4,
+        top: 180, height: 720, eyebrow: 14, first: 14 + 21 + 8 + 4,
         rows: Array(13).fill(58), pitch: Array(12).fill(62),
         // SF Mono's advance is 0.618 em and Roboto Mono's 0.6 em; 0.33px more tracking keeps Apple's 91.9 SORT BY.
         family: '"Roboto Mono"', tracking: "2.33px", width: 91.9,
@@ -958,7 +947,7 @@ page("a series library lists Apple's 17 sorts in a panel 720 tall, and focus scr
     const keys = await sortKeys(tv);
     assert.deepEqual(keys, ["title", "added_at", "release_date", "last_air_date", "latest_episode_added", "year", "content_rating", "runtime", "rating_imdb", "rating_tmdb", "rating_rt_critic", "rating_rt_audience", "resolution", "bitrate", "progress", "date_viewed", "plays"]);
     const panel = await tv.page.locator(".browse-sort-panel").boundingBox();
-    assert.deepEqual([panel?.y, panel?.height], [150, 720]);
+    assert.deepEqual([panel?.y, panel?.height], [180, 720]);
     for (let index = 1; index < keys.length; index += 1) await tv.remote(40);
     assert.equal(await tv.focused(), "sort:plays");
     await tv.eventually(() => tv.page.evaluate(() => {

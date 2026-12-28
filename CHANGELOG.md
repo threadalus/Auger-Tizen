@@ -6,6 +6,48 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.14.14] - 2026-12-28
+
+### Fixes
+
+- **Calendar**: Place event details directly below short titles ([#1323](https://github.com/threadalus/Auger-Tizen/pull/1323), [`f9ee5e85`](https://github.com/threadalus/Auger-Tizen/commit/f9ee5e85))
+
+## [1.14.13] - 2026-12-28
+
+### Fixes
+
+- **Live TV**: Show programme pictures only in the guide preview ([#1320](https://github.com/threadalus/Auger-Tizen/pull/1320), [`782d637c`](https://github.com/threadalus/Auger-Tizen/commit/782d637c))
+
+## [1.14.12] - 2026-12-28
+
+### Fixes
+
+- **Browse**: Retry a failed page when the viewer returns to the end ([#1319](https://github.com/threadalus/Auger-Tizen/pull/1319), [`62c292c5`](https://github.com/threadalus/Auger-Tizen/commit/62c292c5))
+
+## [1.14.11] - 2026-12-28
+
+### Fixes
+
+- **Interface**: Align movie controls, Browse panels and episode focus ([#1317](https://github.com/threadalus/Auger-Tizen/pull/1317), [`f35ce007`](https://github.com/threadalus/Auger-Tizen/commit/f35ce007))
+
+## [1.14.10] - 2026-12-28
+
+### Fixes
+
+- **Details**: Refresh movie progress after playback Stop ([#1308](https://github.com/threadalus/Auger-Tizen/pull/1308), [`c1f9795a`](https://github.com/threadalus/Auger-Tizen/commit/c1f9795a))
+
+## [1.14.9] - 2026-12-28
+
+### Fixes
+
+- **Test**: Cover live resume heartbeat settlement ([#1313](https://github.com/threadalus/Auger-Tizen/pull/1313), [`04dfe038`](https://github.com/threadalus/Auger-Tizen/commit/04dfe038))
+
+## [1.14.8] - 2026-12-28
+
+### Fixes
+
+- **Home**: Keep poster badges readable on custom colours ([#1316](https://github.com/threadalus/Auger-Tizen/pull/1316), [`eb264296`](https://github.com/threadalus/Auger-Tizen/commit/eb264296))
+
 ## [1.14.7] - 2026-12-28
 
 ### Fixes
