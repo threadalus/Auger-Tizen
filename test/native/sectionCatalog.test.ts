@@ -179,6 +179,16 @@ test("a personal Collection publishes the first usable page even when it has onl
     assert.deepEqual([...first.cursors], ["visible"]);
 });
 
+test("a personal Collection rejects an invalid cursor on the first read without retrying", async () => {
+    const calls: (string | undefined)[] = [];
+    await assert.rejects(readSectionCatalog(undefined, false, async cursor => {
+        calls.push(cursor);
+        if (calls.length === 1) throw new ApiError({ kind: "problem", problem: { id: "invalid_cursor", title: "Invalid cursor", status: 400, instance: "test", errors: [] }, retryAfterSeconds: undefined });
+        return page(["a"]);
+    }, signal(), "collection"), error => error instanceof ApiError && error.failure.kind === "invalid_response");
+    assert.deepEqual(calls, [undefined]);
+});
+
 test("a personal Collection restart covers the loaded range and advances or fails atomically", async () => {
     const before = await readSectionCatalog(undefined, false, async () => page(["a", "b", "c", "d", "e", "f"], "old"), signal(), "collection");
     const calls: (string | undefined)[] = [];
