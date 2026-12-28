@@ -8,6 +8,7 @@ import { lowerCssSource } from "../../scripts/lower-css.ts";
 import { APP_LANGUAGE_KEY, CARD_OVERLAYS_KEY, CARD_PRESENTATION_KEY, QUALITY_KEY, SPOILER_IMAGE_KEY, SPOILER_OVERVIEW_KEY } from "../../src/contracts/v2/settings.ts";
 import { translate } from "../../src/i18n/translate.ts";
 import { registerSourceCatalogs } from "../native/support/catalogs.ts";
+import { FakeCalendar } from "../native/support/fakeCalendar.ts";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
@@ -852,6 +853,68 @@ test("an older TV keeps a right-to-left row's focused card where Tizen 8.0 puts 
     assert.ok(modern.every(seen => Array.isArray(seen) && seen[1] === "rtl" && seen[3] === true), "the walk stays on screen");
     assert.deepEqual(older, modern);
 });
+
+for (const language of ["de", "ar"]) {
+    const rtl = language === "ar";
+    const longTitle = rtl ? "رحلة عبر الجبال إلى المدينة البعيدة على الجانب الآخر من البحر" : "Die lange Reise durch die Berge bis ans andere Ende der Welt";
+    for (const legacy of [false, true]) test(`Calendar captions and the last focused poster in ${language} on the ${legacy ? "lowered" : "modern"} bundle`, async () => {
+        const { tv } = await openPackage(legacy ? ageEngine : undefined);
+        try {
+            const catalog = new FakeCalendar();
+            catalog.events = catalog.events.slice(0, 12).map((movie, index) => {
+                if (index === 2 || index === 3) return {
+                    ...movie, type: "episode", content_id: `episode:s1e${index}`, series_id: "series:s1",
+                    title: index === 2 ? "10 West" : longTitle,
+                };
+                catalog.favoriteIds.add(movie.content_id);
+                return index === 1 ? { ...movie, title: longTitle } : movie;
+            });
+            tv.fake.catalog = catalog;
+            const settings = new FakeSettings(tv.fake);
+            settings.revision = 28;
+            settings.profile().set(APP_LANGUAGE_KEY, language);
+            await signIn(tv);
+            await tv.page.locator('[data-focus="calendar"]').click();
+            const cards = tv.page.locator(".calendar-event");
+            await cards.first().waitFor();
+            assert.equal(await cards.count(), 12);
+            await tv.page.evaluate(() => document.fonts.ready);
+            assert.deepEqual(bundleReads(tv), legacy ? LEGACY : MODERN);
+            const layout = await cards.evaluateAll(nodes => nodes.map(node => {
+                const art = node.querySelector(".browse-art")!.getBoundingClientRect();
+                const title = node.querySelector(".browse-card-title")!;
+                const line = title.getBoundingClientRect();
+                const details = node.querySelector(".browse-card-subtitle");
+                const subtitle = details?.getBoundingClientRect();
+                return {
+                    top: art.top, height: Math.round(line.height),
+                    gap: subtitle ? subtitle.top - line.bottom : null,
+                    trailing: node.getBoundingClientRect().bottom - (subtitle ?? line).bottom,
+                    text: [title, details].filter(el => el !== null).map(el => {
+                        const style = getComputedStyle(el);
+                        return [style.unicodeBidi, style.textAlign];
+                    }),
+                };
+            }));
+            assert.equal(new Set(layout.map(card => card.top)).size, 1, "all posters start at the same height");
+            assert.deepEqual(layout.slice(0, 4).map(card => [card.height, card.gap]), [[33, 2], [66, 2], [33, null], [66, null]]);
+            assert.ok(layout.every(card => card.trailing === 0), "cards end at their last caption line");
+            if (rtl) assert.ok(layout.every(card => card.text.every(([bidi, align]) => bidi === "plaintext" && align === "right")));
+
+            await tv.page.locator('[data-focus="day:2025-12-29"]').focus();
+            await tv.remote(40);
+            assert.equal(await tv.page.locator(":focus").getAttribute("data-content-id"), "movie:m0001");
+            for (let i = 0; i < 11; i++) await tv.remote(rtl ? LEFT : RIGHT);
+            await tv.page.clock.runFor(500);
+            assert.equal(await tv.page.locator(":focus").getAttribute("data-content-id"), "movie:m0012");
+            const last = await cards.last().boundingBox();
+            assert.equal(last?.x, rtl ? 80 : 1580, "the last card scrolls to the trailing inset");
+            const poster = await cards.last().locator(".browse-art").boundingBox();
+            assert.ok(poster && poster.x >= 0 && poster.x + poster.width <= 1920 && poster.y >= 0 && poster.y + poster.height <= 1080, "the lifted final poster stays on screen");
+            assert.equal(tv.fake.requests.filter(request => request.path.startsWith("/calendar?")).length, 1);
+        } finally { await tv.page.context().close(); }
+    });
+}
 
 test("a held button gives way on an older TV as it does on Tizen 8.0", async () => {
     const page = await browser.newPage();
