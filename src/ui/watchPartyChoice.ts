@@ -26,6 +26,12 @@ export interface LobbyItem {
     readonly chips: readonly string[];
 }
 
+/** Keep the already-drawn title backdrop while a Watch Party catalog read catches up. */
+export function keepBackdrop(item: LobbyItem, preview: LobbyItem): LobbyItem {
+    if (item.backdropUrl !== undefined || preview.backdropUrl === undefined || item.contentId !== preview.contentId) return item;
+    return { ...item, backdropUrl: preview.backdropUrl };
+}
+
 /** A title the host can choose, as the picker's confirmation page shows it. */
 export interface MediaChoice {
     readonly contentId: string;

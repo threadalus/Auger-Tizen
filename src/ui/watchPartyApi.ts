@@ -67,7 +67,14 @@ export interface WatchPartyApi extends RoomSocketApi {
     searchCatalog?(query: string, cursor: string | undefined, signal: AbortSignal): Promise<CatalogPage>;
 }
 
-export function watchPartyApi(session: Pick<NativeSession, "call" | "http">): WatchPartyApi {
+export interface WatchPartyArtworkHints {
+    readonly item?: Readonly<Record<string, string>>;
+    readonly shelves?: Readonly<Record<string, string>>;
+}
+
+export type WatchPartyArtworkHintProvider = () => WatchPartyArtworkHints;
+
+export function watchPartyApi(session: Pick<NativeSession, "call" | "http">, artwork: WatchPartyArtworkHintProvider = () => ({})): WatchPartyApi {
     const call = <T>(spec: RequestSpec<T>, signal: AbortSignal): Promise<T> => session.call({ ...spec, profileScoped: true, signal });
     return {
         serverUrl: session.http.base.baseUrl,
@@ -94,11 +101,11 @@ export function watchPartyApi(session: Pick<NativeSession, "call" | "http">): Wa
         promoteSuggestion: (roomId, token, suggestionId, signal) => call(watchTogetherOperations.promoteSuggestion(roomId, token, suggestionId), signal),
         socketTicket: (roomId, token, signal) => call(watchTogetherOperations.socketTicket(roomId, token), signal),
         socketHandshake: (roomId, ticket) => roomSocketHandshake(session.http.base.apiRoot, roomId, ticket),
-        item: (contentId, signal) => call(operations.getCatalogItem(contentId), signal),
+        item: (contentId, signal) => call(operations.getCatalogItem(contentId, artwork().item), signal),
         seasons: (seriesId, signal) => call(operations.listSeriesSeasons(seriesId), signal),
         episodes: (seriesId, seasonNumber, signal) => call(operations.listSeasonEpisodes(seriesId, seasonNumber), signal),
         watchlist: signal => call(operations.listPersonalItems("watchlist", { limit: WATCHLIST_LIMIT }), signal),
-        homeSections: signal => call(operations.listHomeSections(), signal),
+        homeSections: signal => call(operations.listHomeSections(artwork().shelves), signal),
         recentCatalog: (type, signal) => call(operations.listCatalogItems({ type, limit: RECENT_LIMIT, cursor: undefined, sort: "added_at", order: "desc" }), signal),
         searchCatalog: (query, cursor, signal) => call(operations.listCatalogItems({ q: query, type: "video", limit: SEARCH_LIMIT, cursor }), signal),
     };

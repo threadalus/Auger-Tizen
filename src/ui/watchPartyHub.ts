@@ -10,7 +10,7 @@ import { errorState, type ErrorState, writeMayHaveApplied } from "./errorState.t
 import type { Card, Episode, Season } from "../contracts/v2/catalog.ts";
 import type { CreatableSelectionMode, GuestControlPolicy, MemberState, PickerEntry, Room, RoomAccess, RoomSelection, WatchTogetherCapabilities } from "../contracts/v2/watchTogether.ts";
 import type { PlayRequest } from "./browseModel.ts";
-import { type LobbyItem, type MediaChoice, lobbyItemFromDetail } from "./watchPartyChoice.ts";
+import { keepBackdrop, type LobbyItem, type MediaChoice, lobbyItemFromDetail } from "./watchPartyChoice.ts";
 import { supportsSynchronizedParty, supportsWatchPartySourceFallback, uuidV4, type WatchPartyApi, watchPartyFailureText } from "./watchPartyApi.ts";
 import { parseWatchPartyInvitation, sameServer } from "./watchPartyInvite.ts";
 import { browserSocket, type ConnectionStatus, RoomConnection, type RoomEnd, type RoomSocketFactory, RoomState } from "./watchPartySocket.ts";
@@ -183,6 +183,8 @@ export class WatchPartyHub {
     private searchEpoch = 0;
     /** Counts member-state reads for the Choice page so late answers for another title are dropped. */
     private memberStateEpoch = 0;
+    /** A title can be picked again before its first catalog read returns. */
+    private selectionEpoch = 0;
     private refocus = false;
     private ending = false;
     /** A lost change was not read back because the party was ending; a failed close reads it then. */
@@ -769,6 +771,7 @@ export class WatchPartyHub {
         this.connection?.close();
         this.connection = undefined;
         this.rooms = new RoomState();
+        this.selectionEpoch++;
         this.suggestionsEpoch++;
         this.suggestionsRefreshing = false;
         this.refreshPending = false;
@@ -802,11 +805,15 @@ export class WatchPartyHub {
         this.sync.onRoomAccepted(previous, room);
         if (room.selectionMode === "vote" && previous !== undefined && previous.selectionMode !== "vote") this.refreshSuggestions();
         const id = room.selectedContentId;
-        if (id === previous?.selectedContentId && (id === undefined || this.state.selected !== undefined)) return true;
+        if (id !== previous?.selectedContentId) this.selectionEpoch++;
+        else if (id === undefined || this.state.selected !== undefined) return true;
+        const preview = id === undefined ? undefined
+            : this.state.selected?.contentId === id ? this.state.selected
+            : this.state.startingPreview?.contentId === id ? this.state.startingPreview : undefined;
         this.state.selectedUnavailable = false;
         if (id === undefined) { this.state.selected = undefined; return true; }
         if (this.state.selected?.contentId !== id) this.state.selected = undefined;
-        void this.refreshSelected(room.roomId, id);
+        void this.refreshSelected(room.roomId, id, preview);
         return true;
     }
 
@@ -869,15 +876,18 @@ export class WatchPartyHub {
         }
     }
 
-    private async refreshSelected(roomId: string, contentId: string): Promise<void> {
+    private async refreshSelected(roomId: string, contentId: string, preview?: LobbyItem): Promise<void> {
+        const epoch = this.selectionEpoch;
+        const current = () => !this.stopped && epoch === this.selectionEpoch && this.state.room?.roomId === roomId && this.state.room.selectedContentId === contentId;
         try {
-            const item = lobbyItemFromDetail(await this.api.item(contentId, this.controller.signal));
-            if (this.stopped || this.state.room?.roomId !== roomId || this.state.room.selectedContentId !== contentId) return;
+            const loaded = lobbyItemFromDetail(await this.api.item(contentId, this.controller.signal));
+            if (!current()) return;
+            const item = preview === undefined ? loaded : keepBackdrop(loaded, preview);
             this.state.selected = item;
             if (this.state.recentRoom?.roomId === roomId) this.state.recentRoom = { ...this.state.recentRoom, selectedTitle: item.title() };
         } catch (error) {
             // The title's details are optional, but a refusal means this profile cannot see it and playback will be refused too.
-            if (this.stopped || this.state.room?.roomId !== roomId || this.state.room.selectedContentId !== contentId || !isRefusal(error)) return;
+            if (!current() || !isRefusal(error)) return;
             this.state.selectedUnavailable = true;
             this.state.selected = undefined;
         }

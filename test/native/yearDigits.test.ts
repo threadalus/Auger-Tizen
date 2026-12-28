@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decodeCard, decodeItemDetail } from "../../src/contracts/v2/catalog.ts";
 import { SHIPPED_LANGUAGES, setAppLanguage } from "../../src/i18n/language.ts";
-import { lobbyItemFromDetail, choiceFromCard } from "../../src/ui/watchPartyChoice.ts";
+import { choiceFromCard, keepBackdrop, lobbyItemFromDetail } from "../../src/ui/watchPartyChoice.ts";
 import { requestMetadata } from "../../src/ui/requestsScene.ts";
 import { registerSourceCatalogs } from "./support/catalogs.ts";
 import { fixture } from "./support/fakeSilo.ts";
@@ -27,6 +27,13 @@ test("a Watch Party title's year reads in Arabic digits, and English is unchange
     });
     assert.equal(choiceFromCard(card).lobby.facts()[0], "1994");
     assert.equal(lobbyItemFromDetail(detail).facts()[0], "1994");
+});
+
+test("a Watch Party catalog read keeps the selected preview backdrop until a backdrop arrives", () => {
+    const loaded = lobbyItemFromDetail(detail);
+    const preview = { ...loaded, backdropUrl: "https://party.example/preview.jpg" };
+    assert.equal(keepBackdrop(loaded, preview).backdropUrl, preview.backdropUrl);
+    assert.equal(keepBackdrop({ ...loaded, backdropUrl: "https://party.example/room.jpg" }, preview).backdropUrl, "https://party.example/room.jpg");
 });
 
 test("a request's metadata line reads its year and type in Arabic, and English is unchanged", () => {

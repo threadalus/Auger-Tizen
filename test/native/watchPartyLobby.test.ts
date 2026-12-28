@@ -93,10 +93,12 @@ test("the lobby keeps the capabilities the server answered with", async () => {
 
 test("the host stages a title with the staged-selection call, keeps the answered room and lays out from the pick before the catalog answers", async () => {
     const seen: string[] = [];
+    const reads: string[] = [];
     let release: (value: ReturnType<typeof detail>) => void = () => undefined;
     const { hub } = lobby({
         stageSelection: async (id, selection) => { seen.push(`stage ${id} ${selection.contentId}`); return roomAccess({ selected_content_id: selection.contentId, selection_revision: 1 }); },
-        item: () => new Promise(resolve => { release = resolve; }),
+        item: id => { reads.push(id); return new Promise(resolve => { release = resolve; }); },
+        setGuestControlPolicy: async (_, policy) => roomAccess({ selected_content_id: "movie:m0004", selection_revision: 1, guest_control_policy: policy }),
     });
     await hub.create("host_pick");
     const pick = movie();
@@ -104,12 +106,53 @@ test("the host stages a title with the staged-selection call, keeps the answered
     assert.deepEqual(seen, [`stage ${ROOM_ID} movie:m0004`]);
     assert.equal(hub.state.room?.selectedContentId, "movie:m0004");
     assert.equal(hub.state.selected?.title(), pick.lobby.title(), "the picked title shows while the catalog read runs");
+    assert.equal(await hub.setPolicy("guest_play_pause"), true);
+    assert.deepEqual(reads, ["movie:m0004"], "a room update for the same title keeps its pending read");
     release(detail({ content_id: "movie:m0004", title: "Loaded Heat" }));
     await new Promise(resolve => setTimeout(resolve, 0));
     assert.equal(hub.state.selected?.title(), "Loaded Heat");
+    assert.equal(hub.state.selected?.backdropUrl, "/b.jpg", "a catalog answer without a backdrop keeps the pick's artwork");
     assert.equal(hub.state.page.kind, "lobby");
     assert.equal(hub.state.busy, false);
 });
+
+for (const late of ["success", "refusal"] as const) {
+    test(`a late catalog ${late} cannot change a title after the host picks another and returns to it`, async () => {
+        const reads: string[] = [];
+        let revision = 0;
+        let finishFirst!: () => void;
+        let finishLatest!: () => void;
+        const { hub } = lobby({
+            stageSelection: async (_, selection) => roomAccess({ selected_content_id: selection.contentId, selection_revision: ++revision }),
+            item: async id => {
+                reads.push(id);
+                if (reads.length === 1) {
+                    await new Promise<void>(resolve => { finishFirst = resolve; });
+                    if (late === "refusal") throw problem(403, "Unavailable");
+                    return detail({ content_id: id, title: "Earlier title" });
+                }
+                if (reads.length === 3) await new Promise<void>(resolve => { finishLatest = resolve; });
+                return detail({ content_id: id, title: "Current title" });
+            },
+        });
+        await hub.create("host_pick");
+        const first = movie();
+        assert.equal(await hub.stage(first), true);
+        assert.equal(await hub.stage(movie("movie:m0005")), true);
+        assert.equal(await hub.stage({ ...first, lobby: { ...first.lobby, backdropUrl: "/new.jpg" } }), true);
+        finishLatest();
+        await settle();
+        assert.equal(hub.state.selected?.title(), "Current title");
+        assert.equal(hub.state.selected?.backdropUrl, "/new.jpg");
+        finishFirst();
+        await settle();
+        assert.deepEqual(reads, ["movie:m0004", "movie:m0005", "movie:m0004"]);
+        assert.equal(hub.state.selectedUnavailable, false);
+        assert.equal(hub.state.selected?.title(), "Current title");
+        assert.equal(hub.state.selected?.backdropUrl, "/new.jpg");
+        assert.equal(hub.state.recentRoom?.selectedTitle, "Current title");
+    });
+}
 
 test("without the staged-selection capability, or in a party that is already playing, the pick goes through the selection call", async () => {
     const calls: string[] = [];
