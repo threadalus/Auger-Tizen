@@ -6,6 +6,7 @@ import type { Browser, Locator } from "playwright";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { problem } from "../native/support/fakeSilo.ts";
 import { homeDetailsRead, jumpUntil, suiteBrowser, openTv, pauseTvClock, readLive, type Tv } from "./support/tv.ts";
+import { assertFocusedPlaybackSize } from "./support/pressed.ts";
 import { partitionTests } from "./support/uiShards.ts";
 
 const test = partitionTests(import.meta.filename);
@@ -499,10 +500,16 @@ detailTest("a series shades Resume with the target episode's own progress and fo
     await tv.page.locator('[data-section="recently_added"] [data-focus="series:s1"]').first().click();
     const progress = () => tv.page.locator('[data-focus="next-episode"]').evaluate(node => (node as HTMLElement).style.getPropertyValue('--resume-progress'));
     await tv.page.locator('[data-focus="episode:s1e12"]').focus();
+    const checkSize = async (label: string): Promise<void> => {
+        await tv.page.getByRole('button', { name: label, exact: true }).focus();
+        await assertFocusedPlaybackSize(tv, label);
+    };
     await tv.eventually(async () => await progress() === '20%', 'episode 2 at 18 of 90 minutes');
+    await checkSize('Resume S1:E2');
     await tv.page.locator('[data-focus="episode:s1e11"]').focus();
     await tv.eventually(async () => await tv.page.getByRole('button', { name: 'Play S1:E1', exact: true }).count() === 1, 'episode 1 has no progress');
     assert.equal(await progress(), '', "episode 2's progress does not stay on the button");
+    await checkSize('Play S1:E1');
 });
 
 for (const media of ['movie:m0001', 'series:s1']) detailTest(`${media} reveals supporting headings in both directions`, async tv => {
@@ -1275,7 +1282,6 @@ detailTest("Final season E05 clamps with one successor while start and interior 
     }, "E05 focus lift settled");
     // Keep painted focus bounds separate from the unscaled frame.
     // Integer scrollLeft rounds the 3845.6px terminal offset to 3846px.
-    // The slot is one spacing to the right of the old 100 + hover inset.
     assert.ok(Math.abs(end.cards[14]!.frameX - 1158) < 2, JSON.stringify(end));
     assert.ok(Math.abs(end.cards[14]!.x - 1151) < 2, JSON.stringify(end));
     assert.ok(Math.abs(end.cards[15]!.right - 1817) < 2, JSON.stringify(end));
@@ -1290,7 +1296,7 @@ detailTest("Final season E05 clamps with one successor while start and interior 
     }, "interior focus lift settled");
     assert.ok(Math.abs(middle.cards[4]!.x - 102) < 2, JSON.stringify(middle));
     assert.ok(Math.abs(middle.scroll - 1398.4) < 1, JSON.stringify(middle));
-    // Compact still about 310px at 1.05. The window includes Season 13, the series start, so the slot is 40px left: still 102, ring 100, layout 110. The previous card ends at 70, under the mask, and its watched tick stays there too.
+    // Compact still about 310px at 1.05. Still 102, ring 100, layout 110. The previous card ends at 70, under the mask, and its watched tick stays there too.
     const anchored = await readLive(tv, () => {
         const row = document.querySelector(".details-episodes");
         const focused = row?.querySelector(":focus");
@@ -1333,7 +1339,7 @@ detailTest("Final season E05 clamps with one successor while start and interior 
     assert.equal(await tv.focused(), 'episode:s13e1');
     assert.equal(seasonReads(), reads, 'loaded neighbour and interior focus start no season reads');
     await card('s14e6').focus(); await tv.jump(800);
-    // Last focused still about 1823, ring 1826. The 40px series-start shift moves the terminal edge with the slot.
+    // Last focused still about 1823, ring 1826.
     const terminal = await readLive(tv, () => {
         const art = document.querySelector(".details-episodes :focus .browse-art");
         if (!(art instanceof HTMLElement) || !art.isConnected) return null;
@@ -2667,7 +2673,16 @@ function anchoredEpisodeSlot(): { ring: number; previousRight: number; frame: nu
     };
 }
 
-detailTest("episode rail uses state A when the loaded window starts at Season 1", async tv => {
+async function assertCompactEpisodeAnchor(tv: Tv): Promise<void> {
+    const slot = await readLive(tv, anchoredEpisodeSlot, null, value => Math.abs(value.ring - 100) < 0.6 && Math.abs(value.previousRight - 70) < 0.6 && !value.sliver, "compact episode at the leading edge");
+    assert.ok(Math.abs(slot.still - 102) < 0.6, JSON.stringify(slot));
+    assert.ok(Math.abs(slot.ring - 100) < 0.6, JSON.stringify(slot));
+    assert.ok(Math.abs(slot.frame - 110) < 1, JSON.stringify(slot));
+    assert.ok(Math.abs(slot.previousRight - 70) < 0.6, JSON.stringify(slot));
+    assert.equal(slot.sliver, false, JSON.stringify(slot));
+}
+
+detailTest("episode rail starts at the page inset in Season 1", async tv => {
     const catalog = tv.fake.catalog; assert.ok(catalog);
     const seasons = catalog.route("GET", "/catalog/series/series%3As1/seasons", "p-owner")?.body as { items: Record<string, unknown>[] };
     const episodes = catalog.route("GET", "/catalog/series/series%3As1/seasons/1/episodes", "p-owner")?.body as { items: Record<string, unknown>[] };
@@ -2678,14 +2693,10 @@ detailTest("episode rail uses state A when the loaded window starts at Season 1"
     await card.waitFor();
     await card.focus();
     await tv.jump(500);
-    const slot = await readLive(tv, anchoredEpisodeSlot, null, value => Math.abs(value.ring - 100) < 0.6 && Math.abs(value.previousRight - 70) < 0.6 && value.sliver === false, "Season 1 window is state A");
-    assert.ok(Math.abs(slot.ring - 100) < 0.6, JSON.stringify(slot));
-    assert.ok(Math.abs(slot.previousRight - 70) < 0.6, JSON.stringify(slot));
-    assert.equal(slot.sliver, false, JSON.stringify(slot));
-    assert.ok(Math.abs(slot.frame - 110) < 1, JSON.stringify(slot));
+    await assertCompactEpisodeAnchor(tv);
 }, "compact");
 
-detailTest("episode rail keeps state B when an earlier season page is not loaded", async tv => {
+detailTest("episode rail keeps the first episode of Season 14 at the page inset with earlier seasons unloaded", async tv => {
     const catalog = tv.fake.catalog; assert.ok(catalog);
     const seasons = catalog.route("GET", "/catalog/series/series%3As1/seasons", "p-owner")?.body as { items: Record<string, unknown>[] };
     const episodes = catalog.route("GET", "/catalog/series/series%3As1/seasons/1/episodes", "p-owner")?.body as { items: Record<string, unknown>[] };
@@ -2695,10 +2706,10 @@ detailTest("episode rail keeps state B when an earlier season page is not loaded
     await tv.page.locator('[data-focus="episode:later:s13e10"]').waitFor();
     await tv.page.locator('[data-focus="episode:later:s13e5"]').focus();
     await tv.jump(500);
-    const slot = await readLive(tv, anchoredEpisodeSlot, null, value => Math.abs(value.ring - 139) < 2 && value.previousRight > 100 && value.previousRight < 112 && value.sliver, "later season stays state B");
-    assert.ok(Math.abs(slot.ring - 139) < 2, JSON.stringify(slot));
-    assert.ok(slot.previousRight > 100 && slot.previousRight < 112, JSON.stringify(slot));
-    assert.equal(slot.sliver, true, JSON.stringify(slot));
+    await assertCompactEpisodeAnchor(tv);
+    await tv.page.locator('[data-focus="episode:later:s14e1"]').focus();
+    await tv.jump(500);
+    await assertCompactEpisodeAnchor(tv);
     await tv.page.locator('[data-focus="episode:later:s14e6"]').focus();
     await tv.jump(800);
     const terminal = await readLive(tv, () => {
@@ -2707,11 +2718,11 @@ detailTest("episode rail keeps state B when an earlier season page is not loaded
         const box = art.getBoundingClientRect();
         const extension = parseFloat(getComputedStyle(art).outlineWidth) + parseFloat(getComputedStyle(art).outlineOffset);
         return { ring: box.right + extension, width: box.width };
-    }, null, value => value.width > 320 && Math.abs(value.ring - 1866) < 3, "state B terminal ring");
-    assert.ok(Math.abs(terminal.ring - 1866) < 3, JSON.stringify(terminal));
+    }, null, value => value.width > 320 && Math.abs(value.ring - 1826) < 3, "later season terminal ring");
+    assert.ok(Math.abs(terminal.ring - 1826) < 3, JSON.stringify(terminal));
 }, "compact");
 
-detailTest("paging Left into Season 1 flips the rail to state A under the focused card", async tv => {
+detailTest("paging Left into Season 1 keeps the focused episode at the same inset", async tv => {
     const catalog = tv.fake.catalog; assert.ok(catalog);
     const seasons = catalog.route("GET", "/catalog/series/series%3As1/seasons", "p-owner")?.body as { items: Record<string, unknown>[] };
     const episodes = catalog.route("GET", "/catalog/series/series%3As1/seasons/1/episodes", "p-owner")?.body as { items: Record<string, unknown>[] };
@@ -2724,7 +2735,7 @@ detailTest("paging Left into Season 1 flips the rail to state A under the focuse
     assert.equal(await tv.page.locator('[data-focus="episode:page:1:3"]').count(), 0, "Season 1 is not warmed");
     await tv.page.locator('[data-focus="episode:page:2:2"]').focus();
     await tv.jump(500);
-    await readLive(tv, anchoredEpisodeSlot, null, value => Math.abs(value.ring - 139) < 2 && value.sliver, "opens in state B");
+    await assertCompactEpisodeAnchor(tv);
     await tv.page.locator('[data-focus="episode:page:2:1"]').focus();
     await tv.jump(300);
     await tv.remote(37);
@@ -2732,15 +2743,12 @@ detailTest("paging Left into Season 1 flips the rail to state A under the focuse
     await tv.jump(500);
     const focused = await tv.focused();
     assert.ok(focused === "episode:page:2:1" || focused === "episode:page:1:3", `focus kept on the rail: ${focused}`);
-    assert.equal(await tv.page.locator(".details-episodes").getAttribute("data-window-origin"), "series-start");
     await tv.page.locator('[data-focus="episode:page:2:1"]').focus();
     await tv.jump(500);
-    const slot = await readLive(tv, anchoredEpisodeSlot, null, value => Math.abs(value.ring - 100) < 0.6 && Math.abs(value.previousRight - 70) < 0.6 && !value.sliver, "paged window is state A");
-    assert.ok(Math.abs(slot.ring - 100) < 0.6, JSON.stringify(slot));
-    assert.equal(slot.sliver, false, JSON.stringify(slot));
+    await assertCompactEpisodeAnchor(tv);
 }, "compact");
 
-detailTest("walking season chips to Season 1 keeps state A until Details is reopened", async tv => {
+detailTest("walking season chips and reopening Details keep the same episode inset", async tv => {
     const catalog = tv.fake.catalog; assert.ok(catalog);
     const seasonBody = catalog.route("GET", "/catalog/series/series%3As1/seasons", "p-owner")?.body as { items: Record<string, unknown>[] };
     const episodeBody = catalog.route("GET", "/catalog/series/series%3As1/seasons/1/episodes", "p-owner")?.body as { items: Record<string, unknown>[] };
@@ -2751,30 +2759,21 @@ detailTest("walking season chips to Season 1 keeps state A until Details is reop
         await tv.page.locator('[data-section="recently_added"] [data-focus="series:s1"]').first().click();
         await tv.page.locator('[data-focus="episode:walk:5:1"]').waitFor();
     };
-    const expectSlot = async (state: "A" | "B", episodeId: string): Promise<void> => {
+    const expectSlot = async (episodeId: string): Promise<void> => {
         await tv.page.locator(`[data-focus="${episodeId}"]`).focus();
         await tv.jump(500);
-        const slot = await readLive(tv, anchoredEpisodeSlot, null, value => state === "A" ? Math.abs(value.ring - 100) < 0.6 && Math.abs(value.previousRight - 70) < 0.6 && !value.sliver : Math.abs(value.ring - 139) < 2 && value.previousRight > 100 && value.sliver, `chip walk ${state}`);
-        if (state === "A") {
-            assert.ok(Math.abs(slot.ring - 100) < 0.6, JSON.stringify(slot));
-            assert.ok(Math.abs(slot.previousRight - 70) < 0.6, JSON.stringify(slot));
-            assert.equal(slot.sliver, false, JSON.stringify(slot));
-        } else {
-            assert.ok(Math.abs(slot.ring - 139) < 2, JSON.stringify(slot));
-            assert.ok(slot.previousRight > 100, JSON.stringify(slot));
-            assert.equal(slot.sliver, true, JSON.stringify(slot));
-        }
+        await assertCompactEpisodeAnchor(tv);
     };
     await open();
     await tv.page.locator('[data-focus="episode:walk:4:10"]').waitFor();
-    await expectSlot("B", "episode:walk:5:2");
+    await expectSlot("episode:walk:5:2");
     await tv.page.locator('[data-focus="season:5"]').focus();
     for (const season of [4, 3, 2, 1]) {
         await tv.remote(37);
         await tv.jump(120);
         await tv.page.locator(`[data-focus="episode:walk:${season}:1"]`).waitFor();
     }
-    await expectSlot("A", "episode:walk:1:2");
+    await expectSlot("episode:walk:1:2");
     await tv.page.locator('[data-focus="season:1"]').focus();
     for (const season of [2, 3, 4, 5]) {
         await tv.remote(39);
@@ -2782,11 +2781,11 @@ detailTest("walking season chips to Season 1 keeps state A until Details is reop
         await tv.page.locator(`[data-focus="season:${season}"][aria-pressed="true"]`).waitFor();
     }
     await tv.page.locator('[data-focus="episode:walk:4:10"]').waitFor();
-    await expectSlot("A", "episode:walk:5:2");
+    await expectSlot("episode:walk:5:2");
     await tv.remote(10009);
     await tv.page.locator('[data-section="recently_added"] [data-focus="series:s1"]').first().waitFor();
     await open();
-    await expectSlot("B", "episode:walk:5:2");
+    await expectSlot("episode:walk:5:2");
 }, "compact");
 
 function detailTest(name: string, body: (tv: Tv, context: { details: FakeDetails; settings: FakeSettings | undefined }) => Promise<void>, size?: 'compact' | 'standard' | 'large', prepare?: (settings: FakeSettings) => void): void {

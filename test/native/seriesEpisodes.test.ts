@@ -140,10 +140,9 @@ test("reopening Details keeps the fresh neighbor window, not a chip walk to the 
         await h.settle();
     }
     assert.equal(h.state.seasonNumber, 5);
-    assert.equal(h.state.windowReachesSeriesStart, true);
+    assert.equal(h.state.railEpisodes?.some(episode => episode.seasonNumber === 1), true);
     const reopened = new SeriesEpisodes(h.core.session, "series:s1", h.state.seasons, () => undefined, 5);
     reopened.restore(h.state, false, true);
-    assert.equal(reopened.windowReachesSeriesStart, false);
     assert.equal(reopened.railEpisodes?.some(episode => episode.seasonNumber === 1), false);
     assert.equal(reopened.railEpisodes?.some(episode => episode.seasonNumber === 4), true);
     reopened.start();
@@ -156,7 +155,7 @@ test("reopening Details keeps the fresh neighbor window, not a chip walk to the 
     reopened.stop();
     const refresh = new SeriesEpisodes(h.core.session, "series:s1", h.state.seasons, () => undefined, 5);
     refresh.restore(h.state, true);
-    assert.equal(refresh.windowReachesSeriesStart, true);
+    assert.equal(refresh.railEpisodes?.some(episode => episode.seasonNumber === 1), true);
 });
 
 test("a failed selected season does not leak its error into a loaded selection", async () => {
