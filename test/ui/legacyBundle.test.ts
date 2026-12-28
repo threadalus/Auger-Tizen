@@ -219,10 +219,25 @@ test("without IntersectionObserver, Browse loads each page once and keeps focus 
         } finally { pageTwo.release(); }
         await tv.eventually(async () => await cards.count() === 200, "second Browse page");
         assert.equal(await tv.focused(), "movie:m0100");
+        await tv.page.evaluate(() => {
+            const computed = window.getComputedStyle.bind(window);
+            window.getComputedStyle = (...args) => new Proxy(computed(...args), {
+                get(style, key) {
+                    if (key === "scrollMarginTop" || key === "scrollMarginBottom") return undefined;
+                    const value = Reflect.get(style, key);
+                    return typeof value === "function" ? value.bind(style) : value;
+                },
+            });
+        });
         await tv.remote(40);
         assert.equal(await tv.focused(), "movie:m0106");
         await tv.jump(300);
         await afterFrames(tv.page);
+        assert.ok(await tv.page.locator(".catalog-grid .browse-card:focus").evaluate(card => {
+            const bounds = card.closest(".skyline-content")!.getBoundingClientRect();
+            const rect = card.getBoundingClientRect();
+            return rect.top >= bounds.top && rect.bottom <= bounds.bottom;
+        }), "the next row scrolls into view without CSS scroll margins");
         assert.deepEqual(cursors(), [undefined, "cursor-100"]);
 
         await cards.last().scrollIntoViewIfNeeded();
