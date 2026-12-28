@@ -23,7 +23,7 @@ File pointers are repository-relative.
 > **Validation note:** Almost every row is verified by native tests and desktop Chromium with fake Silo and AVPlay implementations, plus signed-package checks in Samsung's TV simulator.
 > The composed app has run on one physical TV, an S95C on Tizen 9: device-code sign-in, profile selection, catalog reads, relaunch restore, direct play, seek, one audio-track replan, and sign-out.
 > Tizen 8.0 hardware, the TV keyboard, remux/transcode and audible track changes are still open (#14; see [Hardware validation status](docs/tizen-platform.md#hardware-validation-status)).
-> Tizen 5.0 to 7.0 is experimental. The same app has run in those versions' Chromium on a computer, with fake Silo and AVPlay, and never on a TV.
+> Tizen 4.0 to 7.0 support is experimental. Sign-in, profile selection, Home and Browse pagination passed in the [corresponding desktop Chromium versions](docs/tizen-platform.md#tizen-40-to-70). Installation and playback on these TVs remain unverified.
 > Rows say "not yet validated on a TV" only where the docs call out a specific gap.
 
 ---
@@ -218,7 +218,7 @@ File pointers are repository-relative.
 
 | Feature | Tizen | Apple TV | Android TV | Notes |
 |---|:---:|:---:|:---:|---|
-| Tizen 8.0+ web app (`.wgt`), AVPlay, `internet` / `tv.inputdevice` / `productinfo` privileges | ✅ | ➖ | ➖ | The same `.wgt` also installs on Tizen 5.0 to 7.0 ([experimental](docs/tizen-platform.md#tizen-50-to-70)). Apple ships a native tvOS app. Android ships a native APK (`androidTvApp`) |
+| Tizen 8.0+ web app (`.wgt`), AVPlay, `internet` / `tv.inputdevice` / `productinfo` privileges | ✅ | ➖ | ➖ | The same `.wgt` targets Tizen 4.0 to 7.0 ([experimental](docs/tizen-platform.md#tizen-40-to-70)). Apple ships a native tvOS app. Android ships a native APK (`androidTvApp`) |
 | Signed builds on GitHub Releases | ✅ | ✅ | ✅ | Tizen: the Release workflow publishes signed `.wgt` builds with checksums ([Releasing](docs/releasing.md)). Apple: TestFlight. Android: Release workflow publishes Play beta and GitHub prerelease APKs |
 | Samsung TV hardware beta | 🟡 | ✅ | ✅ | One S95C (Tizen 9) checked; Tizen 8.0 hardware open (#14). Android: Play beta track and sideload beta APKs |
 | Apps2Samsung distribution | ✅ | ➖ | ➖ | Apps2Samsung installs from this repository and signs with the viewer's own Samsung certificate ([Releasing](docs/releasing.md)) |
