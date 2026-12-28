@@ -3559,7 +3559,7 @@ export class PlaybackController implements PlayerControls {
 
     /** Claim the marker before seeking, since AVPlay can report another time synchronously. */
     private autoSkipMarker(attempt: Attempt, marker: SkipMarker): boolean {
-        if (!attempt.started || attempt.busy || attempt.request.tvReceivedAt !== undefined || this.party.synced(attempt)) return false;
+        if (!attempt.started || attempt.busy || attempt.hidden || attempt.restoring || attempt.suspended || attempt.suspendedReady || attempt.request.tvReceivedAt !== undefined || this.party.synced(attempt)) return false;
         if (marker.kind === "recap") {
             if (!attempt.skipRecap || !attempt.markers) return false;
             const key = `${attempt.markers.fileId}:${marker.startSeconds}:${marker.endSeconds}`;
