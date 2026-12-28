@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.15.0] - 2026-12-28
+
+### Features
+
+- **Collections**: Show Collection details and placement controls ([#1328](https://github.com/threadalus/Auger-Tizen/pull/1328), [`a12ecb4d`](https://github.com/threadalus/Auger-Tizen/commit/a12ecb4d))
+
 ## [1.14.18] - 2026-12-28
 
 ### Fixes
