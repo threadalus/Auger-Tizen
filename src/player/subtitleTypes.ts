@@ -96,6 +96,7 @@ export type SubtitleFailure =
 
 /** Narrow two-adapter host seam: implemented by PlaybackController in production and FakeSubtitleHost in tests. */
 export interface SubtitleHost {
+    saveSubtitlePick(plan: PlaybackPlan): void;
     recordSwitch(result: MediaSwitchResult, code?: string, error?: unknown): void;
     recordCaption(load: CaptionLoadState, cause?: { http: number | undefined; network: boolean }): void;
     readonly nativeText: NativeTextPort;

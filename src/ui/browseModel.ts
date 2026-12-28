@@ -237,6 +237,7 @@ export function playChoices(detail: ItemDetail, selectedFileId?: string, preferr
         fileId: file.fileId,
         title: detail.title,
         ...(detail.type === "episode" ? { episode: true as const, seriesTitle: detail.seriesTitle, seasonNumber: detail.seasonNumber, episodeNumber: detail.episodeNumber } : {}),
+        ...(detail.type === "episode" && detail.seriesId !== undefined ? { seriesId: detail.seriesId } : {}),
         // The player names an episode of a date-labeled series by its air date (silo-apple 5495cdfc PreparedPlayback.episodeTag).
         ...(detail.type === "episode" && labelsByAirDate(detail.episodeLabels) ? { episodeLabels: detail.episodeLabels, ...(detail.airDate === undefined ? {} : { airDate: detail.airDate }) } : {}),
         ...(selectedFileId === undefined ? {} : { allowAlternateVersions: false as const }),

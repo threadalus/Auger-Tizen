@@ -150,6 +150,7 @@ export class SubtitleSession {
     get isReporting(): boolean { return this.state.phase === "hls_reporting"; }
     get holdsTransportBusy(): boolean { return this.state.phase === "hls_reporting" || this.state.phase === "replanning_blocking"; }
     get nativeSubtitleUnavailable(): boolean { return this.nativeUnavailable; }
+    get replacingNativeSubtitle(): boolean { return this.state.phase === "replanning_blocking" && this.state.origin === "unavailable_native"; }
 
     async resolveInitialSubtitles(plan: PlaybackPlan, serverFeatures: readonly string[], file?: ChannelFile): Promise<void> {
         const implicit = this.request.subtitle === undefined;
@@ -302,8 +303,8 @@ export class SubtitleSession {
         const state = this.state;
         if (state.phase === "idle" || plan.subtitle.mode === "unknown") return false;
         if (state.phase === "replanning_blocking") return state.origin === "viewer_pick" && state.targetId === selectedSubtitle(plan);
-        const target = state.phase === "hls_reporting" ? state.reportedId : state.targetId;
-        return target === selectedSubtitle(plan) && (state.pending === undefined || state.pending.id === target);
+        if (state.phase === "direct_embedded_switching") return state.pending === undefined && state.targetId === selectedSubtitle(plan);
+        return state.reportedId === selectedSubtitle(plan) && (state.pending === undefined || state.pending.id === state.reportedId);
     }
 
     chosenTracks(plan: PlaybackPlan): SelectedTracks {
@@ -411,7 +412,11 @@ export class SubtitleSession {
             return;
         }
 
-        if (!this.canStartTrackChange(snap) || plan === undefined || trackId === this.shownSubtitleId(plan)) return;
+        if (!this.canStartTrackChange(snap) || plan === undefined) return;
+        if (trackId === this.shownSubtitleId(plan)) {
+            if (trackId === selectedSubtitle(plan)) this.host.saveSubtitlePick(plan);
+            return;
+        }
         if (trackId !== undefined && !selectableSubtitle(plan, trackId)) return;
 
         this.host.recordSwitch("pending");

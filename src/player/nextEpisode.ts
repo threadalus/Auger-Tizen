@@ -142,6 +142,7 @@ export async function readOnDeck(read: Read, contentId: string, publish?: (items
                     ...(durationSeconds === undefined ? {} : { durationSeconds }),
                     ...(detail.type === "episode" ? {
                         episode: true as const,
+                        ...(detail.seriesId === undefined ? {} : { seriesId: detail.seriesId }),
                         ...(seriesTitle === undefined || seriesTitle === "" ? {} : { seriesTitle }),
                         ...(detail.seasonNumber === undefined ? {} : { seasonNumber: detail.seasonNumber }),
                         ...(detail.episodeNumber === undefined ? {} : { episodeNumber: detail.episodeNumber }),

@@ -142,6 +142,7 @@ class FakeSubtitleHost implements SubtitleHost {
     }
 
     changed(): void { this.changes += 1; }
+    saveSubtitlePick(): void {}
 
     beginSwitch(mode: "blocking" | "non_blocking" | "reporting"): void {
         this.switches.push(mode);

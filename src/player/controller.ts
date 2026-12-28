@@ -34,7 +34,7 @@ import type { PublicStorage, RandomBytes } from "../session/deviceIdentity.ts";
 import type { NativeSession } from "../session/session.ts";
 import { type Attempt, changeHoldsBusy, PlaybackSession, restorePending } from "./attempt.ts";
 import type { AVPlay, AVPlayListener } from "./avplay.ts";
-import { waitForEpisodeTrackSaves, saveEpisodeTrack, selectedAudio } from "./episodeTracks.ts";
+import { episodeSeriesId, sameEpisodeTrack, waitForEpisodeTrackSaves, saveEpisodeTrack, selectedAudio } from "./episodeTracks.ts";
 import { UpNext } from "./upNext.ts";
 import { refused } from "./upNextItem.ts";
 import { AVPlayTransport } from "./avplayTransport.ts";
@@ -65,7 +65,7 @@ import { HUDState, type ChannelInfo } from "./hudState.ts";
 import { AudiobookSleepTimer } from "./audiobookSleepTimer.ts";
 import { readStartupSettings, type StartupSettings, type StartupSettingsCache } from "./startupSettings.ts";
 import { seekableAt, streamUrl, withMediaToken } from "./streamUrl.ts";
-import { sameDirectTransport, selectedSubtitle } from "./subtitleTransportRules.ts";
+import { sameDirectTransport } from "./subtitleTransportRules.ts";
 import { textIsRightToLeft } from "../i18n/direction.ts";
 import { UP_NEXT_PREVIEW, upNextPreviewLeft } from "./upNextPreview.ts";
 import { type LiveStats, type PlaybackStatus, planStats, videoOptions, type PlayerAspect, type PlayerHUD } from "./playerHUD.ts";
@@ -1374,12 +1374,6 @@ export class PlaybackController implements PlayerControls {
 
     selectSubtitle(trackId: string | undefined): void {
         this.stillWatching.recordViewerAction();
-        const attempt = this.changeable();
-        const plan = attempt?.plan;
-        if (attempt && plan && trackId === selectedSubtitle(plan) && trackId === attempt.subtitles.shownSubtitleId(plan)) {
-            saveEpisodeTrack(this.deps.session, attempt, { plan, kind: "subtitle" });
-            return;
-        }
         this.active()?.subtitles.selectSubtitle(trackId);
     }
 
@@ -1707,8 +1701,9 @@ export class PlaybackController implements PlayerControls {
             trace.settingsRead = true;
             reachedStage(trace, "settings");
             const request = attempt.request;
-            if (request.seriesId !== undefined) {
-                await waitForEpisodeTrackSaves(session, request.seriesId);
+            const seriesId = episodeSeriesId(attempt);
+            if (seriesId) {
+                await waitForEpisodeTrackSaves(session, seriesId);
                 if (!attempt.live) return;
             }
             let version: { fileId: string; offset: number } | undefined = request.tvResume;
@@ -1954,6 +1949,10 @@ export class PlaybackController implements PlayerControls {
                 if (mode !== "non_blocking") attempt.busy = true;
                 this.showPlayback(attempt);
             },
+            saveSubtitlePick: plan => {
+                const attempt = currentAttempt();
+                if (attempt) saveEpisodeTrack(this.deps.session, attempt, { plan, kind: "subtitle" });
+            },
             keepPlan: (plan, serverFeatures) => {
                 const attempt = currentAttempt();
                 if (attempt === undefined) return;
@@ -1985,7 +1984,11 @@ export class PlaybackController implements PlayerControls {
                     }
                     return;
                 }
+                const pending = attempt.pendingTrackSave;
                 if (picked) attempt.pendingTrackSave = { plan, kind: "subtitle" };
+                else if (attempt.subtitles.replacingNativeSubtitle && pending && pending.plan === attempt.plan && sameEpisodeTrack(pending, plan)) {
+                    attempt.pendingTrackSave = { plan, kind: pending.kind };
+                }
                 this.adopt(attempt, plan, serverFeatures, undefined, undefined, requestedPosition);
             },
             recordSwitch: (result, code, error) => {

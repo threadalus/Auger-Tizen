@@ -12,6 +12,12 @@ export interface EpisodeTrackPick {
     readonly kind: "audio" | "subtitle";
 }
 
+export function sameEpisodeTrack({ plan, kind }: EpisodeTrackPick, replacement: PlaybackPlan): boolean {
+    if (plan.effectiveMediaFileId !== replacement.effectiveMediaFileId) return false;
+    if (kind === "audio") return plan.selectedTracks.audio?.id === replacement.selectedTracks.audio?.id;
+    return replacement.subtitle.mode !== "unknown" && selectedSubtitle(plan) === selectedSubtitle(replacement);
+}
+
 export function selectedAudio(attempt: Attempt, plan: PlaybackPlan): AudioPreferencePick | undefined {
     const fileId = plan.effectiveMediaFileId;
     const version = attempt.tracks?.state === "ready" ? attempt.tracks.versions.find(candidate => candidate.fileId === fileId) : undefined;
@@ -41,13 +47,18 @@ function preference(attempt: Attempt, seriesId: string, { plan, kind }: EpisodeT
     return subtitlePreferenceOperations.write(seriesId, { track: { ...row, selectionIndex: row.streamIndex, externalPath: "" } });
 }
 
-export function saveEpisodeTrack(session: NativeSession, attempt: Attempt, pick: EpisodeTrackPick): void {
-    const { request, signal: authority } = attempt;
-    if (!request.episode || request.tvReceivedAt !== undefined || request.watchParty || request.shuffleId !== undefined || authority.aborted) return;
+export function episodeSeriesId(attempt: Attempt): string | undefined {
+    const { request } = attempt;
+    if (!request.episode || request.tvReceivedAt !== undefined || request.watchParty || request.shuffleId !== undefined) return;
     const detail = attempt.hud.metadata;
-    const seriesId = attempt.subtitles.episode?.seriesId ?? request.seriesId ?? request.subtitlePreferences?.episode?.seriesId
+    return attempt.subtitles.episode?.seriesId ?? request.seriesId ?? request.subtitlePreferences?.episode?.seriesId
         ?? (detail?.id === request.contentId && detail.type === "episode" ? detail.seriesId : undefined);
-    if (!seriesId) return;
+}
+
+export function saveEpisodeTrack(session: NativeSession, attempt: Attempt, pick: EpisodeTrackPick): void {
+    const authority = attempt.signal;
+    const seriesId = episodeSeriesId(attempt);
+    if (!seriesId || authority.aborted) return;
     const spec = preference(attempt, seriesId, pick);
     if (!spec) return;
     void trackPreferenceQueue(session, spec.path).enqueue(async () => {
