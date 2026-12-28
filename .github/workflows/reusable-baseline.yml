@@ -47,7 +47,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Check out caller
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Validate required files
@@ -97,7 +97,7 @@ jobs:
       pull-requests: read
     steps:
       - name: Check out caller
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -315,7 +315,7 @@ jobs:
       contents: read
     steps:
       - name: Check out base revision for trusted policy files
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false

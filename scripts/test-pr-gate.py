@@ -406,6 +406,9 @@ class WorkflowAlignmentTest(unittest.TestCase):
                 if not jm:
                     continue
                 name = jm.group(1).strip("'\"")
+                if_match = re.search(r"^    if:\s*(.+?)\s*$", block, re.MULTILINE)
+                if if_match and if_match.group(1).strip() == "false":
+                    continue
                 uses_match = re.search(r"^    uses:\s*(\S+)", block, re.MULTILINE)
                 if uses_match:
                     if on_pr:
@@ -449,6 +452,9 @@ class WorkflowAlignmentTest(unittest.TestCase):
                 f"REQUIRED_CHECKS entry {required!r} has no matching workflow job name",
             )
         self.assertIn("Standards / Secret scan", job_names)
+
+        baseline_text = (workflows_dir / "baseline.yml").read_text(encoding="utf-8")
+        self.assertRegex(baseline_text, r"(?m)^  pull-requests:\s*read\s*$")
 
         release_text = (workflows_dir / "release.yml").read_text(encoding="utf-8")
         trigger_match = re.search(r'workflows:\s*\["([^"]+)"\]', release_text)
