@@ -1229,7 +1229,7 @@
  "settings.general.savedProfile": "已儲存的個人檔案",
  "settings.general.serverSupportHeaderTv": "伺服器支援",
  "settings.general.showAdvisoryAge": "顯示建議年齡",
- "settings.general.showAdvisoryAgeFooter": "在電影和影集詳細資訊中顯示建議的最低觀看年齡，例如 Common Sense Media 的建議。這不會改變此個人檔案可觀看的內容。",
+ "settings.general.showAdvisoryAgeFooter": "建議觀看年齡。不會限制播放。",
  "settings.general.syncSourceHeaderTv": "同步來源",
  "settings.general.useSyncedTvSettings": "使用同步的電視設定",
  "settings.general.watchPartySubtitle": "同步一起觀看。",

@@ -1229,7 +1229,7 @@
  "settings.general.savedProfile": "Perfil guardado",
  "settings.general.serverSupportHeaderTv": "COMPATIBILIDAD DEL SERVIDOR",
  "settings.general.showAdvisoryAge": "Mostrar edad recomendada",
- "settings.general.showAdvisoryAgeFooter": "Muestra una edad mínima recomendada, como la de Common Sense Media, en los detalles de películas y series. Esto no cambia lo que el perfil puede ver.",
+ "settings.general.showAdvisoryAgeFooter": "Edades recomendadas para el público. No restringe la reproducción.",
  "settings.general.syncSourceHeaderTv": "ORIGEN DE SINCRONIZACIÓN",
  "settings.general.useSyncedTvSettings": "Usar configuración sincronizada de TV",
  "settings.general.watchPartySubtitle": "Ver juntos en sincronía.",

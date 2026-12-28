@@ -1229,7 +1229,7 @@
  "settings.general.savedProfile": "保存済みのプロフィール",
  "settings.general.serverSupportHeaderTv": "サーバーの対応",
  "settings.general.showAdvisoryAge": "推奨年齢を表示",
- "settings.general.showAdvisoryAgeFooter": "Common Sense Mediaなどによる推奨視聴年齢を、映画やシリーズの詳細に表示します。プロフィールで視聴できる内容は変わりません。",
+ "settings.general.showAdvisoryAgeFooter": "推奨視聴年齢です。再生は制限されません。",
  "settings.general.syncSourceHeaderTv": "同期元",
  "settings.general.useSyncedTvSettings": "同期されたテレビの設定を使用",
  "settings.general.watchPartySubtitle": "同期して一緒に見ることができます。",
