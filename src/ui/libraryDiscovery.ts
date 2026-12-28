@@ -2,7 +2,7 @@ import { operations } from "../api/operations.ts";
 import type { RequestSpec } from "../api/http.ts";
 import { ApiError } from "../api/errors.ts";
 import { holdsCollections, type Card, type HomeSection, type UserLibrary } from "../contracts/v2/catalog.ts";
-import type { CatalogFilters, CatalogQueryRequest, LibraryCollections, MediaScope } from "../contracts/v2/discovery.ts";
+import type { CatalogFilters, CatalogQueryRequest, CollectionDetails, LibraryCollection, LibraryCollections, MediaScope } from "../contracts/v2/discovery.ts";
 import type { FocusTarget } from "./browseFocus.ts";
 import { scopeOf } from "./browseModel.ts";
 import { DEFAULT_FILTER, type BrowseFilter, type Facet } from "./libraryBrowse.ts";
@@ -36,7 +36,7 @@ export interface DiscoveryState extends BrowseState {
     facets: CatalogFilters | undefined;
 }
 export type LibrarySource =
-    | { readonly kind: "collection"; readonly id: string; readonly groupKind: "admin" }
+    | { readonly kind: "collection"; readonly id: string; readonly groupKind: "admin"; readonly curated?: LibraryCollection | undefined; readonly opener?: CollectionDetails }
     | { readonly kind: "collection"; readonly id: string; readonly groupKind: "user_collections" }
     | { readonly kind: "section"; readonly id: string; readonly isCollection: boolean };
 export function discoveryState(): DiscoveryState {

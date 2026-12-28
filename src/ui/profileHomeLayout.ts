@@ -109,6 +109,18 @@ export function pinnedCollectionRow(collectionId: string, isUserCollection: bool
     return matchingCollectionRow(collectionId, isUserCollection, rows.filter(row => !row.hidden));
 }
 
+export function setCollectionPin(rows: readonly ProfileSectionSetting[], collection: { id: string; personal: boolean; title: string }, pinned: boolean): readonly ProfileSectionSetting[] {
+    const { id, personal, title } = collection;
+    if (!!pinnedCollectionRow(id, personal, rows) === pinned) return rows;
+    if (!pinned) return rows.flatMap(row => {
+        if (row.hidden || !matchingCollectionRow(id, personal, [row])) return [row];
+        return row.isCustom ? [] : [{ ...row, hidden: true }];
+    });
+    const hidden = matchingCollectionRow(id, personal, rows);
+    if (hidden) return rows.map(row => row === hidden ? { ...row, hidden: false } : row);
+    return [...rows, makeCollectionRow({ title, collectionId: id, isUserCollection: personal, position: nextAppendPosition(rows) })];
+}
+
 export interface CollectionShuffleScope {
     readonly kind: "user_collection" | "library_collection";
     readonly id: string;

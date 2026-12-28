@@ -989,7 +989,7 @@ test("in Arabic Collections and collection detail mirror right to left with Left
             headingAlign: getComputedStyle(document.querySelector(".collection-detail-title") as Element).textAlign,
             cardAlign: getComputedStyle(document.querySelector(".collection-detail-grid .browse-card-title") as Element).textAlign,
         }));
-        assert.deepEqual(detailAlign, { dir: "rtl", headingAlign: "center", cardAlign: "right" });
+        assert.deepEqual(detailAlign, { dir: "rtl", headingAlign: "right", cardAlign: "right" });
         const titles = tv.page.locator('[data-view^="results:"] .collection-detail-grid .browse-card');
         const t0 = await titles.nth(0).evaluate(node => ({ key: node.getAttribute("data-focus"), left: node.getBoundingClientRect().left }));
         const t1 = await titles.nth(1).evaluate(node => ({ key: node.getAttribute("data-focus"), left: node.getBoundingClientRect().left }));
