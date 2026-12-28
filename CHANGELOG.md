@@ -6,6 +6,24 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.14.12] - 2026-12-28
+
+### Fixes
+
+- **Browse**: Retry a failed page when the viewer returns to the end ([#1319](https://github.com/threadalus/Auger-Tizen/pull/1319), [`62c292c5`](https://github.com/threadalus/Auger-Tizen/commit/62c292c5))
+
+## [1.14.11] - 2026-12-28
+
+### Fixes
+
+- **Interface**: Align movie controls, Browse panels and episode focus ([#1317](https://github.com/threadalus/Auger-Tizen/pull/1317), [`f35ce007`](https://github.com/threadalus/Auger-Tizen/commit/f35ce007))
+
+## [1.14.10] - 2026-12-28
+
+### Fixes
+
+- **Details**: Refresh movie progress after playback Stop ([#1308](https://github.com/threadalus/Auger-Tizen/pull/1308), [`c1f9795a`](https://github.com/threadalus/Auger-Tizen/commit/c1f9795a))
+
 ## [1.14.9] - 2026-12-28
 
 ### Fixes

@@ -201,7 +201,7 @@ export function browseControls(route: BrowseRoute, state: BrowseState, handlers:
 /** Clear filters keeps the current sort and returns focus to the controls. */
 export function noFilterMatches(route: BrowseRoute, filter: BrowseFilter, handlers: RouteHandlers): { element: HTMLElement; zone: Zone } {
     const clear = row("clear-filters", [symbol("xmark.circle"), translate("library.clearFilters")], () => handlers.browse(route, { filter: { ...reset(filter), prefix: undefined }, focus: { zone: "controls", key: "sort" } }));
-    const element = el("div", "browse-empty-state");
+    const element = el("div", "browse-empty-state browse-no-matches");
     element.append(emptyState("line.3.horizontal.decrease.circle", translate("library.noMatches")), zoneNode("browse-empty-actions", [clear]));
     roundLabels([clear.element]);
     return { element, zone: { id: "empty", layout: "row", up: "controls", items: [clear] } };
@@ -274,7 +274,7 @@ export function browsePage(route: LibraryRoute, state: DiscoveryState, handlers:
     // 96 open, TVAlphabetRail.swift:67) and 32 trailing it can overflow the 1920 screen, and the HStack centres, so the column
     // moves left by half the overflow and the rail right by the same.
     // Only the grid's fixed cards (and their placeholders) hold the column that wide. Without them the column is the screen less
-    // the rail and nothing overflows: the controls and rail stay put, and a full-width centred block moves to the column's centre.
+    // the rail. TVNoFilterMatchesView stays centred on the full screen as the alphabet rail expands.
     const fixed = (page !== undefined && page.items.length > 0) || (page === undefined && route.failure === undefined);
     const minimum = fixed ? feedGridMinWidth(handlers.gridColumns, handlers.context.posterScale?.() ?? 1) + 160 : 0;
     const shift = (node: HTMLElement, railWidth: number): string => {
@@ -282,6 +282,7 @@ export function browsePage(route: LibraryRoute, state: DiscoveryState, handlers:
         return `${fixed || node === content[0] || node === rail.node ? overflow : (railWidth + 32) / 2}px`;
     };
     for (const node of [...content, rail.node]) {
+        if (node.classList.contains("browse-no-matches")) continue;
         node.style.setProperty("--browse-shift", shift(node, 18));
         node.style.setProperty("--browse-shift-open", shift(node, 96));
     }

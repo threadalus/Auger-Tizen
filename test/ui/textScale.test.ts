@@ -353,7 +353,8 @@ const LIBRARY_BROWSE_ROLES: readonly Role[] = [
     [".browse-filter-panel [data-focus=\"facet-back\"]", 24, "400", "tvOS/Screens/Libraries/TVBrowseFilterUI.swift:461"],
     [".browse-filter-panel [data-focus^=\"clear:\"]", 23, "400", "tvOS/Screens/Libraries/TVBrowseFilterUI.swift:487"],
     [".browse-filter-panel [data-focus^=\"value:\"]", 24, "400", "tvOS/Screens/Libraries/TVBrowseFilterUI.swift:507"],
-    [".browse-empty-state .library-empty-title", 28, "600", "tvOS/Screens/Libraries/TVLibraryGridView.swift:275; Components/EmptyStateView.swift:16; Theme/Typography.swift:17"],
+    [".browse-empty-state:not(.browse-no-matches) .library-empty-title", 28, "600", "tvOS/Screens/Libraries/TVLibraryGridView.swift:275; Components/EmptyStateView.swift:16; Theme/Typography.swift:17"],
+    [".browse-no-matches .library-empty-title", 40, "600", "TVNoFilterMatchesView, 19669c80 simulator capture (#1221)"],
     [".browse-empty-actions .browse-button", 24, "500", "tvOS/Screens/Libraries/TVLibraryGridView.swift:286"],
     [".library-browse .details-failure .search-state-title", 36, "600", "tvOS/Screens/Libraries/TVLibraryGridView.swift:210; Components/ErrorView.swift:27; Theme/Typography.swift:14"],
     [".browse-filter-panel [data-focus^=\"facet:\"] .browse-panel-detail", 25, "400", "tvOS/Screens/Libraries/TVBrowseFilterUI.swift:367,376"],
@@ -395,6 +396,9 @@ test("Library Browse grid, Sort, Filter, empty and failure states use Apple's po
         await tv.page.locator('.browse-controls [data-focus="shuffle"]').click();
         await tv.page.locator(".browse-alert .browse-alert-title").waitFor();
         await collect("shuffle-alert");
+        const alert = await tv.page.locator(".browse-alert").boundingBox();
+        assert.ok(alert);
+        assert.equal(alert.y + alert.height / 2, 510);
         await tv.remote(10009);
         await tv.page.locator(".browse-alert").waitFor({ state: "detached" });
 

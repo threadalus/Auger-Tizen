@@ -103,22 +103,26 @@ function watchEnd(feed: FeedNode, hasMore: boolean, lead: number): void {
     feed.observer?.disconnect();
     const targets = feed.items.slice(Math.max(0, feed.items.length - lead)).map(item => item.element);
     const shown = new Set<Element>();
-    // TVCatalogGrid.swift:131-133: each near-end cell's .onAppear reads more. After a failure the cards still showing stay quiet,
-    // and the next card brought on screen by a scroll retries. A repaint re-inserts the grid, which reports every shown card
-    // again, so an arrival counts only once the grid has moved.
+    // TVCatalogGrid.swift:139-142 reads on appearance. A repaint reports the same cards again without a scroll.
     const observer = new IntersectionObserver(entries => {
         // A queued callback can outlive disconnect() while its cards are still in the retained grid.
         if (feed.observer !== observer) return;
+        let gridTop: number | undefined;
         let appeared = false;
-        for (const entry of entries) {
-            if (entry.isIntersecting && entry.target.isConnected) {
-                if (!shown.has(entry.target)) appeared = true;
-                shown.add(entry.target);
-            } else shown.delete(entry.target);
+        for (const { target, isIntersecting, boundingClientRect } of entries) {
+            if (feed.failedTop !== undefined && target.isConnected) {
+                // The card moves with the grid. Undo any scroll since this entry, including a return before delivery.
+                // The legacy shim delivers immediately without rectangles.
+                gridTop ??= feed.node.getBoundingClientRect().top;
+                const sinceEntry = boundingClientRect?.height > 0 ? target.getBoundingClientRect().top - boundingClientRect.top : 0;
+                if (Math.abs(gridTop - sinceEntry - feed.failedTop) >= 1) feed.failedTop = undefined;
+            }
+            if (isIntersecting && target.isConnected) {
+                if (feed.failedTop === undefined && !shown.has(target)) appeared = true;
+                shown.add(target);
+            } else shown.delete(target);
         }
-        // Any scroll since the failure, cards leaving included, ends the wait; a card coming back then reads.
-        if (feed.failedTop !== undefined && Math.abs(feed.node.getBoundingClientRect().top - feed.failedTop) >= 1) feed.failedTop = undefined;
-        if (appeared && feed.failedTop === undefined) feed.more();
+        if (appeared) feed.more();
     });
     for (const target of targets) observer.observe(target);
     feed.observer = observer;

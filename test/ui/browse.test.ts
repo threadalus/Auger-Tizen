@@ -14,7 +14,7 @@ import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { CARD_OVERLAYS_KEY, CARD_PRESENTATION_KEY, QUALITY_KEY } from "../../src/contracts/v2/settings.ts";
 import { fixture, problem } from "../native/support/fakeSilo.ts";
 import { assertPressedLook } from "./support/pressed.ts";
-import { afterPaint, detailReads, homeDetailsRead, suiteBrowser, openTv, jumpUntil, pauseTvClock, readLive, type Tv } from "./support/tv.ts";
+import { afterPaint, detailReads, homeDetailsRead, suiteBrowser, openTv, jumpUntil, pauseTvClock, readLive, trackReplyBodies, type Tv } from "./support/tv.ts";
 import { partitionTests } from "./support/uiShards.ts";
 
 const test = partitionTests(import.meta.filename);
@@ -3914,6 +3914,92 @@ browseTest("a failed Browse append retains cards quietly and continues from its 
     await tv.eventually(async () => await tv.page.locator('.catalog-grid .browse-card').count() > retained.length, "the next approach to the end reads again");
     assert.deepEqual(cursors.slice(0, 2), ["cursor-100", "cursor-100"]);
     assert.deepEqual((await cardIds(tv, '.catalog-grid .browse-card')).slice(0, retained.length), retained);
+}, { catalog: new FakeCatalog(260) });
+
+browseTest("Browse retries once when the end leaves and returns before observer delivery", async (tv, catalog) => {
+    await tv.page.locator('[data-focus="movies"]').click();
+    await showing(tv, "library:12");
+    // Keep Chromium's entries and their order. Only delivery to the grid is under test control.
+    const end = await tv.page.evaluateHandle(() => {
+        let current: GridObserver | undefined;
+        class GridObserver extends IntersectionObserver {
+            readonly pending: IntersectionObserverEntry[] = [];
+            readonly deliver: (entries: IntersectionObserverEntry[]) => void;
+            constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+                super((entries, observer) => {
+                    if (!entries[0]?.target.matches(".catalog-grid .browse-card")) return callback(entries, observer);
+                    current = this;
+                    this.pending.push(...entries);
+                }, options);
+                this.deliver = entries => callback(entries, this);
+            }
+            lastCardVisibility(): boolean[] {
+                return this.pending.filter(entry => entry.target.matches('[data-focus="movie:m0100"]')).map(entry => entry.isIntersecting);
+            }
+        }
+        window.IntersectionObserver = GridObserver;
+        return () => current;
+    });
+    await selectLibraryMode(tv, "Browse");
+    const selector = ".catalog-grid .browse-card";
+    const cards = tv.page.locator(selector);
+    await tv.eventually(async () => await cards.count() === 100, "initial Browse batch");
+    await quiet(tv);
+    const retained = await cardIds(tv, selector);
+    const originalNodes = await tv.page.evaluateHandle(query => Array.from(document.querySelectorAll(query)), selector);
+    const retainedNodes = () => originalNodes.evaluate((nodes, query) => {
+        const shown = document.querySelectorAll(query);
+        return nodes.filter((node, index) => node === shown[index]).length;
+    }, selector);
+    const before = tv.fake.requests.length;
+    const cursors = () => tv.fake.requests.slice(before).filter(request => request.path.startsWith("/catalog/query")).map(request => request.body?.cursor);
+    const failed = await trackReplyBodies(tv, "/catalog/query", 422);
+    catalog.failNext("/catalog/query", problem(422, "validation_failed", "Could not read next page"));
+    await tv.eventually(() => end.evaluate(current => current()?.lastCardVisibility().at(-1) === false), "the last row started off screen");
+    await cards.last().focus();
+    await tv.eventually(() => end.evaluate(current => current()?.lastCardVisibility().at(-1) === true), "the last card appeared");
+    const first = await end.evaluateHandle(current => current()!);
+    assert.deepEqual(await first.evaluate(observer => observer.lastCardVisibility()), [false, true]);
+    await first.evaluate(observer => observer.deliver(observer.pending));
+    await tv.eventually(async () => await failed() === 1, "the page consumed the 422");
+    await tv.eventually(() => end.evaluate((current, old) => current() !== old && current()?.lastCardVisibility().at(-1) === true, first), "the repaint observed the same end");
+    const active = await end.evaluateHandle(current => current()!);
+    // Replay the old observer's movement before the stationary repaint, so even a silent reset would cause a read.
+    await first.evaluate(observer => observer.deliver(observer.pending));
+    await active.evaluate(observer => observer.deliver(observer.pending.splice(0)));
+    await settled(tv);
+    assert.equal(await tv.page.getByRole("alert").count(), 0);
+    assert.deepEqual(await cardIds(tv, selector), retained);
+    assert.equal(await retainedNodes(), 100);
+    assert.equal(await tv.focused(), "movie:m0100");
+    assert.deepEqual(cursors(), ["cursor-100"], "neither a disconnected observer nor the repaint can retry");
+
+    const gridTop = () => tv.page.locator(".catalog-grid").evaluate(grid => grid.getBoundingClientRect().top);
+    const failedTop = await gridTop();
+    await cards.first().focus();
+    await tv.eventually(() => active.evaluate(observer => observer.lastCardVisibility().at(-1) === false), "Chromium queued the exit");
+    assert.equal(await tv.focused(), "movie:m0001");
+    assert.ok(await gridTop() > failedTop);
+    await cards.last().focus();
+    await tv.eventually(() => active.evaluate(observer => observer.lastCardVisibility().at(-1) === true), "Chromium queued the return");
+    assert.equal(await gridTop(), failedTop);
+    assert.deepEqual(await active.evaluate(observer => observer.lastCardVisibility()), [false, true]);
+    assert.deepEqual(cursors(), ["cursor-100"], "the exit and return are still queued");
+
+    const held = tv.fake.hold("/catalog/query");
+    try {
+        await active.evaluate(observer => observer.deliver(observer.pending));
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "the retry is in flight");
+        await active.evaluate(observer => observer.deliver(observer.pending));
+        await settled(tv);
+        assert.deepEqual(cursors(), ["cursor-100", "cursor-100"]);
+        assert.equal(await tv.focused(), "movie:m0100");
+    } finally { held.release(); }
+    await tv.eventually(async () => await cards.count() === 200, "the retry appended one page");
+    assert.deepEqual((await cardIds(tv, selector)).slice(0, 100), retained);
+    assert.equal(await retainedNodes(), 100);
+    assert.equal(await tv.focused(), "movie:m0100");
+    assert.deepEqual(cursors(), ["cursor-100", "cursor-100"]);
 }, { catalog: new FakeCatalog(260) });
 
 browseTest("Browse keeps Down in the final grid row while the next page is pending", async tv => {
