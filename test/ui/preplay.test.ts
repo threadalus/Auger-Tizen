@@ -57,7 +57,7 @@ function preplay(name: string, body: (tv: Tv, catalog: FakeDetails, playback: Fa
 }
 
 preplay("stored nonzero progress + Play from start sends numeric zero", async (tv) => {
-    await tv.page.locator('[data-focus="play"]').click();
+    await tv.page.locator('[data-focus="start-over"]').click();
     await tv.eventually(async () => tv.fake.requests.some(r => r.path === "/playback/start"), "start POST");
     assert.equal(tv.fake.requests.find(r => r.path === "/playback/start")?.body?.start_position, 0);
 });
@@ -557,7 +557,7 @@ preplay("Off sends no subtitle track on start", async (tv) => {
     await savedSubtitle(tv);
     const saved = tv.fake.requests.find(request => request.method === "PUT" && request.path === "/subtitle-prefs/movie%3Am0001");
     assert.equal(saved?.body?.subtitle_mode, "off");
-    await tv.page.locator('[data-focus="play"]').click();
+    await tv.page.locator('[data-focus="start-over"]').click();
     await prepare(tv);
     assert.equal(Object.hasOwn(starts(tv)[0]?.body ?? {}, "subtitle_track_id"), false);
     assert.equal(tv.fake.requests.some(request => request.path.endsWith("/replan")), false);
@@ -672,7 +672,7 @@ preplay("Auto keeps initial selectors omitted and resolves subtitles before adop
     await tv.remote(10009);
     assert.equal(await tv.focused(), "audio");
     assert.equal(await tv.page.locator('[data-focus="subtitles"]').count(), 1);
-    await tv.page.locator('[data-focus="play"]').click();
+    await tv.page.locator('[data-focus="start-over"]').click();
     await prepare(tv);
     const body = starts(tv)[0]?.body;
     for (const field of ["audio_track_id", "audio_track_index", "subtitle_track_id", "subtitle_track_index", "allow_alternate_versions"]) assert.equal(Object.prototype.hasOwnProperty.call(body, field), false, field);
@@ -746,7 +746,7 @@ preplay("Details subtitles resolve a catalog stream choice through the server in
     assert.equal(saved?.body?.subtitle_track_index, 97);
     assert.equal(saved?.body?.subtitle_mode, "always");
     assert.equal(Object.hasOwn(saved?.body ?? {}, "show_forced_subtitles"), false);
-    await tv.page.locator('[data-focus="play"]').click();
+    await tv.page.locator('[data-focus="start-over"]').click();
     await prepare(tv);
     // External English occupies combined ordinal 0. Signs is the first embedded row, so it is 1.
     assert.equal(starts(tv)[0]?.body?.subtitle_track_id, "file:42:subtitle:1");
@@ -805,7 +805,7 @@ preplay("Resume remains usable while the playback-return Details refresh is pend
     await tv.page.locator('[data-focus="audio"]').click();
     await tv.page.getByRole("radio", { name: /Japanese/ }).click();
     await savedAudio(tv);
-    await tv.page.locator('[data-focus="play"]').click();
+    await tv.page.locator('[data-focus="start-over"]').click();
     await prepare(tv);
     const held = tv.fake.hold("/catalog/items/movie%3Am0001", true);
     await leavePlayer(tv);
@@ -898,7 +898,7 @@ preplay("preplay explicit audio reaches the one production start", async (tv) =>
     await audio.click();
     await tv.page.getByRole("radio", { name: /Japanese/ }).click();
     await savedAudio(tv);
-    await tv.page.locator('[data-focus="play"]').click();
+    await tv.page.locator('[data-focus="start-over"]').click();
     await tv.eventually(async () => tv.fake.requests.some(r => r.path === "/playback/start"), "start POST");
     assert.equal(tv.fake.requests.find(r => r.path === "/playback/start")?.body?.audio_track_id, "file:42:audio:1");
 });

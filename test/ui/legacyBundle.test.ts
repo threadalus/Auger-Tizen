@@ -98,11 +98,11 @@ const bundleReads = (tv: Tv): string[] => tv.packageReads.filter(path => path ==
 
 async function openDetails(tv: Tv): Promise<void> {
     await tv.page.locator('.browse-card:not(.skyline-continue)[data-focus="movie:m0001"]').first().click();
-    await tv.page.locator('[data-focus="play"]').waitFor();
+    await tv.page.locator('[data-focus="start-over"]').waitFor();
 }
 
 async function play(tv: Tv): Promise<void> {
-    await tv.page.locator('[data-focus="play"]').click();
+    await tv.page.locator('[data-focus="start-over"]').click();
     await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares > 0), "AVPlay preparation");
     await tv.page.evaluate(() => {
         const { avplay } = window.webapis;
