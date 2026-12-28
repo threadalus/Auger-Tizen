@@ -1737,11 +1737,11 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             const focus = host.focused();
             const series = (current.kind === "item" || current.kind === "season") ? current.data?.details?.series : undefined;
             const retry = focus?.key === "retry-episodes" && series?.failed;
-            // Folding at the end removes that button. Never take focus back from another row.
-            const folded = focus?.zone === "episodes" && series?.focusedGap?.kind === "fold" && series.entryEpisode !== undefined && series.entryEpisode !== focus.key
+            // Keep episode focus across redraws, including when folding removes a control.
+            const episode = focus?.zone === "episodes" && series?.entryEpisode !== undefined
                 ? { zone: "episodes", key: series.entryEpisode } : undefined;
             const pill = focus?.zone === "seasons" ? series?.restorePickerFocus(focus.key) : undefined;
-            const target = pill === undefined ? folded : { zone: "seasons", key: pill };
+            const target = pill === undefined ? episode : { zone: "seasons", key: pill };
             render(returnKey === undefined ? retry ? focus : target : detailsOpener(returnKey));
         }
         if (deferredDetails.has(current) && current.failure === undefined && (current.kind === "item" || current.kind === "audiobook") && !detailsInUse(current.data?.details) && !foreground.busy()) queueMicrotask(() => recoverCachedRoute(current));
