@@ -229,15 +229,21 @@ test("without IntersectionObserver, Browse loads each page once and keeps focus 
                 },
             });
         });
+        const focusInView = () => tv.page.locator(".catalog-grid .browse-card:focus").evaluate(card => {
+            const bounds = card.closest(".skyline-content")!.getBoundingClientRect();
+            const rect = card.getBoundingClientRect();
+            return rect.top >= bounds.top && rect.bottom <= bounds.bottom;
+        });
         await tv.remote(40);
         assert.equal(await tv.focused(), "movie:m0106");
         await tv.jump(300);
         await afterFrames(tv.page);
-        assert.ok(await tv.page.locator(".catalog-grid .browse-card:focus").evaluate(card => {
-            const bounds = card.closest(".skyline-content")!.getBoundingClientRect();
-            const rect = card.getBoundingClientRect();
-            return rect.top >= bounds.top && rect.bottom <= bounds.bottom;
-        }), "the next row scrolls into view without CSS scroll margins");
+        assert.ok(await focusInView(), "the next row scrolls into view without CSS scroll margins");
+        await tv.remote(38);
+        assert.equal(await tv.focused(), "movie:m0100");
+        await tv.jump(300);
+        await afterFrames(tv.page);
+        assert.ok(await focusInView(), "the previous row scrolls back into view without CSS scroll margins");
         assert.deepEqual(cursors(), [undefined, "cursor-100"]);
 
         await cards.last().scrollIntoViewIfNeeded();
