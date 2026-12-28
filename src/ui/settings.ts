@@ -34,7 +34,7 @@ import type { ShowAudiobooks } from "./audiobookPreference.ts";
 import { EXPERIMENTAL_FEATURES, type ExperimentalFeature, type ExperimentalFeatures } from "../session/experimentalFeatures.ts";
 import { applyLayoutDirection } from "../i18n/direction.ts";
 import { percentText } from "../i18n/format.ts";
-import { translate, translateTv, type MessageKey } from "../i18n/translate.ts";
+import { textLanguage, translate, translateTv, type MessageKey } from "../i18n/translate.ts";
 import { heldSelect } from "./selectRelease.ts";
 import { mountRowsEditor, type HomePreferences, type RowsEditorPage } from "./rowsEditor.ts";
 import type { HomeSection, UserLibrary } from "../contracts/v2/catalog.ts";
@@ -267,7 +267,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     const openPicker = (next: Picker): void => {
         openDialog({ kind: "picker", picker: next }, rowFocus(next));
     };
-    const blocked = (key: string): boolean => state.busy || (state.canRetry && key !== "retry");
+    const blocked = (key: string): boolean => state.busy || (state.canRetry && key !== "retry" && key !== state.errorRow);
     const homePreferences: HomePreferences = {
         value: key => state.effective.get(key)?.value,
         canEdit: key => state.loaded && !blocked(key) && state.definitions.some(def => def.key === key),
@@ -300,7 +300,11 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         if (!state.busy && state.error === undefined) dismissDialog(dialog);
     };
     const button = (key: string, label: string, action: () => void): FocusItem => {
-        const item = actionButton(key, label, () => { if (!blocked(key)) action(); });
+        const item = actionButton(key, label, () => {
+            if (blocked(key)) return;
+            if (state.canRetry && key === state.errorRow) void state.retry();
+            else action();
+        });
         if (blocked(key)) item.element.setAttribute("aria-disabled", "true");
         return item;
     };
@@ -314,10 +318,15 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         // SeekIntervalLabel.choiceLabel: Apple's own plural message in the shown language and digits, not the manifest's English label.
         ? typeof value === "number" ? translate("player.seekInterval.choice", { seconds: value }) : String(value)
         : state.audioLabel(value);
+    const warning = (message: string): HTMLElement => {
+        const node = el("p", "browse-text browse-error settings-warning", message);
+        node.setAttribute("role", "alert");
+        return node;
+    };
     const feedback = (): HTMLElement[] => {
         const nodes: HTMLElement[] = [];
         if (state.busy) { const pending = el("p", "browse-text", state.loaded ? translate("settings.saving") : "Loading settings…"); pending.setAttribute("role", "status"); nodes.push(pending); }
-        if (state.error !== undefined) { const error = el("p", "browse-text browse-error settings-warning", state.error); error.setAttribute("role", "alert"); nodes.push(error); }
+        if (state.error !== undefined) nodes.push(warning(state.error));
         return nodes;
     };
     const serializePlayerSetting = <T>(key: SettingsKey, work: () => Promise<T>): Promise<T> =>
@@ -351,7 +360,8 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         segments(item, title, modes.map(mode => [mode, labels[mode]]), selected);
         return item;
     };
-    const retryButton = (onSuccess?: () => void, serializeKey?: SettingsKey): FocusItem[] => state.error === undefined ? [] : [button("retry", state.canRetry ? "Check and retry" : "Reload settings", () => {
+    const retryLabel = (): string => state.errorRow !== undefined && state.canRetry && textLanguage() !== "en" ? translate("common.retry") : state.canRetry ? "Check and retry" : "Reload settings";
+    const retryButton = (onSuccess?: () => void, serializeKey?: SettingsKey): FocusItem[] => state.error === undefined ? [] : [button("retry", retryLabel(), () => {
         const run = (): Promise<void> => state.retry();
         void (serializeKey === undefined ? run() : serializePlayerSetting(serializeKey, run)).then(() => {
             if (!torn && state.error === undefined) onSuccess?.();
@@ -892,9 +902,10 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         const headerCopy = el("div", ""); headerCopy.append(el("h2", "browse-section-title", translate(CATEGORIES[category].title)), el("p", "settings-blurb", translate(CATEGORIES[category].subtitle)));
         header.append(tile, headerCopy);
         const episodeRetry = category === "playback" && state.retryingNextEpisode;
+        const appearanceError = category === "appearance" ? state.errorRow : undefined;
         if (category === "subtitles") detail.appendChild(header);
         else body.appendChild(header);
-        if (!episodeRetry) body.append(...feedback());
+        if (!episodeRetry && !appearanceError) body.append(...feedback());
         if (category === "playback") connection.watch();
         else connection.unwatch();
         const info = (title: string, value: string): HTMLElement => {
@@ -1182,7 +1193,8 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             }
         }
         const titleArt = state.effective.get(TITLE_ART_KEY);
-        if (category === "appearance" && state.loaded && (titleArt !== undefined || themeMusic?.isOffered === true || choices.some(row => row.id === "advisory-age") || spoilers?.showsSettings === true)) {
+        const titleReadError = category === "appearance" ? state.titleArtReadError : undefined;
+        if (titleReadError || (category === "appearance" && state.loaded && (titleArt !== undefined || themeMusic?.isOffered === true || choices.some(row => row.id === "advisory-age") || spoilers?.showsSettings === true))) {
             body.appendChild(el("h3", "settings-section-header", heading("settings.section.titlePages")));
         }
         if (category === "appearance" && state.loaded && titleArt !== undefined) {
@@ -1198,6 +1210,17 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             }
             captions.set("title-art", translate("settings.titleArt.footer"));
             captions.set("title-art-all", translate("settings.interface.applyToAllDevicesSubtitle"));
+        } else if (titleReadError) {
+            const reload = (): void => { void state.load(); };
+            const item = button("title-art", translate("settings.control.titleArt"), reload);
+            if (state.lastTitleArt !== undefined) toggle(item, state.lastTitleArt);
+            rows.push(item);
+            body.appendChild(item.element);
+            if (appearanceError !== "title-art") {
+                const retry = button("title-art-retry", translate("common.retry"), reload);
+                rows.push(retry);
+                body.append(warning(titleReadError), retry.element);
+            }
         }
         if (category === "appearance" && state.loaded && themeMusic?.isOffered === true) {
             const title = translate("settings.themeMusic.title");
@@ -1208,7 +1231,14 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             rows.push(item);
             body.appendChild(item.element);
             captions.set(item.key, translate("settings.themeMusic.caption"));
-            if (themeMusic.error !== undefined) body.appendChild(el("p", "settings-value", themeMusic.error));
+            if (themeMusic.error !== undefined) {
+                const retry = button("theme-music-retry", translate("common.retry"), () => {
+                    item.element.focus({ preventScroll: true });
+                    themeMusic.retry();
+                });
+                rows.push(retry);
+                body.append(warning(themeMusic.error), retry.element);
+            }
         }
         if (category === "playback" && state.loaded) {
             const playerSettings = actions?.playerSettings;
@@ -1551,7 +1581,9 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         rows.push(...retries);
 
         body.classList.add("settings-controls");
-        body.appendChild(zoneNode("settings-controls", retries));
+        const failedRow = rows.find(item => item.key === appearanceError);
+        if (failedRow) failedRow.element.after(...feedback(), ...retries.map(item => item.element));
+        else body.appendChild(zoneNode("settings-controls", retries));
         // Remote order follows the visible order, including connected Retry controls.
         rows.sort((a, b) => a.element.compareDocumentPosition(b.element) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
         const panes = el("div", "settings-panes");
@@ -1600,6 +1632,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             // Apple's panes are focus sections: Up at the first row and Down at the last stay in the pane, and only Left leaves it.
             { id: "settings-rows", layout: "column", left: "settings-categories", up: "settings-rows", down: "settings-rows", skipDisabled: !state.busy, items: rows },
         ], focus: { zone: "settings-categories", key: category }, back }, nextFocus);
+        if (category === "appearance" && body.querySelector(":focus + .settings-warning")) host.revealFocused();
     }
     connection.start();
     // Asked once as Settings opens: a focus move must not start a request. A failure is asked again on the next visit.

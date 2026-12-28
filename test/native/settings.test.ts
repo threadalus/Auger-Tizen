@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { operations } from "../../src/api/operations.ts";
+import { ADVISORY_KEY } from "../../src/contracts/v2/settingsRows.ts";
 import { AUDIO_KEY, HDR_KEY, HIDDEN_KEY, HIDE_WATCHED_KEY, HOME_PREFERENCE_KEYS, NEW_RELEASES_FIRST_KEY, NEXT_UP_MODE_KEY, SETTINGS_KEYS, SUBTITLE_SYNC_KEY, TV_TIMEZONE_KEY, decodeEffectiveSettings, decodeExplicitSettings, decodeOverlayConfig, decodeSettingsCapabilities, decodeSettingsContract, decodeSettingValue, numericLibraryId, profileSettings, type SettingsKey } from "../../src/contracts/v2/settings.ts";
 import { DEFAULT_APPEARANCE } from "../../src/contracts/v2/subtitles.ts";
 import { setAppLanguage } from "../../src/i18n/language.ts";
@@ -23,6 +24,7 @@ const SEEK_BACK = "player.video_skip_back_seconds" as SettingsKey;
 const SEEK_FORWARD = "player.video_skip_forward_seconds" as SettingsKey;
 const AUDIOBOOK_BACK = "player.audiobook_skip_back_seconds" as SettingsKey;
 const AUDIOBOOK_FORWARD = "player.audiobook_skip_forward_seconds" as SettingsKey;
+const TITLE_ART_KEY = "ui.title_art" as SettingsKey;
 
 const AUTO = "playback.auto_play_next";
 const ENABLED = "playback.next_up_enabled";
@@ -831,6 +833,70 @@ async function setup(deviceScope = false, hdrRows = false) {
     await state.load();
     return { ...harness, fakeSettings: fake, state };
 }
+
+test("Show Advisory Age failures name the switch in the active language and never show server text", async () => {
+    const { state, fake, fakeSettings } = await setup();
+    try {
+        fakeSettings.remainingRows = true;
+        await state.load();
+        const path = `/settings/values/${ADVISORY_KEY}?scope=profile`;
+        fake.script(path, problem(403, "forbidden", "Private profile detail"));
+        await state.save(ADVISORY_KEY, true);
+        assert.equal(state.error, "The server didn't save Show Advisory Age. Try again.");
+        assert.equal(state.canRetry, false);
+        registerSourceCatalogs();
+        setAppLanguage("de");
+        assert.equal(state.error, "Der Server hat „Altersempfehlung anzeigen“ nicht gespeichert. Versuche es erneut.");
+        setAppLanguage("ar");
+        assert.equal(state.error, "لم يحفظ الخادم «عرض العمر الموصى به». حاول مرة أخرى.");
+        await state.retry();
+        assert.equal(state.error, undefined);
+        assert.deepEqual(fake.paths().filter(entry => entry.startsWith("PUT ")), [`PUT ${path}`]);
+    } finally { setAppLanguage(null); state.stop(); }
+});
+
+test("Appearance save failures distinguish unsupported settings from rejected scopes", async () => {
+    const scopeDenied = (): ReturnType<typeof problem> => {
+        const reply = problem(422, "validation_failed", "Private server detail");
+        return { ...reply, body: { ...(reply.body as Record<string, unknown>), errors: [{ location: "query.scope", code: "not_allowed" }] } };
+    };
+    const cases = [
+        {
+            name: "advisory 404",
+            key: ADVISORY_KEY,
+            value: true,
+            path: `/settings/values/${ADVISORY_KEY}?scope=profile`,
+            reply: problem(404, "not_found", "Private server detail"),
+            expected: "This server can't save Show Advisory Age.",
+        },
+        {
+            name: "advisory scope denial",
+            key: ADVISORY_KEY,
+            value: true,
+            path: `/settings/values/${ADVISORY_KEY}?scope=profile`,
+            reply: scopeDenied(),
+            expected: "The server didn't save Show Advisory Age. Try again.",
+        },
+        {
+            name: "title art scope denial",
+            key: TITLE_ART_KEY,
+            value: false,
+            path: `/settings/values/${TITLE_ART_KEY}?scope=profile_device`,
+            reply: scopeDenied(),
+            expected: "This server can't save the title art setting.",
+        },
+    ] as const;
+    for (const current of cases) {
+        const { state, fake, fakeSettings } = await setup();
+        try {
+            fakeSettings.remainingRows = true;
+            await state.load();
+            fake.script(current.path, current.reply);
+            await state.save(current.key, current.value);
+            assert.equal(state.error, current.expected, current.name);
+        } finally { state.stop(); }
+    }
+});
 
 test("settings boundaries retain unfamiliar language tags and reject unsafe library IDs", () => {
     for (const value of [null, "en-AU", "x-silo-original", "original", "Original", "yue-Hant-HK", "de-CH-1901"]) assert.equal(decodeSettingValue(AUDIO_KEY, value), value);

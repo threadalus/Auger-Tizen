@@ -7,6 +7,8 @@ import { ApiError } from "../api/errors.ts";
 import type { RequestSpec } from "../api/http.ts";
 import { settingsOperations } from "../api/settingsOperations.ts";
 import { THEME_MUSIC_ENABLED_KEY, THEME_MUSIC_LOOP_KEY, type SettingsCapabilities } from "../contracts/v2/settings.ts";
+import { translate, type MessageKey } from "../i18n/translate.ts";
+import { appearanceSaveError } from "./appearanceErrors.ts";
 import type { NativeSession } from "../session/session.ts";
 import { readSettingsCapability } from "./presentationSettings.ts";
 
@@ -32,12 +34,6 @@ export function themeMusicSettingsSupported(capability: SettingsCapabilities | u
         && capability.manifestRevision >= THEME_MUSIC_INTRODUCED_IN;
 }
 
-function writeFailure(error: unknown): string {
-    if (error instanceof ApiError && (error.failure.kind === "network" || error.failure.kind === "timeout")) return "Couldn't save the theme music setting. Check the connection and try again.";
-    if (error instanceof ApiError && (error.status === 404 || error.status === 501 || error.problemId === "unknown_setting" || error.problemId === "server_upgrade_required" || error.problemId === "scope_not_allowed")) return "This server can't save the theme music setting.";
-    return "The server didn't save the theme music setting. Try again.";
-}
-
 export class ThemeMusicPreferences {
     private readonly session: NativeSession;
     private readonly listeners = new Set<() => void>();
@@ -46,7 +42,7 @@ export class ThemeMusicPreferences {
     private shown: ThemeMusicSetting = OFF;
     /** The last answer the server confirmed; a failed write rolls back to it. */
     private confirmed: ThemeMusicSetting | undefined;
-    private errorMessage: string | undefined;
+    private failure: { key: MessageKey; mode: ThemeMusicMode } | undefined;
     private published = "";
     private refreshSequence = 0;
     private pendingWrites = 0;
@@ -66,7 +62,7 @@ export class ThemeMusicPreferences {
     get loops(): boolean { return this.confirmed !== undefined && this.shown.loop; }
     get mode(): ThemeMusicMode { return !this.playsThemeMusic ? "off" : this.loops ? "loop" : "once"; }
     get isOffered(): boolean { return this.confirmed !== undefined; }
-    get error(): string | undefined { return this.errorMessage; }
+    get error(): string | undefined { return this.failure && translate(this.failure.key); }
 
     subscribe(listener: () => void): () => void {
         this.listeners.add(listener);
@@ -100,12 +96,16 @@ export class ThemeMusicPreferences {
 
     setMode(mode: ThemeMusicMode): void {
         const next = { enabled: mode !== "off", loop: mode === "loop" };
-        if (!this.isOffered || this.controller.signal.aborted || (this.shown.enabled === next.enabled && this.shown.loop === next.loop)) return;
+        if (!this.isOffered || this.controller.signal.aborted || (!this.failure && this.shown.enabled === next.enabled && this.shown.loop === next.loop)) return;
         this.shown = next;
-        this.errorMessage = undefined;
+        this.failure = undefined;
         this.pendingWrites++;
-        this.writeChain = this.writeChain.then(() => this.perform(next));
+        this.writeChain = this.writeChain.then(() => this.perform(next, mode));
         this.publish();
+    }
+
+    retry(): void {
+        if (this.failure) this.setMode(this.failure.mode);
     }
 
     /** Resolves once every queued write, and the read-back after them, has finished. For tests. */
@@ -117,9 +117,9 @@ export class ThemeMusicPreferences {
         } while (this.writeChain !== awaited);
     }
 
-    private async perform(next: ThemeMusicSetting): Promise<void> {
+    private async perform(next: ThemeMusicSetting, mode: ThemeMusicMode): Promise<void> {
         if (this.controller.signal.aborted) return;
-        let failure: string | undefined;
+        let failure: MessageKey | undefined;
         try {
             // Pin both flags, even when the profile currently supplies the desired loop value.
             await this.call(settingsOperations.putSetting(THEME_MUSIC_ENABLED_KEY, next.enabled, "profile_device"), false);
@@ -128,13 +128,13 @@ export class ThemeMusicPreferences {
             await this.call(settingsOperations.putSetting(THEME_MUSIC_LOOP_KEY, next.loop, "profile_device"), false);
             this.confirmed = next;
         } catch (error) {
-            failure = writeFailure(error);
+            failure = appearanceSaveError("themeMusic", error);
         }
         this.pendingWrites--;
         if (this.controller.signal.aborted || this.pendingWrites > 0) return;
         if (failure !== undefined) {
             this.shown = this.confirmed ?? OFF;
-            this.errorMessage = failure;
+            this.failure = { key: failure, mode };
             this.publish();
         }
         await this.read(++this.refreshSequence, failure === undefined ? undefined : next);
@@ -153,7 +153,7 @@ export class ThemeMusicPreferences {
     private adopt(value: ThemeMusicSetting | undefined, keepError = false): void {
         this.confirmed = value;
         this.shown = value ?? OFF;
-        if (!keepError) this.errorMessage = undefined;
+        if (!keepError) this.failure = undefined;
         this.publish();
     }
 
@@ -162,7 +162,7 @@ export class ThemeMusicPreferences {
     }
 
     private publish(): void {
-        const snapshot = JSON.stringify({ shown: this.shown, offered: this.isOffered, plays: this.playsThemeMusic, loops: this.loops, error: this.errorMessage });
+        const snapshot = JSON.stringify({ shown: this.shown, offered: this.isOffered, plays: this.playsThemeMusic, loops: this.loops, error: this.failure });
         if (snapshot === this.published) return;
         this.published = snapshot;
         for (const listener of this.listeners) listener();

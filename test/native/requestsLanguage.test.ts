@@ -10,7 +10,7 @@ import { registerCatalog, translate } from "../../src/i18n/translate.ts";
 import { unconfirmedWriteMessage, writeFailureMessage } from "../../src/ui/errorState.ts";
 import { requestProgress, requestReasonCopy } from "../../src/ui/requestProgress.ts";
 import { createRequests } from "../../src/ui/requestsModule.ts";
-import { requestQuality, requestRowStatus } from "../../src/ui/requestsScene.ts";
+import { requestMetadata, requestQuality, requestRowStatus } from "../../src/ui/requestsScene.ts";
 import { settle } from "./support/clock.ts";
 import { FakeRequests } from "./support/fakeRequests.ts";
 import { problem } from "./support/fakeSilo.ts";
@@ -41,6 +41,17 @@ async function setupRequests(catalog = new FakeRequests()) {
 }
 
 const title = (state: string, status: string) => decodeRequestTitle({ media_type: "movie", tmdb_id: 949, title: "Heat", availability: "missing", request: { requestable: false, following: false, requested_by_viewer: true, request_id: "r1", state, status } });
+
+test("the same Requests preview picks up a late translation and falls back per missing type", () => {
+    const movie = { ...title("pending", "pending"), year: 2023 };
+    inLanguage("fr", () => {
+        assert.equal(requestMetadata(movie), "2023 · Movie");
+        registerCatalog("fr", { "requests.mediaType.movie": "Film" });
+        assert.equal(requestMetadata(movie), "2023 · Film");
+        assert.equal(requestMetadata({ ...movie, mediaType: "series" }), "2023 · Series");
+    });
+    assert.equal(inLanguage("de", () => requestMetadata({ ...movie, mediaType: "series" })), "2023 · Serie");
+});
 
 test("each request status reads in German, short and long", () => {
     const cases = [

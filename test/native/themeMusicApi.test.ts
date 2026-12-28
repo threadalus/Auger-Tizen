@@ -5,6 +5,8 @@ import { decodeItemDetail } from "../../src/contracts/v2/catalog.ts";
 import { THEME_MUSIC_ENABLED_KEY, THEME_MUSIC_LOOP_KEY, type SettingsCapabilities } from "../../src/contracts/v2/settings.ts";
 import { decodeThemeCapability, decodeThemePlayback, decodeThemeSongSet, themeAudioFormats } from "../../src/contracts/v2/themeMusic.ts";
 import { operations } from "../../src/api/operations.ts";
+import { setAppLanguage } from "../../src/i18n/language.ts";
+import { registerSourceCatalogs } from "./support/catalogs.ts";
 import { ElementThemeOutput } from "../../src/ui/themeAudioOutput.ts";
 import { THEME_MUSIC_INTRODUCED_IN, ThemeMusicPreferences, themeMusicSettingsSupported } from "../../src/ui/themeMusicPreferences.ts";
 import { settle } from "./support/clock.ts";
@@ -289,4 +291,48 @@ test("a partial mode write shows the effective settings and keeps the save error
         assert.equal(h.store.error, "The server didn't save the theme music setting. Try again.");
         assert.equal(h.fake.paths().at(-1), `GET ${effectivePath}`);
     } finally { h.store.stop(); }
+});
+
+test("a failed Theme Music change follows a late language file and retries the selected mode", async () => {
+    const h = await preferences();
+    try {
+        setAppLanguage("de");
+        h.fake.script(loopPath, problem(500, "internal", "Private server reason"));
+        h.store.setMode("loop");
+        await h.store.waitForPendingWrites();
+        assert.equal(h.store.mode, "once");
+        assert.equal(h.store.error, "The server didn't save the theme music setting. Try again.");
+        const before = h.fake.requests.length;
+        registerSourceCatalogs();
+        assert.equal(h.store.error, "Der Server hat die Einstellung für die Titelmusik nicht gespeichert. Versuche es erneut.");
+        setAppLanguage("ar");
+        assert.equal(h.store.error, "لم يحفظ الخادم إعداد موسيقى الشارة. حاول مرة أخرى.");
+        assert.equal(h.fake.requests.length, before);
+        h.store.retry();
+        await h.store.waitForPendingWrites();
+        assert.equal(h.store.mode, "loop");
+        assert.equal(h.store.error, undefined);
+        assert.deepEqual(h.fake.paths().slice(before), [`PUT ${enabledPath}`, `PUT ${loopPath}`, `GET ${effectivePath}`]);
+    } finally { setAppLanguage(null); h.store.stop(); }
+});
+
+test("Theme Music distinguishes a refused scope from a lost reply without writing the loop flag", async () => {
+    const h = await preferences();
+    try {
+        registerSourceCatalogs();
+        setAppLanguage("de");
+        const denied = problem(422, "validation_failed", "Private server reason");
+        assert.ok(denied.body && typeof denied.body === "object");
+        h.fake.script(enabledPath, { ...denied, body: { ...denied.body, errors: [{ location: "query.scope", code: "not_allowed" }] } });
+        h.store.setMode("once");
+        await h.store.waitForPendingWrites();
+        assert.equal(h.store.error, "Dieser Server kann die Einstellung für die Titelmusik nicht speichern.");
+        h.fake.script(enabledPath, problem(503, "internal", "Private server reason"));
+        h.fake.dropNextAnswer(enabledPath);
+        h.store.retry();
+        await h.store.waitForPendingWrites();
+        assert.equal(h.store.error, "Die Einstellung für die Titelmusik konnte nicht gespeichert werden. Prüfe die Verbindung und versuche es erneut.");
+        assert.equal(h.store.mode, "off");
+        assert.deepEqual(h.fake.paths().filter(path => path.startsWith("PUT ")), [`PUT ${enabledPath}`, `PUT ${enabledPath}`]);
+    } finally { setAppLanguage(null); h.store.stop(); }
 });

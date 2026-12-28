@@ -571,7 +571,7 @@ html[data-performance-mode] .browse.settings, html[data-performance-mode] .brows
 .requests-preview .requests-synopsis { margin: -2.5px 0; line-height: 32px; }
 .requests-preview .requests-metadata { display: flex; align-items: center; }
 .requests-preview .requests-tmdb { gap: 7px; }
-/* One text, as Apple's `Text(lead.joined(separator: " · "))` is: its base direction is the first strong letter's, so "٢٠٢٣ · Movie · طُلب في ٥ نوفمبر" reads left to right in Arabic too. */
+/* Like Apple's joined Text, the first strong letter in the translated media type sets the line's direction. */
 .requests-meta { unicode-bidi: plaintext; }
 .requests-preview .requests-tmdb::before { content: "·"; width: 15px; margin-inline-end: -7px; text-align: center; }
 .requests-preview .requests-tmdb img { width: 107px; height: 14px; }
