@@ -23,6 +23,9 @@
     .player-error-wall .player-error-actions .player-button:focus[data-pressed] { transform: scale(.98); }
 }
 
+/* Chromium 56 clips the animated intro fill to the rounded track only when the track has its own transform. */
+.player-skip-track { transform: translateZ(0); }
+
 /* Nothing shows before the eye then, so it takes no gap. */
 .rows-editor-row:not(:focus) .rows-editor-show + * { --tz-p: 0; }
 
