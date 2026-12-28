@@ -257,6 +257,34 @@ test("without IntersectionObserver, Browse loads each page once and keeps focus 
     } finally { await tv.page.context().close(); }
 });
 
+test("without IntersectionObserver, a failed Browse append retries only after the end leaves and returns", async () => {
+    const { tv } = await openPackage(ageEngine);
+    try {
+        const catalog = new FakeCatalog(260);
+        tv.fake.catalog = catalog;
+        await signIn(tv);
+        await tv.page.locator('[data-focus="movies"]').click();
+        await selectLibraryMode(tv, "Browse");
+        const cards = tv.page.locator(".catalog-grid .browse-card");
+        await tv.eventually(async () => await cards.count() === 100, "first Browse page");
+        const start = tv.fake.requests.length;
+        const cursors = () => tv.fake.requests.slice(start)
+            .filter(request => request.path.split("?")[0] === "/catalog/query")
+            .map(request => request.body?.cursor);
+        catalog.failNext("/catalog/query", problem(422, "validation_failed", "Could not read next page"));
+        await cards.last().focus();
+        await tv.eventually(async () => cursors().length === 1, "the failed append");
+        await afterFrames(tv.page);
+        assert.deepEqual(cursors(), ["cursor-100"], "no retry while the end stays on screen");
+        await cards.first().focus();
+        await afterFrames(tv.page);
+        assert.deepEqual(cursors(), ["cursor-100"], "leaving alone does not retry");
+        await cards.last().focus();
+        await tv.eventually(async () => await cards.count() === 200, "the legacy retry appended one page");
+        assert.deepEqual(cursors(), ["cursor-100", "cursor-100"]);
+    } finally { await tv.page.context().close(); }
+});
+
 test("a Tizen 8.0 TV loads only the bundle made for it", async () => {
     const { tv, violations } = await openPackage();
     try {
