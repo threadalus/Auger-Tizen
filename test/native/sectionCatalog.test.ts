@@ -163,3 +163,61 @@ test("a Watchlist arrangement completes both full and thin pages before publishi
     assert.deepEqual(result.page.items.map(card => card.id), ["a", "b", "c", "d", "e", "f", "1", "2", "3", "4", "5"]);
     assert.equal(result.page.nextCursor, undefined);
 });
+
+test("a personal Collection publishes the first usable page even when it has only one title", async () => {
+    const calls: (string | undefined)[] = [];
+    const first = await readSectionCatalog(undefined, false, async (cursor, limit) => {
+        calls.push(cursor);
+        assert.equal(limit, 60);
+        if (cursor === undefined) return page([], "visible");
+        if (cursor === "visible") return page(["a", "a"], "later");
+        throw new ApiError({ kind: "network" });
+    }, signal(), "collection");
+    assert.deepEqual(calls, [undefined, "visible"]);
+    assert.deepEqual(first.page.items.map(card => card.id), ["a"]);
+    assert.equal(first.page.nextCursor, "later");
+    assert.deepEqual([...first.cursors], ["visible"]);
+});
+
+test("a personal Collection rejects an invalid cursor on the first read without retrying", async () => {
+    const calls: (string | undefined)[] = [];
+    await assert.rejects(readSectionCatalog(undefined, false, async cursor => {
+        calls.push(cursor);
+        if (calls.length === 1) throw new ApiError({ kind: "problem", problem: { id: "invalid_cursor", title: "Invalid cursor", status: 400, instance: "test", errors: [] }, retryAfterSeconds: undefined });
+        return page(["a"]);
+    }, signal(), "collection"), error => error instanceof ApiError && error.failure.kind === "invalid_response");
+    assert.deepEqual(calls, [undefined]);
+});
+
+test("a personal Collection restart covers the loaded range and advances or fails atomically", async () => {
+    const before = await readSectionCatalog(undefined, false, async () => page(["a", "b", "c", "d", "e", "f"], "old"), signal(), "collection");
+    const calls: (string | undefined)[] = [];
+    const expired = new ApiError({ kind: "problem", problem: { id: "invalid_cursor", title: "Invalid cursor", status: 400, instance: "test", errors: [] }, retryAfterSeconds: undefined });
+    const restore = (fail: boolean) => readSectionCatalog(before, true, async cursor => {
+        calls.push(cursor);
+        if (cursor === "old" || (fail && cursor === "fresh")) throw expired;
+        if (cursor === undefined) return page(["b", "c", "d", "e", "f", "g"], "fresh");
+        return page(["g", "h"]);
+    }, signal(), "collection");
+    const result = await restore(false);
+    assert.deepEqual(calls, ["old", undefined, "fresh"]);
+    assert.deepEqual(result.page.items.map(card => card.id), ["b", "c", "d", "e", "f", "g", "h"]);
+    calls.length = 0;
+    await assert.rejects(restore(true), error => error instanceof ApiError && error.failure.kind === "invalid_response");
+    assert.deepEqual(calls, ["old", undefined, "fresh"]);
+    assert.equal(before.page.nextCursor, "old");
+    assert.deepEqual(before.page.items.map(card => card.id), ["a", "b", "c", "d", "e", "f"]);
+});
+
+test("a personal Collection rejects a repeated cursor, including one reissued after expiry", async () => {
+    const first = await readSectionCatalog(undefined, false, async () => page(["a"], "stuck"), signal(), "collection");
+    for (const expire of [false, true]) {
+        const calls: (string | undefined)[] = [];
+        await assert.rejects(readSectionCatalog(first, true, async cursor => {
+            calls.push(cursor);
+            if (expire && cursor === "stuck") throw new ApiError({ kind: "problem", problem: { id: "invalid_cursor", title: "Expired", status: 400, instance: "test", errors: [] }, retryAfterSeconds: undefined });
+            return page(["b", "c", "d", "e", "f", "g", "h"], "stuck");
+        }, signal(), "collection"), error => error instanceof ApiError && error.failure.kind === "invalid_response");
+        assert.deepEqual(calls, expire ? ["stuck", undefined] : ["stuck"]);
+    }
+});
