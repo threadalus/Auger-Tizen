@@ -3946,6 +3946,11 @@ browseTest("Browse retries once when the end leaves and returns before observer 
     await tv.eventually(async () => await cards.count() === 100, "initial Browse batch");
     await quiet(tv);
     const retained = await cardIds(tv, selector);
+    const originalNodes = await tv.page.evaluateHandle(query => Array.from(document.querySelectorAll(query)), selector);
+    const retainedNodes = () => originalNodes.evaluate((nodes, query) => {
+        const shown = document.querySelectorAll(query);
+        return nodes.filter((node, index) => node === shown[index]).length;
+    }, selector);
     const before = tv.fake.requests.length;
     const cursors = () => tv.fake.requests.slice(before).filter(request => request.path.startsWith("/catalog/query")).map(request => request.body?.cursor);
     const failed = await trackReplyBodies(tv, "/catalog/query", 422);
@@ -3965,6 +3970,7 @@ browseTest("Browse retries once when the end leaves and returns before observer 
     await settled(tv);
     assert.equal(await tv.page.getByRole("alert").count(), 0);
     assert.deepEqual(await cardIds(tv, selector), retained);
+    assert.equal(await retainedNodes(), 100);
     assert.equal(await tv.focused(), "movie:m0100");
     assert.deepEqual(cursors(), ["cursor-100"], "neither a disconnected observer nor the repaint can retry");
 
@@ -3991,6 +3997,7 @@ browseTest("Browse retries once when the end leaves and returns before observer 
     } finally { held.release(); }
     await tv.eventually(async () => await cards.count() === 200, "the retry appended one page");
     assert.deepEqual((await cardIds(tv, selector)).slice(0, 100), retained);
+    assert.equal(await retainedNodes(), 100);
     assert.equal(await tv.focused(), "movie:m0100");
     assert.deepEqual(cursors(), ["cursor-100", "cursor-100"]);
 }, { catalog: new FakeCatalog(260) });
