@@ -3933,8 +3933,8 @@ browseTest("Browse retries once when the end leaves and returns before observer 
                 }, options);
                 this.deliver = entries => callback(entries, this);
             }
-            sawLast(visible: boolean): boolean {
-                return this.pending.some(entry => entry.target.matches('[data-focus="movie:m0100"]') && entry.isIntersecting === visible);
+            lastCardVisibility(): boolean[] {
+                return this.pending.filter(entry => entry.target.matches('[data-focus="movie:m0100"]')).map(entry => entry.isIntersecting);
             }
         }
         window.IntersectionObserver = GridObserver;
@@ -3950,32 +3950,35 @@ browseTest("Browse retries once when the end leaves and returns before observer 
     const cursors = () => tv.fake.requests.slice(before).filter(request => request.path.startsWith("/catalog/query")).map(request => request.body?.cursor);
     const failed = await trackReplyBodies(tv, "/catalog/query", 422);
     catalog.failNext("/catalog/query", problem(422, "validation_failed", "Could not read next page"));
+    await tv.eventually(() => end.evaluate(current => current()?.lastCardVisibility().at(-1) === false), "the last row started off screen");
     await cards.last().focus();
-    await tv.eventually(() => end.evaluate(current => current()?.sawLast(true) === true), "the last card appeared");
+    await tv.eventually(() => end.evaluate(current => current()?.lastCardVisibility().at(-1) === true), "the last card appeared");
     const first = await end.evaluateHandle(current => current()!);
-    await first.evaluate(observer => observer.deliver(observer.pending.splice(0)));
+    assert.deepEqual(await first.evaluate(observer => observer.lastCardVisibility()), [false, true]);
+    await first.evaluate(observer => observer.deliver(observer.pending));
     await tv.eventually(async () => await failed() === 1, "the page consumed the 422");
-    await tv.eventually(() => end.evaluate((current, old) => current() !== old && current()?.sawLast(true) === true, first), "the repaint observed the same end");
+    await tv.eventually(() => end.evaluate((current, old) => current() !== old && current()?.lastCardVisibility().at(-1) === true, first), "the repaint observed the same end");
     const active = await end.evaluateHandle(current => current()!);
+    // Replay the old observer's movement before the stationary repaint, so even a silent reset would cause a read.
+    await first.evaluate(observer => observer.deliver(observer.pending));
     await active.evaluate(observer => observer.deliver(observer.pending.splice(0)));
     await settled(tv);
     assert.equal(await tv.page.getByRole("alert").count(), 0);
     assert.deepEqual(await cardIds(tv, selector), retained);
     assert.equal(await tv.focused(), "movie:m0100");
-    assert.deepEqual(cursors(), ["cursor-100"]);
+    assert.deepEqual(cursors(), ["cursor-100"], "neither a disconnected observer nor the repaint can retry");
 
     const gridTop = () => tv.page.locator(".catalog-grid").evaluate(grid => grid.getBoundingClientRect().top);
     const failedTop = await gridTop();
     await cards.first().focus();
-    await tv.eventually(() => active.evaluate(observer => observer.sawLast(false)), "Chromium queued the exit");
+    await tv.eventually(() => active.evaluate(observer => observer.lastCardVisibility().at(-1) === false), "Chromium queued the exit");
     assert.equal(await tv.focused(), "movie:m0001");
     assert.ok(await gridTop() > failedTop);
     await cards.last().focus();
-    await tv.eventually(() => active.evaluate(observer => observer.sawLast(true)), "Chromium queued the return");
+    await tv.eventually(() => active.evaluate(observer => observer.lastCardVisibility().at(-1) === true), "Chromium queued the return");
     assert.equal(await gridTop(), failedTop);
-    await active.evaluate((observer, old) => old.deliver(observer.pending), first);
-    await settled(tv);
-    assert.deepEqual(cursors(), ["cursor-100"], "a disconnected observer cannot retry");
+    assert.deepEqual(await active.evaluate(observer => observer.lastCardVisibility()), [false, true]);
+    assert.deepEqual(cursors(), ["cursor-100"], "the exit and return are still queued");
 
     const held = tv.fake.hold("/catalog/query");
     try {
