@@ -441,6 +441,42 @@ for (const [bundle, prepare] of [["modern", undefined], ["legacy", ageEngine]] a
     }
 }
 
+test("the lowered player clips the five-second Skip Intro fill to the rounded track", async () => {
+    const { tv } = await openPackage(ageEngine);
+    try {
+        tv.fake.script("/markers/files/42", { status: 200, body: { file_id: "42", marker_segments: [{ kind: "intro", start_seconds: 20, end_seconds: 60 }] } });
+        await signIn(tv);
+        assert.deepEqual(bundleReads(tv), LEGACY);
+        await openDetails(tv);
+        await play(tv);
+        await pauseTvClock(tv);
+        await tv.page.evaluate(() => window.webapis.avplay.tick(25000));
+        const button = tv.page.getByRole("button", { name: "Skip Intro" });
+        await button.focus();
+        const clip = await button.locator(".player-skip-track").evaluate(track => {
+            const fill = track.querySelector(".player-skip-fill")!;
+            const animation = fill.getAnimations()[0]!;
+            animation.pause();
+            animation.currentTime = 2500;
+            const { overflow, borderRadius, transform } = getComputedStyle(track);
+            const box = track.getBoundingClientRect();
+            const progress = fill.getBoundingClientRect();
+            return {
+                duration: animation.effect!.getTiming().duration,
+                start: progress.left - box.left, fraction: progress.width / box.width,
+                overflow, borderRadius, transform,
+            };
+        });
+        assert.equal(clip.duration, 5000);
+        assert.equal(clip.start, 0);
+        assert.ok(Math.abs(clip.fraction - 0.5) < 0.001);
+        assert.equal(clip.overflow, "hidden");
+        assert.equal(clip.borderRadius, "36px");
+        // Chromium 56 paints the scaled fill past the rounded corners unless the track itself is transformed.
+        assert.notEqual(clip.transform, "none");
+    } finally { await tv.page.context().close(); }
+});
+
 test("the lowered bundle edits brightness on a visible cue and returns focus to the active range", async () => {
     const { tv, playback, violations } = await openPackage(ageEngine);
     const key = "playback.subtitle_brightness";
