@@ -396,6 +396,9 @@ test("Library Browse grid, Sort, Filter, empty and failure states use Apple's po
         await tv.page.locator('.browse-controls [data-focus="shuffle"]').click();
         await tv.page.locator(".browse-alert .browse-alert-title").waitFor();
         await collect("shuffle-alert");
+        const alert = await tv.page.locator(".browse-alert").boundingBox();
+        assert.ok(alert);
+        assert.equal(alert.y + alert.height / 2, 510);
         await tv.remote(10009);
         await tv.page.locator(".browse-alert").waitFor({ state: "detached" });
 

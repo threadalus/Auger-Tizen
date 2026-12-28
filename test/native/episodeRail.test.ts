@@ -17,7 +17,6 @@ test("Apple rail anchors selection and focus to whole steps, clamped at the term
     assert.equal(episodeRailOffset(4, 14, 309.6, 40, 1813), 1398.4);
     // Compact layout starts at 109.74. The focus lift brings the artwork to x102.
     const slot = 109.74;
-    assert.ok(Math.abs(slot + 4 * 349.6 - episodeRailOffset(4, 14, 309.6, 40, 1813) - slot) < .001);
     assert.equal(episodeRailOffset(14, 16, 309.6, 40, 1820), 3845.6000000000004);
     assert.ok(Math.abs(slot + 14 * 349.6 - episodeRailOffset(14, 16, 309.6, 40, 1820) - 1158.54) < .001);
 });
