@@ -1194,6 +1194,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                     if (current.kind === "item" || current.kind === "audiobook") {
                         if (detailWork?.detail.id === current.id) { detailWork.stop(); detailWork = undefined; }
                         visitedDetails.delete(current.id);
+                        deferredDetails.delete(current);
                     }
                     current.data = undefined;
                     if (current.kind === "home") shell.update([]);
