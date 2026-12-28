@@ -192,7 +192,7 @@ async function checkPlayerMenu(page: Page, width: number): Promise<void> {
 }
 
 test("an older TV loads only the lowered bundle and signs in, opens Details and Settings, and plays", async () => {
-    const { tv, violations } = await openPackage(ageEngine);
+    const { tv, playback, violations } = await openPackage(ageEngine);
     try {
         await signIn(tv);
         assert.deepEqual(bundleReads(tv), LEGACY);
@@ -226,8 +226,16 @@ test("an older TV loads only the lowered bundle and signs in, opens Details and 
             assert.equal(await tv.focused(), name.toLowerCase());
         }
         await tv.remote(BACK);
+        // The fake snapshots Details on receipt. Let it save Stop before reading the new position.
+        assert.equal(playback.sessions.size, 1);
+        const [session] = playback.sessions.values();
+        await tv.page.route("**/api/v2/catalog/items/movie%3Am0001?**", async route => {
+            await tv.eventually(async () => session?.receipt !== undefined, "saved playback position");
+            await route.fallback();
+        }, { times: 1 });
         await tv.remote(BACK);
         await tv.page.locator('[data-focus="play"]').waitFor();
+        assert.equal(await tv.focused(), "play");
         await tv.remote(BACK);
         await tv.page.locator('[data-view="home"]').waitFor();
         await openSettings(tv);
