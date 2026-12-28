@@ -2155,7 +2155,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                     return { detail, seasons, artwork, contextSeason: current.seriesContext?.seasonNumber ?? (episode?.seriesId === detail.id ? episode.seasonNumber : undefined) };
                 }, (data) => {
                     const previous = current.data?.details;
-                    if (previous?.panel !== undefined || previous?.busy || previous?.preparingPlay) { current.stale = true; deferredDetails.add(current); return; }
+                    if (previous?.panel !== undefined || previous?.alert !== undefined || previous?.busy || previous?.preparingPlay) { current.stale = true; deferredDetails.add(current); return; }
                     deferredDetails.delete(current);
                     // ItemDetailViewModel.loadDetail: "A Watched tap made while this request was in flight wins." The page keeps its
                     // played and watch state (the resume point) and the season rollups it already refreshed; the rest of the answer applies.
