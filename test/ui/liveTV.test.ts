@@ -737,7 +737,7 @@ test("a scheduled stream limit leaves the viewer on the channel with a local exp
     try {
         tv.fake.script(feed, { status: 200, body: page }, { status: 200, body: page });
         tv.fake.script(list, lineup(rows.map(r => r.channel)));
-        tv.fake.script(tunePath, airing("a", "42"));
+        tv.fake.script(tunePath, airing("a", "42", 360000));
         playback.next.push({ terminal: "stream_limit_reached" });
         await enter(tv);
         await tv.eventually(async () => await tv.focused() === "channel:ch-000", "schedule");
@@ -754,10 +754,12 @@ test("a scheduled stream limit leaves the viewer on the channel with a local exp
         assert.equal(await tv.focused(), "station:ch-000");
         await tv.remote(10009);
         assert.equal(await tv.focused(), "channels");
+        await tv.jump(300001);
         tv.fake.script(station("ch-001"), gap);
         await tv.remote(427);
         await tv.jump(300);
         await message(tv, "Nothing playing right now");
+        assert.deepEqual(paths(tv).filter(p => p === feed), [feed], "closing Channels stops lineup refills");
         tv.fake.script(tunePath, airing("a", "42"));
         tv.fake.script("/playback/start", problem(409, "tv_stream_limit_reached", "private"));
         await tv.remote(428);

@@ -17,12 +17,12 @@ const ok = (items: unknown[], cursor?: string, revision = "a") => ({
     status: 200, body: { ...page, lineup_revision: revision, items, page: { has_more: !!cursor, next_cursor: cursor } },
 });
 
-async function rig() {
+async function rig(refused: () => void = () => assert.fail("unexpected refusal")) {
     const h = await connected();
     await signIn(h);
     h.core.profiles.select((await h.core.profiles.list())[0]!);
     let paints = 0;
-    const store = new OnNow(h.core.session, h.clock, () => paints++, () => assert.fail("unexpected refusal"));
+    const store = new OnNow(h.core.session, h.clock, () => paints++, refused);
     return { ...h, store, paints: () => paints, paths: () => h.fake.requests.filter(r => r.path.startsWith("/tv/")).map(r => r.path) };
 }
 
@@ -191,6 +191,23 @@ test("the drawer follows another station through a gap, then refills the lineup 
     assert.deepEqual(paths(), [path, one, path]);
     assert.equal(paints(), 1);
 });
+
+for (const [code, reason] of [[403, "permission_denied"], [409, "capability_disabled"]] as const) {
+    test(`the drawer reports ${reason} once and does not retry the lineup`, async () => {
+        let refusals = 0;
+        const { store, fake, clock, paths } = await rig(() => refusals++);
+        fake.script(path, ok([first]), problem(code, reason, "private"));
+        await store.refresh();
+        store.cover();
+        const close = store.watchDrawer(store.rows.map(row => row.channel), () => {});
+        await clock.advance(300000);
+        assert.equal(refusals, 1);
+        await clock.advance(20000);
+        assert.deepEqual(paths(), [path, path]);
+        assert.equal(refusals, 1);
+        close();
+    });
+}
 
 for (const leave of ["close", "Profile change"]) test(`a drawer retries a failed lineup after 20s and discards a held reply on ${leave}`, async () => {
     const { store, fake, core, clock, paths } = await rig();
