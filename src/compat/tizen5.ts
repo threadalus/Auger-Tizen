@@ -401,6 +401,7 @@ if (typeof window !== "undefined") {
             get(this: IntersectionObserverEntry) { return this.intersectionRatio > 0; },
         });
     }
+    add(window, "DOMMatrixReadOnly", window.WebKitCSSMatrix);
     // The focus and scrolling code uses positive-size rectangles and the older ClientRect only has left and top.
     if (typeof DOMRect === "undefined") {
         const rect = document.documentElement.getBoundingClientRect();
