@@ -159,7 +159,7 @@ export function mountChannelPlayer(
 
     function closeDrawer(): void {
         if (!drawer) return;
-        drawer.element.remove();
+        drawer.destroy();
         drawer = undefined;
         section.classList.remove("browsing-channels");
         resize(false);
@@ -319,7 +319,7 @@ export function mountChannelPlayer(
                 }
             });
             live = stream;
-            stream.start(channel.id);
+            stream.start(channel.id, visit.releasing);
             return;
         }
         if (state.kind !== "scheduled") {
@@ -445,7 +445,7 @@ export function mountChannelPlayer(
         clearNotice();
         releaseKeys?.();
         cancelSwitch?.();
-        drawer?.element.remove();
+        drawer?.destroy();
         lineupRead?.abort();
         request.access?.removeEventListener("abort", leave);
         authority.removeEventListener("abort", destroy);
