@@ -17,7 +17,6 @@
 }
 
 /* `scale` is a transform there, so a held button's .98 cannot multiply with the size its focus rule gives it. These are the products. */
-.details-editorial .details-play:not(.box-set-play):focus:is(:active, [data-pressed]),
 .browse .requests-detail-actions .browse-button:focus[data-pressed] { transform: scale(1.0045); }
 .player-error-wall .player-error-actions .player-button:focus[data-pressed] { transform: scale(1.0388); }
 @media (prefers-reduced-motion: reduce) {
