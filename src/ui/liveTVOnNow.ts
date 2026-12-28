@@ -75,6 +75,8 @@ export class OnNow {
     private observer: IntersectionObserver | undefined;
     private shown: ReadonlySet<string> | undefined;
     private items: readonly LiveTVOnNowItem[] = [];
+    private watchedId: string | undefined;
+    private drawerChanged: ((item: LiveTVOnNowItem) => void) | undefined;
     private offset = 0;
     private readAt = 0;
     private loading = false;
@@ -122,6 +124,7 @@ export class OnNow {
             authority.removeEventListener("abort", stop);
             controller.abort();
             cancel?.();
+            if (this.watchedId === channelId) this.watchedId = undefined;
         };
         const announce = (item: LiveTVOnNowItem) => {
             changed?.(item.channel.mode === "scheduled" ? item.next?.program : undefined);
@@ -146,6 +149,7 @@ export class OnNow {
                 this.items = this.items.some(row => row.channel.id === channelId)
                     ? this.items.map(row => row.channel.id === channelId ? item : row) : [...this.items, item];
                 schedule(item);
+                this.drawerChanged?.(item);
             } catch (error) {
                 if (signal.aborted) return;
                 if (error instanceof ApiError && (error.status === 403 || error.status === 404)) return;
@@ -153,11 +157,96 @@ export class OnNow {
             }
         };
         if (!authority.aborted) {
+            this.watchedId = channelId;
             authority.addEventListener("abort", stop, { once: true });
             const cached = this.item(channelId);
             if (cached) announce(cached);
             void read();
         }
+        return stop;
+    }
+
+    private readPages(signal: AbortSignal, listing: TVListing) {
+        return pages<LiveTVOnNowItem, LiveTVOnNowPage>(signal,
+            cursor => this.session.call({ ...liveTV.onNow(cursor, listing), signal, profileScoped: true }),
+            page => page.items, item => item.channel.id, () => this.clock.now());
+    }
+
+    // Browse stays covered. One clock advances every row, even while a refill is in flight.
+    watchDrawer(stations: readonly LiveTVChannel[], paint: (rows: ReadonlyMap<string, LiveTVOnNowItem>, now: number) => void): () => void {
+        const controller = new AbortController();
+        const signal = controller.signal;
+        const authority = this.session.authoritySignal;
+        const listings = new Map(this.items.map(row => [row.channel.id, row]));
+        // A filtered grid or a Guide window away from now may not cover the full lineup.
+        const incomplete = stations.some(station => {
+            const row = listings.get(station.id);
+            return station.id !== this.watchedId && !row?.now && !row?.next && !row?.reason;
+        });
+        let nextRead = this.clock.now() + (incomplete ? 0 : 300000);
+        let earliest = 0;
+        let cancel: (() => void) | undefined;
+        let reading = false;
+        const refill = async () => {
+            reading = true;
+            try {
+                const result = await this.readPages(signal, {});
+                if (signal.aborted) return;
+                this.offset = result.first.serverTime - result.received;
+                const fresh = new Map(result.items.filter(row => row.channel.listed).map(row => [row.channel.id, row]));
+                for (const station of stations) {
+                    if (station.id === this.watchedId) continue;
+                    const row = fresh.get(station.id);
+                    if (row) listings.set(station.id, row);
+                    else listings.delete(station.id);
+                }
+                nextRead = this.clock.now() + 300000;
+            } catch (error) {
+                if (signal.aborted) return;
+                if (error instanceof ApiError && (error.problemId === "capability_disabled" || error.status === 403)) {
+                    this.refused();
+                    return;
+                }
+                nextRead = this.clock.now() + 20000;
+            }
+            reading = false;
+            earliest = this.clock.now() + 20000;
+            update();
+        };
+        const update = (watched?: LiveTVOnNowItem) => {
+            cancel?.();
+            if (watched) listings.set(watched.channel.id, watched);
+            const time = this.now;
+            const rows = new Map<string, LiveTVOnNowItem>();
+            let delay = Infinity;
+            for (const station of stations) {
+                const item = listings.get(station.id);
+                if (!item) continue;
+                const row = at(item, time);
+                rows.set(item.channel.id, row);
+                const end = row.now?.program.endAt;
+                const boundary = end ?? row.next?.program.startAt;
+                if (boundary !== undefined) delay = Math.min(delay, boundary - time);
+                else if (station.id !== this.watchedId && (item.now || item.next)) nextRead = earliest;
+                if (end !== undefined && row.now?.program.listing !== "none") delay = Math.min(delay, ((end - time - 1) % 60000) + 1);
+            }
+            paint(rows, time);
+            if (!reading && stations.some(station => station.id !== this.watchedId)) {
+                if (nextRead <= this.clock.now()) void refill();
+                else delay = Math.min(delay, nextRead - this.clock.now());
+            }
+            if (Number.isFinite(delay)) cancel = this.clock.schedule(update, delay);
+        };
+        const stop = () => {
+            cancel?.();
+            controller.abort();
+            this.drawerChanged = undefined;
+            authority.removeEventListener("abort", stop);
+        };
+        if (authority.aborted) return stop;
+        authority.addEventListener("abort", stop, { once: true });
+        this.drawerChanged = update;
+        update();
         return stop;
     }
 
@@ -185,9 +274,7 @@ export class OnNow {
         try {
             const listing = this.listing();
             const [result, chosen] = await Promise.all([
-                pages<LiveTVOnNowItem, LiveTVOnNowPage>(signal,
-                    cursor => this.session.call({ ...liveTV.onNow(cursor, listing), signal, profileScoped: true }),
-                    page => page.items, item => item.channel.id, () => this.clock.now()),
+                this.readPages(signal, listing),
                 this.readZoneChoice(signal),
             ]);
             if (signal.aborted) return;

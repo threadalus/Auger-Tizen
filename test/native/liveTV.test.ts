@@ -47,6 +47,24 @@ async function rig() {
     return { ...h, avplay, player, requests, open, play };
 }
 
+for (const leave of [false, true]) test(`a live session ${leave ? "left while waiting stays stopped" : "waits for the outgoing scheduled stream slot"}`, async () => {
+    const { player, requests, avplay } = await rig();
+    let release!: () => void;
+    const releasing = new Promise<void>(resolve => { release = resolve; });
+    player.start("ch-000", releasing);
+    await settle();
+    assert.equal(requests("/playback/capabilities").length, 1);
+    assert.equal(requests(start).length, 0);
+    if (leave) player.stop();
+    release();
+    await settle();
+    assert.equal(requests(start, "POST").length, leave ? 0 : 1);
+    assert.equal(avplay.urls.length, leave ? 0 : 1);
+    player.stop();
+    await settle();
+    assert.equal(requests(read, "DELETE").length, leave ? 0 : 1);
+});
+
 test("lost starts replay one identity, poll once per second, and preflight both playlists before AVPlay", async () => {
     const { player, clock, fake, avplay, requests, open } = await rig();
     assert.equal(requests("/tv/capabilities").length, 0);
