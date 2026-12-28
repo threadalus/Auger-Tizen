@@ -214,9 +214,15 @@ calendarTest("Calendar spatial shelf return preserves selection, row and heading
 });
 
 calendarTest("Calendar tab, shelf column, scroll and top bar match Apple TV", async (tv, catalog) => {
-    catalog.events = catalog.events.flatMap(event => event.type === "movie" && event.content_id.startsWith("movie:m") ? [event, { ...event, local_air_date: "2025-12-30", air_date: "2025-12-30" }] : [event]);
+    catalog.events = catalog.events.flatMap(event => {
+        if (!event.content_id.startsWith("movie:m")) return [event];
+        const movie = event.content_id === "movie:m0002" ? { ...event, title: "A very long title that would fill more than two lines" } : event;
+        const days = event.content_id === "movie:m0001" ? ["2025-12-29", "2025-12-30", "2025-12-31"] : ["2025-12-29", "2025-12-30"];
+        return days.map(date => ({ ...movie, local_air_date: date, air_date: date }));
+    });
     await activate(tv, "calendar"); await ready(tv);
     await activate(tv, "filter:everything"); await ready(tv);
+    const weeklyReads = reads(tv).length;
     const firstCardY = await tv.page.locator('[data-section="2025-12-29"] .calendar-event').first().evaluate(node => node.getBoundingClientRect().y);
     assert.ok(Math.abs(firstCardY - 497) <= 1, `the first card stays at y497 (${firstCardY})`);
     await tv.page.locator('[data-focus="filter:trending"]').focus();
@@ -250,7 +256,14 @@ calendarTest("Calendar tab, shelf column, scroll and top bar match Apple TV", as
     const mondayHeading = await tv.page.locator('[data-section="2025-12-29"] h2').boundingBox();
     const tuesdayHeading = await tv.page.locator('[data-section="2025-12-30"] h2').boundingBox();
     assert.ok(mondayHeading !== null && tuesdayHeading !== null);
-    assert.equal(Math.round(tuesdayHeading.y - mondayHeading.y), 595, "compact day headings are 595 apart, the pitch measured on Apple 05753bf");
+    const captions = await tv.page.locator('[data-section="2025-12-30"] .calendar-event').evaluateAll(cards => cards.slice(0, 2).map(card => {
+        const art = card.querySelector(".browse-art")!.getBoundingClientRect();
+        const title = card.querySelector(".browse-card-title")!.getBoundingClientRect();
+        const details = card.querySelector(".browse-card-subtitle")!.getBoundingClientRect();
+        return [Math.round(title.top - art.bottom), Math.round(title.height), details.top - title.bottom, Math.round(details.height)];
+    }));
+    assert.deepEqual(captions, [[16, 33, 2, 26], [16, 66, 2, 26]], "details follow one or two title lines with a 2px gap");
+    assert.equal(Math.round(tuesdayHeading.y - mondayHeading.y), 595, "compact shelves with a wrapped title keep the pitch measured on Apple 05753bf");
     const poster = await tv.page.locator('[data-section="2025-12-30"] .browse-art').first().evaluate(node => node instanceof HTMLElement ? { width: node.offsetWidth, height: node.offsetHeight } : null);
     assert.deepEqual(poster, { width: 224, height: 335 }, "the measured row uses a 224×335 poster");
     await tv.page.keyboard.press("ArrowDown");
@@ -307,6 +320,23 @@ calendarTest("Calendar tab, shelf column, scroll and top bar match Apple TV", as
     });
     assert.equal(underBar.barBackground, "rgba(0, 0, 0, 0)", "tvOS PageChromeGlass is empty and the bar draws no background band");
     assert.equal(underBar.ok, true, `scrolled Calendar passes under the bar instead of clipping at y188. ${JSON.stringify(underBar)}`);
+
+    await tv.page.keyboard.press("ArrowDown");
+    await tv.page.clock.runFor(500);
+    const wednesday = tv.page.locator('[data-section="2025-12-31"]');
+    assert.equal(await wednesday.locator(".calendar-event:focus").count(), 1);
+    const shortDay = await wednesday.evaluate(node => {
+        const shelf = node.getBoundingClientRect();
+        const next = node.nextElementSibling!.getBoundingClientRect();
+        return { pitch: Math.round(next.top - shelf.top), heading: Math.round(shelf.top), bottom: Math.round(shelf.bottom) };
+    });
+    assert.deepEqual(shortDay, { pitch: 562, heading: 488, bottom: 1010 }, "a short-only day loses one line and still settles at the bottom");
+    await activate(tv, "day:2025-12-30");
+    await tv.page.clock.runFor(500);
+    assert.equal(await tv.focused(), tuesdayFirst);
+    const selectedTop = await tv.page.locator('[data-section="2025-12-30"] h2').evaluate(node => node.getBoundingClientRect().top);
+    assert.equal(Math.round(Math.abs(selectedTop)), 0, "selecting a day aligns its heading at the top");
+    assert.equal(reads(tv).length, weeklyReads, "moving across cards and selecting a day never reload the week");
 });
 
 calendarTest("Calendar native comparison placeholders and captions", async (tv, catalog) => {
