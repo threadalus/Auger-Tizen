@@ -6,6 +6,20 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.14.0] - 2026-12-28
+
+### Features
+
+- **Build**: Support Tizen 4 legacy bundle ([#1281](https://github.com/threadalus/Auger-Tizen/pull/1281), [`530e569d`](https://github.com/threadalus/Auger-Tizen/commit/530e569d))
+
+### Refactors & Maintenance
+
+- **Contracts**: Sync silo-server to 8bce1d6392 ([#1273](https://github.com/threadalus/Auger-Tizen/pull/1273), [`f8ea89f3`](https://github.com/threadalus/Auger-Tizen/commit/f8ea89f3))
+
+### Tests
+
+- **Live TV**: Wait for channel setup before measuring ([#1277](https://github.com/threadalus/Auger-Tizen/pull/1277), [`aae3c3f6`](https://github.com/threadalus/Auger-Tizen/commit/aae3c3f6))
+
 ## [1.13.0] - 2026-12-27
 
 ### Features
