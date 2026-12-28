@@ -1703,7 +1703,10 @@ export class PlaybackController implements PlayerControls {
             const request = attempt.request;
             const seriesId = episodeSeriesId(attempt);
             if (seriesId) {
-                await waitForEpisodeTrackSaves(session, seriesId);
+                await Promise.race([
+                    waitForEpisodeTrackSaves(session, seriesId),
+                    sleep(this.deps.clock, STARTUP_TIMEOUT_MS, this.deps.session.authoritySignal, abortedError).catch(() => undefined),
+                ]);
                 if (!attempt.live) return;
             }
             let version: { fileId: string; offset: number } | undefined = request.tvResume;
@@ -1951,7 +1954,10 @@ export class PlaybackController implements PlayerControls {
             },
             saveSubtitlePick: plan => {
                 const attempt = currentAttempt();
-                if (attempt) saveEpisodeTrack(this.deps.session, attempt, { plan, kind: "subtitle" });
+                if (attempt) {
+                    const subtitleId = attempt.subtitles.shownSubtitleId(plan);
+                    saveEpisodeTrack(this.deps.session, attempt, { plan, kind: "subtitle", ...(subtitleId === undefined ? {} : { subtitleId }) });
+                }
             },
             keepPlan: (plan, serverFeatures) => {
                 const attempt = currentAttempt();
@@ -1985,7 +1991,11 @@ export class PlaybackController implements PlayerControls {
                     return;
                 }
                 const pending = attempt.pendingTrackSave;
-                if (picked) attempt.pendingTrackSave = { plan, kind: "subtitle" };
+                if (picked) {
+                    // A subtitle confirmation can arrive before an audio replan starts its transport. Flush the audio pick before replacing the one-slot pending state.
+                    if (pending?.kind === "audio") saveEpisodeTrack(this.deps.session, attempt, pending);
+                    attempt.pendingTrackSave = { plan, kind: "subtitle" };
+                }
                 else if (attempt.subtitles.replacingNativeSubtitle && pending && pending.plan === attempt.plan && sameEpisodeTrack(pending, plan)) {
                     attempt.pendingTrackSave = { plan, kind: pending.kind };
                 }
@@ -2243,7 +2253,7 @@ export class PlaybackController implements PlayerControls {
                 attempt.sleepPauseAfterChange = false;
                 attempt.paused = true;
             }
-            if (operation === "track_change" && selected.audio?.id === decision.plan.selectedTracks.audio?.id) {
+            if (operation === "track_change" && selected.audio?.id !== undefined && selected.audio?.id !== attempt.plan?.selectedTracks.audio?.id) {
                 attempt.pendingTrackSave = { plan: decision.plan, kind: "audio" };
             }
             this.adopt(attempt, decision.plan, decision.serverFeatures, buffering, checkedUrl, positionSeconds);

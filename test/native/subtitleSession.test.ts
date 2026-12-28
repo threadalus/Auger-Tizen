@@ -142,7 +142,8 @@ class FakeSubtitleHost implements SubtitleHost {
     }
 
     changed(): void { this.changes += 1; }
-    saveSubtitlePick(): void {}
+    readonly savedPicks: PlaybackPlan[] = [];
+    saveSubtitlePick(plan: PlaybackPlan): void { this.savedPicks.push(plan); }
 
     beginSwitch(mode: "blocking" | "non_blocking" | "reporting"): void {
         this.switches.push(mode);
@@ -1014,6 +1015,8 @@ test("active nativeOverride from 409 fallback survives starting a subsequent swi
         await flush(clock);
         assert.equal(session.shownSubtitleId(plan), fr.trackId, "active nativeOverride survives blocking refusal");
         assert.equal(session.chosenTracks(plan).subtitle?.id, fr.trackId);
+        session.selectSubtitle(fr.trackId);
+        assert.equal(host.savedPicks.length, 1, "confirming the shown native override saves it");
 
         // Pick Spanish (direct embedded switch without nativeSelectable): French stays shown during and after refusal.
         let rejectEs!: (error: unknown) => void;

@@ -10,12 +10,13 @@ import { selectedSubtitle } from "./subtitleTransportRules.ts";
 export interface EpisodeTrackPick {
     readonly plan: PlaybackPlan;
     readonly kind: "audio" | "subtitle";
+    readonly subtitleId?: string;
 }
 
-export function sameEpisodeTrack({ plan, kind }: EpisodeTrackPick, replacement: PlaybackPlan): boolean {
+export function sameEpisodeTrack({ plan, kind, subtitleId }: EpisodeTrackPick, replacement: PlaybackPlan): boolean {
     if (plan.effectiveMediaFileId !== replacement.effectiveMediaFileId) return false;
     if (kind === "audio") return plan.selectedTracks.audio?.id === replacement.selectedTracks.audio?.id;
-    return replacement.subtitle.mode !== "unknown" && selectedSubtitle(plan) === selectedSubtitle(replacement);
+    return replacement.subtitle.mode !== "unknown" && (subtitleId ?? selectedSubtitle(plan)) === selectedSubtitle(replacement);
 }
 
 export function selectedAudio(attempt: Attempt, plan: PlaybackPlan): AudioPreferencePick | undefined {
@@ -26,14 +27,14 @@ export function selectedAudio(attempt: Attempt, plan: PlaybackPlan): AudioPrefer
     return track === undefined ? undefined : { track, ordinal };
 }
 
-function preference(attempt: Attempt, seriesId: string, { plan, kind }: EpisodeTrackPick) {
+function preference(attempt: Attempt, seriesId: string, { plan, kind, subtitleId }: EpisodeTrackPick) {
     if (kind === "audio") {
         const audio = selectedAudio(attempt, plan);
         return audio && audioPreferenceOperations.write(seriesId, audio);
     }
     if (plan.subtitle.mode === "off") return subtitlePreferenceOperations.write(seriesId, "off");
     if (plan.subtitle.mode === "unknown") return;
-    const id = selectedSubtitle(plan);
+    const id = subtitleId ?? selectedSubtitle(plan);
     const row = plan.subtitle.inventory.find(entry => entry.trackId === id);
     if (row?.source === "external") {
         // Silo lists external rows first, in catalog order. Only the catalog names their selection indexes.

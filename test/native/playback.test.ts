@@ -3795,6 +3795,21 @@ test("automatic advance waits for the primary subtitle save (#1333)", async t =>
     assert.deepEqual(episodeWrites(r).map(req => [req.method, req.path]), [["PUT", SERIES_SUBTITLES]]);
 });
 
+test("automatic advance starts after the bounded episode preference wait (#1333)", async t => {
+    const r = await episodeTracks();
+    t.after(() => r.controller.destroy());
+    await playMovie(r, EPISODE);
+    const held = r.h.fake.hold(SERIES_AUDIO);
+    await changeEpisodeTrack(r, "audio", 1);
+    assert.equal(r.h.fake.heldReplies, 1);
+    r.avplay.listener?.onstreamcompleted();
+    await r.h.clock.advance(10000);
+    assert.equal(bodies(r.h, "/start").length, 1);
+    await r.h.clock.advance(15000);
+    assert.equal(bodies(r.h, "/start").length, 2);
+    held.release();
+});
+
 const ENGLISH_SIGNS = { subtitle_track_index: 0, subtitle_language: "eng", external_subtitle_path: "", subtitle_mode: "always",
     track_signature: { source: "embedded", language: "eng", codec: "ass", label: "English (Signs)", forced: true, hearing_impaired: false } };
 

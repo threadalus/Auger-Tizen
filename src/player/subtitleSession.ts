@@ -414,7 +414,7 @@ export class SubtitleSession {
 
         if (!this.canStartTrackChange(snap) || plan === undefined) return;
         if (trackId === this.shownSubtitleId(plan)) {
-            if (trackId === selectedSubtitle(plan)) this.host.saveSubtitlePick(plan);
+            this.host.saveSubtitlePick(plan);
             return;
         }
         if (trackId !== undefined && !selectableSubtitle(plan, trackId)) return;
