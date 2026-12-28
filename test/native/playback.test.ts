@@ -1209,6 +1209,7 @@ interface Rig {
     readonly avplay: FakeAVPlay;
     readonly controller: PlaybackController;
     readonly exits: string[];
+    readonly stops: string[];
     readonly errors: PlaybackError[];
     readonly views: PlaybackView[];
 }
@@ -1226,6 +1227,7 @@ async function rig(profileId = "p-owner", origin?: string, probeScopeOrSpoilers?
     const server = new FakePlayback(h.fake);
     const avplay = new FakeAVPlay();
     const exits: string[] = [];
+    const stops: string[] = [];
     const errors: PlaybackError[] = [];
     let serial = 0;
     const controller = new PlaybackController({
@@ -1241,6 +1243,7 @@ async function rig(profileId = "p-owner", origin?: string, probeScopeOrSpoilers?
                 errors.push(error);
                 exits.push(`error:${error.kind}`);
             },
+            onStopAccepted: contentId => stops.push(contentId),
         },
         ...(spoilers === undefined ? {} : { spoilers }),
         ...(resolutionCap === undefined ? {} : { resolutionCap }),
@@ -1249,7 +1252,7 @@ async function rig(profileId = "p-owner", origin?: string, probeScopeOrSpoilers?
     });
     const views: PlaybackView[] = [];
     controller.subscribe((view) => views.push(view));
-    return { h, server, avplay, controller, exits, errors, views };
+    return { h, server, avplay, controller, exits, stops, errors, views };
 }
 
 function playbackRequests(h: Harness): RecordedRequest[] {
@@ -2624,6 +2627,19 @@ test("progress is sequenced source time every 10 s; stop waits for the sample in
     assert.equal(ops(r.h)[ops(r.h).length - 1], "DELETE /playback/S1");
     await r.h.clock.advance(60000);
     assert.equal(bodies(r.h, "/progress").length, 3, "no progress after the stop");
+});
+
+test("an accepted Stop reports its title after Back has already exited", async () => {
+    const r = await rig();
+    const id = await playMovie(r);
+    const hold = r.h.fake.hold(`/playback/${id}`);
+    r.controller.back();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.exits, ["back"]);
+    assert.deepEqual(r.stops, [], "the exit does not wait for Stop");
+    hold.release();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.stops, [MOVIE.contentId]);
 });
 
 test("a transient progress failure leaves the next sample and final STOP in sequence", async () => {

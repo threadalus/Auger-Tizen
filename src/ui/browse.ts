@@ -148,6 +148,7 @@ export interface Browse {
     resumeAfterPlayback(): void;
     /** Invalidates catalog cache and refreshes visible routes after background audio ends without unhiding over Settings or playback. */
     refreshAfterBackgroundPlayback(): void;
+    refreshAfterPlaybackStop(contentId: string): void;
     /** Updates the top-bar profile chrome without remounting painted content. */
     updateProfile(profile: Pick<ProfileSummary, "name" | "avatarUrl" | "avatar">): void;
     /** Opens an in-browse destination (for tests). */
@@ -3258,6 +3259,20 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             if (current !== undefined) {
                 showRoute(current, host.focused());
             }
+        },
+        refreshAfterPlaybackStop(contentId: string) {
+            if (torn) return;
+            const current = top();
+            cache.discardMany([operations.getCatalogItem(contentId), operations.listSeriesSeasons(contentId)]);
+            if (current?.kind !== "item" || current.id !== contentId) return;
+            foreground.abort();
+            current.stale = true;
+            if (playing || settingsScreen !== undefined || cardActions.active || requestMenu.active) return;
+            if (current.data?.details?.panel !== undefined || current.data?.details?.busy || current.data?.details?.preparingPlay) {
+                deferredDetails.add(current);
+                return;
+            }
+            showRoute(current, host.focused());
         },
         setAudiobookActive(active) {
             if (torn) return;

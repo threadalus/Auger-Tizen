@@ -250,6 +250,26 @@ test("an older TV loads only the lowered bundle and signs in, opens Details and 
     } finally { await tv.page.context().close(); }
 });
 
+test("an older TV refreshes Details when Stop finishes after the return read", async () => {
+    const { tv } = await openPackage(ageEngine);
+    try {
+        await signIn(tv);
+        await openDetails(tv);
+        await play(tv);
+        const detailReadsBeforeExit = tv.fake.paths().filter(path => path.startsWith("GET /catalog/items/movie%3Am0001")).length;
+        const heldReturnRead = tv.fake.hold("/catalog/items/movie%3Am0001");
+        await tv.remote(BACK);
+        await tv.remote(BACK);
+        await tv.eventually(async () => tv.fake.heldReplies === 1 && tv.fake.paths().some(path => path.startsWith("DELETE /playback/")), "held return Details read and accepted Stop");
+        await tv.page.locator('[data-focus="more"]').focus();
+        heldReturnRead.release();
+        await tv.eventually(async () => tv.fake.paths().filter(path => path.startsWith("GET /catalog/items/movie%3Am0001")).length >= detailReadsBeforeExit + 2, "post-Stop Details read");
+        await tv.page.locator('[data-focus="play"]').waitFor();
+        assert.equal(await tv.page.locator('[data-focus="resume"]').count(), 0, "saved progress no longer offers Resume");
+        assert.equal(await tv.focused(), "more", "deliberate Details focus survives the refresh");
+    } finally { await tv.page.context().close(); }
+});
+
 test("the lowered bundle edits brightness on a visible cue and returns focus to the active range", async () => {
     const { tv, playback, violations } = await openPackage(ageEngine);
     const key = "playback.subtitle_brightness";

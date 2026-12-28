@@ -189,6 +189,7 @@ export interface PlaybackExits {
     onEnd(reason: EndReason): void;
     /** After the viewer dismissed the error the player showed. */
     onError(error: PlaybackError): void;
+    onStopAccepted?(contentId: string): void;
 }
 
 export type AudioTracks = { readonly state: "loading" } | { readonly state: "failed" } | { readonly state: "ready"; readonly choices: readonly TrackChoice[] };
@@ -2778,6 +2779,7 @@ export class PlaybackController implements PlayerControls {
         }
         session.stopped = true;
         session.canAdvance = true;
+        if (!attempt.signal.aborted && attempt.signal === this.deps.session.authoritySignal) this.deps.exits.onStopAccepted?.(attempt.request.contentId);
     }
 
     // --- endings ---

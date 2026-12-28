@@ -110,6 +110,7 @@ export function startPlayback(
                 finish();
                 exits.onError(error);
             },
+            onStopAccepted: contentId => exits.onStopAccepted?.(contentId),
         },
         ...(spoilers === undefined ? {} : { spoilers }),
         ...(storage === undefined ? {} : { publicStorage: storage }),
