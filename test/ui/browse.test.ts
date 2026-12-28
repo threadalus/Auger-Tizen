@@ -4630,6 +4630,7 @@ browseTest("series open seasons, episode Select plays directly, and playback ret
         episode: true,
         fileId: "f-episode:s1e22",
         title: "Harbor Lights chapter 2.2",
+        seriesId: "series:s1",
         seriesTitle: "Harbor Lights",
         seasonNumber: 2,
         episodeNumber: 2,
@@ -4754,7 +4755,7 @@ browseTest("episode-aware Search opens the series and preserves explicit informa
     await tv.page.getByRole("button", { name: /^Resume/ }).click();
     await tv.eventually(async () => (await tv.page.evaluate(() => window.browseHarness.plays.length)) === 1, "fresh episode Resume handoff");
     assert.deepEqual((await tv.page.evaluate(() => window.browseHarness.plays))[0], {
-        contentId: "episode:s1e12", fileId: "f-episode:s1e12", title: "Harbor Lights chapter 1.2", seriesTitle: "Harbor Lights", seasonNumber: 1, episodeNumber: 2, startSeconds: 420, episode: true, subtitle: { kind: "auto" },
+        contentId: "episode:s1e12", fileId: "f-episode:s1e12", title: "Harbor Lights chapter 1.2", seriesId: "series:s1", seriesTitle: "Harbor Lights", seasonNumber: 1, episodeNumber: 2, startSeconds: 420, episode: true, subtitle: { kind: "auto" },
     });
     await tv.page.evaluate(() => window.browseHarness.resume());
     await showing(tv, "item:episode:s1e12");
