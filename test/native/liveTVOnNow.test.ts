@@ -17,12 +17,12 @@ const ok = (items: unknown[], cursor?: string, revision = "a") => ({
     status: 200, body: { ...page, lineup_revision: revision, items, page: { has_more: !!cursor, next_cursor: cursor } },
 });
 
-async function rig() {
+async function rig(refused: () => void = () => assert.fail("unexpected refusal")) {
     const h = await connected();
     await signIn(h);
     h.core.profiles.select((await h.core.profiles.list())[0]!);
     let paints = 0;
-    const store = new OnNow(h.core.session, h.clock, () => paints++, () => assert.fail("unexpected refusal"));
+    const store = new OnNow(h.core.session, h.clock, () => paints++, refused);
     return { ...h, store, paints: () => paints, paths: () => h.fake.requests.filter(r => r.path.startsWith("/tv/")).map(r => r.path) };
 }
 
@@ -99,6 +99,141 @@ test("leaving a pending On Now read ignores even an uncancellable response", asy
 });
 
 const one = "/tv/on-now?channel_id=ch-000&upcoming=5";
+
+for (const source of ["filter", "Guide"]) test(`the drawer fills missing ${source} listings once, using the lineup clock`, async () => {
+    const { store, fake, core, clock, paths, paints } = await rig();
+    const missing = { channel: slots[1]!.channel };
+    const outside = { channel: slots[2]!.channel };
+    const current = { ...missing, now: { program: { ...now.program as object, channel_id: "ch-001", title: "Matinee", start_at: at(5000) } } };
+    fake.script("/tv/channels", ok([first.channel, missing.channel, outside.channel]));
+    const stations = await readLineup(core.session, core.session.authoritySignal);
+    const seed = source === "filter" ? [first] : [first, missing, outside];
+    fake.script(path, ok(seed), { status: 200, body: { ...page, server_time: at(5000), items: [first, current, outside] } });
+    await store.refresh();
+    store.cover();
+    const seen: (string | undefined)[] = [];
+    const close = store.watchDrawer(stations, rows => seen.push(rows.get("ch-001")?.now?.program.title));
+    await settle();
+    assert.deepEqual(paths(), ["/tv/channels", path, path]);
+    assert.deepEqual(seen, [undefined, "Matinee"]);
+    assert.equal(store.now, server + 5000);
+    await clock.advance(20000);
+    assert.deepEqual(paths(), ["/tv/channels", path, path], "a confirmed empty schedule does not cause repeated reads");
+    assert.equal(paints(), 1);
+    close();
+});
+
+test("the drawer advances the last watched slot while its single refill is still pending", async () => {
+    const { store, fake, clock, paths, paints } = await rig();
+    const a = { program: { ...now.program as object, id: "a", end_at: at(10000) } };
+    const b = { program: { ...next.program as object, id: "b", start_at: at(10000) } };
+    const c = { program: { ...b.program, id: "c" } };
+    fake.script(one, ok([{ ...first, now: a, next: b }]), {
+        status: 200, body: { ...page, server_time: at(10000), items: [{ ...first, now: c, next: undefined }] },
+    });
+    const stop = store.watch("ch-000");
+    await settle();
+    const held = fake.hold(one);
+    const seen: (string | undefined)[] = [];
+    const close = store.watchDrawer(store.rows.map(row => row.channel), rows => seen.push(rows.get("ch-000")?.now?.program.id));
+    await clock.advance(9999);
+    assert.deepEqual(seen, ["a"]);
+    assert.deepEqual(paths(), [one]);
+    await clock.advance(1);
+    assert.equal(fake.heldReplies, 1);
+    assert.deepEqual(seen, ["a", "b"]);
+    held.release();
+    await settle();
+    assert.deepEqual(seen, ["a", "b", "c"]);
+    assert.deepEqual(paths(), [one, one]);
+    assert.equal(paints(), 0);
+    close();
+    stop();
+});
+
+test("the drawer follows another station through a gap, then refills the lineup once without waking Browse", async () => {
+    const { store, fake, clock, paths, paints } = await rig();
+    const clip = (title: string, start: number, end: number) => ({
+        program: { ...now.program as object, title, channel_id: "ch-001", start_at: at(start), end_at: at(end) },
+    });
+    const other = { channel: slots[1]!.channel, now: clip("Morning", -1000, 3000), next: clip("Afternoon", 7000, 10000) };
+    const fresh = { channel: other.channel, now: clip("Evening", 10000, 70000) };
+    fake.script(path, ok([first, other]), {
+        status: 200, body: { ...page, server_time: at(10000), items: [slots[2], fresh, { ...first, now: undefined }] },
+    });
+    fake.script(one, ok([first]));
+    await store.refresh();
+    store.cover();
+    const stop = store.watch("ch-000");
+    await settle();
+    const seen: (string | undefined)[] = [];
+    const close = store.watchDrawer(store.rows.map(row => row.channel), rows => {
+        assert.deepEqual([...rows.keys()], ["ch-000", "ch-001"]);
+        assert.equal(rows.get("ch-000")?.now?.program.title, "The Glass Horizon");
+        seen.push(rows.get("ch-001")?.now?.program.title);
+    });
+    await clock.advance(3000);
+    assert.deepEqual(seen, ["Morning", undefined]);
+    await clock.advance(4000);
+    assert.equal(seen.at(-1), "Afternoon");
+    assert.deepEqual(paths(), [path, one]);
+    const held = fake.hold(path);
+    await clock.advance(3000);
+    assert.equal(seen.at(-1), undefined);
+    assert.equal(fake.heldReplies, 1);
+    held.release();
+    await settle();
+    assert.equal(seen.at(-1), "Evening");
+    assert.equal(fake.requests.at(-1)?.headers["x-profile-id"], "p-owner");
+    close();
+    stop();
+    await clock.advance(310000);
+    assert.deepEqual(paths(), [path, one, path]);
+    assert.equal(paints(), 1);
+});
+
+for (const [code, reason] of [[403, "permission_denied"], [409, "capability_disabled"]] as const) {
+    test(`the drawer reports ${reason} once and does not retry the lineup`, async () => {
+        let refusals = 0;
+        const { store, fake, clock, paths } = await rig(() => refusals++);
+        fake.script(path, ok([first]), problem(code, reason, "private"));
+        await store.refresh();
+        store.cover();
+        const close = store.watchDrawer(store.rows.map(row => row.channel), () => {});
+        await clock.advance(300000);
+        assert.equal(refusals, 1);
+        await clock.advance(20000);
+        assert.deepEqual(paths(), [path, path]);
+        assert.equal(refusals, 1);
+        close();
+    });
+}
+
+for (const leave of ["close", "Profile change"]) test(`a drawer retries a failed lineup after 20s and discards a held reply on ${leave}`, async () => {
+    const { store, fake, core, clock, paths } = await rig();
+    const profiles = await core.profiles.list();
+    const short = { channel: first.channel, now: { ...now, program: { ...now.program as object, end_at: at(3000) } } };
+    fake.script(path, ok([short]), problem(500, "unavailable", "private"), ok([first], "never"));
+    await store.refresh();
+    store.cover();
+    const seen: (string | undefined)[] = [];
+    const close = store.watchDrawer(store.rows.map(row => row.channel), rows => seen.push(rows.get("ch-000")?.now?.program.id));
+    await clock.advance(3000);
+    assert.equal(seen.at(-1), undefined);
+    const held = fake.hold(path, true);
+    await clock.advance(19999);
+    assert.deepEqual(paths(), [path, path]);
+    await clock.advance(1);
+    assert.equal(fake.heldReplies, 1);
+    if (leave === "close") close();
+    else core.profiles.select(profiles[1]!);
+    const before = seen.length;
+    held.release();
+    await clock.advance(310000);
+    assert.equal(seen.length, before);
+    assert.deepEqual(paths(), [path, path, path]);
+    close();
+});
 
 test("watching uses one Profile-scoped station read, advances cached clips and refills with no next slot", async () => {
     const { store, fake, clock, paths, paints } = await rig();
