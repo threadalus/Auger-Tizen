@@ -69,14 +69,17 @@ nearby phone. Ask your Server administrator for the address if you need it.
 2. On your phone, scan the QR code or visit the address shown on the TV and
    enter the eight-digit code. Approve the sign-in on your phone. If your Server
    allows it, you can also choose **Sign in with a password** on the TV.
-3. Choose your Profile from your Household and enter its PIN if prompted. Each
-   Profile has its own watch history and settings.
-4. Open **Movies**, **Series**, or **Search**. Choose a title and select
-   **Play** or **Resume**. Find it again on Home under **Continue Watching**.
+3. When **Who's Watching** appears, choose a Profile from your Household and
+   enter its PIN if prompted. Auger can open a single Profile without a PIN
+   automatically. Each Profile has its own watch history and settings.
+4. Open **Movies**, **Series**, or **Search**. Choose **Play** or **Resume** on
+   a movie, or select an available episode in a season to start it. Find it
+   again on Home under **Continue Watching**.
 
-Open **Profile** in the top bar to **Switch Profile**. If there's only one,
-you'll see **Add Profile** instead. Choose **Change Account** to select another
-Account, switch Servers, or **Add server**.
+Open **Profile** in the top bar and choose **Switch Profile** if your Household
+has more than one. With one Profile, **Add Profile** appears if your Account
+allows more. Choose **Change Account** to select another Account, switch Servers,
+or **Add server**.
 
 ![Series details with playback, audio, and subtitle choices above the season's episodes](./assets/readme/series-details.jpg)
 
@@ -88,18 +91,22 @@ to Watchlist** or **Mark Watched**.
 
 ### Movies and episodes
 
-- **Play or pause.** Press **Play/Pause**. With controls hidden, press
-  **Select** to show the timeline or **Down** to open Quick Info.
+- **Play or pause.** Press **Play/Pause**, or use separate **Play** and
+  **Pause** buttons if your remote has them. With controls hidden, press
+  **Select** or **Up** to show the controls, or **Down** to open Quick Info.
 - **Skip or seek.** Use **Rewind** or **Fast Forward**, or tap **Left** or
-  **Right** with controls hidden. For a precise jump, press **Select** on the
-  timeline, move left or right, and press **Select** again. **Back** cancels the
-  preview.
+  **Right** with controls hidden to skip by your Profile's seek interval.
+  Hold either arrow to start continuous seeking. After releasing the arrow,
+  press **Select** to jump to the preview or **Back** to cancel. To scrub with
+  the controls visible, press **Select** on the timeline, move left or right,
+  and press **Select** again.
 - **Change tracks.** From the timeline, press **Down** and move right to
   **Audio** or **Subtitles**.
 - **Open playback options.** Choose **Playback** on the same row for **Stats**
-  and **Sleep Timer**. Some titles also offer **Quality** and **Chapters**.
-- **Stop watching.** Press **Back** to close menus and hide controls, then
-  **Back** to leave. **Stop** exits directly.
+  and **Sleep Timer**. Depending on the stream, you can also change
+  **Quality** or **Speed**, or jump to a chapter.
+- **Stop watching.** While the video is playing, **Back** closes menus and hides
+  controls before leaving the player. **Stop** exits directly.
 
 ### Live TV
 
@@ -118,12 +125,17 @@ read its details.
 
 ## Find something to watch
 
-- Filter a Library in **Browse**, explore **Collections**, or check **Calendar**
-  for this week's shows.
+- Filter a Library in **Browse**, explore curated or personal **Collections**,
+  find franchise films in **Box Sets**, or check **Calendar** for upcoming
+  episodes.
 - Highlight **For You** to open **Watchlist**, **Favorites**, and
   **Recommendations**.
 - Open **Profile** for **History** and **Notifications**. If **Requests** is
   available, ask for a movie or series and follow it in **My Requests**.
+- Resume a title from **Continue Watching**. If your Profile splits out
+  **Next Up**, that Home row shows the next unwatched episodes. In the player,
+  **Up Next** shows what you can play after the current title. Other
+  playable titles appear in its **On Deck** row.
 - Try **Watch Party** on a compatible Server under **Settings → General →
   Features**. It's experimental and off by default.
 
@@ -143,7 +155,7 @@ Auger uses Silo's `/api/v2` interface to read your Libraries and save progress.
 Your Server chooses how to send each video to Samsung's built-in player, AVPlay.
 
 - **Direct Play** sends the original file.
-- **Remux** repackages the stream without re-encoding the video.
+- **Remux** repackages the existing video and audio without re-encoding them.
 - **Transcode** converts the stream as you watch to match the TV's capabilities,
   lower the bitrate, or add subtitles to the picture.
 
@@ -181,9 +193,12 @@ timing.
 
 ### Send a report
 
-For playback problems, open **Playback → Stats** and note the playback method,
-audio format, subtitle mode, and warnings. Find the app and Server versions
-under **Profile → Settings → Support & About**.
+For movie or episode playback problems, press **Select** to show the controls,
+then press **Down** to reach the buttons and open **Playback → Stats**. Note the
+playback method, audio format, subtitle mode, and warnings.
+
+Exit playback and open **Profile → Settings → Support & About** before starting
+another title. You can find the app and Server versions and send a report there.
 
 - **Share via QR Code** lets you review the report on your phone before sharing
   it.
@@ -196,7 +211,10 @@ under **Profile → Settings → Support & About**.
 You can also
 [report a bug](https://github.com/threadalus/Auger-Tizen/issues/new?template=bug-report.yml)
 with steps, TV model, software versions, install method, and relevant Stats.
-Without a GitHub account, share the same details in the Silo Discord thread.
+Without a GitHub account, share the same details in the Auger thread on
+[Silo Discord](https://discord.gg/siloserver). If the problem also happens in
+the Silo web app, it usually belongs in the
+[Silo Server issue tracker](https://github.com/Silo-Server/silo-server/issues/new/choose).
 [Remove private details](docs/reporting-bugs.md#privacy-before-posting) from
 logs and photos. Report [security issues privately](SECURITY.md).
 
