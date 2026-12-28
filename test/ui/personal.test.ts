@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { mkdir } from "node:fs/promises";
+import { assertNoMatchesLayout } from "./support/library.ts";
 import { PersonalCatalog } from "../native/support/personalCatalog.ts";
 import { problem } from "../native/support/fakeSilo.ts";
 import { afterPaint, jumpUntil, suiteBrowser, openTv, trackReplyBodies, type Tv } from "./support/tv.ts";
@@ -452,6 +453,7 @@ test("Watchlist controls filter Genre and Watch Status in saved order, combine w
         await tv.remote(39);
         await tv.page.keyboard.press("Enter");
         await tv.page.locator('[data-focus="facet:genre"]').waitFor();
+        assert.deepEqual(await tv.page.locator(".browse-filter-panel").boundingBox(), { x: 620, y: 200, width: 680, height: 680 });
         await tv.remote(40);
         await tv.page.keyboard.press("Enter");
         assert.equal(await tv.focused(), "value:Drama");
@@ -464,6 +466,10 @@ test("Watchlist controls filter Genre and Watch Status in saved order, combine w
         assert.equal(await tv.focused(), "filter");
         await tv.remote(37);
         await tv.page.keyboard.press("Enter");
+        const sort = await tv.page.locator(".browse-sort-panel").boundingBox();
+        assert.ok(sort);
+        assert.equal(sort.width, 460);
+        assert.equal(sort.y + sort.height / 2, 540);
         await tv.remote(40);
         await tv.page.keyboard.press("Enter");
         await tv.eventually(async () => (await watchlistIds(tv))[0] === "a", "sorted genre matches");
@@ -480,6 +486,7 @@ test("Watchlist controls filter Genre and Watch Status in saved order, combine w
         await tv.eventually(async () => (await watchlistIds(tv)).length === 0, "no unwatched dramas");
         assert.equal(await tv.page.locator(".browse-control-count").textContent({ timeout: 1500 }), "2");
         assert.equal(await tv.focused(), "filter");
+        await assertNoMatchesLayout(tv, 475);
         await tv.remote(40);
         assert.equal(await tv.focused(), "clear-filters");
         await tv.page.keyboard.press("Enter");

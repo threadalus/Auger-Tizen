@@ -829,21 +829,28 @@ test("a held button gives way on an older TV as it does on Tizen 8.0", async () 
     const page = await browser.newPage();
     try {
         const sizes = async (bundle: string): Promise<Record<string, number[]>> => {
-            await page.setContent(`<style>${readFileSync(new URL(`js/${bundle}.css`, PACKAGE), "utf8")}\n* { transition: none !important } button { width: 400px !important }</style><div class="browse"><div class="details-editorial"><button class="browse-button details-play">Play</button></div><div class="requests-detail-actions"><button class="browse-button">Request</button></div></div><div class="player-error-wall"><div class="player-error-actions"><button class="player-button">Retry</button></div></div>`);
+            await page.setContent(`<style>${readFileSync(new URL(`js/${bundle}.css`, PACKAGE), "utf8")}\n* { transition: none !important } button:not(.details-play) { width: 400px !important }</style><div class="browse"><div class="details-editorial"><button class="browse-button details-action details-play">Play</button><button class="browse-button details-action details-play">Resume</button></div><div class="requests-detail-actions"><button class="browse-button">Request</button></div></div><div class="player-error-wall"><div class="player-error-actions"><button class="player-button">Retry</button></div></div>`);
             return page.evaluate(() => Object.fromEntries([...document.querySelectorAll("button")].map(button => {
-                const size = (): number => Math.round(button.getBoundingClientRect().width / button.offsetWidth * 1e4) / 1e4;
+                const size = (): number[] => {
+                    const { width, height } = button.getBoundingClientRect();
+                    return button.classList.contains("details-play")
+                        ? [Number(width.toFixed(2)), Number(height.toFixed(2))]
+                        : [Math.round(width / button.offsetWidth * 1e4) / 1e4];
+                };
                 button.focus();
                 const focused = size();
                 button.dataset.pressed = "";
                 const held = size();
-                return [button.textContent, [focused, held]];
+                return [button.textContent, [...focused, ...held]];
             })));
         };
-        assert.deepEqual(await sizes("main"), { Play: [1.025, 1.0045], Request: [1.025, 1.0045], Retry: [1.06, 1.0388] });
-        assert.deepEqual(await sizes("main-legacy"), await sizes("main"));
-        await page.emulateMedia({ reducedMotion: "reduce" });
-        assert.deepEqual((await sizes("main")).Retry, [1, 0.98]);
-        assert.deepEqual(await sizes("main-legacy"), await sizes("main"), "with Reduce Motion");
+        const pill = [340, 76, 333.2, 74.48];
+        for (const reduced of [false, true]) {
+            await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
+            const modern = await sizes("main");
+            assert.deepEqual(modern, { Play: pill, Resume: pill, Request: [1.025, 1.0045], Retry: reduced ? [1, 0.98] : [1.06, 1.0388] });
+            assert.deepEqual(await sizes("main-legacy"), modern, `Reduce Motion: ${reduced}`);
+        }
     } finally { await page.close(); }
 });
 

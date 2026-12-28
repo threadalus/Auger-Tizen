@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import type { Locator } from "playwright";
-import { afterPaint, type Tv } from "./tv.ts";
+import { afterPaint, readLive, type Tv } from "./tv.ts";
+
+export async function assertFocusedPlaybackSize(tv: Tv, label: string): Promise<void> {
+    const size = await readLive(tv, name => {
+        const button = document.activeElement;
+        if (button === null || button.getAttribute("aria-label") !== name || button.getAnimations().length > 0) return null;
+        const { x, width, height } = button.getBoundingClientRect();
+        return { x, width, height };
+    }, label, box => box.width > 0 && box.height > 0, `settled focus on ${label}`);
+    assert.deepEqual(size, { x: 100, width: 340, height: 76 }, label);
+}
 
 /** Drains in-flight replies and repaints until no follow-up read started during paint. */
 async function settleBeforePress(tv: Tv): Promise<void> {

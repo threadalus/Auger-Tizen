@@ -2,7 +2,7 @@ import { operations } from "../api/operations.ts";
 import { ApiError } from "../api/errors.ts";
 import type { Episode, Season } from "../contracts/v2/catalog.ts";
 import type { NativeSession } from "../session/session.ts";
-import { contiguousNeighborSeasons, episodeWindow, episodeWindowReachesSeriesStart, orderedEpisodeSeasons, retainEpisodePages } from "./episodeRail.ts";
+import { contiguousNeighborSeasons, episodeWindow, orderedEpisodeSeasons, retainEpisodePages } from "./episodeRail.ts";
 import { rowFor } from "./episodeLabel.ts";
 import { EpisodeGaps, gapRunId, type EpisodeCard, type GapCard, type GapRun } from "./episodeGaps.ts";
 
@@ -425,11 +425,6 @@ export class SeriesEpisodes {
         this.focusedGap = current;
         this.entryEpisode = current.id;
         return current.id;
-    }
-
-    /** The painted rail's loaded run includes this series' first season. */
-    get windowReachesSeriesStart(): boolean {
-        return episodeWindowReachesSeriesStart(orderedEpisodeSeasons(this.seasons), this.seasonNumber, this.pages);
     }
 
     private updateWindow(): void {
