@@ -304,6 +304,30 @@ test("Auto resolves preloaded Japanese subtitles against the audio selected by t
     }
 });
 
+for (const offAir of [false, true]) test(`a tune that ${offAir ? "reports a gap" : "fails with 503"} cancels the pending Watch read before retrying`, async () => {
+    const failure = problem(503, "unavailable", "private");
+    const gap = { status: 200, body: { ...fixture("tv_tune_unavailable"), retry_after_seconds: 2 } };
+    const { tuner, fake, clock, reads, states, observe, watchPaths, play } = await programmes(offAir ? gap : failure);
+    if (!offAir) fake.script(path, failure);
+    fake.script(path, second);
+    const held = fake.hold(watch);
+    const stop = observe();
+    await clock.advance(2000);
+    assert.equal(fake.heldReplies, 1);
+    await clock.advance(8400);
+    if (!offAir) await clock.advance(1000);
+    assert.equal(reads().length, offAir ? 2 : 3);
+    assert.equal(states.at(-1)?.kind, offAir ? "offAir" : "scheduled");
+    assert.equal(fake.heldReplies, 0);
+    held.release();
+    await clock.advance(2000);
+    const next = await play();
+    assert.deepEqual(watchPaths(), [watch, scoped]);
+    next.destroy();
+    stop();
+    tuner.stop();
+});
+
 test("a settled read cannot authorize playback after tune refuses the station", async () => {
     const { tuner, clock, states, observe, watchPaths, playback } = await programmes(problem(403, "forbidden", "private"));
     const stop = observe();
