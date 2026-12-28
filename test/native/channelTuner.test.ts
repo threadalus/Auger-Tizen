@@ -775,6 +775,53 @@ test("if the picked file disappears, try the scheduled file once at its own live
     tuner.stop();
 });
 
+for (const [source, liveSeconds, goLiveMs, ceilingMs] of [
+    ["scheduled file", 14.5, 14500, 15500],
+    ["scheduled retry", 15.25, 15250, 16250],
+    ["Server alternate", 9.5, 9500, 10500],
+] as const) test(`the live point advances during a delayed start on the ${source}`, async () => {
+    const { fake, clock, controller, play, tuner, starts, server, avplay, reads } = await scheduledRig();
+    const retuneAt = clock.now() + 10400;
+    if (source === "Server alternate") {
+        server.next.push({ effectiveFileId: "43", timeline: { source_start_seconds: 7.5, player_start_seconds: 7.5 } });
+    }
+    if (source === "scheduled retry") {
+        fake.script(qualityPath, quality);
+        fake.script(watchPath, watchReply([scheduled, { ...compatible, duration_seconds: 3605 }]));
+        fake.script("/playback/start", problem(404, "not_found", "private"));
+    }
+    const missing = source === "scheduled retry" ? fake.hold("/playback/start") : undefined;
+    const held = fake.hold("/playback/start");
+    controller.play(play.request);
+    if (missing) {
+        await clock.advance(750);
+        missing.release();
+    }
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    assert.deepEqual(starts().map(b => [b.file_id, b.start_position]), missing ? [["43", 17.5], ["42", 13.25]] : [["42", 12.5]]);
+    await clock.advance(2000);
+    held.release();
+    await settle();
+    avplay.finishPrepare();
+    avplay.finishSeek();
+    await settle();
+    assert.equal(controller.livePosition(), liveSeconds);
+    controller.goLive();
+    assert.equal(avplay.calls.at(-1), `seekTo ${goLiveMs}`);
+    avplay.finishSeek();
+    await clock.advance(1000);
+    controller.seekToSeconds(300);
+    assert.equal(avplay.calls.at(-1), `seekTo ${ceilingMs}`);
+    avplay.finishSeek();
+    await clock.advance(retuneAt - clock.now() - 1);
+    assert.equal(reads().length, 1);
+    await clock.advance(1);
+    assert.equal(reads().length, 2);
+    controller.destroy();
+    tuner.stop();
+});
+
 test("leaving during a scheduled fallback releases the second start before the next programme", async () => {
     const { tuner, fake, clock, playback, start, avplay } = await programmes();
     fake.script(qualityPath, quality);
