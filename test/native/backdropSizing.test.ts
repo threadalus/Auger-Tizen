@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decodeImageCapabilities, detailArtworkQuery, episodeArtworkQuery, homeArtworkQuery, watchPartyArtworkQuery, type ImageCapabilities } from "../../src/contracts/v2/images.ts";
 import { operations } from "../../src/api/operations.ts";
+import { watchPartyApi } from "../../src/ui/watchPartyApi.ts";
+import { FakeCatalog } from "./support/fakeCatalog.ts";
+import { connected, signIn } from "./support/harness.ts";
 
 const capability: ImageCapabilities = { state: "available", param: "image_size", sizes: ["small", "medium", "large"], slotWidthParams: {}, widths: { backdrop: { large: 2560 } } };
 
@@ -46,6 +49,25 @@ test("Watch Party asks for its full-screen backdrop and poster widths when slots
     assert.equal(operations.getCatalogItem("movie:m", watchPartyArtworkQuery(slots, 2)).path,
         "/catalog/items/movie%3Am?image_size=large&backdrop_width=3840&poster_width=920");
     assert.deepEqual(watchPartyArtworkQuery(undefined, 2), {});
+});
+
+test("Watch Party sends full-screen item widths and hero widths for its shelves", async () => {
+    const h = await connected();
+    await signIn(h);
+    const owner = (await h.core.profiles.list()).find(profile => profile.id === "p-owner");
+    assert.ok(owner);
+    h.core.profiles.select(owner);
+    h.fake.catalog = new FakeCatalog();
+    const slots = { ...capability, slotWidthParams: { poster: "poster_width", backdrop: "backdrop_width", logo: "logo_width" } };
+    const api = watchPartyApi(h.core.session, () => ({ item: watchPartyArtworkQuery(slots, 2), shelves: homeArtworkQuery(slots, 2) }));
+    const { signal } = new AbortController();
+    const before = h.fake.requests.length;
+    await api.item("movie:m0004", signal);
+    await api.homeSections?.(signal);
+    assert.deepEqual(h.fake.requests.slice(before).map(request => request.path), [
+        "/catalog/items/movie%3Am0004?image_size=large&backdrop_width=3840&poster_width=920",
+        "/home/sections?image_size=medium&logo_width=1760&backdrop_width=2560",
+    ]);
 });
 
 test("Details keeps its one-size fallbacks without per-slot widths", () => {
