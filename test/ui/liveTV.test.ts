@@ -772,6 +772,37 @@ test("a scheduled stream limit leaves the viewer on the channel with a local exp
     } finally { await tv.page.context().close(); }
 });
 
+test("a missing file and a refused scheduled version leave Channels and channel stepping usable", async () => {
+    const { tv, playback } = await open();
+    try {
+        tv.fake.script(feed, { status: 200, body: page });
+        tv.fake.script(list, lineup(rows.map(row => row.channel)));
+        tv.fake.script(tunePath, airing("a", "42", 60000));
+        tv.fake.script(station("ch-001"), airing("b", "43", 60000, "ch-001"));
+        tv.fake.script(station("ch-002"), gap);
+        tv.fake.script("/playback/start", problem(404, "not_found", "private"));
+        playback.next.push({ terminal: "no_alternate_version" });
+        await enter(tv);
+        await tv.eventually(async () => await tv.focused() === "channel:ch-000", "schedule");
+        await tv.page.keyboard.press("Enter");
+        for (const file of ["42", "43"]) {
+            await message(tv, "This program can’t be played right now");
+            assert.equal(starts(tv).at(-1)?.body?.file_id, file);
+            assert.doesNotMatch(await tv.page.locator(".channel-card").innerText(), /private|Cannot play|no_alternate_version/);
+            assert.equal(await tv.focused(), "channels");
+            await tv.page.keyboard.press("Enter");
+            assert.equal(await tv.page.locator(".channel-station-row:focus").count(), 1);
+            await tv.remote(10009);
+            assert.equal(await tv.focused(), "channels");
+            await tv.remote(427);
+            await tv.jump(300);
+        }
+        await message(tv, "Nothing playing right now");
+        assert.deepEqual(tunes(tv), [tunePath, station("ch-001"), station("ch-002")]);
+        assert.equal(starts(tv).length, 2);
+    } finally { await tv.page.context().close(); }
+});
+
 test("a minute change updates visible progress in place without rebuilding a large scheduled grid", async () => {
     const { tv } = await open();
     try {
@@ -962,6 +993,47 @@ test("a paused channel shows the advancing live edge separately from the viewer 
         await check(90);
         await tv.jump(21000);
         await check(111);
+    } finally { await tv.page.context().close(); }
+});
+
+test("a scheduled fallback keeps the playing file and live edge across pause and suspend", async () => {
+    const { tv, playback } = await open();
+    try {
+        const again = airing("a", "42", 60000);
+        tv.fake.script(feed, { status: 200, body: page });
+        tv.fake.script(list, lineup(rows.map(row => row.channel)), lineup(rows.map(row => row.channel)));
+        tv.fake.script(tunePath, airing("a", "42", 81000), { ...again, body: { ...again.body, start_position_seconds: 33.5 } });
+        const upcoming = { status: 200, body: fixture("tv_on_now_channel") };
+        tv.fake.script("/tv/on-now?channel_id=ch-000&upcoming=5", upcoming, upcoming);
+        playback.next.push({ effectiveFileId: "43", durationSeconds: 100, timeline: { source_start_seconds: 10, player_start_seconds: 10 } }, { durationSeconds: 100 });
+        await enter(tv, ["scheduled"], true);
+        await tv.eventually(async () => await tv.focused() === "channel:ch-000", "schedule");
+        await tv.page.keyboard.press("Enter");
+        await finishProgrammeStart(tv);
+        await tv.remote(39);
+        await tv.remote(19);
+        const edge = () => tv.page.locator(".channel-edge").evaluate(node => (node as HTMLElement).style.left);
+        assert.equal(await edge(), "10%");
+        await tv.jump(21000);
+        assert.equal(await edge(), "31%");
+        assert.ok((await buttons(tv)).includes("go-live"));
+        tv.fake.script(probe, { status: 200, body: available });
+        await visibility(tv, true);
+        await stopped(tv, "/playback/", 1);
+        await visibility(tv, false);
+        await finishProgrammeStart(tv);
+        assert.equal(await transportState(tv), "PAUSED");
+        assert.equal(await edge(), "31%");
+        assert.deepEqual(starts(tv).map(r => [r.body?.file_id, r.body?.start_position, r.body?.audio_track_id]),
+            [["42", 12.5, undefined], ["43", 10, "file:43:audio:0"]]);
+        await tv.page.locator('[data-focus="go-live"]').focus();
+        await tv.page.keyboard.press("Enter");
+        assert.equal((await seekCalls(tv)).at(-1), "seekTo 31000");
+        await tv.page.evaluate(() => window.webapis.avplay.finishSeek());
+        assert.equal(await transportState(tv), "PLAYING");
+        assert.deepEqual(tunes(tv), [tunePath, tunePath]);
+        assert.deepEqual(tv.fake.requests.filter(r => r.path.startsWith("/watch/movie-1")).map(r => r.path),
+            ["/watch/movie-1?file_id=42", "/watch/movie-1?file_id=43"]);
     } finally { await tv.page.context().close(); }
 });
 

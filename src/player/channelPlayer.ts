@@ -12,7 +12,7 @@ import { physicalKey, remoteKey } from "../ui/keys.ts";
 import { el } from "../ui/screen.ts";
 import { AudiobookSleepTimer } from "./audiobookSleepTimer.ts";
 import { ChannelTuner, type TuneState } from "./channelTuner.ts";
-import { CHANNEL_LIST_RECT, channelPosition, PlaybackController, type ChannelVisit, type PlaybackError } from "./controller.ts";
+import { CHANNEL_LIST_RECT, PlaybackController, type ChannelVisit, type PlaybackError } from "./controller.ts";
 import { LivePlayer } from "./liveTV.ts";
 import type { PlayerSettingsFlusher } from "./playerSettingsFlusher.ts";
 import type { PlayerPlatform } from "./startPlayback.ts";
@@ -141,7 +141,7 @@ export function mountChannelPlayer(
             station: channel, program: state.program, schedule: request.schedule, base: request.base,
             covered: () => !!drawer, canStep, step, channels,
             ...(state.kind === "scheduled" ? {
-                livePosition: () => channelPosition(state.request, clock.now()),
+                livePosition: () => scheduled?.livePosition() ?? 0,
                 goLive: () => scheduled?.goLive(),
             } : {}),
         };
@@ -358,9 +358,10 @@ export function mountChannelPlayer(
         scheduled = controller;
         currentProgramId = state.program.id;
         let play = state.request;
-        if (resume && resume.programId === state.program.id && resume.play.fileId === play.fileId) {
+        if (resume && resume.programId === state.program.id && resume.play.contentId === play.contentId && resume.play.fileId === play.fileId) {
+            const { fileId, offset, position, subtitle, info } = resume;
             play = {
-                ...play, tvResume: { position: resume.position, subtitle: resume.subtitle },
+                ...play, tvResume: { fileId, offset, position, subtitle, info },
                 ...(resume.audio && { audioTrackId: resume.audio }),
             };
             if (visit.pause?.at === resume.play) visit.pause = { at: play };

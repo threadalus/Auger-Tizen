@@ -144,6 +144,7 @@ export interface SubtitleSessionDeps {
 export interface SubtitleSessionRequest {
     readonly contentId: string;
     readonly fileId: string;
+    readonly tvReceivedAt?: number;
     readonly subtitle?: SubtitleIntent;
     readonly subtitleTracks?: readonly CatalogSubtitleTrack[];
 }

@@ -664,7 +664,11 @@ function decodePlaybackVariants(obj: WireObject, path: string): { playbackVarian
             const rawVersions = partObj.versions === undefined ? [] : array(partObj, "versions", partPath);
             return { index: integer(partObj, "part_index", partPath), fileIds: rawVersions.map((file, fileIndex) => string(object(file, `${partPath}.versions[${fileIndex}]`), "file_id", `${partPath}.versions[${fileIndex}]`)) };
         });
-        return { editionKey: optionalString(variant, "edition_key", variantPath), fileIds: parts.sort((a, b) => a.index - b.index).flatMap(part => part.fileIds) };
+        return {
+            editionKey: optionalString(variant, "edition_key", variantPath),
+            fileIds: parts.sort((a, b) => a.index - b.index).flatMap(part => part.fileIds),
+            ...(path === "watch_detail" && (parts.length > 1 || (optionalInteger(variant, "part_count", variantPath) ?? 1) > 1) ? { multipart: true } : {}),
+        };
     }) };
 }
 
@@ -894,12 +898,15 @@ export interface WatchDetail {
     readonly episodeLabels?: string;
     readonly airDate?: string;
     readonly watch: WatchState | undefined;
+    readonly playbackVariants?: readonly PlaybackVariant[];
     readonly versions: readonly {
         readonly fileId: string;
         readonly durationSeconds: number;
         readonly multiEpisodeStart: number | undefined;
         readonly multiEpisodeEnd: number | undefined;
         readonly resolution?: string;
+        readonly editionKey?: string | undefined;
+        readonly presentationPartTotal?: number | undefined;
         readonly presentationGroupKey: string | undefined;
         readonly presentationPartIndex: number | undefined;
     }[];
@@ -917,6 +924,7 @@ export function decodeWatchDetail(value: unknown): WatchDetail {
         episodeNumber: optionalInteger(obj, "episode_number", path),
         ...episodeLabelMembers(obj, path),
         watch: decodeWatch(obj.user_data, `${path}.user_data`),
+        ...decodePlaybackVariants(obj, path),
         versions: array(obj, "versions", path).map((entry, index) => {
             const versionPath = `${path}.versions[${index}]`;
             const version = object(entry, versionPath);
@@ -927,7 +935,14 @@ export function decodeWatchDetail(value: unknown): WatchDetail {
                 throw new WireError(versionPath, "a nonnegative duration and a complete ordered episode range");
             }
             const resolution = optionalString(version, "resolution", versionPath);
-            return { fileId: nonEmptyString(version, "file_id", versionPath), durationSeconds: duration, multiEpisodeStart: start, multiEpisodeEnd: end, ...(resolution === undefined ? {} : { resolution }), presentationGroupKey: optionalString(version, "presentation_group_key", versionPath), presentationPartIndex: optionalInteger(version, "presentation_part_index", versionPath) };
+            return {
+                fileId: nonEmptyString(version, "file_id", versionPath), durationSeconds: duration,
+                multiEpisodeStart: start, multiEpisodeEnd: end, ...(resolution === undefined ? {} : { resolution }),
+                editionKey: optionalString(version, "edition_key", versionPath),
+                presentationGroupKey: optionalString(version, "presentation_group_key", versionPath),
+                presentationPartIndex: optionalInteger(version, "presentation_part_index", versionPath),
+                presentationPartTotal: optionalInteger(version, "presentation_part_total", versionPath),
+            };
         }),
     };
 }

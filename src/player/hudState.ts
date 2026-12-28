@@ -8,6 +8,8 @@ import type { AVPlay } from "./avplay.ts";
 import { DISPLAY_MODES, videoOptions, type PlayerAspect } from "./playerHUD.ts";
 import type { PlayerChapter } from "../contracts/v2/chapters.ts";
 
+export type ChannelInfo = Pick<ChannelFile, "episode" | "chapters">;
+
 export class HUDState {
     chapters: readonly PlayerChapter[] = [];
     chapterState: "loading" | "ready" | "failed" = "loading";
@@ -23,11 +25,16 @@ export class HUDState {
 
     channelEpisode: ChannelFile["episode"];
 
-    seedChannelFile(file: ChannelFile): void {
-        this.channelEpisode = file.episode;
-        this.fileId = file.fileId;
-        this.chapters = file.chapters ?? [];
-        this.chapterState = file.chapters ? "ready" : "failed";
+    channelInfo(fileId: string): ChannelInfo | undefined {
+        if (this.fileId !== fileId || this.chapterState === "loading") return undefined;
+        return { episode: this.channelEpisode, chapters: this.chapterState === "ready" ? this.chapters : undefined };
+    }
+
+    seedChannelFile(fileId: string, file: ChannelInfo | undefined): void {
+        this.channelEpisode = file?.episode;
+        this.fileId = fileId;
+        this.chapters = file?.chapters ?? [];
+        this.chapterState = file?.chapters ? "ready" : "failed";
     }
 
     read(session: NativeSession, contentId: string, fileId: string, signal: AbortSignal, changed: () => void, retry = false): void {

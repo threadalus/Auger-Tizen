@@ -102,6 +102,8 @@ export interface Attempt {
     pendingSkipUndo: number | undefined;
     readonly subtitles: SubtitleSession;
     readonly request: PlayRequest;
+    /** Difference between the playing file's live point and the scheduled file's clock. */
+    channelTime?: { readonly fileId: string; readonly offset: number };
     /** The session's authority signal when the attempt began. */
     readonly signal: AbortSignal;
     /** Leaving cancels waits and retries. A sent START must still return its allocation for cleanup. */

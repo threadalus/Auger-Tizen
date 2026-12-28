@@ -23,12 +23,12 @@ function sameAiring(target: LiveTVProgram, program: LiveTVProgram, mediaItemId =
         target.mediaItemId === mediaItemId && target.startAt === program.startAt && target.endAt === endAt;
 }
 
-function confirmedWatch(preload: Preload | undefined, tune: Extract<LiveTVTune, { status: "on_air" }>, signal: AbortSignal): PreparedChannelFile | undefined {
+function confirmedWatch(preload: Preload | undefined, tune: Extract<LiveTVTune, { status: "on_air" }>, signal: AbortSignal): PlayRequest["tvWatch"] {
     if (!preload?.detail || !sameAiring(preload.program, tune.program, tune.mediaItemId, tune.slotEndAt)) return;
-    return (file, audio) => {
+    return () => {
         const detail = preload.detail;
         delete preload.detail;
-        return signal.aborted ? undefined : detail?.(file, audio);
+        return signal.aborted ? undefined : detail;
     };
 }
 
@@ -195,7 +195,7 @@ export class ChannelTuner {
             request: {
                 fileId: answer.fileId, contentId: answer.mediaItemId, title: answer.program.title,
                 ...(tvWatch && { tvWatch }),
-                startSeconds: answer.startPositionSeconds, tvReceivedAt: received, allowAlternateVersions: false,
+                startSeconds: answer.startPositionSeconds, tvReceivedAt: received,
             },
         };
         this.prepareNext(this.next);

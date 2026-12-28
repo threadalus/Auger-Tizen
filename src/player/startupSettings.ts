@@ -21,7 +21,8 @@ export interface StartupSettings {
     readonly autoNext: boolean | undefined;
     readonly hdrEnabled: boolean;
     readonly seekIntervals: { readonly backward: number; readonly forward: number };
-    readonly qualityPreference: string;
+    /** A channel can still play its scheduled file if the Server lacks playback defaults. */
+    readonly qualityPreference: string | undefined;
     readonly bandwidthCapKbps: number | undefined;
 }
 
@@ -53,9 +54,9 @@ async function offeredSettings(call: Call): Promise<{ readonly answered: boolean
 /**
  * Reads every startup setting, all values at once and each on its own request, so one that fails keeps its default and leaves the rest.
  * `complete` is false when any did. Undefined when the settings a start cannot do without are unreadable; a failed read of the
- * playback defaults throws. `bufferingMode` stands where the server has no answer.
+ * playback defaults throws except on a scheduled channel. `bufferingMode` stands where the server has no answer.
  */
-export async function readStartupSettings(call: Call, bufferingMode: BufferingQualityMode): Promise<{ readonly settings: StartupSettings; readonly complete: boolean } | undefined> {
+export async function readStartupSettings(call: Call, bufferingMode: BufferingQualityMode, scheduled = false): Promise<{ readonly settings: StartupSettings; readonly complete: boolean } | undefined> {
     let offered;
     try {
         offered = await offeredSettings(call);
@@ -94,9 +95,10 @@ export async function readStartupSettings(call: Call, bufferingMode: BufferingQu
         if (offered.required) return undefined;
         complete = false;
     }
-    if (defaults.status === "rejected") throw defaults.reason;
+    if (defaults.status === "rejected" && !scheduled) throw defaults.reason;
+    const playback = defaults.status === "fulfilled" ? defaults.value : undefined;
     return {
-        complete,
+        complete: complete && playback !== undefined,
         settings: {
             promptSeconds: typeof promptSeconds === "number" ? promptSeconds : 30,
             nextUpEnabled: !keys.includes(NEXT_UP_ENABLED_KEY) ? true : typeof nextUpEnabled === "boolean" ? nextUpEnabled : undefined,
@@ -108,8 +110,8 @@ export async function readStartupSettings(call: Call, bufferingMode: BufferingQu
             // Apple's default is on. A failed read of an offered HDR key forces it off.
             hdrEnabled: !keys.includes(HDR_KEY) || hdr === true,
             seekIntervals: seek.status === "fulfilled" ? seek.value : { backward: 10, forward: 10 },
-            qualityPreference: defaults.value.qualityPreference,
-            bandwidthCapKbps: defaults.value.bandwidthCapKbps,
+            qualityPreference: playback?.qualityPreference,
+            bandwidthCapKbps: playback?.bandwidthCapKbps,
         },
     };
 }

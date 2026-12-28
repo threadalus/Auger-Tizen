@@ -5,6 +5,7 @@
 // one device-side input. HDR, codec, size and name play no part.
 
 import { audioCodec } from "../../player/trackLabels.ts";
+import type { WatchDetail } from "./catalog.ts";
 
 export interface RankedVersion {
     readonly fileId: string;
@@ -19,6 +20,7 @@ export interface RankedVersion {
 export interface PlaybackVariant {
     readonly editionKey?: string | undefined;
     readonly fileIds: readonly string[];
+    readonly multipart?: boolean;
 }
 
 /** Where Details last played this title (`user_data`) and the server's order of cuts. */
@@ -185,6 +187,21 @@ export function displayVersion<T extends RankedVersion>(versions: readonly T[], 
     const current = lastCut ?? cuts[0];
     const cap = resolutionRank(startCap(preferredQuality));
     return current === undefined ? undefined : autoFile(current.versions, cap > 0 ? cap : undefined);
+}
+
+/** DetailVersionSelection.channelVersion (silo-apple 14e9931d). Align the chosen file's end with the scheduled file's end. */
+export function channelVersion(detail: WatchDetail, scheduledId: string, quality: string) {
+    const { versions, playbackVariants } = detail;
+    const scheduled = versions.find(file => file.fileId === scheduledId);
+    if (!scheduled?.durationSeconds) return undefined;
+    const cut = editions(versions, playbackVariants).find(group => group.versions.includes(scheduled));
+    if (!cut) return undefined;
+    const parts = new Set(playbackVariants?.filter(variant => variant.multipart).flatMap(variant => variant.fileIds));
+    const eligible = cut.versions.filter(file => file.durationSeconds > 0 && Math.abs(file.durationSeconds - scheduled.durationSeconds) <= 5
+        && (file.presentationPartTotal ?? 1) <= 1 && (file.presentationPartIndex ?? 1) <= 1 && !parts.has(file.fileId));
+    const cap = resolutionRank(startCap(quality));
+    const chosen = autoFile(eligible, cap > 0 ? cap : undefined);
+    return chosen && { fileId: chosen.fileId, offset: chosen.durationSeconds - scheduled.durationSeconds };
 }
 
 /**

@@ -578,6 +578,12 @@ export class SubtitleSession {
     ): Promise<void> {
         const snap = this.host.snapshot();
         const currentPlan = snap.plan;
+        if (this.request.tvReceivedAt !== undefined && decision.plan.effectiveMediaFileId !== plan.effectiveMediaFileId) {
+            // A channel can switch files. No queued track ID belongs to the new inventory.
+            this.state = { phase: "idle" };
+            this.host.adoptPlan(decision.plan, decision.serverFeatures, false);
+            return;
+        }
         if (currentPlan === undefined) {
             if (decision.plan.effectiveMediaFileId !== plan.effectiveMediaFileId) {
                 this.state = { phase: "idle" };
