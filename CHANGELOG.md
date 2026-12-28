@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.16.2] - 2026-12-28
+
+### Fixes
+
+- **Live TV**: Update the Live tab when channel access changes ([#1331](https://github.com/threadalus/Auger-Tizen/pull/1331), [`a47741db`](https://github.com/threadalus/Auger-Tizen/commit/a47741db))
+
 ## [1.16.1] - 2026-12-28
 
 ### Performance
