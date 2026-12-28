@@ -4,9 +4,12 @@ import { decodeLiveTVChannelPage, decodeProgram } from "../../src/contracts/v2/l
 import { ChannelTuner, type TuneState } from "../../src/player/channelTuner.ts";
 import { AudiobookSleepTimer } from "../../src/player/audiobookSleepTimer.ts";
 import { PlaybackController, type ChannelVisit, type PlaybackView, type PlayRequest } from "../../src/player/controller.ts";
+import { PlayerSettingsFlusher, sessionPlayerSettingsTransport } from "../../src/player/playerSettingsFlusher.ts";
+import { StartupSettingsCache } from "../../src/player/startupSettings.ts";
 import { OnNow } from "../../src/ui/liveTVOnNow.ts";
 import { FakeAVPlay } from "./support/fakeAVPlay.ts";
 import { FakePlayback } from "./support/fakePlayback.ts";
+import { FakeSettings } from "./support/fakeSettings.ts";
 import { fixture, problem, type Reply } from "./support/fakeSilo.ts";
 import { connected, signIn } from "./support/harness.ts";
 import { settle } from "./support/clock.ts";
@@ -63,11 +66,13 @@ async function programmes(nextTune: Reply = second) {
     let seed = 0;
     const views: PlaybackView[] = [];
     const visit: ChannelVisit = { pause: undefined, aspect: "Fit", sleepTimer: new AudiobookSleepTimer(clock, () => {}) };
+    const settingsFlusher = new PlayerSettingsFlusher(sessionPlayerSettingsTransport(core.session), clock);
+    const startupSettings = new StartupSettingsCache(clock, () => core.session.activeProfile?.id ?? "", settingsFlusher);
     const start = (tvResume?: PlayRequest["tvResume"]) => {
         const airing = states.at(-1);
         assert.ok(airing?.kind === "scheduled");
         const controller = new PlaybackController({
-            channel: visit, session: core.session, avplay, clock, randomBytes: bytes => bytes.fill(++seed),
+            channel: visit, session: core.session, settingsFlusher, startupSettings, avplay, clock, randomBytes: bytes => bytes.fill(++seed),
             device: { model: "TV", appVersion: "0.1.0" },
             exits: { onBack: () => assert.fail(), onEnd: () => tuner.ended(airing), onError: () => assert.fail() },
         });
@@ -734,6 +739,23 @@ test("a missing quality setting on an older Server keeps the scheduled file with
     tuner.stop();
 });
 
+test("a channel retries missing quality settings and reuses the next complete read", async () => {
+    const { tuner, fake, play } = await programmes();
+    new FakeSettings(fake).profile().set("playback.preferred_quality", "1080p");
+    fake.script(qualityPath, problem(404, "not_found", "private"));
+    const versions = watchReply([scheduled, compatible]);
+    fake.script(watchPath, versions, versions, versions);
+    for (let i = 0; i < 3; i++) {
+        const current = await play();
+        current.destroy();
+        await settle();
+    }
+    assert.equal(fake.requests.filter(r => r.path === qualityPath).length, 2);
+    assert.deepEqual(fake.requests.filter(r => r.path === "/playback/start").map(r => [r.body?.file_id, r.body?.quality_preference]),
+        [["42", "auto"], ["43", "1080p"], ["43", "1080p"]]);
+    tuner.stop();
+});
+
 test("if the picked file disappears, try the scheduled file once at its own live position", async () => {
     const { fake, controller, play, tuner, starts, clock, avplay } = await scheduledRig();
     fake.script(qualityPath, quality);
@@ -907,6 +929,30 @@ test("Go to live includes playback during a subtitle replan that switches files"
     await settle();
     controller.goLive();
     assert.equal(avplay.calls.at(-1), "seekTo 14500");
+    controller.destroy();
+    tuner.stop();
+});
+
+test("a programme ending during a subtitle file change waits for the next slot", async () => {
+    const { tuner, fake, clock, playback, play, avplay, states, reads } = await programmes();
+    playback.next.push({ durationSeconds: 17.5 }, { effectiveFileId: "43" });
+    const controller = await play();
+    const id = [...playback.sessions.keys()][0]!;
+    const held = fake.hold(`/playback/${id}/replan`);
+    controller.selectSubtitle("file:42:subtitle:3");
+    await clock.advance(5000);
+    assert.equal(fake.heldReplies, 1);
+    avplay.tick(17500);
+    avplay.listener!.onstreamcompleted();
+    held.release();
+    await settle();
+    assert.equal(states.at(-1)?.kind, "between");
+    assert.equal(avplay.pendingPrepares, 0);
+    assert.equal(fake.requests.filter(r => r.method === "DELETE" && r.path === `/playback/${id}`).length, 1);
+    await clock.advance(5399);
+    assert.equal(reads().length, 1);
+    await clock.advance(1);
+    assert.equal(reads().length, 2);
     controller.destroy();
     tuner.stop();
 });
