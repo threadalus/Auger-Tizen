@@ -1112,7 +1112,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         const addChoice = (row: SettingsRow): void => {
             const unsettled = row.member === undefined ? actions?.playerSettings?.unsettledValue(row.key) : undefined;
             const value = unsettled !== undefined ? unsettled : rowValue(row, state);
-            const isToggle = row.id === "advisory-age" || row.member === "textOutline";
+            const isToggle = row.id === "advisory-age" || row.id === "skip-recaps" || row.member === "textOutline";
             const cycle = row.id === "poster-size" || row.member === "position";
             const item = button(row.id, row.title, () => {
                 if (row.id === "poster-size" && state.effective.get(row.key)?.source === "profile_device") return;
@@ -1324,6 +1324,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             captions.set("audio", translate("settingsManifest.playback.audio_language.description"));
             captions.set("next-episode", translate("settings.playback.nextEpisodeCaption"));
             captions.set("skip-intros", translate("settingsManifest.playback.intro_skip_mode.description"));
+            captions.set("skip-recaps", translate("settingsManifest.playback.auto_skip_recap.description"));
             captions.set("skip-credits", translate("settingsManifest.playback.auto_skip_credits.description"));
             captions.set("still-watching", translate("settingsManifest.player.passout_threshold.description"));
         }

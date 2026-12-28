@@ -1374,6 +1374,8 @@
  "settingsManifest.playback.audio_language.description": "Wähle, welche gesprochene Sprache Auger zuerst abspielt. „Originalsprache“ wählt die Sprache, in der der jeweilige Titel gedreht wurde.",
  "settingsManifest.playback.audio_language.unsetLabel": "Originalsprache",
  "settingsManifest.playback.auto_skip_credits.description": "Überspringt den Abspann automatisch, wenn das möglich ist.",
+ "settingsManifest.playback.auto_skip_recap.description": "Überspringt Rückblicke („Was bisher geschah“) automatisch, wenn Silo sie erkennen kann.",
+ "settingsManifest.playback.auto_skip_recap.label": "Rückblicke automatisch überspringen",
  "settingsManifest.playback.intro_skip_mode.description": "Was Auger tut, wenn ein Intro beginnt: nichts, die Schaltfläche „Intro überspringen“ anbieten oder es überspringen und Rückgängigmachen anbieten.",
  "settingsManifest.playback.subtitle_language.unsetLabel": "Keine",
  "settingsManifest.player.hdr_enabled.label": "HDR",

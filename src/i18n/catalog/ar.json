@@ -1374,6 +1374,8 @@
  "settingsManifest.playback.audio_language.description": "اختر اللغة المنطوقة التي يشغّلها Auger أولًا. يختار خيار «اللغة الأصلية» اللغة التي أُنتج بها كل عنوان.",
  "settingsManifest.playback.audio_language.unsetLabel": "اللغة الأصلية",
  "settingsManifest.playback.auto_skip_credits.description": "تجاوز شارة النهاية تلقائيًا عند توفر التخطي.",
+ "settingsManifest.playback.auto_skip_recap.description": "تخطي ملخصات «في الحلقات السابقة» تلقائيًا عندما يتمكن Silo من اكتشافها.",
+ "settingsManifest.playback.auto_skip_recap.label": "تخطي الملخصات تلقائيًا",
  "settingsManifest.playback.intro_skip_mode.description": "ما يفعله Auger عند بدء المقدمة: تركها، أو عرض زر «تخطي المقدمة»، أو تخطيها مع إتاحة التراجع.",
  "settingsManifest.playback.subtitle_language.unsetLabel": "بلا",
  "settingsManifest.player.hdr_enabled.label": "HDR",

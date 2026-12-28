@@ -1374,6 +1374,8 @@
  "settingsManifest.playback.audio_language.description": "Vælg, hvilket talesprog Auger skal afspille først. Originalsprog vælger det sprog, hver titel er lavet på.",
  "settingsManifest.playback.audio_language.unsetLabel": "Originalsprog",
  "settingsManifest.playback.auto_skip_credits.description": "Spring automatisk over rulleteksterne, når det er muligt.",
+ "settingsManifest.playback.auto_skip_recap.description": "Spring automatisk over resuméer (”Tidligere i …”), når Silo kan genkende dem.",
+ "settingsManifest.playback.auto_skip_recap.label": "Spring resuméer over automatisk",
  "settingsManifest.playback.intro_skip_mode.description": "Hvad Auger gør, når en intro starter: lader den være, viser knappen Spring intro over eller springer den over og tilbyder at fortryde.",
  "settingsManifest.playback.subtitle_language.unsetLabel": "Ingen",
  "settingsManifest.player.hdr_enabled.label": "HDR",

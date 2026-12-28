@@ -4,7 +4,7 @@ import type { RequestSpec } from "../api/http.ts";
 import { operations } from "../api/operations.ts";
 import type { PlaybackDefaults } from "../contracts/v2/playback.ts";
 import { AUTO_NEXT_KEY, BITRATE_KEY, HDR_KEY, NEXT_UP_ENABLED_KEY, NEXT_UP_KEY, profileSettings, QUALITY_KEY, SEEK_BACK_KEY, SEEK_FORWARD_KEY, SEEK_KEYS, type SettingsKey, type SettingValue } from "../contracts/v2/settings.ts";
-import { BUFFERING_MODE_KEY, CREDITS_SKIP_KEY, INTRO_SKIP_KEY } from "../contracts/v2/settingsRows.ts";
+import { BUFFERING_MODE_KEY, CREDITS_SKIP_KEY, INTRO_SKIP_KEY, RECAP_SKIP_KEY } from "../contracts/v2/settingsRows.ts";
 import type { BufferingQualityMode } from "./bufferingQuality.ts";
 import type { PlayerSettingsFlusher } from "./playerSettingsFlusher.ts";
 
@@ -14,6 +14,7 @@ export interface StartupSettings {
     /** Older servers always show Up Next. A failed read on a newer server cannot authorize Auto-play. */
     readonly nextUpEnabled: boolean | undefined;
     readonly introMode: "never" | "ask" | "always";
+    readonly skipRecap: boolean;
     readonly skipCredits: boolean;
     readonly bufferingMode: BufferingQualityMode;
     readonly autoNextSupported: boolean;
@@ -86,9 +87,9 @@ export async function readStartupSettings(call: Call, bufferingMode: BufferingQu
         const [quality, cap] = await Promise.all([call(operations.playbackDefaults([QUALITY_KEY])), call(operations.playbackDefaults([BITRATE_KEY]))]);
         return { qualityPreference: quality.qualityPreference, bandwidthCapKbps: cap.bandwidthCapKbps };
     };
-    const [[seek, defaults], promptSeconds, nextUpEnabled, introMode, skipCredits, mode, autoNext, hdr] = await Promise.all([
+    const [[seek, defaults], promptSeconds, nextUpEnabled, introMode, skipRecap, skipCredits, mode, autoNext, hdr] = await Promise.all([
         Promise.allSettled([readSeek(), readDefaults()]),
-        optional(NEXT_UP_KEY), optional(NEXT_UP_ENABLED_KEY), optional(INTRO_SKIP_KEY), optional(CREDITS_SKIP_KEY), optional(BUFFERING_MODE_KEY), optional(AUTO_NEXT_KEY), optional(HDR_KEY),
+        optional(NEXT_UP_KEY), optional(NEXT_UP_ENABLED_KEY), optional(INTRO_SKIP_KEY), optional(RECAP_SKIP_KEY), optional(CREDITS_SKIP_KEY), optional(BUFFERING_MODE_KEY), optional(AUTO_NEXT_KEY), optional(HDR_KEY),
     ]);
     if (seek.status === "rejected") {
         if (offered.required) return undefined;
@@ -101,6 +102,7 @@ export async function readStartupSettings(call: Call, bufferingMode: BufferingQu
             promptSeconds: typeof promptSeconds === "number" ? promptSeconds : 30,
             nextUpEnabled: !keys.includes(NEXT_UP_ENABLED_KEY) ? true : typeof nextUpEnabled === "boolean" ? nextUpEnabled : undefined,
             introMode: introMode === "never" || introMode === "always" ? introMode : "ask",
+            skipRecap: skipRecap === true,
             skipCredits: skipCredits === true,
             bufferingMode: mode === "never" || mode === "ask" || mode === "always" ? mode : bufferingMode,
             autoNextSupported: keys.includes(AUTO_NEXT_KEY),

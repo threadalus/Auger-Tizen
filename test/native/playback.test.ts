@@ -1403,10 +1403,11 @@ test("a failed automatic skip seek offers no undo", async () => {
     r.controller.destroy();
 });
 
-for (const kind of ["intro", "recap", "credits"]) test(`a scheduled file never offers or auto-skips ${kind} with both settings enabled`, async () => {
+for (const kind of ["intro", "recap", "credits"]) test(`a scheduled file never offers or auto-skips ${kind} with all skips enabled`, async () => {
     const r = await rig();
     const settings = new FakeSettings(r.h.fake);
-    settings.remainingRows = true;
+    settings.remainingRows = settings.recapRows = true;
+    settings.profile().set(recapKey, true);
     settings.profile().set("playback.intro_skip_mode", "always");
     settings.profile().set("playback.auto_skip_credits", true);
     r.h.fake.script("/markers/files/42", { status: 200, body: { file_id: "42", marker_segments: [
@@ -1638,6 +1639,365 @@ test("a newer channel seek changes the live target and a newer pause cancels pla
         assert.equal(r.avplay.state, latest === "seek" ? "PLAYING" : "PAUSED");
         r.controller.destroy();
     }
+});
+
+const recapKey = "playback.auto_skip_recap";
+function recapMarkers(fileId = "42", end = 45, start = 0): Reply {
+    return { status: 200, body: { file_id: fileId, marker_segments: [
+        { kind: "recap", start_seconds: start, end_seconds: end },
+    ] } };
+}
+
+for (const mode of ["off", "TV override", "absent", "refused", "malformed"] as const) test(`Skip Recap stays manual when Auto-skip recaps is ${mode}`, async () => {
+    const r = await rig();
+    const settings = new FakeSettings(r.h.fake);
+    settings.recapRows = mode !== "absent";
+    settings.profile().set(recapKey, mode !== "off");
+    if (mode === "TV override") settings.device("p-owner", r.h.core.session.http.deviceId).set(recapKey, false);
+    const path = operations.effectiveSettings([recapKey]).path;
+    if (mode === "refused") r.h.fake.script(path, problem(403, "forbidden", "Unavailable"));
+    if (mode === "malformed") settings.profile().set(recapKey, "true");
+    r.h.fake.script("/markers/files/42", recapMarkers());
+    await playMovie(r, { ...MOVIE, startSeconds: 0 });
+    assert.equal(r.h.fake.requests.filter(q => q.path.includes(recapKey)).length, mode === "absent" ? 0 : 1);
+    r.avplay.tick(2000);
+    const view = last(r.views);
+    assert.ok(view.phase === "playing");
+    assert.deepEqual(view.skipMarker, { kind: "recap", startSeconds: 0, endSeconds: 45 });
+    const seeks = () => r.avplay.calls.filter(c => c.startsWith("seekTo"));
+    assert.deepEqual(seeks(), []);
+    r.controller.seekToSeconds(view.skipMarker.endSeconds);
+    assert.deepEqual(seeks(), ["seekTo 45000"]);
+    r.avplay.finishSeek();
+    assert.equal(r.avplay.positionMs, 45000);
+    r.controller.destroy();
+});
+
+test("Auto-skip recaps waits for playback, seeks once and resolves Skip Recap even on rewind", async () => {
+    const r = await rig();
+    const settings = new FakeSettings(r.h.fake);
+    settings.recapRows = true;
+    settings.profile().set(recapKey, true);
+    r.h.fake.script("/markers/files/42", recapMarkers());
+    const seeks = () => r.avplay.calls.filter(call => call.startsWith("seekTo"));
+    r.controller.play({ ...MOVIE, startSeconds: 0 });
+    await r.h.clock.advance(0);
+    r.avplay.listener?.oncurrentplaytime(0);
+    assert.deepEqual(seeks(), [], "no seek before the picture starts");
+    r.avplay.finishPrepare();
+    await r.h.clock.advance(0);
+    r.avplay.tick(0);
+    assert.deepEqual(seeks(), ["seekTo 45000"]);
+    r.avplay.finishSeek();
+    r.controller.seekToSeconds(4);
+    r.avplay.finishSeek();
+    r.avplay.tick(5000);
+    assert.deepEqual(seeks(), ["seekTo 45000", "seekTo 4000"]);
+    for (const view of r.views) {
+        if (view.phase !== "playing" && view.phase !== "paused") continue;
+        assert.equal(view.skipMarker, undefined, "no manual offer before, during or after the automatic skip");
+        assert.equal(view.undoSkipSeconds, undefined);
+    }
+    assert.equal(r.h.fake.requests.filter(q => q.path.includes(recapKey)).length, 1);
+    r.controller.destroy();
+});
+
+test("a late recap read uses the current position without replacing a manual seek", async () => {
+    for (const seeking of [false, true]) {
+        const r = await rig();
+        const settings = new FakeSettings(r.h.fake);
+        settings.recapRows = true;
+        settings.device("p-owner", r.h.core.session.http.deviceId).set(recapKey, true);
+        r.h.fake.script("/markers/files/42", recapMarkers());
+        const hold = r.h.fake.hold("/markers/files/42");
+        await playMovie(r, { ...MOVIE, startSeconds: 0 });
+        r.avplay.tick(3000);
+        if (seeking) r.controller.seekToSeconds(60);
+        hold.release();
+        await r.h.clock.advance(0);
+        const seeks = () => r.avplay.calls.filter(call => call.startsWith("seekTo"));
+        assert.deepEqual(seeks(), [seeking ? "seekTo 60000" : "seekTo 45000"]);
+        r.avplay.finishSeek();
+        r.avplay.tick(60000);
+        if (seeking) {
+            assert.deepEqual(seeks(), ["seekTo 60000"], "no automatic seek queued behind the manual seek");
+            r.avplay.tick(5000);
+            assert.deepEqual(seeks(), ["seekTo 60000", "seekTo 45000"], "the busy visit did not consume the recap");
+        }
+        r.controller.destroy();
+    }
+});
+
+test("a late recap read while suspended waits for playback to resume", async () => {
+    const r = await rig();
+    const settings = new FakeSettings(r.h.fake);
+    settings.recapRows = true;
+    settings.profile().set(recapKey, true);
+    r.h.fake.script("/markers/files/42", recapMarkers());
+    const hold = r.h.fake.hold("/markers/files/42");
+    await playMovie(r, { ...MOVIE, startSeconds: 0 });
+    r.avplay.tick(3000);
+    r.controller.suspend();
+    r.controller.restore();
+    await r.h.clock.advance(0);
+    assert.match(r.avplay.calls.at(-1) ?? "", /^restoreAsync /);
+    hold.release();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.avplay.calls.filter(call => call.startsWith("seekTo")), [], "a marker read does not seek while restoreAsync is pending");
+    r.avplay.finishRestore();
+    await r.h.clock.advance(0);
+    r.avplay.tick(4000);
+    assert.deepEqual(r.avplay.calls.filter(call => call.startsWith("seekTo")), ["seekTo 45000"]);
+    r.controller.destroy();
+});
+
+test("a recap read does not skip a stream prepared while hidden", async () => {
+    const r = await rig();
+    const settings = new FakeSettings(r.h.fake);
+    settings.recapRows = true;
+    settings.profile().set(recapKey, true);
+    r.h.fake.script("/markers/files/42", recapMarkers());
+    const hold = r.h.fake.hold("/markers/files/42");
+    r.controller.play({ ...MOVIE, startSeconds: 0 });
+    await r.h.clock.advance(0);
+    r.controller.suspend();
+    r.avplay.finishPrepare();
+    await r.h.clock.advance(0);
+    hold.release();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.avplay.calls.filter(call => call.startsWith("seekTo")), [], "a suspended-ready stream does not seek while hidden");
+
+    r.controller.restore();
+    await r.h.clock.advance(0);
+    r.avplay.tick(4000);
+    assert.deepEqual(r.avplay.calls.filter(call => call.startsWith("seekTo")), ["seekTo 45000"]);
+    r.controller.destroy();
+});
+
+test("a late recap read while paused waits for playback to resume", async () => {
+    const r = await rig();
+    const settings = new FakeSettings(r.h.fake);
+    settings.recapRows = true;
+    settings.profile().set(recapKey, true);
+    r.h.fake.script("/markers/files/42", recapMarkers());
+    const hold = r.h.fake.hold("/markers/files/42");
+    await playMovie(r, { ...MOVIE, startSeconds: 0 });
+    r.controller.setPaused(true);
+    hold.release();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.avplay.calls.filter(call => call.startsWith("seekTo")), [], "paused playback does not seek");
+
+    r.controller.setPaused(false);
+    r.avplay.tick(4000);
+    assert.deepEqual(r.avplay.calls.filter(call => call.startsWith("seekTo")), ["seekTo 45000"]);
+    r.controller.destroy();
+});
+
+test("a refused automatic recap seek can retry", async () => {
+    const r = await rig();
+    const settings = new FakeSettings(r.h.fake);
+    settings.recapRows = true;
+    settings.profile().set(recapKey, true);
+    r.h.fake.script("/markers/files/42", recapMarkers());
+    await playMovie(r, { ...MOVIE, startSeconds: 0 });
+    r.avplay.tick(0);
+    assert.deepEqual(r.avplay.calls.filter(call => call.startsWith("seekTo")), ["seekTo 45000"]);
+    r.avplay.finishSeek("InvalidStateError");
+    r.avplay.tick(1000);
+    assert.deepEqual(r.avplay.calls.filter(call => call.startsWith("seekTo")), ["seekTo 45000", "seekTo 45000"]);
+    r.controller.destroy();
+});
+
+for (const first of ["replan", "progress"]) test(`an expired session retries the recap skip when the ${first} 404 arrives first`, async () => {
+    const r = await rig();
+    const settings = new FakeSettings(r.h.fake);
+    settings.recapRows = true;
+    settings.profile().set(recapKey, true);
+    r.h.fake.script("/markers/files/42", recapMarkers("42", 45, 10));
+    r.server.next.push({ timeline: { can_seek_anywhere: false } });
+    const id = await playMovie(r, { ...MOVIE, startSeconds: 0 });
+    await r.h.clock.advance(9900);
+    r.server.sessions.delete(id);
+    const replan = r.h.fake.hold(`/playback/${id}/replan`);
+    const progress = r.h.fake.hold(`/playback/${id}/progress`);
+    r.avplay.tick(10000);
+    await r.h.clock.advance(100);
+    const seek = only(bodies(r.h, "/replan"));
+    assert.equal(seek.operation, "seek_reanchor");
+    assert.equal(seek.position_seconds, 45);
+    assert.equal(bodies(r.h, "/progress").length, 1);
+
+    (first === "replan" ? replan : progress).release();
+    await r.h.clock.advance(0);
+    assert.deepEqual(bodies(r.h, "/start").map(body => body.start_position), [0, 10]);
+    await finishReplacement(r);
+    (first === "replan" ? progress : replan).release();
+    await r.h.clock.advance(0);
+    r.avplay.tick(14000);
+    assert.deepEqual(r.avplay.calls.filter(call => call.startsWith("seekTo")), ["seekTo 10000", "seekTo 45000"]);
+    r.avplay.finishSeek();
+    assert.equal(r.avplay.positionMs, 45000);
+    assert.equal(bodies(r.h, "/start").length, 2, "the late 404 cannot restart the replacement");
+    r.controller.destroy();
+});
+
+test("a reanchored recap skip is not rolled back by a later failed seek", async () => {
+    const r = await rig();
+    const settings = new FakeSettings(r.h.fake);
+    settings.recapRows = true;
+    settings.profile().set(recapKey, true);
+    r.h.fake.script("/markers/files/42", recapMarkers());
+    r.server.next.push(
+        { timeline: { can_seek_anywhere: false } },
+        { timeline: { source_start_seconds: 45, player_start_seconds: 45, can_seek_anywhere: true } },
+    );
+    await playMovie(r, { ...MOVIE, startSeconds: 0 });
+    r.avplay.tick(0);
+    await r.h.clock.advance(0);
+    assert.equal(only(bodies(r.h, "/replan")).operation, "seek_reanchor");
+    r.avplay.finishPrepare();
+    await r.h.clock.advance(0);
+    r.avplay.finishSeek();
+    await r.h.clock.advance(0);
+
+    r.controller.seekToSeconds(10);
+    r.avplay.finishSeek("InvalidStateError");
+    r.avplay.tick(5000);
+    assert.deepEqual(r.avplay.calls.filter(call => call.startsWith("seekTo")), ["seekTo 45000", "seekTo 10000"], "the failed manual seek does not make the recap eligible again");
+    r.controller.destroy();
+});
+
+for (const trigger of ["late marker read", "playback tick"]) test(`a ${trigger} cannot replace a manual seek with a recap skip during a subtitle switch`, async () => {
+    const r = await rig();
+    const settings = new FakeSettings(r.h.fake);
+    settings.recapRows = true;
+    settings.profile().set(recapKey, true);
+    r.h.fake.script("/markers/files/42", recapMarkers());
+    const markers = trigger === "late marker read" ? r.h.fake.hold("/markers/files/42") : undefined;
+    r.server.next.push({ timeline: { can_seek_anywhere: false } });
+    const sessionId = await playMovie(r, { ...MOVIE, startSeconds: 0 });
+    const replan = r.h.fake.hold(`/playback/${sessionId}/replan`);
+    if (markers) r.avplay.tick(3000);
+    r.controller.selectSubtitle("file:42:subtitle:1");
+    await r.h.clock.advance(0);
+    r.controller.seekToSeconds(120);
+    if (markers) markers.release();
+    else r.avplay.tick(3000);
+    await r.h.clock.advance(0);
+    const seeks = () => r.avplay.calls.filter(call => call.startsWith("seekTo"));
+    assert.deepEqual(seeks(), [], "the manual seek waits for the subtitle switch");
+    replan.release();
+    await r.h.clock.advance(0);
+    r.avplay.finishPrepare();
+    await r.h.clock.advance(0);
+    r.avplay.finishSeek();
+    await r.h.clock.advance(0);
+    r.avplay.finishSeek();
+    assert.equal(r.avplay.positionMs, 120000);
+    r.controller.seekToSeconds(3);
+    r.avplay.finishSeek();
+    r.avplay.tick(4000);
+    assert.deepEqual(seeks(), ["seekTo 12500", "seekTo 120000", "seekTo 3000", "seekTo 45000"], "the deferred recap is still eligible on rewind");
+    r.controller.destroy();
+});
+
+test("a manual rewind supersedes a queued recap skip without consuming it", async () => {
+    const r = await rig();
+    const settings = new FakeSettings(r.h.fake);
+    settings.recapRows = true;
+    settings.profile().set(recapKey, true);
+    r.h.fake.script("/markers/files/42", recapMarkers("42", 45, 10));
+    r.server.next.push(
+        { timeline: { can_seek_anywhere: true, seek_window_end_seconds: 30 } },
+        { timeline: { source_start_seconds: 3, player_start_seconds: 3, can_seek_anywhere: true } },
+    );
+    const id = await playMovie(r, { ...MOVIE, startSeconds: 0 });
+    const replan = r.h.fake.hold(`/playback/${id}/replan`);
+    r.controller.selectSubtitle("file:42:subtitle:1");
+    await r.h.clock.advance(0);
+    r.avplay.tick(12000);
+    const seeks = () => r.avplay.calls.filter(call => call.startsWith("seekTo"));
+    assert.deepEqual(seeks(), [], "the recap end is outside the seek window");
+    r.controller.seekToSeconds(3);
+    r.avplay.finishSeek();
+    await r.h.clock.advance(0);
+    replan.release();
+    await r.h.clock.advance(0);
+    assert.equal(r.avplay.state, "PLAYING");
+    assert.equal(r.avplay.positionMs, 3000);
+    assert.deepEqual(seeks(), ["seekTo 3000"]);
+    r.avplay.tick(14000);
+    assert.deepEqual(seeks(), ["seekTo 3000", "seekTo 45000"], "re-entering the recap skips it");
+    r.avplay.finishSeek();
+    assert.equal(r.avplay.positionMs, 45000);
+    r.controller.destroy();
+});
+
+test("a recap skip queued behind a subtitle switch settles after its reanchor", async () => {
+    const r = await rig();
+    const settings = new FakeSettings(r.h.fake);
+    settings.recapRows = true;
+    settings.profile().set(recapKey, true);
+    r.h.fake.script("/markers/files/42", recapMarkers());
+    r.server.next.push({ timeline: { can_seek_anywhere: false } });
+    const sessionId = await playMovie(r, { ...MOVIE, startSeconds: 0 });
+    const replan = r.h.fake.hold(`/playback/${sessionId}/replan`);
+    r.controller.selectSubtitle("file:42:subtitle:1");
+    await r.h.clock.advance(0);
+    r.avplay.tick(0);
+    assert.deepEqual(r.avplay.calls.filter(call => call.startsWith("seekTo")), [], "the recap reanchor waits behind the subtitle switch");
+    replan.release();
+    await r.h.clock.advance(0);
+    r.avplay.finishPrepare();
+    await r.h.clock.advance(0);
+    if (r.avplay.calls.at(-1)?.startsWith("seekTo") === true) r.avplay.finishSeek();
+    await r.h.clock.advance(0);
+    assert.equal(r.avplay.calls.at(-1), "seekTo 45000", "the queued recap reanchor runs after the subtitle switch starts");
+    r.avplay.finishSeek("InvalidStateError");
+    r.avplay.tick(1000);
+    assert.deepEqual(r.avplay.calls.filter(call => call.startsWith("seekTo")), ["seekTo 12500", "seekTo 45000", "seekTo 45000"], "the failed queued reanchor releases the recap claim for retry");
+    r.controller.destroy();
+});
+
+test("a recap stays skipped across file replans, but a new range or title skips again", async () => {
+    const r = await rig();
+    const settings = new FakeSettings(r.h.fake);
+    settings.recapRows = true;
+    settings.profile().set(recapKey, true);
+    r.h.fake.scripted.set("/markers/files/42", [recapMarkers(), recapMarkers(), recapMarkers("42", 48), recapMarkers("42", 48)]);
+    r.h.fake.scripted.set("/markers/files/43", [recapMarkers("43"), recapMarkers("43")]);
+    const availableQualities = [{ label: "720p", height: 720, bitrate_kbps: 3000, preserves_source: false }];
+    r.server.next.push({ availableQualities });
+    await playMovie(r);
+    const visit = (expectedMs?: number): void => {
+        r.controller.seekToSeconds(3);
+        r.avplay.finishSeek();
+        const before = r.avplay.calls.length;
+        r.avplay.tick(4000);
+        assert.deepEqual(r.avplay.calls.slice(before).filter(c => c.startsWith("seekTo")), expectedMs === undefined ? [] : [`seekTo ${expectedMs}`]);
+        if (expectedMs !== undefined) r.avplay.finishSeek();
+        r.avplay.tick(60000);
+    };
+    visit(45000);
+    for (const [quality, file, target] of [
+        ["720p", "43", 45000], ["auto", "42", undefined], ["720p", "43", undefined], ["auto", "42", 48000],
+    ] as const) {
+        r.server.next.push({ availableQualities, effectiveFileId: file });
+        r.controller.selectQuality(quality);
+        await r.h.clock.advance(0);
+        r.avplay.finishPrepare();
+        await r.h.clock.advance(0);
+        r.avplay.finishSeek();
+        await r.h.clock.advance(0);
+        assert.equal(r.avplay.state, "PLAYING");
+        visit(target);
+    }
+    assert.deepEqual(r.h.fake.requests.filter(q => q.path.startsWith("/markers/")).map(q => q.path),
+        ["42", "43", "42", "43", "42"].map(id => `/markers/files/${id}`));
+    r.server.items.set("movie-2", ["42"]);
+    await playMovie(r, { ...MOVIE, contentId: "movie-2", title: "Another movie" });
+    visit(48000);
+    r.controller.destroy();
 });
 
 test("intro and credits settings control markers and automatic skips can be undone", async () => {
@@ -8812,7 +9172,7 @@ test("a repeat Play within five minutes reuses the full startup settings read, a
 for (const batched of [true, false]) test(`one slow settings answer does not hold up the other startup reads (${batched ? "batched" : "single"} reads)`, async () => {
     const r = await rig();
     const settings = new FakeSettings(r.h.fake);
-    settings.remainingRows = true;
+    settings.remainingRows = settings.recapRows = true;
     settings.hdrRows = true;
     settings.bufferingRows = true;
     settings.supportsBatchedEffective = batched;
@@ -8822,7 +9182,7 @@ for (const batched of [true, false]) test(`one slow settings answer does not hol
     r.controller.play(MOVIE);
     await r.h.clock.advance(0);
     const asked = new Set(r.h.fake.requests.filter(q => q.path.startsWith("/settings/values/effective?")).flatMap(q => new URL(q.path, "https://fake.invalid").searchParams.getAll("keys")));
-    for (const key of [NEXT_UP_KEY, "playback.intro_skip_mode", "playback.auto_skip_credits", "playback.buffering_quality_mode", "playback.auto_play_next", HDR_KEY, ...SEEK_KEYS, "playback.preferred_quality", BITRATE_KEY]) {
+    for (const key of [NEXT_UP_KEY, "playback.intro_skip_mode", recapKey, "playback.auto_skip_credits", "playback.buffering_quality_mode", "playback.auto_play_next", HDR_KEY, ...SEEK_KEYS, "playback.preferred_quality", BITRATE_KEY]) {
         assert.ok(asked.has(key), `${key} is asked for while another answer is out`);
     }
     assert.equal(bodies(r.h, "/playback/start").length, 0, "the start still waits for every answer");

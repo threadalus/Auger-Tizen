@@ -1374,6 +1374,8 @@
  "settingsManifest.playback.audio_language.description": "Kies welke gesproken taal Auger als eerste afspeelt. Met Oorspronkelijke taal kiest Auger de taal waarin elke titel is gemaakt.",
  "settingsManifest.playback.audio_language.unsetLabel": "Oorspronkelijke taal",
  "settingsManifest.playback.auto_skip_credits.description": "Sla de aftiteling automatisch over wanneer overslaan mogelijk is.",
+ "settingsManifest.playback.auto_skip_recap.description": "Sla samenvattingen van “eerder in” automatisch over wanneer Silo ze kan detecteren.",
+ "settingsManifest.playback.auto_skip_recap.label": "Samenvattingen automatisch overslaan",
  "settingsManifest.playback.intro_skip_mode.description": "Wat Auger doet als een intro begint: niets, een knop Intro overslaan aanbieden, of de intro overslaan en ongedaan maken aanbieden.",
  "settingsManifest.playback.subtitle_language.unsetLabel": "Geen",
  "settingsManifest.player.hdr_enabled.label": "HDR",
