@@ -135,6 +135,113 @@ test("Guide keeps an instant through a long broadcast and a gap, dwells once, an
     } finally { await tv.page.context().close(); }
 });
 
+function guideWithPictures(title: string, subtitle: string) {
+    const summary = { media_item_id: "episode:voyage", type: "episode", title, genres: [], backdrop_url: "/art/guide-voyage" };
+    const other = { ...summary, media_item_id: "episode:other", backdrop_url: "/art/guide-other" };
+    const at = (minutes: number) => iso(start + minutes * 60000);
+    function slot(from: number, to: number, channel: string, fields: Record<string, unknown>) {
+        const range = { start_at: at(from), end_at: at(to) };
+        return { ...range, status: "program", program: { ...sample, ...range, channel_id: channel, id: channel + "-" + from,
+            title, subtitle, media_item_id: undefined, ...fields } };
+    }
+    return {
+        ...base, start: at(0), end: at(360), server_time: at(10), page: { has_more: false },
+        summaries: { [summary.media_item_id]: summary, [other.media_item_id]: other },
+        items: [
+            { channel: { ...display(start, 0).channel, logo_url: "/art/station-0" }, cells: [
+                slot(0, 60, "0", { media_item_id: summary.media_item_id, is_live: true }),
+                slot(60, 90, "0", { is_premiere: true }),
+                { start_at: at(90), end_at: at(120), status: "block", block: { program_count: 8 } },
+                { start_at: at(120), end_at: at(150), status: "unavailable" },
+                slot(150, 180, "0", { listing: "none" }),
+                slot(180, 360, "0", { is_new: true, image_url: "/art/guide-failed" }),
+            ] },
+            { channel: { ...display(start, 1).channel, logo_url: "/art/station-1" },
+                cells: [slot(0, 360, "1", { media_item_id: other.media_item_id })] },
+        ],
+    };
+}
+
+test("Guide keeps wide and narrow cells text-only when the focused picture and station logos load", async () => {
+    const { tv } = await open(2);
+    try {
+        const title = "The Long Voyage Across the Pacific and the Search for the Lost Expedition";
+        const subtitle = "Landfall on the Uncharted Islands Beyond the Southern Ocean";
+        const body = guideWithPictures(title, subtitle);
+        tv.fake.extraRoutes.unshift((_, path) => path.startsWith("/tv/guide?") ? { status: 200, body } : undefined);
+        await tv.page.route("**/art/guide-failed", route => route.abort());
+        const pictures: string[] = [];
+        tv.page.on("request", request => {
+            const path = new URL(request.url()).pathname;
+            if (path.startsWith("/art/guide-")) pictures.push(path);
+        });
+        await select(tv);
+        await on(tv, "channel:0");
+        await tv.remote(39);
+        await on(tv, "program:0:" + start);
+        await tv.jump(179);
+        assert.equal(await tv.page.locator(".guide-grid img, .guide-hero img").count(), 0);
+        assert.equal(details(tv).length, 0);
+        assert.deepEqual(pictures, []);
+        await tv.jump(1);
+        await tv.eventually(async () => (await tv.page.locator(".guide-overview").innerText()) === "Synopsis 0-0", "focused description");
+        const inline = tv.page.locator(".guide-cell img, .guide-cell .guide-thumb");
+        assert.equal(await inline.count(), 0);
+        await tv.eventually(() => tv.page.locator(".guide-station img, .guide-hero img").evaluateAll(images =>
+            images.length === 4 && images.every(img => (img as HTMLImageElement).naturalWidth > 0)), "station logos and focused art");
+        const art = tv.page.locator(".guide-art");
+        const copy = tv.page.locator(".guide-copy");
+        const copyBounds = () => copy.evaluate(node => [node.getBoundingClientRect().left, node.clientWidth]);
+        const initialBounds = await copyBounds();
+        assert.ok(initialBounds[1]! > 0);
+        assert.equal(await art.locator("img").getAttribute("src"), "https://silo.example.test/art/guide-voyage");
+        assert.equal(await tv.page.locator(".guide-info .live-tv-logo img").getAttribute("src"), "https://silo.example.test/art/station-0");
+        assert.deepEqual(pictures, ["/art/guide-voyage"]);
+        assert.deepEqual(details(tv).map(r => r.path), ["/tv/programs/0-0"]);
+
+        for (const [minute, width, mark] of [[0, 506, "Live"], [60, 236, "Premiere"]] as const) {
+            const cell = key(tv, "program:0:" + (start + minute * 60000));
+            assert.equal(await cell.locator(".guide-program").textContent(), title);
+            assert.equal(await cell.locator(".guide-subtitle").textContent(), "S2 · E5 · " + subtitle);
+            assert.equal(await cell.locator(".live-tv-mark").textContent(), mark);
+            assert.ok(await cell.locator(".live-tv-mark").isVisible());
+            assert.equal(await cell.locator(".guide-label").evaluate(node => node.clientWidth), width);
+            assert.deepEqual(await cell.locator("bdi").evaluateAll(lines => lines.map(line =>
+                line.clientWidth > 0 && line.scrollWidth > line.clientWidth && getComputedStyle(line).textOverflow === "ellipsis")), [true, true]);
+        }
+
+        await tv.remote(39);
+        await tv.jump(180);
+        await tv.eventually(() => art.locator("img").evaluate(img => (img as HTMLImageElement).naturalWidth > 0), "missing art uses the station logo");
+        assert.equal(await art.locator("img").getAttribute("src"), "https://silo.example.test/art/station-0");
+        await tv.eventually(async () => (await copy.locator(".guide-overview").innerText()) === "Synopsis 0-60", "description without artwork");
+        assert.deepEqual(await copyBounds(), initialBounds);
+        for (const label of ["8 short programs", "Nothing scheduled", "No listings"]) {
+            await tv.down(39, true);
+            assert.equal(await tv.page.locator(":focus .guide-program").textContent(), label);
+        }
+        await tv.down(39, true);
+        await tv.up(39);
+        await on(tv, "program:0:" + (start + 180 * 60000));
+        assert.equal(await tv.page.locator(":focus .live-tv-mark").textContent(), "New");
+        await tv.jump(179);
+        assert.equal(await tv.page.locator(".guide-hero img, .guide-grid img").count(), 0);
+        assert.deepEqual(details(tv).map(r => r.path), ["/tv/programs/0-0", "/tv/programs/0-60"]);
+        assert.deepEqual(pictures, ["/art/guide-voyage"]);
+        await tv.jump(1);
+        assert.equal(await art.locator(".browse-art-fallback").innerText(), "Station 0");
+        assert.equal(await art.locator("img").count(), 0);
+        assert.deepEqual(await copyBounds(), initialBounds);
+        assert.equal(await copy.locator(".guide-title").textContent(), title);
+        await tv.eventually(async () => (await copy.locator(".guide-overview").innerText()) === "Synopsis 0-180", "description after image error");
+        assert.deepEqual(details(tv).map(r => r.path), ["/tv/programs/0-0", "/tv/programs/0-60", "/tv/programs/0-180"]);
+        assert.deepEqual(pictures, ["/art/guide-voyage", "/art/guide-failed"]);
+        assert.equal(await inline.count(), 0);
+        assert.equal(guide(tv).length, 1);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
 test("held arrows through 320 stations mount only visible rows and cells, without artwork or details per move", async () => {
     const { tv } = await open();
     try {
@@ -160,6 +267,7 @@ test("held arrows through 320 stations mount only visible rows and cells, withou
         assert.equal(guide(tv).length, 8);
         assert.equal(details(tv).length, 0);
         assert.equal(await tv.page.locator(".guide-hero img").count(), 0);
+        assert.equal(await tv.page.locator(".guide-cell img, .guide-station img").count(), 0);
         await tv.jump(180);
         await tv.eventually(async () => details(tv).length === 1, "one resting read");
         assert.equal(details(tv)[0]?.path, "/tv/programs/319-0");
