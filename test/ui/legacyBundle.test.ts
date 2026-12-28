@@ -111,11 +111,11 @@ const bundleReads = (tv: Tv): string[] => tv.packageReads.filter(path => path ==
 
 async function openDetails(tv: Tv): Promise<void> {
     await tv.page.locator('.browse-card:not(.skyline-continue)[data-focus="movie:m0001"]').first().click();
-    await tv.page.locator('[data-focus="play"]').waitFor();
+    await tv.page.locator('[data-focus="start-over"]').waitFor();
 }
 
 async function play(tv: Tv): Promise<void> {
-    await tv.page.locator('[data-focus="play"]').click();
+    await tv.page.locator('[data-focus="start-over"]').click();
     await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares > 0), "AVPlay preparation");
     await tv.page.evaluate(() => {
         const { avplay } = window.webapis;
@@ -274,7 +274,7 @@ async function checkPlayerMenu(page: Page, width: number): Promise<void> {
 }
 
 test("an older TV loads only the lowered bundle and signs in, opens Details and Settings, and plays", async () => {
-    const { tv, violations } = await openPackage(ageEngine);
+    const { tv, playback, violations } = await openPackage(ageEngine);
     try {
         await signIn(tv);
         assert.deepEqual(bundleReads(tv), LEGACY);
@@ -321,8 +321,16 @@ test("an older TV loads only the lowered bundle and signs in, opens Details and 
             assert.equal(await tv.focused(), name.toLowerCase());
         }
         await tv.remote(BACK);
+        // The fake snapshots Details on receipt. Let it save Stop before reading the new position.
+        assert.equal(playback.sessions.size, 1);
+        const [session] = playback.sessions.values();
+        await tv.page.route("**/api/v2/catalog/items/movie%3Am0001?**", async route => {
+            await tv.eventually(async () => session?.receipt !== undefined, "saved playback position");
+            await route.fallback();
+        }, { times: 1 });
         await tv.remote(BACK);
         await tv.page.locator('[data-focus="play"]').waitFor();
+        assert.equal(await tv.focused(), "play");
         await tv.remote(BACK);
         await tv.page.locator('[data-view="home"]').waitFor();
         await openSettings(tv);
