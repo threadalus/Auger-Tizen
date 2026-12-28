@@ -131,6 +131,36 @@ test("a failed first batch keeps a global load error and reloads without a write
     } finally { setAppLanguage(null); first.stop(); }
 });
 
+test("an unbatched first Title Art read shows Retry-After and reloads at the deadline without writing", async () => {
+    const { fake, settings, core, clock, state } = await setup();
+    state.stop();
+    const first = new SettingsState(core.session, () => undefined, clock);
+    const path = operations.effectiveSettings([TITLE]).path;
+    try {
+        settings.supportsBatchedEffective = false;
+        settings.remainingRows = true;
+        fake.script(path, problem(429, "rate_limited", "Private server reason", { "Retry-After": "2" }));
+        await first.load();
+        assert.equal(first.loaded, false);
+        assert.equal(first.error, "Too many requests. Try again after 2 seconds.");
+        assert.equal(first.errorRow, undefined);
+        assert.equal(first.titleArtReadError, undefined);
+        assert.equal(first.canRetry, false);
+        const count = fake.requests.length;
+        await clock.advance(1999);
+        await first.retry();
+        assert.equal(fake.requests.length, count);
+        await clock.advance(1);
+        await first.retry();
+        assert.equal(first.error, undefined);
+        assert.equal(first.loaded, true);
+        assert.equal(first.effective.get(TITLE)?.value, true);
+        assert.equal(first.effective.get("catalog.show_advisory_age")?.value, false);
+        assert.equal(fake.requests.filter(request => request.path === path).length, 2);
+        assert.equal(fake.requests.filter(request => request.method !== "GET" && request.path.startsWith("/settings/")).length, 0);
+    } finally { first.stop(); }
+});
+
 test("a failed Title Art read shows the last confirmed choice and reloads without a write", async () => {
     const { fake, settings, state } = await setup();
     try {
