@@ -1,5 +1,5 @@
 import type { Card } from "../contracts/v2/catalog.ts";
-import type { Route } from "./browseRoutes.ts";
+import type { Pages, Route } from "./browseRoutes.ts";
 import type { FocusItem, View } from "./browseFocus.ts";
 import { actionButton, cardItem, errorView, failureError, type ViewContext } from "./browseViews.ts";
 import { loadingMore } from "./catalogFeed.ts";
@@ -20,7 +20,7 @@ const MIN_GRID_WIDTH = 1664;
 const POSTER_WIDTH = 260;
 const COLUMN_GAP = 40;
 
-export type SectionRoute = Extract<Route, { kind: "homeSection" }> | (Extract<Route, { kind: "libraryResults" }> & { source: { readonly kind: "section"; readonly id: string } });
+export type SectionRoute = Extract<Route, { kind: "homeSection" }> | (Extract<Route, { kind: "libraryResults"; pages: Pages }> & { source: { readonly kind: "section"; readonly id: string } });
 
 export function isSectionRoute(route: Route): route is SectionRoute {
     return route.kind === "homeSection" || (route.kind === "libraryResults" && route.source.kind === "section");

@@ -1209,6 +1209,7 @@ interface Rig {
     readonly avplay: FakeAVPlay;
     readonly controller: PlaybackController;
     readonly exits: string[];
+    readonly stops: string[];
     readonly errors: PlaybackError[];
     readonly views: PlaybackView[];
 }
@@ -1226,6 +1227,7 @@ async function rig(profileId = "p-owner", origin?: string, probeScopeOrSpoilers?
     const server = new FakePlayback(h.fake);
     const avplay = new FakeAVPlay();
     const exits: string[] = [];
+    const stops: string[] = [];
     const errors: PlaybackError[] = [];
     let serial = 0;
     const controller = new PlaybackController({
@@ -1241,6 +1243,7 @@ async function rig(profileId = "p-owner", origin?: string, probeScopeOrSpoilers?
                 errors.push(error);
                 exits.push(`error:${error.kind}`);
             },
+            onStopAccepted: contentId => stops.push(contentId),
         },
         ...(spoilers === undefined ? {} : { spoilers }),
         ...(resolutionCap === undefined ? {} : { resolutionCap }),
@@ -1249,7 +1252,7 @@ async function rig(profileId = "p-owner", origin?: string, probeScopeOrSpoilers?
     });
     const views: PlaybackView[] = [];
     controller.subscribe((view) => views.push(view));
-    return { h, server, avplay, controller, exits, errors, views };
+    return { h, server, avplay, controller, exits, stops, errors, views };
 }
 
 function playbackRequests(h: Harness): RecordedRequest[] {
@@ -2605,6 +2608,7 @@ test("progress is sequenced source time every 10 s; stop waits for the sample in
     assert.deepEqual(r.exits, ["back"]);
     assert.equal(r.avplay.state, "NONE");
     assert.equal(ops(r.h).indexOf("DELETE /playback/S1"), -1, "stop waits for the progress in flight");
+    assert.deepEqual(r.stops, []);
     hold.release();
     await r.h.clock.advance(0);
 
@@ -2621,9 +2625,95 @@ test("progress is sequenced source time every 10 s; stop waits for the sample in
     const stop = only(bodies(r.h, `/playback/${id}`));
     assert.equal(stop.sequence, 4);
     assert.equal(stop.position, 25);
+    assert.deepEqual(r.stops, [MOVIE.contentId]);
     assert.equal(ops(r.h)[ops(r.h).length - 1], "DELETE /playback/S1");
     await r.h.clock.advance(60000);
     assert.equal(bodies(r.h, "/progress").length, 3, "no progress after the stop");
+});
+
+test("an accepted Stop reports its title after Back has already exited", async () => {
+    const r = await rig();
+    const id = await playMovie(r);
+    const hold = r.h.fake.hold(`/playback/${id}`);
+    r.controller.back();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.exits, ["back"]);
+    assert.deepEqual(r.stops, [], "the exit does not wait for Stop");
+    hold.release();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.stops, [MOVIE.contentId]);
+});
+
+test("a Stop from an older playback attempt cannot report after its replacement exits", async () => {
+    const r = await rig();
+    const first = await playMovie(r);
+    const hold = r.h.fake.hold(`/playback/${first}`);
+    const second = await playMovie(r);
+    r.controller.back();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.stops, [MOVIE.contentId]);
+    hold.release();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.stops, [MOVIE.contentId]);
+    assert.notEqual(second, first);
+});
+
+test("a start cancelled before it owns a session cannot suppress the earlier movie save", async () => {
+    const r = await rig();
+    const first = await playMovie(r);
+    const stop = r.h.fake.hold(`/playback/${first}`);
+    const checking = r.h.fake.hold("/playback/capabilities");
+    r.controller.play(MOVIE);
+    await r.h.clock.advance(0);
+    assert.equal(r.h.fake.heldReplies, 2);
+    r.controller.back();
+    stop.release();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.stops, [MOVIE.contentId]);
+    checking.release();
+    await r.h.clock.advance(0);
+    assert.equal(r.server.sessions.size, 1);
+});
+
+test("a retired session cannot report another Stop after recovery replaces it", async () => {
+    const r = await rig();
+    const first = await playMovie(r);
+    const hold = r.h.fake.hold(`/playback/${first}`);
+    r.h.fake.script(`/playback/${first}/replan`, problem(409, "stale_playback_plan", "Plan replaced"));
+    r.avplay.listener?.onerror("PLAYER_ERROR_CONNECTION_FAILED");
+    await r.h.clock.advance(1000);
+    await finishReplacement(r);
+    assert.equal(r.server.sessions.size, 2);
+    assert.equal(r.h.fake.heldReplies, 1);
+    r.controller.back();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.stops, [MOVIE.contentId]);
+    hold.release();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.stops, [MOVIE.contentId]);
+});
+
+for (const kind of ["episode", "scheduled movie"]) test(`movie Details stay cached after Stop for ${kind} playback`, async () => {
+    const r = await rig();
+    const id = await playMovie(r, kind === "episode" ? EPISODE : { ...MOVIE, tvReceivedAt: r.h.clock.now() });
+    r.controller.back();
+    await r.h.clock.advance(0);
+    assert.ok(r.server.session(id).receipt);
+    assert.deepEqual(r.stops, []);
+});
+
+test("a different-title predecessor reports its accepted Stop after a successor starts", async () => {
+    const r = await rig();
+    const first = await playMovie(r);
+    const hold = r.h.fake.hold(`/playback/${first}`);
+    const second = await playMovie(r, { ...MOVIE, contentId: "movie-2", title: "Movie 2" });
+    r.controller.back();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.stops, ["movie-2"]);
+    hold.release();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.stops, ["movie-2", "movie-1"]);
+    assert.notEqual(second, first);
 });
 
 test("a transient progress failure leaves the next sample and final STOP in sequence", async () => {
@@ -2647,7 +2737,9 @@ test("a stop whose answer is lost is resent with the same stop_id and gets the s
     const id = await playMovie(r);
     r.h.fake.dropNextAnswer(`/playback/${id}`);
     r.controller.back();
+    r.controller.destroy();
     await r.h.clock.advance(0);
+    assert.deepEqual(r.stops, []);
     await r.h.clock.advance(1000);
     const stops = bodies(r.h, `/playback/${id}`);
     assert.equal(stops.length, 2);
@@ -2655,7 +2747,35 @@ test("a stop whose answer is lost is resent with the same stop_id and gets the s
     assert.equal(r.server.session(id).receipt?.stop_id, stops[0]?.stop_id);
     await r.h.clock.advance(60000);
     assert.equal(bodies(r.h, `/playback/${id}`).length, 2);
+    assert.deepEqual(r.stops, [MOVIE.contentId], "only the replayed receipt confirms the position");
 });
+
+for (const outcome of ["Profile change", "timeouts", "lost replies", "HTTP refusal"] as const) {
+    test(`Back exits immediately without reporting a saved position after ${outcome}`, async () => {
+        const r = await rig();
+        const path = `/playback/${await playMovie(r)}`;
+        const held = outcome === "Profile change" ? r.h.fake.hold(path, true) : undefined;
+        if (outcome === "HTTP refusal") r.h.fake.script(path, { status: 400 });
+        for (let send = 0; send < 3; send++) {
+            if (outcome === "timeouts") r.h.fake.hold(path);
+            if (outcome === "lost replies") r.h.fake.dropNextAnswer(path);
+        }
+        r.controller.back();
+        assert.deepEqual(r.exits, ["back"]);
+        assert.equal(r.avplay.state, "NONE");
+        r.controller.destroy();
+        await r.h.clock.advance(0);
+        if (held) {
+            assert.equal(r.h.fake.heldReplies, 1);
+            r.h.core.profiles.clear();
+            held.release();
+        }
+        await r.h.clock.advance(60000);
+        assert.equal(bodies(r.h, path).length, outcome === "timeouts" || outcome === "lost replies" ? 3 : 1);
+        assert.deepEqual(r.stops, []);
+        assert.deepEqual(r.exits, ["back"]);
+    });
+}
 
 test("a replan whose answer is lost is resent unchanged; a new replan gets a new request id", async () => {
     const r = await rig();

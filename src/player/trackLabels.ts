@@ -23,9 +23,12 @@ const ISO639: Readonly<Record<string, string>> = {
     slo: "sk", slk: "sk", slv: "sl", spa: "es", swe: "sv", tha: "th", tur: "tr", ukr: "uk", vie: "vi",
 };
 
+declare const LEGACY_REGEX: true;
 const AUDIO_TECHNICAL = new RegExp(
-    "(?<![0-9])(?<![0-9]\\.)(?:\\d\\.\\d(?:\\.\\d)?(?:\\s?ch)?|\\d+\\s?ch(?:annels?)?)(?![0-9a-z])"
-        + "|(?<![0-9a-z.])\\d+(?:[.,]\\d+)?[\\s-]?(?:[km]?(?:bps|b/s|bit/s)|k?hz|bits?)(?![a-z])"
+    (typeof LEGACY_REGEX !== "undefined" && "()" || "(?<![0-9])(?<![0-9]\\.)")
+        + "(?:\\d\\.\\d(?:\\.\\d)?(?:\\s?ch)?|\\d+\\s?ch(?:annels?)?)(?![0-9a-z])"
+        + (typeof LEGACY_REGEX !== "undefined" && "|()" || "|(?<![0-9a-z.])")
+        + "\\d+(?:[.,]\\d+)?[\\s-]?(?:[km]?(?:bps|b/s|bit/s)|k?hz|bits?)(?![a-z])"
         + "|\\b(?:atsc|a/52[ab]?|he-?aac(?:[\\s-]?v2)?|aac[\\s-]?lc|aac\\s+latm|e?-?ac-?3|ec-?3|true[\\s-]?hd|aac|flac|alac"
         + "|opus|vorbis|mp[23]|pcm\\s+(?:un)?signed\\s+[\\d|]+-bit\\s+(?:little|big)-endian(?:\\s+for\\s+blu-ray\\s+media)?"
         + "|l?pcm(?:_[a-z0-9]+)?|dd\\+?|ddp|stereo|mono|surround|dolby|digital(?:\\s*plus)?|dca|mlp"
@@ -128,6 +131,15 @@ export function audioLayout(channels: number | undefined): string | undefined {
     }
 }
 
+function replaceLegacyAudio(pattern: RegExp, text: string): string {
+    return text.replace(pattern, (match: string, layout: string | undefined, rate: string | undefined, offset: number) => {
+        const before = text.slice(Math.max(0, offset - 2), offset);
+        if (layout !== undefined && /\d\.?$/.test(before)) return match;
+        if (rate !== undefined && /[0-9a-z.]$/i.test(before)) return match;
+        return " ";
+    });
+}
+
 function replacePattern(pattern: RegExp, text: string, replacement = " "): string {
     return text.replace(pattern, () => replacement);
 }
@@ -164,7 +176,7 @@ function displayTitle(title: string): string {
 export function audioTitle(title: string | undefined, language: string | undefined): string | undefined {
     const text = nonEmpty(title);
     if (text === undefined || looksLikeReleaseName(text)) return undefined;
-    let remainder = replacePattern(AUDIO_TECHNICAL, text);
+    let remainder = (typeof LEGACY_REGEX !== "undefined" && replaceLegacyAudio || replacePattern)(AUDIO_TECHNICAL, text);
     const saysAtmos = /atmos/i.test(remainder);
     remainder = replacePattern(JOINT_OBJECT, remainder, saysAtmos ? " " : "Atmos");
     const languageLabels = languageNames(language);

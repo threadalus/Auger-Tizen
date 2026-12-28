@@ -542,6 +542,8 @@ function textBadge(badge: Resolved, preset: Preset, scale: number, px: (value: n
         if (label !== "") ring.style.marginRight = px(preset.iconGap);
         node.appendChild(ring);
     }
+    // CardOverlays.swift:544-568 at fae8f709. A wordmark can be the entire label. A source chip has its own fill.
+    const textShadow = preset.textShadow === undefined ? undefined : cssShadow(preset.textShadow, px);
     if (badge.image === undefined && wordmark !== undefined) {
         // OverlayIcon.swift:15-24: 10-unit black text in a 12-unit-high box; ATMOS is 9 units spaced half a unit apart.
         const units = wordmark === "ATMOS" ? 9 : 10;
@@ -549,6 +551,7 @@ function textBadge(badge: Resolved, preset: Preset, scale: number, px: (value: n
         const mark = el("span", "card-overlay-mark", wordmark);
         mark.style.fontSize = `calc(${px(points)} * var(--silo-sf-cap-scale))`;
         mark.style.height = mark.style.lineHeight = px(preset.iconSize);
+        if (textShadow !== undefined) mark.style.textShadow = textShadow;
         mark.style.letterSpacing = px((wordmark === "ATMOS" ? preset.iconSize * 0.5 / 12 : 0) + wordmarkShortfall(wordmark, points * scale) * points);
         if (label !== "") mark.style.marginRight = px(preset.iconGap);
         node.appendChild(mark);
@@ -559,8 +562,7 @@ function textBadge(badge: Resolved, preset: Preset, scale: number, px: (value: n
         if (scoreOnly) text.classList.add("card-overlay-score");
         // Set on the label itself: theme.css gives every element its own tracking, so it would not inherit.
         text.style.letterSpacing = tracking;
-        // The text shadow lifts the label only, not the icon (CardOverlays.swift:385-390).
-        if (preset.textShadow !== undefined) text.style.textShadow = cssShadow(preset.textShadow, px);
+        if (textShadow !== undefined) text.style.textShadow = textShadow;
     }
     return node;
 }

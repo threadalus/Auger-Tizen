@@ -35,8 +35,9 @@ const SERVER_KEY_PREFIXES: readonly string[] = ["home.section.", "error."];
  * Keys vendored although silo-translations does not list `apple` for them. Settings › Playback's Video help line takes Android TV's
  * `settings.skipIntervals.footerVideo` ("left and right presses on the remote"), because Apple TV's own line names the Siri Remote,
  * which a Samsung TV does not have. The pinned catalog predates Apple's adoption of Recently Saved.
+ * Roku's No preference labels unset audio on servers before Settings revision 35.
  */
-export const PLATFORM_EXCEPTIONS: readonly string[] = ["settings.skipIntervals.footerVideo", "catalog.sort.recentlySaved"];
+export const PLATFORM_EXCEPTIONS: readonly string[] = ["settings.skipIntervals.footerVideo", "catalog.sort.recentlySaved", "settings.noPreference"];
 
 /**
  * The keys whose text names the TV app. silo-translations names Silo's own app Silo, so the sync substitutes Auger in every

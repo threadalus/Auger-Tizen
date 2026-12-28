@@ -216,12 +216,8 @@ html[data-performance-mode] .browse.settings, html[data-performance-mode] .brows
 /* TVPrimaryPillButton in TVDetailActionRow (TVDetailActions.swift:53-56, 714): fixed 340 width, 22 inset, 16 spacing, 36 icon frame, 29 pt title. */
 .details-editorial .details-play:not(.box-set-play) { width: 340px; padding: 0 22px; gap: 16px; font-size: calc(29px * var(--silo-sf-cap-scale)); white-space: nowrap; }
 .details-play:not(.box-set-play) svg { width: 36px; height: 36px; }
-/* TVPrimaryPillButton is TVPillButtonStyle(.primary, focusTreatment: .compact) (TVDetailActions.swift:32-37, silo-apple main 71a3beb9):
-   1.025 focused (:774-777) and that focus scale times 0.98 held (:769-772), easeOut fastDuration (:745). The press is the individual
-   `scale` property, so it multiplies the focus transform. Box set Play stabilizes its focus motion, so it presses from 1 (:770).
-   TVCirclePillSurface presses to 0.95 (:381). */
-.details-editorial .details-play { transition: transform .12s ease-out, scale var(--silo-fast) ease-out; }
-.details-editorial .details-play:not(.box-set-play):focus { transform: scale(1.025); }
+/* TVDetailActions.swift (39fedb94): the primary pill holds its size on focus and shrinks only on Select. */
+.details-editorial .details-play { transition: scale var(--silo-fast) ease-out; }
 .details-editorial .details-play:is(:active, [data-pressed]) { scale: .98; }
 /* Box set Play is TVPrimaryPillButton with stabilizesFocusMotion (TVDetailActions.swift:53-67,674,691-694).
    The verb sits on the film title; the icon is beside that stack. */
@@ -1126,8 +1122,6 @@ html[data-performance-mode] .browse.settings, html[data-performance-mode] .brows
 .library-empty-icon { display: block; height: 44px; color: rgba(237,237,237,.3); }
 .library-empty-icon svg { display: block; width: 44px; height: 44px; }
 svg.library-empty-icon { width: auto; }
-/* At 44pt, line.3.horizontal.decrease.circle's image frame is 52 square around its 44 glyph (EmptyStateView.swift:11-12). */
-.library-empty-icon[data-symbol="line.3.horizontal.decrease.circle"] { box-sizing: border-box; width: 52px; height: 52px; padding: 4px; }
 .library-empty-title { margin: 0; font-size: calc(28px * var(--silo-sf-cap-scale)); line-height: 34px; font-weight: 600; color: var(--silo-text); }
 .library-empty-body { margin: 0; padding: 0 60px; font-size: calc(22px * var(--silo-sf-cap-scale)); line-height: 27px; color: var(--silo-secondary); }
 /* TVLibraryBrowseView.swift:84-89: .caption (25pt on tvOS), default padding, on .ultraThinMaterial at the bottom edge. */
@@ -1147,9 +1141,10 @@ svg.library-empty-icon { width: auto; }
 :root[dir="rtl"] .skyline-scope { float: left; }
 .browse-row .browse-card.skyline-continue { width: 376px; }
 .browse-row .skyline-continue .browse-art { width: 372px; height: 209px; }
-/* ProgressBar.swift: 3pt, radius 2, white 20% track, siloOnSurface fill. The art's overflow clips it to the 12pt card corner. */
+/* Shared thumbnail progress. Home insets only the wide Continue Watching track. */
 .skyline-progress { position: absolute; bottom: 0; left: 0; right: 0; height: 3px; border-radius: 2px; background: rgba(255,255,255,.2); }
 .skyline-progress-fill { display: block; height: 100%; border-radius: 2px; background: #ededed; }
+[data-view="home"] .home-continue-watching .skyline-continue .skyline-progress { bottom: 8px; height: 4px; }
 .skyline-route-outgoing { position: fixed; top: 0; left: 0; pointer-events: none; z-index: 3; animation: skyline-leave var(--silo-page) ease-out forwards; }
 .skyline-content-enter { animation: skyline-appear var(--silo-page) ease-out both; }
 .skyline-content-drift { animation: skyline-content-rise var(--silo-page) ease-out both; }
@@ -1542,19 +1537,9 @@ html[data-performance-mode] .skyline-title { text-shadow: none; }
 .details-season-chips { padding: 4px calc(100px - 88px); }
 /* Swift's scrollClipDisabled paints past the mode viewport's trailing inset. */
 .details-season-chips { margin-inline-end: -88px; padding-inline-end: 100px; }
-/* Paint to the screen edges while retaining the logical scroll viewport.
-   The row starts at x=0 so the predecessor can sit in the lookbehind.
-   TVEpisodeRail's lookbehind is one card step (width + spacing) and its
-   leading padding adds the hover inset. The mask at horizontalInset 100
-   cancels the card width, so one spacing stays in the visible slot.
-   The focused card's layout left is 100 + spacing + width * 0.025 + 2.
-   At rest the previous card ends at 100 + width * 0.025 + 2, a sliver past the mask.
-   Measured 8 Nov 2026, silo-apple 2ef3a171: once the loaded window includes the
-   series' first season, that slot is 40px further left (ring 100, previous edge 70).
-   An earlier season that is not loaded keeps the spacing in the slot. */
-.details-series-rail { --episode-spacing: 40px; --episode-origin-shift: 0px; }
-.details-series-rail .details-episodes[data-window-origin="series-start"] { --episode-origin-shift: 40px; }
-.details-series-rail .details-episodes { --episode-paint-end: 88px; margin-inline: -88px; padding: 12px calc(100px + var(--episode-spacing) - var(--episode-origin-shift) + 360px * var(--poster-scale, 1) * .025 + 2px); clip-path: inset(0 0 0 100px); }
+/* TVEpisodeRail (19669c80) cancels the full lookbehind step. Leave room for the 1.05 lift and 2px ring in every season. */
+.details-series-rail { --episode-spacing: 40px; }
+.details-series-rail .details-episodes { --episode-paint-end: 88px; margin-inline: -88px; padding: 12px calc(100px + 360px * var(--poster-scale, 1) * .025 + 2px); clip-path: inset(0 0 0 100px); }
 :where(:root[dir="rtl"]) .details-series-rail .details-episodes { clip-path: inset(0 100px 0 0); }
 .details-playback-summary span:empty { align-self: center; width: 128px; height: 16px; border-radius: 4px; background: rgba(255,255,255,.1); }
 .details-playback-summary [data-track-summary="audio"] span:empty { width: 166px; }
@@ -1690,7 +1675,7 @@ html[data-performance-mode] .skyline-title { text-shadow: none; }
 .details-episode-dim { position: absolute; inset: 0; background: rgba(0,0,0,.35); pointer-events: none; }
 .details-episodes .skyline-continue .browse-watched { top: 12px; right: 12px; }
 .details-gap { --gap-color: #f59e0b; }
-.details-gap[data-gap="upcoming"] { --gap-color: #fff; }
+.details-gap[data-gap="upcoming"] { --gap-color: var(--silo-text); }
 .details-gap .browse-art-image { filter: grayscale(1) brightness(.4); }
 .details-gap .browse-art::before { content: ""; position: absolute; inset: 0; z-index: 1; border: 2px solid rgba(245,158,11,.6); border-radius: inherit; }
 .details-gap[data-gap="upcoming"] .browse-art::before { border: 2px dashed rgba(255,255,255,.3); background: repeating-linear-gradient(135deg, rgba(255,255,255,.08) 0 1px, transparent 1px 13px); }
@@ -1874,9 +1859,12 @@ html[data-performance-mode] .calendar-event:focus .browse-art { box-shadow: none
 /* TVLibraryGridView.swift:206-213, :268-284: a full-width area at least 400 tall, Clear filters 32 below the state. */
 .browse-empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 32px; min-height: 400px; }
 .library-browse .library-empty-title { font-weight: 600; }
-/* SF Pro's 28pt semibold sets "No titles match your filters" 332.2 wide (EmptyStateView.swift:15-16); Inter at the capped size,
-   0.125px apart, sets the same width where the app's tighter tracking ran 15px short. */
 .browse-empty-state .library-empty-title { letter-spacing: .125px; }
+/* TVNoFilterMatchesView (19669c80): the symbol paints 80px inside the SVG and the title sits 32px above Clear filters. */
+.browse-no-matches .library-empty { gap: 17px; }
+.browse-no-matches .library-empty-icon { box-sizing: border-box; height: 110px; padding: 10.5px 0; color: rgba(237,237,237,.35); }
+.browse-no-matches .library-empty-icon svg { width: 89px; height: 89px; }
+.browse-no-matches .library-empty-title { padding-bottom: 6px; font-size: calc(40px * var(--silo-sf-cap-scale)); line-height: 58px; letter-spacing: .05px; }
 .browse-empty-actions { display: flex; justify-content: center; }
 .browse .browse-empty-actions .browse-button { display: flex; align-items: center; height: 53px; margin: 0; padding: 0 21px; border: 1px solid rgba(255,255,255,.09); border-radius: 27px; background: rgba(255,255,255,.07); color: #ededed; font-size: calc(24px * var(--silo-sf-cap-scale)); font-weight: 500; transition: transform 120ms ease-out, background-color 120ms ease-out, color 120ms ease-out; }
 .browse .browse-empty-actions .browse-button:focus { background: #ededed; color: #000; border-color: transparent; transform: scale(1.04); }
@@ -1909,10 +1897,9 @@ html[data-performance-mode] .calendar-event:focus .browse-art { box-shadow: none
 .browse-letters .browse-button[aria-pressed="true"] { background: #ededed; color: transparent; opacity: 1; }
 .browse-letters:focus-within .browse-button:first-child { margin-top: 0; }
 .browse-letters:focus-within .browse-button[aria-pressed="true"], .browse .browse-letters:focus-within .browse-button:focus { background: #ededed; color: #000; opacity: 1; }
-/* Sort and Filter panels over a dimmed page (TVSkylinePanelChrome), centred on y510 as measured
-   on the Apple TV (the tab body sits under the top bar). */
+/* Sort and Filter use a full-screen TVFocusCover. Alerts stay centred in the tab body. */
 .browse-panel-scrim { position: fixed; z-index: 6; top: 0; left: 0; width: 1920px; height: 1080px; background: rgba(0,0,0,.55); }
-.browse-panel { position: fixed; z-index: 7; top: 510px; left: 50%; transform: translate(-50%, -50%); border-radius: 22px; }
+.browse-panel { position: fixed; z-index: 7; top: 50%; left: 50%; transform: translate(-50%, -50%); border-radius: 22px; }
 /* TVBrowseFilterUI.swift:153, :259 use TVSkylinePanelChrome (shared with .skyline-panel above). TVLibraryGridView.swift:114-121:
    the scrim and panel fade with easeOut(0.18); libraryBrowseViews.ts leavePanel fades copies of a closing panel. */
 .browse-panel-enter { animation: skyline-appear 180ms ease-out; }
@@ -1926,7 +1913,7 @@ html[data-performance-mode] .calendar-event:focus .browse-art { box-shadow: none
 .browse-sort-panel > * { flex-shrink: 0; }
 .browse-sort-panel > .browse-panel-list { flex-shrink: 1; min-height: 0; padding: 0; }
 /* The shuffle failure alert over the same dimmed page as the panels. */
-.browse-alert { width: 720px; padding: 40px 48px 32px; text-align: center; border: 1px solid rgba(255,255,255,.16); background: linear-gradient(rgba(17,17,23,.97), rgba(10,10,14,.98)); box-shadow: 0 20px 60px #000; }
+.browse-alert { top: 510px; width: 720px; padding: 40px 48px 32px; text-align: center; border: 1px solid rgba(255,255,255,.16); background: linear-gradient(rgba(17,17,23,.97), rgba(10,10,14,.98)); box-shadow: 0 20px 60px #000; }
 .browse-alert-title { margin: 0 0 14px; font-size: calc(34px * var(--silo-sf-cap-scale)); font-weight: 600; }
 .browse-alert-message { margin: 0 0 30px; font-size: calc(25px * var(--silo-sf-cap-scale)); font-weight: 400; line-height: 1.35; color: rgba(237,237,237,.7); }
 .browse .browse-alert .browse-button { min-width: 320px; margin: 0; padding: 16px 32px; border-radius: 14px; font-size: calc(25px * var(--silo-sf-cap-scale)); font-weight: 600; }
