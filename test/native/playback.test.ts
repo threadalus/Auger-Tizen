@@ -3759,6 +3759,34 @@ test("a failed episode preference save neither retries nor blocks automatic adva
     assert.deepEqual(playingTracks(r), ["file:43:audio:0", undefined]);
 });
 
+test("explicit Off on an already silent episode saves Off without changing the stream (#1333)", async t => {
+    const r = await episodeTracks();
+    t.after(() => r.controller.destroy());
+    await playMovie(r, EPISODE);
+    r.controller.selectSubtitle(undefined);
+    await r.h.clock.advance(0);
+    assert.equal(bodies(r.h, "/replan").length, 0);
+    assert.equal(only(episodeWrites(r)).body?.subtitle_mode, "off");
+});
+
+test("an external episode subtitle needs a catalog selection index to persist (#1333)", async t => {
+    for (const index of [undefined, 17]) {
+        const r = await episodeTracks();
+        t.after(() => r.controller.destroy());
+        r.catalog.watchOverrides.set(EPISODE.contentId, { versions: [{ file_id: "42", duration_seconds: 5400, subtitle_tracks: [
+            { external: true, index, language: "eng", title: "English", codec: "srt", file_name: "Harbor.en.srt" },
+        ] }] });
+        await playMovie(r, EPISODE);
+        r.server.next.push({ subtitle: 0 });
+        await changeEpisodeTrack(r, "subtitle", 0);
+        assert.deepEqual(playingTracks(r), ["file:42:audio:0", "file:42:subtitle:0"]);
+        assert.deepEqual(episodeWrites(r).map(req => req.body), index === undefined ? [] : [{
+            subtitle_track_index: 17, subtitle_mode: "always", subtitle_language: "eng", external_subtitle_path: "Harbor.en.srt",
+            track_signature: { source: "external", language: "eng", label: "English", codec: "srt", forced: false, hearing_impaired: false },
+        }]);
+    }
+});
+
 test("EOF re-reads autoplay; unreadable or disabled settings never start a countdown", async () => {
     for (const unreadable of [false, true]) {
         const r = await autoplayRig(true);
