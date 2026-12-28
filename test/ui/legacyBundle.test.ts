@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { after, test } from "node:test";
 import type { Browser, Page } from "playwright";
 import { lowerCssSource } from "../../scripts/lower-css.ts";
-import { APP_LANGUAGE_KEY, CARD_PRESENTATION_KEY, QUALITY_KEY, SPOILER_IMAGE_KEY, SPOILER_OVERVIEW_KEY } from "../../src/contracts/v2/settings.ts";
+import { APP_LANGUAGE_KEY, CARD_OVERLAYS_KEY, CARD_PRESENTATION_KEY, QUALITY_KEY, SPOILER_IMAGE_KEY, SPOILER_OVERVIEW_KEY } from "../../src/contracts/v2/settings.ts";
 import { translate } from "../../src/i18n/translate.ts";
 import { registerSourceCatalogs } from "../native/support/catalogs.ts";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
@@ -70,7 +70,7 @@ async function afterFrames(page: Page): Promise<void> {
     await page.evaluate(() => new Promise<void>(done => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => done())), 0)));
 }
 
-async function openPackage(prepare?: (page: Page) => Promise<void>): Promise<{ tv: Tv; playback: FakePlayback; violations: string[] }> {
+async function openPackage(prepare?: (page: Page) => Promise<void>, catalog = new FakeCatalog()): Promise<{ tv: Tv; playback: FakePlayback; violations: string[] }> {
     const violations: string[] = [];
     const tv = await openTv(browser, { packaged: true, prepare: async page => {
         await page.exposeFunction("reportViolation", (what: string) => { violations.push(what); });
@@ -81,7 +81,7 @@ async function openPackage(prepare?: (page: Page) => Promise<void>): Promise<{ t
         });
         await prepare?.(page);
     } });
-    const catalog = new FakeCatalog(), playback = new FakePlayback(tv.fake);
+    const playback = new FakePlayback(tv.fake);
     for (const id of ["movie:m0001", "movie:k1"]) { catalog.fileIds.set(id, "42"); playback.items.set(id, ["42"]); }
     tv.fake.catalog = catalog;
     return { tv, playback, violations };
@@ -657,6 +657,82 @@ for (const [delay, target, overview] of [
             assert.deepEqual(tv.console, []);
         } finally {
             similar.release();
+            await tv.page.context().close();
+        }
+    });
+}
+
+class BadgeCatalog extends FakeCatalog {
+    protected override card(id: string): Record<string, unknown> {
+        return { ...super.card(id), rating_imdb: 8.5, rating_tmdb: 7.1, overlay_summary: { hdr: "HDR10", audio: "Atmos", video_codec: "AV1" } };
+    }
+}
+
+for (const legacy of [false, true]) {
+    test(`the ${legacy ? "lowered" : "modern"} Home row keeps shadowed poster badges and focus within the navigation budget`, async () => {
+        const { tv, violations } = await openPackage(legacy ? ageEngine : undefined, new BadgeCatalog());
+        const config = tv.fake.hold("/settings/overlay-config");
+        try {
+            const settings = new FakeSettings(tv.fake);
+            const enabled = { enabled: true, position: "left-edge" };
+            const prefs = {
+                version: 2, preset: "plate", order: [], style: { background: "#ffffff40", textColor: "#f1f2f3", shadow: true },
+                items: { video_codec: { enabled: true, position: "top-left" }, rating_imdb: enabled, rating_tmdb: enabled },
+            };
+            if (legacy) {
+                settings.revision = 7; // The Server predates the two optional Profile badge keys.
+                settings.overlayConfig = { enabled: true, defaults: JSON.stringify(prefs) };
+            } else {
+                settings.profile().set(CARD_OVERLAYS_KEY, prefs);
+            }
+            await signIn(tv);
+            assert.deepEqual(bundleReads(tv), legacy ? LEGACY : MODERN);
+            const row = tv.page.locator('[data-section="recently_added"]');
+            const first = row.locator('[data-focus="movie:m0001"]');
+            await first.focus();
+            assert.deepEqual(await first.locator(".card-overlay").allTextContents(), ["HDR10", "Atmos"]);
+            config.release();
+            await first.locator(".card-overlay-mark").first().waitFor();
+            assert.ok(await first.evaluate(card => card === document.activeElement), "settings arriving keep focus in Recently Added");
+            assert.equal(tv.fake.requests.some(request => request.path.includes(CARD_OVERLAYS_KEY)), !legacy);
+            const marks = first.locator(".card-overlay-mark");
+            assert.deepEqual(await marks.allTextContents(), ["HDR10", "ATMOS", "AV1"]);
+            assert.ok(await marks.evaluateAll(nodes => nodes.every(node => {
+                const style = getComputedStyle(node);
+                return style.textShadow !== "none" && style.color === "rgb(241, 242, 243)";
+            })), "each wordmark has the chosen color and a shadow");
+            assert.deepEqual(await first.locator(".card-overlay-chip").evaluateAll(nodes => nodes.map(node => [node.textContent, getComputedStyle(node).color, getComputedStyle(node).textShadow])), [
+                ["IMDb", "rgb(0, 0, 0)", "none"], ["TMDB", "rgb(0, 0, 0)", "none"],
+            ]);
+
+            await afterPaint(tv);
+            await pauseTvClock(tv);
+            const cdp = await tv.page.context().newCDPSession(tv.page);
+            await cdp.send("Performance.enable");
+            const metrics = async () => new Map((await cdp.send("Performance.getMetrics")).metrics.map(metric => [metric.name, metric.value]));
+            const settingsReads = () => tv.fake.requests.filter(request => request.path.startsWith("/settings/")).length;
+            const reads = settingsReads();
+            const before = await metrics();
+            // Same 14 moves and layout limits as the Home sweep in perfBudget.test.ts.
+            let index = 1;
+            for (const key of [...Array<number>(10).fill(RIGHT), ...Array<number>(4).fill(LEFT)]) {
+                await tv.remote(key);
+                await tv.jump(16);
+                index += key === RIGHT ? 1 : -1;
+                assert.equal(await tv.focused(), `movie:m${String(index).padStart(4, "0")}`);
+            }
+            const after = await metrics();
+            const layouts = after.get("LayoutCount")! - before.get("LayoutCount")!;
+            const recalcs = after.get("RecalcStyleCount")! - before.get("RecalcStyleCount")!;
+            const taskMs = Math.round((after.get("TaskDuration")! - before.get("TaskDuration")!) * 1000);
+            console.log("[poster badges]", { legacy, layouts, recalcs, taskMs });
+            assert.ok(layouts <= 65, `${layouts} layouts during 14 moves`);
+            assert.ok(recalcs <= 120, `${recalcs} style recalculations during 14 moves`);
+            assert.equal(settingsReads(), reads, "moving focus does not reload badge settings");
+            assert.deepEqual(await row.locator(":focus .card-overlay-mark").allTextContents(), ["HDR10", "ATMOS", "AV1"]);
+            assert.deepEqual(violations, []);
+        } finally {
+            config.release();
             await tv.page.context().close();
         }
     });

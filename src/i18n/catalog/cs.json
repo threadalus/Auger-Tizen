@@ -1229,7 +1229,7 @@
  "settings.general.savedProfile": "Uložený profil",
  "settings.general.serverSupportHeaderTv": "PODPORA SERVERU",
  "settings.general.showAdvisoryAge": "Zobrazit doporučený věk",
- "settings.general.showAdvisoryAgeFooter": "Zobrazí v podrobnostech filmu a seriálu doporučený minimální věk diváka, například podle Common Sense Media. Nemění to, co může profil sledovat.",
+ "settings.general.showAdvisoryAgeFooter": "Doporučený věk diváků. Neomezuje přehrávání.",
  "settings.general.syncSourceHeaderTv": "ZDROJ SYNCHRONIZACE",
  "settings.general.useSyncedTvSettings": "Použít synchronizované nastavení TV",
  "settings.general.watchPartySubtitle": "Synchronizované společné sledování.",

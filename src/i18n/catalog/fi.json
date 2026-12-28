@@ -1229,7 +1229,7 @@
  "settings.general.savedProfile": "Tallennettu profiili",
  "settings.general.serverSupportHeaderTv": "PALVELIMEN TUKI",
  "settings.general.showAdvisoryAge": "Ikäsuosituksen näyttäminen",
- "settings.general.showAdvisoryAgeFooter": "Näyttää elokuvien ja sarjojen tiedoissa katsojan suositellun vähimmäisiän, kuten Common Sense Median suosituksen. Tämä ei muuta sitä, mitä profiili saa katsoa.",
+ "settings.general.showAdvisoryAgeFooter": "Suositellut katsojaiät. Ei rajoita toistoa.",
  "settings.general.syncSourceHeaderTv": "SYNKRONOINTILÄHDE",
  "settings.general.useSyncedTvSettings": "Käytä synkronoituja tv-asetuksia",
  "settings.general.watchPartySubtitle": "Katso yhdessä samaan tahtiin.",
