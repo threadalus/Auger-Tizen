@@ -12,6 +12,7 @@ import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { fixture, problem } from "../native/support/fakeSilo.ts";
+import { selectLibraryMode } from "./support/library.ts";
 import { afterPaint, homeDetailsRead, jumpUntil, suiteBrowser, openTv, pauseTvClock, readLive, type Tv } from "./support/tv.ts";
 
 registerSourceCatalogs();
@@ -181,6 +182,54 @@ test("the lowered Arabic Settings rail reaches every enabled row and restores fo
         assert.equal(await tv.focused(), "send-diagnostics-playback");
         await tv.remote(BACK);
         assert.equal(await tv.focused(), "send-diagnostics");
+        assert.deepEqual(violations, []);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("without IntersectionObserver, Browse loads each page once and keeps focus during a delayed reply", async () => {
+    const { tv, violations } = await openPackage(ageEngine);
+    try {
+        tv.fake.catalog = new FakeCatalog(260);
+        await signIn(tv);
+        assert.deepEqual(bundleReads(tv), LEGACY);
+        await tv.page.locator('[data-focus="movies"]').click();
+        await tv.page.locator('[data-view="library:12"] [data-focus="movie:m0001"]').first().waitFor();
+        const start = tv.fake.requests.length;
+        const cursors = () => tv.fake.requests.slice(start)
+            .filter(request => request.path.split("?")[0] === "/catalog/query")
+            .map(request => request.body?.cursor);
+        const cards = tv.page.locator(".catalog-grid .browse-card");
+        await selectLibraryMode(tv, "Browse");
+        await tv.eventually(async () => await cards.count() === 100, "first Browse page");
+        await afterFrames(tv.page);
+        assert.deepEqual(cursors(), [undefined], "the last rows are still off screen");
+
+        const pageTwo = tv.fake.hold("/catalog/query", true);
+        try {
+            await cards.last().focus();
+            await tv.remote(LEFT);
+            await tv.remote(RIGHT);
+            await tv.eventually(async () => tv.fake.heldReplies === 1, "held second Browse page");
+            await tv.remote(40);
+            await afterFrames(tv.page);
+            assert.equal(await tv.focused(), "movie:m0100");
+            assert.equal(await cards.count(), 100);
+            assert.deepEqual(cursors(), [undefined, "cursor-100"]);
+        } finally { pageTwo.release(); }
+        await tv.eventually(async () => await cards.count() === 200, "second Browse page");
+        assert.equal(await tv.focused(), "movie:m0100");
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "movie:m0106");
+        await tv.jump(300);
+        await afterFrames(tv.page);
+        assert.deepEqual(cursors(), [undefined, "cursor-100"]);
+
+        await cards.last().scrollIntoViewIfNeeded();
+        await tv.eventually(async () => await cards.count() === 260, "last Browse page");
+        await cards.last().scrollIntoViewIfNeeded();
+        await afterFrames(tv.page);
+        assert.deepEqual(cursors(), [undefined, "cursor-100", "cursor-200"]);
         assert.deepEqual(violations, []);
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }

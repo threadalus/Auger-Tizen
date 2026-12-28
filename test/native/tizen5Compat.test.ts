@@ -140,20 +140,32 @@ class IntersectionTarget extends EventTarget {
     getBoundingClientRect(): DOMRect { this.reads += 1; return this.rect as DOMRect; }
 }
 
-test("an engine without IntersectionObserver reports attached visible cards", async () => {
+test("an engine without IntersectionObserver reports a visible card once, after observe returns", async () => {
     const scope = Object.assign(new EventTarget(), { innerWidth: 100, innerHeight: 100, IntersectionObserver: undefined as typeof IntersectionObserver | undefined });
     assert.equal(installIntersectionObserverShim(scope), true);
     assert.ok(scope.IntersectionObserver);
     const target = new IntersectionTarget({ top: 10, right: 50, bottom: 50, left: 10, width: 40, height: 40 }) as IntersectionTarget & Element;
-    let seen: IntersectionObserverEntry[] = [];
-    const observer = new scope.IntersectionObserver(entries => { seen = entries; });
+    const seen: IntersectionObserverEntry[][] = [];
+    const observer = new scope.IntersectionObserver(entries => seen.push(entries));
     observer.observe(target);
+    observer.observe(target);
+    assert.equal(seen.length, 0);
     await delay(5);
     assert.equal(seen.length, 1);
-    assert.equal(seen[0]?.target, target);
-    assert.equal(seen[0]?.isIntersecting, true);
+    assert.equal(seen[0]?.length, 1);
+    assert.equal(seen[0]?.[0]?.target, target);
+    assert.equal(seen[0]?.[0]?.isIntersecting, true);
+    scope.dispatchEvent(new Event("scroll"));
+    scope.dispatchEvent(new Event("resize"));
+    await delay(5);
+    assert.equal(seen.length, 1, "unchanged visibility does not trigger another page read");
     observer.unobserve(target);
+    assert.equal(getEventListeners(scope, "scroll").length, 0);
+    assert.equal(getEventListeners(scope, "resize").length, 0);
+    observer.observe(target);
     observer.disconnect();
+    await delay(5);
+    assert.equal(seen.length, 1, "disconnect cancels the pending report");
     assert.equal(installIntersectionObserverShim(scope), false);
 });
 
@@ -175,7 +187,9 @@ test("the IntersectionObserver shim ignores detached and off-viewport cards, the
     offscreen.rect = { top: 20, right: 50, bottom: 60, left: 10, width: 40, height: 40 };
     scope.dispatchEvent(new Event("scroll"));
     await delay(5);
-    assert.deepEqual(entries.slice(-2).map(entry => [entry.target, entry.isIntersecting]), [[detached, true], [offscreen, true]]);
+    assert.deepEqual(entries.map(entry => [entry.target, entry.isIntersecting]), [
+        [detached, false], [offscreen, false], [detached, true], [offscreen, true],
+    ]);
 
     observer.disconnect();
 });
@@ -202,6 +216,8 @@ test("the IntersectionObserver shim applies root margins and releases connected 
     assert.deepEqual(entries.map(entry => entry.isIntersecting), [false, true, false]);
     assert.equal(target.reads, reads, "a detached target is not measured again");
     assert.equal(getEventListeners(scope, "scroll").length, 0, "detached targets release the viewport listener");
+    assert.equal(getEventListeners(scope, "resize").length, 0);
+    assert.equal(getEventListeners(root, "scroll").length, 0);
     observer.disconnect();
 });
 
