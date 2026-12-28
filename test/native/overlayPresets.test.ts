@@ -6,6 +6,19 @@ import { applyStyle, hexColor, parseStyle, PRESET_STYLES, type Rgba } from "../.
 
 const rounded = (color: Rgba | undefined): number[] | undefined => color?.map(channel => Math.round(channel * 1000) / 1000);
 
+test("Vibrant badges use the higher-contrast text color on each accent", () => {
+    const vibrant = PRESET_STYLES.vibrant;
+    const white: Rgba = [255, 255, 255, 1];
+    const black: Rgba = [0, 0, 0, 1];
+    // Adjacent grays on either side of the WCAG black/white contrast crossover.
+    assert.deepEqual(vibrant.paint([117, 117, 117, 1]).foreground, white, "#757575");
+    assert.deepEqual(vibrant.paint([118, 118, 118, 1]).foreground, black, "#767676");
+    assert.deepEqual(vibrant.paint([245, 197, 24, 1]).foreground, black, "IMDb gold");
+    assert.deepEqual(vibrant.paint([1, 180, 228, 1]).foreground, black, "TMDB cyan");
+    assert.deepEqual(vibrant.paint([100, 116, 139, 1]).foreground, white, "slate");
+    assert.deepEqual(vibrant.paint(undefined).foreground, black, "the preset's own light fill");
+});
+
 test("a style keeps the fields the contract accepts and drops each invalid one", () => {
     assert.deepEqual(parseStyle({ size: 1.25, shape: "rounded", background: "#11223344", textColor: "#abcdef", borderColor: "#00000080", borderWidth: 2, fontWeight: "extrabold", uppercase: false, shadow: true }),
         { size: 1.25, shape: "rounded", background: "#11223344", textColor: "#abcdef", borderColor: "#00000080", borderWidth: 2, fontWeight: "extrabold", uppercase: false, shadow: true });
@@ -55,6 +68,51 @@ test("a fill or border gives bare presets room, and a solid fill drops the text 
     assert.deepEqual(rounded(faint.paint(undefined).foreground), [255, 255, 255, 0.85], "and the preset's text");
     const band = applyStyle(PRESET_STYLES.band, { borderWidth: 1 });
     assert.equal(band.padX, 12.5 * 0.6);
+});
+
+test("see-through fills lift the text off the artwork until the background reaches half opacity", () => {
+    for (const preset of [PRESET_STYLES.classic, PRESET_STYLES.vibrant, PRESET_STYLES.pill]) {
+        for (const background of ["#00000000", "#ffffff40", "#ffffff7f"]) {
+            const styled = applyStyle(preset, { background });
+            assert.deepEqual(styled.textShadow, { y: 1, blur: 2, color: [0, 0, 0, 0.85] }, preset.id);
+            assert.deepEqual(styled.paint(undefined).foreground, [255, 255, 255, 1], preset.id);
+        }
+        const transparent = applyStyle(preset, { background: "#00000000" });
+        assert.deepEqual(transparent.paint([245, 197, 24, 1]).foreground, [255, 255, 255, 1], "gold over artwork");
+        const solid = applyStyle(preset, { background: "#ffffff80" });
+        assert.equal(solid.textShadow, undefined);
+        assert.deepEqual(solid.paint(undefined).foreground, [0, 0, 0, 1]);
+    }
+});
+
+test("the viewer can turn off both badge shadows and keep a chosen text color on artwork", () => {
+    for (const preset of [PRESET_STYLES.minimal, PRESET_STYLES.band, PRESET_STYLES.vibrant]) {
+        const off = applyStyle(preset, { shadow: false });
+        assert.equal(off.textShadow, undefined, preset.id);
+        assert.equal(off.boxShadow, undefined, preset.id);
+        const style = { background: "#00000000", textColor: "#102030" };
+        const chosen = applyStyle(preset, { ...style, shadow: false });
+        assert.deepEqual(chosen.paint(undefined).foreground, [16, 32, 48, 1]);
+        assert.equal(chosen.textShadow, undefined);
+        assert.equal(chosen.boxShadow, undefined);
+        const on = applyStyle(preset, { ...style, shadow: true });
+        assert.deepEqual(on.textShadow, preset.id === "band"
+            ? { y: 1, blur: 3, color: [0, 0, 0, 0.75] }
+            : { y: 1, blur: 2, color: [0, 0, 0, 0.85] });
+        assert.ok(on.boxShadow);
+    }
+});
+
+test("a solid custom badge picks text against the tinted fill unless the viewer chose a color", () => {
+    const style = { background: "#505050ff" };
+    const classic = applyStyle(PRESET_STYLES.classic, style);
+    const white: Rgba = [255, 255, 255, 1];
+    assert.deepEqual(classic.paint(undefined).foreground, white);
+    const tinted = classic.paint(white);
+    assert.deepEqual(tinted.background, [132.5, 132.5, 132.5, 1]);
+    assert.deepEqual(tinted.foreground, [0, 0, 0, 1], "30% white takes the gray past the contrast crossover");
+    const chosen = applyStyle(PRESET_STYLES.classic, { ...style, textColor: "#102030" });
+    assert.deepEqual(chosen.paint(white).foreground, [16, 32, 48, 1]);
 });
 
 test("accents keep working through a custom style, as each preset paints them", () => {
