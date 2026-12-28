@@ -6,6 +6,35 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.14.1] - 2026-12-28
+
+### Fixes
+
+- **Test**: Wait for the scheduled player logo before counting requests ([#1302](https://github.com/threadalus/Auger-Tizen/pull/1302), [`a0b5d14c`](https://github.com/threadalus/Auger-Tizen/commit/a0b5d14c))
+
+### Documentation
+
+- Remove the extra permission step for pull requests ([#1294](https://github.com/threadalus/Auger-Tizen/pull/1294), [`cdbb59ff`](https://github.com/threadalus/Auger-Tizen/commit/cdbb59ff))
+- **Parity**: Reconcile the TV feature matrix with upstreams ([#1295](https://github.com/threadalus/Auger-Tizen/pull/1295), [`296b801a`](https://github.com/threadalus/Auger-Tizen/commit/296b801a))
+
+### CI
+
+- Restore required Standards checks from the pinned workflow ([#1299](https://github.com/threadalus/Auger-Tizen/pull/1299), [`c47ffdf3`](https://github.com/threadalus/Auger-Tizen/commit/c47ffdf3))
+
+## [1.14.0] - 2026-12-28
+
+### Features
+
+- **Build**: Support Tizen 4 legacy bundle ([#1281](https://github.com/threadalus/Auger-Tizen/pull/1281), [`530e569d`](https://github.com/threadalus/Auger-Tizen/commit/530e569d))
+
+### Refactors & Maintenance
+
+- **Contracts**: Sync silo-server to 8bce1d6392 ([#1273](https://github.com/threadalus/Auger-Tizen/pull/1273), [`f8ea89f3`](https://github.com/threadalus/Auger-Tizen/commit/f8ea89f3))
+
+### Tests
+
+- **Live TV**: Wait for channel setup before measuring ([#1277](https://github.com/threadalus/Auger-Tizen/pull/1277), [`aae3c3f6`](https://github.com/threadalus/Auger-Tizen/commit/aae3c3f6))
+
 ## [1.13.0] - 2026-12-27
 
 ### Features
