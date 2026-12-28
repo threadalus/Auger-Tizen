@@ -749,18 +749,71 @@ async function openLowered(css: string, body: string): Promise<Page> {
     return page;
 }
 
+function noGridCss(): string {
+    return readFileSync(new URL("js/main-legacy.css", PACKAGE), "utf8")
+        .replaceAll("@supports not (display: grid)", "@supports (display: grid)")
+        .replace("@supports not (appearance: none)", "@supports (appearance: none)")
+        + "* { gap: 0 !important; transition: none !important }";
+}
+
+for (const size of ["standard", "compact"]) for (const direction of ["ltr", "rtl"]) {
+    test(`without CSS Grid, ${size} Search rows keep their starting edge and focus column in ${direction}`, async () => {
+        const { tv } = await openPackage(ageEngine);
+        try {
+            await tv.page.route("**/js/main-legacy.css", route => route.fulfill({ contentType: "text/css", body: noGridCss() }));
+            await tv.page.reload();
+            const settings = new FakeSettings(tv.fake);
+            settings.revision = 28;
+            settings.profile().set(CARD_PRESENTATION_KEY, { poster_size: size, caption: "title_metadata" });
+            if (direction === "rtl") settings.profile().set(APP_LANGUAGE_KEY, "ar");
+            await signIn(tv);
+            await tv.page.locator('[data-focus="search"]').click();
+            assert.equal(await tv.page.locator(".search-scene").evaluate(node => getComputedStyle(node).direction), direction);
+            const search = async (query: string, last: string) => {
+                await tv.page.fill("#browse-search", query);
+                await tv.remote(KEYBOARD_DONE);
+                await tv.page.locator(`.browse-grid [data-focus="${last}"]`).waitFor();
+                return tv.page.locator(".browse-grid .browse-card").evaluateAll((cards, dir) => cards.map(card => {
+                    const box = card.getBoundingClientRect();
+                    return Math.round(dir === "rtl" ? innerWidth - box.right : box.left);
+                }), direction);
+            };
+            const short = await search("Movie 0001", "movie:m0001");
+            const rows = await search("Movie 000", "movie:m0009");
+            assert.equal(await tv.focused(), "search-filter:all");
+            await tv.remote(40);
+            const edges = size === "standard" ? [200, 460, 720, 980, 1240, 1500, 238, 498, 758] : [238, 467, 696, 926, 1155, 1384, 238, 467, 696];
+            assert.deepEqual({ short, rows, focus: await tv.focused() }, { short: [238], rows: edges, focus: "movie:m0003" });
+        } finally { await tv.page.context().close(); }
+    });
+}
+
+test("without CSS Grid, profile tiles keep the gaps between rows and columns", async () => {
+    const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+    try {
+        await page.setContent(`<style>${noGridCss()}</style><div class="profile-picker"><div class="profile-picker-main"><div class="profile-grid">`
+            + '<button class="profile-tile"><span class="profile-face"></span></button>'.repeat(7) + '</div></div></div>');
+        for (const dir of ["ltr", "rtl"]) {
+            const gaps = await page.locator(".profile-grid").evaluate((grid, direction) => {
+                document.documentElement.dir = direction;
+                const tiles = [...grid.children].map(tile => tile.getBoundingClientRect());
+                return [Math.abs(tiles[1]!.left - tiles[0]!.left) - tiles[0]!.width, tiles[6]!.top - tiles[0]!.bottom, grid.getBoundingClientRect().bottom - tiles[6]!.bottom];
+            }, dir);
+            assert.deepEqual(gaps, [44, 60, 30]);
+        }
+    } finally { await page.close(); }
+});
+
 test("without CSS Grid, PIN keys keep three columns and field focus follows the input", async () => {
     const page = await browser.newPage();
     try {
-        const css = readFileSync(new URL("js/main-legacy.css", PACKAGE), "utf8")
-            .replaceAll("@supports not (display: grid)", "@supports (display: grid)")
-            .replace("@supports not (appearance: none)", "@supports (appearance: none)");
-        await page.setContent('<style>' + css + '* { gap: 0 !important; transition: none !important }</style>'
+        await page.setContent(`<style>${noGridCss()}</style>`
             + '<div class="pin-pad">' + '<button class="pin-key"></button>'.repeat(12) + '</div>'
             + '<div class="marquee-field"><input class="marquee-input"></div>');
         await page.evaluate(readFileSync(new URL("js/legacy-dom.js", PACKAGE), "utf8"));
         const pad = page.locator(".pin-pad");
         assert.equal(await pad.evaluate(node => getComputedStyle(node).display), "flex");
+        assert.equal(await pad.evaluate(node => node.getBoundingClientRect().height), 460);
         for (const direction of ["ltr", "rtl"]) {
             await pad.evaluate((node, dir) => node.setAttribute("dir", dir), direction);
             const keys = await pad.locator("button").evaluateAll(nodes => nodes.map(n => { const r = n.getBoundingClientRect(); return [r.left, r.top] as const; }));
