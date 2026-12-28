@@ -2656,6 +2656,20 @@ test("a Stop from an older playback attempt cannot report after its replacement 
     assert.notEqual(second, first);
 });
 
+test("a different-title predecessor reports its accepted Stop after a successor starts", async () => {
+    const r = await rig();
+    const first = await playMovie(r);
+    const hold = r.h.fake.hold(`/playback/${first}`);
+    const second = await playMovie(r, { ...MOVIE, contentId: "movie-2", title: "Movie 2" });
+    r.controller.back();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.stops, ["movie-2"]);
+    hold.release();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.stops, ["movie-2", "movie-1"]);
+    assert.notEqual(second, first);
+});
+
 test("a transient progress failure leaves the next sample and final STOP in sequence", async () => {
     const r = await rig();
     const id = await playMovie(r);

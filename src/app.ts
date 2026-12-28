@@ -538,8 +538,8 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
             }
         };
         const onStopAccepted = (contentId: string): void => {
-            if (destroyed || active.signal.aborted || browse !== content || gen !== videoStartGen) return;
-            if (player !== undefined) {
+            if (destroyed || active.signal.aborted || browse !== content) return;
+            if (player !== undefined && gen === videoStartGen) {
                 pendingStopRefresh = { contentId, content, active, generation: gen };
                 return;
             }

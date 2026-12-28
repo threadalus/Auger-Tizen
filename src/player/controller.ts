@@ -423,6 +423,7 @@ export class PlaybackController implements PlayerControls {
     private attempt: Attempt | undefined;
     private readonly attemptEpochs = new WeakMap<Attempt, number>();
     private attemptEpoch = 0;
+    private latestAttemptContentId: string | undefined;
     private cancelStartup: (() => void) | undefined;
     private releaseStartupSeek: (() => void) | undefined;
     private shownError: PlaybackError | undefined;
@@ -550,6 +551,7 @@ export class PlaybackController implements PlayerControls {
     private startPlay(request: PlayRequest, preserveGuard: boolean): void {
         if (this.upNext.finishing) return;
         const epoch = ++this.attemptEpoch;
+        this.latestAttemptContentId = request.contentId;
         const previous = this.attempt;
         if (!preserveGuard && previous !== undefined && previous.request.contentId !== request.contentId) {
             this.stillWatching.recordViewerAction();
@@ -2783,7 +2785,10 @@ export class PlaybackController implements PlayerControls {
         }
         session.stopped = true;
         session.canAdvance = true;
-        if (!attempt.signal.aborted && attempt.signal === this.deps.session.authoritySignal && this.attemptEpochs.get(attempt) === this.attemptEpoch) {
+        const current = this.attempt;
+        const latestContentId = current?.request.contentId ?? this.latestAttemptContentId;
+        if (!attempt.signal.aborted && attempt.signal === this.deps.session.authoritySignal &&
+            (this.attemptEpochs.get(attempt) === this.attemptEpoch || latestContentId !== attempt.request.contentId)) {
             this.deps.exits.onStopAccepted?.(attempt.request.contentId);
         }
     }

@@ -2287,6 +2287,40 @@ appTest("completion Back replays the tail; Stop and dismissed errors restore ori
     assert.equal(await tv.page.getByRole("dialog").count(), 0);
 });
 
+appTest("natural completion refreshes Details after a delayed Stop", async (tv, playback, catalog) => {
+    await signIn(tv);
+    await startMovie(tv);
+    const id = [...playback.sessions.keys()][0];
+    assert.ok(id !== undefined);
+    const stop = tv.fake.hold(`/playback/${id}`, true);
+    await tv.page.evaluate(() => window.appHarness.avplay.listener?.onstreamcompleted());
+    await tv.page.locator(".player-next-eyebrow", { hasText: "Finished" }).waitFor();
+    catalog.progress.delete("movie:m0001");
+    stop.release();
+    await tv.eventually(async () => playback.session(id).receipt !== undefined, "delayed natural Stop receipt");
+    await tv.remote(413);
+    await tv.page.locator('[data-view="item:movie:m0001"] [data-focus="play"]').waitFor();
+    assert.equal(await tv.page.locator('[data-focus="resume"], [data-focus="start-over"]').count(), 0);
+});
+
+appTest("a delayed Stop invalidates a retained Details route after navigating away", async (tv, playback, catalog) => {
+    await signIn(tv);
+    await startMovie(tv);
+    const id = [...playback.sessions.keys()][0];
+    assert.ok(id !== undefined);
+    const stop = tv.fake.hold(`/playback/${id}`, true);
+    await tv.remote(10009);
+    await tv.page.locator('[data-view="item:movie:m0001"]').waitFor();
+    await tv.remote(10009);
+    await tv.page.locator('[data-view="home"]').waitFor();
+    catalog.progress.delete("movie:m0001");
+    stop.release();
+    await tv.eventually(async () => playback.session(id).receipt !== undefined, "delayed retained-route Stop receipt");
+    await tv.page.locator('.browse-card:not(.skyline-continue)[data-focus="movie:m0001"]').first().click();
+    await tv.page.locator('[data-view="item:movie:m0001"] [data-focus="play"]').waitFor();
+    assert.equal(await tv.page.locator('[data-focus="resume"], [data-focus="start-over"]').count(), 0);
+});
+
 appTest("reopening a committed scrub holds its pending resume until Select", async tv => {
     await signIn(tv);
     await startMovie(tv);
