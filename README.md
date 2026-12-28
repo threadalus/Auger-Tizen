@@ -9,7 +9,7 @@ It is not made by, endorsed by, or affiliated with Silo Media L.L.C.
 
 The Auger web app (`.wgt`) requires Samsung Tizen 4.0 or later. Check the installed OS version on your TV.
 [Tizen 4.0 to 7.0](docs/tizen-platform.md#tizen-40-to-70) support is experimental. Installation and playback on these TVs are unverified.
-For Tizen 4.0, the build targets Chromium 56. Tests simulate missing APIs in a newer desktop browser.
+Sign-in and browsing across multiple pages passed in desktop Chromium 56, the browser version used by Tizen 4.0.
 [FEATURES.md](FEATURES.md) lists what it does today and tracks parity with Silo's Apple TV app.
 
 ## How it works

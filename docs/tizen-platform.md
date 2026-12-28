@@ -57,18 +57,18 @@ One `.wgt` holds two builds of the same source. Both use the existing `AugerTv00
 The TV checks `required_version` before it runs JavaScript. A widget declaring `5.0` cannot install on Tizen 4.0.
 `scripts/legacy-target.ts` sets the minimum version, esbuild target and syntax check. The build fails if `app/config.xml` disagrees.
 `app/boot.js` asks for three features Chromium 108 has (`Object.hasOwn`, `AbortSignal.prototype.throwIfAborted`, `:has()`) and loads `main.css` and `main.js` when all are there, or `main-legacy.css`, `legacy-dom.js` and `main-legacy.js` when any is missing.
-Tizen 8.0 and later never reads the second set.
+Tizen 8.0 and later load only the modern bundle.
 
-| Tizen | Chromium | Previous desktop checks on Linux and macOS |
-|---|---|---|
-| 4.0 | 56 | No. Current tests simulate selected missing APIs and layouts in newer Chromium. |
-| 5.0 | 63 | yes |
-| 5.5 | 69 | yes |
-| 6.0 | 76 | yes |
-| 6.5 | 85 | yes |
-| 7.0 | 94 | yes |
+| Tizen | 4.0 | 5.0 | 5.5 | 6.0 | 6.5 | 7.0 |
+|---|---|---|---|---|---|---|
+| Desktop Chromium tested on Linux | 56 | 63 | 69 | 76 | 85 | 94 |
 
-Earlier builds completed sign-in, profile selection, Home, Settings, Search, Details and playback in Chromium 63 to 94 with fake Silo and AVPlay. **Installation, launch and AVPlay on Tizen 4.0 to 7.0 hardware remain unverified.**
+Each browser loaded the signed widget’s web files with fake Silo and AVPlay. Sign-in, profile selection, Home and Browse passed.
+Browse loaded 260 titles in three requests. Focus stayed on the last title while the second page loaded. Down and Up then revealed the whole selected card.
+Chromium 56 passed both with its native observer, which lacks `isIntersecting`, and with `IntersectionObserver` removed.
+The automated suite also simulates missing APIs in newer Chromium.
+
+Earlier desktop checks covered Settings, Search, Details and simulated playback in Chromium 63 to 94. **Installation, launch and AVPlay on Tizen 4.0 to 7.0 hardware remain unverified.**
 
 - **Missing web APIs:** `src/compat/tizen5.ts`, imported first by `src/mainLegacy.ts`. The shared compatibility code covers string padding, promise cleanup, query parameters, count and date formatting, focus geometry and visibility tracking. It also ends stalled downloads and corrects scrolling on older engines.
 - **Regular expressions and syntax:** esbuild targets `chrome56`. `scripts/lower-regex.ts` turns Unicode property escapes into plain ranges, rejects lookbehind and checks the output against ES2017. The legacy audio label formatter checks the preceding characters in JavaScript.

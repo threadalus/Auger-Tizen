@@ -23,7 +23,7 @@ File pointers are repository-relative.
 > **Validation note:** Almost every row is verified by native tests and desktop Chromium with fake Silo and AVPlay implementations, plus signed-package checks in Samsung's TV simulator.
 > The composed app has run on one physical TV, an S95C on Tizen 9: device-code sign-in, profile selection, catalog reads, relaunch restore, direct play, seek, one audio-track replan, and sign-out.
 > Tizen 8.0 hardware, the TV keyboard, remux/transcode and audible track changes are still open (#14; see [Hardware validation status](docs/tizen-platform.md#hardware-validation-status)).
-> Tizen 4.0 to 7.0 support is experimental. Earlier builds ran on desktop Chromium 63 to 94 with fake Silo and AVPlay. Chromium 56 and all these TV versions remain unverified.
+> Tizen 4.0 to 7.0 support is experimental. Sign-in, profile selection, Home and Browse pagination passed in the [corresponding desktop Chromium versions](docs/tizen-platform.md#tizen-40-to-70). Installation and playback on these TVs remain unverified.
 > Rows say "not yet validated on a TV" only where the docs call out a specific gap.
 
 ---
