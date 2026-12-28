@@ -18,8 +18,8 @@ after(async () => { await browser.close(); });
 const PROFILE_WRITE = `PUT /settings/values/${APP_LANGUAGE_KEY}?scope=profile`;
 const BACK = 10009;
 
-async function withTv(revision: number, body: (tv: Tv, settings: FakeSettings) => Promise<void>, prepare?: (settings: FakeSettings) => void): Promise<void> {
-    const tv = await openTv(browser, { app: "browse" });
+async function withTv(revision: number, body: (tv: Tv, settings: FakeSettings) => Promise<void>, prepare?: (settings: FakeSettings) => void, locale = "en-US"): Promise<void> {
+    const tv = await openTv(browser, { app: "browse", locale });
     tv.fake.catalog = new FakeDetails();
     const settings = new FakeSettings(tv.fake);
     settings.revision = revision;
@@ -258,27 +258,27 @@ test("a rejected Theme Music change stays visible above the German help bar with
 });
 
 test("a failed German Title Art read labels reload instead of retry", async () => {
-    await withTv(28, async (tv, settings) => {
+    await withTv(28, async tv => {
         await tv.eventually(async () => (await tv.page.locator(".skyline-roots [data-focus]").allInnerTexts()).includes(translate("topBar.forYou", undefined, "de")), "German top bar");
-        // Keep the cached profile language in place, then isolate Title Art as the non-batched read under test.
-        settings.supportsBatchedEffective = false;
         tv.fake.script("/settings/values/effective?keys=ui.title_art", problem(403, "forbidden", "Private server reason"));
-        await openGeneral(tv, undefined, translate("menu.settings", undefined, "de"));
+        await openGeneral(tv, '[data-focus="performance-mode"]:not([aria-disabled])', translate("menu.settings", undefined, "de"));
         await tv.page.locator('[data-focus="appearance"]').click();
         const pane = tv.page.locator(".settings-pane");
         const alert = pane.getByRole("alert");
         await alert.waitFor();
-        assert.equal(await alert.innerText(), translate("settings.titleArt.readFailed", undefined, "de"));
+        const label = translate("settings.control.titleArt", undefined, "de");
+        assert.equal(await alert.innerText(), label + " · " + translate("shell.error.generic", undefined, "de"));
         const titleArt = pane.locator('[data-focus="title-art"]');
         await titleArt.waitFor();
-        assert.equal(await titleArt.innerText(), translate("settings.control.titleArt", undefined, "de"));
+        assert.equal(await titleArt.innerText(), label);
         const reload = tv.page.locator('[data-focus="retry"]');
         await reload.waitFor();
         assert.equal(await reload.innerText(), "Reload settings");
     }, settings => {
         settings.remainingRows = true;
-        settings.profile().set(APP_LANGUAGE_KEY, "de");
-    });
+        // Without batch reads, App Language follows the TV and Title Art is read separately.
+        settings.supportsBatchedEffective = false;
+    }, "de-DE");
 });
 
 test("Arabic Appearance warnings keep the failed control and retry together in remote order", async () => {
