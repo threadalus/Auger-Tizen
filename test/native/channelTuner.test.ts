@@ -315,6 +315,178 @@ test("a settled read cannot authorize playback after tune refuses the station", 
     tuner.stop();
 });
 
+test("abandoning a transient scheduled start cancels its retry and leaves no stale failure", async () => {
+    const { tuner, fake, clock, start, views } = await programmes();
+    fake.script("/playback/start", problem(503, "unavailable", "private"));
+    const controller = start();
+    await settle();
+    assert.equal(fake.requests.filter(request => request.path === "/playback/start").length, 1);
+    controller.destroy();
+    await clock.advance(60000);
+    assert.equal(fake.requests.filter(request => request.path === "/playback/start").length, 1);
+    assert.equal(views.some(view => view.phase === "error"), false);
+    tuner.stop();
+});
+
+test("an abandoned start and its DELETE share one deadline, even with a superseded waiter", async () => {
+    const { tuner, fake, clock, playback, start, views } = await programmes();
+    const post = fake.hold("/playback/start");
+    const first = start();
+    await settle();
+    const id = [...playback.sessions.keys()][0]!;
+    const stop = fake.hold(`/playback/${id}`);
+    const writes = () => fake.paths().filter(p => p === "POST /playback/start" || p.startsWith("DELETE /playback/"));
+    first.destroy();
+    const skipped = start();
+    await clock.advance(5000);
+    skipped.destroy();
+    playback.next.push({ terminal: "stream_limit_reached" });
+    const current = start();
+    await clock.advance(5000);
+    assert.deepEqual(writes(), ["POST /playback/start"]);
+    post.release();
+    await clock.advance(4999);
+    assert.equal(fake.heldReplies, 1);
+    assert.deepEqual(writes(), ["POST /playback/start", `DELETE /playback/${id}`]);
+    await clock.advance(1);
+    assert.deepEqual(writes(), ["POST /playback/start", `DELETE /playback/${id}`, "POST /playback/start"]);
+    assert.equal(fake.heldReplies, 0);
+    const view = views.at(-1);
+    assert.ok(view?.phase === "error" && view.error.kind === "terminal");
+    assert.equal(view.error.reason, "stream_limit_reached");
+    stop.release();
+    current.destroy();
+    tuner.stop();
+});
+
+for (const refused of [false, true]) test(`a late abandoned START ${refused ? "refusal stays silent" : "allocation is stopped once"} after the release deadline`, async () => {
+    const { tuner, fake, clock, playback, start, views, avplay } = await programmes();
+    if (refused) playback.next.push({ terminal: "stream_limit_reached" });
+    // Simulate a complete response delivered even after the HTTP timeout.
+    const held = fake.hold("/playback/start", true);
+    const first = start();
+    await settle();
+    first.destroy();
+    const current = start();
+    await clock.advance(14999);
+    assert.equal(fake.requests.filter(r => r.path === "/playback/start").length, 1);
+    await clock.advance(1);
+    assert.equal(avplay.pendingPrepares, 1);
+    assert.equal(fake.heldReplies, 1);
+    held.release();
+    await settle();
+    const id = [...playback.sessions.keys()][0];
+    assert.deepEqual(fake.paths().filter(p => p.startsWith("DELETE /playback/")), refused ? [] : [`DELETE /playback/${id}`]);
+    assert.equal(avplay.pendingPrepares, 1);
+    assert.equal(views.some(view => view.phase === "error"), false);
+    current.destroy();
+    tuner.stop();
+});
+
+test("switching during a scheduled Retry-After frees the next start immediately", async () => {
+    const { tuner, fake, clock, start, views } = await programmes();
+    fake.script("/playback/start", problem(503, "unavailable", "private", { "Retry-After": "60" }));
+    const old = start();
+    await settle();
+    old.destroy();
+    const current = start();
+    await settle();
+    const starts = () => fake.requests.filter(r => r.path === "/playback/start");
+    assert.equal(starts().length, 2);
+    assert.notEqual(starts()[0]?.body?.playback_attempt_id, starts()[1]?.body?.playback_attempt_id);
+    assert.equal(views.some(view => view.phase === "error"), false);
+    current.destroy();
+    tuner.stop();
+    await clock.advance(60000);
+    assert.equal(starts().length, 2);
+});
+
+test("a held channel stop admits the next tune at the fifteen-second release bound", async () => {
+    const { tuner, fake, clock, playback, start, play } = await programmes();
+    const first = await play();
+    const sessionId = [...playback.sessions.keys()][0]!;
+    const held = fake.hold(`/playback/${sessionId}`);
+    first.destroy();
+    const next = start();
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    assert.equal(fake.requests.filter(request => request.path === "/playback/start").length, 1);
+    await clock.advance(14999);
+    assert.equal(fake.requests.filter(request => request.path === "/playback/start").length, 1);
+    await clock.advance(1);
+    await settle();
+    assert.equal(fake.requests.filter(request => request.path === "/playback/start").length, 2);
+    next.destroy();
+    held.release();
+    tuner.stop();
+});
+
+test("a channel leaving during prepare waits for the allocated session stop", async () => {
+    const { tuner, fake, clock, playback, start } = await programmes();
+    const first = start();
+    await settle();
+    const sessionId = [...playback.sessions.keys()][0];
+    assert.ok(sessionId !== undefined);
+    const held = fake.hold(`/playback/${sessionId}`);
+    first.destroy();
+    const next = start();
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    assert.equal(fake.requests.filter(request => request.path === "/playback/start").length, 1);
+    held.release();
+    await settle();
+    assert.equal(fake.requests.filter(request => request.path === "/playback/start").length, 2);
+    next.destroy();
+    await clock.advance(0);
+    tuner.stop();
+});
+
+test("a natural end, repeated late callbacks and the slot timer release the outgoing session once", async () => {
+    const { tuner, avplay, fake, clock, playback, start, play, views } = await programmes();
+    const current = await play();
+    const listener = avplay.listener!;
+    const id = [...playback.sessions.keys()][0]!;
+    const held = fake.hold(`/playback/${id}`);
+    listener.onstreamcompleted();
+    await clock.advance(10400);
+    current.destroy();
+    const next = start();
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    assert.equal(playback.sessions.size, 1);
+    held.release();
+    await settle();
+    listener.onstreamcompleted();
+    listener.onerror("PLAYER_ERROR_CONNECTION_FAILED");
+    await settle();
+    assert.deepEqual(fake.paths().filter(p => p === "POST /playback/start" || p.startsWith("DELETE /playback/")),
+        ["POST /playback/start", `DELETE /playback/${id}`, "POST /playback/start"]);
+    assert.deepEqual([...playback.sessions.values()].map(s => [s.effectiveFileId, !!s.receipt]), [["42", true], ["43", false]]);
+    assert.equal(views.some(view => view.phase === "error"), false);
+    next.destroy();
+    tuner.stop();
+});
+
+test("changing Profile cancels both the held release and its queued start", async () => {
+    const { tuner, fake, core, profiles, clock, playback, start, play } = await programmes();
+    const current = await play();
+    const id = [...playback.sessions.keys()][0]!;
+    const held = fake.hold(`/playback/${id}`);
+    current.destroy();
+    const next = start();
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    core.profiles.select(profiles[1]!);
+    await settle();
+    assert.equal(fake.heldReplies, 0);
+    held.release();
+    await clock.advance(30000);
+    assert.deepEqual(fake.paths().filter(p => p === "POST /playback/start" || p.startsWith("DELETE /playback/")),
+        ["POST /playback/start", `DELETE /playback/${id}`]);
+    next.destroy();
+    tuner.stop();
+});
+
 test("a channel advances once by the server clock, keeps the same airing and ignores a stale file end", async () => {
     const { tuner, states, fake, reads, clock } = await rig();
     fake.script(path, onAir("a"), onAir("a", 0), onAir("b"));
