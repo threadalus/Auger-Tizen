@@ -3263,20 +3263,16 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         },
         refreshAfterPlaybackStop(contentId: string) {
             if (torn) return;
-            const current = top();
-            cache.discardMany([operations.getCatalogItem(contentId), operations.listSeriesSeasons(contentId)]);
+            cache.discard(operations.getCatalogItem(contentId));
             browseStack.each(entry => {
-                if (entry.kind === "item" && entry.id === contentId) entry.stale = true;
+                if (entry.kind !== "item" || entry.id !== contentId || entry.data?.detail.type !== "movie") return;
+                entry.stale = true;
+                if (entry !== top() || playing) return;
+                // The first read can still be carrying the position from before Stop.
+                foreground.abort();
+                deferredDetails.add(entry);
+                recoverCachedRoute(entry);
             });
-            if (current?.kind !== "item" || current.id !== contentId) return;
-            foreground.abort();
-            current.stale = true;
-            if (playing || settingsScreen !== undefined || cardActions.active || requestMenu.active) return;
-            if (current.data?.details?.panel !== undefined || current.data?.details?.alert !== undefined || current.data?.details?.busy || current.data?.details?.preparingPlay) {
-                deferredDetails.add(current);
-                return;
-            }
-            showRoute(current, host.focused());
         },
         setAudiobookActive(active) {
             if (torn) return;

@@ -51,7 +51,6 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
     let profiles: ProfileScreens | undefined;
     let browse: Browse | undefined;
     let player: PlayerScreen | undefined;
-    let pendingStopRefresh: { readonly contentId: string; readonly content: Browse; readonly active: ProfileHandoff; readonly generation: number } | undefined;
     let activeWatchPartyContext: WatchPartyPlaybackContext | undefined;
     let audiobookHost: AudiobookHost | undefined;
     let profile: ProfileHandoff | undefined;
@@ -518,6 +517,12 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
             deferredWatchParty = undefined;
         }
         deferredResumeAfterPlayback = false;
+        const isCurrent = (): boolean =>
+            !destroyed && !active.signal.aborted && browse === content && gen === videoStartGen;
+        // A Stop accepted before exit is already covered by the normal return read.
+        const onStopAccepted = (contentId: string): void => {
+            if (isCurrent() && player === undefined) content.refreshAfterPlaybackStop(contentId);
+        };
         const resume = (): void => {
             activeWatchPartyContext = undefined;
             player = undefined;
@@ -529,32 +534,15 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
                     content.resumeAfterPlayback();
                 }
             }
-            const pending = pendingStopRefresh;
-            if (pending !== undefined) {
-                pendingStopRefresh = undefined;
-                if (!destroyed && !pending.active.signal.aborted && browse === pending.content && pending.generation === videoStartGen) {
-                    pending.content.refreshAfterPlaybackStop(pending.contentId);
-                }
-            }
-        };
-        const onStopAccepted = (contentId: string): void => {
-            if (destroyed || active.signal.aborted || browse !== content) return;
-            if (player !== undefined && gen === videoStartGen) {
-                pendingStopRefresh = { contentId, content, active, generation: gen };
-                return;
-            }
-            content.refreshAfterPlaybackStop(contentId);
         };
         if (audiobookHost?.isActive) {
-            const isPending = (): boolean =>
-                !destroyed && !active.signal.aborted && browse === content && gen === videoStartGen;
             const releaseBack = (): void => {
                 window.removeEventListener("keydown", onPendingBack, true);
                 active.signal.removeEventListener("abort", releaseBack);
                 if (cancelPendingVideoBack === releaseBack) cancelPendingVideoBack = undefined;
             };
             const onPendingBack = (event: KeyboardEvent): void => {
-                if (!isPending() || event.defaultPrevented || exitDialog !== undefined || remoteKey(event) !== "back") return;
+                if (!isCurrent() || event.defaultPrevented || exitDialog !== undefined || remoteKey(event) !== "back") return;
                 event.preventDefault();
                 event.stopImmediatePropagation();
                 cancelPendingVideoStart();
@@ -570,7 +558,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
             } finally {
                 releaseBack();
             }
-            if (!isPending()) return;
+            if (!isCurrent()) return;
         }
         if ("channel" in request && request.access?.aborted) {
             resume();

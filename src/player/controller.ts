@@ -189,6 +189,7 @@ export interface PlaybackExits {
     onEnd(reason: EndReason): void;
     /** After the viewer dismissed the error the player showed. */
     onError(error: PlaybackError): void;
+    /** Only a confirmed final position may invalidate cached Details. */
     onStopAccepted?(contentId: string): void;
 }
 
@@ -2785,10 +2786,9 @@ export class PlaybackController implements PlayerControls {
         }
         session.stopped = true;
         session.canAdvance = true;
-        const current = this.attempt;
-        const latestContentId = current?.request.contentId ?? this.latestAttemptContentId;
+        // A newer attempt owns its own title, even after it exits. A different title can still need invalidation.
         if (!attempt.signal.aborted && attempt.signal === this.deps.session.authoritySignal &&
-            (this.attemptEpochs.get(attempt) === this.attemptEpoch || latestContentId !== attempt.request.contentId)) {
+            (this.attemptEpochs.get(attempt) === this.attemptEpoch || this.latestAttemptContentId !== attempt.request.contentId)) {
             this.deps.exits.onStopAccepted?.(attempt.request.contentId);
         }
     }
