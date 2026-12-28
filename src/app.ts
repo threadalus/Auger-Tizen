@@ -51,6 +51,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
     let profiles: ProfileScreens | undefined;
     let browse: Browse | undefined;
     let player: PlayerScreen | undefined;
+    let pendingStopRefresh: { readonly contentId: string; readonly content: Browse; readonly active: ProfileHandoff; readonly generation: number } | undefined;
     let activeWatchPartyContext: WatchPartyPlaybackContext | undefined;
     let audiobookHost: AudiobookHost | undefined;
     let profile: ProfileHandoff | undefined;
@@ -528,11 +529,21 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
                     content.resumeAfterPlayback();
                 }
             }
+            const pending = pendingStopRefresh;
+            if (pending !== undefined) {
+                pendingStopRefresh = undefined;
+                if (!destroyed && !pending.active.signal.aborted && browse === pending.content && pending.generation === videoStartGen) {
+                    pending.content.refreshAfterPlaybackStop(pending.contentId);
+                }
+            }
         };
         const onStopAccepted = (contentId: string): void => {
-            if (!destroyed && !active.signal.aborted && browse === content && player === undefined && gen === videoStartGen) {
-                content.refreshAfterPlaybackStop(contentId);
+            if (destroyed || active.signal.aborted || browse !== content || gen !== videoStartGen) return;
+            if (player !== undefined) {
+                pendingStopRefresh = { contentId, content, active, generation: gen };
+                return;
             }
+            content.refreshAfterPlaybackStop(contentId);
         };
         if (audiobookHost?.isActive) {
             const isPending = (): boolean =>

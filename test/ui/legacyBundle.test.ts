@@ -250,20 +250,24 @@ test("an older TV loads only the lowered bundle and signs in, opens Details and 
     } finally { await tv.page.context().close(); }
 });
 
-test("an older TV refreshes Details when Stop finishes after the return read", async () => {
-    const { tv } = await openPackage(ageEngine);
+for (const [bundle, prepare] of [["modern", undefined], ["legacy", ageEngine]] as const) test(`${bundle} bundle refreshes Details when Stop finishes after the return read`, async () => {
+    const { tv, playback } = await openPackage(prepare);
     try {
         await signIn(tv);
         await openDetails(tv);
         await play(tv);
         const detailReadsBeforeExit = tv.fake.paths().filter(path => path.startsWith("GET /catalog/items/movie%3Am0001")).length;
-        const heldReturnRead = tv.fake.hold("/catalog/items/movie%3Am0001");
+        const sessionId = [...playback.sessions.keys()][0];
+        assert.ok(sessionId, "playback session exists");
+        const heldStop = tv.fake.hold(`/playback/${sessionId}`);
+        const heldReturnRead = tv.fake.hold("/catalog/items/movie%3Am0001", true);
         await tv.remote(BACK);
         await tv.remote(BACK);
-        await tv.eventually(async () => tv.fake.heldReplies === 1 && tv.fake.paths().some(path => path.startsWith("DELETE /playback/")), "held return Details read and accepted Stop");
+        await tv.eventually(async () => tv.fake.heldReplies === 2, "held return Details read and Stop");
         await tv.page.locator('[data-focus="more"]').focus();
-        heldReturnRead.release();
+        heldStop.release();
         await tv.eventually(async () => tv.fake.paths().filter(path => path.startsWith("GET /catalog/items/movie%3Am0001")).length >= detailReadsBeforeExit + 2, "post-Stop Details read");
+        heldReturnRead.release();
         await tv.page.locator('[data-focus="play"]').waitFor();
         assert.equal(await tv.page.locator('[data-focus="resume"]').count(), 0, "saved progress no longer offers Resume");
         assert.equal(await tv.focused(), "more", "deliberate Details focus survives the refresh");
