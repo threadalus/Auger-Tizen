@@ -14,7 +14,7 @@ after(async () => { await browser.close(); });
 const BACK = 10009;
 const OPEN = '[data-focus="collection:user:u1"]';
 const GRID = ".collection-detail-grid .browse-card";
-const COUNT = ".collection-detail-actions .browse-text";
+const COUNT = ".collection-count";
 const cursors = (tv: Tv) => tv.fake.requests.filter(r => r.body?.source === "user_collection").map(r => r.body?.cursor);
 const scroll = (tv: Tv) => tv.page.locator(".browse").evaluate(node => node.scrollTop);
 const id = (i: number) => "movie:m" + String(i).padStart(4, "0");
@@ -23,16 +23,21 @@ const batch = (ids: number[], next?: string) => ({ status: 200, body: {
     total: 120, total_exact: false, page: next ? { has_more: true, next_cursor: next } : { has_more: false },
 } });
 
+function seedCollection(tv: Tv): FakeCatalog {
+    const catalog = new FakeCatalog(120);
+    catalog.households.get("p-owner")!.sections.push({ id: "mine", sectionType: "collection_posters", title: "My picks", items: [],
+        collections: [{ id: "u1", source: "user", title: "Weekend", poster_url: "", item_count: 120, creator_profile_id: "p-owner" }] });
+    tv.fake.catalog = catalog;
+    return catalog;
+}
+
 function journey(name: string, body: (tv: Tv, catalog: FakeCatalog) => Promise<void>): void {
     for (const legacy of [false, true]) test(`personal Collection (${legacy ? "lowered" : "modern"}) ${name}`, async () => {
         const tv = await openTv(browser, { packaged: true, async prepare(page) {
             if (legacy) await page.addInitScript(() => { Reflect.deleteProperty(Object, "hasOwn"); });
         } });
         try {
-            const catalog = new FakeCatalog(120);
-            catalog.households.get("p-owner")!.sections.push({ id: "mine", sectionType: "collection_posters", title: "My picks", items: [],
-                collections: [{ id: "u1", source: "user", title: "Weekend", poster_url: "", item_count: 120, creator_profile_id: "p-owner" }] });
-            tv.fake.catalog = catalog;
+            const catalog = seedCollection(tv);
             await tv.page.emulateMedia({ reducedMotion: "reduce" });
             await body(tv, catalog);
             assert.deepEqual(tv.packageReads.filter(path => path.startsWith("js/main") && path.endsWith(".js")), [legacy ? "js/main-legacy.js" : "js/main.js"]);
@@ -46,7 +51,9 @@ journey("appends once at the edge and restores the later poster and scroll on Ba
     await tv.page.locator(OPEN).click();
     const cards = tv.page.locator(GRID);
     await cards.nth(59).waitFor();
-    assert.equal(await tv.page.locator(COUNT).innerText(), "60+ items");
+    const poster = await cards.first().locator(".browse-art").boundingBox();
+    assert.ok(poster && poster.y >= 600 && poster.y + poster.height <= 1080);
+    assert.equal(await tv.page.locator(COUNT).innerText(), "120 items", "an exact total includes the next page");
     assert.equal(await tv.page.locator('[data-focus="previous"], [data-focus="next"], .browse-page-status').count(), 0);
     await tv.eventually(async () => tv.pendingReplies === 0, "first page settled");
     const originals = await tv.page.evaluateHandle(selector => Array.from(document.querySelectorAll(selector)), GRID);
@@ -312,4 +319,198 @@ journey("mirrors a resized grid and restores Shuffle and protected artwork in Pe
         assert.equal(await tv.page.locator(COUNT).innerText(), "١٢٠ عنصرًا");
         assert.deepEqual(cursors(tv), [undefined, "cursor-60"]);
     } finally { language.release(); size.release(); badges.release(); }
+});
+
+function heroTest(name: string, body: (tv: Tv, catalog: FakeCatalog) => Promise<void>): void {
+    test("Collection hero " + name, async () => {
+        const tv = await openTv(browser, { app: "application" });
+        try {
+            const catalog = seedCollection(tv);
+            await tv.page.emulateMedia({ reducedMotion: "reduce" });
+            await signIn(tv);
+            await body(tv, catalog);
+            assert.deepEqual(tv.console, []);
+        } finally { await tv.page.context().close(); }
+    });
+}
+
+heroTest("keeps the first poster while the hero loads, then opens More without focus reads and returns to its opener", async tv => {
+    const path = "/collections/u1";
+    const held = tv.fake.hold(path, true);
+    const detail = { id: "u1", name: "Weekend", description: "Films to revisit", creator_profile_id: "p-owner", is_shared: false };
+    tv.fake.script(path, { status: 200, headers: { ETag: '"first"' }, body: detail },
+        { status: 200, headers: { ETag: '"second"' }, body: { ...detail, is_shared: true } });
+    tv.fake.script("/collections/capabilities", { status: 200, body: { allowed: true, state: "available", login_sharing: true } });
+    tv.fake.script("/profile/sections/settings?scope=home", { status: 200, body: { items: [{
+        id: "weekend", section_type: "collection", title: "Weekend", default_title: "", featured: false, item_limit: 20,
+        hidden: false, is_custom: true, customized: true, position: 0, config: { user_collection_id: "u1" },
+    }] } });
+    tv.fake.script("/profile/sections/settings?scope=library&library_id=12", { status: 200, body: { items: [] } });
+    try {
+        await tv.page.locator(OPEN).click();
+        await tv.page.locator(GRID).first().waitFor();
+        assert.equal(await tv.focused(), id(1));
+    } finally { held.release(); }
+    const more = tv.page.locator('[data-focus="more"]');
+    await more.waitFor();
+    await tv.page.getByText("On Home", { exact: true }).waitFor();
+    assert.equal(await tv.focused(), id(1));
+    assert.equal(await tv.page.locator(".collection-hero .browse-overview").innerText(), detail.description);
+    assert.equal((await tv.page.locator(".collection-hero .browse-kicker").boundingBox())?.y, 80);
+    const poster = await tv.page.locator(GRID).first().locator(".browse-art").boundingBox();
+    assert.ok(poster && poster.y >= 600 && poster.y + poster.height <= 1080);
+    await tv.remote(38);
+    assert.equal(await tv.focused(), "more");
+    await tv.page.keyboard.press("Enter");
+    const dialog = tv.page.getByRole("dialog");
+    await dialog.locator('[data-focus="library:12"]:not([aria-disabled="true"])').waitFor();
+    assert.equal(await dialog.locator('[data-focus="home"]').getAttribute("aria-checked"), "true");
+    assert.equal(await dialog.locator('[data-focus="home"] .details-option-check').count(), 1);
+    assert.equal(await dialog.locator('[data-focus="library:12"] [data-symbol="film.stack"]').count(), 1);
+    assert.equal(await dialog.locator('[data-focus="share"] [data-symbol="person.2"]').count(), 1);
+    assert.match(await dialog.innerText(), /Only this profile/);
+    await tv.eventually(async () => tv.pendingReplies === 0, "placement reads settled");
+    const before = tv.fake.requests.length;
+    await tv.remote(40);
+    assert.equal(await tv.focused(), "library:12");
+    await tv.remote(40);
+    assert.equal(await tv.focused(), "share");
+    await tv.remote(BACK);
+    assert.equal(await tv.focused(), "more");
+    await tv.page.keyboard.press("Enter");
+    await dialog.waitFor();
+    assert.equal(tv.fake.requests.length, before);
+    const saving = tv.fake.hold(path, true);
+    try {
+        await dialog.locator('[data-focus="share"]').click();
+        await dialog.waitFor({ state: "hidden" });
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "sharing request in flight");
+        assert.equal(await tv.focused(), "more");
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await dialog.count(), 0);
+    } finally { saving.release(); }
+    await tv.eventually(async () => tv.pendingReplies === 0 && await more.getAttribute("aria-busy") !== "true", "sharing finished");
+    assert.equal(await tv.focused(), "more");
+    assert.deepEqual(tv.fake.requests.filter(r => r.method === "PATCH" && r.path === path).map(r => [r.body, r.headers["if-match"]]),
+        [[{ is_shared: true }, '"first"']]);
+    await tv.page.keyboard.press("Enter");
+    await dialog.getByText("Visible to household profiles").waitFor();
+    assert.equal(await dialog.locator('[data-focus="share"]').getAttribute("aria-checked"), "true");
+    assert.equal(await dialog.locator('[data-focus="share"] .details-more-icon').count(), 0);
+    await tv.remote(BACK);
+    await tv.remote(40);
+    assert.equal(await tv.focused(), id(1));
+    assert.deepEqual(cursors(tv), [undefined]);
+});
+
+heroTest("uses the first available title backdrop after a failed read and leaves the grid usable", async (tv, catalog) => {
+    await tv.page.evaluate(() => document.documentElement.setAttribute("data-performance-mode", ""));
+    tv.fake.script("/collections/u1", problem(404, "not_found", "private editor title"));
+    const first = batch([1, 2, 3]);
+    catalog.failNext("/catalog/query", { ...first, body: { ...first.body, items: first.body.items.map((card, i) =>
+        i === 0 ? card : { ...card, backdrop_url: "/art/title" + i + ".svg" }) } });
+    await tv.page.locator(OPEN).click();
+    const image = tv.page.locator(".collection-hero .skyline-backdrop");
+    await image.waitFor({ state: "attached" });
+    assert.equal(await tv.page.locator(".details-page-wash").count(), 1);
+    assert.equal(await image.evaluate(node => new URL((node as HTMLImageElement).src).pathname), "/art/title1.svg");
+    assert.equal((await tv.page.locator(".collection-hero .browse-kicker").boundingBox())?.y, 140);
+    assert.equal(await tv.page.locator('[data-focus="more"]').count(), 0);
+    assert.doesNotMatch(await tv.page.locator(".browse").innerText(), /private editor title/);
+    await tv.remote(39);
+    assert.equal(await tv.focused(), id(2));
+});
+
+heroTest("opens on a ready Shuffle and moves between More and the grid without fetching", async tv => {
+    const held = tv.fake.hold("/catalog/query", true);
+    tv.fake.script("/shuffles/capabilities", { status: 200, body: { allowed: true, state: "available", scope_kinds: ["user_collection"] } });
+    tv.fake.script("/profile/sections/settings?scope=home", { status: 200, body: { items: [] } });
+    try {
+        await tv.page.locator(OPEN).click();
+        await tv.eventually(async () => tv.fake.heldReplies === 1 && tv.pendingReplies === 1 &&
+            tv.fake.requests.some(request => request.path === "/shuffles/capabilities"), "Shuffle ready ahead of titles");
+        await afterPaint(tv);
+    } finally { held.release(); }
+    await tv.page.locator('.collection-hero [data-focus="more"]').waitFor();
+    assert.equal(await tv.focused(), "shuffle");
+    const before = tv.fake.requests.length;
+    await tv.remote(39);
+    assert.equal(await tv.focused(), "more");
+    await tv.remote(40);
+    assert.equal(await tv.focused(), id(1));
+    await tv.remote(38);
+    assert.equal(await tv.focused(), "more");
+    assert.equal(tv.fake.requests.length, before);
+});
+
+heroTest("offers a permitted Library without letting a non-creator change sharing or Home", async tv => {
+    tv.fake.script("/collections/u1", { status: 200, headers: { ETag: '"v1"' },
+        body: { id: "u1", name: "Weekend", creator_profile_id: "p-other", is_shared: true } });
+    tv.fake.script("/profile/sections/settings?scope=home", problem(403, "forbidden", "private section"));
+    tv.fake.script("/profile/sections/settings?scope=library&library_id=12", { status: 200, body: { items: [] } });
+    await tv.page.locator(OPEN).click();
+    await tv.page.locator('.collection-hero [data-focus="more"]').click();
+    const dialog = tv.page.getByRole("dialog");
+    await dialog.waitFor();
+    assert.deepEqual(await dialog.locator("[data-focus]").evaluateAll(nodes => nodes.map(n => n.getAttribute("data-focus"))), ["library:12"]);
+    assert.equal(tv.fake.requests.filter(r => r.path === "/collections/capabilities").length, 0);
+    await tv.remote(BACK);
+    assert.equal(await tv.focused(), "more");
+});
+
+heroTest("lets an empty Collection retry Home placement without replaying a failed write", async (tv, catalog) => {
+    catalog.failNext("/catalog/query", batch([]));
+    const home = "/profile/sections/settings?scope=home";
+    const overrides = "/profile/sections?scope=home";
+    const empty = { status: 200, body: { items: [] } };
+    const pinned = { status: 200, body: { items: [{
+        id: "pinned", section_type: "collection", title: "Weekend", default_title: "", featured: false, item_limit: 20,
+        hidden: false, is_custom: true, customized: true, position: 0, config: { user_collection_id: "u1" },
+    }] } };
+    tv.fake.script(home, empty, empty, problem(422, "invalid_request", "private Home status"), empty, empty, pinned);
+    tv.fake.script(overrides, empty, problem(422, "invalid_request", "private section title"), empty, { status: 204 });
+    const writes = () => tv.fake.requests.filter(r => r.path === overrides && r.method === "PUT");
+    const reads = () => tv.fake.requests.filter(r => r.path === home && r.method === "GET").length;
+    await tv.page.locator(OPEN).click();
+    const more = tv.page.locator('.collection-hero [data-focus="more"]');
+    await more.waitFor();
+    assert.equal(await tv.focused(), "back");
+    await tv.remote(38);
+    assert.equal(await tv.focused(), "more");
+    const dialog = tv.page.getByRole("dialog");
+    const pin = dialog.locator('[data-focus="home"]:not([aria-disabled="true"])');
+    await tv.page.keyboard.press("Enter");
+    await pin.click();
+    const retry = dialog.locator('[data-focus="retry-placement"]');
+    await retry.waitFor();
+    assert.equal(await pin.getAttribute("aria-checked"), "false");
+    assert.doesNotMatch(await dialog.innerText(), /private section title/);
+    await retry.click();
+    await pin.waitFor({ state: "detached" });
+    await retry.getByRole("alert").waitFor();
+    assert.equal(await tv.focused(), "retry-placement");
+    assert.doesNotMatch(await dialog.innerText(), /private Home status/);
+    assert.equal(reads(), 3);
+    assert.equal(writes().length, 1);
+    await tv.page.keyboard.press("Enter");
+    await tv.page.locator('.collection-hero [data-focus="more"][aria-busy="false"]').waitFor();
+    assert.equal(await tv.focused(), "more");
+    assert.equal(reads(), 4);
+    assert.equal(writes().length, 1);
+    await tv.page.keyboard.press("Enter");
+    await pin.click();
+    await tv.page.locator(".collection-hero").getByText("On Home", { exact: true }).waitFor();
+    assert.equal(reads(), 6);
+    assert.equal(writes().length, 2);
+    assert.equal(await tv.focused(), "more");
+    assert.deepEqual(cursors(tv), [undefined]);
+    await tv.remote(40);
+    assert.equal(await tv.focused(), "back");
+    const beforeBack = tv.fake.requests.length;
+    await tv.remote(BACK);
+    await tv.page.locator('[data-view="home"]').waitFor();
+    const refreshes = () => tv.fake.requests.slice(beforeBack).filter(r => r.method === "GET" && r.path.startsWith("/home/sections"));
+    await tv.eventually(async () => refreshes().length > 0 && tv.pendingReplies === 0, "Home reloaded after the confirmed pin");
+    assert.deepEqual(refreshes().map(r => r.headers["x-profile-id"]), ["p-owner"]);
+    assert.equal(writes().length, 2);
 });

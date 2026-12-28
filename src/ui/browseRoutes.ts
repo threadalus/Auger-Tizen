@@ -24,6 +24,7 @@ import type { CalendarHandlers } from "./calendarView.ts";
 import type { ViewContext } from "./browseViews.ts";
 import type { WatchPartyScreen } from "./watchParty.ts";
 import type { BoxSetRowState } from "./boxSetRow.ts";
+import type { CollectionPlacement } from "./collectionPlacement.ts";
 import type { ItemCollectionsRowState } from "./itemCollectionsRow.ts";
 import { el, loadingSpinner, loadingWordmark } from "./screen.ts";
 
@@ -42,7 +43,7 @@ export interface Pages {
 }
 
 type PersonalCollectionSource = Extract<LibrarySource, { groupKind: "user_collections" }>;
-type LibraryResults = { readonly kind: "libraryResults"; readonly library: UserLibrary; readonly title: string } & (
+type LibraryResults = { readonly kind: "libraryResults"; readonly library: UserLibrary; readonly title: string; placement?: CollectionPlacement } & (
     | { readonly source: PersonalCollectionSource; snapshot: SectionSnapshot | undefined }
     | { readonly source: Exclude<LibrarySource, PersonalCollectionSource>; pages: Pages }
 );

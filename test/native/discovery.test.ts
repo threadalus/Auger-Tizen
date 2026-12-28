@@ -164,6 +164,32 @@ test("malformed consumed optional members fail and opaque continuation survives 
     assert.throws(() => decodeLibrarySection({ id: "r", title: "R", items: [{ content_id: "m", type: "movie", title: 7 }] }), WireError);
 });
 
+test("Collection heroes keep curated art and guard creator sharing with the editor version", () => {
+    const tab = fixture("get_library_collections_ok");
+    const curated = decodeLibraryCollections({ ...tab, collections: (tab.collections as object[]).map(row => ({
+        ...row, description: "Award winners", backdrop_url: "/winners", backdrop_thumbhash: "hash",
+    })) }).collections[0]!;
+    assert.deepEqual([curated.description, curated.backdropUrl, curated.backdropThumbhash], ["Award winners", "/winners", "hash"]);
+    const capability = api.getCollectionCapabilities();
+    assert.equal(capability.path, "/collections/capabilities");
+    const supported = { state: "available", allowed: true, login_sharing: true };
+    assert.equal(capability.decode(supported), true);
+    for (const change of [{ allowed: false }, { state: "disabled" }, { login_sharing: undefined }]) {
+        assert.equal(capability.decode({ ...supported, ...change }), false);
+    }
+    const read = api.getCollection("a/b", () => {});
+    assert.deepEqual([read.method, read.path, read.retry], ["GET", "/collections/a%2Fb", "safe"]);
+    const personal = { id: "a/b", name: "My picks", description: "Mine", profile_id: "owner", is_shared: false };
+    assert.equal(read.decode(personal).creatorProfileId, "owner");
+    assert.equal(read.decode({ ...personal, creator_profile_id: "other" }).creatorProfileId, "other");
+    assert.equal(read.decode(personal).description, "Mine");
+    assert.throws(() => read.decode({ ...personal, id: "wrong" }), WireError);
+    const share = api.setCollectionShared("a/b", '"v1"', true, () => {});
+    assert.deepEqual([share.method, share.path, share.headers, share.body, share.retry, share.replayAfterRefresh],
+        ["PATCH", "/collections/a%2Fb", { "If-Match": '"v1"' }, { is_shared: true }, "never", false]);
+    assert.equal(share.decode({ ...personal, is_shared: true }).isShared, true);
+});
+
 test("collection tabs preserve full list, groups, nullable group and optional ungrouped", () => {
     const raw = fixture("get_library_collections_ok");
     const patched = {
