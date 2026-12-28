@@ -18,12 +18,13 @@ type Preload = { readonly program: LiveTVProgram; readonly read: AbortController
 export type TuneState = Scheduled | { readonly kind: "live"; readonly program: LiveTVProgram | undefined } | { readonly kind: "refused"; readonly message: MessageKey } | { readonly kind: "tuning" | "between" | "offAir" | "gone" | "unreachable" };
 const retries = [2, 5, 15, 30, 60];
 
+function sameAiring(target: LiveTVProgram, program: LiveTVProgram, mediaItemId = program.mediaItemId, endAt = program.endAt): boolean {
+    return program.listing !== "none" && target.channelId === program.channelId && target.id === program.id &&
+        target.mediaItemId === mediaItemId && target.startAt === program.startAt && target.endAt === endAt;
+}
+
 function confirmedWatch(preload: Preload | undefined, tune: Extract<LiveTVTune, { status: "on_air" }>, signal: AbortSignal): PreparedChannelFile | undefined {
-    if (!preload?.detail) return;
-    const target = preload.program;
-    const { program } = tune;
-    if (program.listing === "none" || target.channelId !== program.channelId || target.id !== program.id ||
-        target.mediaItemId !== tune.mediaItemId || target.startAt !== program.startAt || target.endAt !== tune.slotEndAt) return;
+    if (!preload?.detail || !sameAiring(preload.program, tune.program, tune.mediaItemId, tune.slotEndAt)) return;
     return (file, audio) => {
         const detail = preload.detail;
         delete preload.detail;
@@ -85,10 +86,13 @@ export class ChannelTuner {
     // belongs to the retune, never to the eight-second preparation window.
     readonly prepareNext = (next: LiveTVProgram | undefined): void => {
         this.next = next;
-        this.cancelPrepare?.();
         const play = this.current;
+        // On Now can roll forward before the tune confirms the prepared airing.
+        if (!play || this.clock.now() >= play.endsOnDevice) return;
+        if (this.preload && next && sameAiring(this.preload.program, next)) return;
+        this.cancelPreload();
         const id = next?.mediaItemId;
-        if (!play || this.preload || !next || !id?.trim() || next.listing === "none" ||
+        if (!next || !id?.trim() || next.listing === "none" ||
             next.channelId !== this.channel?.id || next.startAt !== play.slotEndAt ||
             next.id === play.program.id || id === play.request.contentId) return;
         const start = () => {

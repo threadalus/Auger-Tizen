@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decodeLiveTVChannelPage } from "../../src/contracts/v2/liveTV.ts";
+import { decodeLiveTVChannelPage, decodeProgram } from "../../src/contracts/v2/liveTV.ts";
 import { ChannelTuner, type TuneState } from "../../src/player/channelTuner.ts";
 import { AudiobookSleepTimer } from "../../src/player/audiobookSleepTimer.ts";
 import { PlaybackController, type ChannelVisit, type PlaybackView } from "../../src/player/controller.ts";
@@ -195,6 +195,44 @@ test("a late listing inside the preparation window starts once, but a listing at
         again();
         tuner.stop();
     }
+});
+
+test("a fresh listing replaces a stale Watch read once and cancels it when the slot disappears", async () => {
+    const { tuner, fake, clock, reads } = await programmes();
+    const replacement = "/watch/episode%3A3";
+    const stale = fake.hold(watch);
+    const fresh = fake.hold(replacement);
+    await clock.advance(3000);
+    const cached = decodeProgram(following);
+    tuner.prepareNext(cached);
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    const revised = { ...cached, id: "c", mediaItemId: "episode:3" };
+    tuner.prepareNext(revised);
+    tuner.prepareNext({ ...revised, title: "Updated" });
+    await settle();
+    assert.deepEqual(fake.requests.filter(r => r.path.startsWith("/watch/")).map(r => r.path), [watch, replacement]);
+    assert.equal(fake.heldReplies, 1);
+    tuner.prepareNext(undefined);
+    await settle();
+    assert.equal(fake.heldReplies, 0);
+    assert.equal(reads().length, 1);
+    stale.release();
+    fresh.release();
+    tuner.stop();
+});
+
+test("a listing for the following slot during tune slack keeps the prepared handoff", async () => {
+    const { tuner, clock, observe, watchPaths, play } = await programmes();
+    const stop = observe();
+    await clock.advance(10000);
+    tuner.prepareNext(decodeProgram({ ...following, id: "c", media_item_id: "episode:3", start_at: at(70000), end_at: at(90000) }));
+    await clock.advance(400);
+    const next = await play();
+    assert.deepEqual(watchPaths(), [watch]);
+    next.destroy();
+    stop();
+    tuner.stop();
 });
 
 test("gaps, repeats, missing or unlisted programmes, other stations, live channels and absent Profiles never prepare a file", async () => {
