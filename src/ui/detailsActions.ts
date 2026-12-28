@@ -25,7 +25,7 @@ const ICONS: Readonly<Record<string, string>> = {
 const POPOVER_MAX_ROWS = 7;
 
 export function detailAction(item: FocusItem): FocusItem {
-    const startOver = item.key === "start-over-episode" || item.key === "play" && item.element.textContent === translate("detail.startOver");
+    const startOver = item.key === "start-over" || item.key === "start-over-episode" || item.key === "play" && item.element.textContent === translate("detail.startOver");
     const path = startOver ? "M5 4V20M19 4 7 12 19 20Z" : ICONS[item.key];
     if (path === undefined) return item;
     const button = item.element;

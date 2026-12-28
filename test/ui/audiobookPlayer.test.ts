@@ -20,6 +20,7 @@ const PLAY_PAUSE = 10252;
 const REWIND = 412;
 const STOP = 413;
 const FAST_FORWARD = 417;
+const MOVIE_START_OVER = '[data-view="item:movie:m0001"] [data-focus="start-over"]';
 
 const browser = suiteBrowser(() => chromium.launch());
 after(async () => { await browser.close(); });
@@ -860,7 +861,7 @@ playerTest("minimized book completing refreshes painted audiobook detail in plac
         assert.equal(await tv.page.locator('.audio-avplay-surface, object[type="application/avplayer"]').count(), 0);
 
         await tv.page.locator('[data-section="recently_added"] [data-focus="movie:m0001"]').first().click();
-        await tv.page.locator('[data-view="item:movie:m0001"] [data-focus="play"]').waitFor();
+        await tv.page.locator(MOVIE_START_OVER).waitFor();
         await tv.eventually(async () => themes.grants.length === 1, "theme music restored after minimized failure");
 
         await tv.remote(BACK);
@@ -896,7 +897,7 @@ playerTest("minimized book completing refreshes painted audiobook detail in plac
 
         // While playing minimized, movie Details suppresses theme music.
         await tv.page.locator('[data-section="recently_added"] [data-focus="movie:m0001"]').first().click();
-        await tv.page.locator('[data-view="item:movie:m0001"] [data-focus="play"]').waitFor();
+        await tv.page.locator(MOVIE_START_OVER).waitFor();
         await tv.jump(1500);
         assert.equal(themes.grants.length, 0);
 
@@ -906,7 +907,7 @@ playerTest("minimized book completing refreshes painted audiobook detail in plac
         await tv.remote(BACK);
         await tv.page.locator('[data-view="home"]').waitFor();
         await tv.page.locator('[data-section="recently_added"] [data-focus="movie:m0001"]').first().click();
-        await tv.page.locator('[data-view="item:movie:m0001"] [data-focus="play"]').waitFor();
+        await tv.page.locator(MOVIE_START_OVER).waitFor();
         await tv.jump(1500);
         assert.equal(themes.grants.length, 0);
 
@@ -928,7 +929,7 @@ playerTest("minimized book completing refreshes painted audiobook detail in plac
         tv.fake.scripted.set("/sync/progress", [problem(500, "internal_error", "Sync unavailable")]);
         const mark = tv.fake.requests.length;
         const startsBeforeVideo = tv.fake.requests.filter(req => req.method === "POST" && req.path === "/playback/start").length;
-        await tv.page.locator('[data-view="item:movie:m0001"] [data-focus="play"]').click();
+        await tv.page.locator(MOVIE_START_OVER).click();
         await tv.jump(50);
         assert.equal(tv.fake.requests.filter(req => req.method === "POST" && req.path === "/playback/start").length, startsBeforeVideo);
         assert.equal(await tv.page.locator('[data-screen="player"]').count(), 0);
@@ -955,7 +956,7 @@ playerTest("minimized book completing refreshes painted audiobook detail in plac
         // Closing video (dismissing visible OSD first if needed) returns to movie Details where theme music plays normally.
         await tv.remote(BACK);
         if (await tv.page.locator('[data-screen="player"]').count() > 0) await tv.remote(BACK);
-        await tv.page.locator('[data-view="item:movie:m0001"] [data-focus="play"]').waitFor();
+        await tv.page.locator(MOVIE_START_OVER).waitFor();
         await tv.eventually(async () => themes.grants.length === 1, "theme music allowed once audiobook cleared");
     }, ({ tv, settings }) => {
         themes = new FakeThemes(tv.fake);
@@ -1035,7 +1036,7 @@ playerTest("video playback waits for unsettled audiobook seek close even after m
     await tv.remote(BACK);
     await tv.page.locator('[data-view="home"] [data-section="recently_added"] [data-focus="movie:m0001"]').waitFor();
     await tv.page.locator('[data-section="recently_added"] [data-focus="movie:m0001"]').first().click();
-    await tv.page.locator('[data-view="item:movie:m0001"] [data-focus="play"]').waitFor();
+    await tv.page.locator(MOVIE_START_OVER).waitFor();
 
     // Queue an unsettled seek while minimized, then stop playback so controller emits idle while AVPlay close waits for finishSeek().
     await tv.remote(FAST_FORWARD);
@@ -1053,7 +1054,7 @@ playerTest("video playback waits for unsettled audiobook seek close even after m
     assert.equal(await tv.page.locator('.audio-avplay-surface object[type="application/avplayer"]').count(), 1);
 
     const startsBeforeVideo = tv.fake.requests.filter(req => req.method === "POST" && req.path === "/playback/start").length;
-    await tv.page.locator('[data-view="item:movie:m0001"] [data-focus="play"]').click();
+    await tv.page.locator(MOVIE_START_OVER).click();
     await tv.jump(50);
     assert.equal(tv.fake.requests.filter(req => req.method === "POST" && req.path === "/playback/start").length, startsBeforeVideo);
     assert.equal(await tv.page.locator('[data-screen="player"]').count(), 0);
@@ -1082,22 +1083,22 @@ playerTest("Back during pending audiobook teardown cancels video launch and rest
     await tv.remote(BACK);
     await tv.page.locator('[data-view="home"] [data-section="recently_added"] [data-focus="movie:m0001"]').waitFor();
     await tv.page.locator('[data-section="recently_added"] [data-focus="movie:m0001"]').first().click();
-    await tv.page.locator('[data-view="item:movie:m0001"] [data-focus="play"]').waitFor();
+    await tv.page.locator(MOVIE_START_OVER).waitFor();
 
     await tv.remote(FAST_FORWARD);
     const startsBeforeVideo = tv.fake.requests.filter(req => req.method === "POST" && req.path === "/playback/start").length;
-    await tv.page.locator('[data-view="item:movie:m0001"] [data-focus="play"]').click();
+    await tv.page.locator(MOVIE_START_OVER).click();
     await tv.eventually(async () => await tv.page.locator(".browse").isHidden(), "Browse hidden while awaiting audiobook teardown");
     assert.equal(tv.fake.requests.filter(req => req.method === "POST" && req.path === "/playback/start").length, startsBeforeVideo);
     assert.equal(await tv.page.locator('[data-screen="player"]').count(), 0);
     assert.equal(await tv.page.locator('.app-exit[role="dialog"]').count(), 0);
 
     await tv.remote(BACK);
-    await tv.page.locator('[data-view="item:movie:m0001"] [data-focus="play"]').waitFor();
+    await tv.page.locator(MOVIE_START_OVER).waitFor();
     assert.equal(await tv.page.locator(".browse").isHidden(), false);
     assert.equal(await tv.page.locator('.app-exit[role="dialog"]').count(), 0);
     assert.equal(await tv.page.evaluate(() => window.appHarness.exits), 0);
-    assert.equal(await tv.focused(), "play");
+    assert.equal(await tv.focused(), "start-over");
 
     await tv.page.evaluate(() => window.appHarness.avplay.finishSeek());
     await tv.eventually(
@@ -1121,11 +1122,11 @@ playerTest("profile expiry and switch during pending audiobook drain cancels vid
     await tv.remote(BACK);
     await tv.page.locator('[data-view="home"] [data-section="recently_added"] [data-focus="movie:m0001"]').waitFor();
     await tv.page.locator('[data-section="recently_added"] [data-focus="movie:m0001"]').first().click();
-    await tv.page.locator('[data-view="item:movie:m0001"] [data-focus="play"]').waitFor();
+    await tv.page.locator(MOVIE_START_OVER).waitFor();
 
     await tv.remote(FAST_FORWARD);
     const startsBeforeVideo = tv.fake.requests.filter(req => req.method === "POST" && req.path === "/playback/start").length;
-    await tv.page.locator('[data-view="item:movie:m0001"] [data-focus="play"]').click();
+    await tv.page.locator(MOVIE_START_OVER).click();
     await tv.eventually(async () => await tv.page.locator(".browse").isHidden(), "Browse hidden while awaiting audiobook teardown");
 
     await tv.page.evaluate(() => {
@@ -1159,11 +1160,11 @@ playerTest("app teardown during pending audiobook drain cancels video start", as
     await tv.remote(BACK);
     await tv.page.locator('[data-view="home"] [data-section="recently_added"] [data-focus="movie:m0001"]').waitFor();
     await tv.page.locator('[data-section="recently_added"] [data-focus="movie:m0001"]').first().click();
-    await tv.page.locator('[data-view="item:movie:m0001"] [data-focus="play"]').waitFor();
+    await tv.page.locator(MOVIE_START_OVER).waitFor();
 
     await tv.remote(FAST_FORWARD);
     const startsBeforeVideo = tv.fake.requests.filter(req => req.method === "POST" && req.path === "/playback/start").length;
-    await tv.page.locator('[data-view="item:movie:m0001"] [data-focus="play"]').click();
+    await tv.page.locator(MOVIE_START_OVER).click();
     await tv.eventually(async () => await tv.page.locator(".browse").isHidden(), "Browse hidden while awaiting audiobook teardown");
 
     await tv.page.evaluate(() => window.appHarness.destroy());

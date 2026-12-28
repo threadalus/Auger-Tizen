@@ -1,4 +1,3 @@
-// The build steps that turn the Tizen 8.0 bundle's regexes and stylesheet into ones Chromium 63 can read.
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -126,6 +125,37 @@ test("a font without the size axis stops the build", () => {
     const inter = readFileSync(new URL("../../app/fonts/InterVariable.woff2", import.meta.url));
     assert.throws(() => lowerFontSource(lowerFontSource(inter)), /size axis/);
     assert.throws(() => lowerFontSource(readFileSync(new URL("../../app/fonts/RobotoMono-Variable.ttf", import.meta.url))), /WOFF2/);
+});
+
+test("legacy CSS uses prefixed placeholders and clip paths, and RGBA for hex alpha borders", () => {
+    const style = css(".a::placeholder { border: 1px solid #ff000080; clip-path: inset(2px) }");
+    assert.match(style, /::-webkit-input-placeholder/);
+    assert.match(style, /-webkit-clip-path: inset\(2px\)/);
+    assert.match(style, /border: 1px solid rgba\(255, 0, 0, 0\.50/);
+});
+
+test("without Grid, both player layouts keep two columns and the account icon stays inline", () => {
+    const [, fallback = ""] = css(`
+        .player-info { display: grid; grid-template-columns: 1fr 1fr; gap: 48px }
+        .player-stats-column { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 24px }
+        .accounts-plus { display: inline-grid; place-items: center }
+    `).split("@supports not (display: grid)");
+    assert.match(fallback, /\.player-info \{ display: flex;[^}]*--tz-cols: 2; --tz-x: 48px/);
+    assert.match(fallback, /\.player-stats-column \{ display: flex;[^}]*--tz-cols: 2; --tz-x: 24px; --tz-y: 10px/);
+    assert.match(fallback, /\.accounts-plus \{ display: inline-flex; align-items: center; justify-content: center/);
+});
+
+test("a grid outside the supported column layouts stops the build", () => {
+    assert.throws(() => lowerCssSource(".a { display: grid; grid-template-columns: 1fr 2fr 1fr }"), /grid-template-columns/);
+    assert.throws(() => lowerCssSource(".a { display: grid; grid-template-rows: auto 1fr }"), /grid-template-rows/);
+});
+
+test("the legacy parser checks static regex constructors as well as literals", () => {
+    for (const input of ['new RegExp("(?<=a)b")', "/(?<!a)b/", 'RegExp(".", "s")', 'new RegExp("(?<label>a)")']) {
+        assert.throws(() => lowerRegexSource(input), SyntaxError, input);
+    }
+    const text = 'var example = "(?<=a)b";';
+    assert.equal(lowerRegexSource(text).code, text);
 });
 
 test("a value nobody has taught the build to lower stops it", () => {

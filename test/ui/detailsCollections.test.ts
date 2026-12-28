@@ -86,6 +86,14 @@ collectionsTest("several collections show an Also in row after the box set, each
     await tv.page.locator(".browse-title", { hasText: "Crime classics" }).waitFor();
     const read = tv.fake.requests.filter(request => request.path.startsWith("/catalog/query")).at(-1)?.body as Record<string, unknown>;
     assert.equal(read.collection_id, "01J9Z8C3W4R5T6Y7U8I9O0P1Q2");
+    await tv.remote(BACK);
+    await tv.page.locator(`${ROW} [data-focus="collection:user:c1"]`).click();
+    await tv.page.locator(".collection-detail-grid .browse-card").first().waitFor();
+    assert.equal(await tv.page.locator(".browse-page-status").count(), 0);
+    assert.deepEqual(tv.fake.requests.filter(request => request.body?.source === "user_collection").map(request => request.body),
+        [{ source: "user_collection", collection_id: "c1", limit: 60, match: "all" }]);
+    await tv.remote(BACK);
+    assert.equal(await tv.focused(), "collection:user:c1");
 });
 
 collectionsTest("one collection shows its other titles under its name after Cast, ending with Explore all", () => ({ status: 200, json: fixture("list_catalog_item_collections_single_preview") }), async tv => {

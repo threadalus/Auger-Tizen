@@ -130,7 +130,7 @@ test("opening Details plays the title's first theme; Back fades it out and relea
 test("a profile that has not opted in never asks the server for themes", async () => {
     await withTv({}, async (tv, { themes }) => {
         await openMovie(tv);
-        await tv.page.locator('[data-focus="play"]').waitFor();
+        await tv.page.locator('[data-focus="start-over"]').waitFor();
         await tv.jump(2000);
         assert.deepEqual(await events(tv), []);
         assert.equal(themes.capabilityReads, 0);
@@ -152,7 +152,7 @@ test("starting playback releases the theme audio before the player opens", async
     await withTv({ enabled: true }, async tv => {
         await openMovie(tv);
         await tv.eventually(async () => (await events(tv)).includes("play"), "theme plays");
-        await tv.page.locator('[data-focus="play"]').click();
+        await tv.page.locator('[data-focus="start-over"]').click();
         await tv.eventually(() => tv.page.evaluate(() => window.browseHarness.plays.length === 1), "player request");
         const log = await events(tv);
         assert.deepEqual(log.slice(-2), ["teardown", "player"], "audio is gone in the turn before AVPlay would open");

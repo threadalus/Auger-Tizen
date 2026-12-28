@@ -1463,8 +1463,8 @@ journey("Home poster badges scale from Apple's 185pt poster and Continue Watchin
     const wide = tv.page.locator('[data-section="resume/opaque"] [data-focus="episode:s1e12"]');
     await tv.eventually(async () => JSON.stringify(await corners(tv, '[data-section="resume/opaque"] [data-focus="episode:s1e12"]')) === JSON.stringify({ "top-left": ["4K", "DV", "EAC3"] }), "saved-file badges");
     assert.deepEqual(await corners(tv, '[data-section="resume/opaque"] [data-focus="movie:m0001"]'), { "top-left": ["4K", "Dolby Vision", "TrueHD Atmos"] }, "an unknown last file keeps the summary");
-    // ProgressBar.swift: 3pt, radius 2, white 20% track, siloOnSurface fill, flush with the card's bottom edge.
-    // EpisodeThumbCard clips it to the 12pt card corner. s1e12 is at 480 of 1320 seconds.
+    // ProgressBar.swift (39fedb94) places a 4pt track 8pt above the bottom. s1e12 is at 480 of 1320 seconds.
+    assert.equal(await tv.page.locator('[data-section="resume/opaque"] [data-focus="movie:m0001"] .skyline-progress').count(), 0, "no track without progress");
     const bar = await wide.locator(".skyline-progress").evaluate(node => {
         const art = node.parentElement?.getBoundingClientRect();
         const track = node.getBoundingClientRect();
@@ -1480,10 +1480,13 @@ journey("Home poster badges scale from Apple's 185pt poster and Continue Watchin
         };
     });
     assert.deepEqual({ ...bar, share: Math.round(bar.share * 10000) / 10000 }, {
-        height: 3, radius: "2px", background: "rgba(255, 255, 255, 0.2)", leftGap: 0, rightGap: 0, bottomGap: 0,
+        height: 4, radius: "2px", background: "rgba(255, 255, 255, 0.2)", leftGap: 0, rightGap: 0, bottomGap: 8,
         fill: "rgb(237, 237, 237)", fillRadius: "2px", share: Math.round(480 / 1320 * 10000) / 10000, cardRadius: "12px", clip: "hidden",
     });
-}, catalog => { enrichHome(catalog, badgeFields); enrichDetails(catalog, detailFields); }, () => undefined);
+}, catalog => {
+    enrichHome(catalog, { ...badgeFields, "movie:m0001": { ...badgeFields["movie:m0001"], position_seconds: 0, duration_seconds: 5400 } });
+    enrichDetails(catalog, detailFields);
+}, () => undefined);
 
 const badgePx = (value: number, artWidth: number): number => Math.round(value * artWidth / 185 * 100) / 100;
 /** Badge text is Apple's scaled point size times --silo-sf-cap-scale. */
