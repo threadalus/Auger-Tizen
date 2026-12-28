@@ -798,6 +798,8 @@ for (const retry of [true, false]) test(`resuming on the scheduled file after ${
         assert.ok(!Object.hasOwn(fallback, "audio_track_id"));
         assert.ok(!Object.hasOwn(fallback, "subtitle_track_id"));
     }
+    // A later chapter refresh would hide a skipped startup read for the replacement file.
+    assert.equal(fake.requests.filter(r => r.path === watchPath).length, 1);
     avplay.finishPrepare();
     assert.equal(avplay.calls.at(-1), retry ? "seekTo 12500" : "seekTo 8500");
     avplay.finishSeek();
