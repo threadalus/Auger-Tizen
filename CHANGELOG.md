@@ -6,6 +6,20 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.14.2] - 2026-12-28
+
+### Fixes
+
+- **Details**: Keep Resume focused when movie progress arrives ([#1306](https://github.com/threadalus/Auger-Tizen/pull/1306), [`b48e027c`](https://github.com/threadalus/Auger-Tizen/commit/b48e027c))
+
+### Tests
+
+- **Interface**: Compare settled screens under both Tizen stylesheets ([#1301](https://github.com/threadalus/Auger-Tizen/pull/1301), [`171db555`](https://github.com/threadalus/Auger-Tizen/commit/171db555))
+
+### Documentation
+
+- **README**: Guide Samsung TV owners through setup and playback ([#1305](https://github.com/threadalus/Auger-Tizen/pull/1305), [`74f0cca1`](https://github.com/threadalus/Auger-Tizen/commit/74f0cca1))
+
 ## [1.14.1] - 2026-12-28
 
 ### Fixes
