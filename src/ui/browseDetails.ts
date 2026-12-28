@@ -542,7 +542,7 @@ export function itemView(detail: ItemDetail, seasons: readonly Season[], context
     if (choices?.resume !== undefined) {
         const resume = choices.resume;
         actions.push(shadeResume(actionButton("resume", translate("detail.resumeAt", { time: clockTime(resume.startSeconds ?? 0) }), () => choose(resume)), choices.resumeFraction));
-        actions.push(actionButton("play", translate("detail.startOver"), () => choose(choices.fromStart)));
+        actions.push(actionButton(detail.type === "movie" ? "start-over" : "play", translate("detail.startOver"), () => choose(choices.fromStart)));
     } else if (choices !== undefined) {
         actions.push(actionButton("play", translate("common.play"), () => choose(choices.fromStart)));
     } else if (detail.type === "movie" || detail.type === "episode") {
@@ -684,7 +684,7 @@ export function itemView(detail: ItemDetail, seasons: readonly Season[], context
     const content = [...header.content, ...lines(notes), ...personal?.notes ?? []];
     const prepareSteps: (() => void)[] = [header.prepare];
     // A save in flight holds Play; a failed one leaves Play live so pressing it re-sends the save.
-    for (const action of actions.filter(action => ["play", "resume", "next-episode", "start-over-episode"].includes(action.key))) {
+    for (const action of actions.filter(action => ["play", "resume", "start-over", "next-episode", "start-over-episode"].includes(action.key))) {
         if (playbackChoices !== undefined) action.element.setAttribute("aria-disabled", String(savePending));
     }
     // Disabled controls stay in the row but take no focus (TVDisabledDetailActionsKey). One that disables under

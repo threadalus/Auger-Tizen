@@ -313,7 +313,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     const label = (value: SettingValue, key: SettingsKey): string => key === QUALITY_KEY ? value === "2160p" ? "4K" : value === "auto" ? "Auto" : state.definitions.find(def => def.key === key)?.options.find(option => option.value === value)?.label ?? String(value) : key === BITRATE_KEY ? bitrateLabel(typeof value === "number" ? value : null) : isSkipKey(key)
         // SeekIntervalLabel.choiceLabel: Apple's own plural message in the shown language and digits, not the manifest's English label.
         ? typeof value === "number" ? translate("player.seekInterval.choice", { seconds: value }) : String(value)
-        : valueLabel(value);
+        : state.audioLabel(value);
     const feedback = (): HTMLElement[] => {
         const nodes: HTMLElement[] = [];
         if (state.busy) { const pending = el("p", "browse-text", state.loaded ? translate("settings.saving") : "Loading settings…"); pending.setAttribute("role", "status"); nodes.push(pending); }
@@ -495,12 +495,10 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         const controls: FocusItem[] = [];
         const content: HTMLElement[] = [el("h1", "browse-title", pickerTitle(picker)), ...feedback()];
         if (picker === "audio") {
-            const current = stored?.isSet ? stored.value : state.scope(key) === "profile" ? state.effective.get(key)?.value : undefined;
-            const effective = state.effective.get(AUDIO_KEY);
-            const options = [...new Set([...state.audioOptions, ...(effective?.suggestedValues?.filter((value): value is string | null => value === null || typeof value === "string") ?? []), ...(typeof current === "string" ? [current] : [])])].filter(value => value !== null || state.scope(key) === "profile" || current === null);
+            const current = state.audioSelection;
             content.push(el("p", "browse-text", state.scope(key) === "profile_device" ? "This TV. Library and series choices can take priority." : "Profile default. Device, library and series choices can take priority."));
-            for (const value of options) {
-                const item = button(`audio:${value ?? "null"}`, valueLabel(value), () => { void commit(dialog, key, value); });
+            for (const value of state.audioOptions) {
+                const item = button(`audio:${value ?? "null"}`, state.audioLabel(value), () => { void commit(dialog, key, value); });
                 item.element.setAttribute("role", "radio");
                 item.element.setAttribute("aria-checked", String(current === value));
                 controls.push(item);
@@ -1637,9 +1635,4 @@ function subtitleOverride(state: SettingsState): string | undefined {
     const [scope] = [...scopes];
     if (scope === undefined) return undefined;
     return translate(scope in SUBTITLE_OVERRIDE ? SUBTITLE_OVERRIDE[scope as keyof typeof SUBTITLE_OVERRIDE] : "settings.profilePrefs.overrideOther");
-}
-
-function valueLabel(value: SettingValue): string {
-    if (value === null) return translate("settingsManifest.playback.audio_language.unsetLabel");
-    return value === "x-silo-original" ? "Original language" : String(value);
 }

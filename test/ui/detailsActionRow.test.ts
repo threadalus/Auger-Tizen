@@ -72,10 +72,37 @@ test("a movie with no progress shows Apple's seven controls, focuses Play and ke
 
 test("a movie past 30 s offers Resume with Apple's clock label, then Start Over", () => openMovie(catalog => { catalog.progress.set("movie:m0001", 3725); }, async tv => {
     const controls = await row(tv);
-    assert.deepEqual(controls.map(control => control.key), ["resume", "play", "version", "audio", "subtitles", "watchlist", "rating", "more"]);
+    assert.deepEqual(controls.map(control => control.key), ["resume", "start-over", "version", "audio", "subtitles", "watchlist", "rating", "more"]);
     assert.equal(controls[0]?.label, "Resume 1:02:05");
     assert.equal(controls[1]?.label, "Start Over");
     assert.equal(await tv.focused(), "resume");
+}));
+
+test("a movie refresh keeps the viewer on Version or Start Over after moving right", () => openMovie(catalog => { catalog.progress.delete("movie:m0001"); }, async tv => {
+    const catalog = tv.fake.catalog;
+    assert.ok(catalog instanceof FakeDetails);
+    for (const [cached, position, updated, chosen] of [
+        ["Play", 1200, "Resume 20:00", "version"],
+        ["Resume 20:00", 1500, "Resume 25:00", "start-over"],
+    ] as const) {
+        await tv.remote(BACK);
+        await tv.page.locator(MOVIE).first().waitFor();
+        catalog.progress.set("movie:m0001", position);
+        const refresh = tv.fake.hold("/catalog/items/movie%3Am0001");
+        try {
+            await tv.page.keyboard.press("Enter");
+            await tv.page.getByRole("button", { name: cached, exact: true }).waitFor();
+            await tv.eventually(async () => tv.fake.heldReplies === 1, "movie refresh pending");
+            assert.equal(await tv.page.locator(":focus").getAttribute("aria-label"), cached);
+            await tv.remote(RIGHT);
+            assert.equal(await tv.focused(), chosen);
+        } finally { refresh.release(); }
+        await tv.page.getByRole("button", { name: updated, exact: true }).waitFor();
+        assert.equal(await tv.focused(), chosen);
+    }
+    await tv.page.keyboard.press("Enter");
+    await tv.eventually(() => tv.page.evaluate(() => window.browseHarness.plays.length === 1), "Start Over selected");
+    assert.deepEqual(await tv.page.evaluate(() => window.browseHarness.plays.map(play => play.startSeconds)), [0]);
 }));
 
 /** The share of the button drawn as watched, and which side it starts from. A button a repaint just removed has no computed style. */
@@ -91,7 +118,7 @@ test("Resume is shaded from its leading edge by the watched share; Start Over an
         await afterPaint(tv);
         const requests = tv.fake.requests.length;
         assert.deepEqual(await shade(tv, "resume"), { image: "linear-gradient(to right, rgba(0, 0, 0, 0.23) 20%, rgba(0, 0, 0, 0) 20%)", progress: "20%" });
-        assert.deepEqual(await shade(tv, "play"), { image: "none", progress: "" }, "Start Over");
+        assert.deepEqual(await shade(tv, "start-over"), { image: "none", progress: "" }, "Start Over");
         await tv.remote(RIGHT);
         assert.equal((await shade(tv, "resume")).image, "linear-gradient(to right, rgba(255, 255, 255, 0.2) 20%, rgba(0, 0, 0, 0) 20%)", "unfocused");
         await tv.page.evaluate(() => { document.documentElement.dir = "rtl"; });

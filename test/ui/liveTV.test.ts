@@ -939,7 +939,12 @@ test("scheduled channel transport shows station, time, status and the library tr
         assert.match(await footer.innerText(), /[0-9]+:30.*[0-9]+:22/);
         assert.equal((await footer.locator(".live-tv-logo").boundingBox())?.width, 40);
         assert.equal(await tv.page.locator(".player-bar").getAttribute("aria-valuenow"), "90");
-        await tv.eventually(async () => (await buttons(tv)).includes("audio") && !tv.pendingReplies, "audio choices");
+        await tv.eventually(async () => (await buttons(tv)).includes("audio") && await footer.evaluate(root => {
+            const logo = root.querySelector(".live-tv-logo");
+            if (logo === null) return false;
+            const image = logo.querySelector<HTMLImageElement>("img");
+            return image === null ? logo.classList.contains("browse-art-missing") : image.complete && image.naturalWidth > 0;
+        }) && !tv.pendingReplies, "audio choices and settled footer logo");
         assert.deepEqual(await buttons(tv), ["backward", "pause", "forward", "previous-channel", "next-channel", "channels", "audio", "subtitles", "playback", "close"]);
         const reads = tv.fake.requests.length;
         assert.equal(await tv.focused(), "pause");

@@ -27,17 +27,19 @@ test("the scope keeps Apple's keys and shared ones, sorted, without metadata or 
     assert.deepEqual(Object.entries(scoped), [["a.first", "First {name}"], ["b.second", "Second"]]);
 });
 
-test("the pinned Android TV remote hint and Recently Saved label are kept and other Android keys stay out", () => {
-    assert.deepEqual(PLATFORM_EXCEPTIONS, ["settings.skipIntervals.footerVideo", "catalog.sort.recentlySaved"]);
+test("the TV remote hint, Recently Saved and older servers' No preference survive the Apple catalog filter", () => {
+    assert.deepEqual(PLATFORM_EXCEPTIONS, ["settings.skipIntervals.footerVideo", "catalog.sort.recentlySaved", "settings.noPreference"]);
     const scoped = scopeCatalog({
         "catalog.sort.recentlySaved": "Recently Saved",
         "@catalog.sort.recentlySaved": { description: "Watchlist sort", "x-platforms": ["android"] },
         "settings.skipIntervals.footerVideo": "Used by left and right presses on the remote.",
         "@settings.skipIntervals.footerVideo": { description: "Android TV Settings > Playback > Video", "x-platforms": ["android"] },
+        "settings.noPreference": "No preference",
+        "@settings.noPreference": { "x-platforms": ["roku"] },
         "c.android": "Android only",
         "@c.android": { description: "d", "x-platforms": ["android"] },
     });
-    assert.deepEqual(scoped, { "catalog.sort.recentlySaved": "Recently Saved", "settings.skipIntervals.footerVideo": "Used by left and right presses on the remote." });
+    assert.deepEqual(scoped, { "catalog.sort.recentlySaved": "Recently Saved", "settings.noPreference": "No preference", "settings.skipIntervals.footerVideo": "Used by left and right presses on the remote." });
 });
 
 test("a language file has no metadata, so its keys are scoped by the English key set", () => {
