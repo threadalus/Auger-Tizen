@@ -887,6 +887,30 @@ test("changing files during a track replan moves the live point without losing t
     tuner.stop();
 });
 
+test("Go to live includes playback during a subtitle replan that switches files", async () => {
+    const { tuner, fake, clock, playback, play, avplay } = await programmes();
+    playback.next.push(
+        { effectiveFileId: "43", timeline: { source_start_seconds: 7.5, player_start_seconds: 7.5 } },
+        { effectiveFileId: "42", timeline: { source_start_seconds: 12.5, player_start_seconds: 12.5 } },
+    );
+    const controller = await play();
+    const path = `/playback/${[...playback.sessions.keys()][0]}/replan`;
+    const held = fake.hold(path);
+    controller.selectSubtitle("file:43:subtitle:0");
+    await clock.advance(2000);
+    assert.deepEqual(fake.requests.filter(r => r.path === path).map(r => r.body?.position_seconds), [7.5]);
+    avplay.tick(9500);
+    held.release();
+    await settle();
+    avplay.finishPrepare();
+    avplay.finishSeek();
+    await settle();
+    controller.goLive();
+    assert.equal(avplay.calls.at(-1), "seekTo 14500");
+    controller.destroy();
+    tuner.stop();
+});
+
 test("a channel accepts a different file during the initial subtitle replan", async () => {
     const { fake, controller, play, tuner, avplay, server, views, starts } = await scheduledRig();
     fake.script(watchPath, { status: 200, body: {
