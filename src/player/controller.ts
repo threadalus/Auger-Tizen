@@ -3599,7 +3599,7 @@ export class PlaybackController implements PlayerControls {
     private autoSkipMarker(attempt: Attempt, marker: SkipMarker): boolean {
         if (!attempt.started || attempt.busy || attempt.hidden || attempt.paused || attempt.suspended || attempt.suspendedReady || restorePending(attempt) || attempt.request.tvReceivedAt !== undefined || this.party.synced(attempt)) return false;
         if (marker.kind === "recap") {
-            if (!attempt.skipRecap || !attempt.markers) return false;
+            if (!attempt.skipRecap || !attempt.markers || attempt.queuedReanchorSeconds !== undefined) return false;
             const key = `${attempt.markers.fileId}:${marker.startSeconds}:${marker.endSeconds}`;
             if (attempt.skippedRecaps.has(key)) return false;
             attempt.skippedRecaps.add(key);
