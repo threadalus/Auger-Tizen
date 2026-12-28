@@ -93,8 +93,7 @@ export class EpisodeGaps {
     private controller = new AbortController();
     private readonly pages = new Map<number, GapPage>();
     private readonly opened = new Set<string>();
-    private readonly queued = new Map<number, { id: string; token: number }>();
-    private nextQueueToken = 0;
+    private readonly queued = new Map<number, { id: string }>();
     private reads = Promise.resolve();
     private requestRevision = 0;
     revision = 0;
@@ -233,10 +232,11 @@ export class EpisodeGaps {
             cached = undefined;
         }
         // Worked out on each visit: an upcoming episode becomes missing while the page stays open.
-        const needsOffer = (page: GapPage): boolean => !page.asked && seasonCards(library, page.items).some(card => card.kind === "missing" || card.kind === "stack");
+        let cards: EpisodeCard[] | undefined;
+        const needsOffer = (page: GapPage): boolean => !page.asked && (cards ??= seasonCards(library, page.items)).some(card => card.kind === "missing" || card.kind === "stack");
         const queued = this.queued.get(number);
         if (queued?.id === season.id || cached && (neighbor || !needsOffer(cached))) return;
-        const token = { id: season.id, token: ++this.nextQueueToken };
+        const token = { id: season.id };
         this.queued.set(number, token);
         if (fileless) this.failedSeason = undefined;
         const { signal } = this.controller;
@@ -250,7 +250,7 @@ export class EpisodeGaps {
                 const items = await this.session.call({ ...operations.unavailableEpisodes(season.id, this.libraryId), ...scope });
                 if (!current()) return;
                 const gaps = items.filter(item => item.seasonNumber === number);
-                const cards = seasonCards(library, gaps);
+                cards = seasonCards(library, gaps);
                 page = { seasonId: season.id, fileless, items: gaps, asked: false };
                 this.pages.set(number, page);
                 if (fileless || cards.some(card => card.kind !== "playable")) this.publish();

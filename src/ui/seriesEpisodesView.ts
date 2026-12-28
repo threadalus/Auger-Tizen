@@ -98,7 +98,6 @@ export function seriesEpisodesView(state: SeriesEpisodes, context: ViewContext, 
         if (row !== null && row !== undefined && state.entryEpisode !== undefined) row.dataset.scrollEntry = state.entryEpisode;
         return previous.view;
     }
-    // Retain the whole row for ordinary repaints. A run and its leading Fold share a key but not a label or action.
     const retained = previous?.picker === picker && picker.length > 0 ? previous.view : undefined;
     const seasons = retained?.zones[0]?.items ?? picker.map(entry => {
         const item = seasonButton(entry, state, context);
