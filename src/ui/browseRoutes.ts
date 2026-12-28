@@ -40,6 +40,13 @@ export interface Pages {
     /** True once any visited page in this cursor sequence had an inexact total. */
     inexact?: boolean;
 }
+
+type PersonalCollectionSource = Extract<LibrarySource, { groupKind: "user_collections" }>;
+type LibraryResults = { readonly kind: "libraryResults"; readonly library: UserLibrary; readonly title: string } & (
+    | { readonly source: PersonalCollectionSource; snapshot: SectionSnapshot | undefined }
+    | { readonly source: Exclude<LibrarySource, PersonalCollectionSource>; pages: Pages }
+);
+
 export type RouteData =
     | { readonly kind: "live"; readonly live: LiveBrowse }
     | { readonly kind: "for_you"; data: RecommendationRow[] | undefined }
@@ -53,7 +60,7 @@ export type RouteData =
     | { readonly kind: "homeSection"; readonly id: string; readonly title: string; readonly continuing: boolean; pages: Pages; pendingIndex: number | undefined }
     | { readonly kind: "resume"; readonly id: string; readonly title: string; readonly episode?: true; readonly startOver?: boolean; readonly selection?: EpisodeSelection; readonly seriesLine?: SeriesLine }
     | { readonly kind: "library"; readonly library: UserLibrary; pages: Pages; discovery?: DiscoveryState }
-    | { readonly kind: "libraryResults"; readonly library: UserLibrary; readonly title: string; readonly source: LibrarySource; pages: Pages }
+    | LibraryResults
     | { readonly kind: "search"; readonly search: SearchModule }
     | { readonly kind: "audiobook"; readonly id: string; readonly title: string; readonly seed?: DetailSeed; data: { book: Audiobook; details?: DetailsState } | undefined; /** The chapter picker covers the page. */ picker?: boolean; /** The full description screen covers the page. */ description?: boolean }
     | { readonly kind: "boxSet"; readonly id: string; readonly libraryId: string; readonly title: string; data: CatalogBoxSetDetail | undefined }
@@ -80,6 +87,18 @@ export function newPages(): Pages {
     return { page: undefined, index: 0, cursors: [undefined], counts: [], inexact: false };
 }
 
+export type PersonalCollectionRoute = Extract<Route, { kind: "libraryResults"; source: PersonalCollectionSource }>;
+
+export function isPersonalCollection(route: Route): route is PersonalCollectionRoute {
+    return route.kind === "libraryResults" && "snapshot" in route;
+}
+
+export function libraryResults(library: UserLibrary, title: string, source: LibrarySource): Route {
+    return source.kind === "collection" && source.groupKind === "user_collections"
+        ? newRoute({ kind: "libraryResults", library, title, source, snapshot: undefined })
+        : newRoute({ kind: "libraryResults", library, title, source, pages: newPages() });
+}
+
 export type BrowseRoute = Extract<Route, { kind: "library" | "personal" }>;
 
 export interface RouteHandlers {
@@ -97,6 +116,7 @@ export interface RouteHandlers {
     readonly audiobookPicker: (route: Extract<Route, { kind: "audiobook" }>, open: boolean) => void;
     readonly audiobookDescription: (route: Extract<Route, { kind: "audiobook" }>, open: boolean) => void;
     readonly morePersonal: (route: Extract<Route, { kind: "personal" }>) => void;
+    readonly moreCollection: (route: PersonalCollectionRoute) => void;
     readonly signIn: (() => void) | undefined;
     readonly context: ViewContext;
     readonly focusDefault: () => void;
