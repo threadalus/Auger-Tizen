@@ -1,6 +1,6 @@
 # Repository guidelines
 
-Auger is a third-party Samsung TV client for Silo. It targets Tizen 8.0+ (Chromium 108); a second, lowered bundle in the same package serves [Tizen 5.0 to 7.0](docs/tizen-platform.md#tizen-50-to-70).
+Auger is a third-party Samsung TV client for Silo. It targets Tizen 8.0+ (Chromium 108); a second, lowered bundle in the same package serves [Tizen 4.0 to 7.0](docs/tizen-platform.md#tizen-40-to-70).
 
 ## Context pointers
 
