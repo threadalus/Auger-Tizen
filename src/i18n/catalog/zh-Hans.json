@@ -1374,6 +1374,8 @@
  "settingsManifest.playback.audio_language.description": "选择Auger优先播放的语音语言。选择“原始语言”时，每部作品都使用其制作时的语言。",
  "settingsManifest.playback.audio_language.unsetLabel": "原始语言",
  "settingsManifest.playback.auto_skip_credits.description": "可跳过时自动跳过片尾字幕。",
+ "settingsManifest.playback.auto_skip_recap.description": "Silo检测到“前情提要”时自动跳过。",
+ "settingsManifest.playback.auto_skip_recap.label": "自动跳过前情提要",
  "settingsManifest.playback.intro_skip_mode.description": "片头开始时Auger的处理方式：不做处理、显示“跳过片头”按钮，或直接跳过并提供撤销选项。",
  "settingsManifest.playback.subtitle_language.unsetLabel": "无",
  "settingsManifest.player.hdr_enabled.label": "HDR",

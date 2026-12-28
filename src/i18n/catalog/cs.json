@@ -1374,6 +1374,8 @@
  "settingsManifest.playback.audio_language.description": "Vyberte, kterému mluvenému jazyku má Auger dávat přednost. Možnost Původní jazyk zvolí jazyk, ve kterém byl daný titul natočen.",
  "settingsManifest.playback.audio_language.unsetLabel": "Původní jazyk",
  "settingsManifest.playback.auto_skip_credits.description": "Automaticky přeskočit závěrečné titulky, pokud je přeskočení k dispozici.",
+ "settingsManifest.playback.auto_skip_recap.description": "Automaticky přeskočit shrnutí „v minulém díle“, pokud je Silo dokáže rozpoznat.",
+ "settingsManifest.playback.auto_skip_recap.label": "Automaticky přeskakovat shrnutí",
  "settingsManifest.playback.intro_skip_mode.description": "Co Auger udělá, když začne úvod: nechá ho běžet, nabídne tlačítko Přeskočit úvod, nebo ho přeskočí a nabídne vrácení.",
  "settingsManifest.playback.subtitle_language.unsetLabel": "Žádný",
  "settingsManifest.player.hdr_enabled.label": "HDR",

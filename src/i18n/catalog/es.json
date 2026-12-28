@@ -1374,6 +1374,8 @@
  "settingsManifest.playback.audio_language.description": "Elige qué idioma hablado reproduce Auger primero. La opción Idioma original elige el idioma en que se hizo cada título.",
  "settingsManifest.playback.audio_language.unsetLabel": "Idioma original",
  "settingsManifest.playback.auto_skip_credits.description": "Pasa los créditos finales automáticamente cuando se puedan omitir.",
+ "settingsManifest.playback.auto_skip_recap.description": "Omite los resúmenes “anteriormente en” automáticamente cuando Silo pueda detectarlos.",
+ "settingsManifest.playback.auto_skip_recap.label": "Omitir resúmenes automáticamente",
  "settingsManifest.playback.intro_skip_mode.description": "Qué hace Auger cuando empieza una introducción: dejarla, ofrecer un botón Omitir introducción u omitirla y ofrecer la opción de deshacer.",
  "settingsManifest.playback.subtitle_language.unsetLabel": "Ninguno",
  "settingsManifest.player.hdr_enabled.label": "HDR",

@@ -1374,6 +1374,8 @@
  "settingsManifest.playback.audio_language.description": "Wybierz, który język mówiony Auger ma odtwarzać w pierwszej kolejności. Opcja Język oryginalny wybiera język, w którym powstał dany tytuł.",
  "settingsManifest.playback.audio_language.unsetLabel": "Język oryginalny",
  "settingsManifest.playback.auto_skip_credits.description": "Automatycznie pomijaj napisy końcowe, gdy pominięcie jest dostępne.",
+ "settingsManifest.playback.auto_skip_recap.description": "Automatycznie pomijaj streszczenia „W poprzednich odcinkach”, gdy Silo potrafi je wykryć.",
+ "settingsManifest.playback.auto_skip_recap.label": "Automatycznie pomijaj streszczenia",
  "settingsManifest.playback.intro_skip_mode.description": "Co Auger robi, gdy zaczyna się czołówka: nic, pokazuje przycisk Pomiń czołówkę albo pomija ją i pozwala cofnąć.",
  "settingsManifest.playback.subtitle_language.unsetLabel": "Brak",
  "settingsManifest.player.hdr_enabled.label": "HDR",

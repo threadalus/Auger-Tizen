@@ -1374,6 +1374,8 @@
  "settingsManifest.playback.audio_language.description": "Auger에서 가장 먼저 재생할 음성 언어를 고르세요. 원어를 선택하면 각 작품이 제작된 언어로 재생해요.",
  "settingsManifest.playback.audio_language.unsetLabel": "원어",
  "settingsManifest.playback.auto_skip_credits.description": "건너뛰기가 가능하면 엔딩 크레딧을 자동으로 건너뛰어요.",
+ "settingsManifest.playback.auto_skip_recap.description": "Silo에서 “지난 이야기” 요약을 감지할 수 있으면 자동으로 건너뛰어요.",
+ "settingsManifest.playback.auto_skip_recap.label": "지난 이야기 자동 건너뛰기",
  "settingsManifest.playback.intro_skip_mode.description": "인트로가 시작될 때 Auger가 할 동작이에요. 그대로 두거나, 인트로 건너뛰기 버튼을 표시하거나, 건너뛴 뒤 실행 취소를 제공해요.",
  "settingsManifest.playback.subtitle_language.unsetLabel": "없음",
  "settingsManifest.player.hdr_enabled.label": "HDR",

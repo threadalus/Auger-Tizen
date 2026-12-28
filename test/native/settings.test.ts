@@ -10,6 +10,7 @@ import { PlaybackController } from "../../src/player/controller.ts";
 import { FakePlayback } from "./support/fakePlayback.ts";
 import { FakeAVPlay } from "./support/fakeAVPlay.ts";
 import { SettingsState } from "../../src/ui/settingsState.ts";
+import { rowValue, settingsRows } from "../../src/ui/settingsRows.ts";
 import { connected, signIn } from "./support/harness.ts";
 import { FakeCatalog } from "./support/fakeCatalog.ts";
 import { FakeSettings } from "./support/fakeSettings.ts";
@@ -38,6 +39,52 @@ async function episodeSettings(revision = 33) {
     const writes = () => h.fake.requests.filter(r => r.method === "PUT" || r.method === "DELETE").map(r => [r.method, r.path, r.body]);
     return { ...h, device, profile: h.fakeSettings.profile(), writes };
 }
+
+test("Auto-skip recaps follows the Profile until overridden on this TV and reset", async () => {
+    const { state, profile, device, fakeSettings, fake, writes } = await episodeSettings(39);
+    const key = "playback.auto_skip_recap";
+    profile.set(key, true);
+    await state.load();
+    assert.equal(state.definitions.some(def => def.key === key), false);
+    assert.equal(fake.requests.some(r => r.path.includes(key)), false, "no read without a definition");
+
+    fakeSettings.recapRows = true;
+    await state.load();
+    assert.equal(state.effective.get(key)?.value, true);
+    assert.deepEqual(state.playbackOverrides, []);
+    await state.save(key, false);
+    assert.equal(device.get(key), false);
+    assert.equal(state.effective.get(key)?.value, false);
+    assert.deepEqual(state.playbackOverrides, [key]);
+    await state.reset(key);
+    assert.deepEqual(writes(), [
+        ["PUT", "/settings/values/playback.auto_skip_recap?scope=profile_device", { value: false }],
+        ["DELETE", "/settings/values/playback.auto_skip_recap?scope=profile_device", undefined],
+    ]);
+    assert.equal(device.has(key), false);
+    assert.equal(profile.get(key), true);
+    assert.equal(state.effective.get(key)?.value, true);
+    assert.deepEqual(state.playbackOverrides, []);
+    state.stop();
+});
+
+test("Auto-skip recaps appears between the other skips and respects Profile-only servers", async () => {
+    const { state, fakeSettings, writes } = await episodeSettings(24);
+    const rows = () => settingsRows("playback", state);
+    await state.load();
+    assert.deepEqual(rows().map(row => row.title), ["Skip Intros", "Skip Credits"]);
+    fakeSettings.recapRows = true;
+    fakeSettings.devicePlayback = false;
+    await state.load();
+    assert.deepEqual(rows().map(row => row.title), ["Skip Intros", "Auto-skip recaps", "Skip Credits"]);
+    const recap = rows()[1]!;
+    assert.equal(rowValue(recap, state), false);
+    await state.save(recap.key, true);
+    assert.equal(rowValue(recap, state), true);
+    assert.deepEqual(writes(), [["PUT", "/settings/values/playback.auto_skip_recap?scope=profile", { value: true }]]);
+    assert.deepEqual(state.playbackOverrides, []);
+    state.stop();
+});
 
 test("Next episode follows the Profile until any one of this TV's three overrides is set", async () => {
     const { state, profile, device, writes } = await episodeSettings();

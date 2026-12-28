@@ -1374,6 +1374,8 @@
  "settingsManifest.playback.audio_language.description": "Выберите, какой язык озвучки Auger должен выбирать в первую очередь. При выборе «Язык оригинала» используется язык, на котором снят каждый фильм или сериал.",
  "settingsManifest.playback.audio_language.unsetLabel": "Язык оригинала",
  "settingsManifest.playback.auto_skip_credits.description": "Автоматически пропускать финальные титры, когда доступен пропуск.",
+ "settingsManifest.playback.auto_skip_recap.description": "Автоматически пропускать краткое содержание предыдущих серий, когда Silo может его распознать.",
+ "settingsManifest.playback.auto_skip_recap.label": "Автопропуск краткого содержания",
  "settingsManifest.playback.intro_skip_mode.description": "Что делает Auger в начале вступления: ничего не делает, предлагает кнопку «Пропустить вступление» или пропускает его с возможностью отмены.",
  "settingsManifest.playback.subtitle_language.unsetLabel": "Нет",
  "settingsManifest.player.hdr_enabled.label": "HDR",

@@ -1374,6 +1374,8 @@
  "settingsManifest.playback.audio_language.description": "Augerが最初に再生する音声の言語を選択します。「元の言語」を選ぶと、各タイトルが制作された言語になります。",
  "settingsManifest.playback.audio_language.unsetLabel": "元の言語",
  "settingsManifest.playback.auto_skip_credits.description": "スキップできる場合、エンドクレジットを自動的にスキップします。",
+ "settingsManifest.playback.auto_skip_recap.description": "Siloが「前回までのあらすじ」を検出できた場合、自動的にスキップします。",
+ "settingsManifest.playback.auto_skip_recap.label": "あらすじを自動スキップ",
  "settingsManifest.playback.intro_skip_mode.description": "イントロが始まったときのAugerの動作です。何もしない、「イントロをスキップ」ボタンを表示する、またはスキップして元に戻す操作を表示する、から選びます。",
  "settingsManifest.playback.subtitle_language.unsetLabel": "なし",
  "settingsManifest.player.hdr_enabled.label": "HDR",

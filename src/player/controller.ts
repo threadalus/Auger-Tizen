@@ -603,7 +603,7 @@ export class PlaybackController implements PlayerControls {
             appliedRect: undefined,
             transportCommandCount: 0,
             autoNext: false, settingsEpoch: 0,
-            introMode: "ask", skipCredits: false, skippedMarkers: new Set(), undoSkip: undefined, pendingSkipUndo: undefined,
+            introMode: "ask", skipRecap: false, skipCredits: false, skippedMarkers: new Set(), skippedRecaps: new Set(), pendingRecapSkip: undefined, undoSkip: undefined, pendingSkipUndo: undefined,
             subtitles,
             request,
             signal,
@@ -1103,6 +1103,10 @@ export class PlaybackController implements PlayerControls {
             }
             return;
         }
+        // runQueuedReanchor drains the queue before calling us. A target still there is being replaced.
+        if (attempt.queuedReanchorSeconds !== undefined) {
+            this.settlePendingRecapSkip(attempt, attempt.pendingRecapSkip, false);
+        }
         if (attempt.undoSkip === target) attempt.undoSkip = undefined;
         // AVPlay takes no seek until the restore answers: it runs then.
         if (restorePending(attempt)) {
@@ -1144,9 +1148,11 @@ export class PlaybackController implements PlayerControls {
         }
         const transport = this.transport.generation;
         attempt.seekTarget = target;
+        const pendingRecapSkip = attempt.pendingRecapSkip;
         let syncOutcome: boolean | undefined;
         let seekPromise: Promise<void> | undefined;
         const settled = (moved: boolean): void => {
+            this.settlePendingRecapSkip(attempt, pendingRecapSkip, moved);
             syncOutcome = moved;
             if (seekPromise !== undefined) this.seekOutcomes.set(seekPromise, moved);
             if (transport !== this.transport.generation || !attempt.live) {
@@ -1481,6 +1487,7 @@ export class PlaybackController implements PlayerControls {
         const nextUpEnabled = attempt.request.shuffleId !== undefined || settings.nextUpEnabled;
         attempt.promptSeconds = nextUpEnabled === false ? undefined : settings.promptSeconds;
         attempt.introMode = settings.introMode;
+        attempt.skipRecap = settings.skipRecap;
         attempt.skipCredits = settings.skipCredits;
         // A Watch Party's buffering mode is the room's.
         if (!this.party.synced(attempt)) {
@@ -2084,7 +2091,10 @@ export class PlaybackController implements PlayerControls {
             return;
         }
         if (!current()) {
-            if (operation === "seek_reanchor") this.settleRemoteReanchor(false, attempt);
+            if (operation === "seek_reanchor") {
+                this.settleRemoteReanchor(false, attempt);
+                this.settlePendingRecapSkip(attempt, attempt.pendingRecapSkip, false);
+            }
             return;
         }
         if (restoresStream && decision.outcome !== "playable") {
@@ -2119,6 +2129,9 @@ export class PlaybackController implements PlayerControls {
                 this.keepPlaying(attempt);
                 return;
             }
+        }
+        if (operation === "seek_reanchor" && (decision.outcome !== "playable" || decision.sessionId !== session.id)) {
+            this.settlePendingRecapSkip(attempt, attempt.pendingRecapSkip, false);
         }
         attempt.busy = false;
         attempt.seekReanchoring = false;
@@ -2555,6 +2568,9 @@ export class PlaybackController implements PlayerControls {
         if (attempt.recovery?.active === true) attempt.recovery.recovered(this.deps.clock.now());
         if (resumed) this.restartProgress(attempt);
         else if (attempt.cancelTimer === undefined) this.scheduleProgress(attempt);
+        if (attempt.queuedReanchorSeconds === undefined && attempt.pendingChannelAction === undefined) {
+            this.settlePendingRecapSkip(attempt, attempt.pendingRecapSkip, true);
+        }
         if (attempt.subtitles.alignOpenStream(plan) !== "aligned") return true;
         // Apple reads the next episode and On Deck once the item loads (PlayerViewModel.swift:6604-6607), so Show Up Next is offered from the start.
         this.upNext.beginDiscovery(attempt);
@@ -2646,20 +2662,7 @@ export class PlaybackController implements PlayerControls {
                         }
                     }
                     const marker = markerAt(attempt.markers?.segments ?? [], attempt.sourceSeconds);
-                    if (attempt.request.tvReceivedAt === undefined && !this.party.synced(attempt) && !attempt.busy && marker !== undefined && !attempt.skippedMarkers.has(marker) && ((marker.kind === "intro" && attempt.introMode === "always") || (marker.kind === "credits" && attempt.skipCredits))) {
-                        attempt.skippedMarkers.add(marker);
-                        attempt.undoSkip = undefined;
-                        // Apple offers Watch Intro after an automatic intro skip and nothing after a credits skip.
-                        attempt.pendingSkipUndo = marker.kind === "intro" ? marker.startSeconds : undefined;
-                        if (marker.kind === "credits") {
-                            this.upNext.performCreditsSkip(attempt, marker.endSeconds);
-                            return;
-                        }
-                        this.seekAbsolute(marker.endSeconds);
-                        // Apple arms Watch Intro's five seconds as it issues the skip, so the seek counts against them.
-                        this.showPlayback(attempt);
-                        return;
-                    }
+                    if (marker && this.autoSkipMarker(attempt, marker)) return;
                     this.upNext.updatePrompt(attempt);
                     this.showPlayback(attempt);
                     this.party.ticked(attempt);
@@ -2702,6 +2705,12 @@ export class PlaybackController implements PlayerControls {
         if (moved && seconds !== undefined) {
             attempt.undoSkip = seconds;
         }
+    }
+
+    private settlePendingRecapSkip(attempt: Attempt, key: string | undefined, moved: boolean): void {
+        if (key === undefined || attempt.pendingRecapSkip !== key) return;
+        attempt.pendingRecapSkip = undefined;
+        if (!moved) attempt.skippedRecaps.delete(key);
     }
 
     private closeTransport(): void {
@@ -3142,6 +3151,8 @@ export class PlaybackController implements PlayerControls {
         if (!attempt.live) {
             return;
         }
+        // Either progress or the seek can report the missing session first. Recovery resumes at the old position.
+        if (attempt.seekReanchoring) this.settlePendingRecapSkip(attempt, attempt.pendingRecapSkip, false);
         const recovery = attempt.recovery;
         if (recovery?.active === true) {
             recovery.step = "start";
@@ -3649,6 +3660,32 @@ export class PlaybackController implements PlayerControls {
 
     // --- helpers ---
 
+    /** Claim the marker before seeking, since AVPlay can report another time synchronously. */
+    private autoSkipMarker(attempt: Attempt, marker: SkipMarker): boolean {
+        if (!attempt.started || attempt.busy || attempt.hidden || attempt.paused || attempt.suspended || attempt.suspendedReady || restorePending(attempt) || attempt.request.tvReceivedAt !== undefined || this.party.synced(attempt)) return false;
+        if (marker.kind === "recap") {
+            if (!attempt.skipRecap || !attempt.markers || attempt.queuedReanchorSeconds !== undefined) return false;
+            const key = `${attempt.markers.fileId}:${marker.startSeconds}:${marker.endSeconds}`;
+            if (attempt.skippedRecaps.has(key)) return false;
+            attempt.skippedRecaps.add(key);
+            attempt.pendingRecapSkip = key;
+        } else {
+            if (marker.kind === "intro" ? attempt.introMode !== "always" : !attempt.skipCredits) return false;
+            if (attempt.skippedMarkers.has(marker)) return false;
+            attempt.skippedMarkers.add(marker);
+        }
+        attempt.undoSkip = undefined;
+        attempt.pendingSkipUndo = marker.kind === "intro" ? marker.startSeconds : undefined;
+        if (marker.kind === "credits") {
+            this.upNext.performCreditsSkip(attempt, marker.endSeconds);
+        } else {
+            this.seekAbsolute(marker.endSeconds);
+            // Apple arms Watch Intro's five seconds as it issues the skip, so the seek counts against them.
+            this.showPlayback(attempt);
+        }
+        return true;
+    }
+
     private readMarkers(attempt: Attempt, fileId: string): void {
         if (attempt.markers?.fileId === fileId) return;
         const markers = { fileId, segments: [] as readonly TimelineMarker[] };
@@ -3657,6 +3694,8 @@ export class PlaybackController implements PlayerControls {
             segments => {
                 if (!attempt.live || attempt.markers !== markers) return;
                 markers.segments = segments;
+                const marker = markerAt(segments, attempt.sourceSeconds);
+                if (marker?.kind === "recap" && this.autoSkipMarker(attempt, marker)) return;
                 this.showPlayback(attempt);
             },
             () => { /* Optional markers never interrupt playback. */ },
@@ -3709,7 +3748,8 @@ export class PlaybackController implements PlayerControls {
             ? undefined
             : markerAt(
                 (attempt.markers?.segments ?? []).filter(
-                    marker => marker.kind !== "intro" || attempt.introMode === "ask" || (watchParty && attempt.introMode === "always"),
+                    marker => marker.kind === "recap" ? watchParty || !attempt.skipRecap
+                        : marker.kind !== "intro" || attempt.introMode === "ask" || (watchParty && attempt.introMode === "always"),
                 ),
                 attempt.sourceSeconds,
             );

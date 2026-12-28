@@ -1374,6 +1374,8 @@
  "settingsManifest.playback.audio_language.description": "Escolha o idioma falado que o Auger reproduz primeiro. A opção Idioma original escolhe o idioma em que cada título foi produzido.",
  "settingsManifest.playback.audio_language.unsetLabel": "Idioma original",
  "settingsManifest.playback.auto_skip_credits.description": "Pula os créditos finais automaticamente quando houver como pular.",
+ "settingsManifest.playback.auto_skip_recap.description": "Pula as recapitulações “anteriormente em” automaticamente quando o Silo consegue detectá-las.",
+ "settingsManifest.playback.auto_skip_recap.label": "Pular recapitulações automaticamente",
  "settingsManifest.playback.intro_skip_mode.description": "O que o Auger faz quando uma abertura começa: não fazer nada, oferecer o botão Pular abertura ou pular e oferecer a opção de desfazer.",
  "settingsManifest.playback.subtitle_language.unsetLabel": "Nenhum",
  "settingsManifest.player.hdr_enabled.label": "HDR",

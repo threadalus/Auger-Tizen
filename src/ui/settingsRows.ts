@@ -1,4 +1,4 @@
-import { APPEARANCE_KEY, BRIGHTNESS_KEY, ADVISORY_KEY, BUFFERING_MODE_KEY, METADATA_KEY, INTRO_SKIP_KEY, CREDITS_SKIP_KEY } from "../contracts/v2/settingsRows.ts";
+import { APPEARANCE_KEY, BRIGHTNESS_KEY, ADVISORY_KEY, BUFFERING_MODE_KEY, METADATA_KEY, INTRO_SKIP_KEY, RECAP_SKIP_KEY, CREDITS_SKIP_KEY } from "../contracts/v2/settingsRows.ts";
 import { percentText } from "../i18n/format.ts";
 import { translate, type MessageKey } from "../i18n/translate.ts";
 import { bufferingQualityModes, bufferingQualityTitle } from "./qualitySettings.ts";
@@ -25,6 +25,7 @@ export function settingsRows(category: string, state: SettingsState): readonly S
     ] : category === "playback" ? [
         { id: BUFFERING_ROW_ID, title: bufferingQualityTitle(), key: BUFFERING_MODE_KEY, choices: bufferingQualityModes() },
         { id: "skip-intros", title: translate("settings.control.intros"), key: INTRO_SKIP_KEY, choices: [["never", translate("settings.introSkip.never")], ["ask", translate("settings.introSkip.ask")], ["always", translate("settings.introSkip.always")]] },
+        { id: "skip-recaps", title: translate("settingsManifest.playback.auto_skip_recap.label"), key: RECAP_SKIP_KEY, choices: onOff() },
         { id: "skip-credits", title: translate("settings.control.credits"), key: CREDITS_SKIP_KEY, choices: onOff() },
     ] : category === "subtitles" ? [
         appearance("fontSize", "settings.subtitles.fontSize", [["small", translate("player.subtitles.size.small")], ["medium", translate("player.subtitles.size.medium")], ["large", translate("player.subtitles.size.large")], ["xlarge", translate("player.subtitles.size.xLarge")], ["xxlarge", translate("player.subtitles.size.xxLarge")]]),

@@ -1374,6 +1374,8 @@
  "settingsManifest.playback.audio_language.description": "Odaberite koji govorni jezik Auger prvo reproducira. Opcija Izvorni jezik bira jezik na kojem je svaki naslov snimljen.",
  "settingsManifest.playback.audio_language.unsetLabel": "Izvorni jezik",
  "settingsManifest.playback.auto_skip_credits.description": "Automatski preskače odjavnu špicu kada je preskakanje dostupno.",
+ "settingsManifest.playback.auto_skip_recap.description": "Automatski preskače sažetke „u prethodnim epizodama“ kada ih Silo može prepoznati.",
+ "settingsManifest.playback.auto_skip_recap.label": "Automatski preskoči sažetke",
  "settingsManifest.playback.intro_skip_mode.description": "Što Auger radi kada uvod počne: ne radi ništa, nudi gumb Preskoči uvod ili ga preskače i nudi poništavanje.",
  "settingsManifest.playback.subtitle_language.unsetLabel": "Nijedan",
  "settingsManifest.player.hdr_enabled.label": "HDR",

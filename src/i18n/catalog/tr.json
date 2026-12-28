@@ -1374,6 +1374,8 @@
  "settingsManifest.playback.audio_language.description": "Auger’nun öncelikle oynatacağı konuşma dilini seçin. “Orijinal dil” seçeneği, her içeriğin yapıldığı dili seçer.",
  "settingsManifest.playback.audio_language.unsetLabel": "Orijinal dil",
  "settingsManifest.playback.auto_skip_credits.description": "Atlama mümkün olduğunda kapanış jeneriğini otomatik olarak geçer.",
+ "settingsManifest.playback.auto_skip_recap.description": "Silo algılayabildiğinde “önceki bölümlerde” özetlerini otomatik olarak atlar.",
+ "settingsManifest.playback.auto_skip_recap.label": "Özetleri otomatik atla",
  "settingsManifest.playback.intro_skip_mode.description": "Bir giriş başladığında Auger’nun ne yapacağı: dokunmamak, Girişi Atla düğmesi sunmak veya girişi atlayıp geri alma seçeneği sunmak.",
  "settingsManifest.playback.subtitle_language.unsetLabel": "Yok",
  "settingsManifest.player.hdr_enabled.label": "HDR",

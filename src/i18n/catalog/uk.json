@@ -1374,6 +1374,8 @@
  "settingsManifest.playback.audio_language.description": "Виберіть, якій мові озвучення Auger має надавати перевагу. «Мова оригіналу» вибирає мову, якою створено кожен фільм чи серіал.",
  "settingsManifest.playback.audio_language.unsetLabel": "Мова оригіналу",
  "settingsManifest.playback.auto_skip_credits.description": "Автоматично пропускати фінальні титри, коли це можливо.",
+ "settingsManifest.playback.auto_skip_recap.description": "Автоматично пропускати перекази «Раніше в серіалі», коли Silo може їх розпізнати.",
+ "settingsManifest.playback.auto_skip_recap.label": "Автопропуск переказів",
  "settingsManifest.playback.intro_skip_mode.description": "Що робить Auger, коли починається заставка: нічого не робить, пропонує кнопку «Пропустити заставку» або пропускає її з можливістю скасувати.",
  "settingsManifest.playback.subtitle_language.unsetLabel": "Немає",
  "settingsManifest.player.hdr_enabled.label": "HDR",
