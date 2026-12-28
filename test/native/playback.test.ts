@@ -1834,6 +1834,40 @@ test("a reanchored recap skip is not rolled back by a later failed seek", async 
     r.controller.destroy();
 });
 
+for (const trigger of ["late marker read", "playback tick"]) test(`a ${trigger} cannot replace a manual seek with a recap skip during a subtitle switch`, async () => {
+    const r = await rig();
+    const settings = new FakeSettings(r.h.fake);
+    settings.recapRows = true;
+    settings.profile().set(recapKey, true);
+    r.h.fake.script("/markers/files/42", recapMarkers());
+    const markers = trigger === "late marker read" ? r.h.fake.hold("/markers/files/42") : undefined;
+    r.server.next.push({ timeline: { can_seek_anywhere: false } });
+    const sessionId = await playMovie(r, { ...MOVIE, startSeconds: 0 });
+    const replan = r.h.fake.hold(`/playback/${sessionId}/replan`);
+    if (markers) r.avplay.tick(3000);
+    r.controller.selectSubtitle("file:42:subtitle:1");
+    await r.h.clock.advance(0);
+    r.controller.seekToSeconds(120);
+    if (markers) markers.release();
+    else r.avplay.tick(3000);
+    await r.h.clock.advance(0);
+    const seeks = () => r.avplay.calls.filter(call => call.startsWith("seekTo"));
+    assert.deepEqual(seeks(), [], "the manual seek waits for the subtitle switch");
+    replan.release();
+    await r.h.clock.advance(0);
+    r.avplay.finishPrepare();
+    await r.h.clock.advance(0);
+    r.avplay.finishSeek();
+    await r.h.clock.advance(0);
+    r.avplay.finishSeek();
+    assert.equal(r.avplay.positionMs, 120000);
+    r.controller.seekToSeconds(3);
+    r.avplay.finishSeek();
+    r.avplay.tick(4000);
+    assert.deepEqual(seeks(), ["seekTo 12500", "seekTo 120000", "seekTo 3000", "seekTo 45000"], "the deferred recap is still eligible on rewind");
+    r.controller.destroy();
+});
+
 test("a recap skip queued behind a subtitle switch settles after its reanchor", async () => {
     const r = await rig();
     const settings = new FakeSettings(r.h.fake);
