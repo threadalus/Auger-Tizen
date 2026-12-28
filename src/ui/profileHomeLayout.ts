@@ -117,7 +117,7 @@ export interface CollectionShuffleScope {
 /** The Server resolves a personal Collection first when both keys are present. */
 export function rowShuffleScope(sectionId: string, rows: readonly ProfileSectionSetting[]): CollectionShuffleScope | undefined {
     const row = rows.find(entry => entry.id === sectionId);
-    if (!row || row.hidden || !COLLECTION_ROW_TYPES.has(row.sectionType)) return undefined;
+    if (!row || row.hidden || !COLLECTION_ROW_TYPES.has(row.sectionType.toLowerCase())) return undefined;
     const personal = row.config?.[USER_COLLECTION_KEY];
     if (typeof personal === "string" && personal.trim() !== "") return { kind: "user_collection", id: personal };
     const library = row.config?.[LIBRARY_COLLECTION_KEY];

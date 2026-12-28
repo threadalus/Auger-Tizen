@@ -6,7 +6,7 @@ import type { Browser } from "playwright";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakeHome } from "../native/support/fakeHome.ts";
 import { problem, type Reply } from "../native/support/fakeSilo.ts";
-import { afterPaint, homeDetailsRead, suiteBrowser, openTv, type Tv } from "./support/tv.ts";
+import { afterPaint, homeDetailsRead, suiteBrowser, openTv, trackReplyBodies, type Tv } from "./support/tv.ts";
 
 const browser = suiteBrowser();
 after(async () => { await browser.close(); });
@@ -103,6 +103,42 @@ test("Home Explore all keeps the focused poster when the personal Collection arr
     assert.equal(calls(tv, "/watch/movie%3Am0001").length, 1);
     assert.deepEqual(await tv.page.evaluate(() => window.browseHarness.plays.map(({ contentId, startSeconds, shuffleId }) => ({ contentId, startSeconds, shuffleId }))),
         [{ contentId: "movie:m0001", startSeconds: 0, shuffleId: "pick-1" }]);
+}));
+
+test("a late Home capability keeps poster focus and opening the card menu cancels a pending Shuffle", () => open(collectionHome(), async tv => {
+    tv.fake.script(CAPABILITIES, SUPPORTED);
+    tv.fake.script(HOME_SETTINGS, layout("recent/12", { user_collection_id: "mine" }));
+    tv.fake.script("/shuffles", PICK);
+    const capability = tv.fake.hold(CAPABILITIES);
+    const layouts = await trackReplyBodies(tv, "/profile/sections/settings", 200);
+    await expandHome(tv);
+    await tv.eventually(async () => await layouts() === 1 && tv.fake.heldReplies === 1, "only the capability is pending");
+    await tv.page.keyboard.press("ArrowRight");
+    assert.equal(await tv.focused(), "movie:m0002");
+    assert.equal(await tv.page.locator(SHUFFLE).count(), 0);
+    capability.release();
+    await tv.page.locator(SHUFFLE).waitFor();
+    assert.equal(await tv.focused(), "movie:m0002");
+
+    const start = tv.fake.hold("/shuffles", true);
+    await tv.page.keyboard.press("ArrowUp");
+    await tv.page.keyboard.press("Enter");
+    await tv.eventually(async () => calls(tv, "/shuffles").length === 1 && tv.fake.heldReplies === 1, "Shuffle pending");
+    await tv.page.keyboard.press("ArrowDown");
+    assert.equal(await tv.focused(), "movie:m0002");
+    const cancelled = tv.page.waitForEvent("requestfailed", request => request.url().endsWith("/shuffles"));
+    await tv.down(13);
+    await tv.jump(650);
+    await tv.up(13);
+    await tv.page.getByRole("menu").waitFor();
+    assert.equal((await cancelled).failure()?.errorText, "net::ERR_ABORTED");
+    start.release();
+    await tv.eventually(async () => tv.pendingReplies === 0, "late start delivered");
+    assert.equal(await tv.page.getByRole("menu").count(), 1);
+    assert.equal(calls(tv, "/watch/movie%3Am0001").length, 0);
+    assert.equal(await tv.page.evaluate(() => window.browseHarness.plays.length), 0);
+    await tv.remote(BACK);
+    assert.equal(await tv.focused(), "movie:m0002");
 }));
 
 function collectionLibrary(narrowed?: "movies" | "series"): FakeCatalog {

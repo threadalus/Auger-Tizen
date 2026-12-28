@@ -20,6 +20,7 @@ test("a row shuffles the visible Collection in its effective settings, personal 
         row("other", { type: "collection", config: { library_collection_id: "wrong" } }),
         row("mine", { type: "collection", config }),
         row("server", { type: "collection", config: { ...config, user_collection_id: "" } }),
+        row("mixed-case", { type: "Collection", config: { library_collection_id: "Server/ABC" } }),
         row("hidden", { type: "collection", config, hidden: true }),
         row("malformed", { type: "collection", config: { user_collection_id: 1, library_collection_id: " " } }),
         row("ordinary", { config }),
@@ -27,6 +28,7 @@ test("a row shuffles the visible Collection in its effective settings, personal 
     ];
     assert.deepEqual(rowShuffleScope("mine", rows), { kind: "user_collection", id: "personal/+one" });
     assert.deepEqual(rowShuffleScope("server", rows), { kind: "library_collection", id: "server/two" });
+    assert.deepEqual(rowShuffleScope("mixed-case", rows), { kind: "library_collection", id: "Server/ABC" });
     for (const id of ["hidden", "malformed", "ordinary", "posters", "absent"]) assert.equal(rowShuffleScope(id, rows), undefined, id);
 });
 
