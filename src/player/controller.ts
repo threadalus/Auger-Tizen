@@ -1715,6 +1715,8 @@ export class PlaybackController implements PlayerControls {
             const stored = this.storedEstimate(capabilities);
             const estimateKbps = stored.kbps;
             attempt.bufferingQuality.evidence.startRead(stored.speed, estimateKbps);
+            // The Server maps the position sent with this start. The programme clock keeps running while we wait.
+            let scheduledAtStart = request.tvReceivedAt === undefined ? undefined : scheduledPosition(request, this.deps.clock.now());
             const body: StartPlaybackBody = {
                 installation_id: installationId,
                 protocol_version: 3,
@@ -1727,9 +1729,9 @@ export class PlaybackController implements PlayerControls {
                 ...(estimateKbps === undefined ? {} : { bandwidth_estimate_kbps: estimateKbps }),
                 ...this.startBufferingMembers(attempt, estimateKbps !== undefined),
                 subtitle_fidelity_preference: "compatible",
-                ...(request.tvReceivedAt !== undefined ? {
+                ...(scheduledAtStart !== undefined ? {
                     origin: "tv", progress_persistence: "client",
-                    start_position: Math.max(0, Math.min(request.tvResume?.position ?? Infinity, scheduledPosition(request, this.deps.clock.now()) + (version?.offset ?? 0))),
+                    start_position: Math.max(0, Math.min(request.tvResume?.position ?? Infinity, scheduledAtStart + (version?.offset ?? 0))),
                 } : request.startSeconds === undefined ? {} : { start_position: request.startSeconds }),
                 ...(request.audioTrackId === undefined ? {} : { audio_track_id: request.audioTrackId }),
                 ...(request.tvResume?.subtitle ? { subtitle_track_id: request.tvResume.subtitle } : subtitleStart(request)),
@@ -1753,8 +1755,9 @@ export class PlaybackController implements PlayerControls {
                 const { audio_track_id, subtitle_track_id, ...fallback } = body;
                 playbackAttemptId = this.newId();
                 resume = undefined;
+                scheduledAtStart = scheduledPosition(request, this.deps.clock.now());
                 decision = await send({ ...fallback, file_id: request.fileId, playback_attempt_id: playbackAttemptId,
-                    start_position: scheduledPosition(request, this.deps.clock.now()) });
+                    start_position: scheduledAtStart });
             }
             if (!attempt.live) {
                 if (!channel && decision.outcome === "playable") {
@@ -1762,12 +1765,12 @@ export class PlaybackController implements PlayerControls {
                 }
                 return;
             }
-            if (request.tvReceivedAt !== undefined && decision.outcome === "playable") {
+            if (scheduledAtStart !== undefined && decision.outcome === "playable") {
                 const plan = decision.plan;
                 // A fresh start joins live. A resume starts behind live, so only a file switch moves the live point.
                 const offset = resume
                     ? resume.offset + (plan.effectiveMediaFileId === body.file_id ? 0 : plan.timeline.sourceStartSeconds - body.start_position!)
-                    : plan.timeline.sourceStartSeconds - scheduledPosition(request, this.deps.clock.now());
+                    : plan.timeline.sourceStartSeconds - scheduledAtStart;
                 attempt.channelTime = { fileId: plan.effectiveMediaFileId, offset };
             }
         } catch (error) {
