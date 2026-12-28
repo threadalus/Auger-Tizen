@@ -155,6 +155,22 @@ test("the picker loads while library episodes are pending and rejects a late lis
     }
 });
 
+test("a failed unavailable-season list retries on a later selection", async t => {
+    t.mock.timers.enable({ apis: ["Date"], now: today });
+    const h = await rail();
+    t.after(() => h.series.stop());
+    const picker = "/catalog/items/series%3A1/unavailable-seasons?today=2026-12-26&library_id=7&image_size=small";
+    h.fake.script(capability, { status: 200, body: { ...available.body, unavailable_seasons: true } });
+    h.fake.script(picker, problem(503, "server_error", "Offline"));
+    h.series.start(); await h.settle();
+    const pickerPaths = () => h.paths().filter(path => path === capability || path === picker);
+    assert.deepEqual(pickerPaths(), [capability, picker]);
+    h.fake.script(picker, { status: 200, body: { items: [{ content_id: "gap:3", season_number: 3, state: "missing" }] } });
+    h.series.select(2); await h.settle();
+    assert.deepEqual(h.series.pickerEntries.map(entry => entry.id), ["season:1", "season:2", "gap:3"]);
+    assert.deepEqual(pickerPaths(), [capability, picker, picker]);
+});
+
 test("a transient probe retries on a later selection, a slow list never delays files, and focus adds no reads", async t => {
     const h = await rail();
     t.after(() => h.series.stop());

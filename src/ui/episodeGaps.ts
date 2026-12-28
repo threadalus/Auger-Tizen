@@ -148,6 +148,7 @@ export class EpisodeGaps {
         try {
             seasons = await this.session.call({ ...operations.unavailableSeasons(this.seriesId, day, this.libraryId), ...scope });
         } catch {
+            if (this.pickerRead?.controller === controller) this.pickerRead = undefined;
             // Keep the last successful picker when the next day's read fails.
             if (!this.seasons.length) this.publish();
             return;
