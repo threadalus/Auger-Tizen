@@ -64,7 +64,11 @@ function booted(engine: { readonly hasOwn: boolean; readonly abortSignal: boolea
 test("boot.js is ES5 and gives a Tizen 8.0 engine its own bundle and any older one the lowered bundle", () => {
     parse(staged("boot.js"), { ecmaVersion: 5, sourceType: "script" });
     const lowered = ["js/main-legacy.css", "js/legacy-dom.js", "js/main-legacy.js"];
-    assert.deepEqual(booted({ hasOwn: true, abortSignal: true, has: true }), ["js/main.css", "js/main.js"]);
+    const modern = { hasOwn: true, abortSignal: true, has: true };
+    assert.deepEqual(booted(modern), ["js/main.css", "js/main.js"]);
+    for (const feature of ["hasOwn", "abortSignal", "has"]) {
+        assert.deepEqual(booted({ ...modern, [feature]: false }), lowered, `missing only ${feature}`);
+    }
     assert.deepEqual(booted({ hasOwn: true, abortSignal: false, has: false }), lowered, "Tizen 7.0, Chromium 94");
     assert.deepEqual(booted({ hasOwn: false, abortSignal: false, has: false }), lowered, "Tizen 4.0 and 5.0, Chromium 56 and 63");
 });

@@ -287,10 +287,10 @@ test("an older TV loads only the lowered bundle and signs in, opens Details and 
             token.replace("open", "leaving");
             const intersects = Object.getOwnPropertyDescriptor(IntersectionObserverEntry.prototype, "isIntersecting")!.get!;
             return [box.left, box.top, box.right, box.bottom, token.value, intersects.call({ intersectionRatio: 0 }), intersects.call({ intersectionRatio: 0.5 }),
-                url.search, new URLSearchParams({ limit: "5" }).toString(),
+                url.search, new URLSearchParams({ limit: "5" }).toString(), Reflect.construct(URLSearchParams, [null]).toString(),
                 new Intl.PluralRules("ar").select(3), "1".padEnd(3, "0"),
                 new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" }).formatToParts(0).map(p => p.value).join("")];
-        }), [10, 20, 40, 60, "leaving", false, true, "?page=2", "limit=5", "few", "100", "Jan 1, 1970"]);
+        }), [10, 20, 40, 60, "leaving", false, true, "?page=2", "limit=5", "null=", "few", "100", "Jan 1, 1970"]);
         assert.equal(await tv.page.evaluate(async () => {
             const abort = new AbortController();
             const answer = await window.fetch("index.html", { signal: abort.signal });

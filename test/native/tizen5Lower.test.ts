@@ -134,6 +134,17 @@ test("legacy CSS uses prefixed placeholders and clip paths, and RGBA for hex alp
     assert.match(style, /border: 1px solid rgba\(255, 0, 0, 0\.50/);
 });
 
+test("without Grid, both player layouts keep two columns and the account icon stays inline", () => {
+    const [, fallback = ""] = css(`
+        .player-info { display: grid; grid-template-columns: 1fr 1fr; gap: 48px }
+        .player-stats-column { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 24px }
+        .accounts-plus { display: inline-grid; place-items: center }
+    `).split("@supports not (display: grid)");
+    assert.match(fallback, /\.player-info \{ display: flex;[^}]*--tz-cols: 2; --tz-x: 48px/);
+    assert.match(fallback, /\.player-stats-column \{ display: flex;[^}]*--tz-cols: 2; --tz-x: 24px; --tz-y: 10px/);
+    assert.match(fallback, /\.accounts-plus \{ display: inline-flex; align-items: center; justify-content: center/);
+});
+
 test("a grid outside the supported column layouts stops the build", () => {
     assert.throws(() => lowerCssSource(".a { display: grid; grid-template-columns: 1fr 2fr 1fr }"), /grid-template-columns/);
     assert.throws(() => lowerCssSource(".a { display: grid; grid-template-rows: auto 1fr }"), /grid-template-rows/);
