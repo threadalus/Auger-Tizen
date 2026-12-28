@@ -933,6 +933,35 @@ test("Go to live includes playback during a subtitle replan that switches files"
     tuner.stop();
 });
 
+test("Off chosen during a channel subtitle switch still applies on the replacement file", async () => {
+    const { tuner, fake, playback, play, avplay, views } = await programmes();
+    playback.next.push({ delivery: "original_http" }, { effectiveFileId: "43", delivery: "server_transcode_hls", subtitle: 1 });
+    const controller = await play();
+    const path = `/playback/${[...playback.sessions.keys()][0]}/replan`;
+    const held = fake.hold(path);
+    controller.selectSubtitle("file:42:subtitle:1");
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    controller.selectSubtitle(undefined);
+    held.release();
+    await settle();
+    avplay.finishPrepare();
+    avplay.finishSeek();
+    await settle();
+    assert.deepEqual(fake.requests.filter(r => r.path === path).map(r => r.body?.selected_tracks), [
+        { audio: { id: "file:42:audio:0", index: 0 }, subtitle: { id: "file:42:subtitle:1" } },
+        { audio: { id: "file:43:audio:0", index: 0 } },
+    ]);
+    avplay.finishPrepare();
+    avplay.finishSeek();
+    await settle();
+    const view = views.at(-1);
+    assert.ok(view?.phase === "playing");
+    assert.equal(view.tracks.selectedSubtitleId, undefined);
+    controller.destroy();
+    tuner.stop();
+});
+
 test("a programme ending during a subtitle file change waits for the next slot", async () => {
     const { tuner, fake, clock, playback, play, avplay, states, reads } = await programmes();
     playback.next.push({ durationSeconds: 17.5 }, { effectiveFileId: "43" });
