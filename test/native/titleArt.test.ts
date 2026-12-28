@@ -106,7 +106,7 @@ test("title-art boundaries reject wrong identities, key, scope, revisions and no
     assert.equal(operations.putSetting(TITLE, false, "profile_device", identity, 7).decode(row).revision, 8);
 });
 
-test("a failed first batch names Title Art without claiming a saved value and retries only reads", async () => {
+test("a failed first batch keeps a global load error and reloads without a write", async () => {
     const { fake, core, clock, state } = await setup();
     state.stop();
     const first = new SettingsState(core.session, () => undefined, clock);
@@ -117,11 +117,15 @@ test("a failed first batch names Title Art without claiming a saved value and re
         registerSourceCatalogs();
         setAppLanguage("de");
         await first.load();
-        assert.equal(first.error, "Titelgrafik anzeigen · Bei der Kommunikation mit dem Server ist ein Fehler aufgetreten.");
+        assert.equal(first.error, "This profile cannot change the setting.");
+        assert.equal(first.errorRow, undefined);
+        assert.equal(first.titleArtReadError, undefined);
         assert.equal(first.lastTitleArt, undefined);
         assert.equal(first.canRetry, false);
+        assert.equal(first.loaded, false);
         await first.retry();
         assert.equal(first.error, undefined);
+        assert.equal(first.loaded, true);
         assert.equal(first.effective.get(TITLE)?.value, true);
         assert.equal(fake.requests.filter(request => request.method !== "GET" && request.path.startsWith("/settings/")).length, 0);
     } finally { setAppLanguage(null); first.stop(); }
@@ -139,6 +143,8 @@ test("a failed Title Art read shows the last confirmed choice and reloads withou
         registerSourceCatalogs();
         setAppLanguage("de");
         assert.equal(state.error, "Der Server ist nicht erreichbar. Die zuletzt gespeicherte Einstellung für Titelgrafiken wird angezeigt.");
+        assert.equal(state.errorRow, "title-art");
+        assert.equal(state.titleArtReadError, state.error);
         assert.equal(state.loaded, true, "other settings are still available");
         assert.equal(state.canRetry, false);
         assert.equal(state.lastTitleArt, false);
