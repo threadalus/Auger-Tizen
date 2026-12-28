@@ -35,7 +35,10 @@ export interface DiscoveryState extends BrowseState {
     emptyReason: "libraryEmpty" | "noFilterMatches";
     facets: CatalogFilters | undefined;
 }
-export type LibrarySource = { readonly kind: "collection"; readonly id: string; readonly groupKind: "admin" | "user_collections" } | { readonly kind: "section"; readonly id: string };
+export type LibrarySource =
+    | { readonly kind: "collection"; readonly id: string; readonly groupKind: "admin" }
+    | { readonly kind: "collection"; readonly id: string; readonly groupKind: "user_collections" }
+    | { readonly kind: "section"; readonly id: string };
 export function discoveryState(): DiscoveryState {
     return { mode: "Recommended", data: undefined, filter: DEFAULT_FILTER, panel: undefined, snapshot: undefined, emptyReason: "libraryEmpty", facets: undefined, facetsRequested: false };
 }

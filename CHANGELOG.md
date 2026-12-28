@@ -6,6 +6,95 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.14.9] - 2026-12-28
+
+### Fixes
+
+- **Test**: Cover live resume heartbeat settlement ([#1313](https://github.com/threadalus/Auger-Tizen/pull/1313), [`04dfe038`](https://github.com/threadalus/Auger-Tizen/commit/04dfe038))
+
+## [1.14.8] - 2026-12-28
+
+### Fixes
+
+- **Home**: Keep poster badges readable on custom colours ([#1316](https://github.com/threadalus/Auger-Tizen/pull/1316), [`eb264296`](https://github.com/threadalus/Auger-Tizen/commit/eb264296))
+
+## [1.14.7] - 2026-12-28
+
+### Fixes
+
+- **Settings**: Match Apple TV’s Show Advisory Age help in all 22 languages ([#1315](https://github.com/threadalus/Auger-Tizen/pull/1315), [`8a0a9fac`](https://github.com/threadalus/Auger-Tizen/commit/8a0a9fac))
+
+## [1.14.6] - 2026-12-28
+
+### Fixes
+
+- **Test**: Wait for Browse Sort to finish shrinking ([#1314](https://github.com/threadalus/Auger-Tizen/pull/1314), [`d386c777`](https://github.com/threadalus/Auger-Tizen/commit/d386c777))
+
+## [1.14.5] - 2026-12-28
+
+### Performance
+
+- **Collections**: Keep personal Collection posters in place while paging ([#1311](https://github.com/threadalus/Auger-Tizen/pull/1311), [`ecea5c51`](https://github.com/threadalus/Auger-Tizen/commit/ecea5c51))
+
+### Documentation
+
+- **README**: Clarify live TV Stats guidance ([#1312](https://github.com/threadalus/Auger-Tizen/pull/1312), [`3fc15186`](https://github.com/threadalus/Auger-Tizen/commit/3fc15186))
+
+## [1.14.4] - 2026-12-28
+
+### Fixes
+
+- **Settings**: Show one Original language choice for audio ([#1307](https://github.com/threadalus/Auger-Tizen/pull/1307), [`301c1d5d`](https://github.com/threadalus/Auger-Tizen/commit/301c1d5d))
+
+## [1.14.3] - 2026-12-28
+
+### Fixes
+
+- **Playback**: Restart the buffering countdown when the prompt returns ([#1309](https://github.com/threadalus/Auger-Tizen/pull/1309), [`8e9ae359`](https://github.com/threadalus/Auger-Tizen/commit/8e9ae359))
+
+## [1.14.2] - 2026-12-28
+
+### Fixes
+
+- **Details**: Keep Resume focused when movie progress arrives ([#1306](https://github.com/threadalus/Auger-Tizen/pull/1306), [`b48e027c`](https://github.com/threadalus/Auger-Tizen/commit/b48e027c))
+
+### Tests
+
+- **Interface**: Compare settled screens under both Tizen stylesheets ([#1301](https://github.com/threadalus/Auger-Tizen/pull/1301), [`171db555`](https://github.com/threadalus/Auger-Tizen/commit/171db555))
+
+### Documentation
+
+- **README**: Guide Samsung TV owners through setup and playback ([#1305](https://github.com/threadalus/Auger-Tizen/pull/1305), [`74f0cca1`](https://github.com/threadalus/Auger-Tizen/commit/74f0cca1))
+
+## [1.14.1] - 2026-12-28
+
+### Fixes
+
+- **Test**: Wait for the scheduled player logo before counting requests ([#1302](https://github.com/threadalus/Auger-Tizen/pull/1302), [`a0b5d14c`](https://github.com/threadalus/Auger-Tizen/commit/a0b5d14c))
+
+### Documentation
+
+- Remove the extra permission step for pull requests ([#1294](https://github.com/threadalus/Auger-Tizen/pull/1294), [`cdbb59ff`](https://github.com/threadalus/Auger-Tizen/commit/cdbb59ff))
+- **Parity**: Reconcile the TV feature matrix with upstreams ([#1295](https://github.com/threadalus/Auger-Tizen/pull/1295), [`296b801a`](https://github.com/threadalus/Auger-Tizen/commit/296b801a))
+
+### CI
+
+- Restore required Standards checks from the pinned workflow ([#1299](https://github.com/threadalus/Auger-Tizen/pull/1299), [`c47ffdf3`](https://github.com/threadalus/Auger-Tizen/commit/c47ffdf3))
+
+## [1.14.0] - 2026-12-28
+
+### Features
+
+- **Build**: Support Tizen 4 legacy bundle ([#1281](https://github.com/threadalus/Auger-Tizen/pull/1281), [`530e569d`](https://github.com/threadalus/Auger-Tizen/commit/530e569d))
+
+### Refactors & Maintenance
+
+- **Contracts**: Sync silo-server to 8bce1d6392 ([#1273](https://github.com/threadalus/Auger-Tizen/pull/1273), [`f8ea89f3`](https://github.com/threadalus/Auger-Tizen/commit/f8ea89f3))
+
+### Tests
+
+- **Live TV**: Wait for channel setup before measuring ([#1277](https://github.com/threadalus/Auger-Tizen/pull/1277), [`aae3c3f6`](https://github.com/threadalus/Auger-Tizen/commit/aae3c3f6))
+
 ## [1.13.0] - 2026-12-27
 
 ### Features

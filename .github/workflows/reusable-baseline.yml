@@ -1,0 +1,347 @@
+# Source: https://github.com/threadalus/devkit/blob/033348ef6017a1bca1e70d1bad459fa92efb6079/.github/workflows/baseline.yml
+# Upstream SHA-256: 51a12f53e16d6aba04ef0e216e476bf450d275988c8bc6a33d097e9c9d57b14a
+#
+# MIT License
+#
+# Copyright (c) 2026 Peter Steinberger
+# Copyright (c) 2026 Ryan Foyle
+# Copyright (c) 2026 Artic0din
+# Copyright Chris Reddington (portions adapted from validate-file-exists workflows)
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
+
+name: Reusable repository baseline
+on:
+  workflow_call:
+    inputs:
+      required-files:
+        description: Comma-separated repository-relative files required by this project
+        type: string
+        default: README.md, LICENSE, .gitignore, AGENTS.md
+      forbidden-paths:
+        description: Comma-separated paths a pull request must not add or change; a name without a slash matches at any depth
+        type: string
+        default: node_modules
+permissions:
+  contents: read
+jobs:
+  baseline:
+    name: Repository baseline
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out caller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate required files
+        env:
+          REQUIRED_FILES: ${{ inputs.required-files }}
+        run: |
+          python3 -I - <<'PY'
+          import os
+          from pathlib import Path
+
+          paths = [entry.strip() for entry in os.environ["REQUIRED_FILES"].split(",") if entry.strip()]
+          if not paths:
+              raise SystemExit("required-files must include at least one path")
+          root = Path.cwd().resolve()
+          invalid, missing = [], []
+          errors = []
+          for path in paths:
+              candidate = Path(path)
+              if candidate.is_absolute():
+                  invalid.append(path)
+                  continue
+              try:
+                  resolved = candidate.resolve()
+              except (OSError, RuntimeError) as error:
+                  errors.append(f"Cannot resolve required path {path!r}: {error}")
+                  continue
+              if not resolved.is_relative_to(root):
+                  invalid.append(path)
+              elif not candidate.exists():
+                  missing.append(path)
+          if invalid:
+              errors.append(f"Required paths must be relative and stay within the checkout: {invalid!r}")
+          if missing:
+              errors.append(f"Required paths do not exist: {missing!r}")
+          if errors:
+              raise SystemExit("\n".join(errors))
+          print(f"Validated {len(paths)} required paths")
+          PY
+  pr-hygiene:
+    name: Pull request hygiene
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # Listing a pull request's commits needs this; callers must grant it too, or the workflow cannot start.
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check out caller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: List the pull request's commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: >-
+          gh api --paginate "repos/$REPOSITORY/pulls/$NUMBER/commits"
+          --jq '.[] | {sha, login: (.author.login // ""), parents: (.parents | length), message: .commit.message}'
+          > "$RUNNER_TEMP/commits.jsonl"
+      - name: Check title, commits, attribution and paths
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          FORBIDDEN: ${{ inputs.forbidden-paths }}
+          COMMITS_FILE: ${{ runner.temp }}/commits.jsonl
+          TOTAL_COMMITS: ${{ github.event.pull_request.commits }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+        run: |
+          python3 -I - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          env = os.environ
+          conventional = re.compile(r"^(feat|fix|test|refactor|perf|docs|style|chore|ci|build|revert)(\([^)]+\))?!?: \S")
+          # Human co-author trailers stay allowed; only agent identities and agent footers count.
+          agent = re.compile(
+              r"Co-Authored-By:[^\n<]*<(noreply@anthropic\.com|cursoragent@cursor\.com|codex@openai\.com|[^>\n]*\+Copilot@users\.noreply\.github\.com|[^>\n]*\[bot\]@users\.noreply\.github\.com)>"
+              r"|Co-Authored-By:[^\n]*\b(Claude (Opus|Sonnet|Haiku|Fable)|GPT-\d|Kimi K\d|Gemini \d)"
+              r"|Generated with \[|^Created with |^Made with \[|responding on behalf of",
+              re.IGNORECASE | re.MULTILINE,
+          )
+          # GitHub closes issues from commit messages; the closing reference belongs in the PR body.
+          closing = re.compile(
+              r"\b(close[sd]?|fix(e[sd])?|resolve[sd]?):?\s+(([\w.-]+/[\w.-]+)?#\d+|https://github\.com/[\w.-]+/[\w.-]+/issues/\d+)",
+              re.IGNORECASE,
+          )
+          eli5 = re.compile(r"(?m)^ {0,3}#{1,6}[ \t]+ELI5\b[^\n]*$", re.IGNORECASE)
+          heading = re.compile(r"(?m)^ {0,3}#{1,6}[ \t]+\S")
+          setext = re.compile(r"(?m)^[^\n]*\S[^\n]*\n {0,3}(?:={2,}|-{2,})[ \t]*$")
+          fence_open = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+          html_comment = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
+          issue_ref_line = re.compile(
+              r"^\s*(?:[-*]\s+)?(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s*(?:(?:[\w.-]+/[\w.-]+)?#\d*|https://github\.com/[\w.-]+/[\w.-]+/issues/\d+)\s*$",
+              re.IGNORECASE,
+          )
+
+          def strip_fenced_blocks(text):
+              kept = []
+              in_fence_char = None
+              in_fence_len = 0
+              for line in text.splitlines(keepends=True):
+                  stripped = line.rstrip("\r\n")
+                  if in_fence_char is None:
+                      m = fence_open.match(stripped)
+                      if m and not (m.group(1)[0] == "`" and "`" in stripped[m.end():]):
+                          in_fence_char = m.group(1)[0]
+                          in_fence_len = len(m.group(1))
+                          continue
+                      kept.append(line)
+                  else:
+                      close = re.match(rf"^ {{0,3}}{re.escape(in_fence_char)}{{{in_fence_len},}}[ \t]*$", stripped)
+                      if close:
+                          in_fence_char = None
+                          in_fence_len = 0
+              return "".join(kept)
+
+          def has_nonempty_eli5(text):
+              visible = html_comment.sub("", strip_fenced_blocks(text))
+              for match in eli5.finditer(visible):
+                  same_line_match = re.search(r"\bELI5\b(.*)", match.group(0), re.IGNORECASE)
+                  same_line = same_line_match.group(1).lstrip(" \t:-#").strip() if same_line_match else ""
+                  if same_line and not issue_ref_line.match(same_line):
+                      return True
+                  rest = visible[match.end():]
+                  stops = []
+                  m_atx = heading.search(rest)
+                  if m_atx:
+                      stops.append(m_atx.start())
+                  m_setext = setext.search(rest)
+                  if m_setext:
+                      stops.append(m_setext.start())
+                  section = rest[:min(stops)] if stops else rest
+                  meaningful = [
+                      ln for ln in section.splitlines()
+                      if ln.strip() and not issue_ref_line.match(ln)
+                  ]
+                  if meaningful:
+                      return True
+              return False
+          disclosure = re.compile(
+              r"\b(AI|LLM|agent|model|Copilot|machine[- ]generated)\b[^\n]{0,80}\b(disclos|assist|generat|attribut|co-author)"
+              r"|\bdisclos\w*[^\n]{0,80}\b(AI|LLM|agent|model|tool)",
+              re.IGNORECASE,
+          )
+
+          # A negation within a few words before the attribution subject is a ban, not a request.
+          ban = re.compile(
+              r"\b(no|not|never|without|don't|ban\w*|forbid\w*)\b(?!\W+(omit|forget|skip|leave)\b)"
+              r"\W+(\w+\W+){0,4}?(AI|LLM|agent|model|attribution|co-author)",
+              re.IGNORECASE,
+          )
+
+          def requires_disclosure(text):
+              # A template that bans attribution must not unlock it.
+              clauses = re.split(r"[.;:!?\n]+", text)
+              return any(disclosure.search(clause) and not ban.search(clause) for clause in clauses)
+
+          def prose(text):
+              # Text that quotes the patterns, in code or quotation marks, describes them rather than signs with them.
+              text = re.sub(r"```.*?```", "", text, flags=re.DOTALL)
+              text = re.sub(r"`[^`\n]*`", "", text)
+              return re.sub(r'"[^"\n]{0,80}"', "", text)
+
+          def git(*arguments):
+              return subprocess.run(["git", *arguments], capture_output=True, text=True, check=True).stdout
+
+          def templates():
+              # Read the base commit's templates, so a pull request cannot exempt itself by editing one.
+              found = {}
+              for path in git("ls-tree", "-r", "-z", "--name-only", env["BASE"]).split("\0"):
+                  parts = path.lower().split("/")
+                  if parts[0] in (".github", "docs"):
+                      parts = parts[1:]
+                  if parts == ["pull_request_template.md"] or (
+                          len(parts) == 2 and parts[0] == "pull_request_template" and parts[1].endswith(".md")):
+                      found[path] = git("show", f"{env['BASE']}:{path}")
+              return found
+
+          errors = []
+          bot = env["AUTHOR"].endswith("[bot]")
+          commits = [json.loads(line) for line in Path(env["COMMITS_FILE"]).read_text().splitlines() if line.strip()]
+          # Synced upstream commits keep their own style; only the pull request author's commits are checked.
+          own = [c for c in commits if c["login"] == env["AUTHOR"] and c.get("parents", 1) < 2]
+          if len(commits) < int(env.get("TOTAL_COMMITS") or 0):
+              # GitHub lists at most 250 commits; match the rest by the author's emails from the listed ones.
+              history = {}
+              for record in git("log", "--format=%H%x00%ae%x00%P%x00%B%x1e", f"{env['BASE']}..{env['HEAD']}").split("\x1e"):
+                  if record.strip():
+                      sha, email, parents, message = record.lstrip("\n").split("\0", 3)
+                      history[sha] = (email, len(parents.split()), message)
+              emails = {history[c["sha"]][0] for c in own if c["sha"] in history}
+              if not emails:
+                  print(f"::warning::Only the first {len(commits)} of {env['TOTAL_COMMITS']} commits could be listed, and none "
+                        "of them is by the pull request author, so later commits were not checked.")
+              listed = {c["sha"] for c in commits}
+              own += [{"sha": sha, "message": message} for sha, (email, parents, message) in history.items()
+                      if sha not in listed and email in emails and parents < 2]
+          if not bot:
+              if not conventional.match(env["TITLE"]):
+                  errors.append(f"Title is not a conventional commit: {env['TITLE']!r}")
+              for commit in own:
+                  headline = commit["message"].splitlines()[0] if commit["message"] else ""
+                  if not conventional.match(headline) and not headline.startswith('Revert "'):
+                      errors.append(f"Commit {commit['sha'][:8]} is not a conventional commit: {headline!r}")
+                  match = closing.search(prose(commit["message"]))
+                  if match:
+                      errors.append(f"Commit {commit['sha'][:8]} closes an issue from its message: {match.group(0)!r}; "
+                                    "reword that commit and put the closing reference in the pull request body")
+              if env.get("DRAFT") == "true":
+                  errors.append("Pull request is a draft; mark it ready for review, then push or edit the PR to rerun this check")
+              template_texts = templates()
+              if any(eli5.search(text) for text in template_texts.values()) and not has_nonempty_eli5(env.get("BODY") or ""):
+                  errors.append("Pull request body has no non-empty ELI5 section, which the pull request template asks for")
+              required_by = [path for path, text in template_texts.items() if requires_disclosure(text)]
+              if required_by:
+                  print(f"Agent attribution allowed: AI disclosure is required by {', '.join(required_by)}")
+              else:
+                  texts = [("Pull request body", env.get("BODY") or "")]
+                  texts += [(f"Commit {c['sha'][:8]}", c["message"]) for c in own]
+                  for label, text in texts:
+                      match = agent.search(prose(text))
+                      if match:
+                          errors.append(f"{label} carries agent attribution: {match.group(0)!r}")
+          changed = []
+          # NUL-separated output avoids Git's quoting of unusual filenames; R and C records carry two paths.
+          fields = iter(git("diff", "-z", "--name-status", f"{env['BASE']}...{env['HEAD']}").split("\0"))
+          for status in fields:
+              if not status:
+                  continue
+              path = next(fields)
+              if status[:1] in "RC":
+                  path = next(fields)
+              if status[:1] in "AMRCT":
+                  changed.append(path)
+          for entry in env["FORBIDDEN"].split(","):
+              forbidden = entry.strip().strip("/")
+              if not forbidden:
+                  continue
+              hits = [
+                  path for path in changed
+                  if path == forbidden or path.startswith(forbidden + "/")
+                  or ("/" not in forbidden and f"/{forbidden}/" in f"/{path}/")
+              ]
+              if hits:
+                  errors.append(f"Changes forbidden path {forbidden}: {hits[:3]}")
+          if errors:
+              raise SystemExit("\n".join(errors))
+          print("Pull request hygiene passed")
+          PY
+  secret-scan:
+    name: Secret scan
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check out base revision for trusted policy files
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Scan pull request commits with gitleaks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          set -euo pipefail
+          # Fetch PR head via refs/pull/<n>/head (works for both same-repo and fork PRs) using env-passed git config
+          # so credentials never appear in argv or persist on disk, while policy files stay pinned to base.sha.
+          auth_header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraHeader" \
+            GIT_CONFIG_VALUE_0="${auth_header}" \
+            git fetch --no-tags origin "refs/pull/${PR_NUMBER}/head"
+          unset auth_header GH_TOKEN
+          tmp_dir="$(mktemp -d)"
+          trap 'rm -rf "$tmp_dir"' EXIT
+          tarball="$tmp_dir/gitleaks.tar.gz"
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" -o "$tarball"
+          printf '%s  %s\n' "$GITLEAKS_SHA256" "$tarball" | sha256sum -c -
+          tar -xzf "$tarball" -C "$tmp_dir" gitleaks
+          "$tmp_dir/gitleaks" git --no-banner --redact --log-opts="-m ${BASE}..${HEAD}" .
