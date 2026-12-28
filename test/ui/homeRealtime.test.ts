@@ -155,8 +155,8 @@ test("Live grants survive rapid tab changes and a reconnect without refreshing H
         await events.send(tv, snapshot);
         await tv.eventually(async () => tv.fake.heldReplies === 1, "earlier answer held");
         for (const key of ["movies", "home", "movies"]) await tv.page.locator(`[data-focus="${key}"]`).click();
-        assert.equal(await tv.page.locator(".browse").getAttribute("data-view"), "library:12");
         await tv.eventually(async () => tv.pendingReplies === 1 && await tv.page.locator('[data-view="library:12"]').count() === 1, "Movies active");
+        assert.equal(await tv.page.locator(".browse").getAttribute("data-view"), "library:12");
         await tv.page.locator('[data-focus="calendar"]').focus();
         const baseline = homeReads(tv);
         const tab = tv.page.locator('[data-focus="live"]');
