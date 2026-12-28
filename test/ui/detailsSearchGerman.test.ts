@@ -45,7 +45,7 @@ test("a movie's Details and its More menu read in German", async () => {
         await tv.page.locator('[data-focus="watchlist"][aria-pressed]').waitFor();
         assert.equal(await tv.page.locator(".details-playback-summary strong").first().textContent(), german("detail.readout.version"));
         assert.match(await tv.page.locator('[data-focus="resume"]').textContent() ?? "", /^Ab \d+:\d\d fortsetzen$/, "Resume carries its time");
-        assert.equal(await tv.page.locator('[data-focus="play"]').textContent(), german("detail.startOver"));
+        assert.equal(await tv.page.locator('[data-focus="start-over"]').textContent(), german("detail.startOver"));
         assert.equal(await tv.page.locator('[data-focus="more"] .details-action-label').textContent(), german("detail.more"));
         await tv.page.locator('[data-focus="more"]').click();
         const panel = tv.page.getByRole("dialog", { name: german("detail.more") });

@@ -6,6 +6,48 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.14.6] - 2026-12-28
+
+### Fixes
+
+- **Test**: Wait for Browse Sort to finish shrinking ([#1314](https://github.com/threadalus/Auger-Tizen/pull/1314), [`d386c777`](https://github.com/threadalus/Auger-Tizen/commit/d386c777))
+
+## [1.14.5] - 2026-12-28
+
+### Performance
+
+- **Collections**: Keep personal Collection posters in place while paging ([#1311](https://github.com/threadalus/Auger-Tizen/pull/1311), [`ecea5c51`](https://github.com/threadalus/Auger-Tizen/commit/ecea5c51))
+
+### Documentation
+
+- **README**: Clarify live TV Stats guidance ([#1312](https://github.com/threadalus/Auger-Tizen/pull/1312), [`3fc15186`](https://github.com/threadalus/Auger-Tizen/commit/3fc15186))
+
+## [1.14.4] - 2026-12-28
+
+### Fixes
+
+- **Settings**: Show one Original language choice for audio ([#1307](https://github.com/threadalus/Auger-Tizen/pull/1307), [`301c1d5d`](https://github.com/threadalus/Auger-Tizen/commit/301c1d5d))
+
+## [1.14.3] - 2026-12-28
+
+### Fixes
+
+- **Playback**: Restart the buffering countdown when the prompt returns ([#1309](https://github.com/threadalus/Auger-Tizen/pull/1309), [`8e9ae359`](https://github.com/threadalus/Auger-Tizen/commit/8e9ae359))
+
+## [1.14.2] - 2026-12-28
+
+### Fixes
+
+- **Details**: Keep Resume focused when movie progress arrives ([#1306](https://github.com/threadalus/Auger-Tizen/pull/1306), [`b48e027c`](https://github.com/threadalus/Auger-Tizen/commit/b48e027c))
+
+### Tests
+
+- **Interface**: Compare settled screens under both Tizen stylesheets ([#1301](https://github.com/threadalus/Auger-Tizen/pull/1301), [`171db555`](https://github.com/threadalus/Auger-Tizen/commit/171db555))
+
+### Documentation
+
+- **README**: Guide Samsung TV owners through setup and playback ([#1305](https://github.com/threadalus/Auger-Tizen/pull/1305), [`74f0cca1`](https://github.com/threadalus/Auger-Tizen/commit/74f0cca1))
+
 ## [1.14.1] - 2026-12-28
 
 ### Fixes

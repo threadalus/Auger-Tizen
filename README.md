@@ -119,9 +119,10 @@ read its details.
   the next channel and **Up** goes to the previous one.
 - **Choose a channel.** With controls hidden, press **Left** to open the
   **Channels** drawer. Move up or down and press **Select** to tune in.
-- **Show controls.** Press **Right** with controls hidden. You can pause and
-  resume live streams. Only scheduled videos from a Library have a timeline for
-  seeking.
+- **Show controls.** Press **Right** or **Select** with controls hidden. Live
+  channel streams can pause and resume, use simpler controls, and do not expose
+  **Playback → Stats**. Scheduled videos from a Library use the full player,
+  including **Playback → Stats** and a timeline for seeking.
 
 ## Find something to watch
 
@@ -193,9 +194,10 @@ timing.
 
 ### Send a report
 
-For movie or episode playback problems, press **Select** to show the controls,
-then press **Down** to reach the buttons and open **Playback → Stats**. Note the
-playback method, audio format, subtitle mode, and warnings.
+For movie, episode, or scheduled program playback problems, press **Select** to
+show the controls, then press **Down** to reach the buttons and open
+**Playback → Stats**. Note the playback method, audio format, subtitle mode,
+and warnings.
 
 Exit playback and open **Profile → Settings → Support & About** before starting
 another title. You can find the app and Server versions and send a report there.

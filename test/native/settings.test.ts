@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { operations } from "../../src/api/operations.ts";
 import { AUDIO_KEY, HDR_KEY, HIDDEN_KEY, HIDE_WATCHED_KEY, HOME_PREFERENCE_KEYS, NEW_RELEASES_FIRST_KEY, NEXT_UP_MODE_KEY, SETTINGS_KEYS, SUBTITLE_SYNC_KEY, TV_TIMEZONE_KEY, decodeEffectiveSettings, decodeExplicitSettings, decodeOverlayConfig, decodeSettingsCapabilities, decodeSettingsContract, decodeSettingValue, numericLibraryId, profileSettings, type SettingsKey } from "../../src/contracts/v2/settings.ts";
 import { DEFAULT_APPEARANCE } from "../../src/contracts/v2/subtitles.ts";
+import { setAppLanguage } from "../../src/i18n/language.ts";
+import { registerSourceCatalogs } from "./support/catalogs.ts";
 import { PlaybackController } from "../../src/player/controller.ts";
 import { FakePlayback } from "./support/fakePlayback.ts";
 import { FakeAVPlay } from "./support/fakeAVPlay.ts";
@@ -831,11 +833,128 @@ async function setup(deviceScope = false, hdrRows = false) {
 }
 
 test("settings boundaries retain unfamiliar language tags and reject unsafe library IDs", () => {
-    for (const value of [null, "en-AU", "x-silo-original", "yue-Hant-HK", "de-CH-1901"]) assert.equal(decodeSettingValue(AUDIO_KEY, value), value);
-    for (const value of ["", "English", "original", "English language", "en_US", "de-1901-1901", "en-u-ca-gregory-u-nu-latn", [], false]) assert.throws(() => decodeSettingValue(AUDIO_KEY, value));
+    for (const value of [null, "en-AU", "x-silo-original", "original", "Original", "yue-Hant-HK", "de-CH-1901"]) assert.equal(decodeSettingValue(AUDIO_KEY, value), value);
+    for (const value of ["", "English", "originals", "English language", "en_US", "de-1901-1901", "en-u-ca-gregory-u-nu-latn", [], false]) assert.throws(() => decodeSettingValue(AUDIO_KEY, value));
+    for (const key of ["playback.subtitle_language", "catalog.metadata_language", "ui.app_language"] as const) assert.throws(() => decodeSettingValue(key, "original"), WireError);
     for (const value of [["12"], [0], [-1], [12, 12], [1.1], [Number.MAX_SAFE_INTEGER + 1]]) assert.throws(() => decodeSettingValue(HIDDEN_KEY, value));
     assert.equal(numericLibraryId("12"), 12);
     for (const id of ["12x", "0", "01", "1e2", "9007199254740993"]) assert.throws(() => numericLibraryId(id));
+});
+
+test("audio labels follow the negotiated revision and the displayed language", async () => {
+    const { state, fakeSettings, fake } = await setup();
+    registerSourceCatalogs();
+    fakeSettings.revision = 39;
+    try {
+        for (const revision of [8, 9, 34, 35, 39]) {
+            fake.script("/settings/contract/capabilities", { status: 200, body: {
+                api_version: 1, revision: "opaque", manifest_revision: revision, state: "available", allowed: true,
+                scopes: ["profile", "profile_device"], supports_batched_effective: true,
+            } });
+            await state.load();
+            assert.equal(state.error, undefined);
+            setAppLanguage("en");
+            assert.equal(state.audioLabel(null), revision < 35 ? "No preference" : "Original language");
+            assert.equal(state.audioOptions.filter(value => state.audioLabel(value) === "Original language").length, revision < 9 ? 0 : 1);
+            setAppLanguage("es");
+            assert.equal(state.audioLabel(null), revision < 35 ? "Sin preferencia" : "Idioma original");
+            for (const alias of ["x-silo-original", "original"]) assert.equal(state.audioLabel(alias), "Idioma original");
+        }
+    } finally {
+        setAppLanguage(null);
+        state.stop();
+    }
+});
+
+test("audio choices merge original-language aliases from revision 35 and retain unfamiliar tags in both scopes", async () => {
+    for (const deviceScope of [false, true]) {
+        const { state, core, fakeSettings, fake } = await setup(deviceScope);
+        const rows = deviceScope ? fakeSettings.device("p-owner", core.session.http.deviceId) : fakeSettings.profile();
+        fakeSettings.audioSuggestions = ["original", "x-silo-original", "X-Silo-Original", "is", "is"];
+        for (const revision of [35, 34]) {
+            fakeSettings.revision = revision;
+            for (const value of [null, "x-silo-original", "original", "yue-Hant-HK"]) {
+                rows.set(AUDIO_KEY, value);
+                await state.load();
+                assert.equal(state.error, undefined);
+                assert.deepEqual(state.stored(AUDIO_KEY), { isSet: true, value, revision: 7 });
+                const options = state.audioOptions;
+                const labels = options.map(option => state.audioLabel(option));
+                assert.equal(labels.filter(label => label === "Original language").length, 1);
+                assert.equal(labels.includes("No preference"), revision === 34 && (!deviceScope || value === null));
+                assert.equal(labels.filter(label => label === "is").length, 1);
+                assert.ok(options.includes("fr"));
+                const selected = value === "yue-Hant-HK" ? value : value === null && revision === 34 ? "No preference" : "Original language";
+                const effective = state.effective.get(AUDIO_KEY);
+                assert.ok(effective);
+                assert.equal(state.audioLabel(effective.value), selected);
+                assert.ok(state.audioSelection !== undefined && options.includes(state.audioSelection));
+                assert.equal(state.audioLabel(state.audioSelection), selected);
+            }
+        }
+        assert.equal(fake.requests.filter(r => r.method === "PUT" || r.method === "DELETE").length, 0);
+        state.stop();
+    }
+});
+
+test("a stored original-language alias remains selectable before revision 9", async () => {
+    const { state, core, fakeSettings } = await setup(true);
+    fakeSettings.revision = 8;
+    fakeSettings.device("p-owner", core.session.http.deviceId).set(AUDIO_KEY, "original");
+    await state.load();
+    assert.equal(state.audioSelection, "x-silo-original");
+    assert.deepEqual(state.audioOptions.filter(value => state.audioLabel(value) === "Original language"), ["x-silo-original"]);
+    state.stop();
+});
+
+test("profile-scope audio selection follows an inherited effective language", async () => {
+    const { state, fakeSettings } = await setup();
+    fakeSettings.overrides.set(AUDIO_KEY, "fr");
+    await state.load();
+    assert.deepEqual(state.stored(AUDIO_KEY), { isSet: false });
+    assert.equal(state.audioSelection, "fr");
+    state.stop();
+});
+
+test("an unlisted Profile language stays inherited and only joins this TV's choices from revision 35", async () => {
+    const { state, fakeSettings } = await setup(true);
+    fakeSettings.profile().set(AUDIO_KEY, "yue-Hant-HK");
+    for (const revision of [34, 35]) {
+        fakeSettings.revision = revision;
+        await state.load();
+        assert.equal(state.error, undefined);
+        assert.equal(state.audioSelection, undefined);
+        assert.equal(state.effective.get(AUDIO_KEY)?.value, "yue-Hant-HK");
+        assert.equal(state.audioOptions.includes("yue-Hant-HK"), revision === 35);
+    }
+    state.stop();
+});
+
+test("choosing Original language on this TV overrides the Profile until Use Profile Setting clears it", async () => {
+    const { state, fakeSettings, fake } = await setup(true);
+    fakeSettings.revision = 35;
+    fakeSettings.profile().set(AUDIO_KEY, "fr");
+    await state.load();
+    assert.equal(state.audioSelection, undefined);
+    assert.equal(state.effective.get(AUDIO_KEY)?.value, "fr");
+    const original = state.audioOptions.find(value => state.audioLabel(value) === "Original language");
+    assert.ok(original !== undefined);
+    await state.save(AUDIO_KEY, original);
+    assert.equal(state.error, undefined);
+    await state.load();
+    assert.deepEqual(state.stored(AUDIO_KEY), { isSet: true, value: "x-silo-original", revision: 7 });
+    assert.equal(state.audioSelection, original);
+    assert.equal(state.effective.get(AUDIO_KEY)?.value, "x-silo-original");
+    await state.reset(AUDIO_KEY);
+    await state.load();
+    assert.equal(state.stored(AUDIO_KEY)?.isSet, false);
+    assert.equal(state.audioSelection, undefined);
+    assert.equal(state.effective.get(AUDIO_KEY)?.value, "fr");
+    const path = "/settings/values/playback.audio_language?scope=profile_device";
+    assert.deepEqual(fake.requests.filter(r => r.method === "PUT" || r.method === "DELETE").map(r => [r.method, r.path, r.body]), [
+        ["PUT", path, { value: "x-silo-original" }], ["DELETE", path, undefined],
+    ]);
+    state.stop();
 });
 
 test("profile null is explicit, reset removes only the profile row, effective override remains", async () => {

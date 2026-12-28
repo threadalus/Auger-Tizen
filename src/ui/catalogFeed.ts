@@ -105,6 +105,7 @@ function watchEnd(feed: FeedNode, hasMore: boolean, lead: number): void {
     const shown = new Set<Element>();
     // TVCatalogGrid.swift:139-142 reads on appearance. A repaint reports the same cards again without a scroll.
     const observer = new IntersectionObserver(entries => {
+        // A queued callback can outlive disconnect() while its cards are still in the retained grid.
         if (feed.observer !== observer) return;
         let gridTop: number | undefined;
         let appeared = false;

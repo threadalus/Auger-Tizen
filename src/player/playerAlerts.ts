@@ -105,6 +105,7 @@ export function mountPlayerAlerts(controls: PlayerControls): PlayerAlerts {
             focusPillOnRender = pill !== undefined;
         }
         if (pill === undefined) {
+            drawnBufferingRevision = -1;
             bufferingTarget = "primary";
             return;
         }
