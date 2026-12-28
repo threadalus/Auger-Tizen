@@ -2658,6 +2658,23 @@ test("a Stop from an older playback attempt cannot report after its replacement 
     assert.notEqual(second, first);
 });
 
+test("a start cancelled before it owns a session cannot suppress the earlier movie save", async () => {
+    const r = await rig();
+    const first = await playMovie(r);
+    const stop = r.h.fake.hold(`/playback/${first}`);
+    const checking = r.h.fake.hold("/playback/capabilities");
+    r.controller.play(MOVIE);
+    await r.h.clock.advance(0);
+    assert.equal(r.h.fake.heldReplies, 2);
+    r.controller.back();
+    stop.release();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.stops, [MOVIE.contentId]);
+    checking.release();
+    await r.h.clock.advance(0);
+    assert.equal(r.server.sessions.size, 1);
+});
+
 test("a retired session cannot report another Stop after recovery replaces it", async () => {
     const r = await rig();
     const first = await playMovie(r);

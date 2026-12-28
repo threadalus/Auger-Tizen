@@ -1263,12 +1263,14 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             : current.kind === "season" ? [operations.listSeasonEpisodes(current.seriesId, current.seasonNumber, episodeArtwork()), ...(current.id === undefined ? [] : [operations.getCatalogItem(current.id)])] : [];
         return specs.some(spec => cache.isOffline(spec));
     };
+    const detailsInUse = (details: DetailsState | undefined): boolean =>
+        details !== undefined && (details.panel !== undefined || details.alert !== undefined || details.busy || details.preparingPlay || details.ratingEditor.editing);
     const recoverCachedRoute = (current: Route): void => {
         offlineRefreshAt = undefined;
         cancelOfflineRefresh();
         if (torn || top() !== current || (!routeOffline(current) && !deferredDetails.has(current))) return;
         const details = current.kind === "item" || current.kind === "season" || current.kind === "audiobook" ? current.data?.details : undefined;
-        if (playing || foreground.busy() || document.hidden || cardActions.active || settingsScreen !== undefined || details?.panel !== undefined || details?.busy || details?.preparingPlay || details?.alert !== undefined) {
+        if (playing || foreground.busy() || document.hidden || cardActions.active || settingsScreen !== undefined || detailsInUse(details)) {
             cancelOfflineRefresh = clock.schedule(() => recoverCachedRoute(current), 15000);
             return;
         }
@@ -1694,7 +1696,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 ? { zone: "episodes", key: series.entryEpisode } : undefined;
             render(returnKey === undefined ? retry ? focus : folded : detailsOpener(returnKey));
         }
-        if (deferredDetails.has(current) && (current.kind === "item" || current.kind === "audiobook") && current.data?.details?.panel === undefined && current.data?.details?.alert === undefined && !current.data?.details?.busy && !current.data?.details?.preparingPlay && !foreground.busy()) queueMicrotask(() => recoverCachedRoute(current));
+        if (deferredDetails.has(current) && (current.kind === "item" || current.kind === "audiobook") && !detailsInUse(current.data?.details) && !foreground.busy()) queueMicrotask(() => recoverCachedRoute(current));
     };
 
     const createAudiobookDetails = (current: Extract<Route, { kind: "audiobook" }>, book: Audiobook): DetailsState => {
@@ -2161,7 +2163,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                     return { detail, seasons, artwork, contextSeason: current.seriesContext?.seasonNumber ?? (episode?.seriesId === detail.id ? episode.seasonNumber : undefined) };
                 }, (data) => {
                     const previous = current.data?.details;
-                    if (previous?.panel !== undefined || previous?.alert !== undefined || previous?.busy || previous?.preparingPlay) { current.stale = true; deferredDetails.add(current); return; }
+                    if (detailsInUse(previous)) { current.stale = true; deferredDetails.add(current); return; }
                     // ItemDetailViewModel.loadDetail: "A Watched tap made while this request was in flight wins." The page keeps its
                     // played and watch state (the resume point) and the season rollups it already refreshed; the rest of the answer applies.
                     if (previous !== undefined && previous.watchedRevision !== watchedRevision) {
@@ -2207,7 +2209,6 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                     current.data = { ...data, details };
                     detailWork = details;
                     details.start();
-                    if (details.related !== undefined) details.loadRelated();
                     startTitleRows();
                     const season = data.contextSeason;
                     if (current.seriesContext?.episodeId === undefined && current.focus === undefined && season !== undefined && data.seasons.some(item => item.seasonNumber === season)) return { zone: "seasons", key: `season:${season}` };
@@ -3305,6 +3306,8 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 if (entry.data === undefined ? entry !== top() || !foreground.busy() : entry.data.detail.type !== "movie") return;
                 entry.stale = true;
                 if (entry !== top() || playing) return;
+                // Leave failed reads, including Retry-After responses, to the normal retry path.
+                if (entry.failure !== undefined && !foreground.busy()) return;
                 // The first read can still be carrying the position from before Stop.
                 foreground.abort();
                 deferredDetails.add(entry);
