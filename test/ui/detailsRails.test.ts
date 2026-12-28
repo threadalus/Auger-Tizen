@@ -637,6 +637,112 @@ function localDay(tv: Tv): Promise<string> {
     });
 }
 
+const seasonSupport = { status: 200, body: { state: "available", allowed: true, unavailable_seasons: true } };
+const missingSeason = (number: number) => ({ content_id: `missing:${number}`, season_number: number, state: "missing", aired_episode_count: 1 });
+const pickerPath = (day: string) => `/catalog/items/series%3As1/unavailable-seasons?today=${day}&image_size=small`;
+
+railTest("a late season picker keeps focus, opens a run in place and returns from its disappearing end Fold", async (tv, details) => {
+    await routeSeasons(tv, details, [{ number: 1, title: "Season 1" }]);
+    const today = await localDay(tv);
+    const path = pickerPath(today);
+    tv.fake.script("/capabilities/unavailable-episodes", seasonSupport);
+    tv.fake.script(path, { status: 200, body: { items: [missingSeason(2), missingSeason(3)] } });
+    tv.fake.script(pickerPath(shiftDay(today, 1)), { status: 200, body: { items: [missingSeason(2), missingSeason(3), missingSeason(4)] } });
+    const held = tv.fake.hold(path);
+    await tv.page.locator(SERIES).first().click();
+    await tv.page.locator('[data-focus="episode:rail:1:0"]').waitFor();
+    await tv.page.locator('[data-focus="season:1"]').focus();
+    await tv.eventually(async () => tv.fake.heldReplies === 1, "season picker request held");
+    held.release();
+    const pills = tv.page.locator(".details-season-chips button");
+    await tv.eventually(async () => await pills.count() === 2, "late missing run appears");
+    assert.equal(await tv.focused(), "season:1");
+    await tv.remote(39);
+    const run = "season:season-run:missing:2";
+    assert.equal(await tv.focused(), run);
+    await tv.jump(100);
+    await tv.page.keyboard.press("Enter");
+    await tv.eventually(async () => await pills.count() === 5, "unfolded picker");
+    assert.deepEqual(await pills.allTextContents(), ["Season 1", "Fold", "Season 2", "Season 3", "Fold"]);
+    assert.equal(await tv.focused(), run);
+    await pills.last().focus();
+    await tv.page.keyboard.press("Enter");
+    await tv.eventually(async () => await pills.count() === 2, "end Fold closes the run");
+    assert.deepEqual(await pills.allTextContents(), ["Season 1", "Seasons 2–3"]);
+    assert.equal(await tv.focused(), run);
+    await tv.jump(24 * 60 * 60 * 1000);
+    await tv.eventually(async () => await pills.last().textContent() === "Seasons 2–4", "same run ID updates its range");
+    assert.equal(await tv.focused(), run);
+    await tv.remote(40);
+    assert.equal(await tv.focused(), "episode:rail:1:0");
+    await tv.remote(38);
+    assert.equal(await tv.focused(), run, "Up returns to the run even though Season 1 is selected");
+    assert.equal(tv.fake.requests.filter(r => r.path.includes("/missing%3A")).length, 0, "a run never selects its first season");
+    tv.fake.script("/catalog/items/missing%3A4/unavailable-episodes", { status: 200, body: { items: [{ ...AFTER, content_id: "gap:4:1", season_number: 4 }] } });
+    await tv.page.keyboard.press("Enter");
+    await tv.page.locator('[data-focus="season:missing:4"]').click();
+    await tv.page.locator('[data-focus="gap:4:1"]').waitFor();
+    await pills.last().click();
+    await tv.eventually(async () => await pills.count() === 2, "fold the selected season");
+    assert.equal(await pills.last().getAttribute("aria-pressed"), "true");
+    assert.equal(await tv.focused(), run);
+    await tv.remote(40);
+    assert.equal(await tv.focused(), "gap:4:1");
+    await tv.remote(38);
+    assert.equal(await tv.focused(), run);
+});
+
+railTest("a missing season shows only gap cards, restores its pill and falls back when it disappears", async (tv, details) => {
+    await routeSeasons(tv, details, [{ number: 1, title: "Season 1" }]);
+    const today = await localDay(tv);
+    const upcoming = { ...missingSeason(3), state: "upcoming", first_air_date: "2099-01-07", aired_episode_count: 0 };
+    tv.fake.script("/capabilities/unavailable-episodes", seasonSupport);
+    tv.fake.script(pickerPath(today), { status: 200, body: { items: [missingSeason(2), upcoming] } });
+    tv.fake.script(pickerPath(shiftDay(today, 1)), { status: 200, body: { items: [upcoming] } });
+    const list = "/catalog/items/missing%3A2/unavailable-episodes";
+    tv.fake.script(list, { status: 200, body: { items: [{ ...AFTER, content_id: "gap:2:1", season_number: 2, episode_number: 1 }] } });
+    const files: string[] = [];
+    tv.page.on("request", request => { if (request.url().includes("/seasons/2/episodes")) files.push(request.url()); });
+    await tv.page.locator(SERIES).first().click();
+    await tv.page.locator('[data-focus="episode:rail:1:0"]').waitFor();
+    const missing = tv.page.locator('[data-focus="season:missing:2"]');
+    await missing.click();
+    await tv.page.locator('[data-focus="gap:2:1"]').waitFor();
+    assert.equal(await missing.getAttribute("aria-pressed"), "true");
+    assert.equal(await tv.page.locator(".details-episodes button").count(), 1);
+    assert.equal(await tv.page.locator('[data-focus="play"], [data-focus="next-episode"], [data-focus="resume"]').count(), 0);
+    await tv.remote(40);
+    assert.equal(await tv.focused(), "gap:2:1");
+    await tv.remote(38);
+    assert.equal(await tv.focused(), "season:missing:2");
+    assert.equal(await missing.getAttribute("aria-label"), "Season 2, missing. 1 episode aired.");
+    assert.match(await tv.page.locator('[data-focus="season:missing:3"]').innerText(), /7 Jan 2099/);
+    await tv.jump(24 * 60 * 60 * 1000);
+    await tv.eventually(async () => await missing.count() === 0, "midnight removed missing season");
+    assert.deepEqual(await tv.page.locator(".details-season-chips button").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus"))), ["season:1", "season:missing:3"]);
+    assert.equal(await tv.focused(), "season:1");
+    assert.equal(await tv.page.locator('[data-focus="season:1"]').getAttribute("aria-pressed"), "true");
+    assert.equal(await tv.page.locator('[data-focus="episode:rail:1:0"]').count(), 1);
+    assert.equal(tv.fake.requests.filter(r => r.path === list).length, 1);
+    assert.deepEqual(files, []);
+});
+
+railTest("removing the selected missing season keeps focus on an action outside the picker", async (tv, details) => {
+    await routeSeasons(tv, details, [{ number: 1, title: "Season 1" }]);
+    const today = await localDay(tv);
+    tv.fake.script("/capabilities/unavailable-episodes", seasonSupport);
+    tv.fake.script(pickerPath(today), { status: 200, body: { items: [missingSeason(2)] } });
+    tv.fake.script(pickerPath(shiftDay(today, 1)), { status: 200, body: { items: [] } });
+    tv.fake.script("/catalog/items/missing%3A2/unavailable-episodes", { status: 200, body: { items: [] } });
+    await tv.page.locator(SERIES).first().click();
+    await tv.page.locator('[data-focus="season:missing:2"]').click();
+    await tv.page.locator(".details-episodes-empty").waitFor();
+    await tv.page.locator('[data-focus="watchlist"]').focus();
+    await tv.jump(24 * 60 * 60 * 1000);
+    await tv.page.locator('[data-focus="season:1"][aria-pressed="true"]').waitFor();
+    assert.equal(await tv.focused(), "watchlist");
+});
+
 railTest("an upcoming episode becomes missing when the page is still open after its day", async (tv, details) => {
     await routeEpisodes(tv, details, [AFTER]);
     const today = await localDay(tv);

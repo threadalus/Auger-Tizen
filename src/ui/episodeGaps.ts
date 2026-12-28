@@ -1,7 +1,7 @@
 import { ApiError } from "../api/errors.ts";
 import { operations } from "../api/operations.ts";
 import { requestOperations } from "../api/requestOperations.ts";
-import type { Episode, Season } from "../contracts/v2/catalog.ts";
+import type { Episode, Season, UnavailableEpisodesSupport, UnavailableSeason } from "../contracts/v2/catalog.ts";
 import type { SeasonOffer } from "../contracts/v2/requests.ts";
 import { translate } from "../i18n/translate.ts";
 import type { NativeSession } from "../session/session.ts";
@@ -83,7 +83,11 @@ export class EpisodeGaps {
     private readonly authority: AbortSignal;
     private readonly libraryId: string | undefined;
     private readonly changed: () => void;
-    private available: boolean | undefined;
+    private readonly seriesId: string;
+    private support: UnavailableEpisodesSupport | undefined;
+    private pickerRead: { day: string; controller: AbortController; support: Promise<UnavailableEpisodesSupport | undefined> } | undefined;
+    private seasons: readonly UnavailableSeason[] = [];
+    failedSeason: number | undefined;
     private controller = new AbortController();
     private readonly pages = new Map<number, GapPage>();
     private readonly opened = new Set<string>();
@@ -92,8 +96,9 @@ export class EpisodeGaps {
     private requestRevision = 0;
     revision = 0;
 
-    constructor(session: NativeSession, libraryId: string | undefined, changed: () => void) {
+    constructor(session: NativeSession, seriesId: string, libraryId: string | undefined, changed: () => void) {
         this.session = session;
+        this.seriesId = seriesId;
         this.authority = session.authoritySignal;
         this.libraryId = libraryId;
         this.changed = changed;
@@ -103,21 +108,55 @@ export class EpisodeGaps {
         this.controller.abort();
         this.controller = new AbortController();
         this.queued.clear();
+        this.failedSeason = undefined;
         this.reads = Promise.resolve();
     }
 
     reset(): void {
         this.cancel();
+        this.pickerRead?.controller.abort();
+        this.pickerRead = undefined;
         this.pages.clear();
         this.opened.clear();
         this.revision++;
+    }
+
+    get unavailableSeasons(): readonly UnavailableSeason[] { return this.authority.aborted ? [] : this.seasons; }
+
+    /** A season change cancels the episode reads, but the picker and its shared probe belong to the series visit. */
+    async loadUnavailableSeasons(): Promise<void> {
+        const day = localDateKey(new Date());
+        if (this.authority.aborted || this.support?.seasons === false || this.pickerRead?.day === day) return;
+        this.pickerRead?.controller.abort();
+        const controller = new AbortController();
+        const scope = { profileScoped: true, signal: controller.signal };
+        const support = this.support ? Promise.resolve(this.support)
+            : this.session.call({ ...operations.unavailableEpisodesCapability(), ...scope }).catch(error =>
+                error instanceof ApiError && error.status === 404 ? { episodes: false, seasons: false } : undefined);
+        this.pickerRead = { day, controller, support };
+        const offered = await support;
+        if (controller.signal.aborted || this.authority.aborted) return;
+        this.support = offered;
+        if (!offered) this.pickerRead = undefined; // A transient failure can retry on the next selection.
+        if (!offered?.seasons) return;
+        let seasons: readonly UnavailableSeason[];
+        try {
+            seasons = await this.session.call({ ...operations.unavailableSeasons(this.seriesId, day, this.libraryId), ...scope });
+        } catch {
+            // Keep the last successful picker when the next day's read fails.
+            return;
+        }
+        if (controller.signal.aborted || this.authority.aborted) return;
+        this.seasons = seasons;
+        this.publish();
     }
 
     page(season: number | undefined): GapPage | undefined {
         return season === undefined || this.authority.aborted ? undefined : this.pages.get(season);
     }
 
-    cards(rail: readonly Episode[]): EpisodeCard[] {
+    cards(rail: readonly Episode[], filelessSeason?: number): EpisodeCard[] {
+        if (filelessSeason !== undefined) return seasonCards([], this.page(filelessSeason)?.items ?? [], new Date(), this.opened);
         const cards: EpisodeCard[] = [];
         const today = new Date();
         for (let i = 0; i < rail.length;) {
@@ -169,25 +208,23 @@ export class EpisodeGaps {
         this.publish();
     }
 
-    load(season: Season | undefined, library: readonly Episode[], neighbor = false): void {
-        if (!season || !library.length || this.available === false || this.authority.aborted) return;
+    load(season: Season | UnavailableSeason | undefined, library: readonly Episode[], neighbor = false): void {
+        if (!season || this.support?.episodes === false || this.authority.aborted) return;
+        const fileless = "state" in season;
+        if (!fileless && !library.length) return;
         const number = season.seasonNumber;
         const cached = this.pages.get(number);
         // Worked out on each visit: an upcoming episode becomes missing while the page stays open.
         const needsOffer = (page: GapPage): boolean => !page.asked && seasonCards(library, page.items).some(card => card.kind === "missing" || card.kind === "stack");
         if (this.queued.has(number) || cached && (neighbor || !needsOffer(cached))) return;
         this.queued.add(number);
+        if (fileless) this.failedSeason = undefined;
         const { signal } = this.controller;
         const scope = { profileScoped: true, signal };
         const current = () => !signal.aborted && !this.authority.aborted;
         this.reads = this.reads.then(async () => {
-            if (!current()) return;
-            if (this.available === undefined && !neighbor) {
-                const available = await this.session.call({ ...operations.unavailableEpisodesCapability(), ...scope });
-                if (!current()) return;
-                this.available = available;
-            }
-            if (!this.available) return;
+            const support = this.support ?? await this.pickerRead?.support;
+            if (!current() || !support?.episodes) return;
             let page = cached;
             if (!page) {
                 const items = await this.session.call({ ...operations.unavailableEpisodes(season.id, this.libraryId), ...scope });
@@ -196,7 +233,7 @@ export class EpisodeGaps {
                 const cards = seasonCards(library, gaps);
                 page = { items: gaps, asked: false };
                 this.pages.set(number, page);
-                if (cards.some(card => card.kind !== "playable")) this.publish();
+                if (fileless || cards.some(card => card.kind !== "playable")) this.publish();
             }
             if (!current() || !needsOffer(page) || [...this.pages.values()].some(other => other.request === "pending")) return;
             const revision = this.requestRevision;
@@ -206,8 +243,11 @@ export class EpisodeGaps {
             if (request === undefined) return;
             page.request = request;
             this.publish();
-        }).catch(error => {
-            if (current() && this.available === undefined && error instanceof ApiError && error.status === 404) this.available = false;
+        }).catch(() => {
+            if (current() && fileless && !this.pages.has(number)) {
+                this.failedSeason = number;
+                this.publish();
+            }
         }).finally(() => {
             if (current()) this.queued.delete(number);
         });

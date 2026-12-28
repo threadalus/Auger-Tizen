@@ -6,6 +6,7 @@ import { connected, signIn } from "./support/harness.ts";
 import { problem } from "./support/fakeSilo.ts";
 import { SeriesEpisodes } from "../../src/ui/seriesEpisodes.ts";
 import type { Episode } from "../../src/contracts/v2/catalog.ts";
+import { seasonPickerEntries } from "../../src/ui/seasonGaps.ts";
 import { seasonCards, upcomingCountdown } from "../../src/ui/episodeGaps.ts";
 
 const today = new Date(2026, 11, 26, 0, 15);
@@ -84,9 +85,73 @@ async function rail() {
     }
     const series = new SeriesEpisodes(h.core.session, "series:1", seasons, () => undefined, 1, undefined, undefined, "7");
     const settle = async () => { for (let i = 0; i < 8; i++) await h.clock.advance(0); };
-    const paths = () => h.fake.requests.filter(r => /unavailable-episodes|request-state|^\/requests$/.test(r.path)).map(r => r.path);
+    const paths = () => h.fake.requests.filter(r => /unavailable-episodes|unavailable-seasons|request-state|^\/requests$/.test(r.path)).map(r => r.path);
     return { ...h, series, settle, paths };
 }
+
+test("the picker folds missing neighbors across numbering gaps but never across upcoming or library seasons", () => {
+    const library = [1, 6].map(n => ({ id: "library:" + n, seasonNumber: n, title: "", episodeCount: 1, posterUrl: undefined }));
+    const missing = (n: number) => ({ id: "gap:" + n, seasonNumber: n, state: "missing" as const, airedEpisodeCount: 3, posterUrl: undefined, firstAirDate: undefined });
+    const extra = [missing(4), missing(2), missing(6), missing(0), { ...missing(2), id: "duplicate" },
+        { ...missing(7), state: "unknown" as const }, { ...missing(5), state: "upcoming" as const }, missing(8)];
+    assert.deepEqual(seasonPickerEntries([], extra), []);
+    const entries = seasonPickerEntries(library, extra);
+    assert.deepEqual(entries.map(entry => [entry.kind, entry.id]), [
+        ["library", "library:1"], ["run", "season-run:gap:2"], ["unavailable", "gap:5"], ["library", "library:6"], ["unavailable", "gap:8"],
+    ]);
+    const open = seasonPickerEntries(library, extra, new Set(["season-run:gap:2"]));
+    assert.deepEqual(open.map(entry => entry.id), ["library:1", "season-run:gap:2", "gap:2", "gap:4", "season-run-end:gap:2", "gap:5", "library:6", "gap:8"]);
+});
+
+test("a scoped picker shares the probe and reads only the selected missing season's gaps and offer", async t => {
+    t.mock.timers.enable({ apis: ["Date"], now: today });
+    const h = await rail();
+    t.after(() => h.series.stop());
+    const picker = "/catalog/items/series%3A1/unavailable-seasons?today=2026-12-26&library_id=7&image_size=small";
+    const episodes = "/catalog/items/gap%3A3/unavailable-episodes?library_id=7";
+    const offer = "/catalog/items/gap%3A3/request-state?library_id=7";
+    h.fake.script(capability, { status: 200, body: { ...available.body, unavailable_seasons: true } });
+    h.fake.script(picker, { status: 200, body: { items: [{ content_id: "gap:3", season_number: 3, state: "missing" }] } });
+    const hold = h.fake.hold(picker);
+    h.fake.script(episodes, problem(503, "server_error", "Offline"), { status: 200, body: { items: [gap, { ...gap, season_number: 3, content_id: "gap:3:1" }] } });
+    h.fake.script(offer, { status: 200, body: { ...requestable, season_number: 3, state: "requested" } });
+    h.series.start(); await h.settle();
+    assert.deepEqual(h.series.cards.map(card => card.id), ["file:1", "file:2"]);
+    assert.equal(h.fake.heldReplies, 1);
+    h.series.select(2); await h.settle();
+    hold.release(); await h.settle();
+    assert.deepEqual(h.series.pickerEntries.map(entry => entry.id), ["season:1", "season:2", "gap:3"]);
+    h.series.select(3); await h.settle();
+    assert.equal(h.series.failed, true);
+    h.series.retry(); await h.settle();
+    assert.equal(h.series.failed, false);
+    assert.deepEqual(h.series.cards.map(card => [card.kind, card.id]), [["missing", "gap:3:1"]]);
+    assert.equal(h.series.gaps.page(3)?.request, "requested");
+    h.series.focus("gap:3:1"); await h.settle();
+    assert.deepEqual(h.paths().filter(path => [capability, picker, episodes, offer].includes(path)), [capability, picker, episodes, episodes, offer]);
+    assert.deepEqual(h.fake.requests.filter(r => r.path.includes("/seasons/3/episodes")), []);
+    assert.equal(h.fake.requests.find(r => r.path === picker)?.headers["x-profile-id"], "p-owner");
+});
+
+test("the picker loads while library episodes are pending and rejects a late list after leaving the series or Profile", async t => {
+    t.mock.timers.enable({ apis: ["Date"], now: today });
+    for (const leave of ["series", "profile"] as const) {
+        const h = await rail();
+        const picker = "/catalog/items/series%3A1/unavailable-seasons?today=2026-12-26&library_id=7&image_size=small";
+        const files = h.fake.hold(operations.listSeasonEpisodes("series:1", 1).path);
+        const list = h.fake.hold(picker, true);
+        h.fake.script(capability, { status: 200, body: { ...available.body, unavailable_seasons: true } });
+        h.fake.script(picker, { status: 200, body: { items: [{ content_id: "gap:3", season_number: 3, state: "missing" }] } });
+        h.series.start(); await h.settle();
+        assert.deepEqual(h.paths(), [capability, picker]);
+        assert.equal(h.fake.heldReplies, 2);
+        if (leave === "series") h.series.stop();
+        else h.core.profiles.clear();
+        list.release(); files.release(); await h.settle();
+        assert.deepEqual(h.series.pickerEntries.map(entry => entry.id), ["season:1", "season:2"]);
+        h.series.stop();
+    }
+});
 
 test("a transient probe retries on a later selection, a slow list never delays files, and focus adds no reads", async t => {
     const h = await rail();

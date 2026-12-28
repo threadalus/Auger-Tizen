@@ -1671,6 +1671,17 @@ html[data-performance-mode] .skyline-title { text-shadow: none; }
 /* TVSeriesModeTabStyle's focused shadow (.28, radius 10, y 4); an unselected tab paints white after a 70ms dwell. */
 .browse .details-season-chips .browse-button:focus { background: #fff; color: #000; box-shadow: 0 4px 20px rgba(0,0,0,.28); transition-delay: 70ms; }
 .browse .details-season-chips .browse-button[aria-pressed="true"]:focus { transition-delay: 0ms; }
+.browse .details-season-chips [data-season-gap] { display: inline-flex; align-items: center; gap: 6px; border: 2px solid rgba(245,158,11,.6); background: rgba(245,158,11,.08); }
+.browse .details-season-chips [data-season-gap="upcoming"] { border: 2px dashed rgba(255,255,255,.45); background: rgba(255,255,255,.08); }
+.browse .details-season-chips [data-season-gap="fold"] { border-style: dashed; }
+.browse .details-season-chips [data-season-gap][aria-pressed="true"]:not(:focus) { background: rgba(255,255,255,.2); }
+.browse .details-season-chips [data-season-gap]:not([data-season-gap="upcoming"]):focus { background: #f59e0b; }
+.details-season-chips .details-gap-pill-icon, .details-season-fold { font-size: 20px; }
+.details-season-chips [data-season-gap]:not([data-season-gap="upcoming"]):not(:focus) > span { color: #f59e0b; }
+.details-season-date { opacity: .65; }
+.details-season-fold { display: flex; direction: ltr; gap: 6px; }
+.details-season-fold::before, .details-season-fold::after { content: ""; width: 8px; height: 8px; border: solid currentColor; border-width: 2px 2px 0 0; transform: rotate(45deg); }
+.details-season-fold::after { transform: rotate(-135deg); }
 /* TVSeriesDetailView.swift:578-589: while seasons load, four 170x48 pills hold a 60pt row; the row stays when they hide. */
 .details-season-placeholders { display: flex; gap: 12px; align-items: center; height: 60px; margin: 0 0 14px; padding: 0 12px; }
 .details-season-placeholders-hidden { visibility: hidden; }

@@ -9,9 +9,6 @@ import { profileSectionOperations } from "./profileSectionOperations.ts";
 import { shuffleOperations } from "./shuffleOperations.ts";
 import { recommendationOperations } from "./recommendationOperations.ts";
 import {
-    boolean,
-    object,
-    string,
     decodeAuthProviders,
     decodeDeviceLoginCancel,
     decodeDeviceLoginCapability,
@@ -50,6 +47,8 @@ import {
     decodeHomeCapabilities,
     decodeHomeSections,
     decodeCatalogItemCollections,
+    decodeUnavailableEpisodesSupport,
+    decodeUnavailableSeasons,
     decodeItemDetail,
     decodeMarqueeDetail,
     decodeSeasons,
@@ -57,6 +56,8 @@ import {
     decodeWatchDetail,
     type CatalogItemCollections,
     type Episode,
+    type UnavailableEpisodesSupport,
+    type UnavailableSeason,
     HIDDEN_LIBRARIES_KEY,
     type HomeSection,
     type ItemDetail,
@@ -402,12 +403,13 @@ export const operations = {
         retry: "safe",
         decode: decodeSeasons,
     }),
-    unavailableEpisodesCapability: (): Spec<boolean> => ({
-        method: "GET", path: "/capabilities/unavailable-episodes", retry: "never",
-        decode: value => {
-            const row = object(value, "unavailable_episodes");
-            return string(row, "state", "unavailable_episodes") === "available" && boolean(row, "allowed", "unavailable_episodes");
-        },
+    unavailableEpisodesCapability: (): Spec<UnavailableEpisodesSupport> => ({
+        method: "GET", path: "/capabilities/unavailable-episodes", retry: "never", decode: decodeUnavailableEpisodesSupport,
+    }),
+    unavailableSeasons: (id: string, today: string, libraryId?: string): Spec<UnavailableSeason[]> => ({
+        method: "GET",
+        path: `/catalog/items/${encodeURIComponent(id)}/unavailable-seasons${query({ today, library_id: libraryId, image_size: LIST_IMAGES })}`,
+        retry: "never", decode: decodeUnavailableSeasons,
     }),
     unavailableEpisodes: (id: string, libraryId?: string): Spec<Episode[]> => ({
         method: "GET", path: `/catalog/items/${encodeURIComponent(id)}/unavailable-episodes${query({ library_id: libraryId })}`,

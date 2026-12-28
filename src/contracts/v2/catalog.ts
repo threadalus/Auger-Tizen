@@ -792,6 +792,43 @@ export function decodeSeasons(value: unknown): Season[] {
     });
 }
 
+// --- listUnavailableSeasons ---
+
+export interface UnavailableEpisodesSupport {
+    readonly episodes: boolean;
+    readonly seasons: boolean;
+}
+
+export function decodeUnavailableEpisodesSupport(value: unknown): UnavailableEpisodesSupport {
+    const path = "unavailable_episodes";
+    const obj = object(value, path);
+    const episodes = string(obj, "state", path) === "available" && optionalBoolean(obj, "allowed", path) !== false;
+    return { episodes, seasons: episodes && optionalBoolean(obj, "unavailable_seasons", path) === true };
+}
+
+export interface UnavailableSeason {
+    readonly id: string;
+    readonly seasonNumber: number;
+    readonly state: "missing" | "upcoming" | "unknown";
+    readonly firstAirDate: string | undefined;
+    readonly posterUrl: string | undefined;
+    readonly airedEpisodeCount: number;
+}
+
+export function decodeUnavailableSeasons(value: unknown): UnavailableSeason[] {
+    return items(value, "unavailable_seasons", (entry, path) => {
+        const obj = object(entry, path);
+        return {
+            id: nonEmptyString(obj, "content_id", path),
+            seasonNumber: integer(obj, "season_number", path),
+            state: oneOf(string(obj, "state", path), ["missing", "upcoming"]),
+            firstAirDate: optionalString(obj, "first_air_date", path),
+            posterUrl: optionalString(obj, "poster_url", path),
+            airedEpisodeCount: optionalInteger(obj, "aired_episode_count", path) ?? 0,
+        };
+    });
+}
+
 // --- listSeasonEpisodes ---
 
 export interface Episode {

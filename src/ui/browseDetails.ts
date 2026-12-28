@@ -480,7 +480,7 @@ function detailHeader(detail: ItemDetail, context: ViewContext, description: Ret
     const status = detail.type === "series" ? undefined : trailerStatus(state);
     if (status !== undefined) info.append(status);
     const gap = state?.series?.focusedGap;
-    const background = gap && state?.series ? { ...detail, backdropUrl: gapArtwork(gap.episode, state.series.seasons, context, detail.posterUrl), backdropThumbhash: undefined } : detail;
+    const background = gap && state?.series ? { ...detail, backdropUrl: gapArtwork(gap.episode, state.series, context, detail.posterUrl), backdropThumbhash: undefined } : detail;
     const hero = retainedHero(background, context, description.hideBackdrop, info, cache);
     const prepare = (): void => {
         titleSlot?.replaceWith(title);

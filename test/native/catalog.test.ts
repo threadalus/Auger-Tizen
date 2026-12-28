@@ -24,6 +24,23 @@ test("episode rows retain air date, overview and episode ratings", () => {
     assert.deepEqual(episodes[0]?.ratings, [{ name: "IMDb", display: "8.1" }]);
 });
 
+test("season gaps need explicit support and decode unknown states without trusting malformed fields", () => {
+    const capability = operations.unavailableEpisodesCapability().decode;
+    assert.deepEqual(capability({ state: "available", allowed: true }), { episodes: true, seasons: false });
+    assert.deepEqual(capability({ state: "available", unavailable_seasons: true }), { episodes: true, seasons: true });
+    assert.deepEqual(capability({ state: "available", allowed: false, unavailable_seasons: true }), { episodes: false, seasons: false });
+    assert.throws(() => capability({ state: "available", allowed: true, unavailable_seasons: "yes" }), WireError);
+    const spec = operations.unavailableSeasons("series:1", "2026-12-26");
+    assert.equal(spec.path, "/catalog/items/series%3A1/unavailable-seasons?today=2026-12-26&image_size=small");
+    assert.equal(spec.retry, "never");
+    const season = { content_id: "season:2", season_number: 2, state: "upcoming", first_air_date: "2099-01-07", poster_url: "/poster" };
+    assert.deepEqual(spec.decode({ items: [season] }), [
+        { id: "season:2", seasonNumber: 2, state: "upcoming", firstAirDate: "2099-01-07", posterUrl: "/poster", airedEpisodeCount: 0 },
+    ]);
+    assert.equal(spec.decode({ items: [{ ...season, state: "new" }] })[0]?.state, "unknown");
+    assert.throws(() => spec.decode({ items: [{ ...season, season_number: 2.5 }] }), WireError);
+});
+
 test("episode rows retain resume seconds from user data", () => {
     const episode = { content_id: "episode:1", season_number: 1, episode_number: 2, title: "Pilot", runtime: 52 };
     const decode = (user_data: Record<string, unknown>) => decodeEpisodes({ items: [{ ...episode, user_data }] })[0];

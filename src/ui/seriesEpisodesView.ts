@@ -8,7 +8,8 @@ import { el } from "./screen.ts";
 import type { SeriesEpisodes } from "./seriesEpisodes.ts";
 import { episodeAirDate, episodeRuntime } from "./episodeCaption.ts";
 import { defaultArtwork } from "./defaultArtwork.ts";
-import { orderedEpisodeSeasons } from "./episodeRail.ts";
+import { pickerKey, type SeasonPickerEntry } from "./seasonGaps.ts";
+import { isolated } from "../i18n/direction.ts";
 import { integerText } from "../i18n/numbers.ts";
 import { translate } from "../i18n/translate.ts";
 import { episodeCode, rangeCountText, railTitle } from "./episodeLabel.ts";
@@ -24,9 +25,36 @@ export function seasonLabel(season: Season): string {
     return season.title.trim() !== "" ? season.title : seasonName(season.seasonNumber);
 }
 
-/** SeriesEpisodeWindow.orderedSeasons: by number, Specials last, one pill per number. */
-function orderedSeasons(seasons: readonly Season[]): Season[] {
-    return orderedEpisodeSeasons(seasons).flatMap(number => seasons.find(season => season.seasonNumber === number) ?? []);
+function seasonButton(entry: SeasonPickerEntry, state: SeriesEpisodes, context: ViewContext): FocusItem {
+    const key = pickerKey(entry);
+    let item: FocusItem;
+    if ("season" in entry) {
+        const season = entry.season;
+        const title = entry.kind === "library" ? seasonLabel(entry.season) : seasonName(season.seasonNumber);
+        item = actionButton(key, title, () => state.select(season.seasonNumber));
+        item.element.addEventListener("focus", () => state.focusSeason(season.seasonNumber));
+        item.element.addEventListener("blur", () => state.blurSeason());
+        if (entry.kind === "library") return mediaItem(item, { id: season.id, title, type: "season", seasonPill: true }, context);
+        const upcoming = entry.season.state === "upcoming";
+        const date = upcoming ? episodeAirDate(entry.season.firstAirDate) : undefined;
+        if (date) item.element.append(el("span", "details-season-date", date));
+        item.element.setAttribute("aria-label", upcoming
+            ? translate("detail.seasons.upcomingLabel", { season: isolated(title), date: isolated(date ?? "") })
+            : translate("detail.seasons.missingLabel", { season: isolated(title), count: entry.season.airedEpisodeCount }));
+        item.element.dataset.seasonGap = entry.season.state;
+    } else {
+        const { seasons, id } = entry.run;
+        const range = { first: integerText(seasons[0]!.seasonNumber), last: integerText(seasons[seasons.length - 1]!.seasonNumber) };
+        const fold = entry.kind === "fold";
+        item = actionButton(key, fold ? translate("detail.missing.fold") : translate("detail.seasons.missingRun", range), () => state.toggleSeasonRun(id));
+        item.element.setAttribute("aria-label", fold ? translate("detail.seasons.foldRunLabel", range)
+            : translate("detail.seasons.missingRunLabel", { ...range, count: seasons.length }));
+        item.element.dataset.seasonGap = entry.kind;
+    }
+    const icon = entry.kind === "fold" ? el("span", "details-season-fold")
+        : stateIcon(item.element.dataset.seasonGap === "upcoming" ? "calendar" : "exclamationmark.circle", "details-gap-pill-icon");
+    item.element.prepend(icon);
+    return item;
 }
 
 /** TVEpisodeRailPlaceholder: four still-sized cards with two caption bars. */
@@ -42,7 +70,7 @@ function episodePlaceholders(): HTMLElement {
 }
 
 interface EpisodeView { content: HTMLElement[]; zones: Zone[] }
-const visits = new WeakMap<SeriesEpisodes, { context: ViewContext; labels: string | undefined; episodes: readonly Episode[] | undefined; gaps: number; day: string; season: number | undefined; loading: boolean; failed: boolean; boundaryFailed: boolean; hidesImages: boolean; view: EpisodeView }>();
+const visits = new WeakMap<SeriesEpisodes, { context: ViewContext; labels: string | undefined; episodes: readonly Episode[] | undefined; gaps: number; picker: readonly SeasonPickerEntry[]; day: string; season: number | undefined; loading: boolean; failed: boolean; boundaryFailed: boolean; hidesImages: boolean; view: EpisodeView }>();
 
 /** TVSeriesDetailView.swift:578-589: four pills hold the row; they show only while seasons load. */
 function seasonPlaceholders(loading: boolean): HTMLElement {
@@ -56,11 +84,12 @@ function seasonPlaceholders(loading: boolean): HTMLElement {
 /** `labels` is the series' `episode_labels`: "air_date" names its episodes by air date (silo-apple 5495cdfc TVEpisodeRail). */
 export function seriesEpisodesView(state: SeriesEpisodes, context: ViewContext, focusEpisode?: (id: string) => void, currentEpisode?: string, blurEpisode?: (id: string) => void, labels?: string, seriesPoster?: string): { content: HTMLElement[]; zones: Zone[] } {
     const previous = visits.get(state);
+    const picker = state.pickerEntries;
     // An upcoming episode is missing once its day is over, also on a page left open.
     const day = localDateKey(new Date());
     const hidesImages = context.spoilers?.().hidesImages === true;
     // A hero repaint must not detach the episode receiving a pointer press or held Select.
-    if (previous !== undefined && previous.context.baseUrl === context.baseUrl && previous.labels === labels && previous.episodes === state.railEpisodes && previous.gaps === state.gaps.revision && previous.day === day && previous.season === state.seasonNumber && previous.loading === state.loading && previous.failed === state.failed && previous.boundaryFailed === state.boundaryFailed && previous.hidesImages === hidesImages) {
+    if (previous !== undefined && previous.context.baseUrl === context.baseUrl && previous.labels === labels && previous.episodes === state.railEpisodes && previous.gaps === state.gaps.revision && previous.picker === picker && previous.day === day && previous.season === state.seasonNumber && previous.loading === state.loading && previous.failed === state.failed && previous.boundaryFailed === state.boundaryFailed && previous.hidesImages === hidesImages) {
         for (const node of previous.view.content) { node.inert = false; node.removeAttribute("aria-hidden"); }
         for (const item of previous.view.zones[1]?.items ?? []) {
             if (item.key === currentEpisode) item.element.setAttribute("aria-current", "true"); else item.element.removeAttribute("aria-current");
@@ -69,20 +98,20 @@ export function seriesEpisodesView(state: SeriesEpisodes, context: ViewContext, 
         if (row !== null && row !== undefined && state.entryEpisode !== undefined) row.dataset.scrollEntry = state.entryEpisode;
         return previous.view;
     }
-    const seasons = orderedSeasons(state.seasons).map(season => {
-        const retained = previous?.view.zones[0]?.items.find(item => item.key === `season:${season.seasonNumber}`);
-        if (retained !== undefined) {
-            retained.element.setAttribute("aria-pressed", String(season.seasonNumber === state.seasonNumber));
-            return retained;
-        }
-        const item = actionButton(`season:${season.seasonNumber}`, seasonLabel(season), () => state.select(season.seasonNumber));
-        item.element.addEventListener("focus", () => state.focusSeason(season.seasonNumber));
-        item.element.addEventListener("blur", () => state.blurSeason());
-        item.element.setAttribute("aria-pressed", String(season.seasonNumber === state.seasonNumber));
-        return mediaItem(item, { id: season.id, title: seasonLabel(season), type: "season", seasonPill: true }, context);
+    // Retain the whole row for ordinary repaints. A run and its leading Fold share a key but not a label or action.
+    const retained = previous?.picker === picker && picker.length > 0 ? previous.view : undefined;
+    const seasons = retained?.zones[0]?.items ?? picker.map(entry => {
+        const item = seasonButton(entry, state, context);
+        item.element.addEventListener("focus", () => { state.entrySeason = item.key; });
+        return item;
     });
-    const content = [seasons.length === 0 ? seasonPlaceholders(state.loading) : previous?.view.content[0]?.classList.contains("details-season-chips") === true ? previous.view.content[0] : zoneNode("browse-row details-season-chips", seasons)];
-    if (seasons.length > 0) content[0]!.dataset.scrollEntry = `season:${state.seasonNumber}`;
+    const selected = state.pickerSelectionKey;
+    // tvOS returns to the last tab, including a run or Fold, until the selected season changes.
+    if (previous?.season !== state.seasonNumber || !seasons.some(item => item.key === state.entrySeason)) state.entrySeason = selected;
+    for (const item of seasons) item.element.setAttribute("aria-pressed", String(item.key === selected));
+    const chips = retained?.content[0] ?? (seasons.length ? zoneNode("browse-row details-season-chips", seasons) : seasonPlaceholders(state.loading));
+    if (selected !== undefined) chips.dataset.scrollEntry = selected;
+    const content = [chips];
     const episodes = state.cards.map(card => {
         const { episode } = card;
         const item = card.kind === "playable" ? episodeCard(episode, context, labels) : gapCard(state, card, context, labels, seriesPoster);
@@ -95,7 +124,7 @@ export function seriesEpisodesView(state: SeriesEpisodes, context: ViewContext, 
     if (state.entryEpisode !== undefined) row.dataset.scrollEntry = state.entryEpisode;
     const section = el("section", "home-section details-series-rail");
     section.setAttribute("aria-label", translate("detail.episodes.title"));
-    const zones: Zone[] = [{ id: "seasons", layout: "row", items: seasons, get entry() { return `season:${state.seasonNumber}`; } }, { id: "episodes", layout: "row", items: episodes, get entry() { return state.entryEpisode; } }];
+    const zones: Zone[] = [{ id: "seasons", layout: "row", items: seasons, get entry() { return state.entrySeason; } }, { id: "episodes", layout: "row", items: episodes, get entry() { return state.entryEpisode; } }];
     const waiting = episodes.length === 0 && !state.failed && !state.interrupted && (state.episodes === undefined ? state.seasons.length > 0 : state.loading);
     section.appendChild(waiting ? episodePlaceholders() : row);
     const requestError = state.gaps.page(state.seasonNumber)?.error;
@@ -127,13 +156,13 @@ export function seriesEpisodesView(state: SeriesEpisodes, context: ViewContext, 
     }
     content.push(section);
     const view: EpisodeView = { content, zones };
-    visits.set(state, { context, labels, episodes: state.railEpisodes, gaps: state.gaps.revision, day, season: state.seasonNumber, loading: state.loading, failed: state.failed, boundaryFailed: state.boundaryFailed, hidesImages, view });
+    visits.set(state, { context, labels, episodes: state.railEpisodes, gaps: state.gaps.revision, picker, day, season: state.seasonNumber, loading: state.loading, failed: state.failed, boundaryFailed: state.boundaryFailed, hidesImages, view });
     return view;
 }
 
-export function gapArtwork(episode: Episode, seasons: readonly Season[], context: ViewContext, seriesPoster: string | undefined): string | undefined {
+export function gapArtwork(episode: Episode, state: SeriesEpisodes, context: ViewContext, seriesPoster: string | undefined): string | undefined {
     const still = context.spoilers?.().hidesImages || episode.stillIsEpisodeStill === false ? undefined : episode.stillUrl;
-    return still || seasons.find(season => season.seasonNumber === episode.seasonNumber)?.posterUrl || seriesPoster;
+    return still || state.season(episode.seasonNumber)?.posterUrl || seriesPoster;
 }
 
 function gapCard(state: SeriesEpisodes, card: GapCard, context: ViewContext, labels: string | undefined, seriesPoster: string | undefined): FocusItem {
@@ -163,7 +192,7 @@ function gapCard(state: SeriesEpisodes, card: GapCard, context: ViewContext, lab
             el("span", "details-gap-fold-label", translate("detail.missing.fold")),
             el("span", "details-gap-fold-count", translate("detail.missing.stackCount", { count: card.run.length })));
     } else {
-        art = artwork("browse-art browse-still", gapArtwork(episode, state.seasons, context, seriesPoster), context.baseUrl, defaultArtwork("tv"));
+        art = artwork("browse-art browse-still", gapArtwork(episode, state, context, seriesPoster), context.baseUrl, defaultArtwork("tv"));
         const text = run ? translate("detail.missing.stackCount", { count: run.length })
             : !upcoming ? translate("detail.missing.aired", { date })
             : countdown ? translate("detail.upcoming.airs", { date }) : translate("detail.upcoming.airsToday");

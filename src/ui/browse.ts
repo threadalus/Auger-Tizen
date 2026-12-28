@@ -1740,7 +1740,9 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             // Folding at the end removes that button. Never take focus back from another row.
             const folded = focus?.zone === "episodes" && series?.focusedGap?.kind === "fold" && series.entryEpisode !== undefined && series.entryEpisode !== focus.key
                 ? { zone: "episodes", key: series.entryEpisode } : undefined;
-            render(returnKey === undefined ? retry ? focus : folded : detailsOpener(returnKey));
+            const pill = focus?.zone === "seasons" ? series?.restorePickerFocus(focus.key) : undefined;
+            const target = pill === undefined ? folded : { zone: "seasons", key: pill };
+            render(returnKey === undefined ? retry ? focus : target : detailsOpener(returnKey));
         }
         if (deferredDetails.has(current) && current.failure === undefined && (current.kind === "item" || current.kind === "audiobook") && !detailsInUse(current.data?.details) && !foreground.busy()) queueMicrotask(() => recoverCachedRoute(current));
     };
@@ -1771,7 +1773,12 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 const episode = details.series.entryEpisode;
                 const enter = seasonFocus?.revision === inputRevision;
                 seasonFocus = undefined;
-                if (top() === current && enter && episode !== undefined) { render({ zone: "seasons", key: `season:${details.series.seasonNumber}` }); return; }
+                if (top() === current && enter && episode !== undefined) {
+                    const focus = host.focused();
+                    const key = focus?.zone === "seasons" ? details.series.restorePickerFocus(focus.key)
+                        : focus?.zone === "episodes" ? details.series.pickerSelectionKey : undefined;
+                    if (key !== undefined) { render({ zone: "seasons", key }); return; }
+                }
             }
             detailsChanged(current, audioClosed);
         }, (value, signal) => refreshWatched(current, value, signal), personalPending, translations, () => resolutionCap.quality, signal => resolutionCap.ready(signal), artwork);
@@ -1810,7 +1817,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         if (current.kind === "item" && current.data?.details?.series !== undefined) {
             const series = current.data.details.series;
             const season = series.seasonNumber;
-            if (season !== undefined) {
+            if (season !== undefined && !series.selectsUnavailableSeason) {
                 const episodes = await read(operations.listSeasonEpisodes(current.id, season, await episodeArtworkWhenKnown()), signal);
                 if (signal.aborted || top() !== current) return;
                 series.replace(season, episodes);

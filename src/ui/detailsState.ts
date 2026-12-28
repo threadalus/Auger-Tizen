@@ -159,7 +159,7 @@ export class DetailsState {
         return this.suggestedEpisodeId ?? (this.series?.railEpisodes?.some(episode => episode.id === id) ? id : undefined);
     }
     get playbackTargetId(): string | undefined {
-        if (this.series?.focusedGap) return undefined;
+        if (this.series?.focusedGap || this.series?.selectsUnavailableSeason) return undefined;
         if (this.series?.selectionOwnsHero) return this.series.episodes?.[0]?.id;
         return this.shownEpisodeId ?? this.suggestedEpisodeId ?? this.detail.playContentId;
     }
