@@ -8,6 +8,7 @@ import { lowerCssSource } from "../../scripts/lower-css.ts";
 import { APP_LANGUAGE_KEY, CARD_OVERLAYS_KEY, CARD_PRESENTATION_KEY, QUALITY_KEY, SPOILER_IMAGE_KEY, SPOILER_OVERVIEW_KEY } from "../../src/contracts/v2/settings.ts";
 import { translate } from "../../src/i18n/translate.ts";
 import { registerSourceCatalogs } from "../native/support/catalogs.ts";
+import { FakeCalendar } from "../native/support/fakeCalendar.ts";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
@@ -254,6 +255,34 @@ test("without IntersectionObserver, Browse loads each page once and keeps focus 
         assert.deepEqual(cursors(), [undefined, "cursor-100", "cursor-200"]);
         assert.deepEqual(violations, []);
         assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("without IntersectionObserver, a failed Browse append retries only after the end leaves and returns", async () => {
+    const { tv } = await openPackage(ageEngine);
+    try {
+        const catalog = new FakeCatalog(260);
+        tv.fake.catalog = catalog;
+        await signIn(tv);
+        await tv.page.locator('[data-focus="movies"]').click();
+        await selectLibraryMode(tv, "Browse");
+        const cards = tv.page.locator(".catalog-grid .browse-card");
+        await tv.eventually(async () => await cards.count() === 100, "first Browse page");
+        const start = tv.fake.requests.length;
+        const cursors = () => tv.fake.requests.slice(start)
+            .filter(request => request.path.split("?")[0] === "/catalog/query")
+            .map(request => request.body?.cursor);
+        catalog.failNext("/catalog/query", problem(422, "validation_failed", "Could not read next page"));
+        await cards.last().focus();
+        await tv.eventually(async () => cursors().length === 1, "the failed append");
+        await afterFrames(tv.page);
+        assert.deepEqual(cursors(), ["cursor-100"], "no retry while the end stays on screen");
+        await cards.first().focus();
+        await afterFrames(tv.page);
+        assert.deepEqual(cursors(), ["cursor-100"], "leaving alone does not retry");
+        await cards.last().focus();
+        await tv.eventually(async () => await cards.count() === 200, "the legacy retry appended one page");
+        assert.deepEqual(cursors(), ["cursor-100", "cursor-100"]);
     } finally { await tv.page.context().close(); }
 });
 
@@ -824,6 +853,68 @@ test("an older TV keeps a right-to-left row's focused card where Tizen 8.0 puts 
     assert.ok(modern.every(seen => Array.isArray(seen) && seen[1] === "rtl" && seen[3] === true), "the walk stays on screen");
     assert.deepEqual(older, modern);
 });
+
+for (const language of ["de", "ar"]) {
+    const rtl = language === "ar";
+    const longTitle = rtl ? "رحلة عبر الجبال إلى المدينة البعيدة على الجانب الآخر من البحر" : "Die lange Reise durch die Berge bis ans andere Ende der Welt";
+    for (const legacy of [false, true]) test(`Calendar captions and the last focused poster in ${language} on the ${legacy ? "lowered" : "modern"} bundle`, async () => {
+        const { tv } = await openPackage(legacy ? ageEngine : undefined);
+        try {
+            const catalog = new FakeCalendar();
+            catalog.events = catalog.events.slice(0, 12).map((movie, index) => {
+                if (index === 2 || index === 3) return {
+                    ...movie, type: "episode", content_id: `episode:s1e${index}`, series_id: "series:s1",
+                    title: index === 2 ? "10 West" : longTitle,
+                };
+                catalog.favoriteIds.add(movie.content_id);
+                return index === 1 ? { ...movie, title: longTitle } : movie;
+            });
+            tv.fake.catalog = catalog;
+            const settings = new FakeSettings(tv.fake);
+            settings.revision = 28;
+            settings.profile().set(APP_LANGUAGE_KEY, language);
+            await signIn(tv);
+            await tv.page.locator('[data-focus="calendar"]').click();
+            const cards = tv.page.locator(".calendar-event");
+            await cards.first().waitFor();
+            assert.equal(await cards.count(), 12);
+            await tv.page.evaluate(() => document.fonts.ready);
+            assert.deepEqual(bundleReads(tv), legacy ? LEGACY : MODERN);
+            const layout = await cards.evaluateAll(nodes => nodes.map(node => {
+                const art = node.querySelector(".browse-art")!.getBoundingClientRect();
+                const title = node.querySelector(".browse-card-title")!;
+                const line = title.getBoundingClientRect();
+                const details = node.querySelector(".browse-card-subtitle");
+                const subtitle = details?.getBoundingClientRect();
+                return {
+                    top: art.top, height: Math.round(line.height),
+                    gap: subtitle ? subtitle.top - line.bottom : null,
+                    trailing: node.getBoundingClientRect().bottom - (subtitle ?? line).bottom,
+                    text: [title, details].filter(el => el !== null).map(el => {
+                        const style = getComputedStyle(el);
+                        return [style.unicodeBidi, style.textAlign];
+                    }),
+                };
+            }));
+            assert.equal(new Set(layout.map(card => card.top)).size, 1, "all posters start at the same height");
+            assert.deepEqual(layout.slice(0, 4).map(card => [card.height, card.gap]), [[33, 2], [66, 2], [33, null], [66, null]]);
+            assert.ok(layout.every(card => card.trailing === 0), "cards end at their last caption line");
+            if (rtl) assert.ok(layout.every(card => card.text.every(([bidi, align]) => bidi === "plaintext" && align === "right")));
+
+            await tv.page.locator('[data-focus="day:2025-12-29"]').focus();
+            await tv.remote(40);
+            assert.equal(await tv.page.locator(":focus").getAttribute("data-content-id"), "movie:m0001");
+            for (let i = 0; i < 11; i++) await tv.remote(rtl ? LEFT : RIGHT);
+            await tv.page.clock.runFor(500);
+            assert.equal(await tv.page.locator(":focus").getAttribute("data-content-id"), "movie:m0012");
+            const last = await cards.last().boundingBox();
+            assert.equal(last?.x, rtl ? 80 : 1580, "the last card scrolls to the trailing inset");
+            const poster = await cards.last().locator(".browse-art").boundingBox();
+            assert.ok(poster && poster.x >= 0 && poster.x + poster.width <= 1920 && poster.y >= 0 && poster.y + poster.height <= 1080, "the lifted final poster stays on screen");
+            assert.equal(tv.fake.requests.filter(request => request.path.startsWith("/calendar?")).length, 1);
+        } finally { await tv.page.context().close(); }
+    });
+}
 
 test("a held button gives way on an older TV as it does on Tizen 8.0", async () => {
     const page = await browser.newPage();
@@ -1414,33 +1505,63 @@ test("the lowered Arabic Live grid and channel controls mirror and return to the
     } finally { await tv.page.context().close(); }
 });
 
-test("the lowered Arabic Guide mirrors the time axis, programme focus and return to the switch", async () => {
-    const { tv, violations } = await openPackage(ageEngine);
+for (const legacy of [true, false]) for (const rtl of [true, false]) test(
+    `the ${legacy ? "lowered" : "modern"} ${rtl ? "Arabic" : "English"} Guide restores focus after scrolling and shows pictures only in the preview`, async () => {
+    const { tv, violations } = await openPackage(legacy ? ageEngine : undefined);
     try {
         const settings = new FakeSettings(tv.fake);
         settings.revision = 33;
-        settings.profile().set(APP_LANGUAGE_KEY, "ar");
-        tv.fake.script("/tv/capabilities", { status: 200, body: fixture("tv_capabilities_available") });
+        if (rtl) settings.profile().set(APP_LANGUAGE_KEY, "ar");
+        const forward = rtl ? LEFT : RIGHT, back = rtl ? RIGHT : LEFT;
+        let revision = 1;
         tv.fake.extraRoutes.push((_method, path) => {
+            if (path === "/tv/capabilities") return { status: 200, body: fixture("tv_capabilities_available") };
             if (!path.startsWith("/tv/guide?")) return undefined;
             const query = new URLSearchParams(path.split("?")[1]);
-            const start = query.get("start"), end = query.get("end");
-            return { status: 200, body: { ...fixture("tv_guide_page"), start, end, server_time: start,
-                items: [{ channel: { id: "abc", name: "News", mode: "live", favorite: true, listed: true },
-                    cells: [{ start_at: start, end_at: end, status: "unavailable" }] }], page: { has_more: false } } };
+            const start = query.get("start")!, end = query.get("end")!;
+            const later = new Date(Date.parse(start) + 3 * 3600000).toISOString();
+            const channel = { id: "abc", name: "News", mode: "live", favorite: true, listed: true };
+            const summary = { media_item_id: "episode:news", type: "episode", title: "Bulletin " + revision,
+                genres: [], overview: "Headlines", backdrop_url: "/art/bulletin" };
+            const program = { ...fixture("tv_program_read"), channel_id: "abc", start_at: later, end_at: end,
+                title: summary.title, media_item_id: summary.media_item_id };
+            return { status: 200, body: { ...fixture("tv_guide_page"), start, end, server_time: start, lineup_revision: String(revision),
+                summaries: { [summary.media_item_id]: summary }, page: { has_more: false }, items: [
+                    { channel, cells: [{ start_at: start, end_at: later, status: "unavailable" },
+                        { start_at: later, end_at: end, status: "program", program }] },
+                    { channel: { ...channel, id: "xyz" }, cells: [{ start_at: start, end_at: end, status: "unavailable" }] },
+                ] } };
         });
         await signIn(tv);
-        assert.deepEqual(bundleReads(tv), LEGACY);
-        await tv.page.locator('html[dir="rtl"]').waitFor();
+        await pauseTvClock(tv);
+        assert.deepEqual(bundleReads(tv), legacy ? LEGACY : MODERN);
+        if (rtl) await tv.page.locator('html[dir="rtl"]').waitFor();
         await tv.page.locator('[data-focus="live"]').focus();
         await tv.page.keyboard.press("Enter");
-        await tv.eventually(async () => await tv.focused() === "channel:abc", "Arabic Guide");
+        await tv.eventually(async () => await tv.focused() === "channel:abc", "Guide station");
         const bounds = await tv.page.locator(".guide-row button").evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
-        assert.ok(bounds[0]!.left > bounds[1]!.right);
-        assert.ok(bounds[0]!.right <= 1920 && bounds[1]!.left >= 0);
-        await tv.remote(LEFT);
+        const left = bounds[rtl ? 1 : 0]!, right = bounds[rtl ? 0 : 1]!;
+        assert.ok(right.left > left.right);
+        assert.ok(right.right <= 1920 && left.left >= 0);
+        await tv.remote(forward);
         assert.match((await tv.focused())!, /^program:abc:/);
-        await tv.remote(RIGHT);
+        await tv.remote(forward);
+        const focused = await tv.focused();
+        assert.equal(await tv.page.locator(":focus .guide-program").textContent(), "Bulletin 1");
+        await tv.remote(40);
+        assert.match((await tv.focused())!, /^program:xyz:/);
+        await tv.remote(38);
+        assert.equal(await tv.focused(), focused);
+        revision++;
+        await tv.page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+        await tv.eventually(async () => await tv.page.locator(":focus .guide-program").textContent() === "Bulletin 2", "refreshed programme");
+        assert.equal(await tv.focused(), focused);
+        await tv.jump(180);
+        await tv.eventually(() => tv.page.locator(".guide-art img").evaluate(img => (img as HTMLImageElement).naturalWidth > 0), "focused picture");
+        assert.equal(await tv.page.locator(".guide-cell img, .guide-cell .guide-thumb").count(), 0);
+        assert.equal(await tv.page.locator(":focus .guide-label").evaluate(node => node.clientWidth), 1116);
+        await tv.remote(back);
+        await tv.remote(back);
         assert.equal(await tv.focused(), "channel:abc");
         await tv.remote(BACK);
         assert.equal(await tv.focused(), "guide");

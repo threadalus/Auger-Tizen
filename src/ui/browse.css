@@ -1750,8 +1750,8 @@ html[data-performance-mode] .skyline-title { text-shadow: none; }
 .calendar-day[aria-pressed="true"] .calendar-event-dot, .calendar-day:focus .calendar-event-dot { background: #000; }
 .calendar-week [data-focus="today"] { height: 64px; padding: 0 24px; font-size: calc(22px * var(--silo-sf-cap-scale)); background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.18); }
 .calendar-week [data-focus="today"]:focus { background: rgba(237,237,237,.94); }
-/* Compact heading-to-heading pitch measured at Apple 05753bf is 595.
-   The shelf box plus the old 6px gap measured 561, so the gap is 40. */
+/* Apple 05753bf measured 595px between compact headings. A shelf with
+   two title lines and a subtitle takes 555px, leaving 40px between days. */
 .calendar-shelf { margin-bottom: 40px; }
 /* SF 36 semibold is a 42px line, so the poster starts 86px under the heading.
    Caption lines are SF 28 and 22. The shared card's bottom margin is cleared
@@ -1760,13 +1760,13 @@ html[data-performance-mode] .skyline-title { text-shadow: none; }
 .calendar-shelf .browse-row { box-sizing: border-box; width: 1920px; margin-left: -80px; margin-right: -80px; padding: 24px 80px; }
 .calendar-shelf .browse-card { width: calc(260px * var(--calendar-scale, 1)); margin: 0; margin-inline-end: 40px; border: 0; border-radius: 0; }
 .calendar-shelf .browse-art { width: calc(260px * var(--calendar-scale, 1)); height: calc(390px * var(--calendar-scale, 1)); }
-.calendar-event .browse-card-title { padding: 0; margin: 16px 0 2px; line-height: 32.98px; min-height: 65.96px; white-space: normal; font-size: calc(28px * var(--silo-sf-cap-scale)); font-weight: 600; color: rgba(237,237,237,.85); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.calendar-event .browse-card-title { padding: 0; margin: 16px 0 0; line-height: 32.98px; white-space: normal; font-size: calc(28px * var(--silo-sf-cap-scale)); font-weight: 600; color: rgba(237,237,237,.85); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .calendar-event:focus { transform: none; box-shadow: none; }
 .calendar-event .browse-art { transition: transform var(--silo-fast) ease-out; }
 .calendar-event:focus .browse-art { transform: scale(1.05); box-shadow: 0 0 0 4px rgba(255,255,255,.7); }
 html[data-performance-mode] .calendar-event:focus .browse-art { box-shadow: none; }
 .calendar-event:focus .browse-card-title { color: #ededed; }
-.calendar-event .browse-card-subtitle { margin: 0; padding: 0; font-size: calc(22px * var(--silo-sf-cap-scale)); line-height: 25.91px; color: rgba(237,237,237,.6); }
+.calendar-event .browse-card-subtitle { margin: 2px 0 0; padding: 0; font-size: calc(22px * var(--silo-sf-cap-scale)); line-height: 25.91px; color: rgba(237,237,237,.6); }
 .calendar-shelf-empty .browse-section-title { color: rgba(237,237,237,.6); }
 .calendar-shelf-empty .browse-text { margin: 0; font-size: calc(22px * var(--silo-sf-cap-scale)); color: rgba(237,237,237,.6); }
 .calendar-event .browse-card-subtitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-height: none; }
