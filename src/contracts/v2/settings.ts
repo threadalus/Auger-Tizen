@@ -8,6 +8,7 @@ import { AUDIOBOOK_SEEK_KEYS } from "./audiobooks.ts";
 export const HIDDEN_KEY = "ui.disabled_library_ids";
 export const TITLE_ART_KEY = "ui.title_art";
 export const AUDIO_KEY = "playback.audio_language";
+export const ORIGINAL_AUDIO_LANGUAGE = "x-silo-original";
 export const QUALITY_KEY = "playback.preferred_quality";
 export const BITRATE_KEY = "playback.max_bitrate_kbps";
 export const SUBTITLE_LANGUAGE_KEY = "playback.subtitle_language" as const;
@@ -239,6 +240,11 @@ export function numericLibraryId(id: string): number {
     return number;
 }
 
+export function isOriginalAudioLanguage(value: string): boolean {
+    const code = value.toLowerCase();
+    return code === "original" || code === ORIGINAL_AUDIO_LANGUAGE;
+}
+
 export function decodeSettingValue(key: SettingsKey, value: unknown): SettingValue {
     if (key === TV_TIMEZONE_KEY) {
         if (typeof value !== "string" || !value.trim()) throw new WireError(key, "a time zone name");
@@ -337,6 +343,7 @@ export function decodeSettingValue(key: SettingsKey, value: unknown): SettingVal
         if (ids.length > 512 || new Set(ids).size !== ids.length || ids.some(id => typeof id !== "number" || !Number.isSafeInteger(id) || id < 1)) throw new WireError("hidden_libraries.value", "up to 512 unique positive integer IDs");
         return ids as number[];
     }
+    if (key === AUDIO_KEY && typeof value === "string" && isOriginalAudioLanguage(value)) return value;
     // Match the server's canonical tag grammar, including unregistered and private-use tags.
     const tag = /^(?:[a-z]{2,3}(?:-[a-z]{3}){0,3}(?:-[a-z]{4})?(?:-(?:[a-z]{2}|\d{3}))?(?:-(?:[a-z0-9]{5,8}|\d[a-z0-9]{3}))*(?:-[0-9a-wy-z](?:-[a-z0-9]{2,8})+)*(?:-x(?:-[a-z0-9]{1,8})+)?|x(?:-[a-z0-9]{1,8})+)$/i;
     if (typeof value !== "string" || !tag.test(value) || duplicateSubtags(value)) throw new WireError(key === SUBTITLE_LANGUAGE_KEY ? "subtitle_language.value" : key === APP_LANGUAGE_KEY ? "app_language.value" : "audio_language.value", "a canonical BCP 47 tag or null");
