@@ -570,7 +570,9 @@ export class SubtitleSession {
         }
         if (this.request.tvReceivedAt !== undefined && decision.plan.effectiveMediaFileId !== plan.effectiveMediaFileId) {
             // A channel can switch files. No queued track ID belongs to the new inventory.
+            const postSettle = this.postSettleOf(this.state);
             this.state = { phase: "idle" };
+            if (postSettle.kind === "complete_stream") return this.host.settleSwitch(false, postSettle);
             this.host.adoptPlan(decision.plan, decision.serverFeatures, false, requestedPosition);
             return;
         }
