@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.16.0] - 2026-12-28
+
+### Features
+
+- **Playback**: Add Auto-skip recaps ([#1325](https://github.com/threadalus/Auger-Tizen/pull/1325), [`d5e6b4bd`](https://github.com/threadalus/Auger-Tizen/commit/d5e6b4bd))
+
 ## [1.15.0] - 2026-12-28
 
 ### Features
