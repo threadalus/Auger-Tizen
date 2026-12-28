@@ -2,7 +2,7 @@
 import type { operations } from "../api/operations.ts";
 import type { ApiError } from "../api/errors.ts";
 import type { SkipMarker, TimelineMarker } from "../contracts/v2/markers.ts";
-import type { FileVersionTracks, PlaybackPlan, StartPlaybackBody } from "../contracts/v2/playback.ts";
+import type { FileVersionTracks, PlaybackDecision, PlaybackPlan, StartPlaybackBody } from "../contracts/v2/playback.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import type { BufferingBridge } from "./bufferingBridge.ts";
 import type { BufferingQualityMode, ReplanRequest } from "./bufferingQuality.ts";
@@ -104,6 +104,8 @@ export interface Attempt {
     readonly request: PlayRequest;
     /** The session's authority signal when the attempt began. */
     readonly signal: AbortSignal;
+    /** Leaving cancels waits and retries. A sent START must still return its allocation for cleanup. */
+    readonly channelLoad?: { readonly waiting: AbortController; start?: { decision: Promise<PlaybackDecision>; id: string } };
     live: boolean;
     installationId: string | undefined;
     profileId: string | undefined;

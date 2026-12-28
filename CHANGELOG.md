@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.14.16] - 2026-12-28
+
+### Performance
+
+- **Live TV**: Prepare the next scheduled programme before it starts ([#1324](https://github.com/threadalus/Auger-Tizen/pull/1324), [`f65ac01a`](https://github.com/threadalus/Auger-Tizen/commit/f65ac01a))
+
 ## [1.14.15] - 2026-12-28
 
 ### Fixes
