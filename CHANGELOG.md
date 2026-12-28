@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.14.17] - 2026-12-28
+
+### Fixes
+
+- **Collections**: Offer Shuffle on expanded Collection rows ([#1326](https://github.com/threadalus/Auger-Tizen/pull/1326), [`1dcb4fe4`](https://github.com/threadalus/Auger-Tizen/commit/1dcb4fe4))
+
 ## [1.14.16] - 2026-12-28
 
 ### Performance

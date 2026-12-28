@@ -11,7 +11,7 @@ import { emptyState, pageOwner, recommendedLoading, type StateSymbol } from "./l
 import type { DiscoveryState, LibrarySource } from "./libraryDiscovery.ts";
 import { el } from "./screen.ts";
 import { fitCentredLines } from "./textLayout.ts";
-import { browsePage, icon, panelFocus, shuffleAlert } from "./libraryBrowseViews.ts";
+import { browsePage, collectionShuffleButton, panelFocus, shuffleAlert } from "./libraryBrowseViews.ts";
 
 type LibraryRoute = Extract<Route, { kind: "library" }>;
 
@@ -67,7 +67,7 @@ export function discoveryView(route: LibraryRoute, state: DiscoveryState, handle
     } else if (state.mode === "Recommended" && state.data !== undefined) {
         rows.forEach(({ section }) => {
             const row = homeView([], [section], { ...handlers.context, libraryId: route.library.id }, {
-                expand: value => open(value.title, { kind: "section", id: value.id }),
+                expand: value => open(value.title, { kind: "section", id: value.id, isCollection: value.sectionType === "collection" }),
                 search: handlers.openSearch,
                 library: library => handlers.push(newRoute({ kind: "library", library, pages: newPages() })),
                 chooseProfile: handlers.chooseProfile,
@@ -131,12 +131,7 @@ export function resultsView(route: Extract<Route, { kind: "libraryResults" }>, g
     const page = personal ? route.snapshot?.page : route.pages.page;
     if (route.source.kind === "collection" && (personal || route.failure === undefined) && page !== undefined && page.items.length > 0) {
         const shuffle = handlers.shuffle;
-        const button = shuffle === undefined ? undefined : actionButton("shuffle", translate("library.shufflePill"), () => shuffle.start(route));
-        if (button !== undefined) {
-            button.element.classList.add("browse-shuffle");
-            button.element.prepend(icon("shuffle"));
-            button.element.setAttribute("aria-busy", String(shuffle?.starting === true));
-        }
+        const button = collectionShuffleButton(shuffle);
         const prior = personal ? 0 : route.pages.counts !== undefined && route.pages.counts.length >= route.pages.index
             ? route.pages.counts.slice(0, route.pages.index).reduce((sum, n) => sum + n, 0)
             : route.pages.index * 60;

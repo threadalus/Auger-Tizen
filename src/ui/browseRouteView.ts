@@ -51,7 +51,7 @@ export function routeView(current: Route, handlers: RouteHandlers): View {
         case "home": {
             if (current.data === undefined) return pageLoadingView("home:loading", translate("home.loading"));
             const view = homeView(current.data.libraries, current.data.sections, context, {
-                expand: section => handlers.push(newRoute({ kind: "homeSection", id: section.id, title: sectionTitle(section), continuing: section.sectionType === "continue_watching", pages: newPages(), pendingIndex: undefined })),
+                expand: section => handlers.push(newRoute({ kind: "homeSection", id: section.id, title: sectionTitle(section), continuing: section.sectionType === "continue_watching", isCollection: section.sectionType === "collection", pages: newPages(), pendingIndex: undefined })),
                 search: handlers.openSearch,
                 library: (library) => handlers.push(newRoute({ kind: "library", library, pages: newPages() })),
                 chooseProfile: handlers.chooseProfile,
