@@ -5,6 +5,7 @@ import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { fixture, problem } from "../native/support/fakeSilo.ts";
 import { signIn } from "./support/accounts.ts";
+import { FakeEventsServer } from "./support/events.ts";
 import { launchBrowser, openTv, pauseTvClock, trackReplyBodies, type Tv } from "./support/tv.ts";
 
 let browser: Browser;
@@ -15,6 +16,7 @@ const probe = "/tv/capabilities";
 const tab = '[data-focus="live"]';
 const available = fixture("tv_capabilities_available");
 const paths = (tv: Tv) => tv.fake.requests.filter(request => request.path.startsWith("/tv/")).map(request => request.path);
+const guideChange = { type: "event", channel: "tv", event: "tv.guide_changed", data: null };
 
 async function open(timezone?: string) {
     const tv = await openTv(browser, { packaged: true, async prepare(page) {
@@ -330,6 +332,7 @@ test("a revoked channel read closes Live and rechecks access without exposing a 
         assert.deepEqual(paths(tv), [probe, feed, probe]);
         assert.equal(await tv.page.locator(tab).count(), 0);
         assert.equal(await tv.page.locator(".browse").getAttribute("data-view"), "home");
+        assert.equal(await tv.focused(), "home");
     } finally { await tv.page.context().close(); }
 });
 
@@ -615,8 +618,12 @@ for (const key of [427, 428]) test(`a refused change to live returns to the prev
     } finally { await tv.page.context().close(); }
 });
 
-async function watchScheduled(firstSlotMs?: number, remember = false) {
+async function watchScheduled(firstSlotMs?: number, remember = false, events?: FakeEventsServer) {
     const { tv } = await open();
+    if (events) {
+        events.advertiseTV(tv);
+        await events.attach(tv);
+    }
     tv.fake.script(feed, { status: 200, body: page }, { status: 200, body: page });
     tv.fake.script(list, lineup(rows.map(row => row.channel)));
     tv.fake.script("/tv/on-now?channel_id=ch-000&upcoming=5", { status: 200, body: fixture("tv_on_now_channel") });
@@ -1266,8 +1273,12 @@ async function finishStreamStart(tv: Tv) {
     await tv.eventually(async () => !tv.pendingReplies && await tv.page.locator(".channel-stream").isVisible(), "stream banner");
 }
 
-async function watchStream() {
+async function watchStream(events?: FakeEventsServer) {
     const { tv } = await open();
+    if (events) {
+        events.advertiseTV(tv);
+        await events.attach(tv);
+    }
     const tune = station("ch-104");
     const watch = "/tv/on-now?channel_id=ch-104&upcoming=5";
     const stream = lineup([channel("ch-104", "live")]);
@@ -1288,6 +1299,50 @@ async function watchStream() {
     await finishStreamStart(tv);
     return { tv, tune, watch };
 }
+
+test("TV event removes the last channel during live playback and stops AVPlay and heartbeats once", async () => {
+    const events = new FakeEventsServer();
+    const { tv, tune, watch } = await watchStream(events);
+    try {
+        const socket = await events.acceptTV(tv);
+        const beats = () => paths(tv).filter(path => path.endsWith("/heartbeat")).length;
+        await tv.jump(3100);
+        await tv.eventually(async () => beats() === 1 && !tv.pendingReplies, "first heartbeat");
+        tv.fake.script(probe, { status: 200, body: { ...available, allowed: false } });
+        await events.send(tv, guideChange);
+        await tv.eventually(async () => await transportState(tv) === "NONE" && !tv.pendingReplies, "stream released");
+        assert.equal(await tv.page.locator(".channel-player").count(), 0);
+        assert.equal(await tv.page.locator(tab).count(), 0);
+        assert.equal(await tv.focused(), "home");
+        await tv.jump(31000);
+        await stopped(tv, sessionPath, 1);
+        assert.equal(beats(), 1);
+        assert.deepEqual(tunes(tv), [tune]);
+        assert.equal(paths(tv).filter(p => p === watch).length, 1);
+        assert.equal(events.sockets.length, 1);
+        assert.equal(socket.closed, false);
+    } finally { await tv.page.context().close(); }
+});
+
+test("a revoked scheduled station exits to Home even when another channel keeps Live available", async () => {
+    const events = new FakeEventsServer();
+    const tv = await watchScheduled(60000, false, events);
+    try {
+        await events.acceptTV(tv);
+        const watch = "/tv/on-now?channel_id=ch-000&upcoming=5";
+        tv.fake.script(probe, { status: 200, body: available });
+        tv.fake.script(watch, problem(404, "not_found", "TV channel not found."));
+        await events.send(tv, { type: "snapshot", channel: "tv", data: { lineup_revision: "new" } });
+        await tv.eventually(async () => await transportState(tv) === "NONE" && !tv.pendingReplies, "scheduled file released");
+        assert.equal(await tv.focused(), "home");
+        assert.equal(await tv.page.locator(tab).isVisible(), true);
+        await tv.jump(61000);
+        await stopped(tv, "/playback/", 1);
+        assert.equal(starts(tv).length, 1);
+        assert.deepEqual(tunes(tv), [tunePath]);
+        assert.equal(paths(tv).filter(p => p === watch).length, 2);
+    } finally { await tv.page.context().close(); }
+});
 
 for (const how of ["dropped", "expired"] as const) test(`a paused live station whose stream ${how} stays paused when the app returns`, async () => {
     const { tv } = await watchStream();

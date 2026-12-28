@@ -60,9 +60,9 @@ async function signInBrowse(tv: Tv, catalog: FakeHome, events: FakeEventsServer)
     return settings;
 }
 
-async function settleInitialSubscribe(tv: Tv, events: FakeEventsServer, socketIndex = 0): Promise<TrackedSocket> {
+async function settleInitialSubscribe(tv: Tv, events: FakeEventsServer, socketIndex = 0, withTV = false): Promise<TrackedSocket> {
     const readsBefore = homeReads(tv);
-    const ws = await events.acceptSubscribe(tv, socketIndex);
+    const ws = withTV ? await events.acceptTV(tv, socketIndex) : await events.acceptSubscribe(tv, socketIndex);
     await tv.jump(1200);
     await tv.eventually(
         async () => homeReads(tv) >= readsBefore + 1 && tv.pendingReplies <= tv.fake.heldReplies,
@@ -135,6 +135,85 @@ test("TV snapshots and access events change Live without disturbing an open Prof
         assert.deepEqual(tv.fake.requests.filter(r => r.path === probe).map(r => r.headers["x-profile-id"]), ["p-owner", "p-owner", "p-owner"]);
         await tv.remote(BACK);
         assert.equal(await tv.focused(), "profiles");
+    } finally { await tv.page.context().close(); }
+});
+
+test("Live grants survive rapid tab changes and a reconnect without refreshing Home off screen", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    const events = new FakeEventsServer();
+    const grant = { status: 200, body: fixture("tv_capabilities_available") };
+    const denied = { status: 200, body: { ...grant.body, allowed: false } };
+    const probe = "/tv/capabilities";
+    try {
+        events.advertiseTV(tv);
+        tv.fake.script(probe, denied, denied, grant, problem(500, "server_error", "private"), denied);
+        await signInBrowse(tv, new FakeHome(), events);
+        await pauseTvClock(tv);
+        const socket = await events.acceptTV(tv);
+        const stale = tv.fake.hold(probe, true);
+        const snapshot = { type: "snapshot", channel: "tv", data: null };
+        await events.send(tv, snapshot);
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "earlier answer held");
+        for (const key of ["movies", "home", "movies"]) await tv.page.locator(`[data-focus="${key}"]`).click();
+        assert.equal(await tv.page.locator(".browse").getAttribute("data-view"), "library:12");
+        await tv.eventually(async () => tv.pendingReplies === 1 && await tv.page.locator('[data-view="library:12"]').count() === 1, "Movies active");
+        await tv.page.locator('[data-focus="calendar"]').focus();
+        const baseline = homeReads(tv);
+        const tab = tv.page.locator('[data-focus="live"]');
+        assert.equal(socket.closed, false);
+        const change = { type: "event", channel: "tv", event: "tv.guide_changed", data: { lineup_revision: "b" } };
+        await events.send(tv, change);
+        await tv.eventually(() => tab.isVisible(), "grant on another tab");
+        stale.release();
+        await events.send(tv, change);
+        await tv.eventually(async () => !tv.pendingReplies && tv.fake.requests.filter(r => r.path === probe).length === 4, "failed probe settled");
+        assert.equal(await tab.isVisible(), true);
+        assert.equal(await tv.focused(), "calendar");
+        await events.close(tv, 4003);
+        await events.acceptTV(tv, 1);
+        await events.send(tv, snapshot);
+        await tv.eventually(async () => await tab.count() === 0, "reconnect revoked access");
+        await tv.jump(1250);
+        assert.equal(await tv.focused(), "calendar");
+        assert.equal(homeReads(tv), baseline);
+        assert.equal(events.sockets.length, 2);
+        assert.equal(tv.fake.requests.filter(r => r.path === probe).length, 5);
+        assert.equal(tv.fake.requests.filter(r => r.path === "/events/capabilities").length, 1);
+    } finally { await tv.page.context().close(); }
+});
+
+test("Live changes keep a library flyout anchored and its row focused", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    const events = new FakeEventsServer();
+    const catalog = new FakeHome();
+    catalog.households.get("p-owner")!.hidden = [];
+    const grant = { status: 200, body: fixture("tv_capabilities_available") };
+    const revoke = { status: 200, body: { ...grant.body, allowed: false } };
+    try {
+        events.advertiseTV(tv);
+        tv.fake.script("/tv/capabilities", revoke, grant, revoke);
+        await signInBrowse(tv, catalog, events);
+        await pauseTvClock(tv);
+        await events.acceptTV(tv);
+        const movies = tv.page.locator('[data-focus="movies"]');
+        await movies.focus();
+        await tv.jump(250);
+        await tv.remote(40);
+        await tv.remote(39);
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "section:browse");
+        for (const count of [1, 0]) {
+            await events.send(tv, { type: "event", channel: "tv", event: "tv.guide_changed", data: null });
+            await tv.eventually(async () => await tv.page.locator('[data-focus="live"]').count() === count, "Live membership");
+            assert.equal(await tv.focused(), "section:browse");
+            assert.equal(await movies.getAttribute("aria-expanded"), "true");
+            const anchor = await movies.boundingBox();
+            const menu = await tv.page.locator(".skyline-selector:not(.skyline-flyout)").boundingBox();
+            const flyout = await tv.page.locator(".skyline-flyout").boundingBox();
+            assert.ok(anchor && menu && flyout);
+            assert.ok(Math.abs(menu.x + menu.width / 2 - anchor.x - anchor.width / 2) < 1);
+            assert.equal(flyout.x, menu.x + menu.width + 18);
+        }
     } finally { await tv.page.context().close(); }
 });
 
@@ -505,12 +584,13 @@ test("defers refresh while Card Actions or Settings is open and flushes after di
     }
 });
 
-test("full app defers refresh behind Exit dialog and closes socket during video playback", async () => {
+for (const withTV of [false, true]) test(`full app defers refresh behind Exit dialog and closes socket during video playback${withTV ? " with TV events" : ""}`, async () => {
     const tv = await openTv(browser, { app: "application" });
     const events = new FakeEventsServer();
     try {
+        if (withTV) events.advertiseTV(tv);
         const { catalog } = await signInApp(tv, events);
-        await settleInitialSubscribe(tv, events);
+        await settleInitialSubscribe(tv, events, 0, withTV);
 
         // 1. Exit dialog defers refresh until Cancel / Back closes it (first Back returns to nav, second opens Exit).
         await tv.remote(BACK);
@@ -555,7 +635,8 @@ test("full app defers refresh behind Exit dialog and closes socket during video 
 
         await tv.remote(BACK);
         await tv.page.locator('[data-view="home"]').waitFor();
-        await events.acceptSubscribe(tv, socketCountBeforePlay);
+        if (withTV) await events.acceptTV(tv, socketCountBeforePlay);
+        else await events.acceptSubscribe(tv, socketCountBeforePlay);
         assert.equal(events.ticketRequests.length >= 2, true);
         assert.deepEqual(tv.console, []);
     } finally {

@@ -35,12 +35,12 @@ export class FakeEventsServer {
         } });
     }
 
-    async acceptTV(tv: Tv): Promise<TrackedSocket> {
-        await tv.eventually(async () => this.sockets.length > 0, "events socket");
-        const socket = this.lastSocket();
+    async acceptTV(tv: Tv, index = 0): Promise<TrackedSocket> {
+        await tv.eventually(async () => this.sockets.length > index, "events socket");
+        const socket = this.sockets[index]!;
         assert.equal(new URL(socket.url).searchParams.get("channels"), "user_state,catalog,tv");
-        await this.send(tv, { type: "hello", required_action: "none" });
-        await this.send(tv, { type: "subscribed", channels: ["user_state", "catalog", "tv"] });
+        await this.send(tv, { type: "hello", required_action: "none" }, index);
+        await this.send(tv, { type: "subscribed", channels: ["user_state", "catalog", "tv"] }, index);
         return socket;
     }
 

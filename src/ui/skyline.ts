@@ -10,7 +10,7 @@ import { TMDB_LOGO_PATH } from "./acknowledgements.ts";
 import { SCROLL_START_EVENT, SkylineScroll } from "./skylineScroll.ts";
 import { MARQUEE_REST_MILLISECONDS, type EnrichedHeroArtwork, type HeroEnrichmentState } from "./homeEnrichment.ts";
 import { profileMenuAvatar } from "./navigationAvatar.ts";
-import { navigationRoots } from "./navigation.ts";
+import { navigationRoots, type NavigationRoot } from "./navigation.ts";
 import type { PrimaryMenu } from "../contracts/v2/navigation.ts";
 import { menuIcon } from "./navigationIcon.ts";
 import { remoteKey } from "./keys.ts";
@@ -350,27 +350,43 @@ export class Skyline {
         return true;
     }
 
+    private rootItem(root: NavigationRoot): FocusItem {
+        const item = actionButton(root.key, root.title, () => {
+            if (root.key === "movies" || root.key === "series" || root.key === "music" || root.key === "audiobooks") {
+                const library = this.scope(root.key);
+                if (library !== undefined) this.commit({ ...library, type: root.key });
+            } else this.commit(root.key);
+        });
+        item.element.setAttribute("role", "tab");
+        if (root.key === "movies" || root.key === "series" || root.key === "audiobooks" || root.key === "for_you") item.element.setAttribute("aria-haspopup", "menu");
+        // topBar.hint.forYou (TVTopMenuBar.swift:484, :501-502).
+        if (root.key === "for_you") item.element.setAttribute("aria-description", translate("topBar.hint.forYou"));
+        return item;
+    }
+
     update(libraries: readonly UserLibrary[]): void {
         this.libraries = libraries;
         const roots = navigationRoots(this.menu, libraries, this.requestsEnabled, this.showAudiobooks, this.liveEnabled);
-        const identity = JSON.stringify(roots);
-        if (identity === this.navigationIdentity || !this.selector.hidden) return;
+        // Live is always last. Keep every other tab, including an open menu's anchor, mounted.
+        const identity = JSON.stringify(roots.filter(root => root.key !== "live"));
+        if (identity === this.navigationIdentity || !this.selector.hidden) {
+            const live = roots.find(root => root.key === "live");
+            if (!!live === (this.rootItems.at(-1)?.key === "live")) return;
+            if (live) {
+                const item = this.rootItem(live);
+                this.rootItems.push(item);
+                this.roots.append(item.element);
+            } else this.rootItems.pop()?.element.remove();
+            this.syncItems();
+            this.syncSelection(this.selected, false);
+            const anchor = this.rootItems.find(item => item.key === this.panelAnchor);
+            if (anchor) this.positionRootPanel(anchor);
+            return;
+        }
         const focusedKey = this.items.find((item) => item.element === document.activeElement)?.key;
         this.navigationIdentity = identity;
         this.close();
-        const rootItems = roots.map(root => {
-            const item = actionButton(root.key, root.title, () => {
-                if (root.key === "movies" || root.key === "series" || root.key === "music" || root.key === "audiobooks") {
-                    const library = this.scope(root.key);
-                    if (library !== undefined) this.commit({ ...library, type: root.key });
-                } else this.commit(root.key);
-            });
-            item.element.setAttribute("role", "tab");
-            if (root.key === "movies" || root.key === "series" || root.key === "audiobooks" || root.key === "for_you") item.element.setAttribute("aria-haspopup", "menu");
-            // topBar.hint.forYou (TVTopMenuBar.swift:484, :501-502).
-            if (root.key === "for_you") item.element.setAttribute("aria-description", translate("topBar.hint.forYou"));
-            return item;
-        });
+        const rootItems = roots.map(root => this.rootItem(root));
         const searchItem = actionButton("search", "", () => this.commit("search"));
         const profileItem = actionButton("profiles", this.profiles.name.slice(0, 1).toUpperCase(), () => this.openProfile(true));
         this.rootItems = rootItems;
@@ -1142,17 +1158,22 @@ export class Skyline {
                 return row;
             }) : this.modeItems(single, type);
         }
-        const anchor = item.element.getBoundingClientRect();
-        const leftPx = Math.round(Math.max(88, Math.min(1372, anchor.left + anchor.width / 2 - 230)));
+        this.positionRootPanel(item);
         this.renderPanel();
-        this.selector.style.left = `${leftPx}px`;
-        this.selector.style.right = "auto";
-        // `.skyline-selector` has width 460px + 14px padding (488px) except `for_you` which sets `box-sizing: border-box` (460px).
-        this.anchorOrigin(anchor, leftPx, item.key === "for_you" ? 460 : 488);
         this.selector.setAttribute("aria-label", spoken);
         this.selector.hidden = false;
         this.updateChrome();
         this.refresh();
+    }
+
+    private positionRootPanel(item: FocusItem): void {
+        const anchor = item.element.getBoundingClientRect();
+        const leftPx = Math.round(Math.max(88, Math.min(1372, anchor.left + anchor.width / 2 - 230)));
+        this.selector.style.left = `${leftPx}px`;
+        this.selector.style.right = "auto";
+        // `.skyline-selector` has width 460px + 14px padding (488px) except `for_you` which sets `box-sizing: border-box` (460px).
+        this.anchorOrigin(anchor, leftPx, item.key === "for_you" ? 460 : 488);
+        if (!this.flyout.hidden) this.positionFlyout();
     }
 
     private readonly onKey = (event: KeyboardEvent): void => {
@@ -1395,9 +1416,13 @@ export class Skyline {
         replaceNodes(this.flyout, this.flyoutItems.map(item => item.element));
         this.flyout.style.top = `${Math.min(900, row.element.getBoundingClientRect().top)}px`;
         this.flyout.hidden = false;
+        this.positionFlyout();
+        this.refresh();
+    }
+
+    private positionFlyout(): void {
         // The sections open beside the library on its trailing side: the left, when the layout is mirrored.
         const panel = this.selector.getBoundingClientRect();
         this.flyout.style.left = `${documentIsRightToLeft() ? Math.max(88, panel.left - 18 - this.flyout.offsetWidth) : Math.min(1532, panel.right + 18)}px`;
-        this.refresh();
     }
 }

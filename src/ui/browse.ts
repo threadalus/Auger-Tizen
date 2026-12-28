@@ -780,15 +780,21 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     let shuffleGeneration = 0;
     let shuffleFailure: { route: Route; text: string } | undefined;
     const liveFeature = new LiveTVFeature(session, enabled => {
-        if (torn) return;
+        if (torn || session.authoritySignal.aborted) return;
         const focus = host.focused();
         shell.setLiveEnabled(enabled);
         if (!enabled) {
             live.clear();
             browseStack.deleteRoot("live");
+            if (home.focus?.zone === "nav" && home.focus.key === "live") home.focus = tabFocus(home);
+            if (liveFeature.watching) return;
+            if (top()?.kind === "live" || (focus?.zone === "nav" && focus.key === "live")) {
+                browseStack.resetToHome(tabFocus(home));
+                return;
+            }
             if (browseStack.closeInadmissible()) return;
         }
-        refreshChrome(!enabled && focus?.zone === "nav" && focus.key === "live" ? { zone: "nav", key: "home" } : focus);
+        refreshChrome(focus);
     });
     let enterLiveAt: number | undefined;
     const live = new LiveBrowse(session, clock, options.publicStorage, target => {
@@ -1584,6 +1590,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         session,
         clock,
         refresh: refreshHomeQuietly,
+        onTVChanged: () => { void liveFeature.recheck(); },
         onCatalogChanged: (ids) => {
             if (torn) return;
             const staleSpecs: RequestSpec<unknown>[] = [
@@ -1618,7 +1625,9 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     });
     homeRealtime.setVisible(isDocumentVisible());
     const syncHomeRealtime = (): void => {
-        homeRealtime?.setHomeActive(!torn && !playing && top() === home);
+        const current = top();
+        if (torn || !current || (playing && !liveFeature.watching)) homeRealtime?.setSurface("inactive");
+        else homeRealtime?.setSurface(current === home ? "home" : "browse");
     };
     // Detail the rows don't carry. Continue Watching reads its saved file when the row loads, four at a time.
     // Every other title waits until the marquee has rested (TVFocusMarquee.loadEnrichment).
@@ -2983,8 +2992,11 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         playChannel: (request: ChannelRequest) => {
             const open = options.onPlayChannel;
             const route = top();
-            if (open && liveFeature.enabled && route?.kind === "live") hideForOverlay(() => open({
+            if (!open || !liveFeature.enabled || route?.kind !== "live" || playing || torn) return;
+            liveFeature.watch(request.channel.id);
+            hideForOverlay(() => open({
                 ...request, access: liveFeature.accessSignal, onSelect: id => {
+                    liveFeature.watch(id);
                     live.selectChannel(id);
                     route.focus = live.loaded ? { zone: "channels", key: "channel:" + id } : undefined;
                 },
@@ -3234,9 +3246,11 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     return {
         resumeAfterPlayback() {
             watchPartyPlayerMounted = false;
-            if (torn || !playing) {
+            if (torn || !playing || session.authoritySignal.aborted) {
                 return;
             }
+            const revoked = liveFeature.watching && liveFeature.accessSignal.aborted;
+            liveFeature.watch(undefined);
             playing = false;
             cache.invalidate();
             container.hidden = false;
@@ -3244,7 +3258,11 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             host.listen();
             reconcileLanguage(false);
             const current = top();
-            if (current !== undefined) {
+            if (revoked) {
+                live.clear();
+                browseStack.deleteRoot("live");
+                browseStack.resetToHome(tabFocus(home));
+            } else if (current !== undefined) {
                 showRoute(current, current.focus);
             }
             if (options.onWatchPartyContext !== undefined) queueMicrotask(flushPendingWatchPartyContext);

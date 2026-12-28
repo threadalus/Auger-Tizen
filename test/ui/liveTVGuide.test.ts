@@ -3,6 +3,7 @@ import { after, test } from "node:test";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { fixture, problem } from "../native/support/fakeSilo.ts";
 import { signIn } from "./support/accounts.ts";
+import { FakeEventsServer } from "./support/events.ts";
 import { openTv, pauseTvClock, suiteBrowser, trackReplyBodies, type Tv } from "./support/tv.ts";
 
 const browser = suiteBrowser();
@@ -31,7 +32,7 @@ function display(from: number, index: number) {
     return { channel, cells };
 }
 
-async function open(count = 320, timezone = "Future/City", source = "profile") {
+async function open(count = 320, timezone = "Future/City", source = "profile", events?: FakeEventsServer) {
     const tv = await openTv(browser, { packaged: true, time: start + 10 * 60000, async prepare(page) {
         if (timezone === "UTC") await (await page.context().newCDPSession(page)).send("Emulation.setTimezoneOverride", { timezoneId: "Australia/Melbourne" });
     } });
@@ -70,11 +71,37 @@ async function open(count = 320, timezone = "Future/City", source = "profile") {
         if (method === "PUT" || method === "DELETE") return { status: 204 };
         return undefined;
     });
+    if (events) {
+        events.advertiseTV(tv);
+        await events.attach(tv);
+    }
     await signIn(tv);
     await pauseTvClock(tv);
     await key(tv, "live").focus();
     return { tv, state };
 }
+
+test("a TV access change closes an open Guide panel and restores Home focus", async () => {
+    const events = new FakeEventsServer();
+    const { tv } = await open(5, "UTC", "profile", events);
+    try {
+        await events.acceptTV(tv);
+        await select(tv);
+        await on(tv, "channel:0");
+        await key(tv, "time").click();
+        await key(tv, "later").waitFor();
+        tv.fake.script("/tv/capabilities", { status: 200, body: fixture("tv_capabilities_disabled") });
+        await events.send(tv, { type: "event", channel: "tv", event: "tv.guide_changed", data: null });
+        await tv.eventually(async () => await key(tv, "live").count() === 0 && !tv.pendingReplies, "Guide revoked");
+        assert.equal(await tv.page.locator(".browse .live-panel").count(), 0);
+        assert.equal(await tv.focused(), "home");
+        await tv.jump(250); // Let the outgoing route's inert 200 ms copy expire.
+        assert.equal(await tv.page.locator(".live-panel").count(), 0);
+        assert.equal(await tv.focused(), "home");
+        assert.equal(guide(tv).length, 1);
+        assert.equal(events.sockets.length, 1);
+    } finally { await tv.page.context().close(); }
+});
 
 for (const [source, tick, range] of [
     ["default", "5:00 AM", "5:00 AM – 5:30 AM"],
