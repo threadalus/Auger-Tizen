@@ -13,7 +13,7 @@ import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { fixture, problem } from "../native/support/fakeSilo.ts";
 import { selectLibraryMode } from "./support/library.ts";
-import { afterPaint, homeDetailsRead, jumpUntil, suiteBrowser, openTv, pauseTvClock, readLive, type Tv } from "./support/tv.ts";
+import { afterPaint, homeDetailsRead, jumpUntil, suiteBrowser, openTv, pauseTvClock, readLive, trackReplyBodies, type Tv } from "./support/tv.ts";
 
 registerSourceCatalogs();
 
@@ -932,9 +932,9 @@ test("text on an older TV is as wide as on Tizen 8.0 at every size", async () =>
  * Flex gap is taken away, as below Chromium 84, so the lowered sheet's margins do the spacing. So is the smallest height
  * of a flex box inside a flex column, which is nothing below Chromium 72 unless the stylesheet names one.
  */
-async function moved(tv: Tv): Promise<string[]> {
+async function moved(tv: Tv, screen: string): Promise<string[]> {
     await afterPaint(tv);
-    return tv.page.evaluate(async () => {
+    return tv.page.evaluate(async screen => {
         const load = (node: HTMLLinkElement | HTMLScriptElement): Promise<void> => new Promise((done, failed) => {
             node.onload = () => done();
             node.onerror = () => failed(new Error("not loaded"));
@@ -949,7 +949,15 @@ async function moved(tv: Tv): Promise<string[]> {
         lowered.disabled = true;
         const painted = (): Promise<void> => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
         await painted();
-        const all = [...document.body.querySelectorAll<HTMLElement>("*")].filter(node => !node.matches("svg *"));
+        const elements = () => [...document.body.querySelectorAll<HTMLElement>("*")].filter(node => !node.matches("svg *"));
+        const all = elements(), content = document.body.textContent;
+        const waitForFonts = async (dir: string): Promise<void> => {
+            await document.fonts.ready;
+            const current = elements();
+            if (current.length !== all.length || current.some((node, index) => node !== all[index]) || document.body.textContent !== content) {
+                throw new Error(`${screen} changed while waiting for ${dir} fonts`);
+            }
+        };
         const scrolled = all.filter(node => node.scrollLeft !== 0 || node.scrollTop !== 0).map(node => [node, node.scrollLeft, node.scrollTop] as const);
         const places = (): number[][] => {
             for (const [node, left, top] of scrolled) { node.scrollLeft = left; node.scrollTop = top; }
@@ -965,11 +973,12 @@ async function moved(tv: Tv): Promise<string[]> {
         const direction = document.documentElement.getAttribute("dir"), found: string[] = [];
         for (const dir of ["ltr", "rtl"]) {
             document.documentElement.setAttribute("dir", dir);
+            await waitForFonts(dir);
             const expected = places();
             lowered.disabled = false;
             modern.disabled = true;
             places();
-            await document.fonts.ready;
+            await waitForFonts(dir);
             const gapped = all.filter(node => getComputedStyle(node).display.endsWith("flex"));
             const squashed = gapped.filter(node => node.parentElement !== null && getComputedStyle(node.parentElement).display.endsWith("flex")
                 && getComputedStyle(node.parentElement).flexDirection.startsWith("column") && getComputedStyle(node).minHeight === "auto");
@@ -989,7 +998,7 @@ async function moved(tv: Tv): Promise<string[]> {
         }
         if (direction === null) document.documentElement.removeAttribute("dir"); else document.documentElement.setAttribute("dir", direction);
         return found;
-    });
+    }, screen);
 }
 
 test("the lowered stylesheet puts everything where Tizen 8.0's does", async () => {
@@ -1004,35 +1013,61 @@ test("the lowered stylesheet puts everything where Tizen 8.0's does", async () =
         // Compact posters make Search's rows narrower than their column.
         new FakeSettings(tv.fake).profile().set(CARD_PRESENTATION_KEY, { poster_size: "compact", caption: "title_metadata" });
         const wrong: Record<string, string[]> = {};
-        const look = async (screen: string): Promise<void> => {
-            const found = await moved(tv);
+        const look = async (screen: string, ready: () => Promise<boolean>): Promise<void> => {
+            await tv.eventually(async () => {
+                if (tv.pendingReplies !== 0 || !await ready()) return false;
+                return tv.page.evaluate(() => Array.from(document.images).every(image => image.complete
+                    && (!image.matches(".navigation-avatar img") || image.naturalWidth > 0 || image.hidden)));
+            }, `${screen} content and artwork before comparing stylesheets`);
+            const found = await moved(tv, screen);
             if (found.length > 0) wrong[screen] = found.slice(0, 6);
         };
-        await tv.page.locator("#signin-address").waitFor();
-        await look("sign-in");
+        await look("sign-in", () => tv.page.locator("#signin-address").isVisible());
+
+        const startup = /^\/(settings\/values\/effective|catalog\/items\/[^/]+)$/;
+        const homeBodies = await trackReplyBodies(tv, startup, 200);
         await signIn(tv);
-        await look("Home");
+        await look("Home", async () => tv.fake.paths().includes("GET /settings/values/effective?keys=ui.title_art")
+            && await homeBodies() === tv.fake.requests.filter(request => startup.test(request.path.split("?")[0]!)).length
+            && await tv.page.locator('.skyline-marquee-art:not(.skyline-outgoing) [data-art="loaded"]').isVisible()
+            && await tv.page.locator(".skyline-detail-line").getByText("Al Pacino").isVisible()
+            && await tv.page.locator('.skyline-continue[data-focus="episode:s1e12"]').getByText("4K", { exact: true }).isVisible());
+
+        // Opening Settings checks capabilities again for App Language once the General rows load.
+        const settingsChecks = await trackReplyBodies(tv, "/settings/contract/capabilities", 200);
         await openSettings(tv);
-        // An unavailable avatar switches to its fallback on error. Compare the same
-        // image state in both stylesheets, including during the RTL pass.
-        await tv.eventually(() => tv.page.evaluate(() => Array.from(document.querySelectorAll<HTMLImageElement>(".navigation-avatar img"))
-            .every(image => image.complete && (image.naturalWidth > 0 || image.hidden))), "Settings avatars settled");
-        await look("Settings");
+        await look("Settings", async () => await settingsChecks() >= 2
+            && await tv.page.locator('[data-focus="performance-mode"]:not([aria-disabled])').isVisible());
+
         await tv.remote(BACK);
+        const people = await trackReplyBodies(tv, "/catalog/people", 404);
         await tv.page.locator('[data-focus="search"]').click();
         await tv.page.fill("#browse-search", "Movie 000");
         await tv.remote(KEYBOARD_DONE);
-        await tv.page.locator('.browse-grid [data-focus="movie:m0002"]').waitFor();
-        await look("Search");
+        await look("Search", async () => await people() > 0
+            && await tv.page.locator('.browse-grid[data-full-row="false"] [data-focus="movie:m0002"]').isVisible()
+            && await tv.page.locator(".search-progress").count() === 0);
+
         await tv.remote(BACK);
         await tv.page.locator('[data-view="home"]').waitFor();
+        const collections = await trackReplyBodies(tv, /^\/catalog\/items\/[^/]+\/collections$/, 404);
         await openDetails(tv);
-        await look("Details");
+        await look("Details", async () => await collections() > 0
+            && await tv.page.locator('.details-editorial [data-focus="resume"]').isVisible()
+            && await tv.page.locator('.details-related-placeholder, [data-focus="watchlist"]').count() === 0);
+
+        const onDeck = await trackReplyBodies(tv, "/watch/episode%3As1e12", 200);
         await play(tv);
-        await look("player");
+        await look("player", async () => await onDeck() > 0
+            && await tv.page.locator('.player-overlay [data-focus="audio"]').isVisible()
+            && await tv.page.locator(".player-spinner").isHidden());
+
         await tv.page.evaluate(() => window.webapis.avplay.listener?.onstreamcompleted());
-        await tv.page.locator(".player-next-up").waitFor();
-        await look("finished");
+        const finished = tv.page.locator(".player-next-up");
+        await look("finished", async () => await finished.getByText(translate("upNext.finishedTitle", { title: "Movie 0001" }), { exact: true }).isVisible()
+            && await finished.getByText(translate("upNext.pickFromOnDeck"), { exact: true }).isVisible()
+            && await finished.locator('[data-focus="deck:episode:s1e12"]').isVisible()
+            && await finished.locator(".player-next-spinner").isHidden());
         assert.deepEqual(wrong, {});
     } finally { await tv.page.context().close(); }
 });
