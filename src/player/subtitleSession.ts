@@ -569,10 +569,12 @@ export class SubtitleSession {
             return;
         }
         if (this.request.tvReceivedAt !== undefined && decision.plan.effectiveMediaFileId !== plan.effectiveMediaFileId) {
-            // A channel can switch files. No queued track ID belongs to the new inventory.
             const postSettle = this.postSettleOf(this.state);
-            this.state = { phase: "idle" };
-            if (postSettle.kind === "complete_stream") return this.host.settleSwitch(false, postSettle);
+            if (postSettle.kind === "complete_stream") {
+                this.state = { phase: "idle" };
+                return this.host.settleSwitch(false, postSettle);
+            }
+            // Reopening replaces the failed route and checks queued picks against the new inventory.
             this.host.adoptPlan(decision.plan, decision.serverFeatures, false, requestedPosition);
             return;
         }
