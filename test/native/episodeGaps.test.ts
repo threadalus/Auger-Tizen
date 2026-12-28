@@ -171,6 +171,24 @@ test("a failed unavailable-season list retries on a later selection", async t =>
     assert.deepEqual(pickerPaths(), [capability, picker, picker]);
 });
 
+test("a failed next-day picker read keeps the last successful seasons", async t => {
+    t.mock.timers.enable({ apis: ["Date"], now: today });
+    const h = await rail();
+    t.after(() => h.series.stop());
+    const pickerPath = (day: string) => `/catalog/items/series%3A1/unavailable-seasons?today=${day}&library_id=7&image_size=small`;
+    const nextDay = new Date(2026, 11, 27, 0, 15);
+    const first = pickerPath(localDateKey(today));
+    const next = pickerPath(localDateKey(nextDay));
+    h.fake.script(capability, { status: 200, body: { ...available.body, unavailable_seasons: true } });
+    h.fake.script(first, { status: 200, body: { items: [{ content_id: "gap:3", season_number: 3, state: "missing" }] } });
+    h.series.start(); await h.settle();
+    assert.deepEqual(h.series.gaps.unavailableSeasons.map(season => season.id), ["gap:3"]);
+    h.fake.script(next, problem(503, "server_error", "Offline"));
+    t.mock.timers.setTime(nextDay.getTime());
+    await h.series.gaps.loadUnavailableSeasons();
+    assert.deepEqual(h.series.gaps.unavailableSeasons.map(season => season.id), ["gap:3"]);
+});
+
 test("a transient probe retries on a later selection, a slow list never delays files, and focus adds no reads", async t => {
     const h = await rail();
     t.after(() => h.series.stop());

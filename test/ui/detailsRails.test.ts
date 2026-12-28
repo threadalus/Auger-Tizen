@@ -697,7 +697,7 @@ railTest("a missing season shows only gap cards, restores its pill and falls bac
     const today = await localDay(tv);
     const upcoming = { ...missingSeason(3), state: "upcoming", first_air_date: "2099-01-07", aired_episode_count: 0 };
     tv.fake.script("/capabilities/unavailable-episodes", seasonSupport);
-    tv.fake.script(pickerPath(today), { status: 200, body: { items: [missingSeason(2), upcoming] } });
+    tv.fake.script(pickerPath(today), { status: 200, body: { items: [{ ...missingSeason(2), poster_url: "/art/missing-season.svg" }, upcoming] } });
     tv.fake.script(pickerPath(shiftDay(today, 1)), { status: 200, body: { items: [upcoming] } });
     const list = "/catalog/items/missing%3A2/unavailable-episodes";
     tv.fake.script(list, { status: 200, body: { items: [{ ...AFTER, content_id: "gap:2:1", season_number: 2, episode_number: 1 }] } });
@@ -708,6 +708,7 @@ railTest("a missing season shows only gap cards, restores its pill and falls bac
     const missing = tv.page.locator('[data-focus="season:missing:2"]');
     await missing.click();
     await tv.page.locator('[data-focus="gap:2:1"]').waitFor();
+    assert.match(await tv.page.locator('[data-focus="gap:2:1"] img').getAttribute("src") ?? "", /\/art\/missing-season\.svg/);
     assert.equal(await missing.getAttribute("aria-pressed"), "true");
     assert.equal(await tv.page.locator(".details-episodes button").count(), 1);
     assert.equal(await tv.page.locator('[data-focus="play"], [data-focus="next-episode"], [data-focus="resume"]').count(), 0);
