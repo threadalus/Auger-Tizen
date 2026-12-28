@@ -1374,6 +1374,8 @@
  "settingsManifest.playback.audio_language.description": "Välj vilket talat språk Auger spelar upp i första hand. Med Originalspråk väljs det språk som varje titel gjordes på.",
  "settingsManifest.playback.audio_language.unsetLabel": "Originalspråk",
  "settingsManifest.playback.auto_skip_credits.description": "Hoppa automatiskt förbi eftertexterna när det går att hoppa över dem.",
+ "settingsManifest.playback.auto_skip_recap.description": "Hoppa automatiskt över sammanfattningar (”tidigare i serien”) när Silo kan identifiera dem.",
+ "settingsManifest.playback.auto_skip_recap.label": "Hoppa över sammanfattningar automatiskt",
  "settingsManifest.playback.intro_skip_mode.description": "Vad Auger gör när ett intro börjar: låter det vara, visar knappen ”Hoppa över intro” eller hoppar över det och erbjuder att ångra.",
  "settingsManifest.playback.subtitle_language.unsetLabel": "Inget",
  "settingsManifest.player.hdr_enabled.label": "HDR",

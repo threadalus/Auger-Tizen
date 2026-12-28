@@ -1374,6 +1374,8 @@
  "settingsManifest.playback.audio_language.description": "Choisissez la langue parlée que Auger lit en premier. Avec « Langue originale », Auger privilégie la langue de production de chaque titre, si une piste audio dans cette langue est disponible.",
  "settingsManifest.playback.audio_language.unsetLabel": "Langue originale",
  "settingsManifest.playback.auto_skip_credits.description": "Passe automatiquement le générique de fin quand c’est possible.",
+ "settingsManifest.playback.auto_skip_recap.description": "Passe automatiquement les récapitulatifs « Précédemment dans… » quand Silo peut les détecter.",
+ "settingsManifest.playback.auto_skip_recap.label": "Passer automatiquement les récaps",
  "settingsManifest.playback.intro_skip_mode.description": "Ce que fait Auger au début d’une intro : ne rien faire, proposer un bouton « Passer l’intro », ou la passer et proposer d’annuler.",
  "settingsManifest.playback.subtitle_language.unsetLabel": "Aucune",
  "settingsManifest.player.hdr_enabled.label": "HDR",

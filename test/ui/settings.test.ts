@@ -73,7 +73,7 @@ for (const full of [true, false]) test(`Settings inventory on a ${full ? "fully 
     const expected = {
         general: [...general, ...full ? ["app-language", "metadata-language"] : [], "show-audiobooks", "experimental-watchParty", ...full ? ["not-interested"] : [], "performance-mode"],
         appearance: full ? [...pages, "poster-size", "poster-profile-default", "title-art", "title-art-all", "theme-music", "advisory-age", "spoiler-images", "spoiler-overviews"] : pages,
-        playback: full ? [...playback, "buffering-mode", "learned-limit", "connection-speed", "audio", "next-episode", "skip-intros", "skip-credits", "still-watching", ...video, "hdr", "reset-playback"] : [...playback, "audio", "still-watching"],
+        playback: full ? [...playback, "buffering-mode", "learned-limit", "connection-speed", "audio", "next-episode", "skip-intros", "skip-recaps", "skip-credits", "still-watching", ...video, "hdr", "reset-playback"] : [...playback, "audio", "still-watching"],
         subtitles: full ? subtitles : [],
         accountServer: ["manage-servers"],
         supportAbout: ["send-diagnostics", "share-diagnostics", "auto-diagnostics", "clear-diagnostics", "privacy", "acknowledgements"],
@@ -84,7 +84,7 @@ for (const full of [true, false]) test(`Settings inventory on a ${full ? "fully 
             assert.ok(device);
             settings.device("p-owner", device).set(QUALITY_KEY, "auto");
             settings.device("p-owner", "client:tv").set("ui.card_presentation", { poster_size: "large", caption: "title_metadata" });
-            settings.remainingRows = settings.bufferingRows = settings.hdrRows = settings.profileSubtitles = true;
+            settings.remainingRows = settings.recapRows = settings.bufferingRows = settings.hdrRows = settings.profileSubtitles = true;
             settings.subtitleBrightness = settings.subtitleSync = settings.homeOptionRows = true;
             tv.fake.script("/capabilities/not-interested", { status: 200, body: { state: "available", allowed: true } });
             tv.fake.script("/capabilities/metadata-ai", { status: 200, body: { revision: "test", allowed: true, state: "available", on_view: "button" } });
@@ -920,6 +920,38 @@ test("Next episode is one button, Select cycles the available modes and Left ret
             assert.equal(device.has("playback.next_up_prompt_seconds"), false);
             assert.equal(settings.profile().get("playback.next_up_prompt_seconds"), 30);
         }
+    } finally { await tv.page.context().close(); }
+});
+
+test("Auto-skip recaps switches on this TV, then Reset playback restores the Profile value", async () => {
+    const { tv, settings } = await setup(true);
+    settings.revision = 39;
+    settings.remainingRows = settings.recapRows = true;
+    const key = "playback.auto_skip_recap";
+    settings.profile().set(key, true);
+    try {
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="playback"]').click();
+        const row = tv.page.getByRole("switch", { name: "Auto-skip recaps", exact: true });
+        assert.equal(await row.getAttribute("aria-checked"), "true");
+        assert.equal(await row.locator(".settings-custom").count(), 0);
+        await focusSettingsRow(tv.page.locator('[data-focus="skip-intros"]'));
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "skip-recaps");
+        assert.equal(await tv.page.locator(".settings-help-text").innerText(), 'Skip "previously on" recaps automatically when Silo can detect them.');
+        await tv.page.keyboard.press("Enter");
+        await row.locator(".settings-custom").waitFor();
+        assert.equal(await row.getAttribute("aria-checked"), "false");
+        assert.equal(await tv.focused(), "skip-recaps");
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "skip-credits");
+        await tv.page.locator('[data-focus="reset-playback"]').click();
+        await tv.page.locator('[data-focus="confirm-playback-reset"]').click();
+        await tv.page.getByRole("alertdialog").waitFor({ state: "detached" });
+        assert.equal(await row.getAttribute("aria-checked"), "true");
+        assert.equal(await row.locator(".settings-custom").count(), 0);
+        assert.equal(settings.profile().get(key), true);
+        assert.equal(await tv.page.locator('[data-focus="reset-playback"]').count(), 0);
     } finally { await tv.page.context().close(); }
 });
 

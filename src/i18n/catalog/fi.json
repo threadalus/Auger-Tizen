@@ -1374,6 +1374,8 @@
  "settingsManifest.playback.audio_language.description": "Valitse puhuttu kieli, jota Auger toistaa ensisijaisesti. Alkuperäinen kieli valitsee kielen, jolla kukin nimike on tehty.",
  "settingsManifest.playback.audio_language.unsetLabel": "Alkuperäinen kieli",
  "settingsManifest.playback.auto_skip_credits.description": "Ohita lopputekstit automaattisesti, kun ohitus on saatavilla.",
+ "settingsManifest.playback.auto_skip_recap.description": "Ohita ”aiemmin tapahtunutta” -kertaukset automaattisesti, kun Silo tunnistaa ne.",
+ "settingsManifest.playback.auto_skip_recap.label": "Kertausten automaattinen ohitus",
  "settingsManifest.playback.intro_skip_mode.description": "Mitä Auger tekee alkutunnuksen alkaessa: ei tee mitään, tarjoaa Ohita alkutunnus -painikkeen tai ohittaa sen ja tarjoaa kumoamisen.",
  "settingsManifest.playback.subtitle_language.unsetLabel": "Ei mitään",
  "settingsManifest.player.hdr_enabled.label": "HDR",

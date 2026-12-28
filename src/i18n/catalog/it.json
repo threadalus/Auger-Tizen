@@ -1374,6 +1374,8 @@
  "settingsManifest.playback.audio_language.description": "Scegli quale lingua parlata Auger deve riprodurre per prima. Lingua originale sceglie la lingua in cui è stato realizzato ogni titolo.",
  "settingsManifest.playback.audio_language.unsetLabel": "Lingua originale",
  "settingsManifest.playback.auto_skip_credits.description": "Salta automaticamente i titoli di coda quando è possibile.",
+ "settingsManifest.playback.auto_skip_recap.description": "Salta automaticamente i riassunti “nelle puntate precedenti” quando Silo riesce a rilevarli.",
+ "settingsManifest.playback.auto_skip_recap.label": "Salta riassunti automaticamente",
  "settingsManifest.playback.intro_skip_mode.description": "Cosa fa Auger quando inizia una intro: la lascia, mostra un pulsante Salta intro oppure la salta e offre la possibilità di annullare.",
  "settingsManifest.playback.subtitle_language.unsetLabel": "Nessuna",
  "settingsManifest.player.hdr_enabled.label": "HDR",
