@@ -1229,7 +1229,7 @@
  "settings.general.savedProfile": "Сохранённый профиль",
  "settings.general.serverSupportHeaderTv": "ПОДДЕРЖКА СЕРВЕРА",
  "settings.general.showAdvisoryAge": "Показывать рекомендуемый возраст",
- "settings.general.showAdvisoryAgeFooter": "Показывать рекомендуемый минимальный возраст зрителя, например от Common Sense Media, на страницах фильмов и сериалов. Это не меняет того, что разрешено смотреть в профиле.",
+ "settings.general.showAdvisoryAgeFooter": "Рекомендуемый возраст зрителей. Не ограничивает воспроизведение.",
  "settings.general.syncSourceHeaderTv": "ИСТОЧНИК СИНХРОНИЗАЦИИ",
  "settings.general.useSyncedTvSettings": "Использовать синхронизированные настройки ТВ",
  "settings.general.watchPartySubtitle": "Смотрите вместе синхронно.",
