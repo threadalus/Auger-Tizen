@@ -2144,6 +2144,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 if (current.data?.details === undefined) stopDetails();
                 const watchedRevision = current.data?.details?.watchedRevision;
                 const ratingRevision = current.data?.details?.ratingRevision;
+                deferredDetails.delete(current);
                 load(current, async (signal) => {
                     // Slots follow response fields: backdrop_width also sizes a still returned in backdrop_url.
                     const artwork = detailArtworkQuery(imageCapability, window.devicePixelRatio);
@@ -2157,7 +2158,6 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 }, (data) => {
                     const previous = current.data?.details;
                     if (previous?.panel !== undefined || previous?.alert !== undefined || previous?.busy || previous?.preparingPlay) { current.stale = true; deferredDetails.add(current); return; }
-                    deferredDetails.delete(current);
                     // ItemDetailViewModel.loadDetail: "A Watched tap made while this request was in flight wins." The page keeps its
                     // played and watch state (the resume point) and the season rollups it already refreshed; the rest of the answer applies.
                     if (previous !== undefined && previous.watchedRevision !== watchedRevision) {
@@ -3265,7 +3265,9 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             if (torn) return;
             cache.discard(operations.getCatalogItem(contentId));
             browseStack.each(entry => {
-                if (entry.kind !== "item" || entry.id !== contentId || entry.data?.detail.type !== "movie") return;
+                if (entry.kind !== "item" || entry.id !== contentId) return;
+                // Reopening the movie can leave its first read pending without a snapshot.
+                if (entry.data === undefined ? entry !== top() || !foreground.busy() : entry.data.detail.type !== "movie") return;
                 entry.stale = true;
                 if (entry !== top() || playing) return;
                 // The first read can still be carrying the position from before Stop.

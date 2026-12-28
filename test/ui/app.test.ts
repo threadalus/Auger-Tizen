@@ -2110,6 +2110,55 @@ delayedStopTest("a late Stop drops the old movie snapshot without refreshing ano
     await tv.page.locator('[data-focus="play"]').waitFor();
 });
 
+appTest("a late Stop supersedes the first read of a reopened movie", async (tv, playback, catalog) => {
+    await signIn(tv);
+    await startMovie(tv);
+    const [id] = playback.sessions.keys();
+    const path = `/playback/${id}`;
+    const saved = await trackReplyBodies(tv, path, 200);
+    const stop = tv.fake.hold(path);
+    catalog.persistStops = false;
+    const first = tv.fake.hold(movieItem);
+    try {
+        await leavePlayer(tv);
+        await tv.eventually(async () => tv.fake.heldReplies === 2, "Stop and initial return read pending");
+        await tv.remote(10009);
+        await tv.page.locator('[data-view="home"]').waitFor();
+        first.release();
+        await homeDetailsRead(tv);
+        await tv.eventually(async () => tv.pendingReplies === 1, "only Stop still pending");
+        const before = movieReads(tv).length;
+        const reopened = tv.fake.hold(movieItem);
+        try {
+            await tv.page.locator('.browse-card:not(.skyline-continue)[data-focus="movie:m0001"]').first().click();
+            await tv.eventually(async () => tv.fake.heldReplies === 2, "reopened movie read pending");
+            assert.equal(await tv.page.locator('[data-focus="resume"]').count(), 0);
+            catalog.progress.delete("movie:m0001");
+            stop.release();
+            await tv.eventually(async () => await saved() === 1, "Stop saved during the new visit");
+            await tv.eventually(async () => movieReads(tv).length === before + 2, "one fresh read supersedes the stale one");
+            await tv.page.locator('[data-focus="play"]').waitFor();
+        } finally { reopened.release(); }
+        await tv.eventually(async () => tv.pendingReplies === 0, "reopened movie settled");
+        await afterPaint(tv);
+        assert.equal(movieReads(tv).length, before + 2);
+        assert.equal(await tv.focused(), "play");
+        assert.equal(await tv.page.locator('[data-focus="resume"], [data-focus="start-over"]').count(), 0);
+    } finally { first.release(); stop.release(); }
+}, true);
+
+delayedStopTest("a late Stop does not retry a rate-limited Details refresh", async (tv, catalog, _playback, finishStop) => {
+    const before = movieReads(tv).length;
+    const limited = await trackReplyBodies(tv, movieItem, 429);
+    catalog.failNext(movieItem, problem(429, "rate_limited", "Try later", { "Retry-After": "60" }));
+    await finishStop();
+    await tv.eventually(async () => await limited() === 1, "rate limit received");
+    await pauseTvClock(tv);
+    await tv.jump(15000);
+    await tv.page.clock.runFor(50);
+    assert.equal(movieReads(tv).length, before + 1);
+});
+
 delayedStopTest("a late Stop waits for More to close and cannot retry a refused movie", async (tv, catalog, _playback, finishStop) => {
     const before = movieReads(tv).length;
     await tv.page.locator('[data-focus="more"]').click();

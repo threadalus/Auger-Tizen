@@ -189,7 +189,7 @@ export interface PlaybackExits {
     onEnd(reason: EndReason): void;
     /** After the viewer dismissed the error the player showed. */
     onError(error: PlaybackError): void;
-    /** Only a confirmed final position may invalidate cached Details. */
+    /** Only a confirmed library movie position may invalidate cached Details. */
     onStopAccepted?(contentId: string): void;
 }
 
@@ -2786,6 +2786,7 @@ export class PlaybackController implements PlayerControls {
         }
         session.stopped = true;
         session.canAdvance = true;
+        if (attempt.session !== session || attempt.request.episode || attempt.request.tvReceivedAt !== undefined) return;
         // A newer attempt owns its own title, even after it exits. A different title can still need invalidation.
         if (!attempt.signal.aborted && attempt.signal === this.deps.session.authoritySignal &&
             (this.attemptEpochs.get(attempt) === this.attemptEpoch || this.latestAttemptContentId !== attempt.request.contentId)) {

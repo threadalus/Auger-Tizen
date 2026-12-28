@@ -2658,6 +2658,33 @@ test("a Stop from an older playback attempt cannot report after its replacement 
     assert.notEqual(second, first);
 });
 
+test("a retired session cannot report another Stop after recovery replaces it", async () => {
+    const r = await rig();
+    const first = await playMovie(r);
+    const hold = r.h.fake.hold(`/playback/${first}`);
+    r.h.fake.script(`/playback/${first}/replan`, problem(409, "stale_playback_plan", "Plan replaced"));
+    r.avplay.listener?.onerror("PLAYER_ERROR_CONNECTION_FAILED");
+    await r.h.clock.advance(1000);
+    await finishReplacement(r);
+    assert.equal(r.server.sessions.size, 2);
+    assert.equal(r.h.fake.heldReplies, 1);
+    r.controller.back();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.stops, [MOVIE.contentId]);
+    hold.release();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.stops, [MOVIE.contentId]);
+});
+
+for (const kind of ["episode", "scheduled movie"]) test(`movie Details stay cached after Stop for ${kind} playback`, async () => {
+    const r = await rig();
+    const id = await playMovie(r, kind === "episode" ? EPISODE : { ...MOVIE, tvReceivedAt: r.h.clock.now() });
+    r.controller.back();
+    await r.h.clock.advance(0);
+    assert.ok(r.server.session(id).receipt);
+    assert.deepEqual(r.stops, []);
+});
+
 test("a different-title predecessor reports its accepted Stop after a successor starts", async () => {
     const r = await rig();
     const first = await playMovie(r);
