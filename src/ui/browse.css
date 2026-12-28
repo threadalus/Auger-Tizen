@@ -227,10 +227,10 @@ html[data-performance-mode] .browse.settings, html[data-performance-mode] .brows
 .details-editorial .box-set-play .box-set-play-verb { font-size: calc(29px * var(--silo-sf-cap-scale)); font-weight: 600; line-height: 1; }
 .details-editorial .box-set-play .box-set-play-film { font-size: calc(16px * var(--silo-sf-cap-scale)); font-weight: 600; line-height: 1; opacity: .72; }
 /* TVHeroEyebrow (TVDetailHero.swift:616-627) and the 14pt editorial stack (TVDetailHero.swift:274,279). */
-.details-hero[data-media-type="box-set"] .browse-kicker { display: inline-block; margin: 0; border-radius: 30px; background: rgba(0,0,0,.55); box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); padding: 8px 16px; font-size: calc(18px * var(--silo-sf-cap-scale)); font-weight: 600; line-height: 22px; letter-spacing: 1.33px; color: #fff; }
-.details-hero[data-media-type="box-set"] .details-editorial .browse-title { margin: 16px 0 14px; }
-.details-hero[data-media-type="box-set"] .box-set-facts { display: flex; align-items: center; gap: 14px; margin: 0 0 14px; font-size: calc(24px * var(--silo-sf-cap-scale)); font-weight: 500; color: rgba(255,255,255,.88); white-space: nowrap; }
-.details-hero[data-media-type="box-set"] .box-set-facts > :not(:first-child)::before { content: "·"; margin-inline-end: 14px; font-size: calc(22px * var(--silo-sf-cap-scale)); font-weight: 600; color: rgba(255,255,255,.45); }
+.details-hero:is([data-media-type="box-set"], .collection-hero) .browse-kicker { display: inline-block; margin: 0; border-radius: 30px; background: rgba(0,0,0,.55); box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); padding: 8px 16px; font-size: calc(18px * var(--silo-sf-cap-scale)); font-weight: 600; line-height: 22px; letter-spacing: 1.33px; color: #fff; }
+.details-hero:is([data-media-type="box-set"], .collection-hero) .details-editorial .browse-title { margin: 16px 0 14px; }
+.details-hero:is([data-media-type="box-set"], .collection-hero) .box-set-facts { display: flex; align-items: center; gap: 14px; margin: 0 0 14px; font-size: calc(24px * var(--silo-sf-cap-scale)); font-weight: 500; color: rgba(255,255,255,.88); white-space: nowrap; }
+.details-hero:is([data-media-type="box-set"], .collection-hero) .box-set-facts > :not(:first-child)::before { content: "·"; margin-inline-end: 14px; font-size: calc(22px * var(--silo-sf-cap-scale)); font-weight: 600; color: rgba(255,255,255,.45); }
 .details-hero[data-media-type="box-set"] .details-playback-summary { margin-top: 0; margin-bottom: 20px; opacity: 0; }
 /* TVCirclePillSurface (TVDetailActions.swift:340-381): a 76 circle that widens to a pill over 0.28 s, the title fading in 0.06 s later. */
 :is(.details-editorial, .audiobook-actions) .details-circle { min-width: 76px; padding: 0; gap: 0; transition: padding .28s ease-in-out, transform .12s ease-out; }
@@ -1404,21 +1404,33 @@ html[data-performance-mode] .skyline-title { text-shadow: none; }
 .browse .browse-card.calendar-event .browse-card-title { font-weight: 600; }
 /* Requests and Calendar captions live outside their focus-styled buttons. */
 .browse .browse-card:is(.details-person, .requests-card, .calendar-event) :is(.browse-card-title, .browse-card-subtitle) { transform: none; text-shadow: none; }
-.browse:has(> .collection-detail-title) { padding: 62px 128px 60px; }
-.collection-detail-title { text-align: center; width: 100%; margin: 0 0 28px; font-size: 59px; line-height: 71px; color: #404040; }
+/* TVCollectionPage scrolls with the grid. The backdrop fades beyond the 620 pt hero. */
+.details-hero.collection-hero { min-height: 620px; height: 620px; overflow: visible; }
+.collection-hero .details-editorial { padding-top: 80px; }
+.collection-hero .collection-no-description { padding-top: 140px; }
+.collection-hero .collection-detail-title { text-align: left; }
+:root[dir="rtl"] .collection-hero .collection-detail-title { text-align: right; }
+.collection-hero .requests-title-primary, .collection-hero .requests-title-secondary { -webkit-line-clamp: 1; overflow-wrap: break-word; }
+.collection-hero .details-editorial .browse-actions { margin-top: 20px; }
+.collection-hero .browse-button[aria-busy="true"] { opacity: .6; }
+.collection-hero.collection-curated .browse-overview { height: 106.5px; }
+.details-track-popover [data-focus="retry-placement"] .details-option-subtext { white-space: normal; }
+.details-more-icon > svg { width: 100%; height: 100%; }
+.details-track-popover .collection-choice-group:not(:first-child) { margin-top: 15px; }
+.details-track-popover .collection-choice-group:not(:first-child)::before { content: ""; position: absolute; top: -9px; inset-inline: 18px; height: 1px; background: rgba(255,255,255,.1); }
 .collection-detail-actions { display: flex; align-items: center; gap: 48px; height: 53px; margin: 0 0 48px; }
 .section-catalog-actions { gap: 12px; margin: 15px auto 0; }
 .section-catalog-actions .browse-shuffle[aria-busy="true"] { opacity: .6; }
 .collection-detail-actions .browse-text { margin: 0; font-size: 22px; line-height: 27px; color: rgba(237,237,237,.6); }
 .browse .collection-detail-actions .browse-button { display: inline-flex; align-items: center; justify-content: center; width: 175px; height: 53px; margin: 0; padding: 12px 22px; border: 1px solid rgba(255,255,255,.09); border-radius: 27px; font-size: 24px; font-weight: 500; background: rgba(255,255,255,.07); }
 .browse .collection-detail-actions .browse-button:focus { transform: scale(1.04); background: #ededed; color: #000; border-color: transparent; }
-.browse .collection-detail-grid { display: grid; width: 100%; padding: 0 0 48px; grid-template-columns: repeat(var(--collection-detail-columns, 6), minmax(0, 1fr)); column-gap: 40px; row-gap: 57px; justify-items: center; }
+.browse .collection-detail-grid { display: grid; width: calc(100% + 16px); margin: 0 -8px; padding: 0 0 48px; grid-template-columns: repeat(var(--collection-detail-columns, 6), minmax(0, 1fr)); column-gap: 40px; row-gap: 57px; justify-items: center; }
 .collection-detail-grid .browse-card-title { margin: 22px 0 4px; padding: 0; font-size: 24px; line-height: 29px; }
 /* The measured tvOS collection metadata is larger than the shared source token. */
 .collection-detail-grid .browse-card-subtitle { margin: 0; padding: 0; font-size: 22px; line-height: 27px; }
-.collection-detail-grid .browse-card { --card-art-height: calc(390px * var(--poster-scale, 1)); --card-caption-gap: 22px; }
-.browse .collection-detail-grid .browse-card { width: calc(260px * var(--poster-scale, 1)); border: 0; }
-.browse .collection-detail-grid .browse-art { width: calc(260px * var(--poster-scale, 1)); height: calc(390px * var(--poster-scale, 1)); }
+.collection-detail-grid .browse-card { --card-art-height: calc(330px * var(--poster-scale, 1)); --card-caption-gap: 22px; }
+.browse .collection-detail-grid .browse-card { width: calc(220px * var(--poster-scale, 1)); border: 0; }
+.browse .collection-detail-grid .browse-art { width: calc(220px * var(--poster-scale, 1)); height: calc(330px * var(--poster-scale, 1)); }
 /* Collection tiles contain the collage and caption, so the tile owns focus. */
 .browse .discovery-collection:not(.collection-poster):focus { transform: scale(1.05); outline: 4px solid rgba(255,255,255,.7); outline-offset: -2px; box-shadow: 0 8px 36px rgba(0,0,0,.45); }
 @media (prefers-reduced-motion: reduce) {
@@ -2577,7 +2589,7 @@ button.watch-party-seat-invite { box-sizing: content-box; padding: 0; margin: 0;
 :is(.browse-row[data-detail-section="related"], .box-set-row, .box-set-grid) .browse-card-subtitle { letter-spacing: .2px; }
 .box-set-row .skyline-explore-label { letter-spacing: -.15px; }
 .details-fact-row dd { letter-spacing: -.15px; }
-.details-hero[data-media-type="box-set"] .box-set-facts { --silo-tracking: .1px; }
+.details-hero:is([data-media-type="box-set"], .collection-hero) .box-set-facts { --silo-tracking: .1px; }
 .details-editorial .box-set-play .box-set-play-verb { letter-spacing: .3px; }
 .details-editorial .box-set-play .box-set-play-film { letter-spacing: .15px; }
 .details-loading-meta { --silo-tracking: 0; }

@@ -48,6 +48,7 @@ import { isPersonalCollection, libraryResults, newPages, newRoute, PAGE_SIZE, ty
 import { errorState, failureBody, failureState, failureText } from "./errorState.ts";
 import { routeView } from "./browseRouteView.ts";
 import { browsableRows, shownRows } from "./recommendationsView.ts";
+import { CollectionPlacement } from "./collectionPlacement.ts";
 import { collectionRowPreview } from "./collectionCards.ts";
 import { clearArtworkCopies, homeRows, removingDismissed, removingNotInterested, removingNotInterestedFromAll, withNotInterested, type ViewContext } from "./browseViews.ts";
 import { HomeEnrichment } from "./homeEnrichment.ts";
@@ -503,6 +504,10 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 }
             },
             cover: route => {
+                if (route.kind === "libraryResults" && route.placement && (!route.placement.loaded || route.placement.phase !== "closed")) {
+                    route.placement.stop();
+                    delete route.placement;
+                }
                 if (isPersonalCollection(route)) stopFeed(route);
                 stopDetails();
             },
@@ -961,6 +966,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     /** A route leaving the stack for good: drop its route-scoped controllers and focus snapshots. */
     const retireRoute = (route: Route | undefined): void => {
         if (route === undefined) return;
+        if (route.kind === "libraryResults") route.placement?.stop();
         if (route.kind === "person") route.person.retire();
         if (route.kind === "search") route.search.retire();
         if (route.kind === "requests") route.page.retire();
@@ -2405,7 +2411,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         }
     };
     const moreCollection = (route: PersonalCollectionRoute): void => {
-        if (torn || playing || top() !== route || foreground.busy() || cardActions.active || settingsScreen !== undefined || shuffleFailure?.route === route || route.failure !== undefined || route.snapshot?.page.nextCursor === undefined) return;
+        if (torn || playing || top() !== route || foreground.busy() || cardActions.active || settingsScreen !== undefined || shuffleFailure?.route === route || route.placement?.menuVisible || route.failure !== undefined || route.snapshot?.page.nextCursor === undefined) return;
         loadCollection(route, true);
     };
 
@@ -2490,13 +2496,38 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         const personal = card.source === "user";
         const libraryId = card.libraryId ?? "";
         const library: UserLibrary = personal ? NO_LIBRARY : page?.id === libraryId ? page : serverLibrary(libraryId) ?? { id: libraryId, name: "", type: "unknown", sortOrder: 0 };
-        push(libraryResults(library, card.title, { kind: "collection", id: card.id, groupKind: personal ? "user_collections" : "admin" }));
+        push(libraryResults(library, card.title, personal
+            ? { kind: "collection", id: card.id, groupKind: "user_collections" }
+            : { kind: "collection", id: card.id, groupKind: "admin", opener: card }));
+    };
+
+    const startPlacement = (route: Extract<Route, { kind: "libraryResults" }>): void => {
+        const source = route.source;
+        if (source.kind !== "collection" || (route.placement && !route.stale)) return;
+        route.placement?.stop();
+        route.placement = new CollectionPlacement(session, {
+            ...source, title: route.title, personal: isPersonalCollection(route), libraryId: route.library.id,
+        }, () => pendingHomeLibraries ?? (home.kind === "home" ? home.data?.libraries : undefined) ?? [], focus => {
+            if (top() !== route || !hasData(route)) return;
+            render(focus === "more" ? { zone: "controls", key: "more" } : focus === "menu" ? undefined : host.focused());
+        }, scope => {
+            if (scope?.kind !== "library") {
+                homeRealtime?.clearPendingRefresh();
+                cache.discard(operations.listHomeSections());
+            }
+            browseStack.each(entry => {
+                if (entry.kind === "home" && scope?.kind !== "library") entry.stale = true;
+                if (entry.kind === "library" && (!scope || (scope.kind === "library" && scope.libraryId === entry.library.id))) entry.stale = true;
+            });
+        });
+        void route.placement.load();
     };
 
     /** push() without keeping the top page: Back from the new page returns to the one beneath. */
     const replaceTop = (next: Route): void => { browseStack.replaceTop(next); };
 
     const showRoute = (current: Route, focus: FocusTarget | undefined, arrival: Arrival = "push"): void => {
+        if (current.kind === "libraryResults") startPlacement(current);
         if (current === home && pendingHomeRefusal !== undefined && !isHomeOverlayOpen()) {
             const refusal = pendingHomeRefusal;
             syncHomeRealtime();
