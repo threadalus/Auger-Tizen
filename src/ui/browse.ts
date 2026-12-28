@@ -85,6 +85,7 @@ import { getCalendar } from "../api/calendarOperations.ts";
 import { CALENDAR_FILTER_KEY, calendarEventKeys, calendarState, calendarWeek, CalendarTimezoneError, deviceTimezone, localDateKey, shiftDay, storedCalendarFilter } from "./calendarState.ts";
 import type { CalendarHandlers } from "./calendarView.ts";
 import { isSectionRoute, SectionCatalog, type SectionRoute } from "./sectionCatalog.ts";
+import { rowShuffleScope, type CollectionShuffleScope } from "./profileHomeLayout.ts";
 import { readSectionCatalog, type SectionSnapshot } from "./sectionCatalogState.ts";
 import { activeFacetCount, BrowsePrefs, browseQuery, DEFAULT_FILTER, withValidSort } from "./libraryBrowse.ts";
 import { stopFeed, waitForFeedEnd } from "./catalogFeed.ts";
@@ -226,6 +227,8 @@ function detailsOpener(key: string): FocusTarget {
     return { zone: key === "synopsis" ? "synopsis" : "actions", key };
 }
 
+type BrowseShuffleScope = CollectionShuffleScope | { readonly kind: "library"; readonly id: string };
+
 export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     const server = options.server;
     const session = server.session;
@@ -357,7 +360,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     }, quickActions: (card, options) => {
         const current = top();
         if (current === undefined || torn || playing || cardActions.active) return;
-        shuffleGeneration++;
+        cancelShuffle();
         activeSection?.stop();
         if (activeBrowse !== undefined) stopFeed(activeBrowse);
         if (activePersonal !== undefined) stopFeed(activePersonal);
@@ -474,16 +477,14 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         clock,
         adapter: createBrowseAdapter<Route>({
             onBeforeCover: (current, _next, action) => {
+                cancelShuffle();
                 if (action === "push") {
-                    shuffleGeneration++;
                     const panel = (current.kind === "item" || current.kind === "season") ? current.data?.details?.panel : undefined;
                     // Capture before stopDetails clears fetching so Back reloads and restores observation.
                     const trailerFetchInFlight = current.kind === "item" && current.data?.details?.trailers.fetching === true;
                     current.focus = panel === undefined ? host.focused() : detailsOpener(panel);
                     if (current.kind === "homeSection") current.pendingIndex = undefined;
                     if (current.kind === "boxSet" || trailerFetchInFlight) current.stale = true;
-                } else if (action === "replace") {
-                    shuffleGeneration++;
                 }
             },
             onBeforeReveal: (current, active) => {
@@ -779,10 +780,13 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     };
     let shuffleCapability: ShuffleCapability = { usable: false, scopeKinds: [] };
     let shuffleProbe: Promise<void> | undefined;
-    let shuffleStarting = false;
-    // A retained route can return after another view has owned the screen.
-    let shuffleGeneration = 0;
+    let shuffleStart: AbortController | undefined;
     let shuffleFailure: { route: Route; text: string } | undefined;
+    const cancelShuffle = (): void => {
+        activeSection?.shuffleLookup?.abort();
+        shuffleStart?.abort();
+        shuffleStart = undefined;
+    };
     const liveFeature = new LiveTVFeature(session, enabled => {
         if (torn) return;
         const focus = host.focused();
@@ -814,7 +818,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         if (torn) return;
         shuffleCapability = capability;
         const current = top();
-        if ((current?.kind === "library" && current.discovery?.mode === "Browse" || current?.kind === "libraryResults") && !playing) render(host.focused());
+        if (!playing && current && (current.kind !== "library" || current.discovery?.mode === "Browse") && shuffleScope(current)) render(host.focused());
     }, () => undefined);
     // RatingSourcesStore: probed with the first Browse load, dropped with the app's session, and a failed probe leaves the answer empty and asks again.
     let shownRatingSources: ReadonlySet<string> = new Set();
@@ -825,38 +829,54 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         const current = top();
         if (!playing && ((current?.kind === "library" && current.discovery?.mode === "Browse") || (current?.kind === "personal" && current.watchlist?.panel?.kind === "sort"))) render(host.focused());
     }, () => { ratingSourcesProbe = undefined; });
-    const startShuffle = (current: Extract<Route, { kind: "library" | "libraryResults" }>): void => {
-        if (torn || playing || top() !== current || shuffleStarting || !canShuffle(current)) return;
-        const discovery = current.kind === "library" ? current.discovery : undefined, generation = shuffleGeneration;
-        shuffleStarting = true; shuffleFailure = undefined;
+    const startShuffle = (current: Route): void => {
+        if (torn || playing || top() !== current || shuffleStart !== undefined) return;
+        const scope = shuffleScope(current);
+        if (scope === undefined) return;
+        const discovery = current.kind === "library" ? current.discovery : undefined;
+        const controller = new AbortController();
+        const signal = controller.signal;
+        shuffleStart = controller;
+        shuffleFailure = undefined;
         render({ zone: "controls", key: "shuffle" });
-        const owns = (): boolean => !torn && !playing && generation === shuffleGeneration && top() === current && (current.kind === "libraryResults" || current.discovery === discovery && discovery?.mode === "Browse");
+        const owns = (): boolean => !signal.aborted && !torn && !playing && top() === current && (current.kind !== "library" || current.discovery === discovery && discovery?.mode === "Browse");
         void (async () => {
             try {
-                const scope: { id: string; kind: "library" | "library_collection" | "user_collection" } = current.kind === "libraryResults" && current.source.kind === "collection" ? { id: current.source.id, kind: current.source.groupKind === "user_collections" ? "user_collection" : "library_collection" } : { id: current.library.id, kind: "library" };
-                const shuffle = await session.call({ ...operations.createShuffle(scope.id, scope.kind), profileScoped: true, replayAfterRefresh: false, signal: requestsController.signal });
+                const shuffle = await session.call({ ...operations.createShuffle(scope.id, scope.kind), profileScoped: true, replayAfterRefresh: false, signal });
                 if (!owns()) return;
-                await resolutionCap.ready(requestsController.signal);
+                await resolutionCap.ready(signal);
                 if (!owns()) return;
-                const request = await shufflePick(spec => read(spec, requestsController.signal), shuffle, resolutionCap.quality);
+                const request = await shufflePick(spec => read(spec, signal), shuffle, resolutionCap.quality);
                 if (!owns()) return;
                 if (request === undefined) { shuffleFailure = { route: current, text: translate("shuffle.nothingToPlay") }; return; }
                 play(request);
             } catch (error) {
-                if (owns() && !(error instanceof ApiError && error.aborted)) shuffleFailure = { route: current, text: translate(error instanceof ApiError && error.status === 404 ? "shuffle.notFound" : "shuffle.failed") };
+                if (!owns() || (error instanceof ApiError && error.aborted)) return;
+                const empty = isSectionRoute(current) && error instanceof ApiError && error.failure.kind === "problem" && error.status === 409;
+                shuffleFailure = { route: current, text: translate(empty ? "shuffle.nothingToPlay" : error instanceof ApiError && error.status === 404 ? "shuffle.notFound" : "shuffle.failed") };
             } finally {
-                shuffleStarting = false;
+                if (shuffleStart === controller) shuffleStart = undefined;
                 if (owns()) render(host.focused());
             }
         })();
     };
     // A tab narrows a mixed library to its type, so the route's library can differ from the server's. Tabs can be up before Home's rows.
     const serverLibrary = (id: string): UserLibrary | undefined => (pendingHomeLibraries ?? (home.kind === "home" ? home.data?.libraries : undefined))?.find(library => library.id === id);
-    const canShuffle = (route: Extract<Route, { kind: "library" | "libraryResults" }>): boolean => {
-        const original = serverLibrary(route.library.id);
-        const kind = route.kind === "libraryResults" && route.source.kind === "collection" ? route.source.groupKind === "user_collections" ? "user_collection" : "library_collection" : "library";
-        // Shuffle starts video; audiobook shuffle waits for audiobook playback.
-        return route.library.type !== "audiobooks" && shuffleCapability.usable && shuffleCapability.scopeKinds.includes(kind) && (original?.type !== "mixed" || route.library.type === "mixed");
+    const canShuffleLibrary = (library: UserLibrary): boolean =>
+        library.type !== "audiobooks" && (serverLibrary(library.id)?.type !== "mixed" || library.type === "mixed");
+    const shuffleScope = (route: Route): BrowseShuffleScope | undefined => {
+        if (!shuffleCapability.usable) return undefined;
+        if ((route.kind === "library" || route.kind === "libraryResults") && !canShuffleLibrary(route.library)) return undefined;
+        let scope: BrowseShuffleScope | undefined;
+        if (isSectionRoute(route)) {
+            if (route.failure !== undefined || !route.pages.page?.items.some(card => card.type !== "audiobook")) return undefined;
+            scope = sectionCatalog(route).shuffleScope;
+        } else if (route.kind === "libraryResults" && route.source.kind === "collection") {
+            scope = { id: route.source.id, kind: route.source.groupKind === "user_collections" ? "user_collection" : "library_collection" };
+        } else if (route.kind === "library") {
+            scope = { id: route.library.id, kind: "library" };
+        }
+        return scope !== undefined && shuffleCapability.scopeKinds.includes(scope.kind) ? scope : undefined;
     };
     // Apple WatchPartyEntry.isAvailable: the device switch is on and the server can host a synchronized party.
     // One browse-scoped WatchPartyHub mirrors Apple's WatchPartySession.shared so Back from the lobby dismisses the
@@ -1092,6 +1112,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             return;
         }
         torn = true;
+        cancelShuffle();
         options.diagnostics?.navigation.detach(navigationSource);
         translations.reset();
         presentation.stop();
@@ -1383,7 +1404,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 }
             }
             const shownShell = shown?.kind === "home" || shown?.kind === "for_you" || shown?.kind === "library" || shown?.kind === "personal" || shown?.kind === "calendar";
-            // Library views (for serverLibrary/canShuffle) and Favorites after an audiobooks change rebuild body content;
+            // Library views (for serverLibrary/canShuffleLibrary) and Favorites after an audiobooks change rebuild body content;
             // other shell routes only need chrome/zone sync so Home DOM stays intact when a dropdown is open.
             const needsFullRender = shown?.kind === "library" || (homeSectionsChanged && shown === current) || (audiobooksChanged && shown?.kind === "personal" && shown.source === "favorites");
             if (!playing && shownShell && settingsScreen === undefined && !cardActions.active) {
@@ -1778,6 +1799,34 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         current.stale = false;
     };
 
+    // Read the effective layout beside the first page. Only that page's successful
+    // replacement may publish its answer, even if a refresh retains old cards.
+    const findSectionShuffle = (current: SectionRoute): ((loaded: boolean) => void) | undefined => {
+        const section = current.kind === "homeSection" ? current : current.source;
+        if (!section.isCollection || (current.kind === "libraryResults" && !canShuffleLibrary(current.library))) return undefined;
+        const catalog = sectionCatalog(current);
+        cancelShuffle();
+        catalog.shuffleScope = undefined;
+        const lookup = new AbortController();
+        catalog.shuffleLookup = lookup;
+        void probeShuffles();
+        const spec = operations.getProfileSectionSettings(current.kind === "homeSection" ? { kind: "home" } : { kind: "library", libraryId: current.library.id });
+        const result = session.call({ ...spec, profileScoped: true, signal: lookup.signal }).then(rows => rowShuffleScope(section.id, rows), () => undefined);
+        return loaded => {
+            if (!loaded) {
+                lookup.abort();
+                if (catalog.shuffleLookup === lookup) catalog.shuffleLookup = undefined;
+                return;
+            }
+            void result.then(scope => {
+                if (lookup.signal.aborted || torn || top() !== current || catalog.shuffleLookup !== lookup) return;
+                catalog.shuffleLookup = undefined;
+                catalog.shuffleScope = scope;
+                if (!playing && shuffleScope(current)) render(host.focused());
+            });
+        };
+    };
+
     const loadSection = (current: Route, quiet: boolean, append = false): boolean => {
         if (!isSectionRoute(current)) return false;
         const catalog = sectionCatalog(current);
@@ -1786,15 +1835,23 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         const query: CatalogQueryRequest = current.kind === "homeSection"
             ? { source: "section", scope: "home", section_id: current.id }
             : librarySectionQuery(current.library.id, current.source.id);
+        let finishLookup: ((loaded: boolean) => void) | undefined;
         load(current, signal => readSectionCatalog(catalog.snapshot, append, async (cursor, limit) => {
+            // An invalid cursor restarts at page one and the row may now name another Collection.
+            if (cursor === undefined) {
+                finishLookup = findSectionShuffle(current);
+                if (append && finishLookup !== undefined) render(host.focused());
+            }
             const page = await read(operations.queryCatalogItems({ ...query, limit, ...(cursor === undefined ? {} : { cursor }) }), signal);
             const items = page.items.filter(card => destinationOf(card) !== undefined && (mediaType === undefined || mediaType === "video" || mediaType === card.type || (mediaType === "series" && card.type === "episode")));
             return { ...page, items, totalExact: page.totalExact && items.length === page.items.length };
         }, signal), snapshot => {
             catalog.snapshot = snapshot;
             current.pages.page = snapshot.page;
+            finishLookup?.(snapshot.page.items.length > 0);
+            finishLookup = undefined;
             return host.focused() ?? current.focus;
-        }, quiet);
+        }, quiet, () => finishLookup?.(false));
         render(host.focused());
         return true;
     };
@@ -2530,6 +2587,9 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         if (!hasData(current) || current.stale || (current.failure !== undefined && !isPersonalCollection(current))) {
             loadRoute(current, hasData(current));
             if (current.kind === "calendar") render(focus);
+        } else if (isSectionRoute(current) && sectionCatalog(current).shuffleLookup?.signal.aborted) {
+            // A cover interrupted only the optional read. Keep the retained grid and its scroll.
+            findSectionShuffle(current)?.(true);
         } else if (current.kind === "item" && current.data !== undefined && (current.data.boxSet !== undefined || current.data.collections !== undefined)) {
             // push() stopped these reads. The cached title is not loaded again, so start them once.
             titleRowWork = [current.data.boxSet, current.data.collections].filter(row => row !== undefined);
@@ -2735,8 +2795,8 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             busy: foreground.busy(),
             gridColumns,
             ratingSources: shownRatingSources,
-            shuffle: (current.kind === "library" || (current.kind === "libraryResults" && current.source.kind === "collection")) && canShuffle(current)
-                ? { starting: shuffleStarting, failure: shuffleFailure?.route === current ? shuffleFailure.text : undefined, start: startShuffle, dismiss: () => { shuffleFailure = undefined; render({ zone: "controls", key: "shuffle" }); } }
+            shuffle: shuffleScope(current) !== undefined
+                ? { starting: shuffleStart !== undefined, failure: shuffleFailure?.route === current ? shuffleFailure.text : undefined, start: () => startShuffle(current), dismiss: () => { shuffleFailure = undefined; render({ zone: "controls", key: "shuffle" }); } }
                 : undefined,
         };
         container.classList.toggle("section-catalog", isSectionRoute(current));
@@ -2820,9 +2880,9 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             })
             : activeSection !== undefined && isSectionRoute(current)
             ? activeSection.view(current, context, foreground.busy(), pop, () => retry(current), () => {
-                if (top() !== current || torn || playing || foreground.busy() || cardActions.active || settingsScreen !== undefined || current.failure !== undefined || current.pages.page?.nextCursor === undefined) return;
+                if (top() !== current || torn || playing || foreground.busy() || cardActions.active || settingsScreen !== undefined || shuffleFailure?.route === current || current.failure !== undefined || current.pages.page?.nextCursor === undefined) return;
                 loadSection(current, true, true);
-            }, options.onSignOut) : routeView(current, handlers);
+            }, options.onSignOut, handlers.shuffle) : routeView(current, handlers);
         // Watch Party is a full-screen page, as on tvOS: Apple pushes it, and its shell draws the bar only while the stack is empty.
         syncOfflineRefresh(current);
         if (isBrowseShellRoot(current)) {
@@ -3059,7 +3119,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         if (homeRoute?.kind === "home") readHomeLibraries(homeRoute);
     };
     const shell = new Skyline(container, clock, (target, destinationMode) => {
-        shuffleGeneration++;
+        cancelShuffle();
         const current = top();
         if (current !== undefined) current.focus = host.focused();
         if (target === "search") {
@@ -3117,7 +3177,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             const diagnostics = options.diagnostics ?? new DiagnosticsCollector({ appVersion: APP_VERSION, tvModel: "Samsung TV", serverVersion: server.server.serverVersion }, clock, options.publicStorage);
             diagnostics.setPrecedingScreen(diagnosticsScreen(top()?.kind));
             const spoilersBeforeSettings = episodeSpoilers?.settings;
-            shuffleGeneration++;
+            cancelShuffle();
             stopDetails();
             cancelCalendarDay();
             foreground.abort();

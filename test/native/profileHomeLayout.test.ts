@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ProfileSectionSetting, SectionConfig, SectionOverride } from "../../src/contracts/v2/profileSections.ts";
-import { layoutOverrides, makeCollectionRow, matchingCollectionRow, nextAppendPosition, pinnedCollectionRow } from "../../src/ui/profileHomeLayout.ts";
+import { layoutOverrides, makeCollectionRow, matchingCollectionRow, nextAppendPosition, pinnedCollectionRow, rowShuffleScope } from "../../src/ui/profileHomeLayout.ts";
 
 // Ported from silo-apple b4da090b iosApp/Tests/ProfileHomeLayoutTests.swift.
 function row(id: string, options: { readonly type?: string; readonly title?: string; readonly featured?: boolean; readonly itemLimit?: number; readonly hidden?: boolean; readonly isCustom?: boolean; readonly position?: number; readonly config?: SectionConfig } = {}): ProfileSectionSetting {
@@ -13,6 +13,24 @@ function row(id: string, options: { readonly type?: string; readonly title?: str
         itemLimit: options.itemLimit ?? 20, hidden, isCustom, customized: isCustom || hidden, position: options.position ?? 0, config: options.config,
     };
 }
+
+test("a row shuffles the visible Collection in its effective settings, personal first", () => {
+    const config = { user_collection_id: "personal/+one", library_collection_id: "server/two" };
+    const rows = [
+        row("other", { type: "collection", config: { library_collection_id: "wrong" } }),
+        row("mine", { type: "collection", config }),
+        row("server", { type: "collection", config: { ...config, user_collection_id: "" } }),
+        row("mixed-case", { type: "Collection", config: { library_collection_id: "Server/ABC" } }),
+        row("hidden", { type: "collection", config, hidden: true }),
+        row("malformed", { type: "collection", config: { user_collection_id: 1, library_collection_id: " " } }),
+        row("ordinary", { config }),
+        row("posters", { type: "collection_posters", config }),
+    ];
+    assert.deepEqual(rowShuffleScope("mine", rows), { kind: "user_collection", id: "personal/+one" });
+    assert.deepEqual(rowShuffleScope("server", rows), { kind: "library_collection", id: "server/two" });
+    assert.deepEqual(rowShuffleScope("mixed-case", rows), { kind: "library_collection", id: "Server/ABC" });
+    for (const id of ["hidden", "malformed", "ordinary", "posters", "absent"]) assert.equal(rowShuffleScope(id, rows), undefined, id);
+});
 
 function override(id: string, sectionId: string, position: number | null, hidden: boolean, extra: Partial<SectionOverride> = {}): SectionOverride {
     return { id, sectionId, position, hidden, removed: false, sectionType: "", title: "", featured: null, itemLimit: null, isUserAdded: false, userSectionType: "", userTitle: "", ...extra };
