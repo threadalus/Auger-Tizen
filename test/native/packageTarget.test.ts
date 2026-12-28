@@ -18,9 +18,10 @@ const TMDB_LOGO_SHA256 = "8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82
 
 const staged = (path: string): string => readFileSync(new URL(`../../dist/wgt/${path}`, import.meta.url), "utf8");
 
-test("the packaged app installs on Tizen 5.0 and later", () => {
+test("the Auger widget declares a Tizen 4.0 install floor", () => {
     const config = readFileSync(new URL("../../dist/wgt/config.xml", import.meta.url), "utf8");
-    assert.match(config, /<tizen:application\b[^>]*\brequired_version="5\.0"/);
+    assert.match(config, /<tizen:application\b[^>]*\brequired_version="4\.0"/);
+    assert.match(config, /<tizen:application\b[^>]*\bid="AugerTv001\.Auger" package="AugerTv001"/);
 });
 
 test("the package requests only the three allowed privileges and enables hardware keys", () => {
@@ -63,10 +64,50 @@ function booted(engine: { readonly hasOwn: boolean; readonly abortSignal: boolea
 test("boot.js is ES5 and gives a Tizen 8.0 engine its own bundle and any older one the lowered bundle", () => {
     parse(staged("boot.js"), { ecmaVersion: 5, sourceType: "script" });
     const lowered = ["js/main-legacy.css", "js/legacy-dom.js", "js/main-legacy.js"];
-    assert.deepEqual(booted({ hasOwn: true, abortSignal: true, has: true }), ["js/main.css", "js/main.js"]);
+    const modern = { hasOwn: true, abortSignal: true, has: true };
+    assert.deepEqual(booted(modern), ["js/main.css", "js/main.js"]);
+    for (const feature of ["hasOwn", "abortSignal", "has"]) {
+        assert.deepEqual(booted({ ...modern, [feature]: false }), lowered, `missing only ${feature}`);
+    }
     assert.deepEqual(booted({ hasOwn: true, abortSignal: false, has: false }), lowered, "Tizen 7.0, Chromium 94");
-    assert.deepEqual(booted({ hasOwn: false, abortSignal: false, has: false }), lowered, "Tizen 5.0, Chromium 63");
+    assert.deepEqual(booted({ hasOwn: false, abortSignal: false, has: false }), lowered, "Tizen 4.0 and 5.0, Chromium 56 and 63");
 });
+
+const startupAssets = {
+    lowered: ["js/main-legacy.css", "js/legacy-dom.js", "js/main-legacy.js"],
+    modern: ["js/main.css", "js/main.js"],
+} as const;
+
+type SamsungEngine = Parameters<typeof booted>[0] & {
+    readonly tizen: string;
+    readonly chromium: number;
+    readonly bundle: keyof typeof startupAssets;
+};
+
+const samsungEngines: readonly SamsungEngine[] = [
+    { tizen: "4.0", chromium: 56, hasOwn: false, abortSignal: false, has: false, bundle: "lowered" },
+    { tizen: "5.0", chromium: 63, hasOwn: false, abortSignal: false, has: false, bundle: "lowered" },
+    { tizen: "5.5", chromium: 69, hasOwn: false, abortSignal: false, has: false, bundle: "lowered" },
+    { tizen: "6.0", chromium: 76, hasOwn: false, abortSignal: false, has: false, bundle: "lowered" },
+    { tizen: "6.5", chromium: 85, hasOwn: false, abortSignal: false, has: false, bundle: "lowered" },
+    { tizen: "7.0", chromium: 94, hasOwn: true, abortSignal: false, has: false, bundle: "lowered" },
+    { tizen: "8.0", chromium: 108, hasOwn: true, abortSignal: true, has: true, bundle: "modern" },
+    { tizen: "9.0", chromium: 120, hasOwn: true, abortSignal: true, has: true, bundle: "modern" },
+    { tizen: "10.0", chromium: 130, hasOwn: true, abortSignal: true, has: true, bundle: "modern" },
+];
+
+test("the nine Samsung TV engines first use the modern bundle at Tizen 8.0", () => {
+    assert.equal(samsungEngines.length, 9);
+    assert.equal(new Set(samsungEngines.map(engine => `${engine.tizen}:${engine.chromium}`)).size, 9);
+    const firstModern = samsungEngines.find(engine => booted(engine).join() === startupAssets.modern.join());
+    assert.deepEqual([firstModern?.tizen, firstModern?.chromium], ["8.0", 108]);
+});
+
+for (const engine of samsungEngines) {
+    test(`boot.js loads the ${engine.bundle} bundle on Tizen ${engine.tizen} (Chromium ${engine.chromium})`, () => {
+        assert.deepEqual(booted(engine), startupAssets[engine.bundle]);
+    });
+}
 
 test("the Tizen 8.0 bundle carries none of the older TVs' code and keeps its own CSS", () => {
     const script = staged("js/main.js"), css = staged("js/main.css");
@@ -80,10 +121,20 @@ test("the Tizen 8.0 bundle carries none of the older TVs' code and keeps its own
     assert.doesNotMatch(css, /--tz-/);
 });
 
-test("the lowered bundle holds no syntax, selector, gap, logical property or container unit Chromium 63 cannot read", () => {
-    const script = staged("js/main-legacy.js"), css = staged("js/main-legacy.css");
-    parse(script, { ecmaVersion: 2018, sourceType: "script" });
+test("the legacy script parses as ES2017 and has no Unicode property escapes", () => {
+    const script = staged("js/main-legacy.js");
+    parse(script, { ecmaVersion: 2017, sourceType: "script" });
     assert.doesNotMatch(script, /\\[pP]\{/);
+});
+
+test("the legacy script never constructs a lookbehind on Chromium 56", () => {
+    assert.equal(/\(\?<[!=]/.test(staged("js/main-legacy.js")), false);
+});
+
+test("legacy selectors, layout and DOM queries work without Grid or :focus-within", () => {
+    const css = staged("js/main-legacy.css");
+    assert.equal(/:focus-within|::placeholder/.test(css + staged("js/legacy-dom.js")), false);
+    assert.match(css, /@supports not \(display: grid\)/);
     assert.doesNotMatch(css, /:(?:has|is|where)\(|[^-]gap:|(?:margin|padding|border|inset)-(?:inline|block)|\bmax\(|\dcq/);
     assert.match(css, /@supports not \(appearance: none\)/);
     parse(staged("js/legacy-dom.js"), { ecmaVersion: 5, sourceType: "script" });
@@ -129,7 +180,7 @@ function prepareBuild(workDir: string): void {
     cpSync(join(repoRoot, "app"), join(workDir, "app"), { recursive: true });
     cpSync(join(repoRoot, "shared"), join(workDir, "shared"), { recursive: true });
     mkdirSync(join(workDir, "scripts"));
-    for (const script of ["build.mjs", "catalog-files.ts", "check-cycles.mjs", "lower-css.ts", "lower-font.ts", "lower-regex.ts"]) {
+    for (const script of ["build.mjs", "catalog-files.ts", "check-cycles.mjs", "legacy-target.ts", "lower-css.ts", "lower-font.ts", "lower-regex.ts"]) {
         cpSync(join(repoRoot, "scripts", script), join(workDir, "scripts", script));
     }
     symlinkSync(nodeModulesDir, join(workDir, "node_modules"));
@@ -146,6 +197,18 @@ function runBuild(workDir: string): void {
         stdio: ["ignore", "ignore", "pipe"],
     });
 }
+
+test("a manifest that disagrees with the legacy engine stops the build", () => {
+    const workDir = mkdtempSync(join(tmpdir(), "auger-build-floor-"));
+    try {
+        prepareBuild(workDir);
+        const manifest = join(workDir, "app/config.xml");
+        writeFileSync(manifest, readFileSync(manifest, "utf8").replace('required_version="4.0"', 'required_version="5.0"'));
+        assert.throws(() => runBuild(workDir), /required_version=4\.0/);
+    } finally {
+        rmSync(workDir, { recursive: true, force: true });
+    }
+});
 
 test("build rejects a runtime import cycle reachable only from the legacy entry point", () => {
     const workDir = mkdtempSync(join(tmpdir(), "auger-build-cycle-"));
@@ -190,6 +253,7 @@ test("build stamps staged config.xml and APP_VERSION from an exact release tag w
         runBuild(workDir);
         const stagedConfig = readFileSync(join(workDir, "dist", "wgt", "config.xml"), "utf8");
         assert.match(stagedConfig, /^<\?xml version="1\.0" encoding="UTF-8"\?>/);
+        assert.match(stagedConfig, /\brequired_version="4\.0"/);
         assert.match(stagedConfig, /<widget\b[^>]*\bversion="0\.10\.0"/);
         assert.match(readFileSync(join(workDir, "app", "config.xml"), "utf8"), /<widget\b[^>]*\bversion="0\.0\.1"/);
         for (const bundle of ["main.js", "main-legacy.js"]) {

@@ -1,8 +1,3 @@
-// Writes the Tizen 8.0 stylesheet in words Chromium 63 knows, plus a small script for what CSS alone cannot say there.
-//
-// Flex `gap` (Chromium 84) becomes margins. Which elements a gap reaches is left to the browser: every rule that sets a
-// container's display, direction or gap also sets `--tz-*` on its children with the same weight and order, so the cascade
-// settles them as it settled the container.
 import { readFileSync, writeFileSync } from "node:fs";
 import postcss, { type AtRule, type Declaration, type Root, type Rule } from "postcss";
 import parser from "postcss-selector-parser";
@@ -169,7 +164,7 @@ const PAIRS: Readonly<Record<string, readonly [string, string]>> = {
     "margin-inline": ["-webkit-margin-start", "-webkit-margin-end"], "margin-block": ["margin-top", "margin-bottom"],
     "padding-inline": ["-webkit-padding-start", "-webkit-padding-end"], "padding-block": ["padding-top", "padding-bottom"], "inset-block": ["top", "bottom"],
 };
-/** Chromium 63 animates a logical margin only under its physical names. */
+/** Chromium 56 animates a logical margin only under its physical names. */
 const ANIMATED: Readonly<Record<string, string>> = { "scale": "transform", "translate": "transform", "margin-inline-start": "margin-left margin-right", "margin-inline-end": "margin-right margin-left" };
 
 /** The space under a card's artwork, and the artwork height of a row that does not name its own. */
@@ -186,7 +181,11 @@ function shapeOf(prop: string, value: string, capScale: number): string | undefi
 }
 
 function lowerValue(declaration: Declaration): string {
-    let value = declaration.value;
+    let value = declaration.value.replace(/(?<![\w("'-])#([\da-f]{8}|[\da-f]{4})\b/gi, (_, hex: string) => {
+        const digits = hex.length === 4 ? hex.replace(/./g, "$&$&") : hex;
+        const channel = (at: number) => parseInt(digits.slice(at, at + 2), 16);
+        return "rgba(" + [channel(0), channel(2), channel(4), channel(6) / 255].join(", ") + ")";
+    });
     if (/^transition(-property)?$/.test(declaration.prop)) {
         value = split(value, "comma").flatMap(each => {
             const [name = "", ...rest] = split(each, "space");
@@ -194,11 +193,11 @@ function lowerValue(declaration: Declaration): string {
         }).join(", ");
     }
     value = value.replace(/circle (\d+)cqmax/g, "ellipse $1% $1%")
-        // Chromium 63 has no floor at zero. See CAPTION_GAP for the one place a negative answer would show.
+        // Chromium 56 has no floor at zero. See CAPTION_GAP for the one place a negative answer would show.
         .replace(/\bmax\(0px,\s*(?=.*--card-caption-gap)/g, "calc(var(--tz-cap) * ")
         .replace(/\bmax\(0px,\s*/g, "calc(");
     const unknown = /(?<![\w-])(?:min|max|clamp)\(|\d(?:[dsl]v[hwib]|v[ib]|cq\w+|lh|rlh)\b/.exec(value);
-    if (unknown !== null) throw new Error(`Chromium 63 has no ${unknown[0]} in "${declaration.prop}: ${declaration.value}" and scripts/lower-css.ts has no rule for it`);
+    if (unknown !== null) throw new Error(`Chromium 56 has no ${unknown[0]} in "${declaration.prop}: ${declaration.value}" and scripts/lower-css.ts has no rule for it`);
     return value;
 }
 
@@ -251,6 +250,7 @@ const pseudoElement = (selector: string): "before" | "after" | undefined => /::?
 
 class Lowering {
     readonly page = new PageClasses();
+    readonly grids: string[] = [];
     readonly squares = new Set<string>();
     readonly gapped = new Set<string>();
     /** What an `auto` margin pushes away from the element before it. */
@@ -275,6 +275,7 @@ class Lowering {
     }
 
     #selectors(rule: Rule): void {
+        rule.selector = rule.selector.replaceAll(":focus-within", ".tz-focus-within").replaceAll("::placeholder", "::-webkit-input-placeholder");
         rule.selectors = [...new Set(rule.selectors.flatMap(selector => /:where\((?!\*\))/.test(selector)
             ? [lowerWeightless(selector, this.page)]
             : expandIs(selector).map(each => lowerSelector(each, this.page))))];
@@ -284,9 +285,35 @@ class Lowering {
         if (selectors.length > 0 && declarations.length > 0) this.#children.push({ source, css: `${selectors.join(", ")} { ${declarations.join("; ")} }` });
     }
 
+    /** Before Grid (Chromium 57), wrap at the same column count the remote uses to move between rows. */
+    #grid(rule: Rule, found: ReadonlyMap<string, string>): void {
+        for (const prop of found.keys()) {
+            if (/^grid\b/.test(prop) && !/^grid-(?:template-columns|auto-rows|(?:column-|row-)?gap)$/.test(prop)) {
+                throw new Error(`Cannot lower ${prop} on ${rule.selector}`);
+            }
+        }
+        const display = found.get("display"), template = found.get("grid-template-columns");
+        if (display !== "grid" && display !== "inline-grid" && template === undefined) return;
+        if (rule.parent?.type === "atrule") throw new Error(`Cannot lower a conditional grid on ${rule.selector}`);
+        const flex = display === "inline-grid" ? "inline-flex" : "flex";
+        if (template === undefined) {
+            this.grids.push(`${rule.selector} { display: ${flex}; align-items: center; justify-content: center }`);
+            return;
+        }
+        const repeat = /^repeat\((\d+|var\(--[\w-]+, ?\d+\)), (?:minmax\(0, 1fr\)|1fr|\d+px|calc\(.*\))\)$/.exec(template);
+        const columns = repeat?.[1] ?? (template === "1fr 1fr" || template === "max-content minmax(0, 1fr)" ? "2" : undefined);
+        if (columns === undefined) throw new Error(`Cannot lower grid-template-columns: ${template} on ${rule.selector}`);
+        const [down, across] = sides(found.get("gap") ?? found.get("grid-gap") ?? "0px");
+        const x = found.get("column-gap") ?? found.get("grid-column-gap") ?? across;
+        const y = found.get("row-gap") ?? found.get("grid-row-gap") ?? down;
+        this.grids.push(`${rule.selector} { display: ${flex}; flex-wrap: wrap; align-content: flex-start; --tz-cols: ${columns}; --tz-x: ${x}; --tz-y: ${y} }
+${rule.selectors.map(childOf).join(", ")} { box-sizing: border-box; min-width: 0; flex: 0 0 calc(100% / var(--tz-cols) - var(--tz-x)); margin-left: calc(var(--tz-x) / 2) !important; margin-right: calc(var(--tz-x) / 2) !important; margin-bottom: var(--tz-y) !important }`);
+    }
+
     #container(rule: Rule): void {
         const found = new Map<string, string>();
         rule.each(node => { if (node.type === "decl") found.set(node.prop, node.value); });
+        this.#grid(rule, found);
         const selectors = rule.selectors.filter(selector => !selector.includes("::"));
         const display = found.get("display"), direction = found.get("flex-direction"), [down, across = down] = split(found.get("gap") ?? "", "space");
         const rows = found.get("row-gap") ?? down, columns = found.get("column-gap") ?? across;
@@ -330,7 +357,7 @@ class Lowering {
             if (node.prop === CAPTION_GAP) keep([["--tz-cap", captionMoves(node.value, valueOf(rule, ART_HEIGHT) ?? ROW_ART_HEIGHT) ? "1" : "0"]]);
             if (node.prop === "position" && drawn === undefined) keep([["--tz-a", /^(absolute|fixed)$/.test(node.value) ? "0" : "1"]]);
             if (node.prop === "aspect-ratio") {
-                if (!/^1( \/ 1)?$/.test(node.value)) throw new Error(`Only square boxes keep their shape on Chromium 63: "${node.value}" on ${rule.selector}`);
+                if (!/^1( \/ 1)?$/.test(node.value)) throw new Error(`Only square boxes keep their shape on Chromium 56: "${node.value}" on ${rule.selector}`);
                 for (const selector of selectors) this.squares.add(selector);
             }
             const inline = /^inset-inline(-start|-end)?$/.exec(node.prop);
@@ -400,6 +427,7 @@ function lowerDeclaration(node: Declaration): void {
         return;
     }
     const value = lowerValue(node), pair = PAIRS[node.prop], renamed = RENAMED[node.prop];
+    if (node.prop === "clip-path") node.cloneBefore({ prop: "-webkit-clip-path", value });
     if (node.prop === "overflow" && value === "clip") node.cloneBefore({ value: "hidden" });
     else if (node.prop === "overflow-wrap" && value === "anywhere") node.cloneBefore({ prop: "word-break", value: "break-word" });
     else if (node.prop === "display" && value === "contents") node.cloneBefore({ value: "inline" });
@@ -424,7 +452,7 @@ var INSIDE = ${JSON.stringify(inside)};
 var GAPPED = ${JSON.stringify([...lowering.gapped].join(","))};
 var PUSHED = ${JSON.stringify([...lowering.pushed].join(","))};
 var SQUARE = ${JSON.stringify([...lowering.squares].join(","))};
-var FOCUSED = HAS.filter(function (rule) { return rule[1].indexOf(":focus") >= 0; });
+var FOCUSED = HAS.filter(function (rule) { return rule[1].indexOf(":focus") >= 0 || rule[1].indexOf(".tz-focus-within") >= 0; });
 var WAIT = 50, last = -WAIT, waiting = false;
 // Where PUSHED is looked at again: everything under \`wide\` places, and the own children of \`near\` ones.
 var wide = [document], near = [];
@@ -451,6 +479,7 @@ function sync() {
     last = Date.now();
     // Focus can move before the observer has been told what was rendered; the last line here drops only this function's own changes.
     read(observer.takeRecords());
+    focusWithin();
     ask(HAS);
     INSIDE.forEach(function (rule) {
         function fits(element) { tell(element, rule[3], element.matches(rule[1]) && !(rule[2] && element.matches(rule[2]))); }
@@ -528,8 +557,17 @@ function read(records) {
 var observer = new MutationObserver(function (records) { read(records); soon(); });
 observer.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ${JSON.stringify(attributes)} });
 // A focus move by itself changes only what asks about focus. With it may come things just rendered, which need the rest.
+var ancestors = [];
+function focusWithin() {
+    var next = [];
+    for (var node = document.activeElement; node; node = node.parentElement) next.push(node);
+    ancestors.forEach(function (element) { if (next.indexOf(element) < 0) mark(element, "tz-focus-within", false); });
+    next.forEach(function (element) { mark(element, "tz-focus-within", true); });
+    ancestors = next;
+}
 function moved() {
     read(observer.takeRecords());
+    focusWithin();
     ask(FOCUSED);
     observer.takeRecords();
     if (wide.length || near.length) soon();
@@ -544,7 +582,8 @@ sync();
 
 export function lowerCssSource(source: string): { readonly css: string; readonly domScript: string } {
     const root = postcss.parse(source), lowering = new Lowering(root);
-    return { css: `* { ${OWN_DEFAULTS} }\n:root, [dir="ltr"] { ${DIRECTIONS.ltr} }\n[dir="rtl"] { ${DIRECTIONS.rtl} }\n${String(root)}${lowering.spacing()}`, domScript: pageScript(lowering) };
+    const grids = lowering.grids.length === 0 ? "" : `\n@supports not (display: grid) {\n${lowering.grids.join("\n")}\n}\n`;
+    return { css: `* { ${OWN_DEFAULTS} }\n:root, [dir="ltr"] { ${DIRECTIONS.ltr} }\n[dir="rtl"] { ${DIRECTIONS.rtl} }\n${String(root)}${lowering.spacing()}${grids}`, domScript: pageScript(lowering) };
 }
 
 /** Rewrites `cssFile` in place and writes the script it needs to `scriptFile`. */

@@ -465,10 +465,10 @@ export class SkylineScroll {
         }
         // Up in Search rests the focused poster ring at 495 so the field and filter pills stay
         // on screen. The removed 160.4 scroll-margin pinned a different path and clipped those pills.
-        const topEdge = bounds.top + (searchPoster ? 495 : Math.max(12, parseFloat(margins.scrollMarginTop)));
+        const topEdge = bounds.top + (searchPoster ? 495 : Math.max(12, parseFloat(margins.scrollMarginTop) || 0));
         const bottomEdge = bounds.bottom - (container.dataset.view === "search"
             ? Math.max(32, parseFloat(getComputedStyle(viewport).scrollPaddingBottom) || 0)
-            : Math.max(32, parseFloat(margins.scrollMarginBottom)));
+            : Math.max(32, parseFloat(margins.scrollMarginBottom) || 0));
         const revealBottom = viewport.classList.contains("settings-pane")
             ? Math.min(settingsRevealBottom(element, rect.bottom), rect.top + bottomEdge - topEdge)
             : rect.bottom;
