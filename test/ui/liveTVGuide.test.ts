@@ -441,7 +441,7 @@ test("details follow airtime, the channel player returns to the program and Open
         assert.equal(await key(tv, "watch").count(), 0);
         await on(tv, "favorite");
         await key(tv, "library").click();
-        await tv.page.locator('[data-focus="play"]').waitFor();
+        await tv.page.locator('[data-focus="resume"]').waitFor();
         assert.match(await tv.page.locator(".browse").innerText(), /MOVIE 0001/);
         assert.equal(tv.fake.requests.filter(r => r.path.endsWith("/tune")).length, 1);
         assert.deepEqual(tv.console, []);
