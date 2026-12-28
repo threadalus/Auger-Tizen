@@ -506,4 +506,11 @@ heroTest("lets an empty Collection retry Home placement without replaying a fail
     assert.deepEqual(cursors(tv), [undefined]);
     await tv.remote(40);
     assert.equal(await tv.focused(), "back");
+    const beforeBack = tv.fake.requests.length;
+    await tv.remote(BACK);
+    await tv.page.locator('[data-view="home"]').waitFor();
+    const refreshes = () => tv.fake.requests.slice(beforeBack).filter(r => r.method === "GET" && r.path.startsWith("/home/sections"));
+    await tv.eventually(async () => refreshes().length > 0 && tv.pendingReplies === 0, "Home reloaded after the confirmed pin");
+    assert.deepEqual(refreshes().map(r => r.headers["x-profile-id"]), ["p-owner"]);
+    assert.equal(writes().length, 2);
 });

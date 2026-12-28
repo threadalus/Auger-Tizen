@@ -102,6 +102,21 @@ test("sharing requires both the active creator and a strong editor version, even
     }
 });
 
+test("a creator keeps Home placement but cannot share when the Server denies sharing", async () => {
+    const { fake, model } = await setup();
+    fake.script(EDITOR, { status: 200, body: editor, headers: { ETag: '"v1"' } });
+    fake.script(HOME, items(row));
+    fake.script(CAPS, { status: 200, body: { ...capabilities.body, allowed: false } });
+    await model.load();
+    assert.equal(fake.requests.filter(r => r.path === CAPS).length, 1);
+    assert.equal(model.home, true);
+    assert.equal(model.offersMore, true);
+    assert.equal(model.shared, undefined);
+    await model.open();
+    await model.toggle({ kind: "share" });
+    assert.equal(fake.requests.some(r => r.method === "PATCH"), false);
+});
+
 test("an editor failure alone does not offer More on a Server without placement", async () => {
     const { fake, model } = await setup();
     fake.script(EDITOR, problem(422, "invalid_request", "private editor"));
