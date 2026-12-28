@@ -1327,7 +1327,11 @@ test("live visibility releases the stream, stops heartbeats and watch retries, t
     const { tv, tune, watch } = await watchStream();
     try {
         tv.fake.script(probe, { status: 200, body: { ...available, supported_modes: ["live"] } });
+        const heartbeat = sessionPath + "/heartbeat";
+        tv.fake.script(heartbeat, { status: 200, body: ready });
+        const heartbeatReads = await trackReplyBodies(tv, heartbeat, 200);
         await tv.remote(19);
+        await tv.eventually(async () => await heartbeatReads() === 1, "paused heartbeat");
         assert.equal(await transportState(tv), "PAUSED");
         await visibility(tv, true);
         await tv.eventually(async () => !tv.pendingReplies && await transportState(tv) === "NONE", "released stream");
@@ -1340,11 +1344,16 @@ test("live visibility releases the stream, stops heartbeats and watch retries, t
         assert.equal(paths(tv).filter(p => p === watch).length, 1);
         await visibility(tv, false);
         await finishStreamStart(tv);
+        await tv.eventually(async () => await heartbeatReads() === 2, "restored heartbeat");
         assert.deepEqual(tunes(tv), [tune, tune]);
         for (const path of [list, liveStart, watch]) assert.equal(paths(tv).filter(p => p === path).length, 2);
         assert.equal(await transportState(tv), "PAUSED");
         await tv.remote(415);
         assert.equal(await transportState(tv), "PLAYING");
+        await tv.eventually(async () => await heartbeatReads() === 3 && !tv.pendingReplies, "resume heartbeat");
+        assert.equal(await transportState(tv), "PLAYING");
+        assert.deepEqual(tv.fake.requests.filter(r => r.path === heartbeat).map(r => r.body?.is_paused), [true, true, false]);
+        assert.equal(tv.fake.requests.filter(r => r.method === "GET" && r.path === sessionPath).length, 0);
     } finally { await tv.page.context().close(); }
 });
 
