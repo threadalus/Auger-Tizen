@@ -10,7 +10,7 @@ import { errorState, type ErrorState, writeMayHaveApplied } from "./errorState.t
 import type { Card, Episode, Season } from "../contracts/v2/catalog.ts";
 import type { CreatableSelectionMode, GuestControlPolicy, MemberState, PickerEntry, Room, RoomAccess, RoomSelection, WatchTogetherCapabilities } from "../contracts/v2/watchTogether.ts";
 import type { PlayRequest } from "./browseModel.ts";
-import { type LobbyItem, type MediaChoice, lobbyItemFromDetail } from "./watchPartyChoice.ts";
+import { keepBackdrop, type LobbyItem, type MediaChoice, lobbyItemFromDetail } from "./watchPartyChoice.ts";
 import { supportsSynchronizedParty, supportsWatchPartySourceFallback, uuidV4, type WatchPartyApi, watchPartyFailureText } from "./watchPartyApi.ts";
 import { parseWatchPartyInvitation, sameServer } from "./watchPartyInvite.ts";
 import { browserSocket, type ConnectionStatus, RoomConnection, type RoomEnd, type RoomSocketFactory, RoomState } from "./watchPartySocket.ts";
@@ -803,10 +803,13 @@ export class WatchPartyHub {
         if (room.selectionMode === "vote" && previous !== undefined && previous.selectionMode !== "vote") this.refreshSuggestions();
         const id = room.selectedContentId;
         if (id === previous?.selectedContentId && (id === undefined || this.state.selected !== undefined)) return true;
+        const preview = id === undefined ? undefined
+            : this.state.selected?.contentId === id ? this.state.selected
+            : this.state.startingPreview?.contentId === id ? this.state.startingPreview : undefined;
         this.state.selectedUnavailable = false;
         if (id === undefined) { this.state.selected = undefined; return true; }
         if (this.state.selected?.contentId !== id) this.state.selected = undefined;
-        void this.refreshSelected(room.roomId, id);
+        void this.refreshSelected(room.roomId, id, preview);
         return true;
     }
 
@@ -869,9 +872,10 @@ export class WatchPartyHub {
         }
     }
 
-    private async refreshSelected(roomId: string, contentId: string): Promise<void> {
+    private async refreshSelected(roomId: string, contentId: string, preview?: LobbyItem): Promise<void> {
         try {
-            const item = lobbyItemFromDetail(await this.api.item(contentId, this.controller.signal));
+            const loaded = lobbyItemFromDetail(await this.api.item(contentId, this.controller.signal));
+            const item = preview === undefined ? loaded : keepBackdrop(loaded, preview);
             if (this.stopped || this.state.room?.roomId !== roomId || this.state.room.selectedContentId !== contentId) return;
             this.state.selected = item;
             if (this.state.recentRoom?.roomId === roomId) this.state.recentRoom = { ...this.state.recentRoom, selectedTitle: item.title() };

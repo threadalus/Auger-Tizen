@@ -1,6 +1,8 @@
 // Handwritten from the pinned v2 contract in SOURCE (`ImageCapabilities`). Only the fields that
 // decide how a read sizes its artwork.
-import { object, string, WireError } from "./wire.ts";
+import { integer, object, string, WireError } from "./wire.ts";
+
+export type ImageRenditionWidths = Readonly<Record<string, Readonly<Record<string, number>>>>;
 
 export interface ImageCapabilities {
     readonly state: string;
@@ -9,6 +11,8 @@ export interface ImageCapabilities {
     readonly sizes: readonly string[];
     /** Artwork slot → the query parameter that takes its width in device pixels; empty on older servers. */
     readonly slotWidthParams: Readonly<Record<string, string>>;
+    /** Optional cached rendition widths, omitted by older image-capability responses. */
+    readonly widths?: ImageRenditionWidths;
 }
 
 export function decodeImageCapabilities(value: unknown): ImageCapabilities {
@@ -23,11 +27,41 @@ export function decodeImageCapabilities(value: unknown): ImageCapabilities {
             slots[slot] = name;
         }
     }
-    return { state: string(obj, "state", path), param: string(obj, "param", path), sizes: sizes as string[], slotWidthParams: slots };
+    let widths: Record<string, Record<string, number>> | undefined;
+    if (obj.widths !== undefined) {
+        widths = {};
+        for (const [slot, rawSizes] of Object.entries(object(obj.widths, `${path}.widths`))) {
+            const sizesForSlot: Record<string, number> = {};
+            for (const [size, rawWidth] of Object.entries(object(rawSizes, `${path}.widths.${slot}`))) {
+                const width = integer({ width: rawWidth }, "width", `${path}.widths.${slot}`);
+                if (width < 1) throw new WireError(`${path}.widths.${slot}.${size}`, "a positive integer");
+                sizesForSlot[size] = width;
+            }
+            widths[slot] = sizesForSlot;
+        }
+    }
+    return { state: string(obj, "state", path), param: string(obj, "param", path), sizes: sizes as string[], slotWidthParams: slots, ...(widths === undefined ? {} : { widths }) };
 }
 
 /** The widest slot width the server accepts (`maximum` on every `*_width` parameter). */
 const MAX_SLOT_WIDTH = 7680;
+const HERO_FILL_WIDTH = 1344;
+const WATCH_PARTY_BACKDROP_WIDTH = 1920;
+const LARGE_BACKDROP_WIDTH = 2560;
+
+function slotPixels(capability: ImageCapabilities, slot: string, points: number, scale: number): number | undefined {
+    const name = capability.slotWidthParams[slot];
+    const pixels = Math.ceil(points * Math.max(scale, 1));
+    if (name === undefined || name === "" || !Number.isFinite(pixels) || pixels < 1) return undefined;
+    return Math.min(pixels, MAX_SLOT_WIDTH);
+}
+
+function heroBackdropPixels(capability: ImageCapabilities, scale: number): number | undefined {
+    const pixels = slotPixels(capability, "backdrop", HERO_FILL_WIDTH, scale);
+    if (pixels === undefined) return undefined;
+    const advertisedLarge = capability.widths?.backdrop?.large;
+    return Math.min(pixels, advertisedLarge ?? LARGE_BACKDROP_WIDTH);
+}
 
 /**
  * The `logo_width` entry for a logo drawn `points` CSS pixels wide, when the server takes per-slot
@@ -41,15 +75,27 @@ export function logoWidthQuery(capability: ImageCapabilities | undefined, points
     return { [name]: String(Math.min(pixels, MAX_SLOT_WIDTH)) };
 }
 
-/** ArtworkSurface.home: medium row posters plus the full-width hero and title-logo slots. */
+/** ArtworkSurface.home (silo-apple 2f298bf3): medium row posters plus the full-width hero and title-logo slots. */
 export function homeArtworkQuery(capability: ImageCapabilities | undefined, scale: number): Record<string, string> {
     const query: Record<string, string> = { image_size: "large", ...logoWidthQuery(capability, 880, scale) };
     if (capability?.state !== "available") return query;
     if (Object.keys(capability.slotWidthParams).length === 0 && capability.sizes.includes("large")) return { [capability.param]: "large" };
     if (capability.sizes.includes("medium")) query[capability.param] = "medium";
     const name = capability.slotWidthParams.backdrop;
-    const pixels = Math.ceil(1344 * Math.max(1, scale));
-    if (name !== undefined && name !== "" && Number.isFinite(pixels)) query[name] = String(Math.min(pixels, MAX_SLOT_WIDTH));
+    const pixels = heroBackdropPixels(capability, scale);
+    if (name !== undefined && name !== "" && pixels !== undefined) query[name] = String(pixels);
+    return query;
+}
+
+/** ArtworkSurface.watchParty (silo-apple 2f298bf3): a full-screen lobby backdrop and its 460 pt poster. */
+export function watchPartyArtworkQuery(capability: ImageCapabilities | undefined, scale: number): Record<string, string> {
+    if (capability?.state !== "available") return {};
+    const query: Record<string, string> = {};
+    for (const [slot, points] of [["backdrop", WATCH_PARTY_BACKDROP_WIDTH], ["poster", 460]] as const) {
+        const name = capability.slotWidthParams[slot];
+        const pixels = slotPixels(capability, slot, points, scale);
+        if (name !== undefined && name !== "" && pixels !== undefined) query[name] = String(pixels);
+    }
     return query;
 }
 

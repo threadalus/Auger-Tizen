@@ -1745,7 +1745,7 @@ journey("Home reads the rested card once and sends nothing while focus is still 
 function imageCapabilities(catalog: FakeHome, slotWidths: boolean): void {
     const route = catalog.route.bind(catalog);
     catalog.route = (method, path, profile, body) => path !== "/images/capabilities" ? route(method, path, profile, body) : { status: 200, body: {
-        revision: "r1", state: "available", allowed: true, param: "image_size", sizes: ["small", "medium", "large", "original"], widths: {}, original_max_width_px: 3840,
+        revision: "r1", state: "available", allowed: true, param: "image_size", sizes: ["small", "medium", "large", "original"], widths: { backdrop: { small: 300, medium: 1920, large: 2560 } }, original_max_width_px: 3840,
         episode_still_provenance: true, episode_parent_artwork: true, extended_item_artwork: true, season_list_artwork_param: "include_artwork", storage_backend: "local", delivery: "server",
         ...(slotWidths ? { slot_width_params: { poster: "poster_width", backdrop: "backdrop_width", logo: "logo_width", still: "still_width", photo: "photo_width" } } : {}),
     } };
@@ -1761,7 +1761,7 @@ function namedArtworkCapabilities(catalog: FakeHome, includeMedium: boolean): vo
         return { status: 200, body: {
             revision: "r1", state: "available", allowed: true, param: "image_size",
             sizes: includeMedium ? ["small", "medium", "large", "original"] : ["small", "large", "original"],
-            widths: {}, original_max_width_px: 3840,
+            widths: { backdrop: { small: 300, medium: 1920, large: 2560 } }, original_max_width_px: 3840,
             episode_still_provenance: true, episode_parent_artwork: true, extended_item_artwork: true,
             season_list_artwork_param: "include_artwork", storage_backend: "local", delivery: "server",
             slot_width_params: { poster: "poster_width", backdrop: "backdrop_width", logo: "logo_width", still: "still_width", photo: "photo_width" },
@@ -1812,6 +1812,19 @@ journey("a late artwork probe defers to Card actions and preserves watched inval
     catalog.route = (method, path, profile, body) => /^\/(watched|favorites|watchlist|capabilities\/personal-lists|catalog\/items)/.test(path)
         ? details.route(method, path, profile, body) : route(method, path, profile, body);
 }, (_settings, tv) => { heldImageProbe = tv.fake.hold("/images/capabilities", true); });
+
+let heldTwoXImageProbe: { release(): void };
+journey("a late 2x artwork probe requests the 2560px backdrop and preserves focus", async tv => {
+    const focused = await tv.focused();
+    assert.ok(focused !== null);
+    assert.ok(tv.fake.requests.some(request => request.path === "/home/sections?image_size=large"), "cold Home keeps its large fallback while the probe is held");
+    heldTwoXImageProbe.release();
+    await tv.eventually(async () => tv.fake.requests.some(request => request.path === "/home/sections?image_size=medium&logo_width=1760&backdrop_width=2560"), "2x Home upgrades to the large backdrop rendition");
+    await tv.page.locator(".skyline-backdrop").first().waitFor();
+    assert.equal(await tv.focused(), focused, "late 2x artwork keeps focus");
+}, catalog => { imageCapabilities(catalog, true); }, (_settings, tv) => { heldTwoXImageProbe = tv.fake.hold("/images/capabilities", true); }, { whileReading: true, beforeMount: async tv => {
+    await tv.page.evaluate(() => Object.defineProperty(window, "devicePixelRatio", { value: 2, configurable: true }));
+} });
 
 journey("a failed artwork upgrade retains usable Home without retrying", async tv => {
     const titles = await homeTitles(tv);
