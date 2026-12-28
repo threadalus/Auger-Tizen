@@ -9,7 +9,7 @@ import { registerSourceCatalogs } from "../native/support/catalogs.ts";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { problem } from "../native/support/fakeSilo.ts";
-import { suiteBrowser, openTv, type Tv } from "./support/tv.ts";
+import { suiteBrowser, openTv, trackReplyBodies, type Tv } from "./support/tv.ts";
 
 const browser = suiteBrowser();
 registerSourceCatalogs();
@@ -271,7 +271,8 @@ test("Arabic Appearance warnings keep the failed control and retry together in r
         ] as const) {
             const path = `/settings/values/${setting}`;
             tv.fake.script(path, problem(503, "internal", "Private server reason"));
-            await pane.locator(`[data-focus="${row}"]`).focus();
+            const enabled = pane.locator(`[data-focus="${row}"]:not([aria-disabled="true"])`);
+            await enabled.focus();
             await tv.page.keyboard.press("Enter");
             await alert.waitFor();
             assert.equal(await alert.textContent(), message);
@@ -285,8 +286,10 @@ test("Arabic Appearance warnings keep the failed control and retry together in r
             assert.equal(await tv.focused(), row);
             assert.equal(tv.fake.paths().filter(entry => entry === `PUT ${path}`).length, 1);
             await tv.remote(40);
+            const saved = await trackReplyBodies(tv, path.split("?")[0]!, 200);
             await tv.page.keyboard.press("Enter");
-            await tv.eventually(async () => tv.fake.paths().filter(entry => entry === `PUT ${path}`).length === 2 && tv.pendingReplies === 0 && await alert.count() === 0, `retried ${row}`);
+            await tv.eventually(async () => tv.fake.paths().filter(entry => entry === `PUT ${path}`).length === 2
+                && await saved() === 1 && tv.pendingReplies === 0 && await alert.count() === 0 && await enabled.isVisible(), `retried ${row}`);
         }
     }, settings => { settings.remainingRows = true; settings.profile().set(APP_LANGUAGE_KEY, "ar"); });
 });
