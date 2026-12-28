@@ -29,6 +29,36 @@ test("a new access event retires older reads even if the replacement fails", asy
     store.destroy();
 });
 
+test("a disabled capability on the watched station revokes playback before the next probe returns", async () => {
+    const h = await connected();
+    await signIn(h);
+    const [owner] = await h.core.profiles.list();
+    h.core.profiles.select(owner!);
+    const store = new LiveTVFeature(h.core.session, () => {});
+    const probe = "/tv/capabilities";
+    const station = "/tv/on-now?channel_id=a&upcoming=5";
+    const allowed = { status: 200, body: fixture("tv_capabilities_available") };
+    h.fake.script(probe, allowed, allowed, { status: 200, body: fixture("tv_capabilities_disabled") });
+    h.fake.script(station, problem(409, "capability_disabled", "TV is disabled."));
+    await store.refresh();
+    store.watch("a");
+    const access = store.accessSignal;
+    const denial = h.fake.hold(station);
+    const pending = store.recheck();
+    await settle();
+    const retry = h.fake.hold(probe);
+    denial.release();
+    await pending;
+    await settle();
+    assert.equal(store.enabled, false);
+    assert.equal(access.aborted, true);
+    assert.equal(h.fake.heldReplies, 1);
+    assert.deepEqual(h.fake.requests.filter(r => r.path.startsWith("/tv/")).map(r => r.path), [probe, probe, station, probe]);
+    retry.release();
+    await settle();
+    store.destroy();
+});
+
 test("a late station denial cannot stop a new channel, a new visit or a new Authority", async () => {
     const h = await connected();
     await signIn(h);

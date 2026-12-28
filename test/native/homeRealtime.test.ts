@@ -311,6 +311,25 @@ test("leaving Browse while TV discovery is pending cancels it before any ticket 
     rig.coordinator.stop();
 });
 
+test("unconfigured events stop before minting a ticket until the Profile changes", async () => {
+    let discoveries = 0;
+    const rig = createRig({ capabilities: async () => ++discoveries === 1 ? { state: "not_configured" } : tvCapability });
+    rig.coordinator.setVisible(true);
+    rig.coordinator.setSurface("home");
+    await rig.clock.advance(120_000);
+    assert.equal(discoveries, 1);
+    assert.deepEqual(rig.ticketCalls, []);
+    assert.deepEqual(rig.sockets, []);
+    assert.equal(rig.clock.scheduled, 0);
+
+    rig.setProfile("p-kid");
+    await settle();
+    assert.equal(discoveries, 2);
+    assert.equal(rig.ticketCalls.length, 1);
+    assert.equal(rig.sockets.length, 1);
+    rig.coordinator.stop();
+});
+
 test("TV discovery respects Retry-After and a Server without TV stays Home-only", async () => {
     let calls = 0;
     const rig = createRig({
