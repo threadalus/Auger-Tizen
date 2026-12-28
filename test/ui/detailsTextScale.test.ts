@@ -156,7 +156,6 @@ detailTest("movie Details text runs within 2% of SF Pro's width at Apple's size"
     await tv.eventually(async () => tv.pendingReplies === 0, "Details reads settled");
     await afterPaint(tv);
     await tv.page.evaluate(() => document.fonts.ready);
-    // Resume holds focus, settled at its 1.025 focus scale, as it does once the page's opening focus lands.
     // Focus, finish the focus transition, and read both scale and text widths in one page task so no repaint can intervene.
     const { resume, widths } = await tv.page.evaluate(rows => {
         const scaleOf = (element: Element): number => {
@@ -175,14 +174,13 @@ detailTest("movie Details text runs within 2% of SF Pro's width at Apple's size"
             if (node === undefined) return { text, width: Number.NaN };
             const range = document.createRange();
             range.selectNodeContents(node);
-            // Layout width: a focused control's own scale (Play and Resume grow to 1.025) would widen the rect. Only the control's
-            // scale comes out; the page's stage scale above it is part of what the SF Pro widths were measured at.
+            // Keep the page's stage scale in the SF Pro comparison.
             const control = node.closest("[data-focus]");
             return { text, width: Math.round(range.getBoundingClientRect().width / (control === null ? 1 : scaleOf(control)) * 10) / 10 };
         }) };
     }, SF_WIDTHS.map(({ selector, text }) => ({ selector, text })));
     assert.equal(resume.focused, true, "Resume holds focus as the widths are read");
-    assert.ok(resume.scale > 1, `Resume is grown by its focus scale, not ${resume.scale}`);
+    assert.equal(resume.scale, 1, "Resume stays at its layout size on focus");
     for (const [index, { text, width }] of widths.entries()) {
         const expected = SF_WIDTHS[index]!.width;
         assert.ok(Math.abs(width / expected - 1) < 0.02, `${text}: ${width}px against SF Pro's ${expected}px`);

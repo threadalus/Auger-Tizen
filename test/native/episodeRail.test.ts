@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { episodeRailOffset, episodeRailSlot, episodeWindow, episodeWindowReachesSeriesStart, retainEpisodePages } from "../../src/ui/episodeRail.ts";
+import { episodeRailOffset, episodeWindow, retainEpisodePages } from "../../src/ui/episodeRail.ts";
 import type { Episode } from "../../src/contracts/v2/catalog.ts";
 
 test("Apple rail anchors selection and focus to whole steps, clamped at the terminal group", () => {
@@ -15,13 +15,10 @@ test("Apple rail anchors selection and focus to whole steps, clamped at the term
     assert.equal(episodeRailOffset(14, 24, 360, 40, 1813) - 1600, 4000);
     // A long season can pin E05; the measured final season has only six cards.
     assert.equal(episodeRailOffset(4, 14, 309.6, 40, 1813), 1398.4);
-    // The mask cancels the lookbehind's card width and keeps one spacing.
-    // Compact layout left is 149.74; the previous card ends at 109.74.
-    const slot = episodeRailSlot(309.6, 40);
-    assert.ok(Math.abs(slot - 149.74) < .001);
-    assert.equal(slot + 4 * 349.6 - 1398.4, slot);
+    // Compact layout starts at 109.74. The focus lift brings the artwork to x102.
+    const slot = 109.74;
     assert.equal(episodeRailOffset(14, 16, 309.6, 40, 1820), 3845.6000000000004);
-    assert.ok(Math.abs(slot + 14 * 349.6 - episodeRailOffset(14, 16, 309.6, 40, 1820) - 1198.54) < .001);
+    assert.ok(Math.abs(slot + 14 * 349.6 - episodeRailOffset(14, 16, 309.6, 40, 1820) - 1158.54) < .001);
 });
 
 function page(season: number, count: number): Episode[] {
@@ -40,17 +37,19 @@ test("Apple window crosses empty pages, stops at missing pages and sorts and ded
 });
 
 test("the loaded window reaches the series start only along contiguous pages", () => {
+    const reachesStart = (order: number[], selected: number, pages: Map<number, Episode[]>) =>
+        episodeWindow(order, selected, pages).some(episode => episode.seasonNumber === order[0]);
     const later = new Map([[5, page(5, 10)], [4, page(4, 10)]]);
-    assert.equal(episodeWindowReachesSeriesStart([1, 2, 3, 4, 5], 5, later), false);
-    assert.equal(episodeWindowReachesSeriesStart([1, 2, 3, 4, 5], 1, new Map([[1, page(1, 2)]])), true);
+    assert.equal(reachesStart([1, 2, 3, 4, 5], 5, later), false);
+    assert.equal(reachesStart([1, 2, 3, 4, 5], 1, new Map([[1, page(1, 2)]])), true);
     const throughStart = new Map(later);
     throughStart.set(1, page(1, 1));
     throughStart.set(2, page(2, 1));
     throughStart.set(3, page(3, 1));
-    assert.equal(episodeWindowReachesSeriesStart([1, 2, 3, 4, 5], 5, throughStart), true);
-    assert.equal(episodeWindowReachesSeriesStart([1, 2, 3], 3, new Map([[1, page(1, 1)], [3, page(3, 1)]])), false);
-    assert.equal(episodeWindowReachesSeriesStart([13, 14], 14, new Map([[13, page(13, 1)], [14, page(14, 1)]])), true);
-    assert.equal(episodeWindowReachesSeriesStart([], 1, new Map([[1, page(1, 1)]])), false);
+    assert.equal(reachesStart([1, 2, 3, 4, 5], 5, throughStart), true);
+    assert.equal(reachesStart([1, 2, 3], 3, new Map([[1, page(1, 1)], [3, page(3, 1)]])), false);
+    assert.equal(reachesStart([13, 14], 14, new Map([[13, page(13, 1)], [14, page(14, 1)]])), true);
+    assert.equal(reachesStart([], 1, new Map([[1, page(1, 1)]])), false);
 });
 
 test("Apple retains five nearest nonempty pages and at least eight distinct episodes on each side", () => {

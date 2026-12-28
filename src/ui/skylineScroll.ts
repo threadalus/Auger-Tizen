@@ -145,10 +145,7 @@ export class SkylineScroll {
         const contentWidth = cards.length * width + (cards.length - 1) * spacing;
         // Extra right-edge paint must not move the stepped terminal boundary.
         const paintEnd = parseFloat(style.getPropertyValue("--episode-paint-end")) || 0;
-        // Leading padding includes one card spacing (episodeRailSlot), unless the
-        // loaded window includes the series' first season and the measured 40px
-        // shift has removed it. Scroll steps do not include that spacing, so the
-        // clamp viewport adds it back.
+        // The trailing card margin is outside the last still. Count it in the viewport when clamping the final group.
         const viewport = row.clientWidth - paintEnd - inset + width * .025 + 2 + spacing;
         const maximum = episodeRailOffset(cards.length - 1, cards.length, width, spacing, viewport);
         const next = `${Math.max(0, row.clientWidth + maximum - inset - contentWidth - spacing)}px`;
@@ -465,10 +462,10 @@ export class SkylineScroll {
         }
         // Up in Search rests the focused poster ring at 495 so the field and filter pills stay
         // on screen. The removed 160.4 scroll-margin pinned a different path and clipped those pills.
-        const topEdge = bounds.top + (searchPoster ? 495 : Math.max(12, parseFloat(margins.scrollMarginTop)));
+        const topEdge = bounds.top + (searchPoster ? 495 : Math.max(12, parseFloat(margins.scrollMarginTop) || 0));
         const bottomEdge = bounds.bottom - (container.dataset.view === "search"
             ? Math.max(32, parseFloat(getComputedStyle(viewport).scrollPaddingBottom) || 0)
-            : Math.max(32, parseFloat(margins.scrollMarginBottom)));
+            : Math.max(32, parseFloat(margins.scrollMarginBottom) || 0));
         const revealBottom = viewport.classList.contains("settings-pane")
             ? Math.min(settingsRevealBottom(element, rect.bottom), rect.top + bottomEdge - topEdge)
             : rect.bottom;

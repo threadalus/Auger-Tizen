@@ -3,7 +3,7 @@ import type { CollectionSummary, LibraryCollections } from "../contracts/v2/disc
 import { groupedCount } from "../i18n/format.ts";
 import { translate } from "../i18n/translate.ts";
 import type { View, Zone } from "./browseFocus.ts";
-import { newPages, newRoute, type Route, type RouteHandlers } from "./browseRoutes.ts";
+import { isPersonalCollection, libraryResults, newPages, newRoute, type Route, type RouteHandlers } from "./browseRoutes.ts";
 import { actionButton, errorView, failureError, homeView, homeRows, lines, zoneNode } from "./browseViews.ts";
 import { collectionArt, collectionPreview, collectionRowCards, collectionSpoken, countLine } from "./collectionCards.ts";
 import { browseMediaType } from "./libraryBrowse.ts";
@@ -31,7 +31,7 @@ function fitCaptions(content: readonly HTMLElement[]): void {
 export function discoveryView(route: LibraryRoute, state: DiscoveryState, handlers: RouteHandlers): View {
     const content: HTMLElement[] = [];
     const zones: Zone[] = [];
-    const open = (title: string, source: LibrarySource): void => handlers.push(newRoute({ kind: "libraryResults", library: route.library, title, source, pages: newPages() }));
+    const open = (title: string, source: LibrarySource): void => handlers.push(libraryResults(route.library, title, source));
     // TVLibraryGridView draws no mode pills; Up from Sort is the top bar.
     if (state.mode === "Browse") {
         const page = browsePage(route, state, handlers);
@@ -127,7 +127,9 @@ function collectionCount(collections: LibraryCollections | undefined): number {
 }
 
 export function resultsView(route: Extract<Route, { kind: "libraryResults" }>, grid: { content: HTMLElement[]; zones: Zone[] }, handlers: RouteHandlers): View {
-    if (route.source.kind === "collection" && route.failure === undefined && (route.pages.page?.items.length ?? 0) > 0) {
+    const personal = isPersonalCollection(route);
+    const page = personal ? route.snapshot?.page : route.pages.page;
+    if (route.source.kind === "collection" && (personal || route.failure === undefined) && page !== undefined && page.items.length > 0) {
         const shuffle = handlers.shuffle;
         const button = shuffle === undefined ? undefined : actionButton("shuffle", translate("library.shufflePill"), () => shuffle.start(route));
         if (button !== undefined) {
@@ -135,26 +137,36 @@ export function resultsView(route: Extract<Route, { kind: "libraryResults" }>, g
             button.element.prepend(icon("shuffle"));
             button.element.setAttribute("aria-busy", String(shuffle?.starting === true));
         }
-        const page = route.pages.page;
-        const prior = route.pages.counts !== undefined && route.pages.counts.length >= route.pages.index
+        const prior = personal ? 0 : route.pages.counts !== undefined && route.pages.counts.length >= route.pages.index
             ? route.pages.counts.slice(0, route.pages.index).reduce((sum, n) => sum + n, 0)
             : route.pages.index * 60;
-        const count = page?.totalExact && page.total !== undefined && page.nextCursor === undefined ? page.total : prior + (page?.items.length ?? 0);
-        const more = page?.nextCursor !== undefined;
+        const more = page.nextCursor !== undefined;
+        const count = page.totalExact && page.total !== undefined && !more ? page.total : prior + page.items.length;
         const controls = button === undefined ? [] : [button];
         const actions = zoneNode("browse-actions collection-detail-actions", controls);
         actions.append(el("span", "browse-text", translate(more ? "collections.itemCountMore" : "collections.itemCount", { count, count_text: groupedCount(count) })));
         for (const node of grid.content) if (node.classList.contains("browse-grid")) {
+            if (personal) {
+                // The retained grid uses the Collection layout and survives a Shuffle alert.
+                node.classList.remove("catalog-grid");
+                node.style.removeProperty("width");
+                node.inert = false;
+                node.removeAttribute("aria-hidden");
+            }
             node.classList.add("collection-detail-grid");
             node.style.setProperty("--collection-detail-columns", String(handlers.gridColumns));
         }
         grid.zones = grid.zones.map(zone => zone.id === "grid" ? { ...zone, columns: handlers.gridColumns } : zone);
         const content = [el("h1", "browse-title collection-detail-title", route.title), actions, ...grid.content];
         const zones: Zone[] = [{ id: "controls", layout: "row", items: controls }, ...grid.zones];
+        if (route.failure !== undefined) {
+            const retry = actionButton("retry", translate("shell.errorView.tryAgain"), () => handlers.retry(route));
+            content.push(...lines([route.failure], "error"), zoneNode("browse-actions", [retry]));
+            zones.push({ id: "retry", layout: "row", items: [retry] });
+        }
         const alert = shuffleAlert(content, zones, handlers);
         if (alert !== undefined) return { name: `results:${route.library.id}:${route.title}`, ...alert, focus: { zone: "panel", key: "alert-ok" }, back: alert.back ?? handlers.pop };
-        return { name: `results:${route.library.id}:${route.title}`, content: [el("h1", "browse-title collection-detail-title", route.title), actions, ...(shuffle?.failure === undefined ? [] : lines([shuffle.failure], "error")), ...grid.content],
-            zones: [{ id: "controls", layout: "row", items: controls }, ...grid.zones],
+        return { name: `results:${route.library.id}:${route.title}`, content, zones,
             focus: button === undefined ? { zone: "grid", key: grid.zones[0]?.items[0]?.key ?? "" } : { zone: "controls", key: "shuffle" }, back: handlers.pop };
     }
     const back = actionButton("back", translate("common.back"), handlers.pop);

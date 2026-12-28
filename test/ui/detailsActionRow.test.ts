@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
-import { assertPressedLook } from "./support/pressed.ts";
+import { assertFocusedPlaybackSize, assertPressedLook } from "./support/pressed.ts";
 import { afterPaint, suiteBrowser, openTv, readLive, type Tv } from "./support/tv.ts";
 
 const BACK = 10009;
@@ -72,10 +72,37 @@ test("a movie with no progress shows Apple's seven controls, focuses Play and ke
 
 test("a movie past 30 s offers Resume with Apple's clock label, then Start Over", () => openMovie(catalog => { catalog.progress.set("movie:m0001", 3725); }, async tv => {
     const controls = await row(tv);
-    assert.deepEqual(controls.map(control => control.key), ["resume", "play", "version", "audio", "subtitles", "watchlist", "rating", "more"]);
+    assert.deepEqual(controls.map(control => control.key), ["resume", "start-over", "version", "audio", "subtitles", "watchlist", "rating", "more"]);
     assert.equal(controls[0]?.label, "Resume 1:02:05");
     assert.equal(controls[1]?.label, "Start Over");
     assert.equal(await tv.focused(), "resume");
+}));
+
+test("a movie refresh keeps the viewer on Version or Start Over after moving right", () => openMovie(catalog => { catalog.progress.delete("movie:m0001"); }, async tv => {
+    const catalog = tv.fake.catalog;
+    assert.ok(catalog instanceof FakeDetails);
+    for (const [cached, position, updated, chosen] of [
+        ["Play", 1200, "Resume 20:00", "version"],
+        ["Resume 20:00", 1500, "Resume 25:00", "start-over"],
+    ] as const) {
+        await tv.remote(BACK);
+        await tv.page.locator(MOVIE).first().waitFor();
+        catalog.progress.set("movie:m0001", position);
+        const refresh = tv.fake.hold("/catalog/items/movie%3Am0001");
+        try {
+            await tv.page.keyboard.press("Enter");
+            await tv.page.getByRole("button", { name: cached, exact: true }).waitFor();
+            await tv.eventually(async () => tv.fake.heldReplies === 1, "movie refresh pending");
+            assert.equal(await tv.page.locator(":focus").getAttribute("aria-label"), cached);
+            await tv.remote(RIGHT);
+            assert.equal(await tv.focused(), chosen);
+        } finally { refresh.release(); }
+        await tv.page.getByRole("button", { name: updated, exact: true }).waitFor();
+        assert.equal(await tv.focused(), chosen);
+    }
+    await tv.page.keyboard.press("Enter");
+    await tv.eventually(() => tv.page.evaluate(() => window.browseHarness.plays.length === 1), "Start Over selected");
+    assert.deepEqual(await tv.page.evaluate(() => window.browseHarness.plays.map(play => play.startSeconds)), [0]);
 }));
 
 /** The share of the button drawn as watched, and which side it starts from. A button a repaint just removed has no computed style. */
@@ -91,7 +118,7 @@ test("Resume is shaded from its leading edge by the watched share; Start Over an
         await afterPaint(tv);
         const requests = tv.fake.requests.length;
         assert.deepEqual(await shade(tv, "resume"), { image: "linear-gradient(to right, rgba(0, 0, 0, 0.23) 20%, rgba(0, 0, 0, 0) 20%)", progress: "20%" });
-        assert.deepEqual(await shade(tv, "play"), { image: "none", progress: "" }, "Start Over");
+        assert.deepEqual(await shade(tv, "start-over"), { image: "none", progress: "" }, "Start Over");
         await tv.remote(RIGHT);
         assert.equal((await shade(tv, "resume")).image, "linear-gradient(to right, rgba(255, 255, 255, 0.2) 20%, rgba(0, 0, 0, 0) 20%)", "unfocused");
         await tv.page.evaluate(() => { document.documentElement.dir = "rtl"; });
@@ -180,18 +207,22 @@ test("focused controls cast Apple's black shadows, never a halo", () => openMovi
     assert.equal(await tv.focused(), "version");
     assert.equal(await shadow("play"), "rgba(0, 0, 0, 0.14) 0px 2px 4px 0px");
     assert.equal(await shadow("version"), "rgba(0, 0, 0, 0.34) 0px 6px 16px 0px");
-    // Layout width: the rect would include the 1.025 focus scale while it eases back.
     const play = await tv.page.locator('[data-focus="play"]').evaluate(node => ({ width: node instanceof HTMLElement ? node.offsetWidth : 0, border: getComputedStyle(node).borderTopWidth }));
     assert.deepEqual(play, { width: 340, border: "0px" });
 }));
 
-// TVPrimaryPillButton is TVPillButtonStyle(kind: .primary, focusTreatment: .compact) (TVDetailActions.swift:32-37, silo-apple main
-// 71a3beb9): focused it scales to 1.025 (:774-777), and held to that focus scale times 0.98 (:769-772), easeOut(fastDuration) (:745).
-for (const reduced of [false, true]) {
-    test(`Details Play presses to 0.98 of its 1.025 focus scale, as Apple's pill does (reduced motion: ${reduced})`, () => openMovie(catalog => { catalog.progress.delete("movie:m0001"); }, async tv => {
+// TVMovieDetailView and TVDetailActions (silo-apple 39fedb94): focus changes the fill without enlarging the pill.
+test("focused movie Play and Resume each render at 340 by 76 pixels", async () => {
+    for (const [seconds, label] of [[0, "Play"], [3725, "Resume 1:02:05"]] as const) {
+        await openMovie(catalog => { catalog.progress.set("movie:m0001", seconds); }, tv => assertFocusedPlaybackSize(tv, label));
+    }
+});
+
+for (const reduced of [false, true]) for (const key of ["play", "resume"]) {
+    test(`Details ${key} presses to 98% of its resting size (reduced motion: ${reduced})`, () => openMovie(catalog => { catalog.progress.set("movie:m0001", key === "play" ? 0 : 3725); }, async tv => {
         await tv.page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
         await tv.eventually(async () => await tv.page.locator('[data-focus="version"]').getAttribute("aria-disabled") === "false", "playback detail arrived");
-        await assertPressedLook(tv, tv.page.locator('[data-focus="play"]'), { focusScale: 1.025, heldScale: 1.025 * 0.98, heldOpacity: 1, animates: "scale" }, reduced);
+        await assertPressedLook(tv, tv.page.locator(`[data-focus="${key}"]`), { focusScale: 1, heldScale: 0.98, heldOpacity: 1, animates: "scale" }, reduced);
     }));
 }
 
