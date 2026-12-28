@@ -2669,8 +2669,14 @@ export class PlaybackController implements PlayerControls {
             this.settlePendingRecapSkip(attempt, attempt.pendingRecapSkip, true);
         }
         if (attempt.subtitles.alignOpenStream(plan) !== "aligned") return true;
-        if (attempt.pendingTrackSave?.plan === plan) saveEpisodeTrack(this.deps.session, attempt, attempt.pendingTrackSave);
-        delete attempt.pendingTrackSave;
+        const pendingTrackSave = attempt.pendingTrackSave;
+        if (pendingTrackSave !== undefined) {
+            if (pendingTrackSave.plan === plan) saveEpisodeTrack(this.deps.session, attempt, pendingTrackSave);
+            else if (sameEpisodeTrack(pendingTrackSave, plan)) {
+                saveEpisodeTrack(this.deps.session, attempt, { plan, kind: pendingTrackSave.kind });
+            }
+            delete attempt.pendingTrackSave;
+        }
         // Apple reads the next episode and On Deck once the item loads (PlayerViewModel.swift:6604-6607), so Show Up Next is offered from the start.
         this.upNext.beginDiscovery(attempt);
         this.upNext.updatePrompt(attempt);
