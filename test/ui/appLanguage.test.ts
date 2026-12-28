@@ -265,7 +265,13 @@ test("a failed German Title Art read labels reload instead of retry", async () =
         tv.fake.script("/settings/values/effective?keys=ui.title_art", problem(403, "forbidden", "Private server reason"));
         await openGeneral(tv, undefined, translate("menu.settings", undefined, "de"));
         await tv.page.locator('[data-focus="appearance"]').click();
-        await tv.page.getByRole("alert").waitFor();
+        const pane = tv.page.locator(".settings-pane");
+        const alert = pane.getByRole("alert");
+        await alert.waitFor();
+        assert.equal(await alert.innerText(), translate("settings.titleArt.readFailed", undefined, "de"));
+        const titleArt = pane.locator('[data-focus="title-art"]');
+        await titleArt.waitFor();
+        assert.equal(await titleArt.innerText(), translate("settings.control.titleArt", undefined, "de"));
         const reload = tv.page.locator('[data-focus="retry"]');
         await reload.waitFor();
         assert.equal(await reload.innerText(), "Reload settings");
