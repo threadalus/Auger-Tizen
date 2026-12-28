@@ -172,7 +172,7 @@ test("in Arabic a request's detail is mirrored and reads from the catalog", asyn
     });
 });
 
-test("in Arabic the hero line is one text, laid out as Core Text lays out Apple's: the first strong letter, Movie, sets a left-to-right line", async () => {
+test("in Arabic the translated media type sets a right-to-left preview line", async () => {
     await inLanguage("ar", async tv => {
         await tv.eventually(async () => await tv.page.evaluate(() => document.documentElement.getAttribute("dir")) === "rtl", "dir rtl");
         assert.equal(await button(tv, "request-one").getAttribute("aria-label"), `Heat, ٢٠٢٣, ${text("requests.short.pending", "ar")}`);
@@ -182,13 +182,14 @@ test("in Arabic the hero line is one text, laid out as Core Text lays out Apple'
             if (span === null || span === undefined || node === null || node === undefined) return undefined;
             const text = node.textContent ?? "";
             const left = (word: string): number => { const at = text.indexOf(word); const range = document.createRange(); range.setStart(node, at); range.setEnd(node, at + word.length); return range.getBoundingClientRect().left; };
-            return { text, year: left("٢٠٢٣"), kind: left("Movie"), requested: left(text.split(" · ")[2] ?? "?"), bidi: getComputedStyle(span).unicodeBidi, spans: row.querySelectorAll("span:not(.requests-tmdb span)").length };
+            return { text, year: left("٢٠٢٣"), kind: left("فيلم"), requested: left(text.split(" · ")[2] ?? "?"), bidi: getComputedStyle(span).unicodeBidi, spans: row.querySelectorAll("span:not(.requests-tmdb span)").length };
         });
         assert.ok(line !== undefined);
-        assert.ok(line.text.startsWith("٢٠٢٣ · Movie · "), line.text);
+        assert.ok(line.text.startsWith("٢٠٢٣ · فيلم · "), line.text);
+        assert.equal(line.spans, 1);
         assert.ok(line.text.split(" · ")[2]?.startsWith(text("requests.requestedOn", "ar", { date: "\u0001" }).split("\u0001")[0] ?? "?"), line.text);
         assert.equal(line.bidi, "plaintext", "the base direction comes from the text's first strong letter, as Apple's Text does");
-        assert.ok(line.year < line.kind && line.kind < line.requested, `Apple reads year, Movie, requested from the left: ${JSON.stringify(line)}`);
+        assert.ok(line.year > line.kind && line.kind > line.requested, `Year, type and date read from the right: ${JSON.stringify(line)}`);
     });
 });
 
@@ -203,13 +204,19 @@ test("merged discover headings and own-request failure reasons read in German on
             await tv.page.locator(".requests-preview .requests-status-label").innerText(),
             `${text("requests.long.failed", "de")} · ${text("requests.reason.quota_exceeded", "de")}`,
         );
+        for (const [key, name, type] of [["movie:949", "Heat", "Film"], ["series:952", "Show", "Serie"]] as const) {
+            await button(tv, key).focus();
+            assert.equal(await tv.page.locator(".requests-preview .requests-hero-title").innerText(), name);
+            assert.equal(await tv.page.locator(".requests-preview .requests-meta").innerText(), `2023 · ${type}`);
+            assert.equal(await tv.focused(), key);
+        }
     }, true, () => {
         const fake = new ThreeTitles();
         Object.assign(fake.record, { state: "failed", status: "approved", outcome: "failed", last_error: "quota_exceeded" });
         const origRoute = fake.route.bind(fake);
         fake.route = (method, path, profileId, body) => {
             if (new URL(path, "https://fake.invalid").pathname === "/requests/discover") {
-                const first = fake.title();
+                const first = { ...fake.title(), year: 2023 };
                 return {
                     status: 200,
                     body: {

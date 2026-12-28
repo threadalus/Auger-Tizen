@@ -3,13 +3,24 @@ import { systemClock, type Clock } from "../api/clock.ts";
 import type { RequestSpec } from "../api/http.ts";
 import { operations } from "../api/operations.ts";
 import type { UserLibrary } from "../contracts/v2/catalog.ts";
-import { translate, type MessageKey } from "../i18n/translate.ts";
+import { textLanguage, translate, type MessageKey } from "../i18n/translate.ts";
+import { appearanceSaveError } from "./appearanceErrors.ts";
 import { AUDIO_KEY, AUDIOBOOK_SEEK_BACK_KEY, AUDIOBOOK_SEEK_FORWARD_KEY, AUTO_NEXT_KEY, BITRATE_KEY, CARD_PRESENTATION_KEY, SEEK_BACK_KEY, SEEK_FORWARD_KEY, HDR_KEY, HIDDEN_KEY, NEXT_UP_KEY, NEXT_UP_ENABLED_KEY, ORIGINAL_AUDIO_LANGUAGE, QUALITY_KEY, SUBTITLE_SYNC_KEY, TITLE_ART_KEY, isOriginalAudioLanguage, isSkipKey, SETTINGS_KEYS, SHOW_FORCED_KEY, SUBTITLE_LANGUAGE_KEY, SUBTITLE_MODE_KEY, decodeSettingValue, numericLibraryId, profileSettings, type SettingsIdentity, type SettingsScope, type EffectiveSetting, type ExplicitSetting, type SettingDefinition, type SettingsKey, type SettingValue } from "../contracts/v2/settings.ts";
 import { NativeSession, SessionError } from "../session/session.ts";
-import { APPEARANCE_KEY, BRIGHTNESS_KEY, BUFFERING_MODE_KEY, METADATA_KEY, INTRO_SKIP_KEY, CREDITS_SKIP_KEY } from "../contracts/v2/settingsRows.ts";
+import { ADVISORY_KEY, APPEARANCE_KEY, BRIGHTNESS_KEY, BUFFERING_MODE_KEY, METADATA_KEY, INTRO_SKIP_KEY, CREDITS_SKIP_KEY } from "../contracts/v2/settingsRows.ts";
 import { DEFAULT_APPEARANCE, completeSubtitleBrightness, sameSubtitleBrightness } from "../contracts/v2/subtitles.ts";
 
-type TitleEdit = { key: typeof TITLE_ART_KEY; kind: "title"; profile: ExplicitSetting; steps: { scope: SettingsScope; value?: boolean; done?: boolean }[] };
+type TitleEdit = { key: typeof TITLE_ART_KEY; kind: "title"; row: "title-art" | "title-art-all"; profile: ExplicitSetting; steps: { scope: SettingsScope; value?: boolean; done?: boolean }[] };
+type AppearanceRow = TitleEdit["row"] | "advisory-age";
+type SettingsFailure = { key: MessageKey; row?: AppearanceRow; english?: string } | string;
+
+function failureText(failure: SettingsFailure | undefined): string | undefined {
+    if (typeof failure !== "object") return failure;
+    if (failure.english !== undefined && textLanguage() === "en") return failure.english;
+    if (failure.row === "title-art" && failure.key === "shell.error.generic") return `${translate("settings.control.titleArt")} · ${translate(failure.key)}`;
+    return translate(failure.key, failure.row === "advisory-age" ? { setting: translate("settings.general.showAdvisoryAge") } : undefined);
+}
+
 const NEXT_EPISODE_KEYS = [AUTO_NEXT_KEY, NEXT_UP_KEY, NEXT_UP_ENABLED_KEY] as const;
 const PLAYBACK_RESET_KEYS: readonly SettingsKey[] = [QUALITY_KEY, BITRATE_KEY, AUDIO_KEY, ...NEXT_EPISODE_KEYS, BUFFERING_MODE_KEY, INTRO_SKIP_KEY, CREDITS_SKIP_KEY];
 export type NextEpisodeMode = "autoPlay" | "ask" | "off";
@@ -42,10 +53,13 @@ export class SettingsState {
         return this.uiCustomizationUnsupported ? translate("settings.general.posterSyncUpgradeTv") : undefined;
     }
     /** The failure on screen: a catalog key resolved each time it is read, so a language file that lands later translates it, or a plain line. */
-    private errorKey: MessageKey | undefined;
-    private errorText: string | undefined;
-    get error(): string | undefined { return this.errorKey === undefined ? this.errorText : translate(this.errorKey); }
-    set error(value: string | undefined) { this.errorKey = undefined; this.errorText = value; }
+    private failure: SettingsFailure | undefined;
+    private titleReadFailure: SettingsFailure | undefined;
+    lastTitleArt: boolean | undefined;
+    get titleArtReadError(): string | undefined { return failureText(this.titleReadFailure); }
+    get errorRow(): AppearanceRow | undefined { return typeof this.failure === "object" ? this.failure.row : undefined; }
+    get error(): string | undefined { return failureText(this.failure); }
+    set error(value: string | undefined) { this.failure = value; }
     hiddenChanged = false;
     private retryEdit: Edit | undefined;
     private readonly session: NativeSession;
@@ -149,6 +163,9 @@ export class SettingsState {
         this.explicit.clear();
         this.device.clear();
         this.client.clear();
+        const previousTitle = this.effective.get(TITLE_ART_KEY)?.value;
+        if (typeof previousTitle === "boolean") this.lastTitleArt = previousTitle;
+        this.titleReadFailure = undefined;
         this.effective.clear();
         this.titleDevice = undefined;
         this.libraries = [];
@@ -178,13 +195,19 @@ export class SettingsState {
             this.subtitleOptions = this.definitions.find(def => def.key === SUBTITLE_LANGUAGE_KEY)?.options.filter(option => option.introducedIn <= revision && typeof option.value === "string").map(option => String(option.value)) ?? [];
             this.loaded = true;
             this.retryEdit = undefined;
-            if (capability.manifestRevision >= 16 && !this.definitions.some(def => def.key === TITLE_ART_KEY)) this.error = "Title-art settings are unavailable. Reload settings.";
+            if (capability.manifestRevision < 16) this.lastTitleArt = undefined;
+            else if (!this.effective.has(TITLE_ART_KEY)) this.titleReadFailed();
         } catch (error) {
             if (this.active) this.fail(error);
         } finally {
             this.busy = false;
             if (this.active) this.changed();
         }
+    }
+
+    private titleReadFailed(): void {
+        this.titleReadFailure = { row: "title-art", key: this.lastTitleArt === undefined ? "shell.error.generic" : "settings.titleArt.readFailed" };
+        this.failure = this.titleReadFailure;
     }
 
     private async readValues(keys: readonly SettingsKey[]): Promise<void> {
@@ -199,7 +222,20 @@ export class SettingsState {
         // HDR allows only profile_device. A profile-scope read is scope_not_allowed.
         const explicitKeys = keys.filter(key => key !== HDR_KEY);
         const empty = new Map<SettingsKey, ExplicitSetting>();
-        const [explicit, effective, device] = await Promise.all([explicitKeys.length > 0 ? this.call(operations.settingsValues(explicitKeys, "profile", identity)) : Promise.resolve(empty), Promise.all((this.batchedEffective ? [keys] : keys.map(key => [key])).map(group => this.call(operations.effectiveSettings(group, identity)))), deviceKeys.length > 0 ? this.call(operations.settingsValues(deviceKeys, "profile_device", identity)) : undefined]);
+        const read = async <T>(group: readonly SettingsKey[], spec: RequestSpec<Map<SettingsKey, T>>): Promise<Map<SettingsKey, T>> => {
+            try { return await this.call(spec); }
+            catch (error) {
+                if (this.loaded || !group.includes(TITLE_ART_KEY) || !this.active) throw error;
+                // An isolated Title Art read can fail without taking the other rows away.
+                if (group.length === 1 && error instanceof ApiError && error.status !== 429) return new Map();
+                throw error;
+            }
+        };
+        const [explicit, effective, device] = await Promise.all([
+            explicitKeys.length > 0 ? read(explicitKeys, operations.settingsValues(explicitKeys, "profile", identity)) : empty,
+            Promise.all((this.batchedEffective ? [keys] : keys.map(key => [key])).map(group => read(group, operations.effectiveSettings(group, identity)))),
+            deviceKeys.length > 0 ? read(deviceKeys, operations.settingsValues(deviceKeys, "profile_device", identity)) : undefined,
+        ]);
         if (!this.active) return;
         for (const [key, value] of explicit) this.explicit.set(key, value);
         for (const values of effective) for (const [key, value] of values) this.effective.set(key, value);
@@ -207,6 +243,7 @@ export class SettingsState {
             for (const [key, value] of device) this.device.set(key, value);
             if (keys.includes(TITLE_ART_KEY)) this.titleDevice = device.get(TITLE_ART_KEY);
         }
+        if (keys.includes(TITLE_ART_KEY) && (!explicit.has(TITLE_ART_KEY) || !device?.has(TITLE_ART_KEY))) this.effective.delete(TITLE_ART_KEY);
     }
 
     save(key: SettingsKey, value: SettingValue): Promise<void> {
@@ -221,16 +258,16 @@ export class SettingsState {
         decodeSettingValue(key, value);
         const effective = this.effective.get(key);
         if (effective === undefined || effective.value === value) return Promise.resolve();
-        return this.titleEdit([{ scope: effective.source === "profile" ? "profile" : "profile_device", value: value as boolean }]);
+        return this.titleEdit("title-art", [{ scope: effective.source === "profile" ? "profile" : "profile_device", value: value as boolean }]);
     }
     setTitleArtScope(all: boolean): Promise<void> {
         const effective = this.effective.get(TITLE_ART_KEY);
         if (effective === undefined || typeof effective.value !== "boolean" || all === (effective.source === "profile")) return Promise.resolve();
-        return this.titleEdit(all ? [{ scope: "profile", value: effective.value }] : [{ scope: "profile_device", value: effective.value }, { scope: "profile" }]);
+        return this.titleEdit("title-art-all", all ? [{ scope: "profile", value: effective.value }] : [{ scope: "profile_device", value: effective.value }, { scope: "profile" }]);
     }
-    private titleEdit(steps: TitleEdit["steps"]): Promise<void> {
+    private titleEdit(row: TitleEdit["row"], steps: TitleEdit["steps"]): Promise<void> {
         const profile = this.explicit.get(TITLE_ART_KEY);
-        return profile === undefined ? Promise.resolve() : this.edit({ key: TITLE_ART_KEY, kind: "title", profile, steps });
+        return profile === undefined ? Promise.resolve() : this.edit({ key: TITLE_ART_KEY, kind: "title", row, profile, steps });
     }
     reset(key: SettingsKey): Promise<void> { return this.edit({ key, kind: "reset" }); }
     resetPosterDevice(): Promise<void> { return this.edit({ key: "ui.card_presentation", kind: "device-reset" }); }
@@ -287,7 +324,7 @@ export class SettingsState {
             await this.applyEdit(edit);
         } catch (error) {
             if (!this.active) return;
-            this.fail(error, requestedKey);
+            this.fail(error, edit);
             if (!(error instanceof SettingsConflict) && (!(error instanceof ApiError) || error.transient || error.status === 404 || error.failure.kind === "invalid_response")) this.retryEdit = edit;
         } finally {
             this.busy = false;
@@ -429,6 +466,8 @@ export class SettingsState {
         this.device.clear();
         this.effective.clear();
         this.titleDevice = undefined;
+        this.lastTitleArt = undefined;
+        this.titleReadFailure = undefined;
         this.definitions = [];
         this.libraries = [];
         this.subtitleOptions = [];
@@ -438,9 +477,23 @@ export class SettingsState {
         this.error = undefined;
     }
 
-    private fail(error: unknown, key?: SettingsKey): void {
-        const skip = key === undefined ? undefined : skipSaveError(key, error);
-        if (skip !== undefined) { this.errorKey = skip; this.errorText = undefined; } else this.error = settingsError(error);
+    private fail(error: unknown, edit?: Edit): void {
+        const key = edit && "key" in edit ? edit.key : undefined;
+        if (key === TITLE_ART_KEY) {
+            const conflict = error instanceof SettingsConflict;
+            // Keep Tizen's more specific recovery advice where we have it.
+            const specific = conflict || (error instanceof ApiError && error.failure.kind === "invalid_response");
+            this.failure = {
+                row: edit?.kind === "title" ? edit.row : "title-art",
+                key: conflict ? "error.precondition_failed" : appearanceSaveError("titleArt", error),
+                ...(specific ? { english: settingsError(error) } : {}),
+            };
+        } else if (key === ADVISORY_KEY) {
+            this.failure = { row: "advisory-age", key: appearanceSaveError("advisoryAge", error) };
+        } else {
+            const skip = key === undefined ? undefined : skipSaveError(key, error);
+            this.failure = skip === undefined ? settingsError(error) : { key: skip };
+        }
         if (error instanceof ApiError && error.retryAfterSeconds !== undefined) this.retryAt = this.clock.now() + error.retryAfterSeconds * 1000;
     }
 }
