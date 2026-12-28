@@ -1749,6 +1749,40 @@ test("a late recap read while suspended waits for playback to resume", async () 
     r.controller.destroy();
 });
 
+test("a late recap read while paused waits for playback to resume", async () => {
+    const r = await rig();
+    const settings = new FakeSettings(r.h.fake);
+    settings.recapRows = true;
+    settings.profile().set(recapKey, true);
+    r.h.fake.script("/markers/files/42", recapMarkers());
+    const hold = r.h.fake.hold("/markers/files/42");
+    await playMovie(r, { ...MOVIE, startSeconds: 0 });
+    r.controller.setPaused(true);
+    hold.release();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.avplay.calls.filter(call => call.startsWith("seekTo")), [], "paused playback does not seek");
+
+    r.controller.setPaused(false);
+    r.avplay.tick(4000);
+    assert.deepEqual(r.avplay.calls.filter(call => call.startsWith("seekTo")), ["seekTo 45000"]);
+    r.controller.destroy();
+});
+
+test("a refused automatic recap seek can retry", async () => {
+    const r = await rig();
+    const settings = new FakeSettings(r.h.fake);
+    settings.recapRows = true;
+    settings.profile().set(recapKey, true);
+    r.h.fake.script("/markers/files/42", recapMarkers());
+    await playMovie(r, { ...MOVIE, startSeconds: 0 });
+    r.avplay.tick(0);
+    assert.deepEqual(r.avplay.calls.filter(call => call.startsWith("seekTo")), ["seekTo 45000"]);
+    r.avplay.finishSeek("InvalidStateError");
+    r.avplay.tick(1000);
+    assert.deepEqual(r.avplay.calls.filter(call => call.startsWith("seekTo")), ["seekTo 45000", "seekTo 45000"]);
+    r.controller.destroy();
+});
+
 test("a recap stays skipped across file replans, but a new range or title skips again", async () => {
     const r = await rig();
     const settings = new FakeSettings(r.h.fake);

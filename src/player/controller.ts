@@ -585,7 +585,7 @@ export class PlaybackController implements PlayerControls {
             appliedRect: undefined,
             transportCommandCount: 0,
             autoNext: false, settingsEpoch: 0,
-            introMode: "ask", skipRecap: false, skipCredits: false, skippedMarkers: new Set(), skippedRecaps: new Set(), undoSkip: undefined, pendingSkipUndo: undefined,
+            introMode: "ask", skipRecap: false, skipCredits: false, skippedMarkers: new Set(), skippedRecaps: new Set(), pendingRecapSkip: undefined, undoSkip: undefined, pendingSkipUndo: undefined,
             subtitles,
             request,
             signal,
@@ -1128,6 +1128,9 @@ export class PlaybackController implements PlayerControls {
         let syncOutcome: boolean | undefined;
         let seekPromise: Promise<void> | undefined;
         const settled = (moved: boolean): void => {
+            const pendingRecapSkip = attempt.pendingRecapSkip;
+            attempt.pendingRecapSkip = undefined;
+            if (!moved && pendingRecapSkip !== undefined) attempt.skippedRecaps.delete(pendingRecapSkip);
             syncOutcome = moved;
             if (seekPromise !== undefined) this.seekOutcomes.set(seekPromise, moved);
             if (transport !== this.transport.generation || !attempt.live) {
@@ -3559,12 +3562,13 @@ export class PlaybackController implements PlayerControls {
 
     /** Claim the marker before seeking, since AVPlay can report another time synchronously. */
     private autoSkipMarker(attempt: Attempt, marker: SkipMarker): boolean {
-        if (!attempt.started || attempt.busy || attempt.hidden || attempt.restoring || attempt.suspended || attempt.suspendedReady || attempt.request.tvReceivedAt !== undefined || this.party.synced(attempt)) return false;
+        if (!attempt.started || attempt.busy || attempt.hidden || attempt.paused || attempt.suspended || attempt.suspendedReady || restorePending(attempt) || attempt.request.tvReceivedAt !== undefined || this.party.synced(attempt)) return false;
         if (marker.kind === "recap") {
             if (!attempt.skipRecap || !attempt.markers) return false;
             const key = `${attempt.markers.fileId}:${marker.startSeconds}:${marker.endSeconds}`;
             if (attempt.skippedRecaps.has(key)) return false;
             attempt.skippedRecaps.add(key);
+            attempt.pendingRecapSkip = key;
         } else {
             if (marker.kind === "intro" ? attempt.introMode !== "always" : !attempt.skipCredits) return false;
             if (attempt.skippedMarkers.has(marker)) return false;
