@@ -788,18 +788,27 @@ for (const size of ["standard", "compact"]) for (const direction of ["ltr", "rtl
     });
 }
 
-test("without CSS Grid, profile tiles keep the gaps between rows and columns", async () => {
+test("without CSS Grid, profile tiles keep six columns and the gaps between tiles", async () => {
     const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
     try {
-        await page.setContent(`<style>${noGridCss()}</style><div class="profile-picker"><div class="profile-picker-main"><div class="profile-grid">`
-            + '<button class="profile-tile"><span class="profile-face"></span></button>'.repeat(7) + '</div></div></div>');
+        await page.setContent(`<style>${noGridCss()}</style><main class="signin profiles-flow profile-picker"><section class="signin-screen" data-screen="profiles">`
+            + '<div class="profile-picker-main"><div class="profile-grid">'
+            + '<button class="profile-tile"><span class="profile-face"></span></button>'.repeat(7) + '</div></div></section></main>');
         for (const dir of ["ltr", "rtl"]) {
-            const gaps = await page.locator(".profile-grid").evaluate((grid, direction) => {
+            const layout = await page.locator(".profile-grid").evaluate((grid, direction) => {
                 document.documentElement.dir = direction;
+                const bounds = grid.getBoundingClientRect();
                 const tiles = [...grid.children].map(tile => tile.getBoundingClientRect());
-                return [Math.abs(tiles[1]!.left - tiles[0]!.left) - tiles[0]!.width, tiles[6]!.top - tiles[0]!.bottom, grid.getBoundingClientRect().bottom - tiles[6]!.bottom];
+                const first = tiles[0]!;
+                return {
+                    width: bounds.width,
+                    columns: tiles.filter(tile => tile.top === first.top).length,
+                    columnGap: Math.abs(tiles[1]!.left - first.left) - first.width,
+                    rowGap: tiles[6]!.top - first.bottom,
+                    bottomPadding: bounds.bottom - tiles[6]!.bottom,
+                };
             }, dir);
-            assert.deepEqual(gaps, [44, 60, 30]);
+            assert.deepEqual(layout, { width: 1744, columns: 6, columnGap: 44, rowGap: 60, bottomPadding: 30 }, dir);
         }
     } finally { await page.close(); }
 });
