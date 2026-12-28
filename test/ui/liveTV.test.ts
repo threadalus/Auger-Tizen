@@ -174,6 +174,7 @@ test("On Now scales and tints cards while the title holds above the scrolling gr
         });
         const badge = await cards.nth(4).locator(".live-tv-badge").elementHandle();
         const originalText = await badge!.evaluateHandle(node => node.firstChild);
+        await cards.first().locator(".live-tv-picture .browse-art-fallback").waitFor();
         const reads = tv.fake.requests.length;
         const positions = [firstCard];
         for (let i = 1; i <= 9; i++) {
