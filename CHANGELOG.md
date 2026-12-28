@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.14.4] - 2026-12-28
+
+### Fixes
+
+- **Settings**: Show one Original language choice for audio ([#1307](https://github.com/threadalus/Auger-Tizen/pull/1307), [`301c1d5d`](https://github.com/threadalus/Auger-Tizen/commit/301c1d5d))
+
 ## [1.14.3] - 2026-12-28
 
 ### Fixes
