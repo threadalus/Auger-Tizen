@@ -391,32 +391,28 @@ class WorkflowAlignmentTest(unittest.TestCase):
         workflows_dir = Path(__file__).resolve().parent.parent / ".github" / "workflows"
         job_names: set[str] = set()
         workflow_names: dict[str, str] = {}
-        # External reusable workflow checks whose child job names live in threadalus/devkit.
-        reusable_workflow_checks = {
-            ("Standards", "threadalus/devkit/.github/workflows/baseline.yml@"): {
-                "Standards / Repository baseline",
-                "Standards / Pull request hygiene",
-            },
-        }
+        reusable_jobs: dict[str, set[str]] = {}
+        pr_calls: list[tuple[str, str]] = []
         for path in sorted(workflows_dir.glob("*.yml")):
             text = path.read_text(encoding="utf-8")
             wf_match = re.search(r"^name:\s*(.+?)\s*$", text, re.MULTILINE)
             if wf_match:
                 workflow_names[path.name] = wf_match.group(1).strip("'\"")
-            for block in re.split(r"(?m)^  [a-zA-Z0-9_-]+:\s*(?:#.*)?$", text)[1:]:
-                jm = re.search(r"^\s{4}name:\s*(.+?)\s*$", block, re.MULTILINE)
+            header, _, jobs = text.partition("\njobs:\n")
+            on_pr = "\n  pull_request:" in header
+            names: set[str] = set()
+            for block in re.split(r"(?m)^  [a-zA-Z0-9_-]+:\s*(?:#.*)?$", jobs)[1:]:
+                jm = re.search(r"^    name:\s*(.+?)\s*$", block, re.MULTILINE)
                 if not jm:
                     continue
                 name = jm.group(1).strip("'\"")
-                uses_match = re.search(r"^\s{4}uses:\s*(\S+)", block, re.MULTILINE)
+                if_match = re.search(r"^    if:\s*(.+?)\s*$", block, re.MULTILINE)
+                if if_match and if_match.group(1).strip() == "false":
+                    continue
+                uses_match = re.search(r"^    uses:\s*(\S+)", block, re.MULTILINE)
                 if uses_match:
-                    uses_ref = uses_match.group(1)
-                    for (
-                        caller_name,
-                        workflow_prefix,
-                    ), child_checks in reusable_workflow_checks.items():
-                        if name == caller_name and uses_ref.startswith(workflow_prefix):
-                            job_names.update(child_checks)
+                    if on_pr:
+                        pr_calls.append((name, uses_match.group(1).strip("'\"")))
                     continue
                 if "${{ matrix.shard }}" in name:
                     shard_match = re.search(
@@ -434,9 +430,17 @@ class WorkflowAlignmentTest(unittest.TestCase):
                         shards, f"matrix.shard list is empty in {path.name}"
                     )
                     for shard in shards:
-                        job_names.add(name.replace("${{ matrix.shard }}", shard))
+                        names.add(name.replace("${{ matrix.shard }}", shard))
                 else:
-                    job_names.add(name)
+                    names.add(name)
+            if on_pr:
+                job_names.update(names)
+            if "\n  workflow_call:" in header:
+                reusable_jobs[f"./.github/workflows/{path.name}"] = names
+
+        for caller, ref in pr_calls:
+            for child in reusable_jobs.get(ref, ()):
+                job_names.add(f"{caller} / {child}")
 
         external_apps = {"Kody Code Review"}
         for required in gate.REQUIRED_CHECKS:
@@ -447,6 +451,10 @@ class WorkflowAlignmentTest(unittest.TestCase):
                 job_names,
                 f"REQUIRED_CHECKS entry {required!r} has no matching workflow job name",
             )
+        self.assertIn("Standards / Secret scan", job_names)
+
+        baseline_text = (workflows_dir / "baseline.yml").read_text(encoding="utf-8")
+        self.assertRegex(baseline_text, r"(?m)^  pull-requests:\s*read\s*$")
 
         release_text = (workflows_dir / "release.yml").read_text(encoding="utf-8")
         trigger_match = re.search(r'workflows:\s*\["([^"]+)"\]', release_text)
