@@ -30,7 +30,6 @@ type SubtitleResetEdit = { kind: "subtitle-reset" };
 type Edit = TitleEdit | { key: typeof AUTO_NEXT_KEY; kind: "next-episode"; mode: NextEpisodeMode } | SubtitleDeviceEdit | SubtitleResetEdit | SingleEdit;
 type SingleEdit = { key: SettingsKey; scope?: SettingsScope; snapshot?: ExplicitSetting } & ({ kind: "reset" } | { kind: "device-reset" } | { kind: "value"; value: SettingValue } | { kind: "hidden"; id: number; hidden: boolean });
 class SettingsConflict extends Error {}
-class TitleArtReadFailure extends Error {}
 
 /** The Server returns a saved object with its members in another order, which is still the same value. */
 function sortedJson(value: SettingValue): string {
@@ -203,10 +202,7 @@ export class SettingsState {
             catch (error) {
                 if (this.loaded || !group.includes(TITLE_ART_KEY) || !this.active) throw error;
                 // An isolated Title Art read can fail without taking the other rows away.
-                if (group.length === 1) {
-                    if (error instanceof ApiError && error.status !== 429) return new Map();
-                    throw new TitleArtReadFailure("Title Art read failed", { cause: error });
-                }
+                if (group.length === 1 && error instanceof ApiError && error.status !== 429) return new Map();
                 throw error;
             }
         };
@@ -458,10 +454,7 @@ export class SettingsState {
 
     private fail(error: unknown, edit?: Edit): void {
         const key = edit && "key" in edit ? edit.key : undefined;
-        if (error instanceof TitleArtReadFailure) {
-            this.titleReadFailed();
-            error = error.cause;
-        } else if (key === TITLE_ART_KEY) {
+        if (key === TITLE_ART_KEY) {
             const conflict = error instanceof SettingsConflict;
             // Keep Tizen's more specific recovery advice where we have it.
             const specific = conflict || (error instanceof ApiError && error.failure.kind === "invalid_response");
