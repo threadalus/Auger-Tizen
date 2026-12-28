@@ -153,7 +153,16 @@ function row(key: string, parts: readonly (HTMLElement | string)[], onPress: () 
     return item;
 }
 
-export function shuffleAlert(content: HTMLElement[], zones: Zone[], handlers: RouteHandlers): BrowsePage | undefined {
+export function collectionShuffleButton(shuffle: RouteHandlers["shuffle"]): FocusItem | undefined {
+    if (shuffle === undefined) return undefined;
+    const button = actionButton("shuffle", translate("library.shufflePill"), shuffle.start);
+    button.element.classList.add("browse-shuffle");
+    button.element.prepend(icon("shuffle"));
+    button.element.setAttribute("aria-busy", String(shuffle.starting));
+    return button;
+}
+
+export function shuffleAlert(content: HTMLElement[], zones: Zone[], handlers: Pick<RouteHandlers, "shuffle">): BrowsePage | undefined {
     const failure = handlers.shuffle?.failure;
     if (failure === undefined || handlers.shuffle === undefined) return undefined;
     for (const node of content) { node.inert = true; node.setAttribute("aria-hidden", "true"); }
@@ -190,7 +199,7 @@ export function browseControls(route: BrowseRoute, state: BrowseState, handlers:
     const controls = [sortButton, filterButton];
     // TVBrowseControlRow's Shuffle: whole movie, series or mixed libraries only, never a narrowed tab view.
     if (route.kind === "library" && handlers.shuffle !== undefined) {
-        const shuffle = row("shuffle", [symbol("shuffle"), translate("library.shufflePill")], () => handlers.shuffle?.start(route));
+        const shuffle = row("shuffle", [symbol("shuffle"), translate("library.shufflePill")], handlers.shuffle.start);
         if (handlers.shuffle.starting) shuffle.element.classList.add("browse-control-starting");
         controls.push(shuffle);
     }

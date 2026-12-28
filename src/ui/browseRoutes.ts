@@ -50,7 +50,7 @@ export type RouteData =
     | { readonly kind: "calendar"; readonly calendar: CalendarState }
     | { readonly kind: "personal"; readonly source: PersonalSource; readonly anchor?: string; filter: PersonalFilter; pages: Pages; pendingIndex: number | undefined; error?: ErrorState | undefined; elsewhere?: boolean; watchlist?: BrowseState & { shown?: BrowseState["filter"] } }
     | { readonly kind: "home"; data: { libraries: UserLibrary[]; sections: HomeSection[] } | undefined }
-    | { readonly kind: "homeSection"; readonly id: string; readonly title: string; readonly continuing: boolean; pages: Pages; pendingIndex: number | undefined }
+    | { readonly kind: "homeSection"; readonly id: string; readonly title: string; readonly continuing: boolean; readonly isCollection: boolean; pages: Pages; pendingIndex: number | undefined }
     | { readonly kind: "resume"; readonly id: string; readonly title: string; readonly episode?: true; readonly startOver?: boolean; readonly selection?: EpisodeSelection; readonly seriesLine?: SeriesLine }
     | { readonly kind: "library"; readonly library: UserLibrary; pages: Pages; discovery?: DiscoveryState }
     | { readonly kind: "libraryResults"; readonly library: UserLibrary; readonly title: string; readonly source: LibrarySource; pages: Pages }
@@ -90,7 +90,7 @@ export interface RouteHandlers {
     readonly gridColumns: number;
     /** The rating sources the server shows (`GET /capabilities/ratings`); empty until it answers, so a hidden rating sort is never offered early. */
     readonly ratingSources: ReadonlySet<string>;
-    readonly shuffle: { readonly starting: boolean; readonly failure: string | undefined; readonly start: (route: Extract<Route, { kind: "library" | "libraryResults" }>) => void; readonly dismiss: () => void } | undefined;
+    readonly shuffle: { readonly starting: boolean; readonly failure: string | undefined; readonly start: () => void; readonly dismiss: () => void } | undefined;
     readonly calendar: (route: Extract<Route, { kind: "calendar" }>) => CalendarHandlers;
     readonly personalFilter: (route: Extract<Route, { kind: "personal" }>, filter: PersonalFilter) => void;
     readonly audiobooksEnabled?: (() => boolean) | undefined;

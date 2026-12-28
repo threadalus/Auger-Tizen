@@ -381,6 +381,20 @@ audiobookTest("the Audiobooks Browse page offers no video Shuffle even when the 
     assert.equal(await tv.page.locator('[data-focus="shuffle"]').count(), 0);
 });
 
+audiobookTest("an expanded audiobook Collection asks for no Shuffle scope", async tv => {
+    tv.fake.script("/shuffles/capabilities", { status: 200, body: { allowed: true, state: "available", scope_kinds: ["user_collection", "library_collection"] } });
+    await showAudiobooks(tv);
+    await tv.page.locator('[data-focus="audiobooks"]').click();
+    await tv.page.locator('[data-focus="expand:library-picks"]').click();
+    await tv.page.locator(".section-catalog-grid .browse-card-square").first().waitFor();
+    assert.equal(await tv.page.locator('[data-focus="shuffle"]').count(), 0);
+    assert.equal(tv.fake.requests.filter(request => request.path.startsWith("/profile/sections/settings?scope=library")).length, 0);
+}, catalog => {
+    const row = catalog.households.get("p-owner")?.librarySections?.[0];
+    assert.ok(row);
+    row.sectionType = "collection";
+});
+
 audiobookTest("a library the server types \"audiobook\" opens under the Audiobooks tab as Apple TV does", async tv => {
     await showAudiobooks(tv);
     const tab = tv.page.locator('[data-focus="audiobooks"]');
