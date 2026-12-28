@@ -112,7 +112,8 @@ test("watching uses one Profile-scoped station read, advances cached clips and r
     } });
     await store.refresh();
     store.cover();
-    const stop = store.watch("ch-000");
+    const announced: (string | undefined)[] = [];
+    const stop = store.watch("ch-000", programme => announced.push(programme?.id));
     await settle();
     assert.equal(fake.requests.find(r => r.path === one)?.headers["x-profile-id"], "p-owner");
     assert.equal(store.item("ch-000")?.now?.program.id, "a");
@@ -123,6 +124,7 @@ test("watching uses one Profile-scoped station read, advances cached clips and r
     assert.deepEqual(paths(), [path, one]);
     await clock.advance(1);
     assert.equal(store.item("ch-000")?.next?.program.id, "d");
+    assert.deepEqual(announced, ["prog-2", "b", "c", "d"]);
     stop();
     await clock.advance(300000);
     assert.equal(paints(), 1);

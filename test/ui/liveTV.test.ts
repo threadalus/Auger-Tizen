@@ -174,6 +174,7 @@ test("On Now scales and tints cards while the title holds above the scrolling gr
         });
         const badge = await cards.nth(4).locator(".live-tv-badge").elementHandle();
         const originalText = await badge!.evaluateHandle(node => node.firstChild);
+        await cards.first().locator(".live-tv-picture .browse-art-fallback").waitFor();
         const reads = tv.fake.requests.length;
         const positions = [firstCard];
         for (let i = 1; i <= 9; i++) {
@@ -430,6 +431,81 @@ const lineup = (items: unknown[]) => ({ status: 200, body: { ...fixture("tv_chan
 const tunes = (tv: Tv) => paths(tv).filter(p => p.endsWith("/tune"));
 const message = (tv: Tv, text: string) => tv.eventually(async () => (await tv.page.locator(".channel-card").innerText()).includes(text), text);
 
+const nextWatch = "/watch/episode-2";
+async function startScheduledPair(tv: Tv, playback: FakePlayback) {
+    const a = airing("a", "42", 10000);
+    const b = airing("b", "43", 70000);
+    const end = a.body.slot_end_at;
+    const program = { ...b.body.program, start_at: end, end_at: b.body.slot_end_at, media_item_id: "episode-2" };
+    playback.items.set("episode-2", ["43"]);
+    tv.fake.script(feed, { status: 200, body: page }, { status: 200, body: page });
+    tv.fake.script(list, lineup(rows.map(row => row.channel)));
+    tv.fake.script(tunePath, a, { status: 200, body: { ...b.body, server_time: end, program, media_item_id: "episode-2" } });
+    tv.fake.script("/tv/on-now?channel_id=ch-000&upcoming=5", { status: 200, body: {
+        ...page, server_time: tuned.server_time, items: [{ ...first, now: { program: { ...a.body.program, end_at: end } }, next: { program } }],
+    } });
+    tv.fake.script(nextWatch, { status: 200, body: {
+        content_id: "episode-2", type: "episode", title: "Landfall", series_title: "Voyage", season_number: 2, episode_number: 5,
+        versions: [{ file_id: "43", audio_tracks: playback.file("43").audio }], effective_subtitle_mode: "off",
+    } });
+    await enter(tv);
+    await tv.eventually(async () => await tv.focused() === "channel:ch-000", "scheduled station");
+    const listed = await trackReplyBodies(tv, "/tv/on-now", 200);
+    await tv.page.keyboard.press("Enter");
+    await finishProgrammeStart(tv);
+    await tv.eventually(async () => await listed() === 1, "watched station schedule");
+}
+
+test("a prepared programme keeps Channels focus and waits for tune before replacing the picture", async () => {
+    const { tv, playback } = await open();
+    try {
+        await startScheduledPair(tv, playback);
+        const consumed = await trackReplyBodies(tv, nextWatch, 200);
+        const reads = () => tv.fake.requests.filter(r => r.path.startsWith(nextWatch)).map(r => r.path);
+        await tv.jump(1999);
+        assert.deepEqual(reads(), []);
+        await tv.jump(1);
+        await tv.eventually(async () => await consumed() === 1, "prepared Watch detail");
+        const tune = tv.fake.hold(tunePath);
+        await tv.remote(37);
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "station:ch-001");
+        await tv.jump(8400);
+        await tv.eventually(async () => tunes(tv).length === 2, "fresh tune");
+        assert.equal(starts(tv).length, 1);
+        assert.equal(await tv.focused(), "station:ch-001");
+        tune.release();
+        await finishCoveredProgramme(tv);
+        assert.equal(await tv.focused(), "station:ch-001");
+        assert.deepEqual(reads(), [nextWatch]);
+        assert.deepEqual(starts(tv).map(r => r.body?.file_id), ["42", "43"]);
+        assert.deepEqual([...playback.sessions.values()].map(s => !!s.receipt), [true, false]);
+        assert.equal(await tv.page.locator("object.player-video").count(), 1);
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), "player");
+        await tv.remote(39);
+        assert.equal(await tv.page.locator(".player-footer .player-title").innerText(), "Landfall");
+    } finally { await tv.page.context().close(); }
+});
+
+for (const action of ["switch", "exit", "suspend"] as const) test(`a scheduled ${action} cancels the pending Watch preload`, async () => {
+    const { tv, playback } = await open();
+    const held = tv.fake.hold(nextWatch);
+    try {
+        await startScheduledPair(tv, playback);
+        await tv.jump(2000);
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "pending Watch detail");
+        const cancelled = tv.page.waitForEvent("requestfailed", r => new URL(r.url()).pathname === "/api/v2" + nextWatch);
+        if (action === "suspend") await visibility(tv, true);
+        else await tv.remote(action === "exit" ? 413 : 427);
+        await cancelled;
+        held.release();
+        await stopped(tv, "/playback/", 1);
+        assert.deepEqual(tunes(tv), [tunePath]);
+        assert.equal(starts(tv).length, 1);
+    } finally { held.release(); await tv.page.context().close(); }
+});
+
 test("surfing follows server order, wraps, coalesces presses, cancels stale tuning and restores the final card", async () => {
     const { tv } = await open();
     try {
@@ -640,13 +716,22 @@ const transportState = (tv: Tv) => tv.page.evaluate(() => window.webapis.avplay.
 const seekCalls = (tv: Tv) => tv.page.evaluate(() => window.webapis.avplay.calls.filter(c => c.startsWith("seekTo")));
 const pauseButton = (tv: Tv) => tv.page.locator('.player-transport [data-focus="pause"]');
 
-async function finishProgrammeStart(tv: Tv): Promise<void> {
+async function finishProgrammePrepare(tv: Tv): Promise<void> {
     await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "programme prepare");
     await tv.page.evaluate(() => {
         const { avplay } = window.webapis;
         avplay.finishPrepare();
         if (avplay.calls.at(-1)?.startsWith("seekTo")) avplay.finishSeek();
     });
+}
+
+async function finishCoveredProgramme(tv: Tv): Promise<void> {
+    await finishProgrammePrepare(tv);
+    await tv.eventually(async () => !tv.pendingReplies && await transportState(tv) === "PLAYING", "new picture");
+}
+
+async function finishProgrammeStart(tv: Tv): Promise<void> {
+    await finishProgrammePrepare(tv);
     await tv.eventually(async () => !tv.pendingReplies && await pauseButton(tv).isVisible(), "programme controls");
 }
 
@@ -1164,13 +1249,7 @@ test("a scheduled change under Channels keeps the picture small, the captions wi
         await tv.remote(40);
         assert.equal(await tv.focused(), "station:ch-001");
         await tv.jump(400);
-        await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "next programme");
-        await tv.page.evaluate(() => {
-            const { avplay } = window.webapis;
-            avplay.finishPrepare();
-            if (avplay.calls.at(-1)?.startsWith("seekTo")) avplay.finishSeek();
-        });
-        await tv.eventually(async () => !tv.pendingReplies && await tv.page.evaluate(() => window.webapis.avplay.state === "PLAYING"), "new picture");
+        await finishCoveredProgramme(tv);
         assert.equal(await tv.focused(), "station:ch-001");
         assert.deepEqual(starts(tv).map(r => r.body?.file_id), ["42", "43"]);
         assert.deepEqual(await tv.page.evaluate(() => window.webapis.avplay.displayRects.at(-1)), [0, 248, 1036, 584]);

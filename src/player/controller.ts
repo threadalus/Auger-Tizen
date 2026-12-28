@@ -25,7 +25,7 @@ import { type MessageKey, translate } from "../i18n/translate.ts";
 import { type Clock, sleep } from "../api/clock.ts";
 import { ApiError } from "../api/errors.ts";
 import { abortedError } from "../api/http.ts";
-import { liveTV } from "../api/liveTVOperations.ts";
+import { liveTV, type PreparedChannelFile } from "../api/liveTVOperations.ts";
 import { operations } from "../api/operations.ts";
 import { CONNECTION_SPEED_FEATURE } from "../contracts/v2/connectionSpeed.ts";
 import type { PlaybackCapabilities, PlaybackDecision, PlaybackDefaults, PlaybackPlan, ReplanOperation, ReplanPlaybackBody, SelectedTracks, StartPlaybackBody } from "../contracts/v2/playback.ts";
@@ -146,6 +146,7 @@ export interface PlayRequest {
     readonly startSeconds: number | undefined;
     /** Device clock when a scheduled TV tune answered. TV never saves a library resume point. */
     readonly tvReceivedAt?: number;
+    readonly tvWatch?: PreparedChannelFile;
     /** Restore a torn-down airing without moving the live point from the new tune. */
     readonly tvResume?: { readonly position: number; readonly subtitle: string | undefined };
 }
@@ -346,6 +347,7 @@ export interface PlayerControls {
 /** The tuner issues one request per airing. A pause between airings has no request. */
 export interface ChannelVisit {
     readonly sleepTimer: AudiobookSleepTimer;
+    releasing?: Promise<void>;
     pause: { readonly at: PlayRequest | undefined } | undefined;
     aspect: PlayerAspect;
 }
@@ -385,6 +387,8 @@ const PROGRESS_INTERVAL_MS = 10000;
  * A failed route is replanned, and the third replan that fails ends in the error page. The server keeps a fresh plan 90 s (protocol v3 §2.5).
  */
 const STARTUP_TIMEOUT_MS = 15000;
+/** A channel handoff waits this long for a server release before admitting the next slot. */
+const CHANNEL_RELEASE_TIMEOUT_MS = STARTUP_TIMEOUT_MS;
 /** Failed routes this client replans before giving up; the protocol allows up to 8. */
 const MAX_RECOVERY_REPLANS = 3;
 /** Apple's typed failure for a track its engine could not select (AetherEngine PlaybackErrorKind). */
@@ -402,6 +406,15 @@ const WARNING_NOTICES: Readonly<Record<string, string>> = {
     audio_track_unavailable: "The chosen audio track isn't in this version, so its default track is playing.",
     subtitle_track_unavailable: "The chosen subtitles aren't available in this version, so subtitles are off.",
 };
+
+function awaitWithAbort(promise: Promise<unknown>, signal: AbortSignal): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+        const abort = () => reject(abortedError());
+        if (signal.aborted) return abort();
+        signal.addEventListener("abort", abort, { once: true });
+        void promise.then(() => resolve(), reject).finally(() => signal.removeEventListener("abort", abort));
+    });
+}
 
 export class PlaybackController implements PlayerControls {
     readonly watchPartyAdapter: WatchPartyPlaybackAdapter;
@@ -594,6 +607,7 @@ export class PlaybackController implements PlayerControls {
             subtitles,
             request,
             signal,
+            ...(this.deps.channel && { channelLoad: { waiting: new AbortController() } }),
             live: true,
             installationId: undefined,
             profileId: undefined,
@@ -1655,6 +1669,12 @@ export class PlaybackController implements PlayerControls {
             this.adoptStartupSettings(attempt, settings, epoch, unsettled);
             trace.settingsRead = true;
             reachedStage(trace, "settings");
+            const channel = this.deps.channel;
+            const load = attempt.channelLoad;
+            if (channel?.releasing && load) {
+                await awaitWithAbort(channel.releasing, load.waiting.signal);
+                if (!attempt.live) return;
+            }
             enterStage(trace, "start");
             const stored = this.storedEstimate(capabilities);
             const estimateKbps = stored.kbps;
@@ -1680,14 +1700,23 @@ export class PlaybackController implements PlayerControls {
                 ...(attempt.request.allowAlternateVersions === undefined ? {} : { allow_alternate_versions: attempt.request.allowAlternateVersions }),
                 ...this.reportedPlayback(attempt),
             });
-            // Back does not abort the start: its answer names the session that must then be stopped.
-            decision = await this.resend(attempt, () => session.call({ ...start, profileScoped: true, signal: attempt.signal }));
+            const pending = this.resend(attempt, () => session.call({ ...start, profileScoped: true, signal: attempt.signal }));
+            if (load) load.start = { decision: pending, id: playbackAttemptId };
+            decision = await pending;
+            if (!attempt.live) {
+                if (!channel && decision.outcome === "playable") {
+                    void this.stopSession(attempt, new PlaybackSession(decision.sessionId, playbackAttemptId)).catch(() => undefined);
+                }
+                return;
+            }
         } catch (error) {
             noteApiError(trace, error);
             if (attempt.live) {
                 this.fail(attempt, startFailure(error), false);
             }
             return;
+        } finally {
+            if (attempt.channelLoad) delete attempt.channelLoad.start;
         }
         if (decision.outcome !== "playable") {
             if (attempt.live) {
@@ -1695,12 +1724,7 @@ export class PlaybackController implements PlayerControls {
             }
             return;
         }
-        const started = new PlaybackSession(decision.sessionId, playbackAttemptId);
-        if (!attempt.live) {
-            void this.stopSession(attempt, started).catch(() => undefined);
-            return;
-        }
-        this.adoptSession(attempt, started);
+        this.adoptSession(attempt, new PlaybackSession(decision.sessionId, playbackAttemptId));
         this.syncControlSocket(attempt);
         this.party.publish(attempt);
         this.scheduleProgress(attempt);
@@ -1719,8 +1743,9 @@ export class PlaybackController implements PlayerControls {
         if (attempt.request.tvResume) return this.adopt(attempt, decision.plan, decision.serverFeatures);
         if (attempt.request.tvReceivedAt !== undefined) {
             const plan = decision.plan;
-            const file = await session.call({
-                ...liveTV.channelFile(attempt.request.contentId, plan.effectiveMediaFileId, plan.selectedTracks.audio?.id),
+            const audioId = plan.selectedTracks.audio?.id;
+            const file = attempt.request.tvWatch?.(plan.effectiveMediaFileId, audioId) ?? await session.call({
+                ...liveTV.channelFile(attempt.request.contentId, plan.effectiveMediaFileId, audioId),
                 profileScoped: true, signal: attempt.signal,
             }).catch(() => undefined);
             if (!attempt.live) return;
@@ -2762,11 +2787,12 @@ export class PlaybackController implements PlayerControls {
     }
 
     /** `once` sends the STOP a single time instead of retrying a failure that may clear; `sent` counts the sends already made. */
-    private async stopSession(attempt: Attempt, session: PlaybackSession, once = false, sent = 0): Promise<void> {
+    private async stopSession(attempt: Attempt, session: PlaybackSession, once = false, sent = 0, signal = attempt.signal): Promise<void> {
         const installationId = attempt.installationId;
         if (session.stopped || installationId === undefined) return;
         const finalSample = { position: this.reportPosition(attempt), is_paused: samplePaused(attempt) };
-        await session.progress;
+        if (signal === attempt.signal) await session.progress;
+        else if (session.progress !== undefined) await awaitWithAbort(session.progress, signal);
         if (session.progressRefusal !== undefined) throw session.progressRefusal;
         const spec = session.stopSpec ?? operations.stopPlayback(session.id, {
             installation_id: installationId,
@@ -2775,16 +2801,16 @@ export class PlaybackController implements PlayerControls {
             ...finalSample,
         });
         session.stopSpec = spec;
-        if (session.stopRetryAt > this.deps.clock.now()) await sleep(this.deps.clock, session.stopRetryAt - this.deps.clock.now(), attempt.signal, abortedError);
+        if (session.stopRetryAt > this.deps.clock.now()) await sleep(this.deps.clock, session.stopRetryAt - this.deps.clock.now(), signal, abortedError);
         const send = async () => {
             try {
-                return await this.deps.session.call({ ...spec, profileScoped: true, signal: attempt.signal });
+                return await this.deps.session.call({ ...spec, profileScoped: true, signal });
             } catch (error) {
                 if (error instanceof ApiError) session.stopRetryAt = this.deps.clock.now() + (error.retryAfterSeconds ?? 0) * 1000;
                 throw error;
             }
         };
-        const receipt = once ? await send() : await this.resend(attempt, send, sent, session);
+        const receipt = once ? await send() : await this.resend(attempt, send, sent, session, signal);
         if ((receipt.outcome !== "stopped" && receipt.outcome !== "replayed") || (receipt.stopId !== undefined && receipt.stopId !== spec.body?.stop_id)) {
             throw new ApiError({ kind: "invalid_response", path: "playback_stop.receipt" });
         }
@@ -2795,6 +2821,35 @@ export class PlaybackController implements PlayerControls {
         if (!attempt.signal.aborted && attempt.signal === this.deps.session.authoritySignal &&
             (this.latestMovie?.contentId !== attempt.request.contentId || this.latestMovie.session === session)) {
             this.deps.exits.onStopAccepted?.(attempt.request.contentId);
+        }
+    }
+
+    /** One deadline covers the outgoing POST, progress and DELETE, including a late allocation. */
+    private async releaseChannel(attempt: Attempt, active: PlaybackSession | undefined, pending: PlaybackSession | undefined): Promise<void> {
+        const start = attempt.channelLoad?.start;
+        const release = new AbortController();
+        const abort = () => release.abort();
+        const cancel = this.deps.clock.schedule(abort, CHANNEL_RELEASE_TIMEOUT_MS);
+        attempt.signal.addEventListener("abort", abort, { once: true });
+        const stop = (session: PlaybackSession) => this.stopSession(attempt, session, false, 0, release.signal);
+        const reclaim = async () => {
+            if (pending) return stop(pending);
+            if (!start) return;
+            const decision = await start.decision;
+            if (decision.outcome !== "playable" || attempt.signal.aborted) return;
+            const session = new PlaybackSession(decision.sessionId, start.id);
+            // A late allocation still needs one STOP after the successor is free to start.
+            if (release.signal.aborted) return this.stopSession(attempt, session, true);
+            return stop(session);
+        };
+        try {
+            const cleanup = Promise.allSettled([reclaim(), active && stop(active)]);
+            await awaitWithAbort(cleanup, release.signal);
+        } catch {
+            // The Server decides whether the next START can claim a slot.
+        } finally {
+            cancel();
+            attempt.signal.removeEventListener("abort", abort);
         }
     }
 
@@ -2875,6 +2930,7 @@ export class PlaybackController implements PlayerControls {
             return;
         }
         attempt.live = false;
+        attempt.channelLoad?.waiting.abort();
         this.party.attemptEnds();
         this.upNext.cancelCreditsCountdown(attempt, false);
         attempt.bufferingQuality.destroy();
@@ -2891,12 +2947,14 @@ export class PlaybackController implements PlayerControls {
             this.closeTransport();
         }
         const pending = attempt.replacementStart?.session;
-        if (pending !== undefined) {
-            attempt.replacementStart = undefined;
-            if (!attempt.signal.aborted) void this.stopSession(attempt, pending).catch(() => undefined);
-        }
-        if (how === "stop" && attempt.session !== undefined) {
-            void this.stopSession(attempt, attempt.session).catch(() => undefined);
+        if (pending) attempt.replacementStart = undefined;
+        if (attempt.signal.aborted) return;
+        const active = how === "stop" ? attempt.session : undefined;
+        if (this.deps.channel) {
+            if (active || pending || attempt.channelLoad?.start) this.deps.channel.releasing = this.releaseChannel(attempt, active, pending);
+        } else {
+            if (pending) void this.stopSession(attempt, pending).catch(() => undefined);
+            if (active) void this.stopSession(attempt, active).catch(() => undefined);
         }
     }
 
@@ -3250,7 +3308,11 @@ export class PlaybackController implements PlayerControls {
         beginReconnectAttempt(attempt.trace);
         try {
             const start = attempt.replacementStart ??= { body: this.replacementBody(attempt), session: undefined };
-            const decision = await this.deps.session.call({ ...operations.startPlayback(start.body), profileScoped: true, signal: attempt.signal });
+            const pending = this.deps.session.call({ ...operations.startPlayback(start.body), profileScoped: true, signal: attempt.signal });
+            if (attempt.channelLoad) attempt.channelLoad.start = { decision: pending, id: start.body.playback_attempt_id };
+            let decision: PlaybackDecision;
+            try { decision = await pending; }
+            finally { if (attempt.channelLoad?.start?.decision === pending) delete attempt.channelLoad.start; }
             if (attempt.replacementStart !== start) return;
             if (decision.outcome !== "playable") {
                 if (!current()) return;
@@ -3261,7 +3323,7 @@ export class PlaybackController implements PlayerControls {
             }
             const replacement = start.session ?? new PlaybackSession(decision.sessionId, start.body.playback_attempt_id);
             if (!attempt.live) {
-                void this.stopSession(attempt, replacement).catch(() => undefined);
+                if (!attempt.channelLoad) void this.stopSession(attempt, replacement).catch(() => undefined);
                 return;
             }
             if (!current()) {
@@ -3602,11 +3664,15 @@ export class PlaybackController implements PlayerControls {
     }
 
     /** Resends the identical request after no answer or a transient refusal; the contract replays it. */
-    private async resend<T>(attempt: Attempt, send: () => Promise<T>, sent = 0, session = attempt.session): Promise<T> {
+    private async resend<T>(attempt: Attempt, send: () => Promise<T>, sent = 0, session = attempt.session, stopSignal?: AbortSignal): Promise<T> {
+        const signal = stopSignal ?? attempt.channelLoad?.waiting.signal ?? attempt.signal;
+        const cancelled = () => signal.aborted || (!stopSignal && !attempt.live);
         for (let index = sent; ; index++) {
+            if (cancelled()) throw abortedError();
             try {
                 return await send();
             } catch (error) {
+                if (cancelled()) throw abortedError();
                 const delay = RESEND_DELAYS_MS[index];
                 if (!(error instanceof ApiError) || !error.transient) throw error;
                 const trace = attempt.session === session ? attempt.trace : undefined;
@@ -3619,7 +3685,7 @@ export class PlaybackController implements PlayerControls {
                     else traceStep(trace, "retry", httpCode(error));
                     trace.resends++;
                 }
-                await sleep(this.deps.clock, Math.max(delay, (error.retryAfterSeconds ?? 0) * 1000), attempt.signal, abortedError);
+                await sleep(this.deps.clock, Math.max(delay, (error.retryAfterSeconds ?? 0) * 1000), signal, abortedError);
             }
         }
     }

@@ -237,7 +237,7 @@ export function mountChannelPlayer(
     }
 
     function picture(): void {
-        cancelWatch ??= request.schedule.watch(channel.id);
+        cancelWatch ??= request.schedule.watch(channel.id, tuner.prepareNext);
         lastPicture = channel;
         if (panel.hidden) return;
         if (actions.contains(document.activeElement)) section.focus();
