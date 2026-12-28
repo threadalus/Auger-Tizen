@@ -9,6 +9,7 @@ import { detailsLoadingView } from "./detailsLoading.ts";
 import { discoveryState } from "./libraryDiscovery.ts";
 import { collectionRowCards } from "./collectionCards.ts";
 import { discoveryView, resultsView } from "./libraryDiscoveryViews.ts";
+import { feedGrid, stopFeed } from "./catalogFeed.ts";
 import { personalView } from "./personalLists.ts";
 import { recommendationsView } from "./recommendationsView.ts";
 import { watchPartyView } from "./watchParty.ts";
@@ -19,6 +20,7 @@ import { el, loadingSpinner, loadingWordmark } from "./screen.ts";
 import { translate } from "../i18n/translate.ts";
 import { hasData } from "./browseNavigation.ts";
 import {
+    isPersonalCollection,
     newPages,
     newRoute,
     pageLoadingView,
@@ -79,7 +81,14 @@ export function routeView(current: Route, handlers: RouteHandlers): View {
         case "resume":
             break;
         case "libraryResults":
-            if (current.pages.page !== undefined) {
+            if (isPersonalCollection(current)) {
+                const page = current.snapshot?.page;
+                if (page === undefined) break;
+                const columns = handlers.gridColumns;
+                const grid = feedGrid(current, page, { ...context, seriesYears: true }, columns, handlers.busy, () => handlers.moreCollection(current), columns);
+                if (current.failure !== undefined || handlers.shuffle?.failure !== undefined) stopFeed(current);
+                return resultsView(current, grid, handlers);
+            } else if (current.pages.page !== undefined) {
                 return resultsView(current, grid(current, current.pages, current.pages.page, handlers), handlers);
             }
             break;

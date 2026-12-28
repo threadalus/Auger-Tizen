@@ -17,14 +17,17 @@ export async function readSectionCatalog(
     append: boolean,
     read: (cursor: string | undefined, limit: number) => Promise<CatalogPage>,
     signal: AbortSignal,
-    mode: "batch" | "all" = "batch",
+    mode: "batch" | "all" | "collection" = "batch",
 ): Promise<SectionSnapshot> {
     let items: Card[] = append ? [...(previous?.page.items ?? [])] : [];
     const seen = new Set(items.map(card => card.id));
     let initialCount = items.length;
     let cursor = append ? previous?.page.nextCursor : undefined;
     let cursors = new Set(append ? previous?.cursors : undefined);
-    let target = append ? items.length + LOAD_MORE_LEAD : Math.max(LOAD_MORE_LEAD, previous?.page.items.length ?? 0);
+    const loaded = previous?.page.items.length ?? 0;
+    // CollectionDetailViewModel.fetch publishes the first usable page, even a single card.
+    const fromTop = Math.max(mode === "collection" ? 1 : LOAD_MORE_LEAD, loaded);
+    let target = append ? items.length + LOAD_MORE_LEAD : fromTop;
     let totalExact = !append || previous?.page.totalExact === true;
     let restarted = false;
     let thinPages = 0;
@@ -39,20 +42,22 @@ export async function readSectionCatalog(
             page = await read(cursor, SECTION_PAGE_SIZE);
         } catch (error) {
             if (signal.aborted) throw new ApiError({ kind: "aborted" });
-            if (error instanceof ApiError && error.problemId === "invalid_cursor" && !restarted) {
+            if (error instanceof ApiError && error.problemId === "invalid_cursor" && !restarted && (mode !== "collection" || cursor !== undefined)) {
                 restarted = true;
+                // A fresh page must not re-arm the observer with the cursor just rejected.
+                cursors = new Set(mode === "collection" && cursor !== undefined ? [cursor] : []);
                 cursor = undefined;
-                cursors = new Set();
                 items = [];
                 seen.clear();
                 initialCount = 0;
                 thinPages = 0;
                 totalExact = true;
-                target = Math.max(LOAD_MORE_LEAD, previous?.page.items.length ?? 0);
+                // Keep the Collection's append target so the replacement advances past the old end.
+                if (mode !== "collection") target = fromTop;
                 continue;
             }
             if (error instanceof ApiError && error.problemId === "invalid_cursor") throw new ApiError({ kind: "invalid_response", path: "catalog.page.cursor" });
-            if (error instanceof ApiError && error.status === 404 && !append) {
+            if (error instanceof ApiError && error.status === 404 && !append && mode !== "collection") {
                 return { page: { items: [], nextCursor: undefined, total: 0, totalExact: true }, cursors: new Set(), unavailable: true };
             }
             throw error;
@@ -67,7 +72,8 @@ export async function readSectionCatalog(
         }
         cursor = page.nextCursor;
         if (cursor !== undefined && cursors.has(cursor)) throw new ApiError({ kind: "invalid_response", path: "catalog.page.next_cursor" });
-        if (cursor === undefined || (mode === "batch" && (items.length >= target || (thinPages >= MAX_THIN_PAGES && items.length > initialCount)))) {
+        const partial = mode === "batch" && thinPages >= MAX_THIN_PAGES && items.length > initialCount;
+        if (cursor === undefined || partial || (mode !== "all" && items.length >= target)) {
             return { page: { ...page, items, totalExact }, cursors, unavailable: false };
         }
     }
