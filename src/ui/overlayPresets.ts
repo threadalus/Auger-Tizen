@@ -36,14 +36,16 @@ function luminance(color: Rgba): number {
     return 0.2126 * linear(color[0]) + 0.7152 * linear(color[1]) + 0.0722 * linear(color[2]);
 }
 
-/** OverlayColor.swift:77-82: the WCAG contrast ratio. */
-function contrast(a: Rgba, b: Rgba): number {
-    const [lighter, darker] = [Math.max(luminance(a), luminance(b)), Math.min(luminance(a), luminance(b))];
-    return (lighter + 0.05) / (darker + 0.05);
+/** OverlayColor.swift:77-82: the WCAG contrast ratio between two relative luminances. */
+function contrast(a: number, b: number): number {
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
 
-/** OverlayColor.swift:84-87: black or white, whichever reads better on this colour as a fill. */
-export const readableText = (color: Rgba): Rgba => luminance(color) > 0.4 ? BLACK : WHITE;
+/** OverlayColor.swift:84-87 at fae8f709. Black has luminance 0, white 1. */
+export function readableText(color: Rgba): Rgba {
+    const fill = luminance(color);
+    return contrast(fill, 0) > contrast(fill, 1) ? BLACK : WHITE;
+}
 
 /** An offset shadow in points at the reference width. CSS blur is twice SwiftUI's radius (CardOverlays.swift:501-519). */
 export interface Shadow { readonly y: number; readonly blur: number; readonly color: Rgba }
@@ -89,7 +91,7 @@ export const PRESET_STYLES: Readonly<Record<PresetId, Preset>> = {
     classic: { id: "classic", layout: "stack", sourceChips: false, fontSize: 10, weight: SEMIBOLD, uppercase: true, tracking: TRACKING_WIDE, padX: 8, padY: 2, radius: undefined, border: 1, bar: undefined, textShadow: undefined, boxShadow: undefined, iconSize: 11, iconGap: 4, preferIcon: false, gap: 4, accentStrategy: "background",
         paint: accent => ({ background: accent === undefined ? BLACK_60 : mixed(accent, 0.28, BLACK_60), foreground: WHITE, border: WHITE_BORDER }) },
     vibrant: { id: "vibrant", layout: "stack", sourceChips: false, fontSize: 10, weight: BOLD, uppercase: true, tracking: TRACKING_WIDE, padX: 8, padY: 2, radius: 10, border: undefined, bar: undefined, textShadow: undefined, boxShadow: { y: 1, blur: 2, color: withAlpha(BLACK, 0.25) }, iconSize: 12, iconGap: 4, preferIcon: true, gap: 4, accentStrategy: "background",
-        paint: accent => ({ background: accent ?? [220, 220, 220, 0.95], foreground: accent === undefined ? BLACK : WHITE }) },
+        paint: accent => ({ background: accent ?? [220, 220, 220, 0.95], foreground: accent === undefined ? BLACK : readableText(accent) }) },
     pill: { id: "pill", layout: "stack", sourceChips: false, fontSize: 10, weight: SEMIBOLD, uppercase: true, tracking: TRACKING_WIDE, padX: 10, padY: 4, radius: undefined, border: 1, bar: undefined, textShadow: undefined, boxShadow: undefined, iconSize: 12, iconGap: 4, preferIcon: true, gap: 4, accentStrategy: "background",
         paint: accent => ({ background: accent === undefined ? PILL_BASE : mixed(accent, 0.2, PILL_BASE), foreground: WHITE, border: WHITE_BORDER }) },
     square: { id: "square", layout: "stack", sourceChips: false, fontSize: 9, weight: BOLD, uppercase: true, tracking: TRACKING_WIDEST, padX: 6, padY: 2, radius: 8, border: undefined, bar: 2, textShadow: undefined, boxShadow: undefined, iconSize: 10, iconGap: 4, preferIcon: false, gap: 2, accentStrategy: "border",
@@ -144,10 +146,9 @@ const STYLE_WEIGHTS = { regular: REGULAR, semibold: SEMIBOLD, extrabold: HEAVY }
 const STYLE_RADII = { pill: undefined, rounded: 6, square: 2 } as const;
 
 /**
- * OverlayPreset.applying (OverlayPresets.swift:248-323), the web's `applyOverlayStyle`: the preset with the style's
- * overrides. A custom fill is tinted by the accent in presets that fill with it; a custom text or border colour yields
- * to the accent where the preset paints it there; a solid fill without a text colour gets black or white text; and an
- * accent the preset writes as text that would not read on that fill tints the fill instead.
+ * OverlayPreset.applying (OverlayPresets.swift:252-336 at fae8f709). The accent keeps its role unless it
+ * would be hard to read as text on a solid fill. Then it tints the fill instead. Choose automatic text
+ * against the tinted colour (#1279). Below half opacity, the text sits on the artwork.
  */
 export function applyStyle(preset: Preset, style: OverlayStyle | undefined): Preset {
     if (style === undefined) return preset;
@@ -159,6 +160,8 @@ export function applyStyle(preset: Preset, style: OverlayStyle | undefined): Pre
     const fillAlpha = background?.[3] ?? 0;
     const framed = fillAlpha > 0 || (style.borderWidth ?? 0) > 0;
     const solidFill = fillAlpha >= SOLID_FILL_ALPHA ? background : undefined;
+    const seeThrough = background !== undefined && solidFill === undefined;
+    const textShadow = preset.textShadow ?? (seeThrough ? PRESET_STYLES.minimal.textShadow : undefined);
     const next: Preset = {
         ...preset,
         fontSize,
@@ -171,21 +174,23 @@ export function applyStyle(preset: Preset, style: OverlayStyle | undefined): Pre
         border: style.borderWidth ?? preset.border,
         boxShadow: style.shadow === false ? undefined : style.shadow === true ? preset.boxShadow ?? STYLE_SHADOW : preset.boxShadow,
         // A shadow drawn to lift text off the artwork only muddies it on a fill.
-        textShadow: solidFill === undefined ? preset.textShadow : undefined,
+        textShadow: style.shadow === false || solidFill !== undefined ? undefined : textShadow,
     };
     if (background === undefined && textColor === undefined && borderColor === undefined && style.borderWidth === undefined) return next;
     const strategy = preset.accentStrategy;
+    const artworkText = seeThrough && strategy === "background" ? WHITE : undefined;
     return {
         ...next,
         paint: accent => {
             const result = preset.paint(accent);
-            const accentText = accent !== undefined && strategy === "text" && (solidFill === undefined || contrast(accent, solidFill) >= ACCENT_TEXT_CONTRAST);
+            const accentText = accent !== undefined && strategy === "text" && (solidFill === undefined || contrast(luminance(accent), luminance(solidFill)) >= ACCENT_TEXT_CONTRAST);
             const accentFill = accent !== undefined && (strategy === "background" || (strategy === "text" && !accentText));
-            const text = textColor ?? (solidFill === undefined ? undefined : readableText(solidFill));
+            const fill = background !== undefined && accentFill ? mixed(accent, 0.3, background) : background ?? result.background;
+            const text = textColor ?? artworkText ?? (solidFill === undefined ? result.foreground : readableText(fill));
             return {
                 ...result,
-                ...(background === undefined ? {} : { background: accentFill && accent !== undefined ? mixed(accent, 0.3, background) : background }),
-                ...(text === undefined || accentText ? {} : { foreground: text }),
+                background: fill,
+                foreground: accentText ? result.foreground : text,
                 ...(borderColor === undefined || (accent !== undefined && strategy === "border") ? {} : { border: borderColor }),
             };
         },
