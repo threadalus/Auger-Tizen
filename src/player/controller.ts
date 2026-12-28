@@ -2435,11 +2435,15 @@ export class PlaybackController implements PlayerControls {
     private adopt(attempt: Attempt, plan: PlaybackPlan, serverFeatures: readonly string[], bufferingReplan?: ReplanRequest, checkedUrl?: string, requestedPosition = attempt.sourceSeconds): void {
         reachedStage(attempt.trace, attempt.trace.stage);
         this.clearThumbnails(attempt);
+        const waiting = attempt.pendingChannelAction;
         if (attempt.channelTime && attempt.channelTime.fileId !== plan.effectiveMediaFileId) {
-            attempt.channelTime = { fileId: plan.effectiveMediaFileId, offset: attempt.channelTime.offset + plan.timeline.sourceStartSeconds - requestedPosition };
+            const delta = plan.timeline.sourceStartSeconds - requestedPosition;
+            attempt.channelTime = { fileId: plan.effectiveMediaFileId, offset: attempt.channelTime.offset + delta };
+            // Seeks waiting on a track change or restore still refer to the previous file. Go to live reads the new clock when it runs.
+            if (typeof waiting === "object") attempt.pendingChannelAction = { ...waiting, seconds: Math.max(0, waiting.seconds + delta) };
+            if (attempt.queuedReanchorSeconds !== undefined) attempt.queuedReanchorSeconds = Math.max(0, attempt.queuedReanchorSeconds + delta);
         }
         attempt.plan = plan;
-        const waiting = attempt.pendingChannelAction;
         if (waiting === "pause") attempt.pendingChannelAction = undefined;
         if (waiting === "pause" || (typeof waiting === "object" && waiting.paused)) attempt.paused = true;
         // The new stream has not started: what the old one reported must not reach the buffering controller while this adoption redraws.
