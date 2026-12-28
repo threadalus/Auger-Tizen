@@ -87,7 +87,12 @@ interface MockSessionRig {
     setRefreshGate(gate: (() => Promise<void>) | undefined): void;
 }
 
-function createRig(options: { debounceMs?: number; deferred?: boolean } = {}): MockSessionRig {
+function createRig(options: {
+    debounceMs?: number;
+    deferred?: boolean;
+    capabilities?: (signal: AbortSignal) => Promise<unknown>;
+    onTVChanged?: () => void;
+} = {}): MockSessionRig {
     const clock = new ManualClock();
     const sockets: FakeEventsSocket[] = [];
     const refreshes: RecordedRefresh[] = [];
@@ -119,8 +124,13 @@ function createRig(options: { debounceMs?: number; deferred?: boolean } = {}): M
             return () => { listeners.delete(listener); };
         },
         async call(spec) {
-            ticketCalls.push(spec.path);
             assert.equal(spec.profileScoped, true);
+            if (spec.path === "/events/capabilities") {
+                if (!options.capabilities) throw problemError(404);
+                return spec.decode(await options.capabilities(spec.signal!));
+            }
+            assert.equal(spec.path, "/events/ws-ticket");
+            ticketCalls.push(spec.path);
             const raw = await ticketHandler(spec.signal!, ++ticketCount);
             return spec.decode(raw);
         },
@@ -131,6 +141,7 @@ function createRig(options: { debounceMs?: number; deferred?: boolean } = {}): M
         clock,
         debounceMs: options.debounceMs ?? 1000,
         isDeferred: () => deferred,
+        ...(options.onTVChanged ? { onTVChanged: options.onTVChanged } : {}),
         socket: (url, protocols) => {
             const ws = new FakeEventsSocket(url, protocols);
             sockets.push(ws);
@@ -183,10 +194,175 @@ function problemError(status: number, id = "error", retryAfterSeconds?: number):
     });
 }
 
+const tvChannels = ["user_state", "catalog", "tv"];
+const tvCapability = { state: "available", allowed: true, channels: tvChannels, max_requested_channels: 8 };
+
+test("TV follows visible Browse, checks one snapshot per connection and rejects stale Profile messages", async () => {
+    let changes = 0;
+    const rig = createRig({ capabilities: async () => tvCapability, onTVChanged: () => { changes++; } });
+    const snapshot = { type: "snapshot", channel: "tv", data: null };
+    const change = { type: "event", channel: "tv", event: "tv.guide_changed", data: { lineup_revision: "a" } };
+    rig.coordinator.setVisible(true);
+    rig.coordinator.setSurface("home");
+    await settle();
+    const first = rig.lastSocket();
+    assert.equal(first.url, "wss://silo.example/api/v2/events/ws?channels=user_state,catalog,tv");
+    first.open();
+    first.frame({ type: "hello", required_action: "none" });
+    assert.deepEqual(first.sent, []);
+    first.frame(snapshot);
+    first.frame({ type: "subscribed", channels: tvChannels });
+    first.frame({ ...change, data: { lineup_revision: "a", profile_id: "other" } });
+    assert.equal(changes, 0);
+    first.frame(snapshot);
+    first.frame(snapshot);
+    assert.equal(changes, 1);
+    rig.coordinator.setSurface("browse");
+    first.frame(change);
+    first.frame({ type: "event", channel: "user_state", event: "user_state.changed", data: { profile_id: "p-owner" } });
+    await rig.clock.advance(1100);
+    assert.equal(first.closedWith, undefined);
+    assert.equal(changes, 2);
+    assert.deepEqual(rig.refreshes, []);
+    first.frame({ type: "access_changed" });
+    first.closeFromServer(4001);
+    await settle();
+    assert.equal(changes, 3);
+    const second = rig.lastSocket();
+    second.open();
+    second.frame({ type: "hello", required_action: "subscribe" });
+    assert.deepEqual(second.sent, [{ type: "subscribe", channels: tvChannels }]);
+    second.frame({ type: "subscribed", channels: tvChannels });
+    second.frame(snapshot);
+    second.frame({ ...change, event: "tv.collections_changed" });
+    assert.equal(changes, 5);
+    second.closeFromServer(4001);
+    await settle();
+    assert.equal(changes, 6);
+    const third = rig.lastSocket();
+    third.open();
+    third.frame({ type: "subscribed", channels: ["catalog"] });
+    third.frame(snapshot);
+    assert.equal(changes, 6);
+    const late = third.onmessage;
+    rig.setProfile("p-kid");
+    late?.(new MessageEvent("message", { data: JSON.stringify(change) }));
+    await settle();
+    assert.equal(changes, 6);
+    assert.equal(third.closedWith?.code, 1000);
+    rig.coordinator.setVisible(false);
+    await rig.clock.advance(60000);
+    assert.equal(rig.sockets.length, 4);
+    assert.equal(rig.lastSocket().closedWith?.code, 1000);
+    rig.coordinator.setVisible(true);
+    await settle();
+    const active = rig.lastSocket();
+    active.open();
+    active.frame({ type: "subscribed", channels: tvChannels });
+    rig.coordinator.setSurface("inactive");
+    assert.equal(active.closedWith?.code, 1000);
+    await rig.clock.advance(60000);
+    assert.equal(rig.sockets.length, 5);
+    assert.equal(rig.clock.scheduled, 0);
+    rig.coordinator.stop();
+});
+
+test("a late events discovery cannot enable TV under another Profile", async () => {
+    let release!: (value: unknown) => void;
+    const held = new Promise(resolve => { release = resolve; });
+    const signals: AbortSignal[] = [];
+    const rig = createRig({ capabilities: async signal => {
+        signals.push(signal);
+        return signals.length === 1 ? held : { ...tvCapability, channels: ["catalog"] };
+    } });
+    rig.coordinator.setVisible(true);
+    rig.coordinator.setSurface("browse");
+    rig.setProfile("p-kid");
+    await settle();
+    assert.equal(signals.length, 2);
+    assert.equal(signals[0]?.aborted, true);
+    release(tvCapability);
+    await settle();
+    assert.deepEqual(rig.ticketCalls, []);
+    rig.coordinator.setSurface("home");
+    await settle();
+    assert.equal(rig.lastSocket().url, "wss://silo.example/api/v2/events/ws?channels=catalog");
+    assert.equal(rig.ticketCalls.length, 1);
+    rig.coordinator.stop();
+});
+
+test("leaving Browse while TV discovery is pending cancels it before any ticket or socket", async () => {
+    let release!: (value: unknown) => void;
+    const held = new Promise(resolve => { release = resolve; });
+    const signals: AbortSignal[] = [];
+    const rig = createRig({ capabilities: async signal => { signals.push(signal); return held; } });
+    rig.coordinator.setVisible(true);
+    rig.coordinator.setSurface("home");
+    rig.coordinator.setSurface("browse");
+    rig.coordinator.setSurface("home");
+    assert.equal(signals.length, 1);
+    assert.equal(signals[0]?.aborted, false);
+    rig.coordinator.setSurface("inactive");
+    assert.equal(signals[0]?.aborted, true);
+    release(tvCapability);
+    await settle();
+    assert.deepEqual(rig.ticketCalls, []);
+    assert.deepEqual(rig.sockets, []);
+    rig.coordinator.stop();
+});
+
+test("unconfigured events stop before minting a ticket until the Profile changes", async () => {
+    let discoveries = 0;
+    const rig = createRig({ capabilities: async () => ++discoveries === 1 ? { state: "not_configured" } : tvCapability });
+    rig.coordinator.setVisible(true);
+    rig.coordinator.setSurface("home");
+    await rig.clock.advance(120_000);
+    assert.equal(discoveries, 1);
+    assert.deepEqual(rig.ticketCalls, []);
+    assert.deepEqual(rig.sockets, []);
+    assert.equal(rig.clock.scheduled, 0);
+
+    rig.setProfile("p-kid");
+    await settle();
+    assert.equal(discoveries, 2);
+    assert.equal(rig.ticketCalls.length, 1);
+    assert.equal(rig.sockets.length, 1);
+    rig.coordinator.stop();
+});
+
+test("TV discovery respects Retry-After and a Server without TV stays Home-only", async () => {
+    let calls = 0;
+    const rig = createRig({
+        capabilities: async () => {
+            if (++calls === 1) throw problemError(503, "unavailable", 3);
+            return { ...tvCapability, channels: ["user_state", "catalog"] };
+        },
+        onTVChanged: () => assert.fail("no TV subscription"),
+    });
+    rig.coordinator.setVisible(true);
+    rig.coordinator.setSurface("home");
+    await rig.clock.advance(2999);
+    assert.equal(calls, 1);
+    assert.deepEqual(rig.ticketCalls, []);
+    await rig.clock.advance(1);
+    const socket = rig.lastSocket();
+    socket.open();
+    socket.frame({ type: "subscribed", channels: tvChannels });
+    socket.frame({ type: "snapshot", channel: "tv", data: null });
+    assert.deepEqual(socket.sent, [{ type: "subscribe", channels: ["user_state", "catalog"] }]);
+    rig.coordinator.setSurface("browse");
+    assert.equal(socket.closedWith?.code, 1000);
+    await rig.clock.advance(60000);
+    assert.equal(calls, 2);
+    assert.equal(rig.sockets.length, 1);
+    assert.equal(rig.clock.scheduled, 0);
+    rig.coordinator.stop();
+});
+
 test("connects with subprotocol ticket, subscribes, resets backoff, and triggers catch-up refresh", async () => {
     const rig = createRig();
     rig.coordinator.setVisible(true);
-    rig.coordinator.setHomeActive(true);
+    rig.coordinator.setSurface("home");
     await settle();
 
     const ws = rig.lastSocket();
@@ -213,7 +389,7 @@ test("connects with subprotocol ticket, subscribes, resets backoff, and triggers
 test("retains catch_up with refreshLibraries=true when subscribed arrives during initial Home load and flushes on notifyLoadSettled", async () => {
     const rig = createRig({ deferred: true });
     rig.coordinator.setVisible(true);
-    rig.coordinator.setHomeActive(true);
+    rig.coordinator.setSurface("home");
     await settle();
 
     const first = rig.lastSocket();
@@ -249,7 +425,7 @@ test("closes stalled WebSocket handshake at min(expires_in, 15s) and retries wit
         protocol: "silo.events.v2",
     }));
     rig.coordinator.setVisible(true);
-    rig.coordinator.setHomeActive(true);
+    rig.coordinator.setSurface("home");
     await settle();
 
     // First ticket expires in 8s -> handshake deadline fires at 8s (< 15s cap).
@@ -286,7 +462,7 @@ test("closes stalled WebSocket handshake at min(expires_in, 15s) and retries wit
 test("refuses server selecting wrong subprotocol using normal closure 1000 and enters backoff", async () => {
     const rig = createRig();
     rig.coordinator.setVisible(true);
-    rig.coordinator.setHomeActive(true);
+    rig.coordinator.setSurface("home");
     await settle();
 
     const ws = rig.lastSocket();
@@ -306,7 +482,7 @@ test("refuses server selecting wrong subprotocol using normal closure 1000 and e
 test("filters user_state.changed by active profileId and ignores foreign/malformed frames", async () => {
     const rig = createRig();
     rig.coordinator.setVisible(true);
-    rig.coordinator.setHomeActive(true);
+    rig.coordinator.setSurface("home");
     await settle();
 
     const ws = rig.lastSocket();
@@ -338,7 +514,7 @@ test("filters user_state.changed by active profileId and ignores foreign/malform
 test("catalog events trigger refresh with refreshLibraries=true, forward invalidatedIds, and coalesce bursts into one refresh plus at most one follow-up", async () => {
     const rig = createRig({ debounceMs: 800 });
     rig.coordinator.setVisible(true);
-    rig.coordinator.setHomeActive(true);
+    rig.coordinator.setSurface("home");
     await settle();
 
     const ws = rig.lastSocket();
@@ -454,7 +630,7 @@ test("rotates cleanly on max_connection_seconds and close code 4003 without back
         protocol: "silo.events.v2",
     }));
     rig.coordinator.setVisible(true);
-    rig.coordinator.setHomeActive(true);
+    rig.coordinator.setSurface("home");
     await settle();
 
     const first = rig.lastSocket();
@@ -490,7 +666,7 @@ test("discards a ticket if minting took longer than expires_in and backs off wit
         return { ticket: "fresh_tk", expires_in: 30, max_connection_seconds: 300, protocol: "silo.events.v2" };
     });
     rig.coordinator.setVisible(true);
-    rig.coordinator.setHomeActive(true);
+    rig.coordinator.setSurface("home");
     await rig.clock.advance(6000);
     assert.equal(rig.sockets.length, 0, "expired ticket was never dialed");
 
@@ -504,7 +680,7 @@ test("discards a ticket if minting took longer than expires_in and backs off wit
 test("handles access_changed frame and 4001 close with immediate refresh + immediate fresh-ticket reconnect (deduplicated)", async () => {
     const rig = createRig();
     rig.coordinator.setVisible(true);
-    rig.coordinator.setHomeActive(true);
+    rig.coordinator.setSurface("home");
     await settle();
 
     // Frame followed by 4001 -> single refresh + immediate reconnect.
@@ -541,7 +717,7 @@ test("stops on 4002 credential_invalid and permanent HTTP refusals (404/403/401)
     {
         const rig = createRig();
         rig.coordinator.setVisible(true);
-        rig.coordinator.setHomeActive(true);
+        rig.coordinator.setSurface("home");
         await settle();
         rig.lastSocket().open();
         rig.lastSocket().closeFromServer(4002, "credential_invalid");
@@ -556,7 +732,7 @@ test("stops on 4002 credential_invalid and permanent HTTP refusals (404/403/401)
         const rig = createRig();
         rig.setTicketHandler(async () => { throw problemError(status); });
         rig.coordinator.setVisible(true);
-        rig.coordinator.setHomeActive(true);
+        rig.coordinator.setSurface("home");
         await rig.clock.advance(120_000);
         assert.equal(rig.ticketCalls.length, 1, `HTTP ${status} degrades silently`);
         assert.equal(rig.sockets.length, 0);
@@ -573,7 +749,7 @@ test("stops on 4002 credential_invalid and permanent HTTP refusals (404/403/401)
             return { ticket: `tk_${index}`, expires_in: 30, max_connection_seconds: 300, protocol: "silo.events.v2" };
         });
         rig.coordinator.setVisible(true);
-        rig.coordinator.setHomeActive(true);
+        rig.coordinator.setSurface("home");
         await settle();
         assert.equal(attempt, 1);
         await rig.clock.advance(59_999);
@@ -603,7 +779,7 @@ test("stops on 4002 credential_invalid and permanent HTTP refusals (404/403/401)
 test("tears down on leaving Home or backgrounding, cancels timers, and triggers catch-up on visibility return even when socket unsupported", async () => {
     const rig = createRig();
     rig.coordinator.setVisible(true);
-    rig.coordinator.setHomeActive(true);
+    rig.coordinator.setSurface("home");
     await settle();
 
     const first = rig.lastSocket();
@@ -629,7 +805,7 @@ test("tears down on leaving Home or backgrounding, cancels timers, and triggers 
 
     // Leaving Home closes socket and prevents reconnects.
     rig.lastSocket().open();
-    rig.coordinator.setHomeActive(false);
+    rig.coordinator.setSurface("browse");
     assert.equal(rig.lastSocket().closedWith?.code, 1000);
     await rig.clock.advance(60_000);
     assert.equal(rig.sockets.length, 2);
@@ -638,7 +814,7 @@ test("tears down on leaving Home or backgrounding, cancels timers, and triggers 
     const fallbackRig = createRig();
     fallbackRig.setTicketHandler(async () => { throw problemError(404); });
     fallbackRig.coordinator.setVisible(true);
-    fallbackRig.coordinator.setHomeActive(true);
+    fallbackRig.coordinator.setSurface("home");
     await settle();
     assert.equal(fallbackRig.sockets.length, 0);
     fallbackRig.coordinator.setVisible(false);
@@ -653,7 +829,7 @@ test("tears down on leaving Home or backgrounding, cancels timers, and triggers 
 test("defers refresh while an overlay is open and flushes once dismissed", async () => {
     const rig = createRig();
     rig.coordinator.setVisible(true);
-    rig.coordinator.setHomeActive(true);
+    rig.coordinator.setSurface("home");
     await settle();
 
     const ws = rig.lastSocket();
@@ -678,7 +854,7 @@ test("defers refresh while an overlay is open and flushes once dismissed", async
 test("preserves pending high-priority catalog trigger if overlay opens before lower-priority user_state arrives", async () => {
     const rig = createRig();
     rig.coordinator.setVisible(true);
-    rig.coordinator.setHomeActive(true);
+    rig.coordinator.setSurface("home");
     await settle();
 
     const ws = rig.lastSocket();
@@ -708,7 +884,7 @@ test("clearPendingRefresh aborts an in-flight refresh and suppresses queued foll
     rig.setRefreshGate(() => new Promise<void>(resolve => { releaseRefresh = resolve; }));
 
     rig.coordinator.setVisible(true);
-    rig.coordinator.setHomeActive(true);
+    rig.coordinator.setSurface("home");
     await settle();
 
     const ws = rig.lastSocket();
@@ -740,7 +916,7 @@ test("cancelInFlightRefresh aborts an in-flight refresh and clears its follow-up
     rig.setRefreshGate(() => new Promise<void>(resolve => { releaseRefresh = resolve; }));
 
     rig.coordinator.setVisible(true);
-    rig.coordinator.setHomeActive(true);
+    rig.coordinator.setSurface("home");
     await settle();
 
     const ws = rig.lastSocket();
@@ -820,7 +996,7 @@ test("real NativeSession Authority changes abort mints, close socket, and discar
     }) as typeof h.core.session.call;
 
     coordinator.setVisible(true);
-    coordinator.setHomeActive(true);
+    coordinator.setSurface("home");
     await settle();
     assert.equal(mintSignals.length, 1);
     assert.equal(mintSignals[0]?.aborted, false);
@@ -828,6 +1004,9 @@ test("real NativeSession Authority changes abort mints, close socket, and discar
     // Switching profile aborts the in-flight ticket mint and starts cleanly under the new authority.
     h.core.session.setProfile({ id: "p-other", token: undefined }, "profile_selected");
     assert.equal(mintSignals[0]?.aborted, true);
+    assert.equal(mintSignals.length, 1, "the new Profile must finish discovery before minting");
+    await settle();
+    assert.deepEqual(h.fake.requests.filter(r => r.path === "/events/capabilities").map(r => r.headers["x-profile-id"]), ["p-owner", "p-other"]);
     assert.equal(mintSignals.length, 2);
     assert.equal(mintSignals[1]?.aborted, false);
     hold.release();

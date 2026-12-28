@@ -1,5 +1,5 @@
 // Silo /api/v2 realtime events socket contract (`silo.events.v2`): single-use ticket minting,
-// WebSocket handshake construction, and defensive server frame decoding for Home updates.
+// WebSocket handshake construction, and defensive server frame decoding for Home and Live.
 // Contract source: silo-server `866af59946dee43e8f793e206049f7a622ea8056` (`internal/apiv2/events_socket.go`,
 // `internal/api/handlers/events_socket_v2.go`, `internal/events/types.go`).
 
@@ -14,7 +14,19 @@ export const EVENTS_CLOSE_CREDENTIAL_INVALID = 4002;
 export const EVENTS_CLOSE_LIFETIME_ENDED = 4003;
 export const EVENTS_CLOSE_AUTHORITY_UNAVAILABLE = 4004;
 
-export type EventsChannel = (typeof HOME_EVENTS_CHANNELS)[number];
+const BROWSE_EVENTS_CHANNELS = [...HOME_EVENTS_CHANNELS, "tv"] as const;
+export type EventsChannel = (typeof BROWSE_EVENTS_CHANNELS)[number];
+
+/** The socket acknowledges the subset this Profile may actually subscribe to. */
+export function decodeEventsChannels(value: unknown): readonly EventsChannel[] {
+    const path = "events_capabilities";
+    const body = object(value, path);
+    if (string(body, "state", path) !== "available" || body.allowed === false) return [];
+    const channels = body.channels;
+    if (!Array.isArray(channels)) throw new WireError(path + ".channels", "an array");
+    const limit = integer(body, "max_requested_channels", path);
+    return BROWSE_EVENTS_CHANNELS.filter(channel => channels.includes(channel)).slice(0, Math.max(0, limit));
+}
 
 export interface EventsSocketTicket {
     readonly ticket: string;
@@ -41,6 +53,7 @@ export type EventsServerMessage =
         readonly seriesId?: string;
     }
     | { readonly type: "access_changed" }
+    | { readonly type: "tv_snapshot" | "tv_changed"; readonly profileId?: string }
     | { readonly type: "ignored" };
 
 const TICKET_CHARACTERS = /^[A-Za-z0-9_-]+$/;
@@ -137,6 +150,20 @@ export function decodeEventsServerFrame(raw: string): EventsServerMessage {
     }
     if (!isRecord(parsed) || typeof parsed.type !== "string") {
         return { type: "ignored" };
+    }
+    if (parsed.channel === "tv" && (parsed.type === "snapshot" ||
+        (parsed.type === "event" && (parsed.event === "tv.guide_changed" || parsed.event === "tv.collections_changed")))) {
+        // silo-server/docs/realtime-api.md at 44e2fde2 treats a null lineup as a change.
+        const data = parsed.data;
+        if (data !== null && (!isRecord(data) || typeof data.lineup_revision !== "string" || !data.lineup_revision)) {
+            return { type: "ignored" };
+        }
+        const profileId = data?.profile_id;
+        if (profileId !== undefined && (typeof profileId !== "string" || !profileId)) return { type: "ignored" };
+        return {
+            type: parsed.type === "snapshot" ? "tv_snapshot" : "tv_changed",
+            ...(profileId === undefined ? {} : { profileId }),
+        };
     }
     switch (parsed.type) {
         case "hello":

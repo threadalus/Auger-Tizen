@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import type { Browser, WebSocketRoute } from "playwright";
+import { deliver, FakeEventsServer, type TrackedSocket } from "./support/events.ts";
 import { HIDDEN_KEY } from "../../src/contracts/v2/settings.ts";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakeHome } from "../native/support/fakeHome.ts";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
-import { problem, type Reply } from "../native/support/fakeSilo.ts";
+import { fixture, problem } from "../native/support/fakeSilo.ts";
 import {
     afterPaint,
     homeDetailsRead,
@@ -22,123 +22,6 @@ const SELECT_HOLD_MS = 650;
 const BACK = 10009;
 const ENTER = 13;
 const MEDIA_PLAY = 415;
-
-interface TrackedSocket {
-    readonly route: WebSocketRoute;
-    readonly url: string;
-    readonly protocols: readonly string[];
-    readonly sent: Record<string, unknown>[];
-    closed: boolean;
-    closeCode: number | undefined;
-    closeReason: string | undefined;
-}
-
-class FakeEventsServer {
-    readonly ticketRequests: { readonly profileId: string | undefined }[] = [];
-    readonly sockets: TrackedSocket[] = [];
-    private readonly scriptedTickets: Reply[] = [];
-    private ticketSeq = 0;
-
-    scriptTicket(...replies: Reply[]): void {
-        this.scriptedTickets.push(...replies);
-    }
-
-    lastSocket(): TrackedSocket {
-        const ws = this.sockets.at(-1);
-        assert.ok(ws !== undefined, "expected an events WebSocket connection");
-        return ws;
-    }
-
-    async attach(tv: Tv): Promise<void> {
-        tv.fake.extraRoutes.push((method, path, headers) => {
-            if (method === "POST" && path === "/events/ws-ticket") {
-                this.ticketRequests.push({ profileId: headers["x-profile-id"] });
-                const scripted = this.scriptedTickets.shift();
-                if (scripted !== undefined) return scripted;
-                this.ticketSeq++;
-                return {
-                    status: 200,
-                    body: {
-                        ticket: `tk_${this.ticketSeq}`,
-                        expires_in: 30,
-                        max_connection_seconds: 300,
-                        protocol: "silo.events.v2",
-                    },
-                };
-            }
-            return undefined;
-        });
-
-        await tv.page.routeWebSocket(/\/api\/v2\/events\/ws\b/, route => {
-            const socket: TrackedSocket = {
-                route,
-                url: route.url(),
-                protocols: route.protocols(),
-                sent: [],
-                closed: false,
-                closeCode: undefined,
-                closeReason: undefined,
-            };
-            this.sockets.push(socket);
-            route.onMessage(raw => {
-                try {
-                    const parsed: unknown = JSON.parse(String(raw));
-                    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-                        socket.sent.push(parsed as Record<string, unknown>);
-                    }
-                } catch {
-                    // Ignore malformed client frames.
-                }
-            });
-            route.onClose((code, reason) => {
-                socket.closed = true;
-                socket.closeCode = code;
-                socket.closeReason = reason;
-            });
-        });
-    }
-
-    async acceptSubscribe(tv: Tv, socketIndex = this.sockets.length - 1): Promise<TrackedSocket> {
-        await tv.eventually(
-            async () => (this.sockets[socketIndex]?.sent.length ?? 0) > 0,
-            "events socket subscribe frame",
-        );
-        const socket = this.sockets[socketIndex];
-        assert.ok(socket !== undefined);
-        socket.route.send(JSON.stringify({ type: "hello", required_action: "none" }));
-        socket.route.send(JSON.stringify({ type: "subscribed", channels: ["user_state", "catalog"] }));
-        await deliver(tv);
-        return socket;
-    }
-
-    async send(tv: Tv, frame: unknown, socketIndex = this.sockets.length - 1): Promise<void> {
-        const socket = this.sockets[socketIndex];
-        assert.ok(socket !== undefined && !socket.closed, "expected open events socket");
-        socket.route.send(typeof frame === "string" ? frame : JSON.stringify(frame));
-        await deliver(tv);
-    }
-
-    async close(tv: Tv, code = 1000, reason = "", socketIndex = this.sockets.length - 1): Promise<void> {
-        const socket = this.sockets[socketIndex];
-        assert.ok(socket !== undefined, "expected events socket to close");
-        await socket.route.close({ code, reason });
-        await deliver(tv);
-    }
-}
-
-async function deliver(tv: Tv): Promise<void> {
-    // Drain Playwright IPC + browser macrotasks via MessageChannel (never uses page timers or fixed sleeps).
-    await tv.page.evaluate(() => new Promise<void>(resolve => {
-        const channel = new MessageChannel();
-        channel.port1.onmessage = () => resolve();
-        channel.port2.postMessage(null);
-    }));
-    await tv.page.evaluate(() => new Promise<void>(resolve => {
-        const channel = new MessageChannel();
-        channel.port1.onmessage = () => resolve();
-        channel.port2.postMessage(null);
-    }));
-}
 
 const browser = suiteBrowser();
 after(async () => { await browser.close(); });
@@ -177,9 +60,9 @@ async function signInBrowse(tv: Tv, catalog: FakeHome, events: FakeEventsServer)
     return settings;
 }
 
-async function settleInitialSubscribe(tv: Tv, events: FakeEventsServer, socketIndex = 0): Promise<TrackedSocket> {
+async function settleInitialSubscribe(tv: Tv, events: FakeEventsServer, socketIndex = 0, withTV = false): Promise<TrackedSocket> {
     const readsBefore = homeReads(tv);
-    const ws = await events.acceptSubscribe(tv, socketIndex);
+    const ws = withTV ? await events.acceptTV(tv, socketIndex) : await events.acceptSubscribe(tv, socketIndex);
     await tv.jump(1200);
     await tv.eventually(
         async () => homeReads(tv) >= readsBefore + 1 && tv.pendingReplies <= tv.fake.heldReplies,
@@ -222,6 +105,117 @@ async function signInApp(tv: Tv, events: FakeEventsServer): Promise<{ catalog: F
     await afterPaint(tv);
     return { catalog, playback };
 }
+
+test("TV snapshots and access events change Live without disturbing an open Profile menu", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    const events = new FakeEventsServer();
+    const probe = "/tv/capabilities";
+    const grant = { status: 200, body: fixture("tv_capabilities_available") };
+    const revoke = { status: 200, body: { ...grant.body, allowed: false } };
+    try {
+        events.advertiseTV(tv);
+        tv.fake.script(probe, revoke, grant, revoke);
+        await signInBrowse(tv, new FakeHome(), events);
+        await pauseTvClock(tv);
+        await events.acceptTV(tv);
+        const tab = tv.page.locator('[data-focus="live"]');
+        assert.equal(await tab.count(), 0);
+        await tv.page.locator('[data-focus="profiles"]').click();
+        const settings = tv.page.locator('.skyline-selector [data-focus="settings"]');
+        await settings.focus();
+        const focused = await settings.elementHandle();
+        const snapshot = { type: "snapshot", channel: "tv", data: null };
+        await events.send(tv, snapshot);
+        await tv.eventually(() => tab.isVisible(), "first allowed channel");
+        assert.equal(await focused.evaluate(el => document.activeElement === el), true);
+        await events.send(tv, snapshot);
+        await events.send(tv, { type: "event", channel: "tv", event: "tv.collections_changed", data: { lineup_revision: "b" } });
+        await tv.eventually(async () => await tab.count() === 0 && !tv.pendingReplies, "last channel removed");
+        assert.equal(await focused.evaluate(el => document.activeElement === el), true);
+        assert.deepEqual(tv.fake.requests.filter(r => r.path === probe).map(r => r.headers["x-profile-id"]), ["p-owner", "p-owner", "p-owner"]);
+        await tv.remote(BACK);
+        assert.equal(await tv.focused(), "profiles");
+    } finally { await tv.page.context().close(); }
+});
+
+test("Live grants survive rapid tab changes and a reconnect without refreshing Home off screen", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    const events = new FakeEventsServer();
+    const grant = { status: 200, body: fixture("tv_capabilities_available") };
+    const denied = { status: 200, body: { ...grant.body, allowed: false } };
+    const probe = "/tv/capabilities";
+    try {
+        events.advertiseTV(tv);
+        tv.fake.script(probe, denied, denied, grant, problem(500, "server_error", "private"), denied);
+        await signInBrowse(tv, new FakeHome(), events);
+        await pauseTvClock(tv);
+        const socket = await events.acceptTV(tv);
+        const stale = tv.fake.hold(probe, true);
+        const snapshot = { type: "snapshot", channel: "tv", data: null };
+        await events.send(tv, snapshot);
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "earlier answer held");
+        for (const key of ["movies", "home", "movies"]) await tv.page.locator(`[data-focus="${key}"]`).click();
+        await tv.eventually(async () => tv.pendingReplies === 1 && await tv.page.locator('[data-view="library:12"]').count() === 1, "Movies active");
+        assert.equal(await tv.page.locator(".browse").getAttribute("data-view"), "library:12");
+        await tv.page.locator('[data-focus="calendar"]').focus();
+        const baseline = homeReads(tv);
+        const tab = tv.page.locator('[data-focus="live"]');
+        assert.equal(socket.closed, false);
+        const change = { type: "event", channel: "tv", event: "tv.guide_changed", data: { lineup_revision: "b" } };
+        await events.send(tv, change);
+        await tv.eventually(() => tab.isVisible(), "grant on another tab");
+        stale.release();
+        await events.send(tv, change);
+        await tv.eventually(async () => !tv.pendingReplies && tv.fake.requests.filter(r => r.path === probe).length === 4, "failed probe settled");
+        assert.equal(await tab.isVisible(), true);
+        assert.equal(await tv.focused(), "calendar");
+        await events.close(tv, 4003);
+        await events.acceptTV(tv, 1);
+        await events.send(tv, snapshot);
+        await tv.eventually(async () => await tab.count() === 0, "reconnect revoked access");
+        await tv.jump(1250);
+        assert.equal(await tv.focused(), "calendar");
+        assert.equal(homeReads(tv), baseline);
+        assert.equal(events.sockets.length, 2);
+        assert.equal(tv.fake.requests.filter(r => r.path === probe).length, 5);
+        assert.equal(tv.fake.requests.filter(r => r.path === "/events/capabilities").length, 1);
+    } finally { await tv.page.context().close(); }
+});
+
+test("Live changes keep a library flyout anchored and its row focused", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    const events = new FakeEventsServer();
+    const catalog = new FakeHome();
+    catalog.households.get("p-owner")!.hidden = [];
+    const grant = { status: 200, body: fixture("tv_capabilities_available") };
+    const revoke = { status: 200, body: { ...grant.body, allowed: false } };
+    try {
+        events.advertiseTV(tv);
+        tv.fake.script("/tv/capabilities", revoke, grant, revoke);
+        await signInBrowse(tv, catalog, events);
+        await pauseTvClock(tv);
+        await events.acceptTV(tv);
+        const movies = tv.page.locator('[data-focus="movies"]');
+        await movies.focus();
+        await tv.jump(250);
+        await tv.remote(40);
+        await tv.remote(39);
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "section:browse");
+        for (const count of [1, 0]) {
+            await events.send(tv, { type: "event", channel: "tv", event: "tv.guide_changed", data: null });
+            await tv.eventually(async () => await tv.page.locator('[data-focus="live"]').count() === count, "Live membership");
+            assert.equal(await tv.focused(), "section:browse");
+            assert.equal(await movies.getAttribute("aria-expanded"), "true");
+            const anchor = await movies.boundingBox();
+            const menu = await tv.page.locator(".skyline-selector:not(.skyline-flyout)").boundingBox();
+            const flyout = await tv.page.locator(".skyline-flyout").boundingBox();
+            assert.ok(anchor && menu && flyout);
+            assert.ok(Math.abs(menu.x + menu.width / 2 - anchor.x - anchor.width / 2) < 1);
+            assert.equal(flyout.x, menu.x + menu.width + 18);
+        }
+    } finally { await tv.page.context().close(); }
+});
 
 test("subprotocol handshake, subscribe, and active-profile user_state.changed refresh Continue Watching in place without spinner", async () => {
     const tv = await openTv(browser, { app: "browse" });
@@ -590,12 +584,13 @@ test("defers refresh while Card Actions or Settings is open and flushes after di
     }
 });
 
-test("full app defers refresh behind Exit dialog and closes socket during video playback", async () => {
+for (const withTV of [false, true]) test(`full app defers refresh behind Exit dialog and closes socket during video playback${withTV ? " with TV events" : ""}`, async () => {
     const tv = await openTv(browser, { app: "application" });
     const events = new FakeEventsServer();
     try {
+        if (withTV) events.advertiseTV(tv);
         const { catalog } = await signInApp(tv, events);
-        await settleInitialSubscribe(tv, events);
+        await settleInitialSubscribe(tv, events, 0, withTV);
 
         // 1. Exit dialog defers refresh until Cancel / Back closes it (first Back returns to nav, second opens Exit).
         await tv.remote(BACK);
@@ -640,7 +635,8 @@ test("full app defers refresh behind Exit dialog and closes socket during video 
 
         await tv.remote(BACK);
         await tv.page.locator('[data-view="home"]').waitFor();
-        await events.acceptSubscribe(tv, socketCountBeforePlay);
+        if (withTV) await events.acceptTV(tv, socketCountBeforePlay);
+        else await events.acceptSubscribe(tv, socketCountBeforePlay);
         assert.equal(events.ticketRequests.length >= 2, true);
         assert.deepEqual(tv.console, []);
     } finally {

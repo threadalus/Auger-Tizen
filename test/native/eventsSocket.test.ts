@@ -221,6 +221,31 @@ test("decodeEventsServerFrame decodes hello, subscribed, user_state, catalog, ac
     }
 });
 
+test("events discovery respects permissions, channel limits and older Servers", () => {
+    const spec = eventsOperations.eventsCapabilities();
+    assert.deepEqual([spec.method, spec.path, spec.retry], ["GET", "/events/capabilities", "safe"]);
+    const available = { state: "available", allowed: true, channels: ["catalog", "tv_admin", "tv", "user_state"], max_requested_channels: 8 };
+    assert.deepEqual(spec.decode(available), ["user_state", "catalog", "tv"]);
+    assert.deepEqual(spec.decode({ ...available, channels: ["catalog", "user_state"] }), HOME_EVENTS_CHANNELS);
+    assert.deepEqual(spec.decode({ ...available, max_requested_channels: 2 }), HOME_EVENTS_CHANNELS);
+    assert.deepEqual(spec.decode({ ...available, allowed: false }), []);
+    assert.deepEqual(spec.decode({ state: "not_configured" }), []);
+    assert.throws(() => spec.decode({ ...available, channels: "tv" }), WireError);
+});
+
+test("only TV snapshots and lineup changes with a revision or null invalidate access", () => {
+    const decode = (frame: unknown) => decodeEventsServerFrame(JSON.stringify(frame));
+    const snapshot = { type: "snapshot", channel: "tv", data: null };
+    const event = { type: "event", channel: "tv", event: "tv.guide_changed", data: null };
+    assert.deepEqual(decode(snapshot), { type: "tv_snapshot" });
+    assert.deepEqual(decode(event), { type: "tv_changed" });
+    assert.deepEqual(decode({ ...event, event: "tv.collections_changed", data: { lineup_revision: "x" } }), { type: "tv_changed" });
+    for (const bad of [
+        { ...event, event: "tv.session_ended" }, { ...event, channel: "tv_admin" },
+        { ...event, data: { lineup_revision: 4 } }, { ...snapshot, data: {} }, { ...snapshot, data: [] },
+    ]) assert.deepEqual(decode(bad), { type: "ignored" });
+});
+
 test("eventsSocketTicket operation targets POST /events/ws-ticket with no transport retry", () => {
     const spec = eventsOperations.eventsSocketTicket();
     assert.equal(spec.method, "POST");

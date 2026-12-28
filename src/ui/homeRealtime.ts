@@ -1,7 +1,4 @@
-// Live Home refresh over Silo's `/api/v2` events socket (`silo.events.v2`): mints single-use
-// tickets under the active Profile Authority, subscribes to `user_state` and `catalog`, filters
-// `user_state.changed` to the active Profile, debounces bursts, honors server close codes and
-// Retry-After backoff, and falls back silently to pull-only REST when the socket is unavailable.
+// One foreground socket follows TV access across Browse. Home only consumes row updates while active.
 
 import { type Clock, sleep, systemClock } from "../api/clock.ts";
 import { ApiError } from "../api/errors.ts";
@@ -13,6 +10,7 @@ import {
     EVENTS_CLOSE_CREDENTIAL_INVALID,
     EVENTS_CLOSE_LIFETIME_ENDED,
     EVENTS_SOCKET_PROTOCOL,
+    type EventsChannel,
     eventsSocketHandshake,
     type EventsSocketTicket,
     HOME_EVENTS_CHANNELS,
@@ -39,6 +37,7 @@ export interface HomeRealtimeOptions {
     readonly refresh: (request: HomeRealtimeRefreshRequest) => Promise<void>;
     readonly onCatalogChanged?: (invalidatedIds: readonly string[]) => void;
     readonly onAccessChanged?: () => void;
+    readonly onTVChanged?: () => void;
     readonly clock?: Clock;
     readonly socket?: RoomSocketFactory;
     readonly debounceMs?: number;
@@ -127,13 +126,15 @@ export class HomeRealtimeCoordinator {
     private readonly refresh: (request: HomeRealtimeRefreshRequest) => Promise<void>;
     private readonly onCatalogChanged: ((invalidatedIds: readonly string[]) => void) | undefined;
     private readonly onAccessChanged: (() => void) | undefined;
+    private readonly onTVChanged: (() => void) | undefined;
     private readonly clock: Clock;
     private readonly socketFactory: RoomSocketFactory;
     private readonly debounceMs: number;
     private readonly isDeferred: () => boolean;
     private readonly stopAuthority: () => void;
 
-    private homeActive = false;
+    private surface: "home" | "browse" | "inactive" = "inactive";
+    private channels: readonly EventsChannel[] | undefined;
     private visible = false;
     private stopped = false;
     private permanentlyStopped = false;
@@ -152,6 +153,7 @@ export class HomeRealtimeCoordinator {
         this.refresh = options.refresh;
         this.onCatalogChanged = options.onCatalogChanged;
         this.onAccessChanged = options.onAccessChanged;
+        this.onTVChanged = options.onTVChanged;
         this.clock = options.clock ?? systemClock;
         this.socketFactory = options.socket ?? browserSocket;
         this.debounceMs = options.debounceMs ?? DEFAULT_DEBOUNCE_MS;
@@ -160,17 +162,19 @@ export class HomeRealtimeCoordinator {
             this.teardownConnection();
             this.cancelRefreshes();
             this.permanentlyStopped = false;
+            this.channels = undefined;
             this.syncConnection();
         });
     }
 
-    setHomeActive(active: boolean): void {
-        if (this.stopped || this.homeActive === active) return;
-        this.homeActive = active;
-        if (!active) {
-            this.teardownConnection();
-            this.cancelRefreshes();
-            return;
+    private get homeActive(): boolean { return this.surface === "home"; }
+
+    setSurface(surface: "home" | "browse" | "inactive"): void {
+        if (this.stopped || this.surface === surface) return;
+        this.surface = surface;
+        if (!this.homeActive) this.cancelRefreshes();
+        else if (this.runController && this.channels?.includes("tv")) {
+            this.scheduleTrigger({ reason: "catch_up", refreshLibraries: true }, false);
         }
         this.syncConnection();
     }
@@ -228,7 +232,7 @@ export class HomeRealtimeCoordinator {
     stop(): void {
         if (this.stopped) return;
         this.stopped = true;
-        this.homeActive = false;
+        this.surface = "inactive";
         this.stopAuthority();
         this.teardownConnection();
         this.cancelRefreshes();
@@ -236,7 +240,8 @@ export class HomeRealtimeCoordinator {
 
     private shouldConnect(): boolean {
         return !this.stopped
-            && this.homeActive
+            && this.surface !== "inactive"
+            && (this.homeActive || this.channels === undefined || this.channels.includes("tv"))
             && this.visible
             && !this.permanentlyStopped
             && this.session.activeProfile !== undefined;
@@ -345,10 +350,25 @@ export class HomeRealtimeCoordinator {
             const profileId = this.session.activeProfile?.id;
             if (profileId === undefined) break;
 
-            const mintedAt = this.clock.now();
+            let mintedAt: number;
             let ticket: EventsSocketTicket;
             let retryAfterMs = 0;
             try {
+                if (this.channels === undefined) {
+                    const channels = await this.session.call({
+                        ...eventsOperations.eventsCapabilities(), profileScoped: true, signal,
+                    }).catch((error: unknown) => {
+                        if (error instanceof ApiError && (error.status === 404 || error.status === 405 || error.status === 501)) {
+                            return HOME_EVENTS_CHANNELS;
+                        }
+                        throw error;
+                    });
+                    if (signal.aborted || this.runController !== controller || !this.authorityCurrent(generation, profileId)) break;
+                    this.channels = channels;
+                    if (!channels.length) this.permanentlyStopped = true;
+                    if (!this.shouldConnect()) break;
+                }
+                mintedAt = this.clock.now();
                 ticket = await this.session.call({
                     ...eventsOperations.eventsSocketTicket(),
                     profileScoped: true,
@@ -376,7 +396,7 @@ export class HomeRealtimeCoordinator {
                 continue;
             }
 
-            const outcome = await this.attachSocket(ticket, generation, profileId, controller, () => {
+            const outcome = await this.attachSocket(ticket, this.channels, generation, profileId, controller, () => {
                 failures = 0;
             });
             if (signal.aborted || this.runController !== controller || outcome === "aborted") break;
@@ -407,6 +427,7 @@ export class HomeRealtimeCoordinator {
 
     private attachSocket(
         ticket: EventsSocketTicket,
+        channels: readonly EventsChannel[],
         generation: number,
         profileId: string,
         controller: AbortController,
@@ -414,7 +435,7 @@ export class HomeRealtimeCoordinator {
     ): Promise<SocketOutcome> {
         let handshake: { readonly url: string; readonly protocols: readonly [string, string] };
         try {
-            handshake = eventsSocketHandshake(this.session.http.base.apiRoot, ticket, HOME_EVENTS_CHANNELS);
+            handshake = eventsSocketHandshake(this.session.http.base.apiRoot, ticket, channels);
         } catch {
             return Promise.resolve("retryable");
         }
@@ -430,8 +451,8 @@ export class HomeRealtimeCoordinator {
 
             let settled = false;
             let subscribeSent = false;
-            let subscribed = false;
-            let accessChangedHandled = false;
+            let subscribed: Set<EventsChannel> | undefined;
+            let sawTVSnapshot = false;
             let lifetimeClosed = false;
             let cancelHandshake: (() => void) | undefined;
             let cancelLifetime: (() => void) | undefined;
@@ -468,6 +489,14 @@ export class HomeRealtimeCoordinator {
                 safeClose();
             };
 
+            const accessChanged = (): void => {
+                finish("access_changed");
+                this.cancelInFlightRefresh();
+                this.onAccessChanged?.();
+                this.onTVChanged?.();
+                this.scheduleTrigger({ reason: "access_changed", refreshLibraries: true }, true);
+            };
+
             this.closeActiveSocket = abortClose;
             controller.signal.addEventListener("abort", abortClose, { once: true });
 
@@ -482,7 +511,7 @@ export class HomeRealtimeCoordinator {
                 if (subscribeSent) return true;
                 subscribeSent = true;
                 try {
-                    ws.send(encodeEventsSubscribe(HOME_EVENTS_CHANNELS));
+                    ws.send(encodeEventsSubscribe(channels));
                     return true;
                 } catch {
                     safeClose();
@@ -508,7 +537,8 @@ export class HomeRealtimeCoordinator {
                     finish("lifetime_ended");
                     safeClose("lifetime_ended");
                 }, ticket.maxConnectionSeconds * 1000);
-                sendSubscribe();
+                // A TV Server can accept the URL declaration and send its snapshot immediately.
+                if (!channels.includes("tv")) sendSubscribe();
             };
 
             ws.onmessage = (event) => {
@@ -524,19 +554,30 @@ export class HomeRealtimeCoordinator {
                         }
                         return;
                     case "subscribed":
-                        if (!subscribed && frame.channels.some(ch => ch === "user_state" || ch === "catalog")) {
-                            subscribed = true;
+                        if (!subscribed && channels.some(ch => frame.channels.includes(ch))) {
+                            subscribed = new Set(channels.filter(ch => frame.channels.includes(ch)));
                             onSubscribed();
-                            this.scheduleTrigger({ reason: "catch_up", refreshLibraries: true }, false);
+                            if (subscribed.has("user_state") || subscribed.has("catalog")) {
+                                this.scheduleTrigger({ reason: "catch_up", refreshLibraries: true }, false);
+                            }
                         }
                         return;
+                    case "tv_snapshot":
+                    case "tv_changed":
+                        if (!subscribed?.has("tv") || (frame.profileId !== undefined && frame.profileId !== profileId)) return;
+                        if (frame.type === "tv_snapshot") {
+                            if (sawTVSnapshot) return;
+                            sawTVSnapshot = true;
+                        }
+                        this.onTVChanged?.();
+                        return;
                     case "user_state_changed":
-                        if (subscribed && frame.profileId === profileId) {
+                        if (subscribed?.has("user_state") && frame.profileId === profileId) {
                             this.scheduleTrigger({ reason: "user_state", refreshLibraries: false }, false);
                         }
                         return;
                     case "catalog_changed":
-                        if (subscribed) {
+                        if (subscribed?.has("catalog")) {
                             const ids = [frame.contentId, frame.seriesId].filter((id): id is string => id !== undefined);
                             this.onCatalogChanged?.(ids);
                             this.scheduleTrigger({
@@ -547,13 +588,7 @@ export class HomeRealtimeCoordinator {
                         }
                         return;
                     case "access_changed":
-                        if (!accessChangedHandled) {
-                            accessChangedHandled = true;
-                            this.cancelInFlightRefresh();
-                            this.onAccessChanged?.();
-                            this.scheduleTrigger({ reason: "access_changed", refreshLibraries: true }, true);
-                        }
-                        finish("access_changed");
+                        accessChanged();
                         safeClose("access_changed");
                         return;
                     case "ignored":
@@ -572,13 +607,7 @@ export class HomeRealtimeCoordinator {
                     return;
                 }
                 if (event.code === EVENTS_CLOSE_ACCESS_CHANGED) {
-                    if (!accessChangedHandled) {
-                        accessChangedHandled = true;
-                        this.cancelInFlightRefresh();
-                        this.onAccessChanged?.();
-                        this.scheduleTrigger({ reason: "access_changed", refreshLibraries: true }, true);
-                    }
-                    finish("access_changed");
+                    accessChanged();
                     return;
                 }
                 if (event.code === EVENTS_CLOSE_CREDENTIAL_INVALID) {
