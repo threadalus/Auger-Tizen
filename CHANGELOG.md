@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.14.9] - 2026-12-28
+
+### Fixes
+
+- **Test**: Cover live resume heartbeat settlement ([#1313](https://github.com/threadalus/Auger-Tizen/pull/1313), [`04dfe038`](https://github.com/threadalus/Auger-Tizen/commit/04dfe038))
+
 ## [1.14.8] - 2026-12-28
 
 ### Fixes
