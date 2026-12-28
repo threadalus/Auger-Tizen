@@ -14,7 +14,7 @@ import { registerSourceCatalogs } from "../native/support/catalogs.ts";
 import { pressPin } from "./support/pin.ts";
 import { selectLibraryMode } from "./support/library.ts";
 import { leavePlayer } from "./support/leavePlayer.ts";
-import { afterPaint, homeDetailsRead, jumpUntil, suiteBrowser, openTv, pauseTvClock, readLive, type Tv } from "./support/tv.ts";
+import { afterPaint, homeDetailsRead, jumpUntil, suiteBrowser, openTv, pauseTvClock, readLive, trackReplyBodies, type Tv } from "./support/tv.ts";
 import { partitionTests } from "./support/uiShards.ts";
 
 const test = partitionTests(import.meta.filename);
@@ -1519,7 +1519,7 @@ for (const origin of ["home", "movies"] as const) appTest(`Change Account return
 
 async function startMovie(tv: Tv, id = "movie:m0001"): Promise<void> {
     await tv.page.locator(`.browse-card:not(.skyline-continue)[data-focus="${id}"]`).first().click();
-    await tv.page.locator('[data-focus="play"]').click();
+    await tv.page.getByRole("button", { name: /^(Play|Start Over)$/ }).click();
     await prepare(tv);
 }
 
@@ -2010,9 +2010,27 @@ appTest("the composed app signs in, selects a profile, plays and returns to the 
     // Old path: Enter toggled pause, and one Back left playback. Select now enters timeline scrub, so the first Back cancels it.
     await tv.remote(10009);
     assert.equal(await tv.page.locator('[data-screen="player"]').count(), 1);
-    await tv.remote(10009);
-    await tv.page.locator('[data-view="item:movie:m0001"]').waitFor();
-    assert.equal(await tv.focused(), "play");
+    // Back starts STOP and the Details refresh together. The fake snapshots progress before holding a reply.
+    assert.equal(playback.sessions.size, 1);
+    const [sessionId] = playback.sessions.keys();
+    const stops = await trackReplyBodies(tv, `/playback/${sessionId}`, 200);
+    let saved: () => void = () => undefined;
+    const gate = new Promise<void>(resolve => { saved = resolve; });
+    await tv.page.route("**/api/v2/catalog/items/movie%3Am0001?**", async route => {
+        await gate;
+        await route.fallback();
+    }, { times: 1 });
+    const refresh = tv.fake.hold("/catalog/items/movie%3Am0001");
+    try {
+        await tv.remote(10009);
+        await tv.page.locator('[data-view="item:movie:m0001"]').waitFor();
+        await tv.eventually(async () => await stops() === 1, "final stop receipt consumed");
+        saved();
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "playback return refresh pending");
+        assert.equal(await tv.focused(), "start-over");
+    } finally { saved(); refresh.release(); }
+    await tv.page.locator('[data-focus="play"]').waitFor();
+    assert.equal(await tv.focused(), "play", "Play takes focus when the new position removes Start Over");
     assert.equal(await tv.page.locator('[data-screen="player"]').count(), 0);
     assert.equal(await tv.page.evaluate(() => window.appHarness.avplay.state), "NONE");
     await tv.eventually(async () => [...playback.sessions.values()].every((session) => session.receipt !== undefined), "final stop receipt");
@@ -2274,7 +2292,7 @@ appTest("completion Back replays the tail; Stop and dismissed errors restore ori
     assert.equal(starts[1]?.body?.file_id, "42");
     assert.equal(starts[1]?.body?.start_position, 7190);
     await tv.remote(413);
-    await tv.page.locator('[data-view="item:movie:m0001"]').waitFor();
+    await tv.page.locator('[data-view="item:movie:m0001"] [data-focus="play"]').waitFor();
     assert.equal(await tv.focused(), "play");
     await tv.eventually(async () => [...playback.sessions.values()].every(s => s.receipt !== undefined), "both playback attempts stopped");
     assert.equal(tv.fake.requests.filter(r => r.method === "DELETE").length, 2);
@@ -2374,7 +2392,7 @@ appTest("the composed remote seeks and changes audio through the real playback o
 appTest("destroy during preparation is idempotent and late callbacks cannot replace a restored picker", async (tv) => {
     await signIn(tv);
     await tv.page.locator('.browse-card:not(.skyline-continue)[data-focus="movie:m0001"]').first().click();
-    await tv.page.locator('[data-focus="play"]').click();
+    await tv.page.locator('[data-focus="start-over"]').click();
     await tv.eventually(() => tv.page.evaluate(() => window.appHarness.avplay.pendingPrepares > 0), "held preparation");
     await tv.page.evaluate(() => { window.appHarness.destroy(); window.appHarness.destroy(); window.appHarness.mount(); });
     await tv.page.locator('[data-screen="profiles"]').waitFor();
@@ -2617,12 +2635,12 @@ appTest("missing AVPlay gives a usable Back state without creating a playback se
     await tv.page.evaluate(() => window.appHarness.mount(false));
     await signIn(tv);
     await tv.page.locator('.browse-card:not(.skyline-continue)[data-focus="movie:m0001"]').first().click();
-    await tv.page.locator('[data-focus="play"]').click();
+    await tv.page.locator('[data-focus="start-over"]').click();
     await tv.page.getByRole("heading", { name: "Playback unavailable", exact: true }).waitFor();
     assert.equal(playback.sessions.size, 0);
     await tv.remote(10009);
     await tv.page.locator('[data-view="item:movie:m0001"]').waitFor();
-    assert.equal(await tv.focused(), "play");
+    assert.equal(await tv.focused(), "start-over");
 });
 
 test("the production entry uses platform ports and stops at the native sign-in screen", async () => {
