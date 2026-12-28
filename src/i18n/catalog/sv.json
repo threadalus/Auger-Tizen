@@ -1229,7 +1229,7 @@
  "settings.general.savedProfile": "Sparad profil",
  "settings.general.serverSupportHeaderTv": "SERVERSTÖD",
  "settings.general.showAdvisoryAge": "Visa rekommenderad ålder",
- "settings.general.showAdvisoryAgeFooter": "Visa en rekommenderad lägsta ålder för tittare, till exempel från Common Sense Media, i film- och seriedetaljer. Det här ändrar inte vad profilen får titta på.",
+ "settings.general.showAdvisoryAgeFooter": "Rekommenderade åldrar för tittare. Begränsar inte uppspelning.",
  "settings.general.syncSourceHeaderTv": "SYNKRONISERINGSKÄLLA",
  "settings.general.useSyncedTvSettings": "Använd synkroniserade tv-inställningar",
  "settings.general.watchPartySubtitle": "Titta tillsammans i synk.",
