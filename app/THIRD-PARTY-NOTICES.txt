@@ -61,7 +61,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-Inter 4.1 typeface — https://github.com/rsms/inter (shipped unmodified as fonts/InterVariable.woff2, and for Tizen 5.0 to 7.0 as fonts/InterVariable-legacy.woff2 with its optical size axis renamed)
+Inter 4.1 typeface — https://github.com/rsms/inter (shipped unmodified as fonts/InterVariable.woff2, and for Tizen 4.0 to 7.0 as fonts/InterVariable-legacy.woff2 with its optical size axis renamed)
 
 Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
 
@@ -181,7 +181,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-The three libraries below are only in the bundle for Tizen 5.0 to 7.0.
+The three libraries below are only in the bundle for Tizen 4.0 to 7.0.
 
 core-js 3.51.0 — https://github.com/zloirock/core-js
 
