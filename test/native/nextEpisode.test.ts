@@ -170,6 +170,7 @@ test("an On Deck episode keeps the card series title and the fresh season and ep
         startSeconds: 0,
         durationSeconds: 2500,
         episode: true,
+        seriesId: "series:there",
         seriesTitle: "Night Shift",
         seasonNumber: 3,
         episodeNumber: 4,

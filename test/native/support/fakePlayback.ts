@@ -74,6 +74,7 @@ export interface PlanShape {
     readonly delivery?: string;
     /** The edition the server plays; defaults to the session's current one (the requested file at start). */
     readonly effectiveFileId?: string;
+    readonly audio?: number;
     /** A subtitle ordinal the plan burns in. */
     readonly subtitle?: number;
     /** Sends the selected audio track without its server index. */
@@ -397,6 +398,7 @@ export class FakePlayback {
         if (shape.effectiveFileId !== undefined) {
             session.effectiveFileId = session.pinnedFileId ?? shape.effectiveFileId;
         }
+        if (shape.audio !== undefined) session.audioIndex = shape.audio;
         if (shape.clearSubtitle === true) session.subtitle = undefined;
         else if (shape.subtitle !== undefined) session.subtitle = shape.subtitle;
         const file = this.file(session.effectiveFileId);

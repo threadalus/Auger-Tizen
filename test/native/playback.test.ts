@@ -7,6 +7,9 @@ import { mock, test } from "node:test";
 import { AudiobookSleepTimer } from "../../src/player/audiobookSleepTimer.ts";
 import { type PlaybackDeps, type PlaybackError, PlaybackController, type PlaybackView, type PlayRequest } from "../../src/player/controller.ts";
 import type { EpisodeSpoilerSettings } from "../../src/ui/episodeSpoilers.ts";
+import { onDeckPlay } from "../../src/player/nextEpisode.ts";
+import { decodeItemDetail } from "../../src/contracts/v2/catalog.ts";
+import { playChoices } from "../../src/ui/browseModel.ts";
 import { FakeAVPlay } from "./support/fakeAVPlay.ts";
 import { transportLock } from "../../src/player/avplayTransport.ts";
 import { FakePlayback } from "./support/fakePlayback.ts";
@@ -3723,6 +3726,209 @@ test("only the latest episode subtitle queued during a Direct Play switch is rem
     assert.deepEqual(playingTracks(r), ["file:42:audio:0", "file:42:subtitle:3"]);
     assert.deepEqual(episodeWrites(r).map(req => req.body?.subtitle_language), ["fre"]);
 });
+
+for (const route of ["automatic advance", "manual advance", "seek", "reopen"]) {
+    test(`Off queued behind a refused embedded subtitle survives ${route} (#1333)`, async t => {
+        const r = await episodeTracks();
+        t.after(() => r.controller.destroy());
+        const file = r.server.file("42");
+        r.server.files.set("42", { ...file, inventory: file.inventory.slice(0, 3) });
+        const french = { effective_subtitle_mode: "always", effective_subtitle_language: "fre", effective_show_forced_subtitles: false };
+        r.catalog.watchOverrides.set(EPISODE.contentId, french);
+        r.catalog.watchOverrides.set("episode:s1e13", { ...r.catalog.watchOverrides.get("episode:s1e13"), ...french });
+        const id = await playMovie(r, EPISODE);
+        assert.deepEqual(playingTracks(r), ["file:42:audio:0", undefined]);
+        const held = r.h.fake.hold(`/playback/${id}/replan`);
+        r.server.next.push({ terminal: "subtitle_unavailable" });
+        r.controller.selectSubtitle("file:42:subtitle:1");
+        await r.h.clock.advance(0);
+        assert.equal(r.h.fake.heldReplies, 1);
+        r.controller.selectSubtitle(undefined);
+        if (route === "seek") r.controller.seekBy(15);
+        if (route === "reopen") r.avplay.listener?.onerror("PLAYER_ERROR_NOT_SUPPORTED_FORMAT");
+        await r.h.clock.advance(0);
+        assert.deepEqual(episodeWrites(r), []);
+        held.release();
+        await r.h.clock.advance(0);
+        if (route === "seek" || route === "reopen") {
+            assert.deepEqual(episodeWrites(r), []);
+            if (route === "seek") r.avplay.finishSeek();
+            else await finishReplacement(r);
+            await r.h.clock.advance(0);
+        }
+        assert.deepEqual(playingTracks(r), ["file:42:audio:0", undefined]);
+        assert.deepEqual(bodies(r.h, "/replan").map(body => body.operation),
+            route === "reopen" ? ["track_change", "failure_recovery"] : ["track_change"]);
+        if (route === "manual advance") {
+            r.avplay.listener?.onstreamcompleted();
+            await r.h.clock.advance(0);
+            assert.equal(completion(r).countdown, 10);
+            r.controller.playNext();
+            await r.h.clock.advance(0);
+            await finishReplacement(r);
+        } else await autoplayEpisode(r);
+        assert.deepEqual(bodies(r.h, "/start").map(body => body.file_id), ["42", "43"]);
+        assert.deepEqual(playingTracks(r), ["file:43:audio:0", undefined]);
+        assert.deepEqual(episodeWrites(r).map(req => [req.method, req.path, req.headers["x-profile-id"], req.body]), [
+            ["PUT", SERIES_SUBTITLES, "p-owner", { subtitle_track_index: -1, subtitle_language: "", external_subtitle_path: "", subtitle_mode: "off" }],
+        ]);
+    });
+}
+
+test("automatic advance waits for the primary subtitle save (#1333)", async t => {
+    const r = await episodeTracks();
+    t.after(() => r.controller.destroy());
+    await playMovie(r, EPISODE);
+    const held = r.h.fake.hold(SERIES_SUBTITLES);
+    await changeEpisodeTrack(r, "subtitle", 3);
+    r.avplay.listener?.onstreamcompleted();
+    await r.h.clock.advance(10000);
+    assert.equal(r.h.fake.heldReplies, 1);
+    assert.equal(bodies(r.h, "/start").length, 1);
+    held.release();
+    await r.h.clock.advance(0);
+    assert.equal(bodies(r.h, "/start").length, 2);
+    await finishReplacement(r);
+    assert.deepEqual(playingTracks(r), ["file:43:audio:0", "file:43:subtitle:1"]);
+    assert.deepEqual(episodeWrites(r).map(req => [req.method, req.path]), [["PUT", SERIES_SUBTITLES]]);
+});
+
+const ENGLISH_SIGNS = { subtitle_track_index: 0, subtitle_language: "eng", external_subtitle_path: "", subtitle_mode: "always",
+    track_signature: { source: "embedded", language: "eng", codec: "ass", label: "English (Signs)", forced: true, hearing_impaired: false } };
+
+test("an HLS rendition report saves just the confirmed primary subtitle on the open stream (#1333)", async t => {
+    const r = await episodeTracks();
+    t.after(() => r.controller.destroy());
+    const rendition = { groupId: "sub", name: "English Signs", index: 1 };
+    const stream = { delivery: "server_transcode_hls", protocol: "hls", container: "mpegts",
+        url: (id: string) => `/api/v2/stream/${id}?st=renditions`, hlsRenditions: [{ ...rendition, trackId: "file:42:subtitle:1" }] };
+    r.server.next.push(stream, { ...stream, subtitle: 1, decisionRendition: { ...rendition, format: "vtt" } });
+    r.avplay.tracks = [{ index: 7, type: "TEXT", extra_info: '{"track_lang":"eng"}' }];
+    const id = await playMovie(r, EPISODE);
+    const held = r.h.fake.hold(`/playback/${id}/replan`);
+    r.controller.selectSubtitle("file:42:subtitle:1");
+    await r.h.clock.advance(0);
+    assert.equal(r.avplay.textIndex, 7);
+    assert.equal(r.h.fake.heldReplies, 1);
+    assert.deepEqual(only(bodies(r.h, "/replan")).selected_tracks, { audio: { id: "file:42:audio:0", index: 0 }, subtitle: { id: "file:42:subtitle:1" } });
+    assert.deepEqual(episodeWrites(r), []);
+    held.release();
+    await r.h.clock.advance(0);
+    assert.equal(opens(r).length, 1);
+    assert.deepEqual(playingTracks(r), ["file:42:audio:0", "file:42:subtitle:1"]);
+    assert.deepEqual(episodeWrites(r).map(req => [req.method, req.path, req.headers["x-profile-id"], req.body]), [
+        ["PUT", SERIES_SUBTITLES, "p-owner", ENGLISH_SIGNS],
+    ]);
+});
+
+for (const pick of ["audio", "subtitle"] as const) {
+    test(`native subtitle fallback saves the confirmed ${pick} only when the same track plays (#1333)`, async t => {
+        const fallback = {
+            changed: { audio: 0, clearSubtitle: true },
+            foreign: { effectiveFileId: "43" },
+            refused: { terminal: "subtitle_unavailable" },
+            same: { delivery: "server_transcode_hls" },
+        };
+        for (const [outcome, decision] of Object.entries(fallback)) {
+            const r = await episodeTracks();
+            t.after(() => r.controller.destroy());
+            if (pick === "audio") r.server.next.push({ subtitle: 1 });
+            await playMovie(r, EPISODE);
+            r.server.next.push({ audio: pick === "audio" ? 1 : 0, subtitle: 1, hlsRenditions: [], timeline: { player_start_seconds: 0 } }, decision);
+            if (pick === "audio") r.controller.selectAudio("file:42:audio:1");
+            else r.controller.selectSubtitle("file:42:subtitle:1");
+            await r.h.clock.advance(0);
+            r.avplay.finishPrepare();
+            await r.h.clock.advance(0);
+            if (r.avplay.calls.at(-1)?.startsWith("seekTo")) {
+                r.avplay.finishSeek();
+                await r.h.clock.advance(0);
+            }
+            assert.deepEqual(bodies(r.h, "/replan").map(body => body.operation), ["track_change", "track_change"]);
+            assert.deepEqual(episodeWrites(r), []);
+            if (outcome === "refused") {
+                assert.equal(last(r.views).phase, "error");
+                continue;
+            }
+            await finishReplacement(r);
+            if (outcome !== "same") {
+                assert.deepEqual(episodeWrites(r), [], outcome);
+                continue;
+            }
+            assert.deepEqual(playingTracks(r), [pick === "audio" ? "file:42:audio:1" : "file:42:audio:0", "file:42:subtitle:1"]);
+            const write = only(episodeWrites(r));
+            assert.equal(write.path, pick === "audio" ? SERIES_AUDIO : SERIES_SUBTITLES);
+            if (pick === "audio") assert.equal(write.body?.audio_track_index, 1);
+            else assert.deepEqual(write.body, ENGLISH_SIGNS);
+        }
+    });
+}
+
+test("a repeated embedded subtitle pick saves once after the replacement opens (#1333)", async t => {
+    const r = await episodeTracks();
+    t.after(() => r.controller.destroy());
+    const id = await playMovie(r, EPISODE);
+    const held = r.h.fake.hold(`/playback/${id}/replan`);
+    r.controller.selectSubtitle("file:42:subtitle:1");
+    await r.h.clock.advance(0);
+    r.controller.selectSubtitle("file:42:subtitle:1");
+    held.release();
+    await r.h.clock.advance(0);
+    assert.deepEqual(episodeWrites(r), []);
+    await finishReplacement(r);
+    assert.deepEqual(playingTracks(r), ["file:42:audio:0", "file:42:subtitle:1"]);
+    assert.equal(bodies(r.h, "/replan").length, 1);
+    assert.deepEqual(episodeWrites(r).map(req => req.body), [ENGLISH_SIGNS]);
+});
+
+for (const target of ["Details", "On Deck", "episode hints", "explicit tracks", "another series"]) {
+    test(`a start from ${target} waits only for saves to its own series (#1333)`, async t => {
+        const r = await episodeTracks();
+        t.after(() => r.controller.destroy());
+        const other = target === "another series";
+        const contentId = other ? "episode:s2e13" : "episode:s1e13";
+        r.catalog.fileIds.set(contentId, "43");
+        r.server.items.set(contentId, ["43"]);
+        const detail = decodeItemDetail(r.catalog.route("GET", `/catalog/items/${encodeURIComponent(contentId)}`, "p-owner")?.body);
+        const choices = playChoices(detail);
+        assert.ok(choices);
+        let request = choices.fromStart;
+        if (target === "On Deck") {
+            r.catalog.households.get("p-owner")!.sections = [{ id: "continue_watching", title: "Continue Watching", items: [contentId] }];
+            const deck = await onDeckPlay(async spec => spec.decode(r.catalog.route("GET", spec.path, "p-owner")?.body), "movie:m0001");
+            assert.ok(deck);
+            request = deck;
+        } else if (target === "episode hints") {
+            request = { contentId, fileId: "43", episode: true, title: detail.title, startSeconds: 0,
+                subtitlePreferences: { mode: "auto", language: undefined, showForced: false, signature: undefined, audioLanguage: "en",
+                    episode: { seriesId: "series:s1", fileId: "43", external: [] } } };
+        } else if (target === "explicit tracks") {
+            r.catalog.watchOverrides.set(contentId, { ...r.catalog.watchOverrides.get(contentId), effective_subtitle_mode: "always", effective_subtitle_language: "fre" });
+            request = { ...request, audioTrackId: "file:43:audio:1", subtitle: { kind: "off" } };
+        }
+        await playMovie(r, EPISODE);
+        const held = r.h.fake.hold(SERIES_AUDIO);
+        await changeEpisodeTrack(r, "audio", 2);
+        await changeEpisodeTrack(r, "audio", 1);
+        r.controller.back();
+        const before = r.h.fake.requests.length;
+        r.controller.play(request);
+        await r.h.clock.advance(0);
+        assert.deepEqual(episodeWrites(r).map(req => req.body?.audio_track_index), [2]);
+        const starts = bodies(r.h, "/start").length;
+        held.release();
+        await r.h.clock.advance(0);
+        const reads = r.h.fake.requests.slice(before).filter(req => /^\/(watch|catalog)\//.test(req.path));
+        const id = encodeURIComponent(contentId);
+        assert.deepEqual(reads.map(req => req.path), [`/watch/${id}?file_id=43`, `/catalog/items/${id}/versions`]);
+        await finishReplacement(r);
+        assert.deepEqual(episodeWrites(r).map(req => req.body?.audio_track_index), [2, 1]);
+        const explicit = target === "explicit tracks";
+        assert.deepEqual(bodies(r.h, "/start").map(body => body.audio_track_id), [undefined, explicit ? "file:43:audio:1" : undefined]);
+        assert.deepEqual(playingTracks(r), [other ? "file:43:audio:0" : explicit ? "file:43:audio:1" : "file:43:audio:2", undefined]);
+        assert.equal(starts, other ? 2 : 1);
+    });
+}
 
 test("secondary, session-only and scheduled episode tracks stay out of library preferences (#1333)", async t => {
     const r = await episodeTracks();
