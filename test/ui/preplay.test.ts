@@ -4,7 +4,7 @@ import type { Browser } from "playwright";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
-import { afterPaint, suiteBrowser, openTv, pauseTvClock, readLive, type Tv } from "./support/tv.ts";
+import { afterPaint, detailReads, suiteBrowser, openTv, pauseTvClock, readLive, type Tv } from "./support/tv.ts";
 import { leavePlayer } from "./support/leavePlayer.ts";
 import { object } from "../../src/contracts/v2/wire.ts";
 
@@ -57,7 +57,7 @@ function preplay(name: string, body: (tv: Tv, catalog: FakeDetails, playback: Fa
 }
 
 preplay("stored nonzero progress + Play from start sends numeric zero", async (tv) => {
-    await tv.page.locator('[data-focus="play"]').click();
+    await tv.page.locator('[data-focus="start-over"]').click();
     await tv.eventually(async () => tv.fake.requests.some(r => r.path === "/playback/start"), "start POST");
     assert.equal(tv.fake.requests.find(r => r.path === "/playback/start")?.body?.start_position, 0);
 });
@@ -551,14 +551,27 @@ preplay("a season route keeps the series line when the episode item omits it", a
     assert.equal(await tv.page.locator(".player-episode").textContent(), "S1 · E25");
 });
 
-preplay("Off sends no subtitle track on start", async (tv) => {
+preplay("saving Off disables movie Resume and Start Over, then starts without a subtitle track", async (tv) => {
     await tv.page.locator('[data-focus="subtitles"]').click();
-    await tv.page.locator('[data-focus="subtitle:off"]').click();
+    const resume = tv.page.locator('[data-focus="resume"]');
+    const startOver = tv.page.locator('[data-focus="start-over"]');
+    const path = "/subtitle-prefs/movie%3Am0001";
+    const save = tv.fake.hold(path);
+    try {
+        await tv.page.locator('[data-focus="subtitle:off"]').click();
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "movie subtitle save pending");
+        const saved = tv.fake.requests.find(request => request.method === "PUT" && request.path === path);
+        assert.equal(saved?.body?.subtitle_mode, "off");
+        assert.equal(await resume.getAttribute("aria-disabled"), "true", "Resume while saving");
+        assert.equal(await startOver.getAttribute("aria-disabled"), "true", "Start Over while saving");
+        assert.equal(starts(tv).length, 0);
+    } finally { save.release(); }
     await savedSubtitle(tv);
-    const saved = tv.fake.requests.find(request => request.method === "PUT" && request.path === "/subtitle-prefs/movie%3Am0001");
-    assert.equal(saved?.body?.subtitle_mode, "off");
-    await tv.page.locator('[data-focus="play"]').click();
+    assert.equal(await resume.getAttribute("aria-disabled"), "false", "Resume after saving");
+    assert.equal(await startOver.getAttribute("aria-disabled"), "false", "Start Over after saving");
+    await startOver.click();
     await prepare(tv);
+    assert.deepEqual(starts(tv).map(request => request.body?.start_position), [0]);
     assert.equal(Object.hasOwn(starts(tv)[0]?.body ?? {}, "subtitle_track_id"), false);
     assert.equal(tv.fake.requests.some(request => request.path.endsWith("/replan")), false);
 }, true, false, catalog => catalog.subtitleFiles.set("42", [{ index: 3, external: false, language: "jpn", codec: "srt", title: "Japanese", forced: false }]));
@@ -672,7 +685,7 @@ preplay("Auto keeps initial selectors omitted and resolves subtitles before adop
     await tv.remote(10009);
     assert.equal(await tv.focused(), "audio");
     assert.equal(await tv.page.locator('[data-focus="subtitles"]').count(), 1);
-    await tv.page.locator('[data-focus="play"]').click();
+    await tv.page.locator('[data-focus="start-over"]').click();
     await prepare(tv);
     const body = starts(tv)[0]?.body;
     for (const field of ["audio_track_id", "audio_track_index", "subtitle_track_id", "subtitle_track_index", "allow_alternate_versions"]) assert.equal(Object.prototype.hasOwnProperty.call(body, field), false, field);
@@ -746,7 +759,7 @@ preplay("Details subtitles resolve a catalog stream choice through the server in
     assert.equal(saved?.body?.subtitle_track_index, 97);
     assert.equal(saved?.body?.subtitle_mode, "always");
     assert.equal(Object.hasOwn(saved?.body ?? {}, "show_forced_subtitles"), false);
-    await tv.page.locator('[data-focus="play"]').click();
+    await tv.page.locator('[data-focus="start-over"]').click();
     await prepare(tv);
     // External English occupies combined ordinal 0. Signs is the first embedded row, so it is 1.
     assert.equal(starts(tv)[0]?.body?.subtitle_track_id, "file:42:subtitle:1");
@@ -765,6 +778,35 @@ preplay("Details subtitles resolve a catalog stream choice through the server in
     { external: true, language: "eng", codec: "srt", title: "English", file_name: "English.srt" },
 ]));
 
+preplay("a delayed movie refresh moves focus from cached Play to Resume and Select uses the saved position", async (tv, catalog) => {
+    const focusedAction = () => tv.page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+    assert.equal(await focusedAction(), "Play");
+    await tv.remote(10009);
+    await tv.page.locator('[data-view="home"]').waitFor();
+    assert.equal(await tv.focused(), "movie:m0001");
+
+    catalog.progress.set("movie:m0001", 1500);
+    const movieReads = () => detailReads(tv).filter(id => id === "movie:m0001").length;
+    const before = movieReads();
+    const refresh = tv.fake.hold("/catalog/items/movie%3Am0001");
+    try {
+        await tv.page.keyboard.press("Enter");
+        await tv.page.getByRole("button", { name: "Play", exact: true }).waitFor();
+        await tv.eventually(async () => tv.fake.heldReplies === 1 && tv.pendingReplies === 1, "only the movie refresh pending");
+        assert.equal(await focusedAction(), "Play", "cached movie before the reply");
+    } finally { refresh.release(); }
+
+    await tv.page.getByRole("button", { name: "Resume 25:00", exact: true }).waitFor();
+    assert.equal(await tv.page.getByRole("button", { name: "Start Over", exact: true }).count(), 1);
+    assert.equal(await focusedAction(), "Resume 25:00");
+    assert.equal(movieReads(), before + 1);
+    assert.equal(starts(tv).length, 0);
+    await tv.page.keyboard.press("Enter");
+    await prepare(tv);
+    assert.deepEqual(starts(tv).map(request => request.body?.start_position), [1500]);
+    assert.equal(await tv.page.evaluate(() => window.appHarness.avplay.positionMs), 1_500_000);
+}, true, false, catalog => catalog.progress.delete("movie:m0001"), '[data-focus="watchlist"][aria-pressed]');
+
 preplay("fresh no-progress wins over cached Resume", async (tv, catalog) => {
     catalog.progress.delete("movie:m0001");
     await tv.page.locator('[data-focus="resume"]').click();
@@ -776,7 +818,7 @@ preplay("Resume remains usable while the playback-return Details refresh is pend
     await tv.page.locator('[data-focus="audio"]').click();
     await tv.page.getByRole("radio", { name: /Japanese/ }).click();
     await savedAudio(tv);
-    await tv.page.locator('[data-focus="play"]').click();
+    await tv.page.locator('[data-focus="start-over"]').click();
     await prepare(tv);
     const held = tv.fake.hold("/catalog/items/movie%3Am0001", true);
     await leavePlayer(tv);
@@ -869,7 +911,7 @@ preplay("preplay explicit audio reaches the one production start", async (tv) =>
     await audio.click();
     await tv.page.getByRole("radio", { name: /Japanese/ }).click();
     await savedAudio(tv);
-    await tv.page.locator('[data-focus="play"]').click();
+    await tv.page.locator('[data-focus="start-over"]').click();
     await tv.eventually(async () => tv.fake.requests.some(r => r.path === "/playback/start"), "start POST");
     assert.equal(tv.fake.requests.find(r => r.path === "/playback/start")?.body?.audio_track_id, "file:42:audio:1");
 });
