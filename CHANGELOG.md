@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.16.4] - 2026-12-28
+
+### Fixes
+
+- **Playback**: Keep intro progress inside the rounded button on older TVs ([#1340](https://github.com/threadalus/Auger-Tizen/pull/1340), [`d39f01fd`](https://github.com/threadalus/Auger-Tizen/commit/d39f01fd))
+
 ## [1.16.3] - 2026-12-28
 
 ### Fixes

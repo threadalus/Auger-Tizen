@@ -441,6 +441,58 @@ for (const [bundle, prepare] of [["modern", undefined], ["legacy", ageEngine]] a
     }
 }
 
+for (const [mode, label] of [["ask", "Skip Intro"], ["always", "Watch Intro"]] as const) {
+    test(`the lowered player clips the five-second ${label} fill to the rounded track`, async () => {
+        const { tv } = await openPackage(ageEngine);
+        try {
+            const settings = new FakeSettings(tv.fake);
+            settings.remainingRows = true;
+            settings.overrides.set("playback.intro_skip_mode", mode);
+            tv.fake.script("/markers/files/42", { status: 200, body: { file_id: "42", marker_segments: [{ kind: "intro", start_seconds: 20, end_seconds: 60 }] } });
+            await signIn(tv);
+            assert.deepEqual(bundleReads(tv), LEGACY);
+            await openDetails(tv);
+            await play(tv);
+            await tv.page.locator(".player-bar-band-intro").waitFor();
+            assert.deepEqual(tv.fake.paths().filter(path => path.startsWith("GET /markers/")), ["GET /markers/files/42"]);
+            await pauseTvClock(tv);
+            await tv.page.evaluate(() => window.webapis.avplay.tick(25000));
+            if (mode === "always") {
+                assert.ok(await tv.page.evaluate(() => window.webapis.avplay.calls.includes("seekTo 60000")));
+                await tv.page.evaluate(() => { window.webapis.avplay.finishSeek(); window.webapis.avplay.tick(60000); });
+            }
+            const button = tv.page.getByRole("button", { name: label });
+            const clipTrack = button.locator(".player-skip-track");
+            await button.focus();
+            assert.equal(await tv.focused(), "skip");
+            const clip = await clipTrack.evaluate(track => {
+                const fill = track.querySelector(".player-skip-fill")!;
+                const animation = fill.getAnimations()[0]!;
+                animation.pause();
+                animation.currentTime = 2500;
+                const { overflow, borderRadius, transform } = getComputedStyle(track);
+                const box = track.getBoundingClientRect();
+                const progress = fill.getBoundingClientRect();
+                return {
+                    duration: animation.effect!.getTiming().duration,
+                    start: progress.left - box.left, fraction: progress.width / box.width,
+                    overflow, borderRadius, transform,
+                };
+            });
+            assert.equal(clip.duration, 5000);
+            assert.equal(clip.start, 0);
+            assert.ok(Math.abs(clip.fraction - 0.5) < 0.001);
+            assert.equal(clip.overflow, "hidden");
+            assert.equal(clip.borderRadius, "36px");
+            // Chromium 56 paints the scaled fill past the rounded corners unless the track itself is transformed.
+            assert.notEqual(clip.transform, "none");
+            await tv.remote(40);
+            assert.equal(await tv.focused(), "pause");
+            assert.notEqual(await clipTrack.evaluate(node => getComputedStyle(node).transform), "none");
+        } finally { await tv.page.context().close(); }
+    });
+}
+
 test("the lowered bundle edits brightness on a visible cue and returns focus to the active range", async () => {
     const { tv, playback, violations } = await openPackage(ageEngine);
     const key = "playback.subtitle_brightness";
