@@ -551,14 +551,27 @@ preplay("a season route keeps the series line when the episode item omits it", a
     assert.equal(await tv.page.locator(".player-episode").textContent(), "S1 · E25");
 });
 
-preplay("Off sends no subtitle track on start", async (tv) => {
+preplay("saving Off disables movie Resume and Start Over, then starts without a subtitle track", async (tv) => {
     await tv.page.locator('[data-focus="subtitles"]').click();
-    await tv.page.locator('[data-focus="subtitle:off"]').click();
+    const resume = tv.page.locator('[data-focus="resume"]');
+    const startOver = tv.page.locator('[data-focus="start-over"]');
+    const path = "/subtitle-prefs/movie%3Am0001";
+    const save = tv.fake.hold(path);
+    try {
+        await tv.page.locator('[data-focus="subtitle:off"]').click();
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "movie subtitle save pending");
+        const saved = tv.fake.requests.find(request => request.method === "PUT" && request.path === path);
+        assert.equal(saved?.body?.subtitle_mode, "off");
+        assert.equal(await resume.getAttribute("aria-disabled"), "true", "Resume while saving");
+        assert.equal(await startOver.getAttribute("aria-disabled"), "true", "Start Over while saving");
+        assert.equal(starts(tv).length, 0);
+    } finally { save.release(); }
     await savedSubtitle(tv);
-    const saved = tv.fake.requests.find(request => request.method === "PUT" && request.path === "/subtitle-prefs/movie%3Am0001");
-    assert.equal(saved?.body?.subtitle_mode, "off");
-    await tv.page.locator('[data-focus="start-over"]').click();
+    assert.equal(await resume.getAttribute("aria-disabled"), "false", "Resume after saving");
+    assert.equal(await startOver.getAttribute("aria-disabled"), "false", "Start Over after saving");
+    await startOver.click();
     await prepare(tv);
+    assert.deepEqual(starts(tv).map(request => request.body?.start_position), [0]);
     assert.equal(Object.hasOwn(starts(tv)[0]?.body ?? {}, "subtitle_track_id"), false);
     assert.equal(tv.fake.requests.some(request => request.path.endsWith("/replan")), false);
 }, true, false, catalog => catalog.subtitleFiles.set("42", [{ index: 3, external: false, language: "jpn", codec: "srt", title: "Japanese", forced: false }]));
