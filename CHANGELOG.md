@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.14.15] - 2026-12-28
+
+### Fixes
+
+- **Languages**: Translate Requests labels and Appearance errors ([#1322](https://github.com/threadalus/Auger-Tizen/pull/1322), [`62f3d7c3`](https://github.com/threadalus/Auger-Tizen/commit/62f3d7c3))
+
 ## [1.14.14] - 2026-12-28
 
 ### Fixes
