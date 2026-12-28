@@ -298,7 +298,6 @@ export class SubtitleSession {
         return override !== undefined ? override.id : selectedSubtitle(plan);
     }
 
-    /** Only an acknowledged viewer choice can replace the series preference. */
     confirmsViewerPick(plan: PlaybackPlan): boolean {
         const state = this.state;
         if (state.phase === "idle" || plan.subtitle.mode === "unknown") return false;

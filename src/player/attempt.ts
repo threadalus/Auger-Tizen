@@ -182,8 +182,7 @@ export interface Attempt {
     /** The item's versions, read once per attempt for the audio menu. */
     tracks: TrackInfo | undefined;
     trackRead: number;
-    /** Only saved when this exact replacement plan plays. */
-    trackPick?: EpisodeTrackPick;
+    pendingTrackSave?: EpisodeTrackPick;
     change: TrackChange;
     /** A failed route reported while a track change was pending; recovered once it settles. */
     changeFailure: string | undefined;

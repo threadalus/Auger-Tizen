@@ -2,7 +2,7 @@ import { audioPreferenceOperations, type AudioPreferencePick } from "../api/audi
 import { subtitlePreferenceOperations } from "../api/subtitlePreferenceOperations.ts";
 import type { PlaybackPlan } from "../contracts/v2/playback.ts";
 import type { NativeSession } from "../session/session.ts";
-import { trackPreferenceDelivery } from "../session/trackPreferenceDelivery.ts";
+import { trackPreferenceQueue } from "../session/trackPreferenceQueue.ts";
 import type { Attempt } from "./attempt.ts";
 import { matchesSubtitle } from "./preplaySubtitles.ts";
 import { selectedSubtitle } from "./subtitleTransportRules.ts";
@@ -42,22 +42,20 @@ function preference(attempt: Attempt, seriesId: string, { plan, kind }: EpisodeT
 }
 
 export function saveEpisodeTrack(session: NativeSession, attempt: Attempt, pick: EpisodeTrackPick): void {
-    const { request, signal } = attempt;
-    if (!request.episode || request.tvReceivedAt !== undefined || request.watchParty || request.shuffleId !== undefined || signal.aborted) return;
+    const { request, signal: authority } = attempt;
+    if (!request.episode || request.tvReceivedAt !== undefined || request.watchParty || request.shuffleId !== undefined || authority.aborted) return;
     const detail = attempt.hud.metadata;
     const seriesId = attempt.subtitles.episode?.seriesId ?? request.seriesId ?? request.subtitlePreferences?.episode?.seriesId
         ?? (detail?.id === request.contentId && detail.type === "episode" ? detail.seriesId : undefined);
     if (!seriesId) return;
     const spec = preference(attempt, seriesId, pick);
     if (!spec) return;
-    // Back keeps a confirmed pick. A Profile change cancels both sent and queued writes.
-    void trackPreferenceDelivery(session, spec.path).enqueue(async () => {
-        if (!signal.aborted) await session.call({ ...spec, profileScoped: true, signal });
+    void trackPreferenceQueue(session, spec.path).enqueue(async () => {
+        if (!authority.aborted) await session.call({ ...spec, profileScoped: true, signal: authority });
     }).catch(() => undefined);
 }
 
-/** Up Next discovers a file before the viewer can pick tracks. Start and the file's watch read resolve them afresh. */
-export function pendingEpisodeTracks(session: NativeSession, seriesId: string): Promise<void[]> {
+export function waitForEpisodeTrackSaves(session: NativeSession, seriesId: string): Promise<void[]> {
     return Promise.all([audioPreferenceOperations, subtitlePreferenceOperations].map(operations =>
-        trackPreferenceDelivery(session, operations.read(seriesId).path).writing));
+        trackPreferenceQueue(session, operations.read(seriesId).path).writing));
 }

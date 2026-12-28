@@ -1,6 +1,6 @@
 import { ApiError } from "../api/errors.ts";
 import type { RequestSpec } from "../api/http.ts";
-import { trackPreferenceDelivery } from "../session/trackPreferenceDelivery.ts";
+import { trackPreferenceQueue } from "../session/trackPreferenceQueue.ts";
 import type { NativeSession } from "../session/session.ts";
 
 export interface TrackPreferenceOperations<Pick, Actual> {
@@ -15,7 +15,7 @@ export class PreplayTrackPreference<Pick, Actual> {
     failed = false;
     private latest: { pick: Pick | undefined } | undefined;
     private controller: AbortController | undefined;
-    private readonly delivery: ReturnType<typeof trackPreferenceDelivery>;
+    private readonly queue: ReturnType<typeof trackPreferenceQueue>;
 
     private readonly session: NativeSession;
     private readonly key: string;
@@ -30,19 +30,19 @@ export class PreplayTrackPreference<Pick, Actual> {
         this.key = key;
         this.changed = changed;
         this.refresh = refresh;
-        this.delivery = trackPreferenceDelivery(session, operations.write(key, undefined).path);
+        this.queue = trackPreferenceQueue(session, operations.write(key, undefined).path);
     }
 
     start(): void {
         const controller = new AbortController();
         this.controller = controller;
-        if (this.latest === undefined && this.delivery.count === 0 && !this.failed) return;
+        if (this.latest === undefined && this.queue.count === 0 && !this.failed) return;
         const target = this.latest;
         this.pending = true;
         this.failed = false;
         this.changed();
         const run = async (): Promise<void> => {
-            await this.delivery.writing;
+            await this.queue.writing;
             if (controller.signal.aborted) return;
             if (target !== undefined && !this.operations.matches(await this.read(controller), target.pick)) throw new Error("Track preference needs confirmation");
             if (!controller.signal.aborted) await this.refresh(controller.signal);
@@ -108,7 +108,7 @@ export class PreplayTrackPreference<Pick, Actual> {
             if (!this.operations.matches(await this.read(controller), target.pick)) throw new Error("Track preference was not applied");
             if (current()) await this.refresh(controller.signal);
         };
-        this.delivery.enqueue(run).then(() => {
+        this.queue.enqueue(run).then(() => {
             if (!current()) return;
             this.pending = false;
             if (this.latest !== target) this.send();

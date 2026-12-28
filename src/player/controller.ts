@@ -34,7 +34,7 @@ import type { PublicStorage, RandomBytes } from "../session/deviceIdentity.ts";
 import type { NativeSession } from "../session/session.ts";
 import { type Attempt, changeHoldsBusy, PlaybackSession, restorePending } from "./attempt.ts";
 import type { AVPlay, AVPlayListener } from "./avplay.ts";
-import { pendingEpisodeTracks, saveEpisodeTrack, selectedAudio } from "./episodeTracks.ts";
+import { waitForEpisodeTrackSaves, saveEpisodeTrack, selectedAudio } from "./episodeTracks.ts";
 import { UpNext } from "./upNext.ts";
 import { refused } from "./upNextItem.ts";
 import { AVPlayTransport } from "./avplayTransport.ts";
@@ -1708,7 +1708,7 @@ export class PlaybackController implements PlayerControls {
             reachedStage(trace, "settings");
             const request = attempt.request;
             if (request.seriesId !== undefined) {
-                await pendingEpisodeTracks(session, request.seriesId);
+                await waitForEpisodeTrackSaves(session, request.seriesId);
                 if (!attempt.live) return;
             }
             let version: { fileId: string; offset: number } | undefined = request.tvResume;
@@ -1978,14 +1978,14 @@ export class PlaybackController implements PlayerControls {
                 if (alignToPlayhead) {
                     const target = attempt.queuedReanchorSeconds ?? attempt.sourceSeconds;
                     const start = startAt(plan, target);
-                    if (picked) attempt.trackPick = { plan: start ?? plan, kind: "subtitle" };
+                    if (picked) attempt.pendingTrackSave = { plan: start ?? plan, kind: "subtitle" };
                     this.adopt(attempt, start ?? plan, serverFeatures);
                     if (start === undefined && plan.delivery === "original_http" && target !== plan.timeline.sourceStartSeconds) {
                         attempt.queuedReanchorSeconds = target;
                     }
                     return;
                 }
-                if (picked) attempt.trackPick = { plan, kind: "subtitle" };
+                if (picked) attempt.pendingTrackSave = { plan, kind: "subtitle" };
                 this.adopt(attempt, plan, serverFeatures, undefined, undefined, requestedPosition);
             },
             recordSwitch: (result, code, error) => {
@@ -2241,7 +2241,7 @@ export class PlaybackController implements PlayerControls {
                 attempt.paused = true;
             }
             if (operation === "track_change" && selected.audio?.id === decision.plan.selectedTracks.audio?.id) {
-                attempt.trackPick = { plan: decision.plan, kind: "audio" };
+                attempt.pendingTrackSave = { plan: decision.plan, kind: "audio" };
             }
             this.adopt(attempt, decision.plan, decision.serverFeatures, buffering, checkedUrl, positionSeconds);
         } else {
@@ -2666,8 +2666,8 @@ export class PlaybackController implements PlayerControls {
             this.settlePendingRecapSkip(attempt, attempt.pendingRecapSkip, true);
         }
         if (attempt.subtitles.alignOpenStream(plan) !== "aligned") return true;
-        if (attempt.trackPick?.plan === plan) saveEpisodeTrack(this.deps.session, attempt, attempt.trackPick);
-        delete attempt.trackPick;
+        if (attempt.pendingTrackSave?.plan === plan) saveEpisodeTrack(this.deps.session, attempt, attempt.pendingTrackSave);
+        delete attempt.pendingTrackSave;
         // Apple reads the next episode and On Deck once the item loads (PlayerViewModel.swift:6604-6607), so Show Up Next is offered from the start.
         this.upNext.beginDiscovery(attempt);
         this.upNext.updatePrompt(attempt);

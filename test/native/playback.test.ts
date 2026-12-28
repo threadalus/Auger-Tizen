@@ -3548,7 +3548,6 @@ function playingTracks(r: Rig) {
     return [view.tracks.selectedAudioId, view.tracks.selectedSubtitleId];
 }
 
-// Silo resolves the saved audio signature on start and publishes subtitle preferences on the file's watch detail.
 async function episodeTracks(missing = false, showForced = false) {
     const r = await autoplayRig(true);
     const first = r.server.file("42");
