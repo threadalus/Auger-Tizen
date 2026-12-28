@@ -1130,12 +1130,11 @@ export class PlaybackController implements PlayerControls {
         }
         const transport = this.transport.generation;
         attempt.seekTarget = target;
+        const pendingRecapSkip = attempt.pendingRecapSkip;
         let syncOutcome: boolean | undefined;
         let seekPromise: Promise<void> | undefined;
         const settled = (moved: boolean): void => {
-            const pendingRecapSkip = attempt.pendingRecapSkip;
-            attempt.pendingRecapSkip = undefined;
-            if (!moved && pendingRecapSkip !== undefined) attempt.skippedRecaps.delete(pendingRecapSkip);
+            this.settlePendingRecapSkip(attempt, pendingRecapSkip, moved);
             syncOutcome = moved;
             if (seekPromise !== undefined) this.seekOutcomes.set(seekPromise, moved);
             if (transport !== this.transport.generation || !attempt.live) {
@@ -2058,12 +2057,18 @@ export class PlaybackController implements PlayerControls {
                 else this.recoverConnection(attempt);
                 return;
             }
-            if (operation === "seek_reanchor") this.settleRemoteReanchor(false, attempt);
+            if (operation === "seek_reanchor") {
+                this.settleRemoteReanchor(false, attempt);
+                this.settlePendingRecapSkip(attempt, attempt.pendingRecapSkip, false);
+            }
             this.sessionFailure(attempt, error);
             return;
         }
         if (!current()) {
-            if (operation === "seek_reanchor") this.settleRemoteReanchor(false, attempt);
+            if (operation === "seek_reanchor") {
+                this.settleRemoteReanchor(false, attempt);
+                this.settlePendingRecapSkip(attempt, attempt.pendingRecapSkip, false);
+            }
             return;
         }
         if (restoresStream && decision.outcome !== "playable") {
@@ -2098,6 +2103,9 @@ export class PlaybackController implements PlayerControls {
                 this.keepPlaying(attempt);
                 return;
             }
+        }
+        if (operation === "seek_reanchor" && (decision.outcome !== "playable" || decision.sessionId !== session.id)) {
+            this.settlePendingRecapSkip(attempt, attempt.pendingRecapSkip, false);
         }
         attempt.busy = false;
         attempt.seekReanchoring = false;
@@ -2534,6 +2542,7 @@ export class PlaybackController implements PlayerControls {
         if (attempt.recovery?.active === true) attempt.recovery.recovered(this.deps.clock.now());
         if (resumed) this.restartProgress(attempt);
         else if (attempt.cancelTimer === undefined) this.scheduleProgress(attempt);
+        this.settlePendingRecapSkip(attempt, attempt.pendingRecapSkip, true);
         if (attempt.subtitles.alignOpenStream(plan) !== "aligned") return true;
         // Apple reads the next episode and On Deck once the item loads (PlayerViewModel.swift:6604-6607), so Show Up Next is offered from the start.
         this.upNext.beginDiscovery(attempt);
@@ -2668,6 +2677,12 @@ export class PlaybackController implements PlayerControls {
         if (moved && seconds !== undefined) {
             attempt.undoSkip = seconds;
         }
+    }
+
+    private settlePendingRecapSkip(attempt: Attempt, key: string | undefined, moved: boolean): void {
+        if (key === undefined || attempt.pendingRecapSkip !== key) return;
+        attempt.pendingRecapSkip = undefined;
+        if (!moved) attempt.skippedRecaps.delete(key);
     }
 
     private closeTransport(): void {
