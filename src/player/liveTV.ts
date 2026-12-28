@@ -76,14 +76,14 @@ export class LivePlayer {
     private readonly authorityEnded = (): void => this.stop();
 
     /** The viewer already tuned this channel. Only the hidden diagnostic picks a test station. */
-    start(channelId?: string): void {
+    start(channelId?: string, releasing?: Promise<void>): void {
         if (this.state.phase !== "idle") return;
         this.session.authoritySignal.addEventListener("abort", this.authorityEnded, { once: true });
         this.set({ phase: "starting", message: "tv.player.tuning" });
-        void this.select(channelId).catch(error => this.finish("refused", failure(error).message));
+        void this.select(channelId, releasing).catch(error => this.finish("refused", failure(error).message));
     }
 
-    private async select(channelId?: string): Promise<void> {
+    private async select(channelId?: string, releasing?: Promise<void>): Promise<void> {
         const scope = { profileScoped: true, signal: this.abort.signal };
         if (!this.session.activeProfile) return this.finish("refused", "tv.unavailable.body");
         if (channelId !== undefined) this.channel = channelId;
@@ -104,6 +104,8 @@ export class LivePlayer {
         const playback = await this.session.call({ ...operations.playbackCapabilities(), ...scope });
         if (playback.state !== "available" || !playback.allowed || !playback.installationId) return this.finish("refused", "tv.unavailable.body");
         this.installation = playback.installationId;
+        // Scheduled and live streams share the Account limit. open() rechecks cancellation.
+        if (releasing) await releasing;
         this.open();
     }
 
