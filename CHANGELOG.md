@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.14.8] - 2026-12-28
+
+### Fixes
+
+- **Home**: Keep poster badges readable on custom colours ([#1316](https://github.com/threadalus/Auger-Tizen/pull/1316), [`eb264296`](https://github.com/threadalus/Auger-Tizen/commit/eb264296))
+
 ## [1.14.7] - 2026-12-28
 
 ### Fixes
