@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.14.14] - 2026-12-28
+
+### Fixes
+
+- **Calendar**: Place event details directly below short titles ([#1323](https://github.com/threadalus/Auger-Tizen/pull/1323), [`f9ee5e85`](https://github.com/threadalus/Auger-Tizen/commit/f9ee5e85))
+
 ## [1.14.13] - 2026-12-28
 
 ### Fixes
