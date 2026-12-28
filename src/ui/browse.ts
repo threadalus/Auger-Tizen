@@ -1152,6 +1152,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     /** Runs one read for the top route; an answer for a route or query no longer shown is dropped. */
     const load = <T>(current: Route, read: (signal: AbortSignal) => Promise<T>, apply: (value: T) => FocusTarget | void, quiet = false, onSettled?: () => void): void => {
         readStamps.set(current, notInterestedStore.stamp());
+        const deferredItem = current.kind === "item" && deferredDetails.delete(current);
         const entryRevision = inputRevision;
         const enterResults = !quiet && (current.kind === "personal" || (current.kind === "library" && host.focused()?.key !== "sort"));
         current.slow = false;
@@ -1233,6 +1234,10 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                     // failure is the error page with Try Again rather than cards that are known to be stale.
                     current.pages.page = undefined;
                     current.discovery.snapshot = undefined;
+                }
+                // Allow one recovery tick after a temporary failure. Leave rate limits and server deadlines alone.
+                if (deferredItem && current.failure === undefined && error instanceof ApiError && error.transient && error.status !== 429 && error.retryAfterSeconds === undefined) {
+                    deferredDetails.add(current);
                 }
                 current.failure = text ?? "Something went wrong. Try again.";
                 // A generic error keeps Apple's keyed message so a late language redraws it; a route's own wording (no key) replaces it.
@@ -1696,7 +1701,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 ? { zone: "episodes", key: series.entryEpisode } : undefined;
             render(returnKey === undefined ? retry ? focus : folded : detailsOpener(returnKey));
         }
-        if (deferredDetails.has(current) && (current.kind === "item" || current.kind === "audiobook") && !detailsInUse(current.data?.details) && !foreground.busy()) queueMicrotask(() => recoverCachedRoute(current));
+        if (deferredDetails.has(current) && current.failure === undefined && (current.kind === "item" || current.kind === "audiobook") && !detailsInUse(current.data?.details) && !foreground.busy()) queueMicrotask(() => recoverCachedRoute(current));
     };
 
     const createAudiobookDetails = (current: Extract<Route, { kind: "audiobook" }>, book: Audiobook): DetailsState => {
@@ -2150,7 +2155,6 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 if (current.data?.details === undefined) stopDetails();
                 const watchedRevision = current.data?.details?.watchedRevision;
                 const ratingRevision = current.data?.details?.ratingRevision;
-                deferredDetails.delete(current);
                 load(current, async (signal) => {
                     // Slots follow response fields: backdrop_width also sizes a still returned in backdrop_url.
                     const artwork = detailArtworkQuery(imageCapability, window.devicePixelRatio);

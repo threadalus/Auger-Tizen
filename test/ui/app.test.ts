@@ -2147,6 +2147,44 @@ appTest("a late Stop supersedes the first read of a reopened movie", async (tv, 
     } finally { first.release(); stop.release(); }
 }, true);
 
+delayedStopTest("a late Stop recovers after both Details attempts receive 503", async (tv, catalog, _playback, finishStop) => {
+    catalog.progress.delete("movie:m0001");
+    const before = movieReads(tv).length;
+    const unavailable = await trackReplyBodies(tv, movieItem, 503);
+    const failure = problem(503, "temporarily_unavailable", "Try later");
+    catalog.failNext(movieItem, failure, failure);
+    await tv.page.locator('[data-focus="more"]').focus();
+    await finishStop();
+    await tv.eventually(async () => await unavailable() === 2, "both safe GET attempts exhausted");
+    await tv.page.locator(".browse-error").waitFor();
+    await pauseTvClock(tv);
+    assert.equal(movieReads(tv).length, before + 2);
+    await tv.jump(15000);
+    await tv.page.clock.runFor(50);
+    assert.equal(movieReads(tv).length, before + 3);
+    await tv.page.locator('[data-focus="play"]').waitFor();
+    assert.equal(await tv.focused(), "more");
+    assert.equal(await tv.page.locator(".browse-error").count(), 0);
+});
+
+delayedStopTest("a late Stop stops retrying after a second unavailable Details read", async (tv, catalog, _playback, finishStop) => {
+    const before = movieReads(tv).length;
+    const unavailable = await trackReplyBodies(tv, movieItem, 503);
+    const failure = problem(503, "temporarily_unavailable", "Try later");
+    catalog.failNext(movieItem, failure, failure, failure, failure);
+    await finishStop();
+    await tv.eventually(async () => await unavailable() === 2, "first read failed");
+    await tv.page.locator(".browse-error").waitFor();
+    await pauseTvClock(tv);
+    await tv.jump(15000);
+    await tv.eventually(async () => await unavailable() === 3, "one recovery read");
+    await tv.jump(1000);
+    await tv.eventually(async () => await unavailable() === 4, "transport retry exhausted");
+    await tv.jump(30000);
+    await tv.page.clock.runFor(50);
+    assert.equal(movieReads(tv).length, before + 4);
+});
+
 delayedStopTest("a late Stop does not retry a rate-limited Details refresh", async (tv, catalog, _playback, finishStop) => {
     const before = movieReads(tv).length;
     const limited = await trackReplyBodies(tv, movieItem, 429);
