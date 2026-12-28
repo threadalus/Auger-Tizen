@@ -384,7 +384,7 @@ if (typeof window !== "undefined") {
     if (new URLSearchParams({ limit: "1" }).get("limit") !== "1") {
         window.URLSearchParams = class extends URLSearchParams {
             constructor(input?: ConstructorParameters<typeof URLSearchParams>[0]) {
-                const record = typeof input === "object" && !(Symbol.iterator in input);
+                const record = input !== null && typeof input === "object" && !(Symbol.iterator in input);
                 super(record ? "" : input);
                 if (record) for (const [name, value] of Object.entries(input)) this.append(name, value);
             }
