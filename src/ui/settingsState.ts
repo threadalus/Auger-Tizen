@@ -203,8 +203,11 @@ export class SettingsState {
             catch (error) {
                 if (this.loaded || !group.includes(TITLE_ART_KEY) || !this.active) throw error;
                 // An isolated Title Art read can fail without taking the other rows away.
-                if (group.length === 1 && error instanceof ApiError && error.status !== 429) return new Map();
-                throw new TitleArtReadFailure("Title Art read failed", { cause: error });
+                if (group.length === 1) {
+                    if (error instanceof ApiError && error.status !== 429) return new Map();
+                    throw new TitleArtReadFailure("Title Art read failed", { cause: error });
+                }
+                throw error;
             }
         };
         const [explicit, effective, device] = await Promise.all([
