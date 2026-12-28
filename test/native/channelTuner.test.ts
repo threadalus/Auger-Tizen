@@ -775,6 +775,44 @@ test("if the picked file disappears, try the scheduled file once at its own live
     tuner.stop();
 });
 
+for (const retry of [true, false]) test(`resuming on the scheduled file after ${retry ? "a 404" : "a Server switch"} uses its tracks, chapters and live point`, async () => {
+    const { fake, controller, play, tuner, starts, server, avplay, views } = await scheduledRig();
+    if (retry) fake.script("/playback/start", problem(404, "not_found", "private"));
+    else server.next.push({ effectiveFileId: "42", clearSubtitle: true, timeline: { source_start_seconds: 8.5, player_start_seconds: 8.5 } });
+    fake.script(watchPath, watchReply([{ ...scheduled, audio_tracks: server.file("42").audio,
+        chapters: [{ index: 0, title: "Only on 42", start_seconds: 4, end_seconds: 90 }] }]));
+    controller.play({ ...play.request, audioTrackId: "file:43:audio:0", tvResume: {
+        fileId: "43", offset: -5, position: 3.5, subtitle: "file:43:subtitle:1",
+        info: { episode: undefined, chapters: [{ title: "Only on 43", seconds: 2 }] },
+    } });
+    await settle();
+    const requests = starts();
+    assert.equal(requests.length, retry ? 2 : 1);
+    const first = requests[0]!;
+    assert.deepEqual([first.file_id, first.start_position, first.audio_track_id, first.subtitle_track_id],
+        ["43", 3.5, "file:43:audio:0", "file:43:subtitle:1"]);
+    if (retry) {
+        const fallback = requests[1]!;
+        assert.deepEqual([fallback.file_id, fallback.start_position], ["42", 12.5]);
+        assert.notEqual(fallback.playback_attempt_id, first.playback_attempt_id);
+        assert.ok(!Object.hasOwn(fallback, "audio_track_id"));
+        assert.ok(!Object.hasOwn(fallback, "subtitle_track_id"));
+    }
+    avplay.finishPrepare();
+    assert.equal(avplay.calls.at(-1), retry ? "seekTo 12500" : "seekTo 8500");
+    avplay.finishSeek();
+    await settle();
+    const view = views.at(-1);
+    assert.ok(view?.phase === "playing");
+    assert.equal(view.tracks.selectedAudioId, "file:42:audio:0");
+    assert.equal(view.tracks.selectedSubtitleId, undefined);
+    assert.deepEqual(view.hud?.chapters, [{ title: "Only on 42", seconds: 4 }]);
+    assert.deepEqual(fake.requests.filter(r => r.path.startsWith("/watch/")).map(r => r.path), [watchPath]);
+    assert.equal(controller.livePosition(), 12.5);
+    controller.destroy();
+    tuner.stop();
+});
+
 for (const [source, liveSeconds, goLiveMs, ceilingMs] of [
     ["scheduled file", 14.5, 14500, 15500],
     ["scheduled retry", 15.25, 15250, 16250],
@@ -976,6 +1014,80 @@ test("Go to live includes playback during a subtitle replan that switches files"
     await settle();
     controller.goLive();
     assert.equal(avplay.calls.at(-1), "seekTo 14500");
+    controller.destroy();
+    tuner.stop();
+});
+
+test("a paused seek queued during a channel subtitle switch moves with the playing file", async () => {
+    const { tuner, fake, clock, playback, play, avplay, views } = await programmes();
+    playback.next.push(
+        { effectiveFileId: "43", timeline: { source_start_seconds: 7.5, player_start_seconds: 7.5 } },
+        { effectiveFileId: "42", timeline: { source_start_seconds: 12.5, player_start_seconds: 12.5 } },
+    );
+    const controller = await play();
+    const held = fake.hold(`/playback/${[...playback.sessions.keys()][0]}/replan`);
+    controller.selectSubtitle("file:43:subtitle:0");
+    await clock.advance(2000);
+    assert.equal(fake.heldReplies, 1);
+    avplay.tick(9500);
+    controller.seekToSeconds(4);
+    controller.setPaused(true);
+    held.release();
+    await settle();
+    avplay.finishPrepare();
+    avplay.finishSeek();
+    await settle();
+    assert.deepEqual(avplay.calls.filter(c => c.startsWith("seekTo")), ["seekTo 7500", "seekTo 12500", "seekTo 9000"]);
+    avplay.finishSeek();
+    assert.equal(views.at(-1)?.phase, "paused");
+    assert.equal(controller.livePosition(), 14.5);
+    controller.destroy();
+    tuner.stop();
+});
+
+for (const [file, rewind, targetMs] of [
+    ["43", 3, 4500],
+    ["43", 10, 0],
+    ["42", 3, 9500],
+] as const) test(`a ${rewind}s rewind during a Direct Play subtitle change lands at ${targetMs}ms on file ${file}`, async () => {
+    const { tuner, fake, playback, play, avplay, views } = await programmes();
+    playback.next.push({ delivery: "original_http" }, { effectiveFileId: file, delivery: "server_transcode_hls",
+        timeline: { source_start_seconds: 7.5, player_start_seconds: 7.5 } });
+    const controller = await play();
+    const held = fake.hold(`/playback/${[...playback.sessions.keys()][0]}/replan`);
+    controller.selectSubtitle("file:42:subtitle:1");
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    controller.seekBy(-rewind);
+    held.release();
+    await settle();
+    assert.equal(controller.channelResume("a")?.position, targetMs / 1000);
+    avplay.finishPrepare();
+    avplay.finishSeek();
+    await settle();
+    assert.deepEqual(avplay.calls.filter(c => c.startsWith("seekTo")), ["seekTo 12500", "seekTo 7500", `seekTo ${targetMs}`]);
+    avplay.finishSeek();
+    assert.equal(views.at(-1)?.phase, "playing");
+    assert.equal(controller.livePosition(), file === "43" ? 7.5 : 12.5);
+    controller.destroy();
+    tuner.stop();
+});
+
+test("a seek queued during restore follows the new file if the channel reconnects", async () => {
+    const { tuner, clock, playback, play, avplay } = await programmes();
+    const controller = await play();
+    controller.suspend();
+    controller.restore();
+    await clock.advance(0);
+    controller.seekToSeconds(9.5);
+    playback.next.push({ effectiveFileId: "43", timeline: { source_start_seconds: 7.5, player_start_seconds: 7.5 } });
+    avplay.finishRestore("InvalidAccessError");
+    await clock.advance(1000);
+    avplay.finishPrepare();
+    avplay.finishSeek();
+    await settle();
+    assert.deepEqual(avplay.calls.filter(c => c.startsWith("seekTo")), ["seekTo 12500", "seekTo 7500", "seekTo 4500"]);
+    avplay.finishSeek();
     controller.destroy();
     tuner.stop();
 });
