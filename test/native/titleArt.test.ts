@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { operations } from "../../src/api/operations.ts";
 import { decodeSettingValue, decodeSettingsContract, type SettingsKey } from "../../src/contracts/v2/settings.ts";
 import { SettingsState } from "../../src/ui/settingsState.ts";
+import { setAppLanguage } from "../../src/i18n/language.ts";
+import { registerSourceCatalogs } from "./support/catalogs.ts";
 import { connected, signIn } from "./support/harness.ts";
 import { FakeCatalog } from "./support/fakeCatalog.ts";
 import { FakeSettings } from "./support/fakeSettings.ts";
@@ -104,6 +106,107 @@ test("title-art boundaries reject wrong identities, key, scope, revisions and no
     assert.equal(operations.putSetting(TITLE, false, "profile_device", identity, 7).decode(row).revision, 8);
 });
 
+test("a failed first batch keeps a global load error and reloads without a write", async () => {
+    const { fake, core, clock, state } = await setup();
+    state.stop();
+    const first = new SettingsState(core.session, () => undefined, clock);
+    const batch = fake.requests.find(request => request.path.startsWith("/settings/values/effective?") && request.path.includes(TITLE));
+    assert.ok(batch);
+    try {
+        fake.script(batch.path, problem(403, "forbidden", "Private server reason"));
+        registerSourceCatalogs();
+        setAppLanguage("de");
+        await first.load();
+        assert.equal(first.error, "This profile cannot change the setting.");
+        assert.equal(first.errorRow, undefined);
+        assert.equal(first.titleArtReadError, undefined);
+        assert.equal(first.lastTitleArt, undefined);
+        assert.equal(first.canRetry, false);
+        assert.equal(first.loaded, false);
+        await first.retry();
+        assert.equal(first.error, undefined);
+        assert.equal(first.loaded, true);
+        assert.equal(first.effective.get(TITLE)?.value, true);
+        assert.equal(fake.requests.filter(request => request.method !== "GET" && request.path.startsWith("/settings/")).length, 0);
+    } finally { setAppLanguage(null); first.stop(); }
+});
+
+test("an unbatched first Title Art read shows Retry-After and reloads at the deadline without writing", async () => {
+    const { fake, settings, core, clock, state } = await setup();
+    state.stop();
+    const first = new SettingsState(core.session, () => undefined, clock);
+    const path = operations.effectiveSettings([TITLE]).path;
+    try {
+        settings.supportsBatchedEffective = false;
+        settings.remainingRows = true;
+        fake.script(path, problem(429, "rate_limited", "Private server reason", { "Retry-After": "2" }));
+        await first.load();
+        assert.equal(first.loaded, false);
+        assert.equal(first.error, "Too many requests. Try again after 2 seconds.");
+        assert.equal(first.errorRow, undefined);
+        assert.equal(first.titleArtReadError, undefined);
+        assert.equal(first.canRetry, false);
+        const count = fake.requests.length;
+        await clock.advance(1999);
+        await first.retry();
+        assert.equal(fake.requests.length, count);
+        await clock.advance(1);
+        await first.retry();
+        assert.equal(first.error, undefined);
+        assert.equal(first.loaded, true);
+        assert.equal(first.effective.get(TITLE)?.value, true);
+        assert.equal(first.effective.get("catalog.show_advisory_age")?.value, false);
+        assert.equal(fake.requests.filter(request => request.path === path).length, 2);
+        assert.equal(fake.requests.filter(request => request.method !== "GET" && request.path.startsWith("/settings/")).length, 0);
+    } finally { first.stop(); }
+});
+
+test("a failed Title Art read shows the last confirmed choice and reloads without a write", async () => {
+    const { fake, settings, state } = await setup();
+    try {
+        settings.supportsBatchedEffective = false;
+        settings.titleDefault = false;
+        await state.load();
+        assert.equal(state.effective.get(TITLE)?.value, false);
+        fake.script("/settings/values/effective?keys=ui.title_art", problem(403, "forbidden", "Private server reason"));
+        await state.load();
+        registerSourceCatalogs();
+        setAppLanguage("de");
+        assert.equal(state.error, "Der Server ist nicht erreichbar. Die zuletzt gespeicherte Einstellung für Titelgrafiken wird angezeigt.");
+        assert.equal(state.errorRow, "title-art");
+        assert.equal(state.titleArtReadError, state.error);
+        assert.equal(state.loaded, true, "other settings are still available");
+        assert.equal(state.canRetry, false);
+        assert.equal(state.lastTitleArt, false);
+        assert.equal(state.effective.has(TITLE), false, "a stale answer cannot be edited");
+        settings.titleDefault = true;
+        await state.retry();
+        assert.equal(state.effective.get(TITLE)?.value, true);
+        assert.equal(state.error, undefined);
+        assert.equal(fake.requests.filter(request => request.method !== "GET" && request.path.startsWith("/settings/")).length, 0);
+    } finally { setAppLanguage(null); state.stop(); }
+});
+
+test("saving another supported Appearance setting keeps a failed Title Art read recoverable", async () => {
+    const { fake, settings, state } = await setup();
+    try {
+        settings.remainingRows = true;
+        settings.supportsBatchedEffective = false;
+        fake.script("/settings/values/effective?keys=ui.title_art", problem(403, "forbidden", "Private server reason"));
+        await state.load();
+        const warning = state.error;
+        assert.equal(warning, "Couldn't reach the server. Showing the last saved title art setting.");
+        await state.save("catalog.show_advisory_age", true);
+        assert.equal(settings.profile().get("catalog.show_advisory_age"), true);
+        assert.equal(state.error, undefined, "the new save succeeded");
+        assert.equal(state.titleArtReadError, warning);
+        await state.retry();
+        assert.equal(state.titleArtReadError, undefined);
+        assert.equal(state.effective.get(TITLE)?.value, true);
+        assert.deepEqual(fake.paths().filter(entry => entry.startsWith("PUT ")), ["PUT /settings/values/catalog.show_advisory_age?scope=profile"]);
+    } finally { state.stop(); }
+});
+
 test("an incompatible supported definition leaves a reachable reload instead of silently hiding title-art support", async () => {
     const { fake, state } = await setup();
     try {
@@ -155,6 +258,7 @@ for (const status of [403, 422, 429]) test(`first title-art PUT refusal ${status
         fake.script(`/settings/values/${TITLE}?scope=profile_device`, problem(status, "refused", "Refused", { "Retry-After": "1" }));
         await state.setTitleArtScope(false);
         assert.ok(state.error);
+        assert.equal(state.errorRow, "title-art-all");
         assert.equal(fake.requests.filter(r => r.method === "DELETE").length, 0);
         assert.equal(settings.profile().get(TITLE), true);
         if (status === 429) {
@@ -167,6 +271,26 @@ for (const status of [403, 422, 429]) test(`first title-art PUT refusal ${status
             assert.equal(settings.profile().has(TITLE), false);
         }
     } finally { state.stop(); }
+});
+
+test("a Title Art write failure uses local copy in the current language and still reconciles before retry", async () => {
+    const { fake, state } = await setup();
+    const path = `/settings/values/${TITLE}?scope=profile_device`;
+    try {
+        registerSourceCatalogs();
+        fake.script(path, problem(503, "internal", "Private server reason"));
+        await state.save(TITLE, false);
+        assert.equal(state.error, "The server didn't save the title art setting. Try again.");
+        setAppLanguage("de");
+        assert.equal(state.error, "Der Server hat die Einstellung für Titelgrafiken nicht gespeichert. Versuche es erneut.");
+        assert.equal(state.canRetry, true);
+        assert.equal(state.effective.get(TITLE)?.value, true);
+        const before = fake.requests.length;
+        await state.retry();
+        assert.deepEqual(fake.paths().slice(before), [...titleReads, `PUT ${path}`, ...titleReads]);
+        assert.equal(state.error, undefined);
+        assert.equal(state.effective.get(TITLE)?.value, false);
+    } finally { setAppLanguage(null); state.stop(); }
 });
 
 test("partial DELETE failure stays incomplete; Retry reads both scopes and skips the committed device PUT", async () => {

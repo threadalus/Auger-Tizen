@@ -9,7 +9,7 @@ import { registerSourceCatalogs } from "../native/support/catalogs.ts";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { problem } from "../native/support/fakeSilo.ts";
-import { suiteBrowser, openTv, type Tv } from "./support/tv.ts";
+import { suiteBrowser, openTv, trackReplyBodies, type Tv } from "./support/tv.ts";
 
 const browser = suiteBrowser();
 registerSourceCatalogs();
@@ -18,8 +18,8 @@ after(async () => { await browser.close(); });
 const PROFILE_WRITE = `PUT /settings/values/${APP_LANGUAGE_KEY}?scope=profile`;
 const BACK = 10009;
 
-async function withTv(revision: number, body: (tv: Tv, settings: FakeSettings) => Promise<void>, prepare?: (settings: FakeSettings) => void): Promise<void> {
-    const tv = await openTv(browser, { app: "browse" });
+async function withTv(revision: number, body: (tv: Tv, settings: FakeSettings) => Promise<void>, prepare?: (settings: FakeSettings) => void, locale = "en-US"): Promise<void> {
+    const tv = await openTv(browser, { app: "browse", locale });
     tv.fake.catalog = new FakeDetails();
     const settings = new FakeSettings(tv.fake);
     settings.revision = revision;
@@ -228,6 +228,94 @@ test("a picker title that wraps in German leaves its options in view", async () 
         assert.equal(await dialog.locator(".settings-modal-options button").count(), 4);
         assert.equal(Math.round((await dialog.locator(".settings-modal-options").boundingBox())!.height), 269);
     }, settings => { settings.bufferingRows = true; settings.profile().set(APP_LANGUAGE_KEY, "de"); });
+});
+
+test("a rejected Theme Music change stays visible above the German help bar without another keypress", async () => {
+    await withTv(28, async tv => {
+        await tv.eventually(async () => (await tv.page.locator(".skyline-roots [data-focus]").allInnerTexts()).includes(translate("topBar.forYou", undefined, "de")), "German top bar");
+        await openGeneral(tv, undefined, translate("menu.settings", undefined, "de"));
+        await tv.page.locator('[data-focus="appearance"]').click();
+        const pane = tv.page.locator(".settings-pane");
+        const path = "/settings/values/ui.theme_music_enabled?scope=profile_device";
+        tv.fake.script(path, problem(503, "internal", "Private server reason"));
+        await pane.locator('[data-focus="title-art-all"]').focus();
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "theme-music");
+        await tv.page.keyboard.press("Enter");
+        const alert = pane.getByRole("alert");
+        await alert.waitFor();
+        assert.equal(await alert.textContent(), translate("settings.themeMusic.saveRejected", undefined, "de"));
+        await tv.eventually(async () => await alert.evaluate(node => {
+            const pane = node.closest(".settings-pane")!.getBoundingClientRect();
+            const row = document.activeElement!.getBoundingClientRect();
+            return row.top >= pane.top && node.getBoundingClientRect().bottom <= pane.bottom;
+        }), "the selected row and its entire warning fit in the pane");
+        assert.equal(await tv.focused(), "theme-music");
+        assert.equal(tv.fake.paths().filter(entry => entry === `PUT ${path}`).length, 1);
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "theme-music-retry");
+    }, settings => { settings.remainingRows = true; settings.profile().set(APP_LANGUAGE_KEY, "de"); });
+});
+
+test("a failed German Title Art read labels reload instead of retry", async () => {
+    await withTv(28, async tv => {
+        await tv.eventually(async () => (await tv.page.locator(".skyline-roots [data-focus]").allInnerTexts()).includes(translate("topBar.forYou", undefined, "de")), "German top bar");
+        tv.fake.script("/settings/values/effective?keys=ui.title_art", problem(403, "forbidden", "Private server reason"));
+        await openGeneral(tv, '[data-focus="performance-mode"]:not([aria-disabled])', translate("menu.settings", undefined, "de"));
+        await tv.page.locator('[data-focus="appearance"]').click();
+        const pane = tv.page.locator(".settings-pane");
+        const alert = pane.getByRole("alert");
+        await alert.waitFor();
+        const label = translate("settings.control.titleArt", undefined, "de");
+        assert.equal(await alert.innerText(), label + " · " + translate("shell.error.generic", undefined, "de"));
+        const titleArt = pane.locator('[data-focus="title-art"]');
+        await titleArt.waitFor();
+        assert.equal(await titleArt.innerText(), label);
+        const reload = tv.page.locator('[data-focus="retry"]');
+        await reload.waitFor();
+        assert.equal(await reload.innerText(), "Reload settings");
+    }, settings => {
+        settings.remainingRows = true;
+        // Without batch reads, App Language follows the TV and Title Art is read separately.
+        settings.supportsBatchedEffective = false;
+    }, "de-DE");
+});
+
+test("Arabic Appearance warnings keep the failed control and retry together in remote order", async () => {
+    await withTv(28, async tv => {
+        await tv.eventually(async () => (await tv.page.locator(".skyline-roots [data-focus]").allInnerTexts()).includes(translate("topBar.forYou", undefined, "ar")), "Arabic top bar");
+        await openGeneral(tv, undefined, translate("menu.settings", undefined, "ar"));
+        await tv.page.locator('[data-focus="appearance"]').click();
+        const pane = tv.page.locator(".settings-pane");
+        const alert = pane.getByRole("alert");
+        for (const [row, setting, message] of [
+            ["title-art", "ui.title_art?scope=profile_device", "لم يحفظ الخادم إعداد صورة العنوان. حاول مرة أخرى."],
+            ["theme-music", "ui.theme_music_enabled?scope=profile_device", "لم يحفظ الخادم إعداد موسيقى الشارة. حاول مرة أخرى."],
+            ["advisory-age", "catalog.show_advisory_age?scope=profile", "لم يحفظ الخادم «عرض العمر الموصى به». حاول مرة أخرى."],
+        ] as const) {
+            const path = `/settings/values/${setting}`;
+            tv.fake.script(path, problem(503, "internal", "Private server reason"));
+            const enabled = pane.locator(`[data-focus="${row}"]:not([aria-disabled="true"])`);
+            await enabled.focus();
+            await tv.page.keyboard.press("Enter");
+            await alert.waitFor();
+            assert.equal(await alert.textContent(), message);
+            assert.equal(await tv.focused(), row);
+            await tv.remote(40);
+            const retry = pane.getByRole("button", { name: "إعادة المحاولة", exact: true });
+            assert.equal(await retry.evaluate(button => button === document.activeElement), true);
+            assert.equal(await alert.evaluate(node => getComputedStyle(node).direction === "rtl" && node.scrollWidth <= node.clientWidth
+                && node.getBoundingClientRect().bottom <= node.nextElementSibling!.getBoundingClientRect().top), true);
+            await tv.remote(38);
+            assert.equal(await tv.focused(), row);
+            assert.equal(tv.fake.paths().filter(entry => entry === `PUT ${path}`).length, 1);
+            await tv.remote(40);
+            const saved = await trackReplyBodies(tv, path.split("?")[0]!, 200);
+            await tv.page.keyboard.press("Enter");
+            await tv.eventually(async () => tv.fake.paths().filter(entry => entry === `PUT ${path}`).length === 2
+                && await saved() === 1 && tv.pendingReplies === 0 && await alert.count() === 0 && await enabled.isVisible(), `retried ${row}`);
+        }
+    }, settings => { settings.remainingRows = true; settings.profile().set(APP_LANGUAGE_KEY, "ar"); });
 });
 
 test("no Settings pane or picker shows a catalog key as text in German", async () => {

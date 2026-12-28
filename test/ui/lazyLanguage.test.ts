@@ -6,6 +6,7 @@ import type { Browser, Page } from "playwright";
 import { APP_LANGUAGE_KEY } from "../../src/contracts/v2/settings.ts";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
+import { problem } from "../native/support/fakeSilo.ts";
 import { suiteBrowser, openTv, type Tv } from "./support/tv.ts";
 
 const browser = suiteBrowser();
@@ -66,6 +67,30 @@ test("Settings reads English while German's file is on its way, then relabels in
         release();
         await tv.eventually(async () => await tv.page.locator(".settings-panes h1.browse-title").innerText() === "Einstellungen", "Settings relabels in German");
         await tv.remote(BACK);
+    });
+});
+
+test("a visible Title Art warning and retry relabel when German arrives without moving focus", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    await withTv("de", async page => { await page.route("**/tv/catalog/de.js", async route => { await gate; await route.fallback(); }); }, async tv => {
+        await openSettings(tv, "Settings");
+        await tv.page.locator('[data-focus="appearance"]').click();
+        const path = "/settings/values/ui.title_art?scope=profile_device";
+        tv.fake.script(path, problem(503, "internal", "Private server reason"));
+        await tv.page.locator('[data-focus="title-art"]').focus();
+        await tv.page.keyboard.press("Enter");
+        const alert = tv.page.getByRole("alert");
+        await alert.waitFor();
+        assert.equal(await alert.textContent(), "The server didn't save the title art setting. Try again.");
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "retry");
+        release();
+        await tv.page.getByRole("button", { name: "Erneut versuchen", exact: true }).waitFor();
+        assert.equal(await alert.textContent(), "Der Server hat die Einstellung für Titelgrafiken nicht gespeichert. Versuche es erneut.");
+        assert.equal(await tv.focused(), "retry");
+        assert.equal(await alert.evaluate(node => node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight), true);
+        assert.equal(tv.fake.paths().filter(entry => entry === `PUT ${path}`).length, 1);
     });
 });
 
