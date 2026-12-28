@@ -137,7 +137,7 @@ File pointers are repository-relative.
 
 | Feature | Tizen | Apple TV | Android TV | Notes |
 |---|:---:|:---:|:---:|---|
-| Weekly calendar, Following / Trending / All | ✅ | ✅ | ✅ | Top-bar root. Android: `TvCalendarScreen` |
+| Weekly calendar, Following / Trending / All | ✅ | ✅ | ✅ | Top-bar root. Posters align at the top. Episode and release details sit directly under the title when present. Samsung TV allows up to two title lines. Apple TV truncated some long titles on one line in Following (`19669c80`). Android: `TvCalendarScreen` |
 
 ## Requests
 
