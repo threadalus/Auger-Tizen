@@ -37,6 +37,7 @@ export class FakeSettings {
     cardClientFamily: string | undefined;
     constrained = false;
     devicePlayback = true;
+    audioSuggestions?: readonly (string | null)[];
     /** Adds the profile subtitle definitions Apple TV edits. The vendored fixture omits them. */
     profileSubtitles = false;
     /** Offers device-only HDR, plus Dolby Vision and Seek Cache, which this client must not read or write. The vendored fixture omits all three. */
@@ -172,7 +173,9 @@ export class FakeSettings {
                 const defaults = fixture("settings_rows_216").definitions;
                 const fallback = typed === "playback.subtitle_brightness" ? { sdr: 100, hdr: 100, dolbyVision: 100 } : typed === SUBTITLE_SYNC_KEY ? 0 : key === "playback.next_up_enabled" ? true : typed === SPOILER_IMAGE_KEY || typed === SPOILER_OVERVIEW_KEY || typed === THEME_MUSIC_ENABLED_KEY || typed === THEME_MUSIC_LOOP_KEY ? false : Array.isArray(defaults) ? defaults.find(def => def.key === key)?.default_value : undefined;
                 const value = this.overrides.has(typed) ? this.overrides.get(typed) : deviceOverride ? deviceRows.get(typed) : profileRows.has(typed) ? profileRows.get(typed) : key === "ui.card_presentation" ? { poster_size: "standard", caption: "title_metadata" } : typed === QUALITY_KEY ? "auto" : SKIP_BACK.includes(typed) ? 10 : SKIP_FORWARD.includes(typed) ? 30 : typed === SUBTITLE_MODE_KEY ? "auto" : typed === SHOW_FORCED_KEY || typed === HDR_KEY ? true : key === BUFFERING_MODE_KEY ? "always" : HOME_OPTION_DEFINITIONS.find(def => def.key === key)?.default_value ?? fallback ?? null;
-                return { key, value, source: override ? "profile_device" : rows.has(typed) ? "profile" : "default", definition_revision: this.revision, ...(this.constrained && typed === AUDIO_KEY ? { constrained: true, requested_value: rows.get(typed) ?? null, permitted_values: [null, "en"] } : {}) };
+                return { key, value, source: override ? "profile_device" : rows.has(typed) ? "profile" : "default", definition_revision: this.revision,
+                    ...(typed === AUDIO_KEY && this.audioSuggestions !== undefined ? { suggested_values: this.audioSuggestions } : {}),
+                    ...(this.constrained && typed === AUDIO_KEY ? { constrained: true, requested_value: rows.get(typed) ?? null, permitted_values: [null, "en"] } : {}) };
             });
             return { status: 200, body: { items, revision: this.revision } };
         }
