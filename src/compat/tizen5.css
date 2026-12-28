@@ -1,4 +1,3 @@
-/* Loaded only by the Tizen 5.0-7.0 bundle, after the app's own styles. */
 
 /* An outline has square corners before Chromium 94, which is when scrollbar-gutter arrived too. The focused poster draws its ring inside itself instead. */
 @supports not (scrollbar-gutter: stable) {
@@ -18,7 +17,6 @@
 }
 
 /* `scale` is a transform there, so a held button's .98 cannot multiply with the size its focus rule gives it. These are the products. */
-.details-editorial .details-play:not(.box-set-play):focus:is(:active, [data-pressed]),
 .browse .requests-detail-actions .browse-button:focus[data-pressed] { transform: scale(1.0045); }
 .player-error-wall .player-error-actions .player-button:focus[data-pressed] { transform: scale(1.0388); }
 @media (prefers-reduced-motion: reduce) {
@@ -27,3 +25,14 @@
 
 /* Nothing shows before the eye then, so it takes no gap. */
 .rows-editor-row:not(:focus) .rows-editor-show + * { --tz-p: 0; }
+
+@supports not (display: grid) {
+    .pin-pad { width: 372px; }
+    .pin-pad > .pin-key, .pin-pad > .pin-key-blank { flex: none; }
+    .pin-pad > :nth-last-child(-n+3) { margin-bottom: 0 !important; }
+    .profile-picker .profile-grid { width: 1744px; }
+    .profile-picker .profile-grid > .profile-tile { flex: 0 0 240px; margin: 0 22px !important; }
+    .profile-picker .profile-grid > .profile-tile:nth-child(n+7) { margin-top: 60px !important; }
+    .search-scene > .browse-grid { width: calc(var(--search-columns, 6) * (220px * var(--poster-scale, 1) + 40px) + 18px) !important; }
+    .search-scene > .browse-grid > .browse-card { margin-inline: 0 var(--tz-x) !important; }
+}

@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { after, test } from "node:test";
 import type { Browser, Page } from "playwright";
 import { lowerCssSource } from "../../scripts/lower-css.ts";
-import { APP_LANGUAGE_KEY, CARD_PRESENTATION_KEY, QUALITY_KEY, SPOILER_IMAGE_KEY, SPOILER_OVERVIEW_KEY } from "../../src/contracts/v2/settings.ts";
+import { APP_LANGUAGE_KEY, CARD_OVERLAYS_KEY, CARD_PRESENTATION_KEY, QUALITY_KEY, SPOILER_IMAGE_KEY, SPOILER_OVERVIEW_KEY } from "../../src/contracts/v2/settings.ts";
 import { translate } from "../../src/i18n/translate.ts";
 import { registerSourceCatalogs } from "../native/support/catalogs.ts";
 import { FakeCalendar } from "../native/support/fakeCalendar.ts";
@@ -13,7 +13,9 @@ import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { fixture, problem } from "../native/support/fakeSilo.ts";
-import { afterPaint, homeDetailsRead, jumpUntil, suiteBrowser, openTv, pauseTvClock, readLive, type Tv } from "./support/tv.ts";
+import { leavePlayer } from "./support/leavePlayer.ts";
+import { selectLibraryMode } from "./support/library.ts";
+import { afterPaint, homeDetailsRead, jumpUntil, suiteBrowser, openTv, pauseTvClock, readLive, trackReplyBodies, type Tv } from "./support/tv.ts";
 
 registerSourceCatalogs();
 
@@ -25,17 +27,29 @@ const LEGACY = ["boot.js", "js/legacy-dom.js", "js/main-legacy.css", "js/main-le
 const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
-/** Takes away what Chromium 63 does not have, before any of the package runs. */
 async function ageEngine(page: Page): Promise<void> {
     await page.addInitScript(() => {
         const drop = (from: object, ...names: string[]): void => { for (const name of names) Reflect.deleteProperty(from, name); };
         drop(Object, "hasOwn", "fromEntries");
         drop(Array.prototype, "at", "flat", "flatMap", "findLast", "findLastIndex");
-        drop(String.prototype, "at", "replaceAll", "matchAll");
+        drop(String.prototype, "padStart", "padEnd", "at", "replaceAll", "matchAll");
         drop(Promise, "allSettled", "any");
+        drop(Promise.prototype, "finally");
+        const Params = URLSearchParams;
+        window.URLSearchParams = class extends Params {
+            constructor(input?: ConstructorParameters<typeof Params>[0]) {
+                super(input === undefined ? "" : String(input));
+            }
+        };
+        drop(DOMTokenList.prototype, "replace");
+        drop(IntersectionObserverEntry.prototype, "isIntersecting");
+        drop(window, "DOMRect", "DOMMatrixReadOnly");
+        drop(Intl, "PluralRules", "Locale");
+        drop(Intl.NumberFormat.prototype, "formatToParts");
+        drop(Intl.DateTimeFormat.prototype, "formatToParts");
         drop(Element.prototype, "replaceChildren", "toggleAttribute");
         drop(HTMLImageElement.prototype, "decode");
-        drop(window, "ResizeObserver", "AbortController", "AbortSignal", "queueMicrotask", "structuredClone", "OffscreenCanvas");
+        drop(window, "IntersectionObserver", "ResizeObserver", "AbortController", "AbortSignal", "queueMicrotask", "structuredClone", "OffscreenCanvas");
         drop(Request.prototype, "signal");
         const supports = CSS.supports.bind(CSS);
         CSS.supports = (...query: [string] | [string, string]) => !String(query[0]).startsWith("selector(") && (supports as (...each: string[]) => boolean)(...query);
@@ -43,7 +57,7 @@ async function ageEngine(page: Page): Promise<void> {
         const scroll = Object.getOwnPropertyDescriptor(Element.prototype, "scrollLeft")!;
         const past = (node: Element): number => getComputedStyle(node).direction === "rtl" ? node.scrollWidth - node.clientWidth : 0;
         Object.defineProperty(Element.prototype, "scrollLeft", { configurable: true, get(this: Element) { return scroll.get!.call(this) as number + past(this); }, set(this: Element, left: number) { scroll.set!.call(this, left - past(this)); } });
-        // Chromium 63 ignores the two styles and prints its default numeric date.
+        // Chromium 56 ignores the two styles and prints its default numeric date.
         const Native = Intl.DateTimeFormat;
         Object.defineProperty(Intl, "DateTimeFormat", { configurable: true, writable: true, value: new Proxy(Native, {
             construct: (target, [tag, options]: [string | undefined, Intl.DateTimeFormatOptions | undefined]) => {
@@ -58,7 +72,7 @@ async function afterFrames(page: Page): Promise<void> {
     await page.evaluate(() => new Promise<void>(done => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => done())), 0)));
 }
 
-async function openPackage(prepare?: (page: Page) => Promise<void>): Promise<{ tv: Tv; playback: FakePlayback; violations: string[] }> {
+async function openPackage(prepare?: (page: Page) => Promise<void>, catalog = new FakeCatalog()): Promise<{ tv: Tv; playback: FakePlayback; violations: string[] }> {
     const violations: string[] = [];
     const tv = await openTv(browser, { packaged: true, prepare: async page => {
         await page.exposeFunction("reportViolation", (what: string) => { violations.push(what); });
@@ -69,7 +83,7 @@ async function openPackage(prepare?: (page: Page) => Promise<void>): Promise<{ t
         });
         await prepare?.(page);
     } });
-    const catalog = new FakeCatalog(), playback = new FakePlayback(tv.fake);
+    const playback = new FakePlayback(tv.fake);
     for (const id of ["movie:m0001", "movie:k1"]) { catalog.fileIds.set(id, "42"); playback.items.set(id, ["42"]); }
     tv.fake.catalog = catalog;
     return { tv, playback, violations };
@@ -99,11 +113,11 @@ const bundleReads = (tv: Tv): string[] => tv.packageReads.filter(path => path ==
 
 async function openDetails(tv: Tv): Promise<void> {
     await tv.page.locator('.browse-card:not(.skyline-continue)[data-focus="movie:m0001"]').first().click();
-    await tv.page.locator('[data-focus="play"]').waitFor();
+    await tv.page.locator('[data-focus="start-over"]').waitFor();
 }
 
 async function play(tv: Tv): Promise<void> {
-    await tv.page.locator('[data-focus="play"]').click();
+    await tv.page.locator('[data-focus="start-over"]').click();
     await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares > 0), "AVPlay preparation");
     await tv.page.evaluate(() => {
         const { avplay } = window.webapis;
@@ -175,6 +189,75 @@ test("the lowered Arabic Settings rail reaches every enabled row and restores fo
     } finally { await tv.page.context().close(); }
 });
 
+test("without IntersectionObserver, Browse loads each page once and keeps focus during a delayed reply", async () => {
+    const { tv, violations } = await openPackage(ageEngine);
+    try {
+        tv.fake.catalog = new FakeCatalog(260);
+        await signIn(tv);
+        assert.deepEqual(bundleReads(tv), LEGACY);
+        await tv.page.locator('[data-focus="movies"]').click();
+        await tv.page.locator('[data-view="library:12"] [data-focus="movie:m0001"]').first().waitFor();
+        const start = tv.fake.requests.length;
+        const cursors = () => tv.fake.requests.slice(start)
+            .filter(request => request.path.split("?")[0] === "/catalog/query")
+            .map(request => request.body?.cursor);
+        const cards = tv.page.locator(".catalog-grid .browse-card");
+        await selectLibraryMode(tv, "Browse");
+        await tv.eventually(async () => await cards.count() === 100, "first Browse page");
+        await afterFrames(tv.page);
+        assert.deepEqual(cursors(), [undefined], "the last rows are still off screen");
+
+        const pageTwo = tv.fake.hold("/catalog/query", true);
+        try {
+            await cards.last().focus();
+            await tv.remote(LEFT);
+            await tv.remote(RIGHT);
+            await tv.eventually(async () => tv.fake.heldReplies === 1, "held second Browse page");
+            await tv.remote(40);
+            await afterFrames(tv.page);
+            assert.equal(await tv.focused(), "movie:m0100");
+            assert.equal(await cards.count(), 100);
+            assert.deepEqual(cursors(), [undefined, "cursor-100"]);
+        } finally { pageTwo.release(); }
+        await tv.eventually(async () => await cards.count() === 200, "second Browse page");
+        assert.equal(await tv.focused(), "movie:m0100");
+        await tv.page.evaluate(() => {
+            const computed = window.getComputedStyle.bind(window);
+            window.getComputedStyle = (...args) => new Proxy(computed(...args), {
+                get(style, key) {
+                    if (key === "scrollMarginTop" || key === "scrollMarginBottom") return undefined;
+                    const value = Reflect.get(style, key);
+                    return typeof value === "function" ? value.bind(style) : value;
+                },
+            });
+        });
+        const focusInView = () => tv.page.locator(".catalog-grid .browse-card:focus").evaluate(card => {
+            const bounds = card.closest(".skyline-content")!.getBoundingClientRect();
+            const rect = card.getBoundingClientRect();
+            return rect.top >= bounds.top && rect.bottom <= bounds.bottom;
+        });
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "movie:m0106");
+        await tv.jump(300);
+        await afterFrames(tv.page);
+        assert.ok(await focusInView(), "the next row scrolls into view without CSS scroll margins");
+        await tv.remote(38);
+        assert.equal(await tv.focused(), "movie:m0100");
+        await tv.jump(300);
+        await afterFrames(tv.page);
+        assert.ok(await focusInView(), "the previous row scrolls back into view without CSS scroll margins");
+        assert.deepEqual(cursors(), [undefined, "cursor-100"]);
+
+        await cards.last().scrollIntoViewIfNeeded();
+        await tv.eventually(async () => await cards.count() === 260, "last Browse page");
+        await cards.last().scrollIntoViewIfNeeded();
+        await afterFrames(tv.page);
+        assert.deepEqual(cursors(), [undefined, "cursor-100", "cursor-200"]);
+        assert.deepEqual(violations, []);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
 test("a Tizen 8.0 TV loads only the bundle made for it", async () => {
     const { tv, violations } = await openPackage();
     try {
@@ -193,10 +276,23 @@ async function checkPlayerMenu(page: Page, width: number): Promise<void> {
 }
 
 test("an older TV loads only the lowered bundle and signs in, opens Details and Settings, and plays", async () => {
-    const { tv, violations } = await openPackage(ageEngine);
+    const { tv, playback, violations } = await openPackage(ageEngine);
     try {
         await signIn(tv);
         assert.deepEqual(bundleReads(tv), LEGACY);
+        assert.deepEqual(await tv.page.evaluate(() => {
+            const url = new URL("https://example.test/");
+            url.searchParams.set("page", "2");
+            const box = new DOMRect(10, 20, 30, 40);
+            const token = document.createElement("span").classList;
+            token.add("open");
+            token.replace("open", "leaving");
+            const intersects = Object.getOwnPropertyDescriptor(IntersectionObserverEntry.prototype, "isIntersecting")!.get!;
+            return [box.left, box.top, box.right, box.bottom, token.value, intersects.call({ intersectionRatio: 0 }), intersects.call({ intersectionRatio: 0.5 }),
+                url.search, new URLSearchParams({ limit: "5" }).toString(), Reflect.construct(URLSearchParams, [null]).toString(),
+                new Intl.PluralRules("ar").select(3), "1".padEnd(3, "0"),
+                new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" }).formatToParts(0).map(p => p.value).join("")];
+        }), [10, 20, 40, 60, "leaving", false, true, "?page=2", "limit=5", "null=", "few", "100", "Jan 1, 1970"]);
         assert.equal(await tv.page.evaluate(async () => {
             const abort = new AbortController();
             const answer = await window.fetch("index.html", { signal: abort.signal });
@@ -227,8 +323,16 @@ test("an older TV loads only the lowered bundle and signs in, opens Details and 
             assert.equal(await tv.focused(), name.toLowerCase());
         }
         await tv.remote(BACK);
+        // The fake snapshots Details on receipt. Let it save Stop before reading the new position.
+        assert.equal(playback.sessions.size, 1);
+        const [session] = playback.sessions.values();
+        await tv.page.route("**/api/v2/catalog/items/movie%3Am0001?**", async route => {
+            await tv.eventually(async () => session?.receipt !== undefined, "saved playback position");
+            await route.fallback();
+        }, { times: 1 });
         await tv.remote(BACK);
         await tv.page.locator('[data-focus="play"]').waitFor();
+        assert.equal(await tv.focused(), "play");
         await tv.remote(BACK);
         await tv.page.locator('[data-view="home"]').waitFor();
         await openSettings(tv);
@@ -250,6 +354,64 @@ test("an older TV loads only the lowered bundle and signs in, opens Details and 
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });
+
+for (const [bundle, prepare] of [["modern", undefined], ["legacy", ageEngine]] as const) {
+    for (const order of ["completed", "held", "held on More"] as const) {
+        test(`${bundle} bundle refreshes Details when Stop finishes after the return read (${order})`, async () => {
+            const held = order !== "completed";
+            const moveFocus = order !== "held";
+            const { tv, playback, violations } = await openPackage(prepare);
+            let releaseStop!: () => void;
+            const gate = new Promise<void>(resolve => { releaseStop = resolve; });
+            const item = "/catalog/items/movie%3Am0001";
+            try {
+                await signIn(tv);
+                assert.deepEqual(bundleReads(tv), prepare ? LEGACY : MODERN);
+                await openDetails(tv);
+                await play(tv);
+                await tv.eventually(async () => tv.pendingReplies === 0, "player metadata delivered");
+                assert.equal(playback.sessions.size, 1);
+                const [id] = playback.sessions.keys();
+                assert.ok(id);
+                const stop = `/playback/${id}`;
+                // The fake saves progress on receipt, before it holds a reply.
+                await tv.page.route(`**/api/v2${stop}`, async route => {
+                    await gate;
+                    await route.fallback();
+                }, { times: 1 });
+                const first = tv.fake.requests.length;
+                const stale = held ? tv.fake.hold(item, true) : undefined;
+                try {
+                    await leavePlayer(tv);
+                    await tv.page.getByRole("button", { name: "Resume 20:00", exact: true }).waitFor();
+                    await tv.eventually(async () => held ? tv.fake.heldReplies === 1
+                        : tv.fake.requests.slice(first).some(r => r.path.split("?")[0] === `${item}/collections`), "return read before Stop");
+                    assert.equal(playback.session(id).receipt, undefined);
+                    assert.equal(await tv.focused(), "start-over");
+                    if (moveFocus) await tv.page.locator('[data-focus="more"]').focus();
+                    releaseStop();
+                    // The legacy body-abort shim creates a URL-less Response. The new GET proves the player consumed Stop.
+                    await tv.eventually(async () => tv.fake.requests.slice(first).filter(r => r.method === "GET" && r.path.split("?")[0] === item).length === 2, "post-Stop Details read");
+                    assert.ok(playback.session(id).receipt);
+                    await tv.page.getByRole("button", { name: "Play", exact: true }).waitFor();
+                } finally { stale?.release(); }
+                await tv.eventually(async () => tv.pendingReplies === 0 && tv.fake.heldReplies === 0, "late return reply delivered");
+                await afterPaint(tv);
+                assert.equal(await tv.focused(), moveFocus ? "more" : "play");
+                assert.equal(await tv.page.locator('[data-focus="resume"], [data-focus="start-over"]').count(), 0);
+                assert.deepEqual(tv.fake.requests.slice(first).filter(r => r.path === stop || r.path.split("?")[0] === item).map(r => r.method), ["GET", "DELETE", "GET"]);
+                await tv.remote(BACK);
+                await tv.page.locator('.browse-card:not(.skyline-continue)[data-focus="movie:m0001"]').first().click();
+                await tv.page.getByRole("button", { name: "Play", exact: true }).waitFor();
+                assert.deepEqual(violations, []);
+                assert.deepEqual(tv.console, []);
+            } finally {
+                releaseStop();
+                await tv.page.context().close();
+            }
+        });
+    }
+}
 
 test("the lowered bundle edits brightness on a visible cue and returns focus to the active range", async () => {
     const { tv, playback, violations } = await openPackage(ageEngine);
@@ -560,6 +722,82 @@ for (const [delay, target, overview] of [
     });
 }
 
+class BadgeCatalog extends FakeCatalog {
+    protected override card(id: string): Record<string, unknown> {
+        return { ...super.card(id), rating_imdb: 8.5, rating_tmdb: 7.1, overlay_summary: { hdr: "HDR10", audio: "Atmos", video_codec: "AV1" } };
+    }
+}
+
+for (const legacy of [false, true]) {
+    test(`the ${legacy ? "lowered" : "modern"} Home row keeps shadowed poster badges and focus within the navigation budget`, async () => {
+        const { tv, violations } = await openPackage(legacy ? ageEngine : undefined, new BadgeCatalog());
+        const config = tv.fake.hold("/settings/overlay-config");
+        try {
+            const settings = new FakeSettings(tv.fake);
+            const enabled = { enabled: true, position: "left-edge" };
+            const prefs = {
+                version: 2, preset: "plate", order: [], style: { background: "#ffffff40", textColor: "#f1f2f3", shadow: true },
+                items: { video_codec: { enabled: true, position: "top-left" }, rating_imdb: enabled, rating_tmdb: enabled },
+            };
+            if (legacy) {
+                settings.revision = 7; // The Server predates the two optional Profile badge keys.
+                settings.overlayConfig = { enabled: true, defaults: JSON.stringify(prefs) };
+            } else {
+                settings.profile().set(CARD_OVERLAYS_KEY, prefs);
+            }
+            await signIn(tv);
+            assert.deepEqual(bundleReads(tv), legacy ? LEGACY : MODERN);
+            const row = tv.page.locator('[data-section="recently_added"]');
+            const first = row.locator('[data-focus="movie:m0001"]');
+            await first.focus();
+            assert.deepEqual(await first.locator(".card-overlay").allTextContents(), ["HDR10", "Atmos"]);
+            config.release();
+            await first.locator(".card-overlay-mark").first().waitFor();
+            assert.ok(await first.evaluate(card => card === document.activeElement), "settings arriving keep focus in Recently Added");
+            assert.equal(tv.fake.requests.some(request => request.path.includes(CARD_OVERLAYS_KEY)), !legacy);
+            const marks = first.locator(".card-overlay-mark");
+            assert.deepEqual(await marks.allTextContents(), ["HDR10", "ATMOS", "AV1"]);
+            assert.ok(await marks.evaluateAll(nodes => nodes.every(node => {
+                const style = getComputedStyle(node);
+                return style.textShadow !== "none" && style.color === "rgb(241, 242, 243)";
+            })), "each wordmark has the chosen color and a shadow");
+            assert.deepEqual(await first.locator(".card-overlay-chip").evaluateAll(nodes => nodes.map(node => [node.textContent, getComputedStyle(node).color, getComputedStyle(node).textShadow])), [
+                ["IMDb", "rgb(0, 0, 0)", "none"], ["TMDB", "rgb(0, 0, 0)", "none"],
+            ]);
+
+            await afterPaint(tv);
+            await pauseTvClock(tv);
+            const cdp = await tv.page.context().newCDPSession(tv.page);
+            await cdp.send("Performance.enable");
+            const metrics = async () => new Map((await cdp.send("Performance.getMetrics")).metrics.map(metric => [metric.name, metric.value]));
+            const settingsReads = () => tv.fake.requests.filter(request => request.path.startsWith("/settings/")).length;
+            const reads = settingsReads();
+            const before = await metrics();
+            // Same 14 moves and layout limits as the Home sweep in perfBudget.test.ts.
+            let index = 1;
+            for (const key of [...Array<number>(10).fill(RIGHT), ...Array<number>(4).fill(LEFT)]) {
+                await tv.remote(key);
+                await tv.jump(16);
+                index += key === RIGHT ? 1 : -1;
+                assert.equal(await tv.focused(), `movie:m${String(index).padStart(4, "0")}`);
+            }
+            const after = await metrics();
+            const layouts = after.get("LayoutCount")! - before.get("LayoutCount")!;
+            const recalcs = after.get("RecalcStyleCount")! - before.get("RecalcStyleCount")!;
+            const taskMs = Math.round((after.get("TaskDuration")! - before.get("TaskDuration")!) * 1000);
+            console.log("[poster badges]", { legacy, layouts, recalcs, taskMs });
+            assert.ok(layouts <= 65, `${layouts} layouts during 14 moves`);
+            assert.ok(recalcs <= 120, `${recalcs} style recalculations during 14 moves`);
+            assert.equal(settingsReads(), reads, "moving focus does not reload badge settings");
+            assert.deepEqual(await row.locator(":focus .card-overlay-mark").allTextContents(), ["HDR10", "ATMOS", "AV1"]);
+            assert.deepEqual(violations, []);
+        } finally {
+            config.release();
+            await tv.page.context().close();
+        }
+    });
+}
+
 test("an older TV keeps a right-to-left row's focused card where Tizen 8.0 puts it", async () => {
     const walk = async (prepare?: (page: Page) => Promise<void>): Promise<unknown[]> => {
         const { tv } = await openPackage(prepare);
@@ -654,21 +892,28 @@ test("a held button gives way on an older TV as it does on Tizen 8.0", async () 
     const page = await browser.newPage();
     try {
         const sizes = async (bundle: string): Promise<Record<string, number[]>> => {
-            await page.setContent(`<style>${readFileSync(new URL(`js/${bundle}.css`, PACKAGE), "utf8")}\n* { transition: none !important } button { width: 400px !important }</style><div class="browse"><div class="details-editorial"><button class="browse-button details-play">Play</button></div><div class="requests-detail-actions"><button class="browse-button">Request</button></div></div><div class="player-error-wall"><div class="player-error-actions"><button class="player-button">Retry</button></div></div>`);
+            await page.setContent(`<style>${readFileSync(new URL(`js/${bundle}.css`, PACKAGE), "utf8")}\n* { transition: none !important } button:not(.details-play) { width: 400px !important }</style><div class="browse"><div class="details-editorial"><button class="browse-button details-action details-play">Play</button><button class="browse-button details-action details-play">Resume</button></div><div class="requests-detail-actions"><button class="browse-button">Request</button></div></div><div class="player-error-wall"><div class="player-error-actions"><button class="player-button">Retry</button></div></div>`);
             return page.evaluate(() => Object.fromEntries([...document.querySelectorAll("button")].map(button => {
-                const size = (): number => Math.round(button.getBoundingClientRect().width / button.offsetWidth * 1e4) / 1e4;
+                const size = (): number[] => {
+                    const { width, height } = button.getBoundingClientRect();
+                    return button.classList.contains("details-play")
+                        ? [Number(width.toFixed(2)), Number(height.toFixed(2))]
+                        : [Math.round(width / button.offsetWidth * 1e4) / 1e4];
+                };
                 button.focus();
                 const focused = size();
                 button.dataset.pressed = "";
                 const held = size();
-                return [button.textContent, [focused, held]];
+                return [button.textContent, [...focused, ...held]];
             })));
         };
-        assert.deepEqual(await sizes("main"), { Play: [1.025, 1.0045], Request: [1.025, 1.0045], Retry: [1.06, 1.0388] });
-        assert.deepEqual(await sizes("main-legacy"), await sizes("main"));
-        await page.emulateMedia({ reducedMotion: "reduce" });
-        assert.deepEqual((await sizes("main")).Retry, [1, 0.98]);
-        assert.deepEqual(await sizes("main-legacy"), await sizes("main"), "with Reduce Motion");
+        const pill = [340, 76, 333.2, 74.48];
+        for (const reduced of [false, true]) {
+            await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
+            const modern = await sizes("main");
+            assert.deepEqual(modern, { Play: pill, Resume: pill, Request: [1.025, 1.0045], Retry: reduced ? [1, 0.98] : [1.06, 1.0388] });
+            assert.deepEqual(await sizes("main-legacy"), modern, `Reduce Motion: ${reduced}`);
+        }
     } finally { await page.close(); }
 });
 
@@ -716,6 +961,97 @@ async function openLowered(css: string, body: string): Promise<Page> {
     await page.evaluate(lowered.domScript);
     return page;
 }
+
+function noGridCss(): string {
+    return readFileSync(new URL("js/main-legacy.css", PACKAGE), "utf8")
+        .replaceAll("@supports not (display: grid)", "@supports (display: grid)")
+        .replace("@supports not (appearance: none)", "@supports (appearance: none)")
+        + "* { gap: 0 !important; transition: none !important }";
+}
+
+for (const size of ["standard", "compact"]) for (const direction of ["ltr", "rtl"]) {
+    test(`without CSS Grid, ${size} Search rows keep their starting edge and focus column in ${direction}`, async () => {
+        const { tv } = await openPackage(ageEngine);
+        try {
+            await tv.page.route("**/js/main-legacy.css", route => route.fulfill({ contentType: "text/css", body: noGridCss() }));
+            await tv.page.reload();
+            const settings = new FakeSettings(tv.fake);
+            settings.revision = 28;
+            settings.profile().set(CARD_PRESENTATION_KEY, { poster_size: size, caption: "title_metadata" });
+            if (direction === "rtl") settings.profile().set(APP_LANGUAGE_KEY, "ar");
+            await signIn(tv);
+            await tv.page.locator('[data-focus="search"]').click();
+            assert.equal(await tv.page.locator(".search-scene").evaluate(node => getComputedStyle(node).direction), direction);
+            const search = async (query: string, last: string) => {
+                await tv.page.fill("#browse-search", query);
+                await tv.remote(KEYBOARD_DONE);
+                await tv.page.locator(`.browse-grid [data-focus="${last}"]`).waitFor();
+                return tv.page.locator(".browse-grid .browse-card").evaluateAll((cards, dir) => cards.map(card => {
+                    const box = card.getBoundingClientRect();
+                    return Math.round(dir === "rtl" ? innerWidth - box.right : box.left);
+                }), direction);
+            };
+            const short = await search("Movie 0001", "movie:m0001");
+            const rows = await search("Movie 000", "movie:m0009");
+            assert.equal(await tv.focused(), "search-filter:all");
+            await tv.remote(40);
+            const edges = size === "standard" ? [200, 460, 720, 980, 1240, 1500, 238, 498, 758] : [238, 467, 696, 926, 1155, 1384, 238, 467, 696];
+            assert.deepEqual({ short, rows, focus: await tv.focused() }, { short: [238], rows: edges, focus: "movie:m0003" });
+        } finally { await tv.page.context().close(); }
+    });
+}
+
+test("without CSS Grid, profile tiles keep six columns and the gaps between tiles", async () => {
+    const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+    try {
+        await page.setContent(`<style>${noGridCss()}</style><main class="signin profiles-flow profile-picker"><section class="signin-screen" data-screen="profiles">`
+            + '<div class="profile-picker-main"><div class="profile-grid">'
+            + '<button class="profile-tile"><span class="profile-face"></span></button>'.repeat(7) + '</div></div></section></main>');
+        for (const dir of ["ltr", "rtl"]) {
+            const layout = await page.locator(".profile-grid").evaluate((grid, direction) => {
+                document.documentElement.dir = direction;
+                const bounds = grid.getBoundingClientRect();
+                const tiles = [...grid.children].map(tile => tile.getBoundingClientRect());
+                const first = tiles[0]!;
+                return {
+                    width: bounds.width,
+                    columns: tiles.filter(tile => tile.top === first.top).length,
+                    columnGap: Math.abs(tiles[1]!.left - first.left) - first.width,
+                    rowGap: tiles[6]!.top - first.bottom,
+                    bottomPadding: bounds.bottom - tiles[6]!.bottom,
+                };
+            }, dir);
+            assert.deepEqual(layout, { width: 1744, columns: 6, columnGap: 44, rowGap: 60, bottomPadding: 30 }, dir);
+        }
+    } finally { await page.close(); }
+});
+
+test("without CSS Grid, PIN keys keep three columns and field focus follows the input", async () => {
+    const page = await browser.newPage();
+    try {
+        await page.setContent(`<style>${noGridCss()}</style>`
+            + '<div class="pin-pad">' + '<button class="pin-key"></button>'.repeat(12) + '</div>'
+            + '<div class="marquee-field"><input class="marquee-input"></div>');
+        await page.evaluate(readFileSync(new URL("js/legacy-dom.js", PACKAGE), "utf8"));
+        const pad = page.locator(".pin-pad");
+        assert.equal(await pad.evaluate(node => getComputedStyle(node).display), "flex");
+        assert.equal(await pad.evaluate(node => node.getBoundingClientRect().height), 460);
+        for (const direction of ["ltr", "rtl"]) {
+            await pad.evaluate((node, dir) => node.setAttribute("dir", dir), direction);
+            const keys = await pad.locator("button").evaluateAll(nodes => nodes.map(n => { const r = n.getBoundingClientRect(); return [r.left, r.top] as const; }));
+            const start = direction === "ltr" ? 0 : 248;
+            assert.deepEqual(keys.map(([x, y]) => [x - keys[0]![0] + start, y - keys[0]![1]]),
+                Array.from({ length: 12 }, (_, i) => [direction === "ltr" ? (i % 3) * 124 : 248 - (i % 3) * 124, Math.floor(i / 3) * 120]));
+        }
+        const input = page.locator("input");
+        const ink = () => input.evaluate(node => getComputedStyle(node).color);
+        const resting = await ink();
+        await input.focus();
+        assert.notEqual(await ink(), resting);
+        await pad.locator("button").first().focus();
+        assert.equal(await ink(), resting);
+    } finally { await page.close(); }
+});
 
 test("an auto margin takes its gap from the last element that shows", async () => {
     const page = await openLowered(".row { display: flex; gap: 20px } .end { margin-inline-start: auto } .off { display: none }",
@@ -809,9 +1145,9 @@ test("text on an older TV is as wide as on Tizen 8.0 at every size", async () =>
  * Flex gap is taken away, as below Chromium 84, so the lowered sheet's margins do the spacing. So is the smallest height
  * of a flex box inside a flex column, which is nothing below Chromium 72 unless the stylesheet names one.
  */
-async function moved(tv: Tv): Promise<string[]> {
+async function moved(tv: Tv, screen: string): Promise<string[]> {
     await afterPaint(tv);
-    return tv.page.evaluate(async () => {
+    return tv.page.evaluate(async screen => {
         const load = (node: HTMLLinkElement | HTMLScriptElement): Promise<void> => new Promise((done, failed) => {
             node.onload = () => done();
             node.onerror = () => failed(new Error("not loaded"));
@@ -826,7 +1162,15 @@ async function moved(tv: Tv): Promise<string[]> {
         lowered.disabled = true;
         const painted = (): Promise<void> => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
         await painted();
-        const all = [...document.body.querySelectorAll<HTMLElement>("*")].filter(node => !node.matches("svg *"));
+        const elements = () => [...document.body.querySelectorAll<HTMLElement>("*")].filter(node => !node.matches("svg *"));
+        const all = elements(), content = document.body.textContent;
+        const waitForFonts = async (dir: string): Promise<void> => {
+            await document.fonts.ready;
+            const current = elements();
+            if (current.length !== all.length || current.some((node, index) => node !== all[index]) || document.body.textContent !== content) {
+                throw new Error(`${screen} changed while waiting for ${dir} fonts`);
+            }
+        };
         const scrolled = all.filter(node => node.scrollLeft !== 0 || node.scrollTop !== 0).map(node => [node, node.scrollLeft, node.scrollTop] as const);
         const places = (): number[][] => {
             for (const [node, left, top] of scrolled) { node.scrollLeft = left; node.scrollTop = top; }
@@ -842,11 +1186,12 @@ async function moved(tv: Tv): Promise<string[]> {
         const direction = document.documentElement.getAttribute("dir"), found: string[] = [];
         for (const dir of ["ltr", "rtl"]) {
             document.documentElement.setAttribute("dir", dir);
+            await waitForFonts(dir);
             const expected = places();
             lowered.disabled = false;
             modern.disabled = true;
             places();
-            await document.fonts.ready;
+            await waitForFonts(dir);
             const gapped = all.filter(node => getComputedStyle(node).display.endsWith("flex"));
             const squashed = gapped.filter(node => node.parentElement !== null && getComputedStyle(node.parentElement).display.endsWith("flex")
                 && getComputedStyle(node.parentElement).flexDirection.startsWith("column") && getComputedStyle(node).minHeight === "auto");
@@ -866,7 +1211,7 @@ async function moved(tv: Tv): Promise<string[]> {
         }
         if (direction === null) document.documentElement.removeAttribute("dir"); else document.documentElement.setAttribute("dir", direction);
         return found;
-    });
+    }, screen);
 }
 
 test("the lowered stylesheet puts everything where Tizen 8.0's does", async () => {
@@ -881,35 +1226,61 @@ test("the lowered stylesheet puts everything where Tizen 8.0's does", async () =
         // Compact posters make Search's rows narrower than their column.
         new FakeSettings(tv.fake).profile().set(CARD_PRESENTATION_KEY, { poster_size: "compact", caption: "title_metadata" });
         const wrong: Record<string, string[]> = {};
-        const look = async (screen: string): Promise<void> => {
-            const found = await moved(tv);
+        const look = async (screen: string, ready: () => Promise<boolean>): Promise<void> => {
+            await tv.eventually(async () => {
+                if (tv.pendingReplies !== 0 || !await ready()) return false;
+                return tv.page.evaluate(() => Array.from(document.images).every(image => image.complete
+                    && (!image.matches(".navigation-avatar img") || image.naturalWidth > 0 || image.hidden)));
+            }, `${screen} content and artwork before comparing stylesheets`);
+            const found = await moved(tv, screen);
             if (found.length > 0) wrong[screen] = found.slice(0, 6);
         };
-        await tv.page.locator("#signin-address").waitFor();
-        await look("sign-in");
+        await look("sign-in", () => tv.page.locator("#signin-address").isVisible());
+
+        const startup = /^\/(settings\/values\/effective|catalog\/items\/[^/]+)$/;
+        const homeBodies = await trackReplyBodies(tv, startup, 200);
         await signIn(tv);
-        await look("Home");
+        await look("Home", async () => tv.fake.paths().includes("GET /settings/values/effective?keys=ui.title_art")
+            && await homeBodies() === tv.fake.requests.filter(request => startup.test(request.path.split("?")[0]!)).length
+            && await tv.page.locator('.skyline-marquee-art:not(.skyline-outgoing) [data-art="loaded"]').isVisible()
+            && await tv.page.locator(".skyline-detail-line").getByText("Al Pacino").isVisible()
+            && await tv.page.locator('.skyline-continue[data-focus="episode:s1e12"]').getByText("4K", { exact: true }).isVisible());
+
+        // Opening Settings checks capabilities again for App Language once the General rows load.
+        const settingsChecks = await trackReplyBodies(tv, "/settings/contract/capabilities", 200);
         await openSettings(tv);
-        // An unavailable avatar switches to its fallback on error. Compare the same
-        // image state in both stylesheets, including during the RTL pass.
-        await tv.eventually(() => tv.page.evaluate(() => Array.from(document.querySelectorAll<HTMLImageElement>(".navigation-avatar img"))
-            .every(image => image.complete && (image.naturalWidth > 0 || image.hidden))), "Settings avatars settled");
-        await look("Settings");
+        await look("Settings", async () => await settingsChecks() >= 2
+            && await tv.page.locator('[data-focus="performance-mode"]:not([aria-disabled])').isVisible());
+
         await tv.remote(BACK);
+        const people = await trackReplyBodies(tv, "/catalog/people", 404);
         await tv.page.locator('[data-focus="search"]').click();
         await tv.page.fill("#browse-search", "Movie 000");
         await tv.remote(KEYBOARD_DONE);
-        await tv.page.locator('.browse-grid [data-focus="movie:m0002"]').waitFor();
-        await look("Search");
+        await look("Search", async () => await people() > 0
+            && await tv.page.locator('.browse-grid[data-full-row="false"] [data-focus="movie:m0002"]').isVisible()
+            && await tv.page.locator(".search-progress").count() === 0);
+
         await tv.remote(BACK);
         await tv.page.locator('[data-view="home"]').waitFor();
+        const collections = await trackReplyBodies(tv, /^\/catalog\/items\/[^/]+\/collections$/, 404);
         await openDetails(tv);
-        await look("Details");
+        await look("Details", async () => await collections() > 0
+            && await tv.page.locator('.details-editorial [data-focus="resume"]').isVisible()
+            && await tv.page.locator('.details-related-placeholder, [data-focus="watchlist"]').count() === 0);
+
+        const onDeck = await trackReplyBodies(tv, "/watch/episode%3As1e12", 200);
         await play(tv);
-        await look("player");
+        await look("player", async () => await onDeck() > 0
+            && await tv.page.locator('.player-overlay [data-focus="audio"]').isVisible()
+            && await tv.page.locator(".player-spinner").isHidden());
+
         await tv.page.evaluate(() => window.webapis.avplay.listener?.onstreamcompleted());
-        await tv.page.locator(".player-next-up").waitFor();
-        await look("finished");
+        const finished = tv.page.locator(".player-next-up");
+        await look("finished", async () => await finished.getByText(translate("upNext.finishedTitle", { title: "Movie 0001" }), { exact: true }).isVisible()
+            && await finished.getByText(translate("upNext.pickFromOnDeck"), { exact: true }).isVisible()
+            && await finished.locator('[data-focus="deck:episode:s1e12"]').isVisible()
+            && await finished.locator(".player-next-spinner").isHidden());
         assert.deepEqual(wrong, {});
     } finally { await tv.page.context().close(); }
 });

@@ -58,7 +58,7 @@ export function feedGrid(owner: object, page: CatalogPage, context: ViewContext,
     const language = textLanguage();
     const extends_ = feed !== undefined && feed.cards.length <= page.items.length && feed.cards.every((card, index) => page.items[index] === card);
     if (feed === undefined || !extends_ || feed.scale !== scale || feed.overlays !== overlays || feed.hidesImages !== hidesImages || feed.language !== language) {
-        feed?.observer?.disconnect();
+        stopFeed(owner);
         feed = { node: el("div", "browse-grid catalog-grid"), cards: [], items: [], observer: undefined, watched: 0, failedTop: undefined, more, scale, overlays, hidesImages, language };
         feeds.set(owner, feed);
     }
@@ -107,6 +107,8 @@ function watchEnd(feed: FeedNode, hasMore: boolean, lead: number): void {
     // and the next card brought on screen by a scroll retries. A repaint re-inserts the grid, which reports every shown card
     // again, so an arrival counts only once the grid has moved.
     const observer = new IntersectionObserver(entries => {
+        // A queued callback can outlive disconnect() while its cards are still in the retained grid.
+        if (feed.observer !== observer) return;
         let appeared = false;
         for (const entry of entries) {
             if (entry.isIntersecting && entry.target.isConnected) {

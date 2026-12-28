@@ -668,7 +668,8 @@ calendarTest("Calendar return revalidates mutations and preserves nearby identit
     await activate(tv, "day:2025-12-29"); await tv.page.keyboard.press("Enter");
     await tv.page.locator('[data-focus="more"]').waitFor();
     await activate(tv, "more");
-    assert.equal(await tv.page.getByRole("dialog", { name: "More", exact: true }).count(), 1, "More opened before waiting for personal actions");
+    const more = tv.page.getByRole("dialog", { name: "More", exact: true });
+    await tv.eventually(async () => await more.count() === 1 && await more.isVisible(), "exactly one visible More dialog before waiting for personal actions");
     await tv.eventually(async () => await tv.page.locator('[data-focus="watched"]').count() === 1, "personal actions").catch(async error => {
         const state = await tv.page.evaluate(() => ({ view: document.querySelector(".browse")?.getAttribute("data-view"), focus: document.activeElement?.getAttribute("data-focus"), targets: [...document.querySelectorAll(".browse [data-focus]")].map(node => node.getAttribute("data-focus")), alerts: [...document.querySelectorAll('[role="alert"]')].map(node => node.textContent) }));
         throw new Error(JSON.stringify(state), { cause: error });
@@ -1054,7 +1055,7 @@ for (const [action, id, expected] of [["favorites", "movie:m0001", 2], ["watchli
 calendarTest("S-C2 Calendar re-entry refreshes playback completed through Home", async (tv, catalog) => {
     await activate(tv, "calendar"); await ready(tv, 3);
     await homeDetails(tv);
-    await activate(tv, "play");
+    await activate(tv, "start-over");
     assert.equal(await tv.page.evaluate(() => window.browseHarness.plays.length), 1);
     catalog.watched = true;
     await tv.page.evaluate(() => window.browseHarness.resume());

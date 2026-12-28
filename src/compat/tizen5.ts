@@ -1,5 +1,3 @@
-// What the Tizen 5.0-7.0 bundle (Chromium 63 and up) needs before the app runs. Only src/mainLegacy.ts imports this,
-// so Tizen 8.0 and later never load it. Each is skipped on an engine that already has what it adds.
 import "core-js/actual/global-this.js";
 import "core-js/actual/array/at.js";
 import "core-js/actual/array/flat.js";
@@ -10,6 +8,9 @@ import "core-js/actual/object/from-entries.js";
 import "core-js/actual/object/has-own.js";
 import "core-js/actual/string/match-all.js";
 import "core-js/actual/string/replace-all.js";
+import "core-js/actual/string/pad-start.js";
+import "core-js/actual/string/pad-end.js";
+import "core-js/actual/promise/finally.js";
 import "core-js/actual/string/trim-end.js";
 import "core-js/actual/string/trim-start.js";
 import "core-js/actual/promise/all-settled.js";
@@ -32,7 +33,14 @@ function writtenOut(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormatOpt
 /** Chromium before 76 ignores `dateStyle`, `timeStyle` and `hourCycle` without an error, so a time prints as a date. */
 export function installDateTimeStyleShim(intl: { DateTimeFormat: Intl.DateTimeFormatConstructor }): boolean {
     const Native = intl.DateTimeFormat;
-    if (new Native("en", { timeStyle: "short", timeZone: "UTC" }).format(0).includes(":")) return false;
+    const sample = new Native("en", { timeStyle: "short", timeZone: "UTC" });
+    if (sample.format(0).includes(":")) return false;
+    // shortcut: keep the formatted date intact before Chromium 57. The programme clock falls back to the zone ID.
+    if (typeof sample.formatToParts !== "function") {
+        Object.defineProperty(Object.getPrototypeOf(sample), "formatToParts", {
+            value(this: Intl.DateTimeFormat, date: Date | number) { return [{ type: "literal", value: this.format(date) }]; },
+        });
+    }
     const Shim = function (locales?: Intl.LocalesArgument, options?: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
         return new Native(locales, options === undefined ? undefined : writtenOut(options));
     };
@@ -40,6 +48,33 @@ export function installDateTimeStyleShim(intl: { DateTimeFormat: Intl.DateTimeFo
     Shim.supportedLocalesOf = Native.supportedLocalesOf.bind(Native);
     intl.DateTimeFormat = Shim as unknown as Intl.DateTimeFormatConstructor;
     return true;
+}
+
+/** Only integer cardinal counts from the shipped catalogs need plural rules before Chromium 63. */
+export class CountRules {
+    private readonly language: string;
+    constructor(locale: string) {
+        this.language = new Intl.Locale(locale).language;
+    }
+
+    select(value: number): Intl.LDMLPluralRule {
+        const n = Math.abs(value), last = n % 10, pair = n % 100;
+        switch (this.language) {
+            case "ja": case "ko": case "zh": return "other";
+            case "ar":
+                if (n < 3) return n === 0 ? "zero" : n === 1 ? "one" : "two";
+                return pair < 3 ? "other" : pair < 11 ? "few" : "many";
+            case "cs": return n === 1 ? "one" : n >= 2 && n <= 4 ? "few" : "other";
+            case "hr": case "pl": case "ru": case "uk":
+                if (this.language === "pl" ? n === 1 : last === 1 && pair !== 11) return "one";
+                if (last >= 2 && last <= 4 && (pair < 12 || pair > 14)) return "few";
+                return this.language === "hr" ? "other" : "many";
+            case "es": case "fr": case "it": case "pt":
+                if (n === 0 && (this.language === "fr" || this.language === "pt")) return "one";
+                if (n > 0 && n % 1_000_000 === 0) return "many";
+        }
+        return n === 1 ? "one" : "other";
+    }
 }
 
 interface NumberFormatHost { format(value: number): string; formatToParts?: (value: number) => Intl.NumberFormatPart[] }
@@ -88,6 +123,90 @@ export function installResizeObserverShim(scope: ResizeHost): boolean {
         }
     }
     scope.ResizeObserver = Shim as unknown as typeof ResizeObserver;
+    return true;
+}
+
+interface IntersectionHost extends Pick<Window, "innerWidth" | "innerHeight" | "addEventListener" | "removeEventListener"> {
+    IntersectionObserver?: typeof IntersectionObserver | undefined;
+}
+
+type IntersectionState = { connected: boolean; visible: boolean | undefined };
+
+export function installIntersectionObserverShim(scope: IntersectionHost): boolean {
+    if (scope.IntersectionObserver !== undefined) return false;
+    class Shim {
+        private readonly targets = new Map<Element, IntersectionState>();
+        private readonly callback: IntersectionObserverCallback;
+        private readonly root: Element | null;
+        private readonly margins: string[];
+        private pending: ReturnType<typeof setTimeout> | undefined;
+
+        constructor(callback: IntersectionObserverCallback, options: IntersectionObserverInit = {}) {
+            this.callback = callback;
+            this.root = options.root && "getBoundingClientRect" in options.root ? options.root : null;
+            this.margins = (options.rootMargin ?? "0px").trim().split(/\s+/);
+        }
+
+        private readonly schedule = (): void => {
+            this.pending ??= setTimeout(() => this.check(), 0);
+        };
+
+        private check(): void {
+            this.pending = undefined;
+            const bounds = this.root?.getBoundingClientRect() ?? {
+                top: 0, left: 0, right: scope.innerWidth, bottom: scope.innerHeight, width: scope.innerWidth,
+            };
+            const [top = 0, right = top, bottom = top, left = right] = this.margins.map(value =>
+                Number.parseFloat(value) * (value.endsWith("%") ? bounds.width / 100 : 1));
+            const entries: IntersectionObserverEntry[] = [];
+            for (const [target, state] of this.targets) {
+                const connected = target.isConnected !== false;
+                if (!connected && state.connected) {
+                    if (state.visible === true) entries.push({ target, isIntersecting: false, intersectionRatio: 0 } as IntersectionObserverEntry);
+                    this.targets.delete(target);
+                    continue;
+                }
+                if (connected) state.connected = true;
+                const rect = connected ? target.getBoundingClientRect() : undefined;
+                let intersectionRatio = 0;
+                if (rect && rect.width > 0 && rect.height > 0) {
+                    const width = Math.min(rect.right, bounds.right + right) - Math.max(rect.left, bounds.left - left);
+                    const height = Math.min(rect.bottom, bounds.bottom + bottom) - Math.max(rect.top, bounds.top - top);
+                    if (width > 0 && height > 0) intersectionRatio = width * height / (rect.width * rect.height);
+                }
+                const isIntersecting = intersectionRatio > 0;
+                if (isIntersecting === state.visible) continue;
+                state.visible = isIntersecting;
+                entries.push({ target, isIntersecting, intersectionRatio } as IntersectionObserverEntry);
+            }
+            if (entries.length) this.callback(entries, this as unknown as IntersectionObserver);
+            if (!this.targets.size) this.disconnect();
+        }
+
+        observe(target: Element): void {
+            if (this.targets.has(target)) return;
+            if (!this.targets.size) {
+                scope.addEventListener("scroll", this.schedule, true);
+                scope.addEventListener("resize", this.schedule);
+                this.root?.addEventListener("scroll", this.schedule);
+            }
+            this.targets.set(target, { connected: target.isConnected !== false, visible: undefined });
+            this.schedule();
+        }
+        unobserve(target: Element): void {
+            if (this.targets.delete(target) && !this.targets.size) this.disconnect();
+        }
+        disconnect(): void {
+            clearTimeout(this.pending);
+            this.pending = undefined;
+            this.targets.clear();
+            scope.removeEventListener("scroll", this.schedule, true);
+            scope.removeEventListener("resize", this.schedule);
+            this.root?.removeEventListener("scroll", this.schedule);
+        }
+        takeRecords(): IntersectionObserverEntry[] { return []; }
+    }
+    scope.IntersectionObserver = Shim as unknown as typeof IntersectionObserver;
     return true;
 }
 
@@ -256,13 +375,48 @@ function installInert(scope: DomHost): void {
     });
 }
 
+if (!("PluralRules" in Intl)) Object.defineProperty(Intl, "PluralRules", { value: CountRules });
 installDateTimeStyleShim(Intl);
 installNumberFormatPartsShim(Intl.NumberFormat.prototype);
 installAbortSignalShim(AbortSignal, AbortController);
 if (typeof window !== "undefined") {
+    // Before Chromium 61 a record becomes the query "[object Object]". Keep the TV's native URL parser.
+    if (new URLSearchParams({ limit: "1" }).get("limit") !== "1") {
+        window.URLSearchParams = class extends URLSearchParams {
+            constructor(input?: ConstructorParameters<typeof URLSearchParams>[0]) {
+                const record = input !== null && typeof input === "object" && !(Symbol.iterator in input);
+                super(record ? "" : input);
+                if (record) for (const [name, value] of Object.entries(input)) this.append(name, value);
+            }
+        };
+    }
+    add(DOMTokenList.prototype, "replace", function (this: DOMTokenList, from: string, to: string): boolean {
+        if (!this.contains(from)) return false;
+        this.remove(from);
+        this.add(to);
+        return true;
+    });
+    if (typeof IntersectionObserverEntry !== "undefined" && !("isIntersecting" in IntersectionObserverEntry.prototype)) {
+        Object.defineProperty(IntersectionObserverEntry.prototype, "isIntersecting", {
+            get(this: IntersectionObserverEntry) { return this.intersectionRatio > 0; },
+        });
+    }
+    add(window, "DOMMatrixReadOnly", window.WebKitCSSMatrix);
+    // The focus and scrolling code uses positive-size rectangles and the older ClientRect only has left and top.
+    if (typeof DOMRect === "undefined") {
+        const rect = document.documentElement.getBoundingClientRect();
+        if (!("x" in rect)) Object.defineProperties(Object.getPrototypeOf(rect), {
+            x: { get(this: DOMRect) { return this.left; } },
+            y: { get(this: DOMRect) { return this.top; } },
+        });
+        add(window, "DOMRect", function (x: number, y: number, width: number, height: number) {
+            return { x, y, width, height, left: x, top: y, right: x + width, bottom: y + height };
+        });
+    }
     // Chromium 66 brought abortable requests, and with them this property.
     if (!("signal" in Request.prototype)) installBodyAbortShim(window);
     installResizeObserverShim(window);
+    installIntersectionObserverShim(window);
     installFocusScrollShim(window);
     installRightToLeftScrollShim(window);
     installOffscreenCanvasShim(window);

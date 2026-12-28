@@ -617,6 +617,7 @@ export function homeView(libraries: readonly UserLibrary[], sections: readonly H
         block.setAttribute("data-section", section.id);
         const title = el("h2", "browse-section-title", rowTitle);
         if (continuing) {
+            block.classList.add("home-continue-watching");
             const glyph = el("span", "home-row-glyph");
             glyph.setAttribute("aria-hidden", "true");
             title.prepend(glyph);

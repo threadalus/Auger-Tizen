@@ -1,5 +1,3 @@
-// Stage the Tizen web app in dist/wgt: static files from app/ plus two classic-script bundles, of which app/boot.js
-// loads one: src/main.ts for Tizen 8.0's Chromium 108, and src/mainLegacy.ts lowered for Tizen 5.0's Chromium 63.
 import { execFileSync } from "node:child_process";
 import { build } from "esbuild";
 import { cpSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -7,6 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeCatalogFiles } from "./catalog-files.ts";
 import { checkCycles } from "./check-cycles.mjs";
+import { LEGACY_TARGET } from "./legacy-target.ts";
 import { lowerCss } from "./lower-css.ts";
 import { lowerFont } from "./lower-font.ts";
 import { lowerRegex } from "./lower-regex.ts";
@@ -45,6 +44,9 @@ function headReleaseVersion(cwd) {
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const stageDir = join(root, "dist", "wgt");
 const config = readFileSync(join(root, "app", "config.xml"), "utf8");
+if (/<tizen:application\b[^>]*\brequired_version="([^"]+)"/.exec(config)?.[1] !== LEGACY_TARGET.requiredVersion) {
+    throw new Error("app/config.xml must declare required_version=" + LEGACY_TARGET.requiredVersion);
+}
 const configVersion = WIDGET_VERSION.exec(config)?.[2];
 if (configVersion === undefined) {
     throw new Error("The Tizen package version is missing");
@@ -66,13 +68,13 @@ const bundle = (entry, outfile, target) => build({
     target,
     // app/fonts is copied beside js/; the stylesheet's relative URL must stay as written.
     external: ["../fonts/*"],
-    define: { APP_VERSION: JSON.stringify(version) },
+    define: { APP_VERSION: JSON.stringify(version), LEGACY_REGEX: target === LEGACY_TARGET.engine ? "true" : "undefined" },
     metafile: true,
     logLevel: "info"
 });
 const results = await Promise.all([
     bundle("main.ts", "main.js", "chrome108"),
-    bundle("mainLegacy.ts", "main-legacy.js", "chrome63"),
+    bundle("mainLegacy.ts", "main-legacy.js", LEGACY_TARGET.engine),
 ]);
 lowerRegex(join(stageDir, "js", "main-legacy.js"));
 lowerCss(join(stageDir, "js", "main-legacy.css"), join(stageDir, "js", "legacy-dom.js"));

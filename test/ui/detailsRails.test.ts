@@ -703,10 +703,12 @@ railTest("gap cards show the local air date and preview without Play or a detail
         const missing = id === "gap:2";
         const tag = card.locator(".details-gap-tag");
         assert.equal(await tag.innerText(), missing ? "MISSING" : "UPCOMING");
+        const accent = missing ? "rgb(245, 158, 11)" : "rgb(237, 237, 237)";
         assert.deepEqual(await tag.evaluate(node => {
             const style = getComputedStyle(node);
             return [style.borderStyle, style.borderTopColor, style.color];
-        }), missing ? ["solid", "rgb(245, 158, 11)", "rgb(245, 158, 11)"] : ["solid", "rgb(255, 255, 255)", "rgb(255, 255, 255)"]);
+        }), ["solid", accent, accent]);
+        assert.equal(await card.locator(".details-gap-pill").evaluate(node => getComputedStyle(node).backgroundColor), accent);
         assert.equal(await card.locator(".details-gap-pill [data-symbol]").getAttribute("data-symbol"), missing ? "exclamationmark.circle" : "calendar");
         assert.deepEqual(await tv.page.locator(".details-editorial .details-source").allInnerTexts(), [missing ? "S01E02" : "S01E04"]);
         const facts = await tv.page.locator(".details-editorial .details-fact").allInnerTexts();
