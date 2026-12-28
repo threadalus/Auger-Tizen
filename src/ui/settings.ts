@@ -360,7 +360,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         segments(item, title, modes.map(mode => [mode, labels[mode]]), selected);
         return item;
     };
-    const retryLabel = (): string => state.errorRow !== undefined && textLanguage() !== "en" ? translate("common.retry") : state.canRetry ? "Check and retry" : "Reload settings";
+    const retryLabel = (): string => state.errorRow !== undefined && state.canRetry && textLanguage() !== "en" ? translate("common.retry") : state.canRetry ? "Check and retry" : "Reload settings";
     const retryButton = (onSuccess?: () => void, serializeKey?: SettingsKey): FocusItem[] => state.error === undefined ? [] : [button("retry", retryLabel(), () => {
         const run = (): Promise<void> => state.retry();
         void (serializeKey === undefined ? run() : serializePlayerSetting(serializeKey, run)).then(() => {

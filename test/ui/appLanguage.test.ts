@@ -257,6 +257,23 @@ test("a rejected Theme Music change stays visible above the German help bar with
     }, settings => { settings.remainingRows = true; settings.profile().set(APP_LANGUAGE_KEY, "de"); });
 });
 
+test("a failed German Title Art read labels reload instead of retry", async () => {
+    await withTv(28, async tv => {
+        await tv.eventually(async () => (await tv.page.locator(".skyline-roots [data-focus]").allInnerTexts()).includes(translate("topBar.forYou", undefined, "de")), "German top bar");
+        tv.fake.script("/settings/values/effective?keys=ui.title_art", problem(403, "forbidden", "Private server reason"));
+        await openGeneral(tv, undefined, translate("menu.settings", undefined, "de"));
+        await tv.page.locator('[data-focus="appearance"]').click();
+        await tv.page.getByRole("alert").waitFor();
+        const reload = tv.page.locator('[data-focus="retry"]');
+        await reload.waitFor();
+        assert.equal(await reload.innerText(), "Reload settings");
+    }, settings => {
+        settings.remainingRows = true;
+        settings.supportsBatchedEffective = false;
+        settings.profile().set(APP_LANGUAGE_KEY, "de");
+    });
+});
+
 test("Arabic Appearance warnings keep the failed control and retry together in remote order", async () => {
     await withTv(28, async tv => {
         await tv.eventually(async () => (await tv.page.locator(".skyline-roots [data-focus]").allInnerTexts()).includes(translate("topBar.forYou", undefined, "ar")), "Arabic top bar");

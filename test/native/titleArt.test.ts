@@ -258,6 +258,7 @@ for (const status of [403, 422, 429]) test(`first title-art PUT refusal ${status
         fake.script(`/settings/values/${TITLE}?scope=profile_device`, problem(status, "refused", "Refused", { "Retry-After": "1" }));
         await state.setTitleArtScope(false);
         assert.ok(state.error);
+        assert.equal(state.errorRow, "title-art-all");
         assert.equal(fake.requests.filter(r => r.method === "DELETE").length, 0);
         assert.equal(settings.profile().get(TITLE), true);
         if (status === 429) {
