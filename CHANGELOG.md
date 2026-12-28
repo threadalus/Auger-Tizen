@@ -6,6 +6,22 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.14.5] - 2026-12-28
+
+### Performance
+
+- **Collections**: Keep personal Collection posters in place while paging ([#1311](https://github.com/threadalus/Auger-Tizen/pull/1311), [`ecea5c51`](https://github.com/threadalus/Auger-Tizen/commit/ecea5c51))
+
+### Documentation
+
+- **README**: Clarify live TV Stats guidance ([#1312](https://github.com/threadalus/Auger-Tizen/pull/1312), [`3fc15186`](https://github.com/threadalus/Auger-Tizen/commit/3fc15186))
+
+## [1.14.4] - 2026-12-28
+
+### Fixes
+
+- **Settings**: Show one Original language choice for audio ([#1307](https://github.com/threadalus/Auger-Tizen/pull/1307), [`301c1d5d`](https://github.com/threadalus/Auger-Tizen/commit/301c1d5d))
+
 ## [1.14.3] - 2026-12-28
 
 ### Fixes
