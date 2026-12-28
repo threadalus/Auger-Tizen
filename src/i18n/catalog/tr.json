@@ -1229,7 +1229,7 @@
  "settings.general.savedProfile": "Kayıtlı profil",
  "settings.general.serverSupportHeaderTv": "SUNUCU DESTEĞİ",
  "settings.general.showAdvisoryAge": "Önerilen yaş sınırını göster",
- "settings.general.showAdvisoryAgeFooter": "Film ve dizi ayrıntılarında, Common Sense Media gibi kaynakların önerdiği en düşük izleyici yaşını gösterir. Bu, profilin izleyebileceği içerikleri değiştirmez.",
+ "settings.general.showAdvisoryAgeFooter": "Önerilen izleyici yaşları. Oynatmayı kısıtlamaz.",
  "settings.general.syncSourceHeaderTv": "EŞİTLEME KAYNAĞI",
  "settings.general.useSyncedTvSettings": "Eşitlenmiş TV ayarlarını kullan",
  "settings.general.watchPartySubtitle": "Eşzamanlı olarak birlikte izleyin.",
