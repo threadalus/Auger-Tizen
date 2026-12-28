@@ -1351,6 +1351,8 @@
  "settingsManifest.playback.audio_language.description": "Velg hvilket talespråk Auger spiller av først. Med Originalspråk velges språket hver tittel ble laget på.",
  "settingsManifest.playback.audio_language.unsetLabel": "Ingen preferanse",
  "settingsManifest.playback.auto_skip_credits.description": "Hopp automatisk forbi rulleteksten når det er mulig å hoppe over den.",
+ "settingsManifest.playback.auto_skip_recap.description": "Hopp automatisk over sammendrag av tidligere episoder når Silo kan oppdage dem.",
+ "settingsManifest.playback.auto_skip_recap.label": "Hopp over sammendrag automatisk",
  "settingsManifest.playback.intro_skip_mode.description": "Hva Auger gjør når en intro starter: lar den være, viser knappen «Hopp over intro» eller hopper over den og tilbyr å angre.",
  "settingsManifest.playback.subtitle_language.unsetLabel": "Ingen",
  "settingsManifest.player.hdr_enabled.label": "HDR",
@@ -1776,7 +1778,5 @@
  "watchParty.whoSeen.notWatched": "Ikke sett",
  "watchParty.whoSeen.title": "Hvem har sett den",
  "watchParty.whoSeen.watched": "Sett",
- "watchParty.whoSeen.watchlist": "{state} · Huskeliste",
- "settingsManifest.playback.auto_skip_recap.description": "Hopp automatisk over sammendrag av tidligere episoder når Silo kan oppdage dem.",
- "settingsManifest.playback.auto_skip_recap.label": "Hopp over sammendrag automatisk"
+ "watchParty.whoSeen.watchlist": "{state} · Huskeliste"
 }
