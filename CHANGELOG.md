@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.14.3] - 2026-12-28
+
+### Fixes
+
+- **Playback**: Restart the buffering countdown when the prompt returns ([#1309](https://github.com/threadalus/Auger-Tizen/pull/1309), [`8e9ae359`](https://github.com/threadalus/Auger-Tizen/commit/8e9ae359))
+
 ## [1.14.2] - 2026-12-28
 
 ### Fixes
