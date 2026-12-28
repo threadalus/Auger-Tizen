@@ -70,6 +70,8 @@ export function seasonCards(library: readonly Episode[], unavailable: readonly E
 }
 
 type GapPage = {
+    seasonId: string;
+    fileless: boolean;
     items: Episode[];
     /** The Server has said whether this season can be requested. */
     asked: boolean;
@@ -91,7 +93,8 @@ export class EpisodeGaps {
     private controller = new AbortController();
     private readonly pages = new Map<number, GapPage>();
     private readonly opened = new Set<string>();
-    private readonly queued = new Set<number>();
+    private readonly queued = new Map<number, { id: string; token: number }>();
+    private nextQueueToken = 0;
     private reads = Promise.resolve();
     private requestRevision = 0;
     revision = 0;
@@ -138,15 +141,26 @@ export class EpisodeGaps {
         if (controller.signal.aborted || this.authority.aborted) return;
         this.support = offered;
         if (!offered) this.pickerRead = undefined; // A transient failure can retry on the next selection.
-        if (!offered?.seasons) return;
+        if (!offered?.seasons) {
+            if (!this.seasons.length) this.publish();
+            return;
+        }
         let seasons: readonly UnavailableSeason[];
         try {
             seasons = await this.session.call({ ...operations.unavailableSeasons(this.seriesId, day, this.libraryId), ...scope });
         } catch {
             // Keep the last successful picker when the next day's read fails.
+            if (!this.seasons.length) this.publish();
             return;
         }
         if (controller.signal.aborted || this.authority.aborted) return;
+        const ids = new Map(seasons.map(season => [season.seasonNumber, season.id]));
+        for (const [number, page] of this.pages) {
+            if (page.fileless && ids.get(number) !== page.seasonId) {
+                this.pages.delete(number);
+                if (this.queued.get(number)?.id === page.seasonId) this.queued.delete(number);
+            }
+        }
         this.seasons = seasons;
         this.publish();
     }
@@ -213,15 +227,21 @@ export class EpisodeGaps {
         const fileless = "state" in season;
         if (!fileless && !library.length) return;
         const number = season.seasonNumber;
-        const cached = this.pages.get(number);
+        let cached = this.pages.get(number);
+        if (cached !== undefined && (cached.seasonId !== season.id || cached.fileless !== fileless)) {
+            this.pages.delete(number);
+            cached = undefined;
+        }
         // Worked out on each visit: an upcoming episode becomes missing while the page stays open.
         const needsOffer = (page: GapPage): boolean => !page.asked && seasonCards(library, page.items).some(card => card.kind === "missing" || card.kind === "stack");
-        if (this.queued.has(number) || cached && (neighbor || !needsOffer(cached))) return;
-        this.queued.add(number);
+        const queued = this.queued.get(number);
+        if (queued?.id === season.id || cached && (neighbor || !needsOffer(cached))) return;
+        const token = { id: season.id, token: ++this.nextQueueToken };
+        this.queued.set(number, token);
         if (fileless) this.failedSeason = undefined;
         const { signal } = this.controller;
         const scope = { profileScoped: true, signal };
-        const current = () => !signal.aborted && !this.authority.aborted;
+        const current = () => !signal.aborted && !this.authority.aborted && this.queued.get(number) === token;
         this.reads = this.reads.then(async () => {
             const support = this.support ?? await this.pickerRead?.support;
             if (!current() || !support?.episodes) return;
@@ -231,7 +251,7 @@ export class EpisodeGaps {
                 if (!current()) return;
                 const gaps = items.filter(item => item.seasonNumber === number);
                 const cards = seasonCards(library, gaps);
-                page = { items: gaps, asked: false };
+                page = { seasonId: season.id, fileless, items: gaps, asked: false };
                 this.pages.set(number, page);
                 if (fileless || cards.some(card => card.kind !== "playable")) this.publish();
             }
@@ -249,7 +269,7 @@ export class EpisodeGaps {
                 this.publish();
             }
         }).finally(() => {
-            if (current()) this.queued.delete(number);
+            if (this.queued.get(number) === token) this.queued.delete(number);
         });
     }
 }

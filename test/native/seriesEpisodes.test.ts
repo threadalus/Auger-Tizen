@@ -8,6 +8,7 @@ import { problem } from "./support/fakeSilo.ts";
 import { decodeSeasons } from "../../src/contracts/v2/catalog.ts";
 import { DetailsState } from "../../src/ui/detailsState.ts";
 import { DescriptionTranslations, type DetailSurface, type ItemDescriptionTranslation } from "../../src/ui/descriptionTranslation.ts";
+import { localDateKey } from "../../src/ui/calendarState.ts";
 
 type SeriesEpisodeUpdate = Parameters<ConstructorParameters<typeof SeriesEpisodes>[3]>[0];
 
@@ -337,6 +338,70 @@ test("a successful automatic season can load again after bounded cache eviction"
         assert.equal(h.state.entryEpisode, `rail:${season}:0`);
     }
     assert.deepEqual(h.reads(), [2, 1, 3, 4, 5, 6, 7, 1, 2, 7, 6].map(season => operations.listSeasonEpisodes("series:s1", season).path), "each selection reads its missing neighbour; an evicted season is read again, with the neighbour it needs");
+});
+
+test("a restored unavailable season waits for the picker before loading gap episodes", async () => {
+    const h = await connected(); await signIn(h);
+    const profile = (await h.core.profiles.list()).find(profile => profile.id === "p-owner"); assert.ok(profile); h.core.profiles.select(profile);
+    const catalog = new FakeDetails(); h.fake.catalog = catalog;
+    const season = decodeSeasons({ items: [{ content_id: "season:1", season_number: 1, title: "Season 1", episode_count: 1 }] });
+    const fileEpisode = { content_id: "episode:fixture", type: "episode", series_id: "series:1", season_number: 1, episode_number: 1, title: "Episode 1", runtime: 30, played: false };
+    const day = localDateKey(new Date());
+    h.fake.script("/capabilities/unavailable-episodes", { status: 200, body: { state: "available", allowed: true, unavailable_seasons: true } });
+    h.fake.script(operations.unavailableSeasons("series:1", day, "7").path, { status: 200, body: { items: [{ content_id: "gap:2", season_number: 2, state: "missing" }] } });
+    h.fake.script(operations.unavailableEpisodes("gap:2", "7").path, { status: 200, body: { items: [{ ...fileEpisode, content_id: "gap:2:e1", season_number: 2, episode_number: 1, air_date: "2020-01-01" }] } });
+    const state = new SeriesEpisodes(h.core.session, "series:1", season, () => undefined, 2, undefined, undefined, "7");
+    const settle = async (): Promise<void> => { for (let i = 0; i < 8; i++) await h.clock.advance(0); };
+    state.start(); await settle();
+    assert.equal(state.seasonNumber, 2);
+    assert.deepEqual(state.cards.map(card => card.id), ["gap:2:e1"]);
+    assert.equal(h.fake.requests.some(request => request.path.includes("/series%3A1/seasons/2/episodes")), false);
+    state.stop();
+});
+
+for (const probe of ["unsupported", "failed"] as const) test(`an unavailable preferred season falls back after a ${probe} capability probe`, async () => {
+    const h = await connected(); await signIn(h);
+    const profile = (await h.core.profiles.list()).find(profile => profile.id === "p-owner"); assert.ok(profile); h.core.profiles.select(profile);
+    const catalog = new FakeDetails(); h.fake.catalog = catalog;
+    const seasons = decodeSeasons({ items: [{ content_id: "season:1", season_number: 1, title: "Season 1", episode_count: 1 }] });
+    const fileEpisode = { content_id: "file:1:e1", type: "episode", series_id: "series:1", season_number: 1, episode_number: 1, title: "Episode 1", runtime: 30, played: false };
+    h.fake.script("/capabilities/unavailable-episodes", probe === "unsupported"
+        ? { status: 200, body: { state: "unavailable", allowed: false } }
+        : problem(503, "server_error", "Offline"));
+    h.fake.script(operations.listSeasonEpisodes("series:1", 1).path, { status: 200, body: { items: [fileEpisode] } });
+    const state = new SeriesEpisodes(h.core.session, "series:1", seasons, () => undefined, 2, undefined, undefined, "7");
+    const settle = async (): Promise<void> => { for (let i = 0; i < 8; i++) await h.clock.advance(0); };
+    state.start(); await settle();
+    assert.equal(state.seasonNumber, 1);
+    assert.equal(state.loading, false);
+    assert.equal(state.episodes?.[0]?.id, "file:1:e1");
+    state.stop();
+});
+
+test("a season that becomes playable during refresh reloads files instead of retaining the gap page", async () => {
+    const h = await connected(); await signIn(h);
+    const profile = (await h.core.profiles.list()).find(profile => profile.id === "p-owner"); assert.ok(profile); h.core.profiles.select(profile);
+    const catalog = new FakeDetails(); h.fake.catalog = catalog;
+    const firstSeasons = decodeSeasons({ items: [{ content_id: "season:1", season_number: 1, title: "Season 1", episode_count: 1 }] });
+    const fileEpisode = { content_id: "episode:fixture", type: "episode", series_id: "series:1", season_number: 1, episode_number: 1, title: "Episode 1", runtime: 30, played: false };
+    const day = localDateKey(new Date());
+    h.fake.script("/capabilities/unavailable-episodes", { status: 200, body: { state: "available", allowed: true, unavailable_seasons: true } });
+    h.fake.script(operations.unavailableSeasons("series:1", day, "7").path, { status: 200, body: { items: [{ content_id: "gap:2", season_number: 2, state: "missing" }] } });
+    h.fake.script(operations.unavailableEpisodes("gap:2", "7").path, { status: 200, body: { items: [{ ...fileEpisode, content_id: "gap:2:e1", season_number: 2, episode_number: 1, air_date: "2020-01-01" }] } });
+    const previous = new SeriesEpisodes(h.core.session, "series:1", firstSeasons, () => undefined, 2, undefined, undefined, "7");
+    const settle = async (): Promise<void> => { for (let i = 0; i < 8; i++) await h.clock.advance(0); };
+    previous.start(); await settle();
+    const nextSeasons = decodeSeasons({ items: [1, 2].map(number => ({ content_id: `season:${number}`, season_number: number, title: `Season ${number}`, episode_count: 1 })) });
+    const filesPath = operations.listSeasonEpisodes("series:1", 2).path;
+    h.fake.script(filesPath, { status: 200, body: { items: [{ ...fileEpisode, content_id: "file:2:e1", season_number: 2, episode_number: 1 }] } });
+    const next = new SeriesEpisodes(h.core.session, "series:1", nextSeasons, () => undefined, 2, undefined, undefined, "7");
+    next.restore(previous, true);
+    previous.stop();
+    next.start(); await settle();
+    assert.equal(next.selectsUnavailableSeason, false);
+    assert.equal(next.episodes?.[0]?.id, "file:2:e1");
+    assert.equal(h.fake.requests.filter(request => request.path === filesPath).length, 1);
+    next.stop();
 });
 
 test("a cancelled season reloads after neighbour recovery once its page is evicted", async t => {

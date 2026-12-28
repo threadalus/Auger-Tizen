@@ -100,11 +100,16 @@ export class SeriesEpisodes {
     constructor(session: NativeSession, seriesId: string, seasons: readonly Season[], changed: (reason: SeriesEpisodeUpdate) => void, preferredSeason?: number, preferredEpisode?: string, artwork: () => Promise<Readonly<Record<string, string>>> = async () => ({}), libraryId?: string) {
         this.session = session;
         this.gaps = new EpisodeGaps(session, seriesId, libraryId, () => {
-            // A new day's list may no longer contain the season on screen.
-            if (this.selectsUnavailableSeason && !this.season(this.seasonNumber) && this.openingSeason !== undefined) {
-                this.select(this.openingSeason);
-                return;
+            if (this.selectsUnavailableSeason) {
+                // Keep a restored missing season selected until the day's picker answer settles.
+                const selected = this.season(this.seasonNumber);
+                if (selected === undefined && this.openingSeason !== undefined) {
+                    this.select(this.openingSeason);
+                    return;
+                }
+                if (selected !== undefined) this.loadGaps();
             }
+            this.reconcileFocusedGap();
             changed("neighbor");
         });
         this.artwork = artwork;
@@ -120,13 +125,20 @@ export class SeriesEpisodes {
             ?? seasons.find(season => !season.userData?.played)
             ?? regular[0] ?? seasons[0];
         this.openingSeason = initial?.seasonNumber;
-        this.seasonNumber = this.openingSeason;
+        this.seasonNumber = seasons.length ? preferredSeason ?? this.openingSeason : undefined;
     }
 
     start(): void {
         this.active = true;
         if (this.seasons.length) void this.gaps.loadUnavailableSeasons();
-        if (!this.loaded && this.controller === undefined && !this.failed && !this.interrupted) this.load(true, false, true);
+        if (this.selectsUnavailableSeason) {
+            this.loaded = true;
+            this.libraryFailed = false;
+            this.episodes = [];
+            this.railEpisodes = [];
+            this.loadGaps();
+            this.changed("load");
+        } else if (!this.loaded && this.controller === undefined && !this.failed && !this.interrupted) this.load(true, false, true);
         else { this.loadGaps(true); this.restartPrefetch(); }
     }
 
@@ -139,6 +151,19 @@ export class SeriesEpisodes {
         }
     }
 
+    private reconcileFocusedGap(): void {
+        const previous = this.focusedGap;
+        if (!previous) return;
+        const current = this.cards.find(card => card.id === previous.id)
+            ?? this.cards.find(card => (card.kind === "stack" || card.kind === "fold") && card.run.some(episode => episode.id === previous.episode.id));
+        if (!current || current.kind === "playable") {
+            this.focusedGap = undefined;
+            return;
+        }
+        this.focusedGap = current;
+        this.entryEpisode = current.id;
+    }
+
     restore(previous: SeriesEpisodes | undefined, refresh = false, freshWindow = false): void {
         this.selectionChanged = refresh && previous?.selectionChanged === true;
         if (this.selectionChanged && previous !== undefined) {
@@ -146,22 +171,28 @@ export class SeriesEpisodes {
             this.selectionOwnsHero = previous.selectionOwnsHero;
             this.focusSelectedEpisode = previous.focusSelectedEpisode;
         }
-        if (previous !== undefined && previous.seasonNumber === this.seasonNumber) {
+        const sameSeason = (number: number | undefined): boolean => number !== undefined && previous?.seasons.find(season => season.seasonNumber === number)?.id
+            === this.seasons.find(season => season.seasonNumber === number)?.id;
+        if (previous !== undefined && previous.seasonNumber === this.seasonNumber && sameSeason(this.seasonNumber)) {
             this.episodes = previous.episodes;
             if (!freshWindow) this.railEpisodes = previous.railEpisodes;
-            for (const [number, page] of previous.pages) this.pages.set(number, page);
-            for (const [number, page] of previous.parked) if (!this.pages.has(number)) this.parked.set(number, page);
+            for (const [number, page] of previous.pages) if (sameSeason(number)) this.pages.set(number, page);
+            for (const [number, page] of previous.parked) if (sameSeason(number) && !this.pages.has(number)) this.parked.set(number, page);
             if (freshWindow) {
                 this.keepFreshNeighborPages();
                 this.updateWindow();
             }
             // Edge failures are not carried over: start() restarts the prefetch, which clears them (TVItemDetailView.swift:467,935).
-            for (const number of previous.failedSelections) { this.failedSelections.add(number); this.failedNeighbors.add(number); }
-            if (previous.seasonNumber !== undefined && (previous.failedNeighbors.has(previous.seasonNumber) || previous.retryingNeighbors.has(previous.seasonNumber))) this.failedNeighbors.add(previous.seasonNumber);
-            for (const number of previous.cancelledSeasons) this.cancelledSeasons.add(number);
+            for (const number of previous.failedSelections) if (sameSeason(number)) { this.failedSelections.add(number); this.failedNeighbors.add(number); }
+            if (previous.seasonNumber !== undefined && sameSeason(previous.seasonNumber) && (previous.failedNeighbors.has(previous.seasonNumber) || previous.retryingNeighbors.has(previous.seasonNumber))) this.failedNeighbors.add(previous.seasonNumber);
+            for (const number of previous.cancelledSeasons) if (sameSeason(number)) this.cancelledSeasons.add(number);
             this.loaded = !refresh && previous.loaded;
             for (const number of previous.transportFailures) this.transportFailures.add(number);
-            this.libraryFailed = previous.failed && !(refresh && previous.seasonNumber !== undefined && previous.transportFailures.has(previous.seasonNumber));
+            this.libraryFailed = !this.selectsUnavailableSeason && previous.failed
+                && !(refresh && previous.seasonNumber !== undefined && previous.transportFailures.has(previous.seasonNumber));
+        } else if (previous !== undefined && previous.seasonNumber === this.seasonNumber) {
+            this.episodes = undefined;
+            this.railEpisodes = undefined;
         }
     }
 
