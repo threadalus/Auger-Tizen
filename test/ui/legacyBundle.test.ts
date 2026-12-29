@@ -1186,6 +1186,9 @@ for (const [bundle, profiles] of [["modern", 6], ["legacy", 6], ["legacy", 12], 
                 const leadingEdge = direction === "ltr" ? "left" : "right";
                 assert.ok(Math.abs(geometry.add[leadingEdge] - geometry.first[leadingEdge]) < 1,
                     `Add is not under the ${direction} leading tile: ${JSON.stringify(geometry)}`);
+                if (bundle === "legacy" && profiles === 6) {
+                    assert.ok(geometry.add.bottom <= geometry.grid.bottom, JSON.stringify(geometry));
+                }
 
                 for (let index = 6; index < profiles; index += 6) {
                     await tv.page.keyboard.press("ArrowDown");
