@@ -1,5 +1,5 @@
 // Watch Companion in the player: Previously on, So far and Just said.
-// Ported (AGPL-3.0-or-later) from silo-apple ba1fe4df8c21549875ad6bcdcf5b7c23945ad006 (feat/watch-companion)
+// Ported (AGPL-3.0-or-later) from silo-apple ba1fe4df8c21549875ab6dcdcf5b7c23945ad006 (feat/watch-companion)
 // iosApp/iosApp/Screens/Companion/PlayerCompanionModel.swift.
 //
 // A playback reads once, for free, to learn what its library offers. Nothing else is sent until the viewer opens the panel,

@@ -1,5 +1,5 @@
 // Watch Companion over the player, above the timeline: the section pills, the rows below them and a footnote.
-// Ported (AGPL-3.0-or-later) from silo-apple ba1fe4df8c21549875ad6bcdcf5b7c23945ad006 (feat/watch-companion):
+// Ported (AGPL-3.0-or-later) from silo-apple ba1fe4df8c21549875ab6dcdcf5b7c23945ad006 (feat/watch-companion):
 // - iosApp/iosApp/tvOS/Screens/Companion/TVCompanionReader.swift and TVCompanionStyles.swift
 // - iosApp/iosApp/Screens/Companion/CompanionText.swift
 //
@@ -11,7 +11,7 @@ import { localizeNumerals } from "../i18n/format.ts";
 import { type MessageKey, textLanguage, translate } from "../i18n/translate.ts";
 import { episodeCode } from "../ui/episodeLabel.ts";
 import { el } from "../ui/screen.ts";
-import { chevronBackwardIcon, chevronForwardIcon, playIcon, quoteBubbleIcon, sparklesIcon } from "./playerIcons.ts";
+import { chevronBackwardIcon, chevronForwardIcon, playIcon, transportQuoteIcon, transportSparklesIcon } from "./playerIcons.ts";
 import { clockText } from "./playerText.ts";
 import { EARLIEST_POINT, isOffered, type RecapKind, type RecapReader } from "./recapReader.ts";
 import { labelWithSymbol } from "./symbolLabel.ts";
@@ -352,7 +352,10 @@ export function mountCompanionPanel(player: HTMLElement, host: WatchCompanionHos
     function drawTrigger(): void {
         const kind = companion.button;
         trigger.hidden = kind === undefined;
-        if (kind !== undefined) labelWithSymbol(trigger, kind === "recaps" ? sparklesIcon() : quoteBubbleIcon(), translate(kind === "recaps" ? "watchCompanion.button" : "watchCompanion.tabs.justSaid"));
+        if (kind === undefined) return;
+        // The symbol's own SF Symbol frame, which sets the pill's width.
+        trigger.style.setProperty("--player-symbol-size", kind === "recaps" ? "29px" : "34px");
+        labelWithSymbol(trigger, kind === "recaps" ? transportSparklesIcon() : transportQuoteIcon(), translate(kind === "recaps" ? "watchCompanion.button" : "watchCompanion.tabs.justSaid"));
     }
 
     function draw(): void {

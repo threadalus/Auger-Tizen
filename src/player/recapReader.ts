@@ -1,5 +1,5 @@
 // Reads the recaps the viewer opened, asks for the ones the server does not have, and follows them until they are written.
-// Ported (AGPL-3.0-or-later) from silo-apple ba1fe4df8c21549875ad6bcdcf5b7c23945ad006 (feat/watch-companion)
+// Ported (AGPL-3.0-or-later) from silo-apple ba1fe4df8c21549875ab6dcdcf5b7c23945ad006 (feat/watch-companion)
 // iosApp/iosApp/Screens/Companion/RecapModel.swift, for a player only: no title page, and no "Show original".
 //
 // Asking spends the server's AI budget, so every request uses up a permission, and only the viewer gives one: by opening a

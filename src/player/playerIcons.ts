@@ -110,11 +110,6 @@ export function sparklesIcon(): string {
     return svg(`<path fill="currentColor" d="${star(9.5, 13.5, 8)}${star(18.5, 5.5, 3.6)}${star(19, 18, 2.6)}"/>`);
 }
 
-/** `quote.bubble`: the player's Just said button. */
-export function quoteBubbleIcon(): string {
-    return svg(`<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M5.5 3.5h13a3 3 0 0 1 3 3v7.5a3 3 0 0 1-3 3H11L6.5 21v-4h-1a3 3 0 0 1-3-3V6.5a3 3 0 0 1 3-3Z"/><path fill="currentColor" d="M7.5 12.5V10c0-1.8 1-2.9 3-3.2v1.3c-.9.2-1.3.7-1.3 1.5h1.5v2.9ZM13 12.5V10c0-1.8 1-2.9 3-3.2v1.3c-.9.2-1.3.7-1.3 1.5h1.5v2.9Z"/>`);
-}
-
 /** `waveform`: the Spoken language and Sync to Audio rows' symbol. Six rounded bars. */
 export function waveformIcon(): string {
     return svg(`<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M3.5 10v4M7.5 6.5v11M11.5 3.5v17M15.5 7.5v9M19.5 9.5v5"/>`);
@@ -241,9 +236,27 @@ export function transportAudioIcon(): string {
     return transportSvg(`<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path stroke-width="2.6" d="M7.2 19.2h5.9l7.3-5.9v19.4l-7.3-5.9H7.2z"/><path stroke-width="2" d="M26.2 18.2a8 8 0 0 1 0 9.6M31.4 15.2a14.4 14.4 0 0 1 0 15.6"/></g>`, 3, 38);
 }
 
+const TRANSPORT_BUBBLE = `<path fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" d="M12.4 11.3h17.2a4 4 0 0 1 4 4V26a4 4 0 0 1-4 4h-9l-5.4 4.7V30h-2.8a4 4 0 0 1-4-4V15.3a4 4 0 0 1 4-4z"/>`;
+
 /** `captions.bubble` at 25pt semibold, in its 34px frame. */
 export function transportSubtitlesIcon(): string {
-    return transportSvg(`<g fill="none" stroke="currentColor" stroke-linecap="round"><path stroke-width="2.7" stroke-linejoin="round" d="M12.4 11.3h17.2a4 4 0 0 1 4 4V26a4 4 0 0 1-4 4h-9l-5.4 4.7V30h-2.8a4 4 0 0 1-4-4V15.3a4 4 0 0 1 4-4z"/><path stroke-width="1.9" d="M13.8 21h3.8M21 21h7.2M13.8 24.4h1.4M18 24.4h4.8M26.2 24.4h2"/></g>`, 4, 34);
+    return transportSvg(`${TRANSPORT_BUBBLE}<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.9" d="M13.8 21h3.8M21 21h7.2M13.8 24.4h1.4M18 24.4h4.8M26.2 24.4h2"/>`, 4, 34);
+}
+
+/** `quote.bubble` at 25pt semibold, in its 34px frame: the Just said button. */
+export function transportQuoteIcon(): string {
+    const mark = (x: number): string => `M${x} 19.7a2.75 2.75 0 0 1 2.8-2.7c1.7 0 2.7 1.3 2.7 3.2 0 2.7-1.7 4.5-3.6 4.8a.6.6 0 0 1-.3-1.2c1-.2 1.9-.9 2.2-1.6-.3.2-.8.3-1.3.3a2.7 2.7 0 0 1-2.5-2.8z`;
+    return transportSvg(`${TRANSPORT_BUBBLE}<path fill="currentColor" d="${mark(14.9)}${mark(21.6)}"/>`, 4, 34);
+}
+
+/** `sparkles` at 25pt semibold, in its 29px frame: the Catch Up button. */
+export function transportSparklesIcon(): string {
+    const star = (x: number, y: number, r: number): string => {
+        const tip = r * 0.92;
+        const k = tip * 0.165;
+        return `<path stroke-width="${r * 0.16}" d="M${x} ${y - tip}C${x + k} ${y - k} ${x + k} ${y - k} ${x + tip} ${y}C${x + k} ${y + k} ${x + k} ${y + k} ${x} ${y + tip}C${x - k} ${y + k} ${x - k} ${y + k} ${x - tip} ${y}C${x - k} ${y - k} ${x - k} ${y - k} ${x} ${y - tip}Z"/>`;
+    };
+    return transportSvg(`<g fill="currentColor" stroke="currentColor" stroke-linejoin="round">${star(23.85, 27.4, 10.3)}${star(14.7, 18.6, 5.05)}${star(21, 11.6, 3.15)}</g>`, 7.5, 29);
 }
 
 /** `slider.horizontal.3` at 25pt semibold, in its 32px frame. */
