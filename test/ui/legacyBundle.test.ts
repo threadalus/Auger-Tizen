@@ -444,6 +444,10 @@ for (const [bundle, prepare] of [["modern", undefined], ["legacy", ageEngine]] a
         test(`${bundle} profile picker centers a single row in ${direction}`, async () => {
             const { tv } = await openPackage(prepare);
             try {
+                if (bundle === "legacy") {
+                    await tv.page.route("**/js/main-legacy.css", route => route.fulfill({ contentType: "text/css", body: noGridCss() }));
+                    await tv.page.reload();
+                }
                 const settings = new FakeSettings(tv.fake);
                 if (direction === "rtl") settings.profile().set(APP_LANGUAGE_KEY, "ar");
                 const items = fixture("list_profiles_ok").items;
@@ -1141,6 +1145,10 @@ for (const [bundle, prepare] of [["modern", undefined], ["legacy", ageEngine]] a
         test(`${bundle} profile picker keeps Add at the leading column in ${direction}`, async () => {
             const { tv } = await openPackage(prepare);
             try {
+                if (bundle === "legacy") {
+                    await tv.page.route("**/js/main-legacy.css", route => route.fulfill({ contentType: "text/css", body: noGridCss() }));
+                    await tv.page.reload();
+                }
                 const settings = new FakeSettings(tv.fake);
                 if (direction === "rtl") settings.profile().set(APP_LANGUAGE_KEY, "ar");
                 const items = fixture("list_profiles_ok").items;
@@ -1180,8 +1188,18 @@ for (const [bundle, prepare] of [["modern", undefined], ["legacy", ageEngine]] a
                     const add = document.querySelector<HTMLElement>('[data-focus="add-profile"] .profile-name')!;
                     const bounds = grid.getBoundingClientRect();
                     const caption = add.getBoundingClientRect();
-                    return { scrollTop: grid.scrollTop, visible: caption.top >= bounds.top && caption.bottom <= bounds.bottom };
+                    return {
+                        scrollTop: grid.scrollTop,
+                        visible: caption.top >= bounds.top && caption.bottom <= bounds.bottom,
+                        grid: { top: bounds.top, bottom: bounds.bottom, height: bounds.height, scrollHeight: grid.scrollHeight },
+                        add: { top: caption.top, bottom: caption.bottom },
+                        tile: document.querySelector<HTMLElement>('[data-focus="add-profile"]')!.getBoundingClientRect().toJSON(),
+                        first: document.querySelector<HTMLElement>('[data-focus="profile:layout-0"]')!.getBoundingClientRect().toJSON(),
+                        face: document.querySelector<HTMLElement>('[data-focus="add-profile"] .profile-add-circle')!.getBoundingClientRect().toJSON(),
+                        name: document.querySelector<HTMLElement>('[data-focus="add-profile"] .profile-name')!.getBoundingClientRect().toJSON(),
+                    };
                 });
+                console.log("PROFILE_PICKER_METRICS", bundle, direction, JSON.stringify(focused));
                 assert.equal(focused.scrollTop, 0);
                 assert.equal(focused.visible, true);
                 await tv.page.keyboard.press("ArrowUp");
