@@ -32,7 +32,7 @@ function preference(attempt: Attempt, seriesId: string, { plan, kind, subtitleId
         const audio = selectedAudio(attempt, plan);
         return audio && audioPreferenceOperations.write(seriesId, audio);
     }
-    if (plan.subtitle.mode === "off") return subtitlePreferenceOperations.write(seriesId, "off");
+    if (plan.subtitle.mode === "off" && subtitleId === undefined) return subtitlePreferenceOperations.write(seriesId, "off");
     if (plan.subtitle.mode === "unknown") return;
     const id = subtitleId ?? selectedSubtitle(plan);
     const row = plan.subtitle.inventory.find(entry => entry.trackId === id);

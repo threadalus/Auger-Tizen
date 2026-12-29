@@ -1992,7 +1992,6 @@ export class PlaybackController implements PlayerControls {
                 }
                 const pending = attempt.pendingTrackSave;
                 if (picked) {
-                    // A subtitle confirmation can arrive before an audio replan starts its transport. Flush the audio pick before replacing the one-slot pending state.
                     if (pending?.kind === "audio") saveEpisodeTrack(this.deps.session, attempt, pending);
                     attempt.pendingTrackSave = { plan, kind: "subtitle" };
                 }

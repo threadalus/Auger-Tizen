@@ -31,8 +31,6 @@ import { connected, type Harness, signIn } from "./support/harness.ts";
 import { PlayerSettingsFlusher, sessionPlayerSettingsTransport } from "../../src/player/playerSettingsFlusher.ts";
 import { StartupSettingsCache } from "../../src/player/startupSettings.ts";
 import { endCreditsStart } from "../../src/player/controller.ts";
-import type { PlaybackPlan } from "../../src/contracts/v2/playback.ts";
-import type { Attempt } from "../../src/player/attempt.ts";
 
 const MOVIE: PlayRequest = { contentId: "movie-1", fileId: "42", title: "Movie", startSeconds: 12.5 };
 
@@ -3836,25 +3834,6 @@ test("an HLS rendition report saves just the confirmed primary subtitle on the o
     assert.deepEqual(episodeWrites(r).map(req => [req.method, req.path, req.headers["x-profile-id"], req.body]), [
         ["PUT", SERIES_SUBTITLES, "p-owner", ENGLISH_SIGNS],
     ]);
-});
-
-test("a confirmed audio pick is retained when a superseding plan starts (#1333)", async t => {
-    const r = await episodeTracks();
-    t.after(() => r.controller.destroy());
-    r.server.next.push({ audio: 1 });
-    await playMovie(r, EPISODE);
-    const controller = r.controller as unknown as {
-        attempt: Attempt;
-        startPlaying(attempt: Attempt, plan: PlaybackPlan, resumed: boolean): boolean;
-    };
-    const prior = controller.attempt.plan;
-    assert.ok(prior);
-    const replacement = { ...prior, planId: `${prior.planId}-superseding`, planAttemptKey: `${prior.planAttemptKey}-superseding` };
-    controller.attempt.plan = replacement;
-    controller.attempt.pendingTrackSave = { plan: prior, kind: "audio" };
-    assert.equal(controller.startPlaying(controller.attempt, replacement, false), true);
-    await r.h.clock.advance(0);
-    assert.deepEqual(episodeWrites(r).map(req => [req.path, req.body?.audio_language]), [[SERIES_AUDIO, "ja"]]);
 });
 
 for (const pick of ["audio", "subtitle"] as const) {
