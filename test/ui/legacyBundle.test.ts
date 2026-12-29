@@ -439,6 +439,36 @@ for (const [bundle, prepare] of [["modern", undefined], ["legacy", ageEngine]] a
             }
         });
     }
+
+    for (const direction of ["ltr", "rtl"] as const) {
+        test(`${bundle} profile picker centers a single row in ${direction}`, async () => {
+            const { tv } = await openPackage(prepare);
+            try {
+                const settings = new FakeSettings(tv.fake);
+                if (direction === "rtl") settings.profile().set(APP_LANGUAGE_KEY, "ar");
+                const items = fixture("list_profiles_ok").items;
+                const owner = Array.isArray(items) ? items[0] : undefined;
+                if (typeof owner !== "object" || owner === null) throw new Error("the fixture has no profile");
+                tv.fake.profiles = {
+                    ...tv.fake.profiles,
+                    items: Array.from({ length: 5 }, (_, index) => ({ ...owner, id: `single-${index}`, name: `Profile ${index}`, has_pin: false, is_primary: false })),
+                };
+                await tv.page.fill("#signin-address", "silo.example.test");
+                await tv.page.getByRole("button", { name: "Connect", exact: true }).click();
+                await approveCode(tv);
+                if (await tv.screen() === "notice") await tv.page.getByRole("button", { name: "Continue", exact: true }).click();
+                await tv.page.locator('[data-screen="profiles"]').waitFor();
+                await tv.page.evaluate(dir => { document.documentElement.dir = dir; document.body.dir = dir; }, direction);
+                const layout = await tv.page.evaluate(() => {
+                    const grid = document.querySelector<HTMLElement>(".profile-grid")!;
+                    const tiles = [...grid.querySelectorAll<HTMLElement>(".profile-tile")].map(tile => tile.getBoundingClientRect());
+                    return { className: grid.className, center: (Math.min(...tiles.map(tile => tile.left)) + Math.max(...tiles.map(tile => tile.right))) / 2 };
+                });
+                assert.equal(layout.className.includes("profile-grid-multirow"), false);
+                assert.ok(Math.abs(layout.center - 960) < 1, `single row center is ${layout.center}`);
+            } finally { await tv.page.context().close(); }
+        });
+    }
 }
 
 for (const [mode, label] of [["ask", "Skip Intro"], ["always", "Watch Intro"]] as const) {
@@ -1105,6 +1135,62 @@ test("without CSS Grid, profile tiles keep six columns and the gaps between tile
         }
     } finally { await page.close(); }
 });
+
+for (const [bundle, prepare] of [["modern", undefined], ["legacy", ageEngine]] as const) {
+    for (const direction of ["ltr", "rtl"] as const) {
+        test(`${bundle} profile picker keeps Add at the leading column in ${direction}`, async () => {
+            const { tv } = await openPackage(prepare);
+            try {
+                const settings = new FakeSettings(tv.fake);
+                if (direction === "rtl") settings.profile().set(APP_LANGUAGE_KEY, "ar");
+                const items = fixture("list_profiles_ok").items;
+                const owner = Array.isArray(items) ? items[0] : undefined;
+                if (typeof owner !== "object" || owner === null) throw new Error("the fixture has no profile");
+                tv.fake.profiles = {
+                    ...tv.fake.profiles,
+                    items: Array.from({ length: 6 }, (_, index) => ({ ...owner, id: `layout-${index}`, name: `Profile ${index}`, has_pin: false, is_primary: false })),
+                };
+                await tv.page.fill("#signin-address", "silo.example.test");
+                await tv.page.getByRole("button", { name: "Connect", exact: true }).click();
+                await approveCode(tv);
+                if (await tv.screen() === "notice") await tv.page.getByRole("button", { name: "Continue", exact: true }).click();
+                await tv.page.locator('[data-screen="profiles"]').waitFor();
+
+                const geometry = await tv.page.evaluate(() => {
+                    const first = document.querySelector<HTMLElement>('[data-focus="profile:layout-0"]')!;
+                    const add = document.querySelector<HTMLElement>('[data-focus="add-profile"]')!;
+                    const grid = document.querySelector<HTMLElement>(".profile-grid")!;
+                    const firstRow = [...grid.children].filter(node => Math.abs((node as HTMLElement).getBoundingClientRect().top - first.getBoundingClientRect().top) < 1);
+                    return {
+                        first: first.getBoundingClientRect().toJSON(),
+                        add: add.getBoundingClientRect().toJSON(),
+                        firstRow: firstRow.length,
+                        grid: grid.getBoundingClientRect().toJSON(),
+                    };
+                });
+                assert.equal(geometry.firstRow, 6);
+                const leadingEdge = direction === "ltr" ? "left" : "right";
+                assert.ok(Math.abs(geometry.add[leadingEdge] - geometry.first[leadingEdge]) < 1,
+                    `Add is not under the ${direction} leading tile: ${JSON.stringify(geometry)}`);
+
+                await tv.page.keyboard.press("ArrowDown");
+                assert.equal(await tv.focused(), "add-profile");
+                const focused = await tv.page.evaluate(() => {
+                    const grid = document.querySelector<HTMLElement>(".profile-grid")!;
+                    const add = document.querySelector<HTMLElement>('[data-focus="add-profile"] .profile-name')!;
+                    const bounds = grid.getBoundingClientRect();
+                    const caption = add.getBoundingClientRect();
+                    return { scrollTop: grid.scrollTop, visible: caption.top >= bounds.top && caption.bottom <= bounds.bottom };
+                });
+                assert.equal(focused.scrollTop, 0);
+                assert.equal(focused.visible, true);
+                await tv.page.keyboard.press("ArrowUp");
+                assert.equal(await tv.focused(), "profile:layout-0");
+                assert.equal(await tv.page.locator(".profile-grid").evaluate(node => node.scrollTop), 0);
+            } finally { await tv.page.context().close(); }
+        });
+    }
+}
 
 test("without CSS Grid, PIN keys keep three columns and field focus follows the input", async () => {
     const page = await browser.newPage();

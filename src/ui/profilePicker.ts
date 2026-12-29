@@ -107,6 +107,7 @@ export function profilePickerScreen(options: PickerOptions): Screen {
     const grid = el("div", "profile-grid");
     const columns = Math.min(6, options.profiles.length + 1);
     grid.style.gridTemplateColumns = `repeat(${columns}, 240px)`;
+    if (options.profiles.length + 1 > columns) grid.classList.add("profile-grid-multirow");
     let lastTile: HTMLElement | undefined;
     const controls: Control[] = options.profiles.map((profile, index) => {
         const tile = button(`profile:${profile.id}`, "", () => options.choose(profile));
