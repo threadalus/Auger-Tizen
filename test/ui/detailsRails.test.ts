@@ -122,11 +122,17 @@ railTest("a loading season holds the rail with Apple TV's four skeleton cards", 
     });
     // TVEpisodeRailPlaceholder at the standard size: 360x200 stills 40 apart, radius 18, siloSurfaceElevated, at horizontalInset 100.
     assert.deepEqual(skeleton, { cards: 4, height: 298, hidden: "true", still: [360, 200], radius: "18px", fill: "rgb(21, 23, 28)", left: 100, spacing: 40, title: [112, 15], titleFill: "rgba(255, 255, 255, 0.22)", meta: [84, 13], metaFill: "rgba(255, 255, 255, 0.16)" });
-    const railHeight = () => tv.page.locator(".details-series-rail").evaluate(node => node.getBoundingClientRect().height);
-    const reserved = await railHeight();
+    const railHeight = () => tv.page.evaluate(() => document.querySelector<HTMLElement>(".details-series-rail")?.getBoundingClientRect().height ?? null);
+    let reserved: number | undefined;
+    await tv.eventually(async () => {
+        const height = await railHeight();
+        if (height === 298) reserved = height;
+        return reserved !== undefined;
+    }, "reserved rail layout");
     await release?.();
     await tv.page.locator('[data-focus="episode:rail:1:0"]').waitFor();
     assert.equal(await tv.page.locator(".details-episodes-placeholder").count(), 0);
+    await tv.eventually(async () => (await railHeight()) === reserved, "reserved rail remains stable");
     assert.equal(await railHeight(), reserved, "the reserved height keeps the rails below still");
 });
 
