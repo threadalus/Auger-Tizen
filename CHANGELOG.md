@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.17.0] - 2026-12-29
+
+### Features
+
+- **Details**: Show missing and upcoming seasons in the picker ([#1332](https://github.com/threadalus/Auger-Tizen/pull/1332), [`b5adcdc5`](https://github.com/threadalus/Auger-Tizen/commit/b5adcdc5))
+
 ## [1.16.5] - 2026-12-29
 
 ### Fixes
