@@ -104,7 +104,9 @@ railTest("a loading season holds the rail with Apple TV's four skeleton cards", 
     await tv.page.locator(".details-episodes-placeholder").waitFor();
     // The removed sentence was a status line; the Play button may still read "Loading episodes…" until its target lands.
     assert.equal(await tv.page.locator(".browse-text", { hasText: "Loading episodes…" }).count(), 0, "no loading sentence under the pills");
-    const skeleton = await tv.page.locator(".details-episodes-placeholder").evaluate(row => {
+    const skeleton = await tv.page.evaluate(() => {
+        const row = document.querySelector<HTMLElement>(".details-episodes-placeholder");
+        if (row === null) throw new Error("missing episode placeholder");
         const box = (node: Element | null) => { const rect = node?.getBoundingClientRect(); return rect === undefined ? null : [rect.width, rect.height]; };
         const card = row.querySelector(".details-episode-placeholder"), still = card?.querySelector(".details-episode-placeholder-still");
         const second = row.querySelectorAll(".details-episode-placeholder")[1];
