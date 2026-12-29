@@ -1509,14 +1509,28 @@ test("Up Next draws its text at Apple's points times the cap scale, in every sta
         await page.route("**/images/bright-still.svg", route => route.fulfill({ status: 200, contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#ffffff"/></svg>' }));
         const brightDeck = [{ contentId: "movie:bright", fileId: "9", title: "Bright", startSeconds: 0, backdropUrl: "/images/bright-still.svg" }];
         await show(page, { phase: "completion", status: "upNext.headingFinished", state: "ready", retryable: false, next: undefined, deck: brightDeck });
+        const completionVisual = await page.locator(".player-error").evaluate(node => {
+            const title = node.querySelector<HTMLElement>(".player-title")!;
+            const action = node.querySelector<HTMLElement>('[data-focus="back"]')!;
+            const backdrop = node.querySelector<HTMLElement>(".player-next-backdrop")!;
+            const cap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--silo-sf-cap-scale"));
+            return {
+                variant: node.classList.contains("player-next-completion"),
+                inset: getComputedStyle(node).paddingInlineStart,
+                titlePoints: Math.round(parseFloat(getComputedStyle(title).fontSize) / cap),
+                actionRadius: getComputedStyle(action).borderRadius,
+                gradient: getComputedStyle(backdrop, "::after").backgroundImage,
+            };
+        });
+        assert.equal(completionVisual.variant, true, "completion gets its explicit visual variant");
+        assert.deepEqual({ inset: completionVisual.inset, titlePoints: completionVisual.titlePoints, actionRadius: completionVisual.actionRadius }, { inset: "88px", titlePoints: 88, actionRadius: "50px" });
+        assert.match(completionVisual.gradient, /linear-gradient/, "completion backdrop uses the full-screen gradient");
         await check("with nothing to follow and On Deck", [
-            [".player-next-up .player-title", 42, "700", ":1337-1338 titleSize, bold"],
-            [".player-next-up .player-error-text", 22, "500", ":1340-1342 bodySize, medium"],
+            [".player-next-up .player-title", 88, "700", "Watch Party heroTitle, bold"],
+            [".player-next-up .player-error-text", 24, "400", "Watch Party overview, regular"],
             [".player-next-deck .browse-section-title", 36, "600", "Components/MediaRow.swift:438; Theme/Typography.swift:14"],
             [".player-next-deck .browse-card-title", 24, "500", "tvOS/Screens/Components/TVMediaCard.swift:267; Theme/Typography.swift:22"],
         ]);
-        // finishedContent (:1340-1343) draws finishedMessage, which is also the failed lookup's sentence (:1613-1630), white at 0.62 and
-        // 560 wide. Over a rendered bright white still behind Up Next's dimming layers, contrast must stay above 4.5:1.
         const message = async (): Promise<{ color: string; opacity: string; maxWidth: string; contrast: number; backdrop: readonly [number, number, number] }> => {
             await page.locator(".player-next-card img").evaluate(node => {
                 const img = node as HTMLImageElement;
@@ -1554,12 +1568,12 @@ test("Up Next draws its text at Apple's points times the cap scale, in every sta
             }, [...pixelPng]);
         };
         const finished = await message();
-        assert.deepEqual({ color: finished.color, opacity: finished.opacity, maxWidth: finished.maxWidth }, { color: "rgb(255, 255, 255)", opacity: "0.62", maxWidth: "560px" }, "the finished message");
+        assert.deepEqual({ color: finished.color, opacity: finished.opacity, maxWidth: finished.maxWidth }, { color: "rgba(237, 237, 237, 0.6)", opacity: "1", maxWidth: "760px" }, "the finished message");
         assert.ok(finished.backdrop.some(channel => channel > 0), `bright still rendered through backdrop: ${JSON.stringify(finished.backdrop)}`);
         assert.ok(finished.contrast >= 4.5, `contrast ${finished.contrast}:1 over backdrop ${JSON.stringify(finished.backdrop)}`);
         await show(page, { phase: "completion", status: "upNext.headingEnded", state: "failed", retryable: true, next: undefined, deck: brightDeck });
         const failed = await message();
-        assert.deepEqual([failed.color, failed.opacity], ["rgb(255, 255, 255)", "0.62"], "a failed lookup's sentence is the same text, not error red");
+        assert.deepEqual([failed.color, failed.opacity], ["rgba(237, 237, 237, 0.6)", "1"], "a failed lookup's sentence is the same text, not error red");
         assert.ok(failed.contrast >= 4.5, `failed lookup contrast ${failed.contrast}:1 over backdrop ${JSON.stringify(failed.backdrop)}`);
     } finally { await page.close(); }
 });
@@ -7280,12 +7294,13 @@ test("Up Next moves focus cleanly when Play Now becomes unavailable and cleans u
                 ];
                 return {
                     hasNextUpClass: failure.classList.contains("player-next-up"),
+                    hasCompletionClass: failure.classList.contains("player-next-completion"),
                     pickAnotherCount: document.querySelectorAll('[data-focus="pick-another"]').length,
                     allHidden: hiddenSelectors.every(selector => document.querySelector<HTMLElement>(selector)?.hidden === true),
                     leakedTitleClasses: ["player-next-episode-title", "player-next-named", "player-next-working"].filter(name => title.classList.contains(name)),
                 };
             });
-            assert.deepEqual(state, { hasNextUpClass: false, pickAnotherCount: 0, allHidden: true, leakedTitleClasses: [] });
+            assert.deepEqual(state, { hasNextUpClass: false, hasCompletionClass: false, pickAnotherCount: 0, allHidden: true, leakedTitleClasses: [] });
         };
 
         // Leave Up Next -> normal playback.

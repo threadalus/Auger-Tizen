@@ -414,6 +414,7 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
             failure.style.display = shown === undefined ? "none" : "";
             failure.classList.toggle("player-error-wall", shown === "error");
             failure.classList.toggle("player-next-up", shown === "up_next");
+            failure.classList.toggle("player-next-completion", model?.overVideo === false);
             keep.hidden = model?.keepWatching !== true;
             eyebrow.hidden = synopsis.hidden = deck.hidden = shown !== "up_next";
             mark.hidden = shown !== "error";

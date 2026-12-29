@@ -153,6 +153,116 @@
 }
 .player-next-deck[hidden] { display: none; }
 
+.player-error.player-next-completion {
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    box-sizing: border-box;
+    min-height: 1080px;
+    padding: 176px 88px 96px;
+    overflow-y: auto;
+    background: none;
+}
+
+.player-next-completion .player-next-backdrop-art {
+    transform: scale(1.1);
+    filter: blur(28px);
+    opacity: .7;
+}
+
+.player-next-completion .player-next-backdrop::after {
+    background:
+        linear-gradient(to right, rgba(0, 0, 0, .92) 0, rgba(0, 0, 0, .78) 34%, rgba(0, 0, 0, .25) 62%, rgba(0, 0, 0, .05) 100%),
+        linear-gradient(to bottom, rgba(0, 0, 0, .35) 0, rgba(0, 0, 0, 0) 30%, rgba(0, 0, 0, .4) 70%, rgba(0, 0, 0, .95) 100%);
+}
+
+:root[dir="rtl"] .player-next-completion .player-next-backdrop::after {
+    background:
+        linear-gradient(to left, rgba(0, 0, 0, .92) 0, rgba(0, 0, 0, .78) 34%, rgba(0, 0, 0, .25) 62%, rgba(0, 0, 0, .05) 100%),
+        linear-gradient(to bottom, rgba(0, 0, 0, .35) 0, rgba(0, 0, 0, 0) 30%, rgba(0, 0, 0, .4) 70%, rgba(0, 0, 0, .95) 100%);
+}
+
+.player-next-completion .player-error-card { display: contents; }
+.player-next-completion .player-shuffle-badge { margin: 0 0 24px; }
+.player-next-completion .player-next-eyebrow { margin: 0 0 20px; font-size: calc(17px * var(--silo-sf-cap-scale)); letter-spacing: 2px; }
+.player-next-completion .player-next-series { width: 760px; margin: 0 0 12px; }
+.player-next-completion .player-next-heading { width: 760px; }
+.player-error.player-next-completion .player-title,
+.player-error.player-next-completion .player-title.player-next-episode-title,
+.player-error.player-next-completion .player-title.player-next-named {
+    max-width: 760px;
+    margin: 0;
+    font-size: calc(88px * var(--silo-sf-cap-scale));
+    font-weight: 700;
+    letter-spacing: -1.76px;
+    line-height: 92px;
+}
+.player-next-completion .player-next-meta { margin: 0; font-size: calc(20px * var(--silo-sf-cap-scale)); }
+.player-next-completion .player-error-text,
+.player-next-completion .player-next-synopsis:not([hidden]) {
+    max-width: 760px;
+    margin: 20px 0 0;
+    font-size: calc(24px * var(--silo-sf-cap-scale));
+    font-weight: 400;
+    line-height: 34px;
+    color: var(--silo-secondary);
+    opacity: 1;
+}
+.player-next-completion .player-error-text:empty { margin: 0; }
+.player-next-completion .player-next-synopsis:not([hidden]) { display: -webkit-box; -webkit-line-clamp: 3; }
+.player-next-completion .player-error-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 18px;
+    width: 760px;
+    margin: auto 0 0;
+}
+.player-next-completion .player-actions-row { display: flex; align-items: center; gap: 18px; margin: 0; }
+.player-next-completion .player-actions-primary { gap: 18px; }
+.player-next-completion .player-actions-secondary { flex-wrap: wrap; gap: 18px; }
+.player-next-completion .player-actions-row > .player-button,
+.player-next-completion .player-actions-row > .player-countdown { margin: 0; }
+.player-next-completion .player-actions-row > [hidden] { display: none; }
+.player-next-completion .player-button {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 200px;
+    height: 76px;
+    padding: 0 22px;
+    border: 0;
+    border-radius: 50px;
+    background: rgba(0, 0, 0, .52);
+    color: #fff;
+    font-size: calc(26px * var(--silo-sf-cap-scale));
+    font-weight: 600;
+    white-space: nowrap;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, .14);
+}
+.player-next-completion .player-button[data-focus="play-next"] {
+    padding: 0 22px;
+    background: rgba(255, 255, 255, .1);
+    font-size: calc(29px * var(--silo-sf-cap-scale));
+}
+.player-next-completion .player-button:focus {
+    border-color: transparent;
+    background: #fff;
+    color: #000;
+    outline: none;
+    box-shadow: 0 4px 10px rgba(0, 0, 0, .24);
+    transform: none;
+}
+.player-next-completion .player-autoplay-footer { margin: 18px 0 0; }
+.player-next-completion .player-next-deck { width: 100%; margin: 48px 0 0; }
+.player-next-completion .player-next-deck .browse-row { gap: 24px; margin-inline-start: -12px; padding: 14px 12px; }
+.player-next-completion .player-next-deck .browse-card { margin-inline-end: 0; }
+
 .player-caption-viewport {
     position: absolute;
     inset: 0;
