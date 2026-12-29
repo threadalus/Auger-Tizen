@@ -1188,18 +1188,8 @@ for (const [bundle, prepare] of [["modern", undefined], ["legacy", ageEngine]] a
                     const add = document.querySelector<HTMLElement>('[data-focus="add-profile"] .profile-name')!;
                     const bounds = grid.getBoundingClientRect();
                     const caption = add.getBoundingClientRect();
-                    return {
-                        scrollTop: grid.scrollTop,
-                        visible: caption.top >= bounds.top && caption.bottom <= bounds.bottom,
-                        grid: { top: bounds.top, bottom: bounds.bottom, height: bounds.height, scrollHeight: grid.scrollHeight },
-                        add: { top: caption.top, bottom: caption.bottom },
-                        tile: document.querySelector<HTMLElement>('[data-focus="add-profile"]')!.getBoundingClientRect().toJSON(),
-                        first: document.querySelector<HTMLElement>('[data-focus="profile:layout-0"]')!.getBoundingClientRect().toJSON(),
-                        face: document.querySelector<HTMLElement>('[data-focus="add-profile"] .profile-add-circle')!.getBoundingClientRect().toJSON(),
-                        name: document.querySelector<HTMLElement>('[data-focus="add-profile"] .profile-name')!.getBoundingClientRect().toJSON(),
-                    };
+                    return { scrollTop: grid.scrollTop, visible: caption.top >= bounds.top && caption.bottom <= bounds.bottom };
                 });
-                console.log("PROFILE_PICKER_METRICS", bundle, direction, JSON.stringify(focused));
                 assert.equal(focused.scrollTop, 0);
                 assert.equal(focused.visible, true);
                 await tv.page.keyboard.press("ArrowUp");
