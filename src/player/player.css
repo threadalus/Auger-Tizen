@@ -37,18 +37,6 @@
     font-weight: inherit;
 }
 
-.player-error.player-next-up {
-    padding: 112px 0 260px;
-    padding-inline: 980px 180px;
-    overflow-y: auto;
-    background: transparent;
-}
-/* PlayerView.swift:1740-1746, tvOS sizes times the cap scale (#801). The card's heading is titleSize 42: bold for Almost Finished and End
-   of Playback, semibold while the next item is looked up (:1320-1346). A next item without an episode code is seriesTitleSize 34 bold (:1369-1372). */
-/* `.player-error.player-next-up` outranks the error page's 48 px `.player-error .player-title`, which drew Up Next's heading until now. */
-.player-error.player-next-up .player-title { font-size: calc(42px * var(--silo-sf-cap-scale)); font-weight: 700; }
-.player-error.player-next-up .player-title.player-next-working { font-weight: 600; }
-.player-error.player-next-up .player-title.player-next-named { font-size: calc(34px * var(--silo-sf-cap-scale)); font-weight: 700; }
 /* PlayerView.loadingContent (PlayerView.swift:1321-1333): 1.35× spoke spinner 14 pt before the 42 pt semibold label (#778). */
 .player-next-heading { display: flex; align-items: center; gap: 14px; }
 .player-next-spinner { display: inline-flex; flex: none; width: 42px; height: 42px; color: #ffffff; animation: player-spin 1s linear infinite; }
@@ -64,35 +52,18 @@
 /* :1385-1390: bodySize at 0.58, three lines at most, 620 wide. */
 .player-next-synopsis[hidden] { display: none; }
 .player-next-synopsis:not([hidden]) { display: -webkit-box; max-width: 620px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; font-size: calc(22px * var(--silo-sf-cap-scale)); line-height: 1.4; opacity: .58; }
-/* :1340-1343: the finished message, bodySize medium, white at 0.62, 560 wide. The failed lookup's sentence is the same Text (:1613-1630). */
-.player-next-up .player-error-text { max-width: 560px; color: #ffffff; font-size: calc(22px * var(--silo-sf-cap-scale)); font-weight: 500; opacity: .62; }
-/* actionRow (:1405-1470): Play Next Up at 30 semibold, Keep Watching and Exit Playback at 26 semibold. */
-.player-next-up .player-button[data-focus="play-next"] { font-size: calc(30px * var(--silo-sf-cap-scale)); }
-.player-next-up .player-button[data-focus="pick-another"],
-.player-next-up .player-button[data-focus="keep-watching"],
-.player-next-up .player-button[data-focus="back"],
-.player-next-up .player-button[data-focus="settings-retry"] { font-size: calc(26px * var(--silo-sf-cap-scale)); }
 /* PlayerView.metadata(for:) on tvOS: the series at 34 bold, then the code at 62% white and the title at 25 semibold. */
 .player-next-series { margin: 0; font-size: calc(34px * var(--silo-sf-cap-scale)); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .player-next-series[hidden] { display: none; }
 /* PlayerView.metadata(for:): captionSize 19 pt, medium, white at 0.46. */
 .player-next-meta { margin: 0; font-size: calc(19px * var(--silo-sf-cap-scale)); font-weight: 500; opacity: .46; }
 .player-next-meta[hidden] { display: none; }
-.player-next-up .player-title.player-next-episode-title { font-size: calc(25px * var(--silo-sf-cap-scale)); font-weight: 600; }
 .player-next-code { margin-inline-end: 4px; opacity: .62; }
 /* CountdownRing: 58 px, a 3 px track at 12% white and the remaining part in white with round ends, the seconds at 24 bold rounded. */
 .player-countdown { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 58px; height: 58px; margin: 18px 0 0; margin-inline-end: 20px; vertical-align: top; }
 .player-countdown[hidden] { display: none; }
-/* PlayerView.actionRow: Play Next Up and the ring 56 apart, then Keep Watching and Exit Playback 20 apart, 18 between the rows. Elsewhere the rows
-   are no box. TVNextUpSecondaryActionsLayout (silo-apple 4d661fe1) stacks Keep Watching and Exit Playback, 18 apart, when they do not fit side by side. */
+/* The rows are no box off Up Next. */
 .player-actions-row { display: contents; }
-.player-next-up .player-actions-row { display: flex; align-items: center; margin: 18px 0 0; }
-.player-next-up .player-actions-primary { gap: 56px; }
-.player-next-up .player-actions-secondary { flex-wrap: wrap; gap: 18px 20px; }
-.player-next-up .player-actions-row > .player-button,
-.player-next-up .player-actions-row > .player-countdown { margin: 0; }
-.player-next-up .player-actions-row > .player-button { display: inline-flex; align-items: center; }
-.player-next-up .player-actions-row > [hidden] { display: none; }
 /* AutoPlayToggleButtonStyle (PlayerView.swift:1293-1318, 1755-1772): captionSize semibold, white 0.54 (0.92 focused) with a 1.5 pt capsule at 0.55
    and a 1.04 scale when focused, 0.98 when pressed. Stop shuffling sits 12 px beside the toggle in the same row (#807). */
 .player-autoplay-footer {
@@ -128,12 +99,10 @@
 .player-countdown-track { stroke: rgba(255, 255, 255, 0.12); }
 .player-countdown-progress { stroke: #ffffff; stroke-linecap: round; }
 .player-countdown-seconds { position: relative; font-size: calc(24px * var(--silo-sf-cap-scale)); font-weight: 700; font-family: ui-rounded, var(--silo-font, sans-serif); color: #ffffff; }
-/* PlayerView.backgroundImage: the still fills the page, blurred 44 and scaled 1.12 at 0.18, under 0.78 black. */
+/* The still fills the page; the scrim keeps the text column readable. */
 .player-next-backdrop { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
 .player-next-backdrop[hidden] { display: none; }
-.player-next-backdrop-art { position: absolute; inset: 0; background-size: cover; background-position: center; transform: scale(1.12); filter: blur(44px); opacity: 0.18; }
-.player-next-backdrop::after { content: ""; position: absolute; inset: 0; background: rgba(0, 0, 0, 0.78); }
-.player-next-up .player-button { margin: 18px 0 0; margin-inline-end: 20px; }
+.player-next-backdrop-art { position: absolute; inset: 0; background-size: cover; background-position: center; transform: scale(1.1); filter: blur(28px); opacity: .7; }
 /* PlayerView.onDeckSection (#808): reuses Home's .home-section, .browse-section-title, .home-row-glyph, .skyline-continue and .skyline-progress styles. */
 .player-next-deck {
     margin: 34px 0 0;
@@ -153,7 +122,8 @@
 }
 .player-next-deck[hidden] { display: none; }
 
-.player-error.player-next-completion {
+/* Up Next is one page before and after the video ends, laid out like the Watch Party lobby. Only the corner video leaves. */
+.player-error.player-next-up {
     top: 0;
     right: 0;
     bottom: 0;
@@ -163,47 +133,50 @@
     align-items: flex-start;
     box-sizing: border-box;
     min-height: 1080px;
-    padding: 176px 88px 96px;
+    padding: 88px 88px 24px;
     overflow-y: auto;
     background: none;
 }
 
-.player-next-completion .player-next-backdrop-art {
-    transform: scale(1.1);
-    filter: blur(28px);
-    opacity: .7;
-}
-
-.player-next-completion .player-next-backdrop::after {
+.player-next-backdrop::after {
+    content: "";
+    position: absolute;
+    inset: 0;
     background:
         linear-gradient(to right, rgba(0, 0, 0, .92) 0, rgba(0, 0, 0, .78) 34%, rgba(0, 0, 0, .25) 62%, rgba(0, 0, 0, .05) 100%),
         linear-gradient(to bottom, rgba(0, 0, 0, .35) 0, rgba(0, 0, 0, 0) 30%, rgba(0, 0, 0, .4) 70%, rgba(0, 0, 0, .95) 100%);
 }
 
-:root[dir="rtl"] .player-next-completion .player-next-backdrop::after {
+:root[dir="rtl"] .player-next-up .player-next-backdrop::after {
     background:
         linear-gradient(to left, rgba(0, 0, 0, .92) 0, rgba(0, 0, 0, .78) 34%, rgba(0, 0, 0, .25) 62%, rgba(0, 0, 0, .05) 100%),
         linear-gradient(to bottom, rgba(0, 0, 0, .35) 0, rgba(0, 0, 0, 0) 30%, rgba(0, 0, 0, .4) 70%, rgba(0, 0, 0, .95) 100%);
 }
 
-.player-next-completion .player-error-card { display: contents; }
-.player-next-completion .player-shuffle-badge { margin: 0 0 24px; }
-.player-next-completion .player-next-eyebrow { margin: 0 0 20px; font-size: calc(17px * var(--silo-sf-cap-scale)); letter-spacing: 2px; }
-.player-next-completion .player-next-series { width: 760px; margin: 0 0 12px; }
-.player-next-completion .player-next-heading { width: 760px; }
-.player-error.player-next-completion .player-title,
-.player-error.player-next-completion .player-title.player-next-episode-title,
-.player-error.player-next-completion .player-title.player-next-named {
+/* A clipped line in a full column would shrink to nothing. */
+.player-error.player-next-up > *,
+.player-next-up .player-error-card > * { flex-shrink: 0; }
+.player-next-up .player-shuffle-badge { margin: 0 0 24px; }
+.player-next-up .player-next-eyebrow { margin: 0 0 20px; font-size: calc(17px * var(--silo-sf-cap-scale)); letter-spacing: 2px; }
+.player-next-up .player-next-series { width: 760px; margin: 0 0 12px; }
+.player-next-up .player-next-heading { width: 760px; }
+.player-error.player-next-up .player-title,
+.player-error.player-next-up .player-title.player-next-episode-title,
+.player-error.player-next-up .player-title.player-next-named {
     max-width: 760px;
     margin: 0;
-    font-size: calc(88px * var(--silo-sf-cap-scale));
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    font-size: calc(64px * var(--silo-sf-cap-scale));
     font-weight: 700;
-    letter-spacing: -1.76px;
-    line-height: 92px;
+    letter-spacing: -1.28px;
+    line-height: 72px;
 }
-.player-next-completion .player-next-meta { margin: 0; font-size: calc(20px * var(--silo-sf-cap-scale)); }
-.player-next-completion .player-error-text,
-.player-next-completion .player-next-synopsis:not([hidden]) {
+.player-next-up .player-next-meta { margin: 8px 0 0; font-size: calc(20px * var(--silo-sf-cap-scale)); }
+.player-next-up .player-error-text,
+.player-next-up .player-next-synopsis:not([hidden]) {
     max-width: 760px;
     margin: 20px 0 0;
     font-size: calc(24px * var(--silo-sf-cap-scale));
@@ -212,9 +185,9 @@
     color: var(--silo-secondary);
     opacity: 1;
 }
-.player-next-completion .player-error-text:empty { margin: 0; }
-.player-next-completion .player-next-synopsis:not([hidden]) { display: -webkit-box; -webkit-line-clamp: 3; }
-.player-next-completion .player-error-actions {
+.player-next-up .player-error-text:empty { margin: 0; }
+.player-next-up .player-next-synopsis:not([hidden]) { -webkit-line-clamp: 2; }
+.player-next-up .player-error-actions {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
@@ -222,13 +195,13 @@
     width: 760px;
     margin: auto 0 0;
 }
-.player-next-completion .player-actions-row { display: flex; align-items: center; gap: 18px; margin: 0; }
-.player-next-completion .player-actions-primary { gap: 18px; }
-.player-next-completion .player-actions-secondary { flex-wrap: wrap; gap: 18px; }
-.player-next-completion .player-actions-row > .player-button,
-.player-next-completion .player-actions-row > .player-countdown { margin: 0; }
-.player-next-completion .player-actions-row > [hidden] { display: none; }
-.player-next-completion .player-button {
+.player-next-up .player-actions-row { display: flex; align-items: center; gap: 18px; margin: 0; }
+.player-next-up .player-actions-primary { gap: 18px; }
+.player-next-up .player-actions-secondary { flex-wrap: wrap; gap: 18px; }
+.player-next-up .player-actions-row > .player-button,
+.player-next-up .player-actions-row > .player-countdown { margin: 0; }
+.player-next-up .player-actions-row > [hidden] { display: none; }
+.player-next-up .player-button {
     box-sizing: border-box;
     display: inline-flex;
     align-items: center;
@@ -245,12 +218,12 @@
     white-space: nowrap;
     box-shadow: 0 2px 4px rgba(0, 0, 0, .14);
 }
-.player-next-completion .player-button[data-focus="play-next"] {
+.player-next-up .player-button[data-focus="play-next"] {
     padding: 0 22px;
     background: rgba(255, 255, 255, .1);
     font-size: calc(29px * var(--silo-sf-cap-scale));
 }
-.player-next-completion .player-button:focus {
+.player-next-up .player-button:focus {
     border-color: transparent;
     background: #fff;
     color: #000;
@@ -258,10 +231,10 @@
     box-shadow: 0 4px 10px rgba(0, 0, 0, .24);
     transform: none;
 }
-.player-next-completion .player-autoplay-footer { margin: 18px 0 0; }
-.player-next-completion .player-next-deck { width: 100%; margin: 48px 0 0; }
-.player-next-completion .player-next-deck .browse-row { gap: 24px; margin-inline-start: -12px; padding: 14px 12px; }
-.player-next-completion .player-next-deck .browse-card { margin-inline-end: 0; }
+.player-next-up .player-autoplay-footer { margin: 18px 0 0; }
+.player-next-up .player-next-deck { width: 100%; margin: 32px 0 0; }
+.player-next-up .player-next-deck .browse-row { gap: 24px; margin-inline-start: -12px; padding: 14px 12px; }
+.player-next-up .player-next-deck .browse-card { margin-inline-end: 0; }
 
 .player-caption-viewport {
     position: absolute;

@@ -113,6 +113,8 @@ export interface PlayRequest {
     readonly backdropUrl?: string | undefined;
     /** False for series key art. Absent or true is an episode still. */
     readonly backdropIsEpisodeStill?: boolean | undefined;
+    /** The show's own art, for Up Next's page background. Never an episode still. */
+    readonly seriesBackdropUrl?: string | undefined;
     /** On Deck blurs this still. Series art stays sharp. */
     readonly hideBackdrop?: true;
     readonly seriesId?: string;
@@ -3957,7 +3959,6 @@ export class PlaybackController implements PlayerControls {
 
     private displayRect(attempt: Attempt): readonly [number, number, number, number] {
         if (this.channelListOpen) return CHANNEL_LIST_RECT;
-        // tvOS standard-card column: 4 × 360 + 3 × 40; preview spans two cards.
         return attempt.prompt !== undefined
             ? [upNextPreviewLeft(SCREEN.width, textIsRightToLeft()), UP_NEXT_PREVIEW.top, UP_NEXT_PREVIEW.width, UP_NEXT_PREVIEW.height]
             : [0, 0, SCREEN.width, SCREEN.height];

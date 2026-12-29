@@ -130,13 +130,14 @@ interface UpNextModel {
 function upNextModel(view: PlaybackView): UpNextModel | undefined {
     if (view.phase === "completion") {
         const { next, deck = [], shuffle = false, state } = view;
-        const working = state === "finalizing" || state === "resolving";
-        const ready = state === "ready" && next !== undefined;
+        // A next item the prompt already showed stays up while it is confirmed.
+        const working = (state === "finalizing" || state === "resolving") && next === undefined;
+        const ready = state !== "failed" && next !== undefined;
         // This card has no On Deck row for a failed lookup, so it takes Apple's lookupFailedAlone; a failure while the session ended
         // says the progress was not recorded (Apple's playback.invalidSample), since nothing was looked up.
-        const message = working || view.countdown !== undefined ? ""
+        const message = working || ready ? ""
             : state === "failed" ? translate(view.failure === "session" ? "errors.apple.playback.invalidSample" : "upNext.lookupFailedAlone")
-                : next?.title ?? (shuffle ? translate("upNext.shuffleDone") : finishedMessage(view.episode === true, deck.length > 0));
+                : (shuffle ? translate("upNext.shuffleDone") : finishedMessage(view.episode === true, deck.length > 0));
         return {
             eyebrow: translate(view.status), overVideo: false, next, deck, working, ready, retryable: state === "failed" && view.retryable,
             keepWatching: view.offersKeepWatching === true, shuffle, scopeLabel: view.shuffleScopeLabel ?? next?.shuffleScopeLabel, actionError: view.shuffleActionError,
@@ -313,7 +314,8 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
         shuffleError.textContent = error === undefined ? "" : translate(error);
     };
     const drawBackdrop = (model: UpNextModel): void => {
-        const still = model.next?.hideBackdrop === true ? undefined : artworkUrl(model.next?.backdropUrl, baseUrl) ?? artworkUrl(model.deck.find(card => card.hideBackdrop !== true)?.backdropUrl, baseUrl);
+        // As in the Watch Party lobby, an episode's page takes the show's art, which a spoiler setting never hides.
+        const still = artworkUrl(model.next?.seriesBackdropUrl, baseUrl) ?? (model.next?.hideBackdrop === true ? undefined : artworkUrl(model.next?.backdropUrl, baseUrl) ?? artworkUrl(model.deck.find(card => card.hideBackdrop !== true)?.backdropUrl, baseUrl));
         nextBackdrop.hidden = still === undefined;
         if (still !== undefined) {
             if (drawnBackdropStill !== still) {
@@ -414,7 +416,6 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
             failure.style.display = shown === undefined ? "none" : "";
             failure.classList.toggle("player-error-wall", shown === "error");
             failure.classList.toggle("player-next-up", shown === "up_next");
-            failure.classList.toggle("player-next-completion", model?.overVideo === false);
             keep.hidden = model?.keepWatching !== true;
             eyebrow.hidden = synopsis.hidden = deck.hidden = shown !== "up_next";
             mark.hidden = shown !== "error";

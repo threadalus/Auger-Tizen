@@ -1457,6 +1457,35 @@ for (const commit of ["debounce", "select", "timeline"] as const) test(`pending 
     } finally { await page.close(); }
 });
 
+test("Up Next is one page: nothing moves when the video ends, and the text and On Deck clear the corner video", async () => {
+    const { page } = await open();
+    try {
+        const next = { contentId: "episode:s1e13", fileId: "43", title: "Chapter 1.3", startSeconds: 0, episode: true as const, seriesTitle: "Harbor Lights", seasonNumber: 1, episodeNumber: 13, overview: "A storm closes the harbor and the town waits. ".repeat(20), airDate: "2022-02-18", runtimeMinutes: 57 };
+        const deck = [{ contentId: "movie:deck", fileId: "9", title: "Bright", startSeconds: 0 }];
+        const boxes = (): Promise<Record<string, readonly number[]>> => page.evaluate(() => Object.fromEntries([".player-next-eyebrow", ".player-next-series", ".player-next-up .player-title", ".player-next-synopsis", '[data-focus="play-next"]', '[data-focus="keep-watching"]', '[data-focus="back"]', ".player-next-deck"].map(selector => {
+            const box = document.querySelector(selector)!.getBoundingClientRect();
+            // The eyebrow's words change when the video ends, so its right edge may.
+            return [selector, [box.left, box.top, selector === ".player-next-eyebrow" ? 848 : box.right, box.bottom].map(Math.round)];
+        })));
+        await show(page, { ...playing(TRACKS), upNext: { next, deck, countdown: 9, countdownTotal: 10, status: "Up Next" } });
+        await page.evaluate(() => document.fonts.ready);
+        const during = await boxes();
+        await show(page, { phase: "completion", status: "upNext.headingEnded", state: "ready", retryable: false, next, deck, countdown: 9, offersKeepWatching: true });
+        assert.deepEqual(await boxes(), during);
+        for (const state of ["finalizing", "resolving"] as const) {
+            await show(page, { phase: "completion", status: "upNext.headingEnded", state, retryable: false, next, deck, offersKeepWatching: true });
+            assert.deepEqual(await boxes(), during, `${state} keeps the page`);
+            assert.equal(await page.locator(".player-next-spinner").isHidden(), true, state);
+        }
+        for (const [selector, [left, top, right, bottom]] of Object.entries(during)) {
+            assert.ok(bottom! - top! > 10, `${selector} is drawn: ${[left, top, right, bottom].join()}`);
+            assert.ok(right! <= 1192 || left! >= 1832 || top! >= 448 || bottom! <= 88, `${selector} covers the video: ${[left, top, right, bottom].join()}`);
+        }
+        assert.ok(during[".player-next-deck"]![3]! <= 1080, `On Deck fits the page: ${during[".player-next-deck"]!.join()}`);
+        await capture(page, "player-up-next-one-page");
+    } finally { await page.close(); }
+});
+
 // PlayerView.metadata(for:) and CountdownRing (PlayerView.swift:1348-1395, :1777, silo-apple main f70e16a): the series line, the S·E code
 // before the title, the synopsis, and the countdown as a ring of seconds left over the countdown's length beside Play Now (#697).
 // #801: every Up Next text is Apple's tvOS point size times the SF Pro cap scale, at Apple's weight (silo-apple 449ba47 PlayerView.swift).
@@ -1485,48 +1514,32 @@ test("Up Next draws its text at Apple's points times the cap scale, in every sta
         const episode = { contentId: "episode:s1e13", fileId: "43", title: "Chapter 1.3", startSeconds: 0, episode: true as const, seriesTitle: "Harbor Lights", seasonNumber: 1, episodeNumber: 13, overview: "A storm closes the harbor.", airDate: "2022-02-18", runtimeMinutes: 57 };
         await show(page, { ...playing(TRACKS), upNext: { next: episode, deck: [], countdown: 12, countdownTotal: 30, status: "Up Next" } });
         await check("an episode on the prompt", [
-            [".player-next-eyebrow", 18, "600", ":1256-1261 eyebrowSize, semibold"],
+            [".player-next-eyebrow", 17, "600", "Watch Party eyebrow, semibold"],
             [".player-next-series", 34, "700", ":1353 seriesTitleSize, bold"],
-            [".player-next-up .player-title.player-next-episode-title", 25, "600", ":1364 subtitleSize, semibold"],
-            [".player-next-meta", 19, "500", ":1379 captionSize, medium"],
-            [".player-next-synopsis", 22, "400", ":1387 bodySize"],
-            ['.player-next-up [data-focus="play-next"]', 30, "600", ":1409 Play Now, 30 semibold"],
+            [".player-next-up .player-title.player-next-episode-title", 64, "700", "Up Next title, bold"],
+            [".player-next-meta", 20, "500", "Watch Party metadata, medium"],
+            [".player-next-synopsis", 24, "400", "Watch Party overview, regular"],
+            ['.player-next-up [data-focus="play-next"]', 29, "600", "Watch Party primary action, semibold"],
             ['.player-next-up [data-focus="keep-watching"]', 26, "600", ":1452 Keep Watching, 26 semibold"],
             ['.player-next-up [data-focus="back"]', 26, "600", ":1469 Close, 26 semibold"],
             [".player-countdown-seconds", 24, "700", ":1790 CountdownRing, 24 bold rounded"],
         ]);
-        // PlayerView.swift:1387-1390: the overview at 0.58, three lines at most, 620 wide.
-        assert.deepEqual(await page.locator(".player-next-synopsis").evaluate(node => { const css = getComputedStyle(node); return [css.opacity, css.maxWidth, css.webkitLineClamp]; }), ["0.58", "620px", "3"]);
-        // A synopsis that wraps past three lines shows three.
+        // The overview keeps to the text column, two lines at most.
+        assert.deepEqual(await page.locator(".player-next-synopsis").evaluate(node => { const css = getComputedStyle(node); return [css.opacity, css.maxWidth, css.webkitLineClamp]; }), ["1", "760px", "2"]);
+        // A synopsis that wraps past two lines shows two.
         await show(page, { ...playing(TRACKS), upNext: { next: { ...episode, overview: "A storm closes the harbor and the town waits. ".repeat(20) }, deck: [], countdown: 12, countdownTotal: 30, status: "Up Next" } });
         const clamp = await page.locator(".player-next-synopsis").evaluate(node => ({ height: node.getBoundingClientRect().height, line: parseFloat(getComputedStyle(node).lineHeight), full: node.scrollHeight }));
-        assert.ok(clamp.full > clamp.line * 3, `the text wraps past three lines (${clamp.full} px)`);
-        assert.ok(clamp.height <= clamp.line * 3 + 0.5, `but shows at most three: ${clamp.height} px for ${clamp.line} px lines`);
+        assert.ok(clamp.full > clamp.line * 2, `the text wraps past two lines (${clamp.full} px)`);
+        assert.ok(clamp.height <= clamp.line * 2 + 0.5, `but shows at most two: ${clamp.height} px for ${clamp.line} px lines`);
         await show(page, { ...playing(TRACKS), upNext: { next: { contentId: "movie:aladdin", fileId: "7", title: "Aladdin", startSeconds: 0 }, deck: [], countdown: undefined, status: "Up Next" } });
-        await check("a title with no episode code", [[".player-next-up .player-title", 34, "700", ":1369-1372 seriesTitleSize, bold"]]);
+        await check("a title with no episode code", [[".player-next-up .player-title", 64, "700", "Up Next title, bold"]]);
         await show(page, { ...playing(TRACKS), upNext: { next: undefined, deck: [], countdown: undefined, status: "Up Next", loading: true } });
-        await check("while the next item is looked up", [[".player-next-up .player-title", 42, "600", ":1327-1328 titleSize, semibold"]]);
+        await check("while the next item is looked up", [[".player-next-up .player-title", 64, "700", "Up Next title, bold"]]);
         await page.route("**/images/bright-still.svg", route => route.fulfill({ status: 200, contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#ffffff"/></svg>' }));
         const brightDeck = [{ contentId: "movie:bright", fileId: "9", title: "Bright", startSeconds: 0, backdropUrl: "/images/bright-still.svg" }];
         await show(page, { phase: "completion", status: "upNext.headingFinished", state: "ready", retryable: false, next: undefined, deck: brightDeck });
-        const completionVisual = await page.locator(".player-error").evaluate(node => {
-            const title = node.querySelector<HTMLElement>(".player-title")!;
-            const action = node.querySelector<HTMLElement>('[data-focus="back"]')!;
-            const backdrop = node.querySelector<HTMLElement>(".player-next-backdrop")!;
-            const cap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--silo-sf-cap-scale"));
-            return {
-                variant: node.classList.contains("player-next-completion"),
-                inset: getComputedStyle(node).paddingInlineStart,
-                titlePoints: Math.round(parseFloat(getComputedStyle(title).fontSize) / cap),
-                actionRadius: getComputedStyle(action).borderRadius,
-                gradient: getComputedStyle(backdrop, "::after").backgroundImage,
-            };
-        });
-        assert.equal(completionVisual.variant, true, "completion gets its explicit visual variant");
-        assert.deepEqual({ inset: completionVisual.inset, titlePoints: completionVisual.titlePoints, actionRadius: completionVisual.actionRadius }, { inset: "88px", titlePoints: 88, actionRadius: "50px" });
-        assert.match(completionVisual.gradient, /linear-gradient/, "completion backdrop uses the full-screen gradient");
         await check("with nothing to follow and On Deck", [
-            [".player-next-up .player-title", 88, "700", "Watch Party heroTitle, bold"],
+            [".player-next-up .player-title", 64, "700", "Up Next title, bold"],
             [".player-next-up .player-error-text", 24, "400", "Watch Party overview, regular"],
             [".player-next-deck .browse-section-title", 36, "600", "Components/MediaRow.swift:438; Theme/Typography.swift:14"],
             [".player-next-deck .browse-card-title", 24, "500", "tvOS/Screens/Components/TVMediaCard.swift:267; Theme/Typography.swift:22"],
@@ -1601,12 +1614,12 @@ test("Up Next names the series and the episode code, shows the synopsis and coun
         assert.equal(await text(page, ".player-next-synopsis"), "A storm closes the harbor.");
         assert.deepEqual(await ring(), { label: "Playing next in 12 seconds", seconds: "12", filled: 0.4, afterPlayNow: true });
         assert.equal(await page.locator(".player-next-up .player-error-text").textContent(), "", "the ring replaces the countdown sentence");
-        // PlayerView.backgroundImage: the next still, blurred 44 and scaled 1.12 at 0.18 opacity under 0.78 black. The live video plays
+        // The next still fills the page behind the scrim. The live video plays
         // under the page on a TV, so the layer leaves a hole over the preview while it plays.
         const shown = await backdrop();
         assert.ok(shown !== undefined && shown.image.includes("/images/harbor-113.jpg"), `the next still is drawn behind the card: ${JSON.stringify(shown)}`);
-        assert.deepEqual([shown.filter, shown.opacity], ["blur(44px)", "0.18"]);
-        assert.ok(shown.clip.includes("evenodd") && shown.clip.includes("180px 112px"), `with a hole over the preview: ${shown.clip}`);
+        assert.deepEqual([shown.filter, shown.opacity], ["blur(28px)", "0.7"]);
+        assert.ok(shown.clip.includes("evenodd") && shown.clip.includes("1192px 88px"), `with a hole over the preview: ${shown.clip}`);
         await show(page, { ...playing(TRACKS), upNext: { next: { contentId: "movie:aladdin", fileId: "7", title: "Aladdin", startSeconds: 0 }, deck: [], countdown: undefined, status: "Up Next" } });
         assert.equal(await page.locator(".player-next-series").isHidden(), true, "a movie has no series line");
         assert.equal(await page.locator(".player-next-up .player-title .player-next-code").count(), 0, "nor an episode code");
@@ -1636,7 +1649,7 @@ test("Up Next shows the next episode's air date and runtime between its title an
         await show(page, { ...playing(TRACKS), upNext: { next: { ...episode, airDate: "2022-02-18", runtimeMinutes: 57 }, deck: [], countdown: undefined, status: "Up Next" } });
         const shown = await line();
         assert.deepEqual({ ...shown, size: undefined }, { text: "Feb 18, 2022 · 57m", hidden: false, afterTitle: true, beforeSynopsis: true, size: undefined, weight: "500", opacity: "0.46" });
-        assert.ok(Math.abs(parseFloat(shown.size) - 19 * cap) < 0.01, `19 pt times the cap scale: ${shown.size}`);
+        assert.ok(Math.abs(parseFloat(shown.size) - 20 * cap) < 0.01, `20 pt times the cap scale: ${shown.size}`);
         await show(page, { ...playing(TRACKS), upNext: { next: { ...episode, runtimeMinutes: 57 }, deck: [], countdown: undefined, status: "Up Next" } });
         assert.equal((await line()).text, "57m", "the runtime alone");
         await show(page, { ...playing(TRACKS), upNext: { next: { ...episode, airDate: "2022-02-18" }, deck: [], countdown: undefined, status: "Up Next" } });
@@ -1669,6 +1682,8 @@ test("a spoiler-hidden next still leaves the page background empty, though On De
         const deckCard = { contentId: "movie:other", fileId: "5", title: "Other", startSeconds: 0, backdropUrl: "/images/other.jpg" };
         await show(page, { ...playing(TRACKS), upNext: { next: { contentId: "episode:s1e13", fileId: "43", title: "Chapter 1.3", startSeconds: 0, episode: true, backdropUrl: "/images/spoiler.jpg", hideBackdrop: true }, deck: [deckCard], countdown: undefined, status: "Up Next" } });
         assert.equal(await page.locator(".player-next-backdrop").isHidden(), true);
+        await show(page, { ...playing(TRACKS), upNext: { next: { contentId: "episode:s1e13", fileId: "43", title: "Chapter 1.3", startSeconds: 0, episode: true, backdropUrl: "/images/spoiler.jpg", seriesBackdropUrl: "/images/show.jpg", hideBackdrop: true }, deck: [deckCard], countdown: undefined, status: "Up Next" } });
+        assert.match(await page.locator(".player-next-backdrop-art").evaluate(node => node.style.backgroundImage), /show\.jpg/, "the show's art is no spoiler");
     } finally { await page.close(); }
 });
 
@@ -2212,9 +2227,9 @@ test("Up Next captions stay inside the video preview and restore their full size
         await show(page, { ...view, upNext: { next: undefined, deck: [], countdown: undefined, status: "Up Next" } });
         const preview = await full();
         assert.ok(original !== null && preview !== null);
-        assert.ok(preview.x >= 180 && preview.x + preview.width <= 940);
-        assert.ok(preview.y >= 112 && preview.y + preview.height <= 540);
-        assert.ok(Math.abs(preview.height / original.height - 760 / 1920) < 0.01);
+        assert.ok(preview.x >= 1192 && preview.x + preview.width <= 1832);
+        assert.ok(preview.y >= 88 && preview.y + preview.height <= 448);
+        assert.ok(Math.abs(preview.height / original.height - 640 / 1920) < 0.01);
         await show(page, view);
         assert.deepEqual(await full(), original);
     } finally { await page.close(); }
@@ -7294,13 +7309,12 @@ test("Up Next moves focus cleanly when Play Now becomes unavailable and cleans u
                 ];
                 return {
                     hasNextUpClass: failure.classList.contains("player-next-up"),
-                    hasCompletionClass: failure.classList.contains("player-next-completion"),
                     pickAnotherCount: document.querySelectorAll('[data-focus="pick-another"]').length,
                     allHidden: hiddenSelectors.every(selector => document.querySelector<HTMLElement>(selector)?.hidden === true),
                     leakedTitleClasses: ["player-next-episode-title", "player-next-named", "player-next-working"].filter(name => title.classList.contains(name)),
                 };
             });
-            assert.deepEqual(state, { hasNextUpClass: false, hasCompletionClass: false, pickAnotherCount: 0, allHidden: true, leakedTitleClasses: [] });
+            assert.deepEqual(state, { hasNextUpClass: false, pickAnotherCount: 0, allHidden: true, leakedTitleClasses: [] });
         };
 
         // Leave Up Next -> normal playback.

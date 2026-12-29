@@ -206,7 +206,9 @@ export class UpNext {
         const working: MessageKey = shuffleId !== undefined ? "upNext.headingShuffle" : "upNext.headingEnded";
         // A failure while the session ends (the final progress or STOP) is not a failed lookup: nothing was looked up yet.
         let stage: "session" | "lookup" = "session";
-        const show = (state: FinishedCard["state"], card: { readonly next?: PlayRequest | undefined; readonly status?: MessageKey; readonly deck?: readonly PlayRequest[]; readonly retryable?: boolean } = {}): void => {
+        // Up Next is one page: what the prompt showed stays up while the ended video's successor is looked up again.
+        const held = shuffleId === undefined && attempt.prompt?.next !== undefined ? { next: attempt.prompt.next, deck: attempt.prompt.deck } : {};
+        const show = (state: FinishedCard["state"], card: { readonly next?: PlayRequest | undefined; readonly status?: MessageKey; readonly deck?: readonly PlayRequest[]; readonly retryable?: boolean } = state === "finalizing" || state === "resolving" ? held : {}): void => {
             if (current()) this.player.show(this.finishedCard(completion, state, card.next, card.status ?? (state === "finalizing" || state === "resolving" ? working : "upNext.headingFinished"), card.deck, card.retryable === true, state === "failed" && stage === "session"));
         };
         // Apple's playShufflePart loads the next part with a plain loading state, not the end screen.
@@ -338,14 +340,17 @@ export class UpNext {
         const attempt = completion.attempt;
         const fileId = attempt.plan?.effectiveMediaFileId;
         if (fileId === undefined) throw new ApiError({ kind: "invalid_response", path: "playback_plan.effective_media_file_id" });
-        const next = attempt.request.episode === true ? await nextEpisode(read, attempt.request.contentId, fileId, attempt.request.seriesTitle, quality) : undefined;
+        const found = attempt.request.episode === true ? await nextEpisode(read, attempt.request.contentId, fileId, attempt.request.seriesTitle, quality) : undefined;
+        // The prompt's copy already carries the overview and date that loadPresentation reads below.
+        const prompted = attempt.prompt?.next;
+        const next = found !== undefined && prompted?.contentId === found.contentId && prompted.fileId === found.fileId ? { ...prompted, ...found } : found;
         if (next === undefined) {
             const deck = await onDeckPlays(read, attempt.request.contentId, items => show("ready", { status: "upNext.headingFinished", deck: items }), quality);
             if (current()) show("ready", { status: "upNext.headingFinished", deck });
             return;
         }
         completion.autoplays = true;
-        show("ready", { next, status: "upNext.headingEnded" });
+        show("ready", { next, status: "upNext.headingEnded", ...(attempt.prompt === undefined ? {} : { deck: attempt.prompt.deck }) });
         loadPresentation(this.session, next, completion.abort.signal, enriched => {
             const card = this.player.view();
             if (current() && card.phase === "completion" && card.next === next) this.player.show({ ...card, next: enriched });

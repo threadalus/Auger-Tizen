@@ -5358,9 +5358,36 @@ test("transport recovery retains the Up Next preview rectangle", async () => {
     r.controller.destroy();
 });
 
-test("the Up Next preview sits on the leading side: 180 px from the left in English, from the right in Arabic", async () => {
+test("the prompt's next episode stays on the page while the ended video is closed and its successor looked up again", async () => {
+    const r = await autoplayRig(false);
+    const id = await playMovie(r, EPISODE);
+    const playing = last(r.views);
+    assert.ok(playing.phase === "playing");
+    r.avplay.tick((playing.durationSeconds! - 20) * 1000);
+    for (let step = 0; step < 4; step++) await r.h.clock.advance(0);
+    const prompt = last(r.views);
+    assert.ok(prompt.phase === "playing" && prompt.upNext?.next !== undefined);
+    const { next, deck } = prompt.upNext;
+    const stop = r.h.fake.hold(`/playback/${id}`);
+    const before = r.views.length;
+    r.avplay.listener?.onstreamcompleted();
+    await r.h.clock.advance(0);
+    assert.equal(completion(r).state, "finalizing");
+    stop.release();
+    for (let step = 0; step < 6; step++) await r.h.clock.advance(0);
+    assert.equal(completion(r).state, "ready");
+    for (const view of r.views.slice(before)) {
+        if (view.phase !== "completion") continue;
+        assert.equal(view.next?.contentId, next.contentId, `${view.state} keeps the next episode`);
+        assert.equal(view.next?.overview, next.overview, `${view.state} keeps its overview`);
+        assert.deepEqual(view.deck?.map(item => item.contentId), deck.map(item => item.contentId), `${view.state} keeps On Deck`);
+    }
+    r.controller.destroy();
+});
+
+test("the Up Next preview sits in the trailing top corner: 88 px from the right in English, from the left in Arabic", async () => {
     registerSourceCatalogs();
-    for (const [language, left] of [["en", 180], ["ar", 980]] as const) {
+    for (const [language, left] of [["en", 1192], ["ar", 88]] as const) {
         setAppLanguage(language);
         try {
             const r = await autoplayRig(false);
@@ -5370,7 +5397,7 @@ test("the Up Next preview sits on the leading side: 180 px from the left in Engl
             r.avplay.tick((view.durationSeconds! - 20) * 1000);
             await r.h.clock.advance(0);
             assert.ok("upNext" in last(r.views));
-            assert.deepEqual(r.avplay.displayRects.at(-1), [left, 112, 760, 428], language);
+            assert.deepEqual(r.avplay.displayRects.at(-1), [left, 88, 640, 360], language);
             r.controller.destroy();
         } finally { setAppLanguage("en"); }
     }
@@ -5387,13 +5414,13 @@ test("a language that lands while Up Next is showing moves the video preview wit
         r.avplay.tick((view.durationSeconds! - 20) * 1000);
         await r.h.clock.advance(0);
         assert.ok("upNext" in last(r.views));
-        assert.deepEqual(r.avplay.displayRects.at(-1), [180, 112, 760, 428]);
+        assert.deepEqual(r.avplay.displayRects.at(-1), [1192, 88, 640, 360]);
         setAppLanguage("ar");
         r.controller.refreshView();
-        assert.deepEqual(r.avplay.displayRects.at(-1), [980, 112, 760, 428], "Arabic");
+        assert.deepEqual(r.avplay.displayRects.at(-1), [88, 88, 640, 360], "Arabic");
         setAppLanguage("en");
         r.controller.refreshView();
-        assert.deepEqual(r.avplay.displayRects.at(-1), [180, 112, 760, 428], "and back");
+        assert.deepEqual(r.avplay.displayRects.at(-1), [1192, 88, 640, 360], "and back");
         r.controller.destroy();
     } finally { setAppLanguage("en"); }
 });
@@ -8976,9 +9003,9 @@ test("Up Next deduplicates AVPlay setDisplayRect across manual, auto, and credit
         r.avplay.tick((view.durationSeconds! - s) * 1000);
         await r.h.clock.advance(0);
     }
-    assert.deepEqual(r.avplay.displayRects.slice(autoBefore), [[180, 112, 760, 428]]);
+    assert.deepEqual(r.avplay.displayRects.slice(autoBefore), [[1192, 88, 640, 360]]);
     r.controller.cancelAutoplay();
-    assert.deepEqual(r.avplay.displayRects.slice(autoBefore), [[180, 112, 760, 428], [0, 0, 1920, 1080]]);
+    assert.deepEqual(r.avplay.displayRects.slice(autoBefore), [[1192, 88, 640, 360], [0, 0, 1920, 1080]]);
     for (let s = 9; s >= 5; s--) {
         r.avplay.tick((view.durationSeconds! - s) * 1000);
         await r.h.clock.advance(0);
@@ -8994,9 +9021,9 @@ test("Up Next deduplicates AVPlay setDisplayRect across manual, auto, and credit
         r.avplay.tick(60_000 + tick * 1000);
         await r.h.clock.advance(0);
     }
-    assert.deepEqual(r.avplay.displayRects.slice(manualBefore), [[180, 112, 760, 428]]);
+    assert.deepEqual(r.avplay.displayRects.slice(manualBefore), [[1192, 88, 640, 360]]);
     r.controller.cancelAutoplay();
-    assert.deepEqual(r.avplay.displayRects.slice(manualBefore), [[180, 112, 760, 428], [0, 0, 1920, 1080]]);
+    assert.deepEqual(r.avplay.displayRects.slice(manualBefore), [[1192, 88, 640, 360], [0, 0, 1920, 1080]]);
 
     // Credits Skip reaching EOF (through outside then inside prompt window) keeps setDisplayRect deduplicated.
     const creditsBefore = r.avplay.displayRects.length;
@@ -9012,7 +9039,7 @@ test("Up Next deduplicates AVPlay setDisplayRect across manual, auto, and credit
         r.avplay.tick((view.durationSeconds! - 15 + tick) * 1000);
         await r.h.clock.advance(0);
     }
-    assert.deepEqual(r.avplay.displayRects.slice(creditsBefore), [[180, 112, 760, 428]]);
+    assert.deepEqual(r.avplay.displayRects.slice(creditsBefore), [[1192, 88, 640, 360]]);
     r.controller.destroy();
 });
 
@@ -9037,7 +9064,7 @@ test("setDisplayRect failure leaves rectPending set and retries until succeeded 
     assert.equal(r.avplay.displayRects.length, before, "second attempt threw and stayed pending");
     r.avplay.tick(3000);
     await r.h.clock.advance(0);
-    assert.deepEqual(r.avplay.displayRects.slice(before), [[180, 112, 760, 428]], "third attempt succeeded");
+    assert.deepEqual(r.avplay.displayRects.slice(before), [[1192, 88, 640, 360]], "third attempt succeeded");
     for (let t = 4; t <= 8; t++) {
         r.avplay.tick(t * 1000);
         await r.h.clock.advance(0);
@@ -9055,7 +9082,7 @@ test("Up Next dismissal during an in-window seekTo flushes full-screen rect on b
     assert.ok(view.phase === "playing");
     r.avplay.tick((view.durationSeconds! - 20) * 1000);
     await r.h.clock.advance(0);
-    assert.deepEqual(r.avplay.displayRects.at(-1), [180, 112, 760, 428]);
+    assert.deepEqual(r.avplay.displayRects.at(-1), [1192, 88, 640, 360]);
 
     // Dismissing Up Next while seekTo is in flight throws in FakeAVPlay and must retry [0, 0, 1920, 1080] once seekTo settles inside the prompt window.
     const beforeSuccessSettle = r.avplay.displayRects.length;
@@ -9069,7 +9096,7 @@ test("Up Next dismissal during an in-window seekTo flushes full-screen rect on b
     // Same retry when paused and seekTo fails -> settled(false).
     r.controller.showUpNext();
     await r.h.clock.advance(0);
-    assert.deepEqual(r.avplay.displayRects.at(-1), [180, 112, 760, 428]);
+    assert.deepEqual(r.avplay.displayRects.at(-1), [1192, 88, 640, 360]);
     r.controller.togglePause();
     const beforeFailSettle = r.avplay.displayRects.length;
     r.controller.seekToSeconds(view.durationSeconds! - 5);
@@ -9156,9 +9183,9 @@ test("Up Next LTR/RTL language flip updates setDisplayRect once per direction (#
         r.controller.refreshView();
         r.controller.refreshView();
         assert.deepEqual(r.avplay.displayRects.slice(before), [
-            [180, 112, 760, 428],
-            [980, 112, 760, 428],
-            [180, 112, 760, 428],
+            [1192, 88, 640, 360],
+            [88, 88, 640, 360],
+            [1192, 88, 640, 360],
         ]);
     } finally {
         setAppLanguage("en");
@@ -9199,7 +9226,7 @@ test("fresh transport open() and warmRestore() reset setDisplayRect deduplicatio
     r.avplay.tick(62_000);
     assert.deepEqual(r.avplay.displayRects.slice(beforeRestore), [
         [0, 0, 1920, 1080],
-        [180, 112, 760, 428],
+        [1192, 88, 640, 360],
     ]);
     r.controller.destroy();
 });
@@ -9248,7 +9275,7 @@ test("EOF credits skip accepted while restoreAsync is pending publishes Up Next 
     const restored = last(r.views);
     assert.equal(restored.phase, "paused");
     assert.equal(restored.upNext?.countdown, 10);
-    assert.deepEqual(r.avplay.displayRects.slice(beforeRestore), [[180, 112, 760, 428]]);
+    assert.deepEqual(r.avplay.displayRects.slice(beforeRestore), [[1192, 88, 640, 360]]);
     r.controller.destroy();
 });
 
@@ -9280,7 +9307,7 @@ test("deferred discovery resolving during restoreAsync withholds Up Next and pre
     const restored = last(r.views);
     assert.equal(restored.phase, "paused");
     assert.equal(restored.upNext?.next?.contentId, "episode:s1e13");
-    assert.deepEqual(r.avplay.displayRects.slice(beforeRestore), [[180, 112, 760, 428]]);
+    assert.deepEqual(r.avplay.displayRects.slice(beforeRestore), [[1192, 88, 640, 360]]);
     r.controller.destroy();
 });
 
