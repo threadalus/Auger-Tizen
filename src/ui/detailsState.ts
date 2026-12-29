@@ -734,7 +734,7 @@ export class DetailsState {
     playExtra(extra: LocalExtra, handoff: (request: PlayRequest) => void): void {
         const controller = this.controller;
         if (controller === undefined || this.extraPending !== undefined) return;
-        const play = (fileId: string): void => handoff({ contentId: extra.contentId, fileId, title: extra.title || extra.kind, startSeconds: 0 });
+        const play = (fileId: string): void => handoff({ contentId: extra.contentId, fileId, title: extra.title || extra.kind, startSeconds: 0, extra: true });
         if (extra.fileId !== undefined) { play(extra.fileId); return; }
         this.extraPending = extra.contentId;
         this.extraFailed = undefined;

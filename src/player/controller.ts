@@ -126,6 +126,8 @@ export interface PlayRequest {
     readonly shuffleId?: string;
     readonly shuffleScopeLabel?: string | undefined;
     readonly episode?: true;
+    /** A local trailer or other extra. Nothing follows it, so its natural end closes the player (silo-apple ef63b056). */
+    readonly extra?: true;
     /** Watch progress for the Up Next synopsis and On Deck progress bar. Absent means the item has not started. */
     readonly watch?: { readonly played: boolean; readonly isInProgress?: boolean; readonly positionSeconds?: number };
     /** Cosmetic card fallback position for On Deck progress bars when watch detail carries none, kept separate from spoiler watch state. */
@@ -1506,7 +1508,7 @@ export class PlaybackController implements PlayerControls {
     /** `epoch` and `unsettled` are Auto-play's presses and unsent local write from before the read. */
     private adoptStartupSettings(attempt: Attempt, settings: StartupSettings, epoch: number, unsettled: SettingValue | undefined): void {
         const nextUpEnabled = attempt.request.shuffleId !== undefined || settings.nextUpEnabled;
-        attempt.promptSeconds = nextUpEnabled === false ? undefined : settings.promptSeconds;
+        attempt.promptSeconds = nextUpEnabled === false || attempt.request.extra === true ? undefined : settings.promptSeconds;
         attempt.introMode = settings.introMode;
         attempt.skipRecap = settings.skipRecap;
         attempt.skipCredits = settings.skipCredits;

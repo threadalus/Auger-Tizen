@@ -49,7 +49,7 @@ export interface Attempt {
     /** The screen is drawing a skip pill. */
     skipPillShown: boolean;
     autoNextSupported: boolean;
-    /** Undefined is Off. Zero still offers Up Next at the end. */
+    /** Undefined is Off, or an extra: the end closes the player. Zero still offers Up Next at the end. */
     promptSeconds: number | undefined;
     promptDismissed: boolean;
     promptPending: boolean;

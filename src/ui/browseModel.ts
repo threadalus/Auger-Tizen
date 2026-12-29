@@ -14,6 +14,8 @@ export interface PlayRequest {
     readonly shuffleId?: string;
     readonly shuffleScopeLabel?: string | undefined;
     readonly episode?: true;
+    /** A local trailer or other extra, which nothing follows. */
+    readonly extra?: true;
     readonly contentId: string;
     /** startPlayback's file_id. */
     readonly fileId: string;
