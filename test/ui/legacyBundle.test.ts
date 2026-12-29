@@ -1119,20 +1119,21 @@ test("without CSS Grid, profile tiles keep six columns and the gaps between tile
     const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
     try {
         await page.setContent(`<style>${noGridCss()}</style><main class="signin profiles-flow profile-picker"><section class="signin-screen" data-screen="profiles">`
-            + '<div class="profile-picker-main"><div class="profile-grid">'
+            + '<div class="profile-picker-main"><div class="profile-grid profile-grid-multirow">'
             + '<button class="profile-tile"><span class="profile-face"></span></button>'.repeat(7) + '</div></div></section></main>');
         for (const dir of ["ltr", "rtl"]) {
             const layout = await page.locator(".profile-grid").evaluate((grid, direction) => {
                 document.documentElement.dir = direction;
                 const bounds = grid.getBoundingClientRect();
                 const tiles = [...grid.children].map(tile => tile.getBoundingClientRect());
+                const faces = [...grid.querySelectorAll(".profile-face")].map(face => face.getBoundingClientRect());
                 const first = tiles[0]!;
                 return {
                     width: bounds.width,
                     columns: tiles.filter(tile => tile.top === first.top).length,
                     columnGap: Math.abs(tiles[1]!.left - first.left) - first.width,
-                    rowGap: tiles[6]!.top - first.bottom,
-                    bottomPadding: bounds.bottom - tiles[6]!.bottom,
+                    rowGap: faces[6]!.top - faces[0]!.bottom,
+                    bottomPadding: bounds.bottom - faces[6]!.bottom,
                 };
             }, dir);
             assert.deepEqual(layout, { width: 1744, columns: 6, columnGap: 44, rowGap: 60, bottomPadding: 30 }, dir);
@@ -1140,23 +1141,24 @@ test("without CSS Grid, profile tiles keep six columns and the gaps between tile
     } finally { await page.close(); }
 });
 
-for (const [bundle, prepare] of [["modern", undefined], ["legacy", ageEngine]] as const) {
+for (const [bundle, prepare, profiles] of [
+    ["modern", undefined, 6], ["legacy", ageEngine, 6], ["legacy", ageEngine, 12], ["legacy", ageEngine, 18],
+] as const) {
     for (const direction of ["ltr", "rtl"] as const) {
-        test(`${bundle} profile picker keeps Add at the leading column in ${direction}`, async () => {
+        test(`${bundle} profile picker keeps Add at the leading column in ${direction} with ${profiles} profiles`, async () => {
             const { tv } = await openPackage(prepare);
             try {
                 if (bundle === "legacy") {
                     await tv.page.route("**/js/main-legacy.css", route => route.fulfill({ contentType: "text/css", body: noGridCss() }));
                     await tv.page.reload();
                 }
-                const settings = new FakeSettings(tv.fake);
-                if (direction === "rtl") settings.profile().set(APP_LANGUAGE_KEY, "ar");
+                new FakeSettings(tv.fake);
                 const items = fixture("list_profiles_ok").items;
                 const owner = Array.isArray(items) ? items[0] : undefined;
                 if (typeof owner !== "object" || owner === null) throw new Error("the fixture has no profile");
                 tv.fake.profiles = {
                     ...tv.fake.profiles,
-                    items: Array.from({ length: 6 }, (_, index) => ({ ...owner, id: `layout-${index}`, name: `Profile ${index}`, has_pin: false, is_primary: false })),
+                    items: Array.from({ length: profiles }, (_, index) => ({ ...owner, id: `layout-${index}`, name: `Profile ${index}`, has_pin: false, is_primary: false })),
                 };
                 await tv.page.fill("#signin-address", "silo.example.test");
                 await tv.page.getByRole("button", { name: "Connect", exact: true }).click();
@@ -1164,7 +1166,8 @@ for (const [bundle, prepare] of [["modern", undefined], ["legacy", ageEngine]] a
                 if (await tv.screen() === "notice") await tv.page.getByRole("button", { name: "Continue", exact: true }).click();
                 await tv.page.locator('[data-screen="profiles"]').waitFor();
 
-                const geometry = await tv.page.evaluate(() => {
+                const geometry = await tv.page.evaluate(dir => {
+                    document.documentElement.dir = document.body.dir = dir;
                     const first = document.querySelector<HTMLElement>('[data-focus="profile:layout-0"]')!;
                     const add = document.querySelector<HTMLElement>('[data-focus="add-profile"]')!;
                     const grid = document.querySelector<HTMLElement>(".profile-grid")!;
@@ -1173,14 +1176,21 @@ for (const [bundle, prepare] of [["modern", undefined], ["legacy", ageEngine]] a
                         first: first.getBoundingClientRect().toJSON(),
                         add: add.getBoundingClientRect().toJSON(),
                         firstRow: firstRow.length,
+                        direction: getComputedStyle(grid).direction,
                         grid: grid.getBoundingClientRect().toJSON(),
+                        footerTop: document.querySelector(".profile-footer")!.getBoundingClientRect().top,
                     };
-                });
+                }, direction);
+                assert.equal(geometry.direction, direction);
                 assert.equal(geometry.firstRow, 6);
                 const leadingEdge = direction === "ltr" ? "left" : "right";
                 assert.ok(Math.abs(geometry.add[leadingEdge] - geometry.first[leadingEdge]) < 1,
                     `Add is not under the ${direction} leading tile: ${JSON.stringify(geometry)}`);
 
+                for (let index = 6; index < profiles; index += 6) {
+                    await tv.page.keyboard.press("ArrowDown");
+                    assert.equal(await tv.focused(), `profile:layout-${index}`);
+                }
                 await tv.page.keyboard.press("ArrowDown");
                 assert.equal(await tv.focused(), "add-profile");
                 const focused = await tv.page.evaluate(() => {
@@ -1195,57 +1205,24 @@ for (const [bundle, prepare] of [["modern", undefined], ["legacy", ageEngine]] a
                         visible: caption.top >= bounds.top && caption.bottom <= bounds.bottom,
                     };
                 });
-                assert.equal(focused.scrollTop, 0);
-                assert.equal(focused.scrollHeight, focused.clientHeight);
+                if (profiles === 6) {
+                    assert.equal(focused.scrollTop, 0);
+                    assert.equal(focused.scrollHeight, focused.clientHeight);
+                } else {
+                    assert.ok(focused.scrollHeight > focused.clientHeight, JSON.stringify(focused));
+                    assert.ok(focused.scrollTop > 0, JSON.stringify(focused));
+                }
                 assert.equal(focused.visible, true);
-                await tv.page.keyboard.press("ArrowUp");
-                assert.equal(await tv.focused(), "profile:layout-0");
+                assert.ok(geometry.grid.bottom <= geometry.footerTop, JSON.stringify(geometry));
+                for (let index = profiles - 6; index >= 0; index -= 6) {
+                    await tv.page.keyboard.press("ArrowUp");
+                    assert.equal(await tv.focused(), `profile:layout-${index}`);
+                }
                 assert.equal(await tv.page.locator(".profile-grid").evaluate(node => node.scrollTop), 0);
             } finally { await tv.page.context().close(); }
         });
     }
 }
-
-test("without CSS Grid, a larger legacy profile picker keeps later rows scrollable", async () => {
-    const { tv } = await openPackage(ageEngine);
-    try {
-        await tv.page.route("**/js/main-legacy.css", route => route.fulfill({ contentType: "text/css", body: noGridCss() }));
-        await tv.page.reload();
-        new FakeSettings(tv.fake);
-        const items = fixture("list_profiles_ok").items;
-        const owner = Array.isArray(items) ? items[0] : undefined;
-        if (typeof owner !== "object" || owner === null) throw new Error("the fixture has no profile");
-        tv.fake.profiles = {
-            ...tv.fake.profiles,
-            // Twelve profiles plus Add put Add in a third six-column row.
-            items: Array.from({ length: 12 }, (_, index) => ({ ...owner, id: `scroll-${index}`, name: `Profile ${index}`, has_pin: false, is_primary: false })),
-        };
-        await tv.page.fill("#signin-address", "silo.example.test");
-        await tv.page.getByRole("button", { name: "Connect", exact: true }).click();
-        await approveCode(tv);
-        if (await tv.screen() === "notice") await tv.page.getByRole("button", { name: "Continue", exact: true }).click();
-        await tv.page.locator('[data-screen="profiles"]').waitFor();
-
-        const initial = await tv.page.locator(".profile-grid").evaluate(node => ({
-            maxHeight: getComputedStyle(node).maxHeight,
-            scrollHeight: node.scrollHeight,
-            clientHeight: node.clientHeight,
-        }));
-        assert.notEqual(initial.maxHeight, "none");
-        assert.ok(initial.scrollHeight > initial.clientHeight, JSON.stringify(initial));
-
-        await tv.page.keyboard.press("ArrowDown");
-        await tv.page.keyboard.press("ArrowDown");
-        assert.equal(await tv.focused(), "add-profile");
-        const focused = await tv.page.locator(".profile-grid").evaluate(node => {
-            const bounds = node.getBoundingClientRect();
-            const tile = document.querySelector<HTMLElement>('[data-focus="add-profile"]')!.getBoundingClientRect();
-            return { scrollTop: node.scrollTop, visible: tile.top >= bounds.top && tile.bottom <= bounds.bottom };
-        });
-        assert.ok(focused.scrollTop > 0, JSON.stringify(focused));
-        assert.equal(focused.visible, true);
-    } finally { await tv.page.context().close(); }
-});
 
 test("without CSS Grid, PIN keys keep three columns and field focus follows the input", async () => {
     const page = await browser.newPage();
