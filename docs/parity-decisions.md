@@ -48,6 +48,7 @@ The reference for #1212 is `silo-apple` at `39fedb946d5af37801246083ca9bd50092b3
 - **English parity rule:** only adopt an Apple catalog key when its English matches Tizen's current English unless making an intentional parity change.
 - **Verify upstream wire schema before adding reads:** before enriching a UI surface with an extra network request (for example Watch Party Continue Together `next_up`), check both `silo-server`'s wire schema and `silo-apple`'s call sites; match upstream when it intentionally omits a read.
 - **Uniform `PlayRequest` metadata gating:** gate optional episode label metadata on `PlayRequest` (`airDate` and `episodeLabels`) through `labelsByAirDate(episodeLabels)` consistently across `playChoices`, `seriesPlayback`, `seriesLineFor`, and `readOnDeck` so non-dated series payloads stay unchanged (`nextEpisode` still carries `airDate` for the Up Next card's date/runtime subtitle, while `airDateLabel` gates label substitution on `labelsByAirDate`).
+- **Commentary subtitles:** follows `silo-apple` `5856f438` (`PlaybackPrefsResolver.swift`) except for a saved choice. When no track shares its role (commentary or the film's own), Apple still matches it to the closest track in the language. Auger drops the saved match and follows the ordinary Auto rules, where a lone commentary can still be used. Details applies the same rule before start. Apple's Details selector (`DetailPlaybackFormatting.bestSignatureMatch`, checked at `87be8a02`) has no commentary check (#1347).
 
 ## Live TV
 

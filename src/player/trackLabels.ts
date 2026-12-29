@@ -200,6 +200,11 @@ export function titleIndicatesHearingImpaired(title: string | undefined): boolea
     return tokens.includes("cc") || tokens.includes("sdh");
 }
 
+/** silo-apple 5856f438: a word starting with "comment". "Comment" alone is French for "how" and starts many titles. */
+export function titleIndicatesCommentary(title: string | undefined): boolean {
+    return /(?:^|[^a-z0-9])comment[a-z]/.test(title?.toLowerCase() ?? "");
+}
+
 function subtitleTitle(title: string | undefined, language: string | undefined, codec: string | undefined, showsHearingImpaired: boolean): string | undefined {
     const text = nonEmpty(title);
     if (text === undefined || looksLikeReleaseName(text)) return undefined;

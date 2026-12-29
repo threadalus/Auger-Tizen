@@ -1,5 +1,5 @@
 import type { CatalogSubtitleTrack, SubtitleIntent, SubtitlePreferences, SubtitleSignature } from "../contracts/v2/preplaySubtitles.ts";
-import { titleIndicatesHearingImpaired } from "./trackLabels.ts";
+import { titleIndicatesCommentary, titleIndicatesHearingImpaired } from "./trackLabels.ts";
 import type { SubtitleTrack } from "../contracts/v2/playback.ts";
 
 const normalized = (value: string | undefined): string => value?.trim().toLowerCase() ?? "";
@@ -13,13 +13,17 @@ export function matchesSubtitle(track: SubtitleSignature, signature: SubtitleSig
         && (!signature.label || normalized(track.label) === normalized(signature.label)) && track.forced === signature.forced && track.hearingImpaired === signature.hearingImpaired;
 }
 
+/** A commentary transcribes the commentary, not the film, so a saved choice never crosses between the two. No label counts as the film's. */
+const sameRole = (track: SubtitleSignature, signature: SubtitleSignature | undefined): boolean => titleIndicatesCommentary(track.label) === titleIndicatesCommentary(signature?.label);
+
 /** Apple Details scoring requires a language or label hit before seeding a saved choice. */
-export function preferredCatalogSubtitle(tracks: readonly SubtitleSignature[], signature: SubtitleSignature | undefined): SubtitleSignature | undefined {
+export function preferredCatalogSubtitle<Track extends SubtitleSignature>(tracks: readonly Track[], signature: SubtitleSignature | undefined): Track | undefined {
     if (signature === undefined) return undefined;
-    let best: SubtitleSignature | undefined;
+    let best: Track | undefined;
     let bestScore = 0;
     for (const track of tracks) {
         if (track.source === "embedded" && !track.codec?.trim()) continue;
+        if (!sameRole(track, signature)) continue;
         const wanted = language(signature.language), actual = language(track.language);
         if (wanted && actual && wanted.split("-")[0] !== actual.split("-")[0]) continue;
         const languageHit = Boolean(wanted && actual && wanted.split("-")[0] === actual.split("-")[0]);
@@ -32,7 +36,7 @@ export function preferredCatalogSubtitle(tracks: readonly SubtitleSignature[], s
     return best;
 }
 
-/** bestLanguageMatch(nil, …): renderable tracks before burn-in ones, then the first class that has a track (forced first when asked), embedded before external before downloaded, then list order. */
+/** bestLanguageMatch(nil, …): any other track before a commentary, renderable tracks before burn-in ones, then the first class that has a track (forced first when asked), embedded before external before downloaded, then list order. */
 function bestAny(tracks: readonly SubtitleTrack[], preferForced: boolean): SubtitleTrack | undefined {
     const accessible = (track: SubtitleTrack): boolean => track.hearingImpaired || titleIndicatesHearingImpaired(track.label);
     const plain = (track: SubtitleTrack): boolean => !track.forced && !accessible(track);
@@ -40,8 +44,8 @@ function bestAny(tracks: readonly SubtitleTrack[], preferForced: boolean): Subti
         ? [track => track.forced, track => !track.forced && accessible(track), plain, track => !track.forced, () => true]
         : [plain, track => !track.forced, track => track.forced, () => true];
     const sourceRank = (track: SubtitleTrack): number => track.source === "embedded" ? 0 : track.source === "external" ? 1 : 2;
-    for (const burnIn of [false, true]) for (const wanted of classes) {
-        const found = tracks.filter(track => (track.delivery === "burn_in_only") === burnIn && wanted(track)).reduce<SubtitleTrack | undefined>((best, track) => best === undefined || sourceRank(track) < sourceRank(best) ? track : best, undefined);
+    for (const commentary of [false, true]) for (const burnIn of [false, true]) for (const wanted of classes) {
+        const found = tracks.filter(track => titleIndicatesCommentary(track.label) === commentary && (track.delivery === "burn_in_only") === burnIn && wanted(track)).reduce<SubtitleTrack | undefined>((best, track) => best === undefined || sourceRank(track) < sourceRank(best) ? track : best, undefined);
         if (found !== undefined) return found;
     }
     return undefined;
@@ -55,8 +59,10 @@ function preferred(tracks: readonly SubtitleTrack[], wanted: string | undefined,
         if (!candidate || candidate.split("-")[0] !== tag.split("-")[0]) return Infinity;
         const languageRank = candidate === tag ? 0 : candidate.includes("-") ? 2 : 1;
         const priority = (track.delivery === "burn_in_only" ? 32 : 0) + (track.forced ? 16 : 0) + (track.hearingImpaired ? 8 : 0) + (track.source === "embedded" ? 0 : track.source === "external" ? 1 : 2);
-        const likeness = signature === undefined ? 0 : (track.source === signature.source ? 4 : 0) + (track.forced === signature.forced ? 2 : 0) + (track.hearingImpaired === signature.hearingImpaired ? 2 : 0) + (normalized(track.codec) === normalized(signature.codec) ? 1 : 0) + (normalized(track.label) === normalized(signature.label) ? 1 : 0);
-        return languageRank * 10000 - likeness * 100 + priority;
+        // Outranks every other trait. Across roles the saved choice says nothing, so its likeness does not count.
+        const role = sameRole(track, signature) ? 0 : 100000;
+        const likeness = signature === undefined || role > 0 ? 0 : (track.source === signature.source ? 4 : 0) + (track.forced === signature.forced ? 2 : 0) + (track.hearingImpaired === signature.hearingImpaired ? 2 : 0) + (normalized(track.codec) === normalized(signature.codec) ? 1 : 0) + (normalized(track.label) === normalized(signature.label) ? 1 : 0);
+        return role + languageRank * 10000 - likeness * 100 + priority;
     };
     return tracks.filter(track => Number.isFinite(rank(track))).slice().sort((left, right) => rank(left) - rank(right))[0];
 }
@@ -155,10 +161,16 @@ export function initialSubtitle(intent: SubtitleIntent, tracks: readonly Subtitl
     const pickOrFallback = (): string | undefined => preferred(inventory, preferences.language, preferences.signature)?.trackId
         ?? (preferences.showForced ? inventory.find(track => track.forced)?.trackId : undefined) ?? current;
     if (preferences.mode === "off") return forced();
-    if (preferences.mode === "always") {
-        const signature = preferences.signature;
-        const exact = signature === undefined ? [] : inventory.filter(track => matchesSubtitle(track, signature));
+    const signature = preferences.signature;
+    const savedMatch = (): string | undefined => {
+        const exact = signature === undefined ? [] : inventory.filter(track => sameRole(track, signature) && matchesSubtitle(track, signature));
         if (exact.length === 1) return exact[0]?.trackId;
+        // With no wanted language to rank by, a commentary titled differently on this episode still carries a saved commentary.
+        return preferences.language === undefined && titleIndicatesCommentary(signature?.label) ? preferredCatalogSubtitle(inventory, signature)?.trackId : undefined;
+    };
+    if (preferences.mode === "always") {
+        const match = savedMatch();
+        if (match !== undefined) return match;
         // Apple's resolver with no language anywhere: `always` still shows the best track on offer.
         if (preferences.language === undefined) return bestAny(inventory, preferences.showForced)?.trackId;
         // Apple's `rawLang.isEmpty`: an explicit "no subs" at any mode.
@@ -166,11 +178,7 @@ export function initialSubtitle(intent: SubtitleIntent, tracks: readonly Subtitl
         return pickOrFallback();
     }
     if (preferences.language === "") return undefined;
-    if (preferences.language === undefined) {
-        const signature = preferences.signature;
-        const exact = signature === undefined ? [] : inventory.filter(track => matchesSubtitle(track, signature));
-        return exact.length === 1 ? exact[0]?.trackId : current;
-    }
+    if (preferences.language === undefined) return savedMatch() ?? current;
     const wanted = language(preferences.language);
     const audio = language(preferences.audioLanguage);
     if (!wanted || (audio && audio.split("-")[0] === wanted.split("-")[0])) return forced();
