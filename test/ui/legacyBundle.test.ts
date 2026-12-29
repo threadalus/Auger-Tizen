@@ -1141,18 +1141,19 @@ test("without CSS Grid, profile tiles keep six columns and the gaps between tile
     } finally { await page.close(); }
 });
 
-for (const [bundle, prepare, profiles] of [
-    ["modern", undefined, 6], ["legacy", ageEngine, 6], ["legacy", ageEngine, 12], ["legacy", ageEngine, 18],
-] as const) {
+for (const [bundle, profiles] of [["modern", 6], ["legacy", 6], ["legacy", 12], ["legacy", 18]] as const) {
     for (const direction of ["ltr", "rtl"] as const) {
         test(`${bundle} profile picker keeps Add at the leading column in ${direction} with ${profiles} profiles`, async () => {
-            const { tv } = await openPackage(prepare);
+            const tv = await openTv(browser, {
+                packaged: true,
+                locale: direction === "rtl" ? "ar" : "en-US",
+                ...(bundle === "legacy" ? { prepare: ageEngine } : {}),
+            });
             try {
                 if (bundle === "legacy") {
                     await tv.page.route("**/js/main-legacy.css", route => route.fulfill({ contentType: "text/css", body: noGridCss() }));
                     await tv.page.reload();
                 }
-                new FakeSettings(tv.fake);
                 const items = fixture("list_profiles_ok").items;
                 const owner = Array.isArray(items) ? items[0] : undefined;
                 if (typeof owner !== "object" || owner === null) throw new Error("the fixture has no profile");
@@ -1161,13 +1162,12 @@ for (const [bundle, prepare, profiles] of [
                     items: Array.from({ length: profiles }, (_, index) => ({ ...owner, id: `layout-${index}`, name: `Profile ${index}`, has_pin: false, is_primary: false })),
                 };
                 await tv.page.fill("#signin-address", "silo.example.test");
-                await tv.page.getByRole("button", { name: "Connect", exact: true }).click();
+                await tv.page.locator('[data-focus="connect"]').click();
                 await approveCode(tv);
-                if (await tv.screen() === "notice") await tv.page.getByRole("button", { name: "Continue", exact: true }).click();
+                if (await tv.screen() === "notice") await tv.page.locator('[data-focus="continue"]').click();
                 await tv.page.locator('[data-screen="profiles"]').waitFor();
 
-                const geometry = await tv.page.evaluate(dir => {
-                    document.documentElement.dir = document.body.dir = dir;
+                const geometry = await tv.page.evaluate(() => {
                     const first = document.querySelector<HTMLElement>('[data-focus="profile:layout-0"]')!;
                     const add = document.querySelector<HTMLElement>('[data-focus="add-profile"]')!;
                     const grid = document.querySelector<HTMLElement>(".profile-grid")!;
@@ -1180,7 +1180,7 @@ for (const [bundle, prepare, profiles] of [
                         grid: grid.getBoundingClientRect().toJSON(),
                         footerTop: document.querySelector(".profile-footer")!.getBoundingClientRect().top,
                     };
-                }, direction);
+                });
                 assert.equal(geometry.direction, direction);
                 assert.equal(geometry.firstRow, 6);
                 const leadingEdge = direction === "ltr" ? "left" : "right";
