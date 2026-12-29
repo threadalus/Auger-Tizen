@@ -271,6 +271,9 @@ for (const embeddedFile of [true, false]) preplay(`a local extra ${embeddedFile 
     settings.remainingRows = true;
     settings.profile().set("playback.next_up_enabled", true);
     playback.items.set("extra:1", ["42"]);
+    // On Deck reads the playing item first, and stops there unless the server knows it.
+    const watch = { status: 200, body: { content_id: "extra:1", type: "extra", title: "Trailer", versions: [{ file_id: "42", duration_seconds: 7200 }], user_data: { played: false } } };
+    tv.fake.script("/watch/extra%3A1", watch, watch, watch);
     await tv.page.locator('[data-focus="extra:extra:1"]').click();
     const before = tv.fake.requests.length;
     await prepare(tv);

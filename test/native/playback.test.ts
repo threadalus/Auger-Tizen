@@ -4722,6 +4722,8 @@ async function extraRig(autoPlay: boolean, autoSkipCredits = false) {
     r.settings.profile().set("playback.next_up_enabled", true);
     r.catalog.fileIds.set(EXTRA.contentId, "42");
     r.server.items.set(EXTRA.contentId, ["42"]);
+    // On Deck reads the playing item first, and stops there unless the server knows it.
+    r.h.fake.script("/watch/extra%3A1", ...Array.from({ length: 6 }, () => pickAnswer(EXTRA.contentId, EXTRA.title, "42")));
     return r;
 }
 
