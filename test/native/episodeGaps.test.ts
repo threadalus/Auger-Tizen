@@ -105,6 +105,18 @@ test("the picker folds missing neighbors across numbering gaps but never across 
     assert.deepEqual(open.map(entry => entry.id), ["library:1", "season-run:gap:2", "gap:2", "gap:4", "season-run-end:gap:2", "gap:5", "library:6", "gap:8"]);
 });
 
+test("the combined picker keeps Specials first when unavailable seasons join", () => {
+    const library = [
+        { id: "specials:0", seasonNumber: 0, title: "", episodeCount: 1, posterUrl: undefined, isSpecials: true },
+        ...[1, 6].map(n => ({ id: "library:" + n, seasonNumber: n, title: "", episodeCount: 1, posterUrl: undefined })),
+    ];
+    const missing = { id: "gap:2", seasonNumber: 2, state: "missing" as const, airedEpisodeCount: 3, posterUrl: undefined, firstAirDate: undefined };
+    const entries = seasonPickerEntries(library, [missing]);
+    assert.deepEqual(entries.map(entry => [entry.kind, entry.id]), [
+        ["library", "specials:0"], ["library", "library:1"], ["unavailable", "gap:2"], ["library", "library:6"],
+    ]);
+});
+
 test("a scoped picker shares the probe and reads only the selected missing season's gaps and offer", async t => {
     t.mock.timers.enable({ apis: ["Date"], now: today });
     const h = await rail();
@@ -187,6 +199,27 @@ test("a failed next-day picker read keeps the last successful seasons", async t 
     t.mock.timers.setTime(nextDay.getTime());
     await h.series.gaps.loadUnavailableSeasons();
     assert.deepEqual(h.series.gaps.unavailableSeasons.map(season => season.id), ["gap:3"]);
+});
+
+test("a late previous-day picker reply cannot overwrite the new day's seasons", async t => {
+    t.mock.timers.enable({ apis: ["Date"], now: today });
+    const h = await rail();
+    t.after(() => h.series.stop());
+    const pickerPath = (day: string) => `/catalog/items/series%3A1/unavailable-seasons?today=${day}&library_id=7&image_size=small`;
+    const nextDay = new Date(2026, 11, 27, 0, 15);
+    const first = pickerPath(localDateKey(today));
+    const next = pickerPath(localDateKey(nextDay));
+    h.fake.script(capability, { status: 200, body: { ...available.body, unavailable_seasons: true } });
+    h.fake.script(first, { status: 200, body: { items: [{ content_id: "gap:3", season_number: 3, state: "missing" }] } });
+    const stale = h.fake.hold(first, true);
+    h.series.start(); await h.settle();
+    assert.equal(h.fake.heldReplies, 1);
+    h.fake.script(next, { status: 200, body: { items: [{ content_id: "gap:4", season_number: 4, state: "missing" }] } });
+    t.mock.timers.setTime(nextDay.getTime());
+    await h.series.gaps.loadUnavailableSeasons();
+    assert.deepEqual(h.series.gaps.unavailableSeasons.map(season => season.id), ["gap:4"]);
+    stale.release(); await h.settle();
+    assert.deepEqual(h.series.gaps.unavailableSeasons.map(season => season.id), ["gap:4"], "a late previous-day reply never overwrites the new day");
 });
 
 test("a transient probe retries on a later selection, a slow list never delays files, and focus adds no reads", async t => {
