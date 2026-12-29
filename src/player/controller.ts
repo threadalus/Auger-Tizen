@@ -916,7 +916,8 @@ export class PlaybackController implements PlayerControls {
         this.companionPause = undefined;
         const attempt = this.active();
         if (attempt?.session === undefined || this.party.synced(attempt) || (attempt.pauseAfterSeek ?? attempt.paused)) return;
-        if (this.applyPaused(attempt, true)) this.companionPause = { commandCount: attempt.transportCommandCount, sessionId: attempt.session.id };
+        if (!this.applyPaused(attempt, true)) attempt.sleepPauseAfterChange = true;
+        this.companionPause = { commandCount: attempt.transportCommandCount, sessionId: attempt.session.id };
     }
 
     /** Any play or pause since, from the remote, a phone or the sleep timer, is the newer wish and stays. */
@@ -1002,6 +1003,14 @@ export class PlaybackController implements PlayerControls {
             live.sleepPauseAfterChange = true;
         }
         this.showPlayback(live);
+    }
+
+    /** Applies the pause a busy change held back. It is not a newer wish, so Watch Companion still owns the one it asked for. */
+    private pauseAfterChange(attempt: Attempt): void {
+        attempt.sleepPauseAfterChange = false;
+        const owned = this.companionPause?.commandCount === attempt.transportCommandCount ? this.companionPause : undefined;
+        this.applyPaused(attempt, true);
+        if (owned !== undefined) this.companionPause = { ...owned, commandCount: attempt.transportCommandCount };
     }
 
     private applyPaused(attempt: Attempt, paused: boolean): boolean {
@@ -2337,8 +2346,7 @@ export class PlaybackController implements PlayerControls {
             return;
         }
         if (attempt.sleepPauseAfterChange) {
-            attempt.sleepPauseAfterChange = false;
-            this.applyPaused(attempt, true);
+            this.pauseAfterChange(attempt);
         }
         this.showPlayback(attempt);
         const failure = attempt.changeFailure;
@@ -2493,8 +2501,7 @@ export class PlaybackController implements PlayerControls {
             enterStage(attempt.trace, "playing");
         }
         if (attempt.sleepPauseAfterChange) {
-            attempt.sleepPauseAfterChange = false;
-            this.applyPaused(attempt, true);
+            this.pauseAfterChange(attempt);
         }
         this.showPlayback(attempt);
         const failure = attempt.changeFailure;

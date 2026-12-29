@@ -345,7 +345,8 @@ export function mountCompanionPanel(player: HTMLElement, host: WatchCompanionHos
         if (!companion.isOpen || companion.section === "just_said") return;
         const id = focusedId();
         companion.recap?.setReading(companion.section, id !== undefined && !id.startsWith("companion-tab-"));
-        if (companion.section === "previously") companion.recap?.setReading("last_season", (companion.openRow ?? id ?? "").startsWith("companion-last_season-"));
+        const row = id?.startsWith("companion-previously-") || id?.startsWith("companion-last_season-") ? id : companion.openRow;
+        if (companion.section === "previously") companion.recap?.setReading("last_season", row?.startsWith("companion-last_season-") === true);
     }
 
     function drawTrigger(): void {

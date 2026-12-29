@@ -3020,6 +3020,31 @@ test("closing Watch Companion undoes only the pause it made", async () => {
     assert.ok(!r.avplay.calls.slice(calls).includes("play"), "a film the app left does not start again");
 });
 
+for (const refused of [false, true]) test(`opening Watch Companion during a track change pauses once the change is ${refused ? "refused" : "made"}`, async () => {
+    for (const closes of ["before", "after"] as const) {
+        const r = await rig();
+        const id = await playMovie(r);
+        const held = r.h.fake.hold(`/playback/${id}/replan`);
+        if (refused) r.server.next.push({ terminal: "adaptation_unavailable" });
+        r.controller.selectAudio("file:42:audio:1");
+        await r.h.clock.advance(0);
+        r.controller.pauseForCompanion();
+        if (closes === "before") r.controller.resumeAfterCompanion();
+        held.release();
+        await r.h.clock.advance(0);
+        if (!refused) {
+            r.avplay.finishPrepare();
+            await r.h.clock.advance(0);
+            if (r.avplay.calls.at(-1)?.startsWith("seekTo") === true) r.avplay.finishSeek();
+            await r.h.clock.advance(0);
+        }
+        assert.equal(r.avplay.state, closes === "before" ? "PLAYING" : "PAUSED");
+        if (closes === "after") r.controller.resumeAfterCompanion();
+        assert.equal(r.avplay.state, "PLAYING", "closing undoes the pause it owed");
+        r.controller.destroy();
+    }
+});
+
 test("progress is sequenced source time every 10 s; stop waits for the sample in flight and goes last", async () => {
     const r = await rig();
     const id = await playMovie(r);

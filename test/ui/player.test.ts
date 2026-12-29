@@ -737,6 +737,30 @@ test("Previously on opens last season in place and pages through earlier episode
     } finally { await page.close(); }
 });
 
+test("a line open in one recap does not hold the other's text back", async () => {
+    const { page } = await open();
+    try {
+        const translating = (text: string, state: string) => ({ ...COMPANION, playback: { positionSeconds: 60 }, read: { ...COMPANION.read, last_season: { state: "ready", language: "fr", translation: { state, language: "en" }, bullets: [cited(text, 8, 3900)] } } });
+        await openCompanion(page, translating("Avant.", "preparing"));
+        await page.locator('[data-focus="companion-previously-0"]').waitFor();
+        await remote(page, DOWN);
+        await remote(page, DOWN);
+        await remote(page, ENTER);
+        await page.locator('[data-focus="companion-last_season-0"]').waitFor();
+        await remote(page, UP);
+        await remote(page, ENTER);
+        await remote(page, DOWN);
+        await remote(page, DOWN);
+        assert.equal(await focused(page), "companion-last_season-0");
+        await companion(page, translating("Before.", "ready"));
+        await page.clock.runFor(3500);
+        const text = page.locator('[data-focus="companion-last_season-0"] .companion-text');
+        assert.equal(await text.textContent(), "Avant.", "the sentence under focus stays");
+        await remote(page, UP);
+        assert.equal(await text.textContent(), "Before.");
+    } finally { await page.close(); }
+});
+
 test("a failed recap offers Try Again, and pressing it asks once", async () => {
     const { page } = await open();
     try {

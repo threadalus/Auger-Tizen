@@ -23,11 +23,9 @@ export type RecapRequest = PlayingFile & { readonly playbackAttemptId: string; r
     | { readonly kind: "so_far"; readonly atSeconds: number }
 );
 
-const POSITIVE_ID = /^[1-9][0-9]*$/;
-
 function path({ contentId, fileId }: PlayingFile, suffix: string, query: readonly (readonly [string, string | number | undefined])[] = []): `/${string}` {
     if (contentId.trim() === "" || contentId === "." || contentId === ".." || /[\u0000-\u001f\u007f\\]/.test(contentId)) throw new RangeError("Content id is not a valid path segment");
-    if (!POSITIVE_ID.test(fileId)) throw new RangeError("File id must be a canonical positive integer");
+    if (fileId.trim() === "") throw new RangeError("File id is blank");
     const values = query.flatMap(([key, value]) => value === undefined ? [] : [`${key}=${encodeURIComponent(value)}`]);
     return `/watch/${encodeURIComponent(contentId)}/${suffix}${values.length === 0 ? "" : `?${values.join("&")}`}`;
 }

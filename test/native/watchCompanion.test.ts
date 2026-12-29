@@ -118,12 +118,17 @@ test("earlier pages give an episode its events, else its description, and stop o
 
 test("invalid inputs cannot produce companion requests", () => {
     for (const id of ["", "  ", ".", "..", "movie:\n1"]) assert.throws(() => watch.companion({ ...player, contentId: id }), RangeError);
-    for (const fileId of ["", "0", "-1", "01", "1&file_id=2"]) assert.throws(() => watch.earlier({ ...file, fileId }), RangeError);
+    for (const fileId of ["", "  "]) assert.throws(() => watch.earlier({ ...file, fileId }), RangeError);
     for (const atSeconds of [NaN, Infinity, -1, 1.5, 1_000_001]) assert.throws(() => watch.dialogueLines({ ...file, atSeconds }), RangeError);
     for (const atSeconds of [119, 121.5, NaN, 1_000_001]) {
         assert.throws(() => watch.companion({ ...player, atSeconds }), RangeError);
         assert.throws(() => watch.requestRecap({ ...playing, kind: "so_far", atSeconds }), RangeError);
     }
+});
+
+test("a file id is any text the server gave, encoded once", () => {
+    assert.equal(watch.earlier({ ...file, fileId: "file:a&b=2" }).path, companion + "/earlier?file_id=file%3Aa%26b%3D2");
+    assert.equal(watch.requestRecap({ ...playing, fileId: "file:a&b=2", kind: "previously" }).body?.file_id, "file:a&b=2");
 });
 
 test("malformed success bodies fail at the wire boundary", async () => {
