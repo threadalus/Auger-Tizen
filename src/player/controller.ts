@@ -911,11 +911,11 @@ export class PlaybackController implements PlayerControls {
         return receipt?.outcome === "applied" || receipt?.outcome === "replayed" ? position : undefined;
     }
 
-    /** PlayerViewModel.pauseForCompanion (silo-apple ba1fe4df): reading pauses the film, but never a Watch Party. */
+    /** PlayerViewModel.pauseForCompanion (silo-apple ba1fe4df): reading pauses the film, but never a Watch Party, and a pause already owed is not its own. */
     pauseForCompanion(): void {
         this.companionPause = undefined;
         const attempt = this.active();
-        if (attempt?.session === undefined || this.party.synced(attempt) || (attempt.pauseAfterSeek ?? attempt.paused)) return;
+        if (attempt?.session === undefined || this.party.synced(attempt) || attempt.sleepPauseAfterChange || (attempt.pauseAfterSeek ?? attempt.paused)) return;
         if (!this.applyPaused(attempt, true)) attempt.sleepPauseAfterChange = true;
         this.companionPause = { commandCount: attempt.transportCommandCount, sessionId: attempt.session.id };
     }

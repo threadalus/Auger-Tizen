@@ -3045,6 +3045,33 @@ for (const refused of [false, true]) test(`opening Watch Companion during a trac
     }
 });
 
+for (const who of ["the Sleep Timer", "a Pause press"] as const) test(`closing Watch Companion leaves the pause ${who} asked for during a track change`, async () => {
+    const r = await rig();
+    const id = await playMovie(r);
+    const held = r.h.fake.hold(`/playback/${id}/replan`);
+    r.server.next.push({ terminal: "adaptation_unavailable" });
+    if (who === "the Sleep Timer") {
+        // The timer runs out just after the change is asked for, well inside the request's own time limit.
+        r.controller.setSleepTimer(5);
+        await r.h.clock.advance(299_000);
+        r.controller.selectAudio("file:42:audio:1");
+        await r.h.clock.advance(1_000);
+        r.controller.pauseForCompanion();
+    } else {
+        r.controller.selectAudio("file:42:audio:1");
+        await r.h.clock.advance(0);
+        r.controller.pauseForCompanion();
+        r.controller.setPaused(true);
+    }
+    assert.equal(r.avplay.state, "PLAYING", "the change holds the pause back");
+    held.release();
+    await r.h.clock.advance(0);
+    assert.equal(r.avplay.state, "PAUSED");
+    r.controller.resumeAfterCompanion();
+    assert.equal(r.avplay.state, "PAUSED");
+    r.controller.destroy();
+});
+
 test("progress is sequenced source time every 10 s; stop waits for the sample in flight and goes last", async () => {
     const r = await rig();
     const id = await playMovie(r);
