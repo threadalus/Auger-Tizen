@@ -48,6 +48,19 @@ The reference for #1212 is `silo-apple` at `39fedb946d5af37801246083ca9bd50092b3
 - **Verify upstream wire schema before adding reads:** before enriching a UI surface with an extra network request (for example Watch Party Continue Together `next_up`), check both `silo-server`'s wire schema and `silo-apple`'s call sites; match upstream when it intentionally omits a read.
 - **Uniform `PlayRequest` metadata gating:** gate optional episode label metadata on `PlayRequest` (`airDate` and `episodeLabels`) through `labelsByAirDate(episodeLabels)` consistently across `playChoices`, `seriesPlayback`, `seriesLineFor`, and `readOnDeck` so non-dated series payloads stay unchanged (`nextEpisode` still carries `airDate` for the Up Next card's date/runtime subtitle, while `airDateLabel` gates label substitution on `labelsByAirDate`).
 
+## Watch Companion
+
+The reference is the `feat/watch-companion` branch of [silo-apple at ba1fe4df](https://github.com/Silo-Server/silo-apple/tree/ba1fe4df8c21549875ad6bcdcf5b7c23945ad006/iosApp/iosApp/Screens/Companion), which Apple TV has not merged to `main`. The requests follow the vendored contract at `8bce1d63`. The Server at `99a7e168` describes the same request and response shapes.
+
+- **Spending.** Only the recap `POST` can spend the Server's AI budget. The viewer allows one by opening a recap or choosing Try Again. Focus, playback ticks and reopening a stored recap send none. A failed recap is not asked for again until Try Again. If the Server changes the recap's language before writing it, Auger asks once more in the new language. A `POST` is never replayed after a lost answer or a token refresh.
+- **Progress first.** The Server recaps only up to a position it has accepted. Auger reports progress before it reads So far and before every `POST`, and waits when the report is refused.
+- **Free reads.** Each file reads the capability and one companion answer after the first picture. Both stop once the Server answers. Off, unknown and refused states show no button.
+- **Closing.** Closing the panel, or changing the Profile, title or file, cancels its requests and forgets its text. A reconnect to the same file keeps it. A move back past what So far covers closes it.
+- **Pause.** Opening the panel pauses the film and closing it resumes. Any later play or pause stays. A Watch Party is never paused, and a guest who cannot seek reads the lines without a replay action.
+- **Remote.** Focus opens on the section's pill and moves into its text if that arrives within 450 ms and no key was pressed. Later text never moves focus or replaces the sentence the viewer is on. Left and Right move along the pills and Select opens one. Back closes an open line, then the earlier episodes, then the panel, and returns to the button.
+- **Differences.** The quoted line has no rule down its side. The waiting rows pulse without Apple's text sweep, and new text appears without a transition. Reduce Motion stops the pulse. Leaving the app closes the panel, because Auger suspends the playback it reads for.
+- **Not built.** The title page's Catch Me Up needs an owner for the file Play will start. Show original needs a second set of reads. The Server contract has an Ask feature, but Apple TV has no screen for it, so Auger does not offer one.
+
 ## Live TV
 
 The reference is [silo-apple at 39fedb94](https://github.com/Silo-Server/silo-apple/tree/39fedb946d5af37801246083ca9bd50092b3d8b1/iosApp/iosApp). The viewer contract follows [silo-server at 8050e778](https://github.com/Silo-Server/silo-server/blob/8050e77854ea9c338970dccb3293591790a44186/docs/tv-api.md).

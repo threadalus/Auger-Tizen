@@ -110,6 +110,11 @@ export function sparklesIcon(): string {
     return svg(`<path fill="currentColor" d="${star(9.5, 13.5, 8)}${star(18.5, 5.5, 3.6)}${star(19, 18, 2.6)}"/>`);
 }
 
+/** `quote.bubble`: the player's Just said button. */
+export function quoteBubbleIcon(): string {
+    return svg(`<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M5.5 3.5h13a3 3 0 0 1 3 3v7.5a3 3 0 0 1-3 3H11L6.5 21v-4h-1a3 3 0 0 1-3-3V6.5a3 3 0 0 1 3-3Z"/><path fill="currentColor" d="M7.5 12.5V10c0-1.8 1-2.9 3-3.2v1.3c-.9.2-1.3.7-1.3 1.5h1.5v2.9ZM13 12.5V10c0-1.8 1-2.9 3-3.2v1.3c-.9.2-1.3.7-1.3 1.5h1.5v2.9Z"/>`);
+}
+
 /** `waveform`: the Spoken language and Sync to Audio rows' symbol. Six rounded bars. */
 export function waveformIcon(): string {
     return svg(`<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M3.5 10v4M7.5 6.5v11M11.5 3.5v17M15.5 7.5v9M19.5 9.5v5"/>`);

@@ -191,7 +191,7 @@ export function startPlayback(
             isEnded: () => controller.watchPartyAdapter.snapshot.isEnded,
             ...(spoilers === undefined ? {} : { spoilers }),
         };
-    screen = mountPlayerScreen(root, controller, clock, server.server.http.base.baseUrl, screenWatchParty);
+    screen = mountPlayerScreen(root, controller, clock, server.server.http.base.baseUrl, screenWatchParty, undefined, server.session);
     controller.play(request);
     if (watchParty !== undefined && request.watchPartyContext !== undefined) {
         unbindWatchParty = watchParty.hub.bindPlayback(controller.watchPartyAdapter);
