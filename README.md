@@ -24,9 +24,9 @@ Apps2Samsung. It can change with a TV software update.
   covered sign-in, browsing, Direct Play, resume, seeking, and about five
   minutes of live TV. Tizen 8.0 hardware and the TV keyboard remain unverified.
 - **Tizen 4.0 to 7.0** support is
-  [experimental](docs/tizen-platform.md#tizen-40-to-70). The
-  [community catalog](https://github.com/Apps2Samsung/tizen-community-packages/blob/main/packages/Artic0din__Auger-Tizen.json)
-  lists 8.0+. Since
+  [experimental](docs/tizen-platform.md#tizen-40-to-70), as the
+  [community catalog](https://github.com/Apps2Samsung/tizen-community-packages/blob/main/packages/threadalus__Auger-Tizen.json)
+  notes. Since
   [v1.14.0](https://github.com/threadalus/Auger-Tizen/releases/tag/v1.14.0), the
   package accepts 4.0 and later. Sign-in and browsing passed desktop browser
   tests. Installation and playback on these TVs remain unverified.
