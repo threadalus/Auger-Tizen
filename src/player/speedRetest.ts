@@ -208,12 +208,13 @@ export class SpeedRetest {
         const sample = this.held?.playbackSample;
         const result = await runAutomaticSpeedTest(speedTestClient(owner.session, this.clock), network, testing.signal);
         this.noteLimit(owner.session, result);
-        if (this.owner === owner && result.kind === "measured") {
+        // Test speed, a video or another Profile took over while the report was on its way.
+        if (this.testing !== testing) return;
+        if (result.kind === "measured") {
             const { base } = owner.session.http;
             // The server keeps its playback sample after an automatic test, so the next start still sends the higher of the two.
             bandwidthReadings.adopt(readingsKey(base.baseUrl, owner.session.account?.id, network.transport), { probe: { kbps: result.measurement.kbps, measuredAt: result.measurement.measuredAt }, ...(sample === undefined ? {} : { sample }) });
         }
-        if (this.testing !== testing) return;
         this.testing = undefined;
         this.wake();
     }

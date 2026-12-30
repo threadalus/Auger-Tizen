@@ -484,6 +484,22 @@ test("the read Settings makes is held without another read, and a cleared limit 
     assert.deepEqual(r.sent(), [CAPABILITIES, PROBE]);
 });
 
+test("a report answered after Test speed took over cannot bring back the old playback sample", async () => {
+    const r = await rig();
+    r.limit(0);
+    r.state.connection = { ...r.state.connection, playback_sample: { kbps: 200_000, measured_at: new Date(r.clock.now()).toISOString() } };
+    await r.watch();
+    const hold = r.fake.hold("/playback/bandwidth-probe/results");
+    await r.clock.advance(10_000);
+    assert.equal(r.reports().length, 1);
+    r.retest.testSpeedStarted(r.session);
+    const key = readingsKey(r.session.http.base.baseUrl, r.session.account?.id, "wifi");
+    bandwidthReadings.adoptMeasured(key, { kbps: 20_000, measuredAt: r.clock.now() });
+    hold.release();
+    await settle();
+    assert.equal(bandwidthReadings.freshEstimateKbps(key, r.clock.now(), 3_600), 20_000);
+});
+
 test("an earlier read that answers late cannot replace what Settings read since", async () => {
     const r = await rig();
     r.limit(4 * MINUTE);
