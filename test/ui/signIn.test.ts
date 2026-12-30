@@ -266,6 +266,16 @@ tvTest("after a Jellyfin address, a later plain HTTP address that is Silo still 
 
 const PENDING_SETUP = { needs_setup: true, wizard_completed: false };
 
+tvTest("after agreeing to plain HTTP, a server that still needs setup stops the remaining addresses", async (tv) => {
+    tv.fake.script("/system/setup", { status: 200, body: PENDING_SETUP });
+    await connectTo(tv, "silo.example.test");
+    await asksForCleartext(tv);
+    const blocked = tv.blocked;
+    await tv.page.keyboard.press("Enter");
+    await tv.page.locator('[data-screen="needs-setup"]').waitFor();
+    assert.equal(tv.blocked, blocked, "port 8090 is not tried");
+}, { origin: PLAIN });
+
 /** TVServerNeedsSetupView pads the error 20pt below the body. The 38px line box is the wrapped pitch; this sentence now fits the 900px measure on one line. */
 function errorBelowBody(tv: Tv): Promise<{ gap: number; line: number }> {
     return readLive(tv, () => {
