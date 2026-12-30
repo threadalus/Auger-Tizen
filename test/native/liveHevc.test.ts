@@ -153,6 +153,22 @@ test("a clock that never leaves zero is no picture, so the channel starts withou
     player.stop();
 });
 
+test("buffering that ends without a picture keeps the picture timeout", async () => {
+    const { player, clock, avplay, declared, open } = await rig({ uhd: true });
+    await open();
+    avplay.finishPrepare();
+    avplay.tick(0);
+    avplay.listener!.onbufferingstart();
+    await clock.advance(1000);
+    avplay.listener!.onbufferingcomplete();
+    avplay.tick(0);
+    await clock.advance(19999);
+    assert.equal(declared().length, 1);
+    await clock.advance(1);
+    assert.deepEqual(declared(), [UHD_SDR, {}]);
+    player.stop();
+});
+
 test("a failed fallback shows the usual error and reconnecting never declares HEVC again", async () => {
     const failed = await rig({ uhd: true });
     await failed.open();

@@ -282,7 +282,8 @@ export class LivePlayer {
             onbufferingprogress: () => {},
             onbufferingcomplete: () => {
                 if (this.grant === grant && this.state.phase === "playing" && this.state.mode === "buffering") {
-                    this.cancelStep?.();
+                    if (this.unprovenHevc(grant)) this.watchPicture();
+                    else this.cancelStep?.();
                     this.set({ phase: "playing", mode: "playing", since: this.clock.now() });
                 }
             },
