@@ -436,7 +436,10 @@ export class UpNext {
         if (request === undefined || (request !== view.next && !view.deck?.includes(request))) return;
         if (completion.attempt.session?.canAdvance !== true) {
             // Pressed while the ended session closes: finishCompletion starts it once that lands.
-            if (view.state === "finalizing" && completion.attempt.request.shuffleId === undefined) this.nextStart = request;
+            if (view.state === "finalizing" && completion.attempt.request.shuffleId === undefined) {
+                this.nextStart = request;
+                this.nextStartUnattended = unattended;
+            }
             return;
         }
         const shuffleId = completion.attempt.request.shuffleId;

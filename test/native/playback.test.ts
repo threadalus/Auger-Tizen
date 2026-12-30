@@ -5683,6 +5683,32 @@ test("Next episode pressed while the ended session still closes starts it once t
     r.controller.destroy();
 });
 
+test("a manual Play Now pressed during finalizing is not counted as unattended", async () => {
+    const r = await autoplayRig(true, undefined, undefined, ["profile", "profile_device"], () => 1);
+    r.settings.remainingRows = true;
+    const id = await playMovie(r, EPISODE);
+    const playing = last(r.views);
+    assert.ok(playing.phase === "playing" && playing.durationSeconds !== undefined);
+    for (let step = 0; step < 6; step++) await r.h.clock.advance(0);
+    r.avplay.tick((playing.durationSeconds - 20) * 1000);
+    for (let step = 0; step < 6; step++) await r.h.clock.advance(0);
+    assert.ok(upNext(r).countdown !== undefined);
+    const stop = r.h.fake.hold(`/playback/${id}`);
+    r.avplay.tick((playing.durationSeconds - 0.3) * 1000);
+    for (let step = 0; step < 6; step++) await r.h.clock.advance(0);
+    assert.equal(completion(r).state, "finalizing");
+    r.controller.playNext();
+    stop.release();
+    for (let step = 0; step < 8; step++) await r.h.clock.advance(0);
+    assert.equal(bodies(r.h, "/start").length, 2);
+    await finishReplacement(r);
+    for (let step = 0; step < 8; step++) await r.h.clock.advance(0);
+    r.avplay.listener?.onstreamcompleted();
+    await r.h.clock.advance(0);
+    assert.equal(completion(r).countdown, 10, "the manual press resets the Still Watching streak");
+    r.controller.destroy();
+});
+
 test("a film's On Deck and headline stay on the page through the hand-off, with no search for a next episode", async () => {
     const r = await autoplayRig(false);
     r.catalog.households.get("p-owner")!.sections = [{ id: "deck", sectionType: "continue_watching", title: "On Deck", items: ["movie:m0002", "movie:m0003"] }];
