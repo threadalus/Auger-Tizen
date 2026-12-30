@@ -109,6 +109,11 @@ SELECTED=(
   tv_channels_list
   tv_channels_live_only
   tv_channels_none_allowed
+  tv_collections_list_with_hidden
+  tv_groups_list
+  tv_guide_block
+  tv_guide_offset_change
+  tv_guide_page
   tv_live_session_channel_not_found
   tv_live_session_heartbeat_unknown
   tv_live_session_not_available
@@ -117,6 +122,7 @@ SELECTED=(
   tv_live_session_started
   tv_on_now
   tv_on_now_channel
+  tv_program_read
   tv_tune_on_air
   tv_tune_unavailable
   user_libraries
@@ -128,12 +134,6 @@ SELECTED=(
 # Fixtures newer than the retained snapshot that are kept until promoted into SELECTED.
 # See src/contracts/v2/README.md.
 KEPT=(
-  tv_guide_block
-  tv_guide_page
-  tv_guide_offset_change
-  tv_groups_list
-  tv_collections_list_with_hidden
-  tv_program_read
 )
 
 # The Settings manifest subset in settings_contract_ok.json (src/contracts/v2/README.md).
