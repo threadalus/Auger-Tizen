@@ -170,7 +170,7 @@ export class SpeedRetest {
         this.cancelTimer?.();
         this.cancelTimer = undefined;
         const owner = this.owner;
-        if (owner === undefined || !this.shown || this.playing.size > 0 || this.testSpeeds > 0 || this.reading !== undefined || this.testing !== undefined) return;
+        if (owner === undefined || !this.offered || !this.shown || this.playing.size > 0 || this.testSpeeds > 0 || this.reading !== undefined || this.testing !== undefined) return;
         let at = this.settledAt + SETTLE_MS;
         const key = this.attemptKey(owner);
         if (!this.readDue) {
@@ -198,6 +198,8 @@ export class SpeedRetest {
         this.reading = undefined;
         // A newer read is owed when a video ended meanwhile.
         if (connection !== undefined) this.held = connection;
+        // A failed read runs no test: one already due waits for the next check.
+        else if ((this.held?.retestAfter ?? 0) <= this.clock.now()) this.held = undefined;
         this.wake();
     }
 

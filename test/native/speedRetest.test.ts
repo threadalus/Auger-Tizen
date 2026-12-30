@@ -514,6 +514,66 @@ test("an earlier read that answers late cannot replace what Settings read since"
     assert.deepEqual(r.sent(), [READ], "the reset limit is not tested");
 });
 
+test("a reconnect during a read or a test starts no second one beside it", async () => {
+    const r = await rig();
+    r.limit(0);
+    await r.watch();
+    const hold = r.fake.hold("/playback/connection");
+    await r.clock.advance(5_000);
+    r.retest.online();
+    await r.clock.advance(10_000);
+    assert.deepEqual(r.sent(), [READ]);
+    hold.release();
+    await settle();
+    await r.clock.advance(0);
+    assert.deepEqual(r.sent(), [READ, READ, CAPABILITIES, PROBE]);
+    r.retest.online();
+    await r.clock.advance(999);
+    assert.deepEqual(r.sent(), [READ, READ, CAPABILITIES, PROBE]);
+    assert.equal(r.state.closed, 0);
+});
+
+test("a failed read runs no test, and the next check reads again", async () => {
+    const r = await rig();
+    r.limit(4 * MINUTE);
+    r.retest.connectionRead(r.session, decodePlaybackConnection(r.state.connection));
+    let fails = true;
+    r.fake.extraRoutes.unshift((method, path) => fails && method === "GET" && path === "/playback/connection" ? { status: 500, text: "" } : undefined);
+    await r.watch(5 * MINUTE);
+    await r.clock.advance(4 * MINUTE);
+    const failed = r.sent();
+    assert.ok(failed.length > 0 && failed.every(line => line === READ), failed.join());
+    fails = false;
+    r.retest.online();
+    await r.clock.advance(5_000);
+    assert.deepEqual(r.sent(), [...failed, READ, CAPABILITIES, PROBE]);
+});
+
+test("a failed read keeps a retest that is still to come", async () => {
+    const r = await rig();
+    r.limit(4 * MINUTE);
+    r.retest.connectionRead(r.session, decodePlaybackConnection(r.state.connection));
+    r.fake.extraRoutes.unshift((method, path) => method === "GET" && path === "/playback/connection" ? { status: 500, text: "" } : undefined);
+    await r.watch(MINUTE);
+    await r.clock.advance(3 * MINUTE - 1);
+    const failed = r.sent();
+    assert.ok(failed.length > 0 && failed.every(line => line === READ), failed.join());
+    await r.clock.advance(1);
+    assert.deepEqual(r.sent(), [...failed, CAPABILITIES, PROBE]);
+});
+
+test("a server that withdraws the feature gets no read and no test", async () => {
+    const r = await rig();
+    r.limit(4 * MINUTE);
+    await r.watch();
+    r.retest.connectionRead(r.session, decodePlaybackConnection(r.state.connection));
+    r.retest.online();
+    const all = fixture("playback_capability_available");
+    r.retest.capabilitiesRead(r.session, decodePlaybackCapabilities({ ...all, features: (all.features as string[]).filter(feature => feature !== "connection_recovery_v1") }));
+    await r.clock.advance(20 * MINUTE);
+    assert.deepEqual(r.sent(), []);
+});
+
 test("a time beyond the browser's longest timer waits instead of firing at once", async () => {
     const r = await rig();
     const waits: number[] = [];
