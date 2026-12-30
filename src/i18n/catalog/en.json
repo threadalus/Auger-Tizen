@@ -3406,6 +3406,7 @@
  "setup.error.httpsOnly": "Could not reach a Silo server at that address over HTTPS.",
  "setup.error.invalidAddress": "Please enter a valid server host.",
  "setup.error.invalidPort": "Port must be a number between 1 and 65535.",
+ "setup.error.jellyfinCompat": "This address is for Jellyfin-compatible apps. Use your main Silo server address instead.",
  "setup.error.unreachable": "Could not reach a Silo server at that address.",
  "setup.foundNearby": "Found nearby",
  "setup.headline": "Enter your\nserver address",

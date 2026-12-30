@@ -1400,6 +1400,7 @@
  "setup.error.httpsOnly": "Bu adreste HTTPS üzerinden bir Silo sunucusuna ulaşılamadı.",
  "setup.error.invalidAddress": "Lütfen geçerli bir sunucu adresi girin.",
  "setup.error.invalidPort": "Port, 1 ile 65535 arasında bir sayı olmalıdır.",
+ "setup.error.jellyfinCompat": "Bu adres Jellyfin uyumlu uygulamalar içindir. Bunun yerine ana Silo sunucu adresinizi kullanın.",
  "setup.error.unreachable": "Bu adreste bir Silo sunucusuna ulaşılamadı.",
  "setup.headline": "Sunucu adresinizi\ngirin",
  "setup.placeholder": "media.example.com",

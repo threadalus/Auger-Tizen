@@ -24,6 +24,7 @@ import {
     decodeRefreshedTokens,
     decodeServerIdentity,
     decodeSetupStatus,
+    decodeSiloJellyfinBranding,
     decodeSystemInfo,
     decodeTokenPair,
 } from "../contracts/v2/wire.ts";
@@ -149,6 +150,10 @@ export const operations = {
         path: "/system/setup",
         retry: "safe",
         decode: decodeSetupStatus,
+    }),
+    /** Public, on Silo's Jellyfin address only. Sent once, as Apple's `APIv2Probe.checkSiloJellyfinCompat` does. */
+    siloJellyfinBranding: (): Spec<boolean> => ({
+        method: "GET", path: "/Branding/Configuration", outsideApi: true, retry: "never", decode: decodeSiloJellyfinBranding,
     }),
     /** getServerIdentity: public, read. */
     serverIdentity: (): Spec<string> => ({

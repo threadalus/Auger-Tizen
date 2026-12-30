@@ -1400,6 +1400,7 @@
  "setup.error.httpsOnly": "无法通过HTTPS在该地址访问Silo服务器。",
  "setup.error.invalidAddress": "请输入有效的服务器主机。",
  "setup.error.invalidPort": "端口必须是1到65535之间的数字。",
+ "setup.error.jellyfinCompat": "此地址用于兼容Jellyfin的应用。请改用你的Silo主服务器地址。",
  "setup.error.unreachable": "无法在该地址访问Silo服务器。",
  "setup.headline": "输入你的\n服务器地址",
  "setup.placeholder": "media.example.com",

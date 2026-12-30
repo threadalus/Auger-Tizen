@@ -8,7 +8,7 @@ import { isPermittedUrl, parseServerUrl, plainHttpFallbacks } from "../../src/ap
 import { installBodyAbortShim } from "../../src/compat/tizen5.ts";
 import { deviceHeaders } from "../../src/session/deviceIdentity.ts";
 import { ManualClock } from "./support/clock.ts";
-import { FakeSilo, fixture } from "./support/fakeSilo.ts";
+import { FakeSilo, fixture, JELLYFIN_BRANDING, problem, type Reply, SILO_JELLYFIN_BRANDING } from "./support/fakeSilo.ts";
 
 const device = { id: "abababab", name: "Living room TV", platform: "tizen" };
 
@@ -113,6 +113,101 @@ test("discovery checks api_major before any credential is sent and accepts diffe
 
     fake.script("/system/info", { status: 404, body: "not found", headers: { "Content-Type": "text/plain" } });
     assert.deepEqual(await discoverServer(fake.origin, device, fake.fetch, clock), { status: "not_silo_v2" });
+});
+
+const LEGACY_404: Reply = { status: 404, text: "404 page not found\n", headers: { "Content-Type": "text/plain; charset=utf-8" } };
+
+/** Discovery against a server whose first probe answers `info` and whose branding read answers `branding`. */
+async function discoverWith(info: Reply, branding?: Reply) {
+    const { clock, fake } = setup();
+    fake.script("/system/info", info);
+    if (branding !== undefined) fake.script(JELLYFIN_BRANDING, branding);
+    const result = await discoverServer(fake.origin, device, fake.fetch, clock);
+    return { result, fake };
+}
+
+test("Silo's Jellyfin address is named from its problem in one request, whatever error status carries it", async () => {
+    for (const status of [404, 410, 400, 421, 500]) {
+        const { result, fake } = await discoverWith(problem(status, "jellyfin_compat_endpoint", "Jellyfin compatibility address"));
+        assert.deepEqual(result, { status: "jellyfin_compat" }, String(status));
+        assert.deepEqual(fake.paths(), ["GET /system/info"]);
+    }
+});
+
+test("an older Silo Jellyfin address is named from its branding after a 404 (APIv2Probe.checkSiloJellyfinCompat)", async () => {
+    const html404: Reply = { status: 404, text: "<html>Not Found</html>", headers: { "Content-Type": "text/html" } };
+    for (const info of [LEGACY_404, html404, problem(404, "not_found", "Not found")]) {
+        const { result, fake } = await discoverWith(info, SILO_JELLYFIN_BRANDING);
+        assert.deepEqual(result, { status: "jellyfin_compat" });
+        assert.deepEqual(fake.paths(), ["GET /system/info", `GET ${JELLYFIN_BRANDING}`]);
+        const check = fake.requests[1];
+        assert.equal(check?.headers.authorization, undefined);
+        assert.equal(check?.redirect, "error");
+    }
+});
+
+test("the branding check sits under the server's path prefix", async () => {
+    const urls: string[] = [];
+    const notFound = async (url: string): Promise<Response> => { urls.push(url); return new Response("", { status: 404 }); };
+    assert.deepEqual(await discoverServer("https://silo.example.test/media", device, notFound, new ManualClock()), { status: "not_silo_v2" });
+    assert.deepEqual(urls, ["https://silo.example.test/media/api/v2/system/info", "https://silo.example.test/media/Branding/Configuration"]);
+});
+
+test("a branding answer that is not Silo's leaves the 404 as it was", async () => {
+    for (const branding of [
+        undefined,
+        { status: 200, body: { LoginDisclaimer: "", SplashscreenEnabled: false } },
+        { status: 200, body: { SplashscreenEnabled: false } },
+        { status: 200, body: { LoginDisclaimer: null } },
+        { status: 200, body: [] },
+        { status: 200, text: "<html>Silo</html>", headers: { "Content-Type": "text/html" } },
+        { status: 503 },
+    ] satisfies (Reply | undefined)[]) {
+        const { result, fake } = await discoverWith(LEGACY_404, branding);
+        assert.deepEqual(result, { status: "not_silo_v2" }, JSON.stringify(branding));
+        assert.equal(fake.requests.length, 2, "the check is sent once");
+    }
+});
+
+test("only a 404 leads to the branding check", async () => {
+    const info = fixture("get_system_info_ok");
+    for (const [reply, expected] of [
+        [{ status: 200, body: { ...info, api_major: 1 } }, "not_silo_v2"],
+        [{ status: 200, text: "<html></html>", headers: { "Content-Type": "text/html" } }, "not_silo_v2"],
+        [{ status: 410 }, "not_silo_v2"],
+        [{ status: 500 }, "server_error"],
+    ] satisfies [Reply, string][]) {
+        const { result, fake } = await discoverWith(reply, SILO_JELLYFIN_BRANDING);
+        assert.equal(result.status, expected);
+        assert.deepEqual(fake.paths(), ["GET /system/info"]);
+    }
+});
+
+test("a lost or timed-out branding check keeps the 404 result, and a cancelled one is dropped", async () => {
+    const lost = setup();
+    lost.fake.script("/system/info", LEGACY_404);
+    lost.fake.dropNextAnswer(JELLYFIN_BRANDING);
+    assert.deepEqual(await discoverServer(lost.fake.origin, device, lost.fake.fetch, lost.clock), { status: "not_silo_v2" });
+    assert.equal(lost.fake.requests.length, 2, "a lost check is not sent again");
+
+    const slow = setup();
+    slow.fake.script("/system/info", LEGACY_404);
+    slow.fake.script(JELLYFIN_BRANDING, SILO_JELLYFIN_BRANDING);
+    slow.fake.hold(JELLYFIN_BRANDING);
+    const timedOut = discoverServer(slow.fake.origin, device, slow.fake.fetch, slow.clock);
+    await slow.clock.advance(15000);
+    assert.deepEqual(await timedOut, { status: "not_silo_v2" });
+
+    const left = setup();
+    const controller = new AbortController();
+    left.fake.script("/system/info", LEGACY_404);
+    left.fake.script(JELLYFIN_BRANDING, SILO_JELLYFIN_BRANDING);
+    left.fake.hold(JELLYFIN_BRANDING);
+    const cancelled = discoverServer(left.fake.origin, device, left.fake.fetch, left.clock, controller.signal);
+    await left.clock.advance(0);
+    assert.equal(left.fake.heldReplies, 1, "the check is under way");
+    controller.abort();
+    await assert.rejects(cancelled, (error: unknown) => error instanceof ApiError && error.aborted);
 });
 
 test("every request carries device headers, refuses redirects, and sends JSON bodies", async () => {

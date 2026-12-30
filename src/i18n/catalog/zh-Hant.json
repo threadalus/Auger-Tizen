@@ -1400,6 +1400,7 @@
  "setup.error.httpsOnly": "無法透過 HTTPS 在該位址連上 Silo 伺服器。",
  "setup.error.invalidAddress": "請輸入有效的伺服器主機。",
  "setup.error.invalidPort": "連接埠必須是介於 1 到 65535 之間的數字。",
+ "setup.error.jellyfinCompat": "此位址適用於與 Jellyfin 相容的 App。請改用你的主要 Silo 伺服器位址。",
  "setup.error.unreachable": "無法在該位址連上 Silo 伺服器。",
  "setup.headline": "輸入你的\n伺服器位址",
  "setup.placeholder": "media.example.com",

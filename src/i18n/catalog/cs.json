@@ -1400,6 +1400,7 @@
  "setup.error.httpsOnly": "Na této adrese se nepodařilo spojit se serverem Silo přes HTTPS.",
  "setup.error.invalidAddress": "Zadejte platnou adresu serveru.",
  "setup.error.invalidPort": "Port musí být číslo od 1 do 65535.",
+ "setup.error.jellyfinCompat": "Tato adresa je určena pro aplikace kompatibilní s Jellyfin. Použijte místo ní hlavní adresu svého serveru Silo.",
  "setup.error.unreachable": "Na této adrese se nepodařilo spojit se serverem Silo.",
  "setup.headline": "Zadejte adresu\nsvého serveru",
  "setup.placeholder": "media.example.com",

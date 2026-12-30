@@ -9,7 +9,7 @@ import { build } from "esbuild";
 import { type Browser, chromium, type Page } from "playwright";
 import { MARQUEE_REST_MILLISECONDS } from "../../../src/ui/homeEnrichment.ts";
 import { ManualClock } from "../../native/support/clock.ts";
-import { FakeSilo } from "../../native/support/fakeSilo.ts";
+import { FakeSilo, JELLYFIN_BRANDING } from "../../native/support/fakeSilo.ts";
 
 const ORIGIN = "https://silo.example.test";
 const EVENTUALLY_TIMEOUT_MS = 10000;
@@ -288,7 +288,7 @@ export async function openTv(
             await route.fulfill({ status: 200, contentType: "image/svg+xml", body: svgArt(decodeURIComponent(url.pathname.slice(5))) });
             return;
         }
-        if (!url.pathname.startsWith("/api/v2/")) {
+        if (!url.pathname.startsWith("/api/v2/") && url.pathname !== JELLYFIN_BRANDING) {
             await route.fulfill({ status: 404 });
             return;
         }

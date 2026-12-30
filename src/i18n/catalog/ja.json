@@ -1400,6 +1400,7 @@
  "setup.error.httpsOnly": "そのアドレスでHTTPSを使ってSiloサーバーに接続できませんでした。",
  "setup.error.invalidAddress": "有効なサーバーのホストを入力してください。",
  "setup.error.invalidPort": "ポートは1～65535の数値で入力してください。",
+ "setup.error.jellyfinCompat": "このアドレスはJellyfin互換アプリ用です。代わりにメインのSiloサーバーアドレスを使用してください。",
  "setup.error.unreachable": "そのアドレスでSiloサーバーに接続できませんでした。",
  "setup.headline": "サーバーアドレスを\n入力",
  "setup.placeholder": "media.example.com",

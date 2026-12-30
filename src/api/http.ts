@@ -49,6 +49,8 @@ export interface RequestSpec<T> {
     readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
     /** Operation path below /api/v2, starting with "/". */
     readonly path: `/${string}`;
+    /** `path` is below the server address itself, not /api/v2. */
+    readonly outsideApi?: true;
     readonly retry: RetryPolicy;
     readonly successStatus?: number;
     readonly decode: (body: unknown) => T;
@@ -334,7 +336,7 @@ export class NativeHttp {
             }
             let response: Response;
             try {
-                response = await this.fetch(this.base.apiRoot + spec.path, {
+                response = await this.fetch((spec.outsideApi ? this.base.baseUrl : this.base.apiRoot) + spec.path, {
                     method: spec.method,
                     headers: this.headers(spec),
                     body: spec.body === undefined ? null : JSON.stringify(spec.body),

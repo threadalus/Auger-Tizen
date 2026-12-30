@@ -33,7 +33,7 @@ File pointers are repository-relative.
 
 | Feature | Tizen | Apple TV | Android TV | Notes |
 |---|:---:|:---:|:---:|---|
-| Manual server entry (HTTPS; HTTP and port under Advanced) | ✅ | ✅ | ✅ | `src/ui/signIn.ts`. A bare address tries HTTPS, then asks before using HTTP. TV keyboard not yet validated. Apple: `TVServerSetupView`. Android: `TvServerSetupScreen` |
+| Manual server entry (HTTPS; HTTP and port under Advanced) | ✅ | ✅ | ✅ | `src/ui/signIn.ts`. A bare address tries HTTPS, then asks before using HTTP. Silo's Jellyfin address gets a message asking for the main Silo address. TV keyboard not yet validated. Apple: `TVServerSetupView`. Android: `TvServerSetupScreen` |
 | LAN server discovery | ➖ | ✅ | ✅ | No raw UDP or mDNS sockets in a web app ([Tizen platform constraints](docs/tizen-platform.md#current-web-app-limits)). Android: `LanServerDiscovery`. Apple: `ServerDiscovery`, used by `TVServerSetupView` |
 | Device-code sign-in with QR | ✅ | ✅ | ✅ | Eight-digit code approved on Silo's web page. Proven on the S95C. Android: `TvPairDeviceScreen` |
 | Password sign-in | ✅ | ✅ | ✅ | "Sign in with a password"; hidden when the server turns passwords off |

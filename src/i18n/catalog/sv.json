@@ -1400,6 +1400,7 @@
  "setup.error.httpsOnly": "Det gick inte att nå någon Silo-server på den adressen via HTTPS.",
  "setup.error.invalidAddress": "Ange en giltig serveradress.",
  "setup.error.invalidPort": "Porten måste vara ett tal mellan 1 och 65535.",
+ "setup.error.jellyfinCompat": "Den här adressen är för Jellyfin-kompatibla appar. Använd adressen till din vanliga Silo-server i stället.",
  "setup.error.unreachable": "Det gick inte att nå någon Silo-server på den adressen.",
  "setup.headline": "Ange din\nserveradress",
  "setup.placeholder": "media.example.com",

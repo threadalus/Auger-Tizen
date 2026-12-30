@@ -1400,6 +1400,7 @@
  "setup.error.httpsOnly": "Kan via HTTPS geen Silo-server op dat adres bereiken.",
  "setup.error.invalidAddress": "Voer een geldige serverhost in.",
  "setup.error.invalidPort": "De poort moet een getal tussen 1 en 65535 zijn.",
+ "setup.error.jellyfinCompat": "Dit adres is voor Jellyfin-compatibele apps. Gebruik in plaats daarvan het hoofdadres van je Silo-server.",
  "setup.error.unreachable": "Kan geen Silo-server op dat adres bereiken.",
  "setup.headline": "Voer je\nserveradres in",
  "setup.placeholder": "media.example.com",

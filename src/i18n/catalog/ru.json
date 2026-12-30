@@ -1400,6 +1400,7 @@
  "setup.error.httpsOnly": "Не удалось подключиться к серверу Silo по этому адресу через HTTPS.",
  "setup.error.invalidAddress": "Введите корректный адрес сервера.",
  "setup.error.invalidPort": "Порт должен быть числом от 1 до 65535.",
+ "setup.error.jellyfinCompat": "Этот адрес предназначен для приложений, совместимых с Jellyfin. Используйте основной адрес сервера Silo.",
  "setup.error.unreachable": "Не удалось подключиться к серверу Silo по этому адресу.",
  "setup.headline": "Введите адрес\nсервера",
  "setup.placeholder": "media.example.com",

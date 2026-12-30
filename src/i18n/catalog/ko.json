@@ -1400,6 +1400,7 @@
  "setup.error.httpsOnly": "해당 주소에서 HTTPS로 Silo 서버에 연결할 수 없어요.",
  "setup.error.invalidAddress": "올바른 서버 호스트를 입력하세요.",
  "setup.error.invalidPort": "포트는 1에서 65535 사이의 숫자여야 해요.",
+ "setup.error.jellyfinCompat": "이 주소는 Jellyfin 호환 앱용이에요. 대신 기본 Silo 서버 주소를 사용하세요.",
  "setup.error.unreachable": "해당 주소에서 Silo 서버에 연결할 수 없어요.",
  "setup.headline": "서버 주소를\n입력하세요",
  "setup.placeholder": "media.example.com",

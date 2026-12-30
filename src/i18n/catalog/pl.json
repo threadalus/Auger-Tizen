@@ -1400,6 +1400,7 @@
  "setup.error.httpsOnly": "Nie udało się połączyć z serwerem Silo pod tym adresem przez HTTPS.",
  "setup.error.invalidAddress": "Wpisz prawidłowy host serwera.",
  "setup.error.invalidPort": "Port musi być liczbą od 1 do 65535.",
+ "setup.error.jellyfinCompat": "Ten adres jest przeznaczony dla aplikacji zgodnych z Jellyfin. Zamiast niego użyj głównego adresu serwera Silo.",
  "setup.error.unreachable": "Nie udało się połączyć z serwerem Silo pod tym adresem.",
  "setup.headline": "Wpisz adres\nserwera",
  "setup.placeholder": "media.example.com",

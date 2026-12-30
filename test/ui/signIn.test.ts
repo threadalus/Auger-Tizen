@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { Browser } from "playwright";
 import { encode } from "uqr";
-import { FAKE_PASSWORD, fixture, problem, type Reply } from "../native/support/fakeSilo.ts";
+import { FAKE_PASSWORD, fixture, JELLYFIN_BRANDING, problem, type Reply, SILO_JELLYFIN_BRANDING } from "../native/support/fakeSilo.ts";
 import { afterPaint, jumpUntil, suiteBrowser, openTv, readLive, trackReplyBodies, type Tv } from "./support/tv.ts";
 
 const BACK = 10009;
@@ -204,6 +204,63 @@ tvTest("unsupported and failing servers are named, and a retry connects even whe
     await tv.page.keyboard.press("Enter");
     await codeScreen(tv);
 });
+
+const JELLYFIN_ADDRESS = "This address is for Jellyfin-compatible apps. Use your main Silo server address instead.";
+
+tvTest("Silo's Jellyfin address is explained without the plain HTTP question, and the main address then connects", async (tv) => {
+    const asked: string[] = [];
+    await tv.page.route("**://jellyfin.example.test/**", async (route) => {
+        asked.push(route.request().url());
+        const { status, headers, body } = problem(404, "jellyfin_compat_endpoint", "Server title that must stay hidden");
+        await route.fulfill({ status, headers: { ...headers, "Access-Control-Allow-Origin": "*" }, body: JSON.stringify(body) });
+    });
+    await connectTo(tv, "jellyfin.example.test");
+    await shows(tv, JELLYFIN_ADDRESS);
+    assert.equal(await tv.screen(), "entry", "the plain HTTP question never opens");
+    assert.deepEqual(asked, ["https://jellyfin.example.test/api/v2/system/info"], "nothing is tried over plain HTTP");
+    assert.equal(await tv.page.getByText("Server title that must stay hidden").count(), 0);
+    assert.equal(await tv.page.locator("#signin-address").inputValue(), "jellyfin.example.test");
+    assert.equal(await tv.focused(), "connect");
+    await tv.page.keyboard.press("ArrowUp");
+    assert.equal(await tv.focused(), "address");
+
+    await connectTo(tv, "silo.example.test");
+    await codeScreen(tv);
+});
+
+tvTest("an older Silo's Jellyfin address is explained from its branding, and an ordinary 404 is not", async (tv) => {
+    tv.fake.script("/system/info", { status: 404 }, { status: 404 });
+    tv.fake.script(JELLYFIN_BRANDING, SILO_JELLYFIN_BRANDING);
+    await connectTo(tv);
+    await shows(tv, JELLYFIN_ADDRESS);
+    assert.equal(await tv.screen(), "entry");
+    await tv.page.keyboard.press("Enter");
+    await shows(tv, "It needs a Silo server with the version 2 API.");
+    assert.equal(await tv.page.getByText(JELLYFIN_ADDRESS).count(), 0);
+});
+
+tvTest("after agreeing to plain HTTP, a later unreachable address does not replace the Jellyfin message", async (tv) => {
+    tv.fake.script("/system/info", problem(404, "jellyfin_compat_endpoint", "Jellyfin compatibility address"));
+    const tried: string[] = [];
+    tv.page.on("request", (request) => { if (request.url().endsWith("/system/info")) tried.push(request.url()); });
+    await connectTo(tv, "silo.example.test");
+    await asksForCleartext(tv);
+    tried.length = 0;
+    await tv.page.keyboard.press("Enter");
+    await connectFails(tv, JELLYFIN_ADDRESS);
+    assert.deepEqual([...new Set(tried)], [`${PLAIN}/api/v2/system/info`, `${PLAIN}:8090/api/v2/system/info`], "the remaining address is still tried, as on Apple TV");
+}, { origin: PLAIN });
+
+tvTest("after a Jellyfin address, a later plain HTTP address that is Silo still connects", async (tv) => {
+    await tv.page.route(`${PLAIN}/api/v2/system/info`, async (route) => {
+        const { status, headers, body } = problem(404, "jellyfin_compat_endpoint", "Jellyfin compatibility address");
+        await route.fulfill({ status, headers: { ...headers, "Access-Control-Allow-Origin": "*" }, body: JSON.stringify(body) });
+    });
+    await connectTo(tv, "silo.example.test");
+    await asksForCleartext(tv);
+    await tv.page.keyboard.press("Enter");
+    await codeScreen(tv);
+}, { origin: `${PLAIN}:8090` });
 
 const PENDING_SETUP = { needs_setup: true, wizard_completed: false };
 

@@ -1400,6 +1400,7 @@
  "setup.error.httpsOnly": "تعذّر الوصول إلى خادم Silo على هذا العنوان عبر HTTPS.",
  "setup.error.invalidAddress": "يُرجى إدخال مضيف خادم صالح.",
  "setup.error.invalidPort": "يجب أن يكون المنفذ رقمًا بين 1 و65535.",
+ "setup.error.jellyfinCompat": "هذا العنوان مخصّص للتطبيقات المتوافقة مع Jellyfin. استخدم عنوان خادم Silo الرئيسي بدلًا منه.",
  "setup.error.unreachable": "تعذّر الوصول إلى خادم Silo على هذا العنوان.",
  "setup.headline": "أدخل عنوان\nخادمك",
  "setup.placeholder": "media.example.com",

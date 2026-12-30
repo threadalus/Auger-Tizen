@@ -1400,6 +1400,7 @@
  "setup.error.httpsOnly": "Silo-palvelinta ei tavoitettu tästä osoitteesta HTTPS:n kautta.",
  "setup.error.invalidAddress": "Anna kelvollinen palvelimen osoite.",
  "setup.error.invalidPort": "Portin on oltava numero väliltä 1–65535.",
+ "setup.error.jellyfinCompat": "Tämä osoite on Jellyfin-yhteensopiville sovelluksille. Käytä sen sijaan Silo-palvelimesi pääosoitetta.",
  "setup.error.unreachable": "Silo-palvelinta ei tavoitettu tästä osoitteesta.",
  "setup.headline": "Anna palvelimen\nosoite",
  "setup.placeholder": "media.example.com",
