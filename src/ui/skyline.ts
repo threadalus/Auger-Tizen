@@ -521,7 +521,7 @@ export class Skyline {
         this.visible = true;
         this.marqueeShown = preview;
         // Home to Calendar drops the marquee without hide(). The dwell must not finish off screen.
-        if (!preview) this.cancelTranslation();
+        if (!preview) this.leaveTranslation();
         if (this.selected !== selected) this.immediatePreview = true;
         this.selected = selected;
         this.sharedScene = preview && (libraryRoot || selected === "home" || selected === "for_you");
@@ -566,7 +566,7 @@ export class Skyline {
         this.close();
         this.clearLeaving();
         this.suspendBackdrop();
-        this.cancelTranslation();
+        this.leaveTranslation();
         this.container.classList.remove("skyline-root", "skyline-preview", "skyline-library", "skyline-home");
     }
 
@@ -629,7 +629,8 @@ export class Skyline {
             return;
         }
         // Focus owns the dwell immediately; capability/repaint callbacks must not rearm the outgoing card.
-        this.cancelTranslation();
+        if (this.previewId === identity) this.cancelTranslation();
+        else this.leaveTranslation();
         const rowChange = this.shown?.row !== row;
         const cold = this.previewId === undefined || this.immediatePreview;
         this.previewId = identity;
@@ -830,6 +831,12 @@ export class Skyline {
             for (const image of old.querySelectorAll("img")) image.removeAttribute("src");
             old.remove();
         }
+    }
+
+    /** The card gave up the marquee: its dwell stops, and so do the quiet reads of a slow translation. */
+    private leaveTranslation(): void {
+        this.cancelTranslation();
+        this.translations?.cards.cardDidDisappear();
     }
 
     /** Featured cards in auto mode only, after the card has held the marquee. Rolling focus never reaches this. */

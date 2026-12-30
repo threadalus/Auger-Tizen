@@ -5,13 +5,15 @@ import { FakeCalendar } from "../native/support/fakeCalendar.ts";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { FakeHome } from "../native/support/fakeHome.ts";
 import type { CatalogRoutes, FakeSilo, Reply } from "../native/support/fakeSilo.ts";
+import { FakeEventsServer } from "./support/events.ts";
 import { jumpUntil, suiteBrowser, openTv, pauseTvClock, readLive, type Tv } from "./support/tv.ts";
 
 const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 
 /** Serves the metadata-AI capability and the description-translation write, and marks the chosen titles pending until that write lands. */
-function install(fake: FakeSilo, catalog: CatalogRoutes, onView: "button" | "auto", pendingIds: readonly string[], fail = false): { posts(): { path: string; body: Record<string, unknown> | undefined; profile: string | undefined }[] } {
+function install(fake: FakeSilo, catalog: CatalogRoutes, onView: "button" | "auto", pendingIds: readonly string[], outcome: boolean | "late" = false): { posts(): { path: string; body: Record<string, unknown> | undefined; profile: string | undefined }[]; land(...ids: string[]): void } {
+    const fail = outcome === true;
     const posted: { path: string; body: Record<string, unknown> | undefined; profile: string | undefined }[] = [];
     const translated = new Set<string>();
     fake.extraRoutes.push((method, path, headers, body) => {
@@ -24,7 +26,8 @@ function install(fake: FakeSilo, catalog: CatalogRoutes, onView: "button" | "aut
         if (encoded === undefined) return undefined;
         const id = decodeURIComponent(encoded);
         posted.push({ path, body, profile: headers["x-profile-id"] });
-        if (!fail) translated.add(id);
+        // A late job stays pending until the test lands it.
+        if (outcome === false) translated.add(id);
         const language = body?.target_language;
         return { status: 202, body: { id: "job-1", content_id: id, target_kind: "item", target_language: language, status: fail ? "failed" : "pending" } };
     });
@@ -34,7 +37,7 @@ function install(fake: FakeSilo, catalog: CatalogRoutes, onView: "button" | "aut
         if (reply?.status !== 200 || reply.body === undefined) return reply;
         return { ...reply, body: decorate(reply.body, new Set(pendingIds), translated) };
     };
-    return { posts: () => posted };
+    return { posts: () => posted, land: (...ids) => { for (const id of ids) translated.add(id); } };
 }
 
 function decorate(value: unknown, pendingIds: ReadonlySet<string>, translated: ReadonlySet<string>): unknown {
@@ -227,6 +230,109 @@ test("fresh metadata starts automatic translation on a cached Details owner", as
     } finally { await tv.page.context().close(); }
 });
 
+const readsOf = (tv: Tv, path: string): number => tv.fake.requests.filter(request => request.method === "GET" && request.path.split("?")[0] === path).length;
+
+test("a movie translation that takes longer than 45 seconds appears in the open reader, and again after leaving", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    const catalog = new FakeDetails();
+    tv.fake.catalog = catalog;
+    const translation = install(tv.fake, catalog, "button", ["movie:m0001"], "late");
+    const read = catalog.route.bind(catalog);
+    const overview = "The night shift receives a signal from another galaxy. ".repeat(12).trim();
+    catalog.route = (method: string, path: string, profileId: string | undefined, body?: Record<string, unknown>): Reply | undefined => {
+        const reply = read(method, path, profileId, body);
+        const item = reply?.body as Record<string, unknown> | undefined;
+        return reply !== undefined && item?.content_id === "movie:m0001" && "pending_translation_language" in item ? { ...reply, body: { ...item, overview } } : reply;
+    };
+    const path = "/catalog/items/movie%3Am0001";
+    try {
+        await signIn(tv);
+        await tv.page.evaluate(() => window.browseHarness.mount());
+        const card = tv.page.locator('[data-section="recently_added"] [data-focus="movie:m0001"]').first();
+        await card.click();
+        await tv.page.locator('[data-focus="more"]').click();
+        await tv.page.locator('[data-focus="translate-description"]').click();
+        const status = tv.page.locator(".details-editorial .description-translation-status");
+        await status.waitFor();
+        await tv.eventually(async () => translation.posts().length === 1, "translation request");
+        await pauseTvClock(tv);
+        await jumpUntil(tv, 5000, async () => await status.count() === 0, "the progress message goes");
+        await tv.page.locator('[data-focus="more"]').click();
+        assert.equal(await tv.page.locator('[data-focus="translate-description"]').count(), 1, "Translate is offered again");
+        await tv.remote(10009);
+
+        // Leaving stops the reads. Returning reads again without another request.
+        await tv.remote(10009);
+        await card.waitFor();
+        const away = readsOf(tv, path);
+        await tv.jump(10_000); await tv.jump(10_000);
+        assert.equal(readsOf(tv, path), away, "no reads while Details is closed");
+        await card.click();
+        const opener = tv.page.locator('[data-focus="synopsis"]');
+        await opener.click();
+        const reader = tv.page.getByRole("dialog", { name: "About" });
+        await reader.getByText(overview, { exact: true }).waitFor();
+        const focused = await tv.focused();
+        const before = readsOf(tv, path);
+        await jumpUntil(tv, 5000, async () => readsOf(tv, path) >= before + 2, "quiet reads on return");
+        assert.equal(await tv.focused(), focused);
+        assert.equal(await reader.getByText("Translating…").count(), 0);
+        translation.land("movie:m0001");
+        await jumpUntil(tv, 5000, async () => await reader.getByText("Translated overview", { exact: true }).count() === 1, "late text in the open reader");
+        assert.equal(await reader.getByText("Translated by AI").count(), 1);
+        assert.equal(await tv.focused(), focused, "late text keeps the reader's focus");
+        const done = readsOf(tv, path);
+        await tv.jump(10_000); await tv.jump(10_000);
+        assert.equal(readsOf(tv, path), done, "no reads after success");
+        assert.equal(translation.posts().length, 1);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("a season translation that takes longer than 45 seconds keeps the focused episode, its row and the season", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    const catalog = new FakeDetails();
+    tv.fake.catalog = catalog;
+    const episodes = ["episode:s1e11", "episode:s1e12", "episode:s1e21", "episode:s1e22"];
+    const translation = install(tv.fake, catalog, "auto", episodes, "late");
+    try {
+        await signIn(tv);
+        await tv.page.evaluate(() => window.browseHarness.mount());
+        await tv.page.locator('[data-section="recently_added"] [data-focus="series:s1"]').first().click();
+        const target = tv.page.locator('[data-focus="episode:s1e12"]');
+        await target.waitFor();
+        await target.focus();
+        const status = tv.page.locator(".details-editorial .description-translation-status");
+        await status.waitFor();
+        await tv.jump(500);
+        await pauseTvClock(tv);
+        const posts = translation.posts().length;
+        const row = () => tv.page.evaluate(() => {
+            const focused = document.activeElement;
+            const box = focused?.getBoundingClientRect();
+            return { key: focused?.getAttribute("data-focus"), left: box?.left, top: box?.top, season: document.querySelector('[data-focus^="season:"][aria-pressed="true"]')?.getAttribute("data-focus") };
+        });
+        await jumpUntil(tv, 5000, async () => await status.count() === 0, "the progress message goes");
+        const before = await row();
+        assert.equal(before.key, "episode:s1e12");
+        assert.equal(before.season, "season:1");
+        const path = "/catalog/series/series%3As1/seasons/1/episodes";
+        const reads = readsOf(tv, path);
+        await jumpUntil(tv, 5000, async () => readsOf(tv, path) >= reads + 2, "quiet season reads");
+        await tv.jump(20);
+        assert.deepEqual(await row(), before);
+        translation.land(...episodes);
+        await jumpUntil(tv, 5000, async () => (await status.allTextContents()).includes("Translated by AI"), "late season text");
+        assert.match(await tv.page.locator(".details-editorial .browse-overview").textContent() ?? "", /Translated overview/);
+        const after = await row();
+        assert.equal(after.key, before.key);
+        assert.equal(after.season, before.season);
+        assert.equal(after.left, before.left, "the episode row keeps its position");
+        assert.equal(translation.posts().length, posts);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
 test("a season description translation reads the episode rail at the same still width", async () => {
     const tv = await openTv(browser, { app: "browse" });
     const catalog = new FakeDetails();
@@ -318,6 +424,66 @@ for (const leave of [false, true]) test(leave ? "leaving a featured card at 1499
         assert.equal(await tv.page.locator(".skyline-translation-status").textContent(), "Translating…");
         await jumpUntil(tv, 100, () => tv.page.evaluate(() => document.querySelector(".skyline-translation-status")?.textContent === "Translated by AI"), "landed marquee translation");
         assert.match(await tv.page.locator(".skyline-synopsis").textContent() ?? "", /Translated overview/);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("a featured card shows text that takes longer than 45 seconds, and stops checking when it leaves the screen", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    const catalog = new FakeHome();
+    tv.fake.catalog = catalog;
+    const translation = install(tv.fake, catalog, "auto", ["movie:m0004"], "late");
+    serveCalendar(catalog);
+    const events = new FakeEventsServer();
+    const path = "/catalog/items/movie%3Am0004";
+    const quiet = async (expectedPosts: number): Promise<void> => {
+        const status = tv.page.locator(".skyline-translation-status");
+        await jumpUntil(tv, 500, async () => translation.posts().length === expectedPosts && await status.count() === 1, "the dwell starts a run");
+        await jumpUntil(tv, 5000, async () => await status.count() === 0, "the progress message goes");
+        const reads = readsOf(tv, path);
+        await jumpUntil(tv, 5000, async () => readsOf(tv, path) > reads, "a quiet read");
+    };
+    const still = async (what: string): Promise<void> => {
+        await tv.jump(200);
+        await tv.eventually(async () => tv.pendingReplies <= tv.fake.heldReplies, "replies settle");
+        const reads = readsOf(tv, path);
+        for (let step = 0; step < 3; step++) await tv.jump(10_000);
+        assert.equal(readsOf(tv, path), reads, what);
+    };
+    try {
+        await events.attach(tv);
+        await pauseTvClock(tv);
+        await signIn(tv);
+        await tv.page.evaluate(() => window.browseHarness.mount());
+        await tv.page.locator('[data-view="home"] .skyline-marquee h1').waitFor();
+        await events.acceptSubscribe(tv);
+        await quiet(1);
+        // Home refreshes in place with a new copy of the same card: its quiet reads go on.
+        catalog.titles.set("movie:m0004", { ...catalog.titles.get("movie:m0004")!, year: 1901 });
+        await events.send(tv, { type: "event", channel: "user_state", event: "user_state.changed", data: { profile_id: "p-owner" } });
+        await jumpUntil(tv, 500, async () => await tv.page.locator(".skyline-marquee-layer").getByText("1901").count() === 1, "the refreshed card");
+        const refreshed = readsOf(tv, path);
+        await jumpUntil(tv, 5000, async () => readsOf(tv, path) >= refreshed + 2, "quiet reads after the refresh");
+        assert.equal(translation.posts().length, 1);
+        await tv.page.locator('[data-view="home"] [data-section="recent/12"] .browse-card').first().focus();
+        await still("another card stops the quiet reads");
+        await tv.page.locator('[data-section="hero/opaque"] [data-focus="movie:m0004"]').focus();
+        await quiet(2);
+        await openSettings(tv);
+        await still("hiding Home stops the quiet reads");
+        await leaveSettings(tv);
+        await tv.page.locator('[data-section="hero/opaque"] [data-focus="movie:m0004"]').focus();
+        await quiet(3);
+        await openCalendar(tv);
+        await still("Calendar stops the quiet reads");
+        for (let step = 0; step < 4 && await tv.page.locator('.browse[data-view="home"]').count() === 0; step++) await tv.remote(10009);
+        await tv.page.locator('[data-section="hero/opaque"] [data-focus="movie:m0004"]').focus();
+        await quiet(4);
+        translation.land("movie:m0004");
+        await jumpUntil(tv, 5000, async () => (await tv.page.locator(".skyline-synopsis").allTextContents()).includes("Translated overview"), "late featured text");
+        assert.equal(await tv.page.locator(".skyline-translation-status").textContent(), "Translated by AI");
+        assert.equal(await tv.focused(), "movie:m0004");
+        assert.equal(translation.posts().length, 4);
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });
