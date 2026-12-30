@@ -5,7 +5,7 @@ import { probeDownloadUrl, probeRetryAfterSeconds, runManualSpeedTest, type Spee
 import type { ServerBase } from "../../src/api/serverUrl.ts";
 import { BUFFERING_QUALITY_FEATURE, decodePlaybackConnection } from "../../src/contracts/v2/connectionSpeed.ts";
 import { decodePlaybackCapabilities } from "../../src/contracts/v2/playback.ts";
-import { AccurateProbeMeter } from "../../src/player/bandwidthProbe.ts";
+import { ProbeMeter } from "../../src/player/bandwidthProbe.ts";
 import {
     autoBudgetText,
     connectionAgeText,
@@ -25,30 +25,30 @@ const WIFI: SpeedTestNetwork = { online: true, metered: false, transport: "wifi"
 const HTTPS: ServerBase = { origin: "https://silo.example.test", baseUrl: "https://silo.example.test", apiRoot: "https://silo.example.test/api/v2" };
 
 test("accurate probe counts settled windows after the ramp and caps the rate", () => {
-    const settled = new AccurateProbeMeter();
+    const settled = new ProbeMeter();
     settled.receive(1000, 0);
     settled.receive(3_000_000, 500);
     settled.transferEnded(1000);
     assert.deepEqual(settled.result, { kbps: 48000, lowerBound: false, bytes: 3_000_000, durationMs: 500 });
 
-    const slow = new AccurateProbeMeter();
+    const slow = new ProbeMeter();
     slow.receive(1000, 0);
     slow.receive(1000, 500);
     slow.transferEnded(1000);
     assert.equal(slow.result, undefined);
 
-    const fast = new AccurateProbeMeter();
+    const fast = new ProbeMeter();
     fast.receive(1, 0);
     fast.receive(62_500_500, 500);
     fast.transferEnded(1000);
     assert.deepEqual(fast.result, { kbps: 1_000_000, lowerBound: true, bytes: 62_500_500, durationMs: 500 });
 
-    const whole = new AccurateProbeMeter();
+    const whole = new ProbeMeter();
     whole.receive(1_000_000_000, 0);
     whole.transferEnded(400);
     assert.deepEqual(whole.result, { kbps: 1_000_000, lowerBound: true, bytes: 1_000_000_000, durationMs: 400 });
 
-    const short = new AccurateProbeMeter();
+    const short = new ProbeMeter();
     short.receive(1000, 0);
     short.transferEnded(100);
     assert.equal(short.result, undefined);

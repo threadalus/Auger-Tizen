@@ -6,7 +6,7 @@ import { FakeAudiobooks } from "../native/support/fakeAudiobooks.ts";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
-import { problem } from "../native/support/fakeSilo.ts";
+import { fixture, problem } from "../native/support/fakeSilo.ts";
 import { SEEK_BACK_KEY, SEEK_FORWARD_KEY } from "../../src/contracts/v2/settings.ts";
 import { DIAGNOSTICS_RELAY_URL } from "../../src/diagnostics.ts";
 import { translate } from "../../src/i18n/translate.ts";
@@ -1586,6 +1586,260 @@ async function prepare(tv: Tv): Promise<void> {
     });
     await tv.eventually(() => tv.page.evaluate(() => window.appHarness.avplay.state === "PLAYING"), "playback");
 }
+
+/** The requests a speed retest can make, in order. */
+function speedRequests(tv: Tv): string[] {
+    return tv.fake.requests.filter(request => request.path === "/playback/connection" || request.path.startsWith("/playback/bandwidth-probe")).map(request => `${request.method} ${request.path}`);
+}
+
+/** Serves a first-strike learned limit whose retest falls `ms` from now, and refuses the test itself. */
+function serveRetest(tv: Tv, features: (all: string[]) => string[], retestAfter: () => number): void {
+    const raw = fixture("playback_capability_available");
+    tv.fake.extraRoutes.unshift((method, path) => {
+        if (method === "GET" && path === "/playback/capabilities") return { status: 200, body: { ...raw, features: features(raw.features as string[]), bandwidth_probe_url: `${tv.fake.origin}/api/v2/playback/bandwidth-probe?media_path=true` } };
+        if (method === "GET" && path === "/playback/connection") {
+            const at = retestAfter();
+            return { status: 200, body: { connection: "remote", learned_limit: { kbps: 44_000, observed_at: new Date(at - 600_000).toISOString(), expires_at: new Date(at + 600_000).toISOString() }, retest_after: new Date(at).toISOString() } };
+        }
+        if (method === "GET" && path.startsWith("/playback/bandwidth-probe?")) return { status: 503, text: "" };
+        return undefined;
+    });
+}
+
+async function playFromHome(tv: Tv): Promise<void> {
+    await tv.page.locator('[data-view="home"] [data-focus="movie:m0001"]').first().focus();
+    await tv.remote(415);
+}
+
+const RETEST_READ = "GET /playback/connection";
+const RETEST_PROBE = "GET /playback/bandwidth-probe?media_path=true&size=100000000";
+
+appTest("a learned limit is retested once after playback, when its time passes and the app is idle (#1351)", async tv => {
+    let retestAt = 0;
+    serveRetest(tv, all => all, () => retestAt);
+    await signIn(tv, true);
+    await tv.jump(60_000);
+    assert.deepEqual(speedRequests(tv), [], "nothing is read before a server answers with the feature");
+    await playFromHome(tv);
+    await prepare(tv);
+    await pauseTvClock(tv);
+    retestAt = await tv.page.evaluate(() => Date.now()) + 300_000;
+    await tv.jump(120_000);
+    assert.deepEqual(speedRequests(tv), [], "nothing is read during playback");
+    // The controls have hidden themselves by now, so one Back leaves.
+    await tv.remote(10009);
+    await tv.eventually(async () => await tv.focused() === "movie:m0001", "Home again");
+    const view = await tv.page.locator("[data-view]").first().getAttribute("data-view");
+    await tv.jump(4_000);
+    assert.deepEqual(speedRequests(tv), []);
+    await tv.jump(1_500);
+    await tv.eventually(async () => speedRequests(tv).length === 1 && tv.pendingReplies === 0, "connection read");
+    assert.deepEqual(speedRequests(tv), [RETEST_READ]);
+    await tv.jump(retestAt - await tv.page.evaluate(() => Date.now()) - 1_000);
+    assert.deepEqual(speedRequests(tv), [RETEST_READ]);
+    await tv.jump(1_000);
+    await tv.eventually(async () => speedRequests(tv).length === 2 && tv.pendingReplies === 0, "quick test");
+    assert.deepEqual(speedRequests(tv), [RETEST_READ, RETEST_PROBE]);
+    assert.equal(await tv.focused(), "movie:m0001", "the test leaves focus alone");
+    assert.equal(await tv.page.locator("[data-view]").first().getAttribute("data-view"), view);
+    // Coming back to the app reads again, and the used time is not tested twice.
+    await visibility(tv, true);
+    await visibility(tv, false);
+    await tv.jump(5_000);
+    await tv.eventually(async () => speedRequests(tv).length === 3 && tv.pendingReplies === 0, "read on return");
+    await tv.jump(300_000);
+    assert.deepEqual(speedRequests(tv), [RETEST_READ, RETEST_PROBE, RETEST_READ]);
+});
+
+appTest("playing a title stops a running retest without waiting for it (#1351)", async tv => {
+    const retestAt = await tv.page.evaluate(() => Date.now());
+    serveRetest(tv, all => all, () => retestAt);
+    await signIn(tv, true);
+    await playFromHome(tv);
+    await prepare(tv);
+    await tv.jump(120_000);
+    // The controls have hidden themselves by now, so one Back leaves.
+    await tv.remote(10009);
+    await tv.eventually(async () => await tv.focused() === "movie:m0001", "Home again");
+    const hold = tv.fake.hold("/playback/bandwidth-probe");
+    await tv.jump(5_000);
+    await tv.eventually(async () => speedRequests(tv).includes(RETEST_PROBE), "quick test");
+    const stopped = tv.page.waitForEvent("requestfailed", request => request.url().includes("/playback/bandwidth-probe?"));
+    await playFromHome(tv);
+    await stopped;
+    await tv.eventually(async () => tv.fake.requests.filter(request => request.path === "/playback/start").length === 2, "second start");
+    hold.release();
+    await prepare(tv);
+    await tv.jump(300_000);
+    assert.deepEqual(speedRequests(tv), [RETEST_READ, RETEST_PROBE]);
+});
+
+appTest("opening and closing Catch Up is still playback, so nothing is read or tested (#1351)", async tv => {
+    const retestAt = await tv.page.evaluate(() => Date.now());
+    serveRetest(tv, all => all, () => retestAt);
+    tv.fake.script("/capabilities/watch-companion", { status: 200, body: { state: "available", allowed: true, revision: "1", text_provider: "set", just_said: true, recaps: true } });
+    tv.fake.script("/watch/movie%3Am0001/companion?file_id=42&app_language=en", { status: 200, body: { chip_hidden: false, earlier_available: false, previously: { state: "empty" }, last_season: { state: "empty" } } });
+    const lines = { state: "ready", fallback: false, lines: [{ text: "Run.", start_seconds: 1190, end_seconds: 1191 }] };
+    tv.fake.extraRoutes.unshift((method, path) => method === "GET" && path.startsWith("/watch/movie%3Am0001/dialogue/lines?") ? { status: 200, body: lines } : undefined);
+    await signIn(tv, true);
+    await playFromHome(tv);
+    await prepare(tv);
+    await tv.page.locator('[data-focus="companion"]:not([hidden])').waitFor({ state: "attached" });
+    await tv.jump(90_000);
+    // The first press shows the controls again.
+    await tv.remote(13);
+    await tv.page.locator('[data-focus="companion"]').click();
+    await tv.page.locator('[data-focus="companion-line-0"]').waitFor();
+    assert.equal(await tv.page.evaluate(() => window.appHarness.avplay.state), "PAUSED");
+    await tv.jump(90_000);
+    assert.equal(await tv.page.locator(".companion").isVisible(), true);
+    assert.equal(await tv.page.evaluate(() => window.appHarness.avplay.state), "PAUSED");
+    assert.deepEqual(speedRequests(tv), [], "Catch Up is open");
+    await tv.remote(10009);
+    assert.equal(await tv.page.locator(".companion").count(), 0);
+    assert.equal(await tv.page.evaluate(() => window.appHarness.avplay.state), "PLAYING");
+    await tv.jump(90_000);
+    assert.deepEqual(speedRequests(tv), [], "Catch Up closed and the film plays on");
+    await tv.remote(10009);
+    await tv.eventually(async () => await tv.focused() === "movie:m0001", "Home again");
+    await tv.jump(5_000);
+    await tv.eventually(async () => speedRequests(tv).length === 2 && tv.pendingReplies === 0, "read and quick test");
+    assert.deepEqual(speedRequests(tv), [RETEST_READ, RETEST_PROBE], "leaving the player is what ends playback");
+});
+
+appTest("switching Profile drops a waiting retest (#1351)", async tv => {
+    let retestAt = 0;
+    serveRetest(tv, all => all, () => retestAt);
+    await signIn(tv, true);
+    await playFromHome(tv);
+    await prepare(tv);
+    retestAt = await tv.page.evaluate(() => Date.now()) + 300_000;
+    await leavePlayer(tv);
+    await tv.eventually(async () => await tv.focused() === "movie:m0001", "Home again");
+    await tv.jump(5_000);
+    await tv.eventually(async () => speedRequests(tv).length === 1 && tv.pendingReplies === 0, "connection read");
+    await tv.page.locator('[data-focus="profiles"]').click();
+    await tv.page.locator('[data-focus="switch-profile"]').click();
+    await tv.page.locator('[data-focus="profile:p-owner"]').waitFor();
+    await tv.jump(600_000);
+    assert.deepEqual(speedRequests(tv), [RETEST_READ]);
+});
+
+appTest("the read Settings makes is enough for a retest, and Settings keeps its focus (#1351)", async tv => {
+    const retestAt = await tv.page.evaluate(() => Date.now()) + 600_000;
+    serveRetest(tv, all => all, () => retestAt);
+    await signIn(tv);
+    await tv.page.locator('[data-focus="profiles"]').click();
+    await tv.page.locator('[data-focus="settings"]').click();
+    await tv.eventually(async () => speedRequests(tv).length === 1 && tv.pendingReplies === 0, "Settings' connection read");
+    await tv.page.locator('[data-focus="playback"]').click();
+    await tv.page.locator('[data-focus="connection-speed"]').focus();
+    await tv.jump(retestAt - await tv.page.evaluate(() => Date.now()) - 5_000);
+    assert.deepEqual(speedRequests(tv), [RETEST_READ]);
+    await tv.jump(5_000);
+    await tv.eventually(async () => speedRequests(tv).length === 2 && tv.pendingReplies === 0, "quick test");
+    await afterPaint(tv);
+    assert.deepEqual(speedRequests(tv), [RETEST_READ, RETEST_PROBE]);
+    assert.equal(await tv.focused(), "connection-speed");
+});
+
+appTest("a video that ends offline is followed by a read once the TV reconnects (#1351)", async tv => {
+    const retestAt = await tv.page.evaluate(() => Date.now());
+    serveRetest(tv, all => all, () => retestAt);
+    await signIn(tv, true);
+    await playFromHome(tv);
+    await prepare(tv);
+    await tv.jump(120_000);
+    await tv.page.context().setOffline(true);
+    // The controls have hidden themselves by now, so one Back leaves.
+    await tv.remote(10009);
+    await tv.eventually(async () => await tv.focused() === "movie:m0001", "Home again");
+    await tv.jump(60_000);
+    assert.deepEqual(speedRequests(tv), [], "nothing is read offline");
+    await tv.page.context().setOffline(false);
+    await tv.page.waitForFunction(() => navigator.onLine);
+    await tv.jump(4_000);
+    assert.deepEqual(speedRequests(tv), []);
+    await tv.jump(1_500);
+    await tv.eventually(async () => speedRequests(tv).length === 2 && tv.pendingReplies === 0, "read and quick test");
+    assert.deepEqual(speedRequests(tv), [RETEST_READ, RETEST_PROBE]);
+});
+
+appTest("a Test speed the server refuses for now also holds the retest until its Retry-After (#1351)", async tv => {
+    const retestAt = await tv.page.evaluate(() => Date.now()) + 300_000;
+    serveRetest(tv, all => all, () => retestAt);
+    const manual = "GET /playback/bandwidth-probe?media_path=true&size=1000000000";
+    tv.fake.extraRoutes.unshift((method, path) => method === "GET" && path.endsWith("size=1000000000") ? { status: 429, headers: { "Retry-After": "90" }, body: { title: "wait" } } : undefined);
+    await signIn(tv);
+    await tv.page.locator('[data-focus="profiles"]').click();
+    await tv.page.locator('[data-focus="settings"]').click();
+    await tv.eventually(async () => speedRequests(tv).length === 1 && tv.pendingReplies === 0, "Settings' connection read");
+    await tv.page.locator('[data-focus="playback"]').click();
+    await tv.page.locator('[data-focus="connection-speed"]').focus();
+    await pauseTvClock(tv);
+    await tv.jump(retestAt - await tv.page.evaluate(() => Date.now()) - 10_000);
+    await tv.page.keyboard.press("Enter");
+    await tv.eventually(async () => speedRequests(tv).length === 2 && tv.pendingReplies === 0, "Test speed");
+    const early = tv.page.waitForRequest(request => request.url().endsWith("size=100000000"), { timeout: 1_000 }).then(() => true, () => false);
+    await tv.jump(89_000);
+    assert.equal(await early, false, "the retest came due and waits");
+    assert.deepEqual(speedRequests(tv), [RETEST_READ, manual]);
+    await tv.jump(2_000);
+    await tv.eventually(async () => speedRequests(tv).length === 3 && tv.pendingReplies === 0, "quick test");
+    assert.deepEqual(speedRequests(tv), [RETEST_READ, manual, RETEST_PROBE]);
+});
+
+for (const leaves of [false, true]) appTest(`resetting the learned limit drops its retest even when ${leaves ? "the viewer leaves before the answer" : "Settings cannot read again"} (#1351)`, async tv => {
+    const retestAt = await tv.page.evaluate(() => Date.now()) + 300_000;
+    serveRetest(tv, all => [...new Set([...all, "buffering_quality_v1"])], () => retestAt);
+    let reset = false;
+    tv.fake.extraRoutes.unshift((method, path) => {
+        if (method === "DELETE" && path === "/playback/connection/learned-limit") { reset = true; return { status: 204 }; }
+        return reset && method === "GET" && path === "/playback/connection" ? { status: 503, text: "" } : undefined;
+    });
+    await signIn(tv);
+    await tv.page.locator('[data-focus="profiles"]').click();
+    await tv.page.locator('[data-focus="settings"]').click();
+    await tv.eventually(async () => speedRequests(tv).length === 1 && tv.pendingReplies === 0, "Settings' connection read");
+    await tv.page.locator('[data-focus="playback"]').click();
+    await tv.page.locator('[data-focus="learned-limit"]').focus();
+    const hold = leaves ? tv.fake.hold("/playback/connection/learned-limit") : undefined;
+    await tv.page.keyboard.press("Enter");
+    if (hold !== undefined) {
+        await tv.eventually(async () => tv.fake.requests.some(request => request.method === "DELETE"), "Reset sent");
+        await tv.remote(10009);
+        await tv.remote(10009);
+        await tv.eventually(async () => await tv.page.locator('[data-focus="learned-limit"]').count() === 0, "Settings closed");
+        reset = true;
+        hold.release();
+    }
+    await tv.eventually(async () => reset && tv.pendingReplies === 0, "Reset");
+    const probed = tv.page.waitForRequest(request => request.url().includes("/playback/bandwidth-probe?"), { timeout: 1_000 }).then(() => true, () => false);
+    await tv.jump(400_000);
+    assert.equal(await probed, false, "nothing is tested for a limit that is gone");
+});
+
+appTest("a server without connection_recovery_v1 sees no new request after playback, on return or on reconnect (#1351)", async tv => {
+    const retestAt = await tv.page.evaluate(() => Date.now());
+    serveRetest(tv, all => all.filter(feature => feature !== "connection_recovery_v1"), () => retestAt);
+    await signIn(tv, true);
+    await playFromHome(tv);
+    await prepare(tv);
+    await tv.jump(120_000);
+    // The controls have hidden themselves by now, so one Back leaves.
+    await tv.remote(10009);
+    await tv.eventually(async () => await tv.focused() === "movie:m0001", "Home again");
+    const capabilities = tv.fake.requests.filter(request => request.path === "/playback/capabilities").length;
+    await tv.jump(120_000);
+    await visibility(tv, true);
+    await visibility(tv, false);
+    await tv.jump(120_000);
+    assert.equal(await tv.page.locator('[data-view="home"]').count(), 1, "the Profile stays open on return");
+    await tv.page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await tv.jump(120_000);
+    assert.deepEqual(speedRequests(tv), []);
+    assert.equal(tv.fake.requests.filter(request => request.path === "/playback/capabilities").length, capabilities);
+});
 
 async function visibility(tv: Tv, hidden: boolean): Promise<void> {
     await tv.page.evaluate((hidden) => {

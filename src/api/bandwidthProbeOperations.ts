@@ -25,7 +25,7 @@ export const bandwidthProbeOperations = {
         decode: () => undefined,
     }),
     /**
-     * One accurate measurement. `manual` is true because the viewer pressed Test speed.
+     * One measurement. `manual` is true only when the viewer pressed Test speed.
      * `lower_bound` is omitted when false: that is the server's default.
      * APIv2PlaybackModels.swift:310-334.
      */
@@ -55,6 +55,6 @@ export interface ProbeReportBody {
     readonly bytes: number;
     readonly duration_ms: number;
     readonly transport: "wifi" | "ethernet" | "cellular" | "other";
-    readonly manual: true;
+    readonly manual: boolean;
     readonly lower_bound?: true;
 }

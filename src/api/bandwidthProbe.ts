@@ -1,19 +1,21 @@
-// Test speed: the accurate probe, then POST /playback/bandwidth-probe/results.
-// BandwidthProbe.swift:31-45 and 228-354, BandwidthProbeScheduler.swift:469-473 and 762-839
-// at silo-apple 2ef3a171. The quick automatic probe is not run; only the button starts a test.
+// One speed test, then POST /playback/bandwidth-probe/results: the accurate probe behind Test speed,
+// or the quick one speedRetest.ts runs. BandwidthProbe.swift:31-45 and 228-354,
+// BandwidthProbeScheduler.swift:469-473 and 762-839 at silo-apple 2ef3a171.
 
 import type { Clock } from "./clock.ts";
 import { ApiError } from "./errors.ts";
 import type { ServerBase } from "./serverUrl.ts";
-import { CONNECTION_SPEED_FEATURE } from "../contracts/v2/connectionSpeed.ts";
+import { CONNECTION_RECOVERY_FEATURE, CONNECTION_SPEED_FEATURE } from "../contracts/v2/connectionSpeed.ts";
 import type { PlaybackCapabilities } from "../contracts/v2/playback.ts";
 import {
-    ACCURATE_PROBE_BYTES,
-    AccurateProbeMeter,
+    ACCURATE_PROBE,
     MAX_PROBE_KBPS,
     MIN_PROBE_KBPS,
     PROBE_FIRST_BYTE_DEADLINE_MS,
     PROBE_WINDOW_MS,
+    ProbeMeter,
+    quickProbe,
+    type ProbeMode,
 } from "../player/bandwidthProbe.ts";
 import type { ProbeReportBody } from "./bandwidthProbeOperations.ts";
 
@@ -34,7 +36,7 @@ export interface SpeedMeasurement {
     readonly measuredAt: number;
 }
 
-export type ManualSpeedTestResult =
+export type SpeedTestResult =
     | { readonly kind: "measured"; readonly measurement: SpeedMeasurement }
     | { readonly kind: "notSaved"; readonly measurement: SpeedMeasurement }
     | { readonly kind: "rateLimited"; readonly seconds: number }
@@ -52,7 +54,7 @@ export interface SpeedTestClient {
 }
 
 /**
- * The download URL: the server's `bandwidth_probe_url` plus `size` for the accurate test.
+ * The download URL: the server's `bandwidth_probe_url` plus the test's `size`.
  * An https server never uses a cleartext probe URL. BandwidthProbe.swift:35-44.
  * A different origin is refused so the account token is not sent there.
  */
@@ -81,10 +83,30 @@ export function probeRetryAfterSeconds(header: string | null): number {
 }
 
 /**
+ * The test an automatic retest runs, or undefined when this server wants none: it cannot name a retest time,
+ * the administrator turned automatic tests off, or there is no target to prove.
+ */
+export function retestProbe(capabilities: PlaybackCapabilities): ProbeMode | undefined {
+    const { features, bandwidthProbeUrl, bandwidthProbeAutomatic, bandwidthProbeTargetKbps } = capabilities;
+    if (!features.includes(CONNECTION_RECOVERY_FEATURE) || !features.includes(CONNECTION_SPEED_FEATURE) || bandwidthProbeUrl === undefined) return undefined;
+    if (bandwidthProbeAutomatic === false || bandwidthProbeTargetKbps === undefined) return undefined;
+    return quickProbe(bandwidthProbeTargetKbps);
+}
+
+/**
  * Runs Test speed against `client`. Offline, metered, unsupported and refused
  * downloads do not report a result. Leaving aborts the download and reports nothing.
  */
-export async function runManualSpeedTest(client: SpeedTestClient, network: SpeedTestNetwork, signal: AbortSignal): Promise<ManualSpeedTestResult> {
+export function runManualSpeedTest(client: SpeedTestClient, network: SpeedTestNetwork, signal: AbortSignal): Promise<SpeedTestResult> {
+    return runSpeedTest(client, network, signal, true, () => ACCURATE_PROBE);
+}
+
+/** The quick test, reported as automatic. */
+export function runAutomaticSpeedTest(client: SpeedTestClient, network: SpeedTestNetwork, signal: AbortSignal): Promise<SpeedTestResult> {
+    return runSpeedTest(client, network, signal, false, retestProbe);
+}
+
+async function runSpeedTest(client: SpeedTestClient, network: SpeedTestNetwork, signal: AbortSignal, manual: boolean, modeFor: (capabilities: PlaybackCapabilities) => ProbeMode | undefined): Promise<SpeedTestResult> {
     if (signal.aborted) return { kind: "cancelled" };
     if (!network.online) return { kind: "failed" };
     if (network.metered) return { kind: "metered" };
@@ -98,9 +120,10 @@ export async function runManualSpeedTest(client: SpeedTestClient, network: Speed
     if (signal.aborted) return { kind: "cancelled" };
     const advertised = capabilities.bandwidthProbeUrl;
     if (!capabilities.features.includes(CONNECTION_SPEED_FEATURE) || advertised === undefined) return { kind: "failed" };
-    const url = probeDownloadUrl(advertised, client.base, ACCURATE_PROBE_BYTES);
-    if (url === undefined) return { kind: "failed" };
-    const download = await readAccurateProbe(client, url, signal);
+    const mode = modeFor(capabilities);
+    const url = mode === undefined ? undefined : probeDownloadUrl(advertised, client.base, mode.bytes);
+    if (mode === undefined || url === undefined) return { kind: "failed" };
+    const download = await readProbe(client, url, mode, signal);
     switch (download.kind) {
         case "cancelled":
             return { kind: "cancelled" };
@@ -129,7 +152,7 @@ export async function runManualSpeedTest(client: SpeedTestClient, network: Speed
         bytes: measurement.bytes,
         duration_ms: measurement.durationMs,
         transport: measurement.transport,
-        manual: true,
+        manual,
         ...(measurement.lowerBound ? { lower_bound: true } : {}),
     };
     try {
@@ -146,7 +169,7 @@ type ProbeRead =
     | { readonly kind: "failed" }
     | { readonly kind: "cancelled" };
 
-async function readAccurateProbe(client: SpeedTestClient, url: string, signal: AbortSignal): Promise<ProbeRead> {
+async function readProbe(client: SpeedTestClient, url: string, mode: ProbeMode, signal: AbortSignal): Promise<ProbeRead> {
     const stop = new AbortController();
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     let deadlineHit = false;
@@ -163,7 +186,7 @@ async function readAccurateProbe(client: SpeedTestClient, url: string, signal: A
         stop.abort();
         void reader?.cancel().catch(() => undefined);
     }, PROBE_FIRST_BYTE_DEADLINE_MS);
-    const meter = new AccurateProbeMeter();
+    const meter = new ProbeMeter(mode);
     let tick: (() => void) | undefined;
     const clearTick = (): void => {
         tick?.();

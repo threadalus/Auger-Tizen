@@ -8,6 +8,8 @@ import { integer, instant, object, string, WireError } from "./wire.ts";
 export const CONNECTION_SPEED_FEATURE = "connection_speed_v1";
 /** Advertised when the connection document carries `learned_limit` and DELETE can clear it. */
 export const BUFFERING_QUALITY_FEATURE = "buffering_quality_v1";
+/** Advertised when the connection document may carry `retest_after`. Clients read it and never request it. */
+export const CONNECTION_RECOVERY_FEATURE = "connection_recovery_v1";
 
 export interface ConnectionProbe {
     readonly kbps: number;
@@ -36,10 +38,12 @@ export interface PlaybackConnection {
     readonly playbackSample?: ConnectionSample;
     /** The server's figure. Clients display it and do not compute it. */
     readonly autoBudgetKbps?: number;
+    /** With `connection_recovery_v1`: when one automatic quick test may try to clear a first-strike learned limit. */
+    readonly retestAfter?: number;
 }
 
 /**
- * `connection` is required. A malformed probe, sample, budget or learned limit
+ * `connection` is required. A malformed probe, sample, budget, learned limit or retest time
  * is absent, matching APIv2PlaybackModels.swift:302-306.
  */
 export function decodePlaybackConnection(value: unknown): PlaybackConnection {
@@ -50,13 +54,24 @@ export function decodePlaybackConnection(value: unknown): PlaybackConnection {
     const playbackSample = obj.playback_sample === undefined || obj.playback_sample === null ? undefined : decodeSample(obj.playback_sample);
     const autoBudgetKbps = obj.auto_budget_kbps === undefined || obj.auto_budget_kbps === null ? undefined : decodeBudget(obj.auto_budget_kbps);
     const learnedLimit = obj.learned_limit === undefined || obj.learned_limit === null ? undefined : decodeLearnedLimit(obj.learned_limit);
+    const retestAfter = obj.retest_after === undefined || obj.retest_after === null ? undefined : decodeRetestAfter(obj);
     return {
         connection,
         ...(learnedLimit === undefined ? {} : { learnedLimit }),
         ...(probe === undefined ? {} : { probe }),
         ...(playbackSample === undefined ? {} : { playbackSample }),
         ...(autoBudgetKbps === undefined ? {} : { autoBudgetKbps }),
+        ...(retestAfter === undefined ? {} : { retestAfter }),
     };
+}
+
+function decodeRetestAfter(obj: Record<string, unknown>): number | undefined {
+    try {
+        return instant(obj, "retest_after", "playback_connection");
+    } catch (error) {
+        if (error instanceof WireError) return undefined;
+        throw error;
+    }
 }
 
 function decodeLearnedLimit(value: unknown): LearnedLimit | undefined {
