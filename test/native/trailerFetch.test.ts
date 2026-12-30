@@ -79,12 +79,12 @@ test('a title with neither local trailers nor YouTube still says no trailers fou
     assert.equal(run.message, 'No trailers found');
 });
 
-test('a non-trailer local extra keeps the no-trailers message', async () => {
+test('any local extra already shown uses the no-new-trailers message', async () => {
     const clock = new ManualClock();
     const detail = { ...baseline(), extras: [{ ...localTrailer('local:featurette'), kind: 'featurette' }], videos: [youtubeTrailer()] };
     const run = new TrailerFetch(async () => ({ status: 'unrecognized', nextAllowedAt: undefined }), async () => detail, () => {}, () => {}, clock);
     run.start(detail); await flush();
-    assert.equal(run.message, 'No trailers found');
+    assert.equal(run.message, 'No new trailers found');
 });
 
 test('cooldown reads once and publishes a new local trailer without polling', async () => {
@@ -189,13 +189,15 @@ test('a replacement owner resumes a cooldown read without reposting or polling',
     const updated = { ...detail, extras: [localTrailer()] };
     let posts = 0;
     let reads = 0;
+    let found = 0;
     let resolveFirst: ((value: ReturnType<typeof baseline>) => void) | undefined;
     const firstRead = new Promise<ReturnType<typeof baseline>>(resolve => { resolveFirst = resolve; });
     const request = async () => { posts++; return { status: 'cooldown', nextAllowedAt: undefined }; };
     const read = async () => { reads++; return reads === 1 ? await firstRead : updated; };
     const previous = new TrailerFetch(request, read, () => assert.fail('old owner must not publish'), () => {}, clock);
-    const replacement = new TrailerFetch(request, read, found => {
-        assert.deepEqual(found.extras?.map(extra => extra.contentId), ['local:trailer']);
+    const replacement = new TrailerFetch(request, read, detail => {
+        found++;
+        assert.deepEqual(detail.extras?.map(extra => extra.contentId), ['local:trailer']);
     }, () => {}, clock);
     previous.start(detail); await flush();
     replacement.restore(previous);
@@ -204,6 +206,7 @@ test('a replacement owner resumes a cooldown read without reposting or polling',
     replacement.resume(); await flush();
     assert.equal(posts, 1);
     assert.equal(reads, 2);
+    assert.equal(found, 1);
     assert.equal(replacement.message, undefined);
     await clock.advance(120000);
     assert.equal(reads, 2);

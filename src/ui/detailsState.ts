@@ -240,7 +240,7 @@ export class DetailsState {
         this.session = session;
         this.trailers = new TrailerFetch(
             signal => session.call({ ...detailOperations.refreshTrailers(detail.id), profileScoped: true, replayAfterRefresh: false, signal }),
-            signal => session.call({ ...this.item(detail.id), profileScoped: true, signal }),
+            signal => session.call({ ...this.item(detail.id), retry: "never", profileScoped: true, replayAfterRefresh: false, signal }),
             found => { this.detail = { ...found, played: this.detail.played, watch: this.detail.watch }; },
             () => this.changed(),
         );

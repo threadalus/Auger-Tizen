@@ -11,7 +11,7 @@ const MINIMUM_OBSERVATION_MS = 60000;
 const SETTLED_POLLS = 5;
 const TERMINAL_MS = 3000;
 
-/** Apple TrailerFetchCoordinator: one request, then baseline-relative observation. */
+/** Apple TrailerFetchCoordinator at silo-apple a7cfb2539e083ce8301ed98445d9ff37414d764a: one request, then baseline-relative observation. */
 export class TrailerFetch {
     message: string | undefined;
     fetching = false;
@@ -180,7 +180,7 @@ function remoteIdentities(detail: ItemDetail): string[] {
 
 function noNewMessage(detail: ItemDetail): string {
     const localCards = trailerCards(detail.extras, undefined, false);
-    if (localCards.some(card => card.role === "local" && (card.extra.kind === "trailer" || card.extra.kind === "teaser"))) {
+    if (localCards.length > 0) {
         return translate("detail.trailerFetch.nothingNew");
     }
     if (localCards.length === 0 && trailerCards(undefined, detail.videos, true).some(card => card.role === "remote")) {
