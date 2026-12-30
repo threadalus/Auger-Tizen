@@ -302,6 +302,7 @@
  "detail.trailerFetch.failed": "Não foi possível acessar o servidor. Tente novamente",
  "detail.trailerFetch.finding": "Procurando trailers…",
  "detail.trailerFetch.notFound": "Nenhum trailer encontrado",
+ "detail.trailerFetch.nothingNew": "Nenhum trailer novo encontrado",
  "detail.trailerFetch.rateLimited": "Aguarde um momento e tente novamente",
  "detail.trailerFetch.unplayable": "Nenhum trailer reproduzível aqui",
  "detail.trailers": "Trailers e mais",

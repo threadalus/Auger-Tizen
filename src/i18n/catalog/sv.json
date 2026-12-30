@@ -302,6 +302,7 @@
  "detail.trailerFetch.failed": "Det gick inte att nå servern – försök igen",
  "detail.trailerFetch.finding": "Söker efter trailers…",
  "detail.trailerFetch.notFound": "Inga trailers hittades",
+ "detail.trailerFetch.nothingNew": "Inga nya trailers hittades",
  "detail.trailerFetch.rateLimited": "Vänta en stund och försök igen",
  "detail.trailerFetch.unplayable": "Inga trailers som kan spelas upp här",
  "detail.trailers": "Trailers med mera",

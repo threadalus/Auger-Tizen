@@ -302,6 +302,7 @@
  "detail.trailerFetch.failed": "Nije moguće pristupiti poslužitelju — pokušajte ponovno",
  "detail.trailerFetch.finding": "Traženje najava…",
  "detail.trailerFetch.notFound": "Nisu pronađene najave",
+ "detail.trailerFetch.nothingNew": "Nisu pronađene nove najave",
  "detail.trailerFetch.rateLimited": "Pričekajte trenutak i pokušajte ponovno",
  "detail.trailerFetch.unplayable": "Ovdje nema najava koje se mogu reproducirati",
  "detail.trailers": "Najave i više",

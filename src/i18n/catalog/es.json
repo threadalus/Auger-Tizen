@@ -302,6 +302,7 @@
  "detail.trailerFetch.failed": "No se pudo conectar con el servidor — vuelve a intentarlo",
  "detail.trailerFetch.finding": "Buscando tráileres…",
  "detail.trailerFetch.notFound": "No se encontraron tráileres",
+ "detail.trailerFetch.nothingNew": "No se encontraron tráileres nuevos",
  "detail.trailerFetch.rateLimited": "Espera un momento y vuelve a intentarlo",
  "detail.trailerFetch.unplayable": "No hay tráileres reproducibles aquí",
  "detail.trailers": "Tráileres y más",

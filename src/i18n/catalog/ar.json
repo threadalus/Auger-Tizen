@@ -302,6 +302,7 @@
  "detail.trailerFetch.failed": "تعذّر الوصول إلى الخادم — حاول مرة أخرى",
  "detail.trailerFetch.finding": "جارٍ البحث عن الإعلانات الترويجية…",
  "detail.trailerFetch.notFound": "لم يُعثر على إعلانات ترويجية",
+ "detail.trailerFetch.nothingNew": "لم يتم العثور على إعلانات ترويجية جديدة",
  "detail.trailerFetch.rateLimited": "انتظر لحظة وحاول مرة أخرى",
  "detail.trailerFetch.unplayable": "لا توجد إعلانات ترويجية قابلة للتشغيل هنا",
  "detail.trailers": "إعلانات ترويجية والمزيد",

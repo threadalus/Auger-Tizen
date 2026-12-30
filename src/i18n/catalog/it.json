@@ -302,6 +302,7 @@
  "detail.trailerFetch.failed": "Impossibile raggiungere il server — riprova",
  "detail.trailerFetch.finding": "Ricerca dei trailer…",
  "detail.trailerFetch.notFound": "Nessun trailer trovato",
+ "detail.trailerFetch.nothingNew": "Nessun nuovo trailer trovato",
  "detail.trailerFetch.rateLimited": "Attendi un momento e riprova",
  "detail.trailerFetch.unplayable": "Nessun trailer riproducibile qui",
  "detail.trailers": "Trailer e altro",

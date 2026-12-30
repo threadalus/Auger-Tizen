@@ -302,6 +302,7 @@
  "detail.trailerFetch.failed": "無法連線至伺服器，請再試一次",
  "detail.trailerFetch.finding": "正在尋找預告片……",
  "detail.trailerFetch.notFound": "找不到預告片",
+ "detail.trailerFetch.nothingNew": "找不到新的預告片",
  "detail.trailerFetch.rateLimited": "請稍候片刻再試一次",
  "detail.trailerFetch.unplayable": "沒有可在此播放的預告片",
  "detail.trailers": "預告片與更多內容",

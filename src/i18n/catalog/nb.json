@@ -302,6 +302,7 @@
  "detail.trailerFetch.failed": "Kunne ikke nå serveren – prøv igjen",
  "detail.trailerFetch.finding": "Søker etter trailere …",
  "detail.trailerFetch.notFound": "Fant ingen trailere",
+ "detail.trailerFetch.nothingNew": "Fant ingen nye trailere",
  "detail.trailerFetch.rateLimited": "Vent litt og prøv igjen",
  "detail.trailerFetch.unplayable": "Ingen spillbare trailere her",
  "detail.trailers": "Trailere og mer",

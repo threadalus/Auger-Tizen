@@ -302,6 +302,7 @@
  "detail.trailerFetch.failed": "Nie udało się połączyć z serwerem — spróbuj ponownie",
  "detail.trailerFetch.finding": "Wyszukiwanie zwiastunów…",
  "detail.trailerFetch.notFound": "Nie znaleziono zwiastunów",
+ "detail.trailerFetch.nothingNew": "Nie znaleziono nowych zwiastunów",
  "detail.trailerFetch.rateLimited": "Zaczekaj chwilę i spróbuj ponownie",
  "detail.trailerFetch.unplayable": "Brak zwiastunów do odtworzenia",
  "detail.trailers": "Zwiastuny i więcej",

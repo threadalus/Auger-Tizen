@@ -302,6 +302,7 @@
  "detail.trailerFetch.failed": "Kan de server niet bereiken — probeer het opnieuw",
  "detail.trailerFetch.finding": "Trailers zoeken…",
  "detail.trailerFetch.notFound": "Geen trailers gevonden",
+ "detail.trailerFetch.nothingNew": "Geen nieuwe trailers gevonden",
  "detail.trailerFetch.rateLimited": "Wacht even en probeer het opnieuw",
  "detail.trailerFetch.unplayable": "Geen trailers die hier kunnen worden afgespeeld",
  "detail.trailers": "Trailers en meer",

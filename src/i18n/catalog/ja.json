@@ -302,6 +302,7 @@
  "detail.trailerFetch.failed": "サーバーに接続できませんでした。もう一度お試しください",
  "detail.trailerFetch.finding": "予告編を検索しています…",
  "detail.trailerFetch.notFound": "予告編が見つかりません",
+ "detail.trailerFetch.nothingNew": "新しい予告編は見つかりませんでした",
  "detail.trailerFetch.rateLimited": "しばらく待ってから、もう一度お試しください",
  "detail.trailerFetch.unplayable": "このデバイスで再生できる予告編はありません",
  "detail.trailers": "予告編など",

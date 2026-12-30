@@ -580,6 +580,7 @@
  "detail.trailerFetch.failed": "Couldn't reach the server — try again",
  "detail.trailerFetch.finding": "Finding trailers…",
  "detail.trailerFetch.notFound": "No trailers found",
+ "detail.trailerFetch.nothingNew": "No new trailers found",
  "detail.trailerFetch.rateLimited": "Please wait a moment and try again",
  "detail.trailerFetch.unplayable": "No playable trailers here",
  "detail.trailers": "Trailers & More",

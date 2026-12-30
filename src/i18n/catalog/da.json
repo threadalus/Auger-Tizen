@@ -302,6 +302,7 @@
  "detail.trailerFetch.failed": "Kunne ikke nå serveren – prøv igen",
  "detail.trailerFetch.finding": "Finder trailere…",
  "detail.trailerFetch.notFound": "Ingen trailere fundet",
+ "detail.trailerFetch.nothingNew": "Ingen nye trailere fundet",
  "detail.trailerFetch.rateLimited": "Vent et øjeblik, og prøv igen",
  "detail.trailerFetch.unplayable": "Ingen afspillelige trailere her",
  "detail.trailers": "Trailere og mere",

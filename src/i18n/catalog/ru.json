@@ -302,6 +302,7 @@
  "detail.trailerFetch.failed": "Не удалось связаться с сервером — повторите попытку",
  "detail.trailerFetch.finding": "Поиск трейлеров…",
  "detail.trailerFetch.notFound": "Трейлеры не найдены",
+ "detail.trailerFetch.nothingNew": "Новых трейлеров не найдено",
  "detail.trailerFetch.rateLimited": "Подождите немного и повторите попытку",
  "detail.trailerFetch.unplayable": "Нет трейлеров, доступных для воспроизведения",
  "detail.trailers": "Трейлеры и другое",

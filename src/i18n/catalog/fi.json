@@ -302,6 +302,7 @@
  "detail.trailerFetch.failed": "Palvelimeen ei saatu yhteyttä – yritä uudelleen",
  "detail.trailerFetch.finding": "Etsitään trailereita…",
  "detail.trailerFetch.notFound": "Trailereita ei löytynyt",
+ "detail.trailerFetch.nothingNew": "Uusia trailereita ei löytynyt",
  "detail.trailerFetch.rateLimited": "Odota hetki ja yritä uudelleen",
  "detail.trailerFetch.unplayable": "Ei toistettavia trailereita",
  "detail.trailers": "Trailerit ja muuta",

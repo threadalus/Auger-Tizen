@@ -302,6 +302,7 @@
  "detail.trailerFetch.failed": "Sunucuya ulaşılamadı — tekrar deneyin",
  "detail.trailerFetch.finding": "Fragmanlar aranıyor…",
  "detail.trailerFetch.notFound": "Fragman bulunamadı",
+ "detail.trailerFetch.nothingNew": "Yeni fragman bulunamadı",
  "detail.trailerFetch.rateLimited": "Biraz bekleyip tekrar deneyin",
  "detail.trailerFetch.unplayable": "Burada oynatılabilir fragman yok",
  "detail.trailers": "Fragmanlar ve daha fazlası",

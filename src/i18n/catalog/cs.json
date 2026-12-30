@@ -302,6 +302,7 @@
  "detail.trailerFetch.failed": "Nepodařilo se spojit se serverem – zkuste to znovu",
  "detail.trailerFetch.finding": "Hledání trailerů…",
  "detail.trailerFetch.notFound": "Nebyly nalezeny žádné trailery",
+ "detail.trailerFetch.nothingNew": "Nebyly nalezeny žádné nové trailery",
  "detail.trailerFetch.rateLimited": "Chvíli počkejte a zkuste to znovu",
  "detail.trailerFetch.unplayable": "Žádné přehratelné trailery",
  "detail.trailers": "Trailery a další",
