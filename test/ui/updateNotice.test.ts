@@ -127,6 +127,8 @@ for (const [where, leave] of [
         await tv.page.locator('[data-focus="playback"]').waitFor();
     }],
     ["the exit question", async (tv: Tv) => {
+        // The first Back moves from Home's rows to the top bar.
+        await tv.remote(BACK);
         await tv.remote(BACK);
         await tv.page.getByRole("dialog", { name: "Exit Auger?" }).waitFor();
     }],
