@@ -7,7 +7,7 @@ import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { fixture, problem, type Reply } from "../native/support/fakeSilo.ts";
 import { APP_LANGUAGE_KEY } from "../../src/contracts/v2/settings.ts";
 import { signIn } from "./support/accounts.ts";
-import { openTv, pauseTvClock, suiteBrowser, type Tv } from "./support/tv.ts";
+import { openTv, pauseTvClock, suiteBrowser, trackReplyBodies, type Tv } from "./support/tv.ts";
 
 const browser = suiteBrowser();
 after(async () => { await browser.close(); });
@@ -54,9 +54,26 @@ interface Options {
     prepare?: (page: Page) => Promise<void>;
 }
 
+/** Counts API replies the page has asked for and not finished reading. A reply can leave the Server well before that. */
+const countUnread = (page: Page) => page.addInitScript(() => {
+    const state = { unread: 0 };
+    Object.assign(window, { replies: state });
+    const fetch = window.fetch;
+    window.fetch = async (...args) => {
+        state.unread++;
+        let response: Response;
+        try { response = await fetch.apply(window, args); }
+        catch (error) { state.unread--; throw error; }
+        const text = response.text;
+        response.text = () => text.call(response).finally(() => { state.unread--; });
+        return response;
+    };
+});
+const allRead = (tv: Tv) => tv.eventually(() => tv.page.evaluate(() => (window as unknown as { replies: { unread: number } }).replies.unread === 0), "replies read");
+
 /** Opens the first channel and starts its file. The clock is paused, so only `jump` and `at` move the picture. */
 async function watch(options: Options = {}): Promise<Tv> {
-    const tv = await openTv(browser, { packaged: true, ...(options.prepare && { prepare: options.prepare }) });
+    const tv = await openTv(browser, { packaged: true, prepare: async page => { await countUnread(page); await options.prepare?.(page); } });
     await tv.page.evaluate(() => localStorage.setItem("auger.liveView", "onNow"));
     tv.fake.catalog = new FakeCatalog();
     const playback = new FakePlayback(tv.fake);
@@ -116,6 +133,7 @@ const ready = (tv: Tv) => tv.eventually(() => tv.page.evaluate(() => {
 /** Lets the controls fade and the logo settle. */
 async function settle(tv: Tv): Promise<void> {
     await ready(tv);
+    await allRead(tv);
     await tv.jump(120);
 }
 /** The controls time out, then fade. */
@@ -404,9 +422,12 @@ test("a schedule refresh keeps the logo it signs again and replaces one the admi
         const src = async () => (await tv.page.locator(".channel-logo").getAttribute("src"))?.split("/art/")[1];
         const reads = () => requests(tv, "/tv/on-now?channel_id=one&upcoming=5");
         assert.deepEqual([await src(), reads()], ["logo-one.svg?sig=1", 1]);
+        const read = await trackReplyBodies(tv, "/tv/on-now", 200);
         for (const [count, expected] of [[2, "logo-one.svg?sig=1"], [3, "logo-new.svg?sig=3"]] as const) {
             await tv.jump(7200000);
-            await tv.eventually(async () => reads() === count && !tv.pendingReplies, "schedule refresh");
+            // The reply can leave the Server before the page has read it.
+            await tv.eventually(async () => await read() === count - 1, "schedule refresh");
+            assert.equal(reads(), count);
             await at(tv, count);
             assert.equal(await src(), expected);
         }
