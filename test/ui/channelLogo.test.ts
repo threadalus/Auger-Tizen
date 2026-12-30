@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { Page, Route } from "playwright";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
-import { FakePlayback } from "../native/support/fakePlayback.ts";
+import { FakePlayback, type PlanShape } from "../native/support/fakePlayback.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { fixture, problem, type Reply } from "../native/support/fakeSilo.ts";
 import { APP_LANGUAGE_KEY } from "../../src/contracts/v2/settings.ts";
@@ -42,12 +42,15 @@ interface Options {
     slotMs?: number;
     allowed?: Reply;
     markers?: Reply;
+    /** The markers of file 43. */
+    otherMarkers?: Reply;
     /** Answers the logo image of the first channel. */
     art?: (route: Route) => Promise<void>;
     language?: string;
     /** The watched channel as its later schedule reads answer. */
     refreshed?: ReturnType<typeof item>[];
-    size?: { width: number; height: number };
+    /** The Server's decision for the first file. */
+    plan?: PlanShape;
     prepare?: (page: Page) => Promise<void>;
 }
 
@@ -62,7 +65,7 @@ async function watch(options: Options = {}): Promise<Tv> {
         settings.revision = 39;
         settings.profile().set(APP_LANGUAGE_KEY, options.language);
     }
-    if (options.size) playback.next.push({ size: options.size });
+    if (options.plan) playback.next.push(options.plan);
     await tv.page.route("**/art/logo-*", serve);
     if (options.art) await tv.page.route("**/art/logo-one.svg*", options.art);
     const items = [item("one", options.logo ?? {}), item("two", options.second)];
@@ -78,6 +81,7 @@ async function watch(options: Options = {}): Promise<Tv> {
     tv.fake.script("/tv/channels/one/tune", airing("one", "42", options.start ?? 0, options.slotMs));
     tv.fake.script(SETTING, options.allowed ?? setting(true));
     tv.fake.script("/markers/files/42", options.markers ?? markers("42"));
+    if (options.otherMarkers) tv.fake.script("/markers/files/43", options.otherMarkers);
     await signIn(tv);
     await pauseTvClock(tv);
     await tv.page.locator('[data-focus="live"]').focus();
@@ -254,6 +258,15 @@ test("a logo that does not avoid credits stays over markers and reads none", asy
     } finally { await tv.page.context().close(); }
 });
 
+test("the channel logo avoids the markers of the file that plays, not the one the schedule asked for", async () => {
+    const tv = await watch({ logo: { every_seconds: 0 }, plan: { effectiveFileId: "43" }, markers: markers("42"), otherMarkers: markers("43", ["credits", 10, 20]) });
+    try {
+        await settle(tv);
+        assert.deepEqual(await seen(tv, [9, 10, 20]), [.6, 0, .6]);
+        assert.deepEqual([requests(tv, "/markers/files/43"), requests(tv, "/markers/files/42")], [1, 0]);
+    } finally { await tv.page.context().close(); }
+});
+
 test("a failed marker read leaves playback and the other logo timing alone", async () => {
     const tv = await watch({ start: 590, markers: problem(404, "not_found", "private") });
     try {
@@ -362,7 +375,7 @@ test("a logo image that is missing or slow never delays the picture or shows a p
 });
 
 test("a logo in the picture stands inside the bars of a 4:3 file and uses the whole player when stretched", async () => {
-    const tv = await watch({ logo: { every_seconds: 0 }, size: { width: 960, height: 720 } });
+    const tv = await watch({ logo: { every_seconds: 0 }, plan: { size: { width: 960, height: 720 } } });
     try {
         await settle(tv);
         await at(tv, 1);
