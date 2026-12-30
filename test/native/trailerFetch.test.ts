@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { TrailerFetch } from "../../src/ui/trailerFetch.ts";
+import { DetailsState } from "../../src/ui/detailsState.ts";
+import type { NativeSession } from "../../src/session/session.ts";
 import { detailOperations } from "../../src/api/detailOperations.ts";
 import { decodeItemDetail } from "../../src/contracts/v2/catalog.ts";
 import { fixture } from "./support/fakeSilo.ts";
@@ -22,6 +24,23 @@ test('trailer refresh is one non-replayed profile write with the real fixture', 
     assert.equal(spec.method, 'POST'); assert.equal(spec.retry, 'never');
     assert.equal(spec.decode(fixture('refresh_catalog_item_trailers_ok')).status, 'queued');
     assert.throws(() => spec.decode({}));
+});
+
+test('DetailsState cooldown title read is non-retried and does not replay after refresh', async () => {
+    const specs: Array<{ readonly path: string; readonly retry?: string; readonly replayAfterRefresh?: boolean }> = [];
+    const detail = baseline();
+    const session = {
+        call: async (spec: typeof specs[number]) => {
+            specs.push(spec);
+            return spec.path.endsWith('/trailers/refresh') ? { status: 'cooldown', nextAllowedAt: undefined } : detail;
+        },
+    } as unknown as NativeSession;
+    const state = new DetailsState(detail, session, () => {}, async () => {});
+    state.trailers.start(state.detail);
+    await flush();
+    const titleRead = specs.find(spec => spec.path.includes('/catalog/items/'));
+    assert.equal(titleRead?.retry, 'never');
+    assert.equal(titleRead?.replayAfterRefresh, false);
 });
 
 test('trailer fetch terminal outcomes use Apple copy and clear after three seconds', async () => {
@@ -131,7 +150,7 @@ test('unchanged, failed, and mismatched cooldown reads keep the cooldown message
     const cases: readonly [string, (detail: ReturnType<typeof baseline>) => Promise<ReturnType<typeof baseline>>][] = [
         ['unchanged', async detail => ({ ...detail, extras: [localTrailer()] })],
         ['failed', async () => { throw new Error('offline'); }],
-        ['mismatched', async detail => ({ ...detail, id: 'movie:other' })],
+        ['mismatched', async detail => ({ ...detail, id: 'movie:other', extras: [localTrailer('local:other')] })],
     ];
     for (const [name, read] of cases) {
         const clock = new ManualClock();
