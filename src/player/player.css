@@ -178,7 +178,6 @@
 }
 .player-next-up .player-error-actions > * { margin: 18px 0 0; margin-inline-end: 18px; }
 .player-next-up .player-countdown { border-radius: 50%; background: rgba(0, 0, 0, .4); }
-.player-next-up.player-next-settling .player-countdown[hidden] { display: inline-flex; visibility: hidden; }
 .player-next-up .player-button {
     box-sizing: border-box;
     display: inline-flex;

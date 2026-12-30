@@ -102,8 +102,6 @@ function countdownRing(): { readonly element: HTMLElement; set(seconds: number |
 interface UpNextModel {
     /** The video still plays in the corner, so the page leaves it uncovered. */
     readonly overVideo: boolean;
-    /** The ended video is closing: the prompt's page holds as it was. */
-    readonly settling?: boolean;
     readonly next: PlayRequest | undefined;
     readonly deck: readonly PlayRequest[];
     readonly finishedBackdropUrl: string | undefined;
@@ -136,7 +134,7 @@ function upNextModel(view: PlaybackView): UpNextModel | undefined {
             : state === "failed" ? translate(view.failure === "session" ? "errors.apple.playback.invalidSample" : "upNext.lookupFailedAlone")
                 : (shuffle ? translate("upNext.shuffleDone") : view.episode === true ? translate("upNext.noNext") : "");
         return {
-            overVideo: false, settling: state === "finalizing" || state === "resolving", next, deck, finishedBackdropUrl: view.finishedBackdropUrl, working, ready, retryable: state === "failed" && view.retryable,
+            overVideo: false, next, deck, finishedBackdropUrl: view.finishedBackdropUrl, working, ready, retryable: state === "failed" && view.retryable,
             keepWatching: view.offersKeepWatching === true, shuffle, scopeLabel: view.shuffleScopeLabel ?? next?.shuffleScopeLabel, actionError: view.shuffleActionError,
             autoNext: ready ? view.autoNext : undefined, headline: finishedHeadline(view.finishedTitle, "upNext.endOfPlayback"), message,
             countdown: view.countdown, countdownTotal: AUTOPLAY_COUNTDOWN_SECONDS,
@@ -378,8 +376,6 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
         nextTitle(model.working ? undefined : model.next, model.working ? translate(model.shuffle ? "upNext.picking" : "upNext.finding") : model.headline);
         failureTitle.classList.toggle("player-next-working", model.working);
         failureText.textContent = model.message;
-        // A ring that was up keeps its place while the video closes, so the buttons after it do not jump.
-        failure.classList.toggle("player-next-settling", model.settling === true && (!ring.element.hidden || failure.classList.contains("player-next-settling")));
         ring.set(model.countdown, model.countdownTotal);
         if (takesFocus && (!failure.contains(document.activeElement) || (document.activeElement instanceof HTMLElement && document.activeElement.hidden))) preferred().focus();
     };
@@ -423,7 +419,7 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
             drawShuffle(undefined, undefined);
             nextSeries.hidden = nextBackdrop.hidden = true;
             failureTitle.classList.remove("player-next-episode-title", "player-next-working");
-            failure.classList.remove("player-next-settling", "player-next-no-deck");
+            failure.classList.remove("player-next-no-deck");
             drawnHero = undefined;
             ring.set(undefined, undefined);
             if (view.phase === "error") drawError(view, appearing, takesFocus);

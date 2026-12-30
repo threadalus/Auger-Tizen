@@ -7282,7 +7282,7 @@ test("Up Next moves focus cleanly when Play Now becomes unavailable and cleans u
                 return {
                     hasNextUpClass: failure.classList.contains("player-next-up"),
                     allHidden: hiddenSelectors.every(selector => document.querySelector<HTMLElement>(selector)?.hidden === true),
-                    leakedClasses: ["player-next-settling", "player-next-no-deck"].filter(name => failure.classList.contains(name)),
+                    leakedClasses: ["player-next-no-deck"].filter(name => failure.classList.contains(name)),
                     leakedTitleClasses: ["player-next-episode-title", "player-next-working"].filter(name => title.classList.contains(name)),
                 };
             });
