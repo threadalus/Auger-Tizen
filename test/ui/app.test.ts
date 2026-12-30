@@ -1679,6 +1679,8 @@ appTest("opening and closing Catch Up is still playback, so nothing is read or t
     serveRetest(tv, all => all, () => retestAt);
     tv.fake.script("/capabilities/watch-companion", { status: 200, body: { state: "available", allowed: true, revision: "1", text_provider: "set", just_said: true, recaps: true } });
     tv.fake.script("/watch/movie%3Am0001/companion?file_id=42&app_language=en", { status: 200, body: { chip_hidden: false, earlier_available: false, previously: { state: "empty" }, last_season: { state: "empty" } } });
+    const lines = { state: "ready", fallback: false, lines: [{ text: "Run.", start_seconds: 1190, end_seconds: 1191 }] };
+    tv.fake.extraRoutes.unshift((method, path) => method === "GET" && path.startsWith("/watch/movie%3Am0001/dialogue/lines?") ? { status: 200, body: lines } : undefined);
     await signIn(tv, true);
     await playFromHome(tv);
     await prepare(tv);
@@ -1687,9 +1689,11 @@ appTest("opening and closing Catch Up is still playback, so nothing is read or t
     // The first press shows the controls again.
     await tv.remote(13);
     await tv.page.locator('[data-focus="companion"]').click();
-    await tv.page.locator(".companion").waitFor({ state: "visible" });
+    await tv.page.locator('[data-focus="companion-line-0"]').waitFor();
     assert.equal(await tv.page.evaluate(() => window.appHarness.avplay.state), "PAUSED");
     await tv.jump(90_000);
+    assert.equal(await tv.page.locator(".companion").isVisible(), true);
+    assert.equal(await tv.page.evaluate(() => window.appHarness.avplay.state), "PAUSED");
     assert.deepEqual(speedRequests(tv), [], "Catch Up is open");
     await tv.remote(10009);
     assert.equal(await tv.page.locator(".companion").count(), 0);
