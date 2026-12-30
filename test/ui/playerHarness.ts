@@ -26,6 +26,8 @@ export interface PlayerHarness {
     /** What `dismissBufferingPill` answers: true while a buffering pill is up. */
     dismissesBufferingPill: boolean;
     readonly skipPillShown: boolean;
+    /** Whether the profile shows title art. */
+    titleArt: boolean;
     /** How many times the screen asked the controller to send its view again for a late language. */
     readonly refreshes: number;
     show(view: PlaybackView): void;
@@ -146,13 +148,16 @@ const controls: PlayerControls = {
     // Not a command either: a late language asks for it, and these stubs have no names built in to send again.
     refreshView: () => { refreshes++; },
 };
-const screen: PlayerScreen = mountPlayerScreen(root, controls, undefined, "https://media.test", undefined, undefined, companionSession);
+let titleArt = true;
+const screen: PlayerScreen = mountPlayerScreen(root, controls, undefined, "https://media.test", undefined, undefined, companionSession, () => titleArt);
 
 window.player = {
     commands,
     get dismissesBufferingPill() { return dismissesBufferingPill; },
     set dismissesBufferingPill(value: boolean) { dismissesBufferingPill = value; },
     get skipPillShown() { return skipPillShown; },
+    get titleArt() { return titleArt; },
+    set titleArt(value: boolean) { titleArt = value; },
     get refreshes() { return refreshes; },
     show: (view) => { lastView = view; listener?.(view); },
     companion(script) {

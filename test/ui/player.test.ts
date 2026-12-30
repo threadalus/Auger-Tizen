@@ -1891,6 +1891,24 @@ test("Up Next draws the show's logo over the episode line, keeps it through redr
         await show(page, prompt(10, { ...episode, logoUrl: "/missing.svg" }));
         assert.equal(await text(page, ".player-next-series"), "Harbor Lights");
         assert.equal(await logo.count(), 0);
+        await show(page, prompt(9, episode));
+        await logo.waitFor();
+        await page.evaluate(() => { window.player.titleArt = false; });
+        await show(page, prompt(8, episode));
+        assert.equal(await text(page, ".player-next-series"), "Harbor Lights", "a profile without title art sees the name");
+        assert.equal(await logo.count(), 0);
+    } finally { await page.close(); }
+});
+
+test("Up Next shows the series name when title art is disabled", async () => {
+    const { page } = await open();
+    try {
+        await page.route("**/logo.svg", route => route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="100"><rect width="400" height="100" fill="#fff"/></svg>' }));
+        const episode = { contentId: "episode:s1e13", fileId: "43", title: "Chapter 1.3", startSeconds: 0, episode: true as const, seriesTitle: "Harbor Lights", seasonNumber: 1, episodeNumber: 13, logoUrl: "/logo.svg" };
+        await page.evaluate(() => { window.player.titleArt = false; });
+        await show(page, { ...playing(TRACKS), upNext: { next: episode, deck: [], countdown: undefined, status: "Up Next" } });
+        assert.equal(await text(page, ".player-next-series"), "Harbor Lights");
+        assert.equal(await page.locator(".player-next-logo").count(), 0);
     } finally { await page.close(); }
 });
 
@@ -1914,6 +1932,25 @@ test("a spoiler-hidden next still leaves the page background empty, though On De
         assert.equal(await page.locator(".player-next-backdrop-art").evaluate(node => node.style.backgroundImage), "none");
         await show(page, { ...playing(TRACKS), upNext: { next: { contentId: "episode:s1e13", fileId: "43", title: "Chapter 1.3", startSeconds: 0, episode: true, backdropUrl: "/images/spoiler.jpg", seriesBackdropUrl: "/images/show.jpg", hideBackdrop: true }, deck: [deckCard], countdown: undefined, status: "Up Next" } });
         assert.match(await page.locator(".player-next-backdrop-art").evaluate(node => node.style.backgroundImage), /show\.jpg/, "the show's art is no spoiler");
+        await show(page, { ...playing(TRACKS), upNext: { next: { contentId: "episode:s1e13", fileId: "43", title: "Chapter 1.3", startSeconds: 0, episode: true, backdropUrl: "/images/still.jpg" }, finishedBackdropUrl: "/images/finished.jpg", deck: [deckCard], countdown: undefined, status: "Up Next" } });
+        assert.match(await page.locator(".player-next-backdrop-art").evaluate(node => node.style.backgroundImage), /finished\.jpg/, "what was just watched stands in for the show's art before the still does");
+    } finally { await page.close(); }
+});
+
+test("Up Next renders finished art when the next episode has no series art", async () => {
+    const { page } = await open();
+    try {
+        const episode = { contentId: "episode:s1e13", fileId: "43", title: "Chapter 1.3", startSeconds: 0, episode: true as const, seriesTitle: "Harbor Lights" };
+        await show(page, {
+            phase: "completion",
+            status: "upNext.headingEnded",
+            state: "ready",
+            retryable: false,
+            next: episode,
+            deck: [],
+            finishedBackdropUrl: "/images/show.jpg",
+        });
+        assert.match(await page.locator(".player-next-backdrop-art").evaluate(node => node.style.backgroundImage), /show\.jpg/);
     } finally { await page.close(); }
 });
 
