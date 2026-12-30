@@ -70,6 +70,9 @@ const roundDown = (seconds: number): number => seconds - seconds % POINT_STEP;
 /** There can still be something to ask for. */
 const isUnwritten = (section: WatchRecapSection | undefined): boolean => section !== undefined && ["not_started", "preparing", "failed"].includes(section.state);
 
+/** What tells one recap from another without its text: the language it was written in, and what it covers. */
+const identity = (section: WatchRecapSection | undefined): string => JSON.stringify([section?.language, section?.range, section?.upToSeconds]);
+
 type Permission =
     /** Nothing was read since. `again` is Try Again, which also asks for a recap that failed. */
     | { readonly covers: "given"; readonly again: boolean }
@@ -456,23 +459,25 @@ export class RecapReader {
             this.keepTranslation();
             return true;
         }
-        if (this.roundedPoint !== point || (this.wanted.has("so_far") && answer.soFar?.upToSeconds !== this.sections.get("so_far")?.upToSeconds)) {
+        const originals = new Map([["previously", answer.previously], ["last_season", answer.lastSeason]] as [RecapKind, WatchRecapSection][]);
+        if (answer.soFar !== undefined) originals.set("so_far", answer.soFar);
+        // One that is still being written has no text to pair yet.
+        const isAnother = (kind: RecapKind): boolean => this.sections.get(kind)?.state === "ready" && identity(this.sections.get(kind)) !== identity(originals.get(kind));
+        if (this.roundedPoint !== point || Array.from(this.wanted).some(isAnother) || (this.wanted.has("so_far") && answer.soFar?.upToSeconds !== this.sections.get("so_far")?.upToSeconds)) {
             this.keepTranslation();
             return false;
         }
-        const originals = new Map([["previously", answer.previously], ["last_season", answer.lastSeason]] as [RecapKind, WatchRecapSection][]);
-        if (answer.soFar !== undefined) originals.set("so_far", answer.soFar);
         this.originals = originals;
         for (const kind of KINDS) this.updateShown(kind, true);
         this.host.changed();
         return true;
     }
 
-    /** The original did not come. */
+    /** The original did not come. The sentence the viewer is on stays. */
     private keepTranslation(): void {
         this.original = false;
         this.originalLost = true;
-        for (const kind of KINDS) this.updateShown(kind, true);
+        for (const kind of KINDS) this.updateShown(kind);
     }
 
     private source(): RecapSource {
@@ -514,7 +519,7 @@ export class RecapReader {
 
     /** Which recaps were read, without their text. */
     private outline(): string {
-        return JSON.stringify(Array.from(this.wanted, kind => [this.sections.get(kind)?.state, this.sections.get(kind)?.upToSeconds]));
+        return JSON.stringify(Array.from(this.wanted, kind => [this.sections.get(kind)?.state, identity(this.sections.get(kind))]));
     }
 
     private updateShown(kind: RecapKind, viewerAsked = false): void {

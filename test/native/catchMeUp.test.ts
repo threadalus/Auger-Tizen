@@ -335,3 +335,19 @@ test("Show original switches the whole timeline and keeps each language's text a
     assert.deepEqual(failing.catchUp.recap!.stops.map(stop => stop.summary[0]), ["They met.", "They ran."]);
     assert.deepEqual(posts(r.taken()), []);
 });
+
+test("episodes that cannot be read leave the recap as it is, and are not asked for without end", async () => {
+    const r = rig();
+    r.server.previously = ready([["They met.", 1]]);
+    r.server.soFar = soFar("They ran.", 750);
+    r.server.earlier = http(500);
+    await r.open();
+    await r.clock.advance(600_000);
+    const recap = r.catchUp.recap!;
+    assert.deepEqual(recap.stops.map(stop => [stop.id, stop.summary[0], stop.sentences[0]?.text]), [["e1-1", "They met.", "They met."], ["current", "They ran.", "They ran."]]);
+    assert.equal(recap.previouslyStatus, undefined);
+    assert.equal(r.taken().filter(path => path.includes("/earlier")).length, 4);
+    assert.equal(r.clock.scheduled, 0);
+    r.catchUp.close();
+    assert.equal(r.catchUp.offered, true);
+});

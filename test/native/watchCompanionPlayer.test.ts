@@ -549,3 +549,33 @@ test("a server that stops answering ends the wait for the original", async () =>
     await r.clock.advance(60_000);
     assert.deepEqual([r.text(), r.note(), r.recap.originalFailed, r.recap.loadsOriginal], ["Hello.", "translated", true, false]);
 });
+
+test("an original of another recap than the one that shows is not paired with it", async () => {
+    const r = await translated();
+    // Rewritten from other subtitles between the two reads.
+    r.server.original = ready("Hallo.", { language: "de" });
+    r.recap.showOriginal(true);
+    await settle();
+    assert.deepEqual([r.text(), r.note(), r.recap.originalFailed], ["Hello.", "translated", true]);
+    r.server.previously = ready("Hi.", { language: "de", translation: { state: "ready", language: "en" } });
+    r.recap.showOriginal(true);
+    await settle();
+    assert.deepEqual([r.text(), r.note(), r.recap.originalFailed], ["Hallo.", "original", false]);
+    r.server.previously = french;
+    r.server.original = asWritten;
+    r.recap.showOriginal(true);
+    await settle();
+    assert.equal(r.text(), "Bonjour.", "an original read before does not outlive its recap");
+});
+
+test("an original that fails leaves the sentence the viewer is on alone", async () => {
+    const r = await translated();
+    r.recap.setReading("previously", true);
+    r.server.previously = { ...french, bullets: [{ text: "Hello again." }] };
+    r.server.original = http(500);
+    r.recap.showOriginal(true);
+    await settle();
+    assert.deepEqual([r.text(), r.recap.originalFailed], ["Hello.", true]);
+    r.recap.setReading("previously", false);
+    assert.equal(r.text(), "Hello again.");
+});
