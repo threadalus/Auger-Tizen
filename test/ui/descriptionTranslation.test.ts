@@ -5,6 +5,7 @@ import { FakeCalendar } from "../native/support/fakeCalendar.ts";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { FakeHome } from "../native/support/fakeHome.ts";
 import type { CatalogRoutes, FakeSilo, Reply } from "../native/support/fakeSilo.ts";
+import { FakeEventsServer } from "./support/events.ts";
 import { jumpUntil, suiteBrowser, openTv, pauseTvClock, readLive, type Tv } from "./support/tv.ts";
 
 const browser = suiteBrowser();
@@ -432,6 +433,8 @@ test("a featured card shows text that takes longer than 45 seconds, and stops ch
     const catalog = new FakeHome();
     tv.fake.catalog = catalog;
     const translation = install(tv.fake, catalog, "auto", ["movie:m0004"], "late");
+    serveCalendar(catalog);
+    const events = new FakeEventsServer();
     const path = "/catalog/items/movie%3Am0004";
     const quiet = async (expectedPosts: number): Promise<void> => {
         const status = tv.page.locator(".skyline-translation-status");
@@ -448,11 +451,20 @@ test("a featured card shows text that takes longer than 45 seconds, and stops ch
         assert.equal(readsOf(tv, path), reads, what);
     };
     try {
+        await events.attach(tv);
         await pauseTvClock(tv);
         await signIn(tv);
         await tv.page.evaluate(() => window.browseHarness.mount());
         await tv.page.locator('[data-view="home"] .skyline-marquee h1').waitFor();
+        await events.acceptSubscribe(tv);
         await quiet(1);
+        // Home refreshes in place with a new copy of the same card: its quiet reads go on.
+        catalog.titles.set("movie:m0004", { ...catalog.titles.get("movie:m0004")!, year: 1901 });
+        await events.send(tv, { type: "event", channel: "user_state", event: "user_state.changed", data: { profile_id: "p-owner" } });
+        await jumpUntil(tv, 500, async () => await tv.page.locator(".skyline-marquee-layer").getByText("1901").count() === 1, "the refreshed card");
+        const refreshed = readsOf(tv, path);
+        await jumpUntil(tv, 5000, async () => readsOf(tv, path) >= refreshed + 2, "quiet reads after the refresh");
+        assert.equal(translation.posts().length, 1);
         await tv.page.locator('[data-view="home"] [data-section="recent/12"] .browse-card').first().focus();
         await still("another card stops the quiet reads");
         await tv.page.locator('[data-section="hero/opaque"] [data-focus="movie:m0004"]').focus();
@@ -462,11 +474,16 @@ test("a featured card shows text that takes longer than 45 seconds, and stops ch
         await leaveSettings(tv);
         await tv.page.locator('[data-section="hero/opaque"] [data-focus="movie:m0004"]').focus();
         await quiet(3);
+        await openCalendar(tv);
+        await still("Calendar stops the quiet reads");
+        for (let step = 0; step < 4 && await tv.page.locator('.browse[data-view="home"]').count() === 0; step++) await tv.remote(10009);
+        await tv.page.locator('[data-section="hero/opaque"] [data-focus="movie:m0004"]').focus();
+        await quiet(4);
         translation.land("movie:m0004");
         await jumpUntil(tv, 5000, async () => (await tv.page.locator(".skyline-synopsis").allTextContents()).includes("Translated overview"), "late featured text");
         assert.equal(await tv.page.locator(".skyline-translation-status").textContent(), "Translated by AI");
         assert.equal(await tv.focused(), "movie:m0004");
-        assert.equal(translation.posts().length, 3);
+        assert.equal(translation.posts().length, 4);
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });
