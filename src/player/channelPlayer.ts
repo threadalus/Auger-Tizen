@@ -428,6 +428,8 @@ export function mountChannelPlayer(
         if (key === "down" || key === "up") step(key === "down" ? 1 : -1);
         else if (key === "left" || key === "right") move(key === "left" ? -1 : 1);
         else if (key === "back" || key === "stop") leave();
+        else if (key === "play_pause" && live?.state.phase === "playing"
+            && (live.state.mode === "expired" || live.state.mode === "interrupted")) live.pause(false);
         else if (key === "play_pause" || key === "play" || key === "pause") setPaused(key === "play_pause" ? !visit.pause : key === "pause");
     }
 

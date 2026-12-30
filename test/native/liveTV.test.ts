@@ -869,25 +869,32 @@ test("viewer playback starts only the tuned live channel and waits for positive 
 
 test("pausing a new live load pauses AVPlay and marks the next wait as a resume", async () => {
     const { player, avplay } = await rig();
-    const liveState = () => player.state as { phase: string; mode?: string; load?: string; since?: number };
     await player.start();
     await settle();
     avplay.finishPrepare();
     avplay.tick(0);
-    assert.equal(liveState().phase, "playing");
-    assert.equal(liveState().mode, "waiting");
-    assert.equal(liveState().load, "new");
+    const newLoad = player.state;
+    assert.equal(newLoad.phase, "playing");
+    assert.equal(newLoad.mode, "waiting");
+    assert.equal(newLoad.load, "new");
     player.pause(true);
     assert.equal(avplay.state, "PAUSED");
-    assert.equal(liveState().mode, "paused");
+    const paused = player.state;
+    assert.equal(paused.phase, "playing");
+    assert.equal(paused.mode, "paused");
     player.pause(false);
-    assert.equal(liveState().phase, "playing");
-    assert.equal(liveState().mode, "waiting");
-    assert.equal(liveState().load, "resume");
+    const resumed = player.state;
+    assert.equal(resumed.phase, "playing");
+    assert.equal(resumed.mode, "waiting");
+    assert.equal(resumed.load, "resume");
     avplay.tick(0);
-    assert.equal(liveState().mode, "waiting");
+    const stillWaiting = player.state;
+    assert.equal(stillWaiting.phase, "playing");
+    assert.equal(stillWaiting.mode, "waiting");
     avplay.tick(500);
-    assert.equal(liveState().mode, "playing");
+    const playing = player.state;
+    assert.equal(playing.phase, "playing");
+    assert.equal(playing.mode, "playing");
     player.stop();
 });
 
