@@ -1652,7 +1652,8 @@ appTest("a learned limit is retested once after playback, when its time passes a
 });
 
 appTest("playing a title stops a running retest without waiting for it (#1351)", async tv => {
-    serveRetest(tv, all => all, () => 0);
+    const retestAt = await tv.page.evaluate(() => Date.now());
+    serveRetest(tv, all => all, () => retestAt);
     await signIn(tv, true);
     await playFromHome(tv);
     await prepare(tv);
@@ -1671,6 +1672,35 @@ appTest("playing a title stops a running retest without waiting for it (#1351)",
     await prepare(tv);
     await tv.jump(300_000);
     assert.deepEqual(speedRequests(tv), [RETEST_READ, RETEST_PROBE]);
+});
+
+appTest("opening and closing Catch Up is still playback, so nothing is read or tested (#1351)", async tv => {
+    const retestAt = await tv.page.evaluate(() => Date.now());
+    serveRetest(tv, all => all, () => retestAt);
+    tv.fake.script("/capabilities/watch-companion", { status: 200, body: { state: "available", allowed: true, revision: "1", text_provider: "set", just_said: true, recaps: true } });
+    tv.fake.script("/watch/movie%3Am0001/companion?file_id=42&app_language=en", { status: 200, body: { chip_hidden: false, earlier_available: false, previously: { state: "empty" }, last_season: { state: "empty" } } });
+    await signIn(tv, true);
+    await playFromHome(tv);
+    await prepare(tv);
+    await tv.page.locator('[data-focus="companion"]:not([hidden])').waitFor({ state: "attached" });
+    await tv.jump(90_000);
+    // The first press shows the controls again.
+    await tv.remote(13);
+    await tv.page.locator('[data-focus="companion"]').click();
+    await tv.page.locator(".companion").waitFor({ state: "visible" });
+    assert.equal(await tv.page.evaluate(() => window.appHarness.avplay.state), "PAUSED");
+    await tv.jump(90_000);
+    assert.deepEqual(speedRequests(tv), [], "Catch Up is open");
+    await tv.remote(10009);
+    assert.equal(await tv.page.locator(".companion").count(), 0);
+    assert.equal(await tv.page.evaluate(() => window.appHarness.avplay.state), "PLAYING");
+    await tv.jump(90_000);
+    assert.deepEqual(speedRequests(tv), [], "Catch Up closed and the film plays on");
+    await tv.remote(10009);
+    await tv.eventually(async () => await tv.focused() === "movie:m0001", "Home again");
+    await tv.jump(5_000);
+    await tv.eventually(async () => speedRequests(tv).length === 2 && tv.pendingReplies === 0, "read and quick test");
+    assert.deepEqual(speedRequests(tv), [RETEST_READ, RETEST_PROBE], "leaving the player is what ends playback");
 });
 
 appTest("switching Profile drops a waiting retest (#1351)", async tv => {
@@ -1710,7 +1740,8 @@ appTest("the read Settings makes is enough for a retest, and Settings keeps its 
 });
 
 appTest("a server without connection_recovery_v1 sees no new request after playback, on return or on reconnect (#1351)", async tv => {
-    serveRetest(tv, all => all.filter(feature => feature !== "connection_recovery_v1"), () => 0);
+    const retestAt = await tv.page.evaluate(() => Date.now());
+    serveRetest(tv, all => all.filter(feature => feature !== "connection_recovery_v1"), () => retestAt);
     await signIn(tv, true);
     await playFromHome(tv);
     await prepare(tv);

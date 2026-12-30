@@ -71,7 +71,10 @@ The references are `silo-apple` at `37650bd7` (`BandwidthProbeScheduler.swift`) 
 - **One automatic test.** Auger runs the quick test only for a learned limit that carries `retest_after`, once per value. Apple TV also tests when no current reading proves the link.
 - **No recovery evidence.** The Server lifts a limit during playback only when a plan summary carries both `clean_played_ms` and `headroom_kbps`. AVPlay gives no segment timings or byte counts, so `headroom_kbps` cannot be measured. Auger sends neither. `connection_recovery_v1` is advertised by the Server and never requested by a client.
 - **When it reads.** Auger reads the connection five seconds after a video ends, the app returns or the TV reconnects, and it uses the read Settings makes. It does so only after a capabilities answer in this Profile session offered the feature, so older Servers get no extra request. Apple TV and the contract also check at sign-in. Auger skips that check: a limit left from before a restart waits for the next check, or expires within 20 minutes of being set.
-- **Paused video.** An open player holds the test off even while paused. Apple TV lets a paused player through.
+- **What counts as playing.** An open video player holds the test off even while it is paused or shows Catch Up. Apple TV lets a paused player through. Theme music and audiobooks hold it off too, as other audio does on Apple TV, but only the end of a video leads to a new read.
+- **Expired limits.** Auger does not test a held limit once its `expires_at` has passed, since nothing is left to lift. Apple TV looks only at `retest_after`.
+- **After a test.** Auger does not read the connection again. The Server offers no second retest for the same limit, because 10 minutes after the test is past the limit’s expiry. Apple TV reads again.
+- **Reaching the target.** As on Apple TV and in the Server's published probe cases, the target is reported with `lower_bound: true` when a window reaches it, and also when the whole download arrives in under a second at that rate. A transfer that fast but below the target reports its own rate as a lower bound.
 - **Settings.** A result that arrives while Settings is open shows the next time Settings opens, so no row disappears under focus. Apple TV updates the speed line in place.
 
 ## Live TV
