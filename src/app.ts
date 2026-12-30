@@ -635,15 +635,14 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
 
     const updateController = new AbortController();
     let updateChecked = false;
-    /** Once per launch, on the first screen after a profile opens. If the viewer is already playing something, the next launch offers it. */
+    /** Once per launch, on the first screen after a profile opens. If the viewer has moved on from Home, the next launch offers it. */
     const offerUpdate = async (): Promise<void> => {
         const openStore = options.openUpdateStore;
         if (openStore === undefined || updateChecked) return;
         updateChecked = true;
         const current = options.core.clientVersion ?? APP_VERSION;
         const version = await findUpdate(options.core.fetch, options.core.publicStorage, current, Date.now(), updateController.signal);
-        if (version === undefined || destroyed || document.hidden || browse === undefined || appOverlayActive()
-            || player !== undefined || cancelPendingVideoBack !== undefined || audiobookHost?.isVisible === true) return;
+        if (version === undefined || destroyed || document.hidden || browse?.showsHome() !== true) return;
         appDialog = mountUpdateDialog(root, {
             version,
             current,

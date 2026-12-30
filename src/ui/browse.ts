@@ -179,6 +179,8 @@ export interface Browse {
     watchPartyHub(): WatchPartyHub | undefined;
     /** Prepares Browse and any open menus for Watch Party playback takeover. */
     enterWatchPartyPlayback(): void;
+    /** Whether Home is on screen with nothing open over it. */
+    showsHome(): boolean;
     /** Notifies Browse that an external app-level overlay (such as the Exit dialog) closed. */
     notifyOverlayClosed(): void;
 }
@@ -3501,6 +3503,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             if (cardActions.active) cardActions.close();
             if (requestMenu.active) requestMenu.close();
         },
+        showsHome: () => !torn && !playing && top() === home && !isHomeOverlayOpen(),
         notifyOverlayClosed() {
             notifyHomeOverlayClosed();
         },

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { after } from "node:test";
+import type { Locator } from "playwright";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { DECLINED_KEY, LATEST_RELEASE_URL } from "../../src/updateCheck.ts";
-import { homeDetailsRead, openTv, suiteBrowser, type Tv } from "./support/tv.ts";
+import { afterPaint, homeDetailsRead, openTv, suiteBrowser, type Tv } from "./support/tv.ts";
 import { partitionTests } from "./support/uiShards.ts";
 
 const test = partitionTests(import.meta.filename);
@@ -55,10 +56,18 @@ function updateTest(name: string, storeOpens: boolean, body: (update: Update) =>
     });
 }
 
-updateTest("Update opens TV-Store, and an update left there is offered again next launch", true, async ({ tv, reads, launch }) => {
-    await launch();
+/** The notice, once Home has finished loading behind it: a Home repaint that takes focus mid-press ends the press. */
+async function offered(tv: Tv): Promise<Locator> {
     const dialog = tv.page.getByRole("dialog", { name: "Update Available" });
     await dialog.waitFor();
+    await tv.eventually(() => Promise.resolve(tv.pendingReplies === 0), "Home's reads");
+    await afterPaint(tv);
+    return dialog;
+}
+
+updateTest("Update opens TV-Store, and an update left there is offered again next launch", true, async ({ tv, reads, launch }) => {
+    await launch();
+    const dialog = await offered(tv);
     assert.equal(await dialog.locator("p").textContent(), "Auger 1.24.0 is available. You have 1.23.0.");
     assert.equal(await tv.focused(), "update");
     await tv.remote(RIGHT);
@@ -80,7 +89,7 @@ updateTest("Not Now and Back both keep that version quiet", true, async ({ tv, r
     for (const decline of [async () => { await tv.remote(RIGHT); await tv.remote(ENTER); }, () => tv.remote(BACK)]) {
         await tv.page.evaluate(key => window.appHarness.storage.removeItem(key), DECLINED_KEY);
         await launch();
-        await dialog.waitFor();
+        await offered(tv);
         await decline();
         await dialog.waitFor({ state: "detached" });
         assert.match(await tv.page.evaluate(key => window.appHarness.storage.getItem(key), DECLINED_KEY) ?? "", /^1\.24\.0 \d+$/);
@@ -95,8 +104,7 @@ updateTest("Not Now and Back both keep that version quiet", true, async ({ tv, r
 
 updateTest("without TV-Store, Update explains the other ways", false, async ({ tv, launch }) => {
     await launch();
-    const dialog = tv.page.getByRole("dialog", { name: "Update Available" });
-    await dialog.waitFor();
+    const dialog = await offered(tv);
     await tv.remote(ENTER);
     await dialog.getByRole("button", { name: "Done", exact: true }).waitFor();
     assert.match(await dialog.locator("p").textContent() ?? "", /the same way you installed it, such as with Apps2Samsung/);
@@ -107,17 +115,32 @@ updateTest("without TV-Store, Update explains the other ways", false, async ({ t
     await dialog.waitFor({ state: "detached" });
 });
 
-updateTest("a check that lands during playback does not interrupt it", true, async ({ tv, launch }) => {
-    let answer = (): void => undefined;
-    const held = new Promise<void>(resolve => { answer = resolve; });
-    await tv.page.route(LATEST_RELEASE_URL, async (route) => { await held; await route.fallback(); });
-    await launch();
-    await tv.page.locator('[data-view="home"] [data-focus="movie:m0001"]').first().focus();
-    await tv.remote(PLAY);
-    await tv.page.locator('[data-screen="player"]').waitFor();
-    const landed = tv.page.waitForResponse(LATEST_RELEASE_URL);
-    answer();
-    await (await landed).finished();
-    await tv.page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve(undefined))));
-    assert.equal(await tv.page.locator(".app-exit").count(), 0);
-});
+for (const [where, leave] of [
+    ["playback", async (tv: Tv) => {
+        await tv.page.locator('[data-view="home"] [data-focus="movie:m0001"]').first().focus();
+        await tv.remote(PLAY);
+        await tv.page.locator('[data-screen="player"]').waitFor();
+    }],
+    ["Settings", async (tv: Tv) => {
+        await tv.page.locator('[data-focus="profiles"]').click();
+        await tv.page.locator('[data-focus="settings"]').click();
+        await tv.page.locator('[data-focus="playback"]').waitFor();
+    }],
+    ["a title page", async (tv: Tv) => {
+        await tv.page.locator('[data-view="home"] [data-focus="movie:m0001"]').first().click();
+        await tv.page.locator('[data-view="item:movie:m0001"]').waitFor();
+    }],
+] as const) {
+    updateTest(`a check that lands during ${where} shows nothing`, true, async ({ tv, launch }) => {
+        let answer = (): void => undefined;
+        const held = new Promise<void>(resolve => { answer = resolve; });
+        await tv.page.route(LATEST_RELEASE_URL, async (route) => { await held; await route.fallback(); });
+        await launch();
+        await leave(tv);
+        const landed = tv.page.waitForResponse(LATEST_RELEASE_URL);
+        answer();
+        await (await landed).finished();
+        await afterPaint(tv);
+        assert.equal(await tv.page.locator(".app-exit").count(), 0);
+    });
+}
