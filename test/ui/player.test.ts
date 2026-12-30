@@ -1534,7 +1534,7 @@ test("Up Next draws its text at its own sizes times the cap scale, in every stat
         await check("while the next item is looked up", [[".player-next-up .player-title", 64, "700", "Up Next title, bold"]]);
         await page.route("**/images/bright-still.svg", route => route.fulfill({ status: 200, contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#ffffff"/></svg>' }));
         const brightDeck = [{ contentId: "movie:bright", fileId: "9", title: "Bright", startSeconds: 0, backdropUrl: "/images/bright-still.svg" }];
-        await show(page, { phase: "completion", status: "upNext.headingFinished", state: "ready", retryable: false, next: undefined, deck: brightDeck });
+        await show(page, { phase: "completion", status: "upNext.headingFinished", state: "ready", retryable: false, next: undefined, deck: brightDeck, episode: true, finishedBackdropUrl: "/images/bright-still.svg" });
         await check("with nothing to follow and On Deck", [
             [".player-next-up .player-title", 64, "700", "Up Next title, bold"],
             [".player-next-up .player-error-text", 24, "400", "Watch Party overview, regular"],
@@ -1607,7 +1607,7 @@ test("Up Next names the series and the episode code, shows the synopsis and coun
         await show(page, { ...playing(TRACKS), upNext: { next: episode, deck: [], countdown: 12, countdownTotal: 30, status: "Up Next" } });
         assert.equal(await text(page, ".player-next-series"), "Harbor Lights");
         assert.equal(await text(page, ".player-next-up .player-title"), "S1:E13 · Harbor Lights chapter 1.3");
-        assert.equal(await text(page, '[data-focus="play-next"]'), "Next episode");
+        assert.equal(await page.locator('[data-focus="play-next"]').innerText(), "Next Episode");
         assert.equal(await text(page, ".player-next-synopsis"), "A storm closes the harbor.");
         assert.deepEqual(await ring(), { label: "Playing next in 12 seconds", seconds: "12", filled: 0.4, afterPlayNow: true });
         assert.equal(await page.locator(".player-next-up .player-error-text").textContent(), "", "the ring replaces the countdown sentence");
@@ -1622,7 +1622,7 @@ test("Up Next names the series and the episode code, shows the synopsis and coun
         assert.equal(await text(page, ".player-next-up .player-title"), "Aladdin", "nor an episode code");
         assert.equal(await text(page, '[data-focus="play-next"]'), "Play Next Up");
         assert.equal(await page.locator(".player-countdown").isHidden(), true, "no countdown, no ring");
-        assert.equal(await backdrop(), undefined, "no still, no background");
+        assert.equal((await backdrop())?.image, "none", "no still, a plain background");
         await show(page, { phase: "completion", status: "upNext.headingEnded", state: "ready", retryable: false, next: episode, countdown: 9 });
         assert.deepEqual(await ring(), { label: "Playing next in 9 seconds", seconds: "9", filled: 0.9, afterPlayNow: true }, "after the end, the ring runs over Apple's 10 seconds");
         assert.equal((await backdrop())?.clip, "none", "after the end there is no video to leave room for");
@@ -1667,7 +1667,7 @@ test("a spoiler-hidden next still leaves the page background empty, though On De
     try {
         const deckCard = { contentId: "movie:other", fileId: "5", title: "Other", startSeconds: 0, backdropUrl: "/images/other.jpg" };
         await show(page, { ...playing(TRACKS), upNext: { next: { contentId: "episode:s1e13", fileId: "43", title: "Chapter 1.3", startSeconds: 0, episode: true, backdropUrl: "/images/spoiler.jpg", hideBackdrop: true }, deck: [deckCard], countdown: undefined, status: "Up Next" } });
-        assert.equal(await page.locator(".player-next-backdrop").isHidden(), true);
+        assert.equal(await page.locator(".player-next-backdrop-art").evaluate(node => node.style.backgroundImage), "none");
         await show(page, { ...playing(TRACKS), upNext: { next: { contentId: "episode:s1e13", fileId: "43", title: "Chapter 1.3", startSeconds: 0, episode: true, backdropUrl: "/images/spoiler.jpg", seriesBackdropUrl: "/images/show.jpg", hideBackdrop: true }, deck: [deckCard], countdown: undefined, status: "Up Next" } });
         assert.match(await page.locator(".player-next-backdrop-art").evaluate(node => node.style.backgroundImage), /show\.jpg/, "the show's art is no spoiler");
     } finally { await page.close(); }
@@ -1889,12 +1889,12 @@ test("the finished card offers Keep Watching beside Exit Playback after an early
 
 test("finished-card countdown has no Cancel autoplay button, walks Close and Auto-play toggle, and keeps Play Now", async () => {
     const { page } = await open();
-    const next = { contentId: "next", fileId: "43", title: "Next episode", startSeconds: 0, episode: true as const };
+    const next = { contentId: "next", fileId: "43", title: "Next Episode", startSeconds: 0, episode: true as const };
     const view: PlaybackView = { phase: "completion", status: "upNext.headingEnded", state: "ready", retryable: false, next, autoNext: true, countdown: 10 };
     try {
         await show(page, view);
         assert.equal(await page.locator('[data-focus="cancel-autoplay"]').count(), 0, "Apple TV has no Cancel autoplay button");
-        assert.equal(await page.locator('[data-focus="play-next"]').innerText(), "Next episode");
+        assert.equal(await page.locator('[data-focus="play-next"]').innerText(), "Next Episode");
         assert.equal(await page.locator(".player-countdown").getAttribute("aria-label"), "Playing next in 10 seconds", "the ring speaks Apple's upNext.playingNextIn");
         assert.equal(await page.locator('[data-focus="back"]').innerText(), "Exit Playback", "Apple's upNext.close");
         await remote(page, RIGHT);
@@ -2135,14 +2135,14 @@ test("Sleep Timer row opens its picker, sends the choice, and counts down", asyn
     } finally { await page.close(); }
 });
 
-// PlayerView finishedContent (silo-apple 199deab1): the card names what finished and points at On Deck instead of offering it as Up Next.
-test("the finished card names the finished title, points to On Deck, and Down reaches the first card", async () => {
+// PlayerView finishedContent (silo-apple 199deab1): the card names what finished instead of offering it as Up Next.
+test("the finished card names the finished title, and Down reaches the first card", async () => {
     const { page } = await open();
     const deck = [{ contentId: "movie:bright", fileId: "9", title: "Bright", startSeconds: 0 }, { contentId: "movie:dark", fileId: "10", title: "Dark", startSeconds: 0 }];
     try {
         await show(page, { phase: "completion", status: "upNext.headingFinished", state: "ready", retryable: false, next: undefined, deck, finishedTitle: "The Movie" });
         assert.equal(await page.locator(".player-next-up .player-title").innerText(), "You've finished The Movie");
-        assert.equal(await page.locator(".player-next-up .player-error-text").innerText(), "Pick something to watch next from On Deck.");
+        assert.equal(await page.locator(".player-next-up .player-error-text").innerText(), "");
         assert.equal(await page.locator(".player-next-card").count(), 2);
         assert.equal(await focused(page), "back", "nothing to play next, so focus starts on Exit Playback");
         await remote(page, DOWN);
@@ -2151,7 +2151,7 @@ test("the finished card names the finished title, points to On Deck, and Down re
         assert.deepEqual(await commands(page), ["playNext movie:bright 9"]);
         await show(page, { phase: "completion", status: "upNext.headingFinished", state: "ready", retryable: false, next: undefined, deck, finishedTitle: "Harbor Lights", episode: true });
         assert.equal(await page.locator(".player-next-up .player-title").innerText(), "You've finished Harbor Lights");
-        assert.equal(await page.locator(".player-next-up .player-error-text").innerText(), "No next episode is available. Pick something from On Deck instead.");
+        assert.equal(await page.locator(".player-next-up .player-error-text").innerText(), "No next episode is available.");
         await show(page, { phase: "completion", status: "upNext.headingFinished", state: "ready", retryable: false, next: undefined, deck: [], finishedTitle: "Harbor Lights", episode: true });
         assert.equal(await page.locator(".player-next-up .player-error-text").innerText(), "No next episode is available.");
         await show(page, { phase: "completion", status: "upNext.headingFinished", state: "ready", retryable: false, next: undefined, deck });
@@ -2160,7 +2160,7 @@ test("the finished card names the finished title, points to On Deck, and Down re
         assert.equal(await page.locator(".player-next-up .player-title").innerText(), "Almost finished", "before the credits nothing is finished yet");
         await show(page, { ...playing(TRACKS), upNext: { next: undefined, deck, countdown: undefined, status: "Finished", finishedTitle: "The Movie" } });
         assert.equal(await page.locator(".player-next-up .player-title").innerText(), "You've finished The Movie", "in the credits the prompt names it");
-        assert.equal(await page.locator(".player-next-up .player-error-text").innerText(), "Pick something to watch next from On Deck.");
+        assert.equal(await page.locator(".player-next-up .player-error-text").innerText(), "");
     } finally { await page.close(); }
 });
 
@@ -7282,10 +7282,11 @@ test("Up Next moves focus cleanly when Play Now becomes unavailable and cleans u
                 return {
                     hasNextUpClass: failure.classList.contains("player-next-up"),
                     allHidden: hiddenSelectors.every(selector => document.querySelector<HTMLElement>(selector)?.hidden === true),
+                    leakedClasses: ["player-next-settling", "player-next-no-deck"].filter(name => failure.classList.contains(name)),
                     leakedTitleClasses: ["player-next-episode-title", "player-next-working"].filter(name => title.classList.contains(name)),
                 };
             });
-            assert.deepEqual(state, { hasNextUpClass: false, allHidden: true, leakedTitleClasses: [] });
+            assert.deepEqual(state, { hasNextUpClass: false, allHidden: true, leakedClasses: [], leakedTitleClasses: [] });
         };
 
         // Leave Up Next -> normal playback.

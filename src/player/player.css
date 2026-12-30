@@ -11,6 +11,7 @@
 .player-choice-detail,
 .player-chapter-title,
 .player-search-result-title,
+.player-next-series,
 .player-next-synopsis,
 .player-next-card,
 /* A cue reads in its own direction whatever the interface language is: Apple's subtitle Text takes its direction from its content, and the overlay is not under `.mediaLayoutDirection()`. */
@@ -87,7 +88,7 @@
 .player-countdown-progress { stroke: #ffffff; stroke-linecap: round; }
 .player-countdown-seconds { position: relative; font-size: calc(24px * var(--silo-sf-cap-scale)); font-weight: 700; font-family: ui-rounded, var(--silo-font, sans-serif); color: #ffffff; }
 /* The art fills the page, sharp; the scrim keeps the text column readable. */
-.player-next-backdrop { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.player-next-backdrop { position: fixed; inset: 0; z-index: -1; overflow: hidden; background: #000; pointer-events: none; }
 .player-next-backdrop[hidden] { display: none; }
 .player-next-backdrop-art { position: absolute; inset: 0; background-size: cover; background-position: center; }
 .player-next-deck[hidden] { display: none; }
@@ -168,7 +169,7 @@
     color: rgba(255, 255, 255, .78);
     opacity: 1;
 }
-.player[dir="rtl"] .player-next-up :is(.player-title, .player-next-series, .player-next-synopsis) { text-align: right; }
+.player[dir="rtl"] .player-next-up :is(.player-title, .player-next-series, .player-next-synopsis, .player-error-text) { text-align: right; }
 .player-next-up .player-error-text:empty, .player-next-synopsis:empty { display: none; }
 .player-next-up .player-error-actions {
     display: flex;
@@ -177,7 +178,7 @@
 }
 .player-next-up .player-error-actions > * { margin: 18px 0 0; margin-inline-end: 18px; }
 .player-next-up .player-countdown { border-radius: 50%; background: rgba(0, 0, 0, .4); }
-.player-next-settling .player-countdown[hidden] { display: inline-flex; visibility: hidden; }
+.player-next-up.player-next-settling .player-countdown[hidden] { display: inline-flex; visibility: hidden; }
 .player-next-up .player-button {
     box-sizing: border-box;
     display: inline-flex;
@@ -194,6 +195,8 @@
     white-space: nowrap;
 }
 .player-next-up .player-button[hidden] { display: none; }
+/* Silo's English label is sentence case; the buttons beside it are title case. */
+.player[lang="en"] .player-next-up [data-focus="play-next"] { text-transform: capitalize; }
 .player-next-up .player-button:focus {
     border-color: transparent;
     background: #fff;

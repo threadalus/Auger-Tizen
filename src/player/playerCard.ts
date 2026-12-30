@@ -73,12 +73,6 @@ function finishedHeadline(title: string | undefined, otherwise: MessageKey): str
     return title === undefined ? translate(otherwise) : translate("upNext.finishedTitle", { title });
 }
 
-/** PlayerNextUpScreen.episodeFinishedMessage on tvOS (silo-apple 199deab1): after a movie only On Deck is offered, and nothing without it. */
-function finishedMessage(episode: boolean, hasDeck: boolean): string {
-    if (!episode) return hasDeck ? translate("upNext.pickFromOnDeck") : "";
-    return translate(hasDeck ? "upNext.noNextOnDeck" : "upNext.noNext");
-}
-
 const RING_RADIUS = 27.5;
 const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
 
@@ -112,6 +106,7 @@ interface UpNextModel {
     readonly settling?: boolean;
     readonly next: PlayRequest | undefined;
     readonly deck: readonly PlayRequest[];
+    readonly finishedBackdropUrl: string | undefined;
     /** The next item is still being worked out. */
     readonly working: boolean;
     /** Play Now is offered. */
@@ -139,9 +134,9 @@ function upNextModel(view: PlaybackView): UpNextModel | undefined {
         // says the progress was not recorded (Apple's playback.invalidSample), since nothing was looked up.
         const message = working || ready ? ""
             : state === "failed" ? translate(view.failure === "session" ? "errors.apple.playback.invalidSample" : "upNext.lookupFailedAlone")
-                : (shuffle ? translate("upNext.shuffleDone") : finishedMessage(view.episode === true, deck.length > 0));
+                : (shuffle ? translate("upNext.shuffleDone") : view.episode === true ? translate("upNext.noNext") : "");
         return {
-            overVideo: false, settling: state === "finalizing" || state === "resolving", next, deck, working, ready, retryable: state === "failed" && view.retryable,
+            overVideo: false, settling: state === "finalizing" || state === "resolving", next, deck, finishedBackdropUrl: view.finishedBackdropUrl, working, ready, retryable: state === "failed" && view.retryable,
             keepWatching: view.offersKeepWatching === true, shuffle, scopeLabel: view.shuffleScopeLabel ?? next?.shuffleScopeLabel, actionError: view.shuffleActionError,
             autoNext: ready ? view.autoNext : undefined, headline: finishedHeadline(view.finishedTitle, "upNext.endOfPlayback"), message,
             countdown: view.countdown, countdownTotal: AUTOPLAY_COUNTDOWN_SECONDS,
@@ -150,9 +145,9 @@ function upNextModel(view: PlaybackView): UpNextModel | undefined {
     if ((view.phase !== "playing" && view.phase !== "paused") || view.upNext === undefined) return undefined;
     const { next, deck, loading: working = false, failed = false, shuffle = false } = view.upNext;
     const ready = !working && !failed && next !== undefined;
-    const message = working ? "" : failed ? translate("upNext.lookupFailed") : next !== undefined ? "" : shuffle ? translate("upNext.noNext") : finishedMessage(view.upNext.episode === true, deck.length > 0);
+    const message = working ? "" : failed ? translate("upNext.lookupFailed") : next !== undefined ? "" : shuffle || view.upNext.episode === true ? translate("upNext.noNext") : "";
     return {
-        overVideo: true, next, deck, working, ready, retryable: false, keepWatching: true, shuffle,
+        overVideo: true, next, deck, finishedBackdropUrl: view.upNext.finishedBackdropUrl, working, ready, retryable: false, keepWatching: true, shuffle,
         scopeLabel: view.upNext.shuffleScopeLabel, actionError: view.upNext.shuffleActionError, autoNext: ready ? view.hud?.autoNext : undefined,
         headline: finishedHeadline(view.upNext.finishedTitle, "upNext.almostFinished"), message,
         countdown: ready ? view.upNext.countdown : undefined, countdownTotal: view.upNext.countdownTotal,
@@ -306,23 +301,21 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
         shuffleError.textContent = error === undefined ? "" : translate(error);
     };
     const drawBackdrop = (model: UpNextModel): void => {
-        // The show's art, which a spoiler setting never hides, else the item's own. On Deck lends its art only when nothing is next.
+        // The show's art, which a spoiler setting never hides, else the item's own. With nothing next, what was just watched.
         const { next } = model;
-        const still = next === undefined ? artworkUrl(model.deck.find(card => card.hideBackdrop !== true)?.backdropUrl, baseUrl)
+        const still = next === undefined ? artworkUrl(model.finishedBackdropUrl, baseUrl)
             : artworkUrl(next.seriesBackdropUrl, baseUrl) ?? (next.hideBackdrop === true ? undefined : artworkUrl(next.backdropUrl, baseUrl));
-        nextBackdrop.hidden = still === undefined;
-        if (still !== undefined) {
-            if (drawnBackdropStill !== still) {
-                drawnBackdropStill = still;
-                nextBackdropArt.style.backgroundImage = `url("${still}")`;
-            }
-            // The video plays under the page, so while it does the layer leaves the preview clear (Apple draws it above).
-            const left = upNextPreviewLeft(UP_NEXT_SCREEN.width, textIsRightToLeft());
-            const clipPath = model.overVideo ? upNextPreviewClip(left) : "none";
-            if (drawnBackdropClip !== clipPath) {
-                drawnBackdropClip = clipPath;
-                nextBackdrop.style.clipPath = clipPath;
-            }
+        nextBackdrop.hidden = false;
+        const image = still === undefined ? "none" : `url("${still}")`;
+        if (drawnBackdropStill !== image) {
+            drawnBackdropStill = image;
+            nextBackdropArt.style.backgroundImage = image;
+        }
+        // The video plays under the page, so while it does the layer leaves the preview clear (Apple draws it above).
+        const clipPath = model.overVideo ? upNextPreviewClip(upNextPreviewLeft(UP_NEXT_SCREEN.width, textIsRightToLeft())) : "none";
+        if (drawnBackdropClip !== clipPath) {
+            drawnBackdropClip = clipPath;
+            nextBackdrop.style.clipPath = clipPath;
         }
     };
     const drawDeck = (model: UpNextModel): void => {
@@ -430,6 +423,7 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
             drawShuffle(undefined, undefined);
             nextSeries.hidden = nextBackdrop.hidden = true;
             failureTitle.classList.remove("player-next-episode-title", "player-next-working");
+            failure.classList.remove("player-next-settling", "player-next-no-deck");
             drawnHero = undefined;
             ring.set(undefined, undefined);
             if (view.phase === "error") drawError(view, appearing, takesFocus);

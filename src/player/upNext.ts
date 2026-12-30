@@ -40,6 +40,12 @@ interface Completion {
 }
 
 /** What Up Next may ask of the video player. */
+/** With nothing next, the page keeps the art of what was just watched. */
+function finishedBackdrop(attempt: Attempt): string | undefined {
+    const detail = attempt.hud.metadata;
+    return detail?.seriesBackdropUrl ?? detail?.backdropUrl;
+}
+
 export interface UpNextPlayer {
     attempt(): Attempt | undefined;
     view(): PlaybackView;
@@ -291,6 +297,7 @@ export class UpNext {
             ...(deck === undefined ? {} : { deck: deck.map(item => this.shownNext(item) ?? item) }),
             ...(shuffle ? { shuffle: true } : {}),
             ...(finished === undefined ? {} : { finishedTitle: finished }),
+            ...(next !== undefined ? {} : { finishedBackdropUrl: finishedBackdrop(attempt) }),
             ...(attempt.request.episode === true ? { episode: true as const } : {}),
             ...(scope === undefined ? {} : { shuffleScopeLabel: scope }),
             ...(sessionFailed ? { failure: "session" } : {}),
@@ -327,9 +334,11 @@ export class UpNext {
         });
         if (!current()) return;
         if (refreshed.scopeLabel !== undefined) completion.shuffleScopeLabel = refreshed.scopeLabel;
-        const next = refreshed.next;
+        const prompted = attempt.prompt?.next;
+        const next = refreshed.next !== undefined && prompted?.contentId === refreshed.next.contentId && prompted.fileId === refreshed.next.fileId ? { ...prompted, ...refreshed.next } : refreshed.next;
         completion.autoplays = next !== undefined;
         show("ready", { next, status: next === undefined ? "upNext.headingFinished" : "upNext.headingShuffle" });
+        if (next !== undefined) this.enrichCard(completion, next);
         // PlayerViewModel.beginNextUpPostroll: a pick whose card was up before the end advances at once; Keep Watching there holds it.
         if (current() && next !== undefined && this.mayAutoplay(attempt)) {
             if (attempt.prompt !== undefined && pickedAnother === undefined) this.advanceNext(undefined, true);
@@ -353,10 +362,7 @@ export class UpNext {
         }
         completion.autoplays = true;
         show("ready", { next, status: "upNext.headingEnded", ...(attempt.prompt === undefined ? {} : { deck: attempt.prompt.deck }) });
-        loadPresentation(this.session, next, completion.abort.signal, enriched => {
-            const card = this.player.view();
-            if (current() && card.phase === "completion" && card.next?.contentId === next.contentId && card.next.fileId === next.fileId) this.player.show({ ...card, next: this.shownNext(enriched) });
-        });
+        this.enrichCard(completion, next);
         void onDeckPlays(read, attempt.request.contentId, undefined, quality).then(deck => {
             const card = this.player.view();
             if (current() && card.phase === "completion" && card.state === "ready") this.player.show({ ...card, deck: deck.map(item => this.shownNext(item) ?? item) });
@@ -368,6 +374,13 @@ export class UpNext {
             else this.advanceNext(undefined, true);
         } else if (attempt.prompt !== undefined) this.advanceNext(undefined, true);
         else this.startAutoplay(completion);
+    }
+
+    private enrichCard(completion: Completion, next: PlayRequest): void {
+        loadPresentation(this.session, next, completion.abort.signal, enriched => {
+            const card = this.player.view();
+            if (this.completion === completion && card.phase === "completion" && card.next?.contentId === next.contentId && card.next.fileId === next.fileId) this.player.show({ ...card, next: this.shownNext(enriched) });
+        });
     }
 
     private mayAutoplay(attempt: Attempt): boolean {
@@ -472,6 +485,7 @@ export class UpNext {
             else if (result.next === undefined) this.shuffleIsOver(completion);
             else {
                 this.redrawCard(completion, { status: "upNext.headingShuffle", next: this.shownNext(result.next) });
+                this.enrichCard(completion, result.next);
                 countAgain();
             }
         }, () => { completion.pickingAnother = undefined; }, "upNext.pickAnotherFailed", countAgain);
@@ -626,6 +640,7 @@ export class UpNext {
                 countdownTotal: attempt.offer.credits ? AUTOPLAY_COUNTDOWN_SECONDS : attempt.offer.manual ? MANUAL_COUNTDOWN_THRESHOLD_SECONDS : Math.max(1, attempt.promptSeconds ?? 0),
                 status: translate(!nothingNext ? (shuffle ? "upNext.headingShuffle" : "upNext.heading") : finished === undefined ? "upNext.headingNothing" : "upNext.headingFinished"),
                 ...(finished === undefined ? {} : { finishedTitle: finished }),
+                ...(nothingNext ? { finishedBackdropUrl: finishedBackdrop(attempt) } : {}),
                 ...(attempt.request.episode === true ? { episode: true as const } : {}),
                 ...(prompt.loading === true ? { loading: true as const } : {}),
                 ...(prompt.failed === true ? { failed: true as const } : {}),

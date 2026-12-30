@@ -1695,7 +1695,7 @@ appTest("natural episode EOF offers manual Play Now and Stop returns to origin",
     await tv.page.evaluate(() => { window.appHarness.avplay.tick(5399000); window.appHarness.avplay.listener?.onstreamcompleted(); });
     await tv.page.getByRole("button", { name: "Next episode", exact: true }).waitFor();
     // The heading names the episode as Apple's card does: its code, then its title (#697).
-    assert.equal(await tv.page.getByRole("heading", { name: "S1:E3 Harbor Lights chapter 1.3", exact: true }).count(), 1);
+    assert.equal(await tv.page.getByRole("heading", { name: "S1:E3 · Harbor Lights chapter 1.3", exact: true }).count(), 1);
     assert.equal(tv.fake.requests.filter(r => r.path === "/playback/start").length, 1);
     assert.equal(tv.fake.requests.filter(r => r.method === "DELETE").length, 1);
     await tv.remote(413);
@@ -1754,10 +1754,11 @@ for (const reduced of [false, true]) {
         // The old screen had no background On Deck reads; hold them outside the focus-only assertion.
         await tv.eventually(async () => tv.fake.requests.filter(r => r.path.startsWith("/home/sections")).length > deckReads, "On Deck read");
         const requests = tv.fake.requests.length;
-        await tv.remote(38);
+        await tv.remote(37);
+        await tv.remote(37);
         assert.equal(await tv.focused(), "play-next");
-        await tv.remote(40);
-        await tv.remote(38);
+        await tv.remote(39);
+        await tv.remote(37);
         assert.equal(tv.fake.requests.length, requests, "focus movement must never fetch");
         deck.release();
         assert.equal(await tv.page.getByText(/saved|completed/i).count(), 0);
@@ -1867,7 +1868,7 @@ appTest("EOF read failure retries without a second STOP and Stop restores origin
     await tv.page.getByRole("button", { name: "Retry", exact: true }).waitFor();
     assert.equal(await tv.page.locator('[data-focus="play-next"]:visible').count(), 0);
     catalog.watchOverrides.delete("episode:s1e12");
-    await tv.remote(38);
+    await tv.remote(37);
     assert.equal(await tv.focused(), "settings-retry");
     await tv.remote(13);
     await tv.page.getByRole("button", { name: "Next episode", exact: true }).waitFor();

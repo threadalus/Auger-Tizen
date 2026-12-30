@@ -5410,6 +5410,11 @@ test("a film's On Deck and headline stay on the page through the hand-off, with 
     r.catalog.households.get("p-owner")!.sections = [{ id: "deck", sectionType: "continue_watching", title: "On Deck", items: ["movie:m0002", "movie:m0003"] }];
     r.catalog.fileIds.set("movie:m0001", "42");
     r.server.items.set("movie:m0001", ["42"]);
+    const route = r.catalog.route.bind(r.catalog);
+    r.catalog.route = (...args: Parameters<typeof route>) => {
+        const reply = route(...args);
+        return reply !== undefined && args[1].split("?")[0] === "/catalog/items/movie%3Am0001" ? { ...reply, body: { ...reply.body as Record<string, unknown>, backdrop_url: "/art/film.jpg" } } : reply;
+    };
     await playMovie(r, { ...MOVIE, contentId: "movie:m0001" });
     const playing = last(r.views);
     assert.ok(playing.phase === "playing");
@@ -5426,16 +5431,21 @@ test("a film's On Deck and headline stay on the page through the hand-off, with 
         if (view.phase !== "completion") continue;
         assert.deepEqual([view.status, view.next, view.deck?.map(item => item.contentId)], ["upNext.headingFinished", undefined, deck], view.state);
         assert.notEqual(view.finishedTitle, undefined, view.state);
+        assert.equal(view.finishedBackdropUrl, "/art/film.jpg", `${view.state} keeps the film's own art`);
     }
     r.controller.destroy();
 });
 
-test("the finished card takes the show's art and keeps an unwatched synopsis hidden once the item's own page answers", async () => {
+test("the finished card takes the show's art and logo and keeps an unwatched synopsis hidden once the item's own page answers", async () => {
     const r = await autoplayRig(false, undefined, () => ({ hidesImages: true, hidesOverviews: true }));
     const route = r.catalog.route.bind(r.catalog);
     r.catalog.route = (...args: Parameters<typeof route>) => {
         const reply = route(...args);
-        return reply !== undefined && args[1].startsWith(`/catalog/items/${encodeURIComponent("episode:s1e13")}`) ? { ...reply, body: { ...reply.body as Record<string, unknown>, series_backdrop_url: "/art/show.jpg" } } : reply;
+        // The server sends an episode the show's art but not its logo, which only the series' own page has.
+        const path = args[1].split("?")[0];
+        const own = path === `/catalog/items/${encodeURIComponent("episode:s1e13")}` ? { series_backdrop_url: "/art/show.jpg", logo_url: undefined }
+            : path === `/catalog/items/${encodeURIComponent("series:s1")}` ? { logo_url: "/art/show-logo.png" } : undefined;
+        return reply !== undefined && own !== undefined ? { ...reply, body: { ...reply.body as Record<string, unknown>, ...own } } : reply;
     };
     await playMovie(r, EPISODE);
     const before = r.views.length;
@@ -5443,6 +5453,7 @@ test("the finished card takes the show's art and keeps an unwatched synopsis hid
     for (let step = 0; step < 6; step++) await r.h.clock.advance(0);
     assert.equal(completion(r).next?.contentId, "episode:s1e13");
     assert.equal(completion(r).next?.seriesBackdropUrl, "/art/show.jpg");
+    assert.equal(completion(r).next?.logoUrl, "/art/show-logo.png");
     for (const view of r.views.slice(before)) if (view.phase === "completion") assert.equal(view.next?.overview, undefined, view.state);
     r.controller.destroy();
 });
