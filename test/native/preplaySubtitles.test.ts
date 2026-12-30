@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decodeCatalogSubtitles, decodeSubtitlePreferences, type CatalogSubtitleTrack, type SubtitlePreferences } from "../../src/contracts/v2/preplaySubtitles.ts";
-import { initialSubtitle, startSubtitleTrackId } from "../../src/player/preplaySubtitles.ts";
-import { subtitlePillSummary } from "../../src/player/trackLabels.ts";
+import { initialSubtitle, preferredCatalogSubtitle, startSubtitleTrackId } from "../../src/player/preplaySubtitles.ts";
+import { subtitlePillSummary, titleIndicatesCommentary } from "../../src/player/trackLabels.ts";
 import type { AudioTrackInfo, SubtitleTrack } from "../../src/contracts/v2/playback.ts";
 import type { PlayableFile } from "../../src/contracts/v2/catalog.ts";
 import { withStartAudioLanguage } from "../../src/ui/browseModel.ts";
@@ -222,4 +222,78 @@ test("the Details subtitle line reads as Apple's pill: language, SDH and Forced 
     assert.equal(subtitlePillSummary({ ...entry, label: "Brazilian (Forced)", forced: true }, "Unknown language"), "Portuguese (Forced) · SRT", "a title never repeats the flag or leads the name");
     assert.equal(subtitlePillSummary({ ...entry, language: undefined, label: "Signs & Songs", codec: undefined }, "Unknown language"), "Signs & Songs");
     assert.equal(subtitlePillSummary({ ...entry, language: undefined, label: undefined }, "Unknown language"), "Unknown language · SRT");
+});
+
+// silo-apple 5856f438, PlaybackPrefsResolver.swift: a commentary transcribes the commentary, not the film.
+const sdh: SubtitleTrack = { ...track, trackId: "file:42:subtitle:20", combinedIndex: 20, label: "SDH", hearingImpaired: true };
+const commentary: SubtitleTrack = { ...track, trackId: "file:42:subtitle:21", combinedIndex: 21, label: "Commentary with the director" };
+const auto = { kind: "auto" } as const;
+const always: SubtitlePreferences = { ...prefs, mode: "always", showForced: false };
+const anyLanguage: SubtitlePreferences = { ...always, language: undefined };
+const saved = (label: string | undefined, from: SubtitleTrack = track) => ({ source: from.source, language: from.language, codec: from.codec, label, forced: from.forced, hearingImpaired: from.hearingImpaired });
+
+test("a commentary title is a word starting with comment, and the French word for how is not one", () => {
+    for (const title of ["Commentary", "commentaire", "COMMENTS", "Director's Commentary", "English (Commentary)", "Commentaire du réalisateur", "Movie.commentary.en.srt"]) assert.equal(titleIndicatesCommentary(title), true, title);
+    for (const title of [undefined, "", "English", "Comment", "Comment tuer son boss.fr", "Et comment ?", "Uncommented"]) assert.equal(titleIndicatesCommentary(title), false, String(title));
+});
+
+test("Auto picks SDH before a commentary in the wanted language, before start and from the plan", () => {
+    for (const rows of [[sdh, commentary], [commentary, sdh]]) {
+        for (const preferences of [prefs, always, anyLanguage]) assert.equal(initialSubtitle(auto, rows, preferences), sdh.trackId, `${preferences.mode} ${preferences.language}`);
+        const catalog = rows.map((row, index): CatalogSubtitleTrack => ({ ...saved(row.label, row), selectionIndex: index, externalPath: "" }));
+        assert.equal(startSubtitleTrackId("42", auto, catalog, prefs), `file:42:subtitle:${rows.indexOf(sdh)}`);
+    }
+});
+
+test("every other track in the language comes before a commentary", () => {
+    const others: [string, SubtitleTrack][] = [
+        ["external", { ...track, trackId: "other", source: "external" }],
+        ["burn-in dialogue", { ...track, trackId: "other", delivery: "burn_in_only" }],
+        ["burn-in SDH", { ...sdh, trackId: "other", delivery: "burn_in_only" }],
+        ["regional variant", { ...track, trackId: "other", language: "en-GB" }],
+        ["forced only", { ...forced, trackId: "other" }],
+    ];
+    for (const [name, other] of others) for (const preferences of [prefs, always, anyLanguage, { ...anyLanguage, showForced: true }]) {
+        assert.equal(initialSubtitle(auto, [commentary, other], preferences), other.trackId, `${name}, ${preferences.mode} ${preferences.language}`);
+    }
+    const forcedCommentary = { ...commentary, forced: true };
+    assert.equal(initialSubtitle(auto, [forcedCommentary, forced], { ...prefs, audioLanguage: "en" }), forced.trackId, "the forced pick for matching audio");
+    const french = { ...track, trackId: "file:42:subtitle:22", language: "fr", label: "Comment tuer son boss.fr", source: "external" as const };
+    assert.equal(initialSubtitle(auto, [french, { ...forced, language: "fr" }, { ...commentary, language: "fr", label: "Commentaire du réalisateur" }], { ...always, language: "fr" }), french.trackId);
+});
+
+test("a commentary is still used when it is alone in the language or the viewer picks it", () => {
+    const french = { ...track, trackId: "file:42:subtitle:22", language: "fr", label: "French" };
+    for (const preferences of [prefs, always]) assert.equal(initialSubtitle(auto, [french, commentary], preferences), commentary.trackId);
+    assert.equal(initialSubtitle(auto, [{ ...sdh, unplayable: true }, commentary], prefs), commentary.trackId, "a track the server cannot deliver is not suitable");
+    assert.equal(initialSubtitle(auto, [commentary], anyLanguage), commentary.trackId);
+    assert.equal(initialSubtitle({ kind: "track", signature: commentary }, [track, sdh, commentary]), commentary.trackId);
+});
+
+test("a saved normal choice never moves to a commentary on the next episode", () => {
+    for (const label of ["English", undefined, ""]) for (const base of [always, anyLanguage, { ...prefs, language: undefined, showForced: false }]) {
+        const preferences = { ...base, signature: saved(label) };
+        const name = `${label}, ${base.mode} ${base.language}`;
+        assert.equal(initialSubtitle(auto, [commentary, sdh], preferences), base.mode === "auto" ? undefined : sdh.trackId, name);
+        assert.equal(preferredCatalogSubtitle([commentary, sdh], preferences.signature), sdh, name);
+        assert.equal(preferredCatalogSubtitle([commentary], preferences.signature), undefined, name);
+    }
+    assert.equal(preferredCatalogSubtitle([{ ...commentary, label: "English Commentary" }], saved("English")), undefined);
+    assert.equal(initialSubtitle(auto, [commentary], { ...always, signature: saved("English") }), commentary.trackId, "ordinary Auto still uses a lone commentary");
+    assert.equal(initialSubtitle(auto, [{ ...track, label: undefined }, commentary], { ...anyLanguage, signature: saved(undefined) }), track.trackId, "an unlabelled choice is not ambiguous beside a commentary");
+});
+
+test("a saved commentary choice stays on commentary, and without one follows ordinary Auto", () => {
+    const german = { ...commentary, trackId: "file:42:subtitle:23", language: "de" };
+    const quiet: SubtitlePreferences = { ...anyLanguage, mode: "auto" };
+    for (const label of [commentary.label, "Cast comments"]) {
+        const signature = saved(label);
+        for (const base of [prefs, always, anyLanguage, quiet]) assert.equal(initialSubtitle(auto, [track, sdh, german, commentary], { ...base, signature }), commentary.trackId, `${label}, ${base.mode} ${base.language}`);
+        assert.equal(preferredCatalogSubtitle([track, sdh, german, commentary], signature), commentary);
+        assert.equal(preferredCatalogSubtitle([track, sdh, german], signature), undefined);
+        for (const base of [prefs, always, anyLanguage]) assert.equal(initialSubtitle(auto, [sdh, german, track], { ...base, signature }), track.trackId, "another language's commentary does not carry the choice");
+    }
+    const external = { ...sdh, trackId: "file:42:subtitle:24", source: "external" as const };
+    assert.equal(initialSubtitle(auto, [external, track], { ...always, signature: { ...saved("Commentary"), source: "external" } }), track.trackId, "the commentary's other traits do not rank dialogue");
+    assert.equal(initialSubtitle(auto, [track, commentary], { ...always, language: "", signature: saved("Cast comments") }), undefined, "an empty language is still an explicit none");
 });

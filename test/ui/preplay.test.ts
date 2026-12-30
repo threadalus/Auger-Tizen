@@ -802,6 +802,33 @@ preplay("Details subtitles resolve a catalog stream choice through the server in
     { external: true, language: "eng", codec: "srt", title: "English", file_name: "English.srt" },
 ]));
 
+preplay("Auto names SDH, not the commentary, on Details and starts on that track", async (tv, catalog, playback) => {
+    const file = playback.files.get("42");
+    assert.ok(file);
+    const [template] = file.inventory;
+    playback.automaticAudioIndex = 0;
+    playback.files.set("42", { ...file, audio: catalog.audioFiles.get("42")?.audio ?? [], inventory: (catalog.subtitleFiles.get("42") ?? []).map((track, index) => ({ ...template, track_id: `file:42:subtitle:${index}`, combined_index: index, source: "embedded", language: "eng", codec: "srt", label: track.title, forced: false, hearing_impaired: track.hearing_impaired === true })) });
+    assert.equal(await tv.page.locator('[data-track-summary="subtitles"] span').textContent(), "Auto · English (SDH) · SRT");
+    await tv.page.locator('[data-focus="start-over"]').click();
+    await prepare(tv);
+    assert.equal(starts(tv)[0]?.body?.subtitle_track_id, "file:42:subtitle:1");
+    assert.equal(tv.fake.requests.some(request => request.path.endsWith("/replan")), false);
+}, true, false, catalog => {
+    const file = catalog.audioFiles.get("42");
+    assert.ok(file);
+    catalog.audioFiles.set("42", { ...file, audio: [{ default: true, language: "ja", codec: "aac", channels: 2 }] });
+    catalog.subtitleFiles.set("42", [
+        { index: 2, external: false, language: "eng", codec: "srt", title: "Commentary with the director" },
+        { index: 3, external: false, language: "eng", codec: "srt", title: "SDH", hearing_impaired: true },
+    ]);
+    const route = catalog.route.bind(catalog);
+    catalog.route = (...args) => {
+        const reply = route(...args);
+        if (!/^\/(?:catalog\/items|watch)\/movie%3Am0001\?/.test(args[1]) || reply?.status !== 200) return reply;
+        return { ...reply, body: { ...object(reply.body, "detail"), effective_subtitle_mode: "auto", effective_subtitle_language: "en" } };
+    };
+});
+
 preplay("a delayed movie refresh moves focus from cached Play to Resume and Select uses the saved position", async (tv, catalog) => {
     const focusedAction = () => tv.page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
     assert.equal(await focusedAction(), "Play");
