@@ -30,7 +30,7 @@ interface Grant {
     /** Samsung's player has been given this stream. Only a new load may open it again. */
     loaded?: boolean;
     /** AVPlay's clock at its first report. It reports 0 before there is a picture. */
-    clock?: number;
+    clock?: number | undefined;
     pictured?: boolean;
 }
 
@@ -215,12 +215,17 @@ export class LivePlayer {
         void this.prepare(grant).catch(() => { if (this.grant === grant) this.finish("refused", "player.error.couldNotStart"); });
     }
 
+    /** The Server can answer a start that declares HEVC with H.264, and would send the same again. */
+    private unprovenHevc(grant: Grant): boolean {
+        return this.hevc !== undefined && !grant.pictured && grant.value.format?.video !== "h264";
+    }
+
     /**
      * The stream this start declared HEVC for showed no picture: the channel starts once more without it. AVPlay names a
-     * format it cannot play as a failed connection too, so its error does not count. H.264 would only arrive again.
+     * format it cannot play as a failed connection too, so its error does not count.
      */
     private withoutHevc(grant: Grant): boolean {
-        if (!this.hevc || grant.pictured || grant.value.format?.video === "h264") return false;
+        if (!this.unprovenHevc(grant)) return false;
         this.hevc = undefined;
         this.set({ phase: "starting", message: "tv.player.tuning" });
         // The Account may allow one stream, so the old session goes first.
@@ -248,7 +253,7 @@ export class LivePlayer {
             if (!paused && this.withoutHevc(grant)) return;
             // Retain the session, but fence every callback from this AVPlay load.
             void this.drop(false);
-            const next = { ...grant, since: this.clock.now(), loaded: false };
+            const next = { ...grant, since: this.clock.now(), loaded: false, clock: undefined };
             this.grant = next;
             if (paused) {
                 this.scheduleBeat(next);
@@ -281,7 +286,7 @@ export class LivePlayer {
                 grant.clock ??= ms;
                 grant.pictured ||= ms !== grant.clock;
                 if (this.state.mode === "waiting") this.set({ phase: "playing", mode: "playing", since: this.clock.now() });
-                if (this.state.mode !== "playing" || (this.hevc && !grant.pictured)) return;
+                if (this.state.mode !== "playing" || this.unprovenHevc(grant)) return;
                 this.cancelStep?.();
                 this.cancelStep = undefined;
                 if (this.clock.now() - this.state.since >= 30000) { this.tries = 0; this.retrySince = undefined; }

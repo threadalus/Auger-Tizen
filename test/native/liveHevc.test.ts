@@ -184,6 +184,14 @@ test("a stream that has shown a picture reopens the same session and keeps HEVC"
 });
 
 test("a channel that arrived as H.264 anyway is not started again when it fails", async () => {
+    const slow = await rig({ uhd: true, granted: session });
+    await slow.open();
+    slow.avplay.finishPrepare();
+    slow.avplay.tick(0);
+    await slow.clock.advance(60000);
+    assert.equal(slow.avplay.urls.length, 1, "its picture timeout is unchanged");
+    slow.player.stop();
+
     const { player, avplay, declared, open } = await rig({ uhd: true, granted: session });
     await open();
     avplay.finishPrepare("PLAYER_ERROR_NOT_SUPPORTED_FORMAT");
