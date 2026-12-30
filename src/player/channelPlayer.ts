@@ -1,5 +1,7 @@
 import { systemClock } from "../api/clock.ts";
+import { operations } from "../api/operations.ts";
 import type { LiveTVChannel } from "../contracts/v2/liveTV.ts";
+import { CHANNEL_LOGOS_KEY } from "../contracts/v2/settingsRows.ts";
 import { applyScreenDirection, isolated } from "../i18n/direction.ts";
 import { translate, type MessageKey } from "../i18n/translate.ts";
 import type { NativeSession } from "../session/session.ts";
@@ -11,6 +13,7 @@ import { readLineup, type OnNow } from "../ui/liveTVOnNow.ts";
 import { physicalKey, remoteKey } from "../ui/keys.ts";
 import { el } from "../ui/screen.ts";
 import { AudiobookSleepTimer } from "./audiobookSleepTimer.ts";
+import type { ChannelLogoSource } from "./channelLogo.ts";
 import { ChannelTuner, type TuneState } from "./channelTuner.ts";
 import { CHANNEL_LIST_RECT, PlaybackController, type ChannelVisit, type PlaybackError } from "./controller.ts";
 import { LivePlayer } from "./liveTV.ts";
@@ -101,6 +104,7 @@ export function mountChannelPlayer(
     let live: LivePlayer | undefined;
     let scheduled: PlaybackController | undefined;
     let resume: ReturnType<PlaybackController["channelResume"]>;
+    let logoVisit: ChannelLogoSource["visit"] = {};
     let currentProgramId: string | undefined;
     let cancelRetry: (() => void) | undefined;
     let failures = 0;
@@ -137,12 +141,19 @@ export function mountChannelPlayer(
     }
 
     function presentation(state: Extract<TuneState, { kind: "scheduled" | "live" }>): ChannelPresentation {
+        const station = channel;
         return {
-            station: channel, program: state.program, schedule: request.schedule, base: request.base,
+            station, program: state.program, schedule: request.schedule, base: request.base,
             covered: () => !!drawer, canStep, step, channels,
             ...(state.kind === "scheduled" ? {
                 livePosition: () => scheduled?.livePosition() ?? 0,
                 goLive: () => scheduled?.goLive(),
+                logo: {
+                    channel: () => request.schedule.item(state.program.channelId)?.channel ?? station,
+                    visit: logoVisit,
+                    allowed: async signal => (await session.call({ ...operations.effectiveSettings([CHANNEL_LOGOS_KEY]), profileScoped: true, signal })).get(CHANNEL_LOGOS_KEY)?.value === true,
+                    markers: (fileId, signal) => session.call({ ...operations.fileMarkers(fileId), profileScoped: true, signal }),
+                },
             } : {}),
         };
     }
@@ -199,6 +210,7 @@ export function mountChannelPlayer(
         cancelNotice = clock.schedule(clearNotice, 6000);
         stopWatching();
         channel = lastPicture;
+        logoVisit = {};
         lastPicture = undefined;
         request.onSelect?.(channel.id);
         tuner.start(channel);
@@ -217,7 +229,10 @@ export function mountChannelPlayer(
 
     function select(target: LiveTVChannel): void {
         resume = undefined;
-        if (target.id !== channel.id) visit.pause = undefined;
+        if (target.id !== channel.id) {
+            visit.pause = undefined;
+            logoVisit = {};
+        }
         refused = undefined;
         clearNotice();
         cancelSwitch?.();

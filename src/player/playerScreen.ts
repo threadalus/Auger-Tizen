@@ -24,6 +24,7 @@ import { backwardFillIcon, forwardFillIcon, spinnerIcon, transportAudioIcon, tra
 import { mountHoldSeekIndicator } from "./holdSeekIndicator.ts";
 import { LoadingSpinnerTimer } from "./loadingSpinner.ts";
 import { mountSeekThumbnail } from "./seekThumbnailView.ts";
+import { mountChannelLogo } from "./channelLogo.ts";
 import { mountSubtitles } from "./subtitleView.ts";
 import { withEndTime } from "./endTime.ts";
 import { playingView } from "./playingView.ts";
@@ -69,6 +70,7 @@ export function mountPlayerScreen(
     const canSeek = (): boolean => !isWatchParty || watchParty.hub.state.room?.selfRole === "host";
     const section = el("section", "player");
     const renderSubtitles = mountSubtitles(section);
+    const logo = channel?.logo && mountChannelLogo(section, channel.logo, baseUrl, clock);
     section.setAttribute("data-screen", "player");
     // The screen reads in the direction of its text, as Apple's player does; only the transport, the scrubber and its time row below stay left to right.
     applyScreenDirection(section);
@@ -276,6 +278,8 @@ export function mountPlayerScreen(
 
     const render = (): void => {
         draw();
+        // PlayerView.isPictureClear (silo-apple b54178b4).
+        logo?.draw(view, controlsHidden() && !scrub.holding && !channel?.covered());
         // A redraw that disables the held control ends the press, even if a later redraw enables it again.
         if (selectHeld !== undefined) {
             const active = document.activeElement;
@@ -913,6 +917,7 @@ export function mountPlayerScreen(
             roomPanelEnded = false;
             setPlayerBackdropInert(false);
             capsule.draw(undefined);
+            logo?.destroy();
             scrub.cancel();
             thumbnail.clear();
             holdSeekIndicator.clear();

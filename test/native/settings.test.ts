@@ -68,6 +68,40 @@ test("Auto-skip recaps follows the Profile until overridden on this TV and reset
     state.stop();
 });
 
+test("Channel logos save for the Profile, and on this TV while it has its own choice", async () => {
+    const { state, profile, device, fakeSettings, fake, writes } = await episodeSettings(39);
+    const key = "tv.on_screen_logos";
+    const row = () => settingsRows("playback", state).find(item => item.key === key);
+    await state.load();
+    assert.equal(row(), undefined);
+    assert.equal(fake.requests.some(r => r.path.includes(key)), false, "no read without a definition");
+
+    fakeSettings.channelLogos = true;
+    await state.load();
+    assert.equal(row()?.title, "Channel logos on screen");
+    assert.equal(rowValue(row()!, state), true);
+    await state.save(key, false);
+    assert.equal(profile.get(key), false);
+    assert.equal(rowValue(row()!, state), false);
+    assert.deepEqual(state.playbackOverrides, []);
+
+    // This TV's own choice wins over the Profile's, so a Profile write would change nothing here.
+    device.set(key, false);
+    await state.load();
+    assert.deepEqual(state.playbackOverrides, [key]);
+    await state.save(key, true);
+    assert.equal(rowValue(row()!, state), true);
+    await state.reset(key);
+    assert.equal(rowValue(row()!, state), false);
+    assert.deepEqual(state.playbackOverrides, []);
+    assert.deepEqual(writes(), [
+        ["PUT", "/settings/values/tv.on_screen_logos?scope=profile", { value: false }],
+        ["PUT", "/settings/values/tv.on_screen_logos?scope=profile_device", { value: true }],
+        ["DELETE", "/settings/values/tv.on_screen_logos?scope=profile_device", undefined],
+    ]);
+    state.stop();
+});
+
 test("Auto-skip recaps appears between the other skips and respects Profile-only servers", async () => {
     const { state, fakeSettings, writes } = await episodeSettings(24);
     const rows = () => settingsRows("playback", state);

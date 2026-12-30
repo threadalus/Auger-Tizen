@@ -16,7 +16,7 @@ import { acknowledgementsDocument } from "./acknowledgements.ts";
 import type { EpisodeSpoilerPreferences } from "./episodeSpoilers.ts";
 import type { ThemeMusicMode, ThemeMusicPreferences } from "./themeMusicPreferences.ts";
 import type { AppLanguagePreferences } from "./appLanguagePreferences.ts";
-import { settingsRows, rowValue, rowEdit, BUFFERING_ROW_ID, type Choice, type SettingsRow } from "./settingsRows.ts";
+import { settingsRows, rowValue, rowEdit, BUFFERING_ROW_ID, CHANNEL_LOGOS_ROW_ID, type Choice, type SettingsRow } from "./settingsRows.ts";
 import { APPEARANCE_KEY, BRIGHTNESS_KEY, BUFFERING_MODE_KEY } from "../contracts/v2/settingsRows.ts";
 import { qrCode } from "./qr.ts";
 import { profileMenuAvatar } from "./navigationAvatar.ts";
@@ -72,7 +72,7 @@ type DialogChoice =
     | { readonly kind: "launch"; readonly launch: ProfileLaunch }
     | { readonly kind: "playback-reset" | "appearance-reset" | "diagnostics-send" | "diagnostics-qr" | "privacy" | "sign-out" | "acknowledgements" };
 type SettingsDialog = DialogChoice & { readonly returnFocus: FocusTarget; readonly paneTop: number };
-export interface SettingsActions { readonly livePlatform?: PlayerPlatform | undefined; readonly openNotInterested: () => void; readonly showAudiobooks?: ShowAudiobooks; readonly stillWatching?: StillWatchingPreference; readonly playerSettings?: PlayerSettingsFlusher; readonly profileName: string; readonly profileAvatarUrl?: string | undefined; readonly profileAvatarText?: string | undefined; readonly accountName?: string | undefined; readonly switchProfile: () => void; readonly signOut?: () => void; readonly serverName?: string | undefined; readonly switchServer?: (back: () => void) => void; /** True when this sign-out removes the saved server. Unreadable account lists return false. */ readonly removesServer?: () => boolean; /** Home and library pages whose rows Appearance customizes, and each page's rows as last loaded for artwork. */ readonly homeRows?: { readonly libraries: () => readonly UserLibrary[]; readonly sections: (scope: ProfileSectionsScope) => readonly HomeSection[] } }
+export interface SettingsActions { readonly livePlatform?: PlayerPlatform | undefined; readonly openNotInterested: () => void; readonly showAudiobooks?: ShowAudiobooks; /** Whether this Profile can watch Live TV now. */ readonly liveTV?: () => boolean; readonly stillWatching?: StillWatchingPreference; readonly playerSettings?: PlayerSettingsFlusher; readonly profileName: string; readonly profileAvatarUrl?: string | undefined; readonly profileAvatarText?: string | undefined; readonly accountName?: string | undefined; readonly switchProfile: () => void; readonly signOut?: () => void; readonly serverName?: string | undefined; readonly switchServer?: (back: () => void) => void; /** True when this sign-out removes the saved server. Unreadable account lists return false. */ readonly removesServer?: () => boolean; /** Home and library pages whose rows Appearance customizes, and each page's rows as last loaded for artwork. */ readonly homeRows?: { readonly libraries: () => readonly UserLibrary[]; readonly sections: (scope: ProfileSectionsScope) => readonly HomeSection[] } }
 export interface SettingsScreen { destroy(): void; resume(): void }
 
 function settingsChevron(): SVGSVGElement {
@@ -1112,7 +1112,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         const addChoice = (row: SettingsRow): void => {
             const unsettled = row.member === undefined ? actions?.playerSettings?.unsettledValue(row.key) : undefined;
             const value = unsettled !== undefined ? unsettled : rowValue(row, state);
-            const isToggle = row.id === "advisory-age" || row.id === "skip-recaps" || row.member === "textOutline";
+            const isToggle = row.id === "advisory-age" || row.id === "skip-recaps" || row.id === CHANNEL_LOGOS_ROW_ID || row.member === "textOutline";
             const cycle = row.id === "poster-size" || row.member === "position";
             const item = button(row.id, row.title, () => {
                 if (row.id === "poster-size" && state.effective.get(row.key)?.source === "profile_device") return;
@@ -1390,6 +1390,12 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             }
         }
         if (state.loaded) {
+            const logos = choices.find(row => row.id === CHANNEL_LOGOS_ROW_ID);
+            if (logos !== undefined && actions?.liveTV?.() === true) {
+                body.appendChild(el("h3", "settings-section-header", heading("settings.playback.virtualChannels.section")));
+                addChoice(logos);
+                captions.set(logos.id, translate("settingsManifest.tv.on_screen_logos.description"));
+            }
             if (category === "playback") {
                 body.appendChild(el("h3", "settings-section-header", heading("settings.playback.audioEpisodesSection")));
                 addPicker("audio");
@@ -1411,7 +1417,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             for (const row of choices) {
                 if (row.id === "appearance-fontSize") body.appendChild(el("h3", "settings-section-header", translate("settings.subtitles.tvHeader.appearance")));
                 if (row.member === "sdr") body.appendChild(el("h3", "settings-section-header", translate("settings.subtitles.tvHeader.brightness")));
-                if (row.id !== BUFFERING_ROW_ID && row.id !== "poster-size") addChoice(row);
+                if (row.id !== BUFFERING_ROW_ID && row.id !== CHANNEL_LOGOS_ROW_ID && row.id !== "poster-size") addChoice(row);
             }
             if (category === "appearance" && spoilers?.showsSettings === true) {
                 for (const [key, text, checked, setting] of [

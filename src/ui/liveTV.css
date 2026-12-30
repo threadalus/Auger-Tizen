@@ -99,6 +99,11 @@
 .channel-frame .player[data-menu="stats"] .player-caption-viewport { margin-inline-end: calc(var(--player-menu-clearance) + 80px); }
 .channel-frame .player.channel-raised .player-caption-viewport .player-captions { bottom: var(--channel-clearance) !important; }
 .channel-frame .player.channel-raised .player-caption-viewport .player-captions-secondary { bottom: calc(var(--channel-clearance) + 97px) !important; }
+/* LiveChannelLogoImage: a slow fade between showings, a quick one when the controls take the corner. */
+.channel-logo { position: absolute; opacity: 0; object-fit: contain; pointer-events: none; transition: opacity 1s ease-in-out, transform 1s ease-in-out; }
+.channel-logo.leaving { transition-duration: .2s, 1s; }
+@media (prefers-reduced-motion: reduce) { .channel-logo, .channel-logo.leaving { transition: none; } }
+.channel-player.browsing-channels .channel-logo,
 .channel-player.browsing-channels .player-overlay,
 .channel-player.browsing-channels .channel-actions { visibility: hidden; }
 .channel-player.browsing-channels .player-caption-viewport { transform: translateY(248px) scale(.54); }
