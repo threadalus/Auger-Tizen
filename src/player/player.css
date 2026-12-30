@@ -2955,12 +2955,13 @@
     border-radius: 24px; background: rgb(23,24,28); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); color: #fff;
 }
 .catch-me-up-side { display: flex; flex: none; flex-direction: column; align-items: flex-start; width: 350px; margin-inline-end: 48px; }
-.catch-me-up-name { margin: 0; font-size: calc(48px * var(--silo-sf-cap-scale)); font-weight: 700; line-height: 57px; overflow-wrap: anywhere; }
+.catch-me-up-name { margin: 1px 0 0; font-size: calc(48px * var(--silo-sf-cap-scale)); font-weight: 700; letter-spacing: .025em; line-height: 57px; overflow-wrap: anywhere; }
 .catch-me-up-before { margin: 17px 0 0; font-size: calc(26px * var(--silo-sf-cap-scale)); font-variant-numeric: tabular-nums; line-height: 35px; overflow-wrap: anywhere; opacity: .78; }
-.catch-me-up-play { display: flex; align-items: center; max-width: 100%; height: 76px; margin: 30px 0 0; padding: 0 35px; border-radius: 38px; font-size: calc(26px * var(--silo-sf-cap-scale)); }
+.catch-me-up-play { display: flex; align-items: center; max-width: 100%; height: 76px; margin: 30px 0 0; padding: 0 35px; padding-inline-end: 38px; border-radius: 38px; font-size: calc(26px * var(--silo-sf-cap-scale)); }
 .catch-me-up-play > span:last-child { overflow: hidden; text-overflow: ellipsis; }
-.catch-me-up-play .companion-symbol { width: 24px; height: 24px; margin: 0; margin-inline-end: 14px; opacity: 1; }
-.catch-me-up-footnote { margin: auto 0 0; font-size: calc(22px * var(--silo-sf-cap-scale)); line-height: 26px; opacity: .6; }
+/* The triangle fills half of its box: 18 by 20 on screen, 38 from the pill's edge. */
+.catch-me-up-play .companion-symbol { width: 36px; height: 36px; margin: 0; margin-inline-start: -9px; margin-inline-end: 8px; opacity: 1; }
+.catch-me-up-footnote { margin: auto 0 1px; font-size: calc(22px * var(--silo-sf-cap-scale)); line-height: 26px; opacity: .6; }
 .catch-me-up-rows { flex: 1; min-width: 0; height: 584px; }
 /* Short text sits in the middle of the column. Auto margins keep the top reachable when it does not fit. */
 .catch-me-up-rows > :first-child { margin-top: auto; }
@@ -2972,9 +2973,9 @@
 .catch-me-up-mark:not(.catch-me-up-mark-last)::after { content: ""; position: absolute; top: 38px; bottom: -28px; left: 8px; width: 2px; background: rgba(255,255,255,.3); }
 .catch-me-up-copy { flex: 1; min-width: 0; }
 .catch-me-up-row { padding: 14px 24px; }
-.catch-me-up-row .companion-symbol { margin-top: 5px; margin-inline-start: 16px; opacity: .8; }
+.catch-me-up-row .companion-symbol { margin-top: 6px; margin-inline: 19px -3px; opacity: .8; }
 .catch-me-up-row .companion-text { display: block; }
-.catch-me-up-heading { display: block; margin-bottom: 5px; font-size: calc(24px * var(--silo-sf-cap-scale)); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 29px; overflow-wrap: anywhere; opacity: .72; }
+.catch-me-up-heading { display: block; margin: -2px 0 3px; font-size: calc(24px * var(--silo-sf-cap-scale)); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 33px; overflow-wrap: anywhere; opacity: .72; }
 .catch-me-up-current .companion-text { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 6; }
 .catch-me-up-current .companion-notice { text-align: start; }
 .catch-me-up-current .companion-wait { padding: 4px 0 0; }
@@ -2988,7 +2989,7 @@
 .catch-me-up .companion-wait-row { padding-inline-start: 0; }
 .catch-me-up .companion-wait-bar:first-child { display: none; }
 .catch-me-up-stop ~ .companion-original, .catch-me-up-stop ~ .companion-status { width: auto; margin-inline-start: 44px; }
-.catch-me-up-title { flex: none; margin: 0; padding: 0 16px 24px; font-size: calc(36px * var(--silo-sf-cap-scale)); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 43px; overflow-wrap: anywhere; }
+.catch-me-up-title { flex: none; margin: 0; padding: 0 16px 24px; font-size: calc(36px * var(--silo-sf-cap-scale)); font-weight: 600; letter-spacing: .013em; font-variant-numeric: tabular-nums; line-height: 43px; overflow-wrap: anywhere; }
 .catch-me-up-sentence { padding: 16px; }
 .catch-me-up-sentence .companion-symbol { margin-top: 5px; opacity: .8; }
 .catch-me-up-cited { flex: none; padding: 14px 0; padding-inline-start: 42px; }
