@@ -7,7 +7,7 @@ import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { fixture, problem } from "../native/support/fakeSilo.ts";
-import { SEEK_BACK_KEY, SEEK_FORWARD_KEY } from "../../src/contracts/v2/settings.ts";
+import { SEEK_BACK_KEY, SEEK_FORWARD_KEY, type SettingsKey, TITLE_ART_KEY } from "../../src/contracts/v2/settings.ts";
 import { DIAGNOSTICS_RELAY_URL } from "../../src/diagnostics.ts";
 import { translate } from "../../src/i18n/translate.ts";
 import { registerSourceCatalogs } from "../native/support/catalogs.ts";
@@ -2141,6 +2141,28 @@ appTest("EOF read failure retries without a second STOP and Stop restores origin
     await tv.page.locator('[data-view="home"]').waitFor();
     assert.equal(await tv.focused(), "episode:s1e12");
 }, true);
+
+for (const titleArt of [true, false]) {
+    appTest(`Up Next heads with the show's ${titleArt ? "logo" : "name when the profile hides title art"}`, async (tv, playback, catalog) => {
+        new FakeSettings(tv.fake).profile().set(TITLE_ART_KEY as SettingsKey, titleArt);
+        let logoReads = 0;
+        await tv.page.route("**/show-logo.svg", route => { logoReads++; return route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="100"><rect width="400" height="100"/></svg>' }); });
+        const route = catalog.route.bind(catalog);
+        catalog.route = (...args: Parameters<typeof route>) => {
+            const reply = route(...args);
+            return reply !== undefined && args[1].split("?")[0] === `/catalog/items/${encodeURIComponent("series:s1")}` ? { ...reply, body: { ...reply.body as Record<string, unknown>, logo_url: "/art/show-logo.svg" } } : reply;
+        };
+        await startEpisode(tv, playback, catalog);
+        await tv.page.evaluate(() => window.appHarness.avplay.listener?.onstreamcompleted());
+        await tv.page.getByRole("button", { name: "Next episode", exact: true }).waitFor();
+        await settleUpNextLookup(tv);
+        const heading = tv.page.locator(".player-next-series");
+        if (titleArt) await heading.locator(".player-next-logo").waitFor();
+        else assert.equal(await heading.innerText(), "Harbor Lights");
+        assert.equal(await heading.locator(".player-next-logo").count(), titleArt ? 1 : 0);
+        assert.equal(logoReads > 0, titleArt, "the logo is asked for only when the profile shows title art");
+    }, true);
+}
 
 appTest("the final episode has a focusable Back action and no cross-title start", async (tv, playback, catalog) => {
     await startEpisode(tv, playback, catalog, "episode:s1e23");

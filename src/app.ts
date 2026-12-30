@@ -617,7 +617,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
         setPlayer(options.player === undefined
             ? unavailablePlayer(root, resume)
             : "channel" in request ? mountChannelPlayer(root, server.session, request, options.player, content.playerSettings(), content.startupSettings(), resume)
-            : startPlayback(root, server, request, { onBack: resume, onEnd: resume, onError: resume, onMovieSession, onStopAccepted }, options.player, () => content.spoilers(), activeCore.publicStorage, content.resolutionCap(), diagnostics, record => triggerAutoReport(record), content.playerSettings(), () => content.stillWatchingThreshold(), hub === undefined ? undefined : { hub }, content.startupSettings()));
+            : startPlayback(root, server, request, { onBack: resume, onEnd: resume, onError: resume, onMovieSession, onStopAccepted }, options.player, () => content.spoilers(), activeCore.publicStorage, content.resolutionCap(), diagnostics, record => triggerAutoReport(record), content.playerSettings(), () => content.stillWatchingThreshold(), hub === undefined ? undefined : { hub }, content.startupSettings(), () => content.showsTitleArt()));
     };
 
     const onBack = (event: KeyboardEvent): void => {
