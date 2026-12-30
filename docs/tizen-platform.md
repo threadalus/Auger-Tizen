@@ -100,7 +100,19 @@ Earlier desktop checks covered Settings, Search, Details and simulated playback 
 - **Channels that ended early:** two other channels played for 20 to 45 seconds, then the Server ended them with its repeating-clip reason. Their source segments overlap, so the program clock steps back about 1.8 seconds at every join. The Server allows 0.5 seconds, restarts its packager each time and then gives up. This is not an AVPlay limit. Expect it on some channels.
 - **Virtual channels** (`mode=scheduled`) were not tested. The hidden test asks for `mode=live` only.
 
-To repeat the test, use a Profile with an available live channel and stop any background audiobook first.
+### 4K live channels on the S95C (#1346)
+
+**Passed on 30 December 2026** on `QA77S95CAWXXY` (`23_PTM_QD_T09`, Tizen 9.0). The channels were made up: 12-second test patterns with a beep, looped by a temporary Silo 0.24.0 server. No real broadcast was tested, and nobody has judged the picture, the HDR or the sound by eye and ear.
+
+- **HEVC over HLS:** AVPlay played the Server's untouched 3840×2160, 50 fps stream (`hvc1` in fragmented MP4, with AAC in its own playlist) as 8-bit SDR and as 10-bit HDR10. AVPlay reported `video/x-h265` at 3840×2160, and its clock kept real time.
+- **Start:** a channel nobody was watching took 6 to 10 seconds from AVPlay's `play` to a moving clock. AVPlay reports a play time of 0 until then, for H.264 too, so a time of 0 does not prove a picture.
+- **Pause, resume and exit:** paused for about 20 seconds, resumed from the same position without rebuffering, and Back released AVPlay and the Server session.
+- **Fallback:** with one AVPlay failure injected, Auger released the session, started once more without HEVC and played the Server's 1280×720 H.264.
+- **Support rule:** Auger asks for HEVC on Tizen 8.0 or later. Tizen 4.0 to 7.0 keep the converted stream until one is tested.
+
+**`live_direct` works in AVPlay, but Auger does not use it.** AVPlay played the source's own transport stream from `stream_url` for HEVC 4K SDR with AAC, HEVC 4K HDR10 with AC-3, H.264 1080p with AAC, and MPEG-2 1080i with MP2. A 20-second pause resumed from the same position. The clock started 3 to 10 seconds after `play`, and 4K HEVC was no quicker than over HLS. Runs lasted 15 to 40 seconds.
+
+To repeat the live test, use a Profile with an available live channel and stop any background audiobook first.
 
 1. Open **Profile → Settings**. From **General**, press **Down** five times to **Support & About**, then **Right** (**Left** in right-to-left layouts) to highlight **Send Diagnostics Report**. Press **Play/Pause** to tune the first playable live channel. **Select** opens the report dialog instead.
 2. Watch for at least 30 minutes with picture and sound. Pause briefly with **Play/Pause**, then press it again to resume. Press **Down** to show or hide the test stats.
