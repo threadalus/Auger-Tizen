@@ -1217,6 +1217,8 @@ test("a failed later page keeps the rows, and an invalid cursor restarts from th
         assert.deepEqual(await tv.page.locator(".browse .browse-card").evaluateAll(cards => cards.slice(0, 24).map(card => card.getAttribute("data-focus"))), initialRows);
         assert.equal(await tv.focused(), initialFocus);
         assert.equal(await tv.page.locator('.browse [data-focus="movie:m0025"]').count(), 1);
+        assert.equal(await tv.page.locator('[data-focus="retry"]').count(), 0);
+        assert.equal(await tv.page.getByRole("heading", { name: "Something went wrong" }).count(), 0);
         assert.equal(listReads(tv).filter(request => request.body?.cursor === failedCursor).length, 3);
         const mark = listReads(tv).length;
         invalid.release();
