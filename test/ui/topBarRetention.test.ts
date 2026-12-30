@@ -26,6 +26,11 @@ async function start(tv: Tv, catalog: FakeRequests = new FakeRequests(), offerSi
     await homeDetailsRead(tv);
     await tv.eventually(async () => tv.pendingReplies <= tv.fake.heldReplies, "initial startup answers delivered");
     await afterPaint(tv);
+    await waitForFailedPosterFallback(tv);
+}
+
+async function waitForFailedPosterFallback(tv: Tv): Promise<void> {
+    await tv.page.locator('[data-section="recently_added"] [data-focus="movie:m0003"] .browse-art-missing .default-artwork').waitFor();
 }
 
 test("Home content DOM nodes stay identical across top-bar dropdowns, flyouts, Back, and Down off For You", async () => {
@@ -288,6 +293,7 @@ test("deferred Home libraries arrival while a dropdown is open preserves Home DO
         await homeDetailsRead(tv);
         await tv.eventually(async () => tv.pendingReplies <= tv.fake.heldReplies, "non-held startup answers settled");
         await afterPaint(tv);
+        await waitForFailedPosterFallback(tv);
         assert.equal(await tv.page.locator('.browse-nav [data-focus="movies"]').count(), 0);
 
         const initialAvatar = await tv.page.locator(".skyline-profile .navigation-avatar").getAttribute("data-avatar-identity");
