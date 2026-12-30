@@ -20,6 +20,8 @@ export interface PlayerPlatform {
     /** `webapis.productinfo.getRealModel()`. */
     readonly model: string;
     readonly appVersion: string;
+    /** Such as "Tizen 9.0". */
+    readonly tizenVersion?: string | undefined;
     readonly clock?: Clock;
     readonly controlSocket?: RoomSocketFactory;
     /** Leave Samsung's broadcast keys alone outside the channel player. */

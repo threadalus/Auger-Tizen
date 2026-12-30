@@ -332,7 +332,7 @@ export function mountChannelPlayer(
                     if (view.phase === "refused" && returnAfterRefusal(view.message)) return;
                     card(view.message);
                 }
-            });
+            }, startupSettings);
             live = stream;
             stream.start(channel.id, visit.releasing);
             return;

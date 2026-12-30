@@ -17,6 +17,7 @@
 // when the open stream lists a TEXT row; bitmap and ASS styling stay off. The progressive class
 // is omitted (no proof AVPlay plays a forward-only chunked remux).
 
+import type { LiveHevc } from "../contracts/v2/liveTV.ts";
 import type { ClientCapabilities, ClientPlaybackContext, DeliveryCapability, HdrDetails, VideoDecodeCapability } from "../contracts/v2/playback.ts";
 
 /** What the panel reported. Dolby Vision stays false: Samsung does not document a probe for it. */
@@ -210,6 +211,18 @@ export function clientCapabilities(report?: HdrReport, resolution: PanelResoluti
     const details = report === undefined ? undefined : hdrDetails(report);
     const sized = resolution === "1080p" ? CLIENT_CAPABILITIES : { ...CLIENT_CAPABILITIES, max_resolution: resolution, video_decode: VIDEO_DECODE[resolution] };
     return details === undefined ? sized : { ...sized, hdr: true, hdr_details: details };
+}
+
+/** Live HEVC has played on Tizen 9.0 only (docs/tizen-platform.md). Tizen 4.0 to 7.0 stay on the converted stream until one is tested. */
+export function playsLiveHevc(tizenVersion: string | undefined): boolean {
+    return Number.parseInt(tizenVersion?.replace("Tizen ", "") ?? "", 10) >= 8;
+}
+
+/** LiveTVHEVC.swift at silo-apple 2dc79efa. HDR10 follows library playback's rule; no other HDR can be detected here. */
+export function liveHevc(hdrEnabled: boolean, scope?: unknown): LiveHevc {
+    const uhd = resolutionFor(probeUhd(scope)) === "2160p";
+    const hdr = hdrDetails({ panel: probeHdrPanel(scope), preference: { hdrEnabled } });
+    return { video_codecs: ["hevc"], dynamic_ranges: hdr?.hdr10 ? ["hdr10"] : [], max_width: uhd ? 3840 : 1920, max_height: uhd ? 2160 : 1080 };
 }
 
 export function playbackContext(model: string, appVersion: string, report?: HdrReport): ClientPlaybackContext {

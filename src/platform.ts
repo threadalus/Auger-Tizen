@@ -115,7 +115,7 @@ export function platformOptions(appVersion: string): AppOptions {
             ...(browser === undefined ? {} : { browser }),
             hdrSupported,
         },
-        player: avplay === undefined ? undefined : { avplay, randomBytes, model, appVersion, registerChannelKeys: () => registerKeys(["ChannelUp", "ChannelDown"]) },
+        player: avplay === undefined ? undefined : { avplay, randomBytes, model, appVersion, tizenVersion: os, registerChannelKeys: () => registerKeys(["ChannelUp", "ChannelDown"]) },
         exit,
     };
 }

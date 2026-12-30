@@ -13,6 +13,8 @@ export interface LiveTVCapabilities {
     readonly homeRows: boolean;
     readonly timeshiftWindowSeconds: number;
     readonly liveStallReports: boolean;
+    /** A start may declare HEVC. An older Server leaves it out. */
+    readonly liveHevc: boolean;
     readonly liveBufferDefaultSeconds: number | undefined;
 }
 
@@ -31,9 +33,18 @@ export function decodeLiveCapabilities(value: unknown): LiveTVCapabilities {
         homeRows: boolean(body, "home_rows", "tv"),
         timeshiftWindowSeconds,
         liveStallReports: body.live_stall_reports === undefined ? false : boolean(body, "live_stall_reports", "tv"),
+        liveHevc: body.live_hevc === true,
         liveBufferDefaultSeconds: body.live_buffer_default_seconds === undefined ? undefined : integer(body, "live_buffer_default_seconds", "tv"),
     };
 }
+
+/** What a live start may declare beyond the H.264 every client plays (tv-api.md, "HEVC channels", at silo-server 878cd81c). */
+export type LiveHevc = {
+    readonly video_codecs: readonly ["hevc"];
+    readonly dynamic_ranges: readonly "hdr10"[];
+    readonly max_width: number;
+    readonly max_height: number;
+};
 
 export function liveAvailable(value: unknown): boolean {
     const body = decodeLiveCapabilities(value);
