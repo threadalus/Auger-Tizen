@@ -1693,7 +1693,7 @@ appTest("natural episode EOF offers manual Play Now and Stop returns to origin",
     await tv.remote(415);
     await prepare(tv);
     await tv.page.evaluate(() => { window.appHarness.avplay.tick(5399000); window.appHarness.avplay.listener?.onstreamcompleted(); });
-    await tv.page.getByRole("button", { name: "Play Next Up", exact: true }).waitFor();
+    await tv.page.getByRole("button", { name: "Next episode", exact: true }).waitFor();
     // The heading names the episode as Apple's card does: its code, then its title (#697).
     assert.equal(await tv.page.getByRole("heading", { name: "S1:E3 Harbor Lights chapter 1.3", exact: true }).count(), 1);
     assert.equal(tv.fake.requests.filter(r => r.path === "/playback/start").length, 1);
@@ -1749,7 +1749,7 @@ for (const reduced of [false, true]) {
         assert.equal(await tv.focused(), "back");
         assert.equal(tv.fake.requests.filter(r => r.path.startsWith("/watch/")).length, watchReads, "EOF must wait for STOP before reading the next episode");
         stop.release();
-        await tv.page.getByRole("button", { name: "Play Next Up", exact: true }).waitFor();
+        await tv.page.getByRole("button", { name: "Next episode", exact: true }).waitFor();
         assert.equal(await tv.focused(), "back", "adding a next action must not move surviving focus");
         // The old screen had no background On Deck reads; hold them outside the focus-only assertion.
         await tv.eventually(async () => tv.fake.requests.filter(r => r.path.startsWith("/home/sections")).length > deckReads, "On Deck read");
@@ -1788,7 +1788,7 @@ appTest("Back during EOF STOP restores Browse and late answers cannot show conti
     stop.release();
     await tv.jump(0);
     assert.equal(await tv.focused(), "episode:s1e12");
-    assert.equal(await tv.page.getByRole("button", { name: "Play Next Up", exact: true }).count(), 0);
+    assert.equal(await tv.page.locator('[data-focus="play-next"]:visible').count(), 0);
     assert.equal(tv.fake.requests.filter(r => r.path.startsWith("/watch/")).length, watchReads, "abandoned EOF must not read the next episode");
 }, true);
 
@@ -1806,7 +1806,7 @@ for (const reduced of [false, true]) {
         progress.release();
         await tv.page.getByText("Playback progress could not be recorded.", { exact: true }).waitFor();
         assert.equal(await tv.page.getByRole("button", { name: "Retry", exact: true }).count(), 0);
-        assert.equal(await tv.page.getByRole("button", { name: "Play Next Up", exact: true }).count(), 0);
+        assert.equal(await tv.page.locator('[data-focus="play-next"]:visible').count(), 0);
         assert.equal(await tv.focused(), "back");
         assert.equal(tv.fake.requests.filter(request => request.method === "DELETE").length, 0);
         assert.equal(tv.fake.requests.filter(request => request.path === "/playback/start").length, 1);
@@ -1826,7 +1826,7 @@ for (const reduced of [false, true]) {
         await tv.page.evaluate(() => window.appHarness.avplay.listener?.onstreamcompleted());
         await tv.page.getByText("Playback progress could not be recorded.", { exact: true }).waitFor();
         assert.equal(await tv.page.getByRole("button", { name: "Retry", exact: true }).count(), 0);
-        assert.equal(await tv.page.getByRole("button", { name: "Play Next Up", exact: true }).count(), 0);
+        assert.equal(await tv.page.locator('[data-focus="play-next"]:visible').count(), 0);
         assert.equal(await tv.focused(), "back");
         assert.equal(tv.fake.requests.filter(r => r.method === "DELETE").length, 1);
         await tv.remote(13);
@@ -1855,7 +1855,7 @@ appTest("EOF during a refused subtitle change still offers manual continuation",
     await tv.page.evaluate(() => window.appHarness.avplay.listener?.onstreamcompleted());
     assert.equal(tv.fake.requests.filter(r => r.method === "DELETE").length, 0);
     response.release();
-    await tv.page.getByRole("button", { name: "Play Next Up", exact: true }).waitFor();
+    await tv.page.getByRole("button", { name: "Next episode", exact: true }).waitFor();
     assert.equal(tv.fake.requests.filter(r => r.method === "DELETE").length, 1);
     assert.equal(tv.fake.requests.filter(r => r.path === "/playback/start").length, 1);
 }, true);
@@ -1865,12 +1865,12 @@ appTest("EOF read failure retries without a second STOP and Stop restores origin
     catalog.watchOverrides.set("episode:s1e12", { versions: "malformed" });
     await tv.page.evaluate(() => window.appHarness.avplay.listener?.onstreamcompleted());
     await tv.page.getByRole("button", { name: "Retry", exact: true }).waitFor();
-    assert.equal(await tv.page.getByRole("button", { name: "Play Next Up", exact: true }).count(), 0);
+    assert.equal(await tv.page.locator('[data-focus="play-next"]:visible').count(), 0);
     catalog.watchOverrides.delete("episode:s1e12");
     await tv.remote(38);
     assert.equal(await tv.focused(), "settings-retry");
     await tv.remote(13);
-    await tv.page.getByRole("button", { name: "Play Next Up", exact: true }).waitFor();
+    await tv.page.getByRole("button", { name: "Next episode", exact: true }).waitFor();
     assert.equal(tv.fake.requests.filter(r => r.method === "DELETE" && r.path.startsWith("/playback/")).length, 1);
     await tv.remote(413);
     await tv.page.locator('[data-view="home"]').waitFor();
@@ -1881,10 +1881,10 @@ appTest("the final episode has a focusable Back action and no cross-title start"
     await startEpisode(tv, playback, catalog, "episode:s1e23");
     await tv.page.evaluate(() => window.appHarness.avplay.listener?.onstreamcompleted());
     // silo-apple 199deab1: a series end names what finished and leaves On Deck for the viewer to pick; nothing is offered as next.
-    await tv.page.locator(".player-next-eyebrow", { hasText: "Finished" }).waitFor();
+    await tv.page.locator(".player-next-up .player-title", { hasText: "You've finished" }).waitFor();
     assert.match(await tv.page.locator(".player-next-up .player-title").innerText(), /^You've finished /);
     assert.equal(await tv.focused(), "back");
-    assert.equal(await tv.page.getByRole("button", { name: "Play Next Up", exact: true }).count(), 0);
+    assert.equal(await tv.page.locator('[data-focus="play-next"]:visible').count(), 0);
     await tv.remote(40);
     assert.equal(await tv.focused(), "deck:movie:m0001");
     assert.equal(tv.fake.requests.filter(r => r.method === "DELETE").length, 1);
@@ -1982,7 +1982,7 @@ appTest("a Still watching prompt saved in Settings gates Auto-play after that ma
     await settleUpNextLookup(tv);
     // Unattended advance 1: the first episode ends and Auto-play counts down into the next.
     await tv.page.evaluate(() => window.appHarness.avplay.listener?.onstreamcompleted());
-    await tv.page.getByRole("button", { name: "Play Next Up", exact: true }).waitFor();
+    await tv.page.getByRole("button", { name: "Next episode", exact: true }).waitFor();
     await countdown.waitFor({ state: "visible" });
     await tv.jump(10000);
     await prepare(tv);
@@ -1992,7 +1992,7 @@ appTest("a Still watching prompt saved in Settings gates Auto-play after that ma
 
     // One unattended advance reached the saved threshold of 1: Up Next waits for the viewer.
     await tv.page.evaluate(() => window.appHarness.avplay.listener?.onstreamcompleted());
-    await tv.page.getByRole("button", { name: "Play Next Up", exact: true }).waitFor();
+    await tv.page.getByRole("button", { name: "Next episode", exact: true }).waitFor();
     await tv.eventually(async () => tv.pendingReplies === 0, "EOF reads settled");
     assert.equal(await countdown.isHidden(), true, "the saved threshold gates the countdown");
     await tv.jump(15000);
@@ -2582,9 +2582,9 @@ appTest("completion Back replays the tail; Stop and dismissed errors restore ori
     await startMovie(tv);
     await tv.page.evaluate(() => window.appHarness.avplay.listener?.onstreamcompleted());
     // Old movie EOF closed immediately. Apple names the finished movie over On Deck (silo-apple 199deab1), and Back replays the last ten seconds.
-    await tv.page.locator(".player-next-eyebrow", { hasText: "Finished" }).waitFor();
+    await tv.page.locator(".player-next-up .player-title", { hasText: "You've finished" }).waitFor();
     assert.match(await tv.page.locator(".player-next-up .player-title").innerText(), /^You've finished /);
-    assert.equal(await tv.page.getByRole("button", { name: "Play Next Up", exact: true }).count(), 0);
+    assert.equal(await tv.page.locator('[data-focus="play-next"]:visible').count(), 0);
     assert.equal(tv.fake.requests.filter(r => r.path === "/playback/start").length, 1);
     assert.equal(tv.fake.requests.filter(r => r.method === "DELETE").length, 1);
     await tv.remote(10009);
@@ -2623,7 +2623,7 @@ appTest("natural completion refreshes Details after a delayed Stop", async (tv, 
     } finally { stop.release(); }
     await tv.eventually(async () => await saved() === 1, "delayed natural Stop receipt consumed");
     assert.ok(playback.session(id).receipt);
-    await tv.page.locator(".player-next-eyebrow", { hasText: "Finished" }).waitFor();
+    await tv.page.locator(".player-next-up .player-title", { hasText: "You've finished" }).waitFor();
     const before = movieReads(tv).length;
     await tv.remote(413);
     await tv.page.locator('[data-view="item:movie:m0001"] [data-focus="play"]').waitFor();

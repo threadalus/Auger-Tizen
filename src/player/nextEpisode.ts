@@ -134,6 +134,7 @@ export async function readOnDeck(read: Read, contentId: string, publish?: (items
                     contentId: detail.id,
                     fileId: file.fileId,
                     title: detail.title,
+                    ...(card.year === undefined ? {} : { year: card.year }),
                     overview: card.overview,
                     backdropUrl: card.backdropUrl,
                     ...(card.backdropIsEpisodeStill === undefined ? {} : { backdropIsEpisodeStill: card.backdropIsEpisodeStill }),

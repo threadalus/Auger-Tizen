@@ -99,7 +99,7 @@ export function marqueeRating(card: Card): { name: string; display: string } | u
 }
 
 /** The episode's own title, unless it is empty or merely repeats the series name. */
-function episodeTitle(card: Card): string | undefined {
+function episodeTitle(card: CaptionCard): string | undefined {
     const title = nonEmpty(card.title);
     if (card.type !== "episode" || title === undefined) return undefined;
     const series = nonEmpty(card.seriesTitle);
@@ -107,7 +107,7 @@ function episodeTitle(card: Card): string | undefined {
 }
 
 /** EpisodeCardCaption.line: "S01E02 · Pilot" ("Nov 20, 2026 · Lakers vs Celtics" for a date-labeled series), or whichever part exists; nothing for non-episodes. */
-function episodeLine(card: Card): string | undefined {
+function episodeLine(card: CaptionCard): string | undefined {
     const pad = (value: number): string => String(value).padStart(2, "0");
     const code = card.type === "episode" && card.seasonNumber !== undefined && card.episodeNumber !== undefined
         ? airDateLabel(card.episodeLabels, card.airDate) ?? translate("catalog.episodeTag", { season: pad(card.seasonNumber), episode: pad(card.episodeNumber) })
@@ -115,6 +115,9 @@ function episodeLine(card: Card): string | undefined {
     const title = episodeTitle(card);
     return code !== undefined && title !== undefined ? translate("detail.episodeCard.title", { code, title }) : code ?? title;
 }
+
+/** What a card's caption reads: a catalog card, or an On Deck item the player holds. */
+export type CaptionCard = Pick<Card, "type" | "title" | "year"> & { readonly [Key in "seriesTitle" | "seasonNumber" | "episodeNumber" | "episodeLabels" | "airDate" | "lastAirDate" | "showStatus"]?: Card[Key] | undefined };
 
 /**
  * Home card caption: episodes are captioned with their series and an `S01E02 · Pilot` line.
@@ -125,7 +128,7 @@ function episodeLine(card: Card): string | undefined {
  * Apple CardYears.caption (Components/CardYears.swift:19-35): a series shows the years it ran, "2019 – 2023" once it
  * has ended and "2021 – Present" while it is returning; everything else, or a series that doesn't say, shows its year.
  */
-export function cardYears(card: Card): string | undefined {
+export function cardYears(card: CaptionCard): string | undefined {
     if (card.year === undefined) return undefined;
     const first = localizeNumerals(String(card.year));
     if (card.type !== "series") return first;
@@ -136,7 +139,7 @@ export function cardYears(card: Card): string | undefined {
 }
 
 /** `years` uses the series range (CardYears) instead of the bare year, as Apple's catalog grids do. */
-export function homeCaption(card: Card, thumbnail: boolean, years = false): { title: string; line: string | undefined } {
+export function homeCaption(card: CaptionCard, thumbnail: boolean, years = false): { title: string; line: string | undefined } {
     const series = nonEmpty(card.seriesTitle);
     const title = card.type === "episode" && series !== undefined ? series : thumbnail ? card.seriesTitle ?? card.title : card.title;
     const year = years ? cardYears(card) : card.year === undefined ? undefined : localizeNumerals(String(card.year));

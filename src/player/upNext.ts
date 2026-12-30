@@ -207,7 +207,9 @@ export class UpNext {
         // A failure while the session ends (the final progress or STOP) is not a failed lookup: nothing was looked up yet.
         let stage: "session" | "lookup" = "session";
         // Up Next is one page: what the prompt showed stays up while the ended video's successor is looked up again.
-        const held = shuffleId === undefined && attempt.prompt?.next !== undefined ? { next: attempt.prompt.next, deck: attempt.prompt.deck } : {};
+        const prompt = attempt.prompt;
+        const held: { readonly next?: PlayRequest | undefined; readonly status?: MessageKey; readonly deck?: readonly PlayRequest[] } = shuffleId !== undefined || prompt === undefined || prompt.loading === true || prompt.failed === true ? {}
+            : { next: prompt.next, deck: prompt.deck, status: prompt.next === undefined ? "upNext.headingFinished" : working };
         const show = (state: FinishedCard["state"], card: { readonly next?: PlayRequest | undefined; readonly status?: MessageKey; readonly deck?: readonly PlayRequest[]; readonly retryable?: boolean } = state === "finalizing" || state === "resolving" ? held : {}): void => {
             if (current()) this.player.show(this.finishedCard(completion, state, card.next, card.status ?? (state === "finalizing" || state === "resolving" ? working : "upNext.headingFinished"), card.deck, card.retryable === true, state === "failed" && stage === "session"));
         };
@@ -283,7 +285,7 @@ export class UpNext {
         const shuffle = attempt.request.shuffleId !== undefined;
         const scope = completion.shuffleScopeLabel ?? attempt.request.shuffleScopeLabel;
         // PlayerViewModel.nextUpFinishedTitle: an item that ran to its end, with nothing after it, names what the viewer finished.
-        const finished = state === "ready" && next === undefined && !shuffle && attempt.stoppedEarlyAt === undefined ? finishedTitle(attempt.request) : undefined;
+        const finished = (state === "ready" || (state !== "failed" && deck !== undefined)) && next === undefined && !shuffle && attempt.stoppedEarlyAt === undefined ? finishedTitle(attempt.request) : undefined;
         return {
             phase: "completion", status, state, next: this.shownNext(next), retryable,
             ...(deck === undefined ? {} : { deck: deck.map(item => this.shownNext(item) ?? item) }),
@@ -345,7 +347,7 @@ export class UpNext {
         const prompted = attempt.prompt?.next;
         const next = found !== undefined && prompted?.contentId === found.contentId && prompted.fileId === found.fileId ? { ...prompted, ...found } : found;
         if (next === undefined) {
-            const deck = await onDeckPlays(read, attempt.request.contentId, items => show("ready", { status: "upNext.headingFinished", deck: items }), quality);
+            const deck = await onDeckPlays(read, attempt.request.contentId, attempt.prompt?.deck.length ? undefined : items => show("ready", { status: "upNext.headingFinished", deck: items }), quality);
             if (current()) show("ready", { status: "upNext.headingFinished", deck });
             return;
         }
@@ -353,11 +355,11 @@ export class UpNext {
         show("ready", { next, status: "upNext.headingEnded", ...(attempt.prompt === undefined ? {} : { deck: attempt.prompt.deck }) });
         loadPresentation(this.session, next, completion.abort.signal, enriched => {
             const card = this.player.view();
-            if (current() && card.phase === "completion" && card.next === next) this.player.show({ ...card, next: enriched });
+            if (current() && card.phase === "completion" && card.next?.contentId === next.contentId && card.next.fileId === next.fileId) this.player.show({ ...card, next: this.shownNext(enriched) });
         });
         void onDeckPlays(read, attempt.request.contentId, undefined, quality).then(deck => {
             const card = this.player.view();
-            if (current() && card.phase === "completion" && card.state === "ready") this.player.show({ ...card, deck });
+            if (current() && card.phase === "completion" && card.state === "ready") this.player.show({ ...card, deck: deck.map(item => this.shownNext(item) ?? item) });
         }, () => undefined);
         if (!current() || !this.mayAutoplay(attempt)) return;
         if (attempt.offer.credits && attempt.offer.creditsDeadline !== undefined) {
@@ -410,9 +412,14 @@ export class UpNext {
         }
         // An On Deck card plays without an Up Next pick: after a finale or a movie there is none (silo-apple 199deab1).
         const completion = this.completion;
-        if (view.phase !== "completion" || view.state !== "ready" || completion?.attempt.session?.canAdvance !== true) return;
+        if (view.phase !== "completion" || view.state === "failed" || completion === undefined) return;
         const request = selected ?? view.next;
         if (request === undefined || (request !== view.next && !view.deck?.includes(request))) return;
+        if (completion.attempt.session?.canAdvance !== true) {
+            // Pressed while the ended session closes: finishCompletion starts it once that lands.
+            if (view.state === "finalizing" && completion.attempt.request.shuffleId === undefined) this.nextStart = request;
+            return;
+        }
         const shuffleId = completion.attempt.request.shuffleId;
         if (shuffleId === undefined || request !== view.next) {
             if (unattended) this.stillWatching.recordAutoAdvance();

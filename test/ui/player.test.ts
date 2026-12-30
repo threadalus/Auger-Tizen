@@ -1462,10 +1462,9 @@ test("Up Next is one page: nothing moves when the video ends, and the text and O
     try {
         const next = { contentId: "episode:s1e13", fileId: "43", title: "Chapter 1.3", startSeconds: 0, episode: true as const, seriesTitle: "Harbor Lights", seasonNumber: 1, episodeNumber: 13, overview: "A storm closes the harbor and the town waits. ".repeat(20), airDate: "2022-02-18", runtimeMinutes: 57 };
         const deck = [{ contentId: "movie:deck", fileId: "9", title: "Bright", startSeconds: 0 }];
-        const boxes = (): Promise<Record<string, readonly number[]>> => page.evaluate(() => Object.fromEntries([".player-next-eyebrow", ".player-next-series", ".player-next-up .player-title", ".player-next-synopsis", '[data-focus="play-next"]', '[data-focus="keep-watching"]', '[data-focus="back"]', ".player-next-deck"].map(selector => {
+        const boxes = (): Promise<Record<string, readonly number[]>> => page.evaluate(() => Object.fromEntries([".player-next-series", ".player-next-up .player-title", ".player-next-synopsis", '[data-focus="play-next"]', '[data-focus="keep-watching"]', '[data-focus="back"]', ".player-next-deck"].map(selector => {
             const box = document.querySelector(selector)!.getBoundingClientRect();
-            // The eyebrow's words change when the video ends, so its right edge may.
-            return [selector, [box.left, box.top, selector === ".player-next-eyebrow" ? 848 : box.right, box.bottom].map(Math.round)];
+            return [selector, [box.left, box.top, box.right, box.bottom].map(Math.round)];
         })));
         await show(page, { ...playing(TRACKS), upNext: { next, deck, countdown: 9, countdownTotal: 10, status: "Up Next" } });
         await page.evaluate(() => document.fonts.ready);
@@ -1479,7 +1478,7 @@ test("Up Next is one page: nothing moves when the video ends, and the text and O
         }
         for (const [selector, [left, top, right, bottom]] of Object.entries(during)) {
             assert.ok(bottom! - top! > 10, `${selector} is drawn: ${[left, top, right, bottom].join()}`);
-            assert.ok(right! <= 1192 || left! >= 1832 || top! >= 448 || bottom! <= 88, `${selector} covers the video: ${[left, top, right, bottom].join()}`);
+            assert.ok(right! <= 1352 || left! >= 1832 || top! >= 358 || bottom! <= 88, `${selector} covers the video: ${[left, top, right, bottom].join()}`);
         }
         assert.ok(during[".player-next-deck"]![3]! <= 1080, `On Deck fits the page: ${during[".player-next-deck"]!.join()}`);
         await capture(page, "player-up-next-one-page");
@@ -1489,7 +1488,7 @@ test("Up Next is one page: nothing moves when the video ends, and the text and O
 // PlayerView.metadata(for:) and CountdownRing (PlayerView.swift:1348-1395, :1777, silo-apple main f70e16a): the series line, the S·E code
 // before the title, the synopsis, and the countdown as a ring of seconds left over the countdown's length beside Play Now (#697).
 // #801: every Up Next text is Apple's tvOS point size times the SF Pro cap scale, at Apple's weight (silo-apple 449ba47 PlayerView.swift).
-test("Up Next draws its text at Apple's points times the cap scale, in every state (#801)", async () => {
+test("Up Next draws its text at its own sizes times the cap scale, in every state", async () => {
     const { page } = await open();
     try {
         /** [selector, points, weight, PlayerView.swift source]. */
@@ -1514,23 +1513,21 @@ test("Up Next draws its text at Apple's points times the cap scale, in every sta
         const episode = { contentId: "episode:s1e13", fileId: "43", title: "Chapter 1.3", startSeconds: 0, episode: true as const, seriesTitle: "Harbor Lights", seasonNumber: 1, episodeNumber: 13, overview: "A storm closes the harbor.", airDate: "2022-02-18", runtimeMinutes: 57 };
         await show(page, { ...playing(TRACKS), upNext: { next: episode, deck: [], countdown: 12, countdownTotal: 30, status: "Up Next" } });
         await check("an episode on the prompt", [
-            [".player-next-eyebrow", 17, "600", "Watch Party eyebrow, semibold"],
-            [".player-next-series", 34, "700", ":1353 seriesTitleSize, bold"],
-            [".player-next-up .player-title.player-next-episode-title", 64, "700", "Up Next title, bold"],
-            [".player-next-meta", 20, "500", "Watch Party metadata, medium"],
-            [".player-next-synopsis", 24, "400", "Watch Party overview, regular"],
-            ['.player-next-up [data-focus="play-next"]', 29, "600", "Watch Party primary action, semibold"],
-            ['.player-next-up [data-focus="keep-watching"]', 26, "600", ":1452 Keep Watching, 26 semibold"],
-            ['.player-next-up [data-focus="back"]', 26, "600", ":1469 Close, 26 semibold"],
+            [".player-next-series", 64, "700", "the show"],
+            [".player-next-up .player-title.player-next-episode-title", 28, "600", "the episode line"],
+            [".player-next-synopsis", 24, "400", "the synopsis"],
+            ['.player-next-up [data-focus="play-next"]', 27, "600", "actions"],
+            ['.player-next-up [data-focus="keep-watching"]', 27, "600", "actions"],
+            ['.player-next-up [data-focus="back"]', 27, "600", "actions"],
             [".player-countdown-seconds", 24, "700", ":1790 CountdownRing, 24 bold rounded"],
         ]);
-        // The overview keeps to the text column, two lines at most.
-        assert.deepEqual(await page.locator(".player-next-synopsis").evaluate(node => { const css = getComputedStyle(node); return [css.opacity, css.maxWidth, css.webkitLineClamp]; }), ["1", "760px", "2"]);
-        // A synopsis that wraps past two lines shows two.
+        // The overview keeps to the text column, three lines at most.
+        assert.deepEqual(await page.locator(".player-next-synopsis").evaluate(node => { const css = getComputedStyle(node); return [css.opacity, css.maxWidth, css.webkitLineClamp]; }), ["1", "760px", "3"]);
+        // A synopsis that wraps past three lines shows three.
         await show(page, { ...playing(TRACKS), upNext: { next: { ...episode, overview: "A storm closes the harbor and the town waits. ".repeat(20) }, deck: [], countdown: 12, countdownTotal: 30, status: "Up Next" } });
         const clamp = await page.locator(".player-next-synopsis").evaluate(node => ({ height: node.getBoundingClientRect().height, line: parseFloat(getComputedStyle(node).lineHeight), full: node.scrollHeight }));
-        assert.ok(clamp.full > clamp.line * 2, `the text wraps past two lines (${clamp.full} px)`);
-        assert.ok(clamp.height <= clamp.line * 2 + 0.5, `but shows at most two: ${clamp.height} px for ${clamp.line} px lines`);
+        assert.ok(clamp.full > clamp.line * 3, `the text wraps past three lines (${clamp.full} px)`);
+        assert.ok(clamp.height <= clamp.line * 3 + 0.5, `but shows at most three: ${clamp.height} px for ${clamp.line} px lines`);
         await show(page, { ...playing(TRACKS), upNext: { next: { contentId: "movie:aladdin", fileId: "7", title: "Aladdin", startSeconds: 0 }, deck: [], countdown: undefined, status: "Up Next" } });
         await check("a title with no episode code", [[".player-next-up .player-title", 64, "700", "Up Next title, bold"]]);
         await show(page, { ...playing(TRACKS), upNext: { next: undefined, deck: [], countdown: undefined, status: "Up Next", loading: true } });
@@ -1541,8 +1538,8 @@ test("Up Next draws its text at Apple's points times the cap scale, in every sta
         await check("with nothing to follow and On Deck", [
             [".player-next-up .player-title", 64, "700", "Up Next title, bold"],
             [".player-next-up .player-error-text", 24, "400", "Watch Party overview, regular"],
-            [".player-next-deck .browse-section-title", 36, "600", "Components/MediaRow.swift:438; Theme/Typography.swift:14"],
-            [".player-next-deck .browse-card-title", 24, "500", "tvOS/Screens/Components/TVMediaCard.swift:267; Theme/Typography.swift:22"],
+            [".player-next-deck .browse-section-title", 28, "600", "the row heading"],
+            [".player-next-deck .browse-card-title", 23, "500", "the card title"],
         ]);
         const message = async (): Promise<{ color: string; opacity: string; maxWidth: string; contrast: number; backdrop: readonly [number, number, number] }> => {
             await page.locator(".player-next-card img").evaluate(node => {
@@ -1568,8 +1565,8 @@ test("Up Next draws its text at Apple's points times the cap scale, in every sta
                 bitmap.close();
                 const [bgR = 0, bgG = 0, bgB = 0] = ctx.getImageData(0, 0, 1, 1).data;
                 const css = getComputedStyle(node);
-                const [r = 0, g = 0, b = 0] = css.color.match(/[\d.]+/g)!.map(Number);
-                const alpha = Number(css.opacity);
+                const [r = 0, g = 0, b = 0, a = 1] = css.color.match(/[\d.]+/g)!.map(Number);
+                const alpha = a * Number(css.opacity);
                 const mix = (fg: number, bg: number): number => fg * alpha + bg * (1 - alpha);
                 const linear = (channel: number): number => { const c = channel / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
                 const luminance = (red: number, green: number, blue: number): number => 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
@@ -1581,12 +1578,12 @@ test("Up Next draws its text at Apple's points times the cap scale, in every sta
             }, [...pixelPng]);
         };
         const finished = await message();
-        assert.deepEqual({ color: finished.color, opacity: finished.opacity, maxWidth: finished.maxWidth }, { color: "rgba(237, 237, 237, 0.6)", opacity: "1", maxWidth: "760px" }, "the finished message");
+        assert.deepEqual({ color: finished.color, opacity: finished.opacity, maxWidth: finished.maxWidth }, { color: "rgba(255, 255, 255, 0.78)", opacity: "1", maxWidth: "760px" }, "the finished message");
         assert.ok(finished.backdrop.some(channel => channel > 0), `bright still rendered through backdrop: ${JSON.stringify(finished.backdrop)}`);
         assert.ok(finished.contrast >= 4.5, `contrast ${finished.contrast}:1 over backdrop ${JSON.stringify(finished.backdrop)}`);
         await show(page, { phase: "completion", status: "upNext.headingEnded", state: "failed", retryable: true, next: undefined, deck: brightDeck });
         const failed = await message();
-        assert.deepEqual([failed.color, failed.opacity], ["rgba(237, 237, 237, 0.6)", "1"], "a failed lookup's sentence is the same text, not error red");
+        assert.deepEqual([failed.color, failed.opacity], ["rgba(255, 255, 255, 0.78)", "1"], "a failed lookup's sentence is the same text, not error red");
         assert.ok(failed.contrast >= 4.5, `failed lookup contrast ${failed.contrast}:1 over backdrop ${JSON.stringify(failed.backdrop)}`);
     } finally { await page.close(); }
 });
@@ -1609,8 +1606,8 @@ test("Up Next names the series and the episode code, shows the synopsis and coun
         });
         await show(page, { ...playing(TRACKS), upNext: { next: episode, deck: [], countdown: 12, countdownTotal: 30, status: "Up Next" } });
         assert.equal(await text(page, ".player-next-series"), "Harbor Lights");
-        assert.equal(await text(page, ".player-next-up .player-title .player-next-code"), "S1:E13");
-        assert.equal(await page.locator(".player-next-up .player-title").evaluate(node => node.lastChild?.textContent), "Harbor Lights chapter 1.3");
+        assert.equal(await text(page, ".player-next-up .player-title"), "S1:E13 · Harbor Lights chapter 1.3");
+        assert.equal(await text(page, '[data-focus="play-next"]'), "Next episode");
         assert.equal(await text(page, ".player-next-synopsis"), "A storm closes the harbor.");
         assert.deepEqual(await ring(), { label: "Playing next in 12 seconds", seconds: "12", filled: 0.4, afterPlayNow: true });
         assert.equal(await page.locator(".player-next-up .player-error-text").textContent(), "", "the ring replaces the countdown sentence");
@@ -1618,11 +1615,12 @@ test("Up Next names the series and the episode code, shows the synopsis and coun
         // under the page on a TV, so the layer leaves a hole over the preview while it plays.
         const shown = await backdrop();
         assert.ok(shown !== undefined && shown.image.includes("/images/harbor-113.jpg"), `the next still is drawn behind the card: ${JSON.stringify(shown)}`);
-        assert.deepEqual([shown.filter, shown.opacity], ["blur(28px)", "0.7"]);
-        assert.ok(shown.clip.includes("evenodd") && shown.clip.includes("1192px 88px"), `with a hole over the preview: ${shown.clip}`);
+        assert.equal(shown.filter, "none", "sharp");
+        assert.ok(shown.clip.includes("evenodd") && shown.clip.includes("1352px 108px"), `with a hole over the preview: ${shown.clip}`);
         await show(page, { ...playing(TRACKS), upNext: { next: { contentId: "movie:aladdin", fileId: "7", title: "Aladdin", startSeconds: 0 }, deck: [], countdown: undefined, status: "Up Next" } });
         assert.equal(await page.locator(".player-next-series").isHidden(), true, "a movie has no series line");
-        assert.equal(await page.locator(".player-next-up .player-title .player-next-code").count(), 0, "nor an episode code");
+        assert.equal(await text(page, ".player-next-up .player-title"), "Aladdin", "nor an episode code");
+        assert.equal(await text(page, '[data-focus="play-next"]'), "Play Next Up");
         assert.equal(await page.locator(".player-countdown").isHidden(), true, "no countdown, no ring");
         assert.equal(await backdrop(), undefined, "no still, no background");
         await show(page, { phase: "completion", status: "upNext.headingEnded", state: "ready", retryable: false, next: episode, countdown: 9 });
@@ -1631,35 +1629,24 @@ test("Up Next names the series and the episode code, shows the synopsis and coun
     } finally { await page.close(); }
 });
 
-// PlayerView.metadata(for:) and episodeMetadataLine (silo-apple 449ba47 PlayerView.swift:1374-1379, 1695-1709): the air date (abbreviated,
-// in the app language) and the runtime joined by " · ", 19 pt medium at 0.46 opacity, between the title and the synopsis; nothing when
-// both are missing (#759).
-test("Up Next shows the next episode's air date and runtime between its title and the synopsis (#759)", async () => {
+test("Up Next draws the show's logo over the episode line, keeps it through redraws, and falls back to the name", async () => {
     const { page } = await open();
     try {
-        const episode = { contentId: "episode:s1e13", fileId: "43", title: "Chapter 1.3", startSeconds: 0, episode: true as const, seriesTitle: "Harbor Lights", seasonNumber: 1, episodeNumber: 13, overview: "A storm closes the harbor." };
-        const line = (): Promise<{ text: string; hidden: boolean; afterTitle: boolean; beforeSynopsis: boolean; size: string; weight: string; opacity: string }> => page.evaluate(() => {
-            const node = document.querySelector<HTMLElement>(".player-next-up .player-next-meta")!;
-            const all = [...node.parentElement!.children];
-            const at = (selector: string): number => all.indexOf(node.parentElement!.querySelector(selector)!);
-            const css = getComputedStyle(node);
-            return { text: node.textContent ?? "", hidden: node.hidden === true, afterTitle: all.indexOf(node) > at(".player-title"), beforeSynopsis: all.indexOf(node) < at(".player-next-synopsis"), size: css.fontSize, weight: css.fontWeight, opacity: css.opacity };
-        });
-        const cap = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--silo-sf-cap-scale")));
-        await show(page, { ...playing(TRACKS), upNext: { next: { ...episode, airDate: "2022-02-18", runtimeMinutes: 57 }, deck: [], countdown: undefined, status: "Up Next" } });
-        const shown = await line();
-        assert.deepEqual({ ...shown, size: undefined }, { text: "Feb 18, 2022 · 57m", hidden: false, afterTitle: true, beforeSynopsis: true, size: undefined, weight: "500", opacity: "0.46" });
-        assert.ok(Math.abs(parseFloat(shown.size) - 20 * cap) < 0.01, `20 pt times the cap scale: ${shown.size}`);
-        await show(page, { ...playing(TRACKS), upNext: { next: { ...episode, runtimeMinutes: 57 }, deck: [], countdown: undefined, status: "Up Next" } });
-        assert.equal((await line()).text, "57m", "the runtime alone");
-        await show(page, { ...playing(TRACKS), upNext: { next: { ...episode, airDate: "2022-02-18" }, deck: [], countdown: undefined, status: "Up Next" } });
-        assert.equal((await line()).text, "Feb 18, 2022", "the date alone");
-        await show(page, { ...playing(TRACKS), upNext: { next: { ...episode, runtimeMinutes: 0 }, deck: [], countdown: undefined, status: "Up Next" } });
-        assert.equal((await line()).hidden, true, "no date and no positive runtime, no line");
-        await show(page, { phase: "completion", status: "upNext.headingEnded", state: "ready", retryable: false, next: { ...episode, airDate: "2022-02-18", runtimeMinutes: 57 }, countdown: 9 });
-        assert.equal((await line()).text, "Feb 18, 2022 · 57m", "after the end too");
-        await show(page, playing(TRACKS));
-        assert.equal(await page.locator(".player-next-meta").isHidden(), true, "and gone with the panel");
+        await page.route("**/logo.svg", route => route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="100"><rect width="400" height="100" fill="#fff"/></svg>' }));
+        const episode = { contentId: "episode:s1e13", fileId: "43", title: "Chapter 1.3", startSeconds: 0, episode: true as const, seriesTitle: "Harbor Lights", seasonNumber: 1, episodeNumber: 13, logoUrl: "/logo.svg" };
+        const prompt = (countdown: number, next: typeof episode): PlaybackView => ({ ...playing(TRACKS), upNext: { next, deck: [], countdown, countdownTotal: 30, status: "Up Next" } });
+        await show(page, prompt(12, episode));
+        const logo = page.locator(".player-next-series > .player-next-logo");
+        await logo.waitFor();
+        assert.equal(await logo.getAttribute("alt"), "Harbor Lights");
+        await logo.evaluate(node => { (node as HTMLElement).dataset.kept = "yes"; });
+        await show(page, prompt(11, episode));
+        await show(page, { phase: "completion", status: "upNext.headingEnded", state: "ready", retryable: false, next: episode, countdown: 9 });
+        assert.equal(await logo.getAttribute("data-kept"), "yes", "a tick and the video's end keep the same image");
+        await page.route("**/missing.svg", route => route.fulfill({ status: 404 }));
+        await show(page, prompt(10, { ...episode, logoUrl: "/missing.svg" }));
+        assert.equal(await text(page, ".player-next-series"), "Harbor Lights");
+        assert.equal(await logo.count(), 0);
     } finally { await page.close(); }
 });
 
@@ -1670,7 +1657,6 @@ test("an episode without season or episode numbers keeps its series line and dro
     try {
         await show(page, { ...playing(TRACKS), upNext: { next: { contentId: "episode:x", fileId: "9", title: "The Pilot", startSeconds: 0, episode: true, seriesTitle: "Harbor Lights" }, deck: [], countdown: undefined, status: "Up Next" } });
         assert.equal(await text(page, ".player-next-series"), "Harbor Lights");
-        assert.equal(await page.locator(".player-next-up .player-title .player-next-code").count(), 0);
         assert.equal(await page.locator(".player-next-up .player-title").textContent(), "The Pilot");
     } finally { await page.close(); }
 });
@@ -1689,7 +1675,7 @@ test("a spoiler-hidden next still leaves the page background empty, though On De
 
 // PlayerView.actionRow on tvOS (:1397-1475, silo-apple main f70e16a): Play Now and the ring on the first row (56 apart), Keep Watching and
 // Close on the second (20 apart), each button with its symbol: play.fill, rectangle.inset.filled, xmark. The error page keeps plain buttons.
-test("Up Next puts Play Now and the ring on one row, Keep Watching and Close on the next, each button with its symbol", async () => {
+test("Up Next puts its actions on one row, each button with its symbol, and Left and Right walk them", async () => {
     const { page } = await open();
     try {
         const next = { contentId: "episode:s1e13", fileId: "43", title: "Chapter 1.3", startSeconds: 0, episode: true as const, seriesTitle: "Harbor Lights", seasonNumber: 1, episodeNumber: 3 };
@@ -1698,17 +1684,17 @@ test("Up Next puts Play Now and the ring on one row, Keep Watching and Close on 
             const top = (selector: string): number => Math.round(document.querySelector(selector)!.getBoundingClientRect().top + document.querySelector(selector)!.getBoundingClientRect().height / 2);
             const icon = (selector: string): boolean => document.querySelector(`${selector} svg`) !== null;
             return {
-                firstRow: [top('[data-focus="play-next"]'), top(".player-countdown")],
-                secondRow: [top('[data-focus="keep-watching"]'), top('[data-focus="back"]')],
+                row: ['[data-focus="play-next"]', ".player-countdown", '[data-focus="keep-watching"]', '[data-focus="back"]'].map(top),
                 icons: [icon('[data-focus="play-next"]'), icon('[data-focus="keep-watching"]'), icon('[data-focus="back"]')],
                 labels: ['[data-focus="play-next"]', '[data-focus="keep-watching"]', '[data-focus="back"]'].map(selector => document.querySelector(selector)!.textContent),
             };
         });
-        assert.equal(layout.firstRow[0], layout.firstRow[1], "Play Now and the ring share a row");
-        assert.equal(layout.secondRow[0], layout.secondRow[1], "Keep Watching and Close share a row");
-        assert.ok(layout.secondRow[0]! > layout.firstRow[0]!, "the second row sits below the first");
+        assert.equal(new Set(layout.row).size, 1, `one row: ${layout.row.join()}`);
         assert.deepEqual(layout.icons, [true, true, true]);
-        assert.deepEqual(layout.labels, ["Play Next Up", "Keep Watching", "Exit Playback"], "the symbols add no text");
+        assert.deepEqual(layout.labels, ["Next episode", "Keep Watching", "Exit Playback"], "the symbols add no text");
+        const walk = [await focused(page)];
+        for (const key of [RIGHT, RIGHT, RIGHT, LEFT]) { await remote(page, key); walk.push(await focused(page)); }
+        assert.deepEqual(walk, ["play-next", "keep-watching", "back", "back", "keep-watching"]);
         await show(page, { phase: "error", title: "The Movie", error: { kind: "network" }, retryable: true });
         assert.equal(await page.locator('[data-focus="back"] svg').count(), 1, "the error card's Go Back trades Exit Playback's symbol for chevron.backward");
         assert.equal(await text(page, '[data-focus="back"]'), "Go Back");
@@ -1783,10 +1769,8 @@ test("Up Next's Auto-play toggle sits below the actions, names the setting and f
         });
         const resting = await style();
         assert.ok(Math.abs(parseFloat(resting.size) - 19 * cap) < 0.01, `19 pt times the cap scale: ${resting.size}`);
-        assert.deepEqual([resting.weight, resting.color, resting.padding, resting.scale], ["600", "rgba(255, 255, 255, 0.54)", "10px 22px", "none"]);
+        assert.deepEqual([resting.weight, resting.color, resting.padding, resting.scale], ["600", "rgba(255, 255, 255, 0.6)", "10px 22px", "none"]);
         assert.equal(await focused(page), "play-next");
-        await remote(page, DOWN);
-        assert.equal(await focused(page), "keep-watching");
         await remote(page, DOWN);
         assert.equal(await focused(page), "auto-play", "Down from the actions");
         const lit = await style();
@@ -1795,7 +1779,6 @@ test("Up Next's Auto-play toggle sits below the actions, names the setting and f
         assert.equal(lit.scale, "1.04");
         await remote(page, UP);
         assert.equal(await focused(page), "play-next", "Up returns to the preferred action, not the row above");
-        await remote(page, DOWN);
         await remote(page, DOWN);
         await remote(page, DOWN);
         assert.equal(await focused(page), "deck:movie:other");
@@ -1844,17 +1827,11 @@ test("Up Next shows Stop shuffling beside Auto-play during a shuffle only, and w
         assert.equal(layout.gap, 12, "12 px gap from Auto-play toggle");
         assert.ok(Math.abs(layout.size - 19) < 0.02 && layout.weight === "600", `captionSize semibold: ${JSON.stringify(layout)}`);
         await remote(page, DOWN);
-        assert.equal(await focused(page), "pick-another");
-        await remote(page, DOWN);
-        assert.equal(await focused(page), "back");
-        await remote(page, DOWN);
         assert.equal(await focused(page), "auto-play");
         await remote(page, RIGHT);
         assert.equal(await focused(page), "stop-shuffling");
         await remote(page, UP);
         assert.equal(await focused(page), "play-next", "Up from Stop shuffling returns to Play Now");
-        await remote(page, DOWN);
-        await remote(page, DOWN);
         await remote(page, DOWN);
         await remote(page, RIGHT);
         assert.equal(await focused(page), "stop-shuffling");
@@ -1898,7 +1875,7 @@ test("the finished card offers Keep Watching beside Exit Playback after an early
         await show(page, { ...finished, offersKeepWatching: true });
         assert.equal(await page.locator('[data-focus="keep-watching"]').isVisible(), true);
         assert.equal(await focused(page), "play-next");
-        await remote(page, DOWN);
+        await remote(page, RIGHT);
         assert.equal(await focused(page), "keep-watching");
         await remote(page, RIGHT);
         assert.equal(await focused(page), "back");
@@ -1917,10 +1894,10 @@ test("finished-card countdown has no Cancel autoplay button, walks Close and Aut
     try {
         await show(page, view);
         assert.equal(await page.locator('[data-focus="cancel-autoplay"]').count(), 0, "Apple TV has no Cancel autoplay button");
-        assert.equal(await page.locator('[data-focus="play-next"]').innerText(), "Play Next Up");
+        assert.equal(await page.locator('[data-focus="play-next"]').innerText(), "Next episode");
         assert.equal(await page.locator(".player-countdown").getAttribute("aria-label"), "Playing next in 10 seconds", "the ring speaks Apple's upNext.playingNextIn");
         assert.equal(await page.locator('[data-focus="back"]').innerText(), "Exit Playback", "Apple's upNext.close");
-        await remote(page, DOWN);
+        await remote(page, RIGHT);
         assert.equal(await focused(page), "back");
         await show(page, { ...view, countdown: 9 });
         assert.equal(await focused(page), "back");
@@ -1936,7 +1913,7 @@ test("finished-card countdown has no Cancel autoplay button, walks Close and Aut
         assert.deepEqual(await commands(page), ["toggleAutoNext", "playNext"]);
         await show(page, { ...playing(TRACKS), upNext: { next, deck: [], countdown: 20, status: "Up Next" } });
         assert.equal(await page.locator('[data-focus="cancel-autoplay"]').count(), 0);
-        await remote(page, DOWN);
+        await remote(page, RIGHT);
         assert.equal(await focused(page), "keep-watching");
         await remote(page, RIGHT);
         assert.equal(await focused(page), "back");
@@ -2005,17 +1982,19 @@ test("Up Next hides a seek preview moved with Left or Right the moment it appear
     } finally { await page.close(); }
 });
 
-test("On Deck draws Home's media row: header icon, 360x200 thumbnail artwork, and watch-progress bar (#808)", async () => {
+test("On Deck captions its cards as Home does, with a progress bar on a started one", async () => {
     const { page } = await open();
     try {
         const next = { contentId: "next", fileId: "43", title: "Next", startSeconds: 0, episode: true as const };
-        const inProgress = { contentId: "movie:half", fileId: "50", title: "Quarter Watched", startSeconds: 900, durationSeconds: 3600, watch: { played: false, positionSeconds: 900 } };
+        const inProgress = { contentId: "movie:half", fileId: "50", title: "Quarter Watched", year: 2005, startSeconds: 900, durationSeconds: 3600, watch: { played: false, positionSeconds: 900 } };
         const unstarted = { contentId: "movie:fresh", fileId: "51", title: "Fresh Movie", startSeconds: 0, durationSeconds: 3600, watch: { played: false } };
-        await show(page, { phase: "completion", status: "upNext.headingEnded", state: "ready", retryable: false, next, deck: [inProgress, unstarted], autoNext: true, countdown: 9 });
-        assert.equal(await page.locator(".player-next-deck .browse-section-title .home-row-glyph").count(), 1, "play.circle.fill stand-in header icon");
+        const episode = { contentId: "episode:s3e1", fileId: "52", title: "The Eagle's Nest", startSeconds: 0, episode: true as const, seriesTitle: "Harbor Lights", seasonNumber: 3, episodeNumber: 1 };
+        await show(page, { phase: "completion", status: "upNext.headingEnded", state: "ready", retryable: false, next, deck: [inProgress, unstarted, episode], autoNext: true, countdown: 9 });
+        const captions = await page.locator(".player-next-card").evaluateAll(cards => cards.map(card => [...card.querySelectorAll(".browse-card-title, .browse-card-subtitle")].map(line => line.textContent)));
+        assert.deepEqual(captions, [["Quarter Watched", "2005"], ["Fresh Movie"], ["Harbor Lights", "S03E01 · The Eagle's Nest"]]);
         assert.equal(await page.locator(".player-next-deck .browse-section-title").innerText(), "On Deck");
         const artBox = await page.locator('[data-focus="deck:movie:half"] .browse-art').boundingBox();
-        assert.ok(artBox !== null && Math.abs(artBox.width - 360) < 0.5 && Math.abs(artBox.height - 200) < 0.5, `thumbnail art box: ${JSON.stringify(artBox)}`);
+        assert.ok(artBox !== null && Math.abs(artBox.width - 300) < 0.5 && Math.abs(artBox.height - 168) < 0.5, `thumbnail art box: ${JSON.stringify(artBox)}`);
         assert.equal(await page.locator('[data-focus="deck:movie:half"] .skyline-progress .skyline-progress-fill').count(), 1, "in-progress card shows progress bar");
         assert.equal(await page.locator('[data-focus="deck:movie:half"] .skyline-progress-fill').evaluate(node => (node as HTMLElement).style.width), "25%");
         assert.equal(await page.locator('[data-focus="deck:movie:fresh"] .skyline-progress').count(), 0, "unstarted card hides progress bar");
@@ -2090,7 +2069,6 @@ test("Up Next captures remote input, preserves focus and exposes Keep Watching a
     try {
         await show(page, view);
         assert.equal(await focused(page), "play-next");
-        assert.equal(await page.locator(".player-next-eyebrow").innerText(), "UP NEXT");
         assert.equal(await page.locator(".player-next-synopsis").innerText(), "The next chapter.");
         assert.equal(await page.locator(".player-next-card").count(), 12);
         await remote(page, 19);
@@ -2100,13 +2078,13 @@ test("Up Next captures remote input, preserves focus and exposes Keep Watching a
         await remote(page, 417);
         assert.deepEqual(await commands(page), ["setPaused true", "setPaused false", "togglePause", "seekBy -10", "seekBy 10"]);
         await page.evaluate(() => { window.player.commands.length = 0; });
-        await remote(page, DOWN);
+        await remote(page, RIGHT);
         assert.equal(await focused(page), "keep-watching");
         await show(page, view);
         assert.equal(await focused(page), "keep-watching");
         await remote(page, ENTER);
         assert.deepEqual(await commands(page), ["keepWatching"]);
-        // Close shares Keep Watching's row (PlayerView.actionRow), and Down from that row enters On Deck (#721).
+        // Down from the actions enters On Deck (#721).
         await remote(page, RIGHT);
         assert.equal(await focused(page), "back");
         await remote(page, DOWN);
@@ -2179,10 +2157,8 @@ test("the finished card names the finished title, points to On Deck, and Down re
         await show(page, { phase: "completion", status: "upNext.headingFinished", state: "ready", retryable: false, next: undefined, deck });
         assert.equal(await page.locator(".player-next-up .player-title").innerText(), "End of playback", "an early end names nothing");
         await show(page, { ...playing(TRACKS), upNext: { next: undefined, deck, countdown: undefined, status: "More To Watch" } });
-        assert.equal(await page.locator(".player-next-eyebrow").innerText(), "MORE TO WATCH");
         assert.equal(await page.locator(".player-next-up .player-title").innerText(), "Almost finished", "before the credits nothing is finished yet");
         await show(page, { ...playing(TRACKS), upNext: { next: undefined, deck, countdown: undefined, status: "Finished", finishedTitle: "The Movie" } });
-        assert.equal(await page.locator(".player-next-eyebrow").innerText(), "FINISHED");
         assert.equal(await page.locator(".player-next-up .player-title").innerText(), "You've finished The Movie", "in the credits the prompt names it");
         assert.equal(await page.locator(".player-next-up .player-error-text").innerText(), "Pick something to watch next from On Deck.");
     } finally { await page.close(); }
@@ -2227,9 +2203,9 @@ test("Up Next captions stay inside the video preview and restore their full size
         await show(page, { ...view, upNext: { next: undefined, deck: [], countdown: undefined, status: "Up Next" } });
         const preview = await full();
         assert.ok(original !== null && preview !== null);
-        assert.ok(preview.x >= 1192 && preview.x + preview.width <= 1832);
-        assert.ok(preview.y >= 88 && preview.y + preview.height <= 448);
-        assert.ok(Math.abs(preview.height / original.height - 640 / 1920) < 0.01);
+        assert.ok(preview.x >= 1352 && preview.x + preview.width <= 1832);
+        assert.ok(preview.y >= 88 && preview.y + preview.height <= 358);
+        assert.ok(Math.abs(preview.height / original.height - 480 / 1920) < 0.01);
         await show(page, view);
         assert.deepEqual(await full(), original);
     } finally { await page.close(); }
@@ -6792,7 +6768,7 @@ test("the player takes its layout from the language it shows, not from a page th
     } finally { await page.close(); }
 });
 
-test("Up Next shows a spinner while loading, Shuffling badge above eyebrow, and Pick Another on its own row under Play Now (#778)", async () => {
+test("Up Next shows a spinner while loading, a Shuffling badge, and Pick Another beside Play Now (#778)", async () => {
     const { page, logs } = await open();
     try {
         // Loading state: spoke spinner sits beside "Finding the next episode" / "Picking at random".
@@ -6803,22 +6779,20 @@ test("Up Next shows a spinner while loading, Shuffling badge above eyebrow, and 
         assert.equal(await text(page, ".player-shuffle-badge"), "Shuffling Movies");
         assert.equal(await page.locator('[data-focus="pick-another"]').isVisible(), false);
 
-        // Ready state: spinner hides, Pick Another sits on its own row under Play Now (silo-apple 4d661fe1) and Down moves to it.
+        // Ready state: spinner hides and Pick Another sits beside Play Now.
         const nextPick = { contentId: "movie-2", fileId: "43", title: "Second", startSeconds: 0, shuffleId: "sh1", shuffleScopeLabel: "Breaking Bad · Season 2" };
         await show(page, { phase: "completion", status: "upNext.headingShuffle", state: "ready", next: nextPick, retryable: false, shuffle: true, shuffleScopeLabel: "Breaking Bad · Season 2", countdown: 10, autoNext: true });
         assert.equal(await page.locator(".player-next-spinner").isVisible(), false);
         assert.equal(await text(page, ".player-shuffle-badge"), "Shuffling Breaking Bad · Season 2");
         assert.equal(await page.locator('[data-focus="pick-another"]').isVisible(), true);
         assert.equal(await text(page, '[data-focus="pick-another"]'), "Pick Another");
-        // Focus stayed on Close during resolving; Up moves to Pick Another, Up again to Play Now, and Down back to Pick Another.
-        await remote(page, UP);
+        // Focus stayed on Exit Playback during resolving; Left walks back along the row.
+        await remote(page, LEFT);
         assert.equal(await focused(page), "pick-another");
-        await remote(page, UP);
+        await remote(page, LEFT);
         assert.equal(await focused(page), "play-next");
         await remote(page, RIGHT);
-        assert.equal(await focused(page), "play-next", "the ring takes no focus and Pick Another is not beside Play Now");
-        await remote(page, DOWN);
-        assert.equal(await focused(page), "pick-another");
+        assert.equal(await focused(page), "pick-another", "the ring takes no focus");
         // Countdown redraws must keep focus on Pick Another instead of dropping it back to Play Now.
         await show(page, { phase: "completion", status: "upNext.headingShuffle", state: "ready", next: nextPick, retryable: false, shuffle: true, shuffleScopeLabel: "Breaking Bad · Season 2", countdown: 9, autoNext: true });
         assert.equal(await focused(page), "pick-another");
@@ -6834,7 +6808,7 @@ test("Up Next shows a spinner while loading, Shuffling badge above eyebrow, and 
 });
 
 // silo-apple b4da090b: PlayerView.nextUpPanel and actionRow draw a Shuffle's pre-end card like its finished card.
-test("the pre-end Shuffle card shows the badge, Play Next Up, Pick Another on its own row, Keep Watching and Exit Playback, and keeps focus (#1026)", async () => {
+test("the pre-end Shuffle card shows the badge, Play Next Up, Pick Another, Keep Watching and Exit Playback on one row, and keeps focus (#1026)", async () => {
     const { page, logs } = await open();
     try {
         const pick = { contentId: "movie-2", fileId: "43", title: "Second", startSeconds: 0, shuffleId: "sh1", shuffleScopeLabel: "Movies" };
@@ -6843,18 +6817,17 @@ test("the pre-end Shuffle card shows the badge, Play Next Up, Pick Another on it
         assert.equal(await text(page, ".player-shuffle-badge"), "Shuffling Movies");
         for (const id of ["play-next", "pick-another", "keep-watching", "back"]) assert.equal(await page.locator(`[data-focus="${id}"]`).isVisible(), true, id);
         assert.equal(await text(page, '[data-focus="pick-another"]'), "Pick Another");
-        const top = (selector: string): Promise<number> => page.evaluate(sel => document.querySelector(sel)!.getBoundingClientRect().top, selector);
-        assert.ok(await top('[data-focus="pick-another"]') > await top('[data-focus="play-next"]'), "Pick Another sits below Play Next Up");
-        assert.ok(await top('[data-focus="keep-watching"]') > await top('[data-focus="pick-another"]'), "Keep Watching sits below Pick Another");
+        const tops = await page.evaluate(() => ["play-next", "pick-another", "keep-watching", "back"].map(id => document.querySelector(`[data-focus="${id}"]`)!.getBoundingClientRect().top));
+        assert.equal(new Set(tops).size, 1, `one row: ${tops.join()}`);
         assert.equal(await focused(page), "play-next");
-        await remote(page, DOWN);
+        await remote(page, RIGHT);
         assert.equal(await focused(page), "pick-another");
         await show(page, { ...playing(TRACKS), upNext: { ...card, countdown: 19 } });
         assert.equal(await focused(page), "pick-another");
         await show(page, { ...playing(TRACKS), upNext: { ...card, countdown: 18, next: { ...pick, contentId: "movie-3", fileId: "44", title: "Third" } } });
         assert.equal(await focused(page), "pick-another");
         await remote(page, ENTER);
-        await remote(page, DOWN);
+        await remote(page, RIGHT);
         assert.equal(await focused(page), "keep-watching");
         await remote(page, RIGHT);
         assert.equal(await focused(page), "back");
@@ -7009,7 +6982,6 @@ const UP_NEXT_OBSERVED_SELECTORS = [
     ".player-next-backdrop",
     ".player-countdown",
     ".player-next-series",
-    ".player-next-meta",
     ".player-next-spinner",
     ".player-shuffle-badge",
     ".player-shuffle-error",
@@ -7304,17 +7276,16 @@ test("Up Next moves focus cleanly when Play Now becomes unavailable and cleans u
                     ".player-shuffle-badge",
                     ".player-shuffle-error",
                     ".player-next-series",
-                    ".player-next-meta",
                     ".player-autoplay-footer",
+                    '[data-focus="pick-another"]',
                 ];
                 return {
                     hasNextUpClass: failure.classList.contains("player-next-up"),
-                    pickAnotherCount: document.querySelectorAll('[data-focus="pick-another"]').length,
                     allHidden: hiddenSelectors.every(selector => document.querySelector<HTMLElement>(selector)?.hidden === true),
-                    leakedTitleClasses: ["player-next-episode-title", "player-next-named", "player-next-working"].filter(name => title.classList.contains(name)),
+                    leakedTitleClasses: ["player-next-episode-title", "player-next-working"].filter(name => title.classList.contains(name)),
                 };
             });
-            assert.deepEqual(state, { hasNextUpClass: false, pickAnotherCount: 0, allHidden: true, leakedTitleClasses: [] });
+            assert.deepEqual(state, { hasNextUpClass: false, allHidden: true, leakedTitleClasses: [] });
         };
 
         // Leave Up Next -> normal playback.

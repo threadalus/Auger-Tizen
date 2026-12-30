@@ -115,6 +115,10 @@ export interface PlayRequest {
     readonly backdropIsEpisodeStill?: boolean | undefined;
     /** The show's own art, for Up Next's page background. Never an episode still. */
     readonly seriesBackdropUrl?: string | undefined;
+    /** Title logo art for Up Next, shown only where the profile's title-art setting allows. */
+    readonly logoUrl?: string | undefined;
+    /** A movie's year, under its On Deck card. */
+    readonly year?: number | undefined;
     /** On Deck blurs this still. Series art stays sharp. */
     readonly hideBackdrop?: true;
     readonly seriesId?: string;

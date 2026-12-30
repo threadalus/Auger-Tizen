@@ -56,7 +56,7 @@ export function loadPresentation(session: NativeSession, request: PlayRequest, s
             const rowStill = request.episode === true && present(request.backdropUrl) && request.backdropIsEpisodeStill !== false;
             const itemWins = present(detail.backdropUrl) && (detail.backdropIsEpisodeStill === true || !rowStill);
             const still = itemWins ? { backdropUrl: detail.backdropUrl, backdropIsEpisodeStill: detail.backdropIsEpisodeStill } : { backdropUrl: request.backdropUrl, backdropIsEpisodeStill: request.backdropIsEpisodeStill };
-            accept({ ...request, overview: detail.overview ?? request.overview, ...still, ...(detail.seriesBackdropUrl === undefined ? {} : { seriesBackdropUrl: detail.seriesBackdropUrl }), ...(watch === undefined ? {} : { watch }) });
+            accept({ ...request, overview: detail.overview ?? request.overview, ...still, ...(detail.seriesBackdropUrl === undefined ? {} : { seriesBackdropUrl: detail.seriesBackdropUrl }), ...(detail.extra?.logoUrl === undefined ? {} : { logoUrl: detail.extra.logoUrl }), ...(watch === undefined ? {} : { watch }) });
         }
     }, () => undefined);
 }

@@ -48,22 +48,9 @@
 /* PlayerView.shuffleActionErrorText (PlayerView.swift:1284-1290): captionSize medium, white 0.7 (#778). */
 .player-shuffle-error { margin: 12px 0 0; color: rgba(255, 255, 255, 0.7); font-size: calc(19px * var(--silo-sf-cap-scale)); font-weight: 500; }
 .player-shuffle-error[hidden] { display: none; }
-.player-next-eyebrow { font-size: calc(18px * var(--silo-sf-cap-scale)); font-weight: 600; text-transform: uppercase; opacity: .52; }
-/* :1385-1390: bodySize at 0.58, three lines at most, 620 wide. */
-.player-next-synopsis[hidden] { display: none; }
-.player-next-synopsis:not([hidden]) { display: -webkit-box; max-width: 620px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; font-size: calc(22px * var(--silo-sf-cap-scale)); line-height: 1.4; opacity: .58; }
-/* PlayerView.metadata(for:) on tvOS: the series at 34 bold, then the code at 62% white and the title at 25 semibold. */
-.player-next-series { margin: 0; font-size: calc(34px * var(--silo-sf-cap-scale)); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.player-next-series[hidden] { display: none; }
-/* PlayerView.metadata(for:): captionSize 19 pt, medium, white at 0.46. */
-.player-next-meta { margin: 0; font-size: calc(19px * var(--silo-sf-cap-scale)); font-weight: 500; opacity: .46; }
-.player-next-meta[hidden] { display: none; }
-.player-next-code { margin-inline-end: 4px; opacity: .62; }
 /* CountdownRing: 58 px, a 3 px track at 12% white and the remaining part in white with round ends, the seconds at 24 bold rounded. */
 .player-countdown { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 58px; height: 58px; margin: 18px 0 0; margin-inline-end: 20px; vertical-align: top; }
 .player-countdown[hidden] { display: none; }
-/* The rows are no box off Up Next. */
-.player-actions-row { display: contents; }
 /* AutoPlayToggleButtonStyle (PlayerView.swift:1293-1318, 1755-1772): captionSize semibold, white 0.54 (0.92 focused) with a 1.5 pt capsule at 0.55
    and a 1.04 scale when focused, 0.98 when pressed. Stop shuffling sits 12 px beside the toggle in the same row (#807). */
 .player-autoplay-footer {
@@ -80,7 +67,7 @@
     border: 0;
     border-radius: 999px;
     background: transparent;
-    color: rgba(255, 255, 255, .54);
+    color: rgba(255, 255, 255, .6);
     font: inherit;
     font-size: calc(19px * var(--silo-sf-cap-scale));
     font-weight: 600;
@@ -99,30 +86,13 @@
 .player-countdown-track { stroke: rgba(255, 255, 255, 0.12); }
 .player-countdown-progress { stroke: #ffffff; stroke-linecap: round; }
 .player-countdown-seconds { position: relative; font-size: calc(24px * var(--silo-sf-cap-scale)); font-weight: 700; font-family: ui-rounded, var(--silo-font, sans-serif); color: #ffffff; }
-/* The still fills the page; the scrim keeps the text column readable. */
+/* The art fills the page, sharp; the scrim keeps the text column readable. */
 .player-next-backdrop { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
 .player-next-backdrop[hidden] { display: none; }
-.player-next-backdrop-art { position: absolute; inset: 0; background-size: cover; background-position: center; transform: scale(1.1); filter: blur(28px); opacity: .7; }
-/* PlayerView.onDeckSection (#808): reuses Home's .home-section, .browse-section-title, .home-row-glyph, .skyline-continue and .skyline-progress styles. */
-.player-next-deck {
-    margin: 34px 0 0;
-    margin-inline-start: -800px;
-}
-.player-next-deck .browse-row {
-    display: flex;
-    overflow-x: auto;
-    margin-left: 0;
-    margin-inline-start: -40px;
-    padding: 34px 40px 14px;
-}
-.player-next-deck .browse-card {
-    flex: none;
-    margin: 0;
-    margin-inline-end: 40px;
-}
+.player-next-backdrop-art { position: absolute; inset: 0; background-size: cover; background-position: center; }
 .player-next-deck[hidden] { display: none; }
 
-/* Up Next is one page before and after the video ends, laid out like the Watch Party lobby. Only the corner video leaves. */
+/* Up Next is one page before and after the video ends, laid out from the bottom like the Apple TV app's. Only the corner video leaves. */
 .player-error.player-next-up {
     top: 0;
     right: 0;
@@ -131,41 +101,38 @@
     display: flex;
     flex-direction: column;
     align-items: flex-start;
+    justify-content: flex-end;
     box-sizing: border-box;
-    min-height: 1080px;
-    padding: 88px 88px 24px;
-    overflow-y: auto;
+    padding: 88px 88px 32px;
+    overflow: hidden;
     background: none;
 }
-
+.player-error.player-next-up.player-next-no-deck { padding-bottom: 88px; }
 .player-next-backdrop::after {
     content: "";
     position: absolute;
     inset: 0;
     background:
-        linear-gradient(to right, rgba(0, 0, 0, .92) 0, rgba(0, 0, 0, .78) 34%, rgba(0, 0, 0, .25) 62%, rgba(0, 0, 0, .05) 100%),
-        linear-gradient(to bottom, rgba(0, 0, 0, .35) 0, rgba(0, 0, 0, 0) 30%, rgba(0, 0, 0, .4) 70%, rgba(0, 0, 0, .95) 100%);
+        linear-gradient(to right, rgba(0, 0, 0, .86) 0, rgba(0, 0, 0, .62) 32%, rgba(0, 0, 0, .12) 58%, rgba(0, 0, 0, 0) 72%),
+        linear-gradient(to bottom, rgba(0, 0, 0, 0) 35%, rgba(0, 0, 0, .94) 82%);
 }
-
-:root[dir="rtl"] .player-next-up .player-next-backdrop::after {
+.player[dir="rtl"] .player-next-backdrop::after {
     background:
-        linear-gradient(to left, rgba(0, 0, 0, .92) 0, rgba(0, 0, 0, .78) 34%, rgba(0, 0, 0, .25) 62%, rgba(0, 0, 0, .05) 100%),
-        linear-gradient(to bottom, rgba(0, 0, 0, .35) 0, rgba(0, 0, 0, 0) 30%, rgba(0, 0, 0, .4) 70%, rgba(0, 0, 0, .95) 100%);
+        linear-gradient(to left, rgba(0, 0, 0, .86) 0, rgba(0, 0, 0, .62) 32%, rgba(0, 0, 0, .12) 58%, rgba(0, 0, 0, 0) 72%),
+        linear-gradient(to bottom, rgba(0, 0, 0, 0) 35%, rgba(0, 0, 0, .94) 82%);
 }
-
 /* A clipped line in a full column would shrink to nothing. */
 .player-error.player-next-up > *,
 .player-next-up .player-error-card > * { flex-shrink: 0; }
 .player-next-up .player-shuffle-badge { margin: 0 0 24px; }
-.player-next-up .player-next-eyebrow { margin: 0 0 20px; font-size: calc(17px * var(--silo-sf-cap-scale)); letter-spacing: 2px; }
-.player-next-up .player-next-series { width: 760px; margin: 0 0 12px; }
-.player-next-up .player-next-heading { width: 760px; }
-.player-error.player-next-up .player-title,
-.player-error.player-next-up .player-title.player-next-episode-title,
-.player-error.player-next-up .player-title.player-next-named {
+.player-next-series[hidden], .player-next-synopsis[hidden] { display: none; }
+/* The large title: the show, or an item with no show. */
+.player-next-up .player-next-series:not([hidden]),
+.player-error.player-next-up .player-title {
+    position: relative;
+    display: -webkit-box;
     max-width: 760px;
     margin: 0;
-    display: -webkit-box;
     overflow: hidden;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
@@ -174,55 +141,59 @@
     letter-spacing: -1.28px;
     line-height: 72px;
 }
-.player-next-up .player-next-meta { margin: 8px 0 0; font-size: calc(20px * var(--silo-sf-cap-scale)); }
-.player-next-up .player-error-text,
-.player-next-up .player-next-synopsis:not([hidden]) {
+.player-next-logo { display: block; max-width: 620px; max-height: 120px; object-fit: contain; object-position: left bottom; }
+.player[dir="rtl"] .player-next-logo { object-position: right bottom; }
+.player-error.player-next-up .player-title.player-next-episode-title {
+    display: block;
+    max-width: 1000px;
+    margin: 26px 0 0;
+    font-size: calc(28px * var(--silo-sf-cap-scale));
+    font-weight: 600;
+    letter-spacing: 0;
+    line-height: 34px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.player-next-up .player-error-text:not(:empty),
+.player-next-synopsis:not([hidden]):not(:empty) {
+    display: -webkit-box;
     max-width: 760px;
-    margin: 20px 0 0;
+    margin: 10px 0 0;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
     font-size: calc(24px * var(--silo-sf-cap-scale));
     font-weight: 400;
     line-height: 34px;
-    color: var(--silo-secondary);
+    color: rgba(255, 255, 255, .78);
     opacity: 1;
 }
-.player-next-up .player-error-text:empty { margin: 0; }
-.player-next-up .player-next-synopsis:not([hidden]) { -webkit-line-clamp: 2; }
+.player[dir="rtl"] .player-next-up :is(.player-title, .player-next-series, .player-next-synopsis) { text-align: right; }
+.player-next-up .player-error-text:empty, .player-next-synopsis:empty { display: none; }
 .player-next-up .player-error-actions {
     display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 18px;
-    width: 760px;
-    margin: auto 0 0;
+    align-items: center;
+    margin: 6px 0 0;
 }
-.player-next-up .player-actions-row { display: flex; align-items: center; gap: 18px; margin: 0; }
-.player-next-up .player-actions-primary { gap: 18px; }
-.player-next-up .player-actions-secondary { flex-wrap: wrap; gap: 18px; }
-.player-next-up .player-actions-row > .player-button,
-.player-next-up .player-actions-row > .player-countdown { margin: 0; }
-.player-next-up .player-actions-row > [hidden] { display: none; }
+.player-next-up .player-error-actions > * { margin: 18px 0 0; margin-inline-end: 18px; }
+.player-next-up .player-countdown { border-radius: 50%; background: rgba(0, 0, 0, .4); }
+.player-next-settling .player-countdown[hidden] { display: inline-flex; visibility: hidden; }
 .player-next-up .player-button {
     box-sizing: border-box;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 200px;
     height: 76px;
-    padding: 0 22px;
+    padding: 0 32px;
     border: 0;
     border-radius: 50px;
-    background: rgba(0, 0, 0, .52);
+    background: rgba(40, 40, 44, .72);
     color: #fff;
-    font-size: calc(26px * var(--silo-sf-cap-scale));
+    font-size: calc(27px * var(--silo-sf-cap-scale));
     font-weight: 600;
     white-space: nowrap;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, .14);
 }
-.player-next-up .player-button[data-focus="play-next"] {
-    padding: 0 22px;
-    background: rgba(255, 255, 255, .1);
-    font-size: calc(29px * var(--silo-sf-cap-scale));
-}
+.player-next-up .player-button[hidden] { display: none; }
 .player-next-up .player-button:focus {
     border-color: transparent;
     background: #fff;
@@ -231,10 +202,19 @@
     box-shadow: 0 4px 10px rgba(0, 0, 0, .24);
     transform: none;
 }
-.player-next-up .player-autoplay-footer { margin: 18px 0 0; }
-.player-next-up .player-next-deck { width: 100%; margin: 32px 0 0; }
-.player-next-up .player-next-deck .browse-row { gap: 24px; margin-inline-start: -12px; padding: 14px 12px; }
-.player-next-up .player-next-deck .browse-card { margin-inline-end: 0; }
+/* The Auto-play footer sits at the end of On Deck's heading line, or on a line of its own without one. */
+.player-next-up .player-autoplay-footer { position: relative; z-index: 1; align-self: flex-end; margin: 30px 0 -40px; margin-inline-end: -22px; }
+.player-next-no-deck .player-autoplay-footer { align-self: flex-start; margin: 18px 0 0; margin-inline-start: -22px; }
+.player-next-up .player-next-deck { width: 100%; margin: 30px 0 0; }
+.player-next-up .player-autoplay-footer:not([hidden]) + .player-next-deck { margin-top: 0; }
+.player-next-no-deck .player-next-deck { display: none; }
+.player-next-deck .browse-section-title { font-size: calc(28px * var(--silo-sf-cap-scale)); line-height: 34px; }
+.player-next-deck .home-row-glyph { display: none; }
+.player-next-deck .browse-row { display: flex; margin: -6px -88px -12px; padding: 20px 88px 12px; overflow-x: auto; }
+.player-next-deck .browse-card.skyline-continue { --card-art-height: 168px; --card-caption-gap: 12px; flex: none; width: 300px; margin: 0; margin-inline-end: 24px; }
+.player-next-deck .skyline-continue .browse-art { width: 300px; height: 168px; }
+.player-next-deck.home-section .skyline-continue .browse-card-title { margin-top: 12px; font-size: calc(23px * var(--silo-sf-cap-scale)); line-height: 28px; color: #fff; }
+.player-next-deck.home-section .skyline-continue .browse-card-subtitle { margin: 0; font-size: calc(19px * var(--silo-sf-cap-scale)); line-height: 25px; color: rgba(255, 255, 255, .62); }
 
 .player-caption-viewport {
     position: absolute;
