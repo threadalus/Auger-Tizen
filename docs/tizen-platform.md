@@ -104,10 +104,11 @@ Earlier desktop checks covered Settings, Search, Details and simulated playback 
 
 **Played on 30 December 2026** on `QA77S95CAWXXY` (`23_PTM_QD_T09`, Tizen 9.0). The channels were made up: 12-second test patterns with a beep, looped by a temporary Silo 0.24.0 server. No real broadcast was tested, and nobody has judged the picture, the HDR or the sound by eye and ear.
 
-- **HEVC over HLS:** AVPlay played the Server's untouched 3840×2160, 50 fps stream (`hvc1` in fragmented MP4, with AAC in its own playlist) as 8-bit SDR and as 10-bit HDR10. AVPlay reported `video/x-h265` at 3840×2160, and its clock kept real time.
+- **HEVC over HLS:** AVPlay played the Server's untouched 3840×2160, 50 fps stream (`hvc1` in fragmented MP4, with AAC in its own playlist) as 8-bit SDR and as 10-bit HDR10. AVPlay reported `video/x-h265` at 3840×2160, and its clock kept real time. The longest run was HDR10 for 2 minutes 15 seconds without a stall.
 - **Start:** a channel nobody was watching took 6 to 10 seconds from AVPlay's `play` to a moving clock. AVPlay reports a play time of 0 until then, for H.264 too, so a time of 0 does not prove a picture. When it joins a running channel it reports the join position just as early.
 - **Pause, resume and exit:** paused for about 20 seconds, resumed from the same position without rebuffering, and Back released AVPlay and the Server session.
 - **Fallback:** with one AVPlay failure injected, Auger released the session, started once more without HEVC and played the Server's 1280×720 H.264.
+- **Apple TV:** the Apple TV simulator showed the same channels in the same playing and paused states, but it does not declare HEVC, so the Server sent it 720p H.264. No physical Apple TV was compared.
 - **Support rule:** Auger asks for HEVC on Tizen 8.0 or later. Tizen 4.0 to 7.0 keep the converted stream until one is tested.
 
 **`live_direct` works in AVPlay, but Auger does not use it.** AVPlay played the source's own transport stream from `stream_url` for HEVC 4K SDR with AAC, HEVC 4K HDR10 with AC-3, H.264 1080p with AAC, and MPEG-2 1080i with MP2. A 20-second pause resumed from the same position. The clock started 3 to 10 seconds after `play`, and 4K HEVC was no quicker than over HLS. Runs lasted 15 to 40 seconds.
