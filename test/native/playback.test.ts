@@ -5444,6 +5444,7 @@ test("the finished card takes the show's art and logo and keeps an unwatched syn
         // The server sends an episode the show's art but not its logo, which only the series' own page has.
         const path = args[1].split("?")[0];
         const own = path === `/catalog/items/${encodeURIComponent("episode:s1e13")}` ? { series_backdrop_url: "/art/show.jpg", logo_url: undefined }
+            : path === `/catalog/items/${encodeURIComponent(EPISODE.contentId)}` ? { series_backdrop_url: "/art/show.jpg" }
             : path === `/catalog/items/${encodeURIComponent("series:s1")}` ? { logo_url: "/art/show-logo.png" } : undefined;
         return reply !== undefined && own !== undefined ? { ...reply, body: { ...reply.body as Record<string, unknown>, ...own } } : reply;
     };
@@ -5454,7 +5455,11 @@ test("the finished card takes the show's art and logo and keeps an unwatched syn
     assert.equal(completion(r).next?.contentId, "episode:s1e13");
     assert.equal(completion(r).next?.seriesBackdropUrl, "/art/show.jpg");
     assert.equal(completion(r).next?.logoUrl, "/art/show-logo.png");
-    for (const view of r.views.slice(before)) if (view.phase === "completion") assert.equal(view.next?.overview, undefined, view.state);
+    for (const view of r.views.slice(before)) {
+        if (view.phase !== "completion") continue;
+        assert.equal(view.next?.overview, undefined, view.state);
+        if (view.next !== undefined) assert.equal(view.finishedBackdropUrl, "/art/show.jpg", "the show's art is up before the next episode's page answers");
+    }
     r.controller.destroy();
 });
 

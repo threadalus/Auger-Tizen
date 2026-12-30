@@ -40,9 +40,10 @@ interface Completion {
 }
 
 /** What Up Next may ask of the video player. */
-/** With nothing next, the page keeps the art of what was just watched. */
-function finishedBackdrop(attempt: Attempt): string | undefined {
+/** The art of what was just watched, already read: for a page with nothing next, and for the same show's next episode before its own page answers. */
+function finishedBackdrop(attempt: Attempt, next: PlayRequest | undefined): string | undefined {
     const detail = attempt.hud.metadata;
+    if (next !== undefined) return detail?.seriesId !== undefined && detail.seriesId === next.seriesId ? detail.seriesBackdropUrl : undefined;
     return detail?.seriesBackdropUrl ?? detail?.backdropUrl;
 }
 
@@ -297,7 +298,7 @@ export class UpNext {
             ...(deck === undefined ? {} : { deck: deck.map(item => this.shownNext(item) ?? item) }),
             ...(shuffle ? { shuffle: true } : {}),
             ...(finished === undefined ? {} : { finishedTitle: finished }),
-            ...(next !== undefined ? {} : { finishedBackdropUrl: finishedBackdrop(attempt) }),
+            finishedBackdropUrl: finishedBackdrop(attempt, next),
             ...(attempt.request.episode === true ? { episode: true as const } : {}),
             ...(scope === undefined ? {} : { shuffleScopeLabel: scope }),
             ...(sessionFailed ? { failure: "session" } : {}),
@@ -640,7 +641,7 @@ export class UpNext {
                 countdownTotal: attempt.offer.credits ? AUTOPLAY_COUNTDOWN_SECONDS : attempt.offer.manual ? MANUAL_COUNTDOWN_THRESHOLD_SECONDS : Math.max(1, attempt.promptSeconds ?? 0),
                 status: translate(!nothingNext ? (shuffle ? "upNext.headingShuffle" : "upNext.heading") : finished === undefined ? "upNext.headingNothing" : "upNext.headingFinished"),
                 ...(finished === undefined ? {} : { finishedTitle: finished }),
-                ...(nothingNext ? { finishedBackdropUrl: finishedBackdrop(attempt) } : {}),
+                finishedBackdropUrl: finishedBackdrop(attempt, prompt.next),
                 ...(attempt.request.episode === true ? { episode: true as const } : {}),
                 ...(prompt.loading === true ? { loading: true as const } : {}),
                 ...(prompt.failed === true ? { failed: true as const } : {}),

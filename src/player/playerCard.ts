@@ -301,10 +301,10 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
         shuffleError.textContent = error === undefined ? "" : translate(error);
     };
     const drawBackdrop = (model: UpNextModel): void => {
-        // The show's art, which a spoiler setting never hides, else the item's own. With nothing next, what was just watched.
+        // The show's art, which a spoiler setting never hides, else the item's own. The art of what was just watched stands in for a missing one.
         const { next } = model;
         const still = next === undefined ? artworkUrl(model.finishedBackdropUrl, baseUrl)
-            : artworkUrl(next.seriesBackdropUrl, baseUrl) ?? (next.hideBackdrop === true ? undefined : artworkUrl(next.backdropUrl, baseUrl));
+            : artworkUrl(next.seriesBackdropUrl ?? model.finishedBackdropUrl, baseUrl) ?? (next.hideBackdrop === true ? undefined : artworkUrl(next.backdropUrl, baseUrl));
         nextBackdrop.hidden = false;
         const image = still === undefined ? "none" : `url("${still}")`;
         if (drawnBackdropStill !== image) {
