@@ -211,7 +211,7 @@ catchTest("A series recaps the episode its Play starts, and the remote reads the
     await openPanel(tv, companion);
     const id = decodeURIComponent(companion.reads[0]!.split("/")[2]!), file = new URLSearchParams(companion.reads[0]!.split("?")[1]).get("file_id");
     assert.match(companion.reads[0]!, /&title_page=true&open=last_season&app_language=en$/);
-    assert.deepEqual(await tv.page.locator(".catch-me-up-heading").allTextContents(), ["Episode 1: First Light", "Episode 2: Low Water", await tv.page.locator('[data-focus="stop:current"] .catch-me-up-heading').textContent() ?? ""]);
+    assert.deepEqual(await tv.page.locator(".catch-me-up-heading").allTextContents(), ["Episode 1: First Light", "Episode 2: Low Water", "Episode 1, up to 20:00"]);
     assert.equal(await tv.focused(), "stop:e1");
     await tv.remote(UP);
     assert.equal(await tv.focused(), "stop:e1", "Up from the first stop stays");
@@ -251,6 +251,27 @@ catchTest("Back from an opened stop leaves by the timeline to More", async (tv, 
     await tv.page.locator(PANEL).waitFor({ state: "detached" });
     await tv.jump(200);
     assert.equal(await tv.focused(), "more");
+});
+
+const LONG = Array.from({ length: 4 }, (_, index) => `${index + 1}. ${"The tide kept rising over the harbour wall. ".repeat(7).trim()}`);
+catchTest("A long summary is read in rows that each fit, and every one opens its episode", async (tv, companion) => {
+    await openSeries(tv);
+    await openPanel(tv, companion);
+    const rows = tv.page.locator('[data-focus="stop:e1"] .companion-text, [data-focus^="part:e1:"] .companion-text');
+    // Two sentences of 300 letters fit in 700, and three short ones are the most a row takes.
+    assert.deepEqual(await rows.allTextContents(), [LONG.slice(0, 2).join(" "), LONG.slice(2).join(" ")]);
+    assert.equal(await tv.page.locator('[data-focus="stop:e2"] .companion-text').textContent(), "One. Two. Three.");
+    assert.equal(await tv.page.locator('[data-focus="part:e2:1"]').textContent(), "Four.");
+    await tv.remote(DOWN);
+    assert.equal(await tv.focused(), "part:e1:1");
+    await tv.jump(300);
+    const inside = await tv.page.locator('[data-focus="part:e1:1"]').evaluate(node => { const row = node.getBoundingClientRect(), list = node.closest(".catch-me-up-rows")!.getBoundingClientRect(); return row.height <= list.height && row.top >= list.top - 1 && row.bottom <= list.bottom + 1; });
+    assert.ok(inside, "the whole row is on screen");
+    await tv.page.keyboard.press("Enter");
+    assert.equal(await tv.page.locator(".catch-me-up-title").textContent(), "Episode 1: First Light");
+}, companion => {
+    SEASON(companion);
+    companion.previously = { state: "ready", language: "en", bullets: [...LONG.map(text => said(text, 1)), ...["One.", "Two.", "Three.", "Four."].map(text => said(text, 2))] };
 });
 
 catchTest("Try Again asks once more, and a recap with nothing left returns to Play", async (tv, companion) => {
