@@ -43,6 +43,21 @@ for (const withPlayer of [false, true]) test(`the session core sends the same ap
     }
 });
 
+test("the player carries the Tizen version that decides live HEVC", () => {
+    const previous = ["window", "webapis", "tizen"].map(key => ({ key, descriptor: Object.getOwnPropertyDescriptor(globalThis, key) }));
+    Object.defineProperty(globalThis, "window", { configurable: true, value: { localStorage: undefined } });
+    Object.defineProperty(globalThis, "webapis", { configurable: true, value: { avplay: new FakeAVPlay() } });
+    Object.defineProperty(globalThis, "tizen", { configurable: true, value: { systeminfo: { getCapability: () => "9.0" } } });
+    try {
+        assert.equal(platformOptions("0.26.3").player?.tizenVersion, "Tizen 9.0");
+    } finally {
+        for (const { key, descriptor } of previous) {
+            if (descriptor === undefined) Reflect.deleteProperty(globalThis, key);
+            else Object.defineProperty(globalThis, key, descriptor);
+        }
+    }
+});
+
 test("Samsung channel keys are registered only during a channel visit and released independently", () => {
     const previous = ["window", "webapis", "tizen"].map(key => ({ key, descriptor: Object.getOwnPropertyDescriptor(globalThis, key) }));
     const events: string[] = [];

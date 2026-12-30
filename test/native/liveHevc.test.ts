@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LivePlayer } from "../../src/player/liveTV.ts";
 import { HDR_KEY } from "../../src/contracts/v2/settings.ts";
+import type { StartupSettingsCache } from "../../src/player/startupSettings.ts";
 import { FakeAVPlay } from "./support/fakeAVPlay.ts";
 import { ManualClock, settle } from "./support/clock.ts";
 import { FakeSettings } from "./support/fakeSettings.ts";
@@ -24,6 +25,8 @@ interface Setup {
     readonly hdrSetting?: boolean;
     readonly capability?: Reply;
     readonly granted?: Record<string, unknown>;
+    /** The HDR setting of a startup read that is still fresh. */
+    readonly cachedHdr?: boolean;
 }
 
 const offered = (live_hevc?: unknown): Reply => {
@@ -62,7 +65,8 @@ async function rig(setup: Setup = {}) {
     const player = new LivePlayer(h.core.session, {
         avplay, clock, randomBytes: bytes => bytes.fill(++seed), probeScope,
         ...("tizenVersion" in setup ? { tizenVersion: setup.tizenVersion } : { tizenVersion: "Tizen 9.0" }),
-    }, () => {});
+    }, () => {}, setup.cachedHdr === undefined ? undefined
+        : { fresh: () => ({ hdrEnabled: setup.cachedHdr }) } as unknown as StartupSettingsCache);
     const requests = (path: string, method?: string) => fake.requests.filter(r => r.path === path && (!method || r.method === method));
     const declared = () => requests(start).map(r => r.body?.client_capabilities);
     const attempts = () => requests(start).map(r => r.body?.attempt_id);
@@ -260,6 +264,14 @@ test("the HDR setting is read only when the Server and the panel need it", async
         assert.equal(requests(start).length, 1);
         player.stop();
     }
+});
+
+test("a fresh startup read answers for the HDR setting without another request", async () => {
+    const { player, declared, requests, open } = await rig({ uhd: true, hdr: true, hdrSetting: true, cachedHdr: false });
+    await open();
+    assert.deepEqual(declared(), [UHD_SDR]);
+    assert.equal(requests("/settings/contract/capabilities").length, 0);
+    player.stop();
 });
 
 test("a lost answer repeats the same attempt and declaration", async () => {
