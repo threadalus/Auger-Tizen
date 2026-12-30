@@ -628,10 +628,15 @@ test("an AVPlay stall that does not clear reloads the same session after eight s
     player.stop();
 });
 
-test("an open without playback progress is checked again after the picture timeout", async () => {
+test("zero play times stay waiting until the picture timeout checks the session", async () => {
     const { fake, requests, player, avplay, clock, open } = await rig();
     await open();
     avplay.finishPrepare();
+    avplay.tick(0);
+    avplay.tick(0);
+    assert.equal(player.state.phase, "playing");
+    assert.equal(player.state.mode, "waiting");
+    assert.equal(player.stats.playedMs, 0);
     fake.script(read, ended("access_changed"));
     await clock.advance(20999);
     assert.equal(player.stats.playedMs, 0);
@@ -832,7 +837,7 @@ for (const answer of ["ready", "unanswered"] as const) {
     });
 }
 
-test("viewer playback starts only the tuned live channel and accepts a zero play clock", async () => {
+test("viewer playback starts only the tuned live channel and waits for a positive play clock", async () => {
     const { player, fake, avplay, clock, requests } = await rig();
     const target = "/tv/channels/ch-104/session";
     const granted = { ...ready, channel_id: "ch-104" };
@@ -847,10 +852,16 @@ test("viewer playback starts only the tuned live channel and accepts a zero play
     assert.equal(requests(delivery).length, 1);
     avplay.finishPrepare();
     avplay.tick(0);
+    assert.equal(player.state.phase, "playing");
+    assert.equal(player.state.mode, "waiting");
+    assert.equal(player.stats.playedMs, 0);
     await clock.advance(3500);
     assert.equal(requests(beat).length, 1);
     assert.equal(requests(read, "GET").length, 0);
     assert.equal(player.stats.buffering, 0);
+    avplay.tick(1);
+    assert.equal(player.state.phase, "playing");
+    assert.equal(player.state.mode, "playing");
     player.stop();
     await settle();
     assert.equal(requests(read, "DELETE").length, 1);
