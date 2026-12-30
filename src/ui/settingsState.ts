@@ -108,8 +108,6 @@ export class SettingsState {
     }
     scope(key: SettingsKey): SettingsScope {
         if (SUBTITLE_KEYS.includes(key) && this.device.get(key)?.isSet) return "profile_device";
-        // A value on this TV hides the Profile's until the next save or reset clears it.
-        if (key === CHANNEL_LOGOS_KEY) return this.device.get(key)?.isSet ? "profile_device" : "profile";
         if (key === CARD_PRESENTATION_KEY && this.definitions.some(def => def.key === key && def.client)) return "profile_client";
         return (key === HDR_KEY || PLAYBACK_RESET_KEYS.includes(key)) && this.definitions.some(def => def.key === key && def.device) ? "profile_device" : "profile";
     }
@@ -220,7 +218,7 @@ export class SettingsState {
             if (!this.active) return;
             for (const [key, value] of values) this.client.set(key, value);
         }
-        const deviceKeys = keys.filter(key => key === TITLE_ART_KEY || ((SUBTITLE_KEYS.includes(key) || key === CHANNEL_LOGOS_KEY || key === CARD_PRESENTATION_KEY) && this.definitions.some(def => def.key === key && def.device)) || this.scope(key) === "profile_device");
+        const deviceKeys = keys.filter(key => key === TITLE_ART_KEY || ((SUBTITLE_KEYS.includes(key) || key === CARD_PRESENTATION_KEY) && this.definitions.some(def => def.key === key && def.device)) || this.scope(key) === "profile_device");
         // HDR allows only profile_device. A profile-scope read is scope_not_allowed.
         const explicitKeys = keys.filter(key => key !== HDR_KEY);
         const empty = new Map<SettingsKey, ExplicitSetting>();
