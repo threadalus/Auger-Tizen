@@ -628,7 +628,7 @@ test("an AVPlay stall that does not clear reloads the same session after eight s
     player.stop();
 });
 
-test("zero play times stay waiting until the picture timeout checks the session", async () => {
+test("an open with only zero playback progress is checked again after the picture timeout", async () => {
     const { fake, requests, player, avplay, clock, open } = await rig();
     await open();
     avplay.finishPrepare();
@@ -837,7 +837,7 @@ for (const answer of ["ready", "unanswered"] as const) {
     });
 }
 
-test("viewer playback starts only the tuned live channel and waits for a positive play clock", async () => {
+test("viewer playback starts only the tuned live channel and waits for positive play time", async () => {
     const { player, fake, avplay, clock, requests } = await rig();
     const target = "/tv/channels/ch-104/session";
     const granted = { ...ready, channel_id: "ch-104" };
@@ -852,6 +852,7 @@ test("viewer playback starts only the tuned live channel and waits for a positiv
     assert.equal(requests(delivery).length, 1);
     avplay.finishPrepare();
     avplay.tick(0);
+    avplay.tick(0);
     assert.equal(player.state.phase, "playing");
     assert.equal(player.state.mode, "waiting");
     assert.equal(player.stats.playedMs, 0);
@@ -859,12 +860,35 @@ test("viewer playback starts only the tuned live channel and waits for a positiv
     assert.equal(requests(beat).length, 1);
     assert.equal(requests(read, "GET").length, 0);
     assert.equal(player.stats.buffering, 0);
-    avplay.tick(1);
-    assert.equal(player.state.phase, "playing");
+    avplay.tick(500);
     assert.equal(player.state.mode, "playing");
     player.stop();
     await settle();
     assert.equal(requests(read, "DELETE").length, 1);
+});
+
+test("pausing a new live load pauses AVPlay and marks the next wait as a resume", async () => {
+    const { player, avplay } = await rig();
+    const liveState = () => player.state as { phase: string; mode?: string; load?: string; since?: number };
+    await player.start();
+    await settle();
+    avplay.finishPrepare();
+    avplay.tick(0);
+    assert.equal(liveState().phase, "playing");
+    assert.equal(liveState().mode, "waiting");
+    assert.equal(liveState().load, "new");
+    player.pause(true);
+    assert.equal(avplay.state, "PAUSED");
+    assert.equal(liveState().mode, "paused");
+    player.pause(false);
+    assert.equal(liveState().phase, "playing");
+    assert.equal(liveState().mode, "waiting");
+    assert.equal(liveState().load, "resume");
+    avplay.tick(0);
+    assert.equal(liveState().mode, "waiting");
+    avplay.tick(500);
+    assert.equal(liveState().mode, "playing");
+    player.stop();
 });
 
 test("leaving during a selected live start releases a late grant without loading a playlist", async () => {

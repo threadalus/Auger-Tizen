@@ -12,10 +12,12 @@ import type { PlayerPlatform } from "./startPlayback.ts";
 import { speedRetest } from "./speedRetest.ts";
 
 type Platform = Pick<PlayerPlatform, "clock" | "avplay" | "randomBytes">;
+type WaitingLoad = "new" | "resume";
 type State =
     | { phase: "idle" | "ending" }
     | { phase: "starting"; message: MessageKey }
-    | { phase: "playing"; mode: "waiting" | "playing" | "buffering" | "paused" | "expired" | "interrupted"; since: number }
+    | { phase: "playing"; mode: "waiting"; load: WaitingLoad; since: number }
+    | { phase: "playing"; mode: "playing" | "buffering" | "paused" | "expired" | "interrupted"; since: number }
     | { phase: "ended" | "refused"; message: MessageKey };
 
 interface Grant {
@@ -231,8 +233,9 @@ export class LivePlayer {
                     this.set({ phase: "playing", mode: "playing", since: this.clock.now() });
                 }
             },
-            oncurrentplaytime: () => {
+            oncurrentplaytime: (milliseconds) => {
                 if (this.grant !== grant || this.state.phase !== "playing") return;
+                if (!(milliseconds > 0)) return;
                 if (this.state.mode === "waiting") this.set({ phase: "playing", mode: "playing", since: this.clock.now() });
                 if (this.state.mode !== "playing") return;
                 this.cancelStep?.();
@@ -249,7 +252,7 @@ export class LivePlayer {
             if (this.grant !== grant) return;
             try { av.play(); } catch { return failed(); }
             if (this.grant !== grant) return;
-            this.set({ phase: "playing", mode: "waiting", since: this.clock.now() });
+            this.set({ phase: "playing", mode: "waiting", load: "new", since: this.clock.now() });
         }, failed);
     }
 
@@ -271,7 +274,9 @@ export class LivePlayer {
         } catch { return this.finish("refused", "player.error.couldNotStart"); }
         // Playback progress, not Play, proves that the picture is back.
         if (!paused) this.watchPicture();
-        this.set({ phase: "playing", mode: paused ? "paused" : "waiting", since: this.clock.now() });
+        this.set(paused
+            ? { phase: "playing", mode: "paused", since: this.clock.now() }
+            : { phase: "playing", mode: "waiting", load: "resume", since: this.clock.now() });
         this.beat(this.grant);
     }
 

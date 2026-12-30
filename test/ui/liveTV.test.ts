@@ -418,11 +418,80 @@ test("the selected live channel waits for tune, preflights, plays, pauses and re
         assert.equal(paths(tv).includes("/tv/channels?mode=live"), false);
         assert.equal(starts(tv).length, 0);
         await tv.page.evaluate(() => { window.webapis.avplay.finishPrepare(); window.webapis.avplay.tick(0); });
+        assert.equal(await tv.page.locator(".channel-card").isVisible(), true);
+        assert.equal(await tv.page.locator(".channel-stream").count(), 0);
+        await tv.page.evaluate(() => window.webapis.avplay.tick(500));
+        await tv.eventually(async () => await tv.page.locator(".channel-stream").count() === 1, "live picture");
+        assert.equal(await tv.page.locator(".channel-card").isVisible(), false);
         await tv.jump(3100);
         await tv.remote(10252);
         assert.equal(await tv.page.evaluate(() => window.webapis.avplay.state), "PAUSED");
         await tv.remote(10009);
         await tv.eventually(async () => await tv.focused() === "channel:ch-104" && !tv.pendingReplies, "live exit");
+        await stopped(tv, sessionPath, 1);
+    } finally { await tv.page.context().close(); }
+});
+
+for (const key of [19, 10252] as const) test(`Pause key ${key} pauses a started live stream while Tuning is still visible`, async () => {
+    const { tv } = await open();
+    try {
+        tv.fake.script(feed, livePage, livePage);
+        tv.fake.script(list, lineup([channel("ch-104", "live")]));
+        tv.fake.script(station("ch-104"), liveTune);
+        tv.fake.script(liveStart, { status: 201, body: ready });
+        tv.fake.script(String(fixture("tv_live_session_ready").master_url).slice("/api/v2".length), { status: 200, text: "#EXTM3U\n#EXTINF:5,\ns.ts" });
+        tv.fake.script(sessionPath + "/heartbeat", { status: 200, body: ready });
+        tv.fake.script(sessionPath, { status: 204 });
+        await enter(tv, ["live"]);
+        await tv.eventually(async () => await tv.focused() === "channel:ch-104", "live channel");
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "live prepare");
+        await tv.page.evaluate(() => { window.webapis.avplay.finishPrepare(); window.webapis.avplay.tick(0); });
+        assert.equal(await tv.page.locator(".channel-card").isVisible(), true);
+        await tv.remote(key);
+        await tv.eventually(async () => await transportState(tv) === "PAUSED", "paused live stream");
+        assert.equal(await tv.page.locator(".channel-stream").count(), 1);
+        await tv.remote(10009);
+        await tv.eventually(async () => await tv.page.locator(".channel-player").count() === 0, "closed live player");
+        await stopped(tv, sessionPath, 1);
+    } finally { await tv.page.context().close(); }
+});
+
+test("resuming a live stream keeps its banner while the next picture time is pending", async () => {
+    const { tv } = await watchStream();
+    try {
+        await tv.remote(19);
+        assert.equal(await transportState(tv), "PAUSED");
+        await tv.remote(415);
+        assert.equal(await transportState(tv), "PLAYING");
+        assert.equal(await tv.page.locator(".channel-card").count(), 1);
+        assert.equal(await tv.page.locator(".channel-card").isVisible(), false);
+        assert.equal(await tv.page.locator(".channel-stream").count(), 1);
+        await tv.page.evaluate(() => window.webapis.avplay.tick(0));
+        assert.equal(await tv.page.locator(".channel-card").isVisible(), false);
+        assert.equal(await tv.page.locator(".channel-stream").count(), 1);
+        await tv.remote(413);
+        await tv.eventually(async () => await tv.page.locator(".channel-player").count() === 0, "closed live player");
+        await stopped(tv, sessionPath, 1);
+    } finally { await tv.page.context().close(); }
+});
+
+test("a live reconnect keeps the card until the replacement stream reports positive time", async () => {
+    const { tv } = await watchStream();
+    try {
+        const heartbeat = sessionPath + "/heartbeat";
+        tv.fake.scripted.set(heartbeat, [{ status: 200, body: { ...ready, state: "ended", master_url: "", end_reason: "upstream_lost" } }]);
+        await tv.jump(3100);
+        await tv.eventually(async () => await tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "replacement live prepare");
+        assert.equal(await tv.page.locator(".channel-card").isVisible(), true);
+        assert.equal(await tv.page.locator(".channel-stream").count(), 0);
+        await tv.page.evaluate(() => { window.webapis.avplay.finishPrepare(); window.webapis.avplay.tick(0); });
+        assert.equal(await tv.page.locator(".channel-card").isVisible(), true);
+        await tv.page.evaluate(() => window.webapis.avplay.tick(500));
+        await tv.eventually(async () => await tv.page.locator(".channel-stream").count() === 1, "replacement picture");
+        assert.equal(await tv.page.locator(".channel-card").isVisible(), false);
+        await tv.remote(10009);
+        await tv.eventually(async () => await tv.page.locator(".channel-player").count() === 0, "closed live player");
         await stopped(tv, sessionPath, 1);
     } finally { await tv.page.context().close(); }
 });
@@ -678,7 +747,7 @@ test("a repeating clip ends with a local message, channel changes still work and
         await tv.eventually(async () => await tv.focused() === "channel:ch-104", "live station");
         await tv.page.keyboard.press("Enter");
         await tv.eventually(async () => await tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "playlist accepted");
-        await tv.page.evaluate(() => { window.webapis.avplay.finishPrepare(); window.webapis.avplay.tick(0); });
+        await tv.page.evaluate(() => { window.webapis.avplay.finishPrepare(); window.webapis.avplay.tick(500); });
         await tv.jump(3000);
         await message(tv, "repeating clip");
         assert.doesNotMatch(await tv.page.locator(".channel-player").innerText(), /private|master\.m3u8/);
@@ -1528,7 +1597,7 @@ for (const captions of [false, true]) test(`the live stream banner offers progra
         await tv.page.keyboard.press("Enter");
         await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "live ready");
         if (captions) await tv.page.evaluate(() => { window.webapis.avplay.tracks = [{ type: "TEXT", index: 7, extra_info: "{}" }]; });
-        await tv.page.evaluate(() => { window.webapis.avplay.finishPrepare(); window.webapis.avplay.tick(0); });
+        await tv.page.evaluate(() => { window.webapis.avplay.finishPrepare(); window.webapis.avplay.tick(500); });
         await tv.eventually(async () => !tv.pendingReplies, "session and lineup read");
         assert.match(await tv.page.locator(".channel-player").innerText(), /The Glass Horizon/);
         assert.equal(await tv.page.locator(".channel-progress").isVisible(), true);
@@ -1597,7 +1666,7 @@ test("scheduled visibility stops the tuner and watch, then restores the same pau
 
 async function finishStreamStart(tv: Tv) {
     await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "live prepare");
-    await tv.page.evaluate(() => { window.webapis.avplay.finishPrepare(); window.webapis.avplay.tick(0); });
+    await tv.page.evaluate(() => { window.webapis.avplay.finishPrepare(); window.webapis.avplay.tick(500); });
     await tv.eventually(async () => !tv.pendingReplies && await tv.page.locator(".channel-stream").isVisible(), "stream banner");
 }
 
