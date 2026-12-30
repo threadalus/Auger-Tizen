@@ -69,8 +69,8 @@ export function loadPresentation(session: NativeSession, request: PlayRequest, s
             accept(enriched);
             const seriesId = request.seriesId ?? detail.seriesId;
             if (request.episode !== true || logoUrl !== undefined || seriesId === undefined) return;
-            const series = await read(seriesId);
-            if (!signal.aborted && series.id === seriesId && series.extra?.logoUrl !== undefined) accept({ ...enriched, logoUrl: series.extra.logoUrl });
+            const series = await read(seriesId).catch(() => undefined);
+            if (!signal.aborted && series?.id === seriesId && series.extra?.logoUrl !== undefined) accept({ ...enriched, logoUrl: series.extra.logoUrl });
         }
     }, () => undefined);
 }

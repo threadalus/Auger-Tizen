@@ -4481,6 +4481,34 @@ test("stopShuffling cancels the countdown, sends one DELETE /shuffles/{id}, and 
     r.controller.destroy();
 });
 
+test("a series page that fails leaves the finished card its show name, with no unhandled rejection", async () => {
+    const r = await autoplayRig(false);
+    const route = r.catalog.route.bind(r.catalog);
+    let seriesReads = 0;
+    r.catalog.route = (...args: Parameters<typeof route>) => {
+        const path = args[1].split("?")[0];
+        if (path === `/catalog/items/${encodeURIComponent("series:s1")}`) { seriesReads++; return { status: 404, body: { type: "about:blank", title: "Not found", status: 404 } }; }
+        const reply = route(...args);
+        return reply !== undefined && path === `/catalog/items/${encodeURIComponent("episode:s1e13")}` ? { ...reply, body: { ...reply.body as Record<string, unknown>, logo_url: undefined } } : reply;
+    };
+    const rejections: unknown[] = [];
+    const onRejection = (reason: unknown): void => { rejections.push(reason); };
+    process.on("unhandledRejection", onRejection);
+    try {
+        await playMovie(r, EPISODE);
+        r.avplay.listener?.onstreamcompleted();
+        for (let step = 0; step < 6; step++) await r.h.clock.advance(0);
+        await new Promise(resolve => setImmediate(resolve));
+        assert.ok(seriesReads > 0, "the series page was read");
+        assert.equal(completion(r).next?.seriesTitle, "Harbor Lights");
+        assert.equal(completion(r).next?.logoUrl, undefined);
+        assert.deepEqual(rejections, []);
+    } finally {
+        process.off("unhandledRejection", onRejection);
+        r.controller.destroy();
+    }
+});
+
 test("stopShuffling still closes the player with no unhandled rejection when DELETE fails (#807)", async () => {
     const r = await autoplayRig(true);
     r.settings.overrides.delete("playback.auto_play_next");

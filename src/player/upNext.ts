@@ -39,7 +39,6 @@ interface Completion {
     shuffleAdvance?: { readonly unattended: boolean } | undefined;
 }
 
-/** What Up Next may ask of the video player. */
 /** The art of what was just watched, already read: for a page with nothing next, and for the same show's next episode before its own page answers. */
 function finishedBackdrop(attempt: Attempt, next: PlayRequest | undefined): string | undefined {
     const detail = attempt.hud.metadata;
@@ -47,6 +46,7 @@ function finishedBackdrop(attempt: Attempt, next: PlayRequest | undefined): stri
     return detail?.seriesBackdropUrl ?? detail?.backdropUrl;
 }
 
+/** What Up Next may ask of the video player. */
 export interface UpNextPlayer {
     attempt(): Attempt | undefined;
     view(): PlaybackView;
