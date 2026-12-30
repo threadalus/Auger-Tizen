@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.21.1] - 2026-12-30
+
+### Fixes
+
+- **Playback**: Show the name in Up Next when title art is off ([#1376](https://github.com/threadalus/Auger-Tizen/pull/1376), [`7c4d78da`](https://github.com/threadalus/Auger-Tizen/commit/7c4d78da))
+
 ## [1.21.0] - 2026-12-30
 
 ### Features
