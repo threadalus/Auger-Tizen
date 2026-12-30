@@ -155,6 +155,34 @@ test("Every Time asks which account on a return, and the chosen account opens", 
     });
 });
 
+test("Change Account opened by hand after the startup question returns to the picker on Back", async () => {
+    await withSignedInTv(browser, async tv => {
+        await addAlex(tv);
+        await restart(tv);
+        await landsOn(tv, PROMPT, "launch");
+        await card(tv, "alex").click();
+        await tv.page.locator(PICKER).waitFor();
+        await tv.page.locator('[data-focus="change-server"]').click();
+        await tv.page.locator(PROMPT).waitFor();
+        await tv.remote(BACK);
+        await tv.remote(BACK);
+        await tv.page.locator(PROMPT).waitFor({ state: "detached" });
+        await landsOn(tv, PICKER, "Back");
+        assert.equal(await tv.page.getByRole("dialog", { name: "Exit Auger?" }).count(), 0);
+    });
+});
+
+test("a return with an unreadable account list falls back to the open account's picker", async () => {
+    await withSignedInTv(browser, async tv => {
+        await addAlex(tv);
+        await visibility(tv, true);
+        await tv.page.evaluate(() => { window.appHarness.storage.setItem("silo.native.accounts.v1", "unreadable"); });
+        await visibility(tv, false);
+        await tv.page.locator(PICKER).waitFor();
+        await landsOn(tv, PICKER, "return");
+    });
+});
+
 for (const [behavior, seconds] of [["afterOneHour", 3600], ["afterTwelveHours", 43200]] as const) {
     test(`${behavior} asks which account at exactly ${seconds} seconds away and not a millisecond earlier`, async () => {
         await withSignedInTv(browser, async tv => {
