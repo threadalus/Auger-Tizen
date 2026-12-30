@@ -126,6 +126,10 @@ for (const [where, leave] of [
         await tv.page.locator('[data-focus="settings"]').click();
         await tv.page.locator('[data-focus="playback"]').waitFor();
     }],
+    ["the exit question", async (tv: Tv) => {
+        await tv.remote(BACK);
+        await tv.page.getByRole("dialog", { name: "Exit Auger?" }).waitFor();
+    }],
     ["a title page", async (tv: Tv) => {
         await tv.page.locator('[data-view="home"] [data-focus="movie:m0001"]').first().click();
         await tv.page.locator('[data-view="item:movie:m0001"]').waitFor();
@@ -141,6 +145,6 @@ for (const [where, leave] of [
         answer();
         await (await landed).finished();
         await afterPaint(tv);
-        assert.equal(await tv.page.locator(".app-exit").count(), 0);
+        assert.equal(await tv.page.getByRole("dialog", { name: "Update Available" }).count(), 0);
     });
 }

@@ -82,3 +82,32 @@ test("Samsung channel keys are registered only during a channel visit and releas
         }
     }
 });
+
+test("a TV that can open other apps opens TV-Store on Auger's page", async () => {
+    const previous = ["window", "tizen"].map(key => ({ key, descriptor: Object.getOwnPropertyDescriptor(globalThis, key) }));
+    class Parts { readonly parts: unknown[]; constructor(...parts: unknown[]) { this.parts = parts; } }
+    const launches: unknown[] = [];
+    let installed = true;
+    Object.defineProperty(globalThis, "window", { configurable: true, value: { localStorage: undefined } });
+    Object.defineProperty(globalThis, "tizen", { configurable: true, value: {} });
+    try {
+        assert.equal(platformOptions("1.23.0").openUpdateStore, undefined);
+        Object.defineProperty(globalThis, "tizen", { configurable: true, value: {
+            ApplicationControl: Parts, ApplicationControlData: Parts,
+            application: { launchAppControl: (control: Parts, id: string, opened: () => void, failed: (error: unknown) => void) => {
+                launches.push([id, control]);
+                if (installed) opened(); else failed({ name: "NotFoundError" });
+            } },
+        } });
+        const open = platformOptions("1.23.0").openUpdateStore!;
+        assert.equal(await open(), true);
+        assert.deepEqual(launches, [["A2STVStore.Store", new Parts("http://tizen.org/appcontrol/operation/default", null, null, null, [new Parts("app", ["Auger"])])]]);
+        installed = false;
+        assert.equal(await open(), false);
+    } finally {
+        for (const { key, descriptor } of previous) {
+            if (descriptor === undefined) Reflect.deleteProperty(globalThis, key);
+            else Object.defineProperty(globalThis, key, descriptor);
+        }
+    }
+});

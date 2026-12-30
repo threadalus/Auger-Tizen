@@ -640,7 +640,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
         const openStore = options.openUpdateStore;
         if (openStore === undefined || updateChecked) return;
         updateChecked = true;
-        const current = options.core.clientVersion ?? APP_VERSION;
+        const current = activeCore.clientVersion ?? APP_VERSION;
         const version = await findUpdate(options.core.fetch, options.core.publicStorage, current, Date.now(), updateController.signal);
         if (version === undefined || destroyed || document.hidden || browse?.showsHome() !== true) return;
         appDialog = mountUpdateDialog(root, {
