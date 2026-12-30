@@ -6,6 +6,24 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.20.0] - 2026-12-30
+
+### Features
+
+- **Playback**: Add Catch Up recaps and last lines ([#1345](https://github.com/threadalus/Auger-Tizen/pull/1345), [`57b48f6c`](https://github.com/threadalus/Auger-Tizen/commit/57b48f6c))
+- **Live TV**: Show a scheduled channel's logo over the picture ([#1361](https://github.com/threadalus/Auger-Tizen/pull/1361), [`7fa89273`](https://github.com/threadalus/Auger-Tizen/commit/7fa89273))
+- **Playback**: Retest a slow connection once its learned limit can be lifted ([#1366](https://github.com/threadalus/Auger-Tizen/pull/1366), [`84b1a059`](https://github.com/threadalus/Auger-Tizen/commit/84b1a059))
+
+### Fixes
+
+- **Subtitles**: Start on the film's subtitles, not a commentary track ([#1358](https://github.com/threadalus/Auger-Tizen/pull/1358), [`0822265d`](https://github.com/threadalus/Auger-Tizen/commit/0822265d))
+- **Details**: Show a description translation that takes longer than 45 seconds ([#1363](https://github.com/threadalus/Auger-Tizen/pull/1363), [`acb6a7bd`](https://github.com/threadalus/Auger-Tizen/commit/acb6a7bd))
+- **Interface**: Wait for failed Home poster before retention snapshots ([#1368](https://github.com/threadalus/Auger-Tizen/pull/1368), [`3426c02d`](https://github.com/threadalus/Auger-Tizen/commit/3426c02d))
+
+### Tests
+
+- **Interface**: Wait for Watchlist end cards before retrying ([#1367](https://github.com/threadalus/Auger-Tizen/pull/1367), [`e15b3c58`](https://github.com/threadalus/Auger-Tizen/commit/e15b3c58))
+
 ## [1.19.0] - 2026-12-30
 
 ### Features
