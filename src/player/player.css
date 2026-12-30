@@ -2790,7 +2790,10 @@
     transition: background-color 150ms ease-out, color 150ms ease-out;
 }
 
-.companion-row-open { background: rgba(255, 255, 255, 0.1); }
+.companion-row-open,
+.companion-opened { background: rgba(255, 255, 255, 0.1); }
+.companion-opened { display: flex; flex: none; flex-direction: column; border-radius: 12px; }
+.companion-opened > .companion-row-open { background: transparent; }
 .companion-row:focus { background: #ffffff; color: #000000; }
 
 .companion-label {
@@ -2806,7 +2809,8 @@
 .companion-label-season { width: 196px; }
 
 .companion-row-copy { flex: 1; min-width: 0; }
-.companion-text { overflow-wrap: anywhere; }
+/* Apple spaces lines only between each other, so a paragraph is shorter than its line boxes. */
+.companion-text { margin: -1px 0 -2px; overflow-wrap: anywhere; }
 .companion-row-copy > .companion-text,
 .companion-caption,
 .companion-quote { display: block; }
@@ -2818,13 +2822,14 @@
     opacity: 0.68;
 }
 
-.companion-cited { display: block; margin-top: 10px; }
+.companion-cited { display: block; margin-top: 8px; }
 .companion-quote {
-    margin-top: 6px;
+    margin: 7px 0 -3px;
     font-size: calc(24px * var(--silo-sf-cap-scale));
     line-height: 32px;
     overflow-wrap: anywhere;
 }
+.companion-caption + .companion-quote { margin-top: 5px; }
 
 .companion-symbol {
     flex: none;
@@ -2856,7 +2861,7 @@
     background: rgba(255, 255, 255, 0.06);
 }
 .companion-row-wide .companion-symbol { margin-top: 0; }
-.companion-row-wide .companion-backward { margin-inline-start: 0; margin-inline-end: 12px; }
+.companion-row-wide .companion-backward { margin-inline-start: -4px; margin-inline-end: 12px; opacity: 1; }
 .companion-wide-label { flex: 1; font-weight: 600; }
 .companion-meta { flex: none; font-size: calc(22px * var(--silo-sf-cap-scale)); opacity: 0.68; }
 
@@ -2868,6 +2873,7 @@
     margin-inline-start: 164px;
     font-variant-numeric: tabular-nums;
 }
+.companion-jump .player-button-symbol { margin-inline-start: -11px; }
 .companion-retry { align-self: center; margin-top: 20px; margin-inline-end: 0; }
 
 .companion-status {

@@ -642,6 +642,8 @@ test("Catch Up shows the line a sentence rests on, and jumps to it", async () =>
         assert.equal(await page.locator(".companion-quote").textContent(), "“We made it.”");
         await remote(page, DOWN);
         assert.equal(await focused(page), "companion-jump");
+        // Apple's highlight holds the sentence, its line and the jump.
+        assert.equal(await page.locator(".companion-opened > .companion-row-open + .companion-jump").count(), 1);
         await remote(page, BACK);
         assert.equal(await focused(page), "companion-so_far-0", "Back closes the line first");
         assert.equal(await page.locator(".companion-quote").count(), 0);

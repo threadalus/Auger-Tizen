@@ -195,12 +195,13 @@ export function mountCompanionPanel(player: HTMLElement, host: WatchCompanionHos
                 node.setAttribute("aria-expanded", String(open));
                 node.append(symbol(chevronForwardIcon(), open ? "companion-turn-up" : "companion-turn-down"));
             }
-            rows.append(node);
             if (open && canJump) {
                 const jump = button("companion-jump", "companion-pill companion-pill-on companion-jump", () => companion.playFrom(line.startSeconds));
-                labelWithSymbol(jump, playIcon(), translate("watchCompanion.soFar.jump", { time: time(line.startSeconds) }), { size: 32, gap: 6 });
-                rows.append(jump);
-            }
+                labelWithSymbol(jump, playIcon(), translate("watchCompanion.soFar.jump", { time: time(line.startSeconds) }), { size: 43, gap: 11 });
+                const opened = el("div", "companion-opened");
+                opened.append(node, jump);
+                rows.append(opened);
+            } else rows.append(node);
         }
     }
 
