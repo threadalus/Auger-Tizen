@@ -81,9 +81,9 @@ test("a title page reads once whether to offer Catch Me Up and never asks for a 
     r.catchUp.start();
     assert.equal(r.catchUp.offered, false);
     await r.clock.advance(349);
-    assert.deepEqual(r.taken(), []);
+    assert.deepEqual(r.taken(), [CAPABILITY]);
     await r.clock.advance(1);
-    assert.deepEqual(r.taken(), [CAPABILITY, read()]);
+    assert.deepEqual(r.taken(), [read()]);
     assert.equal(r.catchUp.offered, true);
     for (let again = 0; again < 3; again++) r.catchUp.follow();
     r.catchUp.stop();
@@ -121,7 +121,7 @@ test("a special, and a page that does not know its file, are not read for", asyn
         r.state.title = title;
         r.catchUp.start();
         await r.clock.advance(1000);
-        assert.deepEqual(r.taken(), []);
+        assert.deepEqual(r.taken(), [CAPABILITY]);
         assert.equal(r.catchUp.offered, false);
     }
 });
@@ -133,7 +133,7 @@ test("a server that is down is read again until it answers", async () => {
     await r.clock.advance(350);
     assert.deepEqual(r.taken(), [CAPABILITY]);
     r.server.capability = { state: "available", allowed: true, revision: "1", text_provider: "set", just_said: true, recaps: true };
-    await r.clock.advance(19_999);
+    await r.clock.advance(19_649);
     assert.deepEqual(r.taken(), []);
     await r.clock.advance(1);
     assert.deepEqual(r.taken(), [CAPABILITY, read()]);

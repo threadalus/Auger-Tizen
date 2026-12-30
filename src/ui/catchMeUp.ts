@@ -7,10 +7,10 @@
 import { type Clock, sleep } from "../api/clock.ts";
 import { ApiError } from "../api/errors.ts";
 import { watchCompanionOperations as watch } from "../api/watchCompanionOperations.ts";
-import type { WatchCompanionCapability, WatchEarlierEpisode, WatchRecapSentence } from "../contracts/v2/watchCompanion.ts";
+import type { WatchEarlierEpisode, WatchRecapSentence } from "../contracts/v2/watchCompanion.ts";
 import { shownLanguage } from "../i18n/language.ts";
 import { busySeconds, isAbout, isOffered, lossOf, type RecapKind, RecapReader, type RecapStatus, recapsAreOff } from "../player/recapReader.ts";
-import type { NativeSession } from "../session/session.ts";
+import type { AuthorizedSpec, NativeSession } from "../session/session.ts";
 
 /** The movie or episode Play starts, and the file it starts. */
 export interface CatchMeUpTitle {
@@ -56,7 +56,9 @@ export class CatchMeUp {
     /** The title the answer below is about, with the profile it was read for. */
     private key: string | undefined;
     private readonly answers = new Map<string, boolean>();
-    private capability: WatchCompanionCapability | undefined;
+    /** Whether the server writes recaps for this profile, read as the page opens. */
+    private writesRecaps: Promise<boolean> = Promise.resolve(false);
+    private visit: AbortController | undefined;
     private off = false;
     private reading: AbortController | undefined;
     /** Read before its panel shows. */
@@ -80,6 +82,8 @@ export class CatchMeUp {
     start(): void {
         if (this.started) return;
         this.started = true;
+        const { signal } = this.visit = new AbortController();
+        this.writesRecaps = this.ask(watch.capability, signal).then(capability => capability?.recaps === true);
         if (typeof document !== "undefined") document.addEventListener("visibilitychange", this.visibility);
         this.follow();
     }
@@ -88,11 +92,11 @@ export class CatchMeUp {
     stop(): void {
         this.started = false;
         if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.visibility);
+        this.visit?.abort();
         this.reading?.abort();
         this.close();
         this.key = undefined;
         this.answers.clear();
-        this.capability = undefined;
         this.off = false;
     }
 
@@ -150,28 +154,32 @@ export class CatchMeUp {
         else reader?.resume();
     };
 
-    /** Reads until the server answers. The page is as it was until then. */
     private async read(title: CatchMeUpTitle, key: string, signal: AbortSignal): Promise<void> {
+        try { await sleep(this.host.clock, READ_DELAY_MS, signal, aborted); } catch { return; }
+        if (!await this.writesRecaps || signal.aborted) return;
+        const answer = await this.ask(() => watch.companion({ contentId: title.contentId, fileId: title.fileId, titlePage: true, appLanguage: shownLanguage() }), signal);
+        if (answer === undefined) return;
+        if (recapsAreOff(answer)) { this.off = true; return; }
+        const something = isOffered(answer.previously) || isOffered(answer.lastSeason) || (title.savedPositionApplies && isOffered(answer.soFar));
+        const offered = isAbout(answer.target, title) && answer.target.catchUpSuggested && something;
+        this.answers.set(key, offered);
+        if (offered) this.host.changed();
+    }
+
+    /** Sends a free read until the server answers. The page is as it was until then. Undefined when it refused, or nobody waits any more. */
+    private async ask<T>(spec: () => AuthorizedSpec<T>, signal: AbortSignal): Promise<T | undefined> {
         const { session, clock } = this.host;
         try {
-            await sleep(clock, READ_DELAY_MS, signal, aborted);
             for (let failures = 0; ; failures++) {
                 try {
-                    this.capability ??= await session.call({ ...watch.capability(), signal });
-                    if (signal.aborted || !this.capability.recaps) return;
-                    const answer = await session.call({ ...watch.companion({ contentId: title.contentId, fileId: title.fileId, titlePage: true, appLanguage: shownLanguage() }), signal });
-                    if (signal.aborted) return;
-                    if (recapsAreOff(answer)) { this.off = true; return; }
-                    const something = isOffered(answer.previously) || isOffered(answer.lastSeason) || (title.savedPositionApplies && isOffered(answer.soFar));
-                    this.answers.set(key, isAbout(answer.target, title) && answer.target.catchUpSuggested && something);
-                    if (this.answers.get(key) === true) this.host.changed();
-                    return;
+                    const answer = await session.call({ ...spec(), signal });
+                    return signal.aborted ? undefined : answer;
                 } catch (error) {
-                    if (signal.aborted || lossOf(error) !== undefined || (error instanceof ApiError && error.status === 422)) return;
+                    if (signal.aborted || lossOf(error) !== undefined || (error instanceof ApiError && error.status === 422)) return undefined;
                     await sleep(clock, Math.max(Math.min((failures + 1) * RETRY_SECONDS, 60), busySeconds(error) ?? 0) * 1000, signal, aborted);
                 }
             }
-        } catch { /* Another title, or the page left the screen. */ }
+        } catch { return undefined; }
     }
 }
 
