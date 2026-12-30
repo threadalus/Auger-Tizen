@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { ApiError } from "../../src/api/errors.ts";
 import { operations } from "../../src/api/operations.ts";
 import { probeDownloadUrl, probeRetryAfterSeconds, runManualSpeedTest, type SpeedTestClient, type SpeedTestNetwork } from "../../src/api/bandwidthProbe.ts";
 import type { ServerBase } from "../../src/api/serverUrl.ts";
 import { BUFFERING_QUALITY_FEATURE, decodePlaybackConnection } from "../../src/contracts/v2/connectionSpeed.ts";
 import { decodePlaybackCapabilities } from "../../src/contracts/v2/playback.ts";
 import { ProbeMeter } from "../../src/player/bandwidthProbe.ts";
+import { SpeedRetest } from "../../src/player/speedRetest.ts";
 import {
+    ConnectionSpeed,
     autoBudgetText,
     connectionAgeText,
     connectionRateText,
@@ -17,12 +20,13 @@ import {
     tryAgainMessage,
 } from "../../src/ui/connectionSpeed.ts";
 import { connected, signIn, type Harness } from "./support/harness.ts";
-import { fixture, problem, type FakeSilo, type Reply } from "./support/fakeSilo.ts";
-import type { ManualClock } from "./support/clock.ts";
+import { FakeSilo, fixture, problem, type Reply } from "./support/fakeSilo.ts";
+import { ManualClock, settle } from "./support/clock.ts";
 
 const NOW = Date.parse("2026-01-02T03:04:05.678Z");
 const WIFI: SpeedTestNetwork = { online: true, metered: false, transport: "wifi" };
 const HTTPS: ServerBase = { origin: "https://silo.example.test", baseUrl: "https://silo.example.test", apiRoot: "https://silo.example.test/api/v2" };
+const AUTOMATIC_WINDOW = Math.ceil((113_750 * 500) / 8);
 
 test("accurate probe counts settled windows after the ramp and caps the rate", () => {
     const settled = new ProbeMeter();
@@ -235,6 +239,133 @@ function paced(clock: ManualClock, seen: { url?: string }): SpeedTestClient["dow
 function reports(fake: FakeSilo) {
     return fake.requests.filter(request => request.method === "POST" && request.path === "/playback/bandwidth-probe/results");
 }
+
+async function automaticResetRig(reset: Reply) {
+    const clock = new ManualClock();
+    const fake = new FakeSilo(clock);
+    const state = {
+        connection: {
+            connection: "remote",
+            learned_limit: { kbps: 44_000, observed_at: new Date(clock.now() - 10 * 60_000).toISOString(), expires_at: new Date(clock.now() + 10 * 60_000).toISOString() },
+            retest_after: new Date(clock.now()).toISOString(),
+        },
+        closed: 0,
+    };
+    const inner = fake.fetch;
+    const paced = async (url: string, init: RequestInit): Promise<Response> => {
+        const reply = await inner(url, init);
+        if (!url.includes("/playback/bandwidth-probe?") || reply.status !== 200) return reply;
+        let stopped = false;
+        const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+                controller.enqueue(new Uint8Array(1));
+                const send = (): void => {
+                    if (stopped) return;
+                    controller.enqueue(new Uint8Array(AUTOMATIC_WINDOW));
+                    clock.schedule(send, 500);
+                };
+                clock.schedule(send, 750);
+            },
+            cancel() { stopped = true; state.closed += 1; },
+        });
+        return new Response(stream, { status: 200 });
+    };
+    Object.defineProperty(fake, "fetch", { value: paced });
+    fake.extraRoutes.push((method, path) => {
+        if (method === "GET" && path === "/playback/capabilities") return { status: 200, body: { ...fixture("playback_capability_available"), bandwidth_probe_url: `${fake.origin}/api/v2/playback/bandwidth-probe?media_path=true` } };
+        if (method === "GET" && path === "/playback/connection") return { status: 200, body: state.connection };
+        if (method === "GET" && path.startsWith("/playback/bandwidth-probe?")) return { status: 200, text: "" };
+        if (method === "POST" && path === "/playback/bandwidth-probe/results") return { status: 204 };
+        if (method === "DELETE" && path === "/playback/connection/learned-limit") return reset;
+        return undefined;
+    });
+    const harness = await connected({ clock, fake });
+    await signIn(harness);
+    const profile = (await harness.core.profiles.list())[0];
+    assert.ok(profile);
+    harness.core.profiles.select(profile);
+    const session = harness.core.session;
+    const retest = new SpeedRetest(clock);
+    retest.begin(session, () => WIFI, true);
+    retest.capabilitiesRead(session, decodePlaybackCapabilities({ ...fixture("playback_capability_available"), bandwidth_probe_url: `${fake.origin}/api/v2/playback/bandwidth-probe?media_path=true` }));
+    const connection = decodePlaybackConnection(state.connection);
+    retest.connectionRead(session, connection);
+    const settings = new ConnectionSpeed(session, () => undefined, changedSession => retest.connectionChanged(changedSession));
+    settings.learnedLimit = connection.learnedLimit;
+    return { harness, clock, fake, state, settings, retest };
+}
+
+test("a definitely refused Reset leaves a running automatic retest alone", async () => {
+    const r = await automaticResetRig(problem(403, "forbidden", "Forbidden"));
+    try {
+        await r.clock.advance(5_000);
+        assert.ok(r.fake.requests.some(request => request.path.startsWith("/playback/bandwidth-probe?")));
+        assert.equal(await r.settings.resetLearnedLimit(), false);
+        await settle();
+        assert.equal(r.state.closed, 0);
+        await r.clock.advance(1_000);
+        assert.equal(reports(r.fake).length, 1);
+    } finally {
+        r.retest.end();
+    }
+});
+
+test("a definitely refused Reset keeps a waiting automatic retest at its original time", async () => {
+    const r = await automaticResetRig(problem(403, "forbidden", "Forbidden"));
+    try {
+        await r.clock.advance(4_999);
+        const before = r.fake.requests.length;
+        assert.equal(await r.settings.resetLearnedLimit(), false);
+        await settle();
+        assert.equal(r.state.closed, 0);
+        assert.deepEqual(r.fake.requests.slice(before).map(request => `${request.method} ${request.path}`), ["DELETE /playback/connection/learned-limit"]);
+        await r.clock.advance(1);
+        assert.ok(r.fake.requests.some(request => request.path.startsWith("/playback/bandwidth-probe?")));
+    } finally {
+        r.retest.end();
+    }
+});
+
+test("an uncertain Reset outcome cancels a running automatic retest", async () => {
+    for (const reset of [{ status: 204 }, problem(408, "timeout", "Timeout"), problem(500, "unavailable", "Unavailable")]) {
+        const r = await automaticResetRig(reset);
+        try {
+            await r.clock.advance(5_000);
+            assert.ok(r.fake.requests.some(request => request.path.startsWith("/playback/bandwidth-probe?")));
+            await r.settings.resetLearnedLimit();
+            await settle();
+            assert.equal(r.state.closed, 1);
+            await r.clock.advance(1_000);
+            assert.equal(reports(r.fake).length, 0);
+        } finally {
+            r.retest.end();
+        }
+    }
+});
+
+test("network, timeout, abort and unreadable Reset failures keep the row and error while cancelling the retest", async () => {
+    const failures = [
+        new ApiError({ kind: "network" }),
+        new ApiError({ kind: "timeout" }),
+        new ApiError({ kind: "aborted" }),
+        new ApiError({ kind: "invalid_response", path: "/playback/connection/learned-limit" }),
+    ];
+    for (const failure of failures) {
+        const r = await automaticResetRig(problem(403, "forbidden", "Forbidden"));
+        try {
+            await r.clock.advance(5_000);
+            assert.ok(r.fake.requests.some(request => request.path.startsWith("/playback/bandwidth-probe?")), failure.failure.kind);
+            Object.defineProperty(r.harness.core.session, "call", { value: async () => { throw failure; } });
+            assert.equal(await r.settings.resetLearnedLimit(), false, failure.failure.kind);
+            await settle();
+            assert.ok(r.settings.learnedLimit, failure.failure.kind);
+            assert.equal(r.settings.learnedResetError, "Couldn't reset the limit. Try again.", failure.failure.kind);
+            assert.equal(r.state.closed, 1, failure.failure.kind);
+        } finally {
+            r.retest.end();
+        }
+    }
+});
 
 test("Test speed reports the settled accurate measurement once", async () => {
     const harness = await signedIn();

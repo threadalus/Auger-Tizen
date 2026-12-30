@@ -410,6 +410,17 @@ test("a read that answers after the Profile changed is ignored", async () => {
     assert.deepEqual(r.sent(), [READ]);
 });
 
+test("capabilities from another session cannot withdraw the active Profile's retest", async () => {
+    const r = await rig();
+    const other = await connected({ clock: r.clock, fake: new FakeSilo(r.clock) });
+    const all = fixture("playback_capability_available");
+    r.limit(0);
+    r.retest.capabilitiesRead(other.core.session, decodePlaybackCapabilities({ ...all, features: (all.features as string[]).filter(feature => feature !== "connection_recovery_v1") }));
+    await r.watch();
+    await r.clock.advance(5_000);
+    assert.deepEqual(r.sent(), [READ, CAPABILITIES, PROBE]);
+});
+
 test("a server without connection_recovery_v1 gets no request from any trigger", async () => {
     const raw = fixture("playback_capability_available");
     const features = (raw.features as string[]).filter(feature => feature !== "connection_recovery_v1");
@@ -605,6 +616,32 @@ test("a feature that is withdrawn and offered again keeps its retest", async () 
     assert.deepEqual(r.sent(), []);
     r.advertise();
     await r.clock.advance(0);
+    assert.deepEqual(r.sent(), [CAPABILITIES, PROBE]);
+});
+
+test("a connection read while withdrawn replaces the held answer without scheduling work", async () => {
+    const r = await rig();
+    r.limit(MINUTE);
+    r.retest.connectionRead(r.session, decodePlaybackConnection(r.state.connection));
+    const all = fixture("playback_capability_available");
+    r.retest.capabilitiesRead(r.session, decodePlaybackCapabilities({ ...all, features: (all.features as string[]).filter(feature => feature !== "connection_recovery_v1") }));
+    r.retest.connectionRead(r.session, decodePlaybackConnection({ connection: "remote", learned_limit: null }));
+    assert.equal(r.clock.scheduled, 0);
+    r.advertise();
+    await r.clock.advance(2 * MINUTE);
+    assert.deepEqual(r.sent(), []);
+});
+
+test("a connection read from another session does not replace a held answer while withdrawn", async () => {
+    const r = await rig();
+    const other = await connected({ clock: r.clock, fake: new FakeSilo(r.clock) });
+    r.limit(MINUTE);
+    r.retest.connectionRead(r.session, decodePlaybackConnection(r.state.connection));
+    const all = fixture("playback_capability_available");
+    r.retest.capabilitiesRead(r.session, decodePlaybackCapabilities({ ...all, features: (all.features as string[]).filter(feature => feature !== "connection_recovery_v1") }));
+    r.retest.connectionRead(other.core.session, decodePlaybackConnection({ connection: "remote", learned_limit: null }));
+    r.advertise();
+    await r.clock.advance(MINUTE);
     assert.deepEqual(r.sent(), [CAPABILITIES, PROBE]);
 });
 
