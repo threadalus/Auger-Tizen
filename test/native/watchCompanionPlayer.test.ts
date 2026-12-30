@@ -11,6 +11,8 @@ type Section = Record<string, unknown>;
 interface Server {
     capability: Record<string, unknown> | ApiError;
     previously: Section;
+    /** Previously on as written, when it is not in the viewer's language. */
+    original: Section | ApiError | undefined;
     lastSeason: Section;
     soFar: Section | undefined;
     earlierAvailable: boolean;
@@ -29,7 +31,7 @@ function rig(over: Partial<WatchCompanionPlayback> = {}) {
     const clock = new ManualClock();
     const server: Server = {
         capability: { state: "available", allowed: true, revision: "1", text_provider: "set", just_said: true, recaps: true },
-        previously: { state: "not_started", language: "en" }, lastSeason: { state: "empty", reason: "not_a_premiere" }, soFar: { state: "not_started", language: "en", up_to_seconds: 300, exact: true },
+        previously: { state: "not_started", language: "en" }, original: undefined, lastSeason: { state: "empty", reason: "not_a_premiere" }, soFar: { state: "not_started", language: "en", up_to_seconds: 300, exact: true },
         earlierAvailable: false, earlier: { items: [], page: { has_more: false } }, lines: { state: "ready", lines: [], fallback: false }, read: undefined,
         recap: () => ({ state: "preparing", language: "en" }),
     };
@@ -61,7 +63,9 @@ function rig(over: Partial<WatchCompanionPlayback> = {}) {
             return decodeWatchDialogueLines(server.lines);
         }
         if (server.read !== undefined) throw server.read;
-        return decodeWatchCompanion({ chip_hidden: false, earlier_available: server.earlierAvailable, previously: server.previously, last_season: server.lastSeason, ...(query.includes("at=") ? { so_far: server.soFar } : {}) });
+        const original = query.includes("original=true");
+        if (original && server.original instanceof ApiError) throw server.original;
+        return decodeWatchCompanion({ chip_hidden: false, earlier_available: server.earlierAvailable, previously: original ? server.original : server.previously, last_season: server.lastSeason, ...(query.includes("at=") ? { so_far: server.soFar } : {}) });
     };
     const session = {
         get authorityGeneration() { return state.generation; },
@@ -471,4 +475,77 @@ test("opening another recap does not cut off a request already sent", async () =
     await settle();
     await r.clock.advance(0);
     assert.deepEqual(posts(r.taken()), ["POST previously attempt-1", "POST so_far 305 attempt-1"]);
+});
+
+// --- Show original ---
+
+const french = ready("Hello.", { language: "fr", translation: { state: "ready", language: "en" } });
+const asWritten = ready("Bonjour.", { language: "fr" });
+const ORIGINAL = `${OFFER}&original=true`;
+async function translated() {
+    const r = rig();
+    r.server.previously = french;
+    r.server.original = asWritten;
+    await r.open("previously");
+    r.taken();
+    const recap = r.companion.recap!;
+    return { ...r, recap, text: () => recap.sentences("previously")[0]?.text, note: () => recap.translationNote("previously")?.state };
+}
+
+test("Show original switches a translated recap both ways and asks for nothing", async () => {
+    const r = await translated();
+    assert.deepEqual([r.text(), r.note()], ["Hello.", "translated"]);
+    r.recap.showOriginal(true);
+    assert.equal(r.recap.loadsOriginal, true);
+    assert.equal(r.text(), "Hello.", "the translation stays until the original is there");
+    await settle();
+    assert.deepEqual([r.text(), r.note(), r.recap.loadsOriginal], ["Bonjour.", "original", false]);
+    r.recap.showOriginal(false);
+    assert.deepEqual([r.text(), r.note()], ["Hello.", "translated"], "both texts are kept");
+    await settle();
+    r.recap.showOriginal(true);
+    assert.deepEqual([r.text(), r.note()], ["Bonjour.", "original"]);
+    await settle();
+    assert.deepEqual(r.taken(), [OFFER, ORIGINAL, OFFER, OFFER]);
+});
+
+test("an original that comes late does not replace the translation the viewer went back to", async () => {
+    const late = await translated();
+    late.gate.held = [];
+    late.recap.showOriginal(true);
+    await settle();
+    late.gate.held.shift()?.();
+    await settle();
+    assert.deepEqual(late.taken(), [OFFER, ORIGINAL]);
+    late.recap.showOriginal(false);
+    for (const release of late.gate.held.splice(0)) release();
+    late.gate.held = undefined;
+    await settle();
+    assert.deepEqual([late.text(), late.note(), late.recap.originalFailed], ["Hello.", "translated", false]);
+});
+
+test("an original that cannot be read keeps the translation and says so, and can be asked for again", async () => {
+    const r = await translated();
+    r.server.original = http(500);
+    r.recap.showOriginal(true);
+    await settle();
+    assert.deepEqual([r.text(), r.note(), r.recap.originalFailed], ["Hello.", "translated", true]);
+    r.server.original = asWritten;
+    r.recap.showOriginal(true);
+    assert.equal(r.recap.originalFailed, false);
+    await settle();
+    assert.deepEqual([r.text(), r.note()], ["Bonjour.", "original"]);
+    r.server.read = http(500);
+    r.recap.showOriginal(true);
+    await r.clock.advance(60_000);
+    assert.deepEqual([r.text(), r.note()], ["Bonjour.", "original"], "a translation that cannot be read leaves the original");
+    assert.deepEqual(posts(r.taken()), []);
+});
+
+test("a server that stops answering ends the wait for the original", async () => {
+    const r = await translated();
+    r.server.read = http(500);
+    r.recap.showOriginal(true);
+    await r.clock.advance(60_000);
+    assert.deepEqual([r.text(), r.note(), r.recap.originalFailed, r.recap.loadsOriginal], ["Hello.", "translated", true, false]);
 });

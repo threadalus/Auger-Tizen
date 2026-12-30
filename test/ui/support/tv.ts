@@ -23,7 +23,7 @@ const css = (names: readonly string[]): string => names.map((name) => readFileSy
 // signIn.css holds that component's alert style, which Details' failure alerts use.
 const CSS: Record<TvApp, string> = {
     signIn: css(["ui/signIn.css", "ui/confirmationDialog.css"]),
-    browse: css(["ui/signIn.css", "ui/browse.css", "ui/confirmationDialog.css"]),
+    browse: css(["ui/signIn.css", "ui/browse.css", "ui/confirmationDialog.css", "player/player.css"]),
     application: css(["ui/signIn.css", "ui/browse.css", "ui/confirmationDialog.css", "ui/accounts.css", "player/player.css", "player/audiobookPlayer.css", "app.css"]),
 };
 const PACKAGE = new URL("../../../dist/wgt/", import.meta.url);

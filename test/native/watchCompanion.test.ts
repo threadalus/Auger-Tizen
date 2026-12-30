@@ -198,3 +198,32 @@ test("cancellation and profile switches discard late answers even when the trans
     }
     assert.deepEqual(fake.paths(), [`POST ${recaps}`, `POST ${recaps}`]);
 });
+
+test("a title page names its file and no position, and reads what Play starts", async () => {
+    const { fake, session } = await rig();
+    const target = { content_id: "episode:14", file_id: "48213", resume_seconds: 766.5, catch_up_suggested: true };
+    const path = companion + "?file_id=48213&title_page=true&app_language=en";
+    fake.script(path, { status: 200, body: { ...read, target, so_far: soFar } }, { status: 200, body: read });
+    const answer = await session.call(watch.companion({ ...player, titlePage: true }));
+    assert.deepEqual(answer.target, { contentId: "episode:14", fileId: "48213", resumeSeconds: 766.5, catchUpSuggested: true });
+    assert.equal(answer.soFar?.upToSeconds, 480);
+    assert.equal((await session.call(watch.companion({ ...player, titlePage: true }))).target, undefined);
+    const original = companion + "?file_id=48213&title_page=true&open=last_season&app_language=en&original=true";
+    fake.script(original, { status: 200, body: { ...read, target } });
+    await session.call(watch.companion({ ...player, titlePage: true, open: "last_season", original: true }));
+    fake.script(recaps, { status: 202, body: { state: "preparing" } });
+    await session.call(watch.requestRecap({ ...player, kind: "so_far" }));
+    assert.deepEqual(fake.requests.at(-1)?.body, { kind: "so_far", file_id: "48213", app_language: "en" });
+    fake.script(path, { status: 200, body: { ...read, target: { ...target, resume_seconds: "766" } } });
+    await assert.rejects(session.call(watch.companion({ ...player, titlePage: true })), (error: unknown) => error instanceof ApiError && error.failure.kind === "invalid_response");
+});
+
+test("the recapped episodes come with their titles and the state of their translation", async () => {
+    const { fake, session } = await rig();
+    const body = { items: [{ episode: { ...episode, title: "The Signal" }, events: [event], translation: { state: "not_started", language: "fr" } }, { episode, synopsis: "They stay." }] };
+    fake.script(companion + "/earlier?file_id=48213&recapped=true&app_language=fr", { status: 200, body });
+    const page = await session.call(watch.earlier({ ...file, recapped: { appLanguage: "fr" } }));
+    assert.deepEqual(page.items.map(item => [item.title, item.translation?.state]), [["The Signal", "not_started"], [undefined, undefined]]);
+    fake.script(companion + "/earlier?file_id=48213&recapped=true&app_language=fr&original=true", { status: 200, body: { items: [] } });
+    assert.deepEqual((await session.call(watch.earlier({ ...file, recapped: { appLanguage: "fr", original: true } }))).items, []);
+});

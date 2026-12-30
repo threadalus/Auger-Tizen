@@ -742,6 +742,33 @@ test("Previously on opens last season in place and pages through earlier episode
     } finally { await page.close(); }
 });
 
+test("Show original switches a translated recap both ways, and focus stays on it", async () => {
+    const { page } = await open();
+    try {
+        const translation = { state: "ready", language: "en" };
+        const translated: CompanionScript = {
+            ...COMPANION, playback: { isPaused: true },
+            read: { ...COMPANION.read, so_far: { state: "ready", language: "fr", translation, up_to_seconds: 300, exact: true, events: [{ text: "Mara reaches the harbour." }] } },
+            original: { so_far: { state: "ready", language: "fr", up_to_seconds: 300, exact: true, events: [{ text: "Mara arrive au port." }] } },
+        };
+        await openCompanion(page, translated);
+        const row = page.locator('[data-focus="companion-original-so_far"]'), text = page.locator('[data-focus="companion-so_far-0"] .companion-text');
+        await row.waitFor();
+        assert.equal(await row.textContent(), "Translated from FrenchShow original");
+        await remote(page, DOWN);
+        assert.equal(await focused(page), "companion-original-so_far");
+        await remote(page, ENTER);
+        await page.getByText("Mara arrive au port.").waitFor();
+        assert.equal(await row.textContent(), "Show translation");
+        assert.equal(await focused(page), "companion-original-so_far");
+        await remote(page, ENTER);
+        assert.equal(await text.textContent(), "Mara reaches the harbour.");
+        assert.equal(await focused(page), "companion-original-so_far");
+        assert.deepEqual((await requested(page)).filter(entry => entry.startsWith("POST")), []);
+        assert.equal((await requested(page)).filter(entry => entry.includes("original=true")).length, 1);
+    } finally { await page.close(); }
+});
+
 test("a line open in one recap does not hold the other's text back", async () => {
     const { page } = await open();
     try {

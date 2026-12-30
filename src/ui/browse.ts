@@ -283,7 +283,10 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     // Details ranks versions by this cap, so a late answer repaints the Details on screen.
     const resolutionCap = new ResolutionCap(session, () => {
         const current = top();
-        if (!torn && !playing && (current?.kind === "item" || current?.kind === "season") && current.data?.details !== undefined) render(host.focused());
+        if (!torn && !playing && (current?.kind === "item" || current?.kind === "season") && current.data?.details !== undefined) {
+            current.data.details.catchMeUp?.follow();
+            render(host.focused());
+        }
     });
     const container = el("div", "browse");
     root.appendChild(container);
@@ -1785,6 +1788,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         details.presentsAlerts = true;
         details.notInterestedStore = notInterestedStore;
         details.readStamp = readStamps.get(current) ?? 0;
+        details.offerCatchMeUp(clock);
         resolutionCap.ensure();
         return details;
     };

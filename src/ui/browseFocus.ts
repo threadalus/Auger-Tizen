@@ -21,7 +21,7 @@ function enabled(element: HTMLElement): boolean {
     return !element.matches(':disabled, [aria-disabled="true"]');
 }
 /** Scrolling panels whose position survives a repaint of their screen, keyed by data-scroll-key. */
-const SCROLL_PANELS = ".browse-panel-list[data-scroll-key], .settings-modal-options[data-scroll-key], .settings-pane[data-scroll-key], .accounts-rail[data-scroll-key], .accounts-pane[data-scroll-key], .audiobook-description-body[data-scroll-key]";
+const SCROLL_PANELS = ".browse-panel-list[data-scroll-key], .settings-modal-options[data-scroll-key], .settings-pane[data-scroll-key], .accounts-rail[data-scroll-key], .accounts-pane[data-scroll-key], .audiobook-description-body[data-scroll-key], .catch-me-up-rows[data-scroll-key]";
 
 interface VisitSnapshot {
     memory: Map<string, string>;

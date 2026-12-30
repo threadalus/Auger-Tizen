@@ -6,7 +6,8 @@ import { detailOperations, RELATED_LIMIT, type PersonalAction } from "../api/det
 import { operations } from "../api/operations.ts";
 import { isFinished, type Audiobook } from "../contracts/v2/audiobooks.ts";
 import type { Card, ItemDetail, LocalExtra } from "../contracts/v2/catalog.ts";
-import { playChoices, type PlayRequest } from "./browseModel.ts";
+import { playChoices, type PlayChoices, type PlayRequest } from "./browseModel.ts";
+import { CatchMeUp, type CatchMeUpTitle } from "./catchMeUp.ts";
 import type { Clock } from "../api/clock.ts";
 import type { NativeSession } from "../session/session.ts";
 import { ADVISORY_KEY } from "../contracts/v2/settingsRows.ts";
@@ -23,7 +24,8 @@ import { TrailerFetch } from "./trailerFetch.ts";
 import { NotInterestedStore } from "./notInterestedStore.ts";
 import { ratingOperations } from "../api/ratingOperations.ts";
 import { RatingEditor, type RatingStep } from "./ratingEditor.ts";
-import { rowFor } from "./episodeLabel.ts";
+import { type EpisodeCodeStyle, episodeText, rowFor } from "./episodeLabel.ts";
+import { savedPositionIsInEdition } from "../contracts/v2/versions.ts";
 
 /** A failure Apple TV presents as a system alert with one OK button. */
 export interface DetailsAlert {
@@ -116,7 +118,7 @@ export class DetailsState {
     series: SeriesEpisodes | undefined;
     detail: ItemDetail;
     selectedFileId: string | undefined;
-    panel: "audio" | "version" | "subtitles" | "more" | "synopsis" | undefined;
+    panel: "audio" | "version" | "subtitles" | "more" | "synopsis" | "catch-me-up" | undefined;
     get audioOpen(): boolean { return this.panel === "audio"; }
     preparingPlay = false;
     failedPlay: PlayRequest | undefined;
@@ -143,6 +145,46 @@ export class DetailsState {
         return [...this.episodeStates.values(), ...this.previousEpisodeStates.values()].find(state => state.audioPreference.pending || state.audioPreference.failed || state.subtitlePreference.pending || state.subtitlePreference.failed);
     }
     get episodePreferencesBlocked(): boolean { return this.unsettledEpisode !== undefined; }
+    /**
+     * The one answer to which episode and file Play starts, and from where: Play and Catch Me Up both read it, so a recap is
+     * never of another. Undefined while a series page has not read its episode's files.
+     */
+    get playTarget(): PlayChoices | undefined {
+        const owner = this.nextEpisodeState ?? this;
+        return playChoices(owner.detail, owner.selectedFileId, owner.preferredQuality);
+    }
+    /** Offers a recap before Play. Only a title page has one. */
+    catchMeUp: CatchMeUp | undefined;
+    offerCatchMeUp(clock: Clock): void {
+        const changed = this.changed;
+        const catchMeUp = this.catchMeUp = new CatchMeUp({
+            session: this.session, clock, title: () => this.catchMeUpTitle,
+            show: () => this.showPanel("catch-me-up"),
+            close: () => { if (this.panel === "catch-me-up") this.closePanel(); else catchMeUp.close(); },
+            changed: () => this.changed(),
+        });
+        this.changed = returnKey => { catchMeUp.follow(); changed(returnKey); };
+    }
+    private get catchMeUpTitle(): CatchMeUpTitle | undefined {
+        const target = this.playTarget;
+        if (target === undefined) return undefined;
+        const { detail } = this.nextEpisodeState ?? this;
+        const { contentId, fileId } = target.fromStart;
+        const isMovie = detail.type === "movie";
+        // An episode item can leave out the numbers its row on the series page has.
+        const row = this.series?.railEpisodes?.find(episode => episode.id === contentId);
+        const season = detail.seasonNumber ?? row?.seasonNumber, episode = detail.episodeNumber ?? row?.episodeNumber;
+        const file = detail.versions.find(version => version.fileId === fileId);
+        const code = (style: EpisodeCodeStyle): string | undefined => isMovie || season === undefined || episode === undefined ? undefined
+            : episodeText(season, episode, style, { end: row?.episodeNumberEnd, labels: detail.episodeLabels ?? this.detail.episodeLabels, airDate: detail.airDate ?? row?.airDate });
+        return {
+            contentId, fileId, isMovie, season, episode, name: detail.title,
+            code: code("paddedTag"), menuCode: code("dotted"),
+            resumeSeconds: target.resume?.startSeconds,
+            savedPositionApplies: savedPositionIsInEdition(file, detail.versions, detail.watch?.lastFileId, detail.watch?.lastEditionKey, detail.playbackVariants),
+            watched: JSON.stringify([detail.watch?.positionSeconds, detail.played]),
+        };
+    }
     /** The episode the visit opened with, from a Calendar episode. */
     entryEpisodeId: string | undefined;
     private get suggestedEpisodeId(): string | undefined {
@@ -463,6 +505,7 @@ export class DetailsState {
         if (changedTarget || this.nextEpisodeFailed || retrySupporting) this.loadNextEpisode();
         this.warmSeriesEpisodes();
         this.descriptions?.consider();
+        this.catchMeUp?.follow();
         if (this.controller === undefined) return;
         if (this.personalFailed || retrySupporting) this.loadPersonal();
         if (!this.full) return;
@@ -506,6 +549,7 @@ export class DetailsState {
         if (this.personalSupported === undefined || (this.restored && [...this.changes.values()].every(change => change.held === true))) this.loadPersonal();
         this.restored = false;
         if (this.full && this.controller !== undefined) this.descriptions?.attach(this.controller.signal);
+        if (this.full && this.controller !== undefined) this.catchMeUp?.start();
     }
 
     /**
@@ -554,6 +598,7 @@ export class DetailsState {
         clearTimeout(this.ratingMessageTimer);
         for (const state of this.seasonStates.values()) state.stop();
         this.descriptions?.stop();
+        this.catchMeUp?.stop();
         this.extraPending = undefined;
         this.episodeEpoch++;
         this.episodeController?.abort();
@@ -641,7 +686,7 @@ export class DetailsState {
     }
 
     showPanel(panel: NonNullable<DetailsState["panel"]>): void {
-        const needsEpisode = panel !== "more" && panel !== "synopsis" && this.detail.type === "series";
+        const needsEpisode = panel !== "more" && panel !== "synopsis" && panel !== "catch-me-up" && this.detail.type === "series";
         if (needsEpisode && (this.nextEpisodeFailed || this.episodePreferencesBlocked || this.nextEpisode !== undefined && playChoices(this.nextEpisode, this.nextEpisodeState?.selectedFileId, this.nextEpisodeState?.preferredQuality) === undefined)) return;
         this.pendingEpisodePanel = undefined;
         const id = this.playbackTargetId;
@@ -656,6 +701,13 @@ export class DetailsState {
         this.pendingEpisodePanel = undefined;
         const panel = this.panel;
         this.panel = undefined;
+        if (panel === "catch-me-up") {
+            this.catchMeUp?.close();
+            // More opened it. Without its row there, focus goes to Play.
+            const play = this.detail.type === "series" ? "next-episode" : this.playTarget?.resume === undefined ? "play" : "resume";
+            this.changed(this.catchMeUp?.offered === true ? "more" : play);
+            return;
+        }
         this.changed(panel);
     }
     showAudio(): void { this.showPanel("audio"); }

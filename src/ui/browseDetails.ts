@@ -38,6 +38,7 @@ import { spinner } from "./marquee.ts";
 import { defaultArtwork } from "./defaultArtwork.ts";
 import { centredDialog } from "./confirmationDialog.ts";
 import { choiceFromDetail } from "./watchPartyChoice.ts";
+import { catchMeUpView } from "./catchMeUpView.ts";
 
 export const detailPalette = new Map<string, Tints>();
 /** TVDecodedLogoTitle's easeInOut(duration: 0.2). */
@@ -524,7 +525,7 @@ export function itemView(detail: ItemDetail, seasons: readonly Season[], context
     const deferredPlay = (request: PlayRequest): void => (cache?.currentPlay ?? play)(request);
     const tracks = state?.nextEpisodeState ?? state;
     const playbackDetail = tracks?.detail ?? detail;
-    const playbackChoices = playChoices(playbackDetail, tracks?.selectedFileId, tracks?.preferredQuality);
+    const playbackChoices = state === undefined ? playChoices(detail) : state.playTarget;
     const preferences = state?.unsettledEpisode ?? tracks;
     const actions: FocusItem[] = [];
     let waitingForPlaybackTarget = false;
@@ -543,13 +544,16 @@ export function itemView(detail: ItemDetail, seasons: readonly Season[], context
     const savePending = [preferences, tracks].some(owner => owner?.audioPreference.pending === true || owner?.subtitlePreference.pending === true);
     // deferPlay keeps a press that raced a shared preference save; Play starts it once the save confirms.
     if (tracks?.failedPlay !== undefined && !savePending) notes.push("Press Play again to start playback.");
-    const choices = playChoices(detail, state?.selectedFileId, state?.preferredQuality);
+    const choices = detail.type === "movie" || detail.type === "episode" ? playbackChoices : undefined;
     const choose = (request: PlayRequest): void => {
         if (retriedPreference()) return;
         const audioTrackId = state?.audioTrackId(true);
         const next = { ...request, ...(audioTrackId === undefined ? {} : { audioTrackId }), ...(state === undefined ? {} : { subtitle: state.subtitleIntent() }) };
         play(withStartAudioLanguage(next, detail.versions.find(file => file.fileId === next.fileId)));
     };
+    /** The page's own Play and what it says, for Catch Me Up. */
+    let pagePlay: { readonly label: string; readonly start: () => void } | undefined;
+    if (choices !== undefined) pagePlay = { label: translate(choices.resume === undefined ? "common.play" : "detail.resume"), start: () => choose(choices.resume ?? choices.fromStart) };
     if (choices?.resume !== undefined) {
         const resume = choices.resume;
         actions.push(shadeResume(actionButton("resume", translate("detail.resumeAt", { time: clockTime(resume.startSeconds ?? 0) }), () => choose(resume)), choices.resumeFraction));
@@ -600,6 +604,7 @@ export function itemView(detail: ItemDetail, seasons: readonly Season[], context
         // TVDetailActionRow: "Loading episodes…" while the list loads, else "Play" with no episode to name.
         const label = labelTarget === undefined ? failed ? translate("common.play") : translate("detail.episodes.loading") : episodePlayLabel(canResume, labelTarget, detail.episodeLabels);
         // A failed episode read still plays through the episode route, which loads its own detail.
+        pagePlay = { label, start: () => playNext() };
         const primary = actionButton("next-episode", label, () => { if (primary.element.getAttribute("aria-disabled") !== "true") playNext(); });
         // After a failed read, Play still knows the episode id, so it plays through the episode route.
         const unplayable = waitingForPlaybackTarget || targetChoices === undefined && (state?.offline === true || target !== undefined);
@@ -904,6 +909,8 @@ export function itemView(detail: ItemDetail, seasons: readonly Season[], context
         zones.splice(parts === undefined ? 0 : 1, 0, { id: "synopsis", layout: "row", items: [{ key: "synopsis", element: button }] });
     };
     const view: View = { name: `item:${detail.id}`, content, zones, focus, back, prepare: () => { for (const step of prepareSteps) step(); }, afterPlace };
+    const recap = state?.catchMeUp?.recap;
+    if (state?.panel === "catch-me-up" && recap !== undefined && pagePlay !== undefined) return catchMeUpView(view, recap, pagePlay.label, pagePlay.start, () => state.closePanel());
     if (state?.panel === "audio") {
         const options = [undefined, ...audio.map((_track, index) => index)].map(ordinal => {
             const item = actionButton(`audio:${ordinal ?? "auto"}`, ordinal === undefined ? autoLabel : audioRowTitle(ordinal), () => { if (tracks !== undefined) state.noteEpisodePreference(tracks.detail.id); tracks?.selectAudio(ordinal); if (tracks !== state) state.closePanel(); });
@@ -1000,6 +1007,15 @@ export function itemView(detail: ItemDetail, seasons: readonly Season[], context
             const shuffle = actionButton("shuffle-season", translate("detail.more.shuffleSeason", { season: name }), () => state.startShuffle(play, shuffleSeason));
             shuffle.element.setAttribute("aria-disabled", String(state.shuffleStarting));
             items.unshift(shuffle);
+        }
+        // TVMovieDetailView / TVSeriesDetailView.moreMenu: after the watched and favorite rows of a movie, and before a series' shuffles.
+        const catchMeUp = state.catchMeUp;
+        if (catchMeUp?.offered === true) {
+            const item = actionButton("catch-me-up", translate("watchCompanion.catchMeUp.action"), () => { state.closePanel(); catchMeUp.open(); });
+            const code = catchMeUp.menuCode;
+            if (detail.type === "series" && code !== undefined) item.element.append(el("small", "details-option-subtext", code));
+            if (detail.type === "series") items.unshift(item);
+            else items.push(item);
         }
         if (detail.type === "movie" || detail.type === "series") items.push(actionButton("find-trailers", translate("detail.more.findTrailers"), () => { state.trailers.start(state.detail); state.closePanel(); }));
         if (state.descriptions?.offers() === true) items.push(actionButton("translate-description", translate("detail.more.translate"), () => { state.descriptions?.translate(); state.closePanel(); }));

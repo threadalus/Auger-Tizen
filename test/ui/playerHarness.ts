@@ -19,6 +19,8 @@ export interface CompanionScript {
     readonly earlier?: Readonly<Record<string, unknown>>;
     readonly lines?: Readonly<Record<string, unknown>>;
     readonly hold?: boolean;
+    /** The recaps as written, for a read that asks for the original. */
+    readonly original?: Readonly<Record<string, unknown>>;
 }
 
 export interface PlayerHarness {
@@ -74,7 +76,7 @@ const companionSession = {
         if (path.endsWith("/earlier")) return decodeWatchCompanionEarlier(companionScript?.earlier ?? { items: [] });
         if (path.endsWith("/lines")) return decodeWatchDialogueLines(companionScript?.lines ?? { state: "ready", lines: [], fallback: false });
         if (companionScript?.hold === true) await new Promise<void>(resolve => companionHeld.push(resolve));
-        const { so_far, ...read } = companionScript?.read ?? {};
+        const { so_far, ...read } = { ...companionScript?.read, ...(query.includes("original=true") ? companionScript?.original : {}) } as Record<string, unknown>;
         return decodeWatchCompanion({ chip_hidden: false, earlier_available: false, previously: { state: "not_started" }, last_season: { state: "empty" }, ...read, ...(query.includes("at=") ? { so_far } : {}) });
     },
     onAuthorityChange: () => () => {},

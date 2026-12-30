@@ -6,6 +6,7 @@ import { remoteKey } from "./keys.ts";
 import { icon as libraryIcon } from "./libraryBrowseViews.ts";
 import { shownLanguage } from "../i18n/language.ts";
 import { translate } from "../i18n/translate.ts";
+import { transportSparklesIcon } from "../player/playerIcons.ts";
 import { RATING_MAX, RATING_STARS, starFill, starsText } from "./ratingEditor.ts";
 
 const ICONS: Readonly<Record<string, string>> = {
@@ -126,6 +127,12 @@ export function detailPanel(view: View, state: DetailsState | { panel: "more"; c
             const title = item.element.firstChild;
             if (title?.nodeType === Node.TEXT_NODE) title.replaceWith(el("span", "details-option-title", title.textContent ?? ""));
             if (item.element.getAttribute("aria-checked") === "true") item.element.prepend(checkmark());
+            if (item.key === "catch-me-up") {
+                const icon = el("span", "details-more-icon");
+                icon.setAttribute("aria-hidden", "true");
+                icon.innerHTML = transportSparklesIcon();
+                item.element.prepend(icon);
+            }
             if (name === "more" && "values" in state && ["shuffle-season", "shuffle-series", "favorites", "watched", "season-watched", "series-overview", "find-trailers", "translate-description", "watch-party"].includes(item.key)) {
                 const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
                 icon.setAttribute("viewBox", "0 0 24 24");

@@ -7,12 +7,11 @@
 // never moves it. Moving along the pills loads nothing. Select does.
 import type { WatchRecapSection, WatchRecapSentence } from "../contracts/v2/watchCompanion.ts";
 import { isolated } from "../i18n/direction.ts";
-import { localizeNumerals } from "../i18n/format.ts";
-import { type MessageKey, textLanguage, translate } from "../i18n/translate.ts";
+import { type MessageKey, translate } from "../i18n/translate.ts";
 import { episodeCode } from "../ui/episodeLabel.ts";
 import { el } from "../ui/screen.ts";
+import { companionButton as button, companionSymbol as symbol, lastSeasonMeta, lastSeasonTitle, quote, recapNotice, statusLine, time, translationRow, waitRows } from "./companionText.ts";
 import { chevronBackwardIcon, chevronForwardIcon, playIcon, transportQuoteIcon, transportSparklesIcon } from "./playerIcons.ts";
-import { clockText } from "./playerText.ts";
 import { EARLIEST_POINT, isOffered, type RecapKind, type RecapReader } from "./recapReader.ts";
 import { labelWithSymbol } from "./symbolLabel.ts";
 import { languageName } from "./trackLabels.ts";
@@ -27,29 +26,6 @@ const TABS: Readonly<Record<CompanionSection, MessageKey>> = {
     so_far: "watchCompanion.tabs.soFar",
     just_said: "watchCompanion.tabs.justSaid",
 };
-const WRITING: Readonly<Record<RecapKind, MessageKey>> = {
-    so_far: "watchCompanion.state.preparingSoFar",
-    previously: "watchCompanion.state.preparingPreviously",
-    last_season: "watchCompanion.state.preparingLastSeason",
-};
-const EMPTY: Readonly<Record<RecapKind, MessageKey>> = {
-    so_far: "watchCompanion.state.nothingSoFar",
-    previously: "watchCompanion.state.nothingEarlier",
-    last_season: "watchCompanion.state.noEarlierSeason",
-};
-
-/** CLDR's quotation marks (`Locale.quotationBeginDelimiter`), which the engine does not expose. Every other shipped language uses “ ”. */
-const QUOTES: Readonly<Record<string, readonly [string, string]>> = {
-    ar: ["”", "“"], cs: ["„", "“"], de: ["„", "“"], es: ["«", "»"], fi: ["”", "”"], fr: ["«", "»"], hr: ["„", "”"], it: ["«", "»"], ja: ["「", "」"],
-    nb: ["«", "»"], nl: ["‘", "’"], pl: ["„", "”"], ru: ["«", "»"], sv: ["”", "”"], uk: ["«", "»"], "zh-Hant": ["「", "」"],
-};
-function quote(text: string): string {
-    const [open, close] = QUOTES[textLanguage()] ?? ["“", "”"];
-    return `${open}${isolated(text.trim())}${close}`;
-}
-
-const time = (seconds: number): string => localizeNumerals(clockText(seconds));
-
 /** "E2 · 21:04", or with its season for a row of Last season. */
 function rowLabel({ episode, line }: WatchRecapSentence, showsSeason: boolean): string {
     if (episode === undefined) return line === undefined ? "" : time(line.startSeconds);
@@ -157,22 +133,6 @@ export function mountCompanionPanel(player: HTMLElement, host: WatchCompanionHos
     const focusedId = (): string | undefined => document.activeElement instanceof HTMLElement && panel.contains(document.activeElement) ? document.activeElement.dataset.focus : undefined;
     const find = (id: string): HTMLButtonElement | undefined => Array.from(panel.querySelectorAll<HTMLButtonElement>("button")).find(node => node.dataset.focus === id);
 
-    function button(id: string, className: string, act?: () => void): HTMLButtonElement {
-        const node = el("button", className);
-        node.type = "button";
-        node.tabIndex = -1;
-        node.dataset.focus = id;
-        if (act !== undefined) node.addEventListener("click", act);
-        return node;
-    }
-
-    function symbol(svg: string, className = ""): HTMLElement {
-        const node = el("span", `companion-symbol ${className}`.trim());
-        node.setAttribute("aria-hidden", "true");
-        node.innerHTML = svg;
-        return node;
-    }
-
     /** One sentence of a recap. Select shows the subtitle line it rests on. So far adds the way to that moment below it. */
     function sentenceRows(sentences: readonly WatchRecapSentence[], prefix: string, showsSeason: boolean, canJump = false): void {
         for (const [index, sentence] of sentences.entries()) {
@@ -205,65 +165,28 @@ export function mountCompanionPanel(player: HTMLElement, host: WatchCompanionHos
         }
     }
 
-    function status(text: string): void {
-        const node = el("p", "companion-status", text);
-        node.setAttribute("role", "status");
-        rows.append(node);
-    }
+    function status(text: string): void { rows.append(statusLine(text)); }
 
-    function message(text: string): void {
-        const node = el("p", "companion-notice", text);
-        node.setAttribute("role", "status");
-        rows.append(node);
-    }
+    function message(text: string): void { rows.append(statusLine(text, "companion-notice")); }
 
-    /** A text on its way: what is being done for it, over rows that hold its place. The first read usually answers at once, so its wait holds back a moment. */
-    function waiting(title: string, firstRead: boolean, help?: string): void {
-        const node = el("div", firstRead ? "companion-wait companion-wait-first" : "companion-wait");
-        const words = el("div", "companion-wait-words");
-        words.setAttribute("role", "status");
-        words.append(el("p", "companion-wait-title", title));
-        if (help !== undefined) words.append(el("p", "companion-wait-help", help));
-        node.append(words);
-        for (let row = 0; row < 3; row++) {
-            const bars = el("div", "companion-wait-row");
-            bars.setAttribute("aria-hidden", "true");
-            bars.append(el("span", "companion-wait-bar"), el("span", "companion-wait-bar"), el("span", "companion-wait-bar"));
-            node.append(bars);
-        }
-        rows.append(node);
-    }
+    function waiting(title: string, firstRead: boolean, help?: string): void { rows.append(waitRows(title, firstRead, help)); }
 
     function notice(recap: RecapReader, kind: RecapKind): void {
-        const state = recap.status(kind);
-        switch (state) {
-            case "ready": return;
-            case "loading":
-            case "writing": return waiting(translate(WRITING[kind]), state === "loading", translate("watchCompanion.state.preparingHelp"));
-            case "too_early": return message(translate("watchCompanion.soFar.tooEarly"));
-            case "empty": return message(translate(EMPTY[kind]));
-            case "no_subtitles": return message(translate("watchCompanion.justSaid.noSubtitles"));
-            case "off": return message(translate("watchCompanion.state.off"));
-            case "failed": return message(translate("watchCompanion.state.failed"));
-            case "retry": {
-                message(translate("watchCompanion.state.failed"));
-                // The button goes as the recap is asked for again.
-                const again = button("companion-retry", "companion-pill companion-pill-on companion-retry", () => {
-                    find(tabId(companion.section))?.focus();
-                    recap.retry(kind);
-                });
-                again.textContent = translate("shell.errorView.tryAgain");
-                rows.append(again);
-            }
-        }
+        const found = recapNotice(recap.status(kind), kind);
+        if (found === undefined) return;
+        if (found.wait !== undefined) return waiting(found.title, found.wait === "first_read", translate("watchCompanion.state.preparingHelp"));
+        message(found.title);
+        if (!found.canRetry) return;
+        // The button goes as the recap is asked for again.
+        const again = button("companion-retry", "companion-pill companion-pill-on companion-retry", () => {
+            find(tabId(companion.section))?.focus();
+            recap.retry(kind);
+        });
+        again.textContent = translate("shell.errorView.tryAgain");
+        rows.append(again);
     }
 
-    function translation(recap: RecapReader, kind: RecapKind): void {
-        const note = recap.translationNote(kind);
-        if (note === undefined) return;
-        status(note.state === "translated" ? translate("watchCompanion.translation.from", { language: languageName(note.from) ?? note.from })
-            : translate(note.state === "failed" ? "watchCompanion.translation.failed" : "watchCompanion.translation.translating"));
-    }
+    function translation(recap: RecapReader, kind: RecapKind): void { rows.append(...translationRow(recap, kind, `companion-original-${kind}`).nodes); }
 
     function wideRow(id: string, label: string, act: () => void): HTMLButtonElement {
         const node = button(id, "companion-row companion-row-wide", act);
@@ -274,13 +197,10 @@ export function mountCompanionPanel(player: HTMLElement, host: WatchCompanionHos
 
     function lastSeason(recap: RecapReader, section: WatchRecapSection): void {
         const open = companion.isLastSeasonOpen;
-        const { range } = section;
-        const row = wideRow("companion-last-season", range === undefined ? translate("watchCompanion.lastSeason.title") : translate("detail.season", { number: String(range.season) }), () => companion.toggleLastSeason());
+        const row = wideRow("companion-last-season", lastSeasonTitle(section), () => companion.toggleLastSeason());
         row.setAttribute("aria-expanded", String(open));
-        if (range !== undefined) {
-            const count = Math.max(1, range.lastEpisode - range.firstEpisode + 1);
-            row.append(el("span", "companion-meta", open ? translate("watchCompanion.lastSeason.expandedMeta", { count }) : translate("watchCompanion.lastSeason.collapsedMeta", { count })));
-        }
+        const meta = lastSeasonMeta(section, open);
+        if (meta !== undefined) row.append(el("span", "companion-meta", meta));
         row.append(symbol(chevronForwardIcon(), open ? "companion-turn-up" : "companion-turn-down"));
         if (!open) return;
         sentenceRows(recap.sentences("last_season"), "last_season", true);

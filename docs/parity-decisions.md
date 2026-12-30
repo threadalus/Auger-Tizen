@@ -53,7 +53,7 @@ The reference for #1212 is `silo-apple` at `39fedb946d5af37801246083ca9bd50092b3
 
 ## Watch Companion
 
-The reference is the `feat/watch-companion` branch of [silo-apple at ba1fe4df](https://github.com/Silo-Server/silo-apple/tree/ba1fe4df8c21549875ab6dcdcf5b7c23945ad006/iosApp/iosApp/Screens/Companion), which Apple TV has not merged to `main`. The requests follow the vendored contract at `8bce1d63`. The Server at `99a7e168` describes the same request and response shapes.
+The reference is the `feat/watch-companion` branch of [silo-apple at ba1fe4df](https://github.com/Silo-Server/silo-apple/tree/ba1fe4df8c21549875ab6dcdcf5b7c23945ad006/iosApp/iosApp/Screens/Companion), which Apple TV has not merged to `main`. The requests follow the vendored contract at `8bce1d63`. The Server at `99a7e168` describes the same request and response shapes, as does `878cd81c`, whose handler was read for the title page.
 
 - **Spending.** Only the recap `POST` can spend the Server's AI budget. The viewer allows one by opening a recap or choosing Try Again. Focus, playback ticks and reopening a stored recap send none. A failed recap is not asked for again until Try Again. If the Server changes the recap's language before writing it, Auger asks once more in the new language. A `POST` is never replayed after a lost answer or a token refresh.
 - **Progress first.** The Server recaps only up to a position it has accepted. Auger reports progress before it reads So far and before every `POST`, and waits when the report is refused.
@@ -62,7 +62,12 @@ The reference is the `feat/watch-companion` branch of [silo-apple at ba1fe4df](h
 - **Pause.** Opening the panel pauses the film and closing it resumes. Any later play or pause stays. A Watch Party is never paused, and a guest who cannot seek reads the lines without a replay action.
 - **Remote.** Focus opens on the section's pill and moves into its text if that arrives within 450 ms and no key was pressed. Later text never moves focus or replaces the sentence the viewer is on. Left and Right move along the pills and Select opens one. Back closes an open line, then the earlier episodes, then the panel, and returns to the button.
 - **Differences.** The quoted line has no rule down its side. The waiting rows pulse without Apple's text sweep, and new text appears without a transition. Reduce Motion stops the pulse. Leaving the app closes the panel, because Auger suspends the playback it reads for.
-- **Not built.** #1365 tracks the first two. The title page's Catch Me Up needs an owner for the file Play will start. Show original needs a second set of reads. The Server contract has an Ask feature, but Apple TV has no screen for it, so Auger does not offer one.
+- **Show original.** A translated recap switches to the language it was written in and back. The two texts are read and kept apart, so a late or failed read of one never replaces the other. Switching asks for nothing.
+- **Catch Me Up.** The title page's More menu has it in Apple TV's place: after a movie's watched row, and before a series' shuffles. `DetailsState.playTarget` is the one answer to which episode and file Play starts, and both Play and the recap read it. With an automatic version the Server may still switch files as playback starts, which the page cannot know.
+- **Offering it.** 350 ms after the page settles on an episode and file, one free read asks about exactly those. Auger offers the recap only when the answer names the same episode and file, `catch_up_suggested` is true and there is something to recap. Apple TV ignores the suggestion. Specials, and an episode whose files are not loaded yet, are not offered, so episode card menus have no such row. Apple TV's do.
+- **What it asks for.** Opening it sends one request for each recap it shows that is missing: So far, the earlier episodes, and Last season on a season's first episode. Try Again sends one more. Apple TV also asks when the viewer opens Last season or an untranslated episode. In Auger opening a stop asks for nothing, and an episode without its own translation shows the recap's translated sentences about it.
+- **Leaving it.** Another episode, version, Profile or page ends its reads and closes it. Back returns to More, which holds its row, or to Play when it is no longer offered.
+- **Not built.** The Server contract has an Ask feature, but Apple TV has no screen for it, so Auger does not offer one.
 
 ## Live TV
 

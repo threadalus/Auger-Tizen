@@ -334,6 +334,44 @@ test("Catch Up opens from the packaged app on an older TV", async () => {
     }
 });
 
+test("Catch Me Up opens from the packaged title page on an older TV", async () => {
+    const { tv, violations } = await openPackage(ageEngine);
+    try {
+        await signIn(tv);
+        await tv.page.route("**/api/v2/capabilities/watch-companion", route => route.fulfill({ json: { state: "available", allowed: true, revision: "1", text_provider: "set", just_said: true, recaps: true } }));
+        const soFar = { state: "ready", language: "fr", translation: { state: "ready", language: "en" }, up_to_seconds: 1200, exact: true, events: [{ text: "They ran for the boat.", line: { text: "Run.", start_seconds: 95 } }] };
+        await tv.page.route("**/api/v2/watch/movie%3Am0001/companion?**", route => route.fulfill({ json: {
+            target: { content_id: "movie:m0001", file_id: "42", resume_seconds: 1200, catch_up_suggested: true }, chip_hidden: false, earlier_available: false,
+            previously: { state: "empty" }, last_season: { state: "empty" },
+            so_far: route.request().url().includes("original=true") ? { ...soFar, translation: undefined, events: [{ text: "Ils ont couru." }] } : soFar,
+        } }));
+        await openDetails(tv);
+        const row = tv.page.locator('[data-focus="catch-me-up"]');
+        await tv.jump(400);
+        await tv.page.locator('[data-focus="more"]').click();
+        await row.click();
+        await tv.eventually(async () => { if (await tv.page.locator(".catch-me-up").count() > 0) return true; await tv.jump(30); return false; }, "the panel");
+        assert.equal(await tv.focused(), "stop:current");
+        const layout = await tv.page.evaluate(() => {
+            const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+            const panel = box(".catch-me-up"), side = box(".catch-me-up-side"), rows = box(".catch-me-up-rows"), mark = box(".catch-me-up-mark"), stop = box(".catch-me-up-row"), from = box(".companion-original-from"), show = box(".companion-original-switch");
+            return { panel: [panel.left, panel.top, panel.width, panel.height], columnGap: rows.left - side.right, markGap: stop.left - mark.right, middle: Math.abs((stop.top + box(".companion-original").bottom) / 2 - (rows.top + rows.bottom) / 2) < 12, translationGap: Math.round(show.left - from.right) };
+        });
+        assert.deepEqual(layout, { panel: [232, 200, 1456, 680], columnGap: 48, markGap: 26, middle: true, translationGap: 20 });
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "original");
+        await tv.page.locator('[data-focus="original"]').click();
+        await tv.page.getByText("Ils ont couru.").waitFor();
+        await tv.remote(37);
+        assert.equal(await tv.focused(), "catch-me-up-play");
+        await tv.remote(BACK);
+        assert.equal(await tv.page.locator(".catch-me-up").count(), 0);
+        assert.equal(await tv.focused(), "more");
+        assert.deepEqual(violations, []);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
 test("an older TV loads only the lowered bundle and signs in, opens Details and Settings, and plays", async () => {
     const { tv, playback, violations } = await openPackage(ageEngine);
     try {

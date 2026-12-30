@@ -1,4 +1,4 @@
-// What Watch Companion's reads and its recap request answer, as far as the player uses them.
+// What Watch Companion's reads and its recap request answer, as far as the player and the title page use them.
 import { boolean, integer, nonEmptyString, object, optionalString, string, WireError } from "./wire.ts";
 
 const RECAP_STATES = ["not_started", "preparing", "ready", "empty", "failed", "off"] as const;
@@ -57,13 +57,15 @@ export interface WatchRecapSentence {
     readonly line?: WatchRecapLine | undefined;
 }
 
+export interface WatchRecapTranslation { readonly state: (typeof TRANSLATION_STATES)[number]; readonly language: string }
+
 export interface WatchRecapSection {
     readonly state: (typeof RECAP_STATES)[number];
     /** Why an empty section is empty. */
     readonly reason: string | undefined;
     readonly retryAfterSeconds: number | undefined;
     readonly language: string | undefined;
-    readonly translation: { readonly state: (typeof TRANSLATION_STATES)[number]; readonly language: string } | undefined;
+    readonly translation: WatchRecapTranslation | undefined;
     readonly sentences: readonly WatchRecapSentence[];
     readonly range: { readonly season: number; readonly firstEpisode: number; readonly lastEpisode: number } | undefined;
     /** So far: the point its sentences stand for, in whole seconds. */
@@ -87,10 +89,14 @@ function decodeSentence(value: unknown, path: string): WatchRecapSentence {
     };
 }
 
+function decodeTranslation(row: ReturnType<typeof object>, path: string): WatchRecapTranslation | undefined {
+    const translation = present(row.translation) ? object(row.translation, `${path}.translation`) : undefined;
+    return translation && { state: known(string(translation, "state", `${path}.translation`), TRANSLATION_STATES, "failed"), language: string(translation, "language", `${path}.translation`) };
+}
+
 function decodeSection(value: unknown, path: string): WatchRecapSection {
     const row = object(value, path);
     const state = known(string(row, "state", path), RECAP_STATES, "off");
-    const translation = present(row.translation) ? object(row.translation, `${path}.translation`) : undefined;
     const range = present(row.range) ? object(row.range, `${path}.range`) : undefined;
     const events = list(row.events, `${path}.events`, decodeSentence);
     return {
@@ -98,7 +104,7 @@ function decodeSection(value: unknown, path: string): WatchRecapSection {
         reason: optionalString(row, "reason", path),
         retryAfterSeconds: optionalInteger(row, "retry_after_seconds", path),
         language: optionalString(row, "language", path),
-        translation: translation && { state: known(string(translation, "state", `${path}.translation`), TRANSLATION_STATES, "failed"), language: string(translation, "language", `${path}.translation`) },
+        translation: decodeTranslation(row, path),
         sentences: state === "off" ? [] : events.length > 0 ? events : list(row.bullets, `${path}.bullets`, decodeSentence),
         range: range && { season: integer(range, "season", `${path}.range`), firstEpisode: integer(range, "first_episode", `${path}.range`), lastEpisode: integer(range, "last_episode", `${path}.range`) },
         upToSeconds: optionalInteger(row, "up_to_seconds", path),
@@ -106,7 +112,17 @@ function decodeSection(value: unknown, path: string): WatchRecapSection {
     };
 }
 
+/** What Play starts for the profile. Only a title page's read has it. */
+export interface WatchCompanionTarget {
+    readonly contentId: string;
+    readonly fileId: string;
+    readonly resumeSeconds: number;
+    /** The profile stopped this title, or its season, some days ago. */
+    readonly catchUpSuggested: boolean;
+}
+
 export interface WatchCompanionRead {
+    readonly target: WatchCompanionTarget | undefined;
     readonly earlierAvailable: boolean;
     readonly previously: WatchRecapSection;
     readonly lastSeason: WatchRecapSection;
@@ -116,7 +132,12 @@ export interface WatchCompanionRead {
 export function decodeWatchCompanion(value: unknown): WatchCompanionRead {
     const path = "watch_companion";
     const row = object(value, path);
+    const target = present(row.target) ? object(row.target, `${path}.target`) : undefined;
     return {
+        target: target && {
+            contentId: nonEmptyString(target, "content_id", `${path}.target`), fileId: nonEmptyString(target, "file_id", `${path}.target`),
+            resumeSeconds: seconds(target, "resume_seconds", `${path}.target`), catchUpSuggested: boolean(target, "catch_up_suggested", `${path}.target`),
+        },
         earlierAvailable: present(row.earlier_available) && boolean(row, "earlier_available", path),
         previously: decodeSection(row.previously, `${path}.previously`),
         lastSeason: decodeSection(row.last_season, `${path}.last_season`),
@@ -125,7 +146,14 @@ export function decodeWatchCompanion(value: unknown): WatchCompanionRead {
 }
 
 /** One earlier episode: its stored events, else its description. */
-export interface WatchEarlierEpisode { readonly episode: WatchRecapEpisode; readonly sentences: readonly WatchRecapSentence[] }
+export interface WatchEarlierEpisode {
+    readonly episode: WatchRecapEpisode;
+    /** The recapped episodes have one. */
+    readonly title: string | undefined;
+    readonly sentences: readonly WatchRecapSentence[];
+    /** Where its events stand in the app's language, when they were written in another. */
+    readonly translation: WatchRecapTranslation | undefined;
+}
 export interface WatchEarlierPage { readonly items: readonly WatchEarlierEpisode[]; readonly nextCursor: string | undefined }
 
 export function decodeWatchCompanionEarlier(value: unknown): WatchEarlierPage {
@@ -137,7 +165,7 @@ export function decodeWatchCompanionEarlier(value: unknown): WatchEarlierPage {
         const episode = decodeEpisode(item.episode, `${at}.episode`);
         const events = list(item.events, `${at}.events`, decodeSentence);
         const synopsis = optionalString(item, "synopsis", at);
-        return { episode, sentences: (events.length > 0 || synopsis === undefined ? events : [{ text: synopsis }]).map(sentence => ({ ...sentence, episode })) };
+        return { episode, title: optionalString(object(item.episode, `${at}.episode`), "title", `${at}.episode`), translation: decodeTranslation(item, at), sentences: (events.length > 0 || synopsis === undefined ? events : [{ text: synopsis }]).map(sentence => ({ ...sentence, episode })) };
     });
     const page = present(row.page) ? object(row.page, `${path}.page`) : undefined;
     return { items, nextCursor: page !== undefined && boolean(page, "has_more", `${path}.page`) ? nonEmptyString(page, "next_cursor", `${path}.page`) : undefined };

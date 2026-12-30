@@ -1,6 +1,6 @@
 // Reads the recaps the viewer opened, asks for the ones the server does not have, and follows them until they are written.
 // Ported (AGPL-3.0-or-later) from silo-apple ba1fe4df8c21549875ab6dcdcf5b7c23945ad006 (feat/watch-companion)
-// iosApp/iosApp/Screens/Companion/RecapModel.swift, for a player only: no title page, and no "Show original".
+// iosApp/iosApp/Screens/Companion/RecapModel.swift, for the player and the title page's Catch Me Up.
 //
 // Asking spends the server's AI budget, so every request uses up a permission, and only the viewer gives one: by opening a
 // recap, or with Try Again. The next read ties it to the point it finds and drops it unless the recap is missing or being
@@ -11,7 +11,7 @@
 import { type Clock, sleep } from "../api/clock.ts";
 import { ApiError } from "../api/errors.ts";
 import { type RecapRequest, watchCompanionOperations as watch } from "../api/watchCompanionOperations.ts";
-import type { WatchCompanionRead, WatchRecapSection, WatchRecapSentence } from "../contracts/v2/watchCompanion.ts";
+import type { WatchCompanionRead, WatchCompanionTarget, WatchRecapSection, WatchRecapSentence } from "../contracts/v2/watchCompanion.ts";
 import { shownLanguage } from "../i18n/language.ts";
 import type { AuthorizedSpec, NativeSession } from "../session/session.ts";
 
@@ -20,7 +20,7 @@ const KINDS: readonly RecapKind[] = ["so_far", "previously", "last_season"];
 
 /** `failed` waits for the server; `retry` is a failure the viewer may ask about again now. */
 export type RecapStatus = "loading" | "writing" | "ready" | "too_early" | "empty" | "no_subtitles" | "off" | "failed" | "retry";
-export type TranslationNote = { readonly state: "translating" | "failed" } | { readonly state: "translated"; readonly from: string };
+export type TranslationNote = { readonly state: "translating" | "failed" | "original" } | { readonly state: "translated"; readonly from: string };
 
 /** The least a video must have played for So far, and the step the server rounds its points down to. */
 export const EARLIEST_POINT = 120;
@@ -29,10 +29,17 @@ const POINT_STEP = 30;
 const POINT_DRIFT_SECONDS = 25;
 const MAX_FAILURES = 4;
 
-/** `off`: the feature or the library's recaps went. `denied`: the viewer may no longer open the title. */
+/** `off`: the feature or the library's recaps went. `denied`: the viewer may no longer open the title, or Play would start another. */
 export type CompanionLoss = "off" | "denied";
 
+/** The library's recaps were turned off since the last read: an answer, not an error. */
+class RecapsOff extends Error {}
+/** A title page's answer is not about the file it named. */
+class OtherTitle extends Error {}
+
 export function lossOf(error: unknown): CompanionLoss | undefined {
+    if (error instanceof RecapsOff) return "off";
+    if (error instanceof OtherTitle) return "denied";
     if (!(error instanceof ApiError)) return undefined;
     if (error.status === 409) return "off";
     return error.status === 403 || error.status === 404 ? "denied" : undefined;
@@ -47,6 +54,11 @@ export function busySeconds(error: unknown): number | undefined {
 /** The library writes no recaps, or no provider can. */
 export function recapsAreOff(read: WatchCompanionRead): boolean {
     return read.previously.state === "off" && read.lastSeason.state === "off";
+}
+
+/** Whether a title page's answer is about the very episode and file it named, which are the ones its Play starts. */
+export function isAbout(target: WatchCompanionTarget | undefined, title: { readonly contentId: string; readonly fileId: string }): target is WatchCompanionTarget {
+    return target !== undefined && target.contentId === title.contentId && target.fileId === title.fileId;
 }
 
 /** Neither empty nor off: there is something to say about it. */
@@ -69,15 +81,22 @@ type Permission =
 /** A recap the viewer chose that is not written yet, and the languages that choice has used up. */
 interface Choice { point: number | undefined; readonly used: Set<string> }
 
-export interface RecapSource { readonly contentId: string; readonly fileId: string; readonly playbackAttemptId: string }
+export interface RecapSource {
+    readonly contentId: string;
+    readonly fileId: string;
+    /** A title page has none. */
+    readonly playbackAttemptId?: string;
+}
 
 export interface RecapHost {
     readonly session: NativeSession;
     readonly clock: Clock;
     /** The playback now: a reconnect changes its attempt, never its file. */
     source(): RecapSource | undefined;
-    /** Reports the player's position and returns the one the server accepted. */
-    reportProgress(): Promise<number | undefined>;
+    /** Reports the player's position and returns the one the server accepted. A title page leaves it out: the server takes the profile's resume point. */
+    reportProgress?(): Promise<number | undefined>;
+    /** Reads what the screen needs beside the recaps, as part of the same round. */
+    afterRead?(signal: AbortSignal): Promise<void>;
     changed(): void;
     /** The server took the title or its recaps away. */
     lost(loss: CompanionLoss): void;
@@ -95,6 +114,10 @@ export class RecapReader {
     private readonly sections = new Map<RecapKind, WatchRecapSection>();
     /** The recaps on screen. They fall behind `sections` while the viewer reads: new text never replaces the sentence they are on. */
     private readonly shown = new Map<RecapKind, WatchRecapSection>();
+    /** The recaps as written, once the viewer asked for them. Kept apart from `sections`, so neither text replaces the other. */
+    private originals: ReadonlyMap<RecapKind, WatchRecapSection> | undefined;
+    private original = false;
+    private originalLost = false;
     private readonly reading = new Set<RecapKind>();
     private readonly permissions = new Map<RecapKind, Permission>();
     private readonly choices = new Map<RecapKind, Choice>();
@@ -105,6 +128,8 @@ export class RecapReader {
     private readonly heldBack = new Map<RecapKind, number>();
     private wanted: ReadonlySet<RecapKind> = new Set();
     private point: number | undefined;
+    private playTarget: WatchCompanionTarget | undefined;
+    private answered = false;
     private readSoFar = false;
     private earlierAvailable = false;
     /** Reading ended without an answer. */
@@ -131,6 +156,7 @@ export class RecapReader {
         for (const kind of opened) this.permit(kind, false);
         for (const kind of KINDS) if (!this.wanted.has(kind)) { this.permissions.delete(kind); this.choices.delete(kind); }
         if (opened.includes("so_far")) this.setPoint(undefined);
+        if (opened.includes("so_far") || opened.includes("last_season")) this.originals = undefined;
         this.unreachable = false;
         this.run();
     }
@@ -144,6 +170,20 @@ export class RecapReader {
         this.run();
         this.host.changed();
     }
+
+    /** Switches translated recaps to the language they were written in, and back. */
+    showOriginal(original: boolean): void {
+        this.originalLost = false;
+        this.original = original;
+        if (!original || this.originals !== undefined) for (const kind of KINDS) this.updateShown(kind, true);
+        this.run();
+        this.host.changed();
+    }
+
+    /** The app left the screen: nothing is asked for while nobody looks. */
+    suspend(): void { this.stop(); }
+
+    resume(): void { if (this.task === undefined) this.run(); }
 
     /** While the viewer reads a recap its text stays as it is. */
     setReading(kind: RecapKind, reading: boolean): void {
@@ -165,8 +205,7 @@ export class RecapReader {
         const covered = Math.max(this.shown.get("so_far")?.upToSeconds ?? 0, this.sections.get("so_far")?.upToSeconds ?? 0, this.roundedPoint ?? 0);
         // The clock of a paused player can settle a moment earlier.
         if (covered <= position + 0.5) return false;
-        this.shown.delete("so_far");
-        this.sections.delete("so_far");
+        this.forgetSoFar();
         this.setPoint(undefined);
         if (this.permissions.get("so_far")?.covers === "given") {
             if (this.task !== undefined) this.run();
@@ -175,6 +214,12 @@ export class RecapReader {
         this.permissions.delete("so_far");
         this.choices.delete("so_far");
         return true;
+    }
+
+    private forgetSoFar(): void {
+        this.shown.delete("so_far");
+        this.sections.delete("so_far");
+        this.originals = undefined;
     }
 
     destroy(): void {
@@ -202,7 +247,8 @@ export class RecapReader {
         if (kind === "so_far" && this.point !== undefined && this.point < EARLIEST_POINT) return "too_early";
         const failed: RecapStatus = this.cooldowns.has(kind) ? "failed" : "retry";
         const section = this.sections.get(kind);
-        if (section === undefined) return this.unreachable || this.refused.has(kind) ? failed : "loading";
+        // A title page's answer leaves out what has nothing to recap.
+        if (section === undefined) return this.unreachable || this.refused.has(kind) ? failed : this.playTarget === undefined ? "loading" : "empty";
         switch (section.state) {
             case "preparing": return this.unreachable ? "retry" : "writing";
             // It is being asked for, until the server says no.
@@ -219,12 +265,31 @@ export class RecapReader {
 
     section(kind: RecapKind): WatchRecapSection | undefined { return this.sections.get(kind); }
 
+    /** What Play starts, as a title page's last answer named it. */
+    get target(): WatchCompanionTarget | undefined { return this.playTarget; }
+
+    /** The first round is over, whatever came of it. */
+    get hasAnswered(): boolean { return this.answered; }
+
+    /** The server took the title or its recaps away. */
+    get isLost(): boolean { return this.loss !== undefined; }
+
+    /** The viewer wants the text as written. It shows once it is there. */
+    get showsOriginal(): boolean { return this.original; }
+    get loadsOriginal(): boolean { return this.original && this.originals === undefined; }
+    get originalFailed(): boolean { return this.originalLost; }
+
     get hasEarlierEpisodes(): boolean { return this.earlierAvailable; }
 
     /** What So far covers: the point its text stands for, else the one it is read for. */
     get soFarPoint(): number | undefined { return this.shown.get("so_far")?.upToSeconds ?? this.roundedPoint; }
 
-    private get roundedPoint(): number | undefined { return this.point === undefined ? undefined : roundDown(this.point); }
+    private get roundedPoint(): number | undefined {
+        const point = this.point ?? (this.playTarget === undefined ? undefined : Math.floor(this.playTarget.resumeSeconds));
+        return point === undefined ? undefined : roundDown(point);
+    }
+
+    private get isTitlePage(): boolean { return this.host.reportProgress === undefined; }
 
     /** The point a newer So far is being written for while an older one shows. */
     get writesSoFarUpTo(): number | undefined {
@@ -243,7 +308,9 @@ export class RecapReader {
         const section = this.sections.get(kind);
         if (section?.translation === undefined || this.sentences(kind).length === 0) return undefined;
         switch (section.translation.state) {
-            case "ready": return section.language === undefined ? undefined : { state: "translated", from: section.language };
+            case "ready":
+                if (this.original && this.originals !== undefined) return { state: "original" };
+                return section.language === undefined ? undefined : { state: "translated", from: section.language };
             case "failed": return { state: "failed" };
             case "preparing": return { state: this.unreachable ? "failed" : "translating" };
             case "not_started": return { state: this.refused.has(kind) || this.unreachable ? "failed" : "translating" };
@@ -287,6 +354,7 @@ export class RecapReader {
                 failures = 0;
                 this.backingOff = false;
                 this.nextRound = wait === undefined ? undefined : this.host.clock.now() + wait * 1000;
+                this.answered = true;
                 this.host.changed();
                 if (wait === undefined) return;
             } catch (error) {
@@ -294,10 +362,12 @@ export class RecapReader {
                 const loss = lossOf(error);
                 if (loss !== undefined) return this.lose(loss);
                 failures++;
+                this.answered = true;
                 if (failures >= MAX_FAILURES) {
                     this.unreachable = true;
                     this.permissions.clear();
                     this.choices.clear();
+                    if (this.loadsOriginal) this.keepTranslation();
                     this.host.changed();
                     return;
                 }
@@ -310,8 +380,10 @@ export class RecapReader {
     /** Nothing read so far may stay on screen or in memory. */
     private lose(loss: CompanionLoss): void {
         this.loss = loss;
+        this.answered = true;
         this.shown.clear();
         this.sections.clear();
+        this.originals = undefined;
         this.permissions.clear();
         this.choices.clear();
         this.host.lost(loss);
@@ -325,25 +397,14 @@ export class RecapReader {
 
     /** One read, and the requests it shows are missing. Returns the seconds to wait before the next, or undefined when there is nothing to wait for. */
     private async round(signal: AbortSignal): Promise<number | undefined> {
-        if (this.wanted.has("so_far") && this.point === undefined) {
+        if (!this.isTitlePage && this.wanted.has("so_far") && this.point === undefined) {
             // The server recaps up to a position it has accepted.
             const position = await this.accepted(signal);
             this.setPoint(Math.floor(Math.min(Math.max(position, 0), 1_000_000)));
         }
-        if (this.wanted.size === 1 && this.wanted.has("so_far") && (this.point ?? 0) < EARLIEST_POINT) return undefined;
-        const source = this.source();
-        const at = this.wanted.has("so_far") && this.point !== undefined && this.point >= EARLIEST_POINT ? this.point : undefined;
-        const answer = await this.call(watch.companion({
-            contentId: source.contentId, fileId: source.fileId, appLanguage: shownLanguage(),
-            ...(at === undefined ? {} : { atSeconds: at }),
-            ...(this.wanted.has("last_season") ? { open: "last_season" as const } : {}),
-        }), signal);
+        if (!this.isTitlePage && this.wanted.size === 1 && this.wanted.has("so_far") && (this.point ?? 0) < EARLIEST_POINT) return undefined;
+        const answer = await this.read(false, signal);
         this.unreachable = false;
-        // The library's recaps were turned off since: an answer, not an error.
-        if (recapsAreOff(answer)) {
-            this.lose("off");
-            return undefined;
-        }
         this.loss = undefined;
         this.apply(answer);
         if (this.wanted.has("so_far")) this.readSoFar = true;
@@ -353,9 +414,65 @@ export class RecapReader {
             this.startsOver = false;
             return 0;
         }
-        if (wait !== undefined) return wait;
+        if (this.loadsOriginal && !await this.readOriginals(signal)) return 1;
         const writing = Array.from(this.wanted).some(kind => this.sections.get(kind)?.state === "preparing" || this.sections.get(kind)?.translation?.state === "preparing");
-        return writing ? 3 : undefined;
+        const next = wait ?? (writing ? 3 : undefined);
+        try {
+            await this.host.afterRead?.(signal);
+        } catch (error) {
+            // The recap itself was read. One being written is waited for, whatever else fails meanwhile, and the next round tries the rest again.
+            if (next === undefined || signal.aborted || lossOf(error) !== undefined) throw error;
+        }
+        return next;
+    }
+
+    private async read(original: boolean, signal: AbortSignal): Promise<WatchCompanionRead> {
+        const { contentId, fileId } = this.source();
+        const at = this.wanted.has("so_far") && this.point !== undefined && this.point >= EARLIEST_POINT ? this.point : undefined;
+        const answer = await this.call(watch.companion({
+            contentId, fileId, appLanguage: shownLanguage(), ...(original ? { original } : {}),
+            ...(this.wanted.has("last_season") ? { open: "last_season" as const } : {}),
+            ...(this.isTitlePage ? { titlePage: true as const } : at === undefined ? {} : { atSeconds: at }),
+        }), signal);
+        if (recapsAreOff(answer)) throw new RecapsOff();
+        if (this.isTitlePage) {
+            if (!isAbout(answer.target, { contentId, fileId })) throw new OtherTitle();
+            this.playTarget = answer.target;
+            const covered = Math.max(this.shown.get("so_far")?.upToSeconds ?? 0, this.sections.get("so_far")?.upToSeconds ?? 0);
+            // The resume point moved back, as after watching elsewhere. Text from past it goes even while it is read.
+            if (covered > answer.target.resumeSeconds + 0.5) this.forgetSoFar();
+        }
+        return answer;
+    }
+
+    /** False when the original is of another recap than the one that shows, as after the viewer watched on elsewhere. Then the usual read comes first. */
+    private async readOriginals(signal: AbortSignal): Promise<boolean> {
+        const point = this.roundedPoint;
+        let answer: WatchCompanionRead;
+        try {
+            answer = await this.read(true, signal);
+        } catch (error) {
+            if (signal.aborted || lossOf(error) !== undefined) throw error;
+            this.keepTranslation();
+            return true;
+        }
+        if (this.roundedPoint !== point || (this.wanted.has("so_far") && answer.soFar?.upToSeconds !== this.sections.get("so_far")?.upToSeconds)) {
+            this.keepTranslation();
+            return false;
+        }
+        const originals = new Map([["previously", answer.previously], ["last_season", answer.lastSeason]] as [RecapKind, WatchRecapSection][]);
+        if (answer.soFar !== undefined) originals.set("so_far", answer.soFar);
+        this.originals = originals;
+        for (const kind of KINDS) this.updateShown(kind, true);
+        this.host.changed();
+        return true;
+    }
+
+    /** The original did not come. */
+    private keepTranslation(): void {
+        this.original = false;
+        this.originalLost = true;
+        for (const kind of KINDS) this.updateShown(kind, true);
     }
 
     private source(): RecapSource {
@@ -365,13 +482,14 @@ export class RecapReader {
     }
 
     private async accepted(signal: AbortSignal): Promise<number> {
-        const position = await this.host.reportProgress();
+        const position = await this.host.reportProgress?.();
         check(signal);
         if (position === undefined) throw new TryLater(2);
         return position;
     }
 
     private apply(answer: WatchCompanionRead): void {
+        const before = this.outline();
         const languages = new Map(Array.from(this.sections, ([kind, section]) => [kind, section.language]));
         this.earlierAvailable = answer.earlierAvailable;
         this.sections.set("previously", answer.previously);
@@ -381,6 +499,8 @@ export class RecapReader {
             if (answer.soFar === undefined) this.sections.delete("so_far");
             else this.sections.set("so_far", answer.soFar);
         }
+        // The original of a recap that has changed since is read again.
+        if (this.outline() !== before) this.originals = undefined;
         for (const kind of this.wanted) this.settlePermission(kind);
         for (const kind of KINDS) {
             const section = this.sections.get(kind);
@@ -392,15 +512,22 @@ export class RecapReader {
         }
     }
 
-    private updateShown(kind: RecapKind): void {
-        const current = this.sections.get(kind);
+    /** Which recaps were read, without their text. */
+    private outline(): string {
+        return JSON.stringify(Array.from(this.wanted, kind => [this.sections.get(kind)?.state, this.sections.get(kind)?.upToSeconds]));
+    }
+
+    private updateShown(kind: RecapKind, viewerAsked = false): void {
+        const current = (this.original ? this.originals?.get(kind) : undefined) ?? this.sections.get(kind);
         if (current === undefined || current.sentences.length === 0) {
             // Only the sentence being read can outlive a response without text.
             if (!this.reading.has(kind)) this.shown.delete(kind);
             return;
         }
         const old = this.shown.get(kind);
-        if (this.reading.has(kind) && old !== undefined && JSON.stringify(old.sentences) !== JSON.stringify(current.sentences)) return;
+        // What shows stays until the original is there, or is known not to come.
+        if (!viewerAsked && this.loadsOriginal && old !== undefined) return;
+        if (!viewerAsked && this.reading.has(kind) && old !== undefined && JSON.stringify(old.sentences) !== JSON.stringify(current.sentences)) return;
         this.shown.set(kind, current);
     }
 
@@ -517,8 +644,13 @@ export class RecapReader {
 
     /** The server writes only for a playback, and only up to a position, it has accepted, so the player first reports where it is. */
     private async prepare(kind: RecapKind, signal: AbortSignal): Promise<RecapRequest> {
+        if (this.isTitlePage) {
+            const { contentId, fileId } = this.source();
+            return { contentId, fileId, appLanguage: shownLanguage(), kind };
+        }
         const position = await this.accepted(signal);
         const { contentId, fileId, playbackAttemptId } = this.source();
+        if (playbackAttemptId === undefined) throw new TryLater(2);
         const request = { contentId, fileId, playbackAttemptId, appLanguage: shownLanguage() };
         if (kind !== "so_far") return { ...request, kind };
         if (this.point === undefined || Math.abs(position - this.point) >= POINT_DRIFT_SECONDS) {
