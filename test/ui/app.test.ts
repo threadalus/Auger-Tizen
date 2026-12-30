@@ -2145,7 +2145,8 @@ appTest("EOF read failure retries without a second STOP and Stop restores origin
 for (const titleArt of [true, false]) {
     appTest(`Up Next heads with the show's ${titleArt ? "logo" : "name when the profile hides title art"}`, async (tv, playback, catalog) => {
         new FakeSettings(tv.fake).profile().set(TITLE_ART_KEY as SettingsKey, titleArt);
-        await tv.page.route("**/show-logo.svg", route => route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="100"><rect width="400" height="100"/></svg>' }));
+        let logoReads = 0;
+        await tv.page.route("**/show-logo.svg", route => { logoReads++; return route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="100"><rect width="400" height="100"/></svg>' }); });
         const route = catalog.route.bind(catalog);
         catalog.route = (...args: Parameters<typeof route>) => {
             const reply = route(...args);
@@ -2159,6 +2160,7 @@ for (const titleArt of [true, false]) {
         if (titleArt) await heading.locator(".player-next-logo").waitFor();
         else assert.equal(await heading.innerText(), "Harbor Lights");
         assert.equal(await heading.locator(".player-next-logo").count(), titleArt ? 1 : 0);
+        assert.equal(logoReads > 0, titleArt, "the logo is asked for only when the profile shows title art");
     }, true);
 }
 
