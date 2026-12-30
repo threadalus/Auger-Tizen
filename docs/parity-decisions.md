@@ -55,7 +55,7 @@ The reference for #1212 is `silo-apple` at `39fedb946d5af37801246083ca9bd50092b3
 
 ## Watch Companion
 
-The reference is the `feat/watch-companion` branch of [silo-apple at ba1fe4df](https://github.com/Silo-Server/silo-apple/tree/ba1fe4df8c21549875ab6dcdcf5b7c23945ad006/iosApp/iosApp/Screens/Companion), which Apple TV has not merged to `main`. The requests follow the vendored contract at `8bce1d63`. The Server at `99a7e168` describes the same request and response shapes, as does `878cd81c`, whose handler was read for the title page.
+The reference is the `feat/watch-companion` branch of [silo-apple at ba1fe4df](https://github.com/Silo-Server/silo-apple/tree/ba1fe4df8c21549875ab6dcdcf5b7c23945ad006/iosApp/iosApp/Screens/Companion), which Apple TV has not merged to `main`. The requests follow the vendored contract at `51e73a17`. The Server at `99a7e168` describes the same request and response shapes, as does `878cd81c`, whose handler was read for the title page.
 
 - **Spending.** Only the recap `POST` can spend the Server's AI budget. The viewer allows one by opening a recap or choosing Try Again. Focus, playback ticks and reopening a stored recap send none. A failed recap is not asked for again until Try Again. If the Server changes the recap's language before writing it, Auger asks once more in the new language. A `POST` is never replayed after a lost answer or a token refresh.
 - **Progress first.** The Server recaps only up to a position it has accepted. Auger reports progress before it reads So far and before every `POST`, and waits when the report is refused.
