@@ -244,6 +244,16 @@ test("markers keep the channel logo away without prompts, automatic skips or tim
     } finally { await tv.page.context().close(); }
 });
 
+test("a logo that does not avoid credits stays over markers and reads none", async () => {
+    const tv = await watch({ start: 5, logo: { every_seconds: 0, avoid_credits: false }, markers: markers("42", ["credits", 0, 60]) });
+    try {
+        await settle(tv);
+        await at(tv, 6);
+        assert.equal(await opacity(tv), .6);
+        assert.equal(requests(tv, "/markers/files/42"), 0);
+    } finally { await tv.page.context().close(); }
+});
+
 test("a failed marker read leaves playback and the other logo timing alone", async () => {
     const tv = await watch({ start: 590, markers: problem(404, "not_found", "private") });
     try {

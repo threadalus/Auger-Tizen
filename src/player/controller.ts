@@ -3940,7 +3940,7 @@ export class PlaybackController implements PlayerControls {
                 ),
                 attempt.sourceSeconds,
             );
-        const size = plan.source.width && plan.source.height ? { width: plan.source.width, height: plan.source.height } : plan.recipe;
+        const { width, height } = plan.source;
         const detail = attempt.hud.metadata;
         const episode = attempt.hud.channelEpisode ?? (attempt.request.tvReceivedAt !== undefined && detail?.type === "episode" && detail.id === attempt.request.contentId ? detail : undefined);
         const labels = episode ?? attempt.request;
@@ -3985,7 +3985,7 @@ export class PlaybackController implements PlayerControls {
             captions: attempt.subtitles.captionsView(plan, attempt.hidden || attempt.restoring || frozen),
             skipMarker,
             markers: attempt.markers?.segments,
-            ...(this.deps.channel ? { picture: { fileId: plan.effectiveMediaFileId, aspect: size?.height ? size.width / size.height : undefined } } : {}),
+            ...(this.deps.channel ? { picture: { fileId: plan.effectiveMediaFileId, aspect: width && height ? width / height : undefined } } : {}),
             undoSkipSeconds: attempt.undoSkip ?? attempt.pendingSkipUndo,
             ...(party === undefined ? {} : { watchParty: party }),
         });
