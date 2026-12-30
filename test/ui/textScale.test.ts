@@ -1472,7 +1472,7 @@ const PLAYER_ROLES: readonly Role[] = [
     ['.player-next-up .player-button[data-focus="keep-watching"]', 27, "600", "Up Next, Auger's own size (docs/parity-decisions.md)"],
     ['.player-next-up .player-button[data-focus="back"]', 27, "600", "Up Next, Auger's own size (docs/parity-decisions.md)"],
     ['.player-next-up .player-button[data-focus="settings-retry"]', 27, "600", "Up Next, Auger's own size (docs/parity-decisions.md)"],
-    [".player-autoplay-toggle", 19, "600", "Screens/Player/PlayerView.swift:1305,1549,1746"],
+    [".player-stop-shuffling", 19, "600", "Screens/Player/PlayerView.swift:1305,1549,1746"],
     [".player-countdown-seconds", 24, "700", "Screens/Player/PlayerView.swift:1790,1812"],
     [".player-next-deck .browse-section-title", 28, "600", "Up Next, Auger's own size (docs/parity-decisions.md)"],
     [".player-next-deck .browse-card-title", 23, "500", "Up Next, Auger's own size (docs/parity-decisions.md)"],

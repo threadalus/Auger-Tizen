@@ -144,7 +144,7 @@ for (const language of ["de", "ar"]) {
             assert.deepEqual(await card(), [text("upNext.finishedTitle", language, { title: "Andor" }), ""]);
             await show(page, completion("ready", "upNext.headingFinished", { shuffle: true }));
             assert.deepEqual(await card(), [text("upNext.endOfPlayback", language), text("upNext.shuffleDone", language)]);
-            for (const key of ["upNext.finding", "upNext.picking", "upNext.endOfPlayback", "upNext.lookupFailedAlone", "upNext.noNext", "upNext.shuffleDone", "upNext.finishedTitle", "upNext.pickFromOnDeck", "upNext.noNextOnDeck", "errors.apple.playback.invalidSample"] as const) {
+            for (const key of ["upNext.finding", "upNext.picking", "upNext.endOfPlayback", "upNext.lookupFailedAlone", "upNext.noNext", "upNext.shuffleDone", "upNext.finishedTitle", "errors.apple.playback.invalidSample"] as const) {
                 assert.notEqual(catalog(language)[key], undefined, `${key} ships in ${language}`);
             }
         } finally { await page.close(); }
@@ -616,7 +616,7 @@ for (const language of [undefined, "ar"]) {
             assert.equal(await center(page, ".player-next-up .player-title") < MIDDLE, language === undefined, "the panel is on the left in English, on the right in Arabic");
             const captions = await page.locator(".player-captions").evaluate(node => (node.parentElement as HTMLElement).style.transform);
             assert.ok(captions.startsWith(`translate(${language === undefined ? 1352 : 88}px, 88px)`), `the caption box follows the preview: ${captions}`);
-            // One row of actions, then the Auto-play toggle, then On Deck: Left and Right stay in a row (by the layout), Up and Down move between rows (#721).
+            // One row of actions, then On Deck: Left and Right stay in a row (by the layout), Up and Down move between rows (#721).
             await page.locator('[data-focus="play-next"]').focus();
             await remote(page, toEnd(page));
             assert.equal(await focusedId(page), "keep-watching", "the ring takes no focus");
@@ -625,12 +625,9 @@ for (const language of [undefined, "ar"]) {
             await remote(page, toStart(page));
             assert.equal(await focusedId(page), "keep-watching");
             await remote(page, DOWN);
-            // PlayerView.focusBelowActions and focusAboveOnDeck (silo-apple 449ba47 PlayerView.swift:1640-1652): the Auto-play toggle sits between (#759).
-            assert.equal(await focusedId(page), "auto-play", "Down from the actions goes to the Auto-play toggle");
-            await remote(page, DOWN);
-            assert.equal(await focusedId(page), "deck:next", "then On Deck");
+            assert.equal(await focusedId(page), "deck:next", "Down from the actions goes to On Deck");
             await remote(page, UP);
-            assert.equal(await focusedId(page), "auto-play", "and Up comes back to the toggle");
+            assert.equal(await focusedId(page), "play-next", "and Up comes back to the first action");
         } finally { await page.close(); }
     });
 

@@ -1989,65 +1989,8 @@ test("Up Next sizes each button symbol at Apple's points times the cap scale wit
     } finally { await page.close(); }
 });
 
-// PlayerView.autoPlayFooter and autoPlayToggle (silo-apple 449ba47 PlayerView.swift:1263-1270, 1293-1300, 1544-1556, 1640-1652,
-// 1755-1772): below the actions, "Auto-play is On/Off" at 19 pt semibold, white 0.54 (0.92 focused, with a 1.5 pt capsule at 0.55 and
-// a 1.04 scale). Down from the actions reaches it, Up returns to the preferred action, and Up from On Deck comes back to it (#759).
-test("Up Next's Auto-play toggle sits below the actions, names the setting and flips it from the remote (#759)", async () => {
-    const { page } = await open();
-    try {
-        const hud = { chapters: [], chapterState: "failed" as const, stats: NO_STATS, speeds: [], aspects: [], speed: 1, aspect: "Fit" as const, busy: false };
-        const next = { contentId: "episode:s1e13", fileId: "43", title: "Chapter 1.3", startSeconds: 0, episode: true as const, seriesTitle: "Harbor Lights", seasonNumber: 1, episodeNumber: 13 };
-        const card = { contentId: "movie:other", fileId: "5", title: "Other", startSeconds: 0 };
-        const prompt = (autoNext: boolean): PlaybackView => ({ ...playing(TRACKS), hud: { ...hud, autoNext }, upNext: { next, deck: [card], countdown: 12, countdownTotal: 30, status: "Up Next" } });
-        await show(page, prompt(true));
-        const toggle = page.locator('[data-focus="auto-play"]');
-        assert.equal(await toggle.innerText(), "Auto-play is On");
-        const tops = await page.evaluate(() => ['[data-focus="keep-watching"]', '[data-focus="auto-play"]', '[data-focus="deck:movie:other"]'].map(selector => document.querySelector(selector)!.getBoundingClientRect().top));
-        assert.ok(tops[0]! < tops[1]! && tops[1]! < tops[2]!, `below the actions and above On Deck: ${tops.join(", ")}`);
-        const cap = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--silo-sf-cap-scale")));
-        const style = (): Promise<{ size: string; weight: string; color: string; ring: string; scale: string; padding: string }> => toggle.evaluate(async node => {
-            // Read after the focus transition settles.
-            await Promise.all(node.getAnimations().map(animation => animation.finished));
-            const css = getComputedStyle(node);
-            return { size: css.fontSize, weight: css.fontWeight, color: css.color, ring: css.boxShadow, scale: css.scale, padding: css.padding };
-        });
-        const resting = await style();
-        assert.ok(Math.abs(parseFloat(resting.size) - 19 * cap) < 0.01, `19 pt times the cap scale: ${resting.size}`);
-        assert.deepEqual([resting.weight, resting.color, resting.padding, resting.scale], ["600", "rgba(255, 255, 255, 0.6)", "10px 22px", "none"]);
-        assert.equal(await focused(page), "play-next");
-        await remote(page, DOWN);
-        assert.equal(await focused(page), "auto-play", "Down from the actions");
-        const lit = await style();
-        assert.equal(lit.color, "rgba(255, 255, 255, 0.92)");
-        assert.ok(lit.ring.includes("rgba(255, 255, 255, 0.55)") && lit.ring.includes("1.5px"), `the capsule ring: ${lit.ring}`);
-        assert.equal(lit.scale, "1.04");
-        await remote(page, UP);
-        assert.equal(await focused(page), "play-next", "Up returns to the preferred action, not the row above");
-        await remote(page, DOWN);
-        await remote(page, DOWN);
-        assert.equal(await focused(page), "deck:movie:other");
-        await remote(page, UP);
-        assert.equal(await focused(page), "auto-play", "Up from On Deck");
-        await remote(page, ENTER);
-        assert.deepEqual(await commands(page), ["toggleAutoNext"]);
-        await show(page, prompt(false));
-        assert.equal(await toggle.innerText(), "Auto-play is Off");
-        assert.equal(await focused(page), "auto-play", "focus stays on the toggle");
-        await show(page, { phase: "completion", status: "upNext.headingEnded", state: "ready", retryable: false, next, autoNext: true, countdown: 9 });
-        assert.equal(await toggle.innerText(), "Auto-play is On", "the finished card has it too");
-        await show(page, { phase: "completion", status: "upNext.headingEnded", state: "ready", retryable: false, next, countdown: 9 });
-        assert.equal(await toggle.isHidden(), true, "not without the setting");
-        await show(page, { phase: "completion", status: "upNext.headingFinished", state: "ready", retryable: false, next: undefined, autoNext: true });
-        assert.equal(await toggle.isHidden(), true, "nor without a next item");
-        await show(page, { ...playing(TRACKS), hud: { ...hud, autoNext: true }, upNext: { next: undefined, deck: [], countdown: undefined, status: "Up Next", loading: true } });
-        assert.equal(await toggle.isHidden(), true, "nor while the next item is looked up");
-    } finally { await page.close(); }
-});
-
-// PlayerView.autoPlayFooter / stopShufflingButton (silo-apple d315ef9c PlayerView.swift:1293-1318): during a shuffle,
-// Stop shuffling sits 12 px to the right of the Auto-play toggle in the same style. Right reaches it, Up returns to
-// Play Now, Down enters On Deck, and Enter triggers stopShuffling (#807).
-test("Up Next shows Stop shuffling beside Auto-play during a shuffle only, and wires remote focus and command (#807)", async () => {
+// During a shuffle Stop shuffling has a line of its own between the actions and On Deck (#807). The page has no Auto-play toggle.
+test("Up Next shows Stop shuffling during a shuffle only, and wires remote focus and command (#807)", async () => {
     const { page } = await open();
     try {
         const next = { contentId: "movie:2", fileId: "43", title: "Random Pick", startSeconds: 0 };
@@ -2058,31 +2001,26 @@ test("Up Next shows Stop shuffling beside Auto-play during a shuffle only, and w
         await show(page, { phase: "completion", status: "upNext.headingShuffle", state: "ready", retryable: false, next, deck: [card], shuffle: true, autoNext: true, countdown: 9 });
         assert.equal(await stop.isHidden(), false, "shown during a shuffle");
         assert.equal(await stop.innerText(), "Stop shuffling");
+        assert.equal(await page.getByText(/Auto-play/i).count(), 0, "no Auto-play text on the page");
         const layout = await page.evaluate(() => {
             const cap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--silo-sf-cap-scale"));
-            const toggle = document.querySelector<HTMLElement>('[data-focus="auto-play"]')!;
-            const btn = document.querySelector<HTMLElement>('[data-focus="stop-shuffling"]')!;
-            const tBox = toggle.getBoundingClientRect();
-            const bBox = btn.getBoundingClientRect();
-            const css = getComputedStyle(btn);
-            return { gap: Math.round(bBox.left - tBox.right), sameRow: Math.abs(tBox.top - bBox.top) < 1, size: parseFloat(css.fontSize) / cap, weight: css.fontWeight };
+            const box = (selector: string): DOMRect => document.querySelector(selector)!.getBoundingClientRect();
+            const css = getComputedStyle(document.querySelector('[data-focus="stop-shuffling"]')!);
+            const button = box('[data-focus="stop-shuffling"]');
+            return {
+                left: Math.round(button.left + parseFloat(css.paddingLeft)), ordered: box('[data-focus="back"]').bottom <= button.top && button.bottom <= box(".player-next-deck").top,
+                size: Math.round(parseFloat(css.fontSize) / cap * 100) / 100, weight: css.fontWeight,
+            };
         });
-        assert.equal(layout.sameRow, true, "same row as Auto-play toggle");
-        assert.equal(layout.gap, 12, "12 px gap from Auto-play toggle");
-        assert.ok(Math.abs(layout.size - 19) < 0.02 && layout.weight === "600", `captionSize semibold: ${JSON.stringify(layout)}`);
+        assert.deepEqual(layout, { left: 88, ordered: true, size: 19, weight: "600" });
         await remote(page, DOWN);
-        assert.equal(await focused(page), "auto-play");
-        await remote(page, RIGHT);
         assert.equal(await focused(page), "stop-shuffling");
         await remote(page, UP);
-        assert.equal(await focused(page), "play-next", "Up from Stop shuffling returns to Play Now");
+        assert.equal(await focused(page), "play-next");
         await remote(page, DOWN);
-        await remote(page, RIGHT);
-        assert.equal(await focused(page), "stop-shuffling");
         await remote(page, DOWN);
-        assert.equal(await focused(page), "deck:movie:other", "Down from Stop shuffling enters On Deck");
+        assert.equal(await focused(page), "deck:movie:other");
         await remote(page, UP);
-        await remote(page, RIGHT);
         assert.equal(await focused(page), "stop-shuffling");
         await remote(page, ENTER);
         assert.deepEqual(await commands(page), ["stopShuffling"]);
@@ -2131,7 +2069,7 @@ test("the finished card offers Keep Watching beside Exit Playback after an early
     } finally { await page.close(); }
 });
 
-test("finished-card countdown has no Cancel autoplay button, walks Close and Auto-play toggle, and keeps Play Now", async () => {
+test("finished-card countdown has no Cancel autoplay button, and keeps Play Now", async () => {
     const { page } = await open();
     const next = { contentId: "next", fileId: "43", title: "Next Episode", startSeconds: 0, episode: true as const };
     const view: PlaybackView = { phase: "completion", status: "upNext.headingEnded", state: "ready", retryable: false, next, autoNext: true, countdown: 10 };
@@ -2145,16 +2083,10 @@ test("finished-card countdown has no Cancel autoplay button, walks Close and Aut
         assert.equal(await focused(page), "back");
         await show(page, { ...view, countdown: 9 });
         assert.equal(await focused(page), "back");
-        await remote(page, DOWN);
-        assert.equal(await focused(page), "auto-play");
-        await remote(page, ENTER);
-        assert.deepEqual(await commands(page), ["toggleAutoNext"]);
-        await show(page, { ...view, autoNext: false, countdown: undefined });
-        assert.equal(await focused(page), "auto-play");
-        await remote(page, UP);
+        await remote(page, LEFT);
         assert.equal(await focused(page), "play-next");
         await remote(page, ENTER);
-        assert.deepEqual(await commands(page), ["toggleAutoNext", "playNext"]);
+        assert.deepEqual(await commands(page), ["playNext"]);
         await show(page, { ...playing(TRACKS), upNext: { next, deck: [], countdown: 20, status: "Up Next" } });
         assert.equal(await page.locator('[data-focus="cancel-autoplay"]').count(), 0);
         await remote(page, RIGHT);
@@ -7520,7 +7452,7 @@ test("Up Next moves focus cleanly when Play Now becomes unavailable and cleans u
                     ".player-shuffle-badge",
                     ".player-shuffle-error",
                     ".player-next-series",
-                    ".player-autoplay-footer",
+                    '[data-focus="stop-shuffling"]',
                     '[data-focus="pick-another"]',
                 ];
                 return {

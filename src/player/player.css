@@ -52,18 +52,10 @@
 /* CountdownRing: 58 px, a 3 px track at 12% white and the remaining part in white with round ends, the seconds at 24 bold rounded. */
 .player-countdown { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 58px; height: 58px; margin: 18px 0 0; margin-inline-end: 20px; vertical-align: top; }
 .player-countdown[hidden] { display: none; }
-/* AutoPlayToggleButtonStyle (PlayerView.swift:1293-1318, 1755-1772): captionSize semibold, white 0.54 (0.92 focused) with a 1.5 pt capsule at 0.55
-   and a 1.04 scale when focused, 0.98 when pressed. Stop shuffling sits 12 px beside the toggle in the same row (#807). */
-.player-autoplay-footer {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    margin: 18px 0 0;
-}
-.player-autoplay-footer[hidden] { display: none; }
-.player-autoplay-toggle {
+/* AutoPlayToggleButtonStyle (PlayerView.swift:1293-1318), which Apple also gives Stop shuffling: captionSize semibold, a 1.5 pt capsule at 0.55
+   and a 1.04 scale when focused, 0.98 when pressed (#807). */
+.player-stop-shuffling {
     align-self: flex-start;
-    margin: 0;
     padding: 10px 22px;
     border: 0;
     border-radius: 999px;
@@ -76,9 +68,9 @@
     box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0);
     transition: color 180ms ease-in-out, box-shadow 180ms ease-in-out, scale var(--silo-fast) ease-out;
 }
-.player-autoplay-toggle:focus { color: rgba(255, 255, 255, .92); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .55); scale: 1.04; }
-.player-autoplay-toggle[data-pressed] { scale: .98; }
-.player-autoplay-toggle[hidden] { display: none; }
+.player-stop-shuffling:focus { color: rgba(255, 255, 255, .92); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .55); scale: 1.04; }
+.player-stop-shuffling[data-pressed] { scale: .98; }
+.player-stop-shuffling[hidden] { display: none; }
 /* The Label's symbol before its words: 26 px with 16 between by default; Up Next buttons set --player-symbol-size and --player-symbol-gap from PlayerView.actionRow (#809). */
 .player-button-symbol { display: inline-flex; flex: none; width: var(--player-symbol-size, 26px); height: var(--player-symbol-size, 26px); margin-inline-end: var(--player-symbol-gap, 16px); }
 .player-button-symbol svg { width: 100%; height: 100%; }
@@ -204,11 +196,9 @@
     box-shadow: 0 4px 10px rgba(0, 0, 0, .24);
     transform: none;
 }
-/* The Auto-play footer sits at the end of On Deck's heading line, or on a line of its own without one. */
-.player-next-up .player-autoplay-footer { position: relative; z-index: 1; align-self: flex-end; margin: 30px 0 -40px; margin-inline-end: -22px; }
-.player-next-no-deck .player-autoplay-footer { align-self: flex-start; margin: 18px 0 0; margin-inline-start: -22px; }
+/* Its words, not its capsule, line up with the column. */
+.player-next-up .player-stop-shuffling { margin: 18px 0 0; margin-inline-start: -22px; }
 .player-next-up .player-next-deck { width: 100%; margin: 30px 0 0; }
-.player-next-up .player-autoplay-footer:not([hidden]) + .player-next-deck { margin-top: 0; }
 .player-next-no-deck .player-next-deck { display: none; }
 .player-next-deck .browse-section-title { font-size: calc(28px * var(--silo-sf-cap-scale)); line-height: 34px; }
 .player-next-deck .home-row-glyph { display: none; }

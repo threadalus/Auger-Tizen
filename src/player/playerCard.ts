@@ -114,7 +114,6 @@ interface UpNextModel {
     readonly shuffle: boolean;
     readonly scopeLabel: string | undefined;
     readonly actionError: MessageKey | undefined;
-    readonly autoNext: boolean | undefined;
     /** Heads the card when no item does. */
     readonly headline: string;
     readonly message: string;
@@ -136,7 +135,7 @@ function upNextModel(view: PlaybackView): UpNextModel | undefined {
         return {
             overVideo: false, next, deck, finishedBackdropUrl: view.finishedBackdropUrl, working, ready, retryable: state === "failed" && view.retryable,
             keepWatching: view.offersKeepWatching === true, shuffle, scopeLabel: view.shuffleScopeLabel ?? next?.shuffleScopeLabel, actionError: view.shuffleActionError,
-            autoNext: ready ? view.autoNext : undefined, headline: finishedHeadline(view.finishedTitle, "upNext.endOfPlayback"), message,
+            headline: finishedHeadline(view.finishedTitle, "upNext.endOfPlayback"), message,
             countdown: view.countdown, countdownTotal: AUTOPLAY_COUNTDOWN_SECONDS,
         };
     }
@@ -146,7 +145,7 @@ function upNextModel(view: PlaybackView): UpNextModel | undefined {
     const message = working ? "" : failed ? translate("upNext.lookupFailed") : next !== undefined ? "" : shuffle || view.upNext.episode === true ? translate("upNext.noNext") : "";
     return {
         overVideo: true, next, deck, finishedBackdropUrl: view.upNext.finishedBackdropUrl, working, ready, retryable: false, keepWatching: true, shuffle,
-        scopeLabel: view.upNext.shuffleScopeLabel, actionError: view.upNext.shuffleActionError, autoNext: ready ? view.hud?.autoNext : undefined,
+        scopeLabel: view.upNext.shuffleScopeLabel, actionError: view.upNext.shuffleActionError,
         headline: finishedHeadline(view.upNext.finishedTitle, "upNext.almostFinished"), message,
         countdown: ready ? view.upNext.countdown : undefined, countdownTotal: view.upNext.countdownTotal,
     };
@@ -261,27 +260,11 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
     pickAnother.addEventListener("click", () => controls.pickAnother());
     const shuffleError = el("p", "player-shuffle-error");
     shuffleError.hidden = true;
-    // PlayerView.autoPlayFooter: the Auto-play toggle, with Stop shuffling beside it during a shuffle (#807).
-    const autoPlayFooter = el("div", "player-autoplay-footer");
-    autoPlayFooter.hidden = true;
-    const autoPlay = el("button", "player-autoplay-toggle");
-    autoPlay.type = "button";
-    autoPlay.setAttribute("data-focus", "auto-play");
-    autoPlay.hidden = true;
-    autoPlay.addEventListener("click", () => controls.toggleAutoNext());
-    const stopShuffling = el("button", "player-autoplay-toggle");
+    const stopShuffling = el("button", "player-stop-shuffling");
     stopShuffling.type = "button";
     stopShuffling.setAttribute("data-focus", "stop-shuffling");
     stopShuffling.hidden = true;
     stopShuffling.addEventListener("click", () => controls.stopShuffling());
-    autoPlayFooter.append(autoPlay, stopShuffling);
-    const showAutoPlay = (autoNext: boolean | undefined, shuffle = false): void => {
-        autoPlay.hidden = autoNext === undefined;
-        autoPlay.textContent = translate(autoNext === true ? "upNext.autoPlayOn" : "upNext.autoPlayOff");
-        stopShuffling.hidden = autoNext === undefined || !shuffle;
-        stopShuffling.textContent = translate("upNext.stopShuffling");
-        autoPlayFooter.hidden = autoPlay.hidden && stopShuffling.hidden;
-    };
     const showPickAnother = (visible: boolean): void => {
         pickAnother.hidden = !visible;
         if (visible) labelWithSymbol(pickAnother, shuffleIcon(), translate("upNext.pickAnother"), { size: 26, gap: 16 });
@@ -289,7 +272,7 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
     actions.append(next, ring.element, retry, pickAnother, keep, back);
     const card = el("div", "player-error-card");
     card.append(mark, nextHeading, failureText, synopsis, actions);
-    failure.append(nextBackdrop, shuffleBadge, nextSeries, card, shuffleError, autoPlayFooter, deck);
+    failure.append(nextBackdrop, shuffleBadge, nextSeries, card, shuffleError, stopShuffling, deck);
 
     const drawShuffle = (scopeLabel: string | undefined, error: MessageKey | undefined): void => {
         // PlayerView.shuffleBadge and shuffleActionErrorText.
@@ -370,7 +353,8 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
         showPickAnother(model.ready && model.shuffle);
         retry.textContent = translate("common.retry");
         retry.hidden = !model.retryable;
-        showAutoPlay(model.autoNext, model.shuffle);
+        stopShuffling.hidden = !model.ready || !model.shuffle;
+        stopShuffling.textContent = translate("upNext.stopShuffling");
         nextSpinner.hidden = !model.working;
         // PlayerView: loadingContent shows upNextFinding (upNextPicking in a Shuffle) with no message; finishedContent shows a headline over finishedMessage.
         nextTitle(model.working ? undefined : model.next, model.working ? translate(model.shuffle ? "upNext.picking" : "upNext.finding") : model.headline);
@@ -413,7 +397,7 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
             // Reset Up Next-only controls and layers only when leaving Up Next; hiding them before re-applying
             // drops Play Now's focus and retriggers its focus-color CSS transition on every playback tick.
             next.hidden = true;
-            showAutoPlay(undefined);
+            stopShuffling.hidden = true;
             showPickAnother(false);
             nextSpinner.hidden = true;
             drawShuffle(undefined, undefined);
@@ -429,9 +413,9 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
         selectTarget: () => document.activeElement === next ? JSON.stringify([shownNext?.contentId, shownNext?.fileId]) : undefined,
         playsOnSelect: element => element === next,
         upNextKey(key, layout) {
-            // The actions, then the Auto-play footer, then On Deck. Left and Right stay in a row (by the layout), Up and Down move to the
+            // The actions, then a shuffle's Stop shuffling, then On Deck. Left and Right stay in a row (by the layout), Up and Down move to the
             // next row's first button, if there is one.
-            const rows = [[next, retry, pickAnother, keep, back], [autoPlay, stopShuffling], Array.from(deck.querySelectorAll<HTMLButtonElement>("button"))]
+            const rows = [[next, retry, pickAnother, keep, back], [stopShuffling], Array.from(deck.querySelectorAll<HTMLButtonElement>("button"))]
                 .map(row => row.filter(button => !button.hidden)).filter(row => row.length > 0);
             const row = rows.findIndex(candidates => candidates.some(button => button === document.activeElement));
             const current = rows[row];
@@ -440,8 +424,6 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
             else if (key === "back") controls.keepWatching();
             else if (key === "enter") (current?.[column] ?? rows[0]?.[0])?.click();
             else if (current === undefined) rows[0]?.[0]?.focus();
-            // PlayerView.autoPlayToggle / stopShufflingButton onMoveCommand: Up returns to the preferred action, not the row above.
-            else if (layout === "up" && (document.activeElement === autoPlay || document.activeElement === stopShuffling)) rows[0]?.[0]?.focus();
             else if (layout === "left" || layout === "right") current[Math.max(0, Math.min(current.length - 1, column + (layout === "left" ? -1 : 1)))]?.focus();
             // With no row that way, focus stays where it is; a row change lands on that row's first button.
             else if (layout === "up" || layout === "down") rows[row + (layout === "up" ? -1 : 1)]?.[0]?.focus();
