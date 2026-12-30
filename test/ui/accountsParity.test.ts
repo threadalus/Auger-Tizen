@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { Browser } from "playwright";
-import { ACTIVE, keys, openChangeAccount, openSettingsAccounts, seedAccounts, withSignedInTv } from "./support/accounts.ts";
+import { ACTIVE, addAlex, keys, openChangeAccount, openSettingsAccounts, seedAccounts, withSignedInTv } from "./support/accounts.ts";
 import { suiteBrowser, type Tv } from "./support/tv.ts";
 import { assertSelectLook } from "./support/pressed.ts";
 import { focusSettingsRow, holdSettingsRow } from "./support/settingsRowPress.ts";
@@ -183,25 +183,12 @@ test("choosing a saved account that is not open shows a spinner on its card unti
     });
 });
 
-/** Adds a real second account (laura), then restarts so it is saved but not open, and opens Change Account. */
+/** Adds a real second account, then restarts so laura is saved but not open, and opens Change Account by hand. */
 async function openChangeAccountWithColdLaura(tv: Tv): Promise<void> {
-    tv.fake.nextUser = { id: "2", username: "alex" };
-    await openChangeAccount(tv);
-    await tv.page.locator('[data-focus="add-account"]').click();
-    await tv.page.locator('[data-screen="code"]').waitFor();
-    const code = [...tv.fake.devices.keys()].pop();
-    assert.ok(code !== undefined);
-    tv.fake.approve(code);
-    await tv.jump(5000);
-    await tv.page.locator('[data-screen="approved"], [data-screen="notice"], [data-screen="profiles"]').first().waitFor();
-    if (await tv.screen() === "approved") await tv.jump(1000);
-    await tv.page.locator('[data-screen="notice"], [data-screen="profiles"]').first().waitFor();
-    if (await tv.screen() === "notice") await tv.page.getByRole("button", { name: "Continue", exact: true }).click();
-    await tv.page.locator('[data-focus="profile:p-owner"]').click();
-    await tv.page.locator('[data-focus="ask-every-launch"]').click();
-    await tv.page.locator('[data-view="home"] [data-focus="movie:m0001"]').first().waitFor();
-    // A restart leaves laura saved but not open.
+    await addAlex(tv);
     await tv.page.evaluate(() => window.appHarness.mount());
+    // Several saved accounts and Every Time: the launch asks for the account first.
+    await tv.page.locator('[data-view="change-account"] .account-card').filter({ hasText: "alex" }).click();
     await tv.page.locator('[data-screen="profiles"]').waitFor();
     await tv.page.locator('[data-focus="change-server"]').click();
     await tv.page.locator('[data-view="change-account"]').waitFor();

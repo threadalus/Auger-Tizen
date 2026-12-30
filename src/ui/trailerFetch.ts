@@ -11,13 +11,15 @@ const MINIMUM_OBSERVATION_MS = 60000;
 const SETTLED_POLLS = 5;
 const TERMINAL_MS = 3000;
 
-/** Apple TrailerFetchCoordinator: one request, then baseline-relative observation. */
+/** Apple TrailerFetchCoordinator at silo-apple a7cfb2539e083ce8301ed98445d9ff37414d764a: one request, then baseline-relative observation. */
 export class TrailerFetch {
     message: string | undefined;
     fetching = false;
     private controller: AbortController | undefined;
     private baseline: ItemDetail | undefined;
     private interrupted = false;
+    private interruptedMode: "cooldown" | "poll" | undefined;
+    private activeMode: "cooldown" | "poll" | undefined;
     private dismiss: (() => void) | undefined;
     private readonly request: (signal: AbortSignal) => Promise<ReturnType<typeof decodeTrailerRefresh>>;
     private readonly read: (signal: AbortSignal) => Promise<ItemDetail>;
@@ -42,11 +44,15 @@ export class TrailerFetch {
         }
         this.baseline = baseline;
         this.interrupted = false;
+        this.interruptedMode = undefined;
         this.launch(true);
     }
 
     stop(resumable = true): void {
-        if (this.fetching) this.interrupted = resumable;
+        if (this.fetching) {
+            this.interrupted = resumable;
+            if (resumable) this.interruptedMode = this.activeMode ?? "poll";
+        }
         else if (!resumable) this.interrupted = false;
         this.controller?.abort(); this.controller = undefined;
         this.dismiss?.(); this.dismiss = undefined;
@@ -57,7 +63,9 @@ export class TrailerFetch {
     resume(): void {
         if (!this.interrupted || this.fetching) return;
         this.interrupted = false;
-        this.launch(false);
+        const mode = this.interruptedMode ?? "poll";
+        this.interruptedMode = undefined;
+        this.launch(false, mode);
     }
 
     restore(previous: TrailerFetch): void {
@@ -66,14 +74,16 @@ export class TrailerFetch {
         if (!previous.interrupted && !previous.fetching) return;
         this.baseline = previous.baseline;
         this.interrupted = true;
+        this.interruptedMode = previous.interruptedMode ?? previous.activeMode ?? "poll";
         previous.stop(false);
     }
 
-    private launch(post: boolean): void {
+    private launch(post: boolean, mode: "cooldown" | "poll" = "poll"): void {
         this.dismiss?.();
         const controller = new AbortController(); this.controller = controller;
+        this.activeMode = post ? undefined : mode;
         this.fetching = true; this.message = translate("detail.trailerFetch.finding"); this.changed();
-        void this.run(post, controller).catch(error => {
+        void this.run(post, controller, mode).catch(error => {
             if (controller.signal.aborted) return;
             this.finish(error instanceof ApiError && error.status === 429 ? translate("detail.trailerFetch.rateLimited") : translate("detail.trailerFetch.failed"), controller);
         });
@@ -88,16 +98,27 @@ export class TrailerFetch {
         }, TERMINAL_MS);
     }
 
-    private async run(post: boolean, controller: AbortController): Promise<void> {
+    private async run(post: boolean, controller: AbortController, mode: "cooldown" | "poll"): Promise<void> {
         const baseline = this.baseline;
         if (baseline === undefined) return;
         if (post) {
             const response = await this.request(controller.signal);
             if (controller.signal.aborted) return;
             if (response.status !== "queued") {
-                this.finish(response.status === "cooldown" ? translate("detail.trailerFetch.cooldown") : response.status === "disabled" ? translate("detail.trailerFetch.disabled") : translate("detail.trailerFetch.notFound"), controller);
+                if (response.status === "cooldown") {
+                    this.activeMode = "cooldown";
+                    await this.finishCooldown(baseline, controller);
+                } else {
+                    this.finish(response.status === "disabled" ? translate("detail.trailerFetch.disabled") : noNewMessage(baseline), controller);
+                }
                 return;
             }
+            this.activeMode = "poll";
+            mode = "poll";
+        }
+        if (mode === "cooldown") {
+            await this.finishCooldown(baseline, controller);
+            return;
         }
         const started = this.clock.now();
         const baselineExtras = new Set(localIdentities(baseline));
@@ -122,7 +143,30 @@ export class TrailerFetch {
             signature = current;
             if (settled >= SETTLED_POLLS && this.clock.now() - started >= MINIMUM_OBSERVATION_MS) break;
         }
-        this.finish(translate("detail.trailerFetch.notFound"), controller);
+        this.finish(noNewMessage(baseline), controller);
+    }
+
+    private async finishCooldown(baseline: ItemDetail, controller: AbortController): Promise<void> {
+        let detail: ItemDetail;
+        try {
+            detail = await this.read(controller.signal);
+        } catch {
+            this.finish(translate("detail.trailerFetch.cooldown"), controller);
+            return;
+        }
+        if (controller.signal.aborted || detail.id !== baseline.id) {
+            this.finish(translate("detail.trailerFetch.cooldown"), controller);
+            return;
+        }
+        const baselineExtras = new Set(localIdentities(baseline));
+        const baselineVideos = new Set(remoteIdentities(baseline));
+        if (localIdentities(detail).some(key => !baselineExtras.has(key))) {
+            this.found(detail); this.finish(undefined, controller); return;
+        }
+        if (remoteIdentities(detail).some(key => !baselineVideos.has(key))) {
+            this.finish(translate("detail.trailerFetch.unplayable"), controller); return;
+        }
+        this.finish(translate("detail.trailerFetch.cooldown"), controller);
     }
 }
 
@@ -132,4 +176,15 @@ function localIdentities(detail: ItemDetail): string[] {
 
 function remoteIdentities(detail: ItemDetail): string[] {
     return trailerCards(undefined, detail.videos, true).flatMap(card => card.role === "remote" ? [`${card.site.toLowerCase()}:${card.siteKey}`] : []);
+}
+
+function noNewMessage(detail: ItemDetail): string {
+    const localCards = trailerCards(detail.extras, undefined, false);
+    if (localCards.length > 0) {
+        return translate("detail.trailerFetch.nothingNew");
+    }
+    if (localCards.length === 0 && trailerCards(undefined, detail.videos, true).some(card => card.role === "remote")) {
+        return translate("detail.trailerFetch.unplayable");
+    }
+    return translate("detail.trailerFetch.notFound");
 }

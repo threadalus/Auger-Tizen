@@ -265,6 +265,30 @@ for (const embeddedFile of [true, false]) preplay(`local extras ${embeddedFile ?
     assert.equal(await tv.focused(), "extra:extra:1");
 }, true, false, catalog => { catalog.extras = [{ content_id: "extra:1", ...(embeddedFile ? { file_id: 42 } : {}), kind: "trailer", title: "Trailer", duration_seconds: 90 }]; });
 
+for (const embeddedFile of [true, false]) preplay(`a local extra ${embeddedFile ? "with" : "without"} embedded file ID returns to its card at its natural end (#1350)`, async (tv, _catalog, playback) => {
+    const settings = new FakeSettings(tv.fake);
+    settings.revision = 33;
+    settings.remainingRows = true;
+    settings.profile().set("playback.next_up_enabled", true);
+    playback.items.set("extra:1", ["42"]);
+    // On Deck reads the playing item first, and stops there unless the server knows it.
+    const watch = { status: 200, body: { content_id: "extra:1", type: "extra", title: "Trailer", versions: [{ file_id: "42", duration_seconds: 7200 }], user_data: { played: false } } };
+    tv.fake.script("/watch/extra%3A1", watch, watch, watch);
+    await tv.page.locator('[data-focus="extra:extra:1"]').click();
+    const before = tv.fake.requests.length;
+    await prepare(tv);
+    await tv.page.evaluate(() => {
+        const avplay = window.appHarness.avplay;
+        avplay.tick(7199_000);
+        avplay.listener?.onstreamcompleted();
+    });
+    await tv.page.locator('[data-view="item:movie:m0001"]').waitFor();
+    await tv.eventually(async () => await tv.focused() === "extra:extra:1", "focus returned to the extra");
+    assert.equal(await tv.page.locator('[data-screen="player"]').count(), 0);
+    assert.equal(starts(tv).length, 1);
+    assert.equal(tv.fake.requests.slice(before).filter(request => request.path.startsWith("/home/sections")).length, 0, "no On Deck read");
+}, true, false, catalog => { catalog.extras = [{ content_id: "extra:1", ...(embeddedFile ? { file_id: 42 } : {}), kind: "trailer", title: "Trailer", duration_seconds: 90 }]; });
+
 async function savedAudio(tv: Tv): Promise<void> {
     await tv.page.getByText("Saving audio preference…", { exact: true }).waitFor({ state: "hidden" });
     assert.equal(await tv.page.locator('[data-focus="retry-audio-preference"]').count(), 0);

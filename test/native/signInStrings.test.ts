@@ -71,6 +71,8 @@ test("English reads the text the screens always showed", () => {
     assert.equal(connectProblem({ status: "invalid_url", problem: "empty" }), "Please enter a server host.");
     assert.equal(connectProblem({ status: "invalid_url", problem: "invalid" }), "Please enter a valid server host.");
     assert.equal(connectProblem({ status: "invalid_url", problem: "has_api_path" }), "Enter the server address without /api at the end.");
+    assert.equal(connectProblem({ status: "jellyfin_compat" }), "This address is for Jellyfin-compatible apps. Use your main Silo server address instead.");
+    assert.equal(connectProblem({ status: "not_silo_v2" }), "This server can't be used with this app. It needs a Silo server with the version 2 API.");
     assert.equal(connectProblem({ status: "server_error" }), "The server had a problem. Try again in a moment.");
     assert.equal(codeLead({ kind: "waiting", renewed: false }, "silo.test/activate"), "Scan the code with your phone's camera, or go to silo.test/activate and enter it. Approve on your phone and this TV signs in by itself.");
     assert.equal(codeLead({ kind: "waiting", renewed: false }, undefined), "Scan the code with your phone's camera, or go to your server's /activate page and enter it. Approve on your phone and this TV signs in by itself.");
@@ -96,6 +98,7 @@ test("the server entry, not-ready and password text reads in German", () => {
         assert.equal(entryLead(), translate("setup.body", undefined, "de"));
         assert.equal(invalidPort(), translate("setup.error.invalidPort", undefined, "de"));
         assert.equal(connectProblem({ status: "invalid_url", problem: "empty" }), "Bitte gib einen Server-Host ein.");
+        assert.equal(connectProblem({ status: "jellyfin_compat" }), "Diese Adresse ist für Jellyfin-kompatible Apps. Verwende stattdessen die Hauptadresse deines Silo-Servers.");
         assert.equal(connectProblem({ status: "unreachable" }), translate("setup.error.unreachable", undefined, "de"));
         assert.equal(cleartextTitle(), translate("setup.cleartext.title", undefined, "de"));
         assert.equal(cleartextWarning("silo.test"), "Dein Passwort und was du ansiehst, werden unverschlüsselt an silo.test gesendet. Tu das nur in einem Netzwerk, dem du vertraust.");

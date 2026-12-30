@@ -17,8 +17,9 @@ import { signOutConfirmationCopy, signOutRemovesServer } from "./signOutConfirma
 import { centredDialog } from "./confirmationDialog.ts";
 
 export interface AccountsScreen { destroy(): void }
+/** Without `back` this is a root screen: Back on the servers is left for the app. */
 export function mountAccounts(root: HTMLElement, core: SessionCoreDeps, current: ConnectedServer | undefined,
-    open: (account: SavedAccount | undefined, address?: string, inPlace?: boolean) => Promise<void> | void, back: () => void, manage = false, onCurrentSignOut?: () => void): AccountsScreen {
+    open: (account: SavedAccount | undefined, address?: string, inPlace?: boolean) => Promise<void> | void, back: (() => void) | undefined, manage = false, onCurrentSignOut?: () => void): AccountsScreen {
     const container = el("section", "accounts-screen");
     applyScreenDirection(container);
     const backdrop = new MarqueeBackdrop(core.clock ?? systemClock);
@@ -46,6 +47,12 @@ export function mountAccounts(root: HTMLElement, core: SessionCoreDeps, current:
     const stopCatalog = onCatalogLoaded(() => { if (!destroyed) late.arrived(); });
     const destroy = (): void => { if (destroyed) return; destroyed = true; stopCatalog(); late.clear(); for (const column of overflow) column.disconnect(); host.destroy(); backdrop.destroy(); container.remove(); };
     const go = (account: SavedAccount | undefined, address?: string): void => { if (opening !== undefined) return; destroy(); void open(account, address); };
+    const leave = (): boolean => {
+        if (back === undefined) return false;
+        destroy();
+        back();
+        return true;
+    };
     // The card spins until the app replaces this screen or the switch cannot open quietly. Like Apple, nothing cancels it.
     const choose = (row: SavedAccount): void => {
         if (opening !== undefined) return;
@@ -176,7 +183,7 @@ export function mountAccounts(root: HTMLElement, core: SessionCoreDeps, current:
             controls.push(add); panel.append(add.element, el("p", "signin-text", translateTv("settings.accounts.footerAppleTv")));
             container.classList.add("accounts-management");
             const entry = controls[0] === undefined ? undefined : { zone: "rows", key: controls[0].key };
-            host.show({ name: "accounts-settings", content: [panel], zones: [{ id: "rows", layout: "column", items: controls }], focus: entry, back: () => { destroy(); back(); } }, focusFirst ? entry : undefined);
+            host.show({ name: "accounts-settings", content: [panel], zones: [{ id: "rows", layout: "column", items: controls }], focus: entry, back: leave }, focusFirst ? entry : undefined);
             return;
         }
         if (!addresses.includes(selected ?? "")) selected = addresses[0];
@@ -228,9 +235,8 @@ export function mountAccounts(root: HTMLElement, core: SessionCoreDeps, current:
             zones: [{ id: "servers", layout: "column", right: "accounts", items: serverItems }, { id: "accounts", layout: "column", left: "servers", items: accounts }],
             focus: accounts.length === 0 ? { zone: "servers", key: "add-server" } : { zone: "accounts", key: accounts.find(row => row.key === current?.accounts.localAccountId)?.key ?? accounts[0]!.key },
             back: () => {
-                if (host.focused()?.zone === "accounts") { render(true); return; }
-                if (opening !== undefined) return;
-                destroy(); back();
+                if (host.focused()?.zone === "accounts") { render(true); return true; }
+                return opening !== undefined || leave();
             } }, railFocus ? { zone: "servers", key: selected ?? "add-server" } : enterPane ? { zone: "accounts", key: accountKey ?? paneEntry ?? accounts.find(row => row.key === current?.accounts.localAccountId)?.key ?? accounts[0]!.key } : undefined);
         // Before the first paint, so the restored scroll never shows the chevrons fading back in.
         for (const column of overflow) column.sync();

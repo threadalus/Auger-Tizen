@@ -148,6 +148,15 @@ export function decodeSystemInfo(value: unknown): SystemInfo {
     };
 }
 
+/**
+ * `GET /Branding/Configuration`, a Jellyfin document rather than a Silo one: whether Silo's Jellyfin address wrote it.
+ * Apple's `APIv2Probe.jellyfinCompatDisclaimer` is the same fixed text.
+ */
+export function decodeSiloJellyfinBranding(value: unknown): boolean {
+    const disclaimer = object(value, "branding_configuration").LoginDisclaimer;
+    return typeof disclaimer === "string" && disclaimer.includes("Silo provides Jellyfin-compatible app support");
+}
+
 export function decodeServerIdentity(value: unknown): string {
     return nonEmptyString(object(value, "server_identity"), "server_id", "server_identity");
 }
