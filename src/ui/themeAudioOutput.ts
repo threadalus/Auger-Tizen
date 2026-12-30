@@ -3,6 +3,7 @@
 // progressive AAC in MP4, both of which `<audio>` plays; the web client plays them the same way.
 // The signed URL goes into the element and nowhere else: nothing here logs or stores it.
 import type { ThemePlayback } from "../contracts/v2/themeMusic.ts";
+import { speedRetest } from "../player/speedRetest.ts";
 import type { ThemeAudioOutput } from "./themeMusic.ts";
 
 type AudioElement = Pick<HTMLAudioElement, "addEventListener" | "removeEventListener" | "play" | "pause" | "load" | "removeAttribute" | "currentTime" | "volume" | "loop" | "preload" | "src">;
@@ -44,6 +45,7 @@ export class ElementThemeOutput implements ThemeAudioOutput {
     play(): void {
         if (this.tornDown) return;
         this.active = true;
+        speedRetest.media(this, true);
         this.audio.play().catch((error: unknown) => {
             if (this.tornDown || !this.active) return;
             // A pause or teardown interrupts a pending play(); that is not a failure.
@@ -55,6 +57,7 @@ export class ElementThemeOutput implements ThemeAudioOutput {
 
     pause(): void {
         this.active = false;
+        speedRetest.media(this, false);
         this.releaseGesture?.();
         this.audio.pause();
     }
@@ -63,6 +66,7 @@ export class ElementThemeOutput implements ThemeAudioOutput {
         if (this.tornDown) return;
         this.tornDown = true;
         this.active = false;
+        speedRetest.media(this, false);
         this.releaseGesture?.();
         for (const [name, listener] of this.listeners) this.audio.removeEventListener(name, listener);
         this.onEnded = undefined;

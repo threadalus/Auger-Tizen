@@ -1,15 +1,16 @@
 // Playback → Connection. Labels and states match SettingsViewModel.swift:572-745
 // and the tvOS row in TVPlaybackSettingsView.swift:127-169 at silo-apple 2ef3a171.
 // The accurate probe runs only from Test speed. Opening Settings reads the stored
-// connection; focusing the row does not.
+// connection; focusing the row does not. speedRetest.ts runs the one automatic test.
 
 import { localizeNumerals, shownLocale } from "../i18n/format.ts";
 import { translate } from "../i18n/translate.ts";
 import type { NativeSession } from "../session/session.ts";
 import { systemClock } from "../api/clock.ts";
 import { operations } from "../api/operations.ts";
-import { runManualSpeedTest, type ManualSpeedTestResult, type ProbeTransportName, type SpeedMeasurement, type SpeedTestClient, type SpeedTestNetwork } from "../api/bandwidthProbe.ts";
+import { runManualSpeedTest, type ProbeTransportName, type SpeedMeasurement, type SpeedTestNetwork, type SpeedTestResult } from "../api/bandwidthProbe.ts";
 import { bandwidthReadings, readingsKey } from "../player/bandwidthReadings.ts";
+import { speedRetest, speedTestClient } from "../player/speedRetest.ts";
 import { BUFFERING_QUALITY_FEATURE, CONNECTION_SPEED_FEATURE, type ConnectionProbe, type ConnectionSample, type LearnedLimit, type PlaybackConnection } from "../contracts/v2/connectionSpeed.ts";
 
 export interface ConnectionSpeedView {
@@ -166,27 +167,19 @@ export class ConnectionSpeed {
         this.message = undefined;
         this.clearMessageTimer();
         this.refresh();
-        void runManualSpeedTest(this.client(), currentNetwork(), abort.signal).then((result) => {
+        const ended = speedRetest.testSpeedStarted(this.session);
+        void runManualSpeedTest(speedTestClient(this.session, systemClock), currentNetwork(), abort.signal).then((result) => {
+            ended(result);
             if (abort.signal.aborted || this.testAbort !== abort) return;
             this.testing = false;
             this.apply(result);
         }, () => {
+            ended();
             if (abort.signal.aborted || this.testAbort !== abort) return;
             this.testing = false;
             this.message = translate("settings.connection.measureFailed");
             this.refresh();
         });
-    }
-
-    private client(): SpeedTestClient {
-        const session = this.session;
-        return {
-            base: session.http.base,
-            clock: systemClock,
-            capabilities: (signal) => session.call({ ...operations.playbackCapabilities(), profileScoped: true, signal }),
-            download: (url, signal) => session.authorizedFetch(url, signal),
-            report: (body) => session.call({ ...operations.reportBandwidthProbe(body), profileScoped: true, replayAfterRefresh: false }),
-        };
     }
 
     private async load(generation: number): Promise<void> {
@@ -195,6 +188,7 @@ export class ConnectionSpeed {
             const capabilities = await this.session.call({ ...operations.playbackCapabilities(), profileScoped: true, signal });
             if (generation !== this.generation || signal.aborted) return;
             this.learnedResetError = undefined;
+            speedRetest.capabilitiesRead(this.session, capabilities);
             this.supported = capabilities.features.includes(CONNECTION_SPEED_FEATURE);
             this.learnedSupported = capabilities.features.includes(BUFFERING_QUALITY_FEATURE);
             if (!this.supported && !this.learnedSupported) {
@@ -206,6 +200,7 @@ export class ConnectionSpeed {
                 const connection = await this.session.call({ ...operations.playbackConnection(), profileScoped: true, signal });
                 if (generation !== this.generation || signal.aborted) return;
                 this.applyConnection(connection);
+                speedRetest.connectionRead(this.session, connection);
             } catch {
                 if (generation !== this.generation || signal.aborted) return;
                 // SettingsViewModel.swift:521-526: a missed read clears the server's figures and the row stays.
@@ -262,6 +257,8 @@ export class ConnectionSpeed {
             this.onChange();
             return false;
         } finally {
+            // The server may have cleared the limit even when the viewer left before it answered.
+            speedRetest.connectionChanged(this.session);
             this.resetting = false;
         }
     }
@@ -270,7 +267,7 @@ export class ConnectionSpeed {
         return readingsKey(this.session.http.base.baseUrl, this.session.account?.id, currentNetwork().transport);
     }
 
-    private apply(result: ManualSpeedTestResult): void {
+    private apply(result: SpeedTestResult): void {
         switch (result.kind) {
             case "measured":
                 this.unsavedAt = undefined;

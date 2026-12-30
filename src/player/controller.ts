@@ -63,6 +63,7 @@ import { PlaybackRecovery, recoveryVerdict, type RecoveryStep, type RecoveryVerd
 import { audioRow, canonicalLanguageKey, isBitmapFormat, qualityMenuLabel } from "./trackLabels.ts";
 import { HUDState, type ChannelInfo } from "./hudState.ts";
 import { AudiobookSleepTimer } from "./audiobookSleepTimer.ts";
+import { speedRetest } from "./speedRetest.ts";
 import { readStartupSettings, type StartupSettings, type StartupSettingsCache } from "./startupSettings.ts";
 import { seekableAt, streamUrl, withMediaToken } from "./streamUrl.ts";
 import { sameDirectTransport } from "./subtitleTransportRules.ts";
@@ -585,6 +586,7 @@ export class PlaybackController implements PlayerControls {
 
     private startPlay(request: PlayRequest, preserveGuard: boolean): void {
         if (this.upNext.finishing) return;
+        speedRetest.playbackStarting();
         const previous = this.attempt;
         if (!preserveGuard && previous !== undefined && previous.request.contentId !== request.contentId) {
             this.stillWatching.recordViewerAction();
@@ -1728,6 +1730,7 @@ export class PlaybackController implements PlayerControls {
         try {
             enterStage(trace, "capabilities");
             const capabilities = await session.call({ ...operations.playbackCapabilities(), profileScoped: true, signal: readSignal });
+            speedRetest.capabilitiesRead(session, capabilities);
             const profile = session.activeProfile;
             if (!attempt.live) {
                 return;

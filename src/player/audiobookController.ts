@@ -19,6 +19,7 @@ import {
     AUDIOBOOK_CAPABILITIES, AUDIOBOOK_CLIENT_FEATURES, audiobookAvailableRates, audiobookPlaybackContext,
 } from "./capabilities.ts";
 import { seekableAt, streamUrl, withMediaToken } from "./streamUrl.ts";
+import { speedRetest } from "./speedRetest.ts";
 
 const PROGRESS_INTERVAL_MS = 10_000;
 const STARTUP_TIMEOUT_MS = 15_000;
@@ -265,6 +266,7 @@ export class AudiobookController {
 
     async start(request: AudiobookPlayRequest): Promise<void> {
         if (this.destroyed) return;
+        speedRetest.playbackStarting();
         const generation = ++this.startGen;
         this.lastRequest = request;
         this.retryPositionSeconds = undefined;

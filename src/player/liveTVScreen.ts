@@ -5,6 +5,7 @@ import { clockTime } from "../ui/browseModel.ts";
 import { remoteKey } from "../ui/keys.ts";
 import { el } from "../ui/screen.ts";
 import { LivePlayer } from "./liveTV.ts";
+import { speedRetest } from "./speedRetest.ts";
 import type { PlayerPlatform } from "./startPlayback.ts";
 
 export function mountLiveTest(root: HTMLElement, session: NativeSession, platform: PlayerPlatform, back: () => void): () => void {
@@ -64,8 +65,10 @@ export function mountLiveTest(root: HTMLElement, session: NativeSession, platfor
     const onVisibility = (): void => { if (document.hidden) player.stop(); };
     section.addEventListener("keydown", onKey);
     document.addEventListener("visibilitychange", onVisibility);
+    speedRetest.media(player, true);
     player.start();
     return () => {
+        speedRetest.media(player, false);
         document.removeEventListener("visibilitychange", onVisibility);
         player.stop();
         window.clearTimeout(timer);

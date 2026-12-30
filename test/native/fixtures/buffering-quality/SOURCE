@@ -10,8 +10,8 @@ silo-apple vendors (iosApp/Tests/Fixtures/BufferingQuality/vectors.json,
 vendored from server commit aadc7fdf85878ff7d682d738120aa3abd45787b4).
 
 bufferingQuality.test.ts replays every `cases` entry against a manual clock.
-`connection_budget_cases` and `probe_cases` belong to the connection speed
-test and are not replayed here.
+speedRetest.test.ts replays every `probe_cases` entry against the probe meter.
+`connection_budget_cases` belongs to the server and is not replayed here.
 
 Never edit this copy. A case that contradicts the spec is a spec bug: fix it
 in silo-server, then re-vendor with
