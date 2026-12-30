@@ -523,14 +523,18 @@ test("a reconnect during a read or a test starts no second one beside it", async
     r.retest.online();
     await r.clock.advance(10_000);
     assert.deepEqual(r.sent(), [READ]);
+    const download = r.fake.hold("/playback/bandwidth-probe");
     hold.release();
     await settle();
     await r.clock.advance(0);
     assert.deepEqual(r.sent(), [READ, READ, CAPABILITIES, PROBE]);
     r.retest.online();
-    await r.clock.advance(999);
-    assert.deepEqual(r.sent(), [READ, READ, CAPABILITIES, PROBE]);
-    assert.equal(r.state.closed, 0);
+    await r.clock.advance(6_000);
+    assert.deepEqual(r.sent(), [READ, READ, CAPABILITIES, PROBE], "past the settle delay, still one test");
+    download.release();
+    await settle();
+    await r.clock.advance(2_000);
+    assert.deepEqual(r.sent(), [READ, READ, CAPABILITIES, PROBE, REPORT, READ]);
 });
 
 test("a failed read runs no test, and the next check reads again", async () => {
