@@ -308,7 +308,9 @@ test("Catch Up opens from the packaged app on an older TV", async () => {
     try {
         await signIn(tv);
         const root = "/watch/movie%3Am0001";
-        tv.fake.script("/capabilities/watch-companion", { status: 200, body: { state: "available", allowed: true, revision: "1", text_provider: "set", just_said: true, recaps: true } });
+        const capability = { status: 200, body: { state: "available", allowed: true, revision: "1", text_provider: "set", just_said: true, recaps: true } };
+        // The title page reads it first, then the player.
+        tv.fake.script("/capabilities/watch-companion", capability, capability);
         tv.fake.script(`${root}/companion?file_id=42&app_language=en`, { status: 200, body: { chip_hidden: false, earlier_available: false, previously: { state: "empty" }, last_season: { state: "empty" } } });
         await openDetails(tv);
         await play(tv);
