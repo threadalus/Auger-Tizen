@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.21.0] - 2026-12-30
+
+### Features
+
+- **Playback**: Make Up Next one page with the show's art and logo ([#1370](https://github.com/threadalus/Auger-Tizen/pull/1370), [`0efdc75e`](https://github.com/threadalus/Auger-Tizen/commit/0efdc75e))
+
 ## [1.20.0] - 2026-12-30
 
 ### Features
