@@ -233,7 +233,8 @@ export function catchMeUpView(page: View, recap: CatchMeUpRecap, playLabel: stri
         for (const node of page.content) { node.inert = true; node.setAttribute("aria-hidden", "true"); }
     };
     return {
-        name: `${page.name}:${list}`, content: [...page.content, scrim], zones, prepare,
+        // A stop's view is named inside the timeline's, and that inside the page's, so FocusHost sees one visit throughout.
+        name: `${page.name}:catch-me-up${open === undefined ? "" : `:${open.id}:${recap.openings}`}`, content: [...page.content, scrim], zones, prepare,
         focus: first === undefined ? { zone: "catch-me-up-side", key: PLAY } : { zone: list, key: first },
         back: () => {
             if (recap.openLine !== undefined) recap.toggleLine(recap.openLine);

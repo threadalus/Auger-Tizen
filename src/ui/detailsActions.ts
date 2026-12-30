@@ -128,7 +128,7 @@ export function detailPanel(view: View, state: DetailsState | { panel: "more"; c
             if (title?.nodeType === Node.TEXT_NODE) title.replaceWith(el("span", "details-option-title", title.textContent ?? ""));
             if (item.element.getAttribute("aria-checked") === "true") item.element.prepend(checkmark());
             if (item.key === "catch-me-up") {
-                const icon = el("span", "details-more-icon");
+                const icon = el("span", "details-more-icon details-more-sparkles");
                 icon.setAttribute("aria-hidden", "true");
                 icon.innerHTML = transportSparklesIcon();
                 item.element.prepend(icon);

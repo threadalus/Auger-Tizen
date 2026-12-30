@@ -1470,6 +1470,8 @@ html[data-performance-mode] .skyline-title { text-shadow: none; }
 .details-track-popover .details-option-subtext { margin-top: 2px; font-size: calc(17px * var(--silo-sf-cap-scale)); font-weight: 500; line-height: 20px; opacity: .7; }
 .details-track-popover .details-option-title, .details-track-popover .details-option-subtext { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .details-more-icon, .details-option-check { position: absolute; inset-inline-start: 18px; top: 50%; transform: translateY(-50%); width: 26px; height: 20px; }
+/* Its symbol fills two thirds of its box. */
+.details-more-sparkles { height: 33px; }
 .details-more-popover .browse-button { --icon-ink: #000; }
 .details-more-popover .browse-button:focus { --icon-ink: #fff; }
 @media (prefers-reduced-motion: reduce) {

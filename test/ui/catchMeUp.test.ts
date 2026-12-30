@@ -120,7 +120,8 @@ catchTest("A movie's More menu offers Catch Me Up, and only opening it asks for 
     await offered(tv, companion);
     assert.deepEqual(companion.reads, ["/watch/movie%3Am0001/companion?file_id=42&title_page=true&app_language=en"]);
     assert.deepEqual(await menuRows(tv), ["favorites", "watched", "catch-me-up", "find-trailers"]);
-    assert.equal(await tv.page.locator(`${ROW} .details-more-icon svg`).count(), 1);
+    const icon = await tv.page.locator(`${ROW} .details-more-icon svg g`).boundingBox();
+    assert.ok(icon!.height > 17 && icon!.height <= 24, `the sparkles are as tall as the other rows' symbols, not ${icon!.height}`);
     assert.deepEqual(companion.posts, []);
     await tv.page.locator(ROW).focus();
     await tv.page.keyboard.press("Enter");
@@ -238,6 +239,19 @@ catchTest("A series recaps the episode its Play starts, and the remote reads the
     assert.deepEqual([play?.contentId, play?.fileId], [id, file]);
     assert.deepEqual(companion.posts, []);
 }, SEASON);
+
+catchTest("Back from an opened stop leaves by the timeline to More", async (tv, companion) => {
+    await openMovie(tv);
+    await openPanel(tv, companion);
+    await tv.page.keyboard.press("Enter");
+    assert.equal(await tv.focused(), "sentence:0");
+    await tv.remote(BACK);
+    assert.equal(await tv.focused(), "stop:current");
+    await tv.remote(BACK);
+    await tv.page.locator(PANEL).waitFor({ state: "detached" });
+    await tv.jump(200);
+    assert.equal(await tv.focused(), "more");
+});
 
 catchTest("Try Again asks once more, and a recap with nothing left returns to Play", async (tv, companion) => {
     companion.soFar = MISSING;
