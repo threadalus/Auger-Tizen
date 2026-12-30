@@ -1739,6 +1739,52 @@ appTest("the read Settings makes is enough for a retest, and Settings keeps its 
     assert.equal(await tv.focused(), "connection-speed");
 });
 
+appTest("a video that ends offline is followed by a read once the TV reconnects (#1351)", async tv => {
+    const retestAt = await tv.page.evaluate(() => Date.now());
+    serveRetest(tv, all => all, () => retestAt);
+    await signIn(tv, true);
+    await playFromHome(tv);
+    await prepare(tv);
+    await tv.jump(120_000);
+    await tv.page.context().setOffline(true);
+    // The controls have hidden themselves by now, so one Back leaves.
+    await tv.remote(10009);
+    await tv.eventually(async () => await tv.focused() === "movie:m0001", "Home again");
+    await tv.jump(60_000);
+    assert.deepEqual(speedRequests(tv), [], "nothing is read offline");
+    await tv.page.context().setOffline(false);
+    await tv.page.waitForFunction(() => navigator.onLine);
+    await tv.jump(4_000);
+    assert.deepEqual(speedRequests(tv), []);
+    await tv.jump(1_500);
+    await tv.eventually(async () => speedRequests(tv).length === 2 && tv.pendingReplies === 0, "read and quick test");
+    assert.deepEqual(speedRequests(tv), [RETEST_READ, RETEST_PROBE]);
+});
+
+appTest("a Test speed the server refuses for now also holds the retest until its Retry-After (#1351)", async tv => {
+    const retestAt = await tv.page.evaluate(() => Date.now()) + 300_000;
+    serveRetest(tv, all => all, () => retestAt);
+    const manual = "GET /playback/bandwidth-probe?media_path=true&size=1000000000";
+    tv.fake.extraRoutes.unshift((method, path) => method === "GET" && path.endsWith("size=1000000000") ? { status: 429, headers: { "Retry-After": "90" }, body: { title: "wait" } } : undefined);
+    await signIn(tv);
+    await tv.page.locator('[data-focus="profiles"]').click();
+    await tv.page.locator('[data-focus="settings"]').click();
+    await tv.eventually(async () => speedRequests(tv).length === 1 && tv.pendingReplies === 0, "Settings' connection read");
+    await tv.page.locator('[data-focus="playback"]').click();
+    await tv.page.locator('[data-focus="connection-speed"]').focus();
+    await pauseTvClock(tv);
+    await tv.jump(retestAt - await tv.page.evaluate(() => Date.now()) - 10_000);
+    await tv.page.keyboard.press("Enter");
+    await tv.eventually(async () => speedRequests(tv).length === 2 && tv.pendingReplies === 0, "Test speed");
+    const early = tv.page.waitForRequest(request => request.url().endsWith("size=100000000"), { timeout: 1_000 }).then(() => true, () => false);
+    await tv.jump(89_000);
+    assert.equal(await early, false, "the retest came due and waits");
+    assert.deepEqual(speedRequests(tv), [RETEST_READ, manual]);
+    await tv.jump(2_000);
+    await tv.eventually(async () => speedRequests(tv).length === 3 && tv.pendingReplies === 0, "quick test");
+    assert.deepEqual(speedRequests(tv), [RETEST_READ, manual, RETEST_PROBE]);
+});
+
 appTest("a server without connection_recovery_v1 sees no new request after playback, on return or on reconnect (#1351)", async tv => {
     const retestAt = await tv.page.evaluate(() => Date.now());
     serveRetest(tv, all => all.filter(feature => feature !== "connection_recovery_v1"), () => retestAt);

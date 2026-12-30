@@ -484,6 +484,20 @@ test("the read Settings makes is held without another read, and a cleared limit 
     assert.deepEqual(r.sent(), [CAPABILITIES, PROBE]);
 });
 
+test("an earlier read that answers late cannot replace what Settings read since", async () => {
+    const r = await rig();
+    r.limit(4 * MINUTE);
+    await r.watch();
+    const hold = r.fake.hold("/playback/connection");
+    await r.clock.advance(5_000);
+    assert.deepEqual(r.sent(), [READ]);
+    r.retest.connectionRead(r.session, decodePlaybackConnection({ connection: "remote", learned_limit: null }));
+    hold.release();
+    await settle();
+    await r.clock.advance(20 * MINUTE);
+    assert.deepEqual(r.sent(), [READ], "the reset limit is not tested");
+});
+
 test("a time beyond the browser's longest timer waits instead of firing at once", async () => {
     const r = await rig();
     const waits: number[] = [];

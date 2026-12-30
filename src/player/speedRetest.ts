@@ -81,6 +81,9 @@ export class SpeedRetest {
     /** Settings read the connection, so no other read is owed. */
     connectionRead(session: NativeSession, connection: PlaybackConnection): void {
         if (!this.offered || this.owner?.session !== session) return;
+        // An earlier read still on its way would bring back what this one replaced.
+        this.reading?.abort();
+        this.reading = undefined;
         this.readDue = false;
         this.held = connection;
         this.wake();
