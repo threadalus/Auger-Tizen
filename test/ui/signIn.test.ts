@@ -221,6 +221,8 @@ tvTest("Silo's Jellyfin address is explained without the plain HTTP question, an
     assert.equal(await tv.page.getByText("Server title that must stay hidden").count(), 0);
     assert.equal(await tv.page.locator("#signin-address").inputValue(), "jellyfin.example.test");
     assert.equal(await tv.focused(), "connect");
+    // Advanced options sits between Connect and the address.
+    await tv.page.keyboard.press("ArrowUp");
     await tv.page.keyboard.press("ArrowUp");
     assert.equal(await tv.focused(), "address");
 
