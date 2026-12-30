@@ -31,6 +31,7 @@ import { connected, type Harness, signIn } from "./support/harness.ts";
 import { PlayerSettingsFlusher, sessionPlayerSettingsTransport } from "../../src/player/playerSettingsFlusher.ts";
 import { StartupSettingsCache } from "../../src/player/startupSettings.ts";
 import { endCreditsStart } from "../../src/player/controller.ts";
+import { UpNext, type UpNextPlayer } from "../../src/player/upNext.ts";
 
 const MOVIE: PlayRequest = { contentId: "movie-1", fileId: "42", title: "Movie", startSeconds: 12.5 };
 
@@ -5707,6 +5708,49 @@ test("a manual Play Now pressed during finalizing is not counted as unattended",
     await r.h.clock.advance(0);
     assert.equal(completion(r).countdown, 10, "the manual press resets the Still Watching streak");
     r.controller.destroy();
+});
+
+test("a finalizing manual choice overwrites a stale unattended choice", async () => {
+    const signalController = new AbortController();
+    const sessionState = { canAdvance: false };
+    const request: PlayRequest = { contentId: "episode:s1e13", fileId: "43", title: "Next", startSeconds: 0, episode: true };
+    const attempt = {
+        live: false,
+        signal: signalController.signal,
+        session: sessionState,
+        request,
+        hud: { metadata: undefined },
+    } as never;
+    const view: PlaybackView = { phase: "completion", status: "upNext.headingEnded", state: "finalizing", retryable: false, next: request };
+    let startedUnattended: boolean | undefined;
+    const player = {
+        attempt: () => attempt,
+        view: () => view,
+        show: () => undefined,
+        draw: () => undefined,
+        start: (_next: PlayRequest, unattended: boolean) => { startedUnattended = unattended; },
+        play: () => undefined,
+        holdNext: () => undefined,
+        resume: () => undefined,
+        close: () => undefined,
+        seek: () => undefined,
+        leave: () => undefined,
+        endSession: async () => { sessionState.canAdvance = true; },
+        applyAutoNextRead: () => undefined,
+        gated: () => false,
+        canPaint: () => true,
+        paintRect: () => undefined,
+        flushPendingRect: () => undefined,
+    } as unknown as UpNextPlayer;
+    const session = { authoritySignal: signalController.signal } as never;
+    const upNext = new UpNext(player, { session, clock: new ManualClock(), stillWatching: { recordViewerAction: () => undefined, recordAutoAdvance: () => undefined } as never, spoilers: undefined, resolutionCap: undefined });
+    const completion = { attempt, abort: new AbortController(), pending: false, autoplays: false, pickingAnother: undefined, advancingShuffle: false };
+    const internal = upNext as unknown as { completion: unknown; nextStartUnattended: boolean; finishCompletion(value: unknown): Promise<void> };
+    internal.completion = completion;
+    internal.nextStartUnattended = true;
+    upNext.playNext();
+    await internal.finishCompletion(completion);
+    assert.equal(startedUnattended, false, "the manual choice must replace a stale automatic flag");
 });
 
 test("a film's On Deck and headline stay on the page through the hand-off, with no search for a next episode", async () => {
