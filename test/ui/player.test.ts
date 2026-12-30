@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { build } from "esbuild";
 import { type Browser, chromium, type Page } from "playwright";
+import type { CompanionScript } from "./playerHarness.ts";
 import type { PlaybackView, TrackView } from "../../src/player/controller.ts";
 import { DEFAULT_APPEARANCE } from "../../src/contracts/v2/subtitles.ts";
 import type { SkipMarker } from "../../src/contracts/v2/markers.ts";
@@ -571,6 +572,247 @@ test("transport focus re-arms five seconds then hides and hidden Up reveals the 
         await remote(page, UP);
         assert.equal(await page.locator(".player-overlay-hidden").count(), 0);
         assert.equal(await focused(page), "position");
+    } finally { await page.close(); }
+});
+
+const cited = (text: string, number: number, seconds: number) => ({ text, episode: { id: `e${number}`, season: 1, number }, line: { text: `Line ${number}`, start_seconds: seconds } });
+const COMPANION: CompanionScript = {
+    read: {
+        previously: { state: "ready", language: "en", bullets: [cited("Mara found the map.", 1, 1264), cited("The crew split up.", 2, 65)] },
+        last_season: { state: "ready", language: "en", range: { season: 1, first_episode: 1, last_episode: 8 }, bullets: [cited("It began with a storm.", 8, 3900)] },
+        so_far: { state: "ready", language: "en", up_to_seconds: 300, exact: true, events: [{ text: "Mara reaches the harbour.", line: { text: "We made it.", start_seconds: 92 } }, { text: "Ivo stays behind." }] },
+        earlier_available: true,
+    },
+    lines: { state: "ready", fallback: false, lines: [{ text: "Did you hear that?", start_seconds: 281, end_seconds: 283 }, { text: "Run.", start_seconds: 296, end_seconds: 297 }] },
+};
+/** Nothing but So far is stored yet, so opening Previously on has to wait for its read. */
+const UNWRITTEN: CompanionScript = { ...COMPANION, read: { ...COMPANION.read, previously: { state: "not_started" } }, playback: { isPaused: true } };
+const companion = (page: Page, value: CompanionScript): Promise<void> => page.evaluate(next => window.player.companion(next), value);
+/** Playing with Watch Companion offered, and its button pressed. */
+async function openCompanion(page: Page, value: CompanionScript = COMPANION): Promise<void> {
+    await show(page, playing(TRACKS));
+    await companion(page, value);
+    const button = page.locator('[data-focus="companion"]');
+    await button.waitFor({ state: "visible" });
+    await button.focus();
+    await remote(page, ENTER);
+    await page.locator(".companion").waitFor({ state: "visible" });
+}
+const requested = (page: Page): Promise<string[]> => page.evaluate(() => window.player.companionRequests.slice());
+
+test("Catch Up sits before Playback, reads once, and opens on the text at once (silo-apple ba1fe4df)", async () => {
+    const { page, logs } = await open();
+    try {
+        await show(page, playing(TRACKS));
+        assert.equal(await page.locator('[data-focus="companion"]').isHidden(), true);
+        await companion(page, { ...COMPANION, playback: { isPaused: true } });
+        await page.locator('[data-focus="companion"]').waitFor({ state: "visible" });
+        const row = await page.locator(".player-transport button:not([hidden])").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus")));
+        assert.deepEqual(row.slice(-3), ["companion", "playback", "close"]);
+        assert.equal(await page.locator('[data-focus="companion"]').textContent(), "Catch Up");
+        await page.locator('[data-focus="companion"]').focus();
+        for (let tick = 0; tick < 5; tick++) await show(page, playing(TRACKS));
+        assert.equal((await requested(page)).length, 2, "focus and playback ticks ask for nothing");
+        await remote(page, ENTER);
+        await page.locator('[data-focus="companion-so_far-0"]').waitFor();
+        assert.equal(await focused(page), "companion-so_far-0");
+        assert.deepEqual(await commands(page), ["pauseForCompanion"]);
+        assert.equal(await page.locator(".companion-scope").textContent(), "This episode · Up to 5:00");
+        assert.equal(await page.locator(".companion-footnote").textContent(), "AI summary of subtitles. Select a line to check it.");
+        const box = await page.locator(".companion").boundingBox();
+        assert.deepEqual([box?.x, box?.y, box?.width, box?.height], [1920 - 160 - 1040, 1080 - 316 - 676, 1040, 676]);
+        // A tick must not rebuild the rows the viewer is on.
+        await page.evaluate(() => { document.activeElement?.setAttribute("data-kept", ""); });
+        await show(page, playing(TRACKS));
+        assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute("data-kept")), true);
+        await remote(page, BACK);
+        assert.equal(await page.locator(".companion").count(), 0);
+        assert.equal(await focused(page), "companion");
+        assert.deepEqual(await commands(page), ["pauseForCompanion", "resumeAfterCompanion"]);
+        assert.deepEqual(logs, []);
+    } finally { await page.close(); }
+});
+
+test("Catch Up shows the line a sentence rests on, and jumps to it", async () => {
+    const { page } = await open();
+    try {
+        await openCompanion(page, { ...COMPANION, playback: { isPaused: true } });
+        await page.locator('[data-focus="companion-so_far-0"]').waitFor();
+        await remote(page, ENTER);
+        assert.equal(await page.locator(".companion-quote").textContent(), "“We made it.”");
+        await remote(page, DOWN);
+        assert.equal(await focused(page), "companion-jump");
+        // Apple's highlight holds the sentence, its line and the jump.
+        assert.equal(await page.locator(".companion-opened > .companion-row-open + .companion-jump").count(), 1);
+        assert.equal(await page.locator(".companion-opened").evaluate(node => getComputedStyle(node).backgroundColor), "rgba(255, 255, 255, 0.1)");
+        // The row fades as focus leaves it.
+        await page.waitForFunction(() => getComputedStyle(document.querySelector(".companion-opened > .companion-row-open")!).backgroundColor === "rgba(0, 0, 0, 0)");
+        await remote(page, BACK);
+        assert.equal(await focused(page), "companion-so_far-0", "Back closes the line first");
+        assert.equal(await page.locator(".companion-quote").count(), 0);
+        await remote(page, DOWN);
+        await remote(page, ENTER);
+        assert.equal(await page.locator(".companion-quote").count(), 0, "a sentence without a line opens nothing");
+        await remote(page, UP);
+        await remote(page, ENTER);
+        await remote(page, DOWN);
+        await remote(page, ENTER);
+        assert.deepEqual((await commands(page)).slice(-3), ["resumeAfterCompanion", "seekToSeconds 92", "setPaused false"]);
+        assert.equal(await page.locator(".companion").isHidden(), true);
+    } finally { await page.close(); }
+});
+
+test("Just said opens on the newest line and replays it, and moving along the pills loads nothing", async () => {
+    const { page } = await open();
+    try {
+        await openCompanion(page);
+        await page.locator('[data-focus="companion-line-1"]').waitFor();
+        assert.equal(await focused(page), "companion-line-1");
+        assert.equal(await page.locator('[data-focus="companion-line-1"]').getAttribute("aria-label"), "Replay from 4:56: “Run.”");
+        await remote(page, UP);
+        await remote(page, UP);
+        assert.equal(await focused(page), "companion-tab-just_said");
+        const before = (await requested(page)).length;
+        await remote(page, LEFT);
+        await remote(page, LEFT);
+        await remote(page, LEFT);
+        assert.equal(await focused(page), "companion-tab-previously");
+        assert.equal((await requested(page)).length, before);
+        await remote(page, RIGHT);
+        await remote(page, RIGHT);
+        await remote(page, DOWN);
+        assert.equal(await focused(page), "companion-line-0");
+        await remote(page, ENTER);
+        assert.ok((await commands(page)).includes("seekToSeconds 280"), "one second of lead-in");
+    } finally { await page.close(); }
+});
+
+test("text that comes late leaves focus where the viewer has it", async () => {
+    const { page } = await open();
+    try {
+        await openCompanion(page, UNWRITTEN);
+        await page.locator('[data-focus="companion-so_far-0"]').waitFor();
+        await remote(page, UP);
+        await companion(page, { ...UNWRITTEN, hold: true });
+        await remote(page, LEFT);
+        await remote(page, ENTER);
+        await page.locator(".companion-wait").waitFor({ state: "attached" });
+        assert.equal(await page.locator(".companion-wait-title").textContent(), "Getting earlier episodes ready…");
+        await page.clock.runFor(500);
+        await companion(page, COMPANION);
+        await page.locator('[data-focus="companion-previously-0"]').waitFor();
+        assert.equal(await focused(page), "companion-tab-previously");
+    } finally { await page.close(); }
+});
+
+test("Previously on opens last season in place and pages through earlier episodes", async () => {
+    const { page } = await open();
+    try {
+        const page1 = { items: [{ episode: { id: "e9", season: 1, number: 9 }, synopsis: "Nine." }], page: { has_more: true, next_cursor: "c" } };
+        await openCompanion(page, { ...COMPANION, playback: { positionSeconds: 60 }, earlier: page1 });
+        await page.locator('[data-focus="companion-previously-0"]').waitFor();
+        assert.equal(await page.locator(".companion-scope").textContent(), "Season 1 · Episodes 1–2");
+        assert.deepEqual(await page.locator(".companion-label").allTextContents(), ["E1 · 21:04", "E2 · 1:05"]);
+        await remote(page, DOWN);
+        await remote(page, DOWN);
+        assert.equal(await focused(page), "companion-last-season");
+        assert.equal(await page.locator(".companion-meta").textContent(), "Last 8 episodes · Show");
+        await remote(page, ENTER);
+        await page.locator('[data-focus="companion-last_season-0"]').waitFor();
+        assert.equal(await focused(page), "companion-last-season");
+        assert.equal(await page.locator(".companion-label-season").textContent(), "S1 · E8 · 1:05:00");
+        await remote(page, DOWN);
+        await remote(page, DOWN);
+        assert.equal(await focused(page), "companion-earlier");
+        await remote(page, ENTER);
+        await page.locator('[data-focus="companion-e9-0"]').waitFor();
+        assert.equal(await focused(page), "companion-back");
+        await companion(page, { ...COMPANION, playback: { positionSeconds: 60 }, earlier: { items: [{ episode: { id: "e7", season: 1, number: 7 }, synopsis: "Seven." }], page: { has_more: false } } });
+        await remote(page, DOWN);
+        await remote(page, DOWN);
+        assert.equal(await focused(page), "companion-more");
+        await remote(page, ENTER);
+        await page.locator('[data-focus="companion-e7-0"]').waitFor();
+        assert.equal(await focused(page), "companion-e7-0", "the page starts where the viewer left off");
+        assert.equal(await page.locator(".companion-scope").textContent(), "Earlier episodes · E7–E9");
+        await remote(page, BACK);
+        assert.equal(await focused(page), "companion-earlier");
+        await remote(page, BACK);
+        assert.equal(await page.locator(".companion").isHidden(), true);
+    } finally { await page.close(); }
+});
+
+test("a line open in one recap does not hold the other's text back", async () => {
+    const { page } = await open();
+    try {
+        const translating = (text: string, state: string) => ({ ...COMPANION, playback: { positionSeconds: 60 }, read: { ...COMPANION.read, last_season: { state: "ready", language: "fr", translation: { state, language: "en" }, bullets: [cited(text, 8, 3900)] } } });
+        await openCompanion(page, translating("Avant.", "preparing"));
+        await page.locator('[data-focus="companion-previously-0"]').waitFor();
+        await remote(page, DOWN);
+        await remote(page, DOWN);
+        await remote(page, ENTER);
+        await page.locator('[data-focus="companion-last_season-0"]').waitFor();
+        await remote(page, UP);
+        await remote(page, ENTER);
+        await remote(page, DOWN);
+        await remote(page, DOWN);
+        assert.equal(await focused(page), "companion-last_season-0");
+        await companion(page, translating("Before.", "ready"));
+        await page.clock.runFor(3500);
+        const text = page.locator('[data-focus="companion-last_season-0"] .companion-text');
+        assert.equal(await text.textContent(), "Avant.", "the sentence under focus stays");
+        await remote(page, UP);
+        assert.equal(await text.textContent(), "Before.");
+    } finally { await page.close(); }
+});
+
+test("a failed recap offers Try Again, and pressing it asks once", async () => {
+    const { page } = await open();
+    try {
+        await openCompanion(page, { ...COMPANION, playback: { positionSeconds: 60 }, read: { previously: { state: "failed" } } });
+        // Nothing earlier is stored yet, but the failed recap is still offered.
+        await page.locator('[data-focus="companion-retry"]').waitFor();
+        assert.equal(await page.locator(".companion-notice").textContent(), "Couldn’t write a recap. Try again later.");
+        assert.equal((await requested(page)).filter(entry => entry.startsWith("POST")).length, 0);
+        await remote(page, DOWN);
+        await remote(page, ENTER);
+        await page.waitForFunction(() => window.player.companionRequests.some(entry => entry.startsWith("POST")));
+        assert.equal(await focused(page), "companion-tab-previously", "the button goes as the recap is asked for");
+    } finally { await page.close(); }
+});
+
+test("the companion button goes without recaps or text subtitles, and hands its focus to the scrubber", async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing(TRACKS));
+        await companion(page, { recaps: false });
+        const button = page.locator('[data-focus="companion"]');
+        await button.waitFor({ state: "visible" });
+        assert.equal(await button.textContent(), "Just said");
+        await button.focus();
+        await companion(page, { recaps: false, playback: { hasTextSubtitles: false } });
+        assert.equal(await button.isHidden(), true);
+        assert.equal(await focused(page), "position");
+    } finally { await page.close(); }
+});
+
+test("Catch Up mirrors in Arabic, follows the shown language and keeps still with reduced motion", async () => {
+    const { page } = await open();
+    try {
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.evaluate(catalog => window.player.setLanguage("ar", catalog), JSON.parse(readFileSync(new URL("../../src/i18n/catalog/ar.json", import.meta.url), "utf8")) as Record<string, string>);
+        await openCompanion(page, UNWRITTEN);
+        await page.locator('[data-focus="companion-so_far-0"]').waitFor();
+        assert.equal(await page.locator('[data-focus="companion-tab-just_said"]').textContent(), "قيل للتو");
+        await remote(page, UP);
+        const at = async (id: string): Promise<number> => (await page.locator(`[data-focus="${id}"]`).boundingBox())?.x ?? NaN;
+        assert.ok(await at("companion-tab-previously") > await at("companion-tab-so_far"), "the first pill is on the right");
+        await remote(page, RIGHT);
+        assert.equal(await focused(page), "companion-tab-previously");
+        await companion(page, { ...UNWRITTEN, hold: true });
+        await remote(page, ENTER);
+        await page.locator(".companion-wait-row").first().waitFor({ state: "attached" });
+        assert.equal(await page.locator(".companion-wait-row").first().evaluate(node => getComputedStyle(node).animationName), "none");
     } finally { await page.close(); }
 });
 

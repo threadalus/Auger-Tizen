@@ -1,7 +1,7 @@
 // Consumed subset of settings v1, server cc851494 (manifest revision 24).
 import { boolean, integer, object, string, WireError } from "./wire.ts";
 import { PRIMARY_MENU_KEY, decodePrimaryMenu } from "./navigation.ts";
-import { ROW_KEYS, BUFFERING_MODE_KEY, INTRO_SKIP_KEY, RECAP_SKIP_KEY, CREDITS_SKIP_KEY, ADVISORY_KEY, APPEARANCE_KEY, BRIGHTNESS_KEY, METADATA_KEY } from "./settingsRows.ts";
+import { ROW_KEYS, BUFFERING_MODE_KEY, CHANNEL_LOGOS_KEY, INTRO_SKIP_KEY, RECAP_SKIP_KEY, CREDITS_SKIP_KEY, ADVISORY_KEY, APPEARANCE_KEY, BRIGHTNESS_KEY, METADATA_KEY } from "./settingsRows.ts";
 import { decodeAppearance, decodeSubtitleBrightness } from "./subtitles.ts";
 import { AUDIOBOOK_SEEK_KEYS } from "./audiobooks.ts";
 
@@ -255,7 +255,7 @@ export function decodeSettingValue(key: SettingsKey, value: unknown): SettingVal
         decodeAppearance({ profile_id: "validate", effective_value: JSON.stringify(value) }, "validate");
         return object(value, "appearance") as { readonly [member: string]: Json };
     }
-    if (key === ADVISORY_KEY || key === RECAP_SKIP_KEY || key === CREDITS_SKIP_KEY || key === NEXT_UP_ENABLED_KEY) {
+    if (key === ADVISORY_KEY || key === RECAP_SKIP_KEY || key === CREDITS_SKIP_KEY || key === CHANNEL_LOGOS_KEY || key === NEXT_UP_ENABLED_KEY) {
         if (typeof value !== "boolean") throw new WireError(key, "a boolean");
         return value;
     }

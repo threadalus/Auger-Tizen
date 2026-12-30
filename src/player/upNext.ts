@@ -350,6 +350,11 @@ export class UpNext {
     /** The finished card of anything else: the next episode, or On Deck when nothing follows. */
     private async offerFollowing(completion: Completion, quality: string | undefined, read: Read, current: () => boolean, show: (state: "ready", card: { readonly next?: PlayRequest; readonly status: MessageKey; readonly deck?: readonly PlayRequest[] }) => void): Promise<void> {
         const attempt = completion.attempt;
+        // Only an extra that stopped early gets here: it offers Keep Watching alone (silo-apple ef63b056).
+        if (attempt.request.extra === true) {
+            show("ready", { status: "upNext.headingFinished" });
+            return;
+        }
         const fileId = attempt.plan?.effectiveMediaFileId;
         if (fileId === undefined) throw new ApiError({ kind: "invalid_response", path: "playback_plan.effective_media_file_id" });
         const found = attempt.request.episode === true ? await nextEpisode(read, attempt.request.contentId, fileId, attempt.request.seriesTitle, quality) : undefined;
@@ -881,7 +886,7 @@ export class UpNext {
     beginDiscovery(attempt: Attempt): void {
         const shuffle = attempt.request.shuffleId !== undefined;
         // PlayerViewModel.beginNextUpPostroll: a Shuffle reads its announced pick when the card opens.
-        if (attempt.offer.started || attempt.request.tvReceivedAt !== undefined || attempt.request.watchParty === true || (shuffle && !this.inPromptWindow(attempt))) return;
+        if (attempt.offer.started || attempt.request.tvReceivedAt !== undefined || attempt.request.watchParty === true || attempt.request.extra === true || (shuffle && !this.inPromptWindow(attempt))) return;
         attempt.offer.started = true;
         attempt.offer.episodeLoading = attempt.request.episode === true || shuffle;
         attempt.offer.deckLoading = !shuffle;

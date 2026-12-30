@@ -162,7 +162,7 @@ for (const language of ["de", "ar"]) {
                 assert.equal(await page.locator(`[data-focus="${key}"]`).innerText(), key === "up-next" ? "" : text(name, language));
                 assert.equal(await page.getByRole("button", { name: text(name, language), exact: true }).count(), 1);
             }
-            const row = await page.locator(".player-transport .player-button").evaluateAll(nodes => nodes.map(node => ({ left: node.getBoundingClientRect().left, right: node.getBoundingClientRect().right, clipped: node.scrollWidth > node.clientWidth })));
+            const row = await page.locator(".player-transport .player-button:not([hidden])").evaluateAll(nodes => nodes.map(node => ({ left: node.getBoundingClientRect().left, right: node.getBoundingClientRect().right, clipped: node.scrollWidth > node.clientWidth })));
             assert.deepEqual(row.filter(button => button.clipped), [], "no name is cut off");
             assert.ok(row.every((button, index) => index === 0 || (row[index - 1]?.right ?? 0) <= button.left), "left to right, with no button over another");
             assert.equal(await label(page, "close"), text("player.audio.close", language));

@@ -7,6 +7,7 @@ import { waveformIcon } from "./playerIcons.ts";
 import { markedHeading, programTitle, stationLogo, updateClock } from "../ui/liveTVView.ts";
 import type { OnNow } from "../ui/liveTVOnNow.ts";
 import { el } from "../ui/screen.ts";
+import type { ChannelLogoSource } from "./channelLogo.ts";
 import type { ChannelActions } from "./transportRow.ts";
 
 export interface ChannelPresentation extends ChannelActions {
@@ -16,6 +17,8 @@ export interface ChannelPresentation extends ChannelActions {
     readonly program: LiveTVProgram | undefined;
     covered(): boolean;
     livePosition?(): number;
+    /** Scheduled channels only. */
+    readonly logo?: ChannelLogoSource;
 }
 
 function timeRange(program: LiveTVProgram, zone: ScheduleZone): string {

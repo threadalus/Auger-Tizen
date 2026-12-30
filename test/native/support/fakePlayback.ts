@@ -86,6 +86,8 @@ export interface PlanShape {
     /** `null` leaves the duration out, as a server that does not know it does. */
     readonly durationSeconds?: number | null;
     readonly dolbyVisionProfile?: number;
+    /** `source.width` and `source.height`, 1920x1080 in the fixture. */
+    readonly size?: { readonly width: number; readonly height: number };
     /** `stream.protocol`, when the plan is HLS (`hls`) rather than the fixture's progressive URL. */
     readonly protocol?: string;
     readonly container?: string;
@@ -435,7 +437,7 @@ export class FakePlayback {
                         ...(shape.container === undefined ? {} : { container: shape.container }),
                     },
                     timeline: { ...toRecord(plan.timeline), ...shape.timeline },
-                    source: { ...source, duration_seconds: shape.durationSeconds === null ? undefined : shape.durationSeconds ?? source.duration_seconds, ...(shape.dolbyVisionProfile === undefined ? {} : { dolby_vision_profile: shape.dolbyVisionProfile }) },
+                    source: { ...source, ...shape.size, duration_seconds: shape.durationSeconds === null ? undefined : shape.durationSeconds ?? source.duration_seconds, ...(shape.dolbyVisionProfile === undefined ? {} : { dolby_vision_profile: shape.dolbyVisionProfile }) },
                     effective_media_file_id: file.id,
                     selected_tracks: {
                         audio: { id: `file:${file.id}:audio:${session.audioIndex}`, ...(shape.omitAudioIndex === true ? {} : { index: session.audioIndex }) },

@@ -8,6 +8,7 @@
 // showed (after a profile switch, say) is never erased.
 
 import type { Clock } from "../api/clock.ts";
+import type { NativeSession } from "../session/session.ts";
 import { applyScreenDirection } from "../i18n/direction.ts";
 import { localizeNumerals } from "../i18n/format.ts";
 import { onCatalogLoaded, translate } from "../i18n/translate.ts";
@@ -23,6 +24,7 @@ import { backwardFillIcon, forwardFillIcon, spinnerIcon, transportAudioIcon, tra
 import { mountHoldSeekIndicator } from "./holdSeekIndicator.ts";
 import { LoadingSpinnerTimer } from "./loadingSpinner.ts";
 import { mountSeekThumbnail } from "./seekThumbnailView.ts";
+import { mountChannelLogo } from "./channelLogo.ts";
 import { mountSubtitles } from "./subtitleView.ts";
 import { withEndTime } from "./endTime.ts";
 import { playingView } from "./playingView.ts";
@@ -36,6 +38,7 @@ import { mountPlayerCard } from "./playerCard.ts";
 import { mountStationLine, type ChannelPresentation } from "./channelPresentation.ts";
 import { mountTransport, setIcon, transportButton } from "./transportRow.ts";
 import { labelWithSymbol } from "./symbolLabel.ts";
+import { type CompanionPanel, mountCompanionPanel } from "./companionPanel.ts";
 import { chapterTickFractions, markerBands } from "./scrubberMarkers.ts";
 
 /** While playing, the overlay hides this long after the last key. */
@@ -60,6 +63,7 @@ export function mountPlayerScreen(
     baseUrl = location.origin,
     watchParty?: PlayerWatchPartyOptions,
     channel?: ChannelPresentation,
+    companionSession?: NativeSession,
     titleArt: () => boolean = () => true,
 ): PlayerScreen {
     const isWatchParty = watchParty !== undefined;
@@ -67,6 +71,7 @@ export function mountPlayerScreen(
     const canSeek = (): boolean => !isWatchParty || watchParty.hub.state.room?.selfRole === "host";
     const section = el("section", "player");
     const renderSubtitles = mountSubtitles(section);
+    const logo = channel?.logo && mountChannelLogo(section, channel.logo, baseUrl, clock);
     section.setAttribute("data-screen", "player");
     // The screen reads in the direction of its text, as Apple's player does; only the transport, the scrubber and its time row below stay left to right.
     applyScreenDirection(section);
@@ -157,6 +162,28 @@ export function mountPlayerScreen(
         subtitles: transportButton("subtitles", () => openMenu("subtitles"), true),
         playback: transportButton("playback", () => openMenu("playback"), true),
     };
+    const companion: CompanionPanel | undefined = companionSession && mountCompanionPanel(section, {
+        session: companionSession,
+        clock,
+        playback: () => controls.companionPlayback(),
+        reportProgress: () => controls.reportCompanionProgress(),
+        pauseForCompanion: () => controls.pauseForCompanion(),
+        resumeAfterCompanion: () => controls.resumeAfterCompanion(),
+        seekTo: seconds => controls.seekToSeconds(seconds),
+        setPaused: paused => controls.setPaused(paused),
+        canSeek,
+        open: () => {
+            if (scrub.timeline) scrub.cancel(true);
+            companion?.open();
+        },
+        changed: () => render(),
+    });
+    const stopCompanionAuthority = companionSession?.onAuthorityChange(() => {
+        companion?.update();
+        render();
+    });
+    /** A panel above the timeline holds the remote. */
+    const menuOpen = (): boolean => menu.open || companion?.isOpen === true;
     const episodesButton = transportButton("up-next", () => controls.showUpNext());
     episodesButton.hidden = true;
     const backward = transportButton("backward", () => scrub.skip("backward"));
@@ -164,6 +191,7 @@ export function mountPlayerScreen(
     row.primary.prepend(backward);
     row.primary.append(forward);
     closeButton.before(episodesButton, ...Object.values(menuButtons));
+    if (companion) menuButtons.playback.before(companion.button);
     const transportButtons = Array.from(transport.querySelectorAll("button"));
     overlay.append(footer, footerSlot, bar, time, transport);
     const menu = mountPlayerMenu({
@@ -247,10 +275,12 @@ export function mountPlayerScreen(
     let drawnBandsKey = "";
     let drawnTicksKey = "";
     let skipShown = false;
-    const controlsHidden = (): boolean => scrub.holding || (view.phase === "playing" && (!view.buffering || dismissed) && cancelHide === undefined && !menu.open && scrub.preview === undefined);
+    const controlsHidden = (): boolean => scrub.holding || (view.phase === "playing" && (!view.buffering || dismissed) && cancelHide === undefined && !menuOpen() && scrub.preview === undefined);
 
     const render = (): void => {
         draw();
+        // PlayerView.isPictureClear (silo-apple b54178b4).
+        logo?.draw(view, controlsHidden() && !scrub.holding && !channel?.covered());
         // A redraw that disables the held control ends the press, even if a later redraw enables it again.
         if (selectHeld !== undefined) {
             const active = document.activeElement;
@@ -271,7 +301,7 @@ export function mountPlayerScreen(
             : undefined;
         capsule.draw(syncStatus);
         if ((!active || !canSeek()) && scrub.active) scrub.cancel();
-        pill.draw(view, canSeek(), scrub.timeline, menu.open);
+        pill.draw(view, canSeek(), scrub.timeline, menuOpen());
         alerts.draw(view);
         if (roomPanel === undefined && !pill.usable && document.activeElement === skip) bar.focus();
         if (roomPanel === undefined && alerts.buttons.length === 0 && alerts.holdsFocus()) bar.focus();
@@ -286,9 +316,10 @@ export function mountPlayerScreen(
         const showingInfo = menu.panel === "info";
         transport.hidden = !active || showingInfo;
         // Keep the visible overlay out of the menu's focus graph and clear of the skip pill.
-        overlay.toggleAttribute("inert", menu.open || roomPanel !== undefined);
+        overlay.toggleAttribute("inert", menuOpen() || roomPanel !== undefined);
         menu.element.hidden = !menu.open;
         if (menu.panel) section.dataset.menu = menu.panel;
+        else if (companion?.isOpen) section.dataset.menu = "companion";
         else delete section.dataset.menu;
         for (const [id, button] of Object.entries(menuButtons)) button.setAttribute("aria-expanded", String(menu.root === id));
         const stopEndTick = (): void => {
@@ -300,7 +331,7 @@ export function mountPlayerScreen(
             pill.cover();
         }
         const covered = card.draw(view, roomPanel === undefined) !== undefined;
-        if (menu.open || roomPanel || (view.phase === "loading" && (view.nextPart || view.detail))) switchFocus = undefined;
+        if (menuOpen() || roomPanel || (view.phase === "loading" && (view.nextPart || view.detail))) switchFocus = undefined;
         if (covered || view.phase === "completion" || view.phase === "error" || view.phase === "closed") {
             switchFocus = undefined;
             stopEndTick();
@@ -353,7 +384,7 @@ export function mountPlayerScreen(
             menuButtons.audio.hidden = !hasAudio(view.tracks);
             menuButtons.subtitles.hidden = !hasSubtitles(view.tracks);
             menuButtons.playback.hidden = false;
-            if (!menu.open && transportButtons.some(button => button === held && button.hidden)) (pill.usable ? skip : bar).focus();
+            if (!menuOpen() && transportButtons.some(button => button === held && button.hidden)) (pill.usable ? skip : bar).focus();
             const live = channel?.livePosition?.();
             const behind = live !== undefined && live - view.positionSeconds > 20;
             row.update(view.phase === "paused", behind);
@@ -448,6 +479,8 @@ export function mountPlayerScreen(
         if (!channel && hidden && transport.contains(document.activeElement)) bar.focus();
         if (menu.open && view.phase !== "loading") {
             menu.draw(view.tracks);
+        } else if (companion?.isOpen && view.phase !== "loading") {
+            // The panel places its own focus as it draws.
         } else if (view.phase === "loading" || (channel && hidden)) {
             if (roomPanel === undefined && document.activeElement !== overlay) overlay.focus();
         } else if (active) {
@@ -459,7 +492,7 @@ export function mountPlayerScreen(
             }
         }
         const pillAppeared = alerts.takeAppeared();
-        if (roomPanel === undefined && pillAppeared && active && !menu.open && !hidden && alerts.buttons.length > 0 && !scrub.active && (document.activeElement === bar || document.activeElement === overlay || document.activeElement === document.body)) {
+        if (roomPanel === undefined && pillAppeared && active && !menuOpen() && !hidden && alerts.buttons.length > 0 && !scrub.active && (document.activeElement === bar || document.activeElement === overlay || document.activeElement === document.body)) {
             alerts.buttons[0]?.focus();
         }
         if (roomPanel === undefined && active && !menu.open) {
@@ -471,10 +504,14 @@ export function mountPlayerScreen(
                 (button && !button.hidden ? button : bar).focus();
             }
         }
+        if (companion?.takeReturn() && roomPanel === undefined && active && !menu.open) {
+            reveal();
+            (companion.button.hidden ? bar : companion.button).focus();
+        }
     };
 
     const scrubberOwnsArrows = (): boolean => {
-        if (menu.open || playingView(view) === undefined) return false;
+        if (menuOpen() || playingView(view) === undefined) return false;
         return !transport.contains(document.activeElement);
     };
 
@@ -498,6 +535,7 @@ export function mountPlayerScreen(
             if (roomPanel !== undefined) return;
             scrub.cancel();
             if (menu.open) menu.close();
+            companion?.close();
             const panelHost = section.parentElement ?? section;
             const hostedInRoot = panelHost !== section;
             setPlayerBackdropInert(true, hostedInRoot);
@@ -538,7 +576,7 @@ export function mountPlayerScreen(
             return "up-next";
         }
         // A hidden Skip offer cannot change the action of a press on a menu row.
-        return [menu.open ? undefined : pill.offer, view.phase, false, menu.open, scrub.timeline, scrub.holding, scrub.preview !== undefined, scrub.holding ? undefined : scrub.rate, overlay.classList.contains("player-overlay-hidden"), pill.usable, alerts.buttons.length, alerts.target].join("|");
+        return [menuOpen() ? undefined : pill.offer, view.phase, companion?.isOpen, menu.open, scrub.timeline, scrub.holding, scrub.preview !== undefined, scrub.holding ? undefined : scrub.rate, overlay.classList.contains("player-overlay-hidden"), pill.usable, alerts.buttons.length, alerts.target].join("|");
     };
     const onKey = (event: KeyboardEvent, released = false): void => {
         if (channel?.covered()) return;
@@ -583,7 +621,7 @@ export function mountPlayerScreen(
             card.errorKey(key);
             return;
         }
-        const hiddenPrompt = overlay.classList.contains("player-overlay-hidden") && !menu.open && !scrub.timeline;
+        const hiddenPrompt = overlay.classList.contains("player-overlay-hidden") && !menuOpen() && !scrub.timeline;
         if (scrub.holding) {
             if (key === "back") { scrub.cancelHold(); return; }
             if (key === "enter") { scrub.commitHold(); return; }
@@ -591,7 +629,7 @@ export function mountPlayerScreen(
             if (key === "up" || key === "down") return;
         }
         const pillButtons = alerts.buttons;
-        if (pillButtons.length > 0 && !menu.open && !scrub.active) {
+        if (pillButtons.length > 0 && !menuOpen() && !scrub.active) {
             const at = pillButtons.findIndex(button => button === document.activeElement);
             const prompt = pillButtons.length > 1;
             if (key === "back" && controls.dismissBufferingPill()) {
@@ -648,6 +686,10 @@ export function mountPlayerScreen(
             }
             reveal();
             render();
+            return;
+        }
+        if (companion?.isOpen) {
+            companion.key(layout);
             return;
         }
         if (menu.open) {
@@ -786,6 +828,8 @@ export function mountPlayerScreen(
             cancelHide = undefined;
             if (view.phase !== "closed" && view.phase !== "error") {
                 controls.suspend();
+                // The film stays suspended: closing only undoes the pause for when the app comes back.
+                companion?.close();
             }
         } else {
             controls.restore();
@@ -822,6 +866,8 @@ export function mountPlayerScreen(
         }
         view = next;
         menu.update(active?.tracks);
+        if (playingView(next)?.upNext !== undefined) companion?.close();
+        companion?.update();
         if (next.phase !== "playing" || !next.buffering) dismissed = false;
         if (next.phase !== "playing" && next.phase !== "paused") readyPreviewKey = undefined;
         else if (next.previewKey !== undefined) readyPreviewKey = next.previewKey;
@@ -856,6 +902,8 @@ export function mountPlayerScreen(
         labelStatics();
         applyScreenDirection(section);
         menu.refresh();
+        companion?.update();
+        companion?.draw();
         render();
     });
     const stopCatalog = onCatalogLoaded(() => { late.arrived(); });
@@ -865,9 +913,12 @@ export function mountPlayerScreen(
         destroy() {
             roomPanel?.destroy();
             roomPanel = undefined;
+            stopCompanionAuthority?.();
+            companion?.destroy();
             roomPanelEnded = false;
             setPlayerBackdropInert(false);
             capsule.draw(undefined);
+            logo?.destroy();
             scrub.cancel();
             thumbnail.clear();
             holdSeekIndicator.clear();

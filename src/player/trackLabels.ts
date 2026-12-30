@@ -200,6 +200,11 @@ export function titleIndicatesHearingImpaired(title: string | undefined): boolea
     return tokens.includes("cc") || tokens.includes("sdh");
 }
 
+/** silo-apple 5856f438: a word starting with "comment". "Comment" alone is French for "how" and starts many titles. */
+export function titleIndicatesCommentary(title: string | undefined): boolean {
+    return /(?:^|[^a-z0-9])comment[a-z]/.test(title?.toLowerCase() ?? "");
+}
+
 function subtitleTitle(title: string | undefined, language: string | undefined, codec: string | undefined, showsHearingImpaired: boolean): string | undefined {
     const text = nonEmpty(title);
     if (text === undefined || looksLikeReleaseName(text)) return undefined;
@@ -332,6 +337,12 @@ export function formatRank(codec: string | undefined): number {
     if (lowered === "sup" || lowered.includes("pgs") || lowered.includes("hdmv")) return 5;
     if (lowered.includes("dvd") || lowered.includes("vobsub") || lowered.includes("dvb")) return 6;
     return 7;
+}
+
+/** Subtitles that are pictures: PGS, VobSub and DVB, which `formatRank` puts after the text formats (SubtitleCodecClassifier.isBitmap). */
+export function isBitmapFormat(codec: string | undefined): boolean {
+    const rank = formatRank(codec);
+    return rank === 5 || rank === 6;
 }
 
 export interface SubtitleOrderKey {

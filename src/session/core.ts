@@ -199,7 +199,7 @@ export async function connect(serverAddress: string, deps: SessionCoreDeps, sign
             const saved = savedServer();
             if (saved?.serverId === discovered.server.serverId) return openServerSession(discovered.server, deps, "offline", signal);
         }
-        return failedDiscovery(error);
+        return failedDiscovery(discovered.server.http, error, signal);
     }
     if (signal?.aborted) throw new ApiError({ kind: "aborted" });
     if (setup.needsSetup) {

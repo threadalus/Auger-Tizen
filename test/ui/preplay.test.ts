@@ -265,6 +265,30 @@ for (const embeddedFile of [true, false]) preplay(`local extras ${embeddedFile ?
     assert.equal(await tv.focused(), "extra:extra:1");
 }, true, false, catalog => { catalog.extras = [{ content_id: "extra:1", ...(embeddedFile ? { file_id: 42 } : {}), kind: "trailer", title: "Trailer", duration_seconds: 90 }]; });
 
+for (const embeddedFile of [true, false]) preplay(`a local extra ${embeddedFile ? "with" : "without"} embedded file ID returns to its card at its natural end (#1350)`, async (tv, _catalog, playback) => {
+    const settings = new FakeSettings(tv.fake);
+    settings.revision = 33;
+    settings.remainingRows = true;
+    settings.profile().set("playback.next_up_enabled", true);
+    playback.items.set("extra:1", ["42"]);
+    // On Deck reads the playing item first, and stops there unless the server knows it.
+    const watch = { status: 200, body: { content_id: "extra:1", type: "extra", title: "Trailer", versions: [{ file_id: "42", duration_seconds: 7200 }], user_data: { played: false } } };
+    tv.fake.script("/watch/extra%3A1", watch, watch, watch);
+    await tv.page.locator('[data-focus="extra:extra:1"]').click();
+    const before = tv.fake.requests.length;
+    await prepare(tv);
+    await tv.page.evaluate(() => {
+        const avplay = window.appHarness.avplay;
+        avplay.tick(7199_000);
+        avplay.listener?.onstreamcompleted();
+    });
+    await tv.page.locator('[data-view="item:movie:m0001"]').waitFor();
+    await tv.eventually(async () => await tv.focused() === "extra:extra:1", "focus returned to the extra");
+    assert.equal(await tv.page.locator('[data-screen="player"]').count(), 0);
+    assert.equal(starts(tv).length, 1);
+    assert.equal(tv.fake.requests.slice(before).filter(request => request.path.startsWith("/home/sections")).length, 0, "no On Deck read");
+}, true, false, catalog => { catalog.extras = [{ content_id: "extra:1", ...(embeddedFile ? { file_id: 42 } : {}), kind: "trailer", title: "Trailer", duration_seconds: 90 }]; });
+
 async function savedAudio(tv: Tv): Promise<void> {
     await tv.page.getByText("Saving audio preference…", { exact: true }).waitFor({ state: "hidden" });
     assert.equal(await tv.page.locator('[data-focus="retry-audio-preference"]').count(), 0);
@@ -777,6 +801,33 @@ preplay("Details subtitles resolve a catalog stream choice through the server in
     { index: 2, external: false, language: "fre", codec: "dvd_subtitle", title: "French" },
     { external: true, language: "eng", codec: "srt", title: "English", file_name: "English.srt" },
 ]));
+
+preplay("Auto names SDH, not the commentary, on Details and starts on that track", async (tv, catalog, playback) => {
+    const file = playback.files.get("42");
+    assert.ok(file);
+    const [template] = file.inventory;
+    playback.automaticAudioIndex = 0;
+    playback.files.set("42", { ...file, audio: catalog.audioFiles.get("42")?.audio ?? [], inventory: (catalog.subtitleFiles.get("42") ?? []).map((track, index) => ({ ...template, track_id: `file:42:subtitle:${index}`, combined_index: index, source: "embedded", language: "eng", codec: "srt", label: track.title, forced: false, hearing_impaired: track.hearing_impaired === true })) });
+    assert.equal(await tv.page.locator('[data-track-summary="subtitles"] span').textContent(), "Auto · English (SDH) · SRT");
+    await tv.page.locator('[data-focus="start-over"]').click();
+    await prepare(tv);
+    assert.equal(starts(tv)[0]?.body?.subtitle_track_id, "file:42:subtitle:1");
+    assert.equal(tv.fake.requests.some(request => request.path.endsWith("/replan")), false);
+}, true, false, catalog => {
+    const file = catalog.audioFiles.get("42");
+    assert.ok(file);
+    catalog.audioFiles.set("42", { ...file, audio: [{ default: true, language: "ja", codec: "aac", channels: 2 }] });
+    catalog.subtitleFiles.set("42", [
+        { index: 2, external: false, language: "eng", codec: "srt", title: "Commentary with the director" },
+        { index: 3, external: false, language: "eng", codec: "srt", title: "SDH", hearing_impaired: true },
+    ]);
+    const route = catalog.route.bind(catalog);
+    catalog.route = (...args) => {
+        const reply = route(...args);
+        if (!/^\/(?:catalog\/items|watch)\/movie%3Am0001\?/.test(args[1]) || reply?.status !== 200) return reply;
+        return { ...reply, body: { ...object(reply.body, "detail"), effective_subtitle_mode: "auto", effective_subtitle_language: "en" } };
+    };
+});
 
 preplay("a delayed movie refresh moves focus from cached Play to Resume and Select uses the saved position", async (tv, catalog) => {
     const focusedAction = () => tv.page.evaluate(() => document.activeElement?.getAttribute("aria-label"));

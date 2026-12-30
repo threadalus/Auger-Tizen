@@ -303,6 +303,37 @@ async function checkPlayerMenu(page: Page, width: number): Promise<void> {
     assert.ok(rect.top >= 0 && rect.height > 0);
 }
 
+test("Catch Up opens from the packaged app on an older TV", async () => {
+    const { tv } = await openPackage(ageEngine);
+    try {
+        await signIn(tv);
+        const root = "/watch/movie%3Am0001";
+        tv.fake.script("/capabilities/watch-companion", { status: 200, body: { state: "available", allowed: true, revision: "1", text_provider: "set", just_said: true, recaps: true } });
+        tv.fake.script(`${root}/companion?file_id=42&app_language=en`, { status: 200, body: { chip_hidden: false, earlier_available: false, previously: { state: "empty" }, last_season: { state: "empty" } } });
+        await openDetails(tv);
+        await play(tv);
+        const button = tv.page.locator('[data-focus="companion"]');
+        await button.waitFor({ state: "visible" });
+        const lines = { state: "ready", fallback: false, lines: [{ text: "Run.", start_seconds: 0, end_seconds: 1 }] };
+        await tv.page.route("**/dialogue/lines?**", route => route.fulfill({ status: 200, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify(lines) }));
+        await button.click();
+        await tv.page.locator('[data-focus="companion-line-0"]').waitFor();
+        assert.equal(await tv.page.evaluate(() => window.webapis.avplay.state), "PAUSED");
+        const layout = await tv.page.evaluate(() => {
+            const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+            const panel = box(".companion"), row = box(".companion-line"), label = box(".companion-line .companion-label"), text = box(".companion-line .companion-text"), first = box('[data-focus="companion-tab-so_far"]'), second = box('[data-focus="companion-tab-just_said"]');
+            return { width: panel.width, height: panel.height, inside: row.left >= panel.left && row.right <= panel.right && row.bottom <= panel.bottom, columns: label.right <= text.left, pillGap: second.left - first.right };
+        });
+        assert.deepEqual(layout, { width: 1040, height: 676, inside: true, columns: true, pillGap: 8 });
+        await tv.remote(BACK);
+        assert.equal(await tv.page.locator(".companion").count(), 0);
+        assert.equal(await tv.focused(), "companion");
+        assert.equal(await tv.page.evaluate(() => window.webapis.avplay.state), "PLAYING");
+    } finally {
+        await tv.page.context().close();
+    }
+});
+
 test("an older TV loads only the lowered bundle and signs in, opens Details and Settings, and plays", async () => {
     const { tv, playback, violations } = await openPackage(ageEngine);
     try {

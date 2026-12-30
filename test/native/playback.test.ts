@@ -2955,6 +2955,123 @@ test("a retryable first start offers Retry and replays that request at the same 
     refused.controller.destroy();
 });
 
+test("Watch Companion reads the playing file only between the first frame and the end", async () => {
+    const r = await rig();
+    assert.equal(r.controller.companionPlayback(), undefined);
+    r.controller.play(MOVIE);
+    await r.h.clock.advance(0);
+    assert.equal(r.controller.companionPlayback(), undefined, "no read competes with the start");
+    r.avplay.finishPrepare();
+    await r.h.clock.advance(0);
+    r.avplay.finishSeek();
+    await r.h.clock.advance(0);
+    const playback = r.controller.companionPlayback();
+    assert.deepEqual({ contentId: playback?.contentId, fileId: playback?.fileId, isMovie: playback?.isMovie, isPaused: playback?.isPaused }, { contentId: MOVIE.contentId, fileId: "42", isMovie: true, isPaused: false });
+    assert.equal(playback?.playbackAttemptId, bodies(r.h, "/start").at(-1)?.playback_attempt_id);
+    r.controller.suspend();
+    assert.equal(r.controller.companionPlayback(), undefined);
+});
+
+test("a Watch Companion position counts only once the server accepted it", async () => {
+    const r = await rig();
+    const id = await playMovie(r);
+    r.avplay.tick(30_000);
+    const sent = bodies(r.h, "/progress").length;
+    assert.equal(await r.controller.reportCompanionProgress(), 30);
+    assert.equal(bodies(r.h, "/progress").length, sent + 1);
+    assert.equal(bodies(r.h, "/progress").at(-1)?.position, 30);
+    r.h.fake.script(`/playback/${id}/progress`, { status: 503 });
+    assert.equal(await r.controller.reportCompanionProgress(), undefined);
+    // A sample already on its way goes first, and the one the companion waits for follows it.
+    const hold = r.h.fake.hold(`/playback/${id}/progress`);
+    await r.h.clock.advance(10_000);
+    const before = bodies(r.h, "/progress").length;
+    r.avplay.tick(45_000);
+    const accepted = r.controller.reportCompanionProgress();
+    await r.h.clock.advance(0);
+    assert.equal(bodies(r.h, "/progress").length, before);
+    hold.release();
+    assert.equal(await accepted, 45);
+    assert.equal(bodies(r.h, "/progress").length, before + 1);
+});
+
+test("closing Watch Companion undoes only the pause it made", async () => {
+    const r = await rig();
+    await playMovie(r);
+    r.controller.pauseForCompanion();
+    assert.equal(r.avplay.state, "PAUSED");
+    r.controller.resumeAfterCompanion();
+    assert.equal(r.avplay.state, "PLAYING");
+    r.controller.setPaused(true);
+    r.controller.pauseForCompanion();
+    r.controller.resumeAfterCompanion();
+    assert.equal(r.avplay.state, "PAUSED", "the viewer had paused");
+    r.controller.setPaused(false);
+    r.controller.pauseForCompanion();
+    r.controller.setPaused(false);
+    r.controller.setPaused(true);
+    r.controller.resumeAfterCompanion();
+    assert.equal(r.avplay.state, "PAUSED", "a later wish stays");
+    r.controller.setPaused(false);
+    r.controller.pauseForCompanion();
+    r.controller.suspend();
+    const calls = r.avplay.calls.length;
+    r.controller.resumeAfterCompanion();
+    assert.ok(!r.avplay.calls.slice(calls).includes("play"), "a film the app left does not start again");
+});
+
+for (const refused of [false, true]) test(`opening Watch Companion during a track change pauses once the change is ${refused ? "refused" : "made"}`, async () => {
+    for (const closes of ["before", "after"] as const) {
+        const r = await rig();
+        const id = await playMovie(r);
+        const held = r.h.fake.hold(`/playback/${id}/replan`);
+        if (refused) r.server.next.push({ terminal: "adaptation_unavailable" });
+        r.controller.selectAudio("file:42:audio:1");
+        await r.h.clock.advance(0);
+        r.controller.pauseForCompanion();
+        if (closes === "before") r.controller.resumeAfterCompanion();
+        held.release();
+        await r.h.clock.advance(0);
+        if (!refused) {
+            r.avplay.finishPrepare();
+            await r.h.clock.advance(0);
+            if (r.avplay.calls.at(-1)?.startsWith("seekTo") === true) r.avplay.finishSeek();
+            await r.h.clock.advance(0);
+        }
+        assert.equal(r.avplay.state, closes === "before" ? "PLAYING" : "PAUSED");
+        if (closes === "after") r.controller.resumeAfterCompanion();
+        assert.equal(r.avplay.state, "PLAYING", "closing undoes the pause it owed");
+        r.controller.destroy();
+    }
+});
+
+for (const who of ["the Sleep Timer", "a Pause press"] as const) test(`closing Watch Companion leaves the pause ${who} asked for during a track change`, async () => {
+    const r = await rig();
+    const id = await playMovie(r);
+    const held = r.h.fake.hold(`/playback/${id}/replan`);
+    r.server.next.push({ terminal: "adaptation_unavailable" });
+    if (who === "the Sleep Timer") {
+        // The timer runs out just after the change is asked for, well inside the request's own time limit.
+        r.controller.setSleepTimer(5);
+        await r.h.clock.advance(299_000);
+        r.controller.selectAudio("file:42:audio:1");
+        await r.h.clock.advance(1_000);
+        r.controller.pauseForCompanion();
+    } else {
+        r.controller.selectAudio("file:42:audio:1");
+        await r.h.clock.advance(0);
+        r.controller.pauseForCompanion();
+        r.controller.setPaused(true);
+    }
+    assert.equal(r.avplay.state, "PLAYING", "the change holds the pause back");
+    held.release();
+    await r.h.clock.advance(0);
+    assert.equal(r.avplay.state, "PAUSED");
+    r.controller.resumeAfterCompanion();
+    assert.equal(r.avplay.state, "PAUSED");
+    r.controller.destroy();
+});
+
 test("progress is sequenced source time every 10 s; stop waits for the sample in flight and goes last", async () => {
     const r = await rig();
     const id = await playMovie(r);
@@ -4710,6 +4827,139 @@ test("Show Next Up Off still offers Keep Watching when an episode stops early", 
     r.controller.keepWatching();
     await r.h.clock.advance(0);
     assert.equal(bodies(r.h, "/start")[1]?.start_position, 600);
+    r.controller.destroy();
+});
+
+// silo-apple ef63b056: nothing follows a local trailer or other extra, so its end closes the player, as with Show Next Up Off.
+const EXTRA: PlayRequest = { contentId: "extra:1", fileId: "42", title: "Official Trailer", startSeconds: 0, extra: true };
+
+async function extraRig(autoPlay: boolean, autoSkipCredits = false) {
+    const r = await creditsAutoplayRig(autoPlay, autoSkipCredits);
+    r.settings.revision = 33;
+    r.settings.profile().set("playback.next_up_enabled", true);
+    r.catalog.fileIds.set(EXTRA.contentId, "42");
+    r.server.items.set(EXTRA.contentId, ["42"]);
+    // On Deck reads the playing item first, and stops there unless the server knows it.
+    r.h.fake.script("/watch/extra%3A1", ...Array.from({ length: 6 }, () => pickAnswer(EXTRA.contentId, EXTRA.title, "42")));
+    return r;
+}
+
+/** Nothing was offered after the extra, and nothing was read to offer it. */
+function assertNothingFollows(r: Rig): void {
+    assert.equal(r.views.some(view => "episodes" in view || "upNext" in view), false, "no Up Next button or panel");
+    assert.deepEqual(r.h.fake.requests.map(q => q.path).filter(path => path.startsWith("/home/sections") || path.includes("/seasons")), [], "no On Deck or next-episode read");
+}
+
+for (const autoPlay of [true, false]) test(`an extra that plays to its end closes without an end card, with Auto-play ${autoPlay ? "on" : "off"} (#1350)`, async () => {
+    const r = await extraRig(autoPlay);
+    const id = await playMovie(r, EXTRA);
+    await r.h.clock.advance(0);
+    r.controller.showUpNext();
+    for (const seconds of [60, 7180, 7199]) {
+        r.avplay.tick(seconds * 1000);
+        await r.h.clock.advance(0);
+    }
+    r.avplay.listener?.onstreamcompleted();
+    await r.h.clock.advance(15_000);
+    assert.deepEqual(r.exits, ["end:completed"]);
+    assert.equal(last(r.views).phase, "closed");
+    assert.equal(r.views.some(view => view.phase === "completion"), false);
+    assertNothingFollows(r);
+    assert.equal(only(bodies(r.h, `/playback/${id}`)).position, 7199);
+    assert.equal(bodies(r.h, "/start").length, 1);
+    r.controller.destroy();
+});
+
+for (const automatic of [true, false]) test(`${automatic ? "automatic" : "manual"} Skip Credits on an extra seeks to the end of the credits (#1350)`, async () => {
+    const r = await extraRig(true, automatic);
+    r.h.fake.script("/markers/files/42", { status: 200, body: { file_id: "42", marker_segments: [
+        { kind: "credits", start_seconds: 7140, end_seconds: 7200 },
+    ] } });
+    await playMovie(r, EXTRA);
+    await r.h.clock.advance(0);
+    r.avplay.tick(7140_000);
+    if (!automatic) r.controller.skipCredits(7200);
+    assert.equal(r.avplay.calls.at(-1), "seekTo 7200000");
+    r.avplay.finishSeek();
+    r.avplay.listener?.onstreamcompleted();
+    await r.h.clock.advance(0);
+    assertNothingFollows(r);
+    assert.deepEqual(r.exits, ["end:completed"]);
+    r.controller.destroy();
+});
+
+test("an extra that stops early offers Keep Watching without On Deck, and its later end closes (#1350)", async () => {
+    const r = await extraRig(true);
+    await playMovie(r, EXTRA);
+    r.avplay.tick(600_000);
+    r.avplay.listener?.onstreamcompleted();
+    await r.h.clock.advance(15_000);
+    const stopped = completion(r);
+    assert.equal(stopped.state, "ready");
+    assert.equal(stopped.offersKeepWatching, true);
+    assert.equal(stopped.next, undefined);
+    assert.equal(stopped.deck, undefined);
+    assert.deepEqual(r.exits, []);
+    r.controller.keepWatching();
+    await r.h.clock.advance(0);
+    assert.equal(bodies(r.h, "/start")[1]?.start_position, 600);
+    r.avplay.finishPrepare();
+    await r.h.clock.advance(0);
+    if (r.avplay.calls.at(-1)?.startsWith("seekTo") === true) r.avplay.finishSeek();
+    await r.h.clock.advance(0);
+    r.avplay.tick(7199_000);
+    r.avplay.listener?.onstreamcompleted();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.exits, ["end:completed"]);
+    assertNothingFollows(r);
+    r.controller.destroy();
+});
+
+test("an extra that ends while a quality change is pending closes once the change settles (#1350)", async () => {
+    const r = await extraRig(true);
+    r.server.next.push({ availableQualities: [{ label: "1080p-medium", height: 1080, bitrate_kbps: 6000, preserves_source: false }] });
+    const id = await playMovie(r, EXTRA);
+    const response = r.h.fake.hold(`/playback/${id}/replan`);
+    r.server.next.push({ terminal: "adaptation_unavailable" });
+    r.controller.selectQuality("1080p-medium");
+    await r.h.clock.advance(0);
+    r.avplay.tick(7199_000);
+    r.avplay.listener?.onstreamcompleted();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.exits, [], "the end waits for the change");
+    response.release();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.exits, ["end:completed"]);
+    assert.equal(r.views.some(view => view.phase === "completion"), false);
+    assertNothingFollows(r);
+    r.controller.destroy();
+});
+
+test("an extra whose playback fails keeps the error page's Retry, and the retried extra still closes at its end (#1350)", async () => {
+    const r = await extraRig(true);
+    await playMovie(r, EXTRA);
+    r.avplay.tick(120_000);
+    r.server.next.push(...Array.from({ length: 3 }, () => ({ timeline: { source_start_seconds: 120, player_start_seconds: 120, timeline_offset_seconds: 0 } })));
+    r.avplay.listener?.onerror("PLAYER_ERROR_NOT_SUPPORTED_FORMAT");
+    await r.h.clock.advance(0);
+    for (let failure = 0; failure < 3; failure++) {
+        r.avplay.finishPrepare("UnknownError");
+        await r.h.clock.advance(0);
+    }
+    const failed = last(r.views);
+    assert.ok(failed.phase === "error" && failed.error.kind === "playback_failed" && failed.retryable);
+    r.controller.retryCompletion();
+    await r.h.clock.advance(0);
+    assert.equal(bodies(r.h, "/start")[1]?.start_position, 120);
+    r.avplay.finishPrepare();
+    await r.h.clock.advance(0);
+    if (r.avplay.calls.at(-1)?.startsWith("seekTo") === true) r.avplay.finishSeek();
+    await r.h.clock.advance(0);
+    r.avplay.tick(7199_000);
+    r.avplay.listener?.onstreamcompleted();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.exits, ["end:completed"]);
+    assertNothingFollows(r);
     r.controller.destroy();
 });
 

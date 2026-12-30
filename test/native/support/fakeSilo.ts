@@ -62,6 +62,15 @@ export function problem(status: number, id: string, title: string, headers?: Rec
     };
 }
 
+/** Outside /api/v2. Silo's Jellyfin address answers it (jellycompat/router.go); the main address answers 404. */
+export const JELLYFIN_BRANDING = "/Branding/Configuration";
+
+/** The answer of Silo's Jellyfin address (jellycompat/handlers_system.go). */
+export const SILO_JELLYFIN_BRANDING: Reply = {
+    status: 200,
+    body: { LoginDisclaimer: "Silo provides Jellyfin-compatible app support. Silo is not affiliated with or endorsed by the Jellyfin project.", SplashscreenEnabled: false },
+};
+
 export class FakeSilo {
     readonly origin: string;
     readonly serverId: string;
@@ -194,8 +203,9 @@ export class FakeSilo {
     // --- transport ---
 
     readonly fetch = async (url: string, init: RequestInit): Promise<Response> => {
-        // The server also publishes transcode playlists at its root, outside /api/v2.
-        const prefix = url.startsWith(`${this.origin}/playback/transcode/`) ? this.origin : `${this.origin}/api/v2`;
+        // The server also publishes transcode playlists at its root, outside /api/v2; its Jellyfin address serves branding there.
+        const atRoot = url.startsWith(`${this.origin}/playback/transcode/`) || url === this.origin + JELLYFIN_BRANDING;
+        const prefix = atRoot ? this.origin : `${this.origin}/api/v2`;
         if (!url.startsWith(prefix)) {
             throw new TypeError("Failed to fetch");
         }
@@ -266,6 +276,8 @@ export class FakeSilo {
             case "GET /system/setup":
                 // get_setup_status_ok: an administrator exists, so sign-in can continue.
                 return { status: 200, body: { needs_setup: false, wizard_completed: false } };
+            case `GET ${JELLYFIN_BRANDING}`:
+                return { status: 404, text: "404 page not found\n", headers: { "Content-Type": "text/plain; charset=utf-8" } };
             case "GET /auth/device/capability":
                 return { status: 200, body: fixture("get_device_login_capability_ok") };
             case "POST /auth/device/start":

@@ -29,7 +29,7 @@ import { liveTV, type PreparedChannelFile } from "../api/liveTVOperations.ts";
 import { operations } from "../api/operations.ts";
 import { CONNECTION_SPEED_FEATURE } from "../contracts/v2/connectionSpeed.ts";
 import { channelVersion } from "../contracts/v2/versions.ts";
-import type { PlaybackCapabilities, PlaybackDecision, PlaybackDefaults, PlaybackPlan, ReplanOperation, ReplanPlaybackBody, SelectedTracks, StartPlaybackBody } from "../contracts/v2/playback.ts";
+import type { PlaybackCapabilities, PlaybackDecision, PlaybackDefaults, PlaybackMutation, PlaybackPlan, ReplanOperation, ReplanPlaybackBody, SelectedTracks, StartPlaybackBody } from "../contracts/v2/playback.ts";
 import type { PublicStorage, RandomBytes } from "../session/deviceIdentity.ts";
 import type { NativeSession } from "../session/session.ts";
 import { type Attempt, changeHoldsBusy, PlaybackSession, restorePending } from "./attempt.ts";
@@ -60,7 +60,7 @@ import type { CaptionsOverlayView } from "./subtitleCaptions.ts";
 import type { CatalogSubtitleTrack, SubtitleIntent, SubtitlePreferences } from "../contracts/v2/preplaySubtitles.ts";
 import { type AttemptTrace, beginReconnectAttempt, captionLoadFailed, enterStage, httpCode, mediaFailed, newTrace, nextChain, noteApiError, noteAvplay, reachedStage, recordReconnectError, REPLAN_STAGES, requestSwitch, traceFailure, tracePlaying, traceStep } from "./playbackTrace.ts";
 import { PlaybackRecovery, recoveryVerdict, type RecoveryStep, type RecoveryVerdict, unanswered } from "./playbackRecovery.ts";
-import { audioRow, qualityMenuLabel } from "./trackLabels.ts";
+import { audioRow, canonicalLanguageKey, isBitmapFormat, qualityMenuLabel } from "./trackLabels.ts";
 import { HUDState, type ChannelInfo } from "./hudState.ts";
 import { AudiobookSleepTimer } from "./audiobookSleepTimer.ts";
 import { readStartupSettings, type StartupSettings, type StartupSettingsCache } from "./startupSettings.ts";
@@ -96,6 +96,7 @@ import type { RoomSocketFactory } from "../ui/watchPartySocket.ts";
 import { PlaybackControlSocket, type PlaybackControlCommandResult } from "./playbackControlSocket.ts";
 import type { WatchPartyPlaybackAdapter } from "./watchPartyAdapter.ts";
 import { WatchPartyPlayer } from "./watchPartyPlayer.ts";
+import type { WatchCompanionPlayback } from "./watchCompanion.ts";
 import { EMPTY_WATCH_PARTY_SNAPSHOT, isBeforeNaturalEnd, type WatchPartyPlaybackContext } from "./watchPartySync.ts";
 
 export { AUTOPLAY_COUNTDOWN_SECONDS, endCreditsStart } from "./upNextItem.ts";
@@ -132,6 +133,8 @@ export interface PlayRequest {
     readonly shuffleId?: string;
     readonly shuffleScopeLabel?: string | undefined;
     readonly episode?: true;
+    /** A local trailer or other extra. Nothing follows it, so its natural end closes the player (silo-apple ef63b056). */
+    readonly extra?: true;
     /** Watch progress for the Up Next synopsis and On Deck progress bar. Absent means the item has not started. */
     readonly watch?: { readonly played: boolean; readonly isInProgress?: boolean; readonly positionSeconds?: number };
     /** Cosmetic card fallback position for On Deck progress bars when watch detail carries none, kept separate from spoiler watch state. */
@@ -281,6 +284,8 @@ export type PlaybackView =
           readonly captions?: CaptionsOverlayView | undefined;
           readonly skipMarker?: SkipMarker | undefined;
           readonly markers?: readonly TimelineMarker[] | undefined;
+          /** The scheduled file on screen and its width over height, for the channel's logo. */
+          readonly picture?: { readonly fileId: string; readonly aspect: number | undefined };
           readonly undoSkipSeconds?: number | undefined;
           readonly watchParty?: {
               readonly canPlayPause: boolean;
@@ -302,6 +307,12 @@ export interface PlayerControls {
     subscribe(listener: (view: PlaybackView) => void): () => void;
     togglePause(): void;
     setPaused(paused: boolean): void;
+    /** The video Watch Companion reads for; undefined before the first frame and for a channel. */
+    companionPlayback(): WatchCompanionPlayback | undefined;
+    /** Sends the position now and returns it once the server accepted it. */
+    reportCompanionProgress(): Promise<number | undefined>;
+    pauseForCompanion(): void;
+    resumeAfterCompanion(): void;
     /** SleepTimer.start(minutes:) (silo-apple 8b41df2e): a duration starts the timer over, 0 (Off) cancels it. */
     setSleepTimer(minutes: number): void;
     /** Source seconds, negative to go back. */
@@ -450,6 +461,8 @@ export class PlaybackController implements PlayerControls {
     private readonly readStillWatchingThreshold: () => number;
     private readonly stopFlusherCommit: () => void;
     private readonly transport: AVPlayTransport;
+    /** The pause Watch Companion made, and what must still hold for closing it to undo it. */
+    private companionPause: { readonly commandCount: number; readonly sessionId: string } | undefined;
     private attempt: Attempt | undefined;
     private latestMovie: { contentId: string; session: PlaybackSession } | undefined;
     private cancelStartup: (() => void) | undefined;
@@ -875,6 +888,57 @@ export class PlaybackController implements PlayerControls {
         attempt.autoNext = typeof unsettled === "boolean" ? unsettled : serverValue;
     }
 
+    companionPlayback(): WatchCompanionPlayback | undefined {
+        const attempt = this.active();
+        const plan = attempt?.plan;
+        const session = attempt?.session;
+        if (attempt === undefined || plan === undefined || session === undefined || !attempt.started || attempt.hidden || attempt.suspended) return undefined;
+        if (this.deps.channel !== undefined || attempt.request.tvReceivedAt !== undefined) return undefined;
+        const language = attempt.subtitles.diagnosticsSubtitle(plan).subtitleTrack?.language;
+        return {
+            contentId: attempt.request.contentId,
+            fileId: plan.effectiveMediaFileId,
+            playbackAttemptId: session.playbackAttemptId,
+            positionSeconds: this.reportPosition(attempt),
+            isPaused: attempt.pauseAfterSeek ?? attempt.paused,
+            isMovie: attempt.request.episode !== true && attempt.request.seriesId === undefined,
+            hasTextSubtitles: plan.subtitle.inventory.some(track => !isBitmapFormat(track.codec)),
+            // The server refuses a tag it cannot read; without one it goes by the profile.
+            subtitleLanguage: canonicalLanguageKey(language) === undefined ? undefined : language?.replaceAll("_", "-"),
+        };
+    }
+
+    async reportCompanionProgress(): Promise<number | undefined> {
+        const attempt = this.active();
+        const session = attempt?.session;
+        if (attempt === undefined || session === undefined) return undefined;
+        await session.progress;
+        if (this.active() !== attempt || attempt.session !== session) return undefined;
+        const position = this.reportPosition(attempt);
+        const receipt = await this.sendProgress(attempt);
+        // A late answer about a replaced session says nothing of this one.
+        if (this.active() !== attempt || attempt.session !== session) return undefined;
+        return receipt?.outcome === "applied" || receipt?.outcome === "replayed" ? position : undefined;
+    }
+
+    /** PlayerViewModel.pauseForCompanion (silo-apple ba1fe4df): reading pauses the film, but never a Watch Party, and a pause already owed is not its own. */
+    pauseForCompanion(): void {
+        this.companionPause = undefined;
+        const attempt = this.active();
+        if (attempt?.session === undefined || this.party.synced(attempt) || attempt.sleepPauseAfterChange || (attempt.pauseAfterSeek ?? attempt.paused)) return;
+        if (!this.applyPaused(attempt, true)) attempt.sleepPauseAfterChange = true;
+        this.companionPause = { commandCount: attempt.transportCommandCount, sessionId: attempt.session.id };
+    }
+
+    /** Any play or pause since, from the remote, a phone or the sleep timer, is the newer wish and stays. */
+    resumeAfterCompanion(): void {
+        const pause = this.companionPause;
+        this.companionPause = undefined;
+        const attempt = this.active();
+        if (pause === undefined || attempt === undefined || attempt.session?.id !== pause.sessionId || attempt.transportCommandCount !== pause.commandCount) return;
+        this.applyPaused(attempt, false);
+    }
+
     togglePause(): void {
         const attempt = this.active();
         if (attempt !== undefined) this.setPaused(!(attempt.pauseAfterSeek ?? attempt.paused));
@@ -949,6 +1013,14 @@ export class PlaybackController implements PlayerControls {
             live.sleepPauseAfterChange = true;
         }
         this.showPlayback(live);
+    }
+
+    /** Applies the pause a busy change held back. It is not a newer wish, so Watch Companion still owns the one it asked for. */
+    private pauseAfterChange(attempt: Attempt): void {
+        attempt.sleepPauseAfterChange = false;
+        const owned = this.companionPause?.commandCount === attempt.transportCommandCount ? this.companionPause : undefined;
+        this.applyPaused(attempt, true);
+        if (owned !== undefined) this.companionPause = { ...owned, commandCount: attempt.transportCommandCount };
     }
 
     private applyPaused(attempt: Attempt, paused: boolean): boolean {
@@ -1512,7 +1584,7 @@ export class PlaybackController implements PlayerControls {
     /** `epoch` and `unsettled` are Auto-play's presses and unsent local write from before the read. */
     private adoptStartupSettings(attempt: Attempt, settings: StartupSettings, epoch: number, unsettled: SettingValue | undefined): void {
         const nextUpEnabled = attempt.request.shuffleId !== undefined || settings.nextUpEnabled;
-        attempt.promptSeconds = nextUpEnabled === false ? undefined : settings.promptSeconds;
+        attempt.promptSeconds = nextUpEnabled === false || attempt.request.extra === true ? undefined : settings.promptSeconds;
         attempt.introMode = settings.introMode;
         attempt.skipRecap = settings.skipRecap;
         attempt.skipCredits = settings.skipCredits;
@@ -2284,8 +2356,7 @@ export class PlaybackController implements PlayerControls {
             return;
         }
         if (attempt.sleepPauseAfterChange) {
-            attempt.sleepPauseAfterChange = false;
-            this.applyPaused(attempt, true);
+            this.pauseAfterChange(attempt);
         }
         this.showPlayback(attempt);
         const failure = attempt.changeFailure;
@@ -2440,8 +2511,7 @@ export class PlaybackController implements PlayerControls {
             enterStage(attempt.trace, "playing");
         }
         if (attempt.sleepPauseAfterChange) {
-            attempt.sleepPauseAfterChange = false;
-            this.applyPaused(attempt, true);
+            this.pauseAfterChange(attempt);
         }
         this.showPlayback(attempt);
         const failure = attempt.changeFailure;
@@ -2879,11 +2949,11 @@ export class PlaybackController implements PlayerControls {
         }, PROGRESS_INTERVAL_MS);
     }
 
-    private sendProgress(attempt: Attempt): void {
+    private sendProgress(attempt: Attempt): Promise<PlaybackMutation | undefined> {
         const session = attempt.session;
         const installationId = attempt.installationId;
         if (session === undefined || installationId === undefined || session.progress !== undefined) {
-            return;
+            return Promise.resolve(undefined);
         }
         const spec = operations.updatePlaybackProgress(session.id, {
             installation_id: installationId,
@@ -2891,21 +2961,24 @@ export class PlaybackController implements PlayerControls {
             position: this.reportPosition(attempt),
             is_paused: samplePaused(attempt),
         });
-        session.progress = this.deps.session.call({ ...spec, profileScoped: true, signal: attempt.signal }).then(
-            () => { session.progress = undefined; },
+        const sent = this.deps.session.call({ ...spec, profileScoped: true, signal: attempt.signal }).then(
+            receipt => { session.progress = undefined; return receipt; },
             (error: unknown) => {
                 session.progress = undefined;
-                if (!(error instanceof ApiError)) return;
+                if (!(error instanceof ApiError)) return undefined;
                 const status = error.status;
                 if (status === 401 || status === 403 || status === 404 || status === 410 || error.problemId === "installation_changed") session.progressRefusal = error;
-                if (!attempt.live || attempt.session !== session) return;
+                if (!attempt.live || attempt.session !== session) return undefined;
                 // Other answers (stale, conflict, transient) leave playback alone; the next sample is newer.
                 if (status === 410 || status === 404 || error.problemId === "installation_changed") {
                     enterStage(attempt.trace, "progress");
                     this.sessionFailure(attempt, error);
                 }
+                return undefined;
             },
         );
+        session.progress = sent.then(() => undefined);
+        return sent;
     }
 
     private adoptSession(attempt: Attempt, session: PlaybackSession): void {
@@ -3873,6 +3946,7 @@ export class PlaybackController implements PlayerControls {
                 ),
                 attempt.sourceSeconds,
             );
+        const { width, height } = plan.source;
         const detail = attempt.hud.metadata;
         const episode = attempt.hud.channelEpisode ?? (attempt.request.tvReceivedAt !== undefined && detail?.type === "episode" && detail.id === attempt.request.contentId ? detail : undefined);
         const labels = episode ?? attempt.request;
@@ -3917,6 +3991,7 @@ export class PlaybackController implements PlayerControls {
             captions: attempt.subtitles.captionsView(plan, attempt.hidden || attempt.restoring || frozen),
             skipMarker,
             markers: attempt.markers?.segments,
+            ...(this.deps.channel ? { picture: { fileId: plan.effectiveMediaFileId, aspect: width && height ? width / height : undefined } } : {}),
             undoSkipSeconds: attempt.undoSkip ?? attempt.pendingSkipUndo,
             ...(party === undefined ? {} : { watchParty: party }),
         });

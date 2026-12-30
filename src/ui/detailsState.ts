@@ -240,7 +240,7 @@ export class DetailsState {
         this.session = session;
         this.trailers = new TrailerFetch(
             signal => session.call({ ...detailOperations.refreshTrailers(detail.id), profileScoped: true, replayAfterRefresh: false, signal }),
-            signal => session.call({ ...this.item(detail.id), profileScoped: true, signal }),
+            signal => session.call({ ...this.item(detail.id), retry: "never", profileScoped: true, replayAfterRefresh: false, signal }),
             found => { this.detail = { ...found, played: this.detail.played, watch: this.detail.watch }; },
             () => this.changed(),
         );
@@ -734,7 +734,7 @@ export class DetailsState {
     playExtra(extra: LocalExtra, handoff: (request: PlayRequest) => void): void {
         const controller = this.controller;
         if (controller === undefined || this.extraPending !== undefined) return;
-        const play = (fileId: string): void => handoff({ contentId: extra.contentId, fileId, title: extra.title || extra.kind, startSeconds: 0 });
+        const play = (fileId: string): void => handoff({ contentId: extra.contentId, fileId, title: extra.title || extra.kind, startSeconds: 0, extra: true });
         if (extra.fileId !== undefined) { play(extra.fileId); return; }
         this.extraPending = extra.contentId;
         this.extraFailed = undefined;

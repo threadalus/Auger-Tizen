@@ -49,7 +49,7 @@ export interface Attempt {
     /** The screen is drawing a skip pill. */
     skipPillShown: boolean;
     autoNextSupported: boolean;
-    /** Undefined is Off. Zero still offers Up Next at the end. */
+    /** Undefined is Off, or an extra: the end closes the player. Zero still offers Up Next at the end. */
     promptSeconds: number | undefined;
     promptDismissed: boolean;
     promptPending: boolean;
@@ -151,7 +151,7 @@ export interface Attempt {
     markers: { readonly fileId: string; segments: readonly TimelineMarker[] } | undefined;
     /** The current transport is playing or paused. */
     started: boolean;
-    /** Sleep timer expired while a busy switch blocked `applyPaused(true)`; apply once the switch settles or adopts. */
+    /** The sleep timer expired, or Watch Companion opened, while a busy switch blocked `applyPaused(true)`; apply once the switch settles or adopts. */
     sleepPauseAfterChange: boolean;
     /** A transport of this attempt has shown a frame. Stays true across reconnects. */
     presented: boolean;

@@ -49,9 +49,13 @@ export interface RequestSpec<T> {
     readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
     /** Operation path below /api/v2, starting with "/". */
     readonly path: `/${string}`;
+    /** `path` is below the server address itself, not /api/v2. */
+    readonly outsideApi?: true;
     readonly retry: RetryPolicy;
     readonly successStatus?: number;
     readonly decode: (body: unknown) => T;
+    /** Optional response-aware decoder for successful statuses such as 202 with Retry-After. */
+    readonly decodeResponse?: (body: unknown, status: number, retryAfterSeconds: number | undefined) => T;
     readonly body?: JsonBody;
     /** Extra request headers, e.g. If-Match. */
     readonly headers?: { readonly [name: string]: string };
@@ -334,7 +338,7 @@ export class NativeHttp {
             }
             let response: Response;
             try {
-                response = await this.fetch(this.base.apiRoot + spec.path, {
+                response = await this.fetch((spec.outsideApi ? this.base.baseUrl : this.base.apiRoot) + spec.path, {
                     method: spec.method,
                     headers: this.headers(spec),
                     body: spec.body === undefined ? null : JSON.stringify(spec.body),
@@ -358,7 +362,7 @@ export class NativeHttp {
             if (response.ok && spec.successStatus !== undefined && response.status !== spec.successStatus) {
                 throw new ApiError({ kind: "invalid_response", path: "status" });
             }
-            const decoded = decodeResponse(response, text, spec.decode);
+            const decoded = decodeResponse(response, text, spec.decodeResponse ?? ((body) => spec.decode(body)));
             if (response.ok) spec.onEtag?.(response.headers.get("ETag") ?? undefined);
             return decoded;
         } finally {
@@ -398,18 +402,18 @@ export class NativeHttp {
     }
 }
 
-function decodeResponse<T>(response: Response, text: string, decode: (body: unknown) => T): T {
+function decodeResponse<T>(response: Response, text: string, decode: (body: unknown, status: number, retryAfterSeconds: number | undefined) => T): T {
     const mediaType = (response.headers.get("Content-Type") ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
     const retryAfterSeconds = parseRetryAfter(response.headers.get("Retry-After"));
 
     if (response.status >= 200 && response.status < 300) {
         if (response.status === 204 || text === "") {
-            return wireDecode(decode, undefined);
+            return wireDecode(body => decode(body, response.status, retryAfterSeconds), undefined);
         }
         if (mediaType !== "application/json") {
             throw new ApiError({ kind: "invalid_response", path: "content-type" });
         }
-        return wireDecode(decode, parseJson(text));
+        return wireDecode(body => decode(body, response.status, retryAfterSeconds), parseJson(text));
     }
 
     const problem = mediaType === "application/problem+json" ? readProblem(text, response.status) : undefined;

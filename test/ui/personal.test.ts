@@ -320,6 +320,29 @@ async function revealEnd(tv: Tv): Promise<void> {
     });
 }
 
+async function waitForEndCardsToLeave(tv: Pick<Tv, "page" | "eventually">): Promise<void> {
+    const state = await tv.page.evaluateHandle(() => {
+        const cards = [...document.querySelectorAll<HTMLElement>('[data-view^="personal:"] .browse-card')].slice(-6);
+        if (cards.length === 0) throw new Error("no personal cards to observe");
+        const state = { done: false, offscreen: new Set<Element>(), observer: undefined as IntersectionObserver | undefined };
+        state.observer = new IntersectionObserver(entries => {
+            for (const entry of entries) {
+                if (entry.isIntersecting) state.offscreen.delete(entry.target);
+                else state.offscreen.add(entry.target);
+            }
+            state.done = cards.every(card => state.offscreen.has(card));
+        });
+        cards.forEach(card => state.observer?.observe(card));
+        return state;
+    });
+    try {
+        await tv.eventually(async () => state.evaluate(current => current.done), "end cards left the screen");
+    } finally {
+        await state.evaluate(current => current.observer?.disconnect());
+        await state.dispose();
+    }
+}
+
 test("Watchlist controls open and close with the remote without changing the default reads or focus", async () => {
     const { tv } = await setup();
     try {
@@ -1165,6 +1188,9 @@ test("a failed later page keeps the rows, and an invalid cursor restarts from th
     tv.fake.script(invalidPath, problem(400, "invalid_cursor", "Invalid cursor"));
     try {
         await openList(tv, "watchlist");
+        const initialRows = await tv.page.locator(".browse .browse-card").evaluateAll(cards => cards.map(card => card.getAttribute("data-focus")));
+        const initialFocus = await tv.focused();
+        assert.equal(initialFocus, "movie:m0001");
         const failures = await trackReplyBodies(tv, "/watchlist", 503);
         catalog.pageReplies.push(problem(503, "service_unavailable", "Unavailable"), problem(503, "service_unavailable", "Unavailable"));
         const before = listReads(tv).length;
@@ -1178,16 +1204,22 @@ test("a failed later page keeps the rows, and an invalid cursor restarts from th
         // the read is in flight, so both attempts must have been answered before the test scrolls.
         await jumpUntil(tv, 1000, async () => listReads(tv).length >= before + 2 && tv.pendingReplies === 0, "failed read retried and answered");
         await tv.eventually(async () => await failures() === 2, "both failed Watchlist replies read before scrolling");
+        const failedCursor = "p-owner:watchlist:video:24";
+        assert.equal(listReads(tv).filter(request => request.body?.cursor === failedCursor).length, 2);
         assert.equal(await tv.page.locator(".browse .browse-card").count(), 24);
-        assert.equal(await tv.page.locator(".browse .browse-card").first().getAttribute("data-focus"), "movie:m0001");
+        assert.deepEqual(await tv.page.locator(".browse .browse-card").evaluateAll(cards => cards.map(card => card.getAttribute("data-focus"))), initialRows);
+        assert.equal(await tv.focused(), initialFocus);
         assert.equal(await tv.page.locator('[data-focus="retry"]').count(), 0);
         assert.equal(await tv.page.getByRole("heading", { name: "Something went wrong" }).count(), 0);
         await tv.page.locator(".skyline-content").evaluate(node => { node.scrollTop = 0; });
-        // The observer only reports the end leaving and re-entering view across rendered frames.
-        await tv.page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+        await waitForEndCardsToLeave(tv);
         await loadThrough(tv, 48);
+        assert.deepEqual(await tv.page.locator(".browse .browse-card").evaluateAll(cards => cards.slice(0, 24).map(card => card.getAttribute("data-focus"))), initialRows);
+        assert.equal(await tv.focused(), initialFocus);
         assert.equal(await tv.page.locator('.browse [data-focus="movie:m0025"]').count(), 1);
-        assert.equal(listReads(tv).filter(request => request.body?.cursor === "p-owner:watchlist:video:24").length > 0, true);
+        assert.equal(await tv.page.locator('[data-focus="retry"]').count(), 0);
+        assert.equal(await tv.page.getByRole("heading", { name: "Something went wrong" }).count(), 0);
+        assert.equal(listReads(tv).filter(request => request.body?.cursor === failedCursor).length, 3);
         const mark = listReads(tv).length;
         invalid.release();
         await tv.eventually(async () => {

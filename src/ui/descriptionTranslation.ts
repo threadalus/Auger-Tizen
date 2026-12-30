@@ -18,6 +18,8 @@ export { decodeDescriptionTranslationJob, decodeMetadataAICapability } from "../
 
 /** Re-read delays. Their sum is the ~45 s cap from DescriptionTranslationCoordinator.defaultSchedule. */
 export const DESCRIPTION_TRANSLATION_POLL_MS = [1000, 2000, 2000, 3000, 3000, 4000, 5000, 5000, 5000, 5000, 5000, 5000];
+/** Quiet re-reads after that cap, every 10 s for 5 min: DescriptionTranslationCoordinator.defaultSettleSchedule. */
+export const DESCRIPTION_TRANSLATION_QUIET_POLL_MS: readonly number[] = Array.from({ length: 30 }, () => 10_000);
 /** How long a featured card must hold the marquee before auto mode starts. TVSkylineMarquee.translationDwell. */
 export const MARQUEE_TRANSLATION_DWELL_MS = 1500;
 
@@ -54,13 +56,21 @@ function isItemDetail(value: ItemDetail | readonly Episode[]): value is ItemDeta
     return !Array.isArray(value);
 }
 
+/** Re-reads whatever shows the text. Undefined is a read that failed. */
+type ReadText = () => Promise<ItemDetail | readonly Episode[] | undefined>;
+/** Publishes a read, and returns whether the text has arrived. */
+type PublishText = (value: ItemDetail | readonly Episode[]) => boolean;
+
 type Phase = "idle" | "translating" | "failed";
 
 function keyId(key: TranslationKey): string {
     return `${key.contentId}\0${key.targetLanguage}`;
 }
 
-/** One POST-then-poll run. Automatic runs start once per item and language until cancel or reset. */
+/**
+ * One POST-then-poll run. Automatic runs start once per item and language until cancel or reset.
+ * A run past its cap reports failed but keeps reading quietly, because a season job can outlast the cap.
+ */
 export class DescriptionTranslationCoordinator {
     phase: Phase = "idle";
     key: TranslationKey | undefined;
@@ -68,12 +78,17 @@ export class DescriptionTranslationCoordinator {
     private task: Promise<void> | undefined;
     private automatic = new Set<string>();
     private cancelSleep: (() => void) | undefined;
+    /** The current run passed its cap, so its reads are quiet and Translate may replace it. */
+    private timedOut = false;
+    /** Translations asked for that have neither landed nor failed. Details owners share it, so a new page can resume one. */
+    private readonly unfinished: Set<string>;
     private readonly clock: Clock;
     private readonly post: (key: TranslationKey) => Promise<DescriptionJob>;
     private readonly onPhase: () => void;
 
-    constructor(clock: Clock, post: (key: TranslationKey) => Promise<DescriptionJob>, onPhase: () => void = () => undefined) {
+    constructor(clock: Clock, post: (key: TranslationKey) => Promise<DescriptionJob>, onPhase: () => void = () => undefined, unfinished = new Set<string>()) {
         this.clock = clock;
+        this.unfinished = unfinished;
         this.post = post;
         this.onPhase = onPhase;
     }
@@ -88,34 +103,54 @@ export class DescriptionTranslationCoordinator {
         return this.phase === "failed" && this.key?.contentId === key.contentId && this.key.targetLanguage === key.targetLanguage;
     }
 
-    translateAutomatically(key: TranslationKey, fetch: () => Promise<ItemDetail | readonly Episode[] | undefined>, apply: (value: ItemDetail | readonly Episode[]) => boolean): boolean {
+    translateAutomatically(key: TranslationKey, fetch: ReadText, apply: PublishText): boolean {
         if (this.automatic.has(keyId(key))) return false;
         if (!this.translate(key, fetch, apply)) return false;
         this.automatic.add(keyId(key));
         return true;
     }
 
-    translate(key: TranslationKey, fetch: () => Promise<ItemDetail | readonly Episode[] | undefined>, apply: (value: ItemDetail | readonly Episode[]) => boolean): boolean {
-        if (this.task !== undefined || key.contentId === "" || key.targetLanguage === "") return false;
-        this.key = key;
-        this.phase = "translating";
-        const runId = ++this.runId;
-        this.task = this.run(runId, key, fetch, apply);
-        this.onPhase();
+    translate(key: TranslationKey, fetch: ReadText, apply: PublishText): boolean {
+        if ((this.task !== undefined && !this.timedOut) || key.contentId === "" || key.targetLanguage === "") return false;
+        this.unfinished.add(keyId(key));
+        this.begin(key, fetch, apply, true);
         return true;
     }
 
-    /** A cancelled automatic run may start again the next time its surface is shown. */
+    /** Quiet reads for an unfinished translation, without asking for it again. Once until cancel or reset. */
+    resume(key: TranslationKey, fetch: ReadText, apply: PublishText): boolean {
+        if (this.task !== undefined || (this.timedOut && this.hasFailed(key)) || !this.unfinished.has(keyId(key))) return false;
+        this.begin(key, fetch, apply, false);
+        return true;
+    }
+
+    private begin(key: TranslationKey, fetch: ReadText, apply: PublishText, post: boolean): void {
+        const runId = ++this.runId;
+        this.cancelSleep?.();
+        this.key = key;
+        this.timedOut = !post;
+        this.phase = post ? "translating" : "failed";
+        this.task = this.run(runId, key, fetch, apply, post);
+        this.onPhase();
+    }
+
+    /** A cancelled automatic run, including one past its cap, may start again the next time its surface is shown. */
     cancel(): void {
-        const running = this.phase === "translating";
-        if (running && this.key !== undefined) this.automatic.delete(keyId(this.key));
+        const unsettled = this.phase === "translating" || this.timedOut;
+        if (unsettled && this.key !== undefined) this.automatic.delete(keyId(this.key));
         this.runId++;
         this.cancelSleep?.();
         this.task = undefined;
-        if (running) {
+        this.timedOut = false;
+        if (unsettled) {
             this.phase = "idle";
             this.onPhase();
         }
+    }
+
+    /** Ends quiet reads and leaves a run that still shows its progress alone. */
+    cancelQuiet(): void {
+        if (this.timedOut) this.cancel();
     }
 
     reset(): void {
@@ -128,33 +163,48 @@ export class DescriptionTranslationCoordinator {
         }
     }
 
-    private async run(runId: number, key: TranslationKey, fetch: () => Promise<ItemDetail | readonly Episode[] | undefined>, apply: (value: ItemDetail | readonly Episode[]) => boolean): Promise<void> {
+    private async run(runId: number, key: TranslationKey, fetch: ReadText, apply: PublishText, post: boolean): Promise<void> {
         try {
-            try {
-                const job = await this.post(key);
-                if (!this.current(runId)) return;
-                if (job.failed) { this.fail(runId); return; }
-            } catch (error) {
-                if (!this.current(runId) || (error instanceof ApiError && error.aborted)) return;
-                const done = await this.readOnce(runId, fetch, apply);
-                if (!this.current(runId) || done === undefined) return;
-                if (done) this.finish(runId);
-                else this.fail(runId);
-                return;
-            }
-            for (const delay of DESCRIPTION_TRANSLATION_POLL_MS) {
-                if (!await this.sleep(delay, runId)) return;
-                const done = await this.readOnce(runId, fetch, apply);
-                if (!this.current(runId) || done === undefined) return;
-                if (done) { this.finish(runId); return; }
-            }
-            this.fail(runId);
+            if (post && !await this.runToCap(runId, key, fetch, apply)) return;
+            await this.poll(runId, key, DESCRIPTION_TRANSLATION_QUIET_POLL_MS, fetch, apply);
         } finally {
             if (this.runId === runId) this.task = undefined;
         }
     }
 
-    private async readOnce(runId: number, fetch: () => Promise<ItemDetail | readonly Episode[] | undefined>, apply: (value: ItemDetail | readonly Episode[]) => boolean): Promise<boolean | undefined> {
+    /** The POST and the reads that show progress. Whether the text was still missing at the cap. */
+    private async runToCap(runId: number, key: TranslationKey, fetch: ReadText, apply: PublishText): Promise<boolean> {
+        try {
+            const job = await this.post(key);
+            if (!this.current(runId)) return false;
+            if (job.failed) { this.unfinished.delete(keyId(key)); this.fail(runId); return false; }
+        } catch (error) {
+            if (!this.current(runId) || (error instanceof ApiError && error.aborted)) return false;
+            const done = await this.readOnce(runId, key, fetch, apply);
+            if (!this.current(runId) || done === undefined) return false;
+            this.unfinished.delete(keyId(key));
+            if (done) this.finish(runId);
+            else this.fail(runId);
+            return false;
+        }
+        if (await this.poll(runId, key, DESCRIPTION_TRANSLATION_POLL_MS, fetch, apply)) return false;
+        this.timedOut = true;
+        this.fail(runId);
+        return true;
+    }
+
+    /** Whether the run ended: the text landed, or another run or a cancel replaced it. */
+    private async poll(runId: number, key: TranslationKey, delays: readonly number[], fetch: ReadText, apply: PublishText): Promise<boolean> {
+        for (const delay of delays) {
+            if (!await this.sleep(delay, runId)) return true;
+            const done = await this.readOnce(runId, key, fetch, apply);
+            if (!this.current(runId) || done === undefined) return true;
+            if (done) { this.finish(runId); return true; }
+        }
+        return false;
+    }
+
+    private async readOnce(runId: number, key: TranslationKey, fetch: ReadText, apply: PublishText): Promise<boolean | undefined> {
         if (!this.current(runId)) return undefined;
         let value: ItemDetail | readonly Episode[] | undefined;
         try {
@@ -165,7 +215,10 @@ export class DescriptionTranslationCoordinator {
         }
         if (!this.current(runId)) return undefined;
         if (value === undefined) return false;
-        return apply(value);
+        const done = apply(value);
+        // Before the caller's current check: publishing landed text can itself end this run.
+        if (done) this.unfinished.delete(keyId(key));
+        return done;
     }
 
     private sleep(ms: number, runId: number): Promise<boolean> {
@@ -181,6 +234,7 @@ export class DescriptionTranslationCoordinator {
 
     private finish(runId: number): void {
         if (!this.current(runId)) return;
+        this.timedOut = false;
         this.phase = "idle";
         this.onPhase();
     }
@@ -214,6 +268,8 @@ export class CardDescriptionTranslation {
     private readonly localized = new Map<string, Landed>();
     private readonly coordinators = new Map<string, DescriptionTranslationCoordinator>();
     private readonly listeners = new Set<() => void>();
+    /** The featured card that finished its dwell and still holds the marquee. */
+    private onScreen: string | undefined;
     private readonly host: { onView(): OnViewMode };
     private readonly clock: Clock;
     private readonly fetchDetail: (contentId: string) => Promise<ItemDetail | undefined>;
@@ -254,7 +310,15 @@ export class CardDescriptionTranslation {
 
     cardDidAppear(card: TranslatableText): void {
         if (this.host.onView() !== "auto") return;
+        this.onScreen = card.id;
         this.start(card, true);
+    }
+
+    /** Another card replaced it or Home was hidden. A run still showing its progress goes on to its cap. */
+    cardDidDisappear(): void {
+        const id = this.onScreen;
+        this.onScreen = undefined;
+        if (id !== undefined) this.coordinators.get(id)?.cancelQuiet();
     }
 
     translate(card: TranslatableText): void {
@@ -270,6 +334,7 @@ export class CardDescriptionTranslation {
     reset(): void {
         for (const coordinator of this.coordinators.values()) coordinator.reset();
         this.coordinators.clear();
+        this.onScreen = undefined;
         this.localized.clear();
         this.bump();
     }
@@ -295,7 +360,10 @@ export class CardDescriptionTranslation {
     private coordinator(contentId: string): DescriptionTranslationCoordinator {
         const existing = this.coordinators.get(contentId);
         if (existing !== undefined) return existing;
-        const made = new DescriptionTranslationCoordinator(this.clock, (key) => this.post(key.contentId, key.targetLanguage), () => this.bump());
+        const made: DescriptionTranslationCoordinator = new DescriptionTranslationCoordinator(this.clock, (key) => this.post(key.contentId, key.targetLanguage), () => {
+            if (this.onScreen !== contentId) made.cancelQuiet();
+            this.bump();
+        });
         this.coordinators.set(contentId, made);
         return made;
     }
@@ -341,8 +409,8 @@ export class ItemDescriptionTranslation {
         this.session = session;
         this.surface = surface;
         const changed = (): void => { if (!this.closed) this.surface.changed(); };
-        this.item = new DescriptionTranslationCoordinator(clock, (key) => this.post(key), changed);
-        this.seasonRun = new DescriptionTranslationCoordinator(clock, (key) => this.post(key), changed);
+        this.item = new DescriptionTranslationCoordinator(clock, (key) => this.post(key), changed, translations.unfinished);
+        this.seasonRun = new DescriptionTranslationCoordinator(clock, (key) => this.post(key), changed, translations.unfinished);
     }
 
     attach(signal: AbortSignal): void {
@@ -366,19 +434,16 @@ export class ItemDescriptionTranslation {
         this.seasonRun.cancel();
     }
 
+    /** Auto mode translates what is missing. Button mode only checks again for a translation the Viewer already asked for. */
     consider(automatic = true): void {
-        if (this.closed || this.translations.onView() !== "auto") return;
-        if (automatic) this.begin(true);
-        else {
-            const targets = descriptionTargets(this.surface.detail(), this.surface.season(), this.surface.episodes());
-            this.cancelStale(this.item, targets.item);
-            this.cancelStale(this.seasonRun, targets.season);
-        }
+        const mode = this.translations.onView();
+        if (this.closed || mode === "off") return;
+        this.begin(!automatic ? undefined : mode === "auto" ? "translateAutomatically" : "resume");
     }
 
     translate(): void {
         if (this.closed || this.translations.onView() === "off") return;
-        this.begin(false);
+        this.begin("translate");
     }
 
     offers(): boolean {
@@ -410,16 +475,16 @@ export class ItemDescriptionTranslation {
         return key !== undefined && this.seasonRun.isTranslating(key);
     }
 
-    private begin(automatic: boolean): void {
+    private begin(start: "translate" | "translateAutomatically" | "resume" | undefined): void {
         const targets = descriptionTargets(this.surface.detail(), this.surface.season(), this.surface.episodes());
         this.cancelStale(this.item, targets.item);
         this.cancelStale(this.seasonRun, targets.season);
+        if (start === undefined) return;
         if (targets.item !== undefined) {
             const key = targets.item;
             const fetch = (): Promise<ItemDetail | undefined> => this.readItem(key.contentId);
             const apply = (value: ItemDetail | readonly Episode[]): boolean => isItemDetail(value) ? this.surface.replaceDetail(value) : false;
-            if (automatic) this.item.translateAutomatically(key, fetch, apply);
-            else this.item.translate(key, fetch, apply);
+            this.item[start](key, fetch, apply);
         }
         if (targets.season !== undefined) {
             const key = targets.season;
@@ -428,15 +493,14 @@ export class ItemDescriptionTranslation {
             if (season !== undefined && seriesId !== undefined) {
                 const fetch = (): Promise<readonly Episode[] | undefined> => this.readEpisodes(seriesId, season.number);
                 const apply = (value: ItemDetail | readonly Episode[]): boolean => isItemDetail(value) ? false : this.surface.replaceEpisodes(season.number, value);
-                if (automatic) this.seasonRun.translateAutomatically(key, fetch, apply);
-                else this.seasonRun.translate(key, fetch, apply);
+                this.seasonRun[start](key, fetch, apply);
             }
         }
     }
 
     private cancelStale(coordinator: DescriptionTranslationCoordinator, key: TranslationKey | undefined): void {
-        if (!coordinator.isRunning) return;
-        if (coordinator.key?.contentId !== key?.contentId || coordinator.key?.targetLanguage !== key?.targetLanguage) coordinator.cancel();
+        if (coordinator.key === undefined) return;
+        if (coordinator.key.contentId !== key?.contentId || coordinator.key.targetLanguage !== key.targetLanguage) coordinator.cancel();
     }
 
     private post(key: TranslationKey): Promise<DescriptionJob> {
@@ -465,6 +529,8 @@ export class ItemDescriptionTranslation {
 /** The profile's metadata-AI mode, shared by the marquee and Details. */
 export class DescriptionTranslations {
     readonly cards: CardDescriptionTranslation;
+    /** Details translations asked for that have neither landed nor failed, kept while a page is away. */
+    readonly unfinished = new Set<string>();
     private readonly session: NativeSession;
     private readonly clock: Clock;
     private mode: OnViewMode = "off";
@@ -502,6 +568,7 @@ export class DescriptionTranslations {
 
     reset(): void {
         this.cards.reset();
+        this.unfinished.clear();
         this.mode = "off";
         this.loading = undefined;
         this.emitMode();

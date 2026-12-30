@@ -927,6 +927,24 @@ test("premature stream completion during a waiting room seek rejects the settle 
     assert.equal(rig.clock.scheduled, 0);
 });
 
+test("opening Catch Up neither pauses a Watch Party nor plays for it on close", async () => {
+    const rig = await setupParty();
+    const sessionId = await mountPartyPlayback(rig);
+    const socket = rig.sockets.at(-1);
+    assert.ok(socket !== undefined);
+    rig.snapshotFrames({ attached_session_id: sessionId, playback_state: "playing", is_paused: false });
+    socket.frame({ type: "transport_command", command: wireCommand({ commandId: "play", action: "play", positionSeconds: 120, playbackState: "playing", executeAt: rig.clock.now() }, rig.clock.now()) });
+    await rig.clock.advance(0);
+    assert.equal(rig.avplay.state, "PLAYING");
+    const calls = rig.avplay.calls.length, requests = rig.sentOf("transport_request").length;
+    rig.controller.pauseForCompanion();
+    assert.equal(rig.avplay.state, "PLAYING");
+    rig.controller.resumeAfterCompanion();
+    assert.deepEqual(rig.avplay.calls.slice(calls).filter(call => call === "pause" || call === "play"), []);
+    assert.equal(rig.sentOf("transport_request").length, requests, "the room is told nothing");
+    rig.controller.destroy();
+});
+
 test("WatchPartyHub.resume omits watchPartyContext without onPlaybackContextChange while playbackRequestFor preserves it", async () => {
     const h = await connected();
     await signIn(h);

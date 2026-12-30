@@ -955,6 +955,34 @@ test("Auto-skip recaps switches on this TV, then Reset playback restores the Pro
     } finally { await tv.page.context().close(); }
 });
 
+for (const [name, defined, live] of [["with", true, true], ["without its definition", false, true], ["without Live TV", true, false]] as const) test(`Playback offers channel logos ${name}`, async () => {
+    const { tv, settings } = await setup(true);
+    settings.revision = 39;
+    settings.channelLogos = defined;
+    const key = "tv.on_screen_logos";
+    try {
+        tv.fake.script("/tv/capabilities", { status: 200, body: { ...fixture("tv_capabilities_available"), allowed: live } });
+        await tv.page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
+        if (live) await tv.page.locator('[data-focus="live"]').waitFor();
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="playback"]').click();
+        const row = tv.page.getByRole("switch", { name: "Channel logos on screen", exact: true });
+        await tv.page.locator('[data-focus="audio"]').waitFor();
+        assert.equal(await row.count(), defined && live ? 1 : 0);
+        assert.equal(await tv.page.getByText("Live TV and Virtual Channels", { exact: false }).count(), defined && live ? 1 : 0);
+        if (!defined || !live) return;
+        assert.equal(await row.getAttribute("aria-checked"), "true");
+        await focusSettingsRow(row);
+        assert.equal(await tv.page.locator(".settings-help-text").innerText(), "Show a channel's logo in the corner of the picture. Turn it off if you are worried about screen burn-in.");
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => settings.profile().get(key) === false && await row.getAttribute("aria-checked") === "false", "saved for the Profile");
+        assert.equal(await tv.focused(), "channel-logos");
+        assert.equal(await row.locator(".settings-custom").count(), 0);
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "audio");
+    } finally { await tv.page.context().close(); }
+});
+
 test("Reset playback for this device clears all three Next episode overrides, including the saved time", async () => {
     const { tv, settings } = await setup(true);
     settings.revision = 33;

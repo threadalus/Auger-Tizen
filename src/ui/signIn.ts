@@ -434,13 +434,16 @@ export function mountSignIn(root: HTMLElement, options: SignInOptions): SignInSc
         );
     };
 
-    /** Like the Apple TV app, the first plain-HTTP address that answers as Silo wins. */
+    /** Like the Apple TV app, the first plain-HTTP address that answers as Silo wins, and a Jellyfin address explains a failed attempt. */
     const connectInOrder = async (addresses: readonly string[], signal: AbortSignal, offlineRestore: boolean): Promise<ConnectResult> => {
         let result: ConnectResult = { status: "unreachable" };
         for (const candidate of addresses) {
-            result = await connect(candidate, { ...core, allowOfflineRestore: offlineRestore }, signal);
-            if (result.status === "connected" || result.status === "needs_setup" || signal.aborted) {
-                break;
+            const next = await connect(candidate, { ...core, allowOfflineRestore: offlineRestore }, signal);
+            if (next.status === "connected" || next.status === "needs_setup" || signal.aborted) {
+                return next;
+            }
+            if (result.status !== "jellyfin_compat") {
+                result = next;
             }
         }
         return result;

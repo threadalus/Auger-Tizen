@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { connect } from "../../src/session/core.ts";
 import { serverHostLabel, serverNotReadyBody, serverNotReadyTitle, setupNeeded, setupUnreachable, stillNeedsSetup } from "../../src/ui/signInText.ts";
 import { ManualClock } from "./support/clock.ts";
-import { FakeSilo } from "./support/fakeSilo.ts";
+import { FakeSilo, JELLYFIN_BRANDING, problem, SILO_JELLYFIN_BRANDING } from "./support/fakeSilo.ts";
 import { FakeKeyManager, MemoryPublicStorage } from "./support/keyManager.ts";
 
 const PENDING = { needs_setup: true, wizard_completed: false };
@@ -65,4 +65,15 @@ test("a failed setup read is a connection failure, the same way discovery report
     const malformed = new FakeSilo(new ManualClock());
     malformed.script("/system/setup", { status: 200, body: { needs_setup: true } });
     assert.equal((await connectTo(malformed)).status, "not_silo_v2");
+});
+
+test("a setup read that reaches Silo's Jellyfin address says so (APIv2Client.setupStatus)", async () => {
+    const named = new FakeSilo(new ManualClock());
+    named.script("/system/setup", problem(404, "jellyfin_compat_endpoint", "Jellyfin compatibility address"));
+    assert.deepEqual(await connectTo(named), { status: "jellyfin_compat" });
+
+    const older = new FakeSilo(new ManualClock());
+    older.script("/system/setup", { status: 404 });
+    older.script(JELLYFIN_BRANDING, SILO_JELLYFIN_BRANDING);
+    assert.deepEqual(await connectTo(older), { status: "jellyfin_compat" });
 });
