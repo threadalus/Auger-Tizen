@@ -578,6 +578,36 @@ test("a server that withdraws the feature gets no read and no test", async () =>
     assert.deepEqual(r.sent(), []);
 });
 
+test("a finished Test speed or Reset makes the held answer out of date, so it is read again before any retest", async () => {
+    for (const change of ["test", "reset"] as const) {
+        const r = await rig();
+        r.limit(4 * MINUTE);
+        r.state.connection = { ...r.state.connection, playback_sample: { kbps: 200_000, measured_at: new Date(r.clock.now()).toISOString() } };
+        r.retest.connectionRead(r.session, decodePlaybackConnection(r.state.connection));
+        // The server cleared the limit and the sample. The read Settings owed never came.
+        r.state.connection = { connection: "remote" };
+        if (change === "test") r.retest.testSpeedStarted(r.session)({ kind: "measured", measurement: { kbps: 20_000, lowerBound: false, bytes: 1, durationMs: 1, transport: "wifi", measuredAt: r.clock.now() } });
+        else r.retest.connectionChanged(r.session);
+        await r.clock.advance(4_999);
+        assert.deepEqual(r.sent(), [], change);
+        await r.clock.advance(20 * MINUTE);
+        assert.deepEqual(r.sent(), [READ], change);
+    }
+});
+
+test("a retest that finds the feature withdrawn stops later reads too", async () => {
+    const r = await rig();
+    r.limit(0);
+    const { features, ...rest } = fixture("playback_capability_available");
+    r.fake.extraRoutes.unshift((method, path) => method === "GET" && path === "/playback/capabilities" ? { status: 200, body: { ...rest, features: (features as string[]).filter(feature => feature !== "connection_recovery_v1") } } : undefined);
+    await r.watch();
+    await r.clock.advance(5_000);
+    assert.deepEqual(r.sent(), [READ, CAPABILITIES]);
+    r.retest.online();
+    await r.clock.advance(20 * MINUTE);
+    assert.deepEqual(r.sent(), [READ, CAPABILITIES]);
+});
+
 test("a time beyond the browser's longest timer waits instead of firing at once", async () => {
     const r = await rig();
     const waits: number[] = [];

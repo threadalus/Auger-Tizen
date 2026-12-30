@@ -130,8 +130,19 @@ export class SpeedRetest {
             this.testSpeeds -= 1;
             this.settledAt = this.clock.now();
             this.noteLimit(session, result);
-            this.wake();
+            if (result?.kind === "measured" || result?.kind === "notSaved") this.connectionChanged(session);
+            else this.wake();
         };
+    }
+
+    /** Test speed or Reset changed what the server keeps, so the held answer is out of date even if Settings never reads the new one. */
+    connectionChanged(session: NativeSession): void {
+        if (this.owner?.session !== session) return;
+        this.cancelTest();
+        this.reading?.abort();
+        this.reading = undefined;
+        this.held = undefined;
+        this.readAgain();
     }
 
     private readAgain(): void {
@@ -207,13 +218,19 @@ export class SpeedRetest {
         const testing = new AbortController();
         this.testing = testing;
         this.attempted.add(key);
-        const sample = this.held?.playbackSample;
-        const result = await runAutomaticSpeedTest(speedTestClient(owner.session, this.clock), network, testing.signal);
+        const client = speedTestClient(owner.session, this.clock);
+        const capabilities = async (signal: AbortSignal): Promise<PlaybackCapabilities> => {
+            const answer = await client.capabilities(signal);
+            this.capabilitiesRead(owner.session, answer);
+            return answer;
+        };
+        const result = await runAutomaticSpeedTest({ ...client, capabilities }, network, testing.signal);
         this.noteLimit(owner.session, result);
         // Test speed, a video or another Profile took over while the report was on its way.
         if (this.testing !== testing) return;
         if (result.kind === "measured") {
             const { base } = owner.session.http;
+            const sample = this.held?.playbackSample;
             // The server keeps its playback sample after an automatic test, so the next start still sends the higher of the two.
             bandwidthReadings.adopt(readingsKey(base.baseUrl, owner.session.account?.id, network.transport), { probe: { kbps: result.measurement.kbps, measuredAt: result.measurement.measuredAt }, ...(sample === undefined ? {} : { sample }) });
         }

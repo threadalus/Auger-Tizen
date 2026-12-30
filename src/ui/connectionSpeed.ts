@@ -246,6 +246,7 @@ export class ConnectionSpeed {
         const signal = this.loadAbort.signal;
         try {
             await this.session.call({ ...operations.resetPlaybackLearnedLimit(), profileScoped: true, replayAfterRefresh: false, signal });
+            speedRetest.connectionChanged(this.session);
             if (signal.aborted) return false;
             this.learnedLimit = undefined;
             // The server's Auto budget counted the limit, so the Connection group reads again.
