@@ -40,6 +40,44 @@ export function liveAvailable(value: unknown): boolean {
     return body.state === "available" && body.allowed && body.supportedModes.includes("live");
 }
 
+const LOGO_CORNERS = ["top_left", "top_right", "bottom_left", "bottom_right"] as const;
+const LOGO_ANCHORS = ["picture", "screen"] as const;
+const LOGO_STYLES = ["color", "white"] as const;
+
+/** How the player draws `onScreenLogoUrl` over a scheduled channel's picture. The width and margins are percentages of the anchor's width. */
+export interface OnScreenLogo {
+    /** A corner as seen, the same in a right-to-left language. */
+    readonly corner: (typeof LOGO_CORNERS)[number];
+    readonly anchor: (typeof LOGO_ANCHORS)[number];
+    readonly style: (typeof LOGO_STYLES)[number];
+    readonly widthPercent: number;
+    readonly marginXPercent: number;
+    readonly marginYPercent: number;
+    readonly opacityPercent: number;
+    /** Seconds of the program. 0 keeps the logo up. */
+    readonly everySeconds: number;
+    readonly showSeconds: number;
+    readonly avoidCredits: boolean;
+    readonly showOnTune: boolean;
+}
+
+/** What a later Server may add costs the logo, never the channel. */
+function decodeOnScreenLogo(value: unknown): OnScreenLogo | undefined {
+    try {
+        const body = object(value, "on_screen_logo");
+        const corner = LOGO_CORNERS.find(item => item === body.corner);
+        const anchor = LOGO_ANCHORS.find(item => item === body.anchor);
+        const style = LOGO_STYLES.find(item => item === body.style);
+        const whole = (key: string): number => integer(body, key, "on_screen_logo");
+        const logo = {
+            widthPercent: whole("width_percent"), marginXPercent: whole("margin_x_percent"), marginYPercent: whole("margin_y_percent"),
+            opacityPercent: whole("opacity_percent"), everySeconds: whole("every_seconds"), showSeconds: whole("show_seconds"),
+        };
+        if (!corner || !anchor || !style || logo.widthPercent === 0 || Object.values(logo).some(number => number < 0)) return undefined;
+        return { corner, anchor, style, ...logo, avoidCredits: boolean(body, "avoid_credits", "on_screen_logo"), showOnTune: boolean(body, "show_on_tune", "on_screen_logo") };
+    } catch { return undefined; }
+}
+
 export interface LiveTVChannel {
     readonly id: string;
     readonly number: string | undefined;
@@ -52,6 +90,8 @@ export interface LiveTVChannel {
     readonly color: string | undefined;
     readonly logoTone: string | undefined;
     readonly logoUrl: string | undefined;
+    readonly onScreenLogo?: OnScreenLogo | undefined;
+    readonly onScreenLogoUrl?: string | undefined;
     readonly matched?: { by: string; title: string | undefined; start: number | undefined } | undefined;
     readonly unplayable: string | undefined;
 }
@@ -73,6 +113,8 @@ function decodeChannel(value: unknown): LiveTVChannel {
         color: optionalString(body, "color", "channel"),
         logoTone: optionalString(body, "logo_tone", "channel"),
         logoUrl: optionalString(body, "logo_url", "channel"),
+        onScreenLogo: decodeOnScreenLogo(body.on_screen_logo),
+        onScreenLogoUrl: typeof body.on_screen_logo_url === "string" ? body.on_screen_logo_url : undefined,
         matched: match && {
             by: string(match, "by", "matched"),
             title: optionalString(match, "program_title", "matched"),

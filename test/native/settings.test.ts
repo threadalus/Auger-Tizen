@@ -68,6 +68,69 @@ test("Auto-skip recaps follows the Profile until overridden on this TV and reset
     state.stop();
 });
 
+test("Channel logos save for the Profile and clear this TV's own value, which would hide it", async () => {
+    const { state, profile, device, fakeSettings, fake, writes } = await episodeSettings(39);
+    const key = "tv.on_screen_logos";
+    const row = () => settingsRows("playback", state).find(item => item.key === key);
+    await state.load();
+    assert.equal(row(), undefined);
+    assert.equal(fake.requests.some(r => r.path.includes(key)), false, "no read without a definition");
+
+    fakeSettings.channelLogos = true;
+    await state.load();
+    assert.equal(row()?.title, "Channel logos on screen");
+    assert.equal(rowValue(row()!, state), true);
+    await state.save(key, false);
+    assert.equal(profile.get(key), false);
+    assert.equal(rowValue(row()!, state), false);
+    assert.deepEqual(state.playbackOverrides, []);
+
+    device.set(key, false);
+    await state.load();
+    assert.deepEqual(state.playbackOverrides, [key]);
+    await state.save(key, true);
+    assert.equal(state.error, undefined);
+    assert.equal(profile.get(key), true);
+    assert.equal(device.has(key), false);
+    assert.equal(rowValue(row()!, state), true);
+    assert.deepEqual(state.playbackOverrides, []);
+
+    device.set(key, false);
+    await state.load();
+    await state.reset(key);
+    assert.equal(rowValue(row()!, state), true);
+    const path = "/settings/values/tv.on_screen_logos?scope=";
+    assert.deepEqual(writes(), [
+        ["PUT", path + "profile", { value: false }],
+        ["PUT", path + "profile", { value: true }],
+        ["DELETE", path + "profile_device", undefined],
+        ["DELETE", path + "profile_device", undefined],
+    ]);
+    state.stop();
+});
+
+for (const failing of ["profile", "profile_device"] as const) test(`a channel logo save whose ${failing} request fails says so, keeps this TV's value and finishes on retry`, async () => {
+    const { state, profile, device, fakeSettings, fake, writes } = await episodeSettings(39);
+    const key = "tv.on_screen_logos";
+    const path = `/settings/values/${key}?scope=`;
+    fakeSettings.channelLogos = true;
+    device.set(key, false);
+    await state.load();
+    fake.script(path + failing, problem(503, "unavailable", "private"));
+    await state.save(key, true);
+    assert.ok(state.error);
+    assert.equal(state.canRetry, true);
+    assert.equal(device.get(key), false);
+    assert.equal(profile.get(key), failing === "profile" ? undefined : true);
+    await state.retry();
+    assert.equal(state.error, undefined);
+    assert.equal(profile.get(key), true);
+    assert.equal(device.has(key), false);
+    const save = ["PUT", path + "profile", { value: true }], clear = ["DELETE", path + "profile_device", undefined];
+    assert.deepEqual(writes(), failing === "profile" ? [save, save, clear] : [save, clear, clear]);
+    state.stop();
+});
+
 test("Auto-skip recaps appears between the other skips and respects Profile-only servers", async () => {
     const { state, fakeSettings, writes } = await episodeSettings(24);
     const rows = () => settingsRows("playback", state);

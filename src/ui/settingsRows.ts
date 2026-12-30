@@ -1,4 +1,4 @@
-import { APPEARANCE_KEY, BRIGHTNESS_KEY, ADVISORY_KEY, BUFFERING_MODE_KEY, METADATA_KEY, INTRO_SKIP_KEY, RECAP_SKIP_KEY, CREDITS_SKIP_KEY } from "../contracts/v2/settingsRows.ts";
+import { APPEARANCE_KEY, BRIGHTNESS_KEY, ADVISORY_KEY, BUFFERING_MODE_KEY, CHANNEL_LOGOS_KEY, METADATA_KEY, INTRO_SKIP_KEY, RECAP_SKIP_KEY, CREDITS_SKIP_KEY } from "../contracts/v2/settingsRows.ts";
 import { percentText } from "../i18n/format.ts";
 import { translate, type MessageKey } from "../i18n/translate.ts";
 import { bufferingQualityModes, bufferingQualityTitle } from "./qualitySettings.ts";
@@ -10,6 +10,8 @@ import type { SettingsState } from "./settingsState.ts";
 export type Choice = readonly [SettingValue, string];
 /** Drawn in QUALITY, under Maximum Bitrate, not with the episode rows. */
 export const BUFFERING_ROW_ID = "buffering-mode";
+/** Drawn in its own Live TV section, above the episode rows. */
+export const CHANNEL_LOGOS_ROW_ID = "channel-logos";
 export interface SettingsRow { readonly id: string; readonly title: string; readonly key: SettingsKey; readonly member?: string; readonly choices: readonly Choice[] }
 const onOff = (): readonly Choice[] => [[true, translate("settings.on")], [false, translate("settings.off")]];
 const colors = (): readonly Choice[] => [["#ffffff", translate("player.subtitles.color.white")], ["#facc15", translate("player.subtitles.color.yellow")], ["#22c55e", translate("player.subtitles.color.green")], ["#06b6d4", translate("player.subtitles.color.cyan")], ["#d946ef", translate("player.subtitles.color.magenta")], ["#ef4444", translate("player.subtitles.color.red")], ["#3b82f6", translate("player.subtitles.color.blue")], ["#9ca3af", translate("player.subtitles.color.gray")], ["#000000", translate("player.subtitles.color.black")]];
@@ -24,6 +26,7 @@ export function settingsRows(category: string, state: SettingsState): readonly S
         { id: "poster-size", title: translate("settings.cards.posterSize"), key: CARD_PRESENTATION_KEY, member: "poster_size", choices: [["compact", translate("settings.cards.size.compact")], ["standard", translate("settings.cards.size.standard")], ["large", translate("settings.cards.size.large")]] },
     ] : category === "playback" ? [
         { id: BUFFERING_ROW_ID, title: bufferingQualityTitle(), key: BUFFERING_MODE_KEY, choices: bufferingQualityModes() },
+        { id: CHANNEL_LOGOS_ROW_ID, title: translate("settingsManifest.tv.on_screen_logos.label"), key: CHANNEL_LOGOS_KEY, choices: onOff() },
         { id: "skip-intros", title: translate("settings.control.intros"), key: INTRO_SKIP_KEY, choices: [["never", translate("settings.introSkip.never")], ["ask", translate("settings.introSkip.ask")], ["always", translate("settings.introSkip.always")]] },
         { id: "skip-recaps", title: translate("settingsManifest.playback.auto_skip_recap.label"), key: RECAP_SKIP_KEY, choices: onOff() },
         { id: "skip-credits", title: translate("settings.control.credits"), key: CREDITS_SKIP_KEY, choices: onOff() },

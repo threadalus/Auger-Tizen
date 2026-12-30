@@ -278,6 +278,8 @@ export type PlaybackView =
           readonly captions?: CaptionsOverlayView | undefined;
           readonly skipMarker?: SkipMarker | undefined;
           readonly markers?: readonly TimelineMarker[] | undefined;
+          /** The scheduled file on screen and its width over height, for the channel's logo. */
+          readonly picture?: { readonly fileId: string; readonly aspect: number | undefined };
           readonly undoSkipSeconds?: number | undefined;
           readonly watchParty?: {
               readonly canPlayPause: boolean;
@@ -3938,6 +3940,7 @@ export class PlaybackController implements PlayerControls {
                 ),
                 attempt.sourceSeconds,
             );
+        const { width, height } = plan.source;
         const detail = attempt.hud.metadata;
         const episode = attempt.hud.channelEpisode ?? (attempt.request.tvReceivedAt !== undefined && detail?.type === "episode" && detail.id === attempt.request.contentId ? detail : undefined);
         const labels = episode ?? attempt.request;
@@ -3982,6 +3985,7 @@ export class PlaybackController implements PlayerControls {
             captions: attempt.subtitles.captionsView(plan, attempt.hidden || attempt.restoring || frozen),
             skipMarker,
             markers: attempt.markers?.segments,
+            ...(this.deps.channel ? { picture: { fileId: plan.effectiveMediaFileId, aspect: width && height ? width / height : undefined } } : {}),
             undoSkipSeconds: attempt.undoSkip ?? attempt.pendingSkipUndo,
             ...(party === undefined ? {} : { watchParty: party }),
         });
