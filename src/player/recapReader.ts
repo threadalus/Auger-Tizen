@@ -461,8 +461,11 @@ export class RecapReader {
         }
         const originals = new Map([["previously", answer.previously], ["last_season", answer.lastSeason]] as [RecapKind, WatchRecapSection][]);
         if (answer.soFar !== undefined) originals.set("so_far", answer.soFar);
-        // One that is still being written has no text to pair yet.
-        const isAnother = (kind: RecapKind): boolean => this.sections.get(kind)?.state === "ready" && identity(this.sections.get(kind)) !== identity(originals.get(kind));
+        // A recap that shows needs the text of that same recap. One still being written has nothing to pair yet.
+        const isAnother = (kind: RecapKind): boolean => {
+            const section = this.sections.get(kind), original = originals.get(kind);
+            return section?.state === "ready" && (identity(section) !== identity(original) || (section.sentences.length > 0 && original?.sentences.length === 0));
+        };
         if (this.roundedPoint !== point || Array.from(this.wanted).some(isAnother) || (this.wanted.has("so_far") && answer.soFar?.upToSeconds !== this.sections.get("so_far")?.upToSeconds)) {
             this.keepTranslation();
             return false;

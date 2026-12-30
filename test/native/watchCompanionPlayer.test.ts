@@ -579,3 +579,24 @@ test("an original that fails leaves the sentence the viewer is on alone", async 
     r.recap.setReading("previously", false);
     assert.equal(r.text(), "Hello again.");
 });
+
+test("an original that fails shows the recap read in the same round", async () => {
+    const r = await translated();
+    r.server.previously = { ...french, bullets: [{ text: "Hello again." }] };
+    r.server.original = http(500);
+    r.recap.showOriginal(true);
+    await settle();
+    assert.deepEqual([r.text(), r.recap.originalFailed], ["Hello again.", true]);
+});
+
+test("an original without text does not take the translation away", async () => {
+    const r = await translated();
+    r.server.original = { state: "preparing", language: "fr" };
+    r.recap.showOriginal(true);
+    await settle();
+    assert.deepEqual([r.text(), r.note(), r.recap.originalFailed], ["Hello.", "translated", true]);
+    r.server.original = asWritten;
+    r.recap.showOriginal(true);
+    await settle();
+    assert.deepEqual([r.text(), r.note()], ["Bonjour.", "original"]);
+});
