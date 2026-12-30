@@ -644,6 +644,9 @@ test("Catch Up shows the line a sentence rests on, and jumps to it", async () =>
         assert.equal(await focused(page), "companion-jump");
         // Apple's highlight holds the sentence, its line and the jump.
         assert.equal(await page.locator(".companion-opened > .companion-row-open + .companion-jump").count(), 1);
+        assert.equal(await page.locator(".companion-opened").evaluate(node => getComputedStyle(node).backgroundColor), "rgba(255, 255, 255, 0.1)");
+        // The row fades as focus leaves it.
+        await page.waitForFunction(() => getComputedStyle(document.querySelector(".companion-opened > .companion-row-open")!).backgroundColor === "rgba(0, 0, 0, 0)");
         await remote(page, BACK);
         assert.equal(await focused(page), "companion-so_far-0", "Back closes the line first");
         assert.equal(await page.locator(".companion-quote").count(), 0);

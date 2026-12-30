@@ -61,7 +61,7 @@ The reference is the `feat/watch-companion` branch of [silo-apple at ba1fe4df](h
 - **Pause.** Opening the panel pauses the film and closing it resumes. Any later play or pause stays. A Watch Party is never paused, and a guest who cannot seek reads the lines without a replay action.
 - **Remote.** Focus opens on the section's pill and moves into its text if that arrives within 450 ms and no key was pressed. Later text never moves focus or replaces the sentence the viewer is on. Left and Right move along the pills and Select opens one. Back closes an open line, then the earlier episodes, then the panel, and returns to the button.
 - **Differences.** The quoted line has no rule down its side. The waiting rows pulse without Apple's text sweep, and new text appears without a transition. Reduce Motion stops the pulse. Leaving the app closes the panel, because Auger suspends the playback it reads for.
-- **Not built.** The title page's Catch Me Up needs an owner for the file Play will start. Show original needs a second set of reads. The Server contract has an Ask feature, but Apple TV has no screen for it, so Auger does not offer one.
+- **Not built.** #1365 tracks the first two. The title page's Catch Me Up needs an owner for the file Play will start. Show original needs a second set of reads. The Server contract has an Ask feature, but Apple TV has no screen for it, so Auger does not offer one.
 
 ## Live TV
 
