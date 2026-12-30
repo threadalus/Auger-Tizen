@@ -44,6 +44,8 @@ interface ProfileRoute {
     readonly fromAccounts?: boolean;
     /** Change Account's Add account: a new account, not a saved one to renew (TVLoginView.signInHeadline). */
     readonly addingAccount?: boolean;
+    /** The app's own launch: a restored account may still have to be chosen first. */
+    readonly launching?: boolean;
 }
 
 export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
@@ -59,6 +61,8 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
     let destroyed = false;
     let activeServer: ConnectedServer | undefined;
     let accounts: AccountsScreen | undefined;
+    /** AppRouter.choosesAccountFirst: startup needs a choice and several accounts are saved, so Change Account is the root until an account opens. */
+    let choosesAccountFirst = false;
     let addProfileOpen = false;
     let deferredWatchParty: {
         readonly server: ConnectedServer;
@@ -199,15 +203,36 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
             ...(route?.sessionExpired ? { sessionExpired: true } : {}),
             ...(pickerRequested || route?.fromAccounts || route?.returnToAccounts ? { onCancel: () => showAccounts() } : {}),
             ...(chooseServer ? { chooseServer: true } : {}),
-            onSignedIn: server => showProfiles(server, { pickerRequested, skipRemembered: route?.skipRemembered === true }),
+            onSignedIn: server => {
+                if (route?.launching && server.restore === "signed_in" && server.profileLaunch.requiresSelectionAtLaunch() && hasSeveralAccounts(server)) chooseAccountFirst(server);
+                else showProfiles(server, { pickerRequested, skipRemembered: route?.skipRemembered === true });
+            },
             ...(notice === undefined ? {} : { signedOut: notice }),
         });
     };
 
-    function showProfiles(server: ConnectedServer, route: ProfileRoute = {}): void {
-        clearStartupSplash();
+    const adopt = (server: ConnectedServer): void => {
         connected = server;
         if (server.session.account) liveAccounts.set(liveKey(server.server.http.base.baseUrl, server.session.account.id), server);
+    };
+
+    /** Every saved account counts, on any server and signed in or not (ProfileSelectionPrompt). */
+    const hasSeveralAccounts = (server: ConnectedServer): boolean => {
+        try { return server.accounts.directory.list().length > 1; }
+        catch { return false; }
+    };
+
+    const chooseAccountFirst = (server: ConnectedServer): void => {
+        server.profileLaunch.requireSelection();
+        adopt(server);
+        choosesAccountFirst = true;
+        showAccounts();
+    };
+
+    function showProfiles(server: ConnectedServer, route: ProfileRoute = {}): void {
+        clearStartupSplash();
+        choosesAccountFirst = false;
+        adopt(server);
         signIn = undefined;
         profiles = mountProfiles(root, {
             pickerRequested: route.pickerRequested === true, skipRemembered: route.skipRemembered === true,
@@ -267,7 +292,8 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
         }
         // The open account is Switch Profile (picker). Another account skips a remembered
         // profile, except its only PIN-less profile, which opens (AppRouter.openAccount).
-        const current = account !== undefined && connected?.session.signedIn === true && connected.accounts.localAccountId === account.id;
+        // While startup asks for the account, the open one is chosen like any other (showCurrentAccountPicker).
+        const current = !choosesAccountFirst && account !== undefined && connected?.session.signedIn === true && connected.accounts.localAccountId === account.id;
         const adding = account === undefined;
         showSignIn(undefined, adding && address === undefined, account, address, current, {
             fromAccounts: true,
@@ -312,7 +338,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
         if (connected?.session.activeProfile) connected.session.setProfile(undefined, "profile_cleared");
         signIn?.destroy(); signIn = undefined;
         accounts?.destroy();
-        accounts = mountAccounts(root, activeCore, connected, openFromAccounts, () => {
+        accounts = mountAccounts(root, activeCore, connected, openFromAccounts, choosesAccountFirst ? undefined : () => {
             accounts = undefined;
             if (connected?.session.signedIn) showProfiles(connected, { pickerRequested: true });
             else showSignIn(undefined, true);
@@ -611,6 +637,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
         if (document.hidden) { activeServer.profileLaunch.recordAway(); return; }
         const expired = activeServer.profileLaunch.requiresSelection();
         if (expired) {
+            if (hasSeveralAccounts(activeServer)) { chooseAccountFirst(activeServer); return; }
             activeServer.profileLaunch.requireSelection();
             stopContent();
             activeServer.session.setProfile(undefined, "profile_cleared");
@@ -660,7 +687,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
             if (destroyed) return;
             const account = directory.list().find(row => row.id === directory.selected);
             if ((!account || account.needsSignIn) && directory.list().some(row => !row.needsSignIn)) showAccounts();
-            else showSignIn(undefined, false, account);
+            else showSignIn(undefined, false, account, undefined, false, { launching: true });
         } catch {
             if (destroyed) return;
             clearStartupSplash();

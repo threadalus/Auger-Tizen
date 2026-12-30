@@ -125,6 +125,10 @@ export class ProfileLaunch {
         const behavior = this.behavior;
         return away > 0 && (behavior === "askEveryLaunch" || (behavior !== "automatic" && now - away >= (behavior === "afterOneHour" ? 3600 : 43200) * 1000));
     }
+    /** Every Time asks at each launch, even when the last run never recorded a time away (ProfileLaunchState.requiresSelectionAtLaunch). */
+    requiresSelectionAtLaunch(now = Date.now()): boolean {
+        return this.behavior === "askEveryLaunch" || this.requiresSelection(now);
+    }
     requireSelection(): void {
         const key = this.key();
         const choice = this.choice(key);

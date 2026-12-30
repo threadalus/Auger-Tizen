@@ -11,6 +11,7 @@ import { SEEK_BACK_KEY, SEEK_FORWARD_KEY } from "../../src/contracts/v2/settings
 import { DIAGNOSTICS_RELAY_URL } from "../../src/diagnostics.ts";
 import { translate } from "../../src/i18n/translate.ts";
 import { registerSourceCatalogs } from "../native/support/catalogs.ts";
+import { addAlex } from "./support/accounts.ts";
 import { pressPin } from "./support/pin.ts";
 import { selectLibraryMode } from "./support/library.ts";
 import { leavePlayer } from "./support/leavePlayer.ts";
@@ -438,20 +439,6 @@ function profileItems(tv: Tv): Record<string, unknown>[] {
     return items.flatMap(item => typeof item === "object" && item !== null ? [item as Record<string, unknown>] : []);
 }
 
-async function addAlex(tv: Tv): Promise<void> {
-    tv.fake.nextUser = { id: "2", username: "alex" };
-    await tv.page.locator('[data-focus="profiles"]').click();
-    await tv.page.getByRole("menuitem", { name: "Change Account", exact: true }).click();
-    await tv.page.locator('[data-focus="add-account"]').click();
-    await tv.page.locator('[data-screen="code"]').waitFor();
-    const code = [...tv.fake.devices.keys()].pop();
-    assert.ok(code !== undefined);
-    await approveSignIn(tv, code);
-    await tv.page.locator('[data-focus="profile:p-owner"]').click();
-    await tv.page.locator('[data-focus="ask-every-launch"]').click();
-    await tv.page.locator('[data-view="home"] [data-focus="movie:m0001"]').first().waitFor();
-}
-
 async function chooseAccount(tv: Tv, username: string): Promise<void> {
     await tv.page.locator('[data-focus="profiles"]').click();
     await tv.page.getByRole("menuitem", { name: "Change Account", exact: true }).click();
@@ -843,6 +830,8 @@ appTest("an expired account chosen from Change Account shows its picker even whe
         storage.setItem("silo.native.accounts.v1", JSON.stringify(saved));
         window.appHarness.mount();
     });
+    // Alex asks every time, so the launch asks for the account first. Change Account is then opened by hand.
+    await tv.page.locator('[data-view="change-account"] .account-card').filter({ hasText: "alex" }).click();
     await tv.page.locator('[data-screen="profiles"]').waitFor();
     await tv.page.locator('[data-focus="change-server"]').click();
     await tv.page.locator(".account-card").filter({ hasText: "laura" }).click();
@@ -1621,6 +1610,27 @@ appTest("profile selection expiry refreshes an open picker and retires its old B
     await tv.jump(0);
     assert.equal(await tv.page.locator('[data-screen="profiles"]').count(), 1);
     assert.equal(await tv.page.locator('[data-view="home"]').count(), 0);
+});
+
+appTest("a return that needs a choice stops playback and asks which account when several are saved", async tv => {
+    await signIn(tv);
+    await tv.page.evaluate(() => {
+        const storage = window.appHarness.storage;
+        const saved = JSON.parse(storage.getItem("silo.native.accounts.v1")!) as { accounts: Record<string, unknown>[] };
+        // An account that must sign in again still counts.
+        saved.accounts.push({ ...saved.accounts[0], id: "alex", accountId: "alex", username: "alex", needsSignIn: true });
+        storage.setItem("silo.native.accounts.v1", JSON.stringify(saved));
+    });
+    await startMovie(tv);
+    await visibility(tv, true);
+    await visibility(tv, false);
+    await tv.page.locator('[data-view="change-account"]').waitFor();
+    assert.equal(await tv.page.locator('[data-screen="player"], [data-view], [data-screen]').count(), 1, "only Change Account is on screen");
+    assert.deepEqual(await tv.page.evaluate(() => [window.appHarness.avplay.state, window.appHarness.avplay.calls.pop()]), ["NONE", "close"], "AVPlay stopped");
+    // A second hide and return, with no Profile open, leaves the question up.
+    await visibility(tv, true);
+    await visibility(tv, false);
+    assert.equal(await tv.page.locator('[data-view="change-account"]').count(), 1);
 });
 
 for (const reduced of [false, true]) {

@@ -80,3 +80,28 @@ export async function signIn(tv: Tv, remember = false): Promise<void> {
     await tv.page.locator('[data-view="home"] [data-focus="movie:m0001"]').first().waitFor();
     await homeDetailsRead(tv);
 }
+
+/** Approves the code on screen, as a phone does, and leaves the sign-in screens. */
+export async function approveCode(tv: Tv): Promise<void> {
+    await tv.page.locator('[data-screen="code"]').waitFor();
+    const code = [...tv.fake.devices.keys()].pop();
+    assert.ok(code !== undefined);
+    tv.fake.approve(code);
+    await tv.jump(5000);
+    const signedIn = tv.page.locator('[data-screen="notice"], [data-screen="profiles"], [data-screen="remember-profile"], [data-view="home"]').first();
+    await tv.page.locator('[data-screen="approved"]').or(signedIn).first().waitFor();
+    if (await tv.screen() === "approved") await tv.jump(1000);
+    await signedIn.waitFor();
+    if (await tv.screen() === "notice") await tv.page.getByRole("button", { name: "Continue", exact: true }).click();
+}
+
+/** Signs in to a real second account (alex) from Home, beside laura, and opens its owner profile. */
+export async function addAlex(tv: Tv, remember = false): Promise<void> {
+    tv.fake.nextUser = { id: "2", username: "alex" };
+    await openChangeAccount(tv);
+    await tv.page.locator('[data-focus="add-account"]').click();
+    await approveCode(tv);
+    await tv.page.locator('[data-focus="profile:p-owner"]').click();
+    await tv.page.locator(remember ? '[data-focus="remember"]' : '[data-focus="ask-every-launch"]').click();
+    await tv.page.locator('[data-view="home"] [data-focus="movie:m0001"]').first().waitFor();
+}

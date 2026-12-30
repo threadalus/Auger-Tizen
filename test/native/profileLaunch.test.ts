@@ -28,6 +28,23 @@ test("timed profile selection expires only after an actual away interval", async
     }
 });
 
+test("a launch needs a choice for Every Time without a recorded time away, and never for Automatic", async () => {
+    const h = await connected();
+    await signIn(h);
+    assert.equal(h.core.profileLaunch.requiresSelectionAtLaunch(1e9), true, "nothing saved reads as Every Time");
+    const profile = (await h.core.profiles.list()).find(item => !item.hasPin);
+    assert.ok(profile);
+    h.core.profiles.select(profile);
+    for (const [behavior, atLaunch] of [["askEveryLaunch", true], ["automatic", false], ["afterOneHour", false]] as const) {
+        await h.core.profileLaunch.setBehavior(behavior);
+        assert.equal(h.core.profileLaunch.requiresSelection(1e9), false, `${behavior} on return`);
+        assert.equal(h.core.profileLaunch.requiresSelectionAtLaunch(1e9), atLaunch, `${behavior} at launch`);
+    }
+    h.core.profileLaunch.recordAway(1000);
+    assert.equal(h.core.profileLaunch.requiresSelectionAtLaunch(1000 + 3600 * 1000 - 1), false);
+    assert.equal(h.core.profileLaunch.requiresSelectionAtLaunch(1000 + 3600 * 1000), true);
+});
+
 test("a timed launch choice commits with its behavior in one storage record", async () => {
     const h = await connected();
     await signIn(h);
