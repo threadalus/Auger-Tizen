@@ -45,6 +45,7 @@ export function startPlayback(
     stillWatchingThreshold?: () => number,
     watchParty?: { readonly hub: WatchPartyHub },
     startupSettings?: StartupSettingsCache,
+    titleArt?: () => boolean,
 ): PlayerScreen {
     const clock = platform.clock ?? systemClock;
     let screen: PlayerScreen | undefined;
@@ -191,7 +192,7 @@ export function startPlayback(
             isEnded: () => controller.watchPartyAdapter.snapshot.isEnded,
             ...(spoilers === undefined ? {} : { spoilers }),
         };
-    screen = mountPlayerScreen(root, controller, clock, server.server.http.base.baseUrl, screenWatchParty, undefined, server.session);
+    screen = mountPlayerScreen(root, controller, clock, server.server.http.base.baseUrl, screenWatchParty, undefined, server.session, titleArt);
     controller.play(request);
     if (watchParty !== undefined && request.watchPartyContext !== undefined) {
         unbindWatchParty = watchParty.hub.bindPlayback(controller.watchPartyAdapter);

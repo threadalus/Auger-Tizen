@@ -1550,7 +1550,6 @@ test("the lowered stylesheet puts everything where Tizen 8.0's does", async () =
         await tv.page.evaluate(() => window.webapis.avplay.listener?.onstreamcompleted());
         const finished = tv.page.locator(".player-next-up");
         await look("finished", async () => await finished.getByText(translate("upNext.finishedTitle", { title: "Movie 0001" }), { exact: true }).isVisible()
-            && await finished.getByText(translate("upNext.pickFromOnDeck"), { exact: true }).isVisible()
             && await finished.locator('[data-focus="deck:episode:s1e12"]').isVisible()
             && await finished.locator(".player-next-spinner").isHidden());
         assert.deepEqual(wrong, {});

@@ -5,7 +5,7 @@
 // Apple's player; only the transport, the scrubber and its time row stay left to right (`.mediaLayoutDirection()`,
 // TVPlayerControls.swift lines 325, 555, 557 and 575), with the remote's physical keys.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { build } from "esbuild";
 import { type Browser, chromium, type Page } from "playwright";
@@ -124,27 +124,27 @@ for (const language of ["de", "ar"]) {
     // finishedContent shows upNextEndOfPlayback over finishedMessage (upNextNoNext, upNextShuffleDone, a lookup failure).
     test(`the end-of-playback card reads Apple's words in ${language} in every state`, async () => {
         const page = await open(language);
-        const card = async (): Promise<[string | null, string | null, string | null]> => [await page.locator(".player-next-eyebrow").textContent(), await page.locator(".player-next-up .player-title").textContent(), await page.locator(".player-next-up .player-error-text").textContent()];
+        const card = async (): Promise<[string | null, string | null]> => [await page.locator(".player-next-up .player-title").textContent(), await page.locator(".player-next-up .player-error-text").textContent()];
         const completion = (state: "finalizing" | "resolving" | "ready" | "failed", status: MessageKey, extra: { shuffle?: true; failure?: "session"; episode?: true; finishedTitle?: string } = {}): PlaybackView => ({ phase: "completion", status, state, next: undefined, retryable: state === "failed", ...extra });
         try {
             for (const state of ["finalizing", "resolving"] as const) {
                 await show(page, completion(state, "upNext.headingEnded"));
-                assert.deepEqual(await card(), [text("upNext.headingEnded", language), text("upNext.finding", language), ""], `${state}: Apple's loading card, no separate ending stage`);
+                assert.deepEqual(await card(), [text("upNext.finding", language), ""], `${state}: Apple's loading card, no separate ending stage`);
             }
             await show(page, completion("resolving", "upNext.headingShuffle", { shuffle: true }));
-            assert.deepEqual(await card(), [text("upNext.headingShuffle", language), text("upNext.picking", language), ""]);
+            assert.deepEqual(await card(), [text("upNext.picking", language), ""]);
             await show(page, completion("failed", "upNext.headingFinished"));
-            assert.deepEqual(await card(), [text("upNext.headingFinished", language), text("upNext.endOfPlayback", language), text("upNext.lookupFailedAlone", language)]);
+            assert.deepEqual(await card(), [text("upNext.endOfPlayback", language), text("upNext.lookupFailedAlone", language)]);
             await show(page, completion("failed", "upNext.headingFinished", { failure: "session" }));
-            assert.deepEqual(await card(), [text("upNext.headingFinished", language), text("upNext.endOfPlayback", language), text("errors.apple.playback.invalidSample", language)], "a failed STOP says the progress was not recorded, not that a lookup failed");
+            assert.deepEqual(await card(), [text("upNext.endOfPlayback", language), text("errors.apple.playback.invalidSample", language)], "a failed STOP says the progress was not recorded, not that a lookup failed");
             await show(page, completion("ready", "upNext.headingFinished", { episode: true }));
-            assert.deepEqual(await card(), [text("upNext.headingFinished", language), text("upNext.endOfPlayback", language), text("upNext.noNext", language)]);
+            assert.deepEqual(await card(), [text("upNext.endOfPlayback", language), text("upNext.noNext", language)]);
             // silo-apple 199deab1 finishedMessage: a finished movie with no On Deck gets no message, and the headline names what finished.
             await show(page, completion("ready", "upNext.headingFinished", { finishedTitle: "Andor" }));
-            assert.deepEqual(await card(), [text("upNext.headingFinished", language), text("upNext.finishedTitle", language, { title: "Andor" }), ""]);
+            assert.deepEqual(await card(), [text("upNext.finishedTitle", language, { title: "Andor" }), ""]);
             await show(page, completion("ready", "upNext.headingFinished", { shuffle: true }));
-            assert.deepEqual(await card(), [text("upNext.headingFinished", language), text("upNext.endOfPlayback", language), text("upNext.shuffleDone", language)]);
-            for (const key of ["upNext.finding", "upNext.picking", "upNext.endOfPlayback", "upNext.lookupFailedAlone", "upNext.noNext", "upNext.shuffleDone", "upNext.finishedTitle", "upNext.pickFromOnDeck", "upNext.noNextOnDeck", "errors.apple.playback.invalidSample"] as const) {
+            assert.deepEqual(await card(), [text("upNext.endOfPlayback", language), text("upNext.shuffleDone", language)]);
+            for (const key of ["upNext.finding", "upNext.picking", "upNext.endOfPlayback", "upNext.lookupFailedAlone", "upNext.noNext", "upNext.shuffleDone", "upNext.finishedTitle", "errors.apple.playback.invalidSample"] as const) {
                 assert.notEqual(catalog(language)[key], undefined, `${key} ships in ${language}`);
             }
         } finally { await page.close(); }
@@ -332,7 +332,7 @@ for (const language of ["de", "ar"]) {
             const next = { contentId: "next", fileId: "43", title: "Nächste Folge", startSeconds: 0, episode: true as const };
             await show(page, playing({ upNext: { next, deck: [next], countdown: 30, status: text("upNext.heading", language) } }));
             assert.equal(await page.locator('[data-focus="keep-watching"]').textContent(), text("upNext.keepWatching", language));
-            assert.equal(await page.locator('[data-focus="play-next"]').textContent(), text("upNext.playNow", language));
+            assert.equal(await page.locator('[data-focus="play-next"]').textContent(), text("settings.playback.nextEpisode", language));
             // PlayerView.swift:1466-1477 (silo-apple b54fefb1): Up Next's dismiss button is upNext.close, its countdown upNext.playingNextIn.
             assert.equal(await page.locator('[data-focus="back"]').textContent(), text("upNext.close", language));
             assert.equal(await page.locator(".player-countdown").getAttribute("aria-label"), text("upNext.playingNextIn", language, { seconds: 30 }));
@@ -349,35 +349,6 @@ for (const language of ["de", "ar"]) {
             assert.equal(await page.locator(".player-skip-label").textContent(), text("introSkip.pill.undo", language));
             assert.equal(await page.locator(".player-skip").getAttribute("aria-label"), text("player.introSkip.undoAccessibility", language));
             assert.equal(await page.locator(".player-skip-caption").textContent(), text("introSkip.pill.undoCaption", language));
-        } finally { await page.close(); }
-    });
-
-    // PlayerView.actionRow on tvOS (silo-apple 4d661fe1): beside the longer Play Next Up, Pick Another squeezed the row, so it has a row of
-    // its own between Play Next Up and Keep Watching, reached with Down and left with Up.
-    test(`a shuffle's Pick Another has its own row under Play Next Up, which stays one line, in ${language}`, async () => {
-        const page = await open(language);
-        try {
-            await loadInter(page);
-            const next = { contentId: "movie:2", fileId: "43", title: "Random Pick", startSeconds: 0 };
-            const view: PlaybackView = { phase: "completion", status: "upNext.headingShuffle", state: "ready", retryable: false, next, countdown: 9, autoNext: true };
-            const box = (focus: string) => page.locator(`[data-focus="${focus}"]`).evaluate(node => node.getBoundingClientRect().toJSON() as DOMRect);
-            await show(page, view);
-            const alone = await box("play-next");
-            await show(page, { ...view, shuffle: true });
-            const play = await box("play-next");
-            const pick = await box("pick-another");
-            assert.equal(play.height, alone.height, "Play Next Up keeps its one-line height");
-            assert.ok(pick.top >= play.bottom, `Pick Another sits below Play Next Up: ${JSON.stringify({ play, pick })}`);
-            assert.ok(pick.top < (await box("back")).top, "and above Exit Playback");
-            await page.locator('[data-focus="play-next"]').focus();
-            await remote(page, DOWN);
-            assert.equal(await focusedId(page), "pick-another");
-            await remote(page, DOWN);
-            assert.equal(await focusedId(page), "back");
-            await remote(page, UP);
-            assert.equal(await focusedId(page), "pick-another");
-            await remote(page, UP);
-            assert.equal(await focusedId(page), "play-next");
         } finally { await page.close(); }
     });
 
@@ -427,12 +398,11 @@ const PROMPT = { kind: "prompt" as const, remainingMs: 15_000, totalMs: 15_000, 
 /** Labels must measure in Inter, not a fallback: fonts.ready resolves before anything asks for Inter. */
 const loadInter = (page: Page): Promise<void> => page.evaluate(async () => { await document.fonts.load("600 26px Inter"); });
 /** Each shown Up Next button as `focus:lines`, the number of lines its label draws on. */
-const actionLines = (page: Page): Promise<string[]> => page.evaluate(() => Array.from(document.querySelectorAll<HTMLButtonElement>(".player-next-up .player-actions-row > .player-button"))
+const actionLines = (page: Page): Promise<string[]> => page.evaluate(() => Array.from(document.querySelectorAll<HTMLButtonElement>(".player-next-up .player-error-actions > .player-button"))
     .filter(button => !button.hidden)
     .map(button => { const range = document.createRange(); range.selectNodeContents(button.lastChild ?? button); return `${button.getAttribute("data-focus") ?? ""}:${range.getClientRects().length}`; }));
 
-// PlayerView.actionRow on tvOS (silo-apple 4d661fe1) keeps every Up Next label on one line (`.lineLimit(1)`, `.fixedSize`): Pick Another has
-// a row of its own, and Keep Watching and Exit Playback stack when they do not fit side by side (TVNextUpSecondaryActionsLayout).
+// Every Up Next label stays on one line, as on Apple TV (PlayerView.actionRow, silo-apple 4d661fe1).
 test("Up Next's buttons keep their labels on one line in every shipped language", async () => {
     const next = { contentId: "movie:2", fileId: "43", title: "Random Pick", startSeconds: 0 };
     const finished: PlaybackView = { phase: "completion", status: "upNext.headingShuffle", state: "ready", retryable: false, next, countdown: 9, autoNext: true };
@@ -457,31 +427,19 @@ test("Up Next's buttons keep their labels on one line in every shipped language"
     assert.deepEqual(measured, expected);
 });
 
-// TVNextUpSecondaryActionsLayout (silo-apple 4d661fe1): Russian's Keep Watching and Exit Playback do not fit side by side, so Exit Playback
-// stacks under Keep Watching, leading-aligned 18 apart; Down goes Keep Watching, Exit Playback, then the Auto-play toggle.
-test("Up Next stacks Keep Watching and Exit Playback when they do not fit side by side", async () => {
-    const page = await open("ru");
+// A Shuffle's row is the longest: Play Next Up, the ring, Pick Another, Keep Watching and Exit Playback.
+test("Up Next's actions fit one row inside the page in every language", async () => {
+    const page = await open("de");
     try {
         await loadInter(page);
-        await show(page, promptView());
-        const box = (focus: string) => page.locator(`[data-focus="${focus}"]`).evaluate(node => node.getBoundingClientRect().toJSON() as DOMRect);
-        const keep = await box("keep-watching");
-        const exit = await box("back");
-        assert.equal(Math.round(exit.top - keep.bottom), 18, `Exit Playback sits 18 below Keep Watching: ${JSON.stringify({ keep, exit })}`);
-        assert.equal(exit.left, keep.left, "leading-aligned");
-        await page.locator('[data-focus="keep-watching"]').focus();
-        await remote(page, RIGHT);
-        assert.equal(await focusedId(page), "keep-watching", "nothing beside Keep Watching once stacked");
-        await remote(page, DOWN);
-        assert.equal(await focusedId(page), "back");
-        await remote(page, DOWN);
-        assert.equal(await focusedId(page), "auto-play");
-        await remote(page, UP);
-        assert.equal(await focusedId(page), "play-next", "Up from the Auto-play toggle returns to Play Next Up");
-        await remote(page, DOWN);
-        await remote(page, DOWN);
-        await remote(page, UP);
-        assert.equal(await focusedId(page), "keep-watching");
+        const next = { contentId: "movie:2", fileId: "43", title: "Random Pick", startSeconds: 0 };
+        for (const file of readdirSync(new URL("../../src/i18n/catalog/", import.meta.url)).filter(name => name.endsWith(".json"))) {
+            const language = file.slice(0, -".json".length);
+            await page.evaluate(([tag, strings]) => window.player.setLanguage(tag, strings), [language, catalog(language)] as const);
+            await show(page, playing({ upNext: { next, deck: [], countdown: 30, shuffle: true, status: "" } }));
+            const boxes = await page.evaluate(() => ["play-next", "pick-another", "keep-watching", "back"].map(id => document.querySelector(`[data-focus="${id}"]`)!.getBoundingClientRect().toJSON() as DOMRect));
+            assert.ok(boxes.every(box => box.height === 76 && box.top === boxes[0]!.top && box.left >= 88 && box.right <= 1832), `${language}: ${JSON.stringify(boxes.map(box => [box.left, box.right, box.top, box.height]))}`);
+        }
     } finally { await page.close(); }
 });
 
@@ -654,31 +612,22 @@ for (const language of [undefined, "ar"]) {
             await show(page, promptView());
             const next = await center(page, '[data-focus="play-next"]');
             const exit = await center(page, '[data-focus="back"]');
-            assert.equal(next < exit, language === undefined, "Play Next Up is on the leading side, Exit Playback ends the row below");
-            assert.equal(await center(page, ".player-next-up .player-title") > MIDDLE, language === undefined, "the panel is on the right in English, on the left in Arabic");
+            assert.equal(next < exit, language === undefined, "Play Next Up is on the leading side, Exit Playback ends the row");
+            assert.equal(await center(page, ".player-next-up .player-title") < MIDDLE, language === undefined, "the panel is on the left in English, on the right in Arabic");
             const captions = await page.locator(".player-captions").evaluate(node => (node.parentElement as HTMLElement).style.transform);
-            assert.ok(captions.startsWith(`translate(${language === undefined ? 180 : 980}px, 112px)`), `the caption box follows the preview: ${captions}`);
-            // PlayerView.actionRow's two rows, then On Deck: Left and Right stay in a row (by the layout), Up and Down move between rows (#721).
+            assert.ok(captions.startsWith(`translate(${language === undefined ? 1352 : 88}px, 88px)`), `the caption box follows the preview: ${captions}`);
+            // One row of actions, then On Deck: Left and Right stay in a row (by the layout), Up and Down move between rows (#721).
             await page.locator('[data-focus="play-next"]').focus();
             await remote(page, toEnd(page));
-            assert.equal(await focusedId(page), "play-next", "the ring takes no focus, so Play Now ends its row");
-            await remote(page, DOWN);
-            assert.equal(await focusedId(page), "keep-watching", "Down goes to the second row");
+            assert.equal(await focusedId(page), "keep-watching", "the ring takes no focus");
             await remote(page, toEnd(page));
-            assert.equal(await focusedId(page), "back", "Close follows Keep Watching in its row");
+            assert.equal(await focusedId(page), "back");
             await remote(page, toStart(page));
             assert.equal(await focusedId(page), "keep-watching");
-            await remote(page, toEnd(page));
+            await remote(page, DOWN);
+            assert.equal(await focusedId(page), "deck:next", "Down from the actions goes to On Deck");
             await remote(page, UP);
-            assert.equal(await focusedId(page), "play-next", "Up from Close goes to the first row, not back along the second");
-            await remote(page, DOWN);
-            await remote(page, DOWN);
-            // PlayerView.focusBelowActions and focusAboveOnDeck (silo-apple 449ba47 PlayerView.swift:1640-1652): the Auto-play toggle sits between (#759).
-            assert.equal(await focusedId(page), "auto-play", "Down from the second row goes to the Auto-play toggle");
-            await remote(page, DOWN);
-            assert.equal(await focusedId(page), "deck:next", "then On Deck");
-            await remote(page, UP);
-            assert.equal(await focusedId(page), "auto-play", "and Up comes back to the toggle");
+            assert.equal(await focusedId(page), "play-next", "and Up comes back to the first action");
         } finally { await page.close(); }
     });
 
@@ -753,25 +702,23 @@ test("a German catalog that lands while the player is up redraws it in German", 
     } finally { await page.close(); }
 });
 
-test("a German catalog that lands while the end-of-playback card is up redraws its status line too", async () => {
-    // The view carries the status line's key, not English text, so the card's late redraw reads it in the new language.
+test("a German catalog that lands while the end-of-playback card is up redraws it", async () => {
     const page = await open(undefined);
     try {
         await show(page, { phase: "completion", status: "upNext.headingFinished", state: "ready", next: undefined, retryable: false });
-        assert.equal(await page.locator(".player-next-eyebrow").textContent(), "Finished");
+        assert.equal(await page.locator(".player-next-up .player-title").textContent(), "End of playback");
         await page.evaluate(strings => window.player.setLanguage("de", strings), catalog("de"));
         await page.waitForFunction(expected => document.querySelector(".player-next-up .player-title")?.textContent === expected, text("upNext.endOfPlayback", "de"));
-        assert.equal(await page.locator(".player-next-eyebrow").textContent(), text("upNext.headingFinished", "de"));
     } finally { await page.close(); }
 });
 
-// The background still leaves the video preview clear, and the preview sits on the right in Arabic (Apple's HStack mirrors), so the cut-out does too.
-test("in Arabic the background still's cut-out follows the preview to the right", async () => {
+// The background still leaves the video preview clear, and the preview sits on the left in Arabic, so the cut-out does too.
+test("in Arabic the background still's cut-out follows the preview to the left", async () => {
     const page = await open("ar");
     try {
         await show(page, playing({ upNext: { next: { ...NEXT, backdropUrl: "/images/next.jpg" }, deck: [], countdown: 30, status: "Up Next" } }));
         const clip = await page.locator(".player-next-backdrop").evaluate(node => getComputedStyle(node).clipPath);
-        assert.ok(clip.includes("980px 112px") && !clip.includes("180px 112px"), `the cut-out starts at x = 980: ${clip}`);
+        assert.ok(clip.includes("88px 108px") && !clip.includes("1352px 108px"), `the cut-out starts at x = 88: ${clip}`);
     } finally { await page.close(); }
 });
 
@@ -791,14 +738,14 @@ test("an Arabic catalog that lands while Up Next is up mirrors the panel and mov
     try {
         await show(page, promptView());
         assert.equal(await direction(page, "section.player"), "ltr");
-        assert.ok(await center(page, ".player-next-up .player-title") > MIDDLE, "English: the panel is on the right");
-        assert.ok((await box()).startsWith("translate(180px, 112px)"), "English: the caption box sits over the preview on the left");
+        assert.ok(await center(page, ".player-next-up .player-title") < MIDDLE, "English: the panel is on the left");
+        assert.ok((await box()).startsWith("translate(1352px, 88px)"), "English: the caption box sits over the preview on the right");
         await insidePreview(false);
         await page.evaluate(strings => window.player.setLanguage("ar", strings), catalog("ar"));
         await page.waitForFunction(() => document.querySelector("section.player")?.getAttribute("dir") === "rtl");
         assert.equal(await direction(page, ".player-next-up"), "rtl");
-        assert.ok(await center(page, ".player-next-up .player-title") < MIDDLE, "Arabic: the panel moves to the left");
-        assert.ok((await box()).startsWith("translate(980px, 112px)"), `Arabic: the caption box moves with the preview to the right: ${await box()}`);
+        assert.ok(await center(page, ".player-next-up .player-title") > MIDDLE, "Arabic: the panel moves to the right");
+        assert.ok((await box()).startsWith("translate(88px, 88px)"), `Arabic: the caption box moves with the preview to the left: ${await box()}`);
         await insidePreview(true);
     } finally { await page.close(); }
 });

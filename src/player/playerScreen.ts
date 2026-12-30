@@ -64,6 +64,7 @@ export function mountPlayerScreen(
     watchParty?: PlayerWatchPartyOptions,
     channel?: ChannelPresentation,
     companionSession?: NativeSession,
+    titleArt: () => boolean = () => true,
 ): PlayerScreen {
     const isWatchParty = watchParty !== undefined;
     const canPlayPause = (): boolean => !isWatchParty || watchParty.hub.state.room?.selfCanControlTransport === true;
@@ -206,7 +207,7 @@ export function mountPlayerScreen(
             if (watchParty?.hub.state.room?.phase === "playing") dismissPlayer();
             else controls.dismissError();
         },
-    });
+    }, titleArt);
     if (!channel) section.append(surface);
     section.append(backdrop, spinner, overlay, status, capsule.element, skip, pill.caption, alerts.element, card.element, menu.element, menu.dialog);
     const holdSeekIndicator = mountHoldSeekIndicator(section, controls, clock);

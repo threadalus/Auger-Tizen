@@ -2,7 +2,7 @@
 // its buttons and its focus.
 import { textIsRightToLeft } from "../i18n/direction.ts";
 import { integerText } from "../i18n/numbers.ts";
-import { UP_NEXT_PREVIEW, UP_NEXT_SCREEN, upNextPreviewLeft } from "./upNextPreview.ts";
+import { UP_NEXT_SCREEN, upNextPreviewClip, upNextPreviewLeft } from "./upNextPreview.ts";
 import { type MessageKey, translate, translateKnown } from "../i18n/translate.ts";
 import { blurEpisodeStill } from "../ui/episodeSpoilers.ts";
 import type { RemoteKey } from "../ui/keys.ts";
@@ -10,8 +10,9 @@ import { el } from "../ui/screen.ts";
 import { artworkUrl } from "../ui/browseModel.ts";
 import { artwork, thumbnailProgress } from "../ui/browseViews.ts";
 import { artworkSymbol, defaultArtwork } from "../ui/defaultArtwork.ts";
-import { episodeAirDate, episodeRuntime } from "../ui/episodeCaption.ts";
-import { episodeText, labelsByAirDate } from "../ui/episodeLabel.ts";
+import { decodedLogoTitle } from "../ui/browseDetails.ts";
+import { homeCaption } from "../ui/cardPresentation.ts";
+import { episodeText } from "../ui/episodeLabel.ts";
 import { AUTOPLAY_COUNTDOWN_SECONDS, type PlaybackError, type PlaybackView, type PlayerControls, type PlayRequest } from "./controller.ts";
 import { arrowCounterclockwiseIcon, chevronBackwardIcon, closeIcon, rectangleInsetFilledIcon, playIcon, shuffleIcon, spinnerIcon } from "./playerIcons.ts";
 import { heading } from "./headings.ts";
@@ -72,12 +73,6 @@ function finishedHeadline(title: string | undefined, otherwise: MessageKey): str
     return title === undefined ? translate(otherwise) : translate("upNext.finishedTitle", { title });
 }
 
-/** PlayerNextUpScreen.episodeFinishedMessage on tvOS (silo-apple 199deab1): after a movie only On Deck is offered, and nothing without it. */
-function finishedMessage(episode: boolean, hasDeck: boolean): string {
-    if (!episode) return hasDeck ? translate("upNext.pickFromOnDeck") : "";
-    return translate(hasDeck ? "upNext.noNextOnDeck" : "upNext.noNext");
-}
-
 const RING_RADIUS = 27.5;
 const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
 
@@ -105,11 +100,11 @@ function countdownRing(): { readonly element: HTMLElement; set(seconds: number |
 
 /** What the Up Next card shows, however its video got there. */
 interface UpNextModel {
-    readonly eyebrow: string;
     /** The video still plays in the corner, so the page leaves it uncovered. */
     readonly overVideo: boolean;
     readonly next: PlayRequest | undefined;
     readonly deck: readonly PlayRequest[];
+    readonly finishedBackdropUrl: string | undefined;
     /** The next item is still being worked out. */
     readonly working: boolean;
     /** Play Now is offered. */
@@ -119,7 +114,6 @@ interface UpNextModel {
     readonly shuffle: boolean;
     readonly scopeLabel: string | undefined;
     readonly actionError: MessageKey | undefined;
-    readonly autoNext: boolean | undefined;
     /** Heads the card when no item does. */
     readonly headline: string;
     readonly message: string;
@@ -130,27 +124,28 @@ interface UpNextModel {
 function upNextModel(view: PlaybackView): UpNextModel | undefined {
     if (view.phase === "completion") {
         const { next, deck = [], shuffle = false, state } = view;
-        const working = state === "finalizing" || state === "resolving";
-        const ready = state === "ready" && next !== undefined;
+        // A next item the prompt already showed stays up while it is confirmed.
+        const working = (state === "finalizing" || state === "resolving") && next === undefined && view.deck === undefined;
+        const ready = state !== "failed" && next !== undefined;
         // This card has no On Deck row for a failed lookup, so it takes Apple's lookupFailedAlone; a failure while the session ended
         // says the progress was not recorded (Apple's playback.invalidSample), since nothing was looked up.
-        const message = working || view.countdown !== undefined ? ""
+        const message = working || ready ? ""
             : state === "failed" ? translate(view.failure === "session" ? "errors.apple.playback.invalidSample" : "upNext.lookupFailedAlone")
-                : next?.title ?? (shuffle ? translate("upNext.shuffleDone") : finishedMessage(view.episode === true, deck.length > 0));
+                : (shuffle ? translate("upNext.shuffleDone") : view.episode === true ? translate("upNext.noNext") : "");
         return {
-            eyebrow: translate(view.status), overVideo: false, next, deck, working, ready, retryable: state === "failed" && view.retryable,
+            overVideo: false, next, deck, finishedBackdropUrl: view.finishedBackdropUrl, working, ready, retryable: state === "failed" && view.retryable,
             keepWatching: view.offersKeepWatching === true, shuffle, scopeLabel: view.shuffleScopeLabel ?? next?.shuffleScopeLabel, actionError: view.shuffleActionError,
-            autoNext: ready ? view.autoNext : undefined, headline: finishedHeadline(view.finishedTitle, "upNext.endOfPlayback"), message,
+            headline: finishedHeadline(view.finishedTitle, "upNext.endOfPlayback"), message,
             countdown: view.countdown, countdownTotal: AUTOPLAY_COUNTDOWN_SECONDS,
         };
     }
     if ((view.phase !== "playing" && view.phase !== "paused") || view.upNext === undefined) return undefined;
     const { next, deck, loading: working = false, failed = false, shuffle = false } = view.upNext;
     const ready = !working && !failed && next !== undefined;
-    const message = working ? "" : failed ? translate("upNext.lookupFailed") : next !== undefined ? "" : shuffle ? translate("upNext.noNext") : finishedMessage(view.upNext.episode === true, deck.length > 0);
+    const message = working ? "" : failed ? translate("upNext.lookupFailed") : next !== undefined ? "" : shuffle || view.upNext.episode === true ? translate("upNext.noNext") : "";
     return {
-        eyebrow: view.upNext.status, overVideo: true, next, deck, working, ready, retryable: false, keepWatching: true, shuffle,
-        scopeLabel: view.upNext.shuffleScopeLabel, actionError: view.upNext.shuffleActionError, autoNext: ready ? view.hud?.autoNext : undefined,
+        overVideo: true, next, deck, finishedBackdropUrl: view.upNext.finishedBackdropUrl, working, ready, retryable: false, keepWatching: true, shuffle,
+        scopeLabel: view.upNext.shuffleScopeLabel, actionError: view.upNext.shuffleActionError,
         headline: finishedHeadline(view.upNext.finishedTitle, "upNext.almostFinished"), message,
         countdown: ready ? view.upNext.countdown : undefined, countdownTotal: view.upNext.countdownTotal,
     };
@@ -176,7 +171,7 @@ export interface PlayerCard {
     relabel(): void;
 }
 
-export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits: PlayerCardExits): PlayerCard {
+export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits: PlayerCardExits, titleArt: () => boolean): PlayerCard {
     let shown: "up_next" | "error" | undefined;
     let shownNext: PlayRequest | undefined;
     let shownDeck: readonly PlayRequest[] = [];
@@ -185,6 +180,7 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
     let retriesPlayback = false;
     let drawnBackdropStill: string | undefined;
     let drawnBackdropClip: string | undefined;
+    let drawnHero: string | undefined;
     const failure = el("div", "player-error");
     failure.setAttribute("role", "alert");
     const shuffleBadge = el("div", "player-shuffle-badge");
@@ -196,38 +192,40 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
     nextSpinner.hidden = true;
     const failureTitle = el("h1", "player-title");
     nextHeading.append(nextSpinner, failureTitle);
-    const eyebrow = el("p", "player-next-eyebrow");
     const synopsis = el("p", "player-next-synopsis");
     const nextSeries = el("p", "player-next-series");
     nextSeries.hidden = true;
-    const nextMeta = el("p", "player-next-meta");
-    nextMeta.hidden = true;
-    // PlayerView.backgroundImage: the next still behind the whole page, blurred and dimmed.
+    // The show's art fills the page.
     const nextBackdrop = el("div", "player-next-backdrop");
     const nextBackdropArt = el("div", "player-next-backdrop-art");
     nextBackdrop.append(nextBackdropArt);
     nextBackdrop.hidden = true;
     const ring = countdownRing();
-    /** PlayerView.metadata(for:): an episode heads with its series and puts its code before the title; anything else is its title alone. */
+    /** The page's large title: the logo where the item has one and the profile shows title art, else its name. */
+    const drawHero = (holder: HTMLElement, name: string, logoUrl: string | undefined): void => {
+        const logo = titleArt() ? artworkUrl(logoUrl, baseUrl) : undefined;
+        const hero = JSON.stringify([holder === nextSeries, name, logo]);
+        // Every playback tick draws the page, and a logo on screen must not start over.
+        if (drawnHero === hero) return;
+        drawnHero = hero;
+        decodedLogoTitle(holder, logo, name, () => titleArt() && drawnHero === hero, () => { holder.textContent = name; }, "player-next-logo");
+    };
+    /** An episode heads with its series over a line of its code and title; anything else is its title alone. */
     const nextTitle = (candidate: PlayRequest | undefined, fallback: string): void => {
-        // Apple's episodes always carry their numbers (PlayerNextUpEpisode's Ints); one the TV knows without them keeps its series line and drops the code.
         const episode = candidate?.episode === true;
         // PlayerNextUpEpisode.episodeLabel: "S1:E2", "S1·E4–E5" for a multi-episode video, or a date-labeled episode's air date.
         const code = episode && candidate.seasonNumber !== undefined && candidate.episodeNumber !== undefined
             ? episodeText(candidate.seasonNumber, candidate.episodeNumber, "colon", { end: candidate.episodeNumberEnd, labels: candidate.episodeLabels, airDate: candidate.airDate })
             : undefined;
-        nextSeries.textContent = episode ? candidate.seriesTitle ?? "" : "";
-        nextSeries.hidden = nextSeries.textContent === "";
-        failureTitle.classList.toggle("player-next-episode-title", code !== undefined);
-        // PlayerView.metadata(for:): a next item with no episode code heads the card at seriesTitleSize (#801).
-        failureTitle.classList.toggle("player-next-named", candidate !== undefined && code === undefined);
-        if (candidate === undefined) failureTitle.textContent = fallback;
-        else if (code === undefined) failureTitle.textContent = candidate.title;
-        // A real space keeps the spoken name "S1:E13 Title"; the margin tops it up to Apple's 10 pt gap.
-        else failureTitle.replaceChildren(el("span", "player-next-code", code), document.createTextNode(" "), document.createTextNode(candidate.title));
-        // PlayerView.episodeMetadataLine: the air date and runtime, whichever are known; a date-labeled episode's code is already its date.
-        nextMeta.textContent = [labelsByAirDate(candidate?.episodeLabels) ? undefined : episodeAirDate(candidate?.airDate), (candidate?.runtimeMinutes === undefined ? undefined : episodeRuntime(candidate.runtimeMinutes))].filter(part => part !== undefined).join(" · ");
-        nextMeta.hidden = nextMeta.textContent === "";
+        const series = episode ? candidate.seriesTitle ?? "" : "";
+        const title = candidate === undefined ? fallback : code === undefined ? candidate.title : translate("detail.episodeCard.title", { code, title: candidate.title });
+        nextSeries.hidden = series === "";
+        failureTitle.classList.toggle("player-next-episode-title", series !== "");
+        if (series === "") drawHero(failureTitle, title, episode ? undefined : candidate?.logoUrl);
+        else {
+            failureTitle.textContent = title;
+            drawHero(nextSeries, series, candidate?.logoUrl);
+        }
     };
     const deck = el("section", "player-next-deck browse-section home-section");
     const keep = el("button", "player-button");
@@ -262,48 +260,19 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
     pickAnother.addEventListener("click", () => controls.pickAnother());
     const shuffleError = el("p", "player-shuffle-error");
     shuffleError.hidden = true;
-    // PlayerView.autoPlayFooter: the Auto-play toggle, with Stop shuffling beside it during a shuffle (#807).
-    const autoPlayFooter = el("div", "player-autoplay-footer");
-    autoPlayFooter.hidden = true;
-    const autoPlay = el("button", "player-autoplay-toggle");
-    autoPlay.type = "button";
-    autoPlay.setAttribute("data-focus", "auto-play");
-    autoPlay.hidden = true;
-    autoPlay.addEventListener("click", () => controls.toggleAutoNext());
-    const stopShuffling = el("button", "player-autoplay-toggle");
+    const stopShuffling = el("button", "player-stop-shuffling");
     stopShuffling.type = "button";
     stopShuffling.setAttribute("data-focus", "stop-shuffling");
     stopShuffling.hidden = true;
     stopShuffling.addEventListener("click", () => controls.stopShuffling());
-    autoPlayFooter.append(autoPlay, stopShuffling);
-    const showAutoPlay = (autoNext: boolean | undefined, shuffle = false): void => {
-        autoPlay.hidden = autoNext === undefined;
-        autoPlay.textContent = translate(autoNext === true ? "upNext.autoPlayOn" : "upNext.autoPlayOff");
-        stopShuffling.hidden = autoNext === undefined || !shuffle;
-        stopShuffling.textContent = translate("upNext.stopShuffling");
-        autoPlayFooter.hidden = autoPlay.hidden && stopShuffling.hidden;
-    };
-    // PlayerView.actionRow (silo-apple 4d661fe1): Play Next Up and the ring, a shuffle's Pick Another on a row of its own, then Keep Watching
-    // and Exit Playback. The rows are only boxes on the Up Next card; the error page lays its buttons out as before.
-    const primaryRow = el("div", "player-actions-row player-actions-primary");
-    primaryRow.append(next, ring.element, retry);
-    const pickRow = el("div", "player-actions-row");
-    pickRow.append(pickAnother);
-    const secondaryRow = el("div", "player-actions-row player-actions-secondary");
-    secondaryRow.append(keep, back);
     const showPickAnother = (visible: boolean): void => {
         pickAnother.hidden = !visible;
-        if (visible) {
-            labelWithSymbol(pickAnother, shuffleIcon(), translate("upNext.pickAnother"), { size: 26, gap: 16 });
-            if (pickRow.parentNode !== actions) actions.insertBefore(pickRow, secondaryRow);
-        } else {
-            pickRow.remove();
-        }
+        if (visible) labelWithSymbol(pickAnother, shuffleIcon(), translate("upNext.pickAnother"), { size: 26, gap: 16 });
     };
-    actions.append(primaryRow, secondaryRow);
+    actions.append(next, ring.element, retry, pickAnother, keep, back);
     const card = el("div", "player-error-card");
-    card.append(mark, nextHeading, nextMeta, failureText, synopsis, actions);
-    failure.append(nextBackdrop, shuffleBadge, eyebrow, nextSeries, card, shuffleError, autoPlayFooter, deck);
+    card.append(mark, nextHeading, failureText, synopsis, actions);
+    failure.append(nextBackdrop, shuffleBadge, nextSeries, card, shuffleError, stopShuffling, deck);
 
     const drawShuffle = (scopeLabel: string | undefined, error: MessageKey | undefined): void => {
         // PlayerView.shuffleBadge and shuffleActionErrorText.
@@ -313,27 +282,27 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
         shuffleError.textContent = error === undefined ? "" : translate(error);
     };
     const drawBackdrop = (model: UpNextModel): void => {
-        const still = model.next?.hideBackdrop === true ? undefined : artworkUrl(model.next?.backdropUrl, baseUrl) ?? artworkUrl(model.deck.find(card => card.hideBackdrop !== true)?.backdropUrl, baseUrl);
-        nextBackdrop.hidden = still === undefined;
-        if (still !== undefined) {
-            if (drawnBackdropStill !== still) {
-                drawnBackdropStill = still;
-                nextBackdropArt.style.backgroundImage = `url("${still}")`;
-            }
-            // The video plays under the page, so while it does the layer leaves the preview clear (Apple draws it above).
-            const left = upNextPreviewLeft(UP_NEXT_SCREEN.width, textIsRightToLeft());
-            const right = left + UP_NEXT_PREVIEW.width;
-            const bottom = UP_NEXT_PREVIEW.top + UP_NEXT_PREVIEW.height;
-            const clipPath = !model.overVideo ? "none" : `polygon(evenodd, 0px 0px, ${UP_NEXT_SCREEN.width}px 0px, ${UP_NEXT_SCREEN.width}px ${UP_NEXT_SCREEN.height}px, 0px ${UP_NEXT_SCREEN.height}px, 0px 0px, ${left}px ${UP_NEXT_PREVIEW.top}px, ${right}px ${UP_NEXT_PREVIEW.top}px, ${right}px ${bottom}px, ${left}px ${bottom}px, ${left}px ${UP_NEXT_PREVIEW.top}px)`;
-            if (drawnBackdropClip !== clipPath) {
-                drawnBackdropClip = clipPath;
-                nextBackdrop.style.clipPath = clipPath;
-            }
+        // The show's art, which a spoiler setting never hides, else the item's own. The art of what was just watched stands in for a missing one.
+        const { next } = model;
+        const still = next === undefined ? artworkUrl(model.finishedBackdropUrl, baseUrl)
+            : artworkUrl(next.seriesBackdropUrl ?? model.finishedBackdropUrl, baseUrl) ?? (next.hideBackdrop === true ? undefined : artworkUrl(next.backdropUrl, baseUrl));
+        nextBackdrop.hidden = false;
+        const image = still === undefined ? "none" : `url("${still}")`;
+        if (drawnBackdropStill !== image) {
+            drawnBackdropStill = image;
+            nextBackdropArt.style.backgroundImage = image;
+        }
+        // The video plays under the page, so while it does the layer leaves the preview clear (Apple draws it above).
+        const clipPath = model.overVideo ? upNextPreviewClip(upNextPreviewLeft(UP_NEXT_SCREEN.width, textIsRightToLeft())) : "none";
+        if (drawnBackdropClip !== clipPath) {
+            drawnBackdropClip = clipPath;
+            nextBackdrop.style.clipPath = clipPath;
         }
     };
     const drawDeck = (model: UpNextModel): void => {
         const deckHeading = translate("upNext.onDeck");
         const identity = `${deckHeading}||${model.deck.map(card => `${card.contentId}:${card.title}:${card.backdropUrl ?? ""}:${card.hideBackdrop === true ? "1" : "0"}:${card.thumbnailPositionSeconds ?? card.watch?.positionSeconds ?? ""}:${card.durationSeconds ?? ""}`).join("|")}`;
+        failure.classList.toggle("player-next-no-deck", model.deck.length === 0);
         if (deck.dataset.items !== identity) {
             const focusedCard = deck.contains(document.activeElement) ? document.activeElement?.getAttribute("data-focus") : undefined;
             deck.dataset.items = identity;
@@ -355,7 +324,9 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
                     if (position !== undefined && duration !== undefined && position > 0 && duration > 0) {
                         art.appendChild(thumbnailProgress(position / duration));
                     }
-                    button.append(art, el("span", "browse-card-title", card.title));
+                    const caption = homeCaption({ ...card, type: card.episode === true ? "episode" : "movie", year: card.year }, true);
+                    button.append(art, el("span", "browse-card-title", caption.title));
+                    if (caption.line !== undefined) button.append(el("span", "browse-card-subtitle", caption.line));
                     button.addEventListener("click", () => {
                         const selected = shownDeck.find(candidate => candidate.contentId === card.contentId);
                         if (selected !== undefined) controls.playNext(selected);
@@ -373,17 +344,17 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
         shownNext = model.next;
         shownDeck = model.deck;
         overVideo = model.overVideo;
-        eyebrow.textContent = model.eyebrow;
         synopsis.textContent = model.next?.overview ?? "";
         drawBackdrop(model);
         drawDeck(model);
         drawShuffle(model.scopeLabel, model.actionError);
         next.hidden = !model.ready;
-        labelWithSymbol(next, playIcon(), translate("upNext.playNow"), { size: 32, gap: 18 });
+        labelWithSymbol(next, playIcon(), translate(model.next?.episode === true && !model.shuffle ? "settings.playback.nextEpisode" : "upNext.playNow"), { size: 32, gap: 18 });
         showPickAnother(model.ready && model.shuffle);
         retry.textContent = translate("common.retry");
         retry.hidden = !model.retryable;
-        showAutoPlay(model.autoNext, model.shuffle);
+        stopShuffling.hidden = !model.ready || !model.shuffle;
+        stopShuffling.textContent = translate("upNext.stopShuffling");
         nextSpinner.hidden = !model.working;
         // PlayerView: loadingContent shows upNextFinding (upNextPicking in a Shuffle) with no message; finishedContent shows a headline over finishedMessage.
         nextTitle(model.working ? undefined : model.next, model.working ? translate(model.shuffle ? "upNext.picking" : "upNext.finding") : model.headline);
@@ -415,7 +386,7 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
             failure.classList.toggle("player-error-wall", shown === "error");
             failure.classList.toggle("player-next-up", shown === "up_next");
             keep.hidden = model?.keepWatching !== true;
-            eyebrow.hidden = synopsis.hidden = deck.hidden = shown !== "up_next";
+            synopsis.hidden = deck.hidden = shown !== "up_next";
             mark.hidden = shown !== "error";
             if (shown === "error") labelWithSymbol(back, chevronBackwardIcon(), translate("player.goBack"), { size: 25, gap: 16 });
             else labelWithSymbol(back, closeIcon(), translate("upNext.close"), { size: 24, gap: 16 });
@@ -426,12 +397,14 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
             // Reset Up Next-only controls and layers only when leaving Up Next; hiding them before re-applying
             // drops Play Now's focus and retriggers its focus-color CSS transition on every playback tick.
             next.hidden = true;
-            showAutoPlay(undefined);
+            stopShuffling.hidden = true;
             showPickAnother(false);
             nextSpinner.hidden = true;
             drawShuffle(undefined, undefined);
-            nextSeries.hidden = nextMeta.hidden = nextBackdrop.hidden = true;
-            failureTitle.classList.remove("player-next-episode-title", "player-next-named", "player-next-working");
+            nextSeries.hidden = nextBackdrop.hidden = true;
+            failureTitle.classList.remove("player-next-episode-title", "player-next-working");
+            failure.classList.remove("player-next-no-deck");
+            drawnHero = undefined;
             ring.set(undefined, undefined);
             if (view.phase === "error") drawError(view, appearing, takesFocus);
             return shown;
@@ -440,10 +413,9 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
         selectTarget: () => document.activeElement === next ? JSON.stringify([shownNext?.contentId, shownNext?.fileId]) : undefined,
         playsOnSelect: element => element === next,
         upNextKey(key, layout) {
-            // PlayerView.actionRow's rows, then On Deck: Left and Right stay in a row (by the layout), Up and Down move to the next row's first button, if there is one.
-            // TVNextUpSecondaryActionsLayout: stacked, Keep Watching and Exit Playback are a row each.
-            const secondary = back.offsetTop >= keep.offsetTop + keep.offsetHeight ? [[keep], [back]] : [[keep, back]];
-            const rows = [[next, retry], [pickAnother], ...secondary, [autoPlay, stopShuffling], Array.from(deck.querySelectorAll<HTMLButtonElement>("button"))]
+            // The actions, then a shuffle's Stop shuffling, then On Deck. Left and Right stay in a row (by the layout), Up and Down move to the
+            // next row's first button, if there is one.
+            const rows = [[next, retry, pickAnother, keep, back], [stopShuffling], Array.from(deck.querySelectorAll<HTMLButtonElement>("button"))]
                 .map(row => row.filter(button => !button.hidden)).filter(row => row.length > 0);
             const row = rows.findIndex(candidates => candidates.some(button => button === document.activeElement));
             const current = rows[row];
@@ -452,8 +424,6 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
             else if (key === "back") controls.keepWatching();
             else if (key === "enter") (current?.[column] ?? rows[0]?.[0])?.click();
             else if (current === undefined) rows[0]?.[0]?.focus();
-            // PlayerView.autoPlayToggle / stopShufflingButton onMoveCommand: Up returns to the preferred action, not the row above.
-            else if (layout === "up" && (document.activeElement === autoPlay || document.activeElement === stopShuffling)) rows[0]?.[0]?.focus();
             else if (layout === "left" || layout === "right") current[Math.max(0, Math.min(current.length - 1, column + (layout === "left" ? -1 : 1)))]?.focus();
             // With no row that way, focus stays where it is; a row change lands on that row's first button.
             else if (layout === "up" || layout === "down") rows[row + (layout === "up" ? -1 : 1)]?.[0]?.focus();

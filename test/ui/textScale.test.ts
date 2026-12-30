@@ -1459,26 +1459,23 @@ const PLAYER_ROLES: readonly Role[] = [
     [".player-search-result-detail", 20, "400", "Screens/Player/Sheets/SubtitleSearchMenu.swift:500"],
     [".player-search-provider-name", 18, "500", "Screens/Player/Sheets/SubtitleSearchMenu.swift:511"],
     [".player-search-format", 17, "400", "Screens/Player/Sheets/SubtitleSearchMenu.swift:513"],
-    [".player-next-eyebrow", 18, "600", "Screens/Player/PlayerView.swift:1258,1741"],
-    [".player-next-series", 34, "700", "Screens/Player/PlayerView.swift:1353,1743"],
-    [".player-next-up .player-title.player-next-episode-title", 25, "600", "Screens/Player/PlayerView.swift:1364,1744"],
-    [".player-next-up .player-title.player-next-named", 34, "700", "Screens/Player/PlayerView.swift:1371,1743"],
-    [".player-next-up .player-title.player-next-working", 42, "600", "Screens/Player/PlayerView.swift:1328,1742"],
-    [".player-next-up .player-title:not(.player-next-episode-title):not(.player-next-named):not(.player-next-working)", 42, "700", "Screens/Player/PlayerView.swift:1338,1742"],
-    [".player-next-meta", 19, "500", "Screens/Player/PlayerView.swift:1379,1746"],
-    [".player-next-synopsis", 22, "400", "Screens/Player/PlayerView.swift:1387,1745"],
-    [".player-next-up .player-error-text", 22, "500", "Screens/Player/PlayerView.swift:1341,1745"],
+    [".player-next-series", 64, "700", "Up Next, Auger's own size (docs/parity-decisions.md)"],
+    [".player-next-up .player-title.player-next-episode-title", 28, "600", "Up Next, Auger's own size (docs/parity-decisions.md)"],
+    [".player-next-up .player-title.player-next-working", 64, "700", "Up Next, Auger's own size (docs/parity-decisions.md)"],
+    [".player-next-up .player-title:not(.player-next-episode-title):not(.player-next-working)", 64, "700", "Up Next, Auger's own size (docs/parity-decisions.md)"],
+    [".player-next-synopsis", 24, "400", "Up Next, Auger's own size (docs/parity-decisions.md)"],
+    [".player-next-up .player-error-text", 24, "400", "Up Next, Auger's own size (docs/parity-decisions.md)"],
     [".player-shuffle-badge", 19, "600", "Screens/Player/PlayerView.swift:1275,1746"],
     [".player-shuffle-error", 19, "500", "Screens/Player/PlayerView.swift:1287,1746"],
-    ['.player-next-up .player-button[data-focus="play-next"]', 30, "600", "Screens/Player/PlayerView.swift:1409"],
-    ['.player-next-up .player-button[data-focus="pick-another"]', 26, "600", "Screens/Player/PlayerView.swift:1427"],
-    ['.player-next-up .player-button[data-focus="keep-watching"]', 26, "600", "Screens/Player/PlayerView.swift:1452"],
-    ['.player-next-up .player-button[data-focus="back"]', 26, "600", "Screens/Player/PlayerView.swift:1469"],
-    ['.player-next-up .player-button[data-focus="settings-retry"]', 26, "600", "Screens/Player/PlayerView.swift:1452,1469 (Tizen completion retry matches secondary Up Next pill)"],
-    [".player-autoplay-toggle", 19, "600", "Screens/Player/PlayerView.swift:1305,1549,1746"],
+    ['.player-next-up .player-button[data-focus="play-next"]', 27, "600", "Up Next, Auger's own size (docs/parity-decisions.md)"],
+    ['.player-next-up .player-button[data-focus="pick-another"]', 27, "600", "Up Next, Auger's own size (docs/parity-decisions.md)"],
+    ['.player-next-up .player-button[data-focus="keep-watching"]', 27, "600", "Up Next, Auger's own size (docs/parity-decisions.md)"],
+    ['.player-next-up .player-button[data-focus="back"]', 27, "600", "Up Next, Auger's own size (docs/parity-decisions.md)"],
+    ['.player-next-up .player-button[data-focus="settings-retry"]', 27, "600", "Up Next, Auger's own size (docs/parity-decisions.md)"],
+    [".player-stop-shuffling", 19, "600", "Screens/Player/PlayerView.swift:1305,1549,1746"],
     [".player-countdown-seconds", 24, "700", "Screens/Player/PlayerView.swift:1790,1812"],
-    [".player-next-deck .browse-section-title", 36, "600", "Components/MediaRow.swift:438; Theme/Typography.swift:14"],
-    [".player-next-deck .browse-card-title", 24, "500", "tvOS/Screens/Components/TVMediaCard.swift:267; Theme/Typography.swift:22"],
+    [".player-next-deck .browse-section-title", 28, "600", "Up Next, Auger's own size (docs/parity-decisions.md)"],
+    [".player-next-deck .browse-card-title", 23, "500", "Up Next, Auger's own size (docs/parity-decisions.md)"],
     [".player-error-wall .player-title", 34, "600", "Screens/Player/tvOS/TVPlayerErrorCard.swift:37"],
     [".player-error-wall .player-error-text", 26, "400", "Screens/Player/tvOS/TVPlayerErrorCard.swift:46; Theme/Typography.swift:28"],
     [".player-error-wall .player-error-actions .player-button", 26, "600", "Screens/Player/tvOS/TVPlayerErrorCard.swift:107"],
@@ -1846,7 +1843,7 @@ test("Player controls, panels, dialogs, Up Next, and error view use Apple's poin
         assert.match((await fontStyle(player, ".player-next-deck .browse-card-title")).fontFamily, /^"?Inter\b/);
 
         await player.show(basePlaying({ upNext: { next: { contentId: "movie:aladdin", fileId: "7", title: "Aladdin", startSeconds: 0 }, deck: [], countdown: undefined, status: "Up Next" } }));
-        await page.locator(".player-next-up .player-title.player-next-named").waitFor();
+        await page.locator(".player-next-up .player-title", { hasText: "Aladdin" }).waitFor();
         await collect("up-next-named");
 
         await player.show(basePlaying({ upNext: { next: undefined, deck: [], countdown: undefined, status: "Up Next", loading: true } }));
@@ -1870,7 +1867,7 @@ test("Player controls, panels, dialogs, Up Next, and error view use Apple's poin
         await collect("completion-shuffle");
 
         await player.show({ phase: "completion", status: "upNext.headingFinished", state: "ready", retryable: false, next: undefined, deck: [deckCard] });
-        await page.locator(".player-next-up .player-title:not(.player-next-named):not(.player-next-working):not(.player-next-episode-title)").waitFor();
+        await page.locator(".player-next-up .player-title:not(.player-next-working):not(.player-next-episode-title)").waitFor();
         await collect("completion-finished");
 
         await player.show({ phase: "completion", status: "upNext.headingEnded", state: "failed", retryable: true, next: undefined });

@@ -1,6 +1,7 @@
 // What an Up Next item says about itself: its synopsis and still, what a finished one is called, and when its credits finish it.
 import { ApiError } from "../api/errors.ts";
 import { operations } from "../api/operations.ts";
+import type { ItemDetail } from "../contracts/v2/catalog.ts";
 import type { TimelineMarker } from "../contracts/v2/markers.ts";
 import type { NativeSession } from "../session/session.ts";
 import { episodeDetailPresentation, type EpisodeSpoilerSettings, present } from "../ui/episodeSpoilers.ts";
@@ -46,9 +47,10 @@ function playbackWatch(watch: { readonly played: boolean; readonly isInProgress?
     };
 }
 
-/** Fills in what only the item's own page carries: its synopsis, still and watch state. */
+/** Fills in what only the item's own page carries: its synopsis, still and watch state. The server keeps an episode's logo on its series' page. */
 export function loadPresentation(session: NativeSession, request: PlayRequest, signal: AbortSignal, accept: (request: PlayRequest) => void): void {
-    void session.call({ ...operations.getCatalogItem(request.contentId), profileScoped: true, signal }).then(detail => {
+    const read = (contentId: string): Promise<ItemDetail> => session.call({ ...operations.getCatalogItem(contentId), profileScoped: true, signal });
+    void read(request.contentId).then(async detail => {
         if (!signal.aborted && detail.id === request.contentId) {
             const watch = playbackWatch(detail.watch);
             // Apple's backgroundArtwork (PlayerView.swift) takes the episode still first. On the S95C a next season's first episode's item
@@ -56,7 +58,19 @@ export function loadPresentation(session: NativeSession, request: PlayRequest, s
             const rowStill = request.episode === true && present(request.backdropUrl) && request.backdropIsEpisodeStill !== false;
             const itemWins = present(detail.backdropUrl) && (detail.backdropIsEpisodeStill === true || !rowStill);
             const still = itemWins ? { backdropUrl: detail.backdropUrl, backdropIsEpisodeStill: detail.backdropIsEpisodeStill } : { backdropUrl: request.backdropUrl, backdropIsEpisodeStill: request.backdropIsEpisodeStill };
-            accept({ ...request, overview: detail.overview ?? request.overview, ...still, ...(watch === undefined ? {} : { watch }) });
+            const logoUrl = detail.extra?.logoUrl ?? request.logoUrl;
+            const enriched: PlayRequest = {
+                ...request, overview: detail.overview ?? request.overview, ...still,
+                ...(detail.seriesBackdropUrl === undefined ? {} : { seriesBackdropUrl: detail.seriesBackdropUrl }),
+                ...(request.seriesTitle !== undefined || detail.seriesTitle === undefined ? {} : { seriesTitle: detail.seriesTitle }),
+                ...(logoUrl === undefined ? {} : { logoUrl }),
+                ...(watch === undefined ? {} : { watch }),
+            };
+            accept(enriched);
+            const seriesId = request.seriesId ?? detail.seriesId;
+            if (request.episode !== true || logoUrl !== undefined || seriesId === undefined) return;
+            const series = await read(seriesId).catch(() => undefined);
+            if (!signal.aborted && series?.id === seriesId && series.extra?.logoUrl !== undefined) accept({ ...enriched, logoUrl: series.extra.logoUrl });
         }
     }, () => undefined);
 }

@@ -575,6 +575,7 @@ export interface ItemDetail {
     readonly backdropUrl: string | undefined;
     readonly backdropThumbhash?: string | undefined;
     readonly backdropIsEpisodeStill?: boolean;
+    readonly seriesBackdropUrl?: string | undefined;
     readonly durationSeconds: number | undefined;
     readonly seriesId: string | undefined;
     readonly seriesTitle: string | undefined;
@@ -708,6 +709,7 @@ export function decodeItemDetail(value: unknown): ItemDetail {
         backdropUrl: optionalString(obj, "backdrop_url", path),
         backdropThumbhash: optionalString(obj, "backdrop_thumbhash", path),
         ...(obj.backdrop_is_episode_still === undefined ? {} : { backdropIsEpisodeStill: boolean(obj, "backdrop_is_episode_still", path) }),
+        ...(nonEmpty(obj.series_backdrop_url) === undefined ? {} : { seriesBackdropUrl: nonEmpty(obj.series_backdrop_url) }),
         durationSeconds: optionalNumber(obj, "duration_seconds", path),
         seriesId: optionalString(obj, "series_id", path),
         seriesTitle: optionalString(obj, "series_title", path),

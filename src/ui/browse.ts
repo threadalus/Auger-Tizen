@@ -165,6 +165,8 @@ export interface Browse {
     destroy(): void;
     /** The profile spoiler switches playback uses for Up Next. */
     spoilers(): EpisodeSpoilerSettings;
+    /** The profile's title-art setting, for Up Next's logo. */
+    showsTitleArt(): boolean;
     /** The profile's Resolution cap, which ranks the files that next-episode, On Deck and shuffle picks start. */
     resolutionCap(): Pick<ResolutionCap, "quality" | "ready">;
     /** Shared debounced, retried writer for player device settings (#810). */
@@ -3469,6 +3471,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         open,
         destroy: teardown,
         spoilers: () => episodeSpoilers?.settings ?? { hidesImages: false, hidesOverviews: false },
+        showsTitleArt: () => presentation.showsTitleArt,
         resolutionCap: () => resolutionCap,
         playerSettings: () => playerSettings,
         startupSettings: () => startupSettings,

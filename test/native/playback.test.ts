@@ -31,6 +31,7 @@ import { connected, type Harness, signIn } from "./support/harness.ts";
 import { PlayerSettingsFlusher, sessionPlayerSettingsTransport } from "../../src/player/playerSettingsFlusher.ts";
 import { StartupSettingsCache } from "../../src/player/startupSettings.ts";
 import { endCreditsStart } from "../../src/player/controller.ts";
+import { UpNext, type UpNextPlayer } from "../../src/player/upNext.ts";
 
 const MOVIE: PlayRequest = { contentId: "movie-1", fileId: "42", title: "Movie", startSeconds: 12.5 };
 
@@ -4481,6 +4482,34 @@ test("stopShuffling cancels the countdown, sends one DELETE /shuffles/{id}, and 
     r.controller.destroy();
 });
 
+test("a series page that fails leaves the finished card its show name, with no unhandled rejection", async () => {
+    const r = await autoplayRig(false);
+    const route = r.catalog.route.bind(r.catalog);
+    let seriesReads = 0;
+    r.catalog.route = (...args: Parameters<typeof route>) => {
+        const path = args[1].split("?")[0];
+        if (path === `/catalog/items/${encodeURIComponent("series:s1")}`) { seriesReads++; return { status: 404, body: { type: "about:blank", title: "Not found", status: 404 } }; }
+        const reply = route(...args);
+        return reply !== undefined && path === `/catalog/items/${encodeURIComponent("episode:s1e13")}` ? { ...reply, body: { ...reply.body as Record<string, unknown>, logo_url: undefined } } : reply;
+    };
+    const rejections: unknown[] = [];
+    const onRejection = (reason: unknown): void => { rejections.push(reason); };
+    process.on("unhandledRejection", onRejection);
+    try {
+        await playMovie(r, EPISODE);
+        r.avplay.listener?.onstreamcompleted();
+        for (let step = 0; step < 6; step++) await r.h.clock.advance(0);
+        await new Promise(resolve => setImmediate(resolve));
+        assert.ok(seriesReads > 0, "the series page was read");
+        assert.equal(completion(r).next?.seriesTitle, "Harbor Lights");
+        assert.equal(completion(r).next?.logoUrl, undefined);
+        assert.deepEqual(rejections, []);
+    } finally {
+        process.off("unhandledRejection", onRejection);
+        r.controller.destroy();
+    }
+});
+
 test("stopShuffling still closes the player with no unhandled rejection when DELETE fails (#807)", async () => {
     const r = await autoplayRig(true);
     r.settings.overrides.delete("playback.auto_play_next");
@@ -5608,9 +5637,183 @@ test("transport recovery retains the Up Next preview rectangle", async () => {
     r.controller.destroy();
 });
 
-test("the Up Next preview sits on the leading side: 180 px from the left in English, from the right in Arabic", async () => {
+test("the prompt's next episode stays on the page while the ended video is closed and its successor looked up again", async () => {
+    const r = await autoplayRig(false);
+    const id = await playMovie(r, EPISODE);
+    const playing = last(r.views);
+    assert.ok(playing.phase === "playing");
+    r.avplay.tick((playing.durationSeconds! - 20) * 1000);
+    for (let step = 0; step < 4; step++) await r.h.clock.advance(0);
+    const prompt = last(r.views);
+    assert.ok(prompt.phase === "playing" && prompt.upNext?.next !== undefined);
+    const { next, deck } = prompt.upNext;
+    const stop = r.h.fake.hold(`/playback/${id}`);
+    const before = r.views.length;
+    r.avplay.listener?.onstreamcompleted();
+    await r.h.clock.advance(0);
+    assert.equal(completion(r).state, "finalizing");
+    stop.release();
+    for (let step = 0; step < 6; step++) await r.h.clock.advance(0);
+    assert.equal(completion(r).state, "ready");
+    for (const view of r.views.slice(before)) {
+        if (view.phase !== "completion") continue;
+        assert.equal(view.next?.contentId, next.contentId, `${view.state} keeps the next episode`);
+        assert.equal(view.next?.overview, next.overview, `${view.state} keeps its overview`);
+        assert.deepEqual(view.deck?.map(item => item.contentId), deck.map(item => item.contentId), `${view.state} keeps On Deck`);
+    }
+    r.controller.destroy();
+});
+
+test("Next episode pressed while the ended session still closes starts it once that lands", async () => {
+    const r = await autoplayRig(false);
+    const id = await playMovie(r, EPISODE);
+    const playing = last(r.views);
+    assert.ok(playing.phase === "playing");
+    r.avplay.tick((playing.durationSeconds! - 20) * 1000);
+    for (let step = 0; step < 4; step++) await r.h.clock.advance(0);
+    const stop = r.h.fake.hold(`/playback/${id}`);
+    r.avplay.listener?.onstreamcompleted();
+    await r.h.clock.advance(0);
+    assert.equal(completion(r).state, "finalizing");
+    r.controller.playNext();
+    await r.h.clock.advance(0);
+    assert.equal(bodies(r.h, "/start").length, 1, "not before the session ends");
+    stop.release();
+    for (let step = 0; step < 6; step++) await r.h.clock.advance(0);
+    assert.deepEqual(bodies(r.h, "/start").map(body => body.file_id), ["42", "43"]);
+    r.controller.destroy();
+});
+
+test("a manual Play Now pressed during finalizing is not counted as unattended", async () => {
+    const r = await autoplayRig(true, undefined, undefined, ["profile", "profile_device"], () => 1);
+    r.settings.remainingRows = true;
+    const id = await playMovie(r, EPISODE);
+    const playing = last(r.views);
+    assert.ok(playing.phase === "playing" && playing.durationSeconds !== undefined);
+    for (let step = 0; step < 6; step++) await r.h.clock.advance(0);
+    r.avplay.tick((playing.durationSeconds - 20) * 1000);
+    for (let step = 0; step < 6; step++) await r.h.clock.advance(0);
+    assert.ok(upNext(r).countdown !== undefined);
+    const stop = r.h.fake.hold(`/playback/${id}`);
+    r.avplay.tick((playing.durationSeconds - 0.3) * 1000);
+    for (let step = 0; step < 6; step++) await r.h.clock.advance(0);
+    assert.equal(completion(r).state, "finalizing");
+    r.controller.playNext();
+    stop.release();
+    for (let step = 0; step < 8; step++) await r.h.clock.advance(0);
+    assert.equal(bodies(r.h, "/start").length, 2);
+    await finishReplacement(r);
+    for (let step = 0; step < 8; step++) await r.h.clock.advance(0);
+    r.avplay.listener?.onstreamcompleted();
+    await r.h.clock.advance(0);
+    assert.equal(completion(r).countdown, 10, "the manual press resets the Still Watching streak");
+    r.controller.destroy();
+});
+
+test("a finalizing manual choice overwrites a stale unattended choice", async () => {
+    const signalController = new AbortController();
+    const sessionState = { canAdvance: false };
+    const request: PlayRequest = { contentId: "episode:s1e13", fileId: "43", title: "Next", startSeconds: 0, episode: true };
+    const attempt = {
+        live: false,
+        signal: signalController.signal,
+        session: sessionState,
+        request,
+        hud: { metadata: undefined },
+    } as never;
+    const view: PlaybackView = { phase: "completion", status: "upNext.headingEnded", state: "finalizing", retryable: false, next: request };
+    let startedUnattended: boolean | undefined;
+    const player = {
+        attempt: () => attempt,
+        view: () => view,
+        show: () => undefined,
+        draw: () => undefined,
+        start: (_next: PlayRequest, unattended: boolean) => { startedUnattended = unattended; },
+        play: () => undefined,
+        holdNext: () => undefined,
+        resume: () => undefined,
+        close: () => undefined,
+        seek: () => undefined,
+        leave: () => undefined,
+        endSession: async () => { sessionState.canAdvance = true; },
+        applyAutoNextRead: () => undefined,
+        gated: () => false,
+        canPaint: () => true,
+        paintRect: () => undefined,
+        flushPendingRect: () => undefined,
+    } as unknown as UpNextPlayer;
+    const session = { authoritySignal: signalController.signal } as never;
+    const upNext = new UpNext(player, { session, clock: new ManualClock(), stillWatching: { recordViewerAction: () => undefined, recordAutoAdvance: () => undefined } as never, spoilers: undefined, resolutionCap: undefined });
+    const completion = { attempt, abort: new AbortController(), pending: false, autoplays: false, pickingAnother: undefined, advancingShuffle: false };
+    const internal = upNext as unknown as { completion: unknown; nextStartUnattended: boolean; finishCompletion(value: unknown): Promise<void> };
+    internal.completion = completion;
+    internal.nextStartUnattended = true;
+    upNext.playNext();
+    await internal.finishCompletion(completion);
+    assert.equal(startedUnattended, false, "the manual choice must replace a stale automatic flag");
+});
+
+test("a film's On Deck and headline stay on the page through the hand-off, with no search for a next episode", async () => {
+    const r = await autoplayRig(false);
+    r.catalog.households.get("p-owner")!.sections = [{ id: "deck", sectionType: "continue_watching", title: "On Deck", items: ["movie:m0002", "movie:m0003"] }];
+    r.catalog.fileIds.set("movie:m0001", "42");
+    r.server.items.set("movie:m0001", ["42"]);
+    const route = r.catalog.route.bind(r.catalog);
+    r.catalog.route = (...args: Parameters<typeof route>) => {
+        const reply = route(...args);
+        return reply !== undefined && args[1].split("?")[0] === "/catalog/items/movie%3Am0001" ? { ...reply, body: { ...reply.body as Record<string, unknown>, backdrop_url: "/art/film.jpg" } } : reply;
+    };
+    await playMovie(r, { ...MOVIE, contentId: "movie:m0001" });
+    const playing = last(r.views);
+    assert.ok(playing.phase === "playing");
+    r.avplay.tick((playing.durationSeconds! - 20) * 1000);
+    for (let step = 0; step < 6; step++) await r.h.clock.advance(0);
+    const prompt = last(r.views);
+    assert.ok(prompt.phase === "playing" && prompt.upNext !== undefined && prompt.upNext.deck.length > 0);
+    const deck = prompt.upNext.deck.map(item => item.contentId);
+    const before = r.views.length;
+    r.avplay.listener?.onstreamcompleted();
+    for (let step = 0; step < 6; step++) await r.h.clock.advance(0);
+    assert.equal(completion(r).state, "ready");
+    for (const view of r.views.slice(before)) {
+        if (view.phase !== "completion") continue;
+        assert.deepEqual([view.status, view.next, view.deck?.map(item => item.contentId)], ["upNext.headingFinished", undefined, deck], view.state);
+        assert.notEqual(view.finishedTitle, undefined, view.state);
+        assert.equal(view.finishedBackdropUrl, "/art/film.jpg", `${view.state} keeps the film's own art`);
+    }
+    r.controller.destroy();
+});
+
+test("the finished card takes the show's art and logo and keeps an unwatched synopsis hidden once the item's own page answers", async () => {
+    const r = await autoplayRig(false, undefined, () => ({ hidesImages: true, hidesOverviews: true }));
+    const route = r.catalog.route.bind(r.catalog);
+    r.catalog.route = (...args: Parameters<typeof route>) => {
+        const reply = route(...args);
+        // The server sends an episode the show's art but not its logo, which only the series' own page has.
+        const path = args[1].split("?")[0];
+        const own = path === `/catalog/items/${encodeURIComponent("episode:s1e13")}` ? { series_backdrop_url: "/art/show.jpg", logo_url: undefined }
+            : path === `/catalog/items/${encodeURIComponent(EPISODE.contentId)}` ? { series_backdrop_url: "/art/show.jpg" }
+            : path === `/catalog/items/${encodeURIComponent("series:s1")}` ? { logo_url: "/art/show-logo.png" } : undefined;
+        return reply !== undefined && own !== undefined ? { ...reply, body: { ...reply.body as Record<string, unknown>, ...own } } : reply;
+    };
+    await playMovie(r, EPISODE);
+    const before = r.views.length;
+    r.avplay.listener?.onstreamcompleted();
+    for (let step = 0; step < 6; step++) await r.h.clock.advance(0);
+    assert.equal(completion(r).next?.contentId, "episode:s1e13");
+    assert.equal(completion(r).next?.seriesBackdropUrl, "/art/show.jpg");
+    assert.equal(completion(r).next?.logoUrl, "/art/show-logo.png");
+    for (const view of r.views.slice(before)) {
+        if (view.phase !== "completion") continue;
+        assert.equal(view.next?.overview, undefined, view.state);
+        if (view.next !== undefined) assert.equal(view.finishedBackdropUrl, "/art/show.jpg", "the show's art is up before the next episode's page answers");
+    }
+    r.controller.destroy();
+});
+
+test("the Up Next preview sits in the trailing top corner: 88 px from the right in English, from the left in Arabic", async () => {
     registerSourceCatalogs();
-    for (const [language, left] of [["en", 180], ["ar", 980]] as const) {
+    for (const [language, left] of [["en", 1352], ["ar", 88]] as const) {
         setAppLanguage(language);
         try {
             const r = await autoplayRig(false);
@@ -5620,7 +5823,7 @@ test("the Up Next preview sits on the leading side: 180 px from the left in Engl
             r.avplay.tick((view.durationSeconds! - 20) * 1000);
             await r.h.clock.advance(0);
             assert.ok("upNext" in last(r.views));
-            assert.deepEqual(r.avplay.displayRects.at(-1), [left, 112, 760, 428], language);
+            assert.deepEqual(r.avplay.displayRects.at(-1), [left, 88, 480, 270], language);
             r.controller.destroy();
         } finally { setAppLanguage("en"); }
     }
@@ -5637,13 +5840,13 @@ test("a language that lands while Up Next is showing moves the video preview wit
         r.avplay.tick((view.durationSeconds! - 20) * 1000);
         await r.h.clock.advance(0);
         assert.ok("upNext" in last(r.views));
-        assert.deepEqual(r.avplay.displayRects.at(-1), [180, 112, 760, 428]);
+        assert.deepEqual(r.avplay.displayRects.at(-1), [1352, 88, 480, 270]);
         setAppLanguage("ar");
         r.controller.refreshView();
-        assert.deepEqual(r.avplay.displayRects.at(-1), [980, 112, 760, 428], "Arabic");
+        assert.deepEqual(r.avplay.displayRects.at(-1), [88, 88, 480, 270], "Arabic");
         setAppLanguage("en");
         r.controller.refreshView();
-        assert.deepEqual(r.avplay.displayRects.at(-1), [180, 112, 760, 428], "and back");
+        assert.deepEqual(r.avplay.displayRects.at(-1), [1352, 88, 480, 270], "and back");
         r.controller.destroy();
     } finally { setAppLanguage("en"); }
 });
@@ -9226,9 +9429,9 @@ test("Up Next deduplicates AVPlay setDisplayRect across manual, auto, and credit
         r.avplay.tick((view.durationSeconds! - s) * 1000);
         await r.h.clock.advance(0);
     }
-    assert.deepEqual(r.avplay.displayRects.slice(autoBefore), [[180, 112, 760, 428]]);
+    assert.deepEqual(r.avplay.displayRects.slice(autoBefore), [[1352, 88, 480, 270]]);
     r.controller.cancelAutoplay();
-    assert.deepEqual(r.avplay.displayRects.slice(autoBefore), [[180, 112, 760, 428], [0, 0, 1920, 1080]]);
+    assert.deepEqual(r.avplay.displayRects.slice(autoBefore), [[1352, 88, 480, 270], [0, 0, 1920, 1080]]);
     for (let s = 9; s >= 5; s--) {
         r.avplay.tick((view.durationSeconds! - s) * 1000);
         await r.h.clock.advance(0);
@@ -9244,9 +9447,9 @@ test("Up Next deduplicates AVPlay setDisplayRect across manual, auto, and credit
         r.avplay.tick(60_000 + tick * 1000);
         await r.h.clock.advance(0);
     }
-    assert.deepEqual(r.avplay.displayRects.slice(manualBefore), [[180, 112, 760, 428]]);
+    assert.deepEqual(r.avplay.displayRects.slice(manualBefore), [[1352, 88, 480, 270]]);
     r.controller.cancelAutoplay();
-    assert.deepEqual(r.avplay.displayRects.slice(manualBefore), [[180, 112, 760, 428], [0, 0, 1920, 1080]]);
+    assert.deepEqual(r.avplay.displayRects.slice(manualBefore), [[1352, 88, 480, 270], [0, 0, 1920, 1080]]);
 
     // Credits Skip reaching EOF (through outside then inside prompt window) keeps setDisplayRect deduplicated.
     const creditsBefore = r.avplay.displayRects.length;
@@ -9262,7 +9465,7 @@ test("Up Next deduplicates AVPlay setDisplayRect across manual, auto, and credit
         r.avplay.tick((view.durationSeconds! - 15 + tick) * 1000);
         await r.h.clock.advance(0);
     }
-    assert.deepEqual(r.avplay.displayRects.slice(creditsBefore), [[180, 112, 760, 428]]);
+    assert.deepEqual(r.avplay.displayRects.slice(creditsBefore), [[1352, 88, 480, 270]]);
     r.controller.destroy();
 });
 
@@ -9287,7 +9490,7 @@ test("setDisplayRect failure leaves rectPending set and retries until succeeded 
     assert.equal(r.avplay.displayRects.length, before, "second attempt threw and stayed pending");
     r.avplay.tick(3000);
     await r.h.clock.advance(0);
-    assert.deepEqual(r.avplay.displayRects.slice(before), [[180, 112, 760, 428]], "third attempt succeeded");
+    assert.deepEqual(r.avplay.displayRects.slice(before), [[1352, 88, 480, 270]], "third attempt succeeded");
     for (let t = 4; t <= 8; t++) {
         r.avplay.tick(t * 1000);
         await r.h.clock.advance(0);
@@ -9305,7 +9508,7 @@ test("Up Next dismissal during an in-window seekTo flushes full-screen rect on b
     assert.ok(view.phase === "playing");
     r.avplay.tick((view.durationSeconds! - 20) * 1000);
     await r.h.clock.advance(0);
-    assert.deepEqual(r.avplay.displayRects.at(-1), [180, 112, 760, 428]);
+    assert.deepEqual(r.avplay.displayRects.at(-1), [1352, 88, 480, 270]);
 
     // Dismissing Up Next while seekTo is in flight throws in FakeAVPlay and must retry [0, 0, 1920, 1080] once seekTo settles inside the prompt window.
     const beforeSuccessSettle = r.avplay.displayRects.length;
@@ -9319,7 +9522,7 @@ test("Up Next dismissal during an in-window seekTo flushes full-screen rect on b
     // Same retry when paused and seekTo fails -> settled(false).
     r.controller.showUpNext();
     await r.h.clock.advance(0);
-    assert.deepEqual(r.avplay.displayRects.at(-1), [180, 112, 760, 428]);
+    assert.deepEqual(r.avplay.displayRects.at(-1), [1352, 88, 480, 270]);
     r.controller.togglePause();
     const beforeFailSettle = r.avplay.displayRects.length;
     r.controller.seekToSeconds(view.durationSeconds! - 5);
@@ -9406,9 +9609,9 @@ test("Up Next LTR/RTL language flip updates setDisplayRect once per direction (#
         r.controller.refreshView();
         r.controller.refreshView();
         assert.deepEqual(r.avplay.displayRects.slice(before), [
-            [180, 112, 760, 428],
-            [980, 112, 760, 428],
-            [180, 112, 760, 428],
+            [1352, 88, 480, 270],
+            [88, 88, 480, 270],
+            [1352, 88, 480, 270],
         ]);
     } finally {
         setAppLanguage("en");
@@ -9449,7 +9652,7 @@ test("fresh transport open() and warmRestore() reset setDisplayRect deduplicatio
     r.avplay.tick(62_000);
     assert.deepEqual(r.avplay.displayRects.slice(beforeRestore), [
         [0, 0, 1920, 1080],
-        [180, 112, 760, 428],
+        [1352, 88, 480, 270],
     ]);
     r.controller.destroy();
 });
@@ -9498,7 +9701,7 @@ test("EOF credits skip accepted while restoreAsync is pending publishes Up Next 
     const restored = last(r.views);
     assert.equal(restored.phase, "paused");
     assert.equal(restored.upNext?.countdown, 10);
-    assert.deepEqual(r.avplay.displayRects.slice(beforeRestore), [[180, 112, 760, 428]]);
+    assert.deepEqual(r.avplay.displayRects.slice(beforeRestore), [[1352, 88, 480, 270]]);
     r.controller.destroy();
 });
 
@@ -9530,7 +9733,7 @@ test("deferred discovery resolving during restoreAsync withholds Up Next and pre
     const restored = last(r.views);
     assert.equal(restored.phase, "paused");
     assert.equal(restored.upNext?.next?.contentId, "episode:s1e13");
-    assert.deepEqual(r.avplay.displayRects.slice(beforeRestore), [[180, 112, 760, 428]]);
+    assert.deepEqual(r.avplay.displayRects.slice(beforeRestore), [[1352, 88, 480, 270]]);
     r.controller.destroy();
 });
 
