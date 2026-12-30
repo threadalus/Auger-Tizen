@@ -11,6 +11,7 @@ import { parse } from "acorn";
 
 const EXPECTED_PRIVILEGES = [
     "http://developer.samsung.com/privilege/productinfo",
+    "http://tizen.org/privilege/application.launch",
     "http://tizen.org/privilege/internet",
     "http://tizen.org/privilege/tv.inputdevice",
 ];
@@ -24,7 +25,7 @@ test("the Auger widget declares a Tizen 4.0 install floor", () => {
     assert.match(config, /<tizen:application\b[^>]*\bid="AugerTv001\.Auger" package="AugerTv001"/);
 });
 
-test("the package requests only the three allowed privileges and enables hardware keys", () => {
+test("the package requests only the four allowed privileges and enables hardware keys", () => {
     for (const rel of ["../../app/config.xml", "../../dist/wgt/config.xml"]) {
         const config = readFileSync(new URL(rel, import.meta.url), "utf8").replace(/<!--[\s\S]*?-->/g, "");
         const privilegeTags = Array.from(config.matchAll(/<tizen:privilege\b([^>]*)>/g));

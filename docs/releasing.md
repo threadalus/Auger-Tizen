@@ -115,6 +115,18 @@ Adding it alongside the community catalog creates a duplicate `Unverified · Aug
 Upgrading from a `0.1.0-beta.*` build requires uninstalling the older build first, because the package ID is now `AugerTv001.Auger` and Tizen treats a new package ID as a separate app.
 Uninstalling removes saved sign-in data, so you sign in again once; subsequent builds with `AugerTv001.Auger` update in place within the same install method (Apps2Samsung or sideloading).
 
+## The update notice
+
+Auger cannot install its own update, because Samsung allows package installs only for platform-signed apps.
+Instead, it asks GitHub for the latest release once per launch, after a profile opens, and offers it on Home.
+
+- **Update** opens Auger's page in [TV-Store](https://github.com/Apps2Samsung/TV-Store/blob/main/docs/other-apps.md). If TV-Store is missing or refuses, the notice explains the other ways to update.
+- **Not Now** or Back hides that version for good and any later version for seven days, because several releases can ship in one day.
+- A release is offered once it is six hours old, so the Apps2Samsung catalog, which syncs every two hours, has it.
+- Nothing shows during playback, when the check fails, or in an untagged build (`0.0.1`).
+
+The request carries no account, server or device details. GitHub sees the TV's public IP address and browser user agent.
+
 ## Sideloading a build
 
 Public GitHub Releases use the Tizen SDK public distributor certificate so no personal TV DUID is embedded in public artifacts.

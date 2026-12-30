@@ -1,4 +1,5 @@
 import type { AppOptions } from "./app.ts";
+import { canLaunchApps, launchApp, type LaunchEnvironment } from "./appLaunch.ts";
 import { findAVPlay } from "./player/avplay.ts";
 import { probeHdrPanel } from "./player/capabilities.ts";
 import type { PublicStorage } from "./session/deviceIdentity.ts";
@@ -79,6 +80,19 @@ function registerKeys(names: readonly string[]): () => void {
     return release;
 }
 
+const LAUNCH_TIMEOUT_MS = 5000;
+
+/** Apps2Samsung's TV-Store on Auger's page (https://github.com/Apps2Samsung/TV-Store/blob/main/docs/other-apps.md). */
+async function openTVStore(): Promise<boolean> {
+    const result = await launchApp({
+        appId: "A2STVStore.Store",
+        operation: "http://tizen.org/appcontrol/operation/default",
+        key: "app",
+        value: "Auger",
+    }, globalThis as LaunchEnvironment, LAUNCH_TIMEOUT_MS);
+    return result.launched;
+}
+
 export function platformOptions(appVersion: string): AppOptions {
     if (typeof crypto === "undefined" || typeof crypto.getRandomValues !== "function") {
         throw new Error("Secure random generation is unavailable");
@@ -117,5 +131,6 @@ export function platformOptions(appVersion: string): AppOptions {
         },
         player: avplay === undefined ? undefined : { avplay, randomBytes, model, appVersion, tizenVersion: os, registerChannelKeys: () => registerKeys(["ChannelUp", "ChannelDown"]) },
         exit,
+        ...(canLaunchApps(globalThis as LaunchEnvironment) ? { openUpdateStore: openTVStore } : {}),
     };
 }

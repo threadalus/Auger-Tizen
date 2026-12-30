@@ -13,7 +13,10 @@ import { currentNetwork } from "./ui/connectionSpeed.ts";
 import { useArtworkFetch } from "./ui/artworkFetch.ts";
 import { initPerformanceMode } from "./ui/performanceMode.ts";
 import type { WatchPartyHub } from "./ui/watchPartyHub.ts";
-import { mountExitDialog, type ExitDialog } from "./ui/exitDialog.ts";
+import type { AppDialog } from "./ui/appDialog.ts";
+import { mountExitDialog } from "./ui/exitDialog.ts";
+import { mountUpdateDialog } from "./ui/updateDialog.ts";
+import { declineUpdate, findUpdate } from "./updateCheck.ts";
 import { remoteKey } from "./ui/keys.ts";
 import { avatarReference, avatarText } from "./ui/profilePicker.ts";
 import { mountProfiles, type ProfileHandoff, type ProfileScreens } from "./ui/profiles.ts";
@@ -31,6 +34,8 @@ export interface AppOptions {
     readonly diagnostics?: DiagnosticsDeviceInfo;
     readonly player: PlayerPlatform | undefined;
     readonly exit: () => void;
+    /** Opens Auger's page in TV-Store, and says whether it opened. Without it, Auger never looks for an update. */
+    readonly openUpdateStore?: () => Promise<boolean>;
     /** Browse's `allowAudiobooks`. The Samsung TV app leaves it unset; only tests of the hidden audiobook code set it. */
     readonly allowAudiobooks?: boolean;
 }
@@ -58,7 +63,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
     let activeWatchPartyContext: WatchPartyPlaybackContext | undefined;
     let audiobookHost: AudiobookHost | undefined;
     let profile: ProfileHandoff | undefined;
-    let exitDialog: ExitDialog | undefined;
+    let appDialog: AppDialog | undefined;
     let reconcileStartup: (() => void) | undefined;
     let destroyed = false;
     let activeServer: ConnectedServer | undefined;
@@ -158,9 +163,9 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
         if (player === undefined) speedRetest.media("video", false);
     };
 
-    const closeExit = (): void => {
-        exitDialog?.destroy();
-        exitDialog = undefined;
+    const closeDialog = (): void => {
+        appDialog?.destroy();
+        appDialog = undefined;
     };
 
     const stopContent = (): void => {
@@ -173,7 +178,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
         accounts?.destroy(); accounts = undefined;
         profile?.signal.removeEventListener("abort", stopContent);
         profile = undefined;
-        closeExit();
+        closeDialog();
         player?.destroy();
         setPlayer(undefined);
         audiobookHost?.destroy();
@@ -463,6 +468,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
             });
         }
         browse = content;
+        void offerUpdate();
     };
 
     const playAudiobook = (active: ProfileHandoff, content: Browse, request: AudiobookPlayRequest): void => {
@@ -486,7 +492,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
     };
 
     const appOverlayActive = (): boolean =>
-        accounts !== undefined || addProfileOpen || exitDialog !== undefined;
+        accounts !== undefined || addProfileOpen || appDialog !== undefined;
 
     const flushDeferredWatchParty = (): void => {
         if (destroyed || appOverlayActive()) return;
@@ -582,7 +588,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
                 if (cancelPendingVideoBack === releaseBack) cancelPendingVideoBack = undefined;
             };
             const onPendingBack = (event: KeyboardEvent): void => {
-                if (!isCurrent() || event.defaultPrevented || exitDialog !== undefined || remoteKey(event) !== "back") return;
+                if (!isCurrent() || event.defaultPrevented || appDialog !== undefined || remoteKey(event) !== "back") return;
                 event.preventDefault();
                 event.stopImmediatePropagation();
                 cancelPendingVideoStart();
@@ -620,12 +626,39 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
             : startPlayback(root, server, request, { onBack: resume, onEnd: resume, onError: resume, onMovieSession, onStopAccepted }, options.player, () => content.spoilers(), activeCore.publicStorage, content.resolutionCap(), diagnostics, record => triggerAutoReport(record), content.playerSettings(), () => content.stillWatchingThreshold(), hub === undefined ? undefined : { hub }, content.startupSettings(), () => content.showsTitleArt()));
     };
 
+    const dialogClosed = (): void => {
+        appDialog = undefined;
+        browse?.notifyOverlayClosed();
+        flushDeferredWatchParty();
+        window.setTimeout(() => reconcileStartup?.(), 0);
+    };
+
+    const updateController = new AbortController();
+    let updateChecked = false;
+    /** Once per launch, on the first screen after a profile opens. If the viewer is already playing something, the next launch offers it. */
+    const offerUpdate = async (): Promise<void> => {
+        const openStore = options.openUpdateStore;
+        if (openStore === undefined || updateChecked) return;
+        updateChecked = true;
+        const current = options.core.clientVersion ?? APP_VERSION;
+        const version = await findUpdate(options.core.fetch, options.core.publicStorage, current, Date.now(), updateController.signal);
+        if (version === undefined || destroyed || document.hidden || browse === undefined || appOverlayActive()
+            || player !== undefined || cancelPendingVideoBack !== undefined || audiobookHost?.isVisible === true) return;
+        appDialog = mountUpdateDialog(root, {
+            version,
+            current,
+            openStore,
+            declined: () => declineUpdate(options.core.publicStorage, version, Date.now()),
+            closed: dialogClosed,
+        });
+    };
+
     const onBack = (event: KeyboardEvent): void => {
-        if (destroyed || event.defaultPrevented || remoteKey(event) !== "back" || exitDialog !== undefined) {
+        if (destroyed || event.defaultPrevented || remoteKey(event) !== "back" || appDialog !== undefined) {
             return;
         }
         event.preventDefault();
-        exitDialog = mountExitDialog(root, () => {
+        appDialog = mountExitDialog(root, () => {
             activeServer?.profileLaunch.recordAway();
             player?.destroy();
             setPlayer(undefined);
@@ -633,11 +666,11 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
             audiobookHost = undefined;
             options.exit();
             destroy();
-        }, () => { exitDialog = undefined; browse?.notifyOverlayClosed(); flushDeferredWatchParty(); window.setTimeout(() => reconcileStartup?.(), 0); });
+        }, dialogClosed);
     };
 
     const onAudiobookMediaKey = (event: KeyboardEvent): void => {
-        if (destroyed || exitDialog !== undefined || player !== undefined) return;
+        if (destroyed || appDialog !== undefined || player !== undefined) return;
         if (audiobookHost === undefined || audiobookHost.nowPlaying === undefined || audiobookHost.isVisible) return;
         if (audiobookHost.handleMediaKey(event)) {
             event.preventDefault();
@@ -667,6 +700,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
         destroyed = true;
         clearStartupSplash();
         autoReportController.abort();
+        updateController.abort();
         window.removeEventListener("error", onWindowError);
         window.removeEventListener("unhandledrejection", onUnhandledRejection);
         window.removeEventListener("keydown", onBack);
@@ -721,7 +755,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
             draw();
             // A cold launch fetches the shown language while this draws, so the button is drawn again when the file lands (the focused control stays).
             let landed = false;
-            const late = lateRedraw(() => exitDialog !== undefined, () => {
+            const late = lateRedraw(() => appDialog !== undefined, () => {
                 landed = false;
                 if (startup === host) draw();
                 else { stopCatalog(); reconcileStartup = undefined; }

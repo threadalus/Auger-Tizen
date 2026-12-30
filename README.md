@@ -48,6 +48,10 @@ under **Settings → Installing → Your sources**.
 
 ### Update or change install methods
 
+Auger tells you at launch when a new version is out. **Update** opens
+[TV-Store](https://github.com/Apps2Samsung/TV-Store) if it's on your TV.
+Otherwise, update the same way you installed Auger.
+
 Updates install in place with the same method and certificate. **Uninstall Auger
 first** when switching between Apps2Samsung and a locally signed build, or
 upgrading from `0.1.0-beta.*` to the new app ID `AugerTv001.Auger`. Uninstalling
