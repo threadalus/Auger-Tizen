@@ -2,12 +2,14 @@ import type { AudiobookPlayRequest } from "./player/audiobookController.ts";
 import { AudiobookHost } from "./player/audiobookHost.ts";
 import { mountChannelPlayer, type ChannelRequest } from "./player/channelPlayer.ts";
 import type { PlayerScreen } from "./player/playerScreen.ts";
+import { speedRetest } from "./player/speedRetest.ts";
 import { startPlayback, type PlayerPlatform } from "./player/startPlayback.ts";
 import { samePlaybackContext, type WatchPartyPlaybackContext } from "./player/watchPartySync.ts";
 import { DiagnosticsCollector, type DiagnosticsDeviceInfo, type DiagnosticsIncidentRecord, diagnosticsFingerprint, sendDiagnosticsReportFor } from "./diagnostics.ts";
 import { connect, type ConnectedServer, type SessionCoreDeps } from "./session/core.ts";
 import type { LogoutResult } from "./session/session.ts";
 import { mountBrowse, type Browse, type PlayRequest } from "./ui/browse.ts";
+import { currentNetwork } from "./ui/connectionSpeed.ts";
 import { useArtworkFetch } from "./ui/artworkFetch.ts";
 import { initPerformanceMode } from "./ui/performanceMode.ts";
 import type { WatchPartyHub } from "./ui/watchPartyHub.ts";
@@ -145,10 +147,15 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
     let videoStartGen = 0;
     let movieSessionGen = 0;
     let cancelPendingVideoBack: (() => void) | undefined;
+    const setPlayer = (next: PlayerScreen | undefined): void => {
+        player = next;
+        speedRetest.media("video", next !== undefined);
+    };
     const cancelPendingVideoStart = (): void => {
         videoStartGen++;
         cancelPendingVideoBack?.();
         cancelPendingVideoBack = undefined;
+        if (player === undefined) speedRetest.media("video", false);
     };
 
     const closeExit = (): void => {
@@ -157,6 +164,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
     };
 
     const stopContent = (): void => {
+        speedRetest.end();
         cancelPendingVideoStart();
         activeWatchPartyContext = undefined;
         deferredWatchParty = undefined;
@@ -167,7 +175,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
         profile = undefined;
         closeExit();
         player?.destroy();
-        player = undefined;
+        setPlayer(undefined);
         audiobookHost?.destroy();
         audiobookHost = undefined;
         browse?.destroy();
@@ -356,6 +364,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
             return;
         }
         profile = active;
+        speedRetest.begin(server.session, currentNetwork, !document.hidden);
         // The signal aborts before profile-screen listeners reclaim the root.
         active.signal.addEventListener("abort", stopContent, { once: true });
         // Another profile, a refused PIN or an ended sign-in ends this profile session's evidence; it is never sent later.
@@ -441,7 +450,8 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
             });
         audiobookHost = host;
         if (host !== undefined) {
-            host.subscribe((_view, visible) => {
+            host.subscribe((view, visible) => {
+                speedRetest.media("audiobook", view.phase === "loading" || view.phase === "playing");
                 if (destroyed || active.signal.aborted || browse !== content) return;
                 const np = host.nowPlaying;
                 content.setAudiobookActive(np !== undefined);
@@ -458,13 +468,13 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
     const playAudiobook = (active: ProfileHandoff, content: Browse, request: AudiobookPlayRequest): void => {
         cancelPendingVideoStart();
         const resume = (): void => {
-            player = undefined;
+            setPlayer(undefined);
             if (!destroyed && !active.signal.aborted && browse === content) {
                 content.resumeAfterPlayback();
             }
         };
         if (options.player === undefined || audiobookHost === undefined) {
-            player = unavailablePlayer(root, resume);
+            setPlayer(unavailablePlayer(root, resume));
             return;
         }
         if (audiobookHost.nowPlaying?.contentId === request.contentId && !request.restart) {
@@ -504,7 +514,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
                     cancelPendingVideoStart();
                     activeWatchPartyContext = undefined;
                     player?.destroy();
-                    player = undefined;
+                    setPlayer(undefined);
                     deferredResumeAfterPlayback = true;
                 }
             } else if (samePlaybackContext(activeWatchPartyContext, context)) {
@@ -521,7 +531,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
             cancelPendingVideoStart();
             activeWatchPartyContext = undefined;
             player?.destroy();
-            player = undefined;
+            setPlayer(undefined);
             content.resumeAfterPlayback();
             return;
         }
@@ -529,13 +539,15 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
         cancelPendingVideoStart();
         activeWatchPartyContext = context;
         player?.destroy();
-        player = undefined;
+        setPlayer(undefined);
         content.enterWatchPartyPlayback();
         void play(server, active, content, hub.playbackRequestFor(context));
     };
 
     const play = async (server: ConnectedServer, active: ProfileHandoff, content: Browse, request: PlayRequest | ChannelRequest): Promise<void> => {
         cancelPendingVideoStart();
+        // The player opens only once an audiobook has stopped; a speed test stops now.
+        speedRetest.media("video", true);
         const gen = videoStartGen;
         const room = "channel" in request ? undefined : request.watchPartyContext;
         const isWatchParty = room !== undefined;
@@ -553,7 +565,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
         };
         const resume = (): void => {
             activeWatchPartyContext = undefined;
-            player = undefined;
+            setPlayer(undefined);
             if (!destroyed && !active.signal.aborted && browse === content) {
                 if (appOverlayActive()) {
                     deferredResumeAfterPlayback = true;
@@ -599,12 +611,13 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
             if (room !== undefined && hub !== undefined) {
                 deferredWatchParty = { server, active, content, context: room, hub };
             }
+            speedRetest.media("video", false);
             return;
         }
-        player = options.player === undefined
+        setPlayer(options.player === undefined
             ? unavailablePlayer(root, resume)
             : "channel" in request ? mountChannelPlayer(root, server.session, request, options.player, content.playerSettings(), content.startupSettings(), resume)
-            : startPlayback(root, server, request, { onBack: resume, onEnd: resume, onError: resume, onMovieSession, onStopAccepted }, options.player, () => content.spoilers(), activeCore.publicStorage, content.resolutionCap(), diagnostics, record => triggerAutoReport(record), content.playerSettings(), () => content.stillWatchingThreshold(), hub === undefined ? undefined : { hub }, content.startupSettings());
+            : startPlayback(root, server, request, { onBack: resume, onEnd: resume, onError: resume, onMovieSession, onStopAccepted }, options.player, () => content.spoilers(), activeCore.publicStorage, content.resolutionCap(), diagnostics, record => triggerAutoReport(record), content.playerSettings(), () => content.stillWatchingThreshold(), hub === undefined ? undefined : { hub }, content.startupSettings()));
     };
 
     const onBack = (event: KeyboardEvent): void => {
@@ -615,7 +628,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
         exitDialog = mountExitDialog(root, () => {
             activeServer?.profileLaunch.recordAway();
             player?.destroy();
-            player = undefined;
+            setPlayer(undefined);
             audiobookHost?.destroy();
             audiobookHost = undefined;
             options.exit();
@@ -632,7 +645,9 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
         }
     };
 
+    const onOnline = (): void => { speedRetest.online(); };
     const onVisibility = (): void => {
+        speedRetest.visible(!document.hidden);
         if (activeServer === undefined || activeServer.session.activeProfile === undefined) return;
         if (document.hidden) { activeServer.profileLaunch.recordAway(); return; }
         const expired = activeServer.profileLaunch.requiresSelection();
@@ -658,6 +673,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
         window.removeEventListener("keydown", onAudiobookMediaKey, true);
         window.removeEventListener("pagehide", onPageHide);
         document.removeEventListener("visibilitychange", onVisibility);
+        window.removeEventListener("online", onOnline);
         stopContent();
         profiles?.destroy();
         profiles = undefined;
@@ -673,6 +689,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
     window.addEventListener("keydown", onAudiobookMediaKey, true);
     window.addEventListener("pagehide", onPageHide);
     document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("online", onOnline);
     const migrate = async (): Promise<void> => {
         startup?.destroy(); startup = undefined;
         showStartupSplash();

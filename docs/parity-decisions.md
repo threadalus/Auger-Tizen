@@ -64,6 +64,16 @@ The reference is the `feat/watch-companion` branch of [silo-apple at ba1fe4df](h
 - **Differences.** The quoted line has no rule down its side. The waiting rows pulse without Apple's text sweep, and new text appears without a transition. Reduce Motion stops the pulse. Leaving the app closes the panel, because Auger suspends the playback it reads for.
 - **Not built.** #1365 tracks the first two. The title page's Catch Me Up needs an owner for the file Play will start. Show original needs a second set of reads. The Server contract has an Ask feature, but Apple TV has no screen for it, so Auger does not offer one.
 
+## Connection speed retest
+
+The references are `silo-apple` at `37650bd7` (`BandwidthProbeScheduler.swift`) and `silo-server` at `878cd81c` (`docs/playback-api.md`). Settled in #1351.
+
+- **One automatic test.** Auger runs the quick test only for a learned limit that carries `retest_after`, once per value. Apple TV also tests when no current reading proves the link.
+- **No recovery evidence.** The Server lifts a limit during playback only when a plan summary carries both `clean_played_ms` and `headroom_kbps`. AVPlay gives no segment timings or byte counts, so `headroom_kbps` cannot be measured. Auger sends neither. `connection_recovery_v1` is advertised by the Server and never requested by a client.
+- **When it reads.** Auger reads the connection five seconds after a video ends, the app returns or the TV reconnects, and it uses the read Settings makes. It does so only after a capabilities answer in this Profile session offered the feature, so older Servers get no extra request. Apple TV and the contract also check at sign-in. Auger skips that check: a limit left from before a restart waits for the next check, or expires within 20 minutes of being set.
+- **Paused video.** An open player holds the test off even while paused. Apple TV lets a paused player through.
+- **Settings.** A result that arrives while Settings is open shows the next time Settings opens, so no row disappears under focus. Apple TV updates the speed line in place.
+
 ## Live TV
 
 The reference is [silo-apple at 39fedb94](https://github.com/Silo-Server/silo-apple/tree/39fedb946d5af37801246083ca9bd50092b3d8b1/iosApp/iosApp). The viewer contract follows [silo-server at 8050e778](https://github.com/Silo-Server/silo-server/blob/8050e77854ea9c338970dccb3293591790a44186/docs/tv-api.md).

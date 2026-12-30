@@ -9,6 +9,7 @@ import type { NativeSession } from "../session/session.ts";
 import { AVPlayTransport } from "./avplayTransport.ts";
 import { endReason, failure, refusal, type LiveTrouble } from "./liveTVTrouble.ts";
 import type { PlayerPlatform } from "./startPlayback.ts";
+import { speedRetest } from "./speedRetest.ts";
 
 type Platform = Pick<PlayerPlatform, "clock" | "avplay" | "randomBytes">;
 type State =
@@ -78,6 +79,7 @@ export class LivePlayer {
     /** The viewer already tuned this channel. Only the hidden diagnostic picks a test station. */
     start(channelId?: string, releasing?: Promise<void>): void {
         if (this.state.phase !== "idle") return;
+        speedRetest.playbackStarting();
         this.session.authoritySignal.addEventListener("abort", this.authorityEnded, { once: true });
         this.set({ phase: "starting", message: "tv.player.tuning" });
         void this.select(channelId, releasing).catch(error => this.finish("refused", failure(error).message));
