@@ -339,6 +339,12 @@ export function formatRank(codec: string | undefined): number {
     return 7;
 }
 
+/** Subtitles that are pictures: PGS, VobSub and DVB, which `formatRank` puts after the text formats (SubtitleCodecClassifier.isBitmap). */
+export function isBitmapFormat(codec: string | undefined): boolean {
+    const rank = formatRank(codec);
+    return rank === 5 || rank === 6;
+}
+
 export interface SubtitleOrderKey {
     readonly language: string | undefined;
     readonly codec: string | undefined;

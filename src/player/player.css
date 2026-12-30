@@ -478,6 +478,7 @@
 .player[data-menu="audio"] { --player-menu-clearance: 650px; }
 .player[data-menu="subtitles"] { --player-menu-clearance: 800px; }
 .player[data-menu="playback"],
+.player[data-menu="companion"],
 .player[data-menu="stats"] { --player-menu-clearance: 1120px; }
 
 .player-alerts,
@@ -495,6 +496,7 @@
 }
 
 .player[data-menu="playback"] .player-alerts,
+.player[data-menu="companion"] .player-alerts,
 .player[data-menu="stats"] .player-alerts { max-width: 640px; }
 .player[data-menu="chapters"] .player-footer { visibility: hidden; }
 .player[data-menu="chapters"] .player-skip { bottom: 580px; }
@@ -2689,4 +2691,248 @@
     .player-search-result-spinner {
         animation: none;
     }
+}
+
+/* Watch Companion: TVCompanionReader and TVCompanionStyles (silo-apple ba1fe4df). Reading takes more contrast than a list of tracks does. */
+.player-menu.companion {
+    display: flex;
+    flex-direction: column;
+    width: 1040px;
+    height: 676px;
+    padding: 24px;
+    background: rgba(0, 0, 0, 0.5);
+    color: #ffffff;
+}
+
+.companion-header {
+    display: flex;
+    flex: none;
+    align-items: center;
+    height: 56px;
+    margin-bottom: 16px;
+}
+
+.companion-tabs { display: flex; flex: none; }
+
+.companion-pill {
+    flex: none;
+    height: 56px;
+    margin: 0;
+    margin-inline-end: 8px;
+    padding: 0 21px;
+    border: 0;
+    border-radius: 28px;
+    background: rgba(255, 255, 255, 0.08);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+    color: rgba(255, 255, 255, 0.78);
+    font: inherit;
+    font-size: calc(24px * var(--silo-sf-cap-scale));
+    font-weight: 600;
+    white-space: nowrap;
+    outline: none;
+    transition: background-color 150ms ease-out, color 150ms ease-out;
+}
+
+.companion-pill-on { background: rgba(255, 255, 255, 0.22); color: #ffffff; }
+
+.companion-pill:focus {
+    background: #ffffff;
+    box-shadow: none;
+    color: #000000;
+}
+
+.companion-scope {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    margin-inline-start: 8px;
+    padding-inline-end: 8px;
+    font-size: calc(22px * var(--silo-sf-cap-scale));
+    font-variant-numeric: tabular-nums;
+    line-height: 27px;
+    text-align: end;
+    opacity: 0.68;
+}
+
+.companion-rows {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    height: 498px;
+    overflow-y: auto;
+    scrollbar-width: none;
+}
+.companion-rows::-webkit-scrollbar { display: none; }
+
+/* A notice, or a few short lines, sit in the middle of the panel. Auto margins keep the top reachable when they do not fit. */
+.companion-notice:first-child,
+.companion-line:first-child { margin-top: auto; }
+.companion-notice:last-child,
+.companion-retry:last-child,
+.companion-line:last-child { margin-bottom: auto; }
+
+.companion-row {
+    display: flex;
+    flex: none;
+    align-items: flex-start;
+    box-sizing: border-box;
+    width: 100%;
+    padding: 14px 16px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: #ffffff;
+    font: inherit;
+    font-size: calc(26px * var(--silo-sf-cap-scale));
+    line-height: 35px;
+    text-align: start;
+    outline: none;
+    transition: background-color 150ms ease-out, color 150ms ease-out;
+}
+
+.companion-row-open,
+.companion-opened { background: rgba(255, 255, 255, 0.1); }
+.companion-opened { display: flex; flex: none; flex-direction: column; border-radius: 12px; }
+.companion-opened > .companion-row-open { background: transparent; }
+.companion-row:focus { background: #ffffff; color: #000000; }
+
+.companion-label {
+    flex: none;
+    box-sizing: border-box;
+    width: 148px;
+    padding-inline-end: 12px;
+    font-size: calc(22px * var(--silo-sf-cap-scale));
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.68;
+}
+.companion-label-season { width: 196px; }
+
+.companion-row-copy { flex: 1; min-width: 0; }
+/* Apple spaces lines only between each other, so a paragraph is shorter than its line boxes. */
+.companion-text { margin: -1px 0 -2px; overflow-wrap: anywhere; }
+.companion-row-copy > .companion-text,
+.companion-caption,
+.companion-quote { display: block; }
+
+.companion-caption {
+    font-size: calc(20px * var(--silo-sf-cap-scale));
+    font-weight: 500;
+    line-height: 26px;
+    opacity: 0.68;
+}
+
+.companion-cited { display: block; margin-top: 8px; }
+.companion-quote {
+    margin: 7px 0 -3px;
+    font-size: calc(24px * var(--silo-sf-cap-scale));
+    line-height: 32px;
+    overflow-wrap: anywhere;
+}
+.companion-caption + .companion-quote { margin-top: 5px; }
+
+.companion-symbol {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    margin-top: 8px;
+    margin-inline-start: 20px;
+    opacity: 0.68;
+}
+.companion-symbol svg { display: block; width: 100%; height: 100%; }
+.companion-turn-down svg { transform: rotate(90deg); }
+.companion-turn-up svg { transform: rotate(-90deg); }
+[dir="rtl"] .companion-forward svg,
+[dir="rtl"] .companion-backward svg { transform: scaleX(-1); }
+
+.companion-line {
+    align-items: center;
+    min-height: 96px;
+    margin-bottom: 8px;
+    padding: 20px 16px;
+}
+.companion-line .companion-label { width: 124px; }
+.companion-line .companion-symbol { width: 34px; height: 34px; margin-top: 0; opacity: 1; }
+
+.companion-row-wide {
+    align-items: center;
+    min-height: 66px;
+    margin: 6px 0;
+    background: rgba(255, 255, 255, 0.06);
+}
+.companion-row-wide .companion-symbol { margin-top: 0; }
+.companion-row-wide .companion-backward { margin-inline-start: -4px; margin-inline-end: 12px; opacity: 1; }
+.companion-wide-label { flex: 1; font-weight: 600; }
+.companion-meta { flex: none; font-size: calc(22px * var(--silo-sf-cap-scale)); opacity: 0.68; }
+
+.companion-jump {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    margin: 12px 0 16px;
+    margin-inline-start: 164px;
+    font-variant-numeric: tabular-nums;
+}
+.companion-jump .player-button-symbol { margin-inline-start: -11px; }
+.companion-retry { align-self: center; margin-top: 20px; margin-inline-end: 0; }
+
+.companion-status {
+    flex: none;
+    margin: 0;
+    padding: 10px 16px;
+    font-size: calc(22px * var(--silo-sf-cap-scale));
+    font-weight: 500;
+    line-height: 27px;
+    opacity: 0.78;
+}
+
+.companion-notice {
+    flex: none;
+    margin: 0;
+    font-size: calc(26px * var(--silo-sf-cap-scale));
+    font-weight: 600;
+    line-height: 35px;
+    text-align: center;
+}
+
+.companion-wait { flex: none; padding: 14px 16px; }
+.companion-wait-first { animation: companion-appear 240ms ease-out 600ms both; }
+.companion-wait-words { margin-bottom: 26px; font-size: calc(26px * var(--silo-sf-cap-scale)); line-height: 35px; }
+.companion-wait-title { margin: 0; font-weight: 600; }
+.companion-wait-help { margin: 4px 0 0; opacity: 0.66; }
+.companion-wait-row {
+    position: relative;
+    height: 70px;
+    margin-bottom: 26px;
+    padding-inline-start: 148px;
+    animation: companion-pulse 900ms ease-in-out infinite alternate;
+}
+.companion-wait-row:nth-child(3) { animation-delay: 180ms; }
+.companion-wait-row:nth-child(4) { animation-delay: 360ms; }
+.companion-wait-bar { display: block; height: 18px; margin-bottom: 17px; border-radius: 9px; background: rgba(255, 255, 255, 0.18); }
+.companion-wait-bar:first-child { position: absolute; top: 0; inset-inline-start: 0; width: 88px; }
+.companion-wait-bar:last-child { width: 60%; }
+.companion-wait-row:nth-child(3) .companion-wait-bar:last-child { width: 80%; }
+.companion-wait-row:nth-child(4) .companion-wait-bar:last-child { width: 40%; }
+
+.companion-footnote {
+    flex: 1;
+    margin: 0;
+    padding: 0 8px;
+    overflow: hidden;
+    border-top: 1px solid rgba(255, 255, 255, 0.14);
+    color: rgba(255, 255, 255, 0.68);
+    font-size: calc(22px * var(--silo-sf-cap-scale));
+    line-height: 57px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+@keyframes companion-appear { from { opacity: 0; } }
+@keyframes companion-pulse { to { opacity: 0.4; } }
+
+@media (prefers-reduced-motion: reduce) {
+    .companion-row,
+    .companion-pill { transition: none; }
+    .companion-wait-row { animation: none; }
 }

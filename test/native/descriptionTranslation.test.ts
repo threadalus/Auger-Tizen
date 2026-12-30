@@ -6,6 +6,7 @@ import { decodeDescriptionTranslationJob, decodeMetadataAICapability } from "../
 import { descriptionTranslationOperations } from "../../src/api/descriptionTranslationOperations.ts";
 import {
     DESCRIPTION_TRANSLATION_POLL_MS,
+    DESCRIPTION_TRANSLATION_QUIET_POLL_MS,
     MARQUEE_TRANSLATION_DWELL_MS,
     CardDescriptionTranslation,
     DescriptionTranslationCoordinator,
@@ -14,6 +15,8 @@ import {
     descriptionTranslationStatus,
     marqueeTranslationRequest,
     type DescriptionJob,
+    type DetailSurface,
+    type ItemDescriptionTranslation,
 } from "../../src/ui/descriptionTranslation.ts";
 import { WireError } from "../../src/contracts/v2/wire.ts";
 import type { NativeSession } from "../../src/session/session.ts";
@@ -244,4 +247,318 @@ test("cancelling an automatic run lets the same card start again", async () => {
     cards.cardDidAppear(card);
     await clock.advance(0);
     assert.equal(posts, 2);
+});
+
+const VISIBLE_MS = 45_000;
+const heat = { contentId: "movie:heat-1995", targetLanguage: "de" };
+const accepted = async (key: { contentId: string; targetLanguage: string }): Promise<DescriptionJob> => ({ id: "job-1", targetKind: "item", ...key, status: "pending", failed: false });
+const cleared = (value: unknown): boolean => (value as { pendingTranslationLanguage?: string }).pendingTranslationLanguage === undefined;
+
+test("a run past 45 seconds reads quietly every 10 seconds, at most 30 times, then stops", async () => {
+    assert.deepEqual(DESCRIPTION_TRANSLATION_QUIET_POLL_MS, Array.from({ length: 30 }, () => 10_000));
+    const clock = new ManualClock();
+    const start = clock.now();
+    const reads: number[] = [];
+    const phases: string[] = [];
+    const run: DescriptionTranslationCoordinator = new DescriptionTranslationCoordinator(clock, accepted, () => phases.push(run.phase));
+    run.translate(heat, async () => { reads.push(clock.now() - start); return detail("de"); }, cleared);
+    await clock.advance(VISIBLE_MS);
+    const visible = [1000, 3000, 5000, 8000, 11000, 15000, 20000, 25000, 30000, 35000, 40000, 45000];
+    assert.deepEqual(reads, visible);
+    assert.equal(run.isTranslating(heat), false, "the progress message goes");
+    assert.equal(run.hasFailed(heat), true, "Translate is offered");
+    await clock.advance(9999);
+    assert.equal(reads.length, 12);
+    await clock.advance(1);
+    assert.deepEqual(reads.slice(12), [55_000]);
+    await clock.advance(600_000);
+    assert.deepEqual(reads.slice(12), Array.from({ length: 30 }, (_, index) => 55_000 + index * 10_000));
+    assert.equal(clock.scheduled, 0);
+    assert.deepEqual(phases, ["translating", "failed"], "the limit is silent");
+});
+
+test("a failed quiet read waits for the next one, and success ends the reads", async () => {
+    const clock = new ManualClock();
+    let reads = 0;
+    let answer: () => ReturnType<typeof detail> | undefined = () => detail("de");
+    const run = new DescriptionTranslationCoordinator(clock, accepted);
+    run.translate(heat, async () => { reads++; return answer(); }, cleared);
+    await clock.advance(VISIBLE_MS);
+    answer = () => { throw new ApiError({ kind: "timeout" }); };
+    await clock.advance(10_000);
+    answer = () => undefined;
+    await clock.advance(10_000);
+    assert.equal(reads, 14);
+    answer = () => detail(undefined);
+    await clock.advance(10_000);
+    assert.equal(run.phase, "idle");
+    await clock.advance(600_000);
+    assert.equal(reads, 15);
+    assert.equal(clock.scheduled, 0);
+});
+
+test("Translate during quiet reads sends one request and ignores the old run's late reply", async () => {
+    const clock = new ManualClock();
+    let posts = 0;
+    let release: (() => void) | undefined;
+    const applied: string[] = [];
+    const run = new DescriptionTranslationCoordinator(clock, async (key) => { posts++; return accepted(key); });
+    let hold = false;
+    const fetch = async (): Promise<ReturnType<typeof detail>> => {
+        if (!hold) return detail("de");
+        await new Promise<void>((resolve) => { release = resolve; });
+        return detail(undefined, "Old run");
+    };
+    run.translate(heat, fetch, cleared);
+    assert.equal(run.translate(heat, fetch, cleared), false, "a visible run is not replaced");
+    await clock.advance(VISIBLE_MS);
+    hold = true;
+    await clock.advance(10_000);
+    assert.ok(release, "a quiet read is in flight");
+    hold = false;
+    assert.equal(run.translate(heat, fetch, (value) => { applied.push((value as { overview: string }).overview); return cleared(value); }), true);
+    assert.equal(run.isTranslating(heat), true);
+    release();
+    await clock.advance(0);
+    assert.equal(run.isTranslating(heat), true, "the old reply does not end the new run");
+    await clock.advance(1000);
+    assert.equal(posts, 2);
+    assert.deepEqual(applied, ["Original"]);
+    assert.equal(clock.scheduled, 1, "only the new run is waiting");
+});
+
+test("a failed job and a refused request start no quiet reads", async () => {
+    for (const post of [async (key: typeof heat) => ({ ...await accepted(key), failed: true }), async () => { throw new ApiError({ kind: "http", status: 429, retryAfterSeconds: undefined }); }]) {
+        const clock = new ManualClock();
+        let reads = 0;
+        const run = new DescriptionTranslationCoordinator(clock, post);
+        run.translate(heat, async () => { reads++; return detail("de"); }, cleared);
+        await clock.advance(0);
+        const before = reads;
+        await clock.advance(600_000);
+        assert.equal(reads, before);
+        assert.equal(run.phase, "failed");
+        assert.equal(run.translateAutomatically(heat, async () => detail("de"), cleared), true);
+        run.cancel();
+    }
+});
+
+const pilot = decodeEpisodes({ items: [
+    { content_id: "episode:1", season_number: 1, episode_number: 1, title: "One", runtime: 40, pending_translation_language: "de" },
+    { content_id: "episode:2", season_number: 2, episode_number: 1, title: "Two", runtime: 40, pending_translation_language: "de" },
+] });
+
+/** One profile's translations and any number of Details owners over a scripted server. */
+async function detailsHarness(onView: "auto" | "button", series = false) {
+    const clock = new ManualClock();
+    const posts: string[] = [];
+    const reads: string[] = [];
+    const server = { itemDone: false, seasonDone: false, jobFails: false, hold: undefined as Promise<void> | undefined };
+    const base = { ...detail("de"), ...(series ? { id: "series:s1", type: "series" as const } : {}) };
+    const session = {
+        async call(spec: { method: string; path: string }): Promise<unknown> {
+            if (spec.path === "/capabilities/metadata-ai") return { enabled: true, onView };
+            if (spec.method === "POST") {
+                const contentId = decodeURIComponent(spec.path.split("/")[3] ?? "");
+                posts.push(contentId);
+                return { ...await accepted({ contentId, targetLanguage: "de" }), failed: server.jobFails };
+            }
+            const episodes = /seasons\/(\d+)\/episodes/.exec(spec.path);
+            reads.push(episodes === null ? "item" : `season ${episodes[1]}`);
+            if (server.hold !== undefined) await server.hold;
+            const done = episodes === null ? server.itemDone : server.seasonDone;
+            const clear = <T extends object>(value: T): T => done ? { ...value, pendingTranslationLanguage: undefined, overview: "Translated", machineTranslatedFields: ["overview"] } : value;
+            return episodes === null ? clear(base) : pilot.filter((episode) => String(episode.seasonNumber) === episodes[1]).map(clear);
+        },
+    } as unknown as NativeSession;
+    const translations = new DescriptionTranslations(session, clock);
+    const open = () => {
+        const page: { detail: ReturnType<DetailSurface["detail"]>; season: number; episodes: readonly (typeof pilot)[number][] } = { detail: base, season: 1, episodes: pilot.filter((episode) => episode.seasonNumber === 1) };
+        const surface: DetailSurface = {
+            detail: () => page.detail,
+            season: () => series ? { id: `season:${page.season}`, number: page.season } : undefined,
+            episodes: () => series ? page.episodes : undefined,
+            seriesId: () => series ? base.id : undefined,
+            artwork: () => ({}),
+            episodeArtwork: async () => ({}),
+            replaceDetail: (next) => { page.detail = next; return next.pendingTranslationLanguage === undefined; },
+            replaceEpisodes: (number, episodes) => { if (number !== page.season) return true; page.episodes = episodes; return !episodes.some((episode) => episode.pendingTranslationLanguage !== undefined); },
+            changed: () => undefined,
+        };
+        const run: ItemDescriptionTranslation = translations.open(surface);
+        const enter = async (): Promise<void> => { run.attach(new AbortController().signal); await clock.advance(0); };
+        return { page, run, enter };
+    };
+    return { clock, posts, reads, server, translations, open };
+}
+
+test("item and season translations that finish after 45 seconds each reach the open page", async () => {
+    const h = await detailsHarness("auto", true);
+    const { page, run, enter } = h.open();
+    await enter();
+    assert.deepEqual(h.posts, ["series:s1", "season:1"]);
+    await h.clock.advance(VISIBLE_MS);
+    assert.equal(run.status(undefined, undefined), undefined);
+    assert.equal(run.offers(), true);
+    h.server.seasonDone = true;
+    await h.clock.advance(10_000);
+    assert.equal(page.episodes[0]?.overview, "Translated");
+    assert.equal(run.status(page.episodes[0], undefined)?.text, "Translated by AI");
+    assert.notEqual(page.detail.overview, "Translated", "the item run is independent");
+    const before = h.reads.filter((read) => read === "season 1").length;
+    h.server.itemDone = true;
+    await h.clock.advance(10_000);
+    assert.equal(page.detail.overview, "Translated");
+    assert.equal(run.status(undefined, undefined)?.text, "Translated by AI");
+    assert.equal(h.reads.filter((read) => read === "season 1").length, before);
+    assert.deepEqual(h.posts, ["series:s1", "season:1"]);
+    assert.equal(h.clock.scheduled, 0);
+});
+
+for (const mode of ["auto", "button"] as const) for (const left of ["visible", "quiet", "finished"] as const) for (const retained of [true, false]) {
+    test(`${mode} mode checks again on a ${retained ? "retained" : "new"} page after leaving in the ${left} period`, async () => {
+        const h = await detailsHarness(mode);
+        const first = h.open();
+        await first.enter();
+        if (mode === "button") first.run.translate();
+        await h.clock.advance(left === "visible" ? 2000 : left === "quiet" ? VISIBLE_MS + 15_000 : 600_000);
+        let release = (): void => undefined;
+        h.server.hold = new Promise((resolve) => { release = resolve; });
+        if (left !== "finished") await h.clock.advance(5000);
+        first.run.stop();
+        h.server.hold = undefined;
+        h.server.itemDone = true;
+        release();
+        const reads = h.reads.length;
+        await h.clock.advance(600_000);
+        assert.equal(h.reads.length, reads, "nothing reads while the page is away");
+        assert.equal(first.page.detail.overview, "Original", "a reply in flight at leave changes nothing");
+        h.server.itemDone = false;
+        const back = retained ? first : h.open();
+        await back.enter();
+        assert.equal(back.run.status(undefined, undefined)?.kind, mode === "auto" ? "translating" : undefined);
+        assert.equal(back.run.offers(), mode === "button");
+        await h.clock.advance(1000);
+        h.server.itemDone = true;
+        await h.clock.advance(10_000);
+        assert.equal(back.page.detail.overview, "Translated");
+        assert.equal(h.posts.length, mode === "auto" ? 2 : 1);
+        assert.equal(h.clock.scheduled, 0);
+    });
+}
+
+test("button mode resumes nothing for a page never translated or a job that failed", async () => {
+    const h = await detailsHarness("button");
+    const first = h.open();
+    await first.enter();
+    first.run.stop();
+    await first.enter();
+    await h.clock.advance(600_000);
+    assert.deepEqual(h.reads, []);
+    h.server.jobFails = true;
+    first.run.translate();
+    await h.clock.advance(0);
+    assert.equal(first.run.offers(), true);
+    first.run.stop();
+    await first.enter();
+    await h.open().enter();
+    await h.clock.advance(600_000);
+    assert.deepEqual(h.reads, []);
+    assert.equal(h.posts.length, 1);
+});
+
+test("page updates do not restart button mode's quiet reads once they reach the limit", async () => {
+    const h = await detailsHarness("button");
+    const { run, enter } = h.open();
+    await enter();
+    run.translate();
+    await h.clock.advance(600_000);
+    const reads = h.reads.length;
+    assert.equal(reads, 42);
+    run.consider();
+    await h.clock.advance(600_000);
+    assert.equal(h.reads.length, reads);
+    run.stop();
+    await enter();
+    run.consider();
+    await h.clock.advance(600_000);
+    assert.equal(h.reads.length, reads + 30, "one resumed run");
+});
+
+for (const mode of ["auto", "button"] as const) test(`changing season stops the old season's quiet reads in ${mode} mode`, async () => {
+    const h = await detailsHarness(mode, true);
+    const { page, run, enter } = h.open();
+    await enter();
+    if (mode === "button") run.translate();
+    await h.clock.advance(VISIBLE_MS + 10_000);
+    page.season = 2;
+    page.episodes = pilot.filter((episode) => episode.seasonNumber === 2);
+    run.consider();
+    const count = (): number => h.reads.filter((read) => read === "season 1").length;
+    const before = count(), items = h.reads.filter((read) => read === "item").length;
+    await h.clock.advance(20_000);
+    assert.equal(count(), before);
+    assert.equal(h.reads.filter((read) => read === "item").length, items + 2, "the item run is untouched");
+    assert.deepEqual(h.posts, mode === "auto" ? ["series:s1", "season:1", "season:2"] : ["series:s1", "season:1"]);
+    page.season = 1;
+    page.episodes = pilot.filter((episode) => episode.seasonNumber === 1);
+    run.consider();
+    h.server.seasonDone = true;
+    await h.clock.advance(10_000);
+    assert.equal(page.episodes[0]?.overview, "Translated", "returning to the season checks again");
+});
+
+for (const mode of ["auto", "button"] as const) test(`a season left after the limit is checked again on return in ${mode} mode`, async () => {
+    const h = await detailsHarness(mode, true);
+    const { page, run, enter } = h.open();
+    await enter();
+    if (mode === "button") run.translate();
+    await h.clock.advance(600_000);
+    const season = page.episodes;
+    page.episodes = [];
+    run.consider();
+    page.episodes = season;
+    run.consider();
+    h.server.seasonDone = true;
+    await h.clock.advance(10_000);
+    assert.equal(page.episodes[0]?.overview, "Translated");
+    page.episodes = season;
+    run.stop();
+    await enter();
+    const reads = h.reads.filter((read) => read === "season 1").length;
+    await h.clock.advance(10_000);
+    if (mode === "button") assert.equal(h.reads.filter((read) => read === "season 1").length, reads, "a landed translation is no longer unfinished");
+});
+
+test("a featured card shows late text while on screen, and stops its quiet reads when it leaves", async () => {
+    const clock = new ManualClock();
+    let posts = 0, reads = 0, done = false;
+    const cards = new CardDescriptionTranslation({ onView: () => "auto" }, clock, async () => { reads++; return done ? detail(undefined, "Late text", ["overview"]) : detail("de"); }, async (contentId, targetLanguage) => { posts++; return accepted({ contentId, targetLanguage }); });
+    const card = { id: heat.contentId, overview: "Original", pendingTranslationLanguage: "de", machineTranslatedFields: undefined };
+    cards.cardDidAppear(card);
+    await clock.advance(VISIBLE_MS);
+    assert.equal(cards.presentation(card).status, undefined);
+    await clock.advance(10_000);
+    assert.equal(reads, 13);
+    cards.cardDidDisappear();
+    await clock.advance(600_000);
+    assert.equal(reads, 13);
+    assert.equal(clock.scheduled, 0);
+
+    cards.cardDidAppear(card);
+    await clock.advance(1000);
+    assert.equal(posts, 2, "the dwell starts it again");
+    cards.cardDidDisappear();
+    await clock.advance(600_000);
+    assert.equal(reads, 13 + DESCRIPTION_TRANSLATION_POLL_MS.length, "a run that times out off screen does not go quiet");
+    assert.equal(clock.scheduled, 0);
+
+    cards.cardDidAppear(card);
+    await clock.advance(VISIBLE_MS + 5000);
+    done = true;
+    await clock.advance(5000);
+    assert.equal(posts, 3);
+    assert.equal(cards.presentation(card).overview, "Late text");
+    assert.equal(cards.presentation(card).status?.text, "Translated by AI");
+    assert.equal(clock.scheduled, 0);
 });

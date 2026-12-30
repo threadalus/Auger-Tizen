@@ -44,6 +44,8 @@ export class FakeSettings {
     hdrRows = false;
     remainingRows = false;
     recapRows = false;
+    /** Offers `tv.on_screen_logos` as silo-server's manifest revision 39 defines it. The vendored fixture omits it. */
+    channelLogos = false;
     subtitleBrightness = false;
     subtitleSync = false;
     brightnessScopes: readonly string[] = ["profile", "profile_device"];
@@ -99,6 +101,12 @@ export class FakeSettings {
                     allowed_scopes: this.devicePlayback ? ["profile", "profile_device"] : ["profile"],
                     resolution_order: this.devicePlayback ? ["profile_device", "profile", "default"] : ["profile", "default"],
                     value_schema: { type: "boolean" }, default_value: false, recommended_control: "switch",
+                });
+            }
+            if (this.channelLogos && Array.isArray(contract.definitions)) {
+                contract.definitions.push({
+                    key: "tv.on_screen_logos", introduced_in: 39, persistence: "remote", allowed_scopes: ["profile", "profile_device"],
+                    resolution_order: ["profile_device", "profile", "default"], value_schema: { type: "boolean" }, default_value: true, recommended_control: "switch",
                 });
             }
             if (this.bufferingRows && Array.isArray(contract.definitions)) {
@@ -180,7 +188,7 @@ export class FakeSettings {
                 const deviceOverride = !SKIP_BACK.includes(typed) && !SKIP_FORWARD.includes(typed) && deviceRows.has(typed);
                 const override = this.overrides.has(typed) || deviceOverride;
                 const defaults = fixture("settings_rows_216").definitions;
-                const fallback = typed === "playback.subtitle_brightness" ? { sdr: 100, hdr: 100, dolbyVision: 100 } : typed === SUBTITLE_SYNC_KEY ? 0 : key === "playback.next_up_enabled" ? true : typed === "playback.auto_skip_recap" || typed === SPOILER_IMAGE_KEY || typed === SPOILER_OVERVIEW_KEY || typed === THEME_MUSIC_ENABLED_KEY || typed === THEME_MUSIC_LOOP_KEY ? false : Array.isArray(defaults) ? defaults.find(def => def.key === key)?.default_value : undefined;
+                const fallback = typed === "playback.subtitle_brightness" ? { sdr: 100, hdr: 100, dolbyVision: 100 } : typed === SUBTITLE_SYNC_KEY ? 0 : key === "playback.next_up_enabled" || key === "tv.on_screen_logos" ? true : typed === "playback.auto_skip_recap" || typed === SPOILER_IMAGE_KEY || typed === SPOILER_OVERVIEW_KEY || typed === THEME_MUSIC_ENABLED_KEY || typed === THEME_MUSIC_LOOP_KEY ? false : Array.isArray(defaults) ? defaults.find(def => def.key === key)?.default_value : undefined;
                 const value = this.overrides.has(typed) ? this.overrides.get(typed) : deviceOverride ? deviceRows.get(typed) : profileRows.has(typed) ? profileRows.get(typed) : key === "ui.card_presentation" ? { poster_size: "standard", caption: "title_metadata" } : typed === QUALITY_KEY ? "auto" : SKIP_BACK.includes(typed) ? 10 : SKIP_FORWARD.includes(typed) ? 30 : typed === SUBTITLE_MODE_KEY ? "auto" : typed === SHOW_FORCED_KEY || typed === HDR_KEY ? true : key === BUFFERING_MODE_KEY ? "always" : HOME_OPTION_DEFINITIONS.find(def => def.key === key)?.default_value ?? fallback ?? null;
                 return { key, value, source: override ? "profile_device" : rows.has(typed) ? "profile" : "default", definition_revision: this.revision,
                     ...(typed === AUDIO_KEY && this.audioSuggestions !== undefined ? { suggested_values: this.audioSuggestions } : {}),
@@ -190,7 +198,7 @@ export class FakeSettings {
         }
         const key = pathname.slice("/settings/values/".length) as SettingsKey;
         if (!SETTINGS_KEYS.some(known => known === key) && key !== TITLE && key !== SPOILER_IMAGE_KEY && key !== SPOILER_OVERVIEW_KEY && key !== THEME_MUSIC_ENABLED_KEY && key !== THEME_MUSIC_LOOP_KEY && key !== APP_LANGUAGE_KEY && key !== SUBTITLE_LANGUAGE_KEY && key !== SUBTITLE_MODE_KEY && key !== SHOW_FORCED_KEY) return problem(422, "validation_failed", "Unknown setting");
-        if (scope !== "profile" && !(key === "ui.card_presentation" && scope === "profile_client") && !([TITLE, "playback.subtitle_appearance", "playback.subtitle_brightness", SUBTITLE_SYNC_KEY, "ui.card_presentation", AUDIO_KEY, QUALITY_KEY, "playback.max_bitrate_kbps", "playback.auto_play_next", "playback.next_up_prompt_seconds", "playback.next_up_enabled", "playback.intro_skip_mode", "playback.auto_skip_recap", "playback.auto_skip_credits", BUFFERING_MODE_KEY, HDR_KEY, THEME_MUSIC_ENABLED_KEY, THEME_MUSIC_LOOP_KEY, APP_LANGUAGE_KEY].includes(key) && scope === "profile_device" && device)) return problem(422, "validation_failed", "Invalid scope");
+        if (scope !== "profile" && !(key === "ui.card_presentation" && scope === "profile_client") && !([TITLE, "playback.subtitle_appearance", "playback.subtitle_brightness", SUBTITLE_SYNC_KEY, "ui.card_presentation", AUDIO_KEY, QUALITY_KEY, "playback.max_bitrate_kbps", "playback.auto_play_next", "playback.next_up_prompt_seconds", "playback.next_up_enabled", "playback.intro_skip_mode", "playback.auto_skip_recap", "playback.auto_skip_credits", "tv.on_screen_logos", BUFFERING_MODE_KEY, HDR_KEY, THEME_MUSIC_ENABLED_KEY, THEME_MUSIC_LOOP_KEY, APP_LANGUAGE_KEY].includes(key) && scope === "profile_device" && device)) return problem(422, "validation_failed", "Invalid scope");
         if (method === "DELETE") {
             if (!rows.delete(key)) return problem(404, "not_found", "Unset");
             return { status: 204 };

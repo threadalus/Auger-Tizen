@@ -151,7 +151,7 @@ export interface Attempt {
     markers: { readonly fileId: string; segments: readonly TimelineMarker[] } | undefined;
     /** The current transport is playing or paused. */
     started: boolean;
-    /** Sleep timer expired while a busy switch blocked `applyPaused(true)`; apply once the switch settles or adopts. */
+    /** The sleep timer expired, or Watch Companion opened, while a busy switch blocked `applyPaused(true)`; apply once the switch settles or adopts. */
     sleepPauseAfterChange: boolean;
     /** A transport of this attempt has shown a frame. Stays true across reconnects. */
     presented: boolean;
