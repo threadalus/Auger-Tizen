@@ -579,20 +579,33 @@ test("a server that withdraws the feature gets no read and no test", async () =>
 });
 
 test("a finished Test speed or Reset makes the held answer out of date, so it is read again before any retest", async () => {
-    for (const change of ["test", "reset"] as const) {
+    for (const change of ["measured", "notSaved", "reset"] as const) {
         const r = await rig();
         r.limit(4 * MINUTE);
         r.state.connection = { ...r.state.connection, playback_sample: { kbps: 200_000, measured_at: new Date(r.clock.now()).toISOString() } };
         r.retest.connectionRead(r.session, decodePlaybackConnection(r.state.connection));
         // The server cleared the limit and the sample. The read Settings owed never came.
         r.state.connection = { connection: "remote" };
-        if (change === "test") r.retest.testSpeedStarted(r.session)({ kind: "measured", measurement: { kbps: 20_000, lowerBound: false, bytes: 1, durationMs: 1, transport: "wifi", measuredAt: r.clock.now() } });
+        if (change !== "reset") r.retest.testSpeedStarted(r.session)({ kind: change, measurement: { kbps: 20_000, lowerBound: false, bytes: 1, durationMs: 1, transport: "wifi", measuredAt: r.clock.now() } });
         else r.retest.connectionChanged(r.session);
         await r.clock.advance(4_999);
         assert.deepEqual(r.sent(), [], change);
         await r.clock.advance(20 * MINUTE);
         assert.deepEqual(r.sent(), [READ], change);
     }
+});
+
+test("a feature that is withdrawn and offered again keeps its retest", async () => {
+    const r = await rig();
+    r.limit(MINUTE);
+    r.retest.connectionRead(r.session, decodePlaybackConnection(r.state.connection));
+    const all = fixture("playback_capability_available");
+    r.retest.capabilitiesRead(r.session, decodePlaybackCapabilities({ ...all, features: (all.features as string[]).filter(feature => feature !== "connection_recovery_v1") }));
+    await r.clock.advance(2 * MINUTE);
+    assert.deepEqual(r.sent(), []);
+    r.advertise();
+    await r.clock.advance(0);
+    assert.deepEqual(r.sent(), [CAPABILITIES, PROBE]);
 });
 
 test("a retest that finds the feature withdrawn stops later reads too", async () => {
@@ -606,6 +619,36 @@ test("a retest that finds the feature withdrawn stops later reads too", async ()
     r.retest.online();
     await r.clock.advance(20 * MINUTE);
     assert.deepEqual(r.sent(), [READ, CAPABILITIES]);
+});
+
+test("a read that was on its way when the limit was reset cannot bring the limit back", async () => {
+    const r = await rig();
+    r.limit(4 * MINUTE);
+    await r.watch();
+    const hold = r.fake.hold("/playback/connection");
+    await r.clock.advance(5_000);
+    r.retest.connectionChanged(r.session);
+    hold.release();
+    await settle();
+    r.fake.extraRoutes.unshift((method, path) => method === "GET" && path === "/playback/connection" ? { status: 500, text: "" } : undefined);
+    await r.clock.advance(20 * MINUTE);
+    const sent = r.sent();
+    assert.ok(sent.length > 1 && sent.every(line => line === READ), sent.join());
+});
+
+test("a Test speed result that arrives after another Profile opened still lets that Profile's retest run", async () => {
+    for (const kind of ["measured", "notSaved"] as const) {
+        const r = await rig();
+        r.limit(4 * MINUTE);
+        const other = await connected({ clock: r.clock, fake: new FakeSilo(r.clock) });
+        const ended = r.retest.testSpeedStarted(other.core.session);
+        r.retest.connectionRead(r.session, decodePlaybackConnection(r.state.connection));
+        ended({ kind, measurement: { kbps: 20_000, lowerBound: false, bytes: 1, durationMs: 1, transport: "wifi", measuredAt: r.clock.now() } });
+        await r.clock.advance(4 * MINUTE - 1);
+        assert.deepEqual(r.sent(), [], kind);
+        await r.clock.advance(1);
+        assert.deepEqual(r.sent(), [CAPABILITIES, PROBE], kind);
+    }
 });
 
 test("a time beyond the browser's longest timer waits instead of firing at once", async () => {

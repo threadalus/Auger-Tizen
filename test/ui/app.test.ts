@@ -1789,7 +1789,7 @@ appTest("a Test speed the server refuses for now also holds the retest until its
     assert.deepEqual(speedRequests(tv), [RETEST_READ, manual, RETEST_PROBE]);
 });
 
-appTest("resetting the learned limit drops its retest even when Settings cannot read again (#1351)", async tv => {
+for (const leaves of [false, true]) appTest(`resetting the learned limit drops its retest even when ${leaves ? "the viewer leaves before the answer" : "Settings cannot read again"} (#1351)`, async tv => {
     const retestAt = await tv.page.evaluate(() => Date.now()) + 300_000;
     serveRetest(tv, all => [...new Set([...all, "buffering_quality_v1"])], () => retestAt);
     let reset = false;
@@ -1803,7 +1803,16 @@ appTest("resetting the learned limit drops its retest even when Settings cannot 
     await tv.eventually(async () => speedRequests(tv).length === 1 && tv.pendingReplies === 0, "Settings' connection read");
     await tv.page.locator('[data-focus="playback"]').click();
     await tv.page.locator('[data-focus="learned-limit"]').focus();
+    const hold = leaves ? tv.fake.hold("/playback/connection/learned-limit") : undefined;
     await tv.page.keyboard.press("Enter");
+    if (hold !== undefined) {
+        await tv.eventually(async () => tv.fake.requests.some(request => request.method === "DELETE"), "Reset sent");
+        await tv.remote(10009);
+        await tv.remote(10009);
+        await tv.eventually(async () => await tv.page.locator('[data-focus="learned-limit"]').count() === 0, "Settings closed");
+        reset = true;
+        hold.release();
+    }
     await tv.eventually(async () => reset && tv.pendingReplies === 0, "Reset");
     const probed = tv.page.waitForRequest(request => request.url().includes("/playback/bandwidth-probe?"), { timeout: 1_000 }).then(() => true, () => false);
     await tv.jump(400_000);

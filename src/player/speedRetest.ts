@@ -75,7 +75,9 @@ export class SpeedRetest {
     }
 
     capabilitiesRead(session: NativeSession, capabilities: PlaybackCapabilities): void {
-        if (this.owner?.session === session) this.offered = retestProbe(capabilities) !== undefined;
+        if (this.owner?.session !== session) return;
+        this.offered = retestProbe(capabilities) !== undefined;
+        this.wake();
     }
 
     /** Settings read the connection, so no other read is owed. */
@@ -131,7 +133,8 @@ export class SpeedRetest {
             this.settledAt = this.clock.now();
             this.noteLimit(session, result);
             if (result?.kind === "measured" || result?.kind === "notSaved") this.connectionChanged(session);
-            else this.wake();
+            // Another Profile may have opened meanwhile, and its retest waited too.
+            this.wake();
         };
     }
 
