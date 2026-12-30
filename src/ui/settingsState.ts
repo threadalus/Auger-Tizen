@@ -108,7 +108,7 @@ export class SettingsState {
     }
     scope(key: SettingsKey): SettingsScope {
         if (SUBTITLE_KEYS.includes(key) && this.device.get(key)?.isSet) return "profile_device";
-        // PlayerSettings.setShowsChannelLogos saves for the Profile. A choice already on this TV would hide that, so it is changed instead.
+        // A value on this TV hides the Profile's until the next save or reset clears it.
         if (key === CHANNEL_LOGOS_KEY) return this.device.get(key)?.isSet ? "profile_device" : "profile";
         if (key === CARD_PRESENTATION_KEY && this.definitions.some(def => def.key === key && def.client)) return "profile_client";
         return (key === HDR_KEY || PLAYBACK_RESET_KEYS.includes(key)) && this.definitions.some(def => def.key === key && def.device) ? "profile_device" : "profile";
@@ -256,6 +256,7 @@ export class SettingsState {
             if (stored?.isSet && stored.value === null) return Promise.resolve();
             return this.reset(key);
         }
+        if (key === CHANNEL_LOGOS_KEY) return this.edit({ key, kind: "value", value, scope: "profile" });
         if (key !== TITLE_ART_KEY) return this.edit({ key, kind: "value", value });
         decodeSettingValue(key, value);
         const effective = this.effective.get(key);
@@ -324,6 +325,8 @@ export class SettingsState {
                 await this.applySubtitleDeviceEdit(true, missing);
             }
             await this.applyEdit(edit);
+            // PlayerSettings.enqueueProfileValue: a value on this TV would keep hiding the Profile's, so the save clears it.
+            if (edit.key === CHANNEL_LOGOS_KEY && edit.kind === "value" && this.active && this.device.get(edit.key)?.isSet) await this.applyEdit({ key: edit.key, kind: "device-reset" });
         } catch (error) {
             if (!this.active) return;
             this.fail(error, edit);
