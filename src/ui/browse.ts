@@ -125,6 +125,8 @@ export interface BrowseOptions {
     readonly onChooseProfile: () => void;
     /** Opens profile creation for the open account. */
     readonly onAddProfile?: (back: () => void) => void;
+    /** Home finished a full load, whether it worked or failed. */
+    readonly onHomeLoaded?: () => void;
     readonly onSignOut?: () => void;
     readonly onSwitchServer?: (back: () => void) => void;
     readonly onAccounts?: (back: () => void) => void;
@@ -2181,6 +2183,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                     if (homeLoadToken === token) {
                         homeLoadInFlight = false;
                         homeRealtime?.notifyLoadSettled();
+                        options.onHomeLoaded?.();
                     }
                 });
                 return;

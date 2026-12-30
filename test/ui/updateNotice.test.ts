@@ -115,6 +115,18 @@ updateTest("without TV-Store, Update explains the other ways", false, async ({ t
     await dialog.waitFor({ state: "detached" });
 });
 
+updateTest("the check waits for Home to load", true, async ({ tv, reads }) => {
+    const sections = tv.fake.hold("/home/sections");
+    const before = tv.fake.requests.length;
+    await tv.page.evaluate(() => window.appHarness.mount());
+    await tv.eventually(() => Promise.resolve(tv.fake.requests.slice(before).some(request => request.path.startsWith("/home/sections"))), "Home's read");
+    await afterPaint(tv);
+    assert.equal(reads(), 0);
+    sections.release();
+    await offered(tv);
+    assert.equal(reads(), 1);
+});
+
 for (const [where, leave] of [
     ["playback", async (tv: Tv) => {
         await tv.page.locator('[data-view="home"] [data-focus="movie:m0001"]').first().focus();
@@ -131,6 +143,13 @@ for (const [where, leave] of [
         await tv.remote(BACK);
         await tv.remote(BACK);
         await tv.page.getByRole("dialog", { name: "Exit Auger?" }).waitFor();
+    }],
+    ["a card menu", async (tv: Tv) => {
+        await tv.page.locator('[data-view="home"] [data-focus="movie:m0001"]').first().focus();
+        await tv.down(ENTER);
+        await tv.jump(650);
+        await tv.up(ENTER);
+        await tv.page.getByRole("menu").waitFor();
     }],
     ["a title page", async (tv: Tv) => {
         await tv.page.locator('[data-view="home"] [data-focus="movie:m0001"]').first().click();

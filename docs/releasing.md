@@ -118,7 +118,7 @@ Uninstalling removes saved sign-in data, so you sign in again once; subsequent b
 ## The update notice
 
 Auger cannot install its own update, because Samsung allows package installs only for platform-signed apps.
-Instead, it asks GitHub for the latest release once per launch, after a profile opens, and offers it on Home.
+Instead, it asks GitHub for the latest release once per launch, after Home loads, and offers it there.
 
 - **Update** opens Auger's page in [TV-Store](https://github.com/Apps2Samsung/TV-Store/blob/main/docs/other-apps.md). If TV-Store is missing or refuses, the notice explains the other ways to update.
 - **Not Now** or Back hides that version for good and any later version for seven days, because several releases can ship in one day.

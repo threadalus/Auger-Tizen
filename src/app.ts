@@ -433,6 +433,8 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
             onPlayAudiobook: (request) => playAudiobook(active, content, request),
             onWatchPartyContext: (context, hub) => { handleWatchPartyContext(server, active, content, context, hub); },
             isExternalOverlayOpen: appOverlayActive,
+            // Home repaints as it loads, which would end a press on the notice.
+            onHomeLoaded: () => { void offerUpdate(); },
             ...(options.core.clock === undefined ? {} : { clock: options.core.clock }),
         });
         const host = options.player === undefined
@@ -468,7 +470,6 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
             });
         }
         browse = content;
-        void offerUpdate();
     };
 
     const playAudiobook = (active: ProfileHandoff, content: Browse, request: AudiobookPlayRequest): void => {
@@ -635,7 +636,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
 
     const updateController = new AbortController();
     let updateChecked = false;
-    /** Once per launch, on the first screen after a profile opens. If the viewer has moved on from Home, the next launch offers it. */
+    /** Once per launch, after Home first loads. If the viewer has moved on from Home, the next launch offers it. */
     const offerUpdate = async (): Promise<void> => {
         const openStore = options.openUpdateStore;
         if (openStore === undefined || updateChecked) return;
