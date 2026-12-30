@@ -31,6 +31,11 @@ const offered = (live_hevc?: unknown): Reply => {
     return { status: 200, body: { ...rest, supported_modes: ["live"], ...(live_hevc === undefined ? {} : { live_hevc }) } };
 };
 
+const invalid = (location: string): Reply => {
+    const reply = problem(422, "validation_failed", "");
+    return { ...reply, body: { ...reply.body as object, errors: [{ location, code: "unknown_field" }] } };
+};
+
 async function rig(setup: Setup = {}) {
     const { uhd, hdr, hdrSetting = true, capability = offered(true), granted = hevc } = setup;
     const clock = new ManualClock();
@@ -202,7 +207,8 @@ test("a channel that arrived as H.264 anyway is not started again when it fails"
 
 test("a Server that does not know the declaration is asked once more without it", async () => {
     const { player, fake, declared, attempts, open } = await rig({ uhd: true });
-    fake.script(start, problem(422, "validation_failed", ""), problem(422, "validation_failed", ""));
+    const refused = invalid("body.client_capabilities.dynamic_ranges");
+    fake.script(start, refused, refused);
     await open();
     assert.deepEqual(declared(), [UHD_SDR, {}]);
     assert.notEqual(attempts()[0], attempts()[1]);
@@ -220,6 +226,24 @@ for (const [status, id, code] of [
     await clock.advance(60000);
     assert.deepEqual(declared(), [UHD_SDR]);
     assert.equal(player.state.phase, "refused");
+});
+
+test("a refusal of another field starts nothing else", async () => {
+    const { player, fake, declared, open } = await rig({ uhd: true });
+    fake.script(start, invalid("body.attempt_id"));
+    await open();
+    assert.deepEqual(declared(), [UHD_SDR]);
+    assert.equal(player.state.phase, "refused");
+});
+
+test("the HDR setting is read only when the Server and the panel need it", async () => {
+    for (const [setup, reads] of [[{ hdr: true, capability: offered(false) }, 0], [{ hdr: false }, 0], [{ hdr: true }, 1]] as const) {
+        const { player, requests, open } = await rig(setup);
+        await open();
+        assert.equal(requests("/settings/contract/capabilities").length, reads);
+        assert.equal(requests(start).length, 1);
+        player.stop();
+    }
 });
 
 test("a lost answer repeats the same attempt and declaration", async () => {

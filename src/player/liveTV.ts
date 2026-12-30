@@ -7,7 +7,7 @@ import type { MessageKey } from "../i18n/translate.ts";
 import { randomHex } from "../session/deviceIdentity.ts";
 import type { NativeSession } from "../session/session.ts";
 import { AVPlayTransport } from "./avplayTransport.ts";
-import { liveHevc, playsLiveHevc } from "./capabilities.ts";
+import { liveHevc, playsLiveHevc, probeHdrPanel } from "./capabilities.ts";
 import { endReason, failure, refusal, type LiveTrouble } from "./liveTVTrouble.ts";
 import type { PlayerPlatform } from "./startPlayback.ts";
 import { readHdrEnabled, type StartupSettingsCache } from "./startupSettings.ts";
@@ -29,7 +29,7 @@ interface Grant {
     since: number;
     /** Samsung's player has been given this stream. Only a new load may open it again. */
     loaded?: boolean;
-    /** AVPlay's clock at its first report. It reports 0 before there is a picture. */
+    /** AVPlay's clock at its first report, 0 or the join position. It reports both before there is a picture. */
     clock?: number | undefined;
     pictured?: boolean;
 }
@@ -39,6 +39,11 @@ interface Grant {
 const SOURCE_DELAYS = [5, 15, 30, 60];
 const NETWORK_DELAYS = [1, 2, 4, 8, 15];
 const GIVE_UP_MS = 600000;
+
+function refusesDeclaration(error: unknown): boolean {
+    return error instanceof ApiError && error.failure.kind === "problem" && error.failure.problem.id === "validation_failed"
+        && error.failure.problem.errors.some(({ location }) => location.startsWith("body.client_capabilities"));
+}
 
 export class LivePlayer {
     state: State = { phase: "idle" };
@@ -129,11 +134,11 @@ export class LivePlayer {
     private async readHevc(scope: { profileScoped: boolean; signal: AbortSignal }): Promise<LiveHevc | undefined> {
         if (!playsLiveHevc(this.platform.tizenVersion)) return undefined;
         try {
-            const [server, hdr] = await Promise.all([
-                this.session.call({ ...liveTV.capabilityDetails(), ...scope }),
-                this.startupSettings?.fresh()?.hdrEnabled ?? readHdrEnabled(spec => this.session.call({ ...spec, ...scope })),
-            ]);
-            return server.liveHevc ? liveHevc(hdr, this.platform.probeScope) : undefined;
+            if (!(await this.session.call({ ...liveTV.capabilityDetails(), ...scope })).liveHevc) return undefined;
+            const probeScope = this.platform.probeScope;
+            const hdr = probeHdrPanel(probeScope).hdr10
+                && (this.startupSettings?.fresh()?.hdrEnabled ?? await readHdrEnabled(spec => this.session.call({ ...spec, ...scope })));
+            return liveHevc(hdr, probeScope);
         } catch { return undefined; }
     }
 
@@ -147,7 +152,7 @@ export class LivePlayer {
             this.follow(this.grant, grant.value);
         }, error => {
             const trouble = failure(error);
-            if (this.hevc && trouble.message === "error.validation_failed") {
+            if (this.hevc && refusesDeclaration(error)) {
                 // A Server of a cluster can be older than the one that offered HEVC.
                 this.hevc = undefined;
                 return this.open();
