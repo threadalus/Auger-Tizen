@@ -320,6 +320,28 @@ async function revealEnd(tv: Tv): Promise<void> {
     });
 }
 
+async function waitForEndCardsToLeave(tv: Pick<Tv, "page">): Promise<void> {
+    await tv.page.evaluate(() => new Promise<void>((resolve, reject) => {
+        const cards = [...document.querySelectorAll<HTMLElement>('[data-view^="personal:"] .browse-card')].slice(-6);
+        if (cards.length === 0) {
+            reject(new Error("no personal cards to observe"));
+            return;
+        }
+        const offscreen = new Set<Element>();
+        const observer = new IntersectionObserver(entries => {
+            for (const entry of entries) {
+                if (entry.isIntersecting) offscreen.delete(entry.target);
+                else offscreen.add(entry.target);
+            }
+            if (cards.every(card => offscreen.has(card))) {
+                observer.disconnect();
+                resolve();
+            }
+        });
+        cards.forEach(card => observer.observe(card));
+    }));
+}
+
 test("Watchlist controls open and close with the remote without changing the default reads or focus", async () => {
     const { tv } = await setup();
     try {
@@ -1182,12 +1204,18 @@ test("a failed later page keeps the rows, and an invalid cursor restarts from th
         assert.equal(await tv.page.locator(".browse .browse-card").first().getAttribute("data-focus"), "movie:m0001");
         assert.equal(await tv.page.locator('[data-focus="retry"]').count(), 0);
         assert.equal(await tv.page.getByRole("heading", { name: "Something went wrong" }).count(), 0);
+        const failedCursor = "p-owner:watchlist:video:24";
+        assert.equal(listReads(tv).filter(request => request.body?.cursor === failedCursor).length, 2);
+        assert.equal(await failures(), 2);
+        const initialRows = await tv.page.locator(".browse .browse-card").evaluateAll(cards => cards.map(card => card.getAttribute("data-focus")));
+        const initialFocus = await tv.focused();
         await tv.page.locator(".skyline-content").evaluate(node => { node.scrollTop = 0; });
-        // The observer only reports the end leaving and re-entering view across rendered frames.
-        await tv.page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+        await waitForEndCardsToLeave(tv);
         await loadThrough(tv, 48);
+        assert.deepEqual(await tv.page.locator(".browse .browse-card").evaluateAll(cards => cards.slice(0, 24).map(card => card.getAttribute("data-focus"))), initialRows);
+        assert.equal(await tv.focused(), initialFocus);
         assert.equal(await tv.page.locator('.browse [data-focus="movie:m0025"]').count(), 1);
-        assert.equal(listReads(tv).filter(request => request.body?.cursor === "p-owner:watchlist:video:24").length > 0, true);
+        assert.equal(listReads(tv).filter(request => request.body?.cursor === failedCursor).length, 3);
         const mark = listReads(tv).length;
         invalid.release();
         await tv.eventually(async () => {
