@@ -78,6 +78,10 @@ async function openDetails(tv: Tv): Promise<void> {
 
 async function play(tv: Tv): Promise<void> {
     await tv.page.locator('[data-focus="start-over"]').click();
+    await finishPrepare(tv);
+}
+
+async function finishPrepare(tv: Tv): Promise<void> {
     await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares > 0), "AVPlay preparation");
     await tv.page.evaluate(() => {
         const { avplay } = window.webapis;
@@ -414,7 +418,90 @@ test("an older TV loads only the lowered bundle and signs in, opens Details and 
     } finally { await tv.page.context().close(); }
 });
 
+function configureIntro(tv: Tv, mode: "ask" | "always"): FakeSettings {
+    const settings = new FakeSettings(tv.fake);
+    settings.remainingRows = true;
+    settings.overrides.set("playback.intro_skip_mode", mode);
+    tv.fake.script("/markers/files/42", { status: 200, body: { file_id: "42", marker_segments: [{ kind: "intro", start_seconds: 20, end_seconds: 60 }] } });
+    return settings;
+}
+
+async function reachIntro(tv: Tv, mode: "ask" | "always"): Promise<void> {
+    await tv.page.locator(".player-bar-band-intro").waitFor();
+    assert.deepEqual(tv.fake.paths().filter(path => path.startsWith("GET /markers/")), ["GET /markers/files/42"]);
+    await pauseTvClock(tv);
+    await tv.page.evaluate(() => window.webapis.avplay.tick(25000));
+    if (mode === "always") {
+        assert.ok(await tv.page.evaluate(() => window.webapis.avplay.calls.includes("seekTo 60000")));
+        await tv.page.evaluate(() => { window.webapis.avplay.finishSeek(); window.webapis.avplay.tick(60000); });
+    }
+}
+
 for (const [bundle, prepare] of [["modern", undefined], ["legacy", ageEngine]] as const) {
+    for (const [language, series, mode] of [
+        ["ar", "Harbor Lights", "ask"], ["ar", "Harbor Lights", "always"],
+        ["ar", "مسلسل", "ask"], ["en", "Harbor Lights", "ask"],
+    ] as const) {
+        test(`${bundle} player keeps ${series} clear of focused ${mode === "ask" ? "Skip Intro" : "Watch Intro"} in ${language}`, async () => {
+            const catalog = new FakeCatalog();
+            catalog.add({ ...catalog.titles.get("series:s1")!, title: series });
+            catalog.fileIds.set("episode:s1e12", "42");
+            const { tv, playback } = await openPackage(prepare, catalog);
+            try {
+                playback.items.set("episode:s1e12", ["42"]);
+                const settings = configureIntro(tv, mode);
+                settings.revision = 28;
+                settings.profile().set(APP_LANGUAGE_KEY, language);
+                await signIn(tv);
+                assert.deepEqual(bundleReads(tv), prepare ? LEGACY : MODERN);
+                await tv.page.locator('.skyline-continue[data-focus="episode:s1e12"]').focus();
+                await tv.remote(415);
+                await finishPrepare(tv);
+                await reachIntro(tv, mode);
+                const button = tv.page.locator(".player-skip-intro");
+                await button.focus();
+                assert.equal(await tv.focused(), "skip");
+                const label = mode === "ask" ? "introSkip.pill.skip" : "introSkip.pill.undo";
+                assert.equal(await button.locator(".player-skip-label").textContent(), translate(label, undefined, language));
+                const layout = await button.evaluate(async prompt => {
+                    await document.fonts.ready;
+                    for (const transition of prompt.getAnimations()) transition.finish();
+                    const footer = document.querySelector(".player-overlay:not(.player-overlay-hidden) .player-footer")!;
+                    const line = footer.querySelector(".player-series")!;
+                    const range = document.createRange();
+                    const text = (node: Element) => {
+                        range.selectNodeContents(node);
+                        return range.getBoundingClientRect().toJSON() as DOMRect;
+                    };
+                    const letter = (index: number) => {
+                        range.setStart(line.firstChild!, index);
+                        range.setEnd(line.firstChild!, index + 1);
+                        return range.getBoundingClientRect().left;
+                    };
+                    return {
+                        name: line.textContent, bidi: getComputedStyle(line).unicodeBidi,
+                        first: letter(0), last: letter(line.textContent!.length - 1),
+                        series: text(line), title: text(footer.querySelector(".player-title")!),
+                        footer: footer.getBoundingClientRect().toJSON() as DOMRect,
+                        prompt: prompt.getBoundingClientRect().toJSON() as DOMRect,
+                    };
+                });
+                assert.equal(layout.name, series);
+                assert.equal(layout.bidi, "plaintext");
+                if (series === "Harbor Lights") assert.ok(layout.first < layout.last);
+                const rtl = language === "ar";
+                const edge = rtl ? "right" : "left";
+                assert.ok(Math.abs(layout.series[edge] - layout.footer[edge]) <= 1, `series ${edge} ${layout.series[edge]}, footer ${layout.footer[edge]}`);
+                assert.ok(Math.abs(layout.prompt.height - 72 * 1.06) < 0.1, "the focused button has finished scaling");
+                assert.ok(rtl ? layout.prompt.right < 960 : layout.prompt.left > 960);
+                for (const line of [layout.series, layout.title]) {
+                    assert.ok(line.width > 0);
+                    assert.ok(rtl ? line.left > layout.prompt.right : line.right < layout.prompt.left);
+                }
+            } finally { await tv.page.context().close(); }
+        });
+    }
+
     for (const order of ["completed", "held", "held on More"] as const) {
         test(`${bundle} bundle refreshes Details when Stop finishes after the return read (${order})`, async () => {
             const held = order !== "completed";
@@ -510,22 +597,12 @@ for (const [mode, label] of [["ask", "Skip Intro"], ["always", "Watch Intro"]] a
     test(`the lowered player clips the five-second ${label} fill to the rounded track`, async () => {
         const { tv } = await openPackage(ageEngine);
         try {
-            const settings = new FakeSettings(tv.fake);
-            settings.remainingRows = true;
-            settings.overrides.set("playback.intro_skip_mode", mode);
-            tv.fake.script("/markers/files/42", { status: 200, body: { file_id: "42", marker_segments: [{ kind: "intro", start_seconds: 20, end_seconds: 60 }] } });
+            configureIntro(tv, mode);
             await signIn(tv);
             assert.deepEqual(bundleReads(tv), LEGACY);
             await openDetails(tv);
             await play(tv);
-            await tv.page.locator(".player-bar-band-intro").waitFor();
-            assert.deepEqual(tv.fake.paths().filter(path => path.startsWith("GET /markers/")), ["GET /markers/files/42"]);
-            await pauseTvClock(tv);
-            await tv.page.evaluate(() => window.webapis.avplay.tick(25000));
-            if (mode === "always") {
-                assert.ok(await tv.page.evaluate(() => window.webapis.avplay.calls.includes("seekTo 60000")));
-                await tv.page.evaluate(() => { window.webapis.avplay.finishSeek(); window.webapis.avplay.tick(60000); });
-            }
+            await reachIntro(tv, mode);
             const button = tv.page.getByRole("button", { name: label });
             const clipTrack = button.locator(".player-skip-track");
             await button.focus();
