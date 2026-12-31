@@ -91,6 +91,8 @@ interface Rig {
     readonly syncs: RemoteSyncRequest[];
     readonly responses: RemoteResponseRequest[];
     readonly answered: number[];
+    /** Answers each held poll by its order, also one that was replaced. */
+    readonly polls: ((value: RemoteSnapshot) => void)[];
     readonly setSyncSnapshot: (value: RemoteSnapshot) => void;
     readonly failNextResponse: () => void;
     readonly remote: RemoteDevices;
@@ -104,6 +106,7 @@ function rig(options: { readonly allowed?: boolean; readonly name?: string; read
     const syncs: RemoteSyncRequest[] = [];
     const responses: RemoteResponseRequest[] = [];
     const answered: number[] = [];
+    const polls: ((value: RemoteSnapshot) => void)[] = [];
     const authority = new AbortController();
     const listeners = new Set<AuthorityListener>();
     let activeSnapshot: RemoteSnapshot | undefined;
@@ -144,6 +147,7 @@ function rig(options: { readonly allowed?: boolean; readonly name?: string; read
             }
             return await new Promise<RemoteSnapshot>((resolve, reject) => {
                 pendingSync = { resolve, reject };
+                polls.push(resolve);
                 spec.signal?.addEventListener("abort", () => {
                     if (pendingSync?.reject === reject) pendingSync = undefined;
                     reject(new Error("aborted"));
@@ -166,7 +170,7 @@ function rig(options: { readonly allowed?: boolean; readonly name?: string; read
     });
     const changeAuthority = (): void => { authority.abort(); for (const listener of listeners) listener({ reason: "profile_cleared", generation: 2 } as AuthorityChange); };
     const destroy = (): void => { remote.destroy(); changeAuthority(); };
-    return { clock, player, syncs, responses, answered, setSyncSnapshot, failNextResponse: () => { failResponse = true; }, remote, changeAuthority, destroy };
+    return { clock, player, syncs, responses, answered, polls, setSyncSnapshot, failNextResponse: () => { failResponse = true; }, remote, changeAuthority, destroy };
 }
 
 test("remote presence uses roku, reports playback, and stays quiet when unsupported", async () => {
@@ -1079,5 +1083,43 @@ test("a leader in step sends nothing on its beat", async () => {
         await h.clock.advance(500);
     }
     assert.equal(h.syncs.length, before);
+    h.destroy();
+});
+
+test("an answer from before the TV was hidden does not run its command after the TV returns", async () => {
+    let opens = 0;
+    const h = rig({ open: () => { opens++; } });
+    h.remote.attachPlayer(h.player);
+    h.remote.setVisible(true);
+    await settle();
+    assert.equal(h.syncs.at(-1)?.wait_ms, 0);
+    h.remote.setVisible(false);
+    h.remote.setVisible(true);
+    await settle();
+    h.polls[0]!(snapshot([command("start", "launch", "withdrawn-meanwhile")]));
+    await settle();
+    assert.equal(opens, 0);
+    assert.equal(h.syncs.length, 2, "the TV asks again when it returns");
+    h.destroy();
+});
+
+test("an answer that arrives after the server refused the TV does not run its command", async () => {
+    let opens = 0;
+    let refuse: (error: unknown) => void = () => undefined;
+    const h = rig({ open: () => { opens++; }, holdResponse: new Promise((_resolve, reject) => { refuse = reject; }) });
+    h.setSyncSnapshot(snapshot([command("offer", "launch", "offer-1")]));
+    h.remote.attachPlayer(h.player);
+    h.remote.setVisible(true);
+    await settle();
+    h.player.state = PLAYING;
+    h.player.emit();
+    await settle();
+    h.player.state = undefined;
+    assert.equal(h.syncs.at(-1)?.wait_ms, 0, "news goes in a request that does not wait");
+    refuse(httpError(403));
+    await settle();
+    h.polls.at(-1)!(snapshot([command("start", "launch", "too-late")], 2, 1_100));
+    await settle();
+    assert.equal(opens, 0);
     h.destroy();
 });

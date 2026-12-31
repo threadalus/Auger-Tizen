@@ -117,6 +117,7 @@ export class RemoteDevices {
     private snapshot: RemoteSnapshot | undefined;
     private serverOffsetMs = 0;
     private pollAbort: AbortController | undefined;
+    private pollWaits = false;
     private pollTask: Promise<void> | undefined;
     private wakeQueued = false;
     private cancelPause: (() => void) | undefined;
@@ -249,7 +250,8 @@ export class RemoteDevices {
     private wakePoll(): void {
         if (this.destroyed || !this.visible) return;
         this.wakeQueued = true;
-        this.abortPoll();
+        // News interrupts a wait. A request that does not wait is left to finish, or a slow server would never be heard.
+        if (this.pollWaits) this.abortPoll();
         // News does not cut a backoff short.
         if (!this.backingOff) this.cancelPause?.();
         this.ensurePoll();
@@ -271,8 +273,8 @@ export class RemoteDevices {
                 sessionId = request.session_id;
                 const sentAt = this.clock.now();
                 const abort = requestAbort = new AbortController();
-                // News interrupts a wait. A request that does not wait is left to finish, or a slow server would never be heard.
-                if ((request.wait_ms ?? 0) > 0) this.pollAbort = abort;
+                this.pollAbort = abort;
+                this.pollWaits = (request.wait_ms ?? 0) > 0;
                 const linkedAbort = (): void => abort.abort();
                 signal.addEventListener("abort", linkedAbort, { once: true });
                 this.session.authoritySignal.addEventListener("abort", linkedAbort, { once: true });
