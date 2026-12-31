@@ -103,6 +103,14 @@ function combinedOrder(tracks: readonly CatalogSubtitleTrack[]): readonly Catalo
     ];
 }
 
+/** The choice behind a server track id. Auto when the catalog cannot name it, as for a downloaded track, whose ordinal it does not publish. */
+export function subtitleIntentFor(fileId: string, tracks: readonly CatalogSubtitleTrack[], trackId: string | undefined): SubtitleIntent {
+    const track = combinedOrder(tracks).find((_, index) => trackId === `file:${fileId}:subtitle:${index}`);
+    if (track === undefined || track.source === "downloaded") return { kind: "auto" };
+    const { source, language, codec, label, forced, hearingImpaired } = track;
+    return { kind: "track", signature: { source, language, codec, label, forced, hearingImpaired } };
+}
+
 /**
  * What Apple's start request freezes when Auto has no preference to apply (`.noChange`):
  * the file's default track, else a forced one, skipping a row the server cannot deliver.

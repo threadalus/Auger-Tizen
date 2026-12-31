@@ -801,7 +801,8 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         }
         if (this.attempt === attempt && attempt.live) {
             this.party.reset();
-            this.leave(attempt, "abandon");
+            // Stops a session that replaced this one while the stop was out.
+            this.leave(attempt, "stop");
             this.attempt = undefined;
             this.show({ phase: "closed" });
             this.deps.exits.onEnd("ended_by_server");

@@ -24,7 +24,7 @@ export interface RemoteDevicesOptions {
     readonly open: (command: RemoteCommand, signal: AbortSignal) => void | Promise<void>;
 }
 
-type CommandPhase = "seen" | "starting" | "stopping" | "settled";
+type CommandPhase = "seen" | "starting" | "acting" | "stopping" | "settled";
 interface CommandState {
     readonly command: RemoteCommand;
     phase: CommandPhase;
@@ -122,7 +122,8 @@ export class RemoteDevices {
         this.visible = visible;
         if (!visible) {
             this.abortCommands();
-            for (const [id, state] of this.commands) if (state.response === undefined) this.commands.delete(id);
+            // Only what has not begun runs again when the TV returns.
+            for (const [id, state] of this.commands) if (state.phase === "seen" && state.response === undefined) this.commands.delete(id);
             this.reported = undefined;
             this.abortPoll();
             return;
@@ -232,7 +233,7 @@ export class RemoteDevices {
                     if (generation !== this.authorityGeneration || this.destroyed || !this.visible) return;
                     this.accept(result);
                     this.backoffMs = INITIAL_BACKOFF_MS;
-                    unchanged = result.revision === request.revision && this.clock.now() - sentAt < REPOLL_MS;
+                    unchanged = result.revision <= (request.revision ?? 0) && this.clock.now() - sentAt < REPOLL_MS;
                 } finally {
                     signal.removeEventListener("abort", linkedAbort);
                     this.session.authoritySignal.removeEventListener("abort", linkedAbort);
@@ -318,7 +319,8 @@ export class RemoteDevices {
 
     private accept(snapshot: RemoteSnapshot): void {
         const current = this.snapshot;
-        if (current !== undefined && (snapshot.revision < current.revision || (snapshot.revision === current.revision && snapshot.serverMs < current.serverMs))) return;
+        // A restored server can go back to a lower revision.
+        if (current !== undefined && snapshot.revision <= current.revision && snapshot.serverMs < current.serverMs) return;
         this.snapshot = snapshot;
         this.serverOffsetMs = snapshot.serverMs - this.clock.now();
         for (const [id, state] of this.commands) {
@@ -342,6 +344,10 @@ export class RemoteDevices {
         } else if (!state.running && state.phase === "stopping") {
             state.running = true;
             void this.retryStop(state).finally(() => { state!.running = false; });
+        } else if (!state.running && state.phase === "starting") {
+            // This TV was hidden while the title opened.
+            state.running = true;
+            void this.runCommand(state, serverMs).finally(() => { state!.running = false; });
         }
     }
 
@@ -391,9 +397,9 @@ export class RemoteDevices {
         if (requiredFeature !== undefined && !this.capability?.features.includes(requiredFeature)) return this.respond(state, "failed");
         const matches = (current: RemotePlaybackState | undefined): current is RemotePlaybackState => current !== undefined
             && current.playbackAttemptId === command.playbackAttemptId && current.contentId === command.contentId && current.fileId === command.fileId;
-        // It is already opening, or open, when this TV was hidden for a moment.
-        const mounted = matches(this.player?.remoteState());
-        if (!mounted && !this.canAcceptPlayback()) return this.respond(state, "failed");
+        // A second open would reuse the attempt id.
+        const opened = state.phase === "starting" || matches(this.player?.remoteState());
+        if (!opened && !this.canAcceptPlayback()) return this.respond(state, "failed");
         state.phase = "starting";
         this.closing = undefined;
         const deadline = this.clock.now() + Math.min(START_WAIT_MS, commandDeadline(command, serverMs)) - START_MARGIN_MS;
@@ -405,7 +411,7 @@ export class RemoteDevices {
         let ready: RemotePlaybackState | undefined;
         let port: RemotePlaybackPort | undefined;
         try {
-            if (!mounted) await this.open(command, launch.signal);
+            if (!opened) await this.open(command, launch.signal);
             port = this.player;
             ready = await this.waitForState(
                 current => matches(current) && current.presented && !current.hidden && current.sessionId !== undefined,
@@ -472,8 +478,10 @@ export class RemoteDevices {
         if (command.sessionId === undefined || this.player?.remoteState()?.sessionId !== command.sessionId) {
             // The start it stops was taken back before this TV played it.
             if (command.action === "stop") await this.launching;
-            if (command.action === "stop" && this.closing !== undefined) {
-                if (await this.closing) this.respond(state, "ended", command.position, command.sessionId);
+            const closing = this.closing;
+            if (command.action === "stop" && closing !== undefined) {
+                this.closing = undefined;
+                if (await closing) this.respond(state, "ended", command.position, command.sessionId);
                 return;
             }
             return this.respond(state, "failed");
@@ -485,7 +493,7 @@ export class RemoteDevices {
         if (command.sessionId === undefined || current?.sessionId !== command.sessionId) return this.respond(state, "failed");
         state.phase = "stopping";
         const result = await this.player?.remoteStop();
-        if (signal.aborted || this.destroyed || !this.visible || result?.accepted !== true) return;
+        if (result?.accepted !== true) return;
         state.phase = "settled";
         this.respond(state, "ended", result.positionSeconds, result.sessionId);
     }
@@ -503,6 +511,7 @@ export class RemoteDevices {
         const player = this.player;
         // Another title may play since the wait began.
         if (player?.remoteState()?.sessionId !== command.sessionId) return this.respond(state, "failed");
+        state.phase = "acting";
         const outcome = await player.remoteControl(name, command.position);
         if (outcome.status !== "completed") return this.respond(state, "failed");
         const after = this.player?.remoteState();
@@ -536,7 +545,8 @@ export class RemoteDevices {
     }
 
     private respond(state: CommandState, result: RemoteResponseRequest["result"], position?: number, sessionId?: string): void {
-        if (this.destroyed || !this.visible || this.commandAbort.signal.aborted) return;
+        // Another profile, or a newer run of the same command, answers for itself.
+        if (this.destroyed || this.commands.get(state.command.id) !== state) return;
         const capabilities = this.capability;
         const sampled = capabilities?.features.includes("remote_sample_time_v1") === true ? Math.round(this.clock.now() + this.serverOffsetMs) : undefined;
         const body: RemoteResponseRequest = {

@@ -8,6 +8,8 @@ import type { RemoteDevicesSession } from "../../src/player/remoteDevices.ts";
 import { RemoteDevices } from "../../src/player/remoteDevices.ts";
 import type { RemoteControlName, RemoteControlOutcome, RemotePlaybackPort, RemotePlaybackState, RemoteStopOutcome } from "../../src/player/controller.ts";
 import type { AuthorityChange, AuthorityListener } from "../../src/session/session.ts";
+import type { CatalogSubtitleTrack } from "../../src/contracts/v2/preplaySubtitles.ts";
+import { subtitleIntentFor } from "../../src/player/preplaySubtitles.ts";
 import { ManualClock, settle } from "./support/clock.ts";
 
 const capabilities: PlaybackCapabilities = {
@@ -59,9 +61,12 @@ class FakePlayer implements RemotePlaybackPort {
     subscribeRemote(listener: (state: RemotePlaybackState | undefined) => void): () => void { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
     remoteControl(name: RemoteControlName, position?: number): Promise<RemoteControlOutcome> {
         this.controls.push({ name, position });
-        return Promise.resolve({ status: "completed" });
+        return (this.controlHold ?? Promise.resolve()).then(() => ({ status: "completed" as const }));
     }
+    stopHold: Promise<void> | undefined;
+    controlHold: Promise<void> | undefined;
     async remoteStop(): Promise<RemoteStopOutcome> {
+        await this.stopHold;
         const result = this.stopResult;
         if (result.accepted) {
             this.state = undefined;
@@ -92,7 +97,7 @@ interface Rig {
     readonly destroy: () => void;
 }
 
-function rig(options: { readonly allowed?: boolean; readonly responseStatus?: number; readonly holdResponse?: Promise<never>; readonly syncError?: (body: RemoteSyncRequest) => unknown; readonly answerAtOnce?: () => RemoteSnapshot; readonly open?: (command: RemoteCommand, player: FakePlayer, signal: AbortSignal) => void | Promise<void> } = {}): Rig {
+function rig(options: { readonly allowed?: boolean; readonly features?: readonly string[]; readonly responseStatus?: number; readonly holdResponse?: Promise<never>; readonly syncError?: (body: RemoteSyncRequest) => unknown; readonly answerAtOnce?: () => RemoteSnapshot; readonly open?: (command: RemoteCommand, player: FakePlayer, signal: AbortSignal) => void | Promise<void> } = {}): Rig {
     const clock = new ManualClock(1_000);
     const player = new FakePlayer();
     const syncs: RemoteSyncRequest[] = [];
@@ -108,7 +113,7 @@ function rig(options: { readonly allowed?: boolean; readonly responseStatus?: nu
         onAuthorityChange(listener: AuthorityListener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
         async call<T>(spec: RequestSpec<T> & { readonly profileScoped?: boolean }): Promise<T> {
             assert.equal(spec.profileScoped, true);
-            if (spec.path === "/playback/capabilities") return { ...capabilities, allowed: options.allowed ?? true } as T;
+            if (spec.path === "/playback/capabilities") return { ...capabilities, allowed: options.allowed ?? true, features: options.features ?? capabilities.features } as T;
             if (spec.path === "/playback/remote/responses") {
                 responses.push(spec.body as unknown as RemoteResponseRequest);
                 if (options.holdResponse !== undefined) await options.holdResponse;
@@ -131,7 +136,10 @@ function rig(options: { readonly allowed?: boolean; readonly responseStatus?: nu
             }
             return await new Promise<RemoteSnapshot>((resolve, reject) => {
                 pendingSync = { resolve, reject };
-                spec.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+                spec.signal?.addEventListener("abort", () => {
+                    if (pendingSync?.reject === reject) pendingSync = undefined;
+                    reject(new Error("aborted"));
+                }, { once: true });
             }) as T;
         },
     };
@@ -555,4 +563,115 @@ test("a refused answer stops a poll that is already waiting", async () => {
     await h.clock.advance(60_000);
     assert.equal(h.syncs.length, before);
     h.destroy();
+});
+
+test("a server restored to a lower revision is followed without a request loop", async () => {
+    let revision = 9;
+    const h = rig({ answerAtOnce: () => snapshot([], revision, revision === 9 ? 1_000 : 2_000) });
+    h.remote.setVisible(true);
+    await settle();
+    revision = 3;
+    await h.clock.advance(250);
+    const before = h.syncs.length;
+    await h.clock.advance(1_000);
+    assert.equal(h.syncs.at(-1)?.revision, 3);
+    assert.equal(h.syncs.length, before + 4);
+    h.destroy();
+});
+
+for (const action of ["seek", "stop"] as const) {
+    test(`a ${action} under way while the TV is hidden runs once and is answered once it returns`, async () => {
+        const h = rig();
+        let finish: () => void = () => undefined;
+        h.player.controlHold = h.player.stopHold = new Promise(resolve => { finish = resolve; });
+        h.player.state = PLAYING;
+        const sent = { ...command(action, "stop_all", "once"), sessionId: "session-1", position: 40 };
+        h.setSyncSnapshot(snapshot([sent]));
+        h.remote.attachPlayer(h.player);
+        h.remote.setVisible(true);
+        await settle();
+        h.remote.setVisible(false);
+        await settle();
+        finish();
+        await settle();
+        assert.equal(h.responses.length, 0);
+        h.setSyncSnapshot(snapshot([sent], 2, 1_100));
+        h.remote.setVisible(true);
+        await settle();
+        assert.deepEqual(h.responses.map(response => response.result), [action === "seek" ? "applied" : "ended"]);
+        assert.equal(h.player.controls.length, action === "seek" ? 1 : 0);
+        h.destroy();
+    });
+}
+
+test("a start hidden while it opens is not opened twice, and answers for the player it opened", async () => {
+    for (const survives of [true, false]) {
+        let opens = 0;
+        const h = rig({ open: (_command, player) => { opens++; player.state = LOADING; player.emit(); } });
+        const start = command("start", "launch", "hidden-open");
+        h.setSyncSnapshot(snapshot([start]));
+        h.remote.attachPlayer(h.player);
+        h.remote.setVisible(true);
+        await settle();
+        h.remote.setVisible(false);
+        h.player.state = survives ? PLAYING : undefined;
+        await settle();
+        h.setSyncSnapshot(snapshot([start], 2, 1_100));
+        h.remote.setVisible(true);
+        await settle();
+        assert.equal(opens, 1);
+        assert.deepEqual(h.responses.map(response => response.result), [survives ? "started" : "failed"]);
+        h.destroy();
+    }
+});
+
+test("offers are answered ready only for a capability the server has", async () => {
+    for (const [operation, feature] of [["launch", "playback_launch_v1"], ["move", "playback_move_v1"]] as const) {
+        for (const has of [true, false]) {
+            const h = rig({ features: has ? ["remote_devices_v1", feature] : ["remote_devices_v1"] });
+            h.setSyncSnapshot(snapshot([command("offer", operation, "offer-1")]));
+            h.remote.setVisible(true);
+            await settle();
+            assert.deepEqual(h.responses.map(response => response.result), [has ? "ready" : "failed"]);
+            h.destroy();
+        }
+    }
+    const none = rig({ features: ["playback_launch_v1"] });
+    none.remote.setVisible(true);
+    await settle();
+    await none.clock.advance(60_000);
+    assert.equal(none.syncs.length, 0);
+    none.destroy();
+});
+
+test("a restore after a failed move opens the title again", async () => {
+    const h = rig({ open: (_command, player) => { player.state = PLAYING; player.emit(); } });
+    h.setSyncSnapshot(snapshot([command("restore", "move", "restore-1")]));
+    h.remote.attachPlayer(h.player);
+    h.remote.setVisible(true);
+    await settle();
+    assert.deepEqual(h.responses.map(response => [response.result, response.position]), [["started", 10]]);
+    h.destroy();
+});
+
+test("a poll waits as long as Retry-After asks", async () => {
+    const h = rig({ syncError: () => new ApiError({ kind: "http", status: 503, retryAfterSeconds: 7 }) });
+    h.remote.setVisible(true);
+    await settle();
+    await h.clock.advance(6_999);
+    assert.equal(h.syncs.length, 1);
+    await h.clock.advance(1);
+    assert.equal(h.syncs.length, 2);
+    h.destroy();
+});
+
+test("a server subtitle id names externals first, then embedded, and falls back to Auto", () => {
+    const row = (source: "embedded" | "external" | "downloaded", label: string): CatalogSubtitleTrack => ({ source, label, language: "en", codec: "subrip", forced: false, hearingImpaired: false } as CatalogSubtitleTrack);
+    const tracks = [row("embedded", "inside"), row("downloaded", "fetched"), row("external", "beside")];
+    const label = (index: number): string | undefined => {
+        const intent = subtitleIntentFor("42", tracks, `file:42:subtitle:${index}`);
+        return intent.kind === "track" ? intent.signature.label : intent.kind;
+    };
+    assert.deepEqual([0, 1, 2, 3].map(label), ["beside", "inside", "auto", "auto"]);
+    assert.deepEqual(subtitleIntentFor("42", tracks, undefined), { kind: "auto" });
 });

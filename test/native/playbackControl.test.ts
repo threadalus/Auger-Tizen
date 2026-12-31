@@ -439,6 +439,22 @@ test("a start whose answer cannot be read is not reported as released, and a ref
     }
 });
 
+test("a remote stop answers with the final position once the server confirms it, and keeps playing when it refuses", async () => {
+    for (const refused of [false, true]) {
+        const rig = await controlRig();
+        await startMovie(rig);
+        const id = rig.controller.remoteState()?.sessionId;
+        assert.ok(id !== undefined);
+        rig.avplay.tick(42_000);
+        const position = rig.controller.remoteState()?.positionSeconds;
+        if (refused) rig.h.fake.script(`/playback/${id}`, { status: 403, body: {} });
+        assert.deepEqual(await rig.controller.remoteStop(), { accepted: !refused, sessionId: id, positionSeconds: position });
+        assert.equal(rig.controller.remoteState()?.sessionId, refused ? id : undefined);
+        assert.deepEqual(rig.exits.length, refused ? 0 : 1);
+        rig.controller.destroy();
+    }
+});
+
 test("plain stop sends result before closing and exits; admin terminate stops reconnecting and shows reason", async () => {
     const rig1 = await controlRig();
     const socket1 = await startMovie(rig1);

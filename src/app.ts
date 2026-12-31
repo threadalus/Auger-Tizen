@@ -32,7 +32,7 @@ import { onCatalogLoaded, translate } from "./i18n/translate.ts";
 import { lateRedraw } from "./ui/selectRelease.ts";
 import { operations as apiOperations } from "./api/operations.ts";
 import { applySeriesLine, playChoices, withStartAudioLanguage } from "./ui/browseModel.ts";
-import type { CatalogSubtitleTrack, SubtitleIntent } from "./contracts/v2/preplaySubtitles.ts";
+import { subtitleIntentFor } from "./player/preplaySubtitles.ts";
 import type { RemoteCommand } from "./contracts/v2/remotePlayback.ts";
 import { RemoteDevices } from "./player/remoteDevices.ts";
 
@@ -56,29 +56,6 @@ function remoteDeviceName(deviceName: string): string {
     const name = deviceName.trim();
     if (/samsung/i.test(name) && /tv/i.test(name)) return name || "Samsung TV";
     return `${name || "Auger"} Samsung TV`;
-}
-
-function remoteSubtitleIntent(fileId: string, file: { readonly subtitles?: readonly CatalogSubtitleTrack[] }, command: RemoteCommand): SubtitleIntent | undefined {
-    if (command.subtitlesOff === true) return { kind: "off" };
-    const id = command.subtitleTrackId;
-    if (id === undefined) return { kind: "auto" };
-    const prefix = `file:${fileId}:subtitle:`;
-    if (id !== undefined && id.startsWith(prefix)) {
-        const indexText = id.slice(prefix.length);
-        const index = Number(indexText);
-        const track = Number.isInteger(index) && index >= 0 ? file.subtitles?.[index] : undefined;
-        if (track !== undefined && id === `${prefix}${index}`) {
-            return { kind: "track", signature: {
-                source: track.source,
-                language: track.language,
-                codec: track.codec,
-                label: track.label,
-                forced: track.forced,
-                hearingImpaired: track.hearingImpaired,
-            } };
-        }
-    }
-    return undefined;
 }
 
 interface ProfileRoute {
@@ -428,12 +405,10 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
             if (file === undefined || file.presentationPartIndex !== undefined || detail.versions.some(version => version.presentationPartIndex !== undefined)) throw new Error("remote_start_unavailable");
             const choices = playChoices(detail, command.fileId, undefined);
             if (choices === undefined) throw new Error("remote_start_unavailable");
-            const subtitle = remoteSubtitleIntent(command.fileId, file, command);
-            if (subtitle === undefined) throw new Error("remote_start_unavailable");
             let request: ControllerPlayRequest = {
                 ...choices.fromStart,
                 startSeconds: command.position,
-                subtitle,
+                subtitle: command.subtitlesOff === true ? { kind: "off" } : subtitleIntentFor(command.fileId, file.subtitles ?? [], command.subtitleTrackId),
                 remotePlaybackAttemptId: command.playbackAttemptId,
                 remoteStartPaused: command.paused,
                 overview: detail.overview,

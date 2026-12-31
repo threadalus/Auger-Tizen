@@ -2248,7 +2248,7 @@ appTest("a remote launch starts the requested file and yield returns to Home wit
     const responses: Record<string, unknown>[] = [];
     const startCommand = {
         id: "remote-start-1", operation_id: "remote-operation-1", operation_action: "launch", action: "start",
-        playback_attempt_id: "remote-attempt", content_id: "movie:m0001", file_id: "42", position: 0, paused: false,
+        playback_attempt_id: "remote-attempt", content_id: "movie:m0001", file_id: "42", position: 30, paused: true,
         subtitles_off: true, expires_at_ms: 100_000,
     };
     tv.fake.extraRoutes.unshift((method, path, _headers, body) => {
@@ -2284,10 +2284,16 @@ appTest("a remote launch starts the requested file and yield returns to Home wit
     assert.equal(start?.body?.file_id, "42");
     assert.equal(start?.body?.playback_attempt_id, "remote-attempt");
     assert.equal(start?.body?.allow_alternate_versions, false);
-    assert.equal(start?.body?.start_position, 0);
-    await prepare(tv);
+    assert.equal(start?.body?.start_position, 30);
+    await tv.eventually(() => tv.page.evaluate(() => window.appHarness.avplay.pendingPrepares > 0), "AVPlay preparation");
+    await tv.page.evaluate(() => {
+        const avplay = window.appHarness.avplay;
+        avplay.finishPrepare();
+        if (avplay.calls[avplay.calls.length - 1]?.startsWith("seekTo") === true) avplay.finishSeek();
+    });
     await tv.eventually(async () => responses.some(response => response.command_id === "remote-start-1" && response.result === "started"), "remote launch response");
-    await tv.page.evaluate(() => window.appHarness.avplay.tick(2000));
+    assert.notEqual(await tv.page.evaluate(() => window.appHarness.avplay.state), "PLAYING", "a paused start stays paused");
+    await tv.page.evaluate(() => window.appHarness.avplay.tick(32_000));
     const yieldHold = tv.fake.hold("/playback/remote/sync");
     yieldArmed = true;
     afterStartHold.release();
@@ -2307,7 +2313,7 @@ appTest("a remote launch starts the requested file and yield returns to Home wit
     assert.ok(sessionId);
     assert.ok(playback.session(sessionId).receipt);
     const stop = tv.fake.requests.find(request => request.method === "DELETE" && request.path === "/playback/" + sessionId);
-    assert.equal(stop?.body?.position, 2);
+    assert.equal(stop?.body?.position, 32);
 });
 
 // The Settings choice reaches the player only through startPlayback's threshold callback in src/app.ts. Without it the
