@@ -827,6 +827,8 @@
  "player.introSkip.undoAccessibility": "已跳过片头。观看片头",
  "player.notice.adminEnded": "管理员已结束此播放会话。",
  "player.notice.adminStopped": "管理员已停止此播放会话。",
+ "player.notice.connectionLostBeforeEnd": "本集播放结束前与服务器的连接已断开。",
+ "player.notice.connectionLostTitle": "连接已断开",
  "player.notice.reconnectingBody": "与服务器的连接已断开。播放将从你上次停止的位置继续。",
  "player.notice.reconnectingTitle": "正在重新连接……",
  "player.notice.serverMessage": "收到一条服务器消息。",

@@ -27,6 +27,8 @@ type PlayingView = Extract<PlaybackView, { readonly phase: "playing" | "paused" 
 interface Completion {
     readonly attempt: Attempt;
     readonly abort: AbortController;
+    /** Absent until the first end card, null after the warning has expired. */
+    cancelNotice?: (() => void) | null;
     pending: boolean;
     /** The card's pick is one Apple counts down to (the next episode or a Shuffle pick), not an On Deck title. */
     autoplays: boolean;
@@ -156,6 +158,7 @@ export class UpNext {
     /** Drops the finished card. */
     cancel(): void {
         this.stopCountdown();
+        this.completion?.cancelNotice?.();
         this.completion?.abort.abort();
         this.completion = undefined;
     }
@@ -218,7 +221,15 @@ export class UpNext {
         const held: { readonly next?: PlayRequest | undefined; readonly status?: MessageKey; readonly deck?: readonly PlayRequest[] } = shuffleId !== undefined || prompt === undefined || prompt.loading === true || prompt.failed === true ? {}
             : { next: prompt.next, deck: prompt.deck, status: prompt.next === undefined ? "upNext.headingFinished" : working };
         const show = (state: FinishedCard["state"], card: { readonly next?: PlayRequest | undefined; readonly status?: MessageKey; readonly deck?: readonly PlayRequest[]; readonly retryable?: boolean } = state === "finalizing" || state === "resolving" ? held : {}): void => {
-            if (current()) this.player.show(this.finishedCard(completion, state, card.next, card.status ?? (state === "finalizing" || state === "resolving" ? working : "upNext.headingFinished"), card.deck, card.retryable === true, state === "failed" && stage === "session"));
+            if (!current()) return;
+            if (attempt.stoppedEarlyAt !== undefined && !attempt.request.watchParty && completion.cancelNotice === undefined) {
+                completion.cancelNotice = this.clock.schedule(() => {
+                    completion.cancelNotice = null;
+                    const view = this.player.view();
+                    if (this.completion === completion && view.phase === "completion") this.player.show({ ...view, showConnectionLost: false });
+                }, 6000);
+            }
+            this.player.show(this.finishedCard(completion, state, card.next, card.status ?? (state === "finalizing" || state === "resolving" ? working : "upNext.headingFinished"), card.deck, card.retryable === true, state === "failed" && stage === "session"));
         };
         // Apple's playShufflePart loads the next part with a plain loading state, not the end screen.
         if (shuffleId === undefined || completion.shuffleAdvance !== undefined) show("finalizing");
@@ -303,6 +314,7 @@ export class UpNext {
             ...(scope === undefined ? {} : { shuffleScopeLabel: scope }),
             ...(sessionFailed ? { failure: "session" } : {}),
             ...(attempt.autoNextSupported ? { autoNext: attempt.autoNext } : {}),
+            ...(completion.cancelNotice ? { showConnectionLost: true } : {}),
             // PlayerViewModel.nextUpOffersKeepWatching (silo-apple fc86b201)
             ...(attempt.session?.canAdvance && attempt.stoppedEarlyAt !== undefined ? { offersKeepWatching: true } : {}),
         };

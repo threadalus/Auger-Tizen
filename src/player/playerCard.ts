@@ -175,7 +175,7 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
     let shown: "up_next" | "error" | undefined;
     let shownNext: PlayRequest | undefined;
     let shownDeck: readonly PlayRequest[] = [];
-    let overVideo = false;
+    let awaitingAction = false;
     /** Retry plays the title again, where a settings error only reads the settings again. */
     let retriesPlayback = false;
     let drawnBackdropStill: string | undefined;
@@ -183,6 +183,7 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
     let drawnHero: string | undefined;
     const failure = el("div", "player-error");
     failure.setAttribute("role", "alert");
+    failure.addEventListener("focusout", () => { awaitingAction = false; });
     const shuffleBadge = el("div", "player-shuffle-badge");
     shuffleBadge.hidden = true;
     const nextHeading = el("div", "player-next-heading");
@@ -340,10 +341,9 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
             }
         }
     };
-    const drawUpNext = (model: UpNextModel, takesFocus: boolean): void => {
+    const drawUpNext = (model: UpNextModel): void => {
         shownNext = model.next;
         shownDeck = model.deck;
-        overVideo = model.overVideo;
         synopsis.textContent = model.next?.overview ?? "";
         drawBackdrop(model);
         drawDeck(model);
@@ -361,7 +361,6 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
         failureTitle.classList.toggle("player-next-working", model.working);
         failureText.textContent = model.message;
         ring.set(model.countdown, model.countdownTotal);
-        if (takesFocus && (!failure.contains(document.activeElement) || (document.activeElement instanceof HTMLElement && document.activeElement.hidden))) preferred().focus();
     };
     const drawError = (view: Extract<PlaybackView, { readonly phase: "error" }>, appearing: boolean, takesFocus: boolean): void => {
         retriesPlayback = view.retryable === true;
@@ -374,7 +373,7 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
         const held = document.activeElement === back || (document.activeElement === retry && !retry.hidden);
         if (takesFocus && (appearing || !held)) preferred().focus();
     };
-    const preferred = (): HTMLButtonElement => shown === "up_next" && !next.hidden ? next : !retry.hidden ? retry : shown === "up_next" && overVideo ? keep : back;
+    const preferred = (): HTMLButtonElement => !next.hidden ? next : !retry.hidden ? retry : !keep.hidden ? keep : back;
 
     return {
         element: failure,
@@ -391,7 +390,14 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
             if (shown === "error") labelWithSymbol(back, chevronBackwardIcon(), translate("player.goBack"), { size: 25, gap: 16 });
             else labelWithSymbol(back, closeIcon(), translate("upNext.close"), { size: 24, gap: 16 });
             if (model !== undefined) {
-                drawUpNext(model, takesFocus);
+                drawUpNext(model);
+                // An early stop can offer Keep Watching only after STOP, then Play Next after the lookup.
+                const follow = awaitingAction && model.keepWatching && !model.retryable;
+                const active = document.activeElement;
+                if (takesFocus && (follow || !failure.contains(active) || (active instanceof HTMLElement && active.hidden))) {
+                    preferred().focus();
+                    awaitingAction = view.phase === "completion" && (view.state === "finalizing" || view.state === "resolving");
+                }
                 return shown;
             }
             // Reset Up Next-only controls and layers only when leaving Up Next; hiding them before re-applying

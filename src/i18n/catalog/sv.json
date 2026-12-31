@@ -827,6 +827,8 @@
  "player.introSkip.undoAccessibility": "Introt hoppades över. Se introt",
  "player.notice.adminEnded": "En administratör avslutade den här uppspelningssessionen.",
  "player.notice.adminStopped": "En administratör stoppade den här uppspelningssessionen.",
+ "player.notice.connectionLostBeforeEnd": "Anslutningen till servern bröts innan avsnittet var slut.",
+ "player.notice.connectionLostTitle": "Anslutningen bröts",
  "player.notice.reconnectingBody": "Anslutningen till servern bröts. Uppspelningen fortsätter där du slutade.",
  "player.notice.reconnectingTitle": "Återansluter…",
  "player.notice.serverMessage": "Ett meddelande från servern har tagits emot.",

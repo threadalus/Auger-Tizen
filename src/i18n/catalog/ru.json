@@ -827,6 +827,8 @@
  "player.introSkip.undoAccessibility": "Заставка пропущена. Смотреть заставку",
  "player.notice.adminEnded": "Администратор завершил этот сеанс воспроизведения.",
  "player.notice.adminStopped": "Администратор остановил этот сеанс воспроизведения.",
+ "player.notice.connectionLostBeforeEnd": "Соединение с сервером потеряно до конца серии.",
+ "player.notice.connectionLostTitle": "Соединение потеряно",
  "player.notice.reconnectingBody": "Соединение с сервером потеряно. Воспроизведение продолжится с того же места.",
  "player.notice.reconnectingTitle": "Повторное подключение…",
  "player.notice.serverMessage": "Получено сообщение от сервера.",

@@ -827,6 +827,8 @@
  "player.introSkip.undoAccessibility": "Giriş atlandı. Girişi izle",
  "player.notice.adminEnded": "Bir yönetici bu oynatma oturumunu sonlandırdı.",
  "player.notice.adminStopped": "Bir yönetici bu oynatma oturumunu durdurdu.",
+ "player.notice.connectionLostBeforeEnd": "Bölüm bitmeden sunucu bağlantısı kesildi.",
+ "player.notice.connectionLostTitle": "Bağlantı kesildi",
  "player.notice.reconnectingBody": "Sunucu bağlantısı kesildi. Oynatma kaldığınız yerden devam edecek.",
  "player.notice.reconnectingTitle": "Yeniden bağlanılıyor…",
  "player.notice.serverMessage": "Bir sunucu mesajı alındı.",

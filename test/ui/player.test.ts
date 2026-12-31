@@ -2150,6 +2150,10 @@ test("an early end prefers a late play action until the viewer moves focus (#136
         await show(page, playing(TRACKS));
         await show(page, { ...resolving, state: "failed", retryable: true });
         assert.equal(await focused(page), "settings-retry");
+        await show(page, { ...playing(TRACKS), upNext: { next: undefined, deck: [next], countdown: undefined, status: "On Deck" } });
+        await show(page, { phase: "completion", status: "upNext.headingEnded", state: "finalizing", retryable: false, next: undefined, deck: [next] });
+        await show(page, { ...resolving, state: "ready", deck: [next] });
+        assert.equal(await focused(page), "keep-watching", "an existing On Deck row survives the stop");
     } finally { await page.close(); }
 });
 

@@ -827,6 +827,8 @@
  "player.introSkip.undoAccessibility": "Intro hoppet over. Se intro",
  "player.notice.adminEnded": "En administrator avsluttet denne avspillingsøkten.",
  "player.notice.adminStopped": "En administrator stoppet denne avspillingsøkten.",
+ "player.notice.connectionLostBeforeEnd": "Mistet tilkoblingen til serveren før episoden var ferdig.",
+ "player.notice.connectionLostTitle": "Tilkoblingen ble brutt",
  "player.notice.reconnectingBody": "Tilkoblingen til serveren ble brutt. Avspillingen fortsetter der du slapp.",
  "player.notice.reconnectingTitle": "Kobler til igjen …",
  "player.notice.serverMessage": "Mottok en melding fra serveren.",

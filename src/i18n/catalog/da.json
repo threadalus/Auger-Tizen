@@ -827,6 +827,8 @@
  "player.introSkip.undoAccessibility": "Intro sprunget over. Se intro",
  "player.notice.adminEnded": "En administrator afsluttede denne afspilningssession.",
  "player.notice.adminStopped": "En administrator stoppede denne afspilningssession.",
+ "player.notice.connectionLostBeforeEnd": "Forbindelsen til serveren blev afbrudt, før afsnittet var slut.",
+ "player.notice.connectionLostTitle": "Forbindelse mistet",
  "player.notice.reconnectingBody": "Forbindelsen til serveren blev afbrudt. Afspilningen fortsætter, hvor du slap.",
  "player.notice.reconnectingTitle": "Genopretter forbindelse…",
  "player.notice.serverMessage": "Der blev modtaget en besked fra serveren.",

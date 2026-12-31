@@ -827,6 +827,8 @@
  "player.introSkip.undoAccessibility": "Alkutunnus ohitettu. Katso alkutunnus",
  "player.notice.adminEnded": "Ylläpitäjä lopetti tämän toistoistunnon.",
  "player.notice.adminStopped": "Ylläpitäjä pysäytti tämän toistoistunnon.",
+ "player.notice.connectionLostBeforeEnd": "Yhteys palvelimeen katkesi ennen jakson loppua.",
+ "player.notice.connectionLostTitle": "Yhteys katkesi",
  "player.notice.reconnectingBody": "Yhteys palvelimeen katkesi. Toisto jatkuu siitä, mihin jäit.",
  "player.notice.reconnectingTitle": "Yhdistetään uudelleen…",
  "player.notice.serverMessage": "Palvelimelta saatiin viesti.",

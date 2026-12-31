@@ -490,14 +490,18 @@ for (const [bundle, prepare] of [["modern", undefined], ["legacy", ageEngine]] a
                 await card.locator('[data-focus="keep-watching"]').waitFor();
                 assert.equal(await card.evaluate(node => getComputedStyle(node).direction), direction);
                 assert.equal(await tv.focused(), "keep-watching");
-                assert.equal(await tv.page.locator(".player-alert-notice").isVisible(), true);
+                const notice = tv.page.locator(".player-alert-notice");
+                assert.equal(await notice.isVisible(), true);
+                const language = direction === "rtl" ? "ar" : "en";
+                assert.equal(await notice.locator(".player-alert-title").innerText(), translate("player.notice.connectionLostTitle", undefined, language));
+                assert.equal(await notice.locator(".player-alert-detail").innerText(), translate("player.notice.connectionLostBeforeEnd", undefined, language));
                 await tv.remote(ENTER);
                 await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares > 0), "resume preparation");
                 const starts = tv.fake.requests.filter(request => request.path === "/playback/start");
                 assert.equal(starts.length, 2);
                 assert.equal(starts[1]?.body?.file_id, "42");
                 assert.equal(starts[1]?.body?.start_position, 600);
-                assert.equal(await tv.page.locator(".player-alert-notice").isHidden(), true);
+                assert.equal(await notice.isHidden(), true);
                 assert.deepEqual(violations, []);
                 assert.deepEqual(tv.console, []);
             } finally { await tv.page.context().close(); }

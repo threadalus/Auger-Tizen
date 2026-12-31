@@ -827,6 +827,8 @@
  "player.introSkip.undoAccessibility": "Вступ пропущено. Переглянути вступ",
  "player.notice.adminEnded": "Цей сеанс відтворення завершено адміністратором.",
  "player.notice.adminStopped": "Цей сеанс відтворення зупинено адміністратором.",
+ "player.notice.connectionLostBeforeEnd": "З’єднання із сервером втрачено до завершення епізоду.",
+ "player.notice.connectionLostTitle": "З’єднання втрачено",
  "player.notice.reconnectingBody": "З’єднання із сервером втрачено. Відтворення продовжиться з того місця, де ви зупинилися.",
  "player.notice.reconnectingTitle": "Повторне під’єднання…",
  "player.notice.serverMessage": "Отримано повідомлення від сервера.",

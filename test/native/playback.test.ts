@@ -485,6 +485,24 @@ test("the last part of a Shuffle pick refreshes the Shuffle once, after the earl
     r.controller.destroy();
 });
 
+test("an early Shuffle stop gets the full warning after checking for a later part (#1360)", async () => {
+    const r = await rig();
+    scriptParts(r, [PART_VERSIONS[0] as Record<string, unknown>]);
+    r.h.fake.script("/shuffles/sh1", shuffleAnswer(MOVIE.contentId, MOVIE.contentId));
+    await playMovie(r, { ...MOVIE, shuffleId: "sh1", startSeconds: 0 });
+    const parts = r.h.fake.hold("/watch/movie-1");
+    r.avplay.tick(600000);
+    r.avplay.listener?.onstreamcompleted();
+    await r.h.clock.advance(3000);
+    assert.equal(last(r.views).phase, "loading");
+    parts.release();
+    await r.h.clock.advance(5999);
+    assert.equal(completion(r).showConnectionLost, true);
+    await r.h.clock.advance(1);
+    assert.equal(completion(r).showConnectionLost, false);
+    r.controller.destroy();
+});
+
 test("a Shuffle pick with no later part refreshes the Shuffle", async () => {
     const r = await rig();
     scriptParts(r, [PART_VERSIONS[0] as Record<string, unknown>]);

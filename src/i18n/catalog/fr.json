@@ -827,6 +827,8 @@
  "player.introSkip.undoAccessibility": "Intro ignorée. Regarder l’intro",
  "player.notice.adminEnded": "Un administrateur a mis fin à cette session de lecture.",
  "player.notice.adminStopped": "Un administrateur a arrêté cette session de lecture.",
+ "player.notice.connectionLostBeforeEnd": "La connexion au serveur a été perdue avant la fin de l’épisode.",
+ "player.notice.connectionLostTitle": "Connexion perdue",
  "player.notice.reconnectingBody": "La connexion au serveur a été perdue. La lecture reprendra là où vous l’avez laissée.",
  "player.notice.reconnectingTitle": "Reconnexion…",
  "player.notice.serverMessage": "Un message du serveur a été reçu.",

@@ -827,6 +827,8 @@
  "player.introSkip.undoAccessibility": "Pominięto czołówkę. Obejrzyj czołówkę",
  "player.notice.adminEnded": "Osoba administrująca zakończyła tę sesję odtwarzania.",
  "player.notice.adminStopped": "Osoba administrująca zatrzymała tę sesję odtwarzania.",
+ "player.notice.connectionLostBeforeEnd": "Utracono połączenie z serwerem przed końcem odcinka.",
+ "player.notice.connectionLostTitle": "Utracono połączenie",
  "player.notice.reconnectingBody": "Utracono połączenie z serwerem. Odtwarzanie będzie kontynuowane od miejsca, w którym przerwano.",
  "player.notice.reconnectingTitle": "Ponowne łączenie…",
  "player.notice.serverMessage": "Otrzymano wiadomość z serwera.",

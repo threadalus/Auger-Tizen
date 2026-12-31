@@ -827,6 +827,8 @@
  "player.introSkip.undoAccessibility": "تم تخطي المقدمة. مشاهدة المقدمة",
  "player.notice.adminEnded": "أنهى أحد المسؤولين جلسة التشغيل هذه.",
  "player.notice.adminStopped": "أوقف أحد المسؤولين جلسة التشغيل هذه.",
+ "player.notice.connectionLostBeforeEnd": "انقطع الاتصال بالخادم قبل انتهاء الحلقة.",
+ "player.notice.connectionLostTitle": "انقطع الاتصال",
  "player.notice.reconnectingBody": "انقطع الاتصال بالخادم. سيُستأنف التشغيل من حيث توقفت.",
  "player.notice.reconnectingTitle": "جارٍ إعادة الاتصال…",
  "player.notice.serverMessage": "تم تلقي رسالة من الخادم.",

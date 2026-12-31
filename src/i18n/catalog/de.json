@@ -827,6 +827,8 @@
  "player.introSkip.undoAccessibility": "Intro übersprungen. Intro ansehen",
  "player.notice.adminEnded": "Ein Admin hat diese Wiedergabesitzung beendet.",
  "player.notice.adminStopped": "Ein Admin hat diese Wiedergabesitzung gestoppt.",
+ "player.notice.connectionLostBeforeEnd": "Die Verbindung zum Server ist vor dem Ende der Folge abgebrochen.",
+ "player.notice.connectionLostTitle": "Verbindung unterbrochen",
  "player.notice.reconnectingBody": "Die Verbindung zum Server wurde unterbrochen. Die Wiedergabe wird dort fortgesetzt, wo du aufgehört hast.",
  "player.notice.reconnectingTitle": "Verbindung wird wiederhergestellt…",
  "player.notice.serverMessage": "Eine Servernachricht wurde empfangen.",

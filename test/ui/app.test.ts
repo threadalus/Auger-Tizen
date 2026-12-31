@@ -1956,8 +1956,9 @@ appTest("natural episode EOF offers manual Play Now and Stop returns to origin",
     await tv.page.locator('.skyline-continue[data-focus="episode:s1e12"]').focus();
     await tv.remote(415);
     await prepare(tv);
-    await tv.page.evaluate(() => { window.appHarness.avplay.tick(5399000); window.appHarness.avplay.listener?.onstreamcompleted(); });
+    await tv.page.evaluate(() => { window.appHarness.avplay.tick(7199_000); window.appHarness.avplay.listener?.onstreamcompleted(); });
     await tv.page.getByRole("button", { name: "Next episode", exact: true }).waitFor();
+    assert.equal(await tv.page.locator(".player-alert-notice").isHidden(), true);
     // The heading names the episode as Apple's card does: its code, then its title (#697).
     assert.equal(await tv.page.getByRole("heading", { name: "S1:E3 · Harbor Lights chapter 1.3", exact: true }).count(), 1);
     assert.equal(tv.fake.requests.filter(r => r.path === "/playback/start").length, 1);
@@ -2008,12 +2009,15 @@ for (const reduced of [false, true]) {
         const stop = tv.fake.hold(`/playback/${id}`);
         const deck = tv.fake.hold("/home/sections");
         const deckReads = tv.fake.requests.filter(r => r.path.startsWith("/home/sections")).length;
-        await tv.page.evaluate(() => { window.appHarness.avplay.tick(5399000); window.appHarness.avplay.listener?.onstreamcompleted(); });
+        // Inside the 7200-second plan's natural end, before the 30-second prompt opens over video.
+        await tv.page.evaluate(() => { window.appHarness.avplay.tick(7110_000); window.appHarness.avplay.listener?.onstreamcompleted(); });
         await tv.page.getByText("Finding the next episode", { exact: true }).waitFor();
         assert.equal(await tv.focused(), "back");
         assert.equal(tv.fake.requests.filter(r => r.path.startsWith("/watch/")).length, watchReads, "EOF must wait for STOP before reading the next episode");
         stop.release();
         await tv.page.getByRole("button", { name: "Next episode", exact: true }).waitFor();
+        assert.equal(await tv.page.locator('[data-focus="keep-watching"]').isHidden(), true);
+        assert.equal(await tv.page.locator(".player-alert-notice").isHidden(), true);
         assert.equal(await tv.focused(), "back", "adding a next action must not move surviving focus");
         // The old screen had no background On Deck reads; hold them outside the focus-only assertion.
         await tv.eventually(async () => tv.fake.requests.filter(r => r.path.startsWith("/home/sections")).length > deckReads, "On Deck read");

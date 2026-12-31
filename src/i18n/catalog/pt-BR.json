@@ -827,6 +827,8 @@
  "player.introSkip.undoAccessibility": "Abertura pulada. Assistir à abertura",
  "player.notice.adminEnded": "Um administrador encerrou esta sessão de reprodução.",
  "player.notice.adminStopped": "Um administrador interrompeu esta sessão de reprodução.",
+ "player.notice.connectionLostBeforeEnd": "A conexão com o servidor foi perdida antes de o episódio terminar.",
+ "player.notice.connectionLostTitle": "Conexão perdida",
  "player.notice.reconnectingBody": "A conexão com o servidor foi perdida. A reprodução continuará de onde você parou.",
  "player.notice.reconnectingTitle": "Reconectando…",
  "player.notice.serverMessage": "Uma mensagem do servidor foi recebida.",

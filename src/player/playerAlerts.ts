@@ -76,7 +76,11 @@ export function mountPlayerAlerts(controls: PlayerControls): PlayerAlerts {
         const pill = live?.bufferingPill;
         const reconnecting = view.phase === "loading" && (view.detail === "reconnecting" || view.detail === "restoring");
         const notice = live?.bufferingNotice;
-        const remoteNotice = live?.remoteNotice;
+        const remoteNotice = view.phase === "completion" && view.showConnectionLost ? {
+            title: translate("player.notice.connectionLostTitle"),
+            message: translate("player.notice.connectionLostBeforeEnd"),
+            tone: "warning",
+        } : live?.remoteNotice;
         noticeCard.hidden = !reconnecting && remoteNotice === undefined && notice === undefined;
         if (reconnecting) {
             // PlayerViewModel.presentedNotice (silo-apple 3289bedb, PlayerViewModel.swift:513-527): reconnect notice takes precedence over transient notices.

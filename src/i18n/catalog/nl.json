@@ -827,6 +827,8 @@
  "player.introSkip.undoAccessibility": "Intro overgeslagen. Intro bekijken",
  "player.notice.adminEnded": "Een beheerder heeft deze afspeelsessie beëindigd.",
  "player.notice.adminStopped": "Een beheerder heeft deze afspeelsessie gestopt.",
+ "player.notice.connectionLostBeforeEnd": "De verbinding met de server is verbroken voordat de aflevering afgelopen was.",
+ "player.notice.connectionLostTitle": "Verbinding verbroken",
  "player.notice.reconnectingBody": "De verbinding met de server is verbroken. Het afspelen gaat verder waar je gebleven was.",
  "player.notice.reconnectingTitle": "Opnieuw verbinden…",
  "player.notice.serverMessage": "Er is een bericht van de server ontvangen.",

@@ -827,6 +827,8 @@
  "player.introSkip.undoAccessibility": "Introducción omitida. Ver introducción",
  "player.notice.adminEnded": "Un administrador finalizó esta sesión de reproducción.",
  "player.notice.adminStopped": "Un administrador detuvo esta sesión de reproducción.",
+ "player.notice.connectionLostBeforeEnd": "Se perdió la conexión con el servidor antes de que terminara el episodio.",
+ "player.notice.connectionLostTitle": "Conexión perdida",
  "player.notice.reconnectingBody": "Se perdió la conexión con el servidor. La reproducción continuará donde la dejaste.",
  "player.notice.reconnectingTitle": "Reconectando…",
  "player.notice.serverMessage": "Se recibió un mensaje del servidor.",
