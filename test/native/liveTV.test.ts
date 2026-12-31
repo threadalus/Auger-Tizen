@@ -867,7 +867,7 @@ test("viewer playback starts only the tuned live channel and waits for positive 
     assert.equal(requests(read, "DELETE").length, 1);
 });
 
-test("pausing a new live load pauses AVPlay and marks the next wait as a resume", async () => {
+test("a live load paused before its first picture is still new when it resumes, and a resume after one", async () => {
     const { player, avplay } = await rig();
     await player.start();
     await settle();
@@ -886,7 +886,7 @@ test("pausing a new live load pauses AVPlay and marks the next wait as a resume"
     const resumed = player.state;
     assert.equal(resumed.phase, "playing");
     assert.equal(resumed.mode, "waiting");
-    assert.equal(resumed.load, "resume");
+    assert.equal(resumed.load, "new");
     avplay.tick(0);
     const stillWaiting = player.state;
     assert.equal(stillWaiting.phase, "playing");
@@ -895,6 +895,12 @@ test("pausing a new live load pauses AVPlay and marks the next wait as a resume"
     const playing = player.state;
     assert.equal(playing.phase, "playing");
     assert.equal(playing.mode, "playing");
+    player.pause(true);
+    player.pause(false);
+    const resumedPicture = player.state;
+    assert.equal(resumedPicture.phase, "playing");
+    assert.equal(resumedPicture.mode, "waiting");
+    assert.equal(resumedPicture.load, "resume");
     player.stop();
 });
 

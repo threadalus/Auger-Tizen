@@ -34,6 +34,8 @@ interface Grant {
     /** AVPlay's clock at its first report, 0 or the join position. It reports both before there is a picture. */
     clock?: number | undefined;
     pictured?: boolean;
+    /** This load has reported a positive play time, so a later wait is a resume. */
+    started?: boolean;
 }
 
 // LiveTVStreamController at silo-apple 39fedb94. A lost answer replays the attempt;
@@ -260,7 +262,7 @@ export class LivePlayer {
             if (!paused && this.withoutHevc(grant)) return;
             // Retain the session, but fence every callback from this AVPlay load.
             void this.drop(false);
-            const next = { ...grant, since: this.clock.now(), loaded: false, clock: undefined };
+            const next = { ...grant, since: this.clock.now(), loaded: false, clock: undefined, started: false };
             this.grant = next;
             if (paused) {
                 this.scheduleBeat(next);
@@ -294,6 +296,7 @@ export class LivePlayer {
                 grant.clock ??= ms;
                 grant.pictured ||= ms !== grant.clock;
                 if (!(ms > 0)) return;
+                grant.started = true;
                 if (this.state.mode === "waiting") this.set({ phase: "playing", mode: "playing", since: this.clock.now() });
                 if (this.state.mode !== "playing" || this.unprovenHevc(grant)) return;
                 this.cancelStep?.();
@@ -334,7 +337,7 @@ export class LivePlayer {
         if (!paused) this.watchPicture();
         this.set(paused
             ? { phase: "playing", mode: "paused", since: this.clock.now() }
-            : { phase: "playing", mode: "waiting", load: "resume", since: this.clock.now() });
+            : { phase: "playing", mode: "waiting", load: this.grant.started ? "resume" : "new", since: this.clock.now() });
         this.beat(this.grant);
     }
 

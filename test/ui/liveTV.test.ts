@@ -435,7 +435,7 @@ test("the selected live channel waits for tune, preflights, plays, pauses and re
     } finally { await tv.page.context().close(); }
 });
 
-for (const key of [19, 10252] as const) test(`Pause key ${key} pauses a started live stream while Tuning is still visible`, async () => {
+for (const key of [19, 10252] as const) test(`Pause key ${key} pauses a started live stream while Tuning is still visible, and Play/Pause returns to Tuning`, async () => {
     const { tv } = await open();
     try {
         tv.fake.script(feed, livePage, livePage);
@@ -443,7 +443,7 @@ for (const key of [19, 10252] as const) test(`Pause key ${key} pauses a started 
         tv.fake.script(station("ch-104"), liveTune);
         tv.fake.script(liveStart, { status: 201, body: ready });
         tv.fake.script(String(fixture("tv_live_session_ready").master_url).slice("/api/v2".length), { status: 200, text: "#EXTM3U\n#EXTINF:5,\ns.ts" });
-        tv.fake.script(sessionPath + "/heartbeat", { status: 200, body: ready });
+        tv.fake.script(sessionPath + "/heartbeat", { status: 200, body: ready }, { status: 200, body: ready });
         tv.fake.script(sessionPath, { status: 204 });
         await enter(tv, ["live"]);
         await tv.eventually(async () => await tv.focused() === "channel:ch-104", "live channel");
@@ -454,6 +454,13 @@ for (const key of [19, 10252] as const) test(`Pause key ${key} pauses a started 
         await tv.remote(key);
         await tv.eventually(async () => await transportState(tv) === "PAUSED", "paused live stream");
         assert.equal(await tv.page.locator(".channel-stream").count(), 1);
+        await tv.remote(10252);
+        await tv.eventually(async () => await transportState(tv) === "PLAYING", "resumed live stream");
+        assert.equal(await tv.page.locator(".channel-card").isVisible(), true);
+        assert.equal(await tv.page.locator(".channel-stream").count(), 0);
+        await tv.page.evaluate(() => window.webapis.avplay.tick(500));
+        await tv.eventually(async () => await tv.page.locator(".channel-stream").count() === 1, "first live picture");
+        assert.equal(await tv.page.locator(".channel-card").isVisible(), false);
         await tv.remote(10009);
         await tv.eventually(async () => await tv.page.locator(".channel-player").count() === 0, "closed live player");
         await stopped(tv, sessionPath, 1);

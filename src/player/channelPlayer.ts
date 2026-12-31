@@ -319,7 +319,11 @@ export function mountChannelPlayer(
                         visit.pause = undefined;
                         return stream.pause(true);
                     }
-                    if (view.mode === "waiting" && view.load === "new") return;
+                    if (view.mode === "waiting" && view.load === "new") {
+                        // A pause before the first picture put the controls up.
+                        if (streamControls) card(...cards.tuning);
+                        return;
+                    }
                     if (view.mode === "expired") card("tv.live.pausedTooLong");
                     else {
                         picture();
