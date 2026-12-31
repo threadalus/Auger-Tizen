@@ -27,7 +27,21 @@ export interface RemoteCommand {
     readonly requestedByName: string | undefined;
 }
 
+/** Another screen, or this one, as far as playing in step needs it. */
+export interface RemoteDevice {
+    readonly id: string;
+    readonly groupId: string | undefined;
+    readonly leader: boolean;
+    readonly contentId: string | undefined;
+    readonly fileId: string | undefined;
+    /** Where it is at the snapshot's `serverMs`. */
+    readonly position: number;
+    readonly paused: boolean;
+}
+
 export interface RemoteSnapshot {
+    readonly selfId: string | undefined;
+    readonly devices: readonly RemoteDevice[];
     readonly revision: number;
     readonly serverMs: number;
     readonly commands: readonly RemoteCommand[];
@@ -114,12 +128,30 @@ function decodeCommand(value: unknown, index: number): RemoteCommand {
     };
 }
 
-/** Only what this TV acts on. The devices, groups and operations of the snapshot serve a picker, which Auger does not have. */
+/** Lenient, unlike a command: one odd device must not cost the commands beside it. */
+function decodeDevices(value: unknown): readonly RemoteDevice[] {
+    if (!Array.isArray(value)) return [];
+    const text = (field: unknown): string | undefined => typeof field === "string" && field !== "" ? field : undefined;
+    return value.flatMap((entry: unknown) => {
+        if (typeof entry !== "object" || entry === null) return [];
+        const device = entry as Record<string, unknown>;
+        const id = text(device.id);
+        if (id === undefined) return [];
+        return [{
+            id, groupId: text(device.group_id), leader: device.leader === true, contentId: text(device.content_id), fileId: text(device.file_id),
+            position: typeof device.position === "number" && Number.isFinite(device.position) ? device.position : 0, paused: device.paused === true,
+        }];
+    });
+}
+
+/** Only what this TV acts on. The groups and operations of the snapshot serve a picker, which Auger does not have. */
 export function decodeRemoteSnapshot(value: unknown): RemoteSnapshot {
     const path = "remote_snapshot";
     const obj = object(value, path);
     if (!Array.isArray(obj.commands)) throw new WireError(`${path}.commands`, "an array");
     return {
+        selfId: typeof obj.self_id === "string" ? obj.self_id : undefined,
+        devices: decodeDevices(obj.devices),
         revision: nonnegativeNumber(obj, "revision", path)!,
         serverMs: nonnegativeNumber(obj, "server_ms", path)!,
         commands: obj.commands.map(decodeCommand),

@@ -6,7 +6,7 @@ import type { PlaybackCapabilities } from "../../src/contracts/v2/playback.ts";
 import { decodeRemoteSnapshot } from "../../src/contracts/v2/remotePlayback.ts";
 import type { RemoteCommand, RemoteResponseRequest, RemoteSnapshot, RemoteSyncRequest } from "../../src/contracts/v2/remotePlayback.ts";
 import type { RemoteDevicesSession } from "../../src/player/remoteDevices.ts";
-import { RemoteDevices } from "../../src/player/remoteDevices.ts";
+import { RemoteDevices, remoteDeviceName } from "../../src/player/remoteDevices.ts";
 import type { RemoteControlName, RemoteControlOutcome, RemotePlaybackPort, RemotePlaybackState, RemoteStopOutcome } from "../../src/player/controller.ts";
 import type { AuthorityChange, AuthorityListener } from "../../src/session/session.ts";
 import { ManualClock, settle } from "./support/clock.ts";
@@ -16,7 +16,7 @@ const capabilities: PlaybackCapabilities = {
     allowed: true,
     installationId: undefined,
     protocolVersions: [3],
-    features: ["remote_devices_v1", "remote_sample_time_v1", "playback_launch_v1", "playback_move_v1"],
+    features: ["remote_devices_v1", "remote_sample_time_v1", "playback_launch_v1", "playback_move_v1", "playback_group_v1"],
     bandwidthProbeUrl: undefined,
     bandwidthProbeTargetKbps: undefined,
     bandwidthProbeAutomatic: undefined,
@@ -24,7 +24,7 @@ const capabilities: PlaybackCapabilities = {
 };
 
 function snapshot(commands: readonly RemoteCommand[] = [], revision = 1, serverMs = 1_000): RemoteSnapshot {
-    return { revision, serverMs, commands };
+    return { selfId: "tv", devices: [], revision, serverMs, commands };
 }
 
 function command(action: RemoteCommand["action"], operationAction: RemoteCommand["operationAction"], id = "command-1"): RemoteCommand {
@@ -279,7 +279,7 @@ test("play pause and seek use the shared player port and reject the wrong sessio
     h.destroy();
 });
 
-test("offer add is declined and yield answers only after durable stop", async () => {
+test("a playing TV turns a join away and yield answers only after durable stop", async () => {
     const h = rig();
     h.player.state = {
         sessionId: "session-1", playbackAttemptId: "attempt-1", contentId: "movie-1", fileId: "file-1",
@@ -296,7 +296,7 @@ test("offer add is declined and yield answers only after durable stop", async ()
     await h.clock.advance(1_000);
     await settle();
     const results = new Map(h.responses.map(response => [response.command_id, response.result]));
-    assert.equal(results.get("add-1"), "declined");
+    assert.equal(results.get("add-1"), "failed");
     assert.equal(results.get("yield-1"), "ended");
     assert.equal(h.player.state, undefined);
     h.destroy();
@@ -345,20 +345,28 @@ test("authority and hidden changes abort a pending launch without answering the 
     hidden.destroy();
 });
 
-test("next-episode restore is refused without opening a second player", async () => {
-    const h = rig();
-    h.player.state = {
-        sessionId: "session-1", playbackAttemptId: "attempt-1", contentId: "movie-1", fileId: "file-1",
-        positionSeconds: 12, paused: false, audioTrackId: undefined, subtitleTrackId: undefined, subtitlesOff: false,
-        presented: true, busy: false, hidden: false, watchParty: false, live: false, extra: false,
-    };
-    const restore = command("restore", "next", "next-restore-1");
-    h.setSyncSnapshot(snapshot([restore], 1, 1_000));
+test("a group's next episode ends the current player, then opens the new one", async () => {
+    const h = rig({ open: (_command, player) => { player.state = { ...PLAYING, sessionId: "session-2", contentId: "movie-1" }; player.emit(); } });
+    h.player.state = { ...PLAYING, contentId: "episode-1", playbackAttemptId: "earlier" };
+    h.setSyncSnapshot(snapshot([command("yield", "next", "next-yield")]));
     h.remote.attachPlayer(h.player);
     h.remote.setVisible(true);
     await settle();
-    assert.deepEqual(h.responses.map(response => [response.command_id, response.result]), [["next-restore-1", "failed"]]);
-    assert.equal(h.player.controls.length, 0);
+    h.setSyncSnapshot(snapshot([command("restore", "next", "next-restore")], 2, 1_100));
+    await settle();
+    assert.deepEqual(h.responses.map(response => [response.command_id, response.result]), [["next-yield", "ended"], ["next-restore", "started"]]);
+    h.destroy();
+});
+
+test("a TV that reached the next episode by itself leaves the group's yield unanswered", async () => {
+    const h = rig();
+    h.player.state = { ...PLAYING, sessionId: "session-2" };
+    h.setSyncSnapshot(snapshot([command("yield", "next", "late-yield")]));
+    h.remote.attachPlayer(h.player);
+    h.remote.setVisible(true);
+    await settle();
+    assert.equal(h.responses.length, 0);
+    assert.notEqual(h.player.state, undefined);
     h.destroy();
 });
 
@@ -627,7 +635,7 @@ test("a start hidden while it opens is not opened twice, and answers for the pla
 });
 
 test("offers are answered ready only for a capability the server has", async () => {
-    for (const [operation, feature] of [["launch", "playback_launch_v1"], ["move", "playback_move_v1"]] as const) {
+    for (const [operation, feature] of [["launch", "playback_launch_v1"], ["move", "playback_move_v1"], ["add", "playback_group_v1"]] as const) {
         for (const has of [true, false]) {
             const h = rig({ features: has ? ["remote_devices_v1", feature] : ["remote_devices_v1"] });
             h.setSyncSnapshot(snapshot([command("offer", operation, "offer-1")]));
@@ -669,9 +677,10 @@ test("a poll waits as long as Retry-After asks", async () => {
 test("a snapshot decodes its commands, keeps unknown actions apart and rejects a negative position", () => {
     const wire = { id: "c1", operation_id: "o1", operation_action: "launch", action: "start", playback_attempt_id: "a1", content_id: "movie-1", file_id: "42",
         position: 0, paused: false, audio_track_id: "file:42:audio:1", subtitles_off: true, execute_at_ms: 5, expires_at_ms: 9 };
-    const decode = (command: Record<string, unknown>): RemoteSnapshot => decodeRemoteSnapshot({ self_id: "tv", revision: 3, server_ms: 4, devices: [{ odd: true }], groups: [], operations: [], commands: [command] });
-    const { revision, serverMs, commands: [start] } = decode(wire);
-    assert.deepEqual([revision, serverMs], [3, 4]);
+    const decode = (command: Record<string, unknown>): RemoteSnapshot => decodeRemoteSnapshot({ self_id: "tv", revision: 3, server_ms: 4, devices: [{ odd: true }, { id: "d1", name: "Phone", group_id: "g1", leader: true, content_id: "movie-1", file_id: "42", position: 7.5 }], groups: [], operations: [], commands: [command] });
+    const { revision, serverMs, selfId, devices, commands: [start] } = decode(wire);
+    assert.deepEqual([revision, serverMs, selfId], [3, 4, "tv"]);
+    assert.deepEqual(devices, [{ id: "d1", groupId: "g1", leader: true, contentId: "movie-1", fileId: "42", position: 7.5, paused: false }], "an odd device is left out");
     assert.deepEqual([start?.id, start?.operationAction, start?.action, start?.playbackAttemptId, start?.contentId, start?.fileId, start?.position, start?.paused, start?.audioTrackId, start?.subtitlesOff, start?.executeAtMs, start?.expiresAtMs],
         ["c1", "launch", "start", "a1", "movie-1", "42", 0, false, "file:42:audio:1", true, 5, 9]);
     assert.equal(decode({ ...wire, action: "dance", operation_action: "party" }).commands[0]?.action, "unknown");
@@ -872,4 +881,77 @@ test("a scheduled pause that arrives during a seek runs once the player is free"
     assert.deepEqual(h.player.controls.map(control => control.name), ["pause"]);
     assert.deepEqual(h.responses.map(response => response.result), ["applied"]);
     h.destroy();
+});
+
+function grouped(position: number, serverMs: number, options: { readonly leads?: boolean; readonly paused?: boolean; readonly fileId?: string; readonly commands?: readonly RemoteCommand[] } = {}): RemoteSnapshot {
+    const device = { groupId: "group-1", contentId: "movie-1", fileId: "file-1", position, paused: options.paused ?? false };
+    return { ...snapshot(options.commands ?? [], 2, serverMs), devices: [
+        { ...device, id: "tv", leader: options.leads === true, position: 10 },
+        { ...device, id: "phone", leader: options.leads !== true, fileId: options.fileId ?? "file-1" },
+    ] };
+}
+
+test("a TV that joins opens the title and seeks to where the phone will be", async () => {
+    const h = rig({ open: (_command, player) => { player.state = PLAYING; player.emit(); } });
+    h.setSyncSnapshot(snapshot([command("start", "add", "join")]));
+    h.remote.attachPlayer(h.player);
+    h.remote.setVisible(true);
+    await settle();
+    assert.deepEqual(h.responses.map(response => response.result), ["started"]);
+    h.setSyncSnapshot(grouped(16, 1_000));
+    await settle();
+    assert.deepEqual(h.player.controls, [{ name: "seek", position: 18 }], "2 s for the seek itself");
+    // The seek took a second longer than expected, so the next one aims further.
+    h.player.state = { ...PLAYING, positionSeconds: 17 };
+    await h.clock.advance(4_000);
+    assert.deepEqual(h.player.controls.at(-1), { name: "seek", position: 25 }, "20 s now, 3 s behind, 5 s for a seek");
+    h.player.state = { ...PLAYING, positionSeconds: 24.5 };
+    await h.clock.advance(60_000);
+    h.destroy();
+    assert.equal(h.clock.scheduled, 0);
+});
+
+test("a TV stops seeking once it is close, and after four tries", async () => {
+    const close = rig();
+    close.player.state = PLAYING;
+    close.setSyncSnapshot(grouped(11.4, 1_000));
+    close.remote.attachPlayer(close.player);
+    close.remote.setVisible(true);
+    await settle();
+    assert.equal(close.player.controls.length, 0);
+    close.destroy();
+
+    const far = rig();
+    far.player.state = PLAYING;
+    far.setSyncSnapshot(grouped(100, 1_000));
+    far.remote.attachPlayer(far.player);
+    far.remote.setVisible(true);
+    await settle();
+    await far.clock.advance(60_000);
+    assert.equal(far.player.controls.length, 4);
+    far.destroy();
+});
+
+test("a TV does not seek for a leader it cannot or need not match", async () => {
+    for (const [label, value, state] of [
+        ["it leads", grouped(100, 1_000, { leads: true }), PLAYING],
+        ["the leader is paused", grouped(100, 1_000, { paused: true }), PLAYING],
+        ["the viewer paused here", grouped(100, 1_000), { ...PLAYING, paused: true }],
+        ["another version", grouped(100, 1_000, { fileId: "file-2" }), PLAYING],
+        ["a control is under way", grouped(100, 1_000, { commands: [{ ...command("pause", "pause", "p"), sessionId: "session-1", executeAtMs: 9_000 }] }), PLAYING],
+    ] as const) {
+        const h = rig();
+        h.player.state = state;
+        h.setSyncSnapshot(value);
+        h.remote.attachPlayer(h.player);
+        h.remote.setVisible(true);
+        await settle();
+        assert.equal(h.player.controls.length, 0, label);
+        h.destroy();
+    }
+});
+
+test("the TV is named by its series, not its model code", () => {
+    assert.deepEqual(["QA77S95CAWXXY", "QN65QN90BAFXZA", "UN55TU7000FXZA", "QE55LS03BAUXXU", "Samsung TV", "Kitchen", ""].map(remoteDeviceName),
+        ["Samsung S95C", "Samsung QN90B", "Samsung TU7000", "Samsung LS03B", "Samsung TV", "Kitchen Samsung TV", "Samsung TV"]);
 });

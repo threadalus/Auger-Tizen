@@ -33,7 +33,7 @@ import { lateRedraw } from "./ui/selectRelease.ts";
 import { operations as apiOperations } from "./api/operations.ts";
 import { applySeriesLine, playChoices, withStartAudioLanguage } from "./ui/browseModel.ts";
 import type { RemoteCommand } from "./contracts/v2/remotePlayback.ts";
-import { RemoteDevices } from "./player/remoteDevices.ts";
+import { RemoteDevices, remoteDeviceName } from "./player/remoteDevices.ts";
 
 export interface AppOptions {
     readonly core: SessionCoreDeps;
@@ -50,12 +50,6 @@ export interface AppOptions {
 }
 
 export interface SiloApp { destroy(): void; }
-
-function remoteDeviceName(deviceName: string): string {
-    const name = deviceName.trim();
-    if (/samsung/i.test(name) && /tv/i.test(name)) return name || "Samsung TV";
-    return `${name || "Auger"} Samsung TV`;
-}
 
 interface ProfileRoute {
     readonly pickerRequested?: boolean;

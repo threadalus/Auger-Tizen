@@ -6,6 +6,7 @@ import { type NativeSession, SessionError } from "../session/session.ts";
 import {
     REMOTE_PLATFORM,
     type RemoteCommand,
+    type RemoteDevice,
     type RemoteResponseRequest,
     type RemoteSnapshot,
     type RemoteSyncRequest,
@@ -50,6 +51,16 @@ const REPOLL_MS = 250;
 const START_MARGIN_MS = 5_000;
 /** The server moves a playing screen on by itself, so only a jump away from that is news. */
 const POSITION_JUMP_SECONDS = 2;
+const GROUP_JUMP_SECONDS = 0.5;
+const REQUIRED_FEATURE: Partial<Record<RemoteCommand["operationAction"], string>> = {
+    launch: "playback_launch_v1", move: "playback_move_v1", add: "playback_group_v1", next: "playback_group_v1",
+};
+/** The server lets a TV lead a phone within two seconds of it, and the phone then keeps itself in step. */
+const FOLLOW_GAP_SECONDS = 1.5;
+/** How often this TV looks whether it caught up, which leaves a seek time to finish. */
+const FOLLOW_MS = 4_000;
+/** Then it plays on as it is, rather than seeking for the rest of the title. */
+const FOLLOW_LIMIT = 4;
 const REFUSED_STATUSES = new Set([401, 403]);
 
 function statusOf(error: unknown): number {
@@ -68,6 +79,14 @@ function retryAfterMs(error: unknown): number {
 
 function commandDeadline(command: RemoteCommand, serverMs: number): number {
     return Math.max(0, command.expiresAtMs - serverMs);
+}
+
+/** "Samsung S95C" from a model code such as QA77S95CAWXXY: a region, the size, then the series. */
+export function remoteDeviceName(deviceName: string): string {
+    const name = deviceName.trim();
+    const series = /^[A-Z]{2}\d{2,3}((?:S|QN?|LS)\d{2,3}[A-Z]|[A-Z]{2}\d{4})/.exec(name)?.[1];
+    if (series !== undefined) return `Samsung ${series}`;
+    return /samsung/i.test(name) ? name : `${name} Samsung TV`.trim();
 }
 
 export class RemoteDevices {
@@ -100,6 +119,10 @@ export class RemoteDevices {
     /** The release of the last remote start that did not play. */
     private closing: { readonly start: RemoteCommand; readonly released: Promise<boolean> } | undefined;
     private launching: Promise<void> | undefined;
+    private following: { readonly sessionId: string; seeks: number } | undefined;
+    private cancelFollow: (() => void) | undefined;
+    /** What a seek takes here, so that it lands where the leader will be. */
+    private seekSeconds = 2;
     private backoffMs = INITIAL_BACKOFF_MS;
     private backingOff = false;
     private authorityGeneration: number;
@@ -132,6 +155,7 @@ export class RemoteDevices {
             // Only what has not begun runs again when the TV returns.
             for (const [id, state] of this.commands) if (state.phase === "seen" && state.response === undefined) this.commands.delete(id);
             this.reported = undefined;
+            this.stopFollowing();
             this.abortPoll();
             this.cancelPause?.();
             return;
@@ -149,6 +173,7 @@ export class RemoteDevices {
         this.visible = false;
         this.lifetime.abort();
         this.commandAbort.abort();
+        this.stopFollowing();
         this.abortPoll();
         this.cancelPause?.();
         this.stopPlayerSubscription?.();
@@ -169,6 +194,7 @@ export class RemoteDevices {
         this.reported = undefined;
         this.refusedSession = undefined;
         this.closing = undefined;
+        this.stopFollowing();
         this.backoffMs = INITIAL_BACKOFF_MS;
         this.abortPoll();
         this.cancelPause?.();
@@ -193,7 +219,9 @@ export class RemoteDevices {
         if (state.sessionId !== last.sessionId || state.contentId !== last.contentId || state.paused !== last.paused
             || state.audioTrackId !== last.audioTrackId || state.subtitleTrackId !== last.subtitleTrackId || state.subtitlesOff !== last.subtitlesOff) return true;
         const elapsed = last.paused ? 0 : (this.clock.now() - this.reported!.at) / 1000;
-        return Math.abs(state.positionSeconds - last.positionSeconds - elapsed) >= POSITION_JUMP_SECONDS;
+        // The other screens of a group go by what this one reports.
+        const jump = this.snapshot?.devices.some(device => device.id === this.snapshot?.selfId && device.groupId !== undefined) === true ? GROUP_JUMP_SECONDS : POSITION_JUMP_SECONDS;
+        return Math.abs(state.positionSeconds - last.positionSeconds - elapsed) >= jump;
     }
 
     private ensurePoll(): void {
@@ -349,6 +377,44 @@ export class RemoteDevices {
         }
         for (const command of snapshot.commands) this.receive(command, snapshot.serverMs);
         for (const state of this.commands.values()) void this.sendResponse(state);
+        if (this.cancelFollow === undefined) this.follow();
+    }
+
+    /** The screen this one plays along with, unless this one leads. */
+    private leader(): RemoteDevice | undefined {
+        const devices = this.snapshot?.devices ?? [];
+        const self = devices.find(device => device.id === this.snapshot?.selfId);
+        return self?.groupId === undefined || self.leader ? undefined : devices.find(device => device.leader && device.groupId === self.groupId);
+    }
+
+    /** A screen that joins starts late by its loading time. This seeks it close to the leader. */
+    private follow(): void {
+        const leader = this.leader(), state = this.reportableState(), snapshot = this.snapshot;
+        if (leader === undefined || state === undefined || snapshot === undefined || !this.visible) return;
+        const following: NonNullable<RemoteDevices["following"]> = this.following !== undefined && this.following.sessionId === state.sessionId ? this.following : { sessionId: state.sessionId!, seeks: 0 };
+        this.following = following;
+        // Two versions of a title can have different timelines, and a control under way moves both screens.
+        if (leader.contentId !== state.contentId || leader.fileId !== state.fileId || leader.paused || state.paused || snapshot.commands.length > 0) return;
+        if (!state.busy) {
+            const target = leader.position + (this.clock.now() + this.serverOffsetMs - snapshot.serverMs) / 1000;
+            const gap = target - state.positionSeconds;
+            if (Math.abs(gap) < FOLLOW_GAP_SECONDS) following.seeks = 0;
+            if (Math.abs(gap) < FOLLOW_GAP_SECONDS || following.seeks >= FOLLOW_LIMIT) return;
+            // What the last seek missed by is what a seek takes longer or shorter than expected.
+            if (following.seeks > 0) this.seekSeconds = Math.min(10, Math.max(0, this.seekSeconds + gap));
+            following.seeks++;
+            void this.player?.remoteControl("seek", target + this.seekSeconds);
+        }
+        this.cancelFollow = this.clock.schedule(() => {
+            this.cancelFollow = undefined;
+            this.follow();
+        }, FOLLOW_MS);
+    }
+
+    private stopFollowing(): void {
+        this.cancelFollow?.();
+        this.cancelFollow = undefined;
+        this.following = undefined;
     }
 
     private receive(command: RemoteCommand, serverMs: number): void {
@@ -383,10 +449,8 @@ export class RemoteDevices {
             }
         }
         if (command.action === "offer") {
-            if (command.operationAction === "add") return this.respond(state, "declined");
-            if (command.operationAction === "next") return this.respond(state, "failed");
             if (command.operationAction === "unknown") { state.phase = "settled"; return; }
-            const requiredFeature = command.operationAction === "launch" ? "playback_launch_v1" : command.operationAction === "move" ? "playback_move_v1" : undefined;
+            const requiredFeature = REQUIRED_FEATURE[command.operationAction];
             if (requiredFeature !== undefined && !this.capability?.features.includes(requiredFeature)) return this.respond(state, "failed");
             if (!this.canAcceptPlayback()) return this.respond(state, "failed");
             return this.respond(state, "ready");
@@ -406,20 +470,12 @@ export class RemoteDevices {
     private async startCommand(state: CommandState, serverMs: number): Promise<void> {
         const command = state.command;
         const signal = this.commandAbort.signal;
-        if (command.operationAction === "next") {
-            this.respond(state, "failed");
-            return;
-        }
-        if (command.operationAction === "add") {
-            this.respond(state, "declined");
-            return;
-        }
         if (command.operationAction === "unknown" || command.contentId === undefined || command.fileId === undefined || command.playbackAttemptId === undefined || command.position === undefined || command.paused === undefined) {
             if (command.operationAction === "unknown") state.phase = "settled";
             else this.respond(state, "failed");
             return;
         }
-        const requiredFeature = command.operationAction === "launch" ? "playback_launch_v1" : command.operationAction === "move" ? "playback_move_v1" : undefined;
+        const requiredFeature = REQUIRED_FEATURE[command.operationAction];
         if (requiredFeature !== undefined && !this.capability?.features.includes(requiredFeature)) return this.respond(state, "failed");
         const matches = (current: RemotePlaybackState | undefined): current is RemotePlaybackState => current !== undefined
             && current.playbackAttemptId === command.playbackAttemptId && current.contentId === command.contentId && current.fileId === command.fileId;
@@ -506,18 +562,24 @@ export class RemoteDevices {
                 if (await closing.released) this.respond(state, "ended", command.position, command.sessionId);
                 return;
             }
-            return this.respond(state, "failed");
+            return this.missed(state);
         }
         if (commandDeadline(command, serverMs) <= 0) { state.phase = "settled"; return; }
         if (!await this.isDue(state, signal)) return;
         if (this.clock.now() + this.serverOffsetMs >= command.expiresAtMs) { state.phase = "settled"; return; }
         const current = this.player?.remoteState();
-        if (command.sessionId === undefined || current?.sessionId !== command.sessionId) return this.respond(state, "failed");
+        if (command.sessionId === undefined || current?.sessionId !== command.sessionId) return this.missed(state);
         state.phase = "acting";
         const result = await this.player?.remoteStop();
         // An uncertain stop goes unanswered: the server must not take the stream for closed.
         if (result?.accepted !== true) return;
         this.respond(state, "ended", result.positionSeconds, result.sessionId);
+    }
+
+    /** The session to stop is gone. When the group changes episode, this TV may simply have got there first, and the server takes the command back. */
+    private missed(state: CommandState): void {
+        if (state.command.operationAction === "next" && this.reportableState() !== undefined) state.phase = "settled";
+        else this.respond(state, "failed");
     }
 
     private async transportCommand(state: CommandState, serverMs: number): Promise<void> {
