@@ -15,6 +15,14 @@ export interface RelayDeps {
 
 export function handleRequest(request: Request, env: RelayEnv, deps?: RelayDeps): Promise<Response>;
 
+export interface FormattedGitHubIssue {
+    readonly title: string;
+    readonly body: string;
+    readonly contentHash: string;
+}
+
+export function formatGitHubIssue(record: Record<string, unknown>): FormattedGitHubIssue;
+
 /**
  * The `inc` (iv 1) shape the relay accepts inside a v1 payload; mirrors the client's DiagnosticsIncidentPayload so a
  * compile-time assignment between the two catches drift. Values outside the runtime INCIDENT_CONTRACT are dropped;

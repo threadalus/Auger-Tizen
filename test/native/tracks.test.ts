@@ -4436,8 +4436,7 @@ test("#874 an unavailable subtitle selection is an expected refusal; the next sw
     assert.equal(tracks(r).change.state, "refused");
     const refused = r.controller.mediaFailure();
     assert.ok(refused !== undefined);
-    // The server's own reason is not allowlisted, so the refusal is named by its decision.
-    assert.deepEqual([refused.failure.stage, refused.failure.out, refused.failure.code], ["subtitle_switch", "refused", "adaptation_unavailable"]);
+    assert.deepEqual([refused.failure.stage, refused.failure.out, refused.failure.code], ["subtitle_switch", "refused", "subtitle_burn_in_source_unsupported"]);
     assert.equal(incidentAutoEligible(mediaIncident(refused.trace, refused.failure)), false);
 
     r.controller.selectSubtitle("file:42:subtitle:2");

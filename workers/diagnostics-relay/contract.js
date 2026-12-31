@@ -122,7 +122,18 @@ export const PUBLISHED_CODES = [
   "avplay_open_failed", "avplay_play_failed", "avplay_resume_seek_failed", "avplay_playback_error", "avplay_startup_timeout",
   ...ERROR_KINDS,
   // Server terminal reasons seen by Auger.
-  "session_expired", "playback_session_paused_timeout", "adaptation_unavailable", "version_unavailable", "subtitle_selection_unavailable",
+  "adaptation_exhausted", "adaptation_unavailable", "client_hls_unsupported", "conversion_tool_unavailable",
+  "hdr_transcode_unsupported", "no_alternate_version", "source_metadata_incomplete", "source_unavailable", "source_unreadable",
+  "audio_conversion_unsupported", "video_conversion_unsupported", "dv_conversion_unsupported", "transcoding_disabled",
+  "audio_transcoding_disabled", "subtitle_conversion_unsupported", "bitrate_policy_unavailable",
+  "subtitle_burn_in_source_unsupported", "subtitle_codec_unsupported", "subtitle_track_invalid", "subtitle_track_unavailable",
+  "subtitle_unavailable_in_version", "internal_error", "session_expired", "subtitle_artifact_unavailable",
+  "capacity_unavailable", "local_transcode_disabled", "stream_limit_reached", "transcode_limit_reached",
+  "transcode_start_failed", "transcode_node_unavailable", "transcode_node_capability_unavailable", "track_unavailable",
+  "invalid_seek_position", "invalid_replan", "replacement_required", "seek_reanchor_route_changed",
+  "seek_reanchor_recipe_unavailable", "seek_reanchor_intent_mismatch", "seek_failure_recovery_intent_mismatch",
+  "policy_denied", "routing_policy_unsatisfied", "route_capacity_unavailable", "route_capability_unavailable",
+  "route_preparation_failed", "playback_session_paused_timeout", "version_unavailable", "subtitle_selection_unavailable",
   // Audio and subtitle failures (client mediaIncident).
   "caption_load_failed", "audio_track_switch_failed", "subtitle_track_switch_failed",
 ];
