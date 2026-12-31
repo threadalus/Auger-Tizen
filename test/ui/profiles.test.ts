@@ -1235,6 +1235,105 @@ tvTest("creation validates locally and cancellation restores Add without launchi
     assert.equal(tv.fake.revokedSessions.size, 0);
 });
 
+tvTest("the Profile editor starts at the avatar choices and keeps Apple TV form geometry", async tv => {
+    tv.fake.profiles.farm_avatars_supported = false;
+    await picker(tv);
+    await tv.page.locator('[data-focus="add-profile"]').click();
+    await screenIs(tv, "profile-create");
+
+    assert.equal(await tv.focused(), "preset:0", "the form starts on the avatar choices");
+    const geometry = await tv.page.evaluate(() => {
+        const heading = document.querySelector<HTMLElement>(".profile-create-heading");
+        const preview = document.querySelector<HTMLElement>(".profile-create-preview .profile-avatar");
+        const child = document.querySelector<HTMLElement>('[data-focus="create-child"]');
+        return {
+            heading: heading === null ? undefined : [heading.getBoundingClientRect().x, heading.getBoundingClientRect().y],
+            preview: preview === null ? undefined : [preview.getBoundingClientRect().x, preview.getBoundingClientRect().y],
+            childSwitch: child?.querySelector(".profile-switch") !== null,
+        };
+    });
+    const heading = geometry.heading;
+    const preview = geometry.preview;
+    assert.ok(heading !== undefined, `heading is at ${heading?.join(", ")}`);
+    assert.ok(preview !== undefined && Math.abs((preview[0] ?? 0) - 230) < 2 && Math.abs((preview[1] ?? 0) - 246) < 2,
+        `preview is at ${preview?.join(", ")}`);
+    assert.equal(geometry.childSwitch, true, "Child is rendered as a switch row");
+
+    await tv.page.locator('[data-focus="create-child"]').click();
+    assert.equal(await tv.focused(), "create-child", "toggling Child keeps focus on the switch");
+    assert.equal(await tv.page.locator(".profile-create-preview .profile-child").innerText(), "KIDS");
+    await tv.page.locator('[data-focus="create-child"]').click();
+    assert.equal(await tv.page.locator(".profile-create-preview .profile-child").count(), 0);
+});
+
+tvTest("the Profile editor skips unchanged Save and places Requests after library limits", async tv => {
+    await manageProfiles(tv);
+    await tv.page.locator('[data-focus="profile:p-kid"]').click();
+    await screenIs(tv, "profile-create");
+
+    const save = tv.page.locator('[data-focus="create-submit"]');
+    assert.equal(await save.getAttribute("data-navigation-disabled"), "true", "unchanged Save is skipped by remote navigation");
+    await save.focus();
+    await tv.page.keyboard.press("ArrowDown");
+    assert.equal(await tv.focused(), "delete-profile", "remote navigation skips unchanged Save");
+
+    const order = await tv.page.locator(".profile-create-controls [data-focus]").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus")));
+    const requests = order.indexOf("edit-requests");
+    const libraries = order.indexOf("create-libraries");
+    assert.ok(requests >= 0 && libraries >= 0 && requests > libraries, `Requests order was ${order.join(", ")}`);
+});
+
+tvTest("Profile deletion uses the Apple TV confirmation treatment and keeps Cancel focused", async tv => {
+    await manageProfiles(tv);
+    await tv.page.locator('[data-focus="profile:p-kid"]').click();
+    await screenIs(tv, "profile-create");
+    await tv.page.locator('[data-focus="delete-profile"]').click();
+    const dialog = tv.page.getByRole("alertdialog", { name: "Delete Kid?" });
+    await dialog.waitFor();
+    assert.equal(await tv.focused(), "cancel-delete");
+    const treatment = await dialog.evaluate(node => {
+        const panel = node as HTMLElement;
+        const title = panel.querySelector<HTMLElement>(".skyline-confirm-title");
+        const message = panel.querySelector<HTMLElement>(".skyline-confirm-message");
+        const destructive = panel.querySelector<HTMLElement>(".skyline-destructive");
+        return {
+            className: panel.className,
+            titleAlign: title === null ? "" : getComputedStyle(title).textAlign,
+            messageAlign: message === null ? "" : getComputedStyle(message).textAlign,
+            messageWidth: message?.getBoundingClientRect().width ?? 0,
+            destructiveBackground: destructive === null ? "" : getComputedStyle(destructive).backgroundColor,
+        };
+    });
+    assert.match(treatment.className, /profile-delete-confirmation/);
+    assert.equal(treatment.titleAlign, "left");
+    assert.equal(treatment.messageAlign, "left");
+    assert.ok(treatment.messageWidth > 0 && treatment.messageWidth < 700, `message width ${treatment.messageWidth}`);
+    assert.notEqual(treatment.destructiveBackground, "rgba(255, 255, 255, 0.07)");
+    await tv.page.locator('[data-focus="cancel-delete"]').click();
+    assert.equal(await tv.focused(), "delete-profile", "Cancel returns to Delete");
+});
+
+tvTest("Who's Watching restores a remembered profile and maps the third tile down to Change account", async tv => {
+    tv.fake.profiles = { ...tv.fake.profiles, items: [profile("p-0", "First"), profile("p-1", "Second"), profile("p-2", "Third")] };
+    await picker(tv);
+    await tv.page.evaluate(() => {
+        const harness = window.harness;
+        const server = harness.server;
+        const root = document.getElementById("root");
+        if (server === undefined || root === null) throw new Error("profile flow required");
+        harness.profileController?.destroy();
+        const launch = Object.create(server.profileLaunch) as typeof server.profileLaunch;
+        Object.defineProperty(launch, "rememberedProfileId", { configurable: true, get: () => "p-1" });
+        launch.requiresSelection = () => true;
+        harness.mountProfiles(root, { server, launch, onSelected: () => undefined, onSignedOut: () => undefined, onChangeServer: () => undefined });
+    });
+    await screenIs(tv, "profiles");
+    assert.equal(await tv.focused(), "profile:p-1");
+    await tv.page.locator('[data-focus="profile:p-2"]').focus();
+    await tv.page.keyboard.press("ArrowDown");
+    assert.equal(await tv.focused(), "change-server");
+});
+
 tvTest("bootstrap creation omits primary and restricted access context", async tv => {
     tv.fake.profiles.farm_avatars_supported = false;
     tv.fake.profiles = { ...tv.fake.profiles, items: [] };
