@@ -239,7 +239,11 @@ updateTest("a release that needs a new package goes to TV-Store", true, async ({
     assert.equal(await tv.page.evaluate(() => window.appHarness.storeRequests), 1);
 });
 
-for (const breaks of [false, true]) test(`the built package ${breaks ? "goes back to itself when an update breaks while starting" : "downloads an update, restarts into it and stays on it"}`, async () => {
+for (const [what, breaks] of [
+    ["downloads an update, restarts into it and stays on it", undefined],
+    ["goes back to itself when an update throws while starting", { add: "throw new Error('broken update');", logs: "broken update" }],
+    ["goes back to itself when an update could only show its startup error", { add: "Object.defineProperty(crypto, 'getRandomValues', { value: undefined });", logs: "Secure random generation is unavailable" }],
+] as const) test(`the built package ${what}`, async () => {
     const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "der" }, privateKeyEncoding: { type: "pkcs8", format: "pem" } });
     const testKey = publicKey.toString("base64");
     /** The built script as `version`, trusting this test's key. */
@@ -249,7 +253,7 @@ for (const breaks of [false, true]) test(`the built package ${breaks ? "goes bac
     };
     const packed = packUpdate();
     const files = JSON.parse(gunzipSync(packed.bin).toString("utf8")) as Record<string, string>;
-    files["js/main.js"] = breaks ? "throw new Error('broken update')" : as("1.24.0", files["js/main.js"] ?? "");
+    files["js/main.js"] = (breaks?.add ?? "") + as("1.24.0", files["js/main.js"] ?? "");
     const bin = gzipSync(JSON.stringify(files));
     const payload = JSON.stringify({ ...JSON.parse(packed.payload) as object, version: "1.24.0", bytes: bin.length, sha256: createHash("sha256").update(bin).digest("hex") });
     const saved = new Map<string, string>();
@@ -300,16 +304,16 @@ for (const breaks of [false, true]) test(`the built package ${breaks ? "goes bac
         tv.page.on("request", request => { if (request.url().endsWith("/js/main.js")) loads.push(new URL(request.url()).pathname); });
         const update = "/tv/private/wgt-private/updates/1.24.0/js/main.js";
         // Nothing may touch the page while it restarts, so only its requests say where it is.
-        const arrived = tv.page.waitForRequest(request => new URL(request.url()).pathname === (breaks ? "/tv/js/main.js" : update));
+        const arrived = tv.page.waitForRequest(request => new URL(request.url()).pathname === (breaks === undefined ? update : "/tv/js/main.js"));
         await tv.remote(ENTER);
         await arrived;
         await tv.page.locator('[data-view="change-account"]').waitFor();
-        if (breaks) {
+        if (breaks !== undefined) {
             assert.deepEqual(loads, [update, "/tv/js/main.js"]);
             assert.equal(await entry(), "js/main.js");
             assert.equal(await marker("auger.update.bad"), "1.24.0");
             assert.equal(await marker("auger.update.ready"), null);
-            assert.deepEqual(tv.console, ["pageerror: broken update"]);
+            assert.deepEqual(tv.console, [`pageerror: ${breaks.logs}`]);
             return;
         }
         for (const visit of ["restart", "next launch"]) {

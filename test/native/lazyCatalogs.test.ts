@@ -47,6 +47,22 @@ test("without a page the loader changes nothing and English still shows", async 
     assert.equal(translate("settings.title"), english["settings.title"]);
 });
 
+test("a saved update loads its own language files, and the package loads the packaged ones", async () => {
+    const asked: string[] = [];
+    const page = { baseURI: "file:///app/index.html", head: { append: (script: { src: string; fail: () => void }) => { asked.push(script.src); queueMicrotask(script.fail); } },
+        createElement: () => { const script = { src: "", fail: () => undefined as void, remove: () => undefined, addEventListener: (name: string, listener: () => void) => { if (name === "error") script.fail = listener; } }; return script; } };
+    Object.defineProperty(globalThis, "document", { configurable: true, value: page });
+    try {
+        await loadCatalog("ko");
+        Object.defineProperty(globalThis, "augerBoot", { configurable: true, value: { base: "file:///private/updates/1.25.0/" } });
+        await loadCatalog("ko");
+        assert.deepEqual(asked, ["file:///app/catalog/ko.js", "file:///private/updates/1.25.0/catalog/ko.js"]);
+    } finally {
+        Reflect.deleteProperty(globalThis, "document");
+        Reflect.deleteProperty(globalThis, "augerBoot");
+    }
+});
+
 test("the packaging script wraps a catalog so a classic script registers it under its tag", () => {
     const page: { siloCatalogs?: Record<string, Record<string, string>> } = {};
     runInNewContext(catalogScript("pt-BR", { "a.b": "Olá \"{nome}\"" }), page);

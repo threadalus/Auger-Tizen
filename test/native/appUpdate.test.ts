@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync } from "node:crypto";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
-import { gzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { packUpdate } from "../../scripts/pack-update.ts";
 import { signUpdate } from "../../scripts/sign-update.ts";
 import { updateShell } from "../../scripts/update-shell.ts";
@@ -222,12 +222,16 @@ test("boot.js keeps to the package on an older engine, off a TV, and with a dama
 
 test("the packed release carries every script, style and language and matches this build", () => {
     const { bin, payload } = packUpdate();
-    const manifest = JSON.parse(payload) as { shell: string; bytes: number };
+    const manifest = JSON.parse(payload) as { version: string; shell: string; bytes: number; sha256: string };
+    const staged = (name: string): string => readFileSync(new URL(`../../dist/wgt/${name}`, import.meta.url), "utf8");
+    assert.equal(manifest.version, /<widget\b[^>]*\bversion="([^"]+)"/.exec(staged("config.xml"))?.[1]);
+    assert.equal(manifest.sha256, createHash("sha256").update(bin).digest("hex"));
     assert.equal(manifest.bytes, bin.length);
+    const names = ["js/main.js", "js/main.css", ...readdirSync(new URL("../../dist/wgt/catalog/", import.meta.url)).map((name) => `catalog/${name}`)];
+    assert.deepEqual(JSON.parse(gunzipSync(bin).toString("utf8")), Object.fromEntries(names.map((name) => [name, staged(name)])));
     assert.ok(bin.length < 4 * 1024 * 1024);
-    const main = readFileSync(new URL("../../dist/wgt/js/main.js", import.meta.url), "utf8");
-    assert.ok(main.includes(`"${manifest.shell}"`), "the app and its update agree on the shell");
-    assert.equal(readFileSync(new URL("../../dist/wgt/js/main-legacy.js", import.meta.url), "utf8").includes(manifest.shell), false);
+    assert.ok(staged("js/main.js").includes(`"${manifest.shell}"`), "the app and its update agree on the shell");
+    assert.equal(staged("js/main-legacy.js").includes(manifest.shell), false);
 });
 
 test("signing refuses a key the app would not accept", () => {

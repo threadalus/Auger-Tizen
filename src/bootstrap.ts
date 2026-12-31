@@ -1,3 +1,4 @@
+import { bootState } from "./appUpdate.ts";
 import { mountApp, type AppOptions, type SiloApp } from "./app.ts";
 import { loadShownLanguage } from "./i18n/load.ts";
 import { platformOptions } from "./platform.ts";
@@ -28,7 +29,9 @@ export function boot(root: HTMLElement, appVersion: string): SiloApp {
         let options: AppOptions;
         try {
             options = platformOptions(appVersion);
-        } catch {
+        } catch (error) {
+            // An uncaught error is how boot.js learns that a saved update is broken and goes back to the installed version.
+            if (bootState().started !== undefined) throw error;
             current = startupFailure(root, start);
             return;
         }
