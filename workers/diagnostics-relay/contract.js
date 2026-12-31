@@ -379,5 +379,6 @@ export function validateBuffering(raw) {
 
 /** Client incidentAutoEligible: only a technical failure that ended playback after recovery files automatically. */
 export function incidentAutoEligible(incident) {
+  if (incident.code === "playback_session_paused_timeout" && incident.fc === "playback_session_paused_timeout") return false;
   return incident.out === "failed" && (incident.kind !== "network" || (incident.rec?.r === "exhausted" && incident.http !== undefined));
 }
