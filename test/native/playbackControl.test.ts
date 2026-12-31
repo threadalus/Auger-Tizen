@@ -386,6 +386,24 @@ test("PlaybackController connects control socket, sends hello, executes transpor
     rig.controller.destroy();
 });
 
+test("remote starts preserve the server attempt, exact position, alternate-version refusal, and pause", async () => {
+    const rig = await controlRig();
+    await startMovie(rig, {
+        ...MOVIE,
+        startSeconds: 0,
+        allowAlternateVersions: false,
+        remotePlaybackAttemptId: "remote-attempt-1",
+        remoteStartPaused: true,
+    });
+    const start = rig.h.fake.requests.find(request => request.path === "/playback/start");
+    assert.equal(start?.body?.playback_attempt_id, "remote-attempt-1");
+    assert.equal(start?.body?.start_position, 0);
+    assert.equal(start?.body?.allow_alternate_versions, false);
+    assert.equal(rig.controller.remoteState()?.playbackAttemptId, "remote-attempt-1");
+    assert.equal(rig.controller.remoteState()?.paused, true);
+    rig.controller.destroy();
+});
+
 test("plain stop sends result before closing and exits; admin terminate stops reconnecting and shows reason", async () => {
     const rig1 = await controlRig();
     const socket1 = await startMovie(rig1);

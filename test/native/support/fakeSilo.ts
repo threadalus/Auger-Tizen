@@ -74,6 +74,8 @@ export const SILO_JELLYFIN_BRANDING: Reply = {
 export class FakeSilo {
     readonly origin: string;
     readonly serverId: string;
+    /** Remote-device polling is opt-in so existing UI fixtures keep their request budgets. */
+    remoteDevicesEnabled = false;
     /** Network reads only; a cache hit goes to `cacheHits`, so a count per path is a count of server answers. */
     readonly requests: RecordedRequest[] = [];
     /** Reads answered from the modelled HTTP cache, with no network read. */
@@ -228,7 +230,13 @@ export class FakeSilo {
             throw new DOMException("The operation was aborted.", "AbortError");
         }
         // The server acts at once; a held answer is only delayed on its way back.
-        const reply = cached ?? this.scripted.get(path)?.shift() ?? this.route(method, path, headers, body);
+        let reply = cached ?? this.scripted.get(path)?.shift() ?? this.route(method, path, headers, body);
+        if (method === "GET" && path === "/playback/capabilities" && !this.remoteDevicesEnabled && reply.body !== undefined && typeof reply.body === "object" && reply.body !== null && !Array.isArray(reply.body)) {
+            const capability = reply.body as Record<string, unknown>;
+            if (Array.isArray(capability.features)) {
+                reply = { ...reply, body: { ...capability, features: capability.features.filter(feature => feature !== "remote_devices_v1") } };
+            }
+        }
         const dropIndex = this.dropped.indexOf(path);
         if (dropIndex !== -1) {
             this.dropped.splice(dropIndex, 1);
