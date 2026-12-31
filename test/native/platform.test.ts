@@ -111,3 +111,28 @@ test("a TV that can open other apps opens TV-Store on Auger's page", async () =>
         }
     }
 });
+
+test("only a TV that can write files and check a signature updates in place", () => {
+    const previous = ["window", "tizen", "augerBoot", "crypto"].map(key => ({ key, descriptor: Object.getOwnPropertyDescriptor(globalThis, key) }));
+    const set = (key: string, value: unknown): void => { Object.defineProperty(globalThis, key, { configurable: true, value }); };
+    const getRandomValues = (bytes: Uint8Array): Uint8Array => bytes;
+    const filesystem = { openFile: () => undefined };
+    set("window", { localStorage: {} });
+    set("augerBoot", { package: "1.23.0@5" });
+    try {
+        for (const [what, tizen, crypto, updates] of [
+            ["both", { filesystem }, { getRandomValues, subtle: {} }, true],
+            ["no file writing, as on Tizen 4.0", { filesystem: {} }, { getRandomValues, subtle: {} }, false],
+            ["no signature check", { filesystem }, { getRandomValues }, false],
+        ] as const) {
+            set("tizen", tizen);
+            set("crypto", crypto);
+            assert.equal(platformOptions("1.23.0").installUpdate !== undefined, updates, what);
+        }
+    } finally {
+        for (const { key, descriptor } of previous) {
+            if (descriptor === undefined) Reflect.deleteProperty(globalThis, key);
+            else Object.defineProperty(globalThis, key, descriptor);
+        }
+    }
+});

@@ -196,7 +196,7 @@ function start({ saved = {}, version = "1.24.0", installed = 5, modern = true, b
         localStorage: storage, window, location: { reload: () => { reloads++; } },
         tizen: broken ? {} : { application: { getCurrentApplication: () => ({ appInfo: { version, installDate: new Date(installed) } }) }, filesystem: { toURI: (path: string) => `file:///private/${path}` } },
     });
-    return { storage, boot: window.augerBoot ?? {}, scripts: Array.from(written.join("").matchAll(/src="([^"]+)"/g), (match) => match[1]), fail: (event: object) => onError?.(event), reloads: () => reloads };
+    return { storage, boot: window.augerBoot ?? {}, scripts: Array.from(written.join("").matchAll(/src="([^"]+)"/g), (match) => match[1]), style: /href="([^"]+)"/.exec(written.join(""))?.[1], fail: (event: object) => onError?.(event), reloads: () => reloads };
 }
 const READY = { "auger.update.ready": "1.25.0 1.24.0@5" };
 const SAVED = ["file:///private/wgt-private/updates/1.25.0/js/main.js"];
@@ -205,6 +205,7 @@ const PACKAGED = ["js/main.js"];
 test("boot.js runs the saved update, and the app's first screen settles it", () => {
     const tv = start({ saved: READY });
     assert.deepEqual(tv.scripts, SAVED);
+    assert.equal(tv.style, "file:///private/wgt-private/updates/1.25.0/js/main.css");
     assert.equal(tv.boot.version, "1.25.0");
     assert.equal(tv.storage.getItem("auger.update.starting"), "1");
     tv.boot.started?.();
@@ -258,6 +259,7 @@ const OLDER_PACKAGED = ["js/legacy-dom.js", "js/main-legacy.js"];
 test("an older TV runs its saved bundle, and goes back to the packaged one when it breaks", () => {
     const tv = start({ saved: OLDER_READY, modern: false });
     assert.deepEqual(tv.scripts, OLDER_PACKAGED.map((name) => `file:///private/wgt-private/updates/1.25.0/${name}`));
+    assert.equal(tv.style, "file:///private/wgt-private/updates/1.25.0/js/main-legacy.css");
     assert.equal(tv.boot.legacy, true);
     tv.fail({ target: { tagName: "SCRIPT" } });
     assert.equal(tv.reloads(), 1);
