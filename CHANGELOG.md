@@ -6,6 +6,16 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.26.3] - 2026-12-31
+
+### Fixes
+
+- **Playback**: Preserve automatic retests across edge cases ([#1384](https://github.com/threadalus/Auger-Tizen/pull/1384), [`fee13102`](https://github.com/threadalus/Auger-Tizen/commit/fee13102))
+
+### Refactors & Maintenance
+
+- **Contracts**: Sync silo-server contracts to 51e73a177a ([#1391](https://github.com/threadalus/Auger-Tizen/pull/1391), [`86210c07`](https://github.com/threadalus/Auger-Tizen/commit/86210c07))
+
 ## [1.26.2] - 2026-12-31
 
 ### Fixes
