@@ -84,20 +84,6 @@ export interface RemoteSyncRequest {
     readonly subtitles_off?: boolean;
 }
 
-export interface RemoteOperationRequest {
-    readonly id: string;
-    readonly action: Exclude<RemoteOperationAction, "unknown" | "next">;
-    readonly source_id?: string;
-    readonly session_id?: string;
-    readonly target_ids?: readonly string[];
-    readonly position?: number;
-    readonly content_id?: string;
-    readonly file_id?: string;
-    readonly audio_track_id?: string;
-    readonly subtitle_track_id?: string;
-    readonly subtitles_off?: boolean;
-}
-
 export interface RemoteResponseRequest {
     readonly command_id: string;
     readonly result: RemoteResponseResult;

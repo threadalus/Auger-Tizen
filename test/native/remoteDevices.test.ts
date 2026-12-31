@@ -69,6 +69,14 @@ class FakePlayer implements RemotePlaybackPort {
         }
         return result;
     }
+    readonly abandoned: string[] = [];
+    released: boolean | Promise<boolean> = true;
+    async remoteAbandon(playbackAttemptId: string): Promise<boolean> {
+        this.abandoned.push(playbackAttemptId);
+        this.state = undefined;
+        this.emit();
+        return this.released;
+    }
     emit(): void { for (const listener of [...this.listeners]) listener(this.state); }
 }
 
@@ -84,7 +92,7 @@ interface Rig {
     readonly destroy: () => void;
 }
 
-function rig(options: { readonly allowed?: boolean; readonly responseStatus?: number; readonly open?: (command: RemoteCommand, player: FakePlayer) => void | Promise<void> } = {}): Rig {
+function rig(options: { readonly allowed?: boolean; readonly responseStatus?: number; readonly syncError?: (body: RemoteSyncRequest) => unknown; readonly answerAtOnce?: () => RemoteSnapshot; readonly open?: (command: RemoteCommand, player: FakePlayer, signal: AbortSignal) => void | Promise<void> } = {}): Rig {
     const clock = new ManualClock(1_000);
     const player = new FakePlayer();
     const syncs: RemoteSyncRequest[] = [];
@@ -112,6 +120,9 @@ function rig(options: { readonly allowed?: boolean; readonly responseStatus?: nu
             }
             assert.equal(spec.path, "/playback/remote/sync");
             syncs.push(spec.body as unknown as RemoteSyncRequest);
+            const failure = options.syncError?.(spec.body as unknown as RemoteSyncRequest);
+            if (failure !== undefined) throw failure;
+            if (options.answerAtOnce !== undefined) return options.answerAtOnce() as T;
             if (activeSnapshot !== undefined) {
                 const result = activeSnapshot;
                 activeSnapshot = undefined;
@@ -134,7 +145,7 @@ function rig(options: { readonly allowed?: boolean; readonly responseStatus?: nu
         session,
         name: "Samsung TV",
         clock,
-        open: async incoming => { await options.open?.(incoming, player); },
+        open: async (incoming, signal) => { await options.open?.(incoming, player, signal); },
     });
     const changeAuthority = (): void => { authority.abort(); for (const listener of listeners) listener({ reason: "profile_cleared", generation: 2 } as AuthorityChange); };
     const destroy = (): void => { remote.destroy(); changeAuthority(); };
@@ -146,7 +157,7 @@ test("remote presence uses roku, reports playback, and stays quiet when unsuppor
     h.player.state = {
         sessionId: "session-1", playbackAttemptId: "attempt-1", contentId: "movie-1", fileId: "file-1",
         positionSeconds: 12.5, paused: false, audioTrackId: "file:file-1:audio:0", subtitleTrackId: undefined, subtitlesOff: true,
-        presented: true, busy: false, hidden: false, watchParty: false, live: false, extra: false, episode: false, multipart: false,
+        presented: true, busy: false, hidden: false, watchParty: false, live: false, extra: false,
     };
     h.setSyncSnapshot(snapshot([], 1, 1_000));
     h.remote.attachPlayer(h.player);
@@ -178,7 +189,7 @@ test("a player change interrupts one long poll and sends the new state", async (
     h.player.state = {
         sessionId: "session-1", playbackAttemptId: "attempt-1", contentId: "movie-1", fileId: "file-1",
         positionSeconds: 4, paused: true, audioTrackId: undefined, subtitleTrackId: undefined, subtitlesOff: false,
-        presented: true, busy: false, hidden: false, watchParty: false, live: false, extra: false, episode: false, multipart: false,
+        presented: true, busy: false, hidden: false, watchParty: false, live: false, extra: false,
     };
     h.player.emit();
     await settle();
@@ -195,7 +206,7 @@ test("start is deduplicated, waits for the matching presentation, and resends an
         player.state = {
             sessionId: "session-1", playbackAttemptId: "attempt-1", contentId: "movie-1", fileId: "file-1",
             positionSeconds: 0, paused: true, audioTrackId: undefined, subtitleTrackId: undefined, subtitlesOff: true,
-            presented: true, busy: false, hidden: false, watchParty: false, live: false, extra: false, episode: false, multipart: false,
+            presented: true, busy: false, hidden: false, watchParty: false, live: false, extra: false,
         };
         player.emit();
     } });
@@ -222,7 +233,7 @@ test("a failed start stops waiting when its player disappears and answers failed
         player.state = {
             sessionId: undefined, playbackAttemptId: "attempt-1", contentId: "movie-1", fileId: "file-1",
             positionSeconds: 0, paused: true, audioTrackId: undefined, subtitleTrackId: undefined, subtitlesOff: true,
-            presented: false, busy: true, hidden: false, watchParty: false, live: false, extra: false, episode: false, multipart: false,
+            presented: false, busy: true, hidden: false, watchParty: false, live: false, extra: false,
         };
         player.emit();
         player.state = undefined;
@@ -241,7 +252,7 @@ test("play pause and seek use the shared player port and reject the wrong sessio
     h.player.state = {
         sessionId: "session-1", playbackAttemptId: "attempt-1", contentId: "movie-1", fileId: "file-1",
         positionSeconds: 12, paused: true, audioTrackId: undefined, subtitleTrackId: undefined, subtitlesOff: false,
-        presented: true, busy: false, hidden: false, watchParty: false, live: false, extra: false, episode: false, multipart: false,
+        presented: true, busy: false, hidden: false, watchParty: false, live: false, extra: false,
     };
     const play = { ...command("play", "move", "play-1"), sessionId: "session-1" };
     const pause = { ...command("pause", "move", "pause-1"), sessionId: "session-1" };
@@ -263,7 +274,7 @@ test("offer add is declined and yield answers only after durable stop", async ()
     h.player.state = {
         sessionId: "session-1", playbackAttemptId: "attempt-1", contentId: "movie-1", fileId: "file-1",
         positionSeconds: 12, paused: false, audioTrackId: undefined, subtitleTrackId: undefined, subtitlesOff: false,
-        presented: true, busy: false, hidden: false, watchParty: false, live: false, extra: false, episode: false, multipart: false,
+        presented: true, busy: false, hidden: false, watchParty: false, live: false, extra: false,
     };
     const add = command("offer", "add", "add-1");
     const yieldCommand = { ...command("yield", "move", "yield-1"), executeAtMs: 2_000 };
@@ -286,7 +297,7 @@ test("busy and expired commands are fenced without opening another player", asyn
     h.player.state = {
         sessionId: "session-1", playbackAttemptId: "attempt-1", contentId: "movie-1", fileId: "file-1",
         positionSeconds: 12, paused: false, audioTrackId: undefined, subtitleTrackId: undefined, subtitlesOff: false,
-        presented: true, busy: false, hidden: false, watchParty: false, live: false, extra: false, episode: false, multipart: false,
+        presented: true, busy: false, hidden: false, watchParty: false, live: false, extra: false,
     };
     const busy = command("offer", "launch", "busy-1");
     const expired = { ...command("offer", "launch", "expired-1"), expiresAtMs: 999 };
@@ -308,7 +319,7 @@ test("authority and hidden changes abort a pending launch without answering the 
     h.changeAuthority();
     release?.();
     await settle();
-    assert.deepEqual(h.responses, []);
+    assert.equal(h.responses.length, 0);
     h.destroy();
 
     let hiddenRelease: (() => void) | undefined;
@@ -329,7 +340,7 @@ test("next-episode restore is refused without opening a second player", async ()
     h.player.state = {
         sessionId: "session-1", playbackAttemptId: "attempt-1", contentId: "movie-1", fileId: "file-1",
         positionSeconds: 12, paused: false, audioTrackId: undefined, subtitleTrackId: undefined, subtitlesOff: false,
-        presented: true, busy: false, hidden: false, watchParty: false, live: false, extra: false, episode: false, multipart: false,
+        presented: true, busy: false, hidden: false, watchParty: false, live: false, extra: false,
     };
     const restore = command("restore", "next", "next-restore-1");
     h.setSyncSnapshot(snapshot([restore], 1, 1_000));
@@ -351,4 +362,147 @@ test("an unsupported response endpoint quietly stops remote polling", async () =
     await h.clock.advance(60_000);
     assert.equal(h.syncs.length, syncCount);
     h.destroy();
+});
+
+const PLAYING: RemotePlaybackState = {
+    sessionId: "session-1", playbackAttemptId: "attempt-1", contentId: "movie-1", fileId: "file-1",
+    positionSeconds: 10, paused: false, audioTrackId: undefined, subtitleTrackId: undefined, subtitlesOff: false,
+    presented: true, busy: false, hidden: false, watchParty: false, live: false, extra: false,
+};
+const LOADING: RemotePlaybackState = { ...PLAYING, sessionId: undefined, presented: false, busy: true };
+const httpError = (code: number): ApiError => new ApiError({ kind: "http", status: code, retryAfterSeconds: undefined });
+
+test("playback ticks leave the long poll alone, and a seek, pause or loading picture is still reported", async () => {
+    const h = rig();
+    h.player.state = PLAYING;
+    h.setSyncSnapshot(snapshot());
+    h.remote.attachPlayer(h.player);
+    h.remote.setVisible(true);
+    await settle();
+    const before = h.syncs.length;
+    for (let second = 1; second <= 10; second++) {
+        await h.clock.advance(1_000);
+        h.player.state = { ...PLAYING, positionSeconds: 10 + second };
+        h.player.emit();
+    }
+    await settle();
+    assert.equal(h.syncs.length, before);
+    h.player.state = { ...PLAYING, positionSeconds: 300, busy: true };
+    h.player.emit();
+    await settle();
+    assert.equal(h.syncs.length, before + 1);
+    assert.equal(h.syncs.at(-1)?.position, 300);
+    assert.equal(h.syncs.at(-1)?.session_id, "session-1");
+    h.setSyncSnapshot(snapshot([], 2, 1_100));
+    await settle();
+    h.player.state = { ...PLAYING, positionSeconds: 300, paused: true };
+    h.player.emit();
+    await settle();
+    assert.equal(h.syncs.at(-1)?.paused, true);
+    h.destroy();
+});
+
+test("a waiting command is asked about four times a second, not in a tight loop", async () => {
+    const start = command("start", "launch", "slow-start");
+    const h = rig({
+        answerAtOnce: () => snapshot([start], 1, 1_000),
+        open: (_command, player) => { player.state = LOADING; player.emit(); },
+    });
+    h.remote.attachPlayer(h.player);
+    h.remote.setVisible(true);
+    await settle();
+    const before = h.syncs.length;
+    await h.clock.advance(1_000);
+    assert.equal(h.syncs.length, before + 4);
+    h.destroy();
+});
+
+for (const failure of [httpError(404), httpError(409), httpError(422), new Error("Unexpected response from the server")]) {
+    test(`a poll refused with ${failure.message} backs off and keeps the TV in the list`, async () => {
+        let broken = true;
+        const h = rig({ syncError: () => broken ? failure : undefined });
+        h.remote.setVisible(true);
+        await settle();
+        assert.equal(h.syncs.length, 1);
+        await h.clock.advance(1_000);
+        assert.equal(h.syncs.length, 2);
+        await h.clock.advance(2_000);
+        assert.equal(h.syncs.length, 3);
+        broken = false;
+        await h.clock.advance(4_000);
+        assert.equal(h.syncs.length, 4);
+        h.destroy();
+    });
+}
+
+test("a player the server keeps out of the directory leaves the TV listed as idle", async () => {
+    const h = rig({ syncError: body => body.session_id === undefined ? undefined : httpError(409) });
+    h.player.state = PLAYING;
+    h.remote.attachPlayer(h.player);
+    h.remote.setVisible(true);
+    await settle();
+    assert.deepEqual(h.syncs.map(body => body.session_id), ["session-1", undefined]);
+    h.destroy();
+});
+
+test("an answer the server no longer waits for is dropped, and the TV stays listed", async () => {
+    const h = rig({ responseStatus: 404 });
+    h.setSyncSnapshot(snapshot([command("offer", "launch", "late-offer")]));
+    h.remote.setVisible(true);
+    await settle();
+    const before = h.syncs.length;
+    h.setSyncSnapshot(snapshot([], 2, 1_100));
+    await settle();
+    assert.equal(h.responses.length, 1);
+    assert.ok(h.syncs.length > before);
+    h.destroy();
+});
+
+test("a start taken back while its title loads closes the player and never answers the start", async () => {
+    let opened: AbortSignal | undefined;
+    const h = rig({ open: (_command, player, signal) => { opened = signal; player.state = LOADING; player.emit(); } });
+    h.setSyncSnapshot(snapshot([command("start", "launch", "taken-back")]));
+    h.remote.attachPlayer(h.player);
+    h.remote.setVisible(true);
+    await settle();
+    h.setSyncSnapshot(snapshot([], 2, 1_100));
+    await settle();
+    assert.equal(opened?.aborted, true);
+    assert.deepEqual(h.player.abandoned, ["attempt-1"]);
+    assert.equal(h.responses.length, 0);
+    h.destroy();
+});
+
+test("a stop that replaces a loading start answers ended once the stream is released", async () => {
+    let release: (value: boolean) => void = () => undefined;
+    const h = rig({ open: (_command, player) => { player.state = LOADING; player.emit(); } });
+    h.player.released = new Promise<boolean>(resolve => { release = resolve; });
+    h.setSyncSnapshot(snapshot([command("start", "launch", "start-then-stop")]));
+    h.remote.attachPlayer(h.player);
+    h.remote.setVisible(true);
+    await settle();
+    h.setSyncSnapshot(snapshot([command("stop", "stop_all", "stop-it")], 2, 1_100));
+    await settle();
+    assert.equal(h.responses.length, 0);
+    release(true);
+    await settle();
+    assert.deepEqual(h.responses.map(response => [response.command_id, response.result, response.session_id]), [["stop-it", "ended", "session-1"]]);
+    h.destroy();
+});
+
+test("a start that runs out of time is closed first, and an uncertain stop is never answered", async () => {
+    for (const released of [true, false]) {
+        const h = rig({ open: (_command, player) => { player.state = LOADING; player.emit(); } });
+        h.player.released = released;
+        h.setSyncSnapshot(snapshot([command("start", "launch", "too-slow")]));
+        h.remote.attachPlayer(h.player);
+        h.remote.setVisible(true);
+        await settle();
+        await h.clock.advance(53_999);
+        assert.deepEqual(h.player.abandoned, []);
+        await h.clock.advance(1);
+        assert.deepEqual(h.player.abandoned, ["attempt-1"]);
+        assert.deepEqual(h.responses.map(response => response.result), released ? ["failed"] : []);
+        h.destroy();
+    }
 });

@@ -419,9 +419,10 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
         active.signal.addEventListener("abort", () => diagnostics.clear(), { once: true });
         const avatar = avatarReference(active.profile);
         const text = avatarText(active.profile);
-        const openRemote = async (command: RemoteCommand): Promise<void> => {
+        const remoteBusy = (): boolean => appOverlayActive() || audiobookHost?.isActive === true || (browse?.remoteBusy() ?? false);
+        const openRemote = async (command: RemoteCommand, signal: AbortSignal): Promise<void> => {
             if (command.contentId === undefined || command.fileId === undefined || command.playbackAttemptId === undefined || command.position === undefined || command.paused === undefined) throw new Error("remote_start_invalid");
-            const detail = await server.session.call({ ...apiOperations.getCatalogItem(command.contentId), profileScoped: true, signal: active.signal });
+            const detail = await server.session.call({ ...apiOperations.getCatalogItem(command.contentId), profileScoped: true, signal });
             if (detail.id !== command.contentId || (detail.type !== "movie" && detail.type !== "episode")) throw new Error("remote_start_unavailable");
             const file = detail.versions.find(version => version.fileId === command.fileId);
             if (file === undefined || file.presentationPartIndex !== undefined || detail.versions.some(version => version.presentationPartIndex !== undefined)) throw new Error("remote_start_unavailable");
@@ -452,6 +453,8 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
                 ...(detail.episodeLabels === undefined ? {} : { episodeLabels: detail.episodeLabels }),
                 ...(detail.airDate === undefined ? {} : { airDate: detail.airDate }),
             });
+            // The viewer may have opened something, or the phone withdrawn, while the title loaded.
+            if (signal.aborted || remoteBusy()) throw new Error("remote_start_unavailable");
             content.beginPlayback(request);
         };
         const content = mountBrowse(root, {
@@ -552,7 +555,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
             session: server.session,
             name: remoteDeviceName(options.core.deviceName),
             ...(options.core.clock === undefined ? {} : { clock: options.core.clock }),
-            isBusy: () => appOverlayActive() || (browse?.remoteBusy() ?? false),
+            isBusy: remoteBusy,
             open: openRemote,
         });
         remoteDevices.attachPlayer(player?.remote);

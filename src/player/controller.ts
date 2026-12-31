@@ -153,8 +153,6 @@ export interface PlayRequest {
     readonly remotePlaybackAttemptId?: string;
     /** Remote start can present the first frame paused. */
     readonly remoteStartPaused?: boolean;
-    /** Multipart presentations cannot participate in the remote directory. */
-    readonly multipart?: true;
     /** Synchronized Watch Party playback keeps normal seek/EOF behavior for Skip Credits (#795). */
     readonly watchParty?: true;
     readonly watchPartyContext?: WatchPartyPlaybackContext | undefined;
@@ -238,8 +236,6 @@ export interface RemotePlaybackState {
     readonly watchParty: boolean;
     readonly live: boolean;
     readonly extra: boolean;
-    readonly episode: boolean;
-    readonly multipart: boolean;
 }
 
 export type RemoteControlName = "pause" | "unpause" | "play_pause" | "seek";
@@ -254,6 +250,8 @@ export interface RemotePlaybackPort {
     subscribeRemote(listener: (state: RemotePlaybackState | undefined) => void): () => void;
     remoteControl(name: RemoteControlName, position?: number): Promise<RemoteControlOutcome>;
     remoteStop(): Promise<RemoteStopOutcome>;
+    /** Closes the player a remote start opened. Resolves true once the server is known to hold no stream for it. */
+    remoteAbandon(playbackAttemptId: string): Promise<boolean>;
 }
 
 export interface TrackView {
@@ -659,7 +657,9 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             request,
             signal,
         );
-        const playbackAttemptId = request.remotePlaybackAttemptId ?? this.newId();
+        // Try Again sends the same request, but the server accepts its attempt id for one start only.
+        const remoteId = request.remotePlaybackAttemptId === this.remoteAttempt?.request.remotePlaybackAttemptId ? undefined : request.remotePlaybackAttemptId;
+        const playbackAttemptId = remoteId ?? this.newId();
         const hud = new HUDState();
         if (this.deps.channel) hud.aspect = this.deps.channel.aspect;
         const attempt: Attempt = {
@@ -743,8 +743,11 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         attemptRef.current = attempt;
         this.attempt = attempt;
         this.show({ phase: "loading", title: request.title });
-        void this.begin(attempt, playbackAttemptId);
+        if (remoteId !== undefined) this.remoteAttempt = attempt;
+        attempt.startup = this.begin(attempt, playbackAttemptId);
     }
+
+    private remoteAttempt: Attempt | undefined;
 
     remoteState(): RemotePlaybackState | undefined {
         const attempt = this.active();
@@ -768,8 +771,6 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             watchParty: attempt.request.watchParty === true || this.party.synced(attempt),
             live: attempt.request.tvReceivedAt !== undefined || this.deps.channel !== undefined,
             extra: attempt.request.extra === true,
-            episode: attempt.request.episode === true || attempt.request.seriesId !== undefined,
-            multipart: attempt.request.multipart === true,
         };
     }
 
@@ -805,6 +806,19 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             this.deps.exits.onEnd("ended_by_server");
         }
         return { accepted: true, sessionId: session.id, positionSeconds };
+    }
+
+    async remoteAbandon(playbackAttemptId: string): Promise<boolean> {
+        const attempt = this.remoteAttempt;
+        if (attempt === undefined || attempt.request.remotePlaybackAttemptId !== playbackAttemptId) return true;
+        if (this.attempt === attempt) this.closePlayback("back");
+        if (attempt.session === undefined) await attempt.startup;
+        try {
+            await attempt.release;
+            return true;
+        } catch {
+            return false;
+        }
     }
 
     subscribe(listener: (view: PlaybackView) => void): () => void {
@@ -1833,6 +1847,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         let watch: PreparedChannelFile | undefined;
         let requestedFile: string | undefined;
         let decision: PlaybackDecision;
+        let startSent = false;
         const trace = attempt.trace;
         try {
             enterStage(trace, "capabilities");
@@ -1936,6 +1951,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             };
             // A sent start can still allocate a session after the viewer leaves.
             const send = (start: StartPlaybackBody) => {
+                startSent = true;
                 const pending = this.resend(attempt, () => session.call({
                     ...operations.startPlayback(start), profileScoped: true, signal: attempt.signal,
                 }));
@@ -1957,7 +1973,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             }
             if (!attempt.live) {
                 if (!channel && decision.outcome === "playable") {
-                    void this.stopSession(attempt, new PlaybackSession(decision.sessionId, playbackAttemptId)).catch(() => undefined);
+                    this.release(attempt, new PlaybackSession(decision.sessionId, playbackAttemptId));
                 }
                 return;
             }
@@ -1971,6 +1987,11 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             }
         } catch (error) {
             noteApiError(trace, error);
+            // Without an answer to a sent start, the server may hold a stream for it.
+            if (startSent && !(error instanceof ApiError && !error.transient)) {
+                attempt.release = Promise.reject(error);
+                attempt.release.catch(() => undefined);
+            }
             if (attempt.live) {
                 this.fail(attempt, startFailure(error), false);
             }
@@ -3260,8 +3281,13 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             if (active || pending || attempt.channelLoad?.start) this.deps.channel.releasing = this.releaseChannel(attempt, active, pending);
         } else {
             if (pending) void this.stopSession(attempt, pending).catch(() => undefined);
-            if (active) void this.stopSession(attempt, active).catch(() => undefined);
+            if (active) this.release(attempt, active);
         }
+    }
+
+    private release(attempt: Attempt, session: PlaybackSession): void {
+        attempt.release = this.stopSession(attempt, session);
+        attempt.release.catch(() => undefined);
     }
 
     private fail(attempt: Attempt, error: PlaybackError, stopSession: boolean): void {

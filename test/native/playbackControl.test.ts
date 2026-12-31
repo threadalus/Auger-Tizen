@@ -404,6 +404,30 @@ test("remote starts preserve the server attempt, exact position, alternate-versi
     rig.controller.destroy();
 });
 
+test("abandoning a remote start waits for the late stream it created to stop, and Try Again uses a new attempt id", async () => {
+    const rig = await controlRig();
+    const request = { ...MOVIE, allowAlternateVersions: false as const, remotePlaybackAttemptId: "remote-attempt-2", remoteStartPaused: true };
+    const hold = rig.h.fake.hold("/playback/start");
+    rig.controller.play(request);
+    await rig.h.clock.advance(0);
+    let released: boolean | undefined;
+    void rig.controller.remoteAbandon("remote-attempt-2").then(value => { released = value; });
+    await rig.h.clock.advance(0);
+    assert.equal(rig.controller.remoteState(), undefined);
+    assert.equal(released, undefined);
+    hold.release();
+    await rig.h.clock.advance(0);
+    assert.equal(released, true);
+    assert.equal(rig.h.fake.requests.filter(entry => entry.method === "DELETE").length, 1);
+
+    rig.controller.play(request);
+    await rig.h.clock.advance(0);
+    const ids = rig.h.fake.requests.filter(entry => entry.path === "/playback/start").map(entry => entry.body?.playback_attempt_id);
+    assert.equal(ids[0], "remote-attempt-2");
+    assert.notEqual(ids[1], "remote-attempt-2");
+    rig.controller.destroy();
+});
+
 test("plain stop sends result before closing and exits; admin terminate stops reconnecting and shows reason", async () => {
     const rig1 = await controlRig();
     const socket1 = await startMovie(rig1);

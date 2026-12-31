@@ -20,10 +20,11 @@ export interface RemoteDevicesOptions {
     readonly name: string;
     readonly clock?: Clock;
     readonly isBusy?: () => boolean;
-    readonly open: (command: RemoteCommand) => void | Promise<void>;
+    /** The signal aborts once the server or this TV no longer wants the start. */
+    readonly open: (command: RemoteCommand, signal: AbortSignal) => void | Promise<void>;
 }
 
-type CommandPhase = "seen" | "offered" | "starting" | "started" | "stopping" | "ended" | "ignored";
+type CommandPhase = "seen" | "starting" | "stopping" | "settled";
 interface CommandState {
     readonly command: RemoteCommand;
     phase: CommandPhase;
@@ -31,24 +32,28 @@ interface CommandState {
     response?: RemoteResponseRequest;
     responseSent: boolean;
     responseInFlight: boolean;
-}
-
-export interface RemoteDevicesState {
-    readonly snapshot: RemoteSnapshot | undefined;
-    readonly polling: boolean;
+    readonly withdrawn: AbortController;
 }
 
 const WAIT_MS = 15_000;
 const START_WAIT_MS = 90_000;
 const INITIAL_BACKOFF_MS = 1_000;
 const MAX_BACKOFF_MS = 30_000;
-const COMMAND_LIMIT = 128;
-const RESPONSE_LIMIT = 128;
-const UNSUPPORTED_STATUSES = new Set([401, 403, 404]);
+/** The server answers at once while a command waits, so an unchanged answer is not asked for again right away. */
+const REPOLL_MS = 250;
+/** Leaves the server time to restore the other screen before it gives up on a start. */
+const START_MARGIN_MS = 5_000;
+/** The server moves a playing screen on by itself, so only a jump away from that is news. */
+const POSITION_JUMP_SECONDS = 2;
+const REFUSED_STATUSES = new Set([401, 403]);
 
-function isTransient(error: unknown): boolean {
-    if (error instanceof ApiError) return error.transient || error.status === 408 || error.status === 429 || (error.status !== undefined && error.status >= 500);
-    return error instanceof SessionError && error.reason === "unavailable";
+function statusOf(error: unknown): number {
+    return error instanceof ApiError ? error.status ?? 0 : 0;
+}
+
+/** This account cannot take part. A 404 or 409 only means that a device, command or player changed. */
+function isRefused(error: unknown): boolean {
+    return REFUSED_STATUSES.has(statusOf(error)) || (error instanceof SessionError && error.reason !== "unavailable");
 }
 
 function retryAfterMs(error: unknown): number {
@@ -70,8 +75,6 @@ export class RemoteDevices {
     private commandAbort = new AbortController();
     private readonly stopAuthority: () => void;
     private readonly commands = new Map<string, CommandState>();
-    private readonly responses = new Map<string, CommandState>();
-    private readonly stateListeners = new Set<(state: RemoteDevicesState) => void>();
     private readonly playerListeners = new Set<() => void>();
     private player: RemotePlaybackPort | undefined;
     private stopPlayerSubscription: (() => void) | undefined;
@@ -85,6 +88,13 @@ export class RemoteDevices {
     private pollAbort: AbortController | undefined;
     private pollTask: Promise<void> | undefined;
     private wakeQueued = false;
+    private cancelPause: (() => void) | undefined;
+    private reported: { readonly state: RemotePlaybackState; readonly at: number } | undefined;
+    /** A player the server does not accept in the directory, such as a title in several parts. */
+    private refusedSession: string | undefined;
+    /** The release of the last remote start that did not play. */
+    private closing: Promise<boolean> | undefined;
+    private launching: Promise<void> | undefined;
     private backoffMs = INITIAL_BACKOFF_MS;
     private authorityGeneration: number;
 
@@ -96,14 +106,6 @@ export class RemoteDevices {
         this.open = options.open;
         this.authorityGeneration = this.session.authoritySignal.aborted ? -1 : 0;
         this.stopAuthority = this.session.onAuthorityChange(() => this.resetForAuthority());
-    }
-
-    get state(): RemoteDevicesState { return { snapshot: this.snapshot, polling: this.pollTask !== undefined }; }
-
-    subscribe(listener: (state: RemoteDevicesState) => void): () => void {
-        this.stateListeners.add(listener);
-        listener(this.state);
-        return () => { this.stateListeners.delete(listener); };
     }
 
     attachPlayer(player: RemotePlaybackPort | undefined): void {
@@ -121,6 +123,7 @@ export class RemoteDevices {
         if (!visible) {
             this.abortCommands();
             for (const [id, state] of this.commands) if (state.response === undefined) this.commands.delete(id);
+            this.reported = undefined;
             this.abortPoll();
             return;
         }
@@ -141,7 +144,6 @@ export class RemoteDevices {
         this.stopPlayerSubscription?.();
         this.stopPlayerSubscription = undefined;
         this.stopAuthority();
-        this.stateListeners.clear();
         this.playerListeners.clear();
     }
 
@@ -154,11 +156,12 @@ export class RemoteDevices {
         this.snapshot = undefined;
         this.serverOffsetMs = 0;
         this.commands.clear();
-        this.responses.clear();
+        this.reported = undefined;
+        this.refusedSession = undefined;
+        this.closing = undefined;
         this.backoffMs = INITIAL_BACKOFF_MS;
         this.abortPoll();
         this.pollTask = undefined;
-        this.emit();
         if (this.visible) this.ensurePoll();
     }
 
@@ -169,13 +172,17 @@ export class RemoteDevices {
 
     private playerChanged(): void {
         for (const listener of [...this.playerListeners]) listener();
-        this.wakePoll();
-        this.emit();
+        // The player redraws several times a second. Interrupt the wait only for what the server cannot work out itself.
+        if (this.isNews(this.reportableState())) this.wakePoll();
     }
 
-    private emit(): void {
-        const state = this.state;
-        for (const listener of [...this.stateListeners]) listener(state);
+    private isNews(state: RemotePlaybackState | undefined): boolean {
+        const last = this.reported?.state;
+        if (state === undefined || last === undefined) return state !== last;
+        if (state.sessionId !== last.sessionId || state.contentId !== last.contentId || state.paused !== last.paused
+            || state.audioTrackId !== last.audioTrackId || state.subtitleTrackId !== last.subtitleTrackId || state.subtitlesOff !== last.subtitlesOff) return true;
+        const elapsed = last.paused ? 0 : (this.clock.now() - this.reported!.at) / 1000;
+        return Math.abs(state.positionSeconds - last.positionSeconds - elapsed) >= POSITION_JUMP_SECONDS;
     }
 
     private ensurePoll(): void {
@@ -183,15 +190,14 @@ export class RemoteDevices {
         const generation = this.authorityGeneration;
         this.pollTask = this.poll(generation).finally(() => {
             if (this.pollTask !== undefined && generation === this.authorityGeneration) this.pollTask = undefined;
-            this.emit();
             if (!this.destroyed && this.visible && generation === this.authorityGeneration) this.ensurePoll();
         });
-        this.emit();
     }
 
     private abortPoll(): void {
         this.pollAbort?.abort();
         this.pollAbort = undefined;
+        this.cancelPause?.();
     }
 
     private wakePoll(): void {
@@ -206,37 +212,46 @@ export class RemoteDevices {
         while (!this.destroyed && this.visible && generation === this.authorityGeneration && !signal.aborted) {
             const profile = this.session.activeProfile;
             if (profile === undefined) return;
+            let sessionId: string | undefined;
+            let unchanged = false;
+            let requestAbort: AbortController | undefined;
             try {
                 const capabilities = await this.readCapabilities(generation);
                 if (capabilities === undefined) return;
                 this.capability = capabilities;
                 const request = this.syncRequest(capabilities);
-                const requestAbort = new AbortController();
-                this.pollAbort = requestAbort;
-                const linkedAbort = (): void => requestAbort.abort();
+                sessionId = request.session_id;
+                const sentAt = this.clock.now();
+                const abort = requestAbort = new AbortController();
+                this.pollAbort = abort;
+                const linkedAbort = (): void => abort.abort();
                 signal.addEventListener("abort", linkedAbort, { once: true });
                 this.session.authoritySignal.addEventListener("abort", linkedAbort, { once: true });
                 try {
-                    const result = await this.session.call({ ...remotePlaybackOperations.sync(request), profileScoped: true, signal: requestAbort.signal });
+                    const result = await this.session.call({ ...remotePlaybackOperations.sync(request), profileScoped: true, signal: abort.signal });
                     if (generation !== this.authorityGeneration || this.destroyed || !this.visible) return;
                     this.accept(result);
                     this.backoffMs = INITIAL_BACKOFF_MS;
+                    unchanged = result.revision === request.revision && this.clock.now() - sentAt < REPOLL_MS;
                 } finally {
                     signal.removeEventListener("abort", linkedAbort);
                     this.session.authoritySignal.removeEventListener("abort", linkedAbort);
                     if (this.pollAbort === requestAbort) this.pollAbort = undefined;
                 }
-                if (this.wakeQueued) {
-                    this.wakeQueued = false;
-                    continue;
-                }
+                if (this.wakeQueued) this.wakeQueued = false;
+                else if (unchanged) await this.pause(REPOLL_MS);
             } catch (error) {
                 if (this.destroyed || generation !== this.authorityGeneration || !this.visible || signal.aborted) return;
-                if (error instanceof ApiError && UNSUPPORTED_STATUSES.has(error.status ?? 0)) {
+                // The wait was interrupted to send news.
+                if (requestAbort?.signal.aborted === true) continue;
+                if (isRefused(error)) {
                     this.disabledGeneration = generation;
                     return;
                 }
-                if (!isTransient(error)) return;
+                if (statusOf(error) === 409 && sessionId !== undefined && sessionId !== this.refusedSession) {
+                    this.refusedSession = sessionId;
+                    continue;
+                }
                 const delay = retryAfterMs(error) || this.backoffMs;
                 this.backoffMs = Math.min(MAX_BACKOFF_MS, this.backoffMs * 2);
                 try { await sleep(this.clock, delay, signal, () => new Error("remote poll aborted")); }
@@ -245,29 +260,33 @@ export class RemoteDevices {
         }
     }
 
+    private pause(ms: number): Promise<void> {
+        return new Promise(resolve => {
+            const finish = (): void => {
+                cancel();
+                this.cancelPause = undefined;
+                resolve();
+            };
+            const cancel = this.clock.schedule(finish, ms);
+            this.cancelPause = finish;
+        });
+    }
+
     private async readCapabilities(generation: number): Promise<PlaybackCapabilities | undefined> {
         if (this.capability !== undefined && this.capabilityGeneration === generation) return this.capability;
-        try {
-            const capabilities = await this.session.call({ ...operations.playbackCapabilities(), profileScoped: true, signal: this.session.authoritySignal });
-            if (generation !== this.authorityGeneration || this.destroyed) return undefined;
-            this.capabilityGeneration = generation;
-            if (!capabilities.allowed || !capabilities.features.includes("remote_devices_v1")) {
-                this.disabledGeneration = generation;
-                return undefined;
-            }
-            return capabilities;
-        } catch (error) {
-            if (error instanceof ApiError && UNSUPPORTED_STATUSES.has(error.status ?? 0)) {
-                this.disabledGeneration = generation;
-                return undefined;
-            }
-            if (error instanceof SessionError && error.reason !== "unavailable") return undefined;
-            throw error;
+        const capabilities = await this.session.call({ ...operations.playbackCapabilities(), profileScoped: true, signal: this.session.authoritySignal });
+        if (generation !== this.authorityGeneration || this.destroyed) return undefined;
+        this.capabilityGeneration = generation;
+        if (!capabilities.allowed || !capabilities.features.includes("remote_devices_v1")) {
+            this.disabledGeneration = generation;
+            return undefined;
         }
+        return capabilities;
     }
 
     private syncRequest(capabilities: PlaybackCapabilities): RemoteSyncRequest {
         const state = this.reportableState();
+        this.reported = state === undefined ? undefined : { state, at: this.clock.now() };
         const request: RemoteSyncRequest = {
             name: this.name,
             platform: REMOTE_PLATFORM,
@@ -293,7 +312,7 @@ export class RemoteDevices {
 
     private reportableState(): RemotePlaybackState | undefined {
         const state = this.player?.remoteState();
-        if (state === undefined || state.sessionId === undefined || !state.presented || state.hidden || state.busy || state.watchParty || state.live || state.extra || state.multipart) return undefined;
+        if (state === undefined || state.sessionId === undefined || state.sessionId === this.refusedSession || !state.presented || state.hidden || state.watchParty || state.live || state.extra) return undefined;
         return state;
     }
 
@@ -302,23 +321,24 @@ export class RemoteDevices {
         if (current !== undefined && (snapshot.revision < current.revision || (snapshot.revision === current.revision && snapshot.serverMs < current.serverMs))) return;
         this.snapshot = snapshot;
         this.serverOffsetMs = snapshot.serverMs - this.clock.now();
-        this.emit();
-        for (const command of snapshot.commands) this.receive(command, snapshot.serverMs);
         for (const [id, state] of this.commands) {
-            if (!snapshot.commands.some(command => command.id === id) && state.phase === "ended") this.commands.delete(id);
+            if (snapshot.commands.some(command => command.id === id)) continue;
+            // The server took it back. A start that has not played yet must not.
+            state.withdrawn.abort();
+            if (!state.running && (state.response === undefined || state.responseSent)) this.commands.delete(id);
         }
-        this.retryPendingResponses();
+        for (const command of snapshot.commands) this.receive(command, snapshot.serverMs);
+        for (const state of this.commands.values()) void this.sendResponse(state);
     }
 
     private receive(command: RemoteCommand, serverMs: number): void {
         let state = this.commands.get(command.id);
         if (state === undefined) {
-            state = { command, phase: "seen", running: true, responseSent: false, responseInFlight: false };
+            state = { command, phase: "seen", running: true, responseSent: false, responseInFlight: false, withdrawn: new AbortController() };
             this.commands.set(command.id, state);
-            while (this.commands.size > COMMAND_LIMIT) this.commands.delete(this.commands.keys().next().value!);
             void this.runCommand(state, serverMs).finally(() => { state!.running = false; });
         } else if (state.response !== undefined && !state.responseSent) {
-            void this.sendResponse(state);
+            // accept() sends it again.
         } else if (!state.running && state.phase === "stopping") {
             state.running = true;
             void this.retryStop(state).finally(() => { state!.running = false; });
@@ -329,21 +349,20 @@ export class RemoteDevices {
         const command = state.command;
         const signal = this.commandAbort.signal;
         if (signal.aborted || this.destroyed || !this.visible) return;
-        if (commandDeadline(command, serverMs) <= 0) { state.phase = "ignored"; return; }
+        if (commandDeadline(command, serverMs) <= 0) { state.phase = "settled"; return; }
         if (command.action === "offer") {
             if (command.operationAction === "add") return this.respond(state, "declined");
             if (command.operationAction === "next") return this.respond(state, "failed");
-            if (command.operationAction === "unknown") { state.phase = "ignored"; return; }
+            if (command.operationAction === "unknown") { state.phase = "settled"; return; }
             const requiredFeature = command.operationAction === "launch" ? "playback_launch_v1" : command.operationAction === "move" ? "playback_move_v1" : undefined;
             if (requiredFeature !== undefined && !this.capability?.features.includes(requiredFeature)) return this.respond(state, "failed");
             if (!this.canAcceptPlayback()) return this.respond(state, "failed");
-            state.phase = "offered";
             return this.respond(state, "ready");
         }
-        if (command.action === "start" || command.action === "restore") return this.startCommand(state, serverMs);
+        if (command.action === "start" || command.action === "restore") return this.launching = this.startCommand(state, serverMs);
         if (command.action === "yield" || command.action === "stop") return this.stopCommand(state, serverMs);
         if (command.action === "play" || command.action === "pause" || command.action === "seek") return this.transportCommand(state, serverMs);
-        state.phase = "ignored";
+        state.phase = "settled";
     }
 
     private canAcceptPlayback(): boolean {
@@ -364,79 +383,84 @@ export class RemoteDevices {
             return;
         }
         if (command.operationAction === "unknown" || command.contentId === undefined || command.fileId === undefined || command.playbackAttemptId === undefined || command.position === undefined || command.paused === undefined) {
-            if (command.operationAction === "unknown") state.phase = "ignored";
+            if (command.operationAction === "unknown") state.phase = "settled";
             else this.respond(state, "failed");
             return;
         }
         const requiredFeature = command.operationAction === "launch" ? "playback_launch_v1" : command.operationAction === "move" ? "playback_move_v1" : undefined;
         if (requiredFeature !== undefined && !this.capability?.features.includes(requiredFeature)) return this.respond(state, "failed");
-        const existing = this.player?.remoteState();
-        if (existing?.presented && existing.playbackAttemptId === command.playbackAttemptId && existing.contentId === command.contentId && existing.fileId === command.fileId) {
-            state.phase = "started";
-            return this.respond(state, "started", existing.positionSeconds, existing.sessionId);
-        }
-        if (!this.canAcceptPlayback()) return this.respond(state, "failed");
+        const matches = (current: RemotePlaybackState | undefined): current is RemotePlaybackState => current !== undefined
+            && current.playbackAttemptId === command.playbackAttemptId && current.contentId === command.contentId && current.fileId === command.fileId;
+        // It is already opening, or open, when this TV was hidden for a moment.
+        const mounted = matches(this.player?.remoteState());
+        if (!mounted && !this.canAcceptPlayback()) return this.respond(state, "failed");
         state.phase = "starting";
-        const deadline = this.clock.now() + Math.min(START_WAIT_MS, commandDeadline(command, serverMs));
-        try { await this.open(command); }
-        catch { return this.failStart(state, deadline); }
+        this.closing = undefined;
+        const deadline = this.clock.now() + Math.min(START_WAIT_MS, commandDeadline(command, serverMs)) - START_MARGIN_MS;
+        const launch = new AbortController();
+        const cancel = (): void => launch.abort();
+        const cancelDeadline = this.clock.schedule(cancel, Math.max(0, deadline - this.clock.now()));
+        state.withdrawn.signal.addEventListener("abort", cancel, { once: true });
+        signal.addEventListener("abort", cancel, { once: true });
+        let ready: RemotePlaybackState | undefined;
+        let port: RemotePlaybackPort | undefined;
+        try {
+            if (!mounted) await this.open(command, launch.signal);
+            port = this.player;
+            ready = await this.waitForState(
+                current => matches(current) && current.presented && !current.hidden && current.sessionId !== undefined,
+                current => !matches(current) || current.hidden,
+                launch.signal,
+            );
+        } catch {
+            // It never opened.
+        } finally {
+            cancelDeadline();
+            state.withdrawn.signal.removeEventListener("abort", cancel);
+            signal.removeEventListener("abort", cancel);
+        }
         if (signal.aborted || this.destroyed || !this.visible) return;
-        // The normal app handoff creates the player synchronously. If it was
-        // created and torn down during that handoff, there is no presentation
-        // left to wait for and a second launch would be unsafe.
-        if (this.player?.remoteState() === undefined) return this.failStart(state, deadline);
-        const ready = await this.waitForState(
-            deadline,
-            current => current !== undefined && current.presented && !current.hidden && current.sessionId !== undefined && current.playbackAttemptId === command.playbackAttemptId && current.contentId === command.contentId && current.fileId === command.fileId,
-            current => current === undefined || current.hidden || current.playbackAttemptId !== command.playbackAttemptId || current.contentId !== command.contentId || current.fileId !== command.fileId,
-            signal,
-        );
         if (ready !== undefined) {
-            state.phase = "started";
+            state.phase = "settled";
             return this.respond(state, "started", ready.positionSeconds, ready.sessionId);
         }
-        await this.failStart(state, deadline);
-    }
-
-    private async failStart(state: CommandState, _deadline: number): Promise<void> {
-        const stateNow = this.player?.remoteState();
-        if (stateNow === undefined || stateNow.playbackAttemptId !== state.command.playbackAttemptId) {
-            this.respond(state, "failed");
-            return;
-        }
-        if (stateNow.sessionId === undefined) {
-            this.respond(state, "failed");
-            return;
-        }
-        const stop = await this.player?.remoteStop();
-        state.phase = "stopping";
-        if (stop?.accepted === true) this.respond(state, "failed", stop.positionSeconds, stop.sessionId);
-        // A failed stop leaves the answer withheld so a retry cannot start a second copy.
+        // A stop for the session this start created closes the player with its own answer.
+        const mountedSession = port?.remoteState()?.sessionId;
+        const stopping = mountedSession !== undefined && [...this.commands.values()].some(other => other !== state && other.command.sessionId === mountedSession && (other.command.action === "stop" || other.command.action === "yield"));
+        if (state.withdrawn.signal.aborted && stopping) { state.phase = "settled"; return; }
+        this.closing = port === undefined ? undefined : port.remoteAbandon(command.playbackAttemptId);
+        const released = await (this.closing ?? true);
+        state.phase = "settled";
+        // An uncertain stop goes unanswered, so the server cannot start a second copy.
+        if (released && !state.withdrawn.signal.aborted) this.respond(state, "failed");
     }
 
     private async retryStop(state: CommandState): Promise<void> {
         const command = state.command;
         const current = this.player?.remoteState();
-        if (command.action === "start" || command.action === "restore") {
-            if (current === undefined || current.playbackAttemptId !== command.playbackAttemptId) {
-                this.respond(state, "failed");
-                return;
-            }
-        } else if (command.sessionId === undefined || current?.sessionId !== command.sessionId) {
+        if (command.sessionId === undefined || current?.sessionId !== command.sessionId) {
             this.respond(state, "failed");
             return;
         }
         const stop = await this.player?.remoteStop();
         if (stop?.accepted !== true) return;
-        this.respond(state, command.action === "start" || command.action === "restore" ? "failed" : "ended", stop.positionSeconds, stop.sessionId);
+        this.respond(state, "ended", stop.positionSeconds, stop.sessionId);
     }
 
     private async stopCommand(state: CommandState, serverMs: number): Promise<void> {
         const command = state.command;
         const signal = this.commandAbort.signal;
         if (signal.aborted || this.destroyed || !this.visible) return;
-        if (command.sessionId === undefined || this.player?.remoteState()?.sessionId !== command.sessionId) return this.respond(state, "failed");
-        if (commandDeadline(command, serverMs) <= 0) { state.phase = "ignored"; return; }
+        if (command.sessionId === undefined || this.player?.remoteState()?.sessionId !== command.sessionId) {
+            // The start it stops was taken back before this TV played it.
+            if (command.action === "stop") await this.launching;
+            if (command.action === "stop" && this.closing !== undefined) {
+                if (await this.closing) this.respond(state, "ended", command.position, command.sessionId);
+                return;
+            }
+            return this.respond(state, "failed");
+        }
+        if (commandDeadline(command, serverMs) <= 0) { state.phase = "settled"; return; }
         if (command.executeAtMs !== undefined) {
             const wait = command.executeAtMs - (this.clock.now() + this.serverOffsetMs);
             if (wait > 0) {
@@ -445,13 +469,13 @@ export class RemoteDevices {
             }
         }
         if (signal.aborted || this.destroyed || !this.visible) return;
-        if (this.clock.now() + this.serverOffsetMs >= command.expiresAtMs) { state.phase = "ignored"; return; }
+        if (this.clock.now() + this.serverOffsetMs >= command.expiresAtMs) { state.phase = "settled"; return; }
         const current = this.player?.remoteState();
         if (command.sessionId === undefined || current?.sessionId !== command.sessionId) return this.respond(state, "failed");
         state.phase = "stopping";
         const result = await this.player?.remoteStop();
         if (signal.aborted || this.destroyed || !this.visible || result?.accepted !== true) return;
-        state.phase = "ended";
+        state.phase = "settled";
         this.respond(state, "ended", result.positionSeconds, result.sessionId);
     }
 
@@ -460,7 +484,7 @@ export class RemoteDevices {
         const signal = this.commandAbort.signal;
         if (signal.aborted || this.destroyed || !this.visible) return;
         const current = this.player?.remoteState();
-        if (command.sessionId === undefined || current?.sessionId !== command.sessionId || current.busy || current.hidden || current.watchParty || current.extra || current.multipart) return this.respond(state, "failed");
+        if (command.sessionId === undefined || current?.sessionId !== command.sessionId || current.busy || current.hidden || current.watchParty || current.extra) return this.respond(state, "failed");
         if (command.action === "seek" && command.position === undefined) return this.respond(state, "failed");
         if (command.executeAtMs !== undefined) {
             const wait = command.executeAtMs - (this.clock.now() + this.serverOffsetMs);
@@ -470,43 +494,37 @@ export class RemoteDevices {
             }
         }
         if (signal.aborted || this.destroyed || !this.visible) return;
-        if (this.clock.now() + this.serverOffsetMs >= command.expiresAtMs) { state.phase = "ignored"; return; }
+        if (this.clock.now() + this.serverOffsetMs >= command.expiresAtMs) { state.phase = "settled"; return; }
         const name: RemoteControlName = command.action === "play" ? "unpause" : command.action === "pause" ? "pause" : "seek";
         const outcome = await this.player!.remoteControl(name, command.position);
         if (outcome.status !== "completed") return this.respond(state, "failed");
         const after = this.player?.remoteState();
-        state.phase = "ended";
+        state.phase = "settled";
         this.respond(state, "applied", after?.positionSeconds ?? command.position, after?.sessionId ?? command.sessionId);
     }
 
-    private async waitForState(deadline: number, predicate: (state: RemotePlaybackState | undefined) => boolean, abortOnChange: (state: RemotePlaybackState | undefined) => boolean = state => state === undefined, signal = this.commandAbort.signal): Promise<RemotePlaybackState | undefined> {
+    private async waitForState(predicate: (state: RemotePlaybackState | undefined) => boolean, isOver: (state: RemotePlaybackState | undefined) => boolean, signal: AbortSignal): Promise<RemotePlaybackState | undefined> {
         const current = this.player?.remoteState();
         if (predicate(current)) return current;
         return new Promise(resolve => {
             let done = false;
-            let observed = current !== undefined;
-            let cancelTimer: (() => void) | undefined;
             const finish = (state: RemotePlaybackState | undefined): void => {
                 if (done) return;
                 done = true;
-                cancelTimer?.();
                 this.playerListeners.delete(onChange);
-                this.lifetime.signal.removeEventListener("abort", abort);
                 signal.removeEventListener("abort", abort);
                 resolve(state);
             };
             const onChange = (): void => {
                 const next = this.player?.remoteState();
-                if (next !== undefined) observed = true;
                 if (predicate(next)) finish(next);
-                else if (observed && abortOnChange(next)) finish(undefined);
+                else if (isOver(next)) finish(undefined);
             };
             const abort = (): void => finish(undefined);
             this.playerListeners.add(onChange);
-            this.lifetime.signal.addEventListener("abort", abort, { once: true });
             signal.addEventListener("abort", abort, { once: true });
-            cancelTimer = this.clock.schedule(() => finish(undefined), Math.max(0, deadline - this.clock.now()));
-            onChange();
+            if (signal.aborted) finish(undefined);
+            else onChange();
         });
     }
 
@@ -522,13 +540,7 @@ export class RemoteDevices {
             ...(sampled === undefined ? {} : { sampled_at_ms: sampled }),
         };
         state.response ??= body;
-        this.responses.set(state.command.id, state);
-        while (this.responses.size > RESPONSE_LIMIT) this.responses.delete(this.responses.keys().next().value!);
         void this.sendResponse(state);
-    }
-
-    private retryPendingResponses(): void {
-        for (const state of this.responses.values()) if (!state.responseSent && state.response !== undefined) void this.sendResponse(state);
     }
 
     private async sendResponse(state: CommandState): Promise<void> {
@@ -542,12 +554,18 @@ export class RemoteDevices {
             state.responseSent = true;
             this.wakePoll();
         } catch (error) {
-            if (error instanceof ApiError && UNSUPPORTED_STATUSES.has(error.status ?? 0)) {
+            if (signal.aborted || this.destroyed) return;
+            if (isRefused(error)) {
                 this.disabledGeneration = this.authorityGeneration;
                 this.abortPoll();
                 return;
             }
-            if (!isTransient(error)) return;
+            // The server no longer waits for this answer, or never will take it. The next snapshot says what to do.
+            const status = statusOf(error);
+            if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
+                state.responseSent = true;
+                this.wakePoll();
+            }
         } finally {
             state.responseInFlight = false;
         }
