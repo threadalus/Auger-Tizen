@@ -68,6 +68,8 @@ Browse loaded 260 titles in three requests. Focus stayed on the last title while
 Chromium 56 passed both with its native observer, which lacks `isIntersecting`, and with `IntersectionObserver` removed.
 The automated suite also simulates missing APIs in newer Chromium.
 
+An [in-app update](releasing.md#in-app-updates) of the built files passed in real Chromium 63, 69, 76, 85 and 94 on Linux, with a stand-in for the TV's file writing: update, relaunch, and return from a broken update.
+
 Earlier desktop checks covered Settings, Search, Details and simulated playback in Chromium 63 to 94. **Installation, launch and AVPlay on Tizen 4.0 to 7.0 hardware remain unverified.**
 
 - **Missing web APIs:** `src/compat/tizen5.ts`, imported first by `src/mainLegacy.ts`. The shared compatibility code covers string padding, promise cleanup, query parameters, count and date formatting, focus geometry and visibility tracking. It also ends stalled downloads and corrects scrolling on older engines.
