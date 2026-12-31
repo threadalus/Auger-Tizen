@@ -149,6 +149,12 @@ export interface PlayRequest {
     /** Effective subtitle preferences already on the version, so Auto can be named before start. */
     readonly subtitlePreferences?: SubtitlePreferences;
     readonly allowAlternateVersions?: false;
+    /** Remote start identity supplied by the server. It must be echoed byte-for-byte. */
+    readonly remotePlaybackAttemptId?: string;
+    /** Remote start can present the first frame paused. */
+    readonly remoteStartPaused?: boolean;
+    /** Multipart presentations cannot participate in the remote directory. */
+    readonly multipart?: true;
     /** Synchronized Watch Party playback keeps normal seek/EOF behavior for Skip Credits (#795). */
     readonly watchParty?: true;
     readonly watchPartyContext?: WatchPartyPlaybackContext | undefined;
@@ -215,6 +221,40 @@ export interface PlaybackExits {
 }
 
 export type AudioTracks = { readonly state: "loading" } | { readonly state: "failed" } | { readonly state: "ready"; readonly choices: readonly TrackChoice[] };
+
+export interface RemotePlaybackState {
+    readonly sessionId: string | undefined;
+    readonly playbackAttemptId: string | undefined;
+    readonly contentId: string;
+    readonly fileId: string;
+    readonly positionSeconds: number;
+    readonly paused: boolean;
+    readonly audioTrackId: string | undefined;
+    readonly subtitleTrackId: string | undefined;
+    readonly subtitlesOff: boolean;
+    readonly presented: boolean;
+    readonly busy: boolean;
+    readonly hidden: boolean;
+    readonly watchParty: boolean;
+    readonly live: boolean;
+    readonly extra: boolean;
+    readonly episode: boolean;
+    readonly multipart: boolean;
+}
+
+export type RemoteControlName = "pause" | "unpause" | "play_pause" | "seek";
+export type RemoteControlOutcome = { readonly status: "completed" } | { readonly status: "rejected"; readonly error?: string };
+export interface RemoteStopOutcome {
+    readonly accepted: boolean;
+    readonly sessionId: string | undefined;
+    readonly positionSeconds: number | undefined;
+}
+export interface RemotePlaybackPort {
+    remoteState(): RemotePlaybackState | undefined;
+    subscribeRemote(listener: (state: RemotePlaybackState | undefined) => void): () => void;
+    remoteControl(name: RemoteControlName, position?: number): Promise<RemoteControlOutcome>;
+    remoteStop(): Promise<RemoteStopOutcome>;
+}
 
 export interface TrackView {
     readonly ai?: SubtitleAIView | undefined;
@@ -442,7 +482,7 @@ function awaitWithAbort(promise: Promise<unknown>, signal: AbortSignal): Promise
     });
 }
 
-export class PlaybackController implements PlayerControls {
+export class PlaybackController implements PlayerControls, RemotePlaybackPort {
     readonly watchPartyAdapter: WatchPartyPlaybackAdapter;
     private readonly party: WatchPartyPlayer;
     private readonly upNext: UpNext;
@@ -619,7 +659,7 @@ export class PlaybackController implements PlayerControls {
             request,
             signal,
         );
-        const playbackAttemptId = this.newId();
+        const playbackAttemptId = request.remotePlaybackAttemptId ?? this.newId();
         const hud = new HUDState();
         if (this.deps.channel) hud.aspect = this.deps.channel.aspect;
         const attempt: Attempt = {
@@ -649,7 +689,7 @@ export class PlaybackController implements PlayerControls {
             attemptedKeys: [],
             recoveries: 0,
             sourceSeconds: request.startSeconds ?? 0,
-            paused: syncedWatchParty || !!this.deps.channel?.pause || this.takeSleepPause(),
+            paused: syncedWatchParty || request.remoteStartPaused === true || !!this.deps.channel?.pause || this.takeSleepPause(),
             qualityPreference: "auto",
             bandwidthCapKbps: undefined,
             autoBandwidthCapKbps: undefined,
@@ -704,6 +744,67 @@ export class PlaybackController implements PlayerControls {
         this.attempt = attempt;
         this.show({ phase: "loading", title: request.title });
         void this.begin(attempt, playbackAttemptId);
+    }
+
+    remoteState(): RemotePlaybackState | undefined {
+        const attempt = this.active();
+        if (attempt === undefined) return undefined;
+        const plan = attempt.plan;
+        const session = attempt.session;
+        const subtitleTrackId = plan?.subtitle.trackId;
+        return {
+            sessionId: session?.id,
+            playbackAttemptId: session?.playbackAttemptId ?? attempt.request.remotePlaybackAttemptId,
+            contentId: attempt.request.contentId,
+            fileId: plan?.effectiveMediaFileId ?? attempt.request.fileId,
+            positionSeconds: attempt.started ? this.reportPosition(attempt) : attempt.sourceSeconds,
+            paused: attempt.pauseAfterSeek ?? attempt.paused,
+            audioTrackId: plan?.selectedTracks.audio?.id,
+            subtitleTrackId,
+            subtitlesOff: plan?.subtitle.mode === "off" || attempt.request.subtitle?.kind === "off",
+            presented: attempt.presented,
+            busy: !attempt.presented || attempt.busy || attempt.restoring || attempt.suspended || attempt.suspendedReady,
+            hidden: attempt.hidden,
+            watchParty: attempt.request.watchParty === true || this.party.synced(attempt),
+            live: attempt.request.tvReceivedAt !== undefined || this.deps.channel !== undefined,
+            extra: attempt.request.extra === true,
+            episode: attempt.request.episode === true || attempt.request.seriesId !== undefined,
+            multipart: attempt.request.multipart === true,
+        };
+    }
+
+    subscribeRemote(listener: (state: RemotePlaybackState | undefined) => void): () => void {
+        return this.subscribe(() => listener(this.remoteState()));
+    }
+
+    remoteControl(name: RemoteControlName, position?: number): Promise<RemoteControlOutcome> {
+        const state = this.remoteState();
+        if (state?.sessionId === undefined) return Promise.resolve({ status: "rejected", error: "no_active_session" });
+        return this.handleRemoteControlCommand({
+            type: "command", commandId: `remote-${this.newId()}`, sessionId: state.sessionId, name,
+            reason: undefined, issuedByKind: undefined, deadlineMs: undefined,
+            payload: position === undefined ? {} : { position },
+        });
+    }
+
+    async remoteStop(): Promise<RemoteStopOutcome> {
+        const attempt = this.active();
+        const session = attempt?.session;
+        if (attempt === undefined || session === undefined) return { accepted: false, sessionId: session?.id, positionSeconds: undefined };
+        const positionSeconds = this.reportPosition(attempt);
+        try {
+            await this.stopSession(attempt, session, false);
+        } catch {
+            return { accepted: false, sessionId: session.id, positionSeconds };
+        }
+        if (this.attempt === attempt && attempt.live) {
+            this.party.reset();
+            this.leave(attempt, "abandon");
+            this.attempt = undefined;
+            this.show({ phase: "closed" });
+            this.deps.exits.onEnd("ended_by_server");
+        }
+        return { accepted: true, sessionId: session.id, positionSeconds };
     }
 
     subscribe(listener: (view: PlaybackView) => void): () => void {

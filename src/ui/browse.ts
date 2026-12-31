@@ -148,6 +148,8 @@ export interface BrowseOptions {
 }
 
 export interface Browse {
+    /** Hides Browse and opens an already-prepared request through the normal player handoff. */
+    beginPlayback(request: PlayRequest): void;
     /** Shows browse again where it was, after the player closes, and refreshes what it shows. */
     resumeAfterPlayback(): void;
     /** Invalidates catalog cache and refreshes visible routes after background audio ends without unhiding over Settings or playback. */
@@ -183,6 +185,8 @@ export interface Browse {
     enterWatchPartyPlayback(): void;
     /** Whether Home is on screen with nothing open over it. */
     showsHome(): boolean;
+    /** Whether a Browse-owned page, menu or modal currently blocks a remote launch. */
+    remoteBusy(): boolean;
     /** Notifies Browse that an external app-level overlay (such as the Exit dialog) closed. */
     notifyOverlayClosed(): void;
 }
@@ -3401,6 +3405,9 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     browseStack.start(undefined);
 
     return {
+        beginPlayback(request: PlayRequest) {
+            handoff(request);
+        },
         resumeAfterPlayback() {
             watchPartyPlayerMounted = false;
             if (torn || !playing || session.authoritySignal.aborted) {
@@ -3507,6 +3514,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             if (requestMenu.active) requestMenu.close();
         },
         showsHome: () => !torn && !playing && top() === home && !isHomeOverlayOpen(),
+        remoteBusy: () => torn || playing || isHomeOverlayOpen(),
         notifyOverlayClosed() {
             notifyHomeOverlayClosed();
         },

@@ -19,7 +19,7 @@ import { isFreshSelect, lateRedraw, listenSelectRelease, swallowSelect } from ".
 import { el, loadingWordmark } from "../ui/screen.ts";
 import type { WatchPartyHub } from "../ui/watchPartyHub.ts";
 import { mountWatchPartyRoomPanel, type WatchPartyRoomPanel } from "../ui/watchPartyRoomPanel.ts";
-import { type PlaybackView, type PlayerControls } from "./controller.ts";
+import { type PlaybackView, type PlayerControls, type RemotePlaybackPort } from "./controller.ts";
 import { backwardFillIcon, forwardFillIcon, spinnerIcon, transportAudioIcon, transportNextIcon, transportPlaybackIcon, transportSkipIcon, transportSubtitlesIcon } from "./playerIcons.ts";
 import { mountHoldSeekIndicator } from "./holdSeekIndicator.ts";
 import { LoadingSpinnerTimer } from "./loadingSpinner.ts";
@@ -48,6 +48,7 @@ export { episodeTag } from "./playerText.ts";
 
 export interface PlayerScreen {
     destroy(): void;
+    readonly remote?: RemotePlaybackPort;
 }
 
 export interface PlayerWatchPartyOptions {
