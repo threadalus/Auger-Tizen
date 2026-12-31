@@ -244,8 +244,7 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
                     render(`category:${category.id}`);
                 }, firstRow - 2) : undefined;
                 const active = document.activeElement;
-                const shouldFocusPreset = active instanceof HTMLInputElement && active.dataset.focus === "create-name"
-                    && !pictureFocusTaken && active.value.trim() === "";
+                const shouldFocusPreset = active instanceof HTMLInputElement && active.dataset.focus === "create-name" && !pictureFocusTaken;
                 column.prepend(section(translate("profiles.form.avatar"), content, clear?.element));
                 if (active instanceof HTMLElement && column.contains(active)) {
                     const overflow = active.getBoundingClientRect().bottom - column.getBoundingClientRect().bottom;
