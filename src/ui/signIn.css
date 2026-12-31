@@ -1084,6 +1084,22 @@
 .profile-editor :is([data-focus="create-header-cancel"], [data-focus="shuffle-avatars"], [data-focus="libraries-retry"]):focus { transform: scale(1.04); background: #fff; color: #000; border-color: transparent; }
 .profile-editor :is([data-focus="create-header-cancel"], [data-focus="shuffle-avatars"], [data-focus="libraries-retry"]):is(:active, [data-pressed]) { opacity: .75; }
 .profile-editor .signin-input { font-size: calc(26px * var(--silo-sf-cap-scale)); font-weight: 400; }
+.profile-editor .marquee-field { width: 100%; box-sizing: border-box; margin-top: 0; }
+.profile-editor .marquee-input { font-size: calc(30px * var(--silo-sf-cap-scale)); }
+.profile-settings-row {
+    box-sizing: border-box; display: flex; align-items: center; gap: 14px; width: 100%; min-height: 72px; margin: 10px 0;
+    padding: 16px 24px; border: 0; border-radius: 14px; background: rgba(255,255,255,.045);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.068); text-align: start;
+    font-size: calc(25px * var(--silo-sf-cap-scale)); line-height: 30px; font-weight: 500;
+}
+.profile-settings-row:focus { transform: scale(1.012); background: #f4f4f7; color: #060608; border-color: transparent; box-shadow: 0 9px 22px rgba(0,0,0,.55); }
+.profile-settings-row .settings-row-title { min-width: 0; overflow-wrap: anywhere; }
+.profile-settings-row .settings-row-value { margin-inline-start: auto; }
+.profile-settings-row .settings-chevron { flex: none; width: 18px; height: 18px; margin-inline-start: 10px; opacity: .68; }
+.profile-settings-row .settings-switch { margin-inline-start: auto; }
+.profile-settings-row[aria-checked="true"] > .settings-switch { justify-content: flex-end; background: #30d158; box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); }
+.profile-settings-row[aria-checked="true"]:focus > .settings-switch { box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
+.profile-editor [data-focus="create-submit"][data-navigation-disabled="true"] { opacity: .45; }
 .profile-create-section > .signin-text { font-size: calc(15px * var(--silo-sf-cap-scale)); font-weight: 500; }
 .profile-library-options .signin-text { font-size: calc(22px * var(--silo-sf-cap-scale)); font-weight: 400; }
 .profile-create-section { margin-bottom: 32px; }

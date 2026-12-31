@@ -16,6 +16,8 @@ import { pinProblem, pinScreen } from "./pinScreen.ts";
 import { profileAvatar } from "./profilePicker.ts";
 import { builtInAvatars, PROFILE_STYLES, profilePresets } from "./profilePresets.ts";
 import { actions, button, el, type Control, type Screen } from "./screen.ts";
+import { field, textInput } from "./marquee.ts";
+import { navigationIcon } from "./navigationIcon.ts";
 import { lateRedraw } from "./selectRelease.ts";
 
 const CONTENT_RATINGS = [
@@ -240,10 +242,21 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
                     categories.appendChild(chip.element);
                 }
                 content.append(categories, presetGrid(category.presets, firstRow));
-                const clear = profile && draft.avatar ? rowButton("avatar-initials", translate("profiles.avatarStyle.initials"), () => {
+                const clear = profile ? rowButton("avatar-initials", translate("profiles.avatarStyle.initials"), () => {
                     draft.chooseAvatar();
-                    render(`category:${category.id}`);
+                    render("avatar-initials", column.scrollTop);
                 }, firstRow - 2) : undefined;
+                if (clear !== undefined) {
+                    clear.element.className = "browse-button profile-settings-row profile-avatar-initials";
+                    clear.element.setAttribute("aria-label", translate("profiles.avatarStyle.initials"));
+                    clear.element.replaceChildren(el("span", "settings-row-title", translate("profiles.avatarStyle.initials")));
+                    clear.element.setAttribute("aria-pressed", String(draft.avatar === ""));
+                    if (draft.avatar === "") {
+                        const check = el("span", "settings-checkmark");
+                        check.setAttribute("aria-hidden", "true");
+                        clear.element.prepend(check);
+                    }
+                }
                 const active = document.activeElement;
                 const shouldFocusPreset = active instanceof HTMLInputElement && active.dataset.focus === "create-name" && !pictureFocusTaken;
                 column.prepend(section(translate("profiles.form.avatar"), content, clear?.element));
@@ -255,19 +268,12 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
             };
             insertPictures();
         }
-        const nameInput = el("input", "signin-input");
-        nameInput.id = "create-profile-name";
-        nameInput.setAttribute("aria-label", translate("newProfile.namePlaceholder"));
-        nameInput.value = draft.name; nameInput.maxLength = 64; nameInput.autocomplete = "off";
-        nameInput.setAttribute("data-focus", "create-name");
+        const nameInput = textInput("create-profile-name", "create-name", translate("newProfile.namePlaceholder"), translate("newProfile.namePlaceholder"), draft.name);
+        nameInput.maxLength = 64;
         controls.push({ key: "create-name", element: nameInput, row: row++, done: draft.removePin ? "edit-remove-pin" : "create-pin" });
-        column.appendChild(section(translate("newProfile.name"), nameInput));
-        const pinInput = el("input", "signin-input");
-        pinInput.id = "create-profile-pin";
-        pinInput.setAttribute("aria-label", translate("newProfile.pinPlaceholder"));
+        column.appendChild(section(translate("newProfile.name"), field(nameInput, "person")));
+        const pinInput = textInput("create-profile-pin", "create-pin", translate("newProfile.pinPlaceholder"), translate("newProfile.pinPlaceholder"), draft.pin);
         pinInput.type = "password"; pinInput.inputMode = "numeric"; pinInput.maxLength = 4;
-        pinInput.value = draft.pin; pinInput.autocomplete = "off";
-        pinInput.setAttribute("data-focus", "create-pin");
         if (!draft.removePin) controls.push({ key: "create-pin", element: pinInput, row: row++, done: "create-submit" });
         const pinHint = el("p", "profile-create-pin-hint", translate(profile ? "profiles.error.pinLength" : "newProfile.pinHint"));
         pinHint.id = "profile-create-pin-hint";
@@ -278,14 +284,66 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
         const syncPinHint = (): void => { pinHint.hidden = pinAcceptable(); };
         syncPinHint();
         const pinBlock = el("div", "profile-create-pin-block");
-        pinBlock.append(pinInput, pinHint);
+        pinBlock.append(field(pinInput, "lock"), pinHint);
         if (!draft.removePin) column.appendChild(section(translate(profile?.hasPin ? "profiles.edit.pinLabel" : "newProfile.pin"), pinBlock));
-        const setting = (key: string, label: MessageKey, value: string | boolean, change: () => void, detail?: MessageKey): void => {
+        const pickerOption = (value: string | number | null, label: string): readonly [string | number | null, string] => [value, label];
+        const showPicker = (key: string, returnFocus: string, title: string, choices: readonly (readonly [string | number | null, string])[], current: string | number | null, select: (value: string | number | null) => void): void => {
+            const selected = choices.some(([value]) => value === current) ? current : choices[0]?.[0];
+            const pickerControls: Control[] = [];
+            const list = el("div", "settings-modal-options");
+            for (const [value, label] of choices) {
+                const option = button(`${key}:${String(value ?? "none")}`, label, () => { select(value); render(returnFocus, column.scrollTop); });
+                option.element.className = "browse-button settings-picker-option";
+                option.element.setAttribute("role", "radio");
+                option.element.setAttribute("aria-label", label);
+                option.element.setAttribute("aria-checked", String(value === selected));
+                if (value === selected) {
+                    const check = el("span", "settings-checkmark");
+                    check.setAttribute("aria-hidden", "true");
+                    option.element.prepend(check);
+                }
+                pickerControls.push({ ...option, row: pickerControls.length });
+                list.appendChild(option.element);
+            }
+            const card = el("div", "settings-modal settings-controls");
+            card.setAttribute("role", "dialog");
+            card.setAttribute("aria-modal", "true");
+            card.setAttribute("aria-label", title);
+            const heading = el("h2", "browse-title settings-picker-title", title);
+            const subtitle = el("p", "settings-picker-subtitle", translate("settings.picker.chooseOption"));
+            const hint = el("span", "settings-picker-hint");
+            const backIcon = el("span", "", "↩︎");
+            backIcon.setAttribute("aria-hidden", "true");
+            hint.append(backIcon, el("span", "", translate("settings.picker.backToClose")));
+            card.append(heading, subtitle, hint, el("div", "settings-picker-divider"), list);
+            const scrim = el("div", "settings-modal-scrim");
+            scrim.appendChild(card);
+            options.show({
+                name: "profile-create:picker",
+                content: [scrim],
+                controls: pickerControls,
+                focus: pickerControls.find(control => control.element.getAttribute("aria-checked") === "true")?.key ?? pickerControls[0]?.key ?? "",
+                back: () => render(returnFocus, column.scrollTop),
+                translated: true,
+            });
+        };
+        const setting = (key: string, label: MessageKey, value: string | boolean, change: () => void, detail?: MessageKey,
+            choices?: readonly (readonly [string | number | null, string])[], select?: (value: string | number | null) => void,
+            pickerValue: string | number | null = typeof value === "string" ? value : null): void => {
+            const title = translate(label);
+            const accessibleTitle = key === "edit-requests" ? "Requests allowed" : title;
             const display = typeof value === "string" ? value : translate(value ? "newProfile.on" : "newProfile.off");
-            const control = rowButton(key, `${translate(label)}: ${display}`, () => { change(); render(key); });
+            const control = rowButton(key, title, () => {
+                if (choices !== undefined && select !== undefined) showPicker(key === "create-rating" ? "rating" : key.replace(/^edit-/, ""), key, title, choices, pickerValue, select);
+                else { change(); render(key, column.scrollTop); }
+            });
+            control.element.className = "browse-button profile-settings-row";
+            control.element.setAttribute("aria-label", accessibleTitle);
+            control.element.replaceChildren(el("span", "settings-row-title", title));
             if (typeof value === "boolean") {
-                control.element.setAttribute("aria-pressed", String(value));
-                const indicator = el("span", "profile-switch");
+                control.element.setAttribute("role", "switch");
+                control.element.setAttribute("aria-checked", String(value));
+                const indicator = el("span", "settings-switch");
                 indicator.setAttribute("aria-hidden", "true");
                 control.element.appendChild(indicator);
                 const group = el("div", "profile-create-switch");
@@ -294,6 +352,13 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
                 row++;
                 column.appendChild(group);
                 return;
+            }
+            control.element.appendChild(el("span", "settings-row-value", display));
+            if (choices !== undefined) {
+                const chevron = navigationIcon("chevron-right");
+                chevron.classList.add("settings-chevron");
+                chevron.setAttribute("aria-hidden", "true");
+                control.element.appendChild(chevron);
             }
             row++;
             column.appendChild(control.element);
@@ -304,9 +369,13 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
         });
         if (!bootstrap) {
             const switchGroup = el("div", "profile-create-switch");
-            const toggle = rowButton("create-child", `${translate("newProfile.child")}: ${translate(child ? "newProfile.on" : "newProfile.off")}`, () => { draft.isChild = !child; render("create-child", column.scrollTop); });
-            toggle.element.setAttribute("aria-pressed", String(child));
-            const childIndicator = el("span", "profile-switch");
+            const toggle = rowButton("create-child", translate("newProfile.child"), () => { draft.isChild = !child; render("create-child", column.scrollTop); });
+            toggle.element.className = "browse-button profile-settings-row";
+            toggle.element.setAttribute("role", "switch");
+            toggle.element.setAttribute("aria-label", translate("newProfile.child"));
+            toggle.element.setAttribute("aria-checked", String(child));
+            toggle.element.replaceChildren(el("span", "settings-row-title", translate("newProfile.child")));
+            const childIndicator = el("span", "settings-switch");
             childIndicator.setAttribute("aria-hidden", "true");
             toggle.element.appendChild(childIndicator);
             row++;
@@ -315,23 +384,31 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
             toggle.element.setAttribute("aria-describedby", switchDetail.id);
             switchGroup.append(toggle.element, switchDetail);
             column.appendChild(switchGroup);
+            const requestsSupported = (initial !== undefined && initial.requests !== undefined) || (initial === undefined && options.household.requestsAllowedSupported);
             if (child || initial) {
                 const ratingOption = CONTENT_RATINGS.find(([value]) => value === rating);
-                const ratings = initial ? ["", "G", "6", "PG", "12", "PG-13", "15", "16", "R"] : CONTENT_RATINGS.map(([value]) => value);
                 const noLimit = translate("settings.noLimit");
-                setting("create-rating", "newProfile.rating", ratingOption ? translate(ratingOption[1]) : rating || noLimit, () => {
-                    access.rating = ratings[(ratings.indexOf(rating) + 1) % ratings.length] ?? "";
-                });
+                const ratings = initial ? [
+                    pickerOption("", noLimit), pickerOption("G", translate("newProfile.rating.g")), pickerOption("6", "6"),
+                    pickerOption("PG", translate("newProfile.rating.pg")), pickerOption("12", "12"), pickerOption("PG-13", translate("newProfile.rating.pg13")),
+                    pickerOption("15", "15"), pickerOption("16", "16"), pickerOption("R", translate("newProfile.rating.r")),
+                ] : CONTENT_RATINGS.map(([value, message]) => pickerOption(value, translate(message)));
+                const currentRating = ratingOption ? translate(ratingOption[1]) : rating || noLimit;
+                if (!ratings.some(([value]) => value === rating)) ratings.push(pickerOption(rating, rating));
+                setting("create-rating", "newProfile.rating", currentRating, () => undefined, undefined, ratings, value => { access.rating = String(value ?? ""); }, rating);
                 if (initial) {
                     if (initial.age !== undefined) {
                         const age = access.age ?? 0;
-                        setting("edit-age", "profiles.edit.age", age ? integerText(age) : noLimit, () => { access.age = age === 21 ? null : age + 1; });
+                        const ages = [pickerOption(null, noLimit), ...Array.from({ length: 21 }, (_, index) => pickerOption(index + 1, integerText(index + 1)))];
+                        setting("edit-age", "profiles.edit.age", age ? integerText(age) : noLimit, () => undefined, undefined, ages, value => { access.age = value === null ? null : Number(value); }, age || null);
                         if (age && initial.requireAge !== undefined) setting("edit-require-age", "profiles.edit.requireAge", access.requireAge === true, () => { access.requireAge = !access.requireAge; });
                     }
-                    setting("edit-quality", "profiles.edit.quality", access.quality || noLimit, () => {
-                        access.quality = access.quality === "" ? "1080p" : access.quality === "1080p" ? "2160p" : "";
-                    });
+                    const quality = [pickerOption("", noLimit), pickerOption("1080p", "1080p"), pickerOption("2160p", "2160p")];
+                    if (access.quality !== "" && !quality.some(([value]) => value === access.quality)) quality.push(pickerOption(access.quality, access.quality));
+                    setting("edit-quality", "profiles.edit.quality", access.quality || noLimit, () => undefined, undefined, quality, value => { access.quality = String(value ?? ""); }, access.quality);
                 }
+                if (requestsSupported) setting("edit-requests", "newProfile.requestsAllowed", access.requests === true,
+                    () => { draft.setRequestsAllowed(!access.requests); }, "newProfile.requestsAllowedHelp");
                 if (!profile?.isPrimary) setting("create-libraries", "newProfile.restrict", restricted, () => { access.restricted = !restricted; });
                 if (restricted && !profile?.isPrimary) {
                     const slot = el("div", "profile-library-options");
@@ -351,19 +428,24 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
                         } else {
                             content.push(el("p", "profile-create-subheading", translate("newProfile.allowed")));
                             for (const library of libraries) {
-                                const control = { ...button(`library:${library.id}`, `${library.name}: ${allowed.has(library.id) ? "Allowed" : "Blocked"}`, () => {
+                                const control = { ...button(`library:${library.id}`, library.name, () => {
                                     if (submitting) return;
                                     if (allowed.has(library.id)) allowed.delete(library.id); else allowed.add(library.id);
                                     drawLibraries?.();
                                 }), row: firstRow + previous.length };
-                                control.element.setAttribute("aria-pressed", String(allowed.has(library.id)));
+                                control.element.className = "browse-button profile-settings-row";
+                                control.element.setAttribute("role", "switch");
+                                control.element.setAttribute("aria-label", library.name);
+                                control.element.setAttribute("aria-checked", String(allowed.has(library.id)));
+                                control.element.replaceChildren(el("span", "settings-row-title", library.name));
+                                const indicator = el("span", "settings-switch");
+                                indicator.setAttribute("aria-hidden", "true");
+                                control.element.appendChild(indicator);
                                 previous.push(control); content.push(control.element);
                             }
                         }
                         slot.replaceChildren(...content);
-                        const requestsIndex = controls.findIndex(control => control.key === "edit-requests");
-                        const actionRow = firstRow + previous.length + (requestsIndex < 0 ? 0 : 1);
-                        if (requestsIndex >= 0) controls[requestsIndex] = { ...controls[requestsIndex]!, row: firstRow + previous.length };
+                        const actionRow = firstRow + previous.length;
                         for (let index = 0; index < controls.length; index++) {
                             const control = controls[index];
                             if (control?.key === "create-submit") controls[index] = { ...control, row: actionRow };
@@ -375,9 +457,7 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
                     };
                     column.appendChild(slot);
                 }
-            }
-            const requestsSupported = initial === undefined ? options.household.requestsAllowedSupported : initial.requests !== undefined;
-            if (requestsSupported) setting("edit-requests", "newProfile.requestsAllowed", access.requests === true,
+            } else if (requestsSupported) setting("edit-requests", "newProfile.requestsAllowed", access.requests === true,
                 () => { draft.setRequestsAllowed(!access.requests); }, "newProfile.requestsAllowedHelp");
         }
         const submit = rowButton("create-submit", profile ? translate("common.save") : submitting ? "Creating profile" : translate("newProfile.create"), () => {
