@@ -165,7 +165,7 @@ test("remote presence uses roku, reports playback, and stays quiet when unsuppor
     const h = rig();
     h.player.state = {
         sessionId: "session-1", playbackAttemptId: "attempt-1", contentId: "movie-1", fileId: "file-1",
-        positionSeconds: 12.5, paused: false, audioTrackId: "file:file-1:audio:0", subtitleTrackId: undefined, subtitlesOff: true,
+        positionSeconds: 12.5, durationSeconds: 7_200, paused: false, audioTrackId: "file:file-1:audio:0", subtitleTrackId: undefined, subtitlesOff: true,
         presented: true, busy: false, hidden: false, watchParty: false, live: false, extra: false,
     };
     h.setSyncSnapshot(snapshot([], 1, 1_000));
@@ -197,7 +197,7 @@ test("a player change interrupts one long poll and sends the new state", async (
     assert.equal(h.syncs[1]?.wait_ms, 15_000);
     h.player.state = {
         sessionId: "session-1", playbackAttemptId: "attempt-1", contentId: "movie-1", fileId: "file-1",
-        positionSeconds: 4, paused: true, audioTrackId: undefined, subtitleTrackId: undefined, subtitlesOff: false,
+        positionSeconds: 4, durationSeconds: 7_200, paused: true, audioTrackId: undefined, subtitleTrackId: undefined, subtitlesOff: false,
         presented: true, busy: false, hidden: false, watchParty: false, live: false, extra: false,
     };
     h.player.emit();
@@ -214,7 +214,7 @@ test("start is deduplicated, waits for the matching presentation, and resends an
     const h = rig({ open: (_command, player) => {
         player.state = {
             sessionId: "session-1", playbackAttemptId: "attempt-1", contentId: "movie-1", fileId: "file-1",
-            positionSeconds: 0, paused: true, audioTrackId: undefined, subtitleTrackId: undefined, subtitlesOff: true,
+            positionSeconds: 0, durationSeconds: 7_200, paused: true, audioTrackId: undefined, subtitleTrackId: undefined, subtitlesOff: true,
             presented: true, busy: false, hidden: false, watchParty: false, live: false, extra: false,
         };
         player.emit();
@@ -242,7 +242,7 @@ test("a failed start stops waiting when its player disappears and answers failed
     const h = rig({ open: (_command, player) => {
         player.state = {
             sessionId: undefined, playbackAttemptId: "attempt-1", contentId: "movie-1", fileId: "file-1",
-            positionSeconds: 0, paused: true, audioTrackId: undefined, subtitleTrackId: undefined, subtitlesOff: true,
+            positionSeconds: 0, durationSeconds: 7_200, paused: true, audioTrackId: undefined, subtitleTrackId: undefined, subtitlesOff: true,
             presented: false, busy: true, hidden: false, watchParty: false, live: false, extra: false,
         };
         player.emit();
@@ -261,7 +261,7 @@ test("play pause and seek use the shared player port and reject the wrong sessio
     const h = rig();
     h.player.state = {
         sessionId: "session-1", playbackAttemptId: "attempt-1", contentId: "movie-1", fileId: "file-1",
-        positionSeconds: 12, paused: true, audioTrackId: undefined, subtitleTrackId: undefined, subtitlesOff: false,
+        positionSeconds: 12, durationSeconds: 7_200, paused: true, audioTrackId: undefined, subtitleTrackId: undefined, subtitlesOff: false,
         presented: true, busy: false, hidden: false, watchParty: false, live: false, extra: false,
     };
     const play = { ...command("play", "move", "play-1"), sessionId: "session-1" };
@@ -283,7 +283,7 @@ test("a playing TV turns a join away and yield answers only after durable stop",
     const h = rig();
     h.player.state = {
         sessionId: "session-1", playbackAttemptId: "attempt-1", contentId: "movie-1", fileId: "file-1",
-        positionSeconds: 12, paused: false, audioTrackId: undefined, subtitleTrackId: undefined, subtitlesOff: false,
+        positionSeconds: 12, durationSeconds: 7_200, paused: false, audioTrackId: undefined, subtitleTrackId: undefined, subtitlesOff: false,
         presented: true, busy: false, hidden: false, watchParty: false, live: false, extra: false,
     };
     const add = command("offer", "add", "add-1");
@@ -306,7 +306,7 @@ test("busy and expired commands are fenced without opening another player", asyn
     const h = rig();
     h.player.state = {
         sessionId: "session-1", playbackAttemptId: "attempt-1", contentId: "movie-1", fileId: "file-1",
-        positionSeconds: 12, paused: false, audioTrackId: undefined, subtitleTrackId: undefined, subtitlesOff: false,
+        positionSeconds: 12, durationSeconds: 7_200, paused: false, audioTrackId: undefined, subtitleTrackId: undefined, subtitlesOff: false,
         presented: true, busy: false, hidden: false, watchParty: false, live: false, extra: false,
     };
     const busy = command("offer", "launch", "busy-1");
@@ -384,7 +384,7 @@ test("an unsupported response endpoint quietly stops remote polling", async () =
 
 const PLAYING: RemotePlaybackState = {
     sessionId: "session-1", playbackAttemptId: "attempt-1", contentId: "movie-1", fileId: "file-1",
-    positionSeconds: 10, paused: false, audioTrackId: undefined, subtitleTrackId: undefined, subtitlesOff: false,
+    positionSeconds: 10, durationSeconds: 7_200, paused: false, audioTrackId: undefined, subtitleTrackId: undefined, subtitlesOff: false,
     presented: true, busy: false, hidden: false, watchParty: false, live: false, extra: false,
 };
 const LOADING: RemotePlaybackState = { ...PLAYING, sessionId: undefined, presented: false, busy: true };
@@ -413,7 +413,7 @@ test("playback ticks leave the long poll alone, and a seek, pause or loading pic
     assert.equal(h.syncs.at(-1)?.session_id, "session-1");
     h.setSyncSnapshot(snapshot([], 2, 1_100));
     await settle();
-    h.player.state = { ...PLAYING, positionSeconds: 300, paused: true };
+    h.player.state = { ...PLAYING, positionSeconds: 300, durationSeconds: 7_200, paused: true };
     h.player.emit();
     await settle();
     assert.equal(h.syncs.at(-1)?.paused, true);
@@ -956,7 +956,7 @@ test("the TV is named by its series, not its model code", () => {
         ["Samsung S95C", "Samsung QN90B", "Samsung TU7000", "Samsung LS03B", "Samsung TV", "Kitchen Samsung TV", "Samsung TV"]);
 });
 
-test("a jump of a second is news to a group, and not to a TV on its own", async () => {
+test("a stall of 0.2 seconds is news to a group, and not to a TV on its own", async () => {
     for (const [value, extra] of [[grouped(10, 1_000, { leads: true }), 1], [snapshot([], 2, 1_000), 0]] as const) {
         const h = rig();
         h.player.state = PLAYING;
@@ -965,7 +965,7 @@ test("a jump of a second is news to a group, and not to a TV on its own", async 
         h.remote.setVisible(true);
         await settle();
         const before = h.syncs.length;
-        h.player.state = { ...PLAYING, positionSeconds: 11 };
+        h.player.state = { ...PLAYING, positionSeconds: 9.8 };
         h.player.emit();
         await settle();
         assert.equal(h.syncs.length - before, extra);
@@ -982,4 +982,68 @@ test("a server without groups cannot start the next episode here", async () => {
     assert.deepEqual(h.responses.map(response => response.result), ["failed"]);
     assert.equal(opens, 0);
     h.destroy();
+});
+
+test("a shared pause that comes during a seek waits for it instead of being missed", async () => {
+    for (const [free, results, controls] of [[true, ["applied"], ["pause"]], [false, ["applied"], ["pause"]]] as const) {
+        const h = rig();
+        h.player.state = { ...PLAYING, busy: true };
+        h.setSyncSnapshot(snapshot([{ ...command("pause", "pause", "mid-seek"), sessionId: "session-1", expiresAtMs: 16_000 }]));
+        h.remote.attachPlayer(h.player);
+        h.remote.setVisible(true);
+        await settle();
+        assert.equal(h.player.controls.length, 0);
+        if (free) { h.player.state = PLAYING; h.player.emit(); await settle(); }
+        else await h.clock.advance(15_000);
+        assert.deepEqual(h.player.controls.map(control => control.name), controls);
+        assert.deepEqual(h.responses.map(response => response.result), results);
+        h.destroy();
+        assert.equal(h.clock.scheduled, 0);
+    }
+});
+
+test("a leading TV that stalls keeps reporting, and a TV on its own does not", async () => {
+    for (const leads of [true, false]) {
+        const value = leads ? grouped(10, 1_000, { leads: true }) : snapshot([], 2, 1_000);
+        const h = rig();
+        h.player.state = PLAYING;
+        h.setSyncSnapshot(value);
+        h.remote.attachPlayer(h.player);
+        h.remote.setVisible(true);
+        await settle();
+        let sent = 0;
+        for (let turn = 0; turn < 4; turn++) {
+            const before = h.syncs.length;
+            await h.clock.advance(500);
+            sent += h.syncs.length > before ? 1 : 0;
+            if (leads) h.setSyncSnapshot(grouped(10, h.clock.now(), { leads: true }));
+            await settle();
+        }
+        assert.equal(sent, leads ? 4 : 0);
+        h.destroy();
+        assert.equal(h.clock.scheduled, 0);
+    }
+});
+
+test("a TV does not seek to the end of a title, nor learn from the leader's own jump", async () => {
+    const end = rig();
+    end.player.state = { ...PLAYING, positionSeconds: 7_190 };
+    end.setSyncSnapshot(grouped(7_197, 1_000));
+    end.remote.attachPlayer(end.player);
+    end.remote.setVisible(true);
+    await settle();
+    assert.equal(end.player.controls.length, 0);
+    end.destroy();
+
+    const jump = rig();
+    jump.player.state = PLAYING;
+    jump.setSyncSnapshot(grouped(16, 1_000));
+    jump.remote.attachPlayer(jump.player);
+    jump.remote.setVisible(true);
+    await settle();
+    jump.player.state = { ...PLAYING, positionSeconds: 18 };
+    jump.setSyncSnapshot(grouped(616, 1_000));
+    await jump.clock.advance(4_000);
+    assert.deepEqual(jump.player.controls.at(-1), { name: "seek", position: 622 }, "still 2 s for a seek");
+    jump.destroy();
 });

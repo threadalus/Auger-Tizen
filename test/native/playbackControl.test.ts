@@ -451,7 +451,7 @@ test("a remote stop closes the player at its final position, and is accepted onl
         const id = rig.controller.remoteState()?.sessionId;
         assert.ok(id !== undefined);
         rig.avplay.tick(42_000);
-        const position = rig.controller.remoteState()?.positionSeconds;
+        const position = 42;
         if (refused) rig.h.fake.script(`/playback/${id}`, { status: 403, body: {} });
         assert.deepEqual(await rig.controller.remoteStop(), { accepted: !refused, sessionId: id, positionSeconds: position });
         assert.equal(rig.controller.remoteState(), undefined);
@@ -495,19 +495,20 @@ test("a start refused after the player closed leaves no stream, and Try Again do
     rig.controller.destroy();
 });
 
-test("other screens get the player's own clock, not its last callback", async () => {
+test("other screens get what the viewer sees now, not the last callback", async () => {
     const rig = await controlRig();
     await startMovie(rig);
     rig.avplay.tick(42_000);
-    const base = rig.controller.remoteState()?.positionSeconds;
-    assert.ok(base !== undefined);
+    const shown = rig.controller.remoteState()?.positionSeconds;
+    assert.ok(shown !== undefined);
+    const base = shown + 0.3;
     rig.avplay.positionMs = 42_480;
-    assert.ok(Math.abs((rig.controller.remoteState()?.positionSeconds ?? 0) - base - 0.48) < 0.001);
+    assert.ok(Math.abs((rig.controller.remoteState()?.positionSeconds ?? 0) - base - 0.18) < 0.001, "0.48 s on, less the 0.3 s it takes to reach the viewer");
     rig.avplay.positionMs = 90_000;
-    assert.equal(rig.controller.remoteState()?.positionSeconds, base, "a load or a seek keeps its own position");
+    assert.ok(Math.abs((rig.controller.remoteState()?.positionSeconds ?? 0) - base) < 0.001, "a load or a seek keeps its own position");
     rig.avplay.positionMs = 42_480;
     assert.equal((await rig.controller.remoteControl("pause")).status, "completed");
-    assert.equal(rig.controller.remoteState()?.positionSeconds, base);
+    assert.ok(Math.abs((rig.controller.remoteState()?.positionSeconds ?? 0) - base) < 0.001);
     rig.controller.destroy();
 });
 

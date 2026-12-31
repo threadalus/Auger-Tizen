@@ -51,7 +51,8 @@ const REPOLL_MS = 250;
 const START_MARGIN_MS = 5_000;
 /** The server moves a playing screen on by itself, so only a jump away from that is news. */
 const POSITION_JUMP_SECONDS = 2;
-const GROUP_JUMP_SECONDS = 0.5;
+/** A phone matches its sound to this one's reports. An S95C stalled for 0.4 seconds just after it started. */
+const GROUP_JUMP_SECONDS = 0.15;
 const REQUIRED_FEATURE: Partial<Record<RemoteCommand["operationAction"], string>> = {
     launch: "playback_launch_v1", move: "playback_move_v1", add: "playback_group_v1", next: "playback_group_v1",
 };
@@ -61,6 +62,12 @@ const FOLLOW_GAP_SECONDS = 1.5;
 const FOLLOW_MS = 4_000;
 /** Then it plays on as it is, rather than seeking for the rest of the title. */
 const FOLLOW_LIMIT = 4;
+/** A larger miss is the leader's own jump and says nothing about how long a seek takes. */
+const SEEK_MISS_SECONDS = 5;
+/** A seek this close to the end would finish the title here first, and Auto-play would then lead the group on. */
+const END_SECONDS = 2;
+/** The server expects a leader that loads to report this often. A stalled player redraws nothing by itself. */
+const LEADER_BEAT_MS = 500;
 const REFUSED_STATUSES = new Set([401, 403]);
 
 function statusOf(error: unknown): number {
@@ -121,6 +128,7 @@ export class RemoteDevices {
     private launching: Promise<void> | undefined;
     private following: { readonly sessionId: string; seeks: number } | undefined;
     private cancelFollow: (() => void) | undefined;
+    private cancelBeat: (() => void) | undefined;
     /** What a seek takes here, so that it lands where the leader will be. */
     private seekSeconds = 2;
     private backoffMs = INITIAL_BACKOFF_MS;
@@ -378,6 +386,17 @@ export class RemoteDevices {
         for (const command of snapshot.commands) this.receive(command, snapshot.serverMs);
         for (const state of this.commands.values()) void this.sendResponse(state);
         if (this.cancelFollow === undefined) this.follow();
+        if (this.cancelBeat === undefined) this.beat();
+    }
+
+    /** Looks for news on a timer while other screens go by this one. */
+    private beat(): void {
+        this.cancelBeat = undefined;
+        const state = this.reportableState();
+        const leads = this.snapshot?.devices.some(device => device.id === this.snapshot?.selfId && device.groupId !== undefined && device.leader) === true;
+        if (!leads || state === undefined || state.paused || !this.visible) return;
+        if (this.isNews(state)) this.wakePoll();
+        this.cancelBeat = this.clock.schedule(() => this.beat(), LEADER_BEAT_MS);
     }
 
     /** The screen this one plays along with, unless this one leads. */
@@ -401,7 +420,8 @@ export class RemoteDevices {
             if (Math.abs(gap) < FOLLOW_GAP_SECONDS) following.seeks = 0;
             if (Math.abs(gap) < FOLLOW_GAP_SECONDS || following.seeks >= FOLLOW_LIMIT) return;
             // What the last seek missed by is what a seek takes longer or shorter than expected.
-            if (following.seeks > 0) this.seekSeconds = Math.min(10, Math.max(0, this.seekSeconds + gap));
+            if (state.durationSeconds !== undefined && target + this.seekSeconds > state.durationSeconds - END_SECONDS) return;
+            if (following.seeks > 0 && Math.abs(gap) < SEEK_MISS_SECONDS) this.seekSeconds = Math.min(10, Math.max(0, this.seekSeconds + gap));
             following.seeks++;
             void this.player?.remoteControl("seek", target + this.seekSeconds);
         }
@@ -412,6 +432,8 @@ export class RemoteDevices {
     }
 
     private stopFollowing(): void {
+        this.cancelBeat?.();
+        this.cancelBeat = undefined;
         this.cancelFollow?.();
         this.cancelFollow = undefined;
         this.following = undefined;
@@ -582,6 +604,18 @@ export class RemoteDevices {
         else this.respond(state, "failed");
     }
 
+    private async untilFree(state: CommandState, signal: AbortSignal): Promise<void> {
+        const over = new AbortController();
+        const cancel = (): void => over.abort();
+        const cancelExpiry = this.clock.schedule(cancel, Math.max(0, state.command.expiresAtMs - (this.clock.now() + this.serverOffsetMs)));
+        signal.addEventListener("abort", cancel, { once: true });
+        state.withdrawn.signal.addEventListener("abort", cancel, { once: true });
+        await this.waitForState(current => current !== undefined && !current.busy, current => current?.sessionId !== state.command.sessionId, over.signal);
+        cancelExpiry();
+        signal.removeEventListener("abort", cancel);
+        state.withdrawn.signal.removeEventListener("abort", cancel);
+    }
+
     private async transportCommand(state: CommandState, serverMs: number): Promise<void> {
         const command = state.command;
         const signal = this.commandAbort.signal;
@@ -591,6 +625,9 @@ export class RemoteDevices {
         if (command.action === "seek" && command.position === undefined) return this.respond(state, "failed");
         if (!await this.isDue(state, signal)) return;
         if (this.clock.now() + this.serverOffsetMs >= command.expiresAtMs) { state.phase = "settled"; return; }
+        // A seek here, such as the one that catches up with the group, takes longer than the server's half second of notice.
+        if (this.player?.remoteState()?.busy === true) await this.untilFree(state, signal);
+        if (signal.aborted || state.withdrawn.signal.aborted || this.destroyed || !this.visible) return;
         const name: RemoteControlName = command.action === "play" ? "unpause" : command.action === "pause" ? "pause" : "seek";
         const player = this.player;
         // Another title may play since the wait began.

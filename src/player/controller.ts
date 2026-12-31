@@ -228,6 +228,7 @@ export interface RemotePlaybackState {
     readonly contentId: string;
     readonly fileId: string;
     readonly positionSeconds: number;
+    readonly durationSeconds: number | undefined;
     readonly paused: boolean;
     readonly audioTrackId: string | undefined;
     readonly subtitleTrackId: string | undefined;
@@ -481,6 +482,12 @@ function awaitWithAbort(promise: Promise<unknown>, signal: AbortSignal): Promise
         void promise.then(() => resolve(), reject).finally(() => signal.removeEventListener("abort", abort));
     });
 }
+
+/**
+ * AVPlay's clock runs this far ahead of the picture and sound that a viewer gets. No API reports it.
+ * shortcut: set by eye and ear on one S95C with a soundbar beside a phone, make it a setting if other TVs echo.
+ */
+const OUTPUT_DELAY_SECONDS = 0.3;
 
 /** Only a refusal proves that a sent start left no stream. A lost or unreadable answer does not. */
 function mayHoldStream(error: unknown): boolean {
@@ -769,6 +776,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             contentId: attempt.request.contentId,
             fileId: plan?.effectiveMediaFileId ?? attempt.request.fileId,
             positionSeconds: attempt.started ? this.positionNow(attempt) : attempt.sourceSeconds,
+            durationSeconds: plan?.durationSeconds,
             paused: attempt.pauseAfterSeek ?? attempt.paused,
             audioTrackId: plan?.selectedTracks.audio?.id,
             subtitleTrackId,
@@ -4157,7 +4165,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         try {
             const seconds = this.deps.avplay.getCurrentTime() / 1000 + attempt.plan.timeline.timelineOffsetSeconds;
             // Anything further off than a missed callback or two is a load or a seek, whose own position counts.
-            return Math.abs(seconds - reported) < 2 ? seconds : reported;
+            return Math.abs(seconds - reported) < 2 ? Math.max(0, seconds - OUTPUT_DELAY_SECONDS) : reported;
         } catch {
             return reported;
         }
