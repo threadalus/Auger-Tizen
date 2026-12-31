@@ -334,7 +334,7 @@ export function mountProfiles(root: HTMLElement, options: ProfileOptions): Profi
         const list = household.items;
         shownList = list;
         redrawer = () => showPicker(household, focus, managing);
-        const preferred = focus ?? current?.id ?? options.launch?.rememberedProfileId ?? list[0]?.id;
+        const preferred = focus ?? options.launch?.rememberedProfileId ?? current?.id ?? list[0]?.id;
         const focusKey = preferred === "signout" || preferred === "manage-profiles" || preferred === "add-profile" || preferred === undefined ? (preferred ?? "add-profile") : `profile:${preferred}`;
         const toggle = (): void => showPicker(household, "manage-profiles", !managing);
         show(profilePickerScreen({ profiles: list, baseUrl: server.server.http.base.baseUrl,

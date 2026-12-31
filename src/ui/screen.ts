@@ -204,26 +204,39 @@ function gridTarget(controls: readonly Control[], index: number, key: "up" | "do
     const rowOf = (at: number): number => controls[at]?.row ?? 0;
     const row = rowOf(index);
     const inRow = (r: number): number[] => controls.flatMap((_, at) => (rowOf(at) === r ? [at] : []));
+    const enabled = (at: number): boolean => {
+        const element = controls[at]?.element;
+        return element !== undefined && !element.matches(":disabled, [aria-disabled=\"true\"], [data-navigation-disabled=\"true\"]");
+    };
     const current = inRow(row);
     const column = current.indexOf(index);
     if (key === "left" || key === "right") {
-        return current[Math.min(current.length - 1, Math.max(0, column + (key === "left" ? -1 : 1)))] ?? index;
-    }
-    const rows = [...new Set(controls.map((_, at) => rowOf(at)))].sort((a, b) => a - b);
-    const next = rows[rows.indexOf(row) + (key === "up" ? -1 : 1)];
-    if (next === undefined) {
+        const direction = key === "left" ? -1 : 1;
+        for (let offset = column + direction; offset >= 0 && offset < current.length; offset += direction) {
+            const candidate = current[offset];
+            if (candidate !== undefined && enabled(candidate)) return candidate;
+        }
         return index;
     }
-    const target = inRow(next);
-    const here = controls[index]?.column;
-    if (here !== undefined && target.every(at => controls[at]?.column !== undefined)) {
-        const distance = (at: number): number => Math.abs((controls[at]?.column ?? 0) - here);
-        return target.reduce((best, at) => (distance(at) < distance(best) ? at : best));
+    const rows = [...new Set(controls.map((_, at) => rowOf(at)))].sort((a, b) => a - b);
+    const direction = key === "up" ? -1 : 1;
+    for (let rowIndex = rows.indexOf(row) + direction; rowIndex >= 0 && rowIndex < rows.length; rowIndex += direction) {
+        const next = rows[rowIndex];
+        if (next === undefined) continue;
+        const target = inRow(next).filter(enabled);
+        if (target.length === 0) continue;
+        const here = controls[index]?.column;
+        const mappedTarget = here === undefined ? target : target.filter(at => (controls[at]?.column ?? -1) >= 0);
+        if (here !== undefined && mappedTarget.length > 0) {
+            const distance = (at: number): number => Math.abs((controls[at]?.column ?? 0) - here);
+            return mappedTarget.reduce((best, at) => (distance(at) < distance(best) ? at : best));
+        }
+        const landing = target.find(at => controls[at]?.landing === true);
+        const inputAt = target.find(at => controls[at]?.element instanceof HTMLInputElement);
+        const verticalColumn = current.some(at => controls[at]?.element instanceof HTMLInputElement) ? 0 : column;
+        return landing ?? inputAt ?? target[Math.min(verticalColumn, target.length - 1)] ?? index;
     }
-    const landing = target.find(at => controls[at]?.landing === true);
-    const inputAt = target.find(at => controls[at]?.element instanceof HTMLInputElement);
-    const verticalColumn = current.some(at => controls[at]?.element instanceof HTMLInputElement) ? 0 : column;
-    return landing ?? inputAt ?? target[Math.min(verticalColumn, target.length - 1)] ?? index;
+    return index;
 }
 
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] {

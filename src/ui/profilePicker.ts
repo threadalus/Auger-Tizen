@@ -60,6 +60,8 @@ interface PickerOptions {
 
 export interface ProfileFooterOptions {
     readonly row: number;
+    /** Number of columns in the profile grid, so the footer aligns with its right edge. */
+    readonly columns?: number;
     readonly changeKey?: "change-server" | "change-account";
     readonly landing?: boolean;
     readonly changeServer: () => void;
@@ -94,8 +96,8 @@ export function profileFooter(options: ProfileFooterOptions): ProfileFooter {
     return {
         element: footer,
         controls: [
-            { ...change, row: options.row, column: 0, ...(options.landing === true ? { landing: true } : {}) },
-            { ...out, row: options.row, column: 1 },
+            { ...change, row: options.row, column: options.columns === undefined ? 0 : Math.max(0, options.columns - 2), ...(options.landing === true ? { landing: true } : {}) },
+            { ...out, row: options.row, column: options.columns === undefined ? 1 : Math.max(0, options.columns - 1) },
         ],
     };
 }
@@ -146,6 +148,7 @@ export function profilePickerScreen(options: PickerOptions): Screen {
     const row = Math.ceil((options.profiles.length + 1) / columns);
     const footer = profileFooter({
         row,
+        columns,
         changeServer: options.changeServer,
         signOut: options.signOut,
         upTarget: () => lastTile,

@@ -2334,6 +2334,7 @@
  "profiles.edit.pinLabel": "New 4-Digit PIN (leave blank to keep current)",
  "profiles.edit.quality": "Maximum playback quality",
  "profiles.edit.removePin": "Remove PIN",
+ "profiles.edit.subtitle": "Pick a look and update this profile.",
  "profiles.edit.requireAge": "Hide titles without an advisory age",
  "profiles.edit.title": "Edit Profile",
  "profiles.edit.unconfirmed": "Check the profile before trying again. Silo couldn’t confirm the change.",
