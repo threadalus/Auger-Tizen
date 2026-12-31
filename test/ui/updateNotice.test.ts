@@ -79,9 +79,10 @@ async function assertCard(dialog: Locator, buttons: 1 | 2): Promise<void> {
         // offsetWidth leaves out the focused button's scale; the middle of a box does not move with it.
         const box = (each: HTMLElement): { middle: number; width: number } => { const { left, right } = each.getBoundingClientRect(); return { middle: Math.round((left + right) / 2), width: each.offsetWidth }; };
         const panel = node.querySelector<HTMLElement>(".confirm-dialog");
-        return { panel: panel === null ? null : box(panel), buttons: [...node.querySelectorAll("button")].map(box) };
+        const title = getComputedStyle(node.querySelector("h1")!);
+        return { title: [title.textAlign, title.lineHeight], panel: panel === null ? null : box(panel), buttons: [...node.querySelectorAll("button")].map(box) };
     });
-    assert.deepEqual(seen, { panel: { middle: 960, width: 696 }, buttons: (buttons === 1 ? [960] : [822, 1098]).map(middle => ({ middle, width: 260 })) });
+    assert.deepEqual(seen, { title: ["center", "46px"], panel: { middle: 960, width: 696 }, buttons: (buttons === 1 ? [960] : [822, 1098]).map(middle => ({ middle, width: 260 })) });
 }
 
 updateTest("Update opens TV-Store, and an update left there is offered again next launch", true, async ({ tv, reads, launch }) => {
@@ -135,6 +136,7 @@ updateTest("without TV-Store, Update explains the other ways", false, async ({ t
     for (const key of [LEFT, RIGHT]) { await tv.remote(key); assert.equal(await tv.focused(), "update-later"); }
     await tv.remote(ENTER);
     await dialog.waitFor({ state: "detached" });
+    assert.match(await tv.page.evaluate(key => window.appHarness.storage.getItem(key), DECLINED_KEY) ?? "", /^1\.24\.0 \d+$/);
 });
 
 updateTest("the check waits for Home to load", true, async ({ tv, reads }) => {
