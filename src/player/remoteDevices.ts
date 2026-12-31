@@ -375,6 +375,8 @@ export class RemoteDevices {
                 // The server took that start back. Its player closes first.
                 await this.launching;
                 if (signal.aborted || state.withdrawn.signal.aborted || this.destroyed || !this.visible) return;
+                serverMs = this.clock.now() + this.serverOffsetMs;
+                if (commandDeadline(command, serverMs) <= 0) { state.phase = "settled"; return; }
             }
         }
         if (command.action === "offer") {

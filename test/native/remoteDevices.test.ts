@@ -797,3 +797,23 @@ test("a start taken back while the TV was hidden closes the player it opened, ev
         h.destroy();
     }
 });
+
+test("a start that waited for an earlier player to close keeps to its own deadline", async () => {
+    for (const [waited, opens] of [[1_000, 2], [60_000, 1]] as const) {
+        let opened = 0;
+        let release: (value: boolean) => void = () => undefined;
+        const h = rig({ open: (_command, player) => { opened++; player.state = LOADING; player.emit(); } });
+        h.player.released = new Promise<boolean>(resolve => { release = resolve; });
+        h.setSyncSnapshot(snapshot([command("start", "launch", "earlier")]));
+        h.remote.attachPlayer(h.player);
+        h.remote.setVisible(true);
+        await settle();
+        h.setSyncSnapshot(snapshot([command("start", "launch", "later")], 2, 1_000));
+        await settle();
+        await h.clock.advance(waited);
+        release(true);
+        await settle();
+        assert.equal(opened, opens);
+        h.destroy();
+    }
+});

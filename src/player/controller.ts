@@ -801,7 +801,8 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         this.endedByServer(attempt, "stop");
         try {
             await attempt.release;
-            return { accepted: true, sessionId: session.id, positionSeconds };
+            // Nothing was sent when the Profile closed first.
+            return { accepted: attempt.release !== undefined, sessionId: session.id, positionSeconds };
         } catch {
             return { accepted: false, sessionId: session.id, positionSeconds };
         }
