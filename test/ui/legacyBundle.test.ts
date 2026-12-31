@@ -1543,6 +1543,7 @@ for (const legacy of [false, true]) test(`The Live TV diagnostic stays private t
         await tv.page.evaluate(() => {
             const av = window.webapis.avplay;
             av.finishPrepare();
+            av.tick(0);
             av.tick(500);
             av.listener!.onbufferingstart();
             av.listener!.onbufferingcomplete();
