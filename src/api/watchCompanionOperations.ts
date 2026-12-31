@@ -1,5 +1,5 @@
 // Watch Companion for a video that is playing or that a title page would play: what the server offers, the recaps as stored,
-// the lines just said, and the one request that can spend its AI budget. silo-server/docs/playback-api.md at 8bce1d63, as silo-apple ba1fe4df
+// the lines just said, and the one request that can spend its AI budget. silo-server/docs/playback-api.md at 51e73a17, as silo-apple ba1fe4df
 // APIv2Client+WatchCompanion.swift calls it.
 import {
     decodeWatchCompanion,

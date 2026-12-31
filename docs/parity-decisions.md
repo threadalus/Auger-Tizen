@@ -56,7 +56,7 @@ The reference for #1212 is `silo-apple` at `39fedb946d5af37801246083ca9bd50092b3
 
 ## Watch Companion
 
-The reference is the `feat/watch-companion` branch of [silo-apple at ba1fe4df](https://github.com/Silo-Server/silo-apple/tree/ba1fe4df8c21549875ab6dcdcf5b7c23945ad006/iosApp/iosApp/Screens/Companion), which Apple TV has not merged to `main`. The requests follow the vendored contract at `8bce1d63`. The Server at `99a7e168` describes the same request and response shapes, as does `878cd81c`, whose handler was read for the title page.
+The reference is the `feat/watch-companion` branch of [silo-apple at ba1fe4df](https://github.com/Silo-Server/silo-apple/tree/ba1fe4df8c21549875ab6dcdcf5b7c23945ad006/iosApp/iosApp/Screens/Companion), which Apple TV has not merged to `main`. The requests follow the vendored contract at `51e73a17`. The Server at `99a7e168` describes the same request and response shapes, as does `878cd81c`, whose handler was read for the title page.
 
 - **Spending.** Only the recap `POST` can spend the Server's AI budget. The viewer allows one by opening a recap or choosing Try Again. Focus, playback ticks and reopening a stored recap send none. A failed recap is not asked for again until Try Again. If the Server changes the recap's language before writing it, Auger asks once more in the new language. A `POST` is never replayed after a lost answer or a token refresh.
 - **Progress first.** The Server recaps only up to a position it has accepted. Auger reports progress before it reads So far and before every `POST`, and waits when the report is refused.
@@ -84,6 +84,7 @@ The references are `silo-apple` at `37650bd7` (`BandwidthProbeScheduler.swift`) 
 - **What counts as playing.** An open video player holds the test off even while it is paused or shows Catch Up. Apple TV lets a paused player through. Theme music and audiobooks hold it off too, as other audio does on Apple TV, but only the end of a video leads to a new read.
 - **Expired limits.** Auger does not test a held limit once its `expires_at` has passed, since nothing is left to lift. Apple TV looks only at `retest_after`.
 - **After a test.** Auger does not read the connection again. The Server offers no second retest for the same limit, because 10 minutes after the test is past the limit’s expiry. Apple TV reads again.
+- **Reset failures.** A definite HTTP 4xx refusal other than 408 leaves a running or waiting retest alone because the learned limit is known to remain. Success, network or timeout failures, aborts, 408, 5xx and unreadable answers cancel the retest and read the connection again because the limit may have changed. An uncertain failure can therefore consume the one retest.
 - **Reaching the target.** As on Apple TV and in the Server's published probe cases, the target is reported with `lower_bound: true` when a window reaches it, and also when the whole download arrives in under a second at that rate. A transfer that fast but below the target reports its own rate as a lower bound.
 - **Settings.** A result that arrives while Settings is open shows the next time Settings opens, so no row disappears under focus. Apple TV updates the speed line in place.
 

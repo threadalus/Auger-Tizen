@@ -6,7 +6,7 @@ import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { FakeHome } from "../native/support/fakeHome.ts";
 import type { CatalogRoutes, FakeSilo, Reply } from "../native/support/fakeSilo.ts";
 import { FakeEventsServer } from "./support/events.ts";
-import { jumpUntil, suiteBrowser, openTv, pauseTvClock, readLive, type Tv } from "./support/tv.ts";
+import { jumpUntil, suiteBrowser, openTv, pauseTvClock, readLive, trackReplyBodies, type Tv } from "./support/tv.ts";
 
 const browser = suiteBrowser();
 after(async () => { await browser.close(); });
@@ -251,10 +251,12 @@ test("a movie translation that takes longer than 45 seconds appears in the open 
         const card = tv.page.locator('[data-section="recently_added"] [data-focus="movie:m0001"]').first();
         await card.click();
         await tv.page.locator('[data-focus="more"]').click();
+        const translationBodyReads = await trackReplyBodies(tv, "/catalog/items/movie%3Am0001/translate-description", 202);
         await tv.page.locator('[data-focus="translate-description"]').click();
         const status = tv.page.locator(".details-editorial .description-translation-status");
         await status.waitFor();
         await tv.eventually(async () => translation.posts().length === 1, "translation request");
+        await tv.eventually(async () => await translationBodyReads() === 1, "translation response body");
         await pauseTvClock(tv);
         await jumpUntil(tv, 5000, async () => await status.count() === 0, "the progress message goes");
         await tv.page.locator('[data-focus="more"]').click();
