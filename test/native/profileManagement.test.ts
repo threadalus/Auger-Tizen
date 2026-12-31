@@ -33,6 +33,21 @@ test("a new Child draft preserves an explicit return to the default Requests val
     assert.equal(draft.access.requests, true);
 });
 
+test("an edited adult draft preserves an explicitly restored Requests value when switching to Child", async () => {
+    const { h, profiles, kid } = await household();
+    const items = h.fake.profiles.items;
+    assert.ok(Array.isArray(items));
+    h.fake.profiles.items = [items[0], { ...items[1], is_child: false }];
+    const management = new ProfileManagement(h.core);
+    assert.equal(management.begin(profiles), "ready");
+    const signal = new AbortController().signal;
+    const draft = await management.openEditor(kid.id, signal);
+    draft.setRequestsAllowed(false);
+    draft.setRequestsAllowed(true);
+    draft.isChild = true;
+    assert.equal(draft.access.requests, true);
+});
+
 async function household() {
     const h = await connected();
     await signIn(h);
