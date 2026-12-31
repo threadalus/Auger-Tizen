@@ -735,6 +735,7 @@
 .player-footer[hidden] { display: none; }
 .player-overlay .player-title { line-height: 44px; }
 .player-series { margin: 0 0 2px; font-size: calc(20px * var(--silo-sf-cap-scale)); font-weight: 500; line-height: 24px; color: rgba(255, 255, 255, 0.65); }
+.player[dir="rtl"] .player-series { text-align: right; }
 .player-title-row { display: flex; align-items: center; gap: 10px; }
 .player-episode { font-size: calc(20px * var(--silo-sf-cap-scale)); line-height: 24px; color: rgba(255, 255, 255, 0.6); }
 
