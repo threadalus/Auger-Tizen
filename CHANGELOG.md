@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.26.0] - 2026-12-31
+
+### Features
+
+- **Updates**: Update Auger from inside the app on Tizen 5.0 to 7.0 ([#1395](https://github.com/threadalus/Auger-Tizen/pull/1395), [`b8bac412`](https://github.com/threadalus/Auger-Tizen/commit/b8bac412))
+
 ## [1.25.0] - 2026-12-31
 
 ### Features
