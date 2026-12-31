@@ -361,10 +361,13 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
                             }
                         }
                         slot.replaceChildren(...content);
+                        const requestsIndex = controls.findIndex(control => control.key === "edit-requests");
+                        const actionRow = firstRow + previous.length + (requestsIndex < 0 ? 0 : 1);
+                        if (requestsIndex >= 0) controls[requestsIndex] = { ...controls[requestsIndex]!, row: firstRow + previous.length };
                         for (let index = 0; index < controls.length; index++) {
                             const control = controls[index];
-                            if (control?.key === "create-submit") controls[index] = { ...control, row: firstRow + previous.length };
-                            if (control?.key === "delete-profile") controls[index] = { ...control, row: firstRow + previous.length + 1 };
+                            if (control?.key === "create-submit") controls[index] = { ...control, row: actionRow };
+                            if (control?.key === "delete-profile") controls[index] = { ...control, row: actionRow + 1 };
                         }
                         const index = controls.findIndex(control => control.key === "create-submit");
                         controls.splice(index < 0 ? controls.length : index, 0, ...previous);

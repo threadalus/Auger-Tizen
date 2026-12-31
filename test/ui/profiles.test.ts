@@ -1317,13 +1317,28 @@ tvTest("an Initials edit with no saved picture has a real avatar focus target", 
 });
 
 tvTest("the Profile editor skips unchanged Save and places Requests after library limits", async tv => {
+    const items = tv.fake.profiles.items;
+    assert.ok(Array.isArray(items));
+    tv.fake.profiles = { ...tv.fake.profiles, items: items.map(item => item.id === "p-kid"
+        ? { ...item, library_restrictions_enabled: true, allowed_library_ids: ["movies"] }
+        : item) };
+    tv.fake.catalog = { route: (method, path) => method === "GET" && path === "/user/libraries"
+        ? { status: 200, body: { items: [{ id: "movies", name: "Movies", type: "movies", sort_order: 0 }, { id: "shows", name: "Shows", type: "shows", sort_order: 1 }] } }
+        : undefined };
     await manageProfiles(tv);
     await tv.page.locator('[data-focus="profile:p-kid"]').click();
     await screenIs(tv, "profile-create");
 
     const save = tv.page.locator('[data-focus="create-submit"]');
     assert.equal(await save.getAttribute("data-navigation-disabled"), "true", "unchanged Save is skipped by remote navigation");
-    await save.focus();
+    const requestsControl = tv.page.locator('[data-focus="edit-requests"]');
+    await requestsControl.waitFor();
+    await tv.page.locator('[data-focus="library:movies"]').waitFor();
+    await requestsControl.focus();
+    await tv.page.keyboard.press("ArrowLeft");
+    assert.equal(await tv.focused(), "edit-requests", "Requests stays in its own navigation row");
+    await tv.page.keyboard.press("ArrowRight");
+    assert.equal(await tv.focused(), "edit-requests", "Requests does not enter the library row");
     await tv.page.keyboard.press("ArrowDown");
     assert.equal(await tv.focused(), "delete-profile", "remote navigation skips unchanged Save");
 
