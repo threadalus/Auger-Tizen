@@ -768,7 +768,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             playbackAttemptId: session?.playbackAttemptId ?? attempt.request.remotePlaybackAttemptId,
             contentId: attempt.request.contentId,
             fileId: plan?.effectiveMediaFileId ?? attempt.request.fileId,
-            positionSeconds: attempt.started ? this.reportPosition(attempt) : attempt.sourceSeconds,
+            positionSeconds: attempt.started ? this.positionNow(attempt) : attempt.sourceSeconds,
             paused: attempt.pauseAfterSeek ?? attempt.paused,
             audioTrackId: plan?.selectedTracks.audio?.id,
             subtitleTrackId,
@@ -4147,6 +4147,19 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
     private flushPendingRect(attempt: Attempt): void {
         if (attempt.rectPending && !attempt.busy && this.canApplyDisplayRect(attempt)) {
             this.paintRect(attempt);
+        }
+    }
+
+    /** AVPlay's callback comes twice a second, too coarse for a phone that plays in step. Its clock was good to 10 ms on an S95C. */
+    private positionNow(attempt: Attempt): number {
+        const reported = this.reportPosition(attempt);
+        if (attempt.plan === undefined || attempt.paused || attempt.busy || attempt.buffering || attempt.hidden || this.transport.seeking !== undefined || reported !== attempt.sourceSeconds) return reported;
+        try {
+            const seconds = this.deps.avplay.getCurrentTime() / 1000 + attempt.plan.timeline.timelineOffsetSeconds;
+            // Anything further off than a missed callback or two is a load or a seek, whose own position counts.
+            return Math.abs(seconds - reported) < 2 ? seconds : reported;
+        } catch {
+            return reported;
         }
     }
 

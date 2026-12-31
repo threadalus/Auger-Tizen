@@ -495,6 +495,22 @@ test("a start refused after the player closed leaves no stream, and Try Again do
     rig.controller.destroy();
 });
 
+test("other screens get the player's own clock, not its last callback", async () => {
+    const rig = await controlRig();
+    await startMovie(rig);
+    rig.avplay.tick(42_000);
+    const base = rig.controller.remoteState()?.positionSeconds;
+    assert.ok(base !== undefined);
+    rig.avplay.positionMs = 42_480;
+    assert.ok(Math.abs((rig.controller.remoteState()?.positionSeconds ?? 0) - base - 0.48) < 0.001);
+    rig.avplay.positionMs = 90_000;
+    assert.equal(rig.controller.remoteState()?.positionSeconds, base, "a load or a seek keeps its own position");
+    rig.avplay.positionMs = 42_480;
+    assert.equal((await rig.controller.remoteControl("pause")).status, "completed");
+    assert.equal(rig.controller.remoteState()?.positionSeconds, base);
+    rig.controller.destroy();
+});
+
 test("plain stop sends result before closing and exits; admin terminate stops reconnecting and shows reason", async () => {
     const rig1 = await controlRig();
     const socket1 = await startMovie(rig1);
