@@ -378,7 +378,7 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
             }
             const requestsSupported = initial === undefined ? options.household.requestsAllowedSupported : initial.requests !== undefined;
             if (requestsSupported) setting("edit-requests", "newProfile.requestsAllowed", access.requests === true,
-                () => { access.requests = !access.requests; }, "newProfile.requestsAllowedHelp");
+                () => { draft.setRequestsAllowed(!access.requests); }, "newProfile.requestsAllowedHelp");
         }
         const submit = rowButton("create-submit", profile ? translate("common.save") : submitting ? "Creating profile" : translate("newProfile.create"), () => {
             draft.name = nameInput.value; draft.pin = pinInput.value;

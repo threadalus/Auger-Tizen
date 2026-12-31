@@ -1124,7 +1124,7 @@ tvTest("late library choices preserve the form inputs and selected child restric
     await shows(tv, "Can't Create Profile");
     await tv.page.locator('[data-focus="refusal-ok"]').click();
     await screenIs(tv, "profile-create");
-    assert.deepEqual(submitted, { name: "Kid", pin: "2468", is_child: true, max_content_rating: "PG", library_restrictions_enabled: true, allowed_library_ids: ["movies"] });
+    assert.deepEqual(submitted, { name: "Kid", pin: "2468", is_child: true, max_content_rating: "PG", library_restrictions_enabled: true, allowed_library_ids: ["movies"], requests_allowed: false });
     assert.equal(await tv.focused(), "create-name");
     assert.equal(await tv.page.locator("#create-profile-pin").inputValue(), "");
 });
@@ -1241,6 +1241,28 @@ tvTest("supported profile creation omits an unchanged allowed Requests value", a
     assert.deepEqual(body, { name: "Guest", is_child: false });
 });
 
+tvTest("supported Child creation turns untouched Requests off and sends the explicit denial", async tv => {
+    tv.fake.profiles.farm_avatars_supported = false;
+    tv.fake.profiles.requests_allowed_supported = true;
+    const created = { ...profile("new-profile", "Guest"), is_primary: false };
+    let body: Record<string, unknown> | undefined;
+    tv.fake.catalog = { route: (method, path, _profile, payload) => {
+        if (method !== "POST" || path !== "/profiles") return undefined;
+        body = payload;
+        return { status: 201, body: created };
+    } };
+    await picker(tv);
+    await tv.page.getByRole("button", { name: "Add", exact: true }).click();
+    await screenIs(tv, "profile-create");
+    await tv.page.getByRole("button", { name: "Initials", exact: true }).click();
+    await tv.page.locator('[data-focus="create-child"]').click();
+    assert.equal(await tv.page.locator('[data-focus="edit-requests"]').getAttribute("aria-pressed"), "false");
+    await tv.page.locator("#create-profile-name").fill("Guest");
+    await tv.page.locator('[data-focus="create-submit"]').click();
+    await screenIs(tv, "profiles");
+    assert.deepEqual(body, { name: "Guest", is_child: true, max_content_rating: "PG", library_restrictions_enabled: false, requests_allowed: false });
+});
+
 tvTest("older profile servers hide Requests and omit it from creation", async tv => {
     tv.fake.profiles.farm_avatars_supported = false;
     tv.fake.profiles.requests_allowed_supported = false;
@@ -1256,10 +1278,20 @@ tvTest("older profile servers hide Requests and omit it from creation", async tv
     await screenIs(tv, "profile-create");
     await tv.page.getByRole("button", { name: "Initials", exact: true }).click();
     assert.equal(await tv.page.locator('[data-focus="edit-requests"]').count(), 0);
+    await tv.page.locator('[data-focus="create-child"]').click();
+    assert.equal(await tv.page.locator('[data-focus="create-child"]').getAttribute("aria-pressed"), "true");
     await tv.page.locator("#create-profile-name").fill("Guest");
     await tv.page.locator('[data-focus="create-submit"]').click();
     await screenIs(tv, "profiles");
-    assert.deepEqual(body, { name: "Guest", is_child: false });
+    assert.deepEqual(body, { name: "Guest", is_child: true, max_content_rating: "PG", library_restrictions_enabled: false });
+});
+
+tvTest("older profile servers hide Requests when editing", async tv => {
+    tv.fake.profiles.requests_allowed_supported = false;
+    await manageProfiles(tv);
+    await tv.page.locator('[data-focus="profile:p-kid"]').click();
+    await screenIs(tv, "profile-create");
+    assert.equal(await tv.page.locator('[data-focus="edit-requests"]').count(), 0);
 });
 
 tvTest("creation validates locally and cancellation restores Add without launching a profile", async tv => {

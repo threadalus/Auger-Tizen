@@ -12,6 +12,7 @@ export class ProfileDraft {
     access: Access;
     private child: boolean;
     private otherAccess: Access | undefined;
+    private requestsTouched = false;
 
     constructor(initial?: ProfileEdit) {
         this.initial = initial;
@@ -29,17 +30,23 @@ export class ProfileDraft {
         this.avatarUrl = url;
     }
 
+    setRequestsAllowed(allowed: boolean): void {
+        this.requestsTouched = true;
+        this.access.requests = allowed;
+    }
+
     get isChild(): boolean { return this.child; }
     set isChild(child: boolean) {
         if (this.child === child) return;
         this.child = child;
-        if (!this.initial) return;
         const previous = this.access;
         this.access = this.otherAccess ?? { ...previous, allowed: new Set(previous.allowed) };
         if (child && !this.otherAccess) {
-            this.access.rating ||= "PG";
-            this.access.restricted = !this.initial.profile.isPrimary;
-            if (previous.requests === this.initial.requests) this.access.requests = false;
+            if (this.initial) {
+                this.access.rating ||= "PG";
+                this.access.restricted = !this.initial.profile.isPrimary;
+            }
+            if (!this.requestsTouched) this.access.requests = false;
         }
         this.otherAccess = previous;
     }

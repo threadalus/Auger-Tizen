@@ -2,11 +2,36 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connected, signIn, type Harness } from "./support/harness.ts";
 import { ProfileManagement } from "../../src/session/profileManagement.ts";
+import { ProfileDraft } from "../../src/session/profileDraft.ts";
 import { ApiError } from "../../src/api/errors.ts";
 import { problem } from "./support/fakeSilo.ts";
 import { settle } from "./support/clock.ts";
 
 const activeId = (h: Harness): string | undefined => h.core.session.activeProfile?.id;
+
+test("a new Child draft turns untouched Requests off and restores it when Child is turned off", () => {
+    const draft = new ProfileDraft();
+    draft.isChild = true;
+    assert.equal(draft.access.requests, false);
+    draft.isChild = false;
+    assert.equal(draft.access.requests, true);
+});
+
+test("a new Child draft preserves a manually changed Requests value across the Child toggle", () => {
+    const draft = new ProfileDraft();
+    draft.setRequestsAllowed(false);
+    draft.isChild = true;
+    draft.isChild = false;
+    assert.equal(draft.access.requests, false);
+});
+
+test("a new Child draft preserves an explicit return to the default Requests value", () => {
+    const draft = new ProfileDraft();
+    draft.setRequestsAllowed(false);
+    draft.setRequestsAllowed(true);
+    draft.isChild = true;
+    assert.equal(draft.access.requests, true);
+});
 
 async function household() {
     const h = await connected();
