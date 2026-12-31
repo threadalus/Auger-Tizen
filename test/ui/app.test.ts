@@ -2040,6 +2040,42 @@ for (const reduced of [false, true]) {
     }, true);
 }
 
+appTest("an early stop warns once for six seconds and focuses a late next episode (#1360)", async (tv, playback, catalog) => {
+    await startEpisode(tv, playback, catalog);
+    await pauseTvClock(tv);
+    const [id] = playback.sessions.keys();
+    assert.ok(id);
+    const stop = tv.fake.hold(`/playback/${id}`);
+    const lookup = tv.fake.hold("/watch/episode%3As1e12");
+    const deck = tv.fake.hold("/home/sections");
+    await tv.page.evaluate(() => {
+        window.appHarness.avplay.tick(600000);
+        window.appHarness.avplay.listener?.onstreamcompleted();
+    });
+    const notice = tv.page.locator(".player-alert-notice");
+    assert.equal(await notice.isVisible(), true);
+    assert.equal(await notice.locator(".player-alert-title").innerText(), "Connection lost");
+    assert.equal(await notice.locator(".player-alert-detail").innerText(), "Lost connection to the server before the episode finished.");
+    await tv.jump(1000);
+    stop.release();
+    await tv.page.locator('[data-focus="keep-watching"]').waitFor();
+    assert.equal(await tv.focused(), "keep-watching");
+    await tv.jump(2000);
+    lookup.release();
+    await tv.page.locator('[data-focus="play-next"]').waitFor();
+    assert.equal(await tv.focused(), "play-next");
+    await tv.remote(39);
+    assert.equal(await tv.focused(), "keep-watching");
+    await tv.jump(2999);
+    assert.equal(await notice.isVisible(), true);
+    await tv.jump(1);
+    assert.equal(await notice.isHidden(), true);
+    deck.release();
+    await tv.page.locator(".player-next-card").first().waitFor();
+    assert.equal(await notice.isHidden(), true);
+    assert.equal(await tv.focused(), "keep-watching");
+}, true);
+
 appTest("Back during EOF STOP restores Browse and late answers cannot show continuation", async (tv, playback, catalog) => {
     await startEpisode(tv, playback, catalog);
     const watchReads = tv.fake.requests.filter(r => r.path.startsWith("/watch/")).length;
@@ -2171,6 +2207,8 @@ appTest("the final episode has a focusable Back action and no cross-title start"
     await tv.page.locator(".player-next-up .player-title", { hasText: "You've finished" }).waitFor();
     assert.match(await tv.page.locator(".player-next-up .player-title").innerText(), /^You've finished /);
     assert.equal(await tv.focused(), "back");
+    assert.equal(await tv.page.locator('[data-focus="keep-watching"]').isHidden(), true);
+    assert.equal(await tv.page.locator(".player-alert-notice").isHidden(), true);
     assert.equal(await tv.page.locator('[data-focus="play-next"]:visible').count(), 0);
     await tv.remote(40);
     assert.equal(await tv.focused(), "deck:movie:m0001");

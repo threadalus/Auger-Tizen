@@ -2133,6 +2133,26 @@ test("the finished card offers Keep Watching beside Exit Playback after an early
     } finally { await page.close(); }
 });
 
+test("an early end prefers a late play action until the viewer moves focus (#1360)", async () => {
+    const { page } = await open();
+    try {
+        const resolving: PlaybackView = { phase: "completion", status: "upNext.headingEnded", state: "resolving", retryable: false, next: undefined, offersKeepWatching: true };
+        const next = { contentId: "next", fileId: "43", title: "Next", startSeconds: 0, episode: true as const };
+        await show(page, resolving);
+        await show(page, { ...resolving, state: "ready", next });
+        assert.equal(await focused(page), "play-next");
+        await show(page, playing(TRACKS));
+        await show(page, resolving);
+        await remote(page, RIGHT);
+        assert.equal(await focused(page), "back");
+        await show(page, { ...resolving, state: "ready", next });
+        assert.equal(await focused(page), "back");
+        await show(page, playing(TRACKS));
+        await show(page, { ...resolving, state: "failed", retryable: true });
+        assert.equal(await focused(page), "settings-retry");
+    } finally { await page.close(); }
+});
+
 test("finished-card countdown has no Cancel autoplay button, and keeps Play Now", async () => {
     const { page } = await open();
     const next = { contentId: "next", fileId: "43", title: "Next Episode", startSeconds: 0, episode: true as const };

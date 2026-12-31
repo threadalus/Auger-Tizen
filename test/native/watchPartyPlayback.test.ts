@@ -668,6 +668,7 @@ test("remounts premature stream completion, stays paused on suspend/resume, retu
     await rig.clock.advance(0);
 
     // Premature onstreamcompleted (at 120 s of 1800 s) remounts paused instead of completing.
+    const beforeDrop = rig.views.length;
     rig.avplay.tick(120000);
     rig.avplay.listener?.onstreamcompleted();
     await rig.clock.advance(0);
@@ -679,6 +680,7 @@ test("remounts premature stream completion, stays paused on suspend/resume, retu
     }
     assert.equal(rig.exits.length, 0);
     assert.equal(lastPlaybackView(rig.views).phase, "paused");
+    assert.ok(rig.views.slice(beforeDrop).every(view => view.phase !== "completion" && !("remoteNotice" in view && view.remoteNotice)), "the room remounts without an end card or notice");
 
     // suspend + restore remains paused and triggers onResyncRequired (re-sending attach_session) cleanly.
     const attachesBeforeSuspend = rig.sentOf("attach_session").length;
