@@ -512,6 +512,16 @@ test("other screens get what the viewer sees now, not the last callback", async 
     rig.controller.destroy();
 });
 
+test("the player's clock is mapped to the original file on a stream that starts later in it", async () => {
+    const rig = await controlRig();
+    rig.server.next.push({ timeline: { source_start_seconds: 600, player_start_seconds: 0, timeline_offset_seconds: 600 } });
+    await startMovie(rig, { ...MOVIE, startSeconds: 600 });
+    rig.avplay.tick(6_000);
+    rig.avplay.positionMs = 6_480;
+    assert.ok(Math.abs((rig.controller.remoteState()?.positionSeconds ?? 0) - 606.18) < 0.001);
+    rig.controller.destroy();
+});
+
 test("plain stop sends result before closing and exits; admin terminate stops reconnecting and shows reason", async () => {
     const rig1 = await controlRig();
     const socket1 = await startMovie(rig1);
