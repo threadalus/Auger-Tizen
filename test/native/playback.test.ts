@@ -6170,6 +6170,18 @@ test("a stream that ends early offers Keep Watching on the finished card, which 
     r.controller.destroy();
 });
 
+test("a Watch Party request without room sync reaches the early end card without a connection warning (#1360)", async () => {
+    const r = await autoplayRig(false);
+    await playMovie(r, { ...EPISODE, watchParty: true });
+    r.avplay.tick(600000);
+    r.avplay.listener?.onstreamcompleted();
+    assert.equal(completion(r).showConnectionLost, undefined);
+    await r.h.clock.advance(0);
+    assert.equal(completion(r).offersKeepWatching, true);
+    assert.equal(completion(r).showConnectionLost, undefined);
+    r.controller.destroy();
+});
+
 test("a stream that ends at its natural end offers no Keep Watching, and Back still replays the last ten seconds (#1021)", async () => {
     for (const short of [7, 90]) {
         const r = await autoplayRig(false);

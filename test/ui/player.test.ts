@@ -2148,8 +2148,14 @@ test("an early end prefers a late play action until the viewer moves focus (#136
         await show(page, { ...resolving, state: "ready", next });
         assert.equal(await focused(page), "back");
         await show(page, playing(TRACKS));
-        await show(page, { ...resolving, state: "failed", retryable: true });
+        const failed: PlaybackView = { ...resolving, state: "failed", retryable: true };
+        await show(page, failed);
         assert.equal(await focused(page), "settings-retry");
+        await show(page, playing(TRACKS));
+        await show(page, resolving);
+        assert.equal(await focused(page), "keep-watching");
+        await show(page, failed);
+        assert.equal(await focused(page), "keep-watching", "a late Retry leaves focus on Keep Watching");
         await show(page, { ...playing(TRACKS), upNext: { next: undefined, deck: [next], countdown: undefined, status: "On Deck" } });
         await show(page, { phase: "completion", status: "upNext.headingEnded", state: "finalizing", retryable: false, next: undefined, deck: [next] });
         await show(page, { ...resolving, state: "ready", deck: [next] });
