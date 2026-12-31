@@ -3037,7 +3037,8 @@ appTest("native posters keep their shape and the exit modal covers the viewport"
     const exit = await tv.page.getByRole("button", { name: "Exit", exact: true }).boundingBox();
     const cancel = await tv.page.getByRole("button", { name: "Cancel", exact: true }).boundingBox();
     assert.ok(exit !== null && cancel !== null);
-    assert.ok(cancel.x - exit.x - exit.width >= 24);
+    // The shared card's two 260px buttons, 16px apart in the middle of the screen; the focused one is slightly larger around its own middle.
+    assert.deepEqual([exit, cancel].map(box => Math.round(box.x + box.width / 2)), [822, 1098]);
     assert.ok(cancel.y + cancel.height <= 1080);
 });
 

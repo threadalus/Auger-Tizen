@@ -125,6 +125,8 @@ export interface BrowseOptions {
     readonly onChooseProfile: () => void;
     /** Opens profile creation for the open account. */
     readonly onAddProfile?: (back: () => void) => void;
+    /** Home finished a full load, whether it worked or failed. */
+    readonly onHomeLoaded?: () => void;
     readonly onSignOut?: () => void;
     readonly onSwitchServer?: (back: () => void) => void;
     readonly onAccounts?: (back: () => void) => void;
@@ -179,6 +181,8 @@ export interface Browse {
     watchPartyHub(): WatchPartyHub | undefined;
     /** Prepares Browse and any open menus for Watch Party playback takeover. */
     enterWatchPartyPlayback(): void;
+    /** Whether Home is on screen with nothing open over it. */
+    showsHome(): boolean;
     /** Notifies Browse that an external app-level overlay (such as the Exit dialog) closed. */
     notifyOverlayClosed(): void;
 }
@@ -2179,6 +2183,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                     if (homeLoadToken === token) {
                         homeLoadInFlight = false;
                         homeRealtime?.notifyLoadSettled();
+                        options.onHomeLoaded?.();
                     }
                 });
                 return;
@@ -3501,6 +3506,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             if (cardActions.active) cardActions.close();
             if (requestMenu.active) requestMenu.close();
         },
+        showsHome: () => !torn && !playing && top() === home && !isHomeOverlayOpen(),
         notifyOverlayClosed() {
             notifyHomeOverlayClosed();
         },

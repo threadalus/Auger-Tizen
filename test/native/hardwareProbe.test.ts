@@ -47,7 +47,7 @@ test("runHardwareProbe degrades cleanly on bare browser environments with no Tiz
     assert.equal(report.youtubeHandoff.appId, SAMSUNG_YOUTUBE_APP_ID);
     assert.equal(report.youtubeHandoff.installed, false);
     assert.equal(report.youtubeHandoff.launchAppControlApiPresent, false);
-    assert.equal(report.youtubeHandoff.launchPrivilegeDeclaredInRelease, false);
+    assert.equal(report.youtubeHandoff.launchPrivilegeDeclaredInRelease, true);
     assert.deepEqual(report.voiceSearch, {
         webapisVoiceInteraction: [],
         tizenVoiceControl: [],
@@ -105,7 +105,7 @@ test("runHardwareProbe reads tizen.tvaudiocontrol, falls back to UA Tizen versio
         installed: true,
         appVersion: "2.2.0",
         launchAppControlApiPresent: true,
-        launchPrivilegeDeclaredInRelease: false,
+        launchPrivilegeDeclaredInRelease: true,
     });
     assert.deepEqual(report.voiceSearch.webapisVoiceInteraction, ["setVoiceControlListener"]);
     assert.deepEqual(report.avplaySurface, {

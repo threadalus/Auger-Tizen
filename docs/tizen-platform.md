@@ -57,7 +57,7 @@ One `.wgt` holds two builds of the same source. Both use the existing `AugerTv00
 The TV checks `required_version` before it runs JavaScript. A widget declaring `5.0` cannot install on Tizen 4.0.
 `scripts/legacy-target.ts` sets the minimum version, esbuild target and syntax check. The build fails if `app/config.xml` disagrees.
 `app/boot.js` asks for three features Chromium 108 has (`Object.hasOwn`, `AbortSignal.prototype.throwIfAborted`, `:has()`) and loads `main.css` and `main.js` when all are there, or `main-legacy.css`, `legacy-dom.js` and `main-legacy.js` when any is missing.
-Tizen 8.0 and later load only the modern bundle.
+Tizen 8.0 and later load only the modern bundle. Either bundle can come from the package or, from Tizen 5.0, from a saved [in-app update](releasing.md#in-app-updates).
 
 | Tizen | 4.0 | 5.0 | 5.5 | 6.0 | 6.5 | 7.0 |
 |---|---|---|---|---|---|---|
@@ -67,6 +67,8 @@ Each browser loaded the signed widget’s web files with fake Silo and AVPlay. S
 Browse loaded 260 titles in three requests. Focus stayed on the last title while the second page loaded. Down and Up then revealed the whole selected card.
 Chromium 56 passed both with its native observer, which lacks `isIntersecting`, and with `IntersectionObserver` removed.
 The automated suite also simulates missing APIs in newer Chromium.
+
+An [in-app update](releasing.md#in-app-updates) of the built files passed in real Chromium 63, 69, 76, 85 and 94 on Linux, with a stand-in for the TV's file writing: update, relaunch, and return from a broken update.
 
 Earlier desktop checks covered Settings, Search, Details and simulated playback in Chromium 63 to 94. **Installation, launch and AVPlay on Tizen 4.0 to 7.0 hardware remain unverified.**
 
@@ -100,7 +102,21 @@ Earlier desktop checks covered Settings, Search, Details and simulated playback 
 - **Channels that ended early:** two other channels played for 20 to 45 seconds, then the Server ended them with its repeating-clip reason. Their source segments overlap, so the program clock steps back about 1.8 seconds at every join. The Server allows 0.5 seconds, restarts its packager each time and then gives up. This is not an AVPlay limit. Expect it on some channels.
 - **Virtual channels** (`mode=scheduled`) were not tested. The hidden test asks for `mode=live` only.
 
-To repeat the test, use a Profile with an available live channel and stop any background audiobook first.
+### 4K live channels on the S95C (#1346)
+
+**Passed on 30 December 2026** on `QA77S95CAWXXY` (`23_PTM_QD_T09`, Tizen 9.0). The channels were made up: 12-second test patterns with a beep, looped by a temporary Silo 0.24.0 server. No real broadcast was tested.
+
+- **HEVC over HLS:** AVPlay played the Server's untouched 3840×2160, 50 fps stream (`hvc1` in fragmented MP4, with AAC in its own playlist) as 8-bit SDR and as 10-bit HDR10. AVPlay reported `video/x-h265` at 3840×2160, and its clock kept real time. The longest run was HDR10 for 2 minutes 15 seconds without a stall.
+- **Picture and sound:** a person watched about 50 seconds of SDR and 60 seconds of HDR10. The picture was sharp and smooth on both, the TV showed its HDR sign on the HDR10 channel, and the beep matched the flash.
+- **Start:** a channel nobody was watching took 6 to 10 seconds from AVPlay's `play` to a moving clock. AVPlay reports a play time of 0 until then, for H.264 too, so a time of 0 does not prove a picture. When it joins a running channel it reports the join position just as early.
+- **Pause, resume and exit:** paused for about 20 seconds, resumed from the same position without rebuffering, and Back released AVPlay and the Server session.
+- **Fallback:** with one AVPlay failure injected, Auger released the session, started once more without HEVC and played the Server's 1280×720 H.264.
+- **Apple TV:** the Apple TV simulator showed the same channels in the same playing and paused states, but it does not declare HEVC, so the Server sent it 720p H.264. No physical Apple TV was compared.
+- **Support rule:** Auger asks for HEVC on Tizen 8.0 or later. Tizen 4.0 to 7.0 keep the converted stream until one is tested.
+
+**`live_direct` works in AVPlay, but Auger does not use it.** AVPlay played the source's own transport stream from `stream_url` for HEVC 4K SDR with AAC, HEVC 4K HDR10 with AC-3, H.264 1080p with AAC, and MPEG-2 1080i with MP2. A 20-second pause resumed from the same position. The clock started 3 to 10 seconds after `play`, and 4K HEVC was no quicker than over HLS. Runs lasted 15 to 40 seconds.
+
+To repeat the live test, use a Profile with an available live channel and stop any background audiobook first.
 
 1. Open **Profile → Settings**. From **General**, press **Down** five times to **Support & About**, then **Right** (**Left** in right-to-left layouts) to highlight **Send Diagnostics Report**. Press **Play/Pause** to tune the first playable live channel. **Select** opens the report dialog instead.
 2. Watch for at least 30 minutes with picture and sound. Pause briefly with **Play/Pause**, then press it again to resume. Press **Down** to show or hide the test stats.

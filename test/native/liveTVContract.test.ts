@@ -30,6 +30,8 @@ test("session requests use opaque IDs, one attempt, the installation and baselin
     assert.equal(start.method, "POST");
     assert.equal(start.path, "/tv/channels/a%2Fb/session");
     assert.deepEqual(start.body, { installation_id: "install", player_instance_id: "player", attempt_id: "attempt", client_capabilities: {} });
+    const hevc = { video_codecs: ["hevc"], dynamic_ranges: ["hdr10"], max_width: 3840, max_height: 2160 } as const;
+    assert.deepEqual(liveTV.start("a", "install", "player", "attempt", hevc).body, { ...start.body as object, client_capabilities: hevc });
     assert.equal(start.decode(fixture("tv_live_session_started")).state, "ready");
     const get = liveTV.read("s/1");
     assert.equal(get.path, "/tv/sessions/s%2F1");

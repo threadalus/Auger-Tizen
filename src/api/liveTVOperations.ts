@@ -1,4 +1,4 @@
-import { decodeCollections, decodeGroups, decodeGuidePage, decodeProgram, type GuidePage, type LiveTVProgram, decodeChannelFile, type ChannelFile, decodeLiveCapabilities, decodeLivePage, decodeLiveSession, decodeLiveTVChannelPage, decodeLiveTVOnNowPage, decodeLiveTVTune, liveAvailable, type LivePage, type LiveSession, type LiveTVCapabilities, type LiveTVChannelPage, type LiveTVMode, type LiveTVOnNowPage, type LiveTVTune } from "../contracts/v2/liveTV.ts";
+import { decodeCollections, decodeGroups, decodeGuidePage, decodeProgram, type GuidePage, type LiveTVProgram, decodeChannelFile, type ChannelFile, decodeLiveCapabilities, decodeLivePage, decodeLiveSession, decodeLiveTVChannelPage, decodeLiveTVOnNowPage, decodeLiveTVTune, liveAvailable, type LiveHevc, type LivePage, type LiveSession, type LiveTVCapabilities, type LiveTVChannelPage, type LiveTVMode, type LiveTVOnNowPage, type LiveTVTune } from "../contracts/v2/liveTV.ts";
 import type { RequestSpec } from "./http.ts";
 import { object } from "../contracts/v2/wire.ts";
 import { decodeWatchDetail, type WatchDetail } from "../contracts/v2/catalog.ts";
@@ -95,9 +95,9 @@ export const liveTV = {
     tune: (channel: string): RequestSpec<LiveTVTune> => ({
         method: "POST", path: `/tv/channels/${encodeURIComponent(channel)}/tune`, retry: "safe", replayAfterRefresh: true, decode: value => decodeLiveTVTune(value, channel),
     }),
-    start: (channel: string, installation: string, player: string, attempt: string): RequestSpec<LiveSession> => ({
+    start: (channel: string, installation: string, player: string, attempt: string, hevc?: LiveHevc): RequestSpec<LiveSession> => ({
         method: "POST", path: `/tv/channels/${encodeURIComponent(channel)}/session`, retry: "never", replayAfterRefresh: true,
-        body: { installation_id: installation, player_instance_id: player, attempt_id: attempt, client_capabilities: {} },
+        body: { installation_id: installation, player_instance_id: player, attempt_id: attempt, client_capabilities: hevc ?? {} },
         decode: decodeLiveSession,
     }),
     read: (id: string): RequestSpec<LiveSession> => ({

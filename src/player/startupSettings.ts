@@ -118,6 +118,16 @@ export async function readStartupSettings(call: Call, bufferingMode: BufferingQu
     };
 }
 
+/** `hdrEnabled` alone, for a start that needs no other setting. An unreadable setting is off. */
+export async function readHdrEnabled(call: Call): Promise<boolean> {
+    try {
+        const { keys } = await offeredSettings(call);
+        return !keys.includes(HDR_KEY) || (await call(operations.effectiveSettings([HDR_KEY]))).get(HDR_KEY)?.value === true;
+    } catch {
+        return false;
+    }
+}
+
 /** `PlayerSettings.startupRefreshFreshnessWindow` (silo-apple e7a40904): a repeat Play within 5 minutes reuses the last full read. */
 export const STARTUP_SETTINGS_FRESH_MS = 300_000;
 

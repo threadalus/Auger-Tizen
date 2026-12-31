@@ -1,8 +1,11 @@
 import type { AppOptions } from "./app.ts";
+import { bootState, installUpdate, type TizenFiles } from "./appUpdate.ts";
+import { canLaunchApps, launchApp, type LaunchEnvironment } from "./appLaunch.ts";
 import { findAVPlay } from "./player/avplay.ts";
 import { probeHdrPanel } from "./player/capabilities.ts";
 import type { PublicStorage } from "./session/deviceIdentity.ts";
 import { findTizenKeyManager } from "./session/secretStore.ts";
+import { UPDATE_PUBLIC_KEY } from "./updateKey.ts";
 
 function field(value: unknown, key: string): unknown {
     return typeof value === "object" && value !== null && key in value ? Reflect.get(value, key) : undefined;
@@ -79,6 +82,37 @@ function registerKeys(names: readonly string[]): () => void {
     return release;
 }
 
+const LAUNCH_TIMEOUT_MS = 5000;
+
+/** Apps2Samsung's TV-Store on Auger's page (https://github.com/Apps2Samsung/TV-Store/blob/main/docs/other-apps.md). */
+async function openTVStore(): Promise<boolean> {
+    const result = await launchApp({
+        appId: "A2STVStore.Store",
+        operation: "http://tizen.org/appcontrol/operation/default",
+        key: "app",
+        value: "Auger",
+    }, globalThis as LaunchEnvironment, LAUNCH_TIMEOUT_MS);
+    return result.launched;
+}
+
+/** Updating in place needs file writing, which Tizen 4.0 lacks. */
+function updateInPlace(storage: PublicStorage | undefined): Pick<AppOptions, "installUpdate"> {
+    const files = field(field(globalThis, "tizen"), "filesystem");
+    const boot = bootState();
+    if (storage === undefined || boot.package === undefined || typeof field(files, "openFile") !== "function" || typeof field(crypto, "subtle") !== "object") return {};
+    return {
+        installUpdate: (version, progress, signal) => installUpdate(version, {
+            fetch: (url, init) => window.fetch(url, init),
+            storage,
+            files: files as TizenFiles,
+            boot,
+            shell: UPDATE_SHELL,
+            publicKey: UPDATE_PUBLIC_KEY,
+            documentBase: document.baseURI,
+        }, progress, signal),
+    };
+}
+
 export function platformOptions(appVersion: string): AppOptions {
     if (typeof crypto === "undefined" || typeof crypto.getRandomValues !== "function") {
         throw new Error("Secure random generation is unavailable");
@@ -115,7 +149,10 @@ export function platformOptions(appVersion: string): AppOptions {
             ...(browser === undefined ? {} : { browser }),
             hdrSupported,
         },
-        player: avplay === undefined ? undefined : { avplay, randomBytes, model, appVersion, registerChannelKeys: () => registerKeys(["ChannelUp", "ChannelDown"]) },
+        player: avplay === undefined ? undefined : { avplay, randomBytes, model, appVersion, tizenVersion: os, registerChannelKeys: () => registerKeys(["ChannelUp", "ChannelDown"]) },
         exit,
+        ...(canLaunchApps(globalThis as LaunchEnvironment) ? { openUpdateStore: openTVStore } : {}),
+        ...updateInPlace(storage),
+        restart: () => window.location.reload(),
     };
 }

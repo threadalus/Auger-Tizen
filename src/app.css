@@ -13,25 +13,13 @@ body {
     height: 1080px;
 }
 
-.app-exit {
-    position: fixed;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    z-index: 10;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: rgba(0, 0, 0, 0.8);
-    color: var(--silo-text);
-}
-
-.app-exit-panel {
-    max-width: 1200px;
-    padding: 64px;
-    border: 1px solid var(--silo-hairline);
-    border-radius: 18px;
-    background: var(--silo-elevated);
-    animation: silo-page-enter var(--silo-page) ease-out;
-}
+/* appDialog.ts: the shared confirmation card, held at one width so it stays still while its text changes. */
+.app-exit .app-exit-panel { animation: none; }
+.app-exit-panel .skyline-confirm-header { width: 600px; }
+.app-exit-panel .skyline-confirm-message:empty { display: none; }
+.app-exit-panel .skyline-confirm-message.signin-error { color: #ff6961; }
+.update-progress { height: 6px; margin-top: 16px; border-radius: 3px; background: rgba(255,255,255,.16); overflow: hidden; }
+.update-progress-fill { height: 100%; background: #ededed; transform: scaleX(0); transform-origin: left; transition: transform 200ms linear; }
+:root[dir="rtl"] .update-progress-fill { transform-origin: right; }
+@media (prefers-reduced-motion: reduce) { .update-progress-fill { transition: none; } }
+html[data-performance-mode] .update-progress-fill { transition: none; }

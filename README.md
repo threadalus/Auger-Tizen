@@ -24,9 +24,9 @@ Apps2Samsung. It can change with a TV software update.
   covered sign-in, browsing, Direct Play, resume, seeking, and about five
   minutes of live TV. Tizen 8.0 hardware and the TV keyboard remain unverified.
 - **Tizen 4.0 to 7.0** support is
-  [experimental](docs/tizen-platform.md#tizen-40-to-70). The
-  [community catalog](https://github.com/Apps2Samsung/tizen-community-packages/blob/main/packages/Artic0din__Auger-Tizen.json)
-  lists 8.0+. Since
+  [experimental](docs/tizen-platform.md#tizen-40-to-70), as the
+  [community catalog](https://github.com/Apps2Samsung/tizen-community-packages/blob/main/packages/threadalus__Auger-Tizen.json)
+  notes. Since
   [v1.14.0](https://github.com/threadalus/Auger-Tizen/releases/tag/v1.14.0), the
   package accepts 4.0 and later. Sign-in and browsing passed desktop browser
   tests. Installation and playback on these TVs remain unverified.
@@ -47,6 +47,11 @@ creates a duplicate **Unverified · Auger-Tizen** entry. Remove the extra source
 under **Settings → Installing → Your sources**.
 
 ### Update or change install methods
+
+Auger tells you at launch when a new version is out. On Tizen 5.0 and later,
+**Update** installs it and restarts Auger. On Tizen 4.0, or when a release needs
+a new package, it opens [TV-Store](https://github.com/Apps2Samsung/TV-Store) if
+it's on your TV. Otherwise, update the same way you installed Auger.
 
 Updates install in place with the same method and certificate. **Uninstall Auger
 first** when switching between Apps2Samsung and a locally signed build, or

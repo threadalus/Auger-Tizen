@@ -6,6 +6,40 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.26.1] - 2026-12-31
+
+### Fixes
+
+- **Updates**: Match the update and exit popups to Auger's other dialogs ([#1397](https://github.com/threadalus/Auger-Tizen/pull/1397), [`ba154f00`](https://github.com/threadalus/Auger-Tizen/commit/ba154f00))
+
+## [1.26.0] - 2026-12-31
+
+### Features
+
+- **Updates**: Update Auger from inside the app on Tizen 5.0 to 7.0 ([#1395](https://github.com/threadalus/Auger-Tizen/pull/1395), [`b8bac412`](https://github.com/threadalus/Auger-Tizen/commit/b8bac412))
+
+## [1.25.0] - 2026-12-31
+
+### Features
+
+- **Updates**: Update Auger from inside the app ([#1393](https://github.com/threadalus/Auger-Tizen/pull/1393), [`56b406fd`](https://github.com/threadalus/Auger-Tizen/commit/56b406fd))
+
+## [1.24.0] - 2026-12-30
+
+### Features
+
+- **Updates**: Show when a new Auger version is available ([#1389](https://github.com/threadalus/Auger-Tizen/pull/1389), [`7e1252ec`](https://github.com/threadalus/Auger-Tizen/commit/7e1252ec))
+
+### Documentation
+
+- Point the Apps2Samsung catalog links at the renamed listing ([#1387](https://github.com/threadalus/Auger-Tizen/pull/1387), [`0db85dde`](https://github.com/threadalus/Auger-Tizen/commit/0db85dde))
+
+## [1.23.0] - 2026-12-30
+
+### Features
+
+- **Live TV**: Play 4K live channels in full quality ([#1382](https://github.com/threadalus/Auger-Tizen/pull/1382), [`f17c0c58`](https://github.com/threadalus/Auger-Tizen/commit/f17c0c58))
+
 ## [1.22.0] - 2026-12-30
 
 ### Features

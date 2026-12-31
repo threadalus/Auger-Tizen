@@ -11,6 +11,8 @@
  * connection (`window.__augerHardwareProbe.run()`).
  */
 
+import { canLaunchApps, formatPlatformError, launchApp } from "./appLaunch.ts";
+
 export interface ProbeEnvironment {
     readonly webapis?: {
         readonly productinfo?: {
@@ -72,7 +74,7 @@ export interface HardwareProbeReport {
         readonly appId: string;
         readonly installed: boolean;
         readonly appVersion: string | null;
-        /** True when `tizen.application.launchAppControl` and constructors exist; release `app/config.xml` omits `application.launch`, so live launches require a diagnostic build with that privilege. */
+        /** True when `tizen.application.launchAppControl` and constructors exist. */
         readonly launchAppControlApiPresent: boolean;
         readonly launchPrivilegeDeclaredInRelease: boolean;
         readonly error?: string;
@@ -116,26 +118,13 @@ const REMOTE_MEDIA_KEY_CODES = new Set<number>([
     10252, // MediaPlayPause
 ]);
 
-function formatProbeError(error: unknown): string {
-    if (error instanceof Error) return error.message || error.name;
-    if (typeof error === "object" && error !== null) {
-        const record = error as { readonly name?: unknown; readonly message?: unknown };
-        const name = typeof record.name === "string" && record.name !== "" ? record.name : undefined;
-        const message = typeof record.message === "string" && record.message !== "" ? record.message : undefined;
-        if (name !== undefined && message !== undefined) return `${name}: ${message}`;
-        if (message !== undefined) return message;
-        if (name !== undefined) return name;
-    }
-    return String(error);
-}
-
 function safeCall<T>(field: string, fn: (() => T | undefined) | undefined, errors: Record<string, string>): T | null {
     if (typeof fn !== "function") return null;
     try {
         const value = fn();
         return value === undefined ? null : value;
     } catch (error) {
-        errors[field] = formatProbeError(error);
+        errors[field] = formatPlatformError(error);
         return null;
     }
 }
@@ -198,13 +187,11 @@ export function runHardwareProbe(env: ProbeEnvironment = globalThis as unknown a
             ytVersion = typeof info?.version === "string" ? info.version : null;
         } catch (error) {
             ytInstalled = false;
-            ytError = formatProbeError(error);
+            ytError = formatPlatformError(error);
             errors["youtubeHandoff.getAppInfo"] = ytError;
         }
     }
 
-    const AppControl = env.tizen?.ApplicationControl ?? env.ApplicationControl;
-    const AppControlData = env.tizen?.ApplicationControlData ?? env.ApplicationControlData;
     const avplay = env.webapis?.avplay;
     return {
         probedAtIso: now.toISOString(),
@@ -221,10 +208,8 @@ export function runHardwareProbe(env: ProbeEnvironment = globalThis as unknown a
             appId: SAMSUNG_YOUTUBE_APP_ID,
             installed: ytInstalled,
             appVersion: ytVersion,
-            launchAppControlApiPresent: typeof appApi?.launchAppControl === "function"
-                && typeof AppControl === "function"
-                && typeof AppControlData === "function",
-            launchPrivilegeDeclaredInRelease: false,
+            launchAppControlApiPresent: canLaunchApps(env),
+            launchPrivilegeDeclaredInRelease: true,
             ...(ytError === undefined ? {} : { error: ytError }),
         },
         voiceSearch: {
@@ -249,7 +234,6 @@ export function runHardwareProbe(env: ProbeEnvironment = globalThis as unknown a
  * Dry-run or live YouTube Cobalt TV deep-link probe (#1072).
  * Rejects non-11-character video IDs before invoking Tizen `launchAppControl`, and bounds
  * callback wait time so a silent platform refusal never hangs the debug session.
- * Note: live launches on Tizen require `http://tizen.org/privilege/application.launch` in a diagnostic build.
  */
 export function probeYouTubeHandoff(
     videoId: string,
@@ -259,34 +243,12 @@ export function probeYouTubeHandoff(
     if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) {
         return Promise.resolve({ launched: false, error: "invalid_video_id" });
     }
-    const appApi = env.tizen?.application;
-    const AppControl = env.tizen?.ApplicationControl ?? env.ApplicationControl;
-    const AppControlData = env.tizen?.ApplicationControlData ?? env.ApplicationControlData;
-    if (appApi === undefined || typeof appApi.launchAppControl !== "function" || typeof AppControl !== "function" || typeof AppControlData !== "function") {
-        return Promise.resolve({ launched: false, error: "launchAppControl_unavailable" });
-    }
-    return new Promise((resolve) => {
-        let settled = false;
-        const finish = (result: { readonly launched: boolean; readonly error?: string }): void => {
-            if (settled) return;
-            settled = true;
-            clearTimeout(timer);
-            resolve(result);
-        };
-        const timer = setTimeout(() => finish({ launched: false, error: "launchAppControl_timeout" }), timeoutMs);
-        try {
-            const payload = new AppControlData("PAYLOAD", [JSON.stringify({ values: `https://www.youtube.com/watch?v=${videoId}` })]);
-            const control = new AppControl("http://tizen.org/appcontrol/operation/view", null, null, null, [payload]);
-            appApi.launchAppControl?.(
-                control,
-                SAMSUNG_YOUTUBE_APP_ID,
-                () => finish({ launched: true }),
-                (error) => finish({ launched: false, error: formatProbeError(error) }),
-            );
-        } catch (error) {
-            finish({ launched: false, error: formatProbeError(error) });
-        }
-    });
+    return launchApp({
+        appId: SAMSUNG_YOUTUBE_APP_ID,
+        operation: "http://tizen.org/appcontrol/operation/view",
+        key: "PAYLOAD",
+        value: JSON.stringify({ values: `https://www.youtube.com/watch?v=${videoId}` }),
+    }, env, timeoutMs);
 }
 
 /**

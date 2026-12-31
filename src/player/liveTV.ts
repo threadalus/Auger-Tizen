@@ -2,16 +2,21 @@ import { systemClock, type Clock } from "../api/clock.ts";
 import { ApiError } from "../api/errors.ts";
 import { liveTV } from "../api/liveTVOperations.ts";
 import { operations } from "../api/operations.ts";
-import type { LiveSession } from "../contracts/v2/liveTV.ts";
+import type { LiveHevc, LiveSession } from "../contracts/v2/liveTV.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import { randomHex } from "../session/deviceIdentity.ts";
 import type { NativeSession } from "../session/session.ts";
 import { AVPlayTransport } from "./avplayTransport.ts";
+import { liveHevc, playsLiveHevc, probeHdrPanel } from "./capabilities.ts";
 import { endReason, failure, refusal, type LiveTrouble } from "./liveTVTrouble.ts";
 import type { PlayerPlatform } from "./startPlayback.ts";
+import { readHdrEnabled, type StartupSettingsCache } from "./startupSettings.ts";
 import { speedRetest } from "./speedRetest.ts";
 
-type Platform = Pick<PlayerPlatform, "clock" | "avplay" | "randomBytes">;
+type Platform = Pick<PlayerPlatform, "clock" | "avplay" | "randomBytes" | "tizenVersion"> & {
+    /** Holds the `webapis` the panel probes read. Absent reads the page's own. */
+    readonly probeScope?: unknown;
+};
 type WaitingLoad = "new" | "resume";
 type State =
     | { phase: "idle" | "ending" }
@@ -26,6 +31,9 @@ interface Grant {
     since: number;
     /** Samsung's player has been given this stream. Only a new load may open it again. */
     loaded?: boolean;
+    /** AVPlay's clock at its first report, 0 or the join position. It reports both before there is a picture. */
+    clock?: number | undefined;
+    pictured?: boolean;
 }
 
 // LiveTVStreamController at silo-apple 39fedb94. A lost answer replays the attempt;
@@ -33,6 +41,11 @@ interface Grant {
 const SOURCE_DELAYS = [5, 15, 30, 60];
 const NETWORK_DELAYS = [1, 2, 4, 8, 15];
 const GIVE_UP_MS = 600000;
+
+function refusesDeclaration(error: unknown): boolean {
+    return error instanceof ApiError && error.failure.kind === "problem" && error.failure.problem.id === "validation_failed"
+        && error.failure.problem.errors.some(({ location }) => location.startsWith("body.client_capabilities"));
+}
 
 export class LivePlayer {
     state: State = { phase: "idle" };
@@ -55,14 +68,18 @@ export class LivePlayer {
     private format: LiveSession["format"];
     private channel!: string;
     private installation!: string;
+    private readonly startupSettings: StartupSettingsCache | undefined;
+    /** What each start of this visit declares. Cleared for good once a stream it brought shows no picture. */
+    private hevc: LiveHevc | undefined;
 
-    constructor(session: NativeSession, platform: Platform, changed: () => void) {
+    constructor(session: NativeSession, platform: Platform, changed: () => void, startupSettings?: StartupSettingsCache) {
         this.session = session;
         this.platform = platform;
         this.clock = platform.clock ?? systemClock;
         this.transport = new AVPlayTransport(platform.avplay, this.clock);
         this.playerId = randomHex(platform.randomBytes, 16);
         this.changed = changed;
+        this.startupSettings = startupSettings;
     }
 
     get stats() {
@@ -105,17 +122,31 @@ export class LivePlayer {
                 seen.add(cursor);
             }
         }
-        const playback = await this.session.call({ ...operations.playbackCapabilities(), ...scope });
+        const [playback, hevc] = await Promise.all([
+            this.session.call({ ...operations.playbackCapabilities(), ...scope }), this.readHevc(scope),
+        ]);
         if (playback.state !== "available" || !playback.allowed || !playback.installationId) return this.finish("refused", "tv.unavailable.body");
         this.installation = playback.installationId;
+        this.hevc = hevc;
         // Scheduled and live streams share the Account limit. open() rechecks cancellation.
         if (releasing) await releasing;
         this.open();
     }
 
+    private async readHevc(scope: { profileScoped: boolean; signal: AbortSignal }): Promise<LiveHevc | undefined> {
+        if (!playsLiveHevc(this.platform.tizenVersion)) return undefined;
+        try {
+            if (!(await this.session.call({ ...liveTV.capabilityDetails(), ...scope })).liveHevc) return undefined;
+            const probeScope = this.platform.probeScope;
+            const hdr = probeHdrPanel(probeScope).hdr10
+                && (this.startupSettings?.fresh()?.hdrEnabled ?? await readHdrEnabled(spec => this.session.call({ ...spec, ...scope })));
+            return liveHevc(hdr, probeScope);
+        } catch { return undefined; }
+    }
+
     private open(attempt = randomHex(this.platform.randomBytes, 16)): void {
         if (this.abort.signal.aborted) return;
-        const spec = liveTV.start(this.channel, this.installation, this.playerId, attempt);
+        const spec = liveTV.start(this.channel, this.installation, this.playerId, attempt, this.hevc);
         void this.session.acquire({ ...spec, profileScoped: true, signal: this.abort.signal },
             value => value.state === "ended" ? undefined : liveTV.stop(value.id)).then(grant => {
             if (this.abort.signal.aborted) { void grant.release().catch(() => {}); return; }
@@ -123,6 +154,11 @@ export class LivePlayer {
             this.follow(this.grant, grant.value);
         }, error => {
             const trouble = failure(error);
+            if (this.hevc && refusesDeclaration(error)) {
+                // A Server of a cluster can be older than the one that offered HEVC.
+                this.hevc = undefined;
+                return this.open();
+            }
             this.retry(trouble, () => this.open(trouble.retry === "network" ? attempt : undefined));
         });
     }
@@ -175,7 +211,7 @@ export class LivePlayer {
         if (heartbeat || grant.loaded || this.state.phase === "playing") return this.scheduleBeat(grant);
         if (value.state !== "ready") {
             if (this.clock.now() - grant.since > 50000) {
-                this.drop();
+                void this.drop();
                 return this.retry(endReason("ingest_ended"), () => this.open());
             }
             this.step(() => this.read(grant), 1000);
@@ -184,6 +220,24 @@ export class LivePlayer {
         this.scheduleBeat(grant);
         grant.loaded = true;
         void this.prepare(grant).catch(() => { if (this.grant === grant) this.finish("refused", "player.error.couldNotStart"); });
+    }
+
+    /** The Server can answer a start that declares HEVC with H.264, and would send the same again. */
+    private unprovenHevc(grant: Grant): boolean {
+        return this.hevc !== undefined && !grant.pictured && grant.value.format?.video !== "h264";
+    }
+
+    /**
+     * The stream this start declared HEVC for showed no picture: the channel starts once more without it. AVPlay names a
+     * format it cannot play as a failed connection too, so its error does not count.
+     */
+    private withoutHevc(grant: Grant): boolean {
+        if (!this.unprovenHevc(grant)) return false;
+        this.hevc = undefined;
+        this.set({ phase: "starting", message: "tv.player.tuning" });
+        // The Account may allow one stream, so the old session goes first.
+        void this.drop().then(() => this.open());
+        return true;
     }
 
     private async prepare(grant: Grant): Promise<void> {
@@ -197,15 +251,16 @@ export class LivePlayer {
         await this.transport.whenFree();
         if (this.grant !== grant) return;
         const av = this.platform.avplay;
-        const failed = (): void => { if (this.grant === grant) this.finish("refused", "player.error.couldNotStart"); };
+        const failed = (): void => { if (this.grant === grant && !this.withoutHevc(grant)) this.finish("refused", "player.error.couldNotStart"); };
         const interrupted = (): void => {
             if (this.grant !== grant) return;
             if (this.state.phase !== "playing") return failed();
             const paused = this.state.mode === "paused";
             const stalled = this.state.mode === "buffering" && this.clock.now() - this.state.since >= 8000;
+            if (!paused && this.withoutHevc(grant)) return;
             // Retain the session, but fence every callback from this AVPlay load.
-            this.drop(false);
-            const next = { ...grant, since: this.clock.now(), loaded: false };
+            void this.drop(false);
+            const next = { ...grant, since: this.clock.now(), loaded: false, clock: undefined };
             this.grant = next;
             if (paused) {
                 this.scheduleBeat(next);
@@ -229,15 +284,18 @@ export class LivePlayer {
             onbufferingprogress: () => {},
             onbufferingcomplete: () => {
                 if (this.grant === grant && this.state.phase === "playing" && this.state.mode === "buffering") {
-                    this.cancelStep?.();
+                    if (this.unprovenHevc(grant)) this.watchPicture();
+                    else this.cancelStep?.();
                     this.set({ phase: "playing", mode: "playing", since: this.clock.now() });
                 }
             },
-            oncurrentplaytime: (milliseconds) => {
+            oncurrentplaytime: ms => {
                 if (this.grant !== grant || this.state.phase !== "playing") return;
-                if (!(milliseconds > 0)) return;
+                grant.clock ??= ms;
+                grant.pictured ||= ms !== grant.clock;
+                if (!(ms > 0)) return;
                 if (this.state.mode === "waiting") this.set({ phase: "playing", mode: "playing", since: this.clock.now() });
-                if (this.state.mode !== "playing") return;
+                if (this.state.mode !== "playing" || this.unprovenHevc(grant)) return;
                 this.cancelStep?.();
                 this.cancelStep = undefined;
                 if (this.clock.now() - this.state.since >= 30000) { this.tries = 0; this.retrySince = undefined; }
@@ -304,7 +362,7 @@ export class LivePlayer {
     private ended(grant: Grant, trouble: LiveTrouble): void {
         const state = this.state;
         const played = state.phase === "playing";
-        this.drop(false);
+        void this.drop(false);
         if (!trouble.retry) return this.finish(grant.value.refusal ? "refused" : "ended", trouble.message);
         if (played && (state.mode === "paused" || state.mode === "interrupted")) {
             const expired = grant.value.endReason === "expired" && this.clock.now() - state.since >= grant.value.pauseLimitMs;
@@ -317,14 +375,14 @@ export class LivePlayer {
         } else this.retry(trouble, () => this.open());
     }
 
-    private drop(release = true): void {
+    private async drop(release = true): Promise<void> {
         const grant = this.grant;
         this.grant = undefined;
         this.cancelBeat?.();
         this.cancelStep?.();
         if (!grant) return;
         this.transport.close();
-        if (release) void grant.release().catch(() => {});
+        if (release) await grant.release().catch(() => {});
     }
 
     stop(): void { this.finish("ended", "tv.live.ended.stopped"); }
@@ -334,7 +392,7 @@ export class LivePlayer {
         this.abort.abort();
         this.session.authoritySignal.removeEventListener("abort", this.authorityEnded);
         this.set({ phase: "ending" });
-        this.drop();
+        void this.drop();
         this.set({ phase, message });
     }
 }

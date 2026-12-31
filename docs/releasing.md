@@ -41,14 +41,17 @@ The commit must have passed **Tizen Builds**.
 No mode releases a commit that is already released.
 
 If a run fails, use **Re-run failed jobs**.
-The publish step refreshes both assets and release notes on any leftover draft, skips tags that are already published, refuses a tag that points at another commit, and never demotes a newer Latest release.
+The publish step refreshes every asset and release notes on any leftover draft, skips tags that are already published, refuses a tag that points at another commit, and never demotes a newer Latest release.
 
 ## Release artifacts
 
-Each release carries two files:
+Each release carries five files:
 
 - `Auger.wgt`, the signed package, with `<widget version="X.Y.Z">` in its `config.xml`.
 - `Auger.wgt.sha256`, its checksum.
+- `Auger-update.bin`, the scripts, styles and languages an installed Auger downloads.
+- `Auger-update.legacy.bin`, the same for Tizen 5.0 to 7.0, uncompressed because their browsers cannot unpack gzip.
+- `Auger-update.json`, the signed version, and the size and SHA-256 of both.
 
 Every release is marked Latest, so `https://github.com/threadalus/Auger-Tizen/releases/latest/download/Auger.wgt` always serves the newest build.
 
@@ -101,7 +104,7 @@ Preview the GitHub Release body locally with `python3 scripts/generate-changelog
 
 ## Installing and updating with Apps2Samsung
 
-Auger is listed in the [Apps2Samsung community catalog](https://github.com/Apps2Samsung/tizen-community-packages/blob/main/packages/Artic0din__Auger-Tizen.json), which automatically tracks each new `vX.Y.Z` GitHub Release.
+Auger is listed in the [Apps2Samsung community catalog](https://github.com/Apps2Samsung/tizen-community-packages/blob/main/packages/threadalus__Auger-Tizen.json), which automatically tracks each new `vX.Y.Z` GitHub Release.
 
 1. Open Apps2Samsung and find **Auger** under **Media servers & players**.
 2. Install Auger directly from the catalog.
@@ -114,6 +117,43 @@ Adding it alongside the community catalog creates a duplicate `Unverified · Aug
 
 Upgrading from a `0.1.0-beta.*` build requires uninstalling the older build first, because the package ID is now `AugerTv001.Auger` and Tizen treats a new package ID as a separate app.
 Uninstalling removes saved sign-in data, so you sign in again once; subsequent builds with `AugerTv001.Auger` update in place within the same install method (Apps2Samsung or sideloading).
+
+## The update notice
+
+Auger asks GitHub for the latest release once per launch, after Home loads, and offers it there.
+
+- **Update** installs it [inside the app](#in-app-updates) and restarts Auger.
+- When the release cannot be installed that way, **Update** opens Auger's page in [TV-Store](https://github.com/Apps2Samsung/TV-Store/blob/main/docs/other-apps.md). If TV-Store is missing or refuses, the notice explains the other ways to update. If TV-Store is already open, it can come forward without changing page (seen with 0.3.48 on the S95C).
+- **Not Now** or Back hides that version for good and any later version for seven days, because several releases can ship in one day.
+- A release is offered once it is six hours old, so the Apps2Samsung catalog, which syncs every two hours, has it.
+- Nothing shows during playback, when the check fails, or in an untagged build (`0.0.1`).
+
+The requests carry no account, server or device details. GitHub sees the TV's public IP address and browser user agent.
+
+## In-app updates
+
+Samsung allows package installs only for platform-signed apps, so Auger updates its own code instead.
+`src/appUpdate.ts` downloads `Auger-update.bin` or `Auger-update.legacy.bin`, checks it against the signed `Auger-update.json`, and saves it in the app's private folder. `app/boot.js` runs that copy from the next start.
+
+- **What needs a new package:** anything in `app/` (permissions, `boot.js`, `index.html`, images, fonts). `scripts/update-shell.ts` hashes that folder, and a TV whose hash differs opens TV-Store instead. Changing `app/` costs every TV one package update.
+- **Which TVs:** Tizen 5.0 and later. Tizen 4.0 cannot write files this way, so it uses TV-Store. So does any TV that fails to save an update.
+- **When a TV software update crosses Tizen 8.0**, the TV needs the other bundle, so Auger drops the saved copy and runs the installed package.
+- **If an update breaks:** an error before the first screen, or three starts that never reach it, returns to the installed package and never tries that version again. A break after the first screen needs a newer release or a reinstall.
+- **Installing any package**, newer or older, replaces a saved update.
+
+### The signing key
+
+A TV runs only updates signed by the key in `src/updateKey.ts`.
+The private half is the `UPDATE_SIGNING_KEY` secret of the `app-update` environment, which only `main` can deploy to. The maintainer keeps an offline copy.
+Only the **Sign the in-app update** job reads it, and that job installs no packages.
+
+To replace the key, because it leaked or was lost:
+
+1. Create one with `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out key.pem`.
+2. Put `openssl pkey -in key.pem -pubout -outform DER | base64` in `src/updateKey.ts`, `key.pem` in the secret, and a copy offline.
+3. Release. Installed TVs refuse the new key, so everyone needs that release as a package.
+
+If it leaked, delete the secret first and tell people to install the new package.
 
 ## Sideloading a build
 
