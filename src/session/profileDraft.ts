@@ -33,13 +33,12 @@ export class ProfileDraft {
     set isChild(child: boolean) {
         if (this.child === child) return;
         this.child = child;
-        if (!this.initial) return;
         const previous = this.access;
         this.access = this.otherAccess ?? { ...previous, allowed: new Set(previous.allowed) };
         if (child && !this.otherAccess) {
             this.access.rating ||= "PG";
-            this.access.restricted = !this.initial.profile.isPrimary;
-            if (previous.requests === this.initial.requests) this.access.requests = false;
+            this.access.restricted = this.initial === undefined || !this.initial.profile.isPrimary;
+            if (this.initial && previous.requests === this.initial.requests) this.access.requests = false;
         }
         this.otherAccess = previous;
     }

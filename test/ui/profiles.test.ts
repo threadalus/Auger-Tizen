@@ -43,7 +43,6 @@ for (const reduced of [false, true]) {
             await screenIs(tv, "profile-create");
             if (key === "libraries-retry") {
                 await tv.page.locator('[data-focus="create-child"]').click();
-                await tv.page.locator('[data-focus="create-libraries"]').click();
                 await tv.page.locator('[data-focus="libraries-retry"]').waitFor();
             }
             const primary = key === "create-submit";
@@ -1108,7 +1107,7 @@ tvTest("late library choices preserve the form inputs and selected child restric
     await tv.page.locator("#create-profile-name").fill("Kid");
     await tv.page.locator("#create-profile-pin").fill("2468");
     await tv.page.getByRole("button", { name: "Child Profile: Off", exact: true }).click();
-    await tv.page.getByRole("button", { name: "Restrict libraries: Off", exact: true }).click();
+    await tv.page.getByRole("button", { name: "Restrict libraries: On", exact: true }).waitFor();
     const name = await tv.page.locator("#create-profile-name").elementHandle();
     assert.ok(name !== null);
     await tv.page.locator("#create-profile-name").focus();
@@ -1127,6 +1126,27 @@ tvTest("late library choices preserve the form inputs and selected child restric
     assert.deepEqual(submitted, { name: "Kid", pin: "2468", is_child: true, max_content_rating: "PG", library_restrictions_enabled: true, allowed_library_ids: ["movies"] });
     assert.equal(await tv.focused(), "create-name");
     assert.equal(await tv.page.locator("#create-profile-pin").inputValue(), "");
+});
+
+tvTest("a new Child Profile may turn library restrictions off before creation", async tv => {
+    tv.fake.profiles.farm_avatars_supported = false;
+    let submitted: Record<string, unknown> | undefined;
+    tv.fake.catalog = { route: (method, path, _profile, body) => {
+        if (method === "GET" && path === "/user/libraries") return { status: 200, body: { items: [{ id: "movies", name: "Movies", type: "movies", sort_order: 0 }] } };
+        if (method === "POST" && path === "/profiles") { submitted = body; return { status: 409 }; }
+        return undefined;
+    } };
+    await picker(tv);
+    await tv.page.getByRole("button", { name: "Add", exact: true }).click();
+    await screenIs(tv, "profile-create");
+    await tv.page.getByRole("button", { name: "Initials", exact: true }).click();
+    await tv.page.locator("#create-profile-name").fill("Kid");
+    await tv.page.getByRole("button", { name: "Child Profile: Off", exact: true }).click();
+    await tv.page.getByRole("button", { name: "Restrict libraries: On", exact: true }).click();
+    await tv.page.getByRole("button", { name: "Create Profile", exact: true }).click();
+    await screenIs(tv, "profile-create:alert");
+    await tv.page.getByRole("alertdialog").waitFor();
+    assert.deepEqual(submitted, { name: "Kid", is_child: true, max_content_rating: "PG", library_restrictions_enabled: false });
 });
 
 tvTest("a delayed creation reply cannot replace cancellation or issue a second write", async tv => {
@@ -1366,7 +1386,6 @@ tvTest("submitting a restricted child profile without selected libraries shows a
     await screenIs(tv, "profile-create");
     await tv.page.locator("#create-profile-name").fill("Kid");
     await tv.page.locator('[data-focus="create-child"]').click();
-    await tv.page.locator('[data-focus="create-libraries"]').click();
     await tv.page.locator('[data-focus="library:movies"]').waitFor();
     await tv.page.getByRole("button", { name: "Create Profile", exact: true }).click();
     await screenIs(tv, "profile-create:alert");
