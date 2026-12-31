@@ -696,7 +696,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             attemptedKeys: [],
             recoveries: 0,
             sourceSeconds: request.startSeconds ?? 0,
-            paused: syncedWatchParty || request.remoteStartPaused === true || !!this.deps.channel?.pause || this.takeSleepPause(),
+            paused: syncedWatchParty || (remoteId !== undefined && request.remoteStartPaused === true) || !!this.deps.channel?.pause || this.takeSleepPause(),
             qualityPreference: "auto",
             bandwidthCapKbps: undefined,
             autoBandwidthCapKbps: undefined,
@@ -1855,6 +1855,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         let requestedFile: string | undefined;
         let decision: PlaybackDecision;
         let startSent = false;
+        let startAnswer: unknown;
         const trace = attempt.trace;
         try {
             enterStage(trace, "capabilities");
@@ -1959,9 +1960,10 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             // A sent start can still allocate a session after the viewer leaves.
             const send = (start: StartPlaybackBody) => {
                 startSent = true;
+                // Once the player closed, resend() reports every refusal as an abort. The server's own answer says whether a stream may exist.
                 const pending = this.resend(attempt, () => session.call({
                     ...operations.startPlayback(start), profileScoped: true, signal: attempt.signal,
-                }));
+                }).catch((error: unknown) => { startAnswer = error; throw error; }));
                 if (load) load.start = { decision: pending, id: start.playback_attempt_id };
                 return pending;
             };
@@ -1994,7 +1996,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             }
         } catch (error) {
             noteApiError(trace, error);
-            if (startSent && mayHoldStream(error)) this.awaitRelease(attempt, Promise.reject(error));
+            if (startSent && mayHoldStream(startAnswer ?? error)) this.awaitRelease(attempt, Promise.reject(error));
             if (attempt.live) {
                 this.fail(attempt, startFailure(error), false);
             }

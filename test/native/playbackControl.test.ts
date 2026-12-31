@@ -478,6 +478,23 @@ test("remote control pauses, resumes and seeks the real player, and is rejected 
     rig.controller.destroy();
 });
 
+test("a start refused after the player closed leaves no stream, and Try Again does not open paused", async () => {
+    const rig = await controlRig();
+    const request = { ...MOVIE, allowAlternateVersions: false as const, remotePlaybackAttemptId: "remote-attempt-4", remoteStartPaused: true };
+    rig.h.fake.script("/playback/start", { status: 403, body: {} });
+    const held = rig.h.fake.hold("/playback/start");
+    rig.controller.play(request);
+    await rig.h.clock.advance(0);
+    assert.equal(rig.controller.remoteState()?.paused, true);
+    rig.controller.back();
+    held.release();
+    await rig.h.clock.advance(0);
+    assert.equal(await rig.controller.remoteAbandon("remote-attempt-4"), true);
+    rig.controller.play(request);
+    assert.equal(rig.controller.remoteState()?.paused, false);
+    rig.controller.destroy();
+});
+
 test("plain stop sends result before closing and exits; admin terminate stops reconnecting and shows reason", async () => {
     const rig1 = await controlRig();
     const socket1 = await startMovie(rig1);

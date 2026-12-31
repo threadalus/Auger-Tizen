@@ -494,6 +494,8 @@ export class RemoteDevices {
         if (command.sessionId === undefined || this.player?.remoteState()?.sessionId !== command.sessionId) {
             // The start it stops was taken back before this TV played it.
             if (command.action === "stop") await this.launching;
+            // Hidden meanwhile, the TV runs this command again when it returns.
+            if (signal.aborted || this.destroyed || !this.visible || this.commands.get(command.id) !== state) return;
             const closing = this.closing;
             // The server names the title, not the attempt, on a stop. It can leave out both.
             if (command.action === "stop" && closing !== undefined
@@ -523,7 +525,7 @@ export class RemoteDevices {
         const signal = this.commandAbort.signal;
         if (signal.aborted || this.destroyed || !this.visible) return;
         const current = this.player?.remoteState();
-        if (command.sessionId === undefined || current?.sessionId !== command.sessionId || current.busy || current.hidden || current.watchParty || current.extra) return this.respond(state, "failed");
+        if (command.sessionId === undefined || current?.sessionId !== command.sessionId || current.hidden || current.watchParty || current.extra) return this.respond(state, "failed");
         if (command.action === "seek" && command.position === undefined) return this.respond(state, "failed");
         if (!await this.isDue(state, signal)) return;
         if (this.clock.now() + this.serverOffsetMs >= command.expiresAtMs) { state.phase = "settled"; return; }

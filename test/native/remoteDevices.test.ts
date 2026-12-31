@@ -837,3 +837,39 @@ test("an answer the server cannot take yet waits as long as it asks, and backs o
         h.destroy();
     }
 });
+
+test("a stop waiting for a loading start is still answered ended when the TV is hidden meanwhile", async () => {
+    let release: (value: boolean) => void = () => undefined;
+    const h = rig({ open: (_command, player) => { player.state = LOADING; player.emit(); } });
+    h.player.released = new Promise<boolean>(resolve => { release = resolve; });
+    h.setSyncSnapshot(snapshot([command("start", "launch", "loading")]));
+    h.remote.attachPlayer(h.player);
+    h.remote.setVisible(true);
+    await settle();
+    const stop = command("stop", "stop_all", "stop-it");
+    h.setSyncSnapshot(snapshot([stop], 2, 1_100));
+    await settle();
+    h.remote.setVisible(false);
+    await settle();
+    h.setSyncSnapshot(snapshot([stop], 3, 1_200));
+    h.remote.setVisible(true);
+    await settle();
+    release(true);
+    await settle();
+    assert.deepEqual(h.responses.map(response => [response.command_id, response.result]), [["stop-it", "ended"]]);
+    h.destroy();
+});
+
+test("a scheduled pause that arrives during a seek runs once the player is free", async () => {
+    const h = rig();
+    h.player.state = { ...PLAYING, busy: true };
+    h.setSyncSnapshot(snapshot([{ ...command("pause", "pause", "soon"), sessionId: "session-1", executeAtMs: 1_500 }]));
+    h.remote.attachPlayer(h.player);
+    h.remote.setVisible(true);
+    await settle();
+    h.player.state = PLAYING;
+    await h.clock.advance(500);
+    assert.deepEqual(h.player.controls.map(control => control.name), ["pause"]);
+    assert.deepEqual(h.responses.map(response => response.result), ["applied"]);
+    h.destroy();
+});
