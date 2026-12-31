@@ -42,10 +42,8 @@ export class ProfileDraft {
         const previous = this.access;
         this.access = this.otherAccess ?? { ...previous, allowed: new Set(previous.allowed) };
         if (child && !this.otherAccess) {
-            if (this.initial) {
-                this.access.rating ||= "PG";
-                this.access.restricted = !this.initial.profile.isPrimary;
-            }
+            if (this.initial) this.access.rating ||= "PG";
+            this.access.restricted = this.initial === undefined || !this.initial.profile.isPrimary;
             if (!this.requestsTouched) this.access.requests = false;
         }
         this.otherAccess = previous;
