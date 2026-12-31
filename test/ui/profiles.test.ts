@@ -2452,6 +2452,28 @@ tvTest("Profile editor keeps an open picker through a late language catalog", as
     assert.equal(await tv.page.locator(".profile-create-title").innerText(), "Profil bearbeiten");
 });
 
+tvTest("Profile editor keeps picker focus when pictures arrive late", async tv => {
+    await addBrowseStyles(tv);
+    const hold = tv.fake.hold(avatarCatalog, true);
+    tv.fake.script(avatarCatalog, { status: 200, body: pictures });
+    await manageProfiles(tv);
+    await tv.page.locator('[data-focus="profile:p-kid"]').click();
+    await screenIs(tv, "profile-create");
+    await tv.page.locator('[data-focus="edit-quality"]').click();
+    await screenIs(tv, "profile-create:picker");
+    const selected = tv.page.locator('[role="radio"][aria-checked="true"]');
+    const selectedKey = await selected.getAttribute("data-focus");
+    assert.ok(selectedKey);
+    hold.release();
+    await tv.page.locator(".profile-preset").first().waitFor();
+    assert.equal(await tv.screen(), "profile-create:picker");
+    assert.equal(await tv.focused(), selectedKey, "a late picture catalog keeps focus in the open picker");
+    await tv.page.keyboard.press("ArrowDown");
+    await tv.page.keyboard.press("Enter");
+    await screenIs(tv, "profile-create");
+    assert.equal(await tv.page.locator('[data-focus="edit-quality"] .settings-row-value').innerText(), "2160p");
+});
+
 tvTest("Profile editor names current limit values and preserves an unknown age", async tv => {
     await addBrowseStyles(tv);
     const items = tv.fake.profiles.items;

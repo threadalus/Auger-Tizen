@@ -234,6 +234,7 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
             insertPictures = () => {
                 const active = document.activeElement;
                 const activeFocus = active instanceof HTMLElement ? active.dataset.focus : undefined;
+                const activeInColumn = active instanceof HTMLElement && column.contains(active);
                 const shouldFocusPreset = active instanceof HTMLInputElement && active.dataset.focus === "create-name" && !pictureFocusTaken;
                 for (const old of pictureControls) {
                     const index = controls.indexOf(old);
@@ -287,8 +288,8 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
                     const overflow = active.getBoundingClientRect().bottom - column.getBoundingClientRect().bottom;
                     if (overflow > 0) column.scrollTop += overflow;
                 }
-                if (shouldFocusPreset) controls.find(control => control.key === "preset:0")?.element.focus();
-                else if (activeFocus !== undefined) controls.find(control => control.key === activeFocus)?.element.focus({ preventScroll: true });
+                if (!pickerOpen && shouldFocusPreset) controls.find(control => control.key === "preset:0")?.element.focus();
+                else if (!pickerOpen && activeInColumn && activeFocus !== undefined) controls.find(control => control.key === activeFocus)?.element.focus({ preventScroll: true });
             };
             insertPictures();
         }
