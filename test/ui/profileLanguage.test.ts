@@ -227,7 +227,8 @@ test("Add Profile holds a late language file while editing the name and translat
         await tv.page.locator('[data-screen="profiles"]').waitFor();
         await tv.page.locator('[data-focus="add-profile"]').click();
         await tv.page.locator('[data-screen="profile-create"]').waitFor();
-        assert.equal(await tv.focused(), "create-name");
+        assert.equal(await tv.focused(), "preset:0");
+        await tv.page.locator("#create-profile-name").focus();
         await tv.page.locator("#create-profile-name").fill("Kid");
         const name = await tv.page.locator("#create-profile-name").elementHandle();
         assert.ok(name !== null);

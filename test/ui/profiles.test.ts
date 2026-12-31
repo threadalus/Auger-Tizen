@@ -1244,26 +1244,76 @@ tvTest("the Profile editor starts at the avatar choices and keeps Apple TV form 
     assert.equal(await tv.focused(), "preset:0", "the form starts on the avatar choices");
     const geometry = await tv.page.evaluate(() => {
         const heading = document.querySelector<HTMLElement>(".profile-create-heading");
+        const title = document.querySelector<HTMLElement>(".profile-create-title");
         const preview = document.querySelector<HTMLElement>(".profile-create-preview .profile-avatar");
         const child = document.querySelector<HTMLElement>('[data-focus="create-child"]');
         return {
             heading: heading === null ? undefined : [heading.getBoundingClientRect().x, heading.getBoundingClientRect().y],
+            title: title === null ? undefined : [title.getBoundingClientRect().x, title.getBoundingClientRect().y],
             preview: preview === null ? undefined : [preview.getBoundingClientRect().x, preview.getBoundingClientRect().y],
             childSwitch: child?.querySelector(".profile-switch") !== null,
         };
     });
     const heading = geometry.heading;
+    const title = geometry.title;
     const preview = geometry.preview;
     assert.ok(heading !== undefined, `heading is at ${heading?.join(", ")}`);
+    assert.ok(title !== undefined && Math.abs((title[0] ?? 0) - 160) < 2 && Math.abs((title[1] ?? 0) - 120) < 2,
+        `heading box is at ${title?.join(", ")} (the painted glyph begins near 163,131)`);
     assert.ok(preview !== undefined && Math.abs((preview[0] ?? 0) - 230) < 2 && Math.abs((preview[1] ?? 0) - 246) < 2,
         `preview is at ${preview?.join(", ")}`);
     assert.equal(geometry.childSwitch, true, "Child is rendered as a switch row");
+    assert.equal(await tv.page.locator('[data-focus="edit-requests"]').count(), 0,
+        "create omits requests_allowed because the pinned create contract rejects it");
 
     await tv.page.locator('[data-focus="create-child"]').click();
     assert.equal(await tv.focused(), "create-child", "toggling Child keeps focus on the switch");
     assert.equal(await tv.page.locator(".profile-create-preview .profile-child").innerText(), "KIDS");
     await tv.page.locator('[data-focus="create-child"]').click();
     assert.equal(await tv.page.locator(".profile-create-preview .profile-child").count(), 0);
+});
+
+for (const [edit, farm] of [[false, false], [false, true], [true, false], [true, true]] as const) {
+    tvTest(`the ${edit ? "edited" : "new"} ${farm ? "catalog" : "built-in"} Profile editor focuses its picture choices`, async tv => {
+        if (farm) {
+            tv.fake.profiles.farm_avatars_supported = true;
+            tv.fake.script("/profiles/avatar-catalog?locale=en", { status: 200, body: pictures });
+        } else tv.fake.profiles.farm_avatars_supported = false;
+        if (edit) await manageProfiles(tv);
+        else await picker(tv);
+        await tv.page.locator(edit ? '[data-focus="profile:p-kid"]' : '[data-focus="add-profile"]').click();
+        await screenIs(tv, "profile-create");
+        if (farm) {
+            await tv.page.locator('[data-focus="preset:0"]').waitFor();
+        }
+        assert.equal(await tv.focused(), "preset:0", "the first picture choice becomes the initial focus");
+    });
+}
+
+tvTest("a late catalog never steals focus after a viewer moves away from the name", async tv => {
+    const hold = tv.fake.hold("/profiles/avatar-catalog?locale=en", true);
+    tv.fake.script("/profiles/avatar-catalog?locale=en", { status: 200, body: pictures });
+    await manageProfiles(tv);
+    await tv.page.locator('[data-focus="profile:p-kid"]').click();
+    await screenIs(tv, "profile-create");
+    await tv.page.locator('[data-focus="create-pin"]').focus();
+    hold.release();
+    await tv.page.locator('[data-focus="preset:0"]').waitFor();
+    assert.equal(await tv.focused(), "create-pin", "moving to the PIN keeps focus there when pictures arrive");
+});
+
+tvTest("an Initials edit with no saved picture has a real avatar focus target", async tv => {
+    const items = tv.fake.profiles.items;
+    assert.ok(Array.isArray(items));
+    const owner = items[0];
+    assert.ok(owner !== undefined);
+    tv.fake.profiles = { items: [{ ...owner, id: "p-owner", is_primary: true }, { ...owner, id: "p-kid", name: "Kid", avatar: "", avatar_url: undefined, is_primary: false, is_child: true }], farm_avatars_supported: false };
+    await manageProfiles(tv);
+    await tv.page.locator('[data-focus="profile:p-kid"]').click();
+    await screenIs(tv, "profile-create");
+    await tv.page.locator('[data-focus="style:initials"]').click();
+    assert.equal(await tv.focused(), "style:initials", "Initials remains the focus target when no preset exists");
+    assert.equal(await tv.page.locator('[data-focus="preset:0"]').count(), 0);
 });
 
 tvTest("the Profile editor skips unchanged Save and places Requests after library limits", async tv => {
@@ -1281,6 +1331,31 @@ tvTest("the Profile editor skips unchanged Save and places Requests after librar
     const requests = order.indexOf("edit-requests");
     const libraries = order.indexOf("create-libraries");
     assert.ok(requests >= 0 && libraries >= 0 && requests > libraries, `Requests order was ${order.join(", ")}`);
+});
+
+tvTest("the Profile editor skips invalid Create until the name is valid", async tv => {
+    tv.fake.profiles.farm_avatars_supported = false;
+    await picker(tv);
+    await tv.page.locator('[data-focus="add-profile"]').click();
+    await screenIs(tv, "profile-create");
+
+    await tv.page.locator('[data-focus="create-child"]').focus();
+    await tv.page.keyboard.press("ArrowDown");
+    assert.equal(await tv.focused(), "create-child", "invalid Create is skipped by remote navigation");
+
+    await tv.page.locator("#create-profile-name").fill("Viewer");
+    await tv.page.locator('[data-focus="create-child"]').focus();
+    await tv.page.keyboard.press("ArrowDown");
+    assert.equal(await tv.focused(), "create-submit", "valid Create is reachable by remote navigation");
+});
+
+tvTest("an unchanged non-primary Save closes without sending a patch", async tv => {
+    await manageProfiles(tv);
+    await tv.page.locator('[data-focus="profile:p-kid"]').click();
+    await screenIs(tv, "profile-create");
+    await tv.page.locator('[data-focus="create-submit"]').click();
+    await screenIs(tv, "profiles");
+    assert.deepEqual(profileWrites(tv), []);
 });
 
 tvTest("Profile deletion uses the Apple TV confirmation treatment and keeps Cancel focused", async tv => {

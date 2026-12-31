@@ -55,6 +55,8 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
     let blurTimer: number | undefined;
     let blurredField: HTMLInputElement | undefined;
     let catalogWaiting = false;
+    let initialNameFocus = true;
+    let pictureFocusTaken = false;
     const cancelPendingResume = (): void => {
         if (blurTimer !== undefined) { window.clearTimeout(blurTimer); blurTimer = undefined; }
         if (blurredField !== undefined) { blurredField.removeEventListener("blur", onFieldBlur); blurredField = undefined; }
@@ -242,7 +244,7 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
                     render(`category:${category.id}`);
                 }, firstRow - 2) : undefined;
                 const active = document.activeElement;
-                const shouldFocusPreset = active instanceof HTMLInputElement && active.dataset.focus === "create-name" && active.value.trim() === "";
+                const shouldFocusPreset = active instanceof HTMLInputElement && active.dataset.focus === "create-name" && !pictureFocusTaken;
                 column.prepend(section(translate("profiles.form.avatar"), content, clear?.element));
                 if (active instanceof HTMLElement && column.contains(active)) {
                     const overflow = active.getBoundingClientRect().bottom - column.getBoundingClientRect().bottom;
@@ -378,7 +380,7 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
             draft.name = nameInput.value; draft.pin = pinInput.value;
             if (!isValid()) return;
             if (profile && Object.keys(draft.patch()).length === 0) {
-                if (profile.isPrimary) finish();
+                finish();
                 return;
             }
             const changingLibraries = profile ? draft.patch().library_restrictions_enabled : child && restricted;
@@ -417,8 +419,9 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
         if (submitting && !profile) markEnglishOnly(submit.element, "Creating profile");
         const syncValidity = (): void => {
             const changed = profile === undefined || Object.keys(draft.patch()).length > 0;
+            const navigationDisabled = !submitting && (!isValid() || (profile !== undefined && !changed));
             submit.element.setAttribute("aria-disabled", String(!submitting && !isValid()));
-            if (profile !== undefined && !changed) submit.element.setAttribute("data-navigation-disabled", "true");
+            if (navigationDisabled) submit.element.setAttribute("data-navigation-disabled", "true");
             else submit.element.removeAttribute("data-navigation-disabled");
         };
         syncValidity();
@@ -442,7 +445,11 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
             tilePreview.replaceChildren(avatar, el("h2", "profile-name", previewName));
             previewHint.hidden = draft.name.trim() !== "";
         };
-        nameInput.addEventListener("input", () => { draft.name = nameInput.value; updatePreview(); syncValidity(); });
+        nameInput.addEventListener("focus", () => {
+            if (initialNameFocus) initialNameFocus = false;
+            else pictureFocusTaken = true;
+        });
+        nameInput.addEventListener("input", () => { pictureFocusTaken = true; draft.name = nameInput.value; updatePreview(); syncValidity(); });
         pinInput.addEventListener("input", () => { draft.pin = pinInput.value.replace(/\D/g, "").slice(0, 4); pinInput.value = draft.pin; syncPinHint(); updatePreview(); syncValidity(); });
         updatePreview();
         const header = el("div", "profile-create-header");
@@ -507,7 +514,10 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
             }, "refusal-ok");
             return;
         }
-        options.show({ name: "profile-create", content: [header, body], controls, focus, back: cancel, translated: true }, focus);
+        const availableFocus = controls.some(control => control.key === focus)
+            ? focus
+            : style === "initials" ? "style:initials" : controls[0]?.key ?? focus;
+        options.show({ name: "profile-create", content: [header, body], controls, focus: availableFocus, back: cancel, translated: true }, availableFocus);
         updateLibraries = drawLibraries ?? (() => undefined);
         drawLibraries?.();
         if (scrollTop !== undefined) column.scrollTop = scrollTop;

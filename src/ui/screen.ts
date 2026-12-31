@@ -206,7 +206,7 @@ function gridTarget(controls: readonly Control[], index: number, key: "up" | "do
     const inRow = (r: number): number[] => controls.flatMap((_, at) => (rowOf(at) === r ? [at] : []));
     const enabled = (at: number): boolean => {
         const element = controls[at]?.element;
-        return element !== undefined && !element.matches(":disabled, [aria-disabled=\"true\"], [data-navigation-disabled=\"true\"]");
+        return element !== undefined && !(element.matches('[data-navigation-disabled="true"]') && element.closest(".profile-editor") !== null);
     };
     const current = inRow(row);
     const column = current.indexOf(index);
