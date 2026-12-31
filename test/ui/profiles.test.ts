@@ -2417,10 +2417,13 @@ tvTest("Profile editor picker keeps the form behind it and restores scroll", asy
     await tv.page.keyboard.press("Enter");
     await screenIs(tv, "profile-create:picker");
     const behind = await tv.page.locator('[data-screen="profile-create:picker"]').evaluate(node => ({
+        width: node.getBoundingClientRect().width,
+        paddingLeft: Number.parseFloat(getComputedStyle(node).paddingLeft),
         header: node.querySelector(".profile-create-header")?.getBoundingClientRect().width ?? 0,
         body: node.querySelector(".profile-create-body")?.getBoundingClientRect().width ?? 0,
         scrim: node.querySelector(".settings-modal-scrim")?.getBoundingClientRect().width ?? 0,
     }));
+    assert.deepEqual([behind.width, behind.paddingLeft], [1920, 160]);
     assert.ok(behind.header > 0 && behind.body > 0 && behind.scrim > 0, JSON.stringify(behind));
     const focusedOptionColors = await tv.page.locator('[role="radio"][aria-checked="true"]').evaluate(node => [getComputedStyle(node).backgroundColor, getComputedStyle(node).color]);
     assert.deepEqual(focusedOptionColors, ["rgb(244, 244, 247)", "rgb(6, 6, 8)"]);
@@ -2439,11 +2442,14 @@ tvTest("Profile editor keeps an open picker through a late language catalog", as
     const option = tv.page.locator('[role="radio"][aria-checked="true"]');
     await tv.page.evaluate(() => {
         window.harness.showLanguage("de");
-        window.harness.landLanguage("de", { "common.loading": "Wird geladen" });
+        window.harness.landLanguage("de", { "common.loading": "Wird geladen", "profiles.edit.title": "Profil bearbeiten" });
     });
     await tv.page.waitForTimeout(0);
     assert.equal(await tv.screen(), "profile-create:picker");
     assert.equal(await option.evaluate(node => node.isConnected), true);
+    await tv.remote(BACK);
+    await screenIs(tv, "profile-create");
+    assert.equal(await tv.page.locator(".profile-create-title").innerText(), "Profil bearbeiten");
 });
 
 tvTest("Profile editor names current limit values and preserves an unknown age", async tv => {
@@ -2471,8 +2477,11 @@ tvTest("Profile editor keeps Initials after pictures and while the catalog is lo
     await screenIs(tv, "profile-create");
     const loadingInitials = tv.page.locator('[data-focus="avatar-initials"]');
     assert.equal(await loadingInitials.count(), 1);
+    await loadingInitials.focus();
+    assert.equal(await tv.focused(), "avatar-initials");
     hold.release();
     await tv.page.locator(".profile-preset").first().waitFor();
+    assert.equal(await tv.focused(), "avatar-initials");
     const order = await tv.page.locator(".profile-create-controls [data-focus]").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus")));
     assert.ok(order.indexOf("avatar-initials") > order.findIndex(item => item === "category:vehicles"), JSON.stringify(order));
     assert.ok(order.indexOf("avatar-initials") < order.findIndex(item => item === "create-name"), JSON.stringify(order));

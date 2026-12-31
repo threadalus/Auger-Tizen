@@ -229,9 +229,17 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
             // Keep the picture section, including the edit-only Initials row, in the form from the first paint.
             // Replacing that section when the catalog arrives leaves fields and a held Select untouched.
             let pictureSection: HTMLElement | undefined;
+            let pictureControls: Control[] = [];
+            const pictureInsertionIndex = controls.length;
             insertPictures = () => {
                 const active = document.activeElement;
+                const activeFocus = active instanceof HTMLElement ? active.dataset.focus : undefined;
                 const shouldFocusPreset = active instanceof HTMLInputElement && active.dataset.focus === "create-name" && !pictureFocusTaken;
+                for (const old of pictureControls) {
+                    const index = controls.indexOf(old);
+                    if (index >= 0) controls.splice(index, 1);
+                }
+                pictureControls = [];
                 pictureSection?.remove();
                 const content = el("div", "profile-farm-pictures");
                 const groups: AvatarCategory[] = pictures === "built-in" || pictures === "dicebear" ? builtInAvatars() : pictures === "loading" ? [] : pictures;
@@ -245,6 +253,7 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
                     for (const group of groups) {
                         const key = `category:${group.id}`;
                         const chip = rowButton(key, group.label, () => { categoryId = group.id; render(key); }, firstRow - 1);
+                        pictureControls.push(chip);
                         chip.element.setAttribute("aria-pressed", String(category === group));
                         categories.appendChild(chip.element);
                     }
@@ -255,6 +264,7 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
                     render("avatar-initials", column.scrollTop);
                 }, -1) : undefined;
                 if (clear !== undefined) {
+                    pictureControls.push(clear);
                     clear.element.className = "browse-button profile-settings-row profile-avatar-initials";
                     clear.element.setAttribute("aria-label", translate("profiles.avatarStyle.initials"));
                     clear.element.replaceChildren(el("span", "settings-row-title", translate("profiles.avatarStyle.initials")));
@@ -266,6 +276,11 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
                     }
                     content.appendChild(clear.element);
                 }
+                for (const control of pictureControls) {
+                    const index = controls.indexOf(control);
+                    if (index >= 0) controls.splice(index, 1);
+                }
+                controls.splice(pictureInsertionIndex, 0, ...pictureControls);
                 pictureSection = section(translate("profiles.form.avatar"), content);
                 column.prepend(pictureSection);
                 if (active instanceof HTMLElement && column.contains(active)) {
@@ -273,6 +288,7 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
                     if (overflow > 0) column.scrollTop += overflow;
                 }
                 if (shouldFocusPreset) controls.find(control => control.key === "preset:0")?.element.focus();
+                else if (activeFocus !== undefined) controls.find(control => control.key === activeFocus)?.element.focus({ preventScroll: true });
             };
             insertPictures();
         }
