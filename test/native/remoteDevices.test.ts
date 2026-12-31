@@ -778,3 +778,22 @@ test("a start hidden before its title was handed to the player opens when the TV
     assert.deepEqual(h.responses.map(response => response.result), ["started"]);
     h.destroy();
 });
+
+test("a start taken back while the TV was hidden closes the player it opened, even one already showing", async () => {
+    for (const state of [LOADING, PLAYING]) {
+        const h = rig({ open: (_command, player) => { player.state = LOADING; player.emit(); } });
+        h.setSyncSnapshot(snapshot([command("start", "launch", "gone-while-hidden")]));
+        h.remote.attachPlayer(h.player);
+        h.remote.setVisible(true);
+        await settle();
+        h.remote.setVisible(false);
+        await settle();
+        h.player.state = state;
+        h.setSyncSnapshot(snapshot([], 2, 1_100));
+        h.remote.setVisible(true);
+        await settle();
+        assert.deepEqual(h.player.abandoned, ["attempt-1"]);
+        assert.equal(h.responses.length, 0);
+        h.destroy();
+    }
+});

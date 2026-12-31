@@ -336,6 +336,12 @@ export class RemoteDevices {
             if (snapshot.commands.some(command => command.id === id)) continue;
             // The server took it back. A start that has not played yet must not.
             state.withdrawn.abort();
+            if (!state.running && state.phase === "starting" && state.opened === true) {
+                // Taken back while this TV was hidden. The player it opened still has to close.
+                state.running = true;
+                this.launching = this.startCommand(state, snapshot.serverMs).finally(() => { state.running = false; });
+                continue;
+            }
             if (!state.running && (state.response === undefined || state.responseSent)) this.commands.delete(id);
         }
         for (const command of snapshot.commands) this.receive(command, snapshot.serverMs);
@@ -423,6 +429,7 @@ export class RemoteDevices {
         const cancelDeadline = this.clock.schedule(cancel, Math.max(0, deadline - this.clock.now()));
         state.withdrawn.signal.addEventListener("abort", cancel, { once: true });
         signal.addEventListener("abort", cancel, { once: true });
+        if (state.withdrawn.signal.aborted) cancel();
         let ready: RemotePlaybackState | undefined;
         let port: RemotePlaybackPort | undefined;
         try {
@@ -528,6 +535,7 @@ export class RemoteDevices {
     }
 
     private async waitForState(predicate: (state: RemotePlaybackState | undefined) => boolean, isOver: (state: RemotePlaybackState | undefined) => boolean, signal: AbortSignal): Promise<RemotePlaybackState | undefined> {
+        if (signal.aborted) return undefined;
         const current = this.player?.remoteState();
         if (predicate(current)) return current;
         return new Promise(resolve => {
