@@ -482,6 +482,11 @@ function awaitWithAbort(promise: Promise<unknown>, signal: AbortSignal): Promise
     });
 }
 
+/** Only a refusal proves that a sent start left no stream. A lost or unreadable answer does not. */
+function mayHoldStream(error: unknown): boolean {
+    return !(error instanceof ApiError && error.status !== undefined && !error.transient);
+}
+
 export class PlaybackController implements PlayerControls, RemotePlaybackPort {
     readonly watchPartyAdapter: WatchPartyPlaybackAdapter;
     private readonly party: WatchPartyPlayer;
@@ -800,6 +805,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         this.cancelOwnedSleepTimer();
         this.endedByServer(attempt, "stop");
         try {
+            await attempt.replacing;
             await attempt.release;
             // Nothing was sent when the Profile closed first.
             return { accepted: attempt.release !== undefined, sessionId: session.id, positionSeconds };
@@ -814,6 +820,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         if (this.attempt === attempt) this.closePlayback("back");
         if (attempt.session === undefined) await attempt.startup;
         try {
+            await attempt.replacing;
             await attempt.release;
             return true;
         } catch {
@@ -1987,11 +1994,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             }
         } catch (error) {
             noteApiError(trace, error);
-            // Only a refusal proves that a sent start left no stream. A lost or unreadable answer does not.
-            if (startSent && !(error instanceof ApiError && error.status !== undefined && !error.transient)) {
-                attempt.release = Promise.reject(error);
-                attempt.release.catch(() => undefined);
-            }
+            if (startSent && mayHoldStream(error)) this.awaitRelease(attempt, Promise.reject(error));
             if (attempt.live) {
                 this.fail(attempt, startFailure(error), false);
             }
@@ -3282,13 +3285,17 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         if (this.deps.channel) {
             if (active || pending || attempt.channelLoad?.start) this.deps.channel.releasing = this.releaseChannel(attempt, active, pending);
         } else {
-            if (pending) void this.stopSession(attempt, pending).catch(() => undefined);
+            if (pending) this.release(attempt, pending);
             if (active) this.release(attempt, active);
         }
     }
 
     private release(attempt: Attempt, session: PlaybackSession): void {
-        attempt.release = this.stopSession(attempt, session);
+        this.awaitRelease(attempt, this.stopSession(attempt, session));
+    }
+
+    private awaitRelease(attempt: Attempt, stop: Promise<void>): void {
+        attempt.release = Promise.all([attempt.release, stop]);
         attempt.release.catch(() => undefined);
     }
 
@@ -3642,6 +3649,8 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             return;
         }
         beginReconnectAttempt(attempt.trace);
+        let settled = (): void => undefined;
+        attempt.replacing = new Promise(resolve => { settled = resolve; });
         try {
             const start = attempt.replacementStart ??= { body: this.replacementBody(attempt), session: undefined };
             const pending = this.deps.session.call({ ...operations.startPlayback(start.body), profileScoped: true, signal: attempt.signal });
@@ -3659,7 +3668,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             }
             const replacement = start.session ?? new PlaybackSession(decision.sessionId, start.body.playback_attempt_id);
             if (!attempt.live) {
-                if (!this.deps.channel) void this.stopSession(attempt, replacement).catch(() => undefined);
+                if (!this.deps.channel) this.release(attempt, replacement);
                 return;
             }
             if (!current()) {
@@ -3680,6 +3689,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             attempt.bufferingQuality.newAttempt();
             this.adopt(attempt, decision.plan, decision.serverFeatures);
         } catch (error) {
+            if (!attempt.live && mayHoldStream(error)) this.awaitRelease(attempt, Promise.reject(error));
             if (!current()) {
                 return;
             }
@@ -3689,6 +3699,8 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             const verdict = recoveryVerdict(error, "start");
             recordReconnectError(attempt.trace, error, verdict);
             await this.applyVerdict(attempt, verdict);
+        } finally {
+            settled();
         }
     }
 

@@ -121,7 +121,9 @@ export interface Attempt {
     /** Settles once this attempt's START has answered and its outcome is handled. */
     startup?: Promise<void>;
     /** The stop sent when this attempt closed. It rejects while the server may still hold the stream. */
-    release?: Promise<void>;
+    release?: Promise<unknown>;
+    /** Settles once a recovery's START has answered and its outcome is handled. */
+    replacing?: Promise<void>;
     plan: PlaybackPlan | undefined;
     planAttemptId: string;
     /** The scrub preview's identity: it changes only when the transport is replaced, so a kept stream keeps an active scrub (#745). */

@@ -96,7 +96,7 @@ interface Rig {
     readonly destroy: () => void;
 }
 
-function rig(options: { readonly allowed?: boolean; readonly name?: string; readonly features?: readonly string[]; readonly responseStatus?: number; readonly holdResponse?: Promise<never>; readonly syncError?: (body: RemoteSyncRequest) => unknown; readonly answerAtOnce?: () => RemoteSnapshot; readonly open?: (command: RemoteCommand, player: FakePlayer, signal: AbortSignal) => void | Promise<void> } = {}): Rig {
+function rig(options: { readonly allowed?: boolean; readonly name?: string; readonly features?: readonly string[]; readonly responseStatus?: number; readonly holdResponse?: Promise<never>; readonly responseError?: unknown; readonly syncError?: (body: RemoteSyncRequest) => unknown; readonly answerAtOnce?: () => RemoteSnapshot; readonly open?: (command: RemoteCommand, player: FakePlayer, signal: AbortSignal) => void | Promise<void> } = {}): Rig {
     const clock = new ManualClock(1_000);
     const player = new FakePlayer();
     const syncs: RemoteSyncRequest[] = [];
@@ -116,6 +116,7 @@ function rig(options: { readonly allowed?: boolean; readonly name?: string; read
             if (spec.path === "/playback/remote/responses") {
                 responses.push(spec.body as unknown as RemoteResponseRequest);
                 if (options.holdResponse !== undefined) await options.holdResponse;
+                if (options.responseError !== undefined) throw options.responseError;
                 if (options.responseStatus !== undefined) throw new ApiError({ kind: "http", status: options.responseStatus, retryAfterSeconds: undefined });
                 if (failResponse) {
                     failResponse = false;
@@ -226,6 +227,7 @@ test("start is deduplicated, waits for the matching presentation, and resends an
     assert.equal(h.responses.length, 1);
     assert.equal(h.responses[0]?.result, "started");
     assert.equal(h.responses[0]?.position, 0);
+    await h.clock.advance(1_000);
     h.player.emit();
     await settle();
     h.setSyncSnapshot(snapshot([start], 2, 1_100));
@@ -814,6 +816,24 @@ test("a start that waited for an earlier player to close keeps to its own deadli
         release(true);
         await settle();
         assert.equal(opened, opens);
+        h.destroy();
+    }
+});
+
+test("an answer the server cannot take yet waits as long as it asks, and backs off when it does not say", async () => {
+    for (const [retryAfterSeconds, waits] of [[120, [120_000]], [undefined, [1_000, 2_000, 4_000]]] as const) {
+        const offer = { ...command("offer", "launch", "busy-server"), expiresAtMs: 900_000 };
+        const h = rig({ answerAtOnce: () => snapshot([offer], 1, 1_000), responseError: new ApiError({ kind: "http", status: 429, retryAfterSeconds }) });
+        h.remote.setVisible(true);
+        await settle();
+        let last = h.clock.now();
+        for (const wait of waits) {
+            const sent = h.responses.length;
+            while (h.responses.length === sent && h.clock.now() - last < wait + 1_000) await h.clock.advance(250);
+            // It goes with the first poll after the wait, and polls are 250 ms apart.
+            assert.ok(h.clock.now() - last >= wait && h.clock.now() - last <= wait + 250, `${h.clock.now() - last} ms after ${wait}`);
+            last = h.clock.now();
+        }
         h.destroy();
     }
 });

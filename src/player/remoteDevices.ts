@@ -34,6 +34,8 @@ interface CommandState {
     response?: RemoteResponseRequest;
     responseSent: boolean;
     responseInFlight: boolean;
+    retryAt: number;
+    retryMs: number;
     readonly withdrawn: AbortController;
 }
 
@@ -41,6 +43,7 @@ const WAIT_MS = 15_000;
 const START_WAIT_MS = 90_000;
 const INITIAL_BACKOFF_MS = 1_000;
 const MAX_BACKOFF_MS = 30_000;
+const MAX_RETRY_AFTER_MS = 300_000;
 /** The server answers at once while a command waits, so an unchanged answer is not asked for again right away. */
 const REPOLL_MS = 250;
 /** Leaves the server time to restore the other screen before it gives up on a start. */
@@ -60,7 +63,7 @@ function isRefused(error: unknown): boolean {
 
 function retryAfterMs(error: unknown): number {
     const seconds = error instanceof ApiError || error instanceof SessionError ? error.retryAfterSeconds : undefined;
-    return seconds !== undefined && Number.isFinite(seconds) && seconds > 0 ? Math.min(MAX_BACKOFF_MS, Math.ceil(seconds * 1000)) : 0;
+    return seconds !== undefined && Number.isFinite(seconds) && seconds > 0 ? Math.min(MAX_RETRY_AFTER_MS, Math.ceil(seconds * 1000)) : 0;
 }
 
 function commandDeadline(command: RemoteCommand, serverMs: number): number {
@@ -351,7 +354,7 @@ export class RemoteDevices {
     private receive(command: RemoteCommand, serverMs: number): void {
         let state = this.commands.get(command.id);
         if (state === undefined) {
-            state = { command, phase: "seen", running: true, responseSent: false, responseInFlight: false, withdrawn: new AbortController() };
+            state = { command, phase: "seen", running: true, responseSent: false, responseInFlight: false, retryAt: 0, retryMs: INITIAL_BACKOFF_MS, withdrawn: new AbortController() };
             this.commands.set(command.id, state);
             void this.runCommand(state, serverMs).finally(() => { state!.running = false; });
         } else if (state.response !== undefined && !state.responseSent) {
@@ -579,7 +582,7 @@ export class RemoteDevices {
     }
 
     private async sendResponse(state: CommandState): Promise<void> {
-        if (state.response === undefined || state.responseSent || state.responseInFlight || this.destroyed || !this.visible) return;
+        if (state.response === undefined || state.responseSent || state.responseInFlight || this.clock.now() < state.retryAt || this.destroyed || !this.visible) return;
         const signal = this.commandAbort.signal;
         if (signal.aborted) return;
         state.responseInFlight = true;
@@ -600,7 +603,10 @@ export class RemoteDevices {
             if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
                 state.responseSent = true;
                 this.wakePoll();
+                return;
             }
+            state.retryAt = this.clock.now() + (retryAfterMs(error) || state.retryMs);
+            state.retryMs = Math.min(MAX_BACKOFF_MS, state.retryMs * 2);
         } finally {
             state.responseInFlight = false;
         }

@@ -509,6 +509,25 @@ for (const [status, stale] of [[404, false], [410, false], [410, true]] as const
     assert.notEqual(r.server.session(successor).receipt, undefined);
 });
 
+for (const lost of [false, true]) test(`a remote stop waits for a replacement stream that is still starting (${lost ? "answer lost" : "answered"})`, async () => {
+    const r = await rig();
+    const old = await play(r);
+    r.h.fake.script(`/playback/${old}/replan`, problem(409, "stale_playback_plan", "Stale plan"));
+    const held = r.h.fake.hold("/playback/start");
+    if (lost) r.h.fake.script("/playback/start", { status: 502 });
+    r.avplay.listener?.onerror("PLAYER_ERROR_CONNECTION_FAILED");
+    await r.h.clock.advance(1000);
+    assert.equal(starts(r.h), 2);
+    let accepted: boolean | undefined;
+    void r.controller.remoteStop().then(outcome => { accepted = outcome.accepted; });
+    await r.h.clock.advance(0);
+    assert.equal(accepted, undefined, "the replacement may still hold a stream");
+    held.release();
+    await r.h.clock.advance(0);
+    assert.equal(accepted, !lost);
+    if (!lost) for (const session of r.server.sessions.values()) assert.notEqual(session.receipt, undefined);
+});
+
 for (const paused of [false, true]) test(`retiring a stale predecessor waits for its own progress while the replacement is ${paused ? "paused" : "playing"}`, async () => {
     const r = await rig();
     const old = await play(r);
