@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Clock } from "../../src/api/clock.ts";
 import { AUTO_REPORT_COOLDOWN_MS, DiagnosticsCollector, diagnosticsReportFingerprint, sendDiagnosticsReportFor } from "../../src/diagnostics.ts";
-import { cleanTraceStep, incidentAutoEligible, playbackErrorCode, type PlaybackAttemptTrace, playbackIncident } from "../../src/diagnosticsIncident.ts";
+import { cleanTraceStep, incidentAutoEligible, playbackErrorCode, type PlaybackAttemptTrace, playbackIncident, SERVER_TERMINAL_REASONS as APP_TERMINAL_REASONS } from "../../src/diagnosticsIncident.ts";
 import type { PlaybackError } from "../../src/player/controller.ts";
 import { MemoryPublicStorage } from "./support/keyManager.ts";
 import { PUBLISHED_CODES } from "../../workers/diagnostics-relay/contract.js";
@@ -60,6 +60,7 @@ test("a start refused with session_expired and a missing session with an observe
 });
 
 test("every fixed Server terminal reason is retained, published with a phrase, and grouped separately", () => {
+    assert.deepEqual(APP_TERMINAL_REASONS, SERVER_TERMINAL_REASONS, "a reason added to the app must also be checked against the relay");
     const records = SERVER_TERMINAL_REASONS.map(reason => {
         const error: PlaybackError = { kind: "terminal", reason, message: "private Server message", retryable: false };
         const incident = playbackIncident(trace({ decision: "adaptation_unavailable" }), error);
