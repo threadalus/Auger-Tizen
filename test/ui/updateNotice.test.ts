@@ -247,7 +247,7 @@ updateTest("a failed update says so and is offered again next launch", true, asy
     await finish(tv, "failed");
     const dialog = tv.page.getByRole("dialog", { name: "Couldn’t Update Auger" });
     await dialog.getByRole("button", { name: "Done", exact: true }).waitFor();
-    assert.match(await dialog.locator("p").textContent() ?? "", /offered the update again/);
+    assert.match(await dialog.locator("p").textContent() ?? "", /offer the update again/);
     assert.equal(await dialog.getByRole("progressbar").count(), 0);
     await assertCard(dialog, 1);
     assert.equal(await tv.focused(), "update-later");
