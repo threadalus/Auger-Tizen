@@ -14,7 +14,7 @@ Deliberate divergences from `silo-apple`, owner layout decisions, and backend/se
   - `GET /history` has an incompatible shape and is unused; History uses `POST /catalog/query` with `episode` in the query-only type.
   - Section media filtering stays client-side because the server rejects query overlays on section sources; mixed-library Movies/Series slices hide Shuffle because server library scope includes other media.
   - Person All sends `type: "video"` (locked by tests).
-  - Profile creation omits `requests_allowed` (rejected by pinned server).
+  - Profile creation sends `requests_allowed: false` only when the household advertises `requests_allowed_supported` and the viewer turns Requests off. An allowed default and older servers omit the field. The pinned server `ProfileCreate` contract accepts the optional boolean.
 - **AI and Sync subtitles:**
   - Held-request blocking covers every AI job for that file until answered or discarded (stricter than Apple's identical-request hold) to prevent duplicate billable jobs; `listStoredSubtitles` can omit unrecognized provider languages, so never map list indices to playback ordinals (`sync_key=stored-{id}` only).
   - Subtitle Sync uses 3 s polling (5 min cap) without realtime events, floating video card, tab-open re-arming, or legacy fallback; retimed non-shown tracks rely on server `Cache-Control: private, no-cache`. Secondary sidecars decode on their own per-track timing origin (`timingOriginSeconds ?? 0`, matching `silo-server/internal/api/handlers/playback_v3.go:4960` and Apple TV `AetherPlaybackController.swift:940-952`) rather than inheriting the primary artifact's origin (#1077); AVPlay-rendered primary support remains gated off by default pending S95C clock/position verification.

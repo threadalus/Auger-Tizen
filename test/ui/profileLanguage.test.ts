@@ -127,7 +127,7 @@ test("Add Profile reads in German and carries lang=de", async () => {
         assert.equal(await tv.page.locator('[data-focus="shuffle-avatars"]').innerText(), text("profiles.form.shuffleAvatars", "de"));
         assert.equal(await tv.page.locator('[data-focus="preset:0"]').getAttribute("aria-label") ?? await tv.page.locator('[data-focus="preset:0"]').innerText(), text("profiles.avatar.preset", "de", { seed: "1" }));
         assert.equal(await tv.page.locator('[data-focus="create-child"]').innerText(), `${text("newProfile.child", "de")}: ${text("newProfile.off", "de")}`);
-        assert.equal(await tv.page.locator(".profile-create-switch-detail").innerText(), text("newProfile.childDetail", "de"));
+        assert.equal(await tv.page.locator("#profile-create-child-detail").innerText(), text("newProfile.childDetail", "de"));
         await tv.page.locator('[data-focus="create-child"]').click();
         assert.equal(await tv.page.locator('[data-focus="create-child"]').innerText(), `${text("newProfile.child", "de")}: ${text("newProfile.on", "de")}`);
         assert.equal(await tv.page.locator('[data-focus="create-rating"]').innerText(), `${text("newProfile.rating", "de")}: ${text("newProfile.rating.pg", "de")}`);

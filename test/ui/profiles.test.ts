@@ -1181,6 +1181,87 @@ tvTest("creation borrows the primary, sends one explicit request and returns to 
     assert.equal((await handed(tv)).length, 0, "management does not launch Home");
 });
 
+tvTest("supported profile creation places Requests after access controls and preserves its value", async tv => {
+    tv.fake.profiles.farm_avatars_supported = false;
+    tv.fake.profiles.requests_allowed_supported = true;
+    const created = { ...profile("new-profile", "Guest"), is_primary: false };
+    let body: Record<string, unknown> | undefined;
+    tv.fake.catalog = { route: (method, path, _profile, payload) => {
+        if (method !== "POST" || path !== "/profiles") return undefined;
+        body = payload;
+        return { status: 201, body: created };
+    } };
+    await picker(tv);
+    await tv.page.getByRole("button", { name: "Add", exact: true }).click();
+    await screenIs(tv, "profile-create");
+    await tv.page.getByRole("button", { name: "Initials", exact: true }).click();
+
+    const order = (): Promise<string[]> => tv.page.locator(".profile-create-controls [data-focus]").evaluateAll(nodes =>
+        nodes.map(node => node.getAttribute("data-focus")).filter((key): key is string => key !== null));
+    let controls = await order();
+    assert.ok(controls.indexOf("create-child") < controls.indexOf("edit-requests"), `Requests order was ${controls.join(", ")}`);
+    assert.ok(controls.indexOf("edit-requests") < controls.indexOf("create-submit"), `Requests order was ${controls.join(", ")}`);
+    const requests = tv.page.locator('[data-focus="edit-requests"]');
+    assert.equal(await requests.getAttribute("aria-pressed"), "true");
+    await requests.click();
+    assert.equal(await tv.focused(), "edit-requests", "toggling Requests keeps focus on its switch");
+    assert.equal(await requests.getAttribute("aria-pressed"), "false");
+
+    await tv.page.locator('[data-focus="create-child"]').click();
+    assert.equal(await tv.page.locator('[data-focus="edit-requests"]').getAttribute("aria-pressed"), "false");
+    controls = await order();
+    assert.ok(controls.indexOf("create-child") < controls.indexOf("create-rating"), `Child access order was ${controls.join(", ")}`);
+    assert.ok(controls.indexOf("create-rating") < controls.indexOf("edit-requests"), `Requests order was ${controls.join(", ")}`);
+    await tv.page.locator('[data-focus="create-child"]').click();
+    assert.equal(await tv.page.locator('[data-focus="edit-requests"]').getAttribute("aria-pressed"), "false");
+
+    await tv.page.locator("#create-profile-name").fill("Guest");
+    await tv.page.locator('[data-focus="create-submit"]').click();
+    await screenIs(tv, "profiles");
+    assert.deepEqual(body, { name: "Guest", is_child: false, requests_allowed: false });
+});
+
+tvTest("supported profile creation omits an unchanged allowed Requests value", async tv => {
+    tv.fake.profiles.farm_avatars_supported = false;
+    tv.fake.profiles.requests_allowed_supported = true;
+    const created = { ...profile("new-profile", "Guest"), is_primary: false };
+    let body: Record<string, unknown> | undefined;
+    tv.fake.catalog = { route: (method, path, _profile, payload) => {
+        if (method !== "POST" || path !== "/profiles") return undefined;
+        body = payload;
+        return { status: 201, body: created };
+    } };
+    await picker(tv);
+    await tv.page.getByRole("button", { name: "Add", exact: true }).click();
+    await screenIs(tv, "profile-create");
+    await tv.page.getByRole("button", { name: "Initials", exact: true }).click();
+    await tv.page.locator("#create-profile-name").fill("Guest");
+    await tv.page.locator('[data-focus="create-submit"]').click();
+    await screenIs(tv, "profiles");
+    assert.deepEqual(body, { name: "Guest", is_child: false });
+});
+
+tvTest("older profile servers hide Requests and omit it from creation", async tv => {
+    tv.fake.profiles.farm_avatars_supported = false;
+    tv.fake.profiles.requests_allowed_supported = false;
+    const created = { ...profile("new-profile", "Guest"), is_primary: false };
+    let body: Record<string, unknown> | undefined;
+    tv.fake.catalog = { route: (method, path, _profile, payload) => {
+        if (method !== "POST" || path !== "/profiles") return undefined;
+        body = payload;
+        return { status: 201, body: created };
+    } };
+    await picker(tv);
+    await tv.page.getByRole("button", { name: "Add", exact: true }).click();
+    await screenIs(tv, "profile-create");
+    await tv.page.getByRole("button", { name: "Initials", exact: true }).click();
+    assert.equal(await tv.page.locator('[data-focus="edit-requests"]').count(), 0);
+    await tv.page.locator("#create-profile-name").fill("Guest");
+    await tv.page.locator('[data-focus="create-submit"]').click();
+    await screenIs(tv, "profiles");
+    assert.deepEqual(body, { name: "Guest", is_child: false });
+});
+
 tvTest("creation validates locally and cancellation restores Add without launching a profile", async tv => {
     await picker(tv);
     await tv.page.getByRole("button", { name: "Add", exact: true }).click();
@@ -1263,8 +1344,8 @@ tvTest("the Profile editor starts at the avatar choices and keeps Apple TV form 
     assert.ok(preview !== undefined && Math.abs((preview[0] ?? 0) - 230) < 2 && Math.abs((preview[1] ?? 0) - 246) < 2,
         `preview is at ${preview?.join(", ")}`);
     assert.equal(geometry.childSwitch, true, "Child is rendered as a switch row");
-    assert.equal(await tv.page.locator('[data-focus="edit-requests"]').count(), 0,
-        "create omits requests_allowed because the pinned create contract rejects it");
+    assert.equal(await tv.page.locator('[data-focus="edit-requests"]').count(), 1,
+        "supported servers show Requests on create");
 
     await tv.page.locator('[data-focus="create-child"]').click();
     assert.equal(await tv.focused(), "create-child", "toggling Child keeps focus on the switch");
@@ -1357,10 +1438,13 @@ tvTest("the Profile editor skips invalid Create until the name is valid", async 
 
     await tv.page.locator('[data-focus="create-child"]').focus();
     await tv.page.keyboard.press("ArrowDown");
-    assert.equal(await tv.focused(), "create-child", "invalid Create is skipped by remote navigation");
+    assert.equal(await tv.focused(), "edit-requests", "Requests remains reachable while invalid Create is skipped");
+    await tv.page.keyboard.press("ArrowDown");
+    assert.notEqual(await tv.focused(), "create-submit", "invalid Create is skipped by remote navigation");
 
     await tv.page.locator("#create-profile-name").fill("Viewer");
     await tv.page.locator('[data-focus="create-child"]').focus();
+    await tv.page.keyboard.press("ArrowDown");
     await tv.page.keyboard.press("ArrowDown");
     assert.equal(await tv.focused(), "create-submit", "valid Create is reachable by remote navigation");
 });

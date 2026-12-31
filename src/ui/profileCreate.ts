@@ -152,7 +152,8 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
         const initial = draft.initial;
         const profile = initial?.profile;
         const child = draft.isChild;
-        const { allowed, restricted, rating } = draft.access;
+        const access = draft.access;
+        const { allowed, restricted, rating } = access;
         catalogWaiting = false;
         cancelPendingResume();
         late.clear();
@@ -315,7 +316,6 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
             switchGroup.append(toggle.element, switchDetail);
             column.appendChild(switchGroup);
             if (child || initial) {
-                const access = draft.access;
                 const ratingOption = CONTENT_RATINGS.find(([value]) => value === rating);
                 const ratings = initial ? ["", "G", "6", "PG", "12", "PG-13", "15", "16", "R"] : CONTENT_RATINGS.map(([value]) => value);
                 const noLimit = translate("settings.noLimit");
@@ -375,9 +375,10 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
                     };
                     column.appendChild(slot);
                 }
-                if (initial?.requests !== undefined) setting("edit-requests", "newProfile.requestsAllowed", access.requests === true,
-                    () => { access.requests = !access.requests; }, "newProfile.requestsAllowedHelp");
             }
+            const requestsSupported = initial === undefined ? options.household.requestsAllowedSupported : initial.requests !== undefined;
+            if (requestsSupported) setting("edit-requests", "newProfile.requestsAllowed", access.requests === true,
+                () => { access.requests = !access.requests; }, "newProfile.requestsAllowedHelp");
         }
         const submit = rowButton("create-submit", profile ? translate("common.save") : submitting ? "Creating profile" : translate("newProfile.create"), () => {
             draft.name = nameInput.value; draft.pin = pinInput.value;
@@ -398,7 +399,8 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
                 return;
             }
             const body: ProfileCreateBody = { name: draft.name.trim(), ...(draft.avatar && { avatar: draft.avatar }), ...(draft.pin && { pin: draft.pin }),
-                ...(!bootstrap ? { is_child: child, ...(child ? { max_content_rating: rating, library_restrictions_enabled: restricted, ...(restricted ? { allowed_library_ids: [...allowed].sort() } : {}) } : {}) } : {}) };
+                ...(!bootstrap ? { is_child: child, ...(child ? { max_content_rating: rating, library_restrictions_enabled: restricted, ...(restricted ? { allowed_library_ids: [...allowed].sort() } : {}) } : {}),
+                    ...(options.household.requestsAllowedSupported && !access.requests ? { requests_allowed: false } : {}) } : {}) };
             submitting = true; draft.pin = ""; pinInput.value = "";
             syncPinHint();
             updatePreview();

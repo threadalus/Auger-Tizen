@@ -355,6 +355,7 @@ export interface ProfileCreateBody {
     readonly pin?: string;
     readonly is_child?: boolean;
     readonly max_content_rating?: string;
+    readonly requests_allowed?: boolean;
     readonly library_restrictions_enabled?: boolean;
     readonly allowed_library_ids?: readonly string[];
 }
@@ -376,6 +377,7 @@ export interface ProfilePatch {
 export interface ProfileCollection {
     readonly items: ProfileSummary[];
     readonly farmAvatarsSupported: boolean;
+    readonly requestsAllowedSupported: boolean;
     readonly maxProfiles: number | undefined;
 }
 
@@ -388,6 +390,7 @@ export function decodeProfileCollection(value: unknown): ProfileCollection {
     return {
         items: items.map((entry: unknown, index: number) => decodeProfileSummary(entry, `profiles.items[${index}]`)),
         farmAvatarsSupported: obj.farm_avatars_supported === true,
+        requestsAllowedSupported: obj.requests_allowed_supported === true,
         maxProfiles: obj.max_profiles === undefined ? undefined : integer(obj, "max_profiles", "profiles"),
     };
 }
@@ -408,7 +411,7 @@ export function decodeProfileSummary(value: unknown, path = "profile"): ProfileS
 
 export function decodeProfileEdit(value: unknown, targetId: string, primaryId: string, verified: boolean) {
     const household = object(value, "profiles");
-    const { items, farmAvatarsSupported } = decodeProfileCollection(household);
+    const { items, farmAvatarsSupported, requestsAllowedSupported } = decodeProfileCollection(household);
     const primary = items.find(profile => profile.isPrimary);
     if (primary?.id !== primaryId || (primary.hasPin && !verified)) throw new WireError("profiles", "the verified primary");
     const index = items.findIndex(profile => profile.id === targetId);
@@ -429,7 +432,7 @@ export function decodeProfileEdit(value: unknown, targetId: string, primaryId: s
         allowed: new Set<string>(allowed),
         age: !ageSupported ? undefined : row.max_advisory_age == null ? null : integer(row, "max_advisory_age", "profile"),
         requireAge: ageSupported && household.require_advisory_age_supported === true ? boolean(row, "require_advisory_age", "profile") : undefined,
-        requests: household.requests_allowed_supported === true ? boolean(row, "requests_allowed", "profile") : undefined,
+        requests: requestsAllowedSupported ? boolean(row, "requests_allowed", "profile") : undefined,
     };
 }
 

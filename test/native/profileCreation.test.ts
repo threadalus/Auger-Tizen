@@ -9,8 +9,16 @@ test("profile collections decode the optional account profile limit", () => {
     for (const maxProfiles of [undefined, 0, 1, 5]) {
         const collection = decodeProfileCollection({ items: [owner], ...(maxProfiles === undefined ? {} : { max_profiles: maxProfiles }) });
         assert.equal(collection.maxProfiles, maxProfiles);
+        assert.equal(collection.requestsAllowedSupported, false);
         assert.equal(collection.items.length, 1);
     }
+});
+
+test("profile collections preserve the Requests capability", () => {
+    const owner = { id: "person", name: "Owner", has_pin: false, is_primary: true, is_child: false };
+    assert.equal(decodeProfileCollection({ items: [owner], requests_allowed_supported: true }).requestsAllowedSupported, true);
+    assert.equal(decodeProfileCollection({ items: [owner], requests_allowed_supported: false }).requestsAllowedSupported, false);
+    assert.equal(decodeProfileCollection({ items: [owner] }).requestsAllowedSupported, false);
 });
 
 test("profile collections reject malformed account profile limits", () => {
