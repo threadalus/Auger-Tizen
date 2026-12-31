@@ -6,6 +6,7 @@
 import { localizeNumerals, shownLocale } from "../i18n/format.ts";
 import { translate } from "../i18n/translate.ts";
 import type { NativeSession } from "../session/session.ts";
+import { ApiError } from "../api/errors.ts";
 import { systemClock } from "../api/clock.ts";
 import { operations } from "../api/operations.ts";
 import { runManualSpeedTest, type ProbeTransportName, type SpeedMeasurement, type SpeedTestNetwork, type SpeedTestResult } from "../api/bandwidthProbe.ts";
@@ -109,10 +110,12 @@ export class ConnectionSpeed {
     view: ConnectionSpeedView | undefined;
     private readonly session: NativeSession;
     private readonly onChange: () => void;
+    private readonly onConnectionChanged: (session: NativeSession) => void;
 
-    constructor(session: NativeSession, onChange: () => void) {
+    constructor(session: NativeSession, onChange: () => void, onConnectionChanged: (session: NativeSession) => void = (changedSession) => speedRetest.connectionChanged(changedSession)) {
         this.session = session;
         this.onChange = onChange;
+        this.onConnectionChanged = onConnectionChanged;
     }
 
     /** One read for this visit. Focusing Playback does not call this again. */
@@ -244,6 +247,7 @@ export class ConnectionSpeed {
         this.resetting = true;
         this.learnedResetError = undefined;
         const signal = this.loadAbort.signal;
+        let definitelyRefused = false;
         try {
             await this.session.call({ ...operations.resetPlaybackLearnedLimit(), profileScoped: true, replayAfterRefresh: false, signal });
             if (signal.aborted) return false;
@@ -251,14 +255,15 @@ export class ConnectionSpeed {
             // The server's Auto budget counted the limit, so the Connection group reads again.
             if (this.supported) void this.load(++this.generation);
             return true;
-        } catch {
+        } catch (error: unknown) {
             if (signal.aborted) return false;
             this.learnedResetError = translate("settings.learnedLimit.resetFailed");
             this.onChange();
+            definitelyRefused = error instanceof ApiError && error.status !== undefined && error.status >= 400 && error.status < 500 && error.status !== 408;
             return false;
         } finally {
             // The server may have cleared the limit even when the viewer left before it answered.
-            speedRetest.connectionChanged(this.session);
+            if (!definitelyRefused) this.onConnectionChanged(this.session);
             this.resetting = false;
         }
     }

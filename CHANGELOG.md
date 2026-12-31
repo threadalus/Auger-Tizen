@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.26.2] - 2026-12-31
+
+### Fixes
+
+- **Interface**: Wait for description translation response body ([#1379](https://github.com/threadalus/Auger-Tizen/pull/1379), [`02f29821`](https://github.com/threadalus/Auger-Tizen/commit/02f29821))
+
 ## [1.26.1] - 2026-12-31
 
 ### Fixes
