@@ -1688,7 +1688,7 @@ tvTest("a new Child profile defaults to restricted libraries and sends the selec
     assert.deepEqual(body, { name: "Kid", is_child: true, max_content_rating: "PG", library_restrictions_enabled: true, allowed_library_ids: ["movies"], requests_allowed: false });
 });
 
-tvTest("submitting a restricted Child profile without selected libraries shows a refusal dialog without POST", async tv => {
+tvTest("submitting a restricted child profile without selected libraries shows a refusal dialog without POST and returns focus to Restrict libraries", async tv => {
     tv.fake.catalog = { route: (method, path) => method === "GET" && path === "/user/libraries" ? { status: 200, body: { items: [{ id: "movies", name: "Movies", type: "movies", sort_order: 0 }] } } : undefined };
     await picker(tv);
     await tv.page.getByRole("button", { name: "Add", exact: true }).click();
@@ -1698,11 +1698,14 @@ tvTest("submitting a restricted Child profile without selected libraries shows a
     await tv.page.locator('[data-focus="library:movies"]').waitFor();
     await tv.page.getByRole("button", { name: "Create Profile", exact: true }).click();
     await screenIs(tv, "profile-create:alert");
+    await tv.page.getByRole("alertdialog").waitFor();
     await shows(tv, "Choose a Library");
+    await shows(tv, "Select at least one library for this child profile.");
     assert.equal(tv.fake.paths().filter(path => path === "POST /profiles").length, 0);
     await tv.page.keyboard.press("Enter");
     await screenIs(tv, "profile-create");
     assert.equal(await tv.focused(), "create-libraries");
+    assert.equal(tv.fake.paths().filter(path => path === "POST /profiles").length, 0);
 });
 
 tvTest("a Child profile may turn library restriction off and creates without library IDs", async tv => {
