@@ -455,6 +455,22 @@ test("a remote stop answers with the final position once the server confirms it,
     }
 });
 
+test("remote control pauses, resumes and seeks the real player, and is rejected with nothing playing", async () => {
+    const rig = await controlRig();
+    assert.deepEqual(await rig.controller.remoteControl("pause"), { status: "rejected", error: "no_active_session" });
+    await startMovie(rig);
+    assert.equal((await rig.controller.remoteControl("pause")).status, "completed");
+    assert.equal(rig.avplay.state, "PAUSED");
+    assert.equal((await rig.controller.remoteControl("unpause")).status, "completed");
+    assert.equal(rig.avplay.state, "PLAYING");
+    const seek = rig.controller.remoteControl("seek", 30);
+    await rig.h.clock.advance(0);
+    assert.equal(rig.avplay.calls.at(-1), "seekTo 30000");
+    rig.avplay.finishSeek();
+    assert.equal((await seek).status, "completed");
+    rig.controller.destroy();
+});
+
 test("plain stop sends result before closing and exits; admin terminate stops reconnecting and shows reason", async () => {
     const rig1 = await controlRig();
     const socket1 = await startMovie(rig1);

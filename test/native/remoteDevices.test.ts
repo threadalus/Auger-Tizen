@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { RequestSpec } from "../../src/api/http.ts";
 import { ApiError } from "../../src/api/errors.ts";
 import type { PlaybackCapabilities } from "../../src/contracts/v2/playback.ts";
+import { decodeRemoteSnapshot } from "../../src/contracts/v2/remotePlayback.ts";
 import type { RemoteCommand, RemoteResponseRequest, RemoteSnapshot, RemoteSyncRequest } from "../../src/contracts/v2/remotePlayback.ts";
 import type { RemoteDevicesSession } from "../../src/player/remoteDevices.ts";
 import { RemoteDevices } from "../../src/player/remoteDevices.ts";
@@ -25,7 +26,7 @@ const capabilities: PlaybackCapabilities = {
 };
 
 function snapshot(commands: readonly RemoteCommand[] = [], revision = 1, serverMs = 1_000): RemoteSnapshot {
-    return { selfId: "self", revision, serverMs, devices: [], groups: [], commands, operations: [] };
+    return { revision, serverMs, commands };
 }
 
 function command(action: RemoteCommand["action"], operationAction: RemoteCommand["operationAction"], id = "command-1"): RemoteCommand {
@@ -674,4 +675,16 @@ test("a server subtitle id names externals first, then embedded, and falls back 
     };
     assert.deepEqual([0, 1, 2, 3].map(label), ["beside", "inside", "auto", "auto"]);
     assert.deepEqual(subtitleIntentFor("42", tracks, undefined), { kind: "auto" });
+});
+
+test("a snapshot decodes its commands, keeps unknown actions apart and rejects a negative position", () => {
+    const wire = { id: "c1", operation_id: "o1", operation_action: "launch", action: "start", playback_attempt_id: "a1", content_id: "movie-1", file_id: "42",
+        position: 0, paused: false, audio_track_id: "file:42:audio:1", subtitles_off: true, execute_at_ms: 5, expires_at_ms: 9 };
+    const decode = (command: Record<string, unknown>): RemoteSnapshot => decodeRemoteSnapshot({ self_id: "tv", revision: 3, server_ms: 4, devices: [{ odd: true }], groups: [], operations: [], commands: [command] });
+    const { revision, serverMs, commands: [start] } = decode(wire);
+    assert.deepEqual([revision, serverMs], [3, 4]);
+    assert.deepEqual([start?.id, start?.operationAction, start?.action, start?.playbackAttemptId, start?.contentId, start?.fileId, start?.position, start?.paused, start?.audioTrackId, start?.subtitlesOff, start?.executeAtMs, start?.expiresAtMs],
+        ["c1", "launch", "start", "a1", "movie-1", "42", 0, false, "file:42:audio:1", true, 5, 9]);
+    assert.equal(decode({ ...wire, action: "dance", operation_action: "party" }).commands[0]?.action, "unknown");
+    assert.throws(() => decode({ ...wire, position: -1 }), /position/);
 });
