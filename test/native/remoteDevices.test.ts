@@ -677,7 +677,7 @@ test("a poll waits as long as Retry-After asks", async () => {
 test("a snapshot decodes its commands, keeps unknown actions apart and rejects a negative position", () => {
     const wire = { id: "c1", operation_id: "o1", operation_action: "launch", action: "start", playback_attempt_id: "a1", content_id: "movie-1", file_id: "42",
         position: 0, paused: false, audio_track_id: "file:42:audio:1", subtitles_off: true, execute_at_ms: 5, expires_at_ms: 9 };
-    const decode = (command: Record<string, unknown>): RemoteSnapshot => decodeRemoteSnapshot({ self_id: "tv", revision: 3, server_ms: 4, devices: [{ odd: true }, { id: "d1", name: "Phone", group_id: "g1", leader: true, content_id: "movie-1", file_id: "42", position: 7.5 }], groups: [], operations: [], commands: [command] });
+    const decode = (command: Record<string, unknown>): RemoteSnapshot => decodeRemoteSnapshot({ self_id: "tv", revision: 3, server_ms: 4, devices: [{ odd: true }, { id: "d2", position: -1 }, { id: "d3" }, { id: "d1", name: "Phone", group_id: "g1", leader: true, content_id: "movie-1", file_id: "42", position: 7.5 }], groups: [], operations: [], commands: [command] });
     const { revision, serverMs, selfId, devices, commands: [start] } = decode(wire);
     assert.deepEqual([revision, serverMs, selfId], [3, 4, "tv"]);
     assert.deepEqual(devices, [{ id: "d1", groupId: "g1", leader: true, contentId: "movie-1", fileId: "42", position: 7.5, paused: false }], "an odd device is left out");
@@ -954,4 +954,32 @@ test("a TV does not seek for a leader it cannot or need not match", async () => 
 test("the TV is named by its series, not its model code", () => {
     assert.deepEqual(["QA77S95CAWXXY", "QN65QN90BAFXZA", "UN55TU7000FXZA", "QE55LS03BAUXXU", "Samsung TV", "Kitchen", ""].map(remoteDeviceName),
         ["Samsung S95C", "Samsung QN90B", "Samsung TU7000", "Samsung LS03B", "Samsung TV", "Kitchen Samsung TV", "Samsung TV"]);
+});
+
+test("a jump of a second is news to a group, and not to a TV on its own", async () => {
+    for (const [value, extra] of [[grouped(10, 1_000, { leads: true }), 1], [snapshot([], 2, 1_000), 0]] as const) {
+        const h = rig();
+        h.player.state = PLAYING;
+        h.setSyncSnapshot(value);
+        h.remote.attachPlayer(h.player);
+        h.remote.setVisible(true);
+        await settle();
+        const before = h.syncs.length;
+        h.player.state = { ...PLAYING, positionSeconds: 11 };
+        h.player.emit();
+        await settle();
+        assert.equal(h.syncs.length - before, extra);
+        h.destroy();
+    }
+});
+
+test("a server without groups cannot start the next episode here", async () => {
+    let opens = 0;
+    const h = rig({ features: ["remote_devices_v1", "playback_launch_v1", "playback_move_v1"], open: () => { opens++; } });
+    h.setSyncSnapshot(snapshot([command("restore", "next", "next-1")]));
+    h.remote.setVisible(true);
+    await settle();
+    assert.deepEqual(h.responses.map(response => response.result), ["failed"]);
+    assert.equal(opens, 0);
+    h.destroy();
 });

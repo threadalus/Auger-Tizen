@@ -136,10 +136,12 @@ function decodeDevices(value: unknown): readonly RemoteDevice[] {
         if (typeof entry !== "object" || entry === null) return [];
         const device = entry as Record<string, unknown>;
         const id = text(device.id);
-        if (id === undefined) return [];
+        const position = device.position;
+        // A leader at a made-up 0 would send this TV back to the start.
+        if (id === undefined || typeof position !== "number" || !Number.isFinite(position) || position < 0) return [];
         return [{
             id, groupId: text(device.group_id), leader: device.leader === true, contentId: text(device.content_id), fileId: text(device.file_id),
-            position: typeof device.position === "number" && Number.isFinite(device.position) ? device.position : 0, paused: device.paused === true,
+            position, paused: device.paused === true,
         }];
     });
 }
