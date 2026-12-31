@@ -3,7 +3,7 @@ import { button, el } from "./screen.ts";
 import { onCatalogLoaded, translate } from "../i18n/translate.ts";
 
 export function mountExitDialog(root: HTMLElement, exit: () => void, closed: () => void): AppDialog {
-    const status = el("p", "signin-text signin-error");
+    const status = el("p", "skyline-confirm-message signin-error");
     status.setAttribute("role", "alert");
     const yes = button("exit", "Exit", () => {
         try {

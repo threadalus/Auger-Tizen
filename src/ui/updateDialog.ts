@@ -17,8 +17,26 @@ export interface UpdateDialogOptions {
 }
 
 export function mountUpdateDialog(root: HTMLElement, options: UpdateDialogOptions): AppDialog {
-    const text = el("p", "signin-text", `Auger ${options.version} is available. You have ${options.current}.`);
+    const text = el("p", "skyline-confirm-message", `Auger ${options.version} is ready to install. You have ${options.current}.`);
     text.setAttribute("role", "status");
+    const fill = el("div", "update-progress-fill");
+    const bar = el("div", "update-progress");
+    bar.setAttribute("role", "progressbar");
+    bar.setAttribute("aria-label", "Download");
+    bar.append(fill);
+    const show = (share: number): void => {
+        fill.style.transform = `scaleX(${share})`;
+        bar.setAttribute("aria-valuenow", String(Math.floor(share * 100)));
+        const doing = `${share < 1 ? "Downloading" : "Installing"} Auger ${options.version}…`;
+        // A screen reader says every write, even of the same words.
+        if (text.textContent !== doing) text.textContent = doing;
+    };
+    const stopped = (title: string, message: string, onDone: () => void): void => {
+        bar.remove();
+        dialog.setTitle(title);
+        text.textContent = message;
+        only(translate("common.done"), onDone);
+    };
     const controller = new AbortController();
     let updating = false;
     let open = true;
@@ -32,25 +50,22 @@ export function mountUpdateDialog(root: HTMLElement, options: UpdateDialogOption
     };
     const run = async (): Promise<void> => {
         if (options.install !== undefined) {
-            text.textContent = `Downloading Auger ${options.version}…`;
+            dialog.setTitle("Updating Auger");
+            text.after(bar);
+            show(0);
             only(translate("common.cancel"), () => dialog.dismiss());
-            const result = await options.install((share) => {
-                // In tens, because a screen reader says every change.
-                text.textContent = share < 1 ? `Downloading Auger ${options.version}… ${Math.floor(share * 10) * 10}%` : `Installing Auger ${options.version}…`;
-            }, controller.signal);
+            const result = await options.install(show, controller.signal);
             if (!open) return;
             if (result === "ready") { options.restart(); return; }
             if (result === "failed") {
-                text.textContent = "Auger couldn’t install the update. It will offer it again the next time you open Auger.";
-                only(translate("common.done"), () => dialog.dismiss());
+                stopped("Couldn’t Update Auger", "You’ll be offered the update again the next time you open Auger.", () => dialog.dismiss());
                 return;
             }
         }
         const opened = await options.openStore();
         if (!open) return;
         if (opened) { dialog.dismiss(); return; }
-        text.textContent = "Auger couldn’t open TV-Store. Update Auger the same way you installed it, such as with Apps2Samsung on your phone or computer.";
-        only(translate("common.done"), () => { options.declined(); dialog.dismiss(); });
+        stopped("Couldn’t Open TV-Store", "Update Auger the same way you installed it, such as with Apps2Samsung on your phone or computer.", () => { options.declined(); dialog.dismiss(); });
     };
     const update = button("update", "Update", () => {
         if (updating) return;

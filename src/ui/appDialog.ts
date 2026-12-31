@@ -1,8 +1,8 @@
-// A two-button dialog over the whole app. It holds the remote until it closes; the screen underneath keeps its place.
+// A two-button dialog over the whole app, on the card confirmationDialog.ts draws. It holds the remote until it closes; the screen underneath keeps its place.
 
 import { remoteKey } from "./keys.ts";
 import { listenSelectRelease, releasedSelect, swallowSelect } from "./selectRelease.ts";
-import { actions, type Control, el } from "./screen.ts";
+import { type Control, el } from "./screen.ts";
 
 export interface AppDialogOptions {
     /** Unique per dialog; labels it. */
@@ -17,6 +17,7 @@ export interface AppDialogOptions {
 }
 
 export interface AppDialog {
+    setTitle(text: string): void;
     destroy(): void;
     /** Closes it and puts focus back where it was. */
     dismiss(): void;
@@ -25,12 +26,12 @@ export interface AppDialog {
 export function mountAppDialog(root: HTMLElement, options: AppDialogOptions): AppDialog {
     let previous = document.activeElement;
     const [left, right] = options.buttons;
-    const overlay = el("section", "app-exit");
+    const overlay = el("section", "app-exit confirm-dialog-scrim");
     overlay.setAttribute("role", "dialog");
     overlay.setAttribute("aria-modal", "true");
     overlay.setAttribute("aria-labelledby", `${options.id}-title`);
-    const panel = el("div", "app-exit-panel");
-    const title = el("h1", "signin-title", options.title);
+    const panel = el("div", "app-exit-panel confirm-dialog");
+    const title = el("h1", "skyline-confirm-title", options.title);
     title.id = `${options.id}-title`;
     let destroyed = false;
     const destroy = (): void => {
@@ -91,9 +92,11 @@ export function mountAppDialog(root: HTMLElement, options: AppDialogOptions): Ap
             pressed.click();
         }
     };
-    for (const node of [title, ...options.text, actions(options.buttons)]) {
-        panel.appendChild(node);
-    }
+    const header = el("div", "skyline-confirm-header");
+    header.append(title, ...options.text);
+    const row = el("div", "skyline-confirm-actions");
+    row.append(left.element, right.element);
+    panel.append(header, row);
     overlay.appendChild(panel);
     // Screen owners replace the app root while asynchronous requests settle.
     root.ownerDocument.body.appendChild(overlay);
@@ -102,5 +105,5 @@ export function mountAppDialog(root: HTMLElement, options: AppDialogOptions): Ap
     window.addEventListener("keyup", onRelease, true);
     document.addEventListener("focusin", onFocus, true);
     focused.focus();
-    return { destroy, dismiss };
+    return { destroy, dismiss, setTitle: (text) => { title.textContent = text; } };
 }
