@@ -2240,45 +2240,26 @@ appTest("saved server profile 15/45 reaches the composed controller and every re
 
 appTest("a remote launch starts the requested file and yield returns to Home with focus", async (tv, playback) => {
     tv.fake.remoteDevicesEnabled = true;
-    let revision = 0;
-    let startArmed = false;
-    let startSent = false;
-    let yieldArmed = false;
-    let yieldSent = false;
+    let revision = 1;
+    let pending: Record<string, unknown> | undefined;
     const responses: Record<string, unknown>[] = [];
-    const startCommand = {
+    const deliver = (command: Record<string, unknown> | undefined): void => { pending = command; revision++; };
+    const result = (id: string): unknown => responses.find(response => response.command_id === id)?.result;
+    tv.fake.extraRoutes.unshift((method, path, _headers, body) => {
+        if (method !== "POST" || (path !== "/playback/remote/sync" && path !== "/playback/remote/responses")) return undefined;
+        if (path === "/playback/remote/responses" && body !== undefined) {
+            responses.push(body);
+            if (body.command_id === pending?.id) deliver(undefined);
+        }
+        // Like the server, repeat a command until the TV answers it.
+        return { status: 200, body: { self_id: "augur", revision, server_ms: 10_000 + revision, devices: [], groups: [], commands: pending === undefined ? [] : [pending], operations: [] } };
+    });
+    await signIn(tv);
+    deliver({
         id: "remote-start-1", operation_id: "remote-operation-1", operation_action: "launch", action: "start",
         playback_attempt_id: "remote-attempt", content_id: "movie:m0001", file_id: "42", position: 30, paused: true,
         audio_track_id: "file:42:audio:0", subtitle_track_id: "file:42:subtitle:1", expires_at_ms: 100_000,
-    };
-    tv.fake.extraRoutes.unshift((method, path, _headers, body) => {
-        if (method === "POST" && path === "/playback/remote/responses") {
-            if (body !== undefined) responses.push(body);
-            return { status: 200, body: { self_id: "augur", revision, server_ms: 10_000 + revision, devices: [], groups: [], commands: [], operations: [] } };
-        }
-        if (method !== "POST" || path !== "/playback/remote/sync") return undefined;
-        revision++;
-        const commands = [] as Record<string, unknown>[];
-        if (startArmed && !startSent) {
-            commands.push(startCommand);
-            startSent = true;
-        } else if (yieldArmed && !yieldSent) {
-            const sessionId = [...playback.sessions.keys()][0];
-            assert.ok(sessionId);
-            commands.push({
-                id: "remote-yield-1", operation_id: "remote-operation-2", operation_action: "move", action: "yield",
-                session_id: sessionId, expires_at_ms: 100_000,
-            });
-            yieldSent = true;
-        }
-        return { status: 200, body: { self_id: "augur", revision, server_ms: 10_000 + revision, devices: [], groups: [], commands, operations: [] } };
     });
-    await signIn(tv);
-    const startHold = tv.fake.hold("/playback/remote/sync");
-    startArmed = true;
-    await tv.eventually(async () => startSent, "remote launch command");
-    const afterStartHold = tv.fake.hold("/playback/remote/sync");
-    startHold.release();
     await tv.eventually(async () => tv.fake.requests.some(request => request.path === "/playback/start"), "remote launch start");
     const start = tv.fake.requests.find(request => request.path === "/playback/start");
     assert.equal(start?.body?.file_id, "42");
@@ -2293,17 +2274,15 @@ appTest("a remote launch starts the requested file and yield returns to Home wit
         avplay.finishPrepare();
         if (avplay.calls[avplay.calls.length - 1]?.startsWith("seekTo") === true) avplay.finishSeek();
     });
-    await tv.eventually(async () => responses.some(response => response.command_id === "remote-start-1" && response.result === "started"), "remote launch response");
+    await tv.eventually(async () => result("remote-start-1") === "started", "remote launch response");
     assert.notEqual(await tv.page.evaluate(() => window.appHarness.avplay.state), "PLAYING", "a paused start stays paused");
     await tv.page.evaluate(() => window.appHarness.avplay.tick(32_000));
-    const yieldHold = tv.fake.hold("/playback/remote/sync");
-    yieldArmed = true;
-    afterStartHold.release();
-    await tv.eventually(async () => yieldSent, "remote yield command");
-    const afterYieldHold = tv.fake.hold("/playback/remote/sync");
-    yieldHold.release();
-    await tv.eventually(async () => responses.some(response => response.command_id === "remote-yield-1" && response.result === "ended"), "remote yield response");
-    afterYieldHold.release();
+    deliver({
+        id: "remote-yield-1", operation_id: "remote-operation-2", operation_action: "move", action: "yield",
+        session_id: [...playback.sessions.keys()][0], expires_at_ms: 100_000,
+    });
+    await tv.eventually(async () => result("remote-yield-1") === "ended", "remote yield response");
+    assert.equal(responses.length, 2, "each command is answered once");
     await tv.page.locator('[data-view="home"] [data-focus="movie:m0001"]').first().waitFor();
     try {
         await tv.eventually(async () => await tv.focused() === "movie:m0001", "Home focus after remote yield");
