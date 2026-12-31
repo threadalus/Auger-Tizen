@@ -224,7 +224,18 @@ updateTest("Update downloads in place, shows how far it is, and restarts", true,
         assert.equal(await bar.getAttribute("aria-valuenow"), percent);
         await tv.eventually(() => bar.evaluate((node, share) => Math.abs((node.firstElementChild?.getBoundingClientRect().width ?? 0) - 600 * share) < 1, share), `the bar at ${percent}%`);
     }
-    assert.equal(await text.getAttribute("data-writes"), "1", "a screen reader hears the step change, not every percent");
+    const fill = bar.locator("div");
+    const slide = (): Promise<string> => fill.evaluate(node => getComputedStyle(node).transitionDuration);
+    assert.equal(await slide(), "0.2s");
+    await tv.page.emulateMedia({ reducedMotion: "reduce" });
+    assert.equal(await slide(), "0s");
+    await tv.page.emulateMedia({ reducedMotion: "no-preference" });
+    await tv.page.evaluate(() => { document.documentElement.dataset.performanceMode = ""; document.documentElement.dir = "rtl"; });
+    assert.equal(await slide(), "0s");
+    await tv.page.evaluate(() => window.appHarness.install?.progress(0.5));
+    assert.deepEqual(await fill.evaluate(node => { const { left, right } = node.getBoundingClientRect(); return [left, right].map(Math.round); }), [960, 1260], "right to left fills from the right");
+    await tv.page.evaluate(() => { delete document.documentElement.dataset.performanceMode; document.documentElement.dir = "ltr"; window.appHarness.install?.progress(1); });
+    assert.equal(await text.getAttribute("data-writes"), "3", "a screen reader hears each step change, not every percent");
     assert.equal(await tv.page.evaluate(() => window.appHarness.restarts), 0);
     await finish(tv, "ready");
     await tv.eventually(() => tv.page.evaluate(() => window.appHarness.restarts === 1), "the restart");

@@ -20,5 +20,6 @@ body {
 .app-exit-panel .skyline-confirm-message.signin-error { color: #ff6961; }
 .update-progress { height: 6px; margin-top: 16px; border-radius: 3px; background: rgba(255,255,255,.16); overflow: hidden; }
 .update-progress-fill { height: 100%; background: #ededed; transform: scaleX(0); transform-origin: left; transition: transform 200ms linear; }
+:root[dir="rtl"] .update-progress-fill { transform-origin: right; }
 @media (prefers-reduced-motion: reduce) { .update-progress-fill { transition: none; } }
 html[data-performance-mode] .update-progress-fill { transition: none; }
