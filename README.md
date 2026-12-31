@@ -48,9 +48,10 @@ under **Settings → Installing → Your sources**.
 
 ### Update or change install methods
 
-Auger tells you at launch when a new version is out. **Update** opens
-[TV-Store](https://github.com/Apps2Samsung/TV-Store) if it's on your TV.
-Otherwise, update the same way you installed Auger.
+Auger tells you at launch when a new version is out. On Tizen 8.0 and later,
+**Update** installs it and restarts Auger. On older TVs, or when a release needs
+a new package, it opens [TV-Store](https://github.com/Apps2Samsung/TV-Store) if
+it's on your TV. Otherwise, update the same way you installed Auger.
 
 Updates install in place with the same method and certificate. **Uninstall Auger
 first** when switching between Apps2Samsung and a locally signed build, or

@@ -57,7 +57,7 @@ One `.wgt` holds two builds of the same source. Both use the existing `AugerTv00
 The TV checks `required_version` before it runs JavaScript. A widget declaring `5.0` cannot install on Tizen 4.0.
 `scripts/legacy-target.ts` sets the minimum version, esbuild target and syntax check. The build fails if `app/config.xml` disagrees.
 `app/boot.js` asks for three features Chromium 108 has (`Object.hasOwn`, `AbortSignal.prototype.throwIfAborted`, `:has()`) and loads `main.css` and `main.js` when all are there, or `main-legacy.css`, `legacy-dom.js` and `main-legacy.js` when any is missing.
-Tizen 8.0 and later load only the modern bundle.
+Tizen 8.0 and later load only the modern bundle, from the package or from a saved [in-app update](releasing.md#in-app-updates).
 
 | Tizen | 4.0 | 5.0 | 5.5 | 6.0 | 6.5 | 7.0 |
 |---|---|---|---|---|---|---|

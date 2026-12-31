@@ -1,3 +1,4 @@
+import type { UpdateResult } from "../../src/appUpdate.ts";
 import { mountApp, type SiloApp } from "../../src/app.ts";
 import { mountAccounts, type AccountsScreen } from "../../src/ui/accounts.ts";
 import type { SavedAccount } from "../../src/session/accounts.ts";
@@ -23,6 +24,9 @@ let exits = 0;
 let exitFails = false;
 let storeOpens: boolean | undefined;
 let storeRequests = 0;
+let installs = false;
+let install: { readonly version: string; readonly progress: (share: number) => void; readonly signal: AbortSignal; readonly finish: (result: UpdateResult) => void } | undefined;
+let restarts = 0;
 const registeredKeys: string[] = [];
 
 const mount = (withPlayer = true, allowAudiobooks = false): void => {
@@ -50,6 +54,7 @@ const mount = (withPlayer = true, allowAudiobooks = false): void => {
         },
         ...(allowAudiobooks ? { allowAudiobooks: true } : {}),
         ...(storeOpens === undefined ? {} : { openUpdateStore: () => { storeRequests++; return Promise.resolve(storeOpens === true); } }),
+        ...(installs ? { installUpdate: (version, progress, signal) => new Promise(finish => { install = { version, progress, signal, finish }; }), restart: () => { restarts++; } } : {}),
     });
 };
 
@@ -61,7 +66,10 @@ const harness = {
     get exits() { return exits; },
     failExit() { exitFails = true; },
     /** The next mount runs Auger 1.23.0 on a TV that can open other apps. */
-    updatesFrom(opens: boolean) { storeOpens = opens; },
+    updatesFrom(opens: boolean, inPlace = false) { storeOpens = opens; installs = inPlace; },
+    /** The update being installed in place, for the test to move along. */
+    get install() { return install; },
+    get restarts() { return restarts; },
     get storeRequests() { return storeRequests; },
     mount,
     destroy() { accountsScreen?.destroy(); accountsScreen = undefined; app?.destroy(); },

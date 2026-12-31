@@ -9,6 +9,7 @@ import { LEGACY_TARGET } from "./legacy-target.ts";
 import { lowerCss } from "./lower-css.ts";
 import { lowerFont } from "./lower-font.ts";
 import { lowerRegex } from "./lower-regex.ts";
+import { updateShell } from "./update-shell.ts";
 
 const DEFAULT_VERSION = "0.0.1";
 const WIDGET_VERSION = /(<widget\b[^>]*\bversion=")([^"]+)(")/;
@@ -68,7 +69,7 @@ const bundle = (entry, outfile, target) => build({
     target,
     // app/fonts is copied beside js/; the stylesheet's relative URL must stay as written.
     external: ["../fonts/*"],
-    define: { APP_VERSION: JSON.stringify(version), LEGACY_REGEX: target === LEGACY_TARGET.engine ? "true" : "undefined" },
+    define: { APP_VERSION: JSON.stringify(version), LEGACY_REGEX: target === LEGACY_TARGET.engine ? "true" : "undefined", ...(target === LEGACY_TARGET.engine ? {} : { UPDATE_SHELL: JSON.stringify(updateShell()) }) },
     metafile: true,
     logLevel: "info"
 });

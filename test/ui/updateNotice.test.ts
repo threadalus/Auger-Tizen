@@ -1,10 +1,17 @@
 import assert from "node:assert/strict";
+import { createHash, generateKeyPairSync } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { after } from "node:test";
+import { gunzipSync, gzipSync } from "node:zlib";
 import type { Locator } from "playwright";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { DECLINED_KEY, LATEST_RELEASE_URL } from "../../src/updateCheck.ts";
-import { afterPaint, homeDetailsRead, openTv, suiteBrowser, type Tv } from "./support/tv.ts";
+import { packUpdate } from "../../scripts/pack-update.ts";
+import { signUpdate } from "../../scripts/sign-update.ts";
+import { updateUrl } from "../../src/appUpdate.ts";
+import { UPDATE_PUBLIC_KEY } from "../../src/updateKey.ts";
+import { afterPaint, harnessBundle, homeDetailsRead, openTv, suiteBrowser, type Tv } from "./support/tv.ts";
 import { partitionTests } from "./support/uiShards.ts";
 
 const test = partitionTests(import.meta.filename);
@@ -169,3 +176,152 @@ for (const [where, leave] of [
         assert.equal(await tv.page.getByRole("dialog", { name: "Update Available" }).count(), 0);
     });
 }
+
+/** The notice with an in-place install under way. */
+async function installing(tv: Tv, launch: () => Promise<void>): Promise<Locator> {
+    await tv.page.evaluate(() => window.appHarness.updatesFrom(true, true));
+    await launch();
+    const dialog = await offered(tv);
+    await tv.remote(ENTER);
+    await tv.eventually(() => tv.page.evaluate(() => window.appHarness.install !== undefined), "the install");
+    assert.equal(await tv.page.evaluate(() => window.appHarness.install?.version), "1.24.0");
+    return dialog;
+}
+const finish = (tv: Tv, result: "ready" | "unavailable" | "failed"): Promise<void> => tv.page.evaluate(result => window.appHarness.install?.finish(result), result);
+
+updateTest("Update downloads in place, shows how far it is, and restarts", true, async ({ tv, launch }) => {
+    const dialog = await installing(tv, launch);
+    const text = dialog.locator("p");
+    assert.equal(await text.textContent(), "Downloading Auger 1.24.0…");
+    assert.equal(await dialog.getByRole("button").count(), 1);
+    assert.equal(await dialog.getByRole("button").textContent(), "Cancel");
+    assert.equal(await tv.focused(), "update-later");
+    for (const [share, shown] of [[0.456, "Downloading Auger 1.24.0… 40%"], [1, "Installing Auger 1.24.0…"]] as const) {
+        await tv.page.evaluate(share => window.appHarness.install?.progress(share), share);
+        assert.equal(await text.textContent(), shown);
+    }
+    assert.equal(await tv.page.evaluate(() => window.appHarness.restarts), 0);
+    await finish(tv, "ready");
+    await tv.eventually(() => tv.page.evaluate(() => window.appHarness.restarts === 1), "the restart");
+    assert.equal(await tv.page.evaluate(() => window.appHarness.storeRequests), 0);
+});
+
+updateTest("Cancel and Back stop an update without turning it down", true, async ({ tv, launch }) => {
+    for (const key of [ENTER, BACK]) {
+        const dialog = await installing(tv, launch);
+        await tv.remote(key);
+        await dialog.waitFor({ state: "detached" });
+        assert.equal(await tv.page.evaluate(() => window.appHarness.install?.signal.aborted), true);
+        await finish(tv, "ready");
+        await afterPaint(tv);
+        assert.equal(await tv.page.evaluate(() => window.appHarness.restarts), 0, "a cancelled update never restarts Auger");
+        assert.equal(await tv.page.evaluate(key => window.appHarness.storage.getItem(key), DECLINED_KEY), null);
+    }
+});
+
+updateTest("a failed update says so and is offered again next launch", true, async ({ tv, launch }) => {
+    const dialog = await installing(tv, launch);
+    await finish(tv, "failed");
+    await dialog.getByRole("button", { name: "Done", exact: true }).waitFor();
+    assert.match(await dialog.locator("p").textContent() ?? "", /couldn’t install the update/);
+    assert.equal(await tv.focused(), "update-later");
+    await tv.remote(ENTER);
+    await dialog.waitFor({ state: "detached" });
+    assert.equal(await tv.page.evaluate(() => window.appHarness.storeRequests), 0);
+    await launch();
+    await dialog.waitFor();
+});
+
+updateTest("a release that needs a new package goes to TV-Store", true, async ({ tv, launch }) => {
+    const dialog = await installing(tv, launch);
+    await finish(tv, "unavailable");
+    await dialog.waitFor({ state: "detached" });
+    assert.equal(await tv.page.evaluate(() => window.appHarness.storeRequests), 1);
+});
+
+for (const breaks of [false, true]) test(`the built package ${breaks ? "goes back to itself when an update breaks while starting" : "downloads an update, restarts into it and stays on it"}`, async () => {
+    const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "der" }, privateKeyEncoding: { type: "pkcs8", format: "pem" } });
+    const testKey = publicKey.toString("base64");
+    /** The built script as `version`, trusting this test's key. */
+    const as = (version: string, script: string): string => {
+        assert.ok(script.includes('"0.0.1"') && script.includes(UPDATE_PUBLIC_KEY));
+        return script.replaceAll('"0.0.1"', `"${version}"`).replace(UPDATE_PUBLIC_KEY, testKey);
+    };
+    const packed = packUpdate();
+    const files = JSON.parse(gunzipSync(packed.bin).toString("utf8")) as Record<string, string>;
+    files["js/main.js"] = breaks ? "throw new Error('broken update')" : as("1.24.0", files["js/main.js"] ?? "");
+    const bin = gzipSync(JSON.stringify(files));
+    const payload = JSON.stringify({ ...JSON.parse(packed.payload) as object, version: "1.24.0", bytes: bin.length, sha256: createHash("sha256").update(bin).digest("hex") });
+    const saved = new Map<string, string>();
+
+    const tv = await openTv(browser, { packaged: true, prepare: async page => { await page.exposeFunction("saveFile", (path: string, text: string) => { saved.set(path, text); }); } });
+    try {
+        tv.fake.catalog = new FakeCatalog();
+        const now = await tv.page.evaluate(() => Date.now());
+        const open = { "access-control-allow-origin": "*" };
+        await tv.page.route(LATEST_RELEASE_URL, route => route.fulfill({ status: 200, headers: open, contentType: "application/json", body: JSON.stringify({ tag_name: "v1.24.0", published_at: new Date(now - 86_400_000).toISOString() }) }));
+        await tv.page.route(updateUrl("1.24.0", "json"), route => route.fulfill({ status: 200, headers: open, body: signUpdate(payload, privateKey, testKey) }));
+        await tv.page.route(updateUrl("1.24.0", "bin"), route => route.fulfill({ status: 200, headers: open, body: bin }));
+        await tv.page.route("**/tv/js/main.js", route => route.fulfill({ status: 200, contentType: "application/javascript", body: as("1.23.0", readFileSync(new URL("../../dist/wgt/js/main.js", import.meta.url), "utf8")) }));
+        const platform = await harnessBundle("platform");
+        // A TV that can open other apps and has a private folder; what it writes is served back like a file.
+        await tv.page.route("**/webapis.js", route => route.fulfill({ status: 200, contentType: "application/javascript", body: `${platform};
+            tizen.ApplicationControl = tizen.ApplicationControlData = function () {};
+            tizen.application.launchAppControl = function () {};
+            tizen.application.getCurrentApplication = () => ({ exit() {}, appInfo: { version: "1.23.0", installDate: new Date(5) } });
+            tizen.filesystem = {
+                toURI: path => location.origin + "/tv/private/" + path,
+                listDirectory: (path, done, failed) => failed(new Error("NotFound")),
+                deleteDirectory: (path, recursive, done) => done(),
+                openFile: path => { let text = ""; const decoder = new TextDecoder(); return { writeData: data => { text += decoder.decode(data, { stream: true }); }, close: () => { saveFile(path, text); } }; },
+            };` }));
+        await tv.page.route("**/tv/private/**", route => {
+            const path = new URL(route.request().url()).pathname.slice("/tv/private/".length);
+            return route.fulfill({ status: saved.has(path) ? 200 : 404, contentType: path.endsWith(".css") ? "text/css" : "application/javascript", body: saved.get(path) ?? "" });
+        });
+        await tv.page.reload();
+        await tv.page.fill("#signin-address", "silo.example.test");
+        await tv.page.getByRole("button", { name: "Connect", exact: true }).click();
+        await tv.page.locator('[data-screen="code"]').waitFor();
+        tv.fake.approve([...tv.fake.devices.keys()].pop() ?? "");
+        await tv.jump(5000);
+        await tv.page.locator('[data-screen="notice"], [data-screen="profiles"]').first().waitFor();
+        if (await tv.screen() === "notice") await tv.page.getByRole("button", { name: "Continue", exact: true }).click();
+        await tv.page.locator('[data-focus="profile:p-owner"]').click();
+        await tv.page.locator('[data-focus="ask-every-launch"]').click();
+        await tv.page.locator('[data-view="home"] [data-focus="movie:m0001"]').first().waitFor();
+        await homeDetailsRead(tv);
+        await offered(tv);
+
+        const entry = (): Promise<string | null | undefined> => tv.page.evaluate(() => document.querySelector('script[src$="js/main.js"]')?.getAttribute("src"));
+        const marker = (key: string): Promise<string | null> => tv.page.evaluate(key => localStorage.getItem(key), key);
+        assert.equal(await entry(), "js/main.js");
+        const loads: string[] = [];
+        tv.page.on("request", request => { if (request.url().endsWith("/js/main.js")) loads.push(new URL(request.url()).pathname); });
+        const update = "/tv/private/wgt-private/updates/1.24.0/js/main.js";
+        // Nothing may touch the page while it restarts, so only its requests say where it is.
+        const arrived = tv.page.waitForRequest(request => new URL(request.url()).pathname === (breaks ? "/tv/js/main.js" : update));
+        await tv.remote(ENTER);
+        await arrived;
+        await tv.page.locator('[data-view="change-account"]').waitFor();
+        if (breaks) {
+            assert.deepEqual(loads, [update, "/tv/js/main.js"]);
+            assert.equal(await entry(), "js/main.js");
+            assert.equal(await marker("auger.update.bad"), "1.24.0");
+            assert.equal(await marker("auger.update.ready"), null);
+            assert.deepEqual(tv.console, ["pageerror: broken update"]);
+            return;
+        }
+        for (const visit of ["restart", "next launch"]) {
+            await tv.page.locator('[data-view="change-account"]').waitFor();
+            assert.deepEqual([...new Set(loads)], [update], visit);
+            await tv.eventually(async () => await marker("auger.update.starting") === null, "the first screen settling the update");
+            assert.equal(await marker("auger.update.ready"), "1.24.0 1.23.0@5");
+            assert.equal(await tv.page.evaluate(async () => { await document.fonts.ready; return [...document.fonts].some(font => font.status === "loaded"); }), true, "the packaged fonts still load");
+            await tv.page.reload();
+        }
+        assert.deepEqual(tv.console, []);
+    } finally {
+        await tv.page.context().close();
+    }
+});

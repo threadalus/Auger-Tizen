@@ -22,6 +22,7 @@ import { avatarReference, avatarText } from "./ui/profilePicker.ts";
 import { mountProfiles, type ProfileHandoff, type ProfileScreens } from "./ui/profiles.ts";
 import { actions, button, el, ScreenHost, startupSplash, syncStartupSplash } from "./ui/screen.ts";
 import { mountSignIn, rememberServer, type SignInScreens } from "./ui/signIn.ts";
+import type { UpdateResult } from "./appUpdate.ts";
 import { mountAccounts, type AccountsScreen } from "./ui/accounts.ts";
 import { cachedBranding } from "./ui/brandingCache.ts";
 import { AccountDirectory, AccountVault, type SavedAccount } from "./session/accounts.ts";
@@ -36,6 +37,9 @@ export interface AppOptions {
     readonly exit: () => void;
     /** Opens Auger's page in TV-Store, and says whether it opened. Without it, Auger never looks for an update. */
     readonly openUpdateStore?: () => Promise<boolean>;
+    /** Saves a newer version for the next start. Missing on TVs that can only update by package. */
+    readonly installUpdate?: (version: string, progress: (share: number) => void, signal: AbortSignal) => Promise<UpdateResult>;
+    readonly restart?: () => void;
     /** Browse's `allowAudiobooks`. The Samsung TV app leaves it unset; only tests of the hidden audiobook code set it. */
     readonly allowAudiobooks?: boolean;
 }
@@ -644,9 +648,12 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
         const current = activeCore.clientVersion ?? APP_VERSION;
         const version = await findUpdate(options.core.fetch, options.core.publicStorage, current, Date.now(), updateController.signal);
         if (version === undefined || destroyed || document.hidden || browse?.showsHome() !== true) return;
+        const install = options.installUpdate;
         appDialog = mountUpdateDialog(root, {
             version,
             current,
+            ...(install === undefined ? {} : { install: (progress, signal) => install(version, progress, signal) }),
+            restart: () => { options.restart?.(); },
             openStore,
             declined: () => declineUpdate(options.core.publicStorage, version, Date.now()),
             closed: dialogClosed,

@@ -1,3 +1,4 @@
+import { confirmStarted } from "./appUpdate.ts";
 import { boot } from "./bootstrap.ts";
 import { probeYouTubeHandoff, runHardwareProbe, startMediaKeyCapture } from "./diagnosticsHardwareProbe.ts";
 import "./theme.css";
@@ -15,6 +16,7 @@ if (root === null) {
     throw new Error("Auger's screen is missing");
 }
 export const app = boot(root, APP_VERSION);
+confirmStarted(root);
 
 (globalThis as Record<string, unknown>).__augerHardwareProbe = {
     run: () => runHardwareProbe(),

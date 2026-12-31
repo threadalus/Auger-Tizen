@@ -12,6 +12,8 @@ import { parse } from "acorn";
 const EXPECTED_PRIVILEGES = [
     "http://developer.samsung.com/privilege/productinfo",
     "http://tizen.org/privilege/application.launch",
+    "http://tizen.org/privilege/filesystem.read",
+    "http://tizen.org/privilege/filesystem.write",
     "http://tizen.org/privilege/internet",
     "http://tizen.org/privilege/tv.inputdevice",
 ];
@@ -25,7 +27,7 @@ test("the Auger widget declares a Tizen 4.0 install floor", () => {
     assert.match(config, /<tizen:application\b[^>]*\bid="AugerTv001\.Auger" package="AugerTv001"/);
 });
 
-test("the package requests only the four allowed privileges and enables hardware keys", () => {
+test("the package requests only the six allowed privileges and enables hardware keys", () => {
     for (const rel of ["../../app/config.xml", "../../dist/wgt/config.xml"]) {
         const config = readFileSync(new URL(rel, import.meta.url), "utf8").replace(/<!--[\s\S]*?-->/g, "");
         const privilegeTags = Array.from(config.matchAll(/<tizen:privilege\b([^>]*)>/g));
@@ -58,6 +60,7 @@ function booted(engine: { readonly hasOwn: boolean; readonly abortSignal: boolea
         ...(engine.abortSignal ? { AbortSignal: { prototype: { throwIfAborted: () => undefined } } } : {}),
         CSS: { supports: (query: string) => engine.has && query === "selector(:has(*))" },
         document: { write: (html: string) => written.push(html) },
+        window: {},
     });
     return Array.from(written.join("").matchAll(/(?:href|src)="([^"]+)"/g), match => match[1] ?? "");
 }
@@ -181,7 +184,7 @@ function prepareBuild(workDir: string): void {
     cpSync(join(repoRoot, "app"), join(workDir, "app"), { recursive: true });
     cpSync(join(repoRoot, "shared"), join(workDir, "shared"), { recursive: true });
     mkdirSync(join(workDir, "scripts"));
-    for (const script of ["build.mjs", "catalog-files.ts", "check-cycles.mjs", "legacy-target.ts", "lower-css.ts", "lower-font.ts", "lower-regex.ts"]) {
+    for (const script of ["build.mjs", "catalog-files.ts", "check-cycles.mjs", "legacy-target.ts", "lower-css.ts", "lower-font.ts", "lower-regex.ts", "update-shell.ts"]) {
         cpSync(join(repoRoot, "scripts", script), join(workDir, "scripts", script));
     }
     symlinkSync(nodeModulesDir, join(workDir, "node_modules"));

@@ -228,11 +228,11 @@ File pointers are repository-relative.
 
 | Feature | Tizen | Apple TV | Android TV | Notes |
 |---|:---:|:---:|:---:|---|
-| Tizen 8.0+ web app (`.wgt`), AVPlay, `internet` / `tv.inputdevice` / `productinfo` / `application.launch` privileges | ✅ | ➖ | ➖ | The same `.wgt` targets Tizen 4.0 to 7.0 ([experimental](docs/tizen-platform.md#tizen-40-to-70)). Apple ships a native tvOS app. Android ships a native APK (`androidTvApp`) |
+| Tizen 8.0+ web app (`.wgt`), AVPlay, `internet` / `tv.inputdevice` / `productinfo` / `application.launch` / `filesystem` privileges | ✅ | ➖ | ➖ | The same `.wgt` targets Tizen 4.0 to 7.0 ([experimental](docs/tizen-platform.md#tizen-40-to-70)). Apple ships a native tvOS app. Android ships a native APK (`androidTvApp`) |
 | Signed builds on GitHub Releases | ✅ | ✅ | ✅ | Tizen: the Release workflow publishes signed `.wgt` builds with checksums ([Releasing](docs/releasing.md)). Apple: TestFlight. Android: Release workflow publishes Play beta and GitHub prerelease APKs |
 | Samsung TV hardware beta | 🟡 | ✅ | ✅ | One S95C (Tizen 9) checked; Tizen 8.0 hardware open (#14). Android: Play beta track and sideload beta APKs |
 | Apps2Samsung distribution | ✅ | ➖ | ➖ | Apps2Samsung installs from this repository and signs with the viewer's own Samsung certificate ([Releasing](docs/releasing.md)) |
-| Update notice | ✅ | ➖ | ➖ | Offers a newer release once at launch and opens TV-Store to install it ([Releasing](docs/releasing.md#the-update-notice)). Proven on the S95C with TV-Store 0.3.48 |
+| Update notice | ✅ | ➖ | ➖ | Offers a newer release once at launch. Tizen 8.0 and later install it inside Auger; older TVs open TV-Store ([Releasing](docs/releasing.md#in-app-updates)). Proven on the S95C with TV-Store 0.3.48 |
 | Remote keys (arrows, Enter, Back, media keys), Reduced Motion | ✅ | ✅ | 🟡 | Focus rules in [Tizen platform constraints](docs/tizen-platform.md#remote-focus-and-chromium-108-quirks). Android: D-pad and media keys handled (`TvPlayerRemoteKeyBridge`); Reduced Motion not found |
 
 ---

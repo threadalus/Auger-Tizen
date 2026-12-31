@@ -1,9 +1,11 @@
 import type { AppOptions } from "./app.ts";
+import { bootState, installUpdate, type TizenFiles } from "./appUpdate.ts";
 import { canLaunchApps, launchApp, type LaunchEnvironment } from "./appLaunch.ts";
 import { findAVPlay } from "./player/avplay.ts";
 import { probeHdrPanel } from "./player/capabilities.ts";
 import type { PublicStorage } from "./session/deviceIdentity.ts";
 import { findTizenKeyManager } from "./session/secretStore.ts";
+import { UPDATE_PUBLIC_KEY } from "./updateKey.ts";
 
 function field(value: unknown, key: string): unknown {
     return typeof value === "object" && value !== null && key in value ? Reflect.get(value, key) : undefined;
@@ -93,6 +95,25 @@ async function openTVStore(): Promise<boolean> {
     return result.launched;
 }
 
+/** Updating in place needs the private folder and a Tizen 8.0 engine; older TVs run the lowered bundle, which updates do not carry. */
+function updateInPlace(storage: PublicStorage | undefined): Pick<AppOptions, "installUpdate"> {
+    const files = field(field(globalThis, "tizen"), "filesystem");
+    const boot = bootState();
+    const shell = typeof UPDATE_SHELL === "undefined" ? undefined : UPDATE_SHELL;
+    if (shell === undefined || storage === undefined || boot.package === undefined || typeof field(files, "openFile") !== "function") return {};
+    return {
+        installUpdate: (version, progress, signal) => installUpdate(version, {
+            fetch: (url, init) => window.fetch(url, init),
+            storage,
+            files: files as TizenFiles,
+            boot,
+            shell,
+            publicKey: UPDATE_PUBLIC_KEY,
+            documentBase: document.baseURI,
+        }, progress, signal),
+    };
+}
+
 export function platformOptions(appVersion: string): AppOptions {
     if (typeof crypto === "undefined" || typeof crypto.getRandomValues !== "function") {
         throw new Error("Secure random generation is unavailable");
@@ -132,5 +153,7 @@ export function platformOptions(appVersion: string): AppOptions {
         player: avplay === undefined ? undefined : { avplay, randomBytes, model, appVersion, tizenVersion: os, registerChannelKeys: () => registerKeys(["ChannelUp", "ChannelDown"]) },
         exit,
         ...(canLaunchApps(globalThis as LaunchEnvironment) ? { openUpdateStore: openTVStore } : {}),
+        ...updateInPlace(storage),
+        restart: () => window.location.reload(),
     };
 }

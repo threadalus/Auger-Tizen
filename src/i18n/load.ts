@@ -1,6 +1,7 @@
 // Brings the shown language's text into the page: its packaged `catalog/<tag>.js` (scripts/catalog-files.ts)
 // is a classic script that sets `siloCatalogs[tag]`. Nothing is fetched from a server, and until the file
 // lands the screens read English; `registerCatalog` then tells them to draw again.
+import { bootState } from "../appUpdate.ts";
 import { SHIPPED_LANGUAGES, shownLanguage } from "./language.ts";
 import { isCatalogLoaded, registerCatalog, type Catalog } from "./translate.ts";
 
@@ -31,7 +32,7 @@ export function loadCatalog(tag: string): Promise<boolean> {
             finish(true);
         });
         script.addEventListener("error", () => finish(false));
-        script.src = new URL(`catalog/${tag}.js`, document.baseURI).href;
+        script.src = new URL(`catalog/${tag}.js`, bootState().base ?? document.baseURI).href;
         document.head.append(script);
     });
     pending.set(tag, loading);

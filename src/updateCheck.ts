@@ -1,4 +1,4 @@
-// Whether a newer Auger release should be offered. Auger cannot install it: Samsung keeps package installs for platform-signed apps.
+// Whether a newer Auger release should be offered. src/appUpdate.ts installs it, or TV-Store when it needs a new package.
 
 import type { FetchLike } from "./api/http.ts";
 import type { PublicStorage } from "./session/deviceIdentity.ts";
