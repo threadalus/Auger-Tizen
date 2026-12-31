@@ -688,3 +688,17 @@ test("a snapshot decodes its commands, keeps unknown actions apart and rejects a
     assert.equal(decode({ ...wire, action: "dance", operation_action: "party" }).commands[0]?.action, "unknown");
     assert.throws(() => decode({ ...wire, position: -1 }), /position/);
 });
+
+test("a stop for another title does not borrow the answer of a start that failed here", async () => {
+    for (const [contentId, result] of [["movie-1", "ended"], ["movie-9", "failed"]] as const) {
+        const h = rig({ open: (_command, player) => { player.state = LOADING; player.emit(); } });
+        h.setSyncSnapshot(snapshot([command("start", "launch", "gone")]));
+        h.remote.attachPlayer(h.player);
+        h.remote.setVisible(true);
+        await settle();
+        h.setSyncSnapshot(snapshot([{ ...command("stop", "stop_all", "stop-1"), contentId, fileId: "file-1" }], 2, 1_100));
+        await settle();
+        assert.deepEqual(h.responses.map(response => [response.command_id, response.result]), [["stop-1", result]]);
+        h.destroy();
+    }
+});

@@ -93,7 +93,7 @@ export class RemoteDevices {
     /** A player the server does not accept in the directory, such as a title in several parts. */
     private refusedSession: string | undefined;
     /** The release of the last remote start that did not play. */
-    private closing: Promise<boolean> | undefined;
+    private closing: { readonly start: RemoteCommand; readonly released: Promise<boolean> } | undefined;
     private launching: Promise<void> | undefined;
     private backoffMs = INITIAL_BACKOFF_MS;
     private authorityGeneration: number;
@@ -434,8 +434,8 @@ export class RemoteDevices {
         const mountedSession = port?.remoteState()?.sessionId;
         const stopping = mountedSession !== undefined && [...this.commands.values()].some(other => other !== state && other.command.sessionId === mountedSession && (other.command.action === "stop" || other.command.action === "yield"));
         if (state.withdrawn.signal.aborted && stopping) { state.phase = "settled"; return; }
-        this.closing = port === undefined ? undefined : port.remoteAbandon(command.playbackAttemptId);
-        const released = await (this.closing ?? true);
+        this.closing = port === undefined ? undefined : { start: command, released: port.remoteAbandon(command.playbackAttemptId) };
+        const released = await (this.closing?.released ?? true);
         state.phase = "settled";
         // An uncertain stop goes unanswered, so the server cannot start a second copy.
         if (released && !state.withdrawn.signal.aborted) this.respond(state, "failed");
@@ -479,9 +479,11 @@ export class RemoteDevices {
             // The start it stops was taken back before this TV played it.
             if (command.action === "stop") await this.launching;
             const closing = this.closing;
-            if (command.action === "stop" && closing !== undefined) {
+            // The server names the title, not the attempt, on a stop. It can leave out both.
+            if (command.action === "stop" && closing !== undefined
+                && (command.contentId ?? closing.start.contentId) === closing.start.contentId && (command.fileId ?? closing.start.fileId) === closing.start.fileId) {
                 this.closing = undefined;
-                if (await closing) this.respond(state, "ended", command.position, command.sessionId);
+                if (await closing.released) this.respond(state, "ended", command.position, command.sessionId);
                 return;
             }
             return this.respond(state, "failed");
