@@ -1103,7 +1103,7 @@ tvTest("late library choices preserve the form inputs and selected child restric
     await picker(tv);
     await tv.page.getByRole("button", { name: "Add", exact: true }).click();
     await screenIs(tv, "profile-create");
-    assert.equal(await tv.page.locator('.profile-preset').first().evaluate(node => node.getBoundingClientRect().height), 96);
+    assert.equal(await tv.page.locator('.profile-preset').first().evaluate(node => (node as HTMLElement).offsetHeight), 96, "the layout height, without the focused picture's scale");
     await tv.page.getByRole("button", { name: "Initials", exact: true }).click();
     await tv.page.locator("#create-profile-name").fill("Kid");
     await tv.page.locator("#create-profile-pin").fill("2468");
