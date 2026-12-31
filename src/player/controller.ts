@@ -149,6 +149,8 @@ export interface PlayRequest {
     /** Effective subtitle preferences already on the version, so Auto can be named before start. */
     readonly subtitlePreferences?: SubtitlePreferences;
     readonly allowAlternateVersions?: false;
+    /** The server's own id for the subtitle to start with, on this exact file. */
+    readonly subtitleTrackId?: string;
     /** Remote start identity supplied by the server. It must be echoed byte-for-byte. */
     readonly remotePlaybackAttemptId?: string;
     /** Remote start can present the first frame paused. */
@@ -794,20 +796,15 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         const session = attempt?.session;
         if (attempt === undefined || session === undefined) return { accepted: false, sessionId: session?.id, positionSeconds: undefined };
         const positionSeconds = this.reportPosition(attempt);
+        // Closing first keeps progress and recovery from touching the session while its stop is out.
+        this.cancelOwnedSleepTimer();
+        this.endedByServer(attempt, "stop");
         try {
-            await this.stopSession(attempt, session, false);
+            await attempt.release;
+            return { accepted: true, sessionId: session.id, positionSeconds };
         } catch {
             return { accepted: false, sessionId: session.id, positionSeconds };
         }
-        if (this.attempt === attempt && attempt.live) {
-            this.party.reset();
-            // Stops a session that replaced this one while the stop was out.
-            this.leave(attempt, "stop");
-            this.attempt = undefined;
-            this.show({ phase: "closed" });
-            this.deps.exits.onEnd("ended_by_server");
-        }
-        return { accepted: true, sessionId: session.id, positionSeconds };
     }
 
     async remoteAbandon(playbackAttemptId: string): Promise<boolean> {
@@ -1947,7 +1944,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
                     start_position: Math.max(0, Math.min(request.tvResume?.position ?? Infinity, scheduledAtStart + (version?.offset ?? 0))),
                 } : request.startSeconds === undefined ? {} : { start_position: request.startSeconds }),
                 ...(request.audioTrackId === undefined ? {} : { audio_track_id: request.audioTrackId }),
-                ...(request.tvResume?.subtitle ? { subtitle_track_id: request.tvResume.subtitle } : subtitleStart(request)),
+                ...(request.tvResume?.subtitle ? { subtitle_track_id: request.tvResume.subtitle } : request.subtitleTrackId ? { subtitle_track_id: request.subtitleTrackId } : subtitleStart(request)),
                 ...(request.allowAlternateVersions === undefined ? {} : { allow_alternate_versions: request.allowAlternateVersions }),
                 ...this.reportedPlayback(attempt),
             };
@@ -2044,6 +2041,8 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             if (!file) return this.adopt(attempt, plan, decision.serverFeatures);
             return attempt.subtitles.resolveInitialSubtitles(plan, decision.serverFeatures, file);
         }
+        // The server already chose the track the start named.
+        if (attempt.request.subtitleTrackId !== undefined && attempt.request.subtitleTrackId === decision.plan.subtitle.trackId) return this.adopt(attempt, decision.plan, decision.serverFeatures);
         await attempt.subtitles.resolveInitialSubtitles(decision.plan, decision.serverFeatures);
     }
 

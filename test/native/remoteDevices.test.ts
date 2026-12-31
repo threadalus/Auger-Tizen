@@ -9,8 +9,6 @@ import type { RemoteDevicesSession } from "../../src/player/remoteDevices.ts";
 import { RemoteDevices } from "../../src/player/remoteDevices.ts";
 import type { RemoteControlName, RemoteControlOutcome, RemotePlaybackPort, RemotePlaybackState, RemoteStopOutcome } from "../../src/player/controller.ts";
 import type { AuthorityChange, AuthorityListener } from "../../src/session/session.ts";
-import type { CatalogSubtitleTrack } from "../../src/contracts/v2/preplaySubtitles.ts";
-import { subtitleIntentFor } from "../../src/player/preplaySubtitles.ts";
 import { ManualClock, settle } from "./support/clock.ts";
 
 const capabilities: PlaybackCapabilities = {
@@ -98,7 +96,7 @@ interface Rig {
     readonly destroy: () => void;
 }
 
-function rig(options: { readonly allowed?: boolean; readonly features?: readonly string[]; readonly responseStatus?: number; readonly holdResponse?: Promise<never>; readonly syncError?: (body: RemoteSyncRequest) => unknown; readonly answerAtOnce?: () => RemoteSnapshot; readonly open?: (command: RemoteCommand, player: FakePlayer, signal: AbortSignal) => void | Promise<void> } = {}): Rig {
+function rig(options: { readonly allowed?: boolean; readonly name?: string; readonly features?: readonly string[]; readonly responseStatus?: number; readonly holdResponse?: Promise<never>; readonly syncError?: (body: RemoteSyncRequest) => unknown; readonly answerAtOnce?: () => RemoteSnapshot; readonly open?: (command: RemoteCommand, player: FakePlayer, signal: AbortSignal) => void | Promise<void> } = {}): Rig {
     const clock = new ManualClock(1_000);
     const player = new FakePlayer();
     const syncs: RemoteSyncRequest[] = [];
@@ -153,7 +151,7 @@ function rig(options: { readonly allowed?: boolean; readonly features?: readonly
     };
     const remote = new RemoteDevices({
         session,
-        name: "Samsung TV",
+        name: options.name ?? "Samsung TV",
         clock,
         open: async (incoming, signal) => { await options.open?.(incoming, player, signal); },
     });
@@ -666,17 +664,6 @@ test("a poll waits as long as Retry-After asks", async () => {
     h.destroy();
 });
 
-test("a server subtitle id names externals first, then embedded, and falls back to Auto", () => {
-    const row = (source: "embedded" | "external" | "downloaded", label: string): CatalogSubtitleTrack => ({ source, label, language: "en", codec: "subrip", forced: false, hearingImpaired: false } as CatalogSubtitleTrack);
-    const tracks = [row("embedded", "inside"), row("downloaded", "fetched"), row("external", "beside")];
-    const label = (index: number): string | undefined => {
-        const intent = subtitleIntentFor("42", tracks, `file:42:subtitle:${index}`);
-        return intent.kind === "track" ? intent.signature.label : intent.kind;
-    };
-    assert.deepEqual([0, 1, 2, 3].map(label), ["beside", "inside", "auto", "auto"]);
-    assert.deepEqual(subtitleIntentFor("42", tracks, undefined), { kind: "auto" });
-});
-
 test("a snapshot decodes its commands, keeps unknown actions apart and rejects a negative position", () => {
     const wire = { id: "c1", operation_id: "o1", operation_action: "launch", action: "start", playback_attempt_id: "a1", content_id: "movie-1", file_id: "42",
         position: 0, paused: false, audio_track_id: "file:42:audio:1", subtitles_off: true, execute_at_ms: 5, expires_at_ms: 9 };
@@ -699,6 +686,73 @@ test("a stop for another title does not borrow the answer of a start that failed
         h.setSyncSnapshot(snapshot([{ ...command("stop", "stop_all", "stop-1"), contentId, fileId: "file-1" }], 2, 1_100));
         await settle();
         assert.deepEqual(h.responses.map(response => [response.command_id, response.result]), [["stop-1", result]]);
+        h.destroy();
+    }
+});
+
+test("a TV that is opening one title turns another away, and waits for a start the server took back", async () => {
+    const h = rig({ open: (_command, player) => { player.state = LOADING; player.emit(); } });
+    const first = command("start", "launch", "first");
+    h.setSyncSnapshot(snapshot([first, command("offer", "launch", "second")]));
+    h.remote.attachPlayer(h.player);
+    h.remote.setVisible(true);
+    await settle();
+    assert.deepEqual(h.responses.map(response => [response.command_id, response.result]), [["second", "failed"]]);
+    h.setSyncSnapshot(snapshot([command("offer", "launch", "third")], 2, 1_100));
+    await settle();
+    assert.deepEqual(h.player.abandoned, ["attempt-1"]);
+    assert.deepEqual(h.responses.slice(1).map(response => [response.command_id, response.result]), [["third", "ready"]]);
+    h.destroy();
+});
+
+test("returning to the TV ends a backoff, and news from the player does not", async () => {
+    const h = rig({ syncError: () => httpError(503) });
+    h.remote.attachPlayer(h.player);
+    h.remote.setVisible(true);
+    await settle();
+    await h.clock.advance(1_000);
+    const before = h.syncs.length;
+    h.player.state = PLAYING;
+    h.player.emit();
+    await settle();
+    assert.equal(h.syncs.length, before);
+    h.remote.setVisible(false);
+    await settle();
+    h.remote.setVisible(true);
+    await settle();
+    assert.equal(h.syncs.length, before + 1);
+    h.destroy();
+    assert.equal(h.clock.scheduled, 0);
+});
+
+test("a server with remote playback turned off is not asked again", async () => {
+    const h = rig({ syncError: () => new ApiError({ kind: "problem", problem: { status: 409, id: "capability_disabled" }, retryAfterSeconds: undefined } as ConstructorParameters<typeof ApiError>[0]) });
+    h.remote.setVisible(true);
+    await settle();
+    await h.clock.advance(120_000);
+    assert.equal(h.syncs.length, 1);
+    h.destroy();
+});
+
+test("a sample time goes only with a position, once the server's clock is known", async () => {
+    const h = rig();
+    h.player.state = PLAYING;
+    h.setSyncSnapshot(snapshot([command("offer", "launch", "offer-1")], 1, 5_000));
+    h.remote.attachPlayer(h.player);
+    h.remote.setVisible(true);
+    await settle();
+    assert.equal(h.syncs[0]?.sampled_at_ms, undefined);
+    assert.equal(h.syncs[1]?.sampled_at_ms, 5_000);
+    assert.equal(h.responses[0]?.sampled_at_ms, undefined);
+    h.destroy();
+});
+
+test("the reported name keeps to what the server accepts", async () => {
+    for (const [name, sent] of [["Living\u0007room", "Living room"], ["é".repeat(130), "é".repeat(120)], ["\n", "Samsung TV"]] as const) {
+        const h = rig({ name });
+        h.remote.setVisible(true);
+        await settle();
+        assert.equal(h.syncs[0]?.name, sent);
         h.destroy();
     }
 });

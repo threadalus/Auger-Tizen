@@ -3514,7 +3514,15 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             if (requestMenu.active) requestMenu.close();
         },
         showsHome: () => !torn && !playing && top() === home && !isHomeOverlayOpen(),
-        remoteBusy: () => torn || playing || isHomeOverlayOpen(),
+        remoteBusy() {
+            const current = top();
+            return torn || playing || current === undefined || isHomeOverlayOpen() || shuffleStart !== undefined || shuffleFailure?.route === current
+                || watchPartyHub?.state.room !== undefined || current.kind === "watchParty" || current.kind === "notInterested"
+                || (current.kind === "live" && !!current.live.panel)
+                || (current.kind === "personal" && current.watchlist?.panel !== undefined)
+                || (current.kind === "library" && current.discovery?.panel !== undefined)
+                || ((current.kind === "item" || current.kind === "season" || current.kind === "audiobook") && detailsInUse(current.data?.details));
+        },
         notifyOverlayClosed() {
             notifyHomeOverlayClosed();
         },

@@ -32,7 +32,6 @@ import { onCatalogLoaded, translate } from "./i18n/translate.ts";
 import { lateRedraw } from "./ui/selectRelease.ts";
 import { operations as apiOperations } from "./api/operations.ts";
 import { applySeriesLine, playChoices, withStartAudioLanguage } from "./ui/browseModel.ts";
-import { subtitleIntentFor } from "./player/preplaySubtitles.ts";
 import type { RemoteCommand } from "./contracts/v2/remotePlayback.ts";
 import { RemoteDevices } from "./player/remoteDevices.ts";
 
@@ -402,13 +401,14 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
             const detail = await server.session.call({ ...apiOperations.getCatalogItem(command.contentId), profileScoped: true, signal });
             if (detail.id !== command.contentId || (detail.type !== "movie" && detail.type !== "episode")) throw new Error("remote_start_unavailable");
             const file = detail.versions.find(version => version.fileId === command.fileId);
-            if (file === undefined || file.presentationPartIndex !== undefined || detail.versions.some(version => version.presentationPartIndex !== undefined)) throw new Error("remote_start_unavailable");
+            if (file === undefined || file.presentationPartIndex !== undefined) throw new Error("remote_start_unavailable");
             const choices = playChoices(detail, command.fileId, undefined);
             if (choices === undefined) throw new Error("remote_start_unavailable");
             let request: ControllerPlayRequest = {
                 ...choices.fromStart,
                 startSeconds: command.position,
-                subtitle: command.subtitlesOff === true ? { kind: "off" } : subtitleIntentFor(command.fileId, file.subtitles ?? [], command.subtitleTrackId),
+                subtitle: { kind: command.subtitlesOff === true ? "off" : "auto" },
+                ...(command.subtitlesOff === true || command.subtitleTrackId === undefined ? {} : { subtitleTrackId: command.subtitleTrackId }),
                 remotePlaybackAttemptId: command.playbackAttemptId,
                 remoteStartPaused: command.paused,
                 overview: detail.overview,
@@ -750,7 +750,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
     const onOnline = (): void => { speedRetest.online(); };
     const onVisibility = (): void => {
         speedRetest.visible(!document.hidden);
-        remoteDevices?.setVisible(!document.hidden);
+        if (document.hidden) remoteDevices?.setVisible(false);
         if (activeServer === undefined || activeServer.session.activeProfile === undefined) return;
         if (document.hidden) { activeServer.profileLaunch.recordAway(); return; }
         const expired = activeServer.profileLaunch.requiresSelection();
@@ -760,7 +760,11 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
             stopContent();
             activeServer.session.setProfile(undefined, "profile_cleared");
             profiles?.switchProfile();
-        } else activeServer.profileLaunch.recordActive();
+        } else {
+            activeServer.profileLaunch.recordActive();
+            // Not before the check above: a locked Profile stays out of the device list.
+            remoteDevices?.setVisible(true);
+        }
     };
     const onPageHide = (): void => { activeServer?.profileLaunch.recordAway(); destroy(); };
     const destroy = (): void => {

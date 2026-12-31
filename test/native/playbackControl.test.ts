@@ -394,11 +394,16 @@ test("remote starts preserve the server attempt, exact position, alternate-versi
         allowAlternateVersions: false,
         remotePlaybackAttemptId: "remote-attempt-1",
         remoteStartPaused: true,
+        subtitle: { kind: "auto" },
+        subtitleTrackId: "file:42:subtitle:1",
     });
     const start = rig.h.fake.requests.find(request => request.path === "/playback/start");
     assert.equal(start?.body?.playback_attempt_id, "remote-attempt-1");
     assert.equal(start?.body?.start_position, 0);
     assert.equal(start?.body?.allow_alternate_versions, false);
+    assert.equal(start?.body?.subtitle_track_id, "file:42:subtitle:1");
+    assert.equal(rig.controller.remoteState()?.subtitleTrackId, "file:42:subtitle:1");
+    assert.equal(rig.h.fake.requests.some(request => request.path.endsWith("/replan")), false);
     assert.equal(rig.controller.remoteState()?.playbackAttemptId, "remote-attempt-1");
     assert.equal(rig.controller.remoteState()?.paused, true);
     rig.controller.destroy();
@@ -439,7 +444,7 @@ test("a start whose answer cannot be read is not reported as released, and a ref
     }
 });
 
-test("a remote stop answers with the final position once the server confirms it, and keeps playing when it refuses", async () => {
+test("a remote stop closes the player at its final position, and is accepted only once the server confirms it", async () => {
     for (const refused of [false, true]) {
         const rig = await controlRig();
         await startMovie(rig);
@@ -449,8 +454,9 @@ test("a remote stop answers with the final position once the server confirms it,
         const position = rig.controller.remoteState()?.positionSeconds;
         if (refused) rig.h.fake.script(`/playback/${id}`, { status: 403, body: {} });
         assert.deepEqual(await rig.controller.remoteStop(), { accepted: !refused, sessionId: id, positionSeconds: position });
-        assert.equal(rig.controller.remoteState()?.sessionId, refused ? id : undefined);
-        assert.deepEqual(rig.exits.length, refused ? 0 : 1);
+        assert.equal(rig.controller.remoteState(), undefined);
+        assert.equal(rig.exits.length, 1);
+        assert.equal(rig.h.fake.requests.filter(entry => entry.method === "DELETE").at(-1)?.body?.position, position);
         rig.controller.destroy();
     }
 });

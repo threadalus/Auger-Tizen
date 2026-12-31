@@ -24,7 +24,7 @@ export interface RemoteDevicesOptions {
     readonly open: (command: RemoteCommand, signal: AbortSignal) => void | Promise<void>;
 }
 
-type CommandPhase = "seen" | "starting" | "acting" | "stopping" | "settled";
+type CommandPhase = "seen" | "starting" | "acting" | "settled";
 interface CommandState {
     readonly command: RemoteCommand;
     phase: CommandPhase;
@@ -53,7 +53,7 @@ function statusOf(error: unknown): number {
 
 /** This account cannot take part. A 404 or 409 only means that a device, command or player changed. */
 function isRefused(error: unknown): boolean {
-    return REFUSED_STATUSES.has(statusOf(error)) || (error instanceof SessionError && error.reason !== "unavailable");
+    return REFUSED_STATUSES.has(statusOf(error)) || (error instanceof ApiError && error.problemId === "capability_disabled") || (error instanceof SessionError && error.reason !== "unavailable");
 }
 
 function retryAfterMs(error: unknown): number {
@@ -96,11 +96,13 @@ export class RemoteDevices {
     private closing: { readonly start: RemoteCommand; readonly released: Promise<boolean> } | undefined;
     private launching: Promise<void> | undefined;
     private backoffMs = INITIAL_BACKOFF_MS;
+    private backingOff = false;
     private authorityGeneration: number;
 
     constructor(options: RemoteDevicesOptions) {
         this.session = options.session;
-        this.name = options.name.trim() || "Samsung TV";
+        // The server refuses control characters and more than 120 characters.
+        this.name = Array.from(options.name.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").trim()).slice(0, 120).join("").trim() || "Samsung TV";
         this.clock = options.clock ?? systemClock;
         this.isBusy = options.isBusy ?? (() => false);
         this.open = options.open;
@@ -126,6 +128,7 @@ export class RemoteDevices {
             for (const [id, state] of this.commands) if (state.phase === "seen" && state.response === undefined) this.commands.delete(id);
             this.reported = undefined;
             this.abortPoll();
+            this.cancelPause?.();
             return;
         }
         this.ensurePoll();
@@ -142,6 +145,7 @@ export class RemoteDevices {
         this.lifetime.abort();
         this.commandAbort.abort();
         this.abortPoll();
+        this.cancelPause?.();
         this.stopPlayerSubscription?.();
         this.stopPlayerSubscription = undefined;
         this.stopAuthority();
@@ -162,6 +166,7 @@ export class RemoteDevices {
         this.closing = undefined;
         this.backoffMs = INITIAL_BACKOFF_MS;
         this.abortPoll();
+        this.cancelPause?.();
         this.pollTask = undefined;
         if (this.visible) this.ensurePoll();
     }
@@ -198,13 +203,14 @@ export class RemoteDevices {
     private abortPoll(): void {
         this.pollAbort?.abort();
         this.pollAbort = undefined;
-        this.cancelPause?.();
     }
 
     private wakePoll(): void {
         if (this.destroyed || !this.visible) return;
         this.wakeQueued = true;
         this.abortPoll();
+        // News does not cut a backoff short.
+        if (!this.backingOff) this.cancelPause?.();
         this.ensurePoll();
     }
 
@@ -218,7 +224,7 @@ export class RemoteDevices {
             let requestAbort: AbortController | undefined;
             try {
                 const capabilities = await this.readCapabilities(generation);
-                if (capabilities === undefined) return;
+                if (capabilities === undefined || !this.visible) return;
                 this.capability = capabilities;
                 const request = this.syncRequest(capabilities);
                 sessionId = request.session_id;
@@ -255,8 +261,9 @@ export class RemoteDevices {
                 }
                 const delay = retryAfterMs(error) || this.backoffMs;
                 this.backoffMs = Math.min(MAX_BACKOFF_MS, this.backoffMs * 2);
-                try { await sleep(this.clock, delay, signal, () => new Error("remote poll aborted")); }
-                catch { return; }
+                this.backingOff = true;
+                await this.pause(delay);
+                this.backingOff = false;
             }
         }
     }
@@ -296,7 +303,7 @@ export class RemoteDevices {
             features: [],
         };
         if (state !== undefined) {
-            const sampled = capabilities.features.includes("remote_sample_time_v1") ? Math.round(this.clock.now() + this.serverOffsetMs) : undefined;
+            const sampled = this.snapshot !== undefined && capabilities.features.includes("remote_sample_time_v1") ? Math.round(this.clock.now() + this.serverOffsetMs) : undefined;
             return {
                 ...request,
                 session_id: state.sessionId!,
@@ -341,9 +348,6 @@ export class RemoteDevices {
             void this.runCommand(state, serverMs).finally(() => { state!.running = false; });
         } else if (state.response !== undefined && !state.responseSent) {
             // accept() sends it again.
-        } else if (!state.running && state.phase === "stopping") {
-            state.running = true;
-            void this.retryStop(state).finally(() => { state!.running = false; });
         } else if (!state.running && state.phase === "starting") {
             // This TV was hidden while the title opened.
             state.running = true;
@@ -356,6 +360,15 @@ export class RemoteDevices {
         const signal = this.commandAbort.signal;
         if (signal.aborted || this.destroyed || !this.visible) return;
         if (commandDeadline(command, serverMs) <= 0) { state.phase = "settled"; return; }
+        if (command.action === "offer" || command.action === "start" || command.action === "restore") {
+            const opening = [...this.commands.values()].find(other => other !== state && other.phase === "starting");
+            if (opening !== undefined) {
+                if (!opening.withdrawn.signal.aborted) return this.respond(state, "failed");
+                // The server took that start back. Its player closes first.
+                await this.launching;
+                if (signal.aborted || state.withdrawn.signal.aborted || this.destroyed || !this.visible) return;
+            }
+        }
         if (command.action === "offer") {
             if (command.operationAction === "add") return this.respond(state, "declined");
             if (command.operationAction === "next") return this.respond(state, "failed");
@@ -441,18 +454,6 @@ export class RemoteDevices {
         if (released && !state.withdrawn.signal.aborted) this.respond(state, "failed");
     }
 
-    private async retryStop(state: CommandState): Promise<void> {
-        const command = state.command;
-        const current = this.player?.remoteState();
-        if (command.sessionId === undefined || current?.sessionId !== command.sessionId) {
-            this.respond(state, "failed");
-            return;
-        }
-        const stop = await this.player?.remoteStop();
-        if (stop?.accepted !== true) return;
-        this.respond(state, "ended", stop.positionSeconds, stop.sessionId);
-    }
-
     /** Waits for the command's moment. False once the server took it back or this TV stopped listening. */
     private async isDue(state: CommandState, signal: AbortSignal): Promise<boolean> {
         const wait = (state.command.executeAtMs ?? 0) - (this.clock.now() + this.serverOffsetMs);
@@ -493,10 +494,10 @@ export class RemoteDevices {
         if (this.clock.now() + this.serverOffsetMs >= command.expiresAtMs) { state.phase = "settled"; return; }
         const current = this.player?.remoteState();
         if (command.sessionId === undefined || current?.sessionId !== command.sessionId) return this.respond(state, "failed");
-        state.phase = "stopping";
+        state.phase = "acting";
         const result = await this.player?.remoteStop();
+        // An uncertain stop goes unanswered: the server must not take the stream for closed.
         if (result?.accepted !== true) return;
-        state.phase = "settled";
         this.respond(state, "ended", result.positionSeconds, result.sessionId);
     }
 
@@ -550,7 +551,7 @@ export class RemoteDevices {
         // Another profile, or a newer run of the same command, answers for itself.
         if (this.destroyed || this.commands.get(state.command.id) !== state) return;
         const capabilities = this.capability;
-        const sampled = capabilities?.features.includes("remote_sample_time_v1") === true ? Math.round(this.clock.now() + this.serverOffsetMs) : undefined;
+        const sampled = position !== undefined && capabilities?.features.includes("remote_sample_time_v1") === true ? Math.round(this.clock.now() + this.serverOffsetMs) : undefined;
         const body: RemoteResponseRequest = {
             command_id: state.command.id,
             result,

@@ -2249,7 +2249,7 @@ appTest("a remote launch starts the requested file and yield returns to Home wit
     const startCommand = {
         id: "remote-start-1", operation_id: "remote-operation-1", operation_action: "launch", action: "start",
         playback_attempt_id: "remote-attempt", content_id: "movie:m0001", file_id: "42", position: 30, paused: true,
-        subtitles_off: true, expires_at_ms: 100_000,
+        audio_track_id: "file:42:audio:0", subtitle_track_id: "file:42:subtitle:1", expires_at_ms: 100_000,
     };
     tv.fake.extraRoutes.unshift((method, path, _headers, body) => {
         if (method === "POST" && path === "/playback/remote/responses") {
@@ -2285,6 +2285,8 @@ appTest("a remote launch starts the requested file and yield returns to Home wit
     assert.equal(start?.body?.playback_attempt_id, "remote-attempt");
     assert.equal(start?.body?.allow_alternate_versions, false);
     assert.equal(start?.body?.start_position, 30);
+    assert.equal(start?.body?.audio_track_id, "file:42:audio:0");
+    assert.equal(start?.body?.subtitle_track_id, "file:42:subtitle:1");
     await tv.eventually(() => tv.page.evaluate(() => window.appHarness.avplay.pendingPrepares > 0), "AVPlay preparation");
     await tv.page.evaluate(() => {
         const avplay = window.appHarness.avplay;
