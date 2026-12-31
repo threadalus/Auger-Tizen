@@ -331,7 +331,7 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
             choices?: readonly (readonly [string | number | null, string])[], select?: (value: string | number | null) => void,
             pickerValue: string | number | null = typeof value === "string" ? value : null): void => {
             const title = translate(label);
-            const accessibleTitle = key === "edit-requests" ? "Requests allowed" : title;
+            const accessibleTitle = title;
             const display = typeof value === "string" ? value : translate(value ? "newProfile.on" : "newProfile.off");
             const control = rowButton(key, title, () => {
                 if (choices !== undefined && select !== undefined) showPicker(key === "create-rating" ? "rating" : key.replace(/^edit-/, ""), key, title, choices, pickerValue, select);

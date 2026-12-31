@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { Browser, Locator } from "playwright";
 import type { ProfileSummary } from "../../src/contracts/v2/wire.ts";
+import { translate } from "../../src/i18n/translate.ts";
 import { fixture, problem } from "../native/support/fakeSilo.ts";
 import { pressPin } from "./support/pin.ts";
 import { assertSelectLook } from "./support/pressed.ts";
@@ -1402,7 +1403,7 @@ tvTest("the Profile editor reuses sign-in fields and Settings-style access rows"
     assert.equal(await child.locator(".settings-switch").count(), 1, "Child uses the shared Settings switch");
     await child.click();
     assert.equal(await tv.page.getByRole("button", { name: "Maximum content rating", exact: true }).locator(".settings-row-value").count(), 1);
-    assert.equal(await tv.page.getByRole("switch", { name: "Requests allowed", exact: true }).count(), 1);
+    assert.equal(await tv.page.getByRole("switch", { name: translate("newProfile.requestsAllowed"), exact: true }).count(), 1);
     assert.equal(await tv.page.locator('[data-focus="edit-requests"]').evaluate(node => node.compareDocumentPosition(document.querySelector('[data-focus="create-libraries"]')!) & 4), 4);
 });
 
@@ -2024,6 +2025,10 @@ tvTest("Manage Profiles keeps the primary, sends nothing on unchanged Save or Ba
 
 tvTest("Manage Profiles saves a chosen picture, PIN and supported limits without resetting other access", async tv => {
     tv.fake.profiles.farm_avatars_supported = false;
+    const items = tv.fake.profiles.items;
+    assert.ok(Array.isArray(items));
+    tv.fake.profiles = { ...tv.fake.profiles, items: items.map((item, index) => index === 1 && typeof item === "object" && item !== null
+        ? { ...item, max_playback_quality: "2160p" } : item) };
     await manageProfiles(tv);
     await tv.page.locator('[data-focus="profile:p-kid"]').click();
     await screenIs(tv, "profile-create");
@@ -2033,6 +2038,8 @@ tvTest("Manage Profiles saves a chosen picture, PIN and supported limits without
     await tv.page.getByRole("radio", { name: "G / TV-G", exact: true }).click();
     await tv.page.locator('[data-focus="edit-age"]').click();
     await tv.page.getByRole("radio", { name: "1", exact: true }).click();
+    await tv.page.locator('[data-focus="edit-quality"]').click();
+    await tv.page.getByRole("radio", { name: "1080p", exact: true }).click();
     await tv.page.locator('[data-focus="edit-require-age"]').click();
     await tv.page.locator('[data-focus="edit-requests"]').click();
     tv.fake.script("/profiles/p-kid", { status: 200, body: { ...profile("p-kid", "Kid"), has_pin: true, is_child: true } });
@@ -2040,9 +2047,29 @@ tvTest("Manage Profiles saves a chosen picture, PIN and supported limits without
     await screenIs(tv, "profiles");
     assert.deepEqual(profileWrites(tv).map(request => request.body), [{
         avatar: "preset:dicebear:fun-emoji:pocket-panther", pin: "1234", max_content_rating: "G",
-        max_advisory_age: 1, require_advisory_age: true, requests_allowed: false,
+        max_advisory_age: 1, max_playback_quality: "1080p", require_advisory_age: true, requests_allowed: false,
     }]);
     assert.deepEqual(catalogReads(tv), []);
+});
+
+tvTest("Manage Profiles clears rating and advisory age limits through No limit pickers", async tv => {
+    const items = tv.fake.profiles.items;
+    assert.ok(Array.isArray(items));
+    tv.fake.profiles = { ...tv.fake.profiles, items: items.map((item, index) => index === 1 && typeof item === "object" && item !== null
+        ? { ...item, is_child: true, max_content_rating: "PG", max_advisory_age: 3, require_advisory_age: false } : item) };
+    await manageProfiles(tv);
+    await tv.page.locator('[data-focus="profile:p-kid"]').click();
+    await screenIs(tv, "profile-create");
+    await tv.page.locator('[data-focus="create-rating"]').click();
+    await tv.page.getByRole("radio", { name: "No limit", exact: true }).click();
+    await tv.page.locator('[data-focus="edit-age"]').click();
+    await tv.page.getByRole("radio", { name: "No limit", exact: true }).click();
+    tv.fake.script("/profiles/p-kid", { status: 200, body: { ...profile("p-kid", "Kid"), has_pin: true, is_child: true } });
+    await tv.page.getByRole("button", { name: "Save", exact: true }).click();
+    await screenIs(tv, "profiles");
+    assert.deepEqual(profileWrites(tv).map(request => request.body), [{
+        max_content_rating: null, max_advisory_age: null, require_advisory_age: false,
+    }]);
 });
 
 tvTest("Manage Profiles keeps the edits after a refused Save, and Save sends them again", async tv => {
