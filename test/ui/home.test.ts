@@ -1480,8 +1480,8 @@ journey("Home poster badges scale from Apple's 185pt poster and Continue Watchin
         };
     });
     assert.deepEqual({ ...bar, share: Math.round(bar.share * 10000) / 10000 }, {
-        height: 4, radius: "2px", background: "rgba(255, 255, 255, 0.2)", leftGap: 0, rightGap: 0, bottomGap: 8,
-        fill: "rgb(237, 237, 237)", fillRadius: "2px", share: Math.round(480 / 1320 * 10000) / 10000, cardRadius: "12px", clip: "hidden",
+        height: 4, radius: "999px", background: "rgba(0, 0, 0, 0.55)", leftGap: 10, rightGap: 10, bottomGap: 8,
+        fill: "rgb(237, 237, 237)", fillRadius: "999px", share: Math.round(480 / 1320 * 10000) / 10000, cardRadius: "12px", clip: "hidden",
     });
 }, catalog => {
     enrichHome(catalog, { ...badgeFields, "movie:m0001": { ...badgeFields["movie:m0001"], position_seconds: 0, duration_seconds: 5400 } });

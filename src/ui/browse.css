@@ -1141,10 +1141,11 @@ svg.library-empty-icon { width: auto; }
 :root[dir="rtl"] .skyline-scope { float: left; }
 .browse-row .browse-card.skyline-continue { width: 376px; }
 .browse-row .skyline-continue .browse-art { width: 372px; height: 209px; }
-/* Shared thumbnail progress. Home insets only the wide Continue Watching track. */
-.skyline-progress { position: absolute; bottom: 0; left: 0; right: 0; height: 3px; border-radius: 2px; background: rgba(255,255,255,.2); }
-.skyline-progress-fill { display: block; height: 100%; border-radius: 2px; background: #ededed; }
-[data-view="home"] .home-continue-watching .skyline-continue .skyline-progress { bottom: 8px; height: 4px; }
+/* ProgressBar.swift at silo-apple c4ade203: one inset bar for every card. */
+.skyline-progress { position: absolute; bottom: 8px; left: 10px; right: 10px; height: 4px; border-radius: 999px; background: rgba(0,0,0,.55); box-shadow: 0 0 0 1px rgba(0,0,0,.35), 0 1px 3px rgba(0,0,0,.45); }
+.skyline-progress-fill { display: block; height: 100%; border-radius: 999px; background: #ededed; box-sizing: border-box; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,.4); }
+/* belowCornerLabel: clears the film count. */
+.box-set-card .skyline-progress { bottom: 4px; }
 .skyline-route-outgoing { position: fixed; top: 0; left: 0; pointer-events: none; z-index: 3; animation: skyline-leave var(--silo-page) ease-out forwards; }
 .skyline-content-enter { animation: skyline-appear var(--silo-page) ease-out both; }
 .skyline-content-drift { animation: skyline-content-rise var(--silo-page) ease-out both; }
@@ -1630,8 +1631,6 @@ html[data-performance-mode] .skyline-title { text-shadow: none; }
 .details-loading-actions { display: flex; gap: 14px; margin-top: 6px; }
 .details-loading-rail { display: flex; flex-direction: column; gap: 14px; margin-inline-start: 12px; overflow: hidden; }
 .details-loading-cards { display: flex; gap: var(--details-loading-gap); }
-.details-episodes .skyline-progress { bottom: 8px; left: 10px; right: 10px; height: 4px; border-radius: 999px; background: rgba(0,0,0,.55); box-shadow: 0 0 0 1px rgba(0,0,0,.35), 0 1px 3px rgba(0,0,0,.45); }
-.details-episodes .skyline-progress-fill { border-radius: 999px; background: var(--silo-text); box-sizing: border-box; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,.4); }
 .browse:has(.details-hero) > .browse-row:has(+ .browse-section-title) { margin-bottom: 35px; }
 /* TVTrailersRail rail padding 12 plus body section spacing 64 is the 76px caption-to-heading gap.
    The body inset is 100, and scrollClipDisabled paints through the trailing 88px to the screen edge. */

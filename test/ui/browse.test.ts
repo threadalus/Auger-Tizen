@@ -1260,6 +1260,7 @@ browseTest("a Search box set poster that fails draws DefaultArtwork's film mark 
     assert.equal(await tv.page.locator(`${art} img`).count(), 0);
     const above = await tv.page.locator(`${art} .skyline-progress`).evaluate(node => { const at = node.getBoundingClientRect(); return node.contains(document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2)); });
     assert.equal(above, true, "progress stays above the drawn artwork");
+    assert.deepEqual(await tv.page.locator(`${art} .skyline-progress`).evaluate(node => { const style = getComputedStyle(node); return [style.left, style.right, style.bottom, style.height]; }), ["10px", "10px", "4px", "4px"], "a box set's bar sits lower, clear of its film count");
     // The label and count ignore pointer events, so check paint order: the drawn artwork is the first child and they follow it.
     assert.deepEqual(await tv.page.locator(art).evaluate(node => [...node.children].map(child => child.className.split(" ")[0])), ["default-artwork", "skyline-progress", "box-set-label", "box-set-count"]);
 }, { catalog: new BoxSetCatalog() });
