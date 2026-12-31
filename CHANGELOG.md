@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.27.1] - 2026-12-31
+
+### Fixes
+
+- **Profiles**: Restrict new Child libraries by default ([#1409](https://github.com/threadalus/Auger-Tizen/pull/1409), [`534a2417`](https://github.com/threadalus/Auger-Tizen/commit/534a2417))
+
 ## [1.27.0] - 2026-12-31
 
 ### Features

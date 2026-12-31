@@ -876,7 +876,6 @@ test("Who's watching, PIN entry, Create Profile, and profile states use Apple's 
         await tv.page.locator('[data-screen="profile-create"]').waitFor();
         await tv.page.fill("#create-profile-pin", "12");
         await tv.page.locator('[data-focus="create-child"]').click();
-        await tv.page.locator('[data-focus="create-libraries"]').click();
         await tv.page.locator('[data-focus="libraries-retry"]').waitFor();
         await tv.eventually(async () => tv.pendingReplies === 0, "create profile failed libraries settled");
         await collect("profile-create-libraries-failed");
