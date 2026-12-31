@@ -29,6 +29,8 @@ interface CommandState {
     readonly command: RemoteCommand;
     phase: CommandPhase;
     running: boolean;
+    /** The title was handed to the player. */
+    opened?: true;
     response?: RemoteResponseRequest;
     responseSent: boolean;
     responseInFlight: boolean;
@@ -326,8 +328,8 @@ export class RemoteDevices {
 
     private accept(snapshot: RemoteSnapshot): void {
         const current = this.snapshot;
-        // A restored server can go back to a lower revision.
-        if (current !== undefined && snapshot.revision <= current.revision && snapshot.serverMs < current.serverMs) return;
+        // One poll is out at a time, so a lower revision means that the server was restored, perhaps with its clock.
+        if (current !== undefined && snapshot.revision === current.revision && snapshot.serverMs < current.serverMs) return;
         this.snapshot = snapshot;
         this.serverOffsetMs = snapshot.serverMs - this.clock.now();
         for (const [id, state] of this.commands) {
@@ -411,7 +413,7 @@ export class RemoteDevices {
         const matches = (current: RemotePlaybackState | undefined): current is RemotePlaybackState => current !== undefined
             && current.playbackAttemptId === command.playbackAttemptId && current.contentId === command.contentId && current.fileId === command.fileId;
         // A second open would reuse the attempt id.
-        const opened = state.phase === "starting" || matches(this.player?.remoteState());
+        const opened = state.opened === true || matches(this.player?.remoteState());
         if (!opened && !this.canAcceptPlayback()) return this.respond(state, "failed");
         state.phase = "starting";
         this.closing = undefined;
@@ -425,6 +427,7 @@ export class RemoteDevices {
         let port: RemotePlaybackPort | undefined;
         try {
             if (!opened) await this.open(command, launch.signal);
+            state.opened = true;
             port = this.player;
             ready = await this.waitForState(
                 current => matches(current) && current.presented && !current.hidden && current.sessionId !== undefined,
@@ -484,6 +487,8 @@ export class RemoteDevices {
             if (command.action === "stop" && closing !== undefined
                 && (command.contentId ?? closing.start.contentId) === closing.start.contentId && (command.fileId ?? closing.start.fileId) === closing.start.fileId) {
                 this.closing = undefined;
+                state.phase = "acting";
+                // No answer after an uncertain release: the server must not take the stream for closed.
                 if (await closing.released) this.respond(state, "ended", command.position, command.sessionId);
                 return;
             }

@@ -564,9 +564,9 @@ test("a refused answer stops a poll that is already waiting", async () => {
     h.destroy();
 });
 
-test("a server restored to a lower revision is followed without a request loop", async () => {
+test("a server restored to a lower revision and an older clock is followed without a request loop", async () => {
     let revision = 9;
-    const h = rig({ answerAtOnce: () => snapshot([], revision, revision === 9 ? 1_000 : 2_000) });
+    const h = rig({ answerAtOnce: () => snapshot([], revision, revision === 9 ? 1_000 : 500) });
     h.remote.setVisible(true);
     await settle();
     revision = 3;
@@ -755,4 +755,26 @@ test("the reported name keeps to what the server accepts", async () => {
         assert.equal(h.syncs[0]?.name, sent);
         h.destroy();
     }
+});
+
+test("a start hidden before its title was handed to the player opens when the TV returns", async () => {
+    let opens = 0;
+    const h = rig({ open: (_command, player, signal) => {
+        opens++;
+        if (opens > 1) { player.state = PLAYING; player.emit(); return; }
+        return new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true }));
+    } });
+    const start = command("start", "launch", "hidden-early");
+    h.setSyncSnapshot(snapshot([start]));
+    h.remote.attachPlayer(h.player);
+    h.remote.setVisible(true);
+    await settle();
+    h.remote.setVisible(false);
+    await settle();
+    h.setSyncSnapshot(snapshot([start], 2, 1_100));
+    h.remote.setVisible(true);
+    await settle();
+    assert.equal(opens, 2);
+    assert.deepEqual(h.responses.map(response => response.result), ["started"]);
+    h.destroy();
 });

@@ -464,7 +464,8 @@ test("a remote stop closes the player at its final position, and is accepted onl
 test("remote control pauses, resumes and seeks the real player, and is rejected with nothing playing", async () => {
     const rig = await controlRig();
     assert.deepEqual(await rig.controller.remoteControl("pause"), { status: "rejected", error: "no_active_session" });
-    await startMovie(rig);
+    await startMovie(rig, { ...MOVIE, subtitle: { kind: "off" } });
+    assert.equal(rig.controller.remoteState()?.subtitlesOff, true);
     assert.equal((await rig.controller.remoteControl("pause")).status, "completed");
     assert.equal(rig.avplay.state, "PAUSED");
     assert.equal((await rig.controller.remoteControl("unpause")).status, "completed");
