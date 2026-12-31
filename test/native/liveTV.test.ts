@@ -43,7 +43,7 @@ async function rig() {
     const player = new LivePlayer(h.core.session, { avplay, clock, randomBytes: bytes => bytes.fill(++seed) }, () => {});
     const requests = (path: string, method?: string) => fake.requests.filter(r => r.path === path && (!method || r.method === method));
     const open = async () => { player.start(); await settle(); };
-    const play = async () => { await open(); avplay.finishPrepare(); avplay.tick(500); };
+    const play = async () => { await open(); avplay.finishPrepare(); avplay.tick(0); avplay.tick(500); };
     return { ...h, avplay, player, requests, open, play };
 }
 
@@ -865,6 +865,20 @@ test("viewer playback starts only the tuned live channel and waits for positive 
     player.stop();
     await settle();
     assert.equal(requests(read, "DELETE").length, 1);
+});
+
+test("a repeated join position is not a picture until the play time moves", async () => {
+    const { player, avplay } = await rig();
+    await player.start();
+    await settle();
+    avplay.finishPrepare();
+    avplay.tick(90000);
+    avplay.tick(90000);
+    assert.equal(player.state.phase, "playing");
+    assert.equal(player.state.mode, "waiting");
+    avplay.tick(90500);
+    assert.equal(player.state.mode, "playing");
+    player.stop();
 });
 
 test("a live load paused before its first picture is still new when it resumes, and a resume after one", async () => {

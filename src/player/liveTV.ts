@@ -34,7 +34,7 @@ interface Grant {
     /** AVPlay's clock at its first report, 0 or the join position. It reports both before there is a picture. */
     clock?: number | undefined;
     pictured?: boolean;
-    /** This load has reported a positive play time, so a later wait is a resume. */
+    /** This load's play time has moved, so a later wait is a resume. */
     started?: boolean;
 }
 
@@ -286,8 +286,7 @@ export class LivePlayer {
             onbufferingprogress: () => {},
             onbufferingcomplete: () => {
                 if (this.grant === grant && this.state.phase === "playing" && this.state.mode === "buffering") {
-                    if (this.unprovenHevc(grant)) this.watchPicture();
-                    else this.cancelStep?.();
+                    this.cancelStep?.();
                     this.set({ phase: "playing", mode: "playing", since: this.clock.now() });
                 }
             },
@@ -295,10 +294,11 @@ export class LivePlayer {
                 if (this.grant !== grant || this.state.phase !== "playing") return;
                 grant.clock ??= ms;
                 grant.pictured ||= ms !== grant.clock;
-                if (!(ms > 0)) return;
+                // The first report can be the join position, which AVPlay sends before there is a picture.
+                if (!(ms > 0) || ms === grant.clock) return;
                 grant.started = true;
                 if (this.state.mode === "waiting") this.set({ phase: "playing", mode: "playing", since: this.clock.now() });
-                if (this.state.mode !== "playing" || this.unprovenHevc(grant)) return;
+                if (this.state.mode !== "playing") return;
                 this.cancelStep?.();
                 this.cancelStep = undefined;
                 if (this.clock.now() - this.state.since >= 30000) { this.tries = 0; this.retrySince = undefined; }
