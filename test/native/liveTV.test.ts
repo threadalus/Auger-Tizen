@@ -98,6 +98,7 @@ test("lost starts replay one identity, poll once per second, and preflight both 
     assert.ok(avplay.urls[0] === fake.origin + master);
     assert.ok(!JSON.stringify(avplay.calls).includes(master));
     avplay.finishPrepare();
+    avplay.tick(0);
     avplay.tick(500);
     assert.equal(avplay.state, "PLAYING");
     assert.equal(player.state.phase, "playing");
@@ -519,8 +520,11 @@ for (const [oldStatus, timing] of [[404, "while Play is pending"], [404, "after 
         await settle();
         assert.equal(avplay.urls.length, 2);
         avplay.finishPrepare();
+        avplay.tick(0);
         avplay.tick(500);
         if (timing === "after the picture returns") {
+            assert.equal(player.state.phase, "playing");
+            assert.equal(player.state.mode, "playing");
             oldRead.release();
             await settle();
         }
@@ -592,6 +596,7 @@ test("Play supersedes the heartbeat scheduled after a retryable paused read", as
     recovery.release();
     await settle();
     avplay.finishPrepare();
+    avplay.tick(0);
     avplay.tick(500);
     await clock.advance(2999);
     assert.equal(requests(beat).length, 2);
@@ -695,7 +700,13 @@ for (const moment of ["before the first picture", "during a stall"] as const) {
         const { player, avplay, clock, requests, open } = await rig();
         await open();
         avplay.finishPrepare();
-        if (moment === "during a stall") { avplay.tick(500); avplay.listener!.onbufferingstart(); }
+        if (moment === "during a stall") {
+            avplay.tick(0);
+            avplay.tick(500);
+            avplay.listener!.onbufferingstart();
+            assert.equal(player.state.phase, "playing");
+            assert.equal(player.state.mode, "buffering");
+        }
         player.pause(true);
         await clock.advance(1000);
         player.pause(false);
@@ -721,6 +732,7 @@ for (const answer of ["ready", "unanswered"] as const) {
         assert.equal(requests(beat).length, 2, "heartbeats go on");
         assert.equal(avplay.urls.length, 1);
         avplay.finishPrepare();
+        avplay.tick(0);
         avplay.tick(500);
         assert.equal(player.state.phase, "playing");
         assert.equal(avplay.state, "PLAYING");
@@ -800,6 +812,7 @@ for (const [pending, beforeRetry, afterRetry] of [["heartbeat", 1, 2], ["session
         assert.equal(requests(beat).length, 2);
         assert.equal(avplay.urls.length, 2);
         avplay.finishPrepare();
+        avplay.tick(0);
         avplay.tick(500);
         await clock.advance(10000);
         assert.equal(player.state.phase, "playing");
