@@ -69,7 +69,7 @@ const bundle = (entry, outfile, target) => build({
     target,
     // app/fonts is copied beside js/; the stylesheet's relative URL must stay as written.
     external: ["../fonts/*"],
-    define: { APP_VERSION: JSON.stringify(version), LEGACY_REGEX: target === LEGACY_TARGET.engine ? "true" : "undefined", ...(target === LEGACY_TARGET.engine ? {} : { UPDATE_SHELL: JSON.stringify(updateShell()) }) },
+    define: { APP_VERSION: JSON.stringify(version), LEGACY_REGEX: target === LEGACY_TARGET.engine ? "true" : "undefined", UPDATE_SHELL: JSON.stringify(updateShell()) },
     metafile: true,
     logLevel: "info"
 });

@@ -258,6 +258,7 @@ jobs:
           retention-days: 1
           path: |
             update/Auger-update.bin
+            update/Auger-update.legacy.bin
             update/Auger-update.json
           if-no-files-found: error
 
@@ -469,7 +470,7 @@ jobs:
           # notes so a retry never mixes artifacts across commits.
           if [[ "${release_state}" == "draft" ]]; then
             gh release upload "${TAG}" --clobber "${WGT}/Auger.wgt" "${WGT}/Auger.wgt.sha256" \
-              "${UPDATE}/Auger-update.bin" "${UPDATE}/Auger-update.json"
+              "${UPDATE}/Auger-update.bin" "${UPDATE}/Auger-update.legacy.bin" "${UPDATE}/Auger-update.json"
             gh release edit "${TAG}" --title "Auger ${VERSION}" \
               --notes-file "${NOTES}" --draft=false --prerelease=false "${latest_flag}"
             echo "published=true" >> "${GITHUB_OUTPUT}"
@@ -480,7 +481,7 @@ jobs:
           # --verify-tag publishes on the reserved tag and never creates or moves one.
           gh release create "${TAG}" --verify-tag "${latest_flag}" \
             --title "Auger ${VERSION}" --notes-file "${NOTES}" "${WGT}/Auger.wgt" "${WGT}/Auger.wgt.sha256" \
-            "${UPDATE}/Auger-update.bin" "${UPDATE}/Auger-update.json"
+            "${UPDATE}/Auger-update.bin" "${UPDATE}/Auger-update.legacy.bin" "${UPDATE}/Auger-update.json"
           echo "published=true" >> "${GITHUB_OUTPUT}"
 
   changelog:

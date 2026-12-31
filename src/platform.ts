@@ -95,19 +95,18 @@ async function openTVStore(): Promise<boolean> {
     return result.launched;
 }
 
-/** Updating in place needs the private folder and a Tizen 8.0 engine; older TVs run the lowered bundle, which updates do not carry. */
+/** Updating in place needs file writing, which Tizen 4.0 lacks. */
 function updateInPlace(storage: PublicStorage | undefined): Pick<AppOptions, "installUpdate"> {
     const files = field(field(globalThis, "tizen"), "filesystem");
     const boot = bootState();
-    const shell = typeof UPDATE_SHELL === "undefined" ? undefined : UPDATE_SHELL;
-    if (shell === undefined || storage === undefined || boot.package === undefined || typeof field(files, "openFile") !== "function") return {};
+    if (storage === undefined || boot.package === undefined || typeof field(files, "openFile") !== "function" || typeof field(crypto, "subtle") !== "object") return {};
     return {
         installUpdate: (version, progress, signal) => installUpdate(version, {
             fetch: (url, init) => window.fetch(url, init),
             storage,
             files: files as TizenFiles,
             boot,
-            shell,
+            shell: UPDATE_SHELL,
             publicKey: UPDATE_PUBLIC_KEY,
             documentBase: document.baseURI,
         }, progress, signal),

@@ -10,17 +10,19 @@ const BAD_KEY = "auger.update.bad";
 const FOLDER = "wgt-private/updates";
 const MANIFEST_TIMEOUT_MS = 15_000;
 const STALLED_MS = 30_000;
-/** An update is about 1.5 MB. The manifest is signed, so this only bounds a mistake. */
+/** An update is about 1.5 MB, or 8 MB unpacked for older TVs. The manifest is signed, so this only bounds a mistake. */
 const MAX_BYTES = 32 * 1024 * 1024;
 /** The TV writes about 1 MB a second and blocks while it does. */
 const WRITE_BYTES = 128 * 1024;
-const FILE_NAME = /^(?:js\/main\.(?:js|css)|catalog\/[A-Za-z0-9-]+\.js)$/;
+const FILE_NAME = /^(?:js\/(?:main|main-legacy)\.(?:js|css)|js\/legacy-dom\.js|catalog\/[A-Za-z0-9-]+\.js)$/;
 
-export const updateUrl = (version: string, file: "json" | "bin"): string =>
+export const updateUrl = (version: string, file: "json" | "bin" | "legacy.bin"): string =>
     `https://github.com/threadalus/Auger-Tizen/releases/download/v${version}/Auger-update.${file}`;
 
 /** What app/boot.js leaves for the app. */
 export interface BootState {
+    /** Whether this TV runs the lowered bundle. */
+    readonly legacy?: boolean;
     /** Which install this is; missing off a TV. */
     readonly package?: string;
     /** The saved update's folder, when one is running. */
@@ -52,10 +54,11 @@ export interface UpdateEnvironment {
     readonly documentBase: string;
 }
 
-/** "unavailable": this release needs a new package, or it already failed to start here. */
+/** "unavailable": only a new package can bring this release, because it changes one, it already failed to start here, or this TV cannot save it. */
 export type UpdateResult = "ready" | "unavailable" | "failed";
 
-interface Manifest { readonly version: string; readonly shell: string; readonly bytes: number; readonly sha256: string }
+interface Packed { readonly bytes: number; readonly sha256: string }
+interface Manifest extends Packed { readonly version: string; readonly shell: string; readonly legacy?: Packed }
 
 const fromBase64 = (text: string): Uint8Array<ArrayBuffer> => Uint8Array.from(atob(text), (char) => char.charCodeAt(0));
 
@@ -86,11 +89,13 @@ async function download(response: Response, bytes: number, progress: (share: num
     return data;
 }
 
-async function unpack(data: Uint8Array<ArrayBuffer>): Promise<Map<string, string>> {
-    const text = await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+/** The copy for older TVs is not compressed: Chromium only unpacks gzip from 80. */
+async function unpack(data: Uint8Array<ArrayBuffer>, legacy: boolean): Promise<Map<string, string>> {
+    const text = legacy ? new TextDecoder().decode(data) : await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
     const files = new Map(Object.entries(JSON.parse(text) as Record<string, string>));
     for (const name of files.keys()) if (!FILE_NAME.test(name)) throw new Error("Update has an unexpected file");
-    if (!files.has("js/main.js") || !files.has("js/main.css")) throw new Error("Update is missing a file");
+    const needed = legacy ? ["js/main-legacy.js", "js/main-legacy.css", "js/legacy-dom.js"] : ["js/main.js", "js/main.css"];
+    if (!needed.every((name) => files.has(name))) throw new Error("Update is missing a file");
     return files;
 }
 
@@ -123,9 +128,11 @@ export async function installUpdate(version: string, env: UpdateEnvironment, pro
     const stop = (): void => controller.abort();
     signal.addEventListener("abort", stop, { once: true });
     if (signal.aborted) stop();
-    const get = (file: "json" | "bin"): Promise<Response> => env.fetch(updateUrl(version, file), { credentials: "omit", signal: controller.signal });
+    const legacy = env.boot.legacy === true;
+    const get = (file: "json" | "bin" | "legacy.bin"): Promise<Response> => env.fetch(updateUrl(version, file), { credentials: "omit", signal: controller.signal });
     let timer: ReturnType<typeof setTimeout> | undefined;
     const within = (ms: number): void => { clearTimeout(timer); timer = setTimeout(stop, ms); };
+    let saving = false;
     try {
         within(MANIFEST_TIMEOUT_MS);
         const answer = await get("json");
@@ -134,30 +141,35 @@ export async function installUpdate(version: string, env: UpdateEnvironment, pro
         if (!answer.ok) return "failed";
         const manifest = await verified(await answer.json(), env.publicKey);
         // A real but older manifest must not pass for this release.
-        if (manifest.version !== version || !(manifest.bytes > 0 && manifest.bytes <= MAX_BYTES)) return "failed";
+        if (manifest.version !== version) return "failed";
         if (manifest.shell !== env.shell || env.boot.package === undefined || env.storage.getItem(BAD_KEY) === version) return "unavailable";
+        const packed = legacy ? manifest.legacy : manifest;
+        if (packed === undefined || !(packed.bytes > 0 && packed.bytes <= MAX_BYTES)) return "failed";
         within(STALLED_MS);
-        const response = await get("bin");
+        const response = await get(legacy ? "legacy.bin" : "bin");
         if (!response.ok) return "failed";
-        const data = await download(response, manifest.bytes, (share) => { within(STALLED_MS); progress(share); });
+        const data = await download(response, packed.bytes, (share) => { within(STALLED_MS); progress(share); });
         clearTimeout(timer);
         const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", data)), (byte) => byte.toString(16).padStart(2, "0")).join("");
-        if (digest !== manifest.sha256) return "failed";
-        const contents = await unpack(data);
+        if (digest !== packed.sha256) return "failed";
+        const contents = await unpack(data, legacy);
+        saving = true;
         await removeOthers(env.files, env.boot.version);
         for (const [name, text] of contents) {
             // The fonts stay in the package, away from this stylesheet.
-            const placed = name === "js/main.css" ? text.replaceAll("../fonts/", new URL("fonts/", env.documentBase).href) : text;
+            const placed = name.endsWith(".css") ? text.replaceAll("../fonts/", new URL("fonts/", env.documentBase).href) : text;
             await write(env.files, `${FOLDER}/${version}/${name}`, placed, controller.signal);
         }
         controller.signal.throwIfAborted();
         env.storage.removeItem(STARTING_KEY);
-        env.storage.setItem(READY_KEY, `${version} ${env.boot.package}`);
+        env.storage.setItem(READY_KEY, `${version} ${env.boot.package}${legacy ? " legacy" : ""}`);
         return "ready";
     } catch {
+        // Trying again will not help a TV that cannot save files.
+        const refused = saving && !controller.signal.aborted;
         // Ends a download that is still running after its length or content was refused.
         stop();
-        return "failed";
+        return refused ? "unavailable" : "failed";
     } finally {
         clearTimeout(timer);
         signal.removeEventListener("abort", stop);

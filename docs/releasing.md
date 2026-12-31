@@ -45,12 +45,13 @@ The publish step refreshes every asset and release notes on any leftover draft, 
 
 ## Release artifacts
 
-Each release carries four files:
+Each release carries five files:
 
 - `Auger.wgt`, the signed package, with `<widget version="X.Y.Z">` in its `config.xml`.
 - `Auger.wgt.sha256`, its checksum.
 - `Auger-update.bin`, the scripts, styles and languages an installed Auger downloads.
-- `Auger-update.json`, their signed version, size and SHA-256.
+- `Auger-update.legacy.bin`, the same for Tizen 5.0 to 7.0, uncompressed because their browsers cannot unpack gzip.
+- `Auger-update.json`, the signed version, and the size and SHA-256 of both.
 
 Every release is marked Latest, so `https://github.com/threadalus/Auger-Tizen/releases/latest/download/Auger.wgt` always serves the newest build.
 
@@ -132,10 +133,11 @@ The requests carry no account, server or device details. GitHub sees the TV's pu
 ## In-app updates
 
 Samsung allows package installs only for platform-signed apps, so Auger updates its own code instead.
-`src/appUpdate.ts` downloads `Auger-update.bin`, checks it against the signed `Auger-update.json`, and saves it in the app's private folder. `app/boot.js` runs that copy from the next start.
+`src/appUpdate.ts` downloads `Auger-update.bin` or `Auger-update.legacy.bin`, checks it against the signed `Auger-update.json`, and saves it in the app's private folder. `app/boot.js` runs that copy from the next start.
 
 - **What needs a new package:** anything in `app/` (permissions, `boot.js`, `index.html`, images, fonts). `scripts/update-shell.ts` hashes that folder, and a TV whose hash differs opens TV-Store instead. Changing `app/` costs every TV one package update.
-- **Which TVs:** Tizen 8.0 and later. Older TVs run the lowered bundle, which updates do not carry, so they use TV-Store.
+- **Which TVs:** Tizen 5.0 and later. Tizen 4.0 cannot write files this way, so it uses TV-Store. So does any TV that fails to save an update.
+- **When a TV software update crosses Tizen 8.0**, the TV needs the other bundle, so Auger drops the saved copy and runs the installed package.
 - **If an update breaks:** an error before the first screen, or three starts that never reach it, returns to the installed package and never tries that version again. A break after the first screen needs a newer release or a reinstall.
 - **Installing any package**, newer or older, replaces a saved update.
 

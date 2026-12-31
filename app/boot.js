@@ -12,14 +12,15 @@
     }
     // An update saved by src/appUpdate.ts runs from the app's private folder. Only a new package can change this file, so whatever goes wrong must end at the packaged bundle.
     var READY = "auger.update.ready", STARTING = "auger.update.starting", BAD = "auger.update.bad";
-    var state = window.augerBoot = {};
+    var state = window.augerBoot = { legacy: !modern };
     function savedUpdate() {
         var info = tizen.application.getCurrentApplication().appInfo;
         // Any install, newer or older, changes this and so wins over a saved update.
         state.package = info.version + "@" + info.installDate.getTime();
         var ready = (localStorage.getItem(READY) || "").split(" ");
         if (!/^\d+\.\d+\.\d+$/.test(ready[0])) return undefined;
-        if (ready[1] !== state.package) {
+        // A TV software update can move the TV to the other bundle, which this copy does not have.
+        if (ready[1] !== state.package || (ready[2] === "legacy") !== state.legacy) {
             localStorage.removeItem(READY);
             localStorage.removeItem(STARTING);
             return undefined;
@@ -47,12 +48,10 @@
         reject(state.version);
         location.reload();
     }
-    if (modern) {
-        try {
-            state.base = savedUpdate();
-        } catch (error) {
-            // Not a TV, or its storage is unavailable.
-        }
+    try {
+        state.base = savedUpdate();
+    } catch (error) {
+        // Not a TV, or its storage is unavailable.
     }
     if (state.base) {
         window.addEventListener("error", onError, true);
@@ -65,5 +64,5 @@
     // Written, not appended: the browser holds its first paint for a stylesheet the parser met, so the splash is never unstyled.
     document.write(modern
         ? '<link rel="stylesheet" href="' + base + 'js/main.css"><script defer src="' + base + 'js/main.js"><\/script>'
-        : '<link rel="stylesheet" href="js/main-legacy.css"><script defer src="js/legacy-dom.js"><\/script><script defer src="js/main-legacy.js"><\/script>');
+        : '<link rel="stylesheet" href="' + base + 'js/main-legacy.css"><script defer src="' + base + 'js/legacy-dom.js"><\/script><script defer src="' + base + 'js/main-legacy.js"><\/script>');
 })();

@@ -53,11 +53,15 @@ class Files implements TizenFiles {
     }
 }
 
-interface Release { readonly manifest?: object; readonly contents?: object; readonly bin?: Buffer; readonly privateKey?: string; readonly status?: number; readonly envelope?: string }
+const LEGACY = { "js/main-legacy.js": "run('é')", "js/main-legacy.css": "@font-face{src:url(\"../fonts/Inter-legacy.woff2\")}", "js/legacy-dom.js": "dom", "catalog/fr.js": "fr" };
+
+interface Release { readonly manifest?: object; readonly plain?: Buffer; readonly contents?: object; readonly bin?: Buffer; readonly privateKey?: string; readonly status?: number; readonly envelope?: string }
 
 function setUp(release: Release = {}, over: Partial<UpdateEnvironment> = {}) {
     const bin = gzipSync(JSON.stringify(release.contents ?? CONTENTS));
-    const payload = JSON.stringify({ version: "1.25.0", shell: "s1", bytes: bin.length, sha256: createHash("sha256").update(bin).digest("hex"), ...release.manifest });
+    const plain = Buffer.from(JSON.stringify(LEGACY));
+    const about = (data: Buffer) => ({ bytes: data.length, sha256: createHash("sha256").update(data).digest("hex") });
+    const payload = JSON.stringify({ version: "1.25.0", shell: "s1", ...about(bin), legacy: about(plain), ...release.manifest });
     const signer = release.privateKey === undefined ? keys : { privateKey: release.privateKey, publicKey: undefined };
     const envelope = release.envelope ?? (signer.publicKey === undefined
         ? signUpdate(payload, signer.privateKey, otherPublic)
@@ -68,7 +72,7 @@ function setUp(release: Release = {}, over: Partial<UpdateEnvironment> = {}) {
     const env: UpdateEnvironment = {
         fetch: (url) => {
             asked.push(String(url));
-            return Promise.resolve(String(url).endsWith(".json") ? new Response(envelope, { status: release.status ?? 200 }) : new Response(new Uint8Array(release.bin ?? bin)));
+            return Promise.resolve(String(url).endsWith(".json") ? new Response(envelope, { status: release.status ?? 200 }) : new Response(new Uint8Array(String(url).endsWith("legacy.bin") ? release.plain ?? plain : release.bin ?? bin)));
         },
         storage, files, boot: { package: "1.24.0@5" }, shell: "s1", publicKey: PUBLIC_KEY, documentBase: "file:///index.html", ...over,
     };
@@ -123,10 +127,40 @@ for (const [name, release, over] of [
     });
 }
 
-test("running out of space part way never marks the update ready", async () => {
+const OLDER: Partial<UpdateEnvironment> = { boot: { package: "1.24.0@5", legacy: true } };
+
+test("an older TV downloads only its own bundle, uncompressed, and marks it as such", async () => {
+    const { files, storage, asked, install } = setUp({}, OLDER);
+    const native = Reflect.get(globalThis, "DecompressionStream") as unknown;
+    Reflect.deleteProperty(globalThis, "DecompressionStream");
+    try {
+        assert.equal(await install(), "ready");
+    } finally {
+        Reflect.set(globalThis, "DecompressionStream", native);
+    }
+    assert.deepEqual(asked, [updateUrl("1.25.0", "json"), updateUrl("1.25.0", "legacy.bin")]);
+    const folder = "wgt-private/updates/1.25.0";
+    assert.deepEqual([...files.saved.keys()].sort(), ["catalog/fr.js", "js/legacy-dom.js", "js/main-legacy.css", "js/main-legacy.js"].map((name) => `${folder}/${name}`));
+    assert.equal(files.text(`${folder}/js/main-legacy.js`), "run('é')");
+    assert.equal(files.text(`${folder}/js/main-legacy.css`), "@font-face{src:url(\"file:///fonts/Inter-legacy.woff2\")}");
+    assert.deepEqual([...storage.map], [["auger.update.ready", "1.25.0 1.24.0@5 legacy"]]);
+});
+
+for (const [name, release] of Object.entries({
+    "without a copy for it": { manifest: { legacy: undefined } },
+    "whose copy was altered": { plain: Buffer.from(JSON.stringify(LEGACY).replace("dom\"", "bad\"")) },
+} satisfies Record<string, Release>)) {
+    test(`an older TV refuses a release ${name}`, async () => {
+        const { files, storage, install } = setUp(release, OLDER);
+        assert.equal(await install(), "failed");
+        assert.equal(files.saved.size + storage.map.size, 0);
+    });
+}
+
+test("a TV that cannot save the update never marks it ready and goes to TV-Store", async () => {
     const { files, storage, install } = setUp();
     files.failAfter = 1;
-    assert.equal(await install(), "failed");
+    assert.equal(await install(), "unavailable");
     assert.equal(storage.map.size, 0);
 });
 
@@ -152,7 +186,7 @@ function start({ saved = {}, version = "1.24.0", installed = 5, modern = true, b
     const written: string[] = [];
     let onError: ((event: object) => void) | undefined;
     let reloads = 0;
-    const window: { augerBoot?: { base?: string; version?: string; package?: string; started?: () => void } } & Record<string, unknown> = {
+    const window: { augerBoot?: { legacy?: boolean; base?: string; version?: string; package?: string; started?: () => void } } & Record<string, unknown> = {
         addEventListener: (_name: string, listener: (event: object) => void) => { onError = listener; },
         removeEventListener: () => { onError = undefined; },
     };
@@ -215,23 +249,46 @@ test("an update that hangs is given up after three unfinished starts", () => {
 test("boot.js keeps to the package on an older engine, off a TV, and with a damaged marker", () => {
     assert.deepEqual(start({ saved: READY, broken: true }).scripts, PACKAGED);
     assert.deepEqual(start({ saved: { "auger.update.ready": "../../x 1.24.0@5" } }).scripts, PACKAGED);
-    const old = start({ saved: READY, modern: false });
-    assert.deepEqual(old.scripts, ["js/legacy-dom.js", "js/main-legacy.js"]);
-    assert.equal(old.boot.package, undefined);
+    assert.deepEqual(start({ saved: OLDER_READY, modern: false, broken: true }).scripts, OLDER_PACKAGED);
+});
+
+const OLDER_READY = { "auger.update.ready": "1.25.0 1.24.0@5 legacy" };
+const OLDER_PACKAGED = ["js/legacy-dom.js", "js/main-legacy.js"];
+
+test("an older TV runs its saved bundle, and goes back to the packaged one when it breaks", () => {
+    const tv = start({ saved: OLDER_READY, modern: false });
+    assert.deepEqual(tv.scripts, OLDER_PACKAGED.map((name) => `file:///private/wgt-private/updates/1.25.0/${name}`));
+    assert.equal(tv.boot.legacy, true);
+    tv.fail({ target: { tagName: "SCRIPT" } });
+    assert.equal(tv.reloads(), 1);
+    const after = start({ saved: Object.fromEntries(tv.storage.map), modern: false });
+    assert.deepEqual(after.scripts, OLDER_PACKAGED);
+    assert.equal(after.storage.getItem("auger.update.bad"), "1.25.0");
+});
+
+test("a TV software update that changes which bundle runs drops the copy saved for the other one", () => {
+    for (const [saved, modern, scripts] of [[OLDER_READY, true, PACKAGED], [READY, false, OLDER_PACKAGED]] as const) {
+        const tv = start({ saved, modern });
+        assert.deepEqual(tv.scripts, scripts);
+        assert.equal(tv.storage.map.size, 0, "and it is not held against the release");
+    }
 });
 
 test("the packed release carries every script, style and language and matches this build", () => {
-    const { bin, payload } = packUpdate();
-    const manifest = JSON.parse(payload) as { version: string; shell: string; bytes: number; sha256: string };
+    const { bin, legacy, payload } = packUpdate();
+    const manifest = JSON.parse(payload) as { version: string; shell: string; bytes: number; sha256: string; legacy: { bytes: number; sha256: string } };
     const staged = (name: string): string => readFileSync(new URL(`../../dist/wgt/${name}`, import.meta.url), "utf8");
     assert.equal(manifest.version, /<widget\b[^>]*\bversion="([^"]+)"/.exec(staged("config.xml"))?.[1]);
     assert.equal(manifest.sha256, createHash("sha256").update(bin).digest("hex"));
     assert.equal(manifest.bytes, bin.length);
-    const names = ["js/main.js", "js/main.css", ...readdirSync(new URL("../../dist/wgt/catalog/", import.meta.url)).map((name) => `catalog/${name}`)];
-    assert.deepEqual(JSON.parse(gunzipSync(bin).toString("utf8")), Object.fromEntries(names.map((name) => [name, staged(name)])));
+    assert.deepEqual(manifest.legacy, { bytes: legacy.length, sha256: createHash("sha256").update(legacy).digest("hex") });
+    const catalogs = readdirSync(new URL("../../dist/wgt/catalog/", import.meta.url)).map((name) => `catalog/${name}`);
+    const contents = (...names: string[]) => Object.fromEntries([...names, ...catalogs].map((name) => [name, staged(name)]));
+    assert.deepEqual(JSON.parse(gunzipSync(bin).toString("utf8")), contents("js/main.js", "js/main.css"));
+    assert.deepEqual(JSON.parse(legacy.toString("utf8")), contents("js/main-legacy.js", "js/main-legacy.css", "js/legacy-dom.js"));
+    assert.ok(legacy.length < 16 * 1024 * 1024);
     assert.ok(bin.length < 4 * 1024 * 1024);
-    assert.ok(staged("js/main.js").includes(`"${manifest.shell}"`), "the app and its update agree on the shell");
-    assert.equal(staged("js/main-legacy.js").includes(manifest.shell), false);
+    for (const script of ["js/main.js", "js/main-legacy.js"]) assert.ok(staged(script).includes(`"${manifest.shell}"`), `${script} and its update agree on the shell`);
 });
 
 test("signing refuses a key the app would not accept", () => {
