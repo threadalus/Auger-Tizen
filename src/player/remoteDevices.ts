@@ -271,7 +271,8 @@ export class RemoteDevices {
                 sessionId = request.session_id;
                 const sentAt = this.clock.now();
                 const abort = requestAbort = new AbortController();
-                this.pollAbort = abort;
+                // News interrupts a wait. A request that does not wait is left to finish, or a slow server would never be heard.
+                if ((request.wait_ms ?? 0) > 0) this.pollAbort = abort;
                 const linkedAbort = (): void => abort.abort();
                 signal.addEventListener("abort", linkedAbort, { once: true });
                 this.session.authoritySignal.addEventListener("abort", linkedAbort, { once: true });
@@ -394,7 +395,7 @@ export class RemoteDevices {
         this.cancelBeat = undefined;
         const state = this.reportableState();
         const leads = this.snapshot?.devices.some(device => device.id === this.snapshot?.selfId && device.groupId !== undefined && device.leader) === true;
-        if (!leads || state === undefined || state.paused || !this.visible) return;
+        if (!leads || state === undefined || state.paused || !this.visible || this.disabledGeneration === this.authorityGeneration) return;
         if (this.isNews(state)) this.wakePoll();
         this.cancelBeat = this.clock.schedule(() => this.beat(), LEADER_BEAT_MS);
     }
@@ -628,6 +629,7 @@ export class RemoteDevices {
         // A seek here, such as the one that catches up with the group, takes longer than the server's half second of notice.
         if (this.player?.remoteState()?.busy === true) await this.untilFree(state, signal);
         if (signal.aborted || state.withdrawn.signal.aborted || this.destroyed || !this.visible) return;
+        if (this.clock.now() + this.serverOffsetMs >= command.expiresAtMs) { state.phase = "settled"; return; }
         const name: RemoteControlName = command.action === "play" ? "unpause" : command.action === "pause" ? "pause" : "seek";
         const player = this.player;
         // Another title may play since the wait began.

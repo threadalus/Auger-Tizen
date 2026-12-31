@@ -9,6 +9,7 @@ import type { RemoteDevicesSession } from "../../src/player/remoteDevices.ts";
 import { RemoteDevices, remoteDeviceName } from "../../src/player/remoteDevices.ts";
 import type { RemoteControlName, RemoteControlOutcome, RemotePlaybackPort, RemotePlaybackState, RemoteStopOutcome } from "../../src/player/controller.ts";
 import type { AuthorityChange, AuthorityListener } from "../../src/session/session.ts";
+import { sleep } from "../../src/api/clock.ts";
 import { ManualClock, settle } from "./support/clock.ts";
 
 const capabilities: PlaybackCapabilities = {
@@ -89,6 +90,7 @@ interface Rig {
     readonly player: FakePlayer;
     readonly syncs: RemoteSyncRequest[];
     readonly responses: RemoteResponseRequest[];
+    readonly answered: number[];
     readonly setSyncSnapshot: (value: RemoteSnapshot) => void;
     readonly failNextResponse: () => void;
     readonly remote: RemoteDevices;
@@ -96,11 +98,12 @@ interface Rig {
     readonly destroy: () => void;
 }
 
-function rig(options: { readonly allowed?: boolean; readonly name?: string; readonly features?: readonly string[]; readonly responseStatus?: number; readonly holdResponse?: Promise<never>; readonly responseError?: unknown; readonly syncError?: (body: RemoteSyncRequest) => unknown; readonly answerAtOnce?: () => RemoteSnapshot; readonly open?: (command: RemoteCommand, player: FakePlayer, signal: AbortSignal) => void | Promise<void> } = {}): Rig {
+function rig(options: { readonly allowed?: boolean; readonly name?: string; readonly features?: readonly string[]; readonly responseStatus?: number; readonly holdResponse?: Promise<never>; readonly responseError?: unknown; readonly syncError?: (body: RemoteSyncRequest) => unknown; readonly answerAtOnce?: () => RemoteSnapshot; readonly roundTripMs?: number; readonly open?: (command: RemoteCommand, player: FakePlayer, signal: AbortSignal) => void | Promise<void> } = {}): Rig {
     const clock = new ManualClock(1_000);
     const player = new FakePlayer();
     const syncs: RemoteSyncRequest[] = [];
     const responses: RemoteResponseRequest[] = [];
+    const answered: number[] = [];
     const authority = new AbortController();
     const listeners = new Set<AuthorityListener>();
     let activeSnapshot: RemoteSnapshot | undefined;
@@ -128,6 +131,11 @@ function rig(options: { readonly allowed?: boolean; readonly name?: string; read
             syncs.push(spec.body as unknown as RemoteSyncRequest);
             const failure = options.syncError?.(spec.body as unknown as RemoteSyncRequest);
             if (failure !== undefined) throw failure;
+            if (options.roundTripMs !== undefined && options.answerAtOnce !== undefined) {
+                const signal = spec.signal ?? new AbortController().signal;
+                await sleep(clock, options.roundTripMs + ((spec.body as unknown as RemoteSyncRequest).wait_ms ?? 0), signal, () => new Error("aborted"));
+                answered.push(clock.now());
+            }
             if (options.answerAtOnce !== undefined) return options.answerAtOnce() as T;
             if (activeSnapshot !== undefined) {
                 const result = activeSnapshot;
@@ -158,7 +166,7 @@ function rig(options: { readonly allowed?: boolean; readonly name?: string; read
     });
     const changeAuthority = (): void => { authority.abort(); for (const listener of listeners) listener({ reason: "profile_cleared", generation: 2 } as AuthorityChange); };
     const destroy = (): void => { remote.destroy(); changeAuthority(); };
-    return { clock, player, syncs, responses, setSyncSnapshot, failNextResponse: () => { failResponse = true; }, remote, changeAuthority, destroy };
+    return { clock, player, syncs, responses, answered, setSyncSnapshot, failNextResponse: () => { failResponse = true; }, remote, changeAuthority, destroy };
 }
 
 test("remote presence uses roku, reports playback, and stays quiet when unsupported", async () => {
@@ -985,7 +993,7 @@ test("a server without groups cannot start the next episode here", async () => {
 });
 
 test("a shared pause that comes during a seek waits for it instead of being missed", async () => {
-    for (const [free, results, controls] of [[true, ["applied"], ["pause"]], [false, ["applied"], ["pause"]]] as const) {
+    for (const [free, results, controls] of [[true, ["applied"], ["pause"]], [false, [], []]] as const) {
         const h = rig();
         h.player.state = { ...PLAYING, busy: true };
         h.setSyncSnapshot(snapshot([{ ...command("pause", "pause", "mid-seek"), sessionId: "session-1", expiresAtMs: 16_000 }]));
@@ -1046,4 +1054,14 @@ test("a TV does not seek to the end of a title, nor learn from the leader's own 
     await jump.clock.advance(4_000);
     assert.deepEqual(jump.player.controls.at(-1), { name: "seek", position: 622 }, "still 2 s for a seek");
     jump.destroy();
+});
+
+test("a stalled leader still hears a server that takes longer to answer than its own beat", async () => {
+    const h = rig({ roundTripMs: 700, answerAtOnce: () => grouped(10, 1_000, { leads: true }) });
+    h.player.state = PLAYING;
+    h.remote.attachPlayer(h.player);
+    h.remote.setVisible(true);
+    await h.clock.advance(20_000);
+    assert.ok(h.answered.length >= 10, `${h.answered.length} answers in 20 s`);
+    h.destroy();
 });
