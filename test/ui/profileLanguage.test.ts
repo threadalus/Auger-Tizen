@@ -131,7 +131,7 @@ test("Add Profile reads in German and carries lang=de", async () => {
         await tv.page.locator('[data-focus="create-child"]').click();
         assert.equal(await tv.page.locator('[data-focus="create-child"]').innerText(), `${text("newProfile.child", "de")}: ${text("newProfile.on", "de")}`);
         assert.equal(await tv.page.locator('[data-focus="create-rating"]').innerText(), `${text("newProfile.rating", "de")}: ${text("newProfile.rating.pg", "de")}`);
-        assert.equal(await tv.page.locator('[data-focus="create-libraries"]').innerText(), `${text("newProfile.restrict", "de")}: ${text("newProfile.off", "de")}`);
+        assert.equal(await tv.page.locator('[data-focus="create-libraries"]').innerText(), `${text("newProfile.restrict", "de")}: ${text("newProfile.on", "de")}`);
     });
 });
 

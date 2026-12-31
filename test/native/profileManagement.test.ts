@@ -33,6 +33,30 @@ test("a new Child draft preserves an explicit return to the default Requests val
     assert.equal(draft.access.requests, true);
 });
 
+test("a new Child draft restricts libraries and remembers Child access choices", () => {
+    const draft = new ProfileDraft();
+    draft.isChild = true;
+    assert.equal(draft.access.rating, "PG");
+    assert.equal(draft.access.restricted, true);
+    draft.access.rating = "G";
+    draft.access.allowed.add("movies");
+
+    draft.isChild = false;
+    assert.equal(draft.access.restricted, false);
+    assert.deepEqual([...draft.access.allowed], []);
+
+    draft.isChild = true;
+    assert.equal(draft.access.rating, "G");
+    assert.equal(draft.access.restricted, true);
+    assert.deepEqual([...draft.access.allowed], ["movies"]);
+    draft.access.restricted = false;
+
+    draft.isChild = false;
+    draft.isChild = true;
+    assert.equal(draft.access.restricted, false);
+    assert.deepEqual([...draft.access.allowed], ["movies"]);
+});
+
 test("an edited adult draft preserves an explicitly restored Requests value when switching to Child", async () => {
     const { h, profiles, kid } = await household();
     const items = h.fake.profiles.items;

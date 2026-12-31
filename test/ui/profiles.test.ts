@@ -1108,7 +1108,8 @@ tvTest("late library choices preserve the form inputs and selected child restric
     await tv.page.locator("#create-profile-name").fill("Kid");
     await tv.page.locator("#create-profile-pin").fill("2468");
     await tv.page.getByRole("button", { name: "Child Profile: Off", exact: true }).click();
-    await tv.page.getByRole("button", { name: "Restrict libraries: Off", exact: true }).click();
+    await tv.page.getByRole("button", { name: "Restrict libraries: On", exact: true }).waitFor();
+    assert.equal(await tv.focused(), "create-child");
     const name = await tv.page.locator("#create-profile-name").elementHandle();
     assert.ok(name !== null);
     await tv.page.locator("#create-profile-name").focus();
@@ -1257,6 +1258,7 @@ tvTest("supported Child creation turns untouched Requests off and sends the expl
     await tv.page.getByRole("button", { name: "Initials", exact: true }).click();
     await tv.page.locator('[data-focus="create-child"]').click();
     assert.equal(await tv.page.locator('[data-focus="edit-requests"]').getAttribute("aria-pressed"), "false");
+    await tv.page.getByRole("button", { name: "Restrict libraries: On", exact: true }).click();
     await tv.page.locator("#create-profile-name").fill("Guest");
     await tv.page.locator('[data-focus="create-submit"]').click();
     await screenIs(tv, "profiles");
@@ -1280,6 +1282,7 @@ tvTest("older profile servers hide Requests and omit it from creation", async tv
     assert.equal(await tv.page.locator('[data-focus="edit-requests"]').count(), 0);
     await tv.page.locator('[data-focus="create-child"]').click();
     assert.equal(await tv.page.locator('[data-focus="create-child"]').getAttribute("aria-pressed"), "true");
+    await tv.page.getByRole("button", { name: "Restrict libraries: On", exact: true }).click();
     await tv.page.locator("#create-profile-name").fill("Guest");
     await tv.page.locator('[data-focus="create-submit"]').click();
     await screenIs(tv, "profiles");
@@ -1665,24 +1668,107 @@ tvTest("an empty household offers creation and a failed list offers Try again", 
     await screenIs(tv, "profiles");
 });
 
-tvTest("submitting a restricted child profile without selected libraries shows a refusal dialog without POST and returns focus to Restrict libraries", async tv => {
+tvTest("a new Child profile defaults to restricted libraries and sends the selected library", async tv => {
+    let body: Record<string, unknown> | undefined;
+    tv.fake.catalog = { route: (method, path, _profile, payload) => {
+        if (method === "GET" && path === "/user/libraries") return { status: 200, body: { items: [{ id: "movies", name: "Movies", type: "movies", sort_order: 0 }] } };
+        if (method === "POST" && path === "/profiles") { body = payload; return { status: 201, body: profile("new-child", "Kid") }; }
+        return undefined;
+    } };
+    await picker(tv);
+    await tv.page.getByRole("button", { name: "Add", exact: true }).click();
+    await screenIs(tv, "profile-create");
+    await tv.page.locator("#create-profile-name").fill("Kid");
+    await tv.page.locator('[data-focus="create-child"]').click();
+    assert.equal(await tv.page.getByRole("button", { name: "Restrict libraries: On", exact: true }).isVisible(), true);
+    await tv.page.locator('[data-focus="create-libraries"]').click();
+    await tv.page.locator('[data-focus="library:movies"]').waitFor();
+    assert.equal(await tv.page.getByRole("button", { name: "Movies: Blocked", exact: true }).isVisible(), true);
+    await tv.page.getByRole("button", { name: "Movies: Blocked", exact: true }).click();
+    await tv.page.getByRole("button", { name: "Create Profile", exact: true }).click();
+    await screenIs(tv, "profiles");
+    assert.deepEqual(body, { name: "Kid", is_child: true, max_content_rating: "PG", library_restrictions_enabled: true, allowed_library_ids: ["movies"], requests_allowed: false });
+});
+
+tvTest("submitting a restricted Child profile without selected libraries shows a refusal dialog without POST", async tv => {
     tv.fake.catalog = { route: (method, path) => method === "GET" && path === "/user/libraries" ? { status: 200, body: { items: [{ id: "movies", name: "Movies", type: "movies", sort_order: 0 }] } } : undefined };
     await picker(tv);
     await tv.page.getByRole("button", { name: "Add", exact: true }).click();
     await screenIs(tv, "profile-create");
     await tv.page.locator("#create-profile-name").fill("Kid");
     await tv.page.locator('[data-focus="create-child"]').click();
-    await tv.page.locator('[data-focus="create-libraries"]').click();
     await tv.page.locator('[data-focus="library:movies"]').waitFor();
     await tv.page.getByRole("button", { name: "Create Profile", exact: true }).click();
     await screenIs(tv, "profile-create:alert");
-    await tv.page.getByRole("alertdialog").waitFor();
     await shows(tv, "Choose a Library");
-    await shows(tv, "Select at least one library for this child profile.");
     assert.equal(tv.fake.paths().filter(path => path === "POST /profiles").length, 0);
     await tv.page.keyboard.press("Enter");
     await screenIs(tv, "profile-create");
     assert.equal(await tv.focused(), "create-libraries");
+});
+
+tvTest("a Child profile may turn library restriction off and creates without library IDs", async tv => {
+    let body: Record<string, unknown> | undefined;
+    tv.fake.catalog = { route: (method, path, _profile, payload) => {
+        if (method === "GET" && path === "/user/libraries") return { status: 200, body: { items: [{ id: "movies", name: "Movies", type: "movies", sort_order: 0 }] } };
+        if (method === "POST" && path === "/profiles") { body = payload; return { status: 201, body: profile("new-child", "Kid") }; }
+        return undefined;
+    } };
+    await picker(tv);
+    await tv.page.getByRole("button", { name: "Add", exact: true }).click();
+    await screenIs(tv, "profile-create");
+    await tv.page.locator("#create-profile-name").fill("Kid");
+    await tv.page.locator('[data-focus="create-child"]').click();
+    await tv.page.getByRole("button", { name: "Restrict libraries: On", exact: true }).click();
+    await tv.page.getByRole("button", { name: "Restrict libraries: Off", exact: true }).waitFor();
+    await tv.page.getByRole("button", { name: "Create Profile", exact: true }).click();
+    await screenIs(tv, "profiles");
+    assert.deepEqual(body, { name: "Kid", is_child: true, max_content_rating: "PG", library_restrictions_enabled: false, requests_allowed: false });
+});
+
+tvTest("a Child profile stays restricted while libraries are loading", async tv => {
+    const held = tv.fake.hold("/user/libraries");
+    tv.fake.catalog = { route: () => undefined };
+    await picker(tv);
+    await tv.page.getByRole("button", { name: "Add", exact: true }).click();
+    await screenIs(tv, "profile-create");
+    await tv.page.locator("#create-profile-name").fill("Kid");
+    await tv.page.locator('[data-focus="create-child"]').click();
+    await tv.page.getByRole("button", { name: "Create Profile", exact: true }).click();
+    await screenIs(tv, "profile-create:alert");
+    await shows(tv, "Choose a Library");
+    assert.equal(tv.fake.paths().filter(path => path === "POST /profiles").length, 0);
+    held.release();
+});
+
+tvTest("a failed library load keeps Child creation restricted and offers Retry", async tv => {
+    tv.fake.script("/user/libraries", { status: 503 });
+    tv.fake.catalog = { route: (method, path) => method === "GET" && path === "/user/libraries"
+        ? { status: 200, body: { items: [{ id: "movies", name: "Movies", type: "movies", sort_order: 0 }] } } : undefined };
+    await picker(tv);
+    await tv.page.getByRole("button", { name: "Add", exact: true }).click();
+    await screenIs(tv, "profile-create");
+    await tv.page.locator("#create-profile-name").fill("Kid");
+    await tv.page.locator('[data-focus="create-child"]').click();
+    await tv.page.locator('[data-focus="libraries-retry"]').waitFor();
+    await tv.page.getByRole("button", { name: "Create Profile", exact: true }).click();
+    await screenIs(tv, "profile-create:alert");
+    assert.equal(tv.fake.paths().filter(path => path === "POST /profiles").length, 0);
+    await tv.page.keyboard.press("Enter");
+    await tv.page.locator('[data-focus="libraries-retry"]').click();
+    await tv.page.locator('[data-focus="library:movies"]').waitFor();
+});
+
+tvTest("an empty library list keeps Child creation restricted without POST", async tv => {
+    tv.fake.catalog = { route: (method, path) => method === "GET" && path === "/user/libraries" ? { status: 200, body: { items: [] } } : undefined };
+    await picker(tv);
+    await tv.page.getByRole("button", { name: "Add", exact: true }).click();
+    await screenIs(tv, "profile-create");
+    await tv.page.locator("#create-profile-name").fill("Kid");
+    await tv.page.locator('[data-focus="create-child"]').click();
+    await shows(tv, "No libraries are available for this profile.");
+    await tv.page.getByRole("button", { name: "Create Profile", exact: true }).click();
+    await screenIs(tv, "profile-create:alert");
     assert.equal(tv.fake.paths().filter(path => path === "POST /profiles").length, 0);
 });
 
