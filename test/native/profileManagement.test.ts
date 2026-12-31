@@ -9,10 +9,10 @@ import { settle } from "./support/clock.ts";
 
 const activeId = (h: Harness): string | undefined => h.core.session.activeProfile?.id;
 
-test("a new Child draft turns untouched Requests off and restores it when Child is turned off", () => {
+test("a new Child draft retains untouched Requests and restores it when Child is turned off", () => {
     const draft = new ProfileDraft();
     draft.isChild = true;
-    assert.equal(draft.access.requests, false);
+    assert.equal(draft.access.requests, true);
     draft.isChild = false;
     assert.equal(draft.access.requests, true);
 });

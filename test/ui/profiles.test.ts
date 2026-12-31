@@ -43,7 +43,6 @@ for (const reduced of [false, true]) {
             await screenIs(tv, "profile-create");
             if (key === "libraries-retry") {
                 await tv.page.locator('[data-focus="create-child"]').click();
-                await tv.page.locator('[data-focus="create-libraries"]').click();
                 await tv.page.locator('[data-focus="libraries-retry"]').waitFor();
             }
             const primary = key === "create-submit";
@@ -1107,26 +1106,52 @@ tvTest("late library choices preserve the form inputs and selected child restric
     await tv.page.getByRole("button", { name: "Initials", exact: true }).click();
     await tv.page.locator("#create-profile-name").fill("Kid");
     await tv.page.locator("#create-profile-pin").fill("2468");
-    await tv.page.getByRole("button", { name: "Child Profile: Off", exact: true }).click();
-    await tv.page.getByRole("button", { name: "Restrict libraries: Off", exact: true }).click();
+    await tv.page.getByRole("switch", { name: "Child Profile: Off", exact: true }).click();
+    await tv.page.getByRole("switch", { name: "Restrict libraries: On", exact: true }).waitFor();
     const name = await tv.page.locator("#create-profile-name").elementHandle();
     assert.ok(name !== null);
     await tv.page.locator("#create-profile-name").focus();
     libraries.release();
-    await tv.page.getByRole("button", { name: "Movies: Blocked", exact: true }).waitFor();
+    await tv.page.getByRole("switch", { name: "Movies: Off", exact: true }).waitFor();
     assert.equal(await name.evaluate(element => element.isConnected), true);
     assert.equal(await tv.focused(), "create-name");
     assert.equal(await tv.page.locator("#create-profile-pin").inputValue(), "2468");
-    await tv.page.getByRole("button", { name: "Movies: Blocked", exact: true }).click();
+    await tv.page.getByRole("switch", { name: "Movies: Off", exact: true }).click();
     await tv.page.getByRole("button", { name: "Create Profile", exact: true }).click();
     await screenIs(tv, "profile-create:alert");
     await tv.page.getByRole("alertdialog").waitFor();
     await shows(tv, "Can't Create Profile");
     await tv.page.locator('[data-focus="refusal-ok"]').click();
     await screenIs(tv, "profile-create");
-    assert.deepEqual(submitted, { name: "Kid", pin: "2468", is_child: true, max_content_rating: "PG", library_restrictions_enabled: true, allowed_library_ids: ["movies"], requests_allowed: false });
+    assert.deepEqual(submitted, { name: "Kid", pin: "2468", is_child: true, max_content_rating: "PG", library_restrictions_enabled: true, allowed_library_ids: ["movies"] });
     assert.equal(await tv.focused(), "create-name");
     assert.equal(await tv.page.locator("#create-profile-pin").inputValue(), "");
+});
+
+tvTest("a new Child Profile may turn library restrictions off before creation", async tv => {
+    tv.fake.profiles.farm_avatars_supported = false;
+    let submitted: Record<string, unknown> | undefined;
+    tv.fake.catalog = { route: (method, path, _profile, body) => {
+        if (method === "GET" && path === "/user/libraries") return { status: 200, body: { items: [{ id: "movies", name: "Movies", type: "movies", sort_order: 0 }] } };
+        if (method === "POST" && path === "/profiles") { submitted = body; return { status: 409 }; }
+        return undefined;
+    } };
+    await picker(tv);
+    await tv.page.getByRole("button", { name: "Add", exact: true }).click();
+    await screenIs(tv, "profile-create");
+    await tv.page.getByRole("button", { name: "Initials", exact: true }).click();
+    await tv.page.locator("#create-profile-name").fill("Kid");
+    await tv.page.getByRole("switch", { name: "Child Profile: Off", exact: true }).click();
+    await tv.page.getByRole("switch", { name: "Restrict libraries: On", exact: true }).waitFor();
+    const submit = tv.page.locator('[data-focus="create-submit"]');
+    assert.equal(await submit.getAttribute("aria-disabled"), "true", "a restricted Child needs a selected library");
+    await submit.click({ force: true });
+    assert.equal(tv.fake.paths().filter(path => path === "POST /profiles").length, 0, "invalid creation is skipped");
+    await tv.page.getByRole("switch", { name: "Restrict libraries: On", exact: true }).click();
+    assert.equal(await submit.getAttribute("aria-disabled"), "false", "turning restrictions off makes the draft valid");
+    await submit.click();
+    await screenIs(tv, "profile-create:alert");
+    assert.deepEqual(submitted, { name: "Kid", is_child: true, max_content_rating: "PG", library_restrictions_enabled: false });
 });
 
 tvTest("a delayed creation reply cannot replace cancellation or issue a second write", async tv => {
@@ -1202,18 +1227,18 @@ tvTest("supported profile creation places Requests after access controls and pre
     assert.ok(controls.indexOf("create-child") < controls.indexOf("edit-requests"), `Requests order was ${controls.join(", ")}`);
     assert.ok(controls.indexOf("edit-requests") < controls.indexOf("create-submit"), `Requests order was ${controls.join(", ")}`);
     const requests = tv.page.locator('[data-focus="edit-requests"]');
-    assert.equal(await requests.getAttribute("aria-pressed"), "true");
+    assert.equal(await requests.getAttribute("aria-checked"), "true");
     await requests.click();
     assert.equal(await tv.focused(), "edit-requests", "toggling Requests keeps focus on its switch");
-    assert.equal(await requests.getAttribute("aria-pressed"), "false");
+    assert.equal(await requests.getAttribute("aria-checked"), "false");
 
     await tv.page.locator('[data-focus="create-child"]').click();
-    assert.equal(await tv.page.locator('[data-focus="edit-requests"]').getAttribute("aria-pressed"), "false");
+    assert.equal(await tv.page.locator('[data-focus="edit-requests"]').getAttribute("aria-checked"), "false");
     controls = await order();
     assert.ok(controls.indexOf("create-child") < controls.indexOf("create-rating"), `Child access order was ${controls.join(", ")}`);
     assert.ok(controls.indexOf("create-rating") < controls.indexOf("edit-requests"), `Requests order was ${controls.join(", ")}`);
     await tv.page.locator('[data-focus="create-child"]').click();
-    assert.equal(await tv.page.locator('[data-focus="edit-requests"]').getAttribute("aria-pressed"), "false");
+    assert.equal(await tv.page.locator('[data-focus="edit-requests"]').getAttribute("aria-checked"), "false");
 
     await tv.page.locator("#create-profile-name").fill("Guest");
     await tv.page.locator('[data-focus="create-submit"]').click();
@@ -1241,7 +1266,7 @@ tvTest("supported profile creation omits an unchanged allowed Requests value", a
     assert.deepEqual(body, { name: "Guest", is_child: false });
 });
 
-tvTest("supported Child creation turns untouched Requests off and sends the explicit denial", async tv => {
+tvTest("supported Child creation retains the default Requests value", async tv => {
     tv.fake.profiles.farm_avatars_supported = false;
     tv.fake.profiles.requests_allowed_supported = true;
     const created = { ...profile("new-profile", "Guest"), is_primary: false };
@@ -1256,11 +1281,13 @@ tvTest("supported Child creation turns untouched Requests off and sends the expl
     await screenIs(tv, "profile-create");
     await tv.page.getByRole("button", { name: "Initials", exact: true }).click();
     await tv.page.locator('[data-focus="create-child"]').click();
-    assert.equal(await tv.page.locator('[data-focus="edit-requests"]').getAttribute("aria-pressed"), "false");
+    assert.equal(await tv.page.locator('[data-focus="edit-requests"]').getAttribute("aria-checked"), "true");
+    await tv.page.getByRole("switch", { name: "Restrict libraries: On", exact: true }).click();
     await tv.page.locator("#create-profile-name").fill("Guest");
+    assert.equal(await tv.page.locator('[data-focus="create-submit"]').getAttribute("aria-disabled"), "false");
     await tv.page.locator('[data-focus="create-submit"]').click();
     await screenIs(tv, "profiles");
-    assert.deepEqual(body, { name: "Guest", is_child: true, max_content_rating: "PG", library_restrictions_enabled: false, requests_allowed: false });
+    assert.deepEqual(body, { name: "Guest", is_child: true, max_content_rating: "PG", library_restrictions_enabled: false });
 });
 
 tvTest("older profile servers hide Requests and omit it from creation", async tv => {
@@ -1279,7 +1306,8 @@ tvTest("older profile servers hide Requests and omit it from creation", async tv
     await tv.page.getByRole("button", { name: "Initials", exact: true }).click();
     assert.equal(await tv.page.locator('[data-focus="edit-requests"]').count(), 0);
     await tv.page.locator('[data-focus="create-child"]').click();
-    assert.equal(await tv.page.locator('[data-focus="create-child"]').getAttribute("aria-pressed"), "true");
+    assert.equal(await tv.page.locator('[data-focus="create-child"]').getAttribute("aria-checked"), "true");
+    await tv.page.getByRole("switch", { name: "Restrict libraries: On", exact: true }).click();
     await tv.page.locator("#create-profile-name").fill("Guest");
     await tv.page.locator('[data-focus="create-submit"]').click();
     await screenIs(tv, "profiles");
@@ -1310,23 +1338,19 @@ tvTest("creation validates locally and cancellation restores Add without launchi
     await submit.click({ force: true });
     assert.equal(tv.fake.paths().filter(path => path === "POST /profiles").length, 0);
 
-    await tv.page.getByRole("button", { name: "Child Profile: Off", exact: true }).click();
+    await tv.page.getByRole("switch", { name: "Child Profile: Off", exact: true }).click();
     await shows(tv, "Restricts content to kid-friendly ratings");
     const ratingButton = tv.page.locator('[data-focus="create-rating"]');
-    const seenRatings: string[] = [];
-    for (let step = 0; step < 5; step++) {
-        seenRatings.push((await ratingButton.innerText()).trim());
-        await ratingButton.click();
-    }
-    assert.deepEqual(seenRatings.slice(0, 4), [
-        "Maximum content rating: PG / TV-PG / TV-Y7",
-        "Maximum content rating: PG-13 / TV-14",
-        "Maximum content rating: R / TV-MA / NC-17",
-        "Maximum content rating: G / TV-G",
-    ]);
-    assert.equal(seenRatings[4], seenRatings[0], "ratings cycle across G, PG, PG-13, R with no standalone NC-17 option");
-    assert.equal(seenRatings.some(text => text.endsWith(": NC-17")), false);
-    await tv.page.getByRole("button", { name: "Child Profile: On", exact: true }).click();
+    assert.match(await ratingButton.innerText(), /Maximum content rating/);
+    await ratingButton.click();
+    assert.equal(await tv.focused(), "picker:rating:PG", "the picker focuses the current rating");
+    await tv.remote(BACK);
+    assert.equal(await tv.focused(), "create-rating", "Back closes the picker and returns focus to the row");
+    await ratingButton.click();
+    await tv.page.locator('[data-focus="picker:rating:PG-13"]').click();
+    assert.equal(await tv.focused(), "create-rating", "choosing a rating returns focus to the row");
+    assert.match(await ratingButton.innerText(), /PG-13/);
+    await tv.page.getByRole("switch", { name: "Child Profile: On", exact: true }).click();
 
     await tv.page.locator("#create-profile-name").fill("Guest");
     assert.equal(await tv.page.locator(".profile-create-preview-hint").isHidden(), true);
@@ -1364,7 +1388,7 @@ tvTest("the Profile editor starts at the avatar choices and keeps Apple TV form 
             heading: heading === null ? undefined : [heading.getBoundingClientRect().x, heading.getBoundingClientRect().y],
             title: title === null ? undefined : [title.getBoundingClientRect().x, title.getBoundingClientRect().y],
             preview: preview === null ? undefined : [preview.getBoundingClientRect().x, preview.getBoundingClientRect().y],
-            childSwitch: child?.querySelector(".profile-switch") !== null,
+            childSwitch: child?.querySelector(".settings-switch") !== null,
         };
     });
     const heading = geometry.heading;
@@ -1425,12 +1449,15 @@ tvTest("an Initials edit with no saved picture has a real avatar focus target", 
     await manageProfiles(tv);
     await tv.page.locator('[data-focus="profile:p-kid"]').click();
     await screenIs(tv, "profile-create");
-    await tv.page.locator('[data-focus="style:initials"]').click();
-    assert.equal(await tv.focused(), "style:initials", "Initials remains the focus target when no preset exists");
-    assert.equal(await tv.page.locator('[data-focus="preset:0"]').count(), 0);
+    const initials = tv.page.locator('[data-focus="avatar-initials"]');
+    assert.equal(await initials.count(), 1, "Initials remains a stable edit row");
+    assert.equal(await initials.locator(".profile-settings-checkmark").isVisible(), true, "Initials is checked when no picture is saved");
+    await initials.click();
+    assert.equal(await tv.focused(), "avatar-initials", "choosing Initials keeps focus on its row");
+    assert.equal(await initials.locator(".profile-settings-checkmark").isVisible(), true);
 });
 
-tvTest("the Profile editor skips unchanged Save and places Requests after library limits", async tv => {
+tvTest("the Profile editor skips unchanged Save and places Requests before library limits", async tv => {
     const items = tv.fake.profiles.items;
     assert.ok(Array.isArray(items));
     tv.fake.profiles = { ...tv.fake.profiles, items: items.map(item => item.id === "p-kid"
@@ -1453,13 +1480,14 @@ tvTest("the Profile editor skips unchanged Save and places Requests after librar
     assert.equal(await tv.focused(), "edit-requests", "Requests stays in its own navigation row");
     await tv.page.keyboard.press("ArrowRight");
     assert.equal(await tv.focused(), "edit-requests", "Requests does not enter the library row");
+    await tv.page.locator('[data-focus="library:shows"]').focus();
     await tv.page.keyboard.press("ArrowDown");
     assert.equal(await tv.focused(), "delete-profile", "remote navigation skips unchanged Save");
 
     const order = await tv.page.locator(".profile-create-controls [data-focus]").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus")));
     const requests = order.indexOf("edit-requests");
     const libraries = order.indexOf("create-libraries");
-    assert.ok(requests >= 0 && libraries >= 0 && requests > libraries, `Requests order was ${order.join(", ")}`);
+    assert.ok(requests >= 0 && libraries >= 0 && requests < libraries, `Requests order was ${order.join(", ")}`);
 });
 
 tvTest("the Profile editor skips invalid Create until the name is valid", async tv => {
@@ -1485,9 +1513,45 @@ tvTest("an unchanged non-primary Save closes without sending a patch", async tv 
     await manageProfiles(tv);
     await tv.page.locator('[data-focus="profile:p-kid"]').click();
     await screenIs(tv, "profile-create");
-    await tv.page.locator('[data-focus="create-submit"]').click();
+    const save = tv.page.locator('[data-focus="create-submit"]');
+    assert.equal(await save.getAttribute("aria-disabled"), "true", "unchanged Save is dimmed");
+    await save.click({ force: true });
+    await screenIs(tv, "profile-create");
+    await tv.remote(BACK);
     await screenIs(tv, "profiles");
     assert.deepEqual(profileWrites(tv), []);
+});
+
+tvTest("profile access pickers focus current values, cancel with Back, and preserve unknown values", async tv => {
+    tv.fake.profiles.farm_avatars_supported = false;
+    const items = tv.fake.profiles.items;
+    assert.ok(Array.isArray(items));
+    tv.fake.profiles = { ...tv.fake.profiles, items: items.map(item => item.id === "p-kid"
+        ? { ...item, is_child: true, max_content_rating: "TV-MA", max_advisory_age: 12, require_advisory_age: false, max_playback_quality: "720p" }
+        : item) };
+    await manageProfiles(tv);
+    await tv.page.locator('[data-focus="profile:p-kid"]').click();
+    await screenIs(tv, "profile-create");
+
+    const rating = tv.page.locator('[data-focus="create-rating"]');
+    await rating.click();
+    assert.equal(await tv.focused(), "picker:rating:TV-MA", "unknown rating remains the current focused choice");
+    await tv.remote(BACK);
+    assert.equal(await tv.focused(), "create-rating", "Back returns focus to Rating");
+    assert.match(await rating.innerText(), /TV-MA/);
+
+    const age = tv.page.locator('[data-focus="edit-age"]');
+    await age.click();
+    assert.equal(await tv.focused(), "picker:age:12", "Age picker focuses its current choice");
+    await tv.remote(BACK);
+    assert.equal(await tv.focused(), "edit-age", "Back returns focus to Age");
+
+    const quality = tv.page.locator('[data-focus="edit-quality"]');
+    await quality.click();
+    assert.equal(await tv.focused(), "picker:quality:720p", "unknown quality remains the current focused choice");
+    await tv.page.locator('[data-focus="picker:quality:2160p"]').click();
+    assert.equal(await tv.focused(), "edit-quality", "choosing quality returns focus to its row");
+    assert.match(await quality.innerText(), /2160p/);
 });
 
 tvTest("Profile deletion uses the Apple TV confirmation treatment and keeps Cancel focused", async tv => {
@@ -1665,24 +1729,22 @@ tvTest("an empty household offers creation and a failed list offers Try again", 
     await screenIs(tv, "profiles");
 });
 
-tvTest("submitting a restricted child profile without selected libraries shows a refusal dialog without POST and returns focus to Restrict libraries", async tv => {
+tvTest("an invalid restricted Child Create is dimmed and skipped without POST", async tv => {
     tv.fake.catalog = { route: (method, path) => method === "GET" && path === "/user/libraries" ? { status: 200, body: { items: [{ id: "movies", name: "Movies", type: "movies", sort_order: 0 }] } } : undefined };
     await picker(tv);
     await tv.page.getByRole("button", { name: "Add", exact: true }).click();
     await screenIs(tv, "profile-create");
     await tv.page.locator("#create-profile-name").fill("Kid");
     await tv.page.locator('[data-focus="create-child"]').click();
-    await tv.page.locator('[data-focus="create-libraries"]').click();
     await tv.page.locator('[data-focus="library:movies"]').waitFor();
-    await tv.page.getByRole("button", { name: "Create Profile", exact: true }).click();
-    await screenIs(tv, "profile-create:alert");
-    await tv.page.getByRole("alertdialog").waitFor();
-    await shows(tv, "Choose a Library");
-    await shows(tv, "Select at least one library for this child profile.");
-    assert.equal(tv.fake.paths().filter(path => path === "POST /profiles").length, 0);
-    await tv.page.keyboard.press("Enter");
+    const submit = tv.page.locator('[data-focus="create-submit"]');
+    assert.equal(await submit.getAttribute("aria-disabled"), "true");
+    await tv.page.locator('[data-focus="create-libraries"]').focus();
+    await submit.click({ force: true });
     await screenIs(tv, "profile-create");
-    assert.equal(await tv.focused(), "create-libraries");
+    await tv.page.locator('[data-focus="create-libraries"]').focus();
+    await tv.page.keyboard.press("ArrowDown");
+    assert.equal(await tv.focused(), "library:movies", "remote navigation reaches the first library row and skips invalid Create");
     assert.equal(tv.fake.paths().filter(path => path === "POST /profiles").length, 0);
 });
 
@@ -1852,7 +1914,11 @@ tvTest("Manage Profiles keeps the primary, sends nothing on unchanged Save or Ba
     await tv.page.locator('[data-focus="profile:p-owner"]').click();
     await screenIs(tv, "profile-create");
     assert.equal(await tv.page.locator('[data-focus="delete-profile"], [data-focus="create-libraries"]').count(), 0);
-    await tv.page.getByRole("button", { name: "Save", exact: true }).click();
+    const save = tv.page.getByRole("button", { name: "Save", exact: true });
+    assert.equal(await save.getAttribute("aria-disabled"), "true", "unchanged primary Save is dimmed");
+    await save.click({ force: true });
+    await screenIs(tv, "profile-create");
+    await tv.remote(BACK);
     await screenIs(tv, "profiles");
     await tv.page.locator('[data-focus="profile:p-kid"]').click();
     await screenIs(tv, "profile-create");
@@ -1879,7 +1945,9 @@ tvTest("Manage Profiles saves a chosen picture, PIN and supported limits without
     await tv.page.locator('[data-focus="preset:1"]').click();
     await tv.page.locator("#create-profile-pin").fill("1234");
     await tv.page.locator('[data-focus="create-rating"]').click();
+    await tv.page.locator('[data-focus="picker:rating:G"]').click();
     await tv.page.locator('[data-focus="edit-age"]').click();
+    await tv.page.locator('[data-focus="picker:age:1"]').click();
     await tv.page.locator('[data-focus="edit-require-age"]').click();
     await tv.page.locator('[data-focus="edit-requests"]').click();
     tv.fake.script("/profiles/p-kid", { status: 200, body: { ...profile("p-kid", "Kid"), has_pin: true, is_child: true } });
@@ -2075,8 +2143,8 @@ tvTest("Profile pictures: Initials removes the saved picture", async tv => {
     const initials = tv.page.locator('[data-focus="avatar-initials"]');
     await initials.click();
     assert.equal(await tv.page.locator(".profile-create-preview img").count(), 0);
-    assert.equal(await initials.count(), 0, "there is no picture left to remove");
-    assert.match(await tv.focused() ?? "", /^category:/, "focus stays with the pictures");
+    assert.equal(await initials.count(), 1, "Initials remains the stable edit row");
+    assert.equal(await tv.focused(), "avatar-initials", "focus stays on Initials after clearing the picture");
     tv.fake.script("/profiles/p-kid", { status: 200, body: { ...profile("p-kid", "Kid"), avatar: "", avatar_url: undefined } });
     await tv.page.locator('[data-focus="create-submit"]').click();
     await screenIs(tv, "profiles");
