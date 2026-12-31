@@ -497,10 +497,12 @@ test("a start refused after the player closed leaves no stream, and Try Again do
 
 test("other screens get what the viewer sees now, not the last callback", async () => {
     const rig = await controlRig();
+    rig.server.next.push({ durationSeconds: 5400 });
     await startMovie(rig);
     rig.avplay.tick(42_000);
     const shown = rig.controller.remoteState()?.positionSeconds;
     assert.ok(shown !== undefined);
+    assert.equal(rig.controller.remoteState()?.durationSeconds, 5400, "catching up stops short of the end");
     const base = shown + 0.3;
     rig.avplay.positionMs = 42_480;
     assert.ok(Math.abs((rig.controller.remoteState()?.positionSeconds ?? 0) - base - 0.18) < 0.001, "0.48 s on, less the 0.3 s it takes to reach the viewer");

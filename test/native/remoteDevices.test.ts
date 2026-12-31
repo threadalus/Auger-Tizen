@@ -1065,3 +1065,19 @@ test("a stalled leader still hears a server that takes longer to answer than its
     assert.ok(h.answered.length >= 10, `${h.answered.length} answers in 20 s`);
     h.destroy();
 });
+
+test("a leader in step sends nothing on its beat", async () => {
+    const h = rig();
+    h.player.state = PLAYING;
+    h.setSyncSnapshot(grouped(10, 1_000, { leads: true }));
+    h.remote.attachPlayer(h.player);
+    h.remote.setVisible(true);
+    await settle();
+    const before = h.syncs.length;
+    for (let beat = 1; beat <= 8; beat++) {
+        h.player.state = { ...PLAYING, positionSeconds: 10 + beat / 2 };
+        await h.clock.advance(500);
+    }
+    assert.equal(h.syncs.length, before);
+    h.destroy();
+});
