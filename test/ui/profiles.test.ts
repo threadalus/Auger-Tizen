@@ -1297,9 +1297,10 @@ tvTest("a late catalog never steals focus after a viewer moves away from the nam
     await tv.page.locator('[data-focus="profile:p-kid"]').click();
     await screenIs(tv, "profile-create");
     await tv.page.locator('[data-focus="create-pin"]').focus();
+    await tv.page.locator('[data-focus="create-name"]').focus();
     hold.release();
     await tv.page.locator('[data-focus="preset:0"]').waitFor();
-    assert.equal(await tv.focused(), "create-pin", "moving to the PIN keeps focus there when pictures arrive");
+    assert.equal(await tv.focused(), "create-name", "returning to a non-empty name keeps focus there when pictures arrive");
 });
 
 tvTest("an Initials edit with no saved picture has a real avatar focus target", async tv => {
