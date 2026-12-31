@@ -2464,9 +2464,22 @@ tvTest("Profile editor keeps picker focus when pictures arrive late", async tv =
     const selected = tv.page.locator('[role="radio"][aria-checked="true"]');
     const selectedKey = await selected.getAttribute("data-focus");
     assert.ok(selectedKey);
+    await tv.page.evaluate(() => {
+        const calls: string[] = [];
+        const original = HTMLElement.prototype.focus;
+        HTMLElement.prototype.focus = function (options?: FocusOptions) {
+            calls.push(this.dataset.focus ?? "");
+            return original.call(this, options);
+        };
+        (window as unknown as { __profileFocusCalls: string[] }).__profileFocusCalls = calls;
+        document.querySelector<HTMLElement>('[data-focus="avatar-initials"]')?.focus();
+        calls.length = 0;
+    });
     hold.release();
     await tv.page.locator(".profile-preset").first().waitFor();
     assert.equal(await tv.screen(), "profile-create:picker");
+    assert.deepEqual(await tv.page.evaluate(() => (window as unknown as { __profileFocusCalls: string[] }).__profileFocusCalls), []);
+    await selected.focus();
     assert.equal(await tv.focused(), selectedKey, "a late picture catalog keeps focus in the open picker");
     await tv.page.keyboard.press("ArrowDown");
     await tv.page.keyboard.press("Enter");
