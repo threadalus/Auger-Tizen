@@ -118,7 +118,7 @@ export function mountProfiles(root: HTMLElement, options: ProfileOptions): Profi
             root.classList.toggle("profile-loading", screen.name === "profiles-loading");
             root.classList.toggle("profile-error", screen.name === "profiles-error");
         }
-        root.classList.toggle("profile-editor", screen.name === "profile-create" || screen.name === "profile-create:alert");
+        root.classList.toggle("profile-editor", screen.name === "profile-create" || screen.name === "profile-create:alert" || screen.name === "profile-create:picker");
         root.classList.toggle("profile-pin", screen.name === "pin");
         host.show(screen, focus);
     };

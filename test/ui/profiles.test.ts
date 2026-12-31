@@ -1402,7 +1402,7 @@ tvTest("the Profile editor reuses sign-in fields and Settings-style access rows"
     assert.equal(await child.getAttribute("aria-checked"), "false");
     assert.equal(await child.locator(".settings-switch").count(), 1, "Child uses the shared Settings switch");
     await child.click();
-    assert.equal(await tv.page.getByRole("button", { name: "Maximum content rating", exact: true }).locator(".settings-row-value").count(), 1);
+    assert.equal(await tv.page.locator('[data-focus="create-rating"] .settings-row-value').count(), 1);
     assert.equal(await tv.page.getByRole("switch", { name: translate("newProfile.requestsAllowed"), exact: true }).count(), 1);
     assert.equal(await tv.page.locator('[data-focus="edit-requests"]').evaluate(node => node.compareDocumentPosition(document.querySelector('[data-focus="create-libraries"]')!) & 4), 4);
 });
@@ -2353,4 +2353,127 @@ tvTest("Profile pictures: changing Child holds the scrolled row and Delete uses 
     assert.equal(await column.evaluate(node => node.scrollTop), before);
     assert.deepEqual(await focusedButtonColors(tv, "delete-profile"), ["rgb(237, 237, 237)", "rgb(210, 47, 63)"]);
     assert.deepEqual(profileWrites(tv), []);
+});
+
+async function addBrowseStyles(tv: Tv): Promise<void> {
+    await tv.page.addStyleTag({ path: new URL("../../src/ui/browse.css", import.meta.url).pathname });
+}
+
+tvTest("Profile editor Settings rows keep their title, value and switch aligned", async tv => {
+    await addBrowseStyles(tv);
+    await manageProfiles(tv);
+    await tv.page.locator('[data-focus="profile:p-kid"]').click();
+    await screenIs(tv, "profile-create");
+    const layout = await tv.page.locator('[data-focus="edit-quality"], [data-focus="edit-requests"]').evaluateAll(nodes => nodes.map(node => {
+        const title = node.querySelector<HTMLElement>(".settings-row-title")!;
+        const value = node.querySelector<HTMLElement>(".settings-row-value");
+        const indicator = node.querySelector<HTMLElement>(".settings-switch");
+        const row = node.getBoundingClientRect();
+        const style = getComputedStyle(node);
+        return {
+            display: style.display,
+            border: style.border,
+            paddingRight: Number.parseFloat(style.paddingRight),
+            titleCenter: title.getBoundingClientRect().top + title.getBoundingClientRect().height / 2,
+            titleRight: title.getBoundingClientRect().right,
+            valueLeft: value?.getBoundingClientRect().left ?? null,
+            switchCenter: indicator === null ? null : indicator.getBoundingClientRect().top + indicator.getBoundingClientRect().height / 2,
+            switchRight: indicator?.getBoundingClientRect().right ?? null,
+            rowRight: row.right,
+        };
+    }));
+    assert.deepEqual(layout.map(item => item.display), ["flex", "flex"]);
+    assert.deepEqual(layout.map(item => item.border), ["0px none rgb(237, 237, 237)", "0px none rgb(237, 237, 237)"]);
+    assert.ok(layout[0]!.valueLeft! - layout[0]!.titleRight >= 14, JSON.stringify(layout[0]));
+    assert.ok(Math.abs(layout[1]!.titleCenter - layout[1]!.switchCenter!) < 1, JSON.stringify(layout[1]));
+    assert.ok(Math.abs(layout[1]!.switchRight! - (layout[1]!.rowRight - layout[1]!.paddingRight)) < 1, JSON.stringify(layout[1]));
+    const focused = tv.page.locator('[data-focus="edit-quality"]');
+    await focused.focus();
+    const focusedColors = await focused.evaluate(node => [getComputedStyle(node).backgroundColor, getComputedStyle(node).color]);
+    assert.deepEqual(focusedColors, ["rgb(244, 244, 247)", "rgb(6, 6, 8)"]);
+    const deleted = tv.page.locator('[data-focus="delete-profile"]');
+    const deleteLayout = await deleted.evaluate(node => {
+        const style = getComputedStyle(node);
+        const parent = node.parentElement!;
+        const parentStyle = getComputedStyle(parent);
+        return { display: style.display, width: node.getBoundingClientRect().width, parentWidth: node.parentElement?.getBoundingClientRect().width ?? 0,
+            parentContentWidth: parent.getBoundingClientRect().width - Number.parseFloat(parentStyle.paddingLeft) - Number.parseFloat(parentStyle.paddingRight),
+            justify: style.justifyContent, color: style.color };
+    });
+    assert.equal(deleteLayout.display, "flex");
+    assert.ok(Math.abs(deleteLayout.width - deleteLayout.parentContentWidth) < 1, JSON.stringify(deleteLayout));
+    assert.equal(deleteLayout.justify, "center");
+    assert.equal(deleteLayout.color, "rgb(255, 69, 58)");
+});
+
+tvTest("Profile editor picker keeps the form behind it and restores scroll", async tv => {
+    await addBrowseStyles(tv);
+    await manageProfiles(tv);
+    await tv.page.locator('[data-focus="profile:p-kid"]').click();
+    await screenIs(tv, "profile-create");
+    const column = tv.page.locator(".profile-create-controls");
+    const before = await column.evaluate(node => { node.scrollTop = 80; return node.scrollTop; });
+    await tv.page.locator('[data-focus="edit-quality"]').evaluate(node => (node as HTMLElement).focus({ preventScroll: true }));
+    await tv.page.keyboard.press("Enter");
+    await screenIs(tv, "profile-create:picker");
+    const behind = await tv.page.locator('[data-screen="profile-create:picker"]').evaluate(node => ({
+        header: node.querySelector(".profile-create-header")?.getBoundingClientRect().width ?? 0,
+        body: node.querySelector(".profile-create-body")?.getBoundingClientRect().width ?? 0,
+        scrim: node.querySelector(".settings-modal-scrim")?.getBoundingClientRect().width ?? 0,
+    }));
+    assert.ok(behind.header > 0 && behind.body > 0 && behind.scrim > 0, JSON.stringify(behind));
+    const focusedOptionColors = await tv.page.locator('[role="radio"][aria-checked="true"]').evaluate(node => [getComputedStyle(node).backgroundColor, getComputedStyle(node).color]);
+    assert.deepEqual(focusedOptionColors, ["rgb(244, 244, 247)", "rgb(6, 6, 8)"]);
+    await tv.remote(BACK);
+    await screenIs(tv, "profile-create");
+    assert.equal(await column.evaluate(node => node.scrollTop), before);
+});
+
+tvTest("Profile editor keeps an open picker through a late language catalog", async tv => {
+    await addBrowseStyles(tv);
+    await manageProfiles(tv);
+    await tv.page.locator('[data-focus="profile:p-kid"]').click();
+    await screenIs(tv, "profile-create");
+    await tv.page.locator('[data-focus="edit-quality"]').click();
+    await screenIs(tv, "profile-create:picker");
+    const option = tv.page.locator('[role="radio"][aria-checked="true"]');
+    await tv.page.evaluate(() => {
+        window.harness.showLanguage("de");
+        window.harness.landLanguage("de", { "common.loading": "Wird geladen" });
+    });
+    await tv.page.waitForTimeout(0);
+    assert.equal(await tv.screen(), "profile-create:picker");
+    assert.equal(await option.evaluate(node => node.isConnected), true);
+});
+
+tvTest("Profile editor names current limit values and preserves an unknown age", async tv => {
+    await addBrowseStyles(tv);
+    const items = tv.fake.profiles.items;
+    assert.ok(Array.isArray(items));
+    tv.fake.profiles = { ...tv.fake.profiles, items: items.map((item, index) => index === 1 && typeof item === "object" && item !== null
+        ? { ...item, is_child: true, max_content_rating: "PG", max_advisory_age: 0, require_advisory_age: false } : item) };
+    await manageProfiles(tv);
+    await tv.page.locator('[data-focus="profile:p-kid"]').click();
+    await screenIs(tv, "profile-create");
+    assert.equal(await tv.page.locator('[data-focus="edit-quality"]').getAttribute("aria-label"), "Maximum playback quality, 1080p");
+    assert.equal(await tv.page.locator('[data-focus="create-rating"]').getAttribute("aria-label"), "Maximum content rating, PG / TV-PG / TV-Y7");
+    assert.equal(await tv.page.locator('[data-focus="edit-age"] .settings-row-value').innerText(), "0");
+    await tv.page.locator('[data-focus="edit-age"]').click();
+    assert.equal(await tv.page.getByRole("radio", { name: "0", exact: true }).getAttribute("aria-checked"), "true");
+});
+
+tvTest("Profile editor keeps Initials after pictures and while the catalog is loading", async tv => {
+    await addBrowseStyles(tv);
+    const hold = tv.fake.hold(avatarCatalog, true);
+    tv.fake.script(avatarCatalog, { status: 200, body: pictures });
+    await manageProfiles(tv);
+    await tv.page.locator('[data-focus="profile:p-kid"]').click();
+    await screenIs(tv, "profile-create");
+    const loadingInitials = tv.page.locator('[data-focus="avatar-initials"]');
+    assert.equal(await loadingInitials.count(), 1);
+    hold.release();
+    await tv.page.locator(".profile-preset").first().waitFor();
+    const order = await tv.page.locator(".profile-create-controls [data-focus]").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus")));
+    assert.ok(order.indexOf("avatar-initials") > order.findIndex(item => item === "category:vehicles"), JSON.stringify(order));
+    assert.ok(order.indexOf("avatar-initials") < order.findIndex(item => item === "create-name"), JSON.stringify(order));
 });

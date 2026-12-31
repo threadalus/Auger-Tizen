@@ -161,6 +161,14 @@ test("in Arabic Add Profile is mirrored: its form leads on the right and its lab
         assert.equal(await tv.page.locator(".profile-create-title").innerText(), text("newProfile.title", "ar"));
         const sides = await tv.page.evaluate(() => ({ preview: document.querySelector(".profile-create-preview")?.getBoundingClientRect().left ?? Number.NaN, controls: document.querySelector(".profile-create-controls")?.getBoundingClientRect().left ?? Number.NaN }));
         assert.ok(sides.preview > sides.controls, `the preview leads on the right: ${JSON.stringify(sides)}`);
+        await tv.page.locator('[data-focus="create-child"]').click();
+        const switchLayout = await tv.page.locator('[data-focus="create-child"]').evaluate(node => {
+            const row = node.getBoundingClientRect();
+            const indicator = node.querySelector<HTMLElement>(".settings-switch")!.getBoundingClientRect();
+            const style = getComputedStyle(node);
+            return { left: indicator.left, expected: row.left + Number.parseFloat(style.paddingLeft), right: indicator.right, rowLeft: row.left };
+        });
+        assert.ok(Math.abs(switchLayout.left - switchLayout.expected) < 1, `the Arabic switch leads the row: ${JSON.stringify(switchLayout)}`);
     });
 });
 
