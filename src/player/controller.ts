@@ -754,7 +754,8 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         if (attempt === undefined) return undefined;
         const plan = attempt.plan;
         const session = attempt.session;
-        const subtitleTrackId = plan?.subtitle.trackId;
+        // What the viewer sees, which can differ from the plan after AVPlay switched the track itself.
+        const subtitleTrackId = plan === undefined ? undefined : attempt.subtitles.shownSubtitleId(plan);
         return {
             sessionId: session?.id,
             playbackAttemptId: session?.playbackAttemptId ?? attempt.request.remotePlaybackAttemptId,
@@ -764,7 +765,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             paused: attempt.pauseAfterSeek ?? attempt.paused,
             audioTrackId: plan?.selectedTracks.audio?.id,
             subtitleTrackId,
-            subtitlesOff: plan?.subtitle.mode === "off" || attempt.request.subtitle?.kind === "off",
+            subtitlesOff: plan === undefined ? attempt.request.subtitle?.kind === "off" : subtitleTrackId === undefined,
             presented: attempt.presented,
             busy: !attempt.presented || attempt.busy || attempt.restoring || attempt.suspended || attempt.suspendedReady,
             hidden: attempt.hidden,
@@ -1987,8 +1988,8 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             }
         } catch (error) {
             noteApiError(trace, error);
-            // Without an answer to a sent start, the server may hold a stream for it.
-            if (startSent && !(error instanceof ApiError && !error.transient)) {
+            // Only a refusal proves that a sent start left no stream. A lost or unreadable answer does not.
+            if (startSent && !(error instanceof ApiError && error.status !== undefined && !error.transient)) {
                 attempt.release = Promise.reject(error);
                 attempt.release.catch(() => undefined);
             }

@@ -209,7 +209,7 @@ export class RemoteDevices {
 
     private async poll(generation: number): Promise<void> {
         const signal = this.lifetime.signal;
-        while (!this.destroyed && this.visible && generation === this.authorityGeneration && !signal.aborted) {
+        while (!this.destroyed && this.visible && generation === this.authorityGeneration && generation !== this.disabledGeneration && !signal.aborted) {
             const profile = this.session.activeProfile;
             if (profile === undefined) return;
             let sessionId: string | undefined;
@@ -447,6 +447,24 @@ export class RemoteDevices {
         this.respond(state, "ended", stop.positionSeconds, stop.sessionId);
     }
 
+    /** Waits for the command's moment. False once the server took it back or this TV stopped listening. */
+    private async isDue(state: CommandState, signal: AbortSignal): Promise<boolean> {
+        const wait = (state.command.executeAtMs ?? 0) - (this.clock.now() + this.serverOffsetMs);
+        if (wait > 0) {
+            const over = new AbortController();
+            const cancel = (): void => over.abort();
+            signal.addEventListener("abort", cancel, { once: true });
+            state.withdrawn.signal.addEventListener("abort", cancel, { once: true });
+            try { await sleep(this.clock, wait, over.signal, () => new Error("remote command aborted")); }
+            catch { return false; }
+            finally {
+                signal.removeEventListener("abort", cancel);
+                state.withdrawn.signal.removeEventListener("abort", cancel);
+            }
+        }
+        return !signal.aborted && !state.withdrawn.signal.aborted && !this.destroyed && this.visible;
+    }
+
     private async stopCommand(state: CommandState, serverMs: number): Promise<void> {
         const command = state.command;
         const signal = this.commandAbort.signal;
@@ -461,14 +479,7 @@ export class RemoteDevices {
             return this.respond(state, "failed");
         }
         if (commandDeadline(command, serverMs) <= 0) { state.phase = "settled"; return; }
-        if (command.executeAtMs !== undefined) {
-            const wait = command.executeAtMs - (this.clock.now() + this.serverOffsetMs);
-            if (wait > 0) {
-                try { await sleep(this.clock, wait, signal, () => new Error("remote command aborted")); }
-                catch { return; }
-            }
-        }
-        if (signal.aborted || this.destroyed || !this.visible) return;
+        if (!await this.isDue(state, signal)) return;
         if (this.clock.now() + this.serverOffsetMs >= command.expiresAtMs) { state.phase = "settled"; return; }
         const current = this.player?.remoteState();
         if (command.sessionId === undefined || current?.sessionId !== command.sessionId) return this.respond(state, "failed");
@@ -486,17 +497,13 @@ export class RemoteDevices {
         const current = this.player?.remoteState();
         if (command.sessionId === undefined || current?.sessionId !== command.sessionId || current.busy || current.hidden || current.watchParty || current.extra) return this.respond(state, "failed");
         if (command.action === "seek" && command.position === undefined) return this.respond(state, "failed");
-        if (command.executeAtMs !== undefined) {
-            const wait = command.executeAtMs - (this.clock.now() + this.serverOffsetMs);
-            if (wait > 0) {
-                try { await sleep(this.clock, wait, signal, () => new Error("remote command aborted")); }
-                catch { return; }
-            }
-        }
-        if (signal.aborted || this.destroyed || !this.visible) return;
+        if (!await this.isDue(state, signal)) return;
         if (this.clock.now() + this.serverOffsetMs >= command.expiresAtMs) { state.phase = "settled"; return; }
         const name: RemoteControlName = command.action === "play" ? "unpause" : command.action === "pause" ? "pause" : "seek";
-        const outcome = await this.player!.remoteControl(name, command.position);
+        const player = this.player;
+        // Another title may play since the wait began.
+        if (player?.remoteState()?.sessionId !== command.sessionId) return this.respond(state, "failed");
+        const outcome = await player.remoteControl(name, command.position);
         if (outcome.status !== "completed") return this.respond(state, "failed");
         const after = this.player?.remoteState();
         state.phase = "settled";

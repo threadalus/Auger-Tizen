@@ -1758,6 +1758,7 @@ async function embeddedSwitchRig(timeline?: Record<string, unknown>): Promise<{ 
 }
 
 function assertAVPlayDrawsFrench(r: Rig): void {
+    assert.equal(r.controller.remoteState()?.subtitleTrackId, "file:42:subtitle:5", "other devices hear of the track on screen");
     assert.equal(r.avplay.calls.filter(call => call.startsWith("setSelectTrack TEXT")).at(-1), "setSelectTrack TEXT 3", "AVPlay draws French");
     assert.equal(r.avplay.calls.filter(call => call.startsWith("setSilentSubtitle")).at(-1), "setSilentSubtitle false");
     assert.equal(r.avplay.state, "PLAYING", "the open stream keeps playing");

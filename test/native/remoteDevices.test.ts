@@ -92,7 +92,7 @@ interface Rig {
     readonly destroy: () => void;
 }
 
-function rig(options: { readonly allowed?: boolean; readonly responseStatus?: number; readonly syncError?: (body: RemoteSyncRequest) => unknown; readonly answerAtOnce?: () => RemoteSnapshot; readonly open?: (command: RemoteCommand, player: FakePlayer, signal: AbortSignal) => void | Promise<void> } = {}): Rig {
+function rig(options: { readonly allowed?: boolean; readonly responseStatus?: number; readonly holdResponse?: Promise<never>; readonly syncError?: (body: RemoteSyncRequest) => unknown; readonly answerAtOnce?: () => RemoteSnapshot; readonly open?: (command: RemoteCommand, player: FakePlayer, signal: AbortSignal) => void | Promise<void> } = {}): Rig {
     const clock = new ManualClock(1_000);
     const player = new FakePlayer();
     const syncs: RemoteSyncRequest[] = [];
@@ -111,6 +111,7 @@ function rig(options: { readonly allowed?: boolean; readonly responseStatus?: nu
             if (spec.path === "/playback/capabilities") return { ...capabilities, allowed: options.allowed ?? true } as T;
             if (spec.path === "/playback/remote/responses") {
                 responses.push(spec.body as unknown as RemoteResponseRequest);
+                if (options.holdResponse !== undefined) await options.holdResponse;
                 if (options.responseStatus !== undefined) throw new ApiError({ kind: "http", status: options.responseStatus, retryAfterSeconds: undefined });
                 if (failResponse) {
                     failResponse = false;
@@ -505,4 +506,53 @@ test("a start that runs out of time is closed first, and an uncertain stop is ne
         assert.deepEqual(h.responses.map(response => response.result), released ? ["failed"] : []);
         h.destroy();
     }
+});
+
+for (const action of ["stop", "pause"] as const) {
+    test(`a scheduled ${action} the server takes back does not touch the player`, async () => {
+        const h = rig();
+        h.player.state = PLAYING;
+        h.setSyncSnapshot(snapshot([{ ...command(action, "stop_all", "later"), sessionId: "session-1", executeAtMs: 3_000 }]));
+        h.remote.attachPlayer(h.player);
+        h.remote.setVisible(true);
+        await settle();
+        h.setSyncSnapshot(snapshot([], 2, 1_000));
+        await h.clock.advance(5_000);
+        assert.notEqual(h.player.state, undefined);
+        assert.equal(h.player.controls.length, 0);
+        assert.equal(h.responses.length, 0);
+        h.destroy();
+    });
+}
+
+test("a scheduled pause fails instead of acting on another title that opened meanwhile", async () => {
+    for (const next of [{ ...PLAYING, sessionId: "session-2" }, undefined]) {
+        const h = rig();
+        h.player.state = PLAYING;
+        const pause = { ...command("pause", "pause", "later"), sessionId: "session-1", executeAtMs: 3_000 };
+        h.setSyncSnapshot(snapshot([pause]));
+        h.remote.attachPlayer(h.player);
+        h.remote.setVisible(true);
+        await settle();
+        h.player.state = next;
+        await h.clock.advance(2_000);
+        assert.equal(h.player.controls.length, 0);
+        assert.deepEqual(h.responses.map(response => response.result), ["failed"]);
+        h.destroy();
+    }
+});
+
+test("a refused answer stops a poll that is already waiting", async () => {
+    let refuse: (error: unknown) => void = () => undefined;
+    const h = rig({ holdResponse: new Promise((_resolve, reject) => { refuse = reject; }) });
+    h.setSyncSnapshot(snapshot([command("offer", "launch", "refused-later")]));
+    h.remote.setVisible(true);
+    await settle();
+    await h.clock.advance(250);
+    const before = h.syncs.length;
+    refuse(httpError(403));
+    await settle();
+    await h.clock.advance(60_000);
+    assert.equal(h.syncs.length, before);
+    h.destroy();
 });

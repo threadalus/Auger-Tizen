@@ -428,6 +428,17 @@ test("abandoning a remote start waits for the late stream it created to stop, an
     rig.controller.destroy();
 });
 
+test("a start whose answer cannot be read is not reported as released, and a refused one is", async () => {
+    for (const [reply, released] of [[{ status: 200, body: { nonsense: true } }, false], [{ status: 404, body: {} }, true]] as const) {
+        const rig = await controlRig();
+        rig.h.fake.script("/playback/start", reply);
+        rig.controller.play({ ...MOVIE, allowAlternateVersions: false, remotePlaybackAttemptId: "remote-attempt-3" });
+        await rig.h.clock.advance(0);
+        assert.equal(await rig.controller.remoteAbandon("remote-attempt-3"), released);
+        rig.controller.destroy();
+    }
+});
+
 test("plain stop sends result before closing and exits; admin terminate stops reconnecting and shows reason", async () => {
     const rig1 = await controlRig();
     const socket1 = await startMovie(rig1);
