@@ -182,6 +182,8 @@ test("every button state in the prompt and the undo pill keeps a legible label o
     try {
         await show(page, playing());
         await show(page, playing({ bufferingPill: PROMPT }));
+        await remote(page, UP);
+        await remote(page, UP);
         assert.equal(await focused(page), "buffering-primary");
         const primary = '[data-focus="buffering-primary"]';
         const keep = '[data-focus="buffering-keep"]';

@@ -638,6 +638,8 @@ for (const language of [undefined, "ar"]) {
             const primary = await center(page, '[data-focus="buffering-primary"]');
             const keep = await center(page, '[data-focus="buffering-keep"]');
             assert.equal(primary < keep, language === undefined, "Lower quality leads");
+            await remote(page, UP);
+            await remote(page, UP);
             assert.equal(await focusedId(page), "buffering-primary");
             await remote(page, toEnd(page));
             assert.equal(await focusedId(page), "buffering-keep", "toward the end of the row");
