@@ -45,6 +45,7 @@ export interface AppOptions {
     /** Saves a newer version for the next start. Missing on TVs that can only update by package. */
     readonly installUpdate?: (version: string, progress: (share: number) => void, signal: AbortSignal) => Promise<UpdateResult>;
     readonly restart?: () => void;
+    readonly registerNumberKeys?: () => () => void;
     /** Browse's `allowAudiobooks`. The Samsung TV app leaves it unset; only tests of the hidden audiobook code set it. */
     readonly allowAudiobooks?: boolean;
 }
@@ -264,6 +265,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
             pickerRequested: route.pickerRequested === true, skipRemembered: route.skipRemembered === true,
             onSessionExpired: () => routeWithoutSignedInAccount(server),
             server, launch: server.profileLaunch,
+            ...(options.registerNumberKeys === undefined ? {} : { registerNumberKeys: options.registerNumberKeys }),
             onChangeServer: () => showAccounts(),
             onSelected: active => showBrowse(server, active),
             onProfileUpdated: summary => {

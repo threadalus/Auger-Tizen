@@ -348,3 +348,78 @@ tvTest("an emoji avatar is 160 × 0.45 on the flat circle", async (tv) => {
     assert.equal(await style(tv, avatar, "background-color"), "rgb(14, 15, 18)");
     assert.equal(await style(tv, `${avatar} .navigation-avatar-fallback`, "font-size"), "72px");
 });
+
+const numberKeys = (tv: Tv): Promise<number> => tv.page.evaluate(() => window.harness.numberKeys);
+const pinChecks = (tv: Tv) => tv.fake.requests.filter(request => request.path === "/profiles/p-kid/verify-pin");
+
+tvTest("the remote's number buttons enter the PIN once, without moving focus", async (tv) => {
+    await openPin(tv);
+    assert.equal(await numberKeys(tv), 1);
+    const held = tv.fake.hold("/profiles/p-kid/verify-pin");
+    await tv.remote(50);
+    await tv.remote(100);
+    await tv.page.locator(key("6")).click();
+    assert.equal(await filled(tv), 3);
+    assert.equal(pinChecks(tv).length, 0);
+    await tv.page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    await tv.remote(56);
+    await tv.eventually(async () => pinChecks(tv).length === 1, "the PIN check");
+    await tv.remote(49);
+    assert.deepEqual(pinChecks(tv).map(request => request.body), [{ pin: KID_PIN }], "a digit during the check is ignored");
+    held.release();
+    await tv.eventually(async () => await tv.screen() !== "pin", "the Profile opens");
+    assert.equal(await numberKeys(tv), 0, "the number buttons are released");
+});
+
+tvTest("a held number button enters one digit and a lost release does not block the next press", async (tv) => {
+    await openPin(tv);
+    for (const repeat of [false, true, false, false]) assert.equal(await tv.down(53, repeat), true);
+    assert.equal(await filled(tv), 1, "marked and unmarked repeats are one press");
+    await tv.jump(1001);
+    await tv.down(53);
+    assert.equal(await filled(tv), 2, "a later press counts without a release");
+    await tv.up(53);
+    await tv.down(53);
+    assert.equal(await filled(tv), 3);
+    await tv.remote(10009);
+    await tv.down(53);
+    assert.equal(await filled(tv), 3, "another button ends a press whose release was lost");
+});
+
+tvTest("leaving the app ends a held number button", async (tv) => {
+    await openPin(tv);
+    for (const leave of ["blur", "visibilitychange"]) {
+        await tv.down(53);
+        await tv.page.evaluate(name => (name === "blur" ? window : document).dispatchEvent(new Event(name)), leave);
+    }
+    await tv.down(53);
+    assert.equal(await filled(tv), 3);
+});
+
+tvTest("typing with modifiers is not a number button", async (tv) => {
+    await openPin(tv);
+    await tv.remote(53);
+    await tv.remote(53);
+    await tv.remote(53);
+    await tv.page.keyboard.press("Shift+Digit1");
+    await tv.page.keyboard.press("Control+Digit1");
+    assert.equal(await filled(tv), 3);
+    assert.equal(await tv.focused(), "5");
+    await tv.remote(10009);
+    assert.equal(await filled(tv), 2, "Back still deletes");
+});
+
+tvTest("the next number button after a refused PIN starts again", async (tv) => {
+    await openPin(tv);
+    for (const code of [48, 48, 48, 48]) await tv.remote(code);
+    await tv.page.locator(".pin-dots-error").waitFor();
+    assert.equal(await filled(tv), 4);
+    await tv.remote(49);
+    assert.equal(await tv.page.locator(".pin-dots-error").count(), 0);
+    assert.equal(await filled(tv), 1);
+    await tv.remote(10009);
+    await tv.remote(10009);
+    await tv.page.locator('[data-screen="profiles"]').waitFor();
+    assert.equal(await numberKeys(tv), 0);
+    assert.equal(await tv.down(49), false, "other screens leave digits alone");
+});

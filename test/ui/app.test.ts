@@ -616,8 +616,11 @@ appTest("Back from Add Profile's PIN retains Movies with avatar focus", async tv
     tv.fake.profiles = { ...tv.fake.profiles, items: profileItems(tv).map(item => ({ ...item, has_pin: true })) };
     await tv.page.locator('[data-focus="add-profile"]').click();
     await tv.page.locator('[data-screen="pin"]').waitFor();
+    const numberKeys = () => tv.page.evaluate(() => window.appHarness.numberKeys);
+    assert.equal(await numberKeys(), 1);
     await tv.remote(10009);
     await returnedToMovies(tv);
+    assert.equal(await numberKeys(), 0);
 });
 
 appTest("cancelling Add Profile after PIN renewal opens usable content under the renewed authority", async tv => {
@@ -3705,6 +3708,9 @@ appTest("cold startup shows the Auger startup splash while migrating saved accou
     await tv.remote(10009);
     const exitDialog = tv.page.getByRole("dialog", { name: "Exit Auger?" });
     await exitDialog.waitFor({ state: "visible" });
+    await tv.page.evaluate(() => document.addEventListener("keydown", () => { document.body.dataset.leaked = ""; }, { once: true }));
+    await tv.down(49);
+    assert.equal(await tv.page.locator("body[data-leaked]").count(), 0, "a number button never reaches the screen behind the dialog");
     const stacking = await tv.page.evaluate(() => {
         const dialog = document.querySelector<HTMLElement>(".app-exit")!;
         const panel = document.querySelector<HTMLElement>(".app-exit-panel")!;

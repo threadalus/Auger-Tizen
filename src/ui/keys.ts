@@ -46,6 +46,15 @@ export function physicalKey(event: KeyboardEvent): RemoteKey | undefined {
     return BY_CODE[event.keyCode] ?? BY_NAME[event.key];
 }
 
+/** The digit a number button types. Kept out of `physicalKey` so navigation reports never see a PIN. Older TVs can leave the key name out. */
+export function digitKey(event: KeyboardEvent): string | undefined {
+    if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return undefined;
+    if (/^[0-9]$/.test(event.key)) return event.key;
+    if (event.key && event.key !== "Unidentified") return undefined;
+    const code = event.keyCode >= 96 ? event.keyCode - 96 : event.keyCode - 48;
+    return code >= 0 && code <= 9 ? String(code) : undefined;
+}
+
 const MIRRORED: Readonly<Partial<Record<RemoteKey, RemoteKey>>> = { left: "right", right: "left" };
 
 /**
