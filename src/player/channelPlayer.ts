@@ -425,7 +425,7 @@ export function mountChannelPlayer(
 
     function update(state: TuneState): void {
         stopMedia();
-        if (state.kind !== "scheduled") dwellLeft = LAST_CHANNEL_DWELL_MS;
+        if (state.kind !== "scheduled" && state.kind !== "between") dwellLeft = LAST_CHANNEL_DWELL_MS;
         if (state.kind === "refused" && returnAfterRefusal(state.message)) return;
         if (state.kind === "gone" && returnAfterRefusal("tv.player.channelGone.body")) return;
         if (state.kind === "refused") {
@@ -499,7 +499,10 @@ export function mountChannelPlayer(
                     if (scheduled !== controller) return;
                     pauseDwell();
                     if (reason === "completed") tuner.ended(state, early);
-                    else if (reason === "ended_by_server") card(...cards.failed);
+                    else if (reason === "ended_by_server") {
+                        dwellLeft = LAST_CHANNEL_DWELL_MS;
+                        card(...cards.failed);
+                    }
                 },
                 onError: failed,
             },
