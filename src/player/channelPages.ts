@@ -60,9 +60,9 @@ export class ChannelPages {
             this.state = { phase: "ready" };
             this.watch(complete);
         } else if (delay) {
-            this.state = { phase: "loading", read: {} };
+            this.state = { phase: "loading", read: { around } };
             this.paint();
-            this.cancelCheck = this.clock.schedule(() => void this.load({}), delay);
+            this.cancelCheck = this.clock.schedule(() => void this.load({ around }), delay);
         } else void this.load({ around });
     }
 
