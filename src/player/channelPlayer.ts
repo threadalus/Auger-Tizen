@@ -219,7 +219,7 @@ export function mountChannelPlayer(
             previous.hidden = next.hidden = !canStep();
             scheduled?.refreshView();
             streamControls?.update();
-        }, () => { /* The launch page still provides neighbours when this read fails. */ });
+        }, () => { /* Keep the neighbours from the pages reached in Guide or On Now. */ });
     }
 
     function canStep(): boolean {

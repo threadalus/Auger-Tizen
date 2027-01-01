@@ -144,18 +144,23 @@ export class ChannelTuner {
         this.wait(delay, () => {
             const remaining = play.endsOnDevice - this.clock.now();
             if (remaining <= 0) return;
-            // A START can still be waiting for a release, its answer or AVPlay
-            // when the slot expires. Tear it down before the retune's 400 ms slack.
-            this.cancelRejoin = this.clock.schedule(() => {
-                this.current = undefined;
-                this.show({ kind: "tuning" });
-            }, remaining);
+            this.limitRejoin(remaining);
             this.current = { ...play, request: { ...play.request } };
             this.show(this.current);
         });
     }
 
-    /** The rejoin has shown a picture or failed. Only the normal slot timer remains. */
+    // A START can still be waiting for a release, its answer or AVPlay
+    // when the slot expires. Tear it down before the retune's 400 ms slack.
+    private limitRejoin(remaining: number): void {
+        this.cancelRejoin = this.clock.schedule(() => {
+            this.cancelRejoin = undefined;
+            this.current = undefined;
+            this.show({ kind: "tuning" });
+        }, remaining);
+    }
+
+    /** The rejoin has shown a picture, failed or been superseded. */
     settled(): void {
         this.cancelRejoin?.();
         this.cancelRejoin = undefined;
@@ -181,7 +186,7 @@ export class ChannelTuner {
     verify(): void {
         if (this.channel?.mode !== "scheduled" || this.channel.unplayable) return;
         if (this.asking) this.askAgain = true;
-        else if (this.cancel) void this.ask();
+        else if (this.cancel || this.retry) void this.ask();
     }
 
     private schedule(ms: number): void {
@@ -222,11 +227,13 @@ export class ChannelTuner {
             const trouble = failure(error);
             if (error instanceof ApiError && (error.problemId === "tv_stream_limit_reached" ||
                 (channel.mode === "live" && !trouble.retry && (error.problemId || error.status === 501)))) {
+                this.settled();
                 this.current = undefined;
                 this.show({ kind: "refused", message: trouble.message });
                 return;
             }
             if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
+                this.settled();
                 this.current = undefined;
                 this.show({ kind: "gone" });
                 return;
@@ -241,6 +248,9 @@ export class ChannelTuner {
             this.askAgain = false;
             return this.ask();
         }
+        // A verified schedule replaces the old deadline. Only the same pending START inherits the new one.
+        const rejoining = !!this.cancelRejoin;
+        this.settled();
         const preload = this.preload;
         this.errors = 0;
         if (answer.mode !== channel.mode) {
@@ -264,6 +274,7 @@ export class ChannelTuner {
         const received = this.clock.now();
         const endsOnDevice = received + (answer.slotEndAt - answer.serverTime);
         if (this.current?.program.id === answer.program.id && this.current.request.fileId === answer.fileId) {
+            if (rejoining) this.limitRejoin(endsOnDevice - received);
             this.current.slotEndAt = answer.slotEndAt;
             this.current.endsOnDevice = endsOnDevice;
             this.current.request.tvPosition.seconds = answer.startPositionSeconds;

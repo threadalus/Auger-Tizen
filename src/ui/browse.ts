@@ -3279,6 +3279,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                     });
                 return;
             }
+            const complete = live.completeLineup;
             liveFeature.watch(request.channel.id, request.channel.mode);
             hideForOverlay(() => open({
                 ...request, storage: options.publicStorage, access: liveFeature.accessSignal, onSelect: ({ id, mode }, updates) => {
@@ -3289,7 +3290,9 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 },
                 onGuide: station => {
                     route.focus = undefined;
-                    live.showMatch(station, request.schedule.now, !request.lineup.some(item => item.id === station.id), "player");
+                    const outside = live.filter.kind === "favorites" ? !station.favorite
+                        : complete && !request.lineup.some(item => item.id === station.id);
+                    live.showMatch(station, request.schedule.now, outside, "player");
                 },
                 onReconnect: recover => {
                     recoverChannel = recover;
