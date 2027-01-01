@@ -313,17 +313,23 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
         if (!draft.removePin) column.appendChild(section(translate(profile?.hasPin ? "profiles.edit.pinLabel" : "newProfile.pin"), pinBlock));
         const pickerOption = (value: string | number | null, label: string): readonly [string | number | null, string] => [value, label];
         let pickerScrollTop: number | undefined;
-        const restoreFormScroll = (scrollTop: number): void => {
-            document.querySelector<HTMLElement>('[data-screen="profile-create"] .profile-create-controls')?.scrollTo({ top: scrollTop, behavior: "auto" });
-        };
         const showPicker = (key: string, returnFocus: string, title: string, choices: readonly (readonly [string | number | null, string])[], current: string | number | null, select: (value: string | number | null) => void): void => {
             const formScrollTop = pickerScrollTop ?? column.scrollTop;
             pickerScrollTop = undefined;
+            const rowSelector = `[data-focus="${returnFocus}"]`;
+            const rowTop = column.querySelector<HTMLElement>(rowSelector)?.offsetTop ?? 0;
+            const close = (): void => {
+                render(returnFocus, formScrollTop);
+                // Pictures that landed behind the list push the row down, so follow it.
+                const form = document.querySelector<HTMLElement>('[data-screen="profile-create"] .profile-create-controls');
+                const row = form?.querySelector<HTMLElement>(rowSelector);
+                if (form && row) form.scrollTop = formScrollTop + row.offsetTop - rowTop;
+            };
             const selected = choices.some(([value]) => value === current) ? current : choices[0]?.[0];
             const pickerControls: Control[] = [];
             const list = el("div", "settings-modal-options");
             for (const [value, label] of choices) {
-                const option = button(`${key}:${String(value ?? "none")}`, label, () => { select(value); render(returnFocus, formScrollTop); restoreFormScroll(formScrollTop); });
+                const option = button(`${key}:${String(value ?? "none")}`, label, () => { select(value); close(); });
                 option.element.className = "browse-button settings-picker-option";
                 option.element.setAttribute("role", "radio");
                 option.element.setAttribute("aria-label", label);
@@ -354,7 +360,7 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
                 content: [header, body, scrim],
                 controls: pickerControls,
                 focus: pickerControls.find(control => control.element.getAttribute("aria-checked") === "true")?.key ?? pickerControls[0]?.key ?? "",
-                back: () => { render(returnFocus, formScrollTop); restoreFormScroll(formScrollTop); },
+                back: close,
                 translated: true,
             });
             // Moving the form into the picker screen resets its scroll position.

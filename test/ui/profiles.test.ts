@@ -2566,6 +2566,33 @@ tvTest("Profile editor keeps picker focus when pictures arrive late", async tv =
     assert.equal(await tv.page.locator('[data-focus="edit-quality"] .settings-row-value').innerText(), "2160p");
 });
 
+for (const close of ["Back", "Select"]) {
+    tvTest(`Profile editor returns to the same row on screen when pictures arrive behind an open list (${close})`, async tv => {
+        const hold = tv.fake.hold(avatarCatalog, true);
+        tv.fake.script(avatarCatalog, { status: 200, body: pictures });
+        await manageProfiles(tv);
+        await tv.page.locator('[data-focus="profile:p-kid"]').click();
+        await screenIs(tv, "profile-create");
+        const row = tv.page.locator('[data-focus="edit-quality"]');
+        const rowTop = (): Promise<number> => row.evaluate(node => {
+            node.getAnimations().forEach(animation => animation.finish());
+            return node.getBoundingClientRect().top - node.closest(".profile-create-controls")!.getBoundingClientRect().top;
+        });
+        await row.focus();
+        const before = await rowTop();
+        await tv.page.keyboard.press("Enter");
+        await screenIs(tv, "profile-create:picker");
+        hold.release();
+        await tv.page.locator(".profile-preset").first().waitFor();
+        if (close === "Back") await tv.remote(BACK);
+        else await tv.page.keyboard.press("Enter");
+        await screenIs(tv, "profile-create");
+        assert.equal(await tv.focused(), "edit-quality");
+        const after = await rowTop();
+        assert.ok(Math.abs(after - before) < 1, `the row stays at ${before}, not ${after}`);
+    });
+}
+
 tvTest("Profile editor names current limit values and preserves an unknown age", async tv => {
     const items = tv.fake.profiles.items;
     assert.ok(Array.isArray(items));
