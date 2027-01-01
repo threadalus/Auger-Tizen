@@ -10,9 +10,9 @@ import type { PlayRequest } from "./controller.ts";
 type Scheduled = {
     readonly kind: "scheduled";
     readonly program: LiveTVProgram;
-    readonly request: PlayRequest;
-    readonly slotEndAt: number;
-    readonly endsOnDevice: number;
+    readonly request: PlayRequest & { tvPosition: { seconds: number; receivedAt: number } };
+    slotEndAt: number;
+    endsOnDevice: number;
 };
 type Preload = { readonly program: LiveTVProgram; readonly read: AbortController; detail?: PreparedChannelFile };
 export type TuneState = Scheduled | { readonly kind: "live"; readonly program: LiveTVProgram | undefined } | { readonly kind: "refused"; readonly message: MessageKey } | { readonly kind: "tuning" | "between" | "offAir" | "gone" | "unreachable" };
@@ -48,6 +48,7 @@ export class ChannelTuner {
     private cancelPrepare: (() => void) | undefined;
     private finished = false;
     private asking = false;
+    private askAgain = false;
     private deadline = 0;
     private errors = 0;
 
@@ -78,7 +79,7 @@ export class ChannelTuner {
         this.next = undefined;
         this.channel = undefined;
         this.current = undefined;
-        this.finished = this.asking = false;
+        this.finished = this.asking = this.askAgain = false;
         this.errors = 0;
     };
 
@@ -123,15 +124,25 @@ export class ChannelTuner {
         else if (remaining > 3000) this.show({ kind: "between" });
     }
 
+    verify(): void {
+        if (this.channel?.mode !== "scheduled" || this.channel.unplayable) return;
+        if (this.asking) this.askAgain = true;
+        else if (this.cancel) void this.ask();
+    }
+
     private schedule(ms: number): void {
         this.cancel?.();
         this.deadline = this.clock.now() + ms;
-        const arm = (): void => {
-            const left = this.deadline - this.clock.now();
-            if (left <= 0) void this.ask();
-            else this.cancel = this.clock.schedule(arm, Math.min(left, 30000));
+        const arm = (left: number): void => {
+            const delay = Math.min(left, 30000);
+            const expected = this.clock.now() + delay;
+            this.cancel = this.clock.schedule(() => {
+                const now = this.clock.now();
+                if (now >= this.deadline || Math.abs(now - expected) > 1000) void this.ask();
+                else arm(this.deadline - now);
+            }, delay);
         };
-        arm();
+        arm(ms);
     }
 
     private async ask(): Promise<void> {
@@ -140,6 +151,7 @@ export class ChannelTuner {
         if (!signal || !channel || this.asking) return;
         this.asking = true;
         this.cancel?.();
+        this.cancel = undefined;
         let answer: LiveTVTune;
         try {
             answer = await this.session.call({ ...liveTV.tune(channel.id), profileScoped: true, signal });
@@ -147,6 +159,7 @@ export class ChannelTuner {
             if (signal.aborted) return;
             this.cancelPreload();
             this.asking = false;
+            this.askAgain = false;
             if (error instanceof ApiError && error.problemId === "tv_stream_limit_reached") {
                 this.current = undefined;
                 this.show({ kind: "refused", message: failure(error).message });
@@ -162,11 +175,15 @@ export class ChannelTuner {
             return;
         }
         if (signal.aborted) return;
-        const preload = this.preload;
-        this.cancelPreload();
         this.asking = false;
+        if (this.askAgain) {
+            this.askAgain = false;
+            return this.ask();
+        }
+        const preload = this.preload;
         this.errors = 0;
         if (answer.mode !== channel.mode) {
+            this.cancelPreload();
             this.current = undefined;
             this.show({ kind: "gone" });
             return;
@@ -176,26 +193,35 @@ export class ChannelTuner {
             return;
         }
         if (answer.status === "unavailable") {
+            this.cancelPreload();
             this.current = undefined;
             this.show({ kind: "offAir" });
             this.schedule(1000 * Math.min(300, Math.max(1, answer.retryAfterSeconds ?? 300)));
             return;
         }
         this.schedule(Math.max(1000, answer.slotEndAt - answer.serverTime + 400));
+        const received = this.clock.now();
+        const endsOnDevice = received + (answer.slotEndAt - answer.serverTime);
         if (this.current?.program.id === answer.program.id && this.current.request.fileId === answer.fileId) {
+            this.current.slotEndAt = answer.slotEndAt;
+            this.current.endsOnDevice = endsOnDevice;
+            this.current.request.tvPosition.seconds = answer.startPositionSeconds;
+            this.current.request.tvPosition.receivedAt = received;
             if (this.finished) this.show({ kind: "between" });
+            else this.prepareNext(this.next);
             return;
         }
+        this.cancelPreload();
         this.finished = false;
-        const received = this.clock.now();
         const tvWatch = confirmedWatch(preload, answer, signal);
         this.current = {
             kind: "scheduled", program: answer.program,
-            slotEndAt: answer.slotEndAt, endsOnDevice: received + (answer.slotEndAt - answer.serverTime),
+            slotEndAt: answer.slotEndAt, endsOnDevice,
             request: {
                 fileId: answer.fileId, contentId: answer.mediaItemId, title: answer.program.title,
                 ...(tvWatch && { tvWatch }),
                 startSeconds: answer.startPositionSeconds, tvReceivedAt: received,
+                tvPosition: { seconds: answer.startPositionSeconds, receivedAt: received },
             },
         };
         this.prepareNext(this.next);

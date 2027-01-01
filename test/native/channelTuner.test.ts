@@ -52,7 +52,7 @@ function listing(next: object | null = following) {
     ] } };
 }
 
-async function programmes(nextTune: Reply = second) {
+async function programmes(nextTune: Reply = second, duration = 10000) {
     const h = await rig();
     const { fake, core, clock, states, tuner } = h;
     const schedule = new OnNow(core.session, clock, () => assert.fail(), () => assert.fail());
@@ -96,7 +96,7 @@ async function programmes(nextTune: Reply = second) {
         fake.script(watch, reply);
         return schedule.watch(channel.id, tuner.prepareNext);
     };
-    fake.script(path, onAir("a"), nextTune);
+    fake.script(path, onAir("a", duration), nextTune);
     fake.script(scoped, { status: 200, body: detail });
     tuner.start(channel);
     await settle();
@@ -555,6 +555,49 @@ test("changing Profile cancels both the held release and its queued start", asyn
         ["POST /playback/start", `DELETE /playback/${id}`]);
     next.destroy();
     tuner.stop();
+});
+
+test("a guide change during a tune checks again once without starting a second copy", async () => {
+    const { tuner, states, fake, reads } = await rig();
+    const hold = fake.hold(path);
+    fake.script(path, onAir("a"), onAir("a"), onAir("b"));
+    tuner.start(channel);
+    await settle();
+    tuner.verify();
+    tuner.verify();
+    assert.equal(reads().length, 1);
+    hold.release();
+    await settle();
+    assert.equal(reads().length, 2);
+    assert.deepEqual(states.map(s => s.kind), ["tuning", "scheduled"]);
+    tuner.verify();
+    await settle();
+    assert.deepEqual(states.map(s => s.kind === "scheduled" ? s.program.id : s.kind), ["tuning", "a", "b"]);
+    tuner.stop();
+});
+
+test("a change of the TV clock in either direction rechecks the live point and the next deadline in place", async () => {
+    const { tuner, states, fake, reads, clock, play } = await programmes(onAir("a", 300000), 300000);
+    const wall = clock.now.bind(clock);
+    let shift = 0;
+    clock.now = () => wall() + shift;
+    fake.script(path, onAir("a", 5000), onAir("b"));
+    const current = await play();
+    for (const [jump, count] of [[60000, 2], [-120000, 3]] as const) {
+        shift += jump;
+        await clock.advance(30000);
+        assert.equal(reads().length, count);
+        assert.equal(current.livePosition(), 12.5);
+        assert.equal(states.length, 2);
+        assert.equal(fake.requests.filter(r => r.path === "/playback/start").length, 1);
+    }
+    await clock.advance(5399);
+    assert.equal(reads().length, 3);
+    await clock.advance(1);
+    assert.equal(reads().length, 4);
+    assert.deepEqual(states.map(s => s.kind === "scheduled" ? s.program.id : s.kind), ["tuning", "a", "b"]);
+    tuner.stop();
+    current.destroy();
 });
 
 test("a channel advances once by the server clock, keeps the same airing and ignores a stale file end", async () => {
