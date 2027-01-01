@@ -1998,15 +1998,34 @@ class ReleaseWorkflowChangelogRangeTest(unittest.TestCase):
             dist_p12.write_text("public-distributor", encoding="utf-8")
 
             # A throwaway developer CA in the SDK's layout.
-            developer_dir = sdk_root / "tools/certificate-generator/certificates/developer"
+            developer_dir = (
+                sdk_root / "tools/certificate-generator/certificates/developer"
+            )
             developer_dir.mkdir()
             developer_ca = developer_dir / "tizen-developer-ca.cer"
-            (developer_dir / "conf.ini").write_text("PASSWD_OF_ISSUER_FOR_DEV=stub-ca\r\n", encoding="utf-8")
+            (developer_dir / "conf.ini").write_text(
+                "PASSWD_OF_ISSUER_FOR_DEV=stub-ca\r\n", encoding="utf-8"
+            )
             subprocess.run(
-                ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-subj", "/CN=Stub CA", "-days", "4000",
-                 "-passout", "pass:stub-ca", "-keyout", str(developer_dir / "tizen-developer-ca-privatekey.pem"),
-                 "-out", str(developer_ca)],
-                check=True, capture_output=True,
+                [
+                    "openssl",
+                    "req",
+                    "-x509",
+                    "-newkey",
+                    "rsa:2048",
+                    "-subj",
+                    "/CN=Stub CA",
+                    "-days",
+                    "4000",
+                    "-passout",
+                    "pass:stub-ca",
+                    "-keyout",
+                    str(developer_dir / "tizen-developer-ca-privatekey.pem"),
+                    "-out",
+                    str(developer_ca),
+                ],
+                check=True,
+                capture_output=True,
             )
 
             tizen_log = root / "tizen.log"
@@ -2062,11 +2081,22 @@ class ReleaseWorkflowChangelogRangeTest(unittest.TestCase):
             self.assertNotIn("certificate ", tizen_log.read_text(encoding="utf-8"))
             author_cer = str(runner_temp / "tizen-signing/author.cer")
             subprocess.run(
-                ["openssl", "x509", "-in", author_cer, "-noout", "-checkend", str(9 * 365 * 86400)],
-                check=True, capture_output=True,
+                [
+                    "openssl",
+                    "x509",
+                    "-in",
+                    author_cer,
+                    "-noout",
+                    "-checkend",
+                    str(9 * 365 * 86400),
+                ],
+                check=True,
+                capture_output=True,
             )
             subprocess.run(
-                ["openssl", "verify", "-CAfile", str(developer_ca), author_cer], check=True, capture_output=True
+                ["openssl", "verify", "-CAfile", str(developer_ca), author_cer],
+                check=True,
+                capture_output=True,
             )
             self.assertNotIn("should-be-ignored", profiles_xml)
             self.assertIn(
