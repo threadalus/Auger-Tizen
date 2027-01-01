@@ -2705,7 +2705,8 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
     // --- transport ---
 
     private adopt(attempt: Attempt, plan: PlaybackPlan, serverFeatures: readonly string[], bufferingReplan?: ReplanRequest, checkedUrl?: string, requestedPosition = attempt.sourceSeconds): void {
-        if (attempt.request.tvReceivedAt !== undefined && attempt.endedDuringChange) return this.upNext.finish(attempt);
+        // A programme that reached its end is over. A stream lost earlier continues on the plan the viewer just picked.
+        if (attempt.request.tvReceivedAt !== undefined && attempt.endedDuringChange && attempt.stoppedEarlyAt === undefined) return this.upNext.finish(attempt);
         reachedStage(attempt.trace, attempt.trace.stage);
         this.clearThumbnails(attempt);
         const waiting = attempt.pendingChannelAction;
