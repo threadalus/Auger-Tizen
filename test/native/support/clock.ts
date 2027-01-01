@@ -14,6 +14,10 @@ export class ManualClock implements Clock {
         return this.time;
     }
 
+    monotonic(): number {
+        return this.time;
+    }
+
     /** Timers still waiting, so a test can hold that a stopped feature left none behind. */
     get scheduled(): number {
         return this.timers.length;

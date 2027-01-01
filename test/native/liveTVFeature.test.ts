@@ -29,6 +29,31 @@ test("a new access event retires older reads even if the replacement fails", asy
     store.destroy();
 });
 
+test("only a confirmed live withdrawal stops a live visit and scheduled access survives", async () => {
+    const h = await connected();
+    await signIn(h);
+    h.core.profiles.select((await h.core.profiles.list())[0]!);
+    const store = new LiveTVFeature(h.core.session, () => {});
+    const allowed = fixture("tv_capabilities_available");
+    const scheduled = { status: 200, body: { ...allowed, supported_modes: ["scheduled"] } };
+    h.fake.script("/tv/capabilities", { status: 200, body: { ...allowed, supported_modes: ["scheduled", "live"] } },
+        problem(500, "server_error", "private"), scheduled, scheduled);
+    await store.refresh();
+    store.watch("live", "live");
+    const access = store.accessSignal;
+    await store.refresh();
+    assert.equal(access.aborted, false);
+    await store.refresh();
+    assert.equal(access.aborted, true);
+    assert.equal(store.enabled, true);
+    store.watch(undefined);
+    store.watch("scheduled", "scheduled");
+    await store.refresh();
+    assert.equal(store.accessSignal.aborted, false);
+    assert.equal(store.enabled, true);
+    store.destroy();
+});
+
 test("a disabled capability on the watched station revokes playback before the next probe returns", async () => {
     const h = await connected();
     await signIn(h);

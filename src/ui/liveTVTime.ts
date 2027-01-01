@@ -23,14 +23,56 @@ function offsetLabel(seconds: number): string {
     return "GMT" + (seconds < 0 ? "-" : "+") + digits(Math.floor(minutes / 60)) + ":" + digits(minutes % 60);
 }
 
-export function scheduleTime(ms: number, zone: ScheduleZone, suffix = true): string {
-    if (typeof zone === "number") {
-        return shortTime(new Date(ms + zone * 1000), "UTC") + (suffix ? " " + offsetLabel(zone) : "");
-    }
-    const date = new Date(ms);
-    const time = shortTime(date, zone);
-    if (!zone || !suffix) return time;
-    const parts = new Intl.DateTimeFormat(shownLocale(), { timeZone: zone, timeZoneName: "short" }).formatToParts(date);
+function zoneName(ms: number, zone: ScheduleZone): string {
+    if (typeof zone === "number") return offsetLabel(zone);
+    const parts = new Intl.DateTimeFormat(shownLocale(), { timeZone: zone, timeZoneName: "short" }).formatToParts(new Date(ms));
     const label = parts.find(part => part.type === "timeZoneName")?.value;
-    return time + " " + (label === "GMT" ? "UTC" : label || zone);
+    return label === "GMT" ? "UTC" : label || zone || offsetLabel(-new Date(ms).getTimezoneOffset() * 60);
+}
+
+export function scheduleTime(ms: number, zone: ScheduleZone, suffix = true): string {
+    const time = typeof zone === "number" ? shortTime(new Date(ms + zone * 1000), "UTC") : shortTime(new Date(ms), zone);
+    return suffix && zone !== undefined ? time + " " + zoneName(ms, zone) : time;
+}
+
+function day(time: number, zone: ScheduleZone): string {
+    const date = new Date(time + (typeof zone === "number" ? zone * 1000 : 0));
+    return new Intl.DateTimeFormat(shownLocale(), { weekday: "short", day: "numeric", month: "short",
+        ...(zone === undefined ? {} : { timeZone: typeof zone === "number" ? "UTC" : zone }) }).format(date);
+}
+
+export function scheduleStart(time: number, zone: (time: number) => ScheduleZone, now: number, suffix = true): string {
+    const date = day(time, zone(time));
+    return (date === day(now, zone(now)) ? "" : date + " · ") + scheduleTime(time, zone(time), suffix);
+}
+
+// LiveTVFormatting.swift:15-22,66-78. The same clock instant appears on many rows.
+export function guideTimes(start: number, end: number, zone: (time: number) => ScheduleZone) {
+    const labels = new Map<number, { time: string; name: string }>();
+    const clock = (ms: number) => {
+        let entry = labels.get(ms);
+        if (!entry) {
+            const local = zone(ms);
+            entry = { time: scheduleTime(ms, local, false), name: zoneName(ms, local) };
+            labels.set(ms, entry);
+        }
+        return entry;
+    };
+    const changes = clock(start).name !== clock(end).name;
+    return {
+        tick(ms: number, step: number) {
+            const { time, name } = clock(ms);
+            const date = day(ms, zone(ms));
+            const previous = day(ms - step, zone(ms - step) ?? zone(ms));
+            return (date === previous ? "" : date + " ") + time + (changes ? " " + name : "");
+        },
+        range(from: number, to: number) {
+            const first = clock(from), last = clock(to);
+            const changed = first.name !== last.name;
+            return {
+                start: first.time + (changed ? " " + first.name : ""),
+                end: last.time + (changed || zone(to) !== undefined ? " " + last.name : ""),
+            };
+        },
+    };
 }
