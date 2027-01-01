@@ -73,6 +73,20 @@ test("channel saves run in order and skip a repeat after success", async () => {
     assert.equal(settings.profile().has(key), false);
 });
 
+test("a channel passed over while a save is in flight is never written", async () => {
+    const { presentation, remember, fake, writes, settings, core } = await setup();
+    const held = fake.hold(path);
+    presentation.ensure();
+    remember("one");
+    await settle();
+    remember("two");
+    remember("three");
+    held.release();
+    await settle();
+    assert.deepEqual(writes().map(r => r.body), [{ value: "one" }, { value: "three" }]);
+    assert.equal(settings.device("p-owner", core.session.http.deviceId).get(key), "three");
+});
+
 for (const [revision, device] of [[38, true], [39, false]] as const) test(`no extra request at settings revision ${revision} with device scope ${device}`, async () => {
     const { presentation, fake, remember } = await setup(revision, device);
     presentation.ensure();

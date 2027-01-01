@@ -223,6 +223,7 @@ export class ChannelTuner {
             if (signal.aborted) return;
             this.cancelPreload();
             this.asking = false;
+            const again = this.askAgain;
             this.askAgain = false;
             const trouble = failure(error);
             if (error instanceof ApiError && (error.problemId === "tv_stream_limit_reached" ||
@@ -238,6 +239,8 @@ export class ChannelTuner {
                 this.show({ kind: "gone" });
                 return;
             }
+            // The guide or clock changed while this tune was out, so its retry has nothing to wait for.
+            if (again) return this.ask();
             if (!this.current || this.finished) this.show({ kind: "unreachable" });
             this.wait(1000 * retries[Math.min(this.errors++, retries.length - 1)]!, () => void this.ask());
             return;
