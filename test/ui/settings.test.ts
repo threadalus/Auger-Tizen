@@ -2176,7 +2176,7 @@ test("Live TV buffer waits with the other Playback rows when Settings fails to l
     } finally { await tv.page.context().close(); }
 });
 
-test("opening Playback reads the live buffer default again and keeps focus, the picker and the last known value", async () => {
+test("opening Settings reads the live buffer default again and keeps focus, the picker and the last known value", async () => {
     const { tv, settings } = await setup(true);
     settings.revision = 39;
     settings.liveBufferDefault = 5;
@@ -2186,15 +2186,19 @@ test("opening Playback reads the live buffer default again and keeps focus, the 
         tv.fake.script("/tv/capabilities", answer(5));
         await tv.page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
         await tv.page.locator('[data-focus="live"]').waitFor();
-        await openSettings(tv);
         const playback = tv.page.locator('[data-focus="playback"]');
         const label = tv.page.locator('[data-focus="live-buffer"] .settings-row-value');
-        const reopen = async (): Promise<void> => {
-            await tv.page.locator('[data-focus="appearance"]').focus();
+        const open = async (): Promise<void> => {
+            await openSettings(tv);
             await playback.focus();
         };
+        const reopen = async (): Promise<void> => {
+            await tv.page.keyboard.press("Escape");
+            await tv.page.locator('[data-focus="profiles"]').waitFor();
+            await open();
+        };
         tv.fake.script("/tv/capabilities", answer(10));
-        await playback.focus();
+        await open();
         await tv.page.getByText("Server default (10 seconds extra)").waitFor();
         assert.equal(await tv.focused(), "playback");
 
@@ -2202,6 +2206,7 @@ test("opening Playback reads the live buffer default again and keeps focus, the 
         const failed = tv.page.waitForResponse(response => response.url().includes("/tv/capabilities"));
         await reopen();
         await failed;
+        await label.waitFor();
         assert.equal(await label.innerText(), "Server default (10 seconds extra)");
 
         let release = (): void => {};
@@ -2255,7 +2260,7 @@ for (const scenario of ["default", "profile", "device", "zero", "missing", "unde
         await openSettings(tv);
         await tv.page.locator('[data-focus="playback"]').click();
         await tv.page.locator('[data-focus="audio"]').waitFor();
-        assert.equal(probes(), before + 1, "opening Playback asks once");
+        assert.equal(probes(), before + 1, "opening Settings asks once");
         const row = tv.page.locator('[data-focus="live-buffer"]');
         if (["missing", "undefined key", "old", "scheduled", "no device scope"].includes(scenario)) {
             assert.equal(await row.count(), 0);

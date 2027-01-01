@@ -971,7 +971,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             item.element.replaceChildren(icon, copy);
             item.element.setAttribute("aria-label", `${translate(title)}, ${detail}`);
             item.element.setAttribute("aria-current", id === category ? "page" : "false");
-            item.element.addEventListener("focus", () => { if (category !== id) { category = id; render({ zone: "settings-categories", key: id }); if (id === "playback") void refreshLiveBuffer(); } });
+            item.element.addEventListener("focus", () => { if (category !== id) { category = id; render({ zone: "settings-categories", key: id }); } });
             return item;
         });
         if (actions !== undefined) {
@@ -1811,6 +1811,8 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             render(host.focused());
         }, () => { /* The row stays hidden. */ });
     }
+    // Asked here, not as Playback takes focus: a focus move must not start a request.
+    if (actions?.liveTV?.() !== undefined) void refreshLiveBuffer();
     host.listen();
     render();
     void state.load();
