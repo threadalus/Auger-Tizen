@@ -828,8 +828,10 @@
  "player.introSkip.undoAccessibility": "Pominięto czołówkę. Obejrzyj czołówkę",
  "player.notice.adminEnded": "Osoba administrująca zakończyła tę sesję odtwarzania.",
  "player.notice.adminStopped": "Osoba administrująca zatrzymała tę sesję odtwarzania.",
+ "player.notice.adminStoppedTitle": "Odtwarzanie zatrzymane przez administrację",
  "player.notice.connectionLostBeforeEnd": "Utracono połączenie z serwerem przed końcem odcinka.",
  "player.notice.connectionLostTitle": "Utracono połączenie",
+ "player.notice.endedTitle": "Zatrzymano odtwarzanie",
  "player.notice.reconnectingBody": "Utracono połączenie z serwerem. Odtwarzanie będzie kontynuowane od miejsca, w którym przerwano.",
  "player.notice.reconnectingTitle": "Ponowne łączenie…",
  "player.notice.serverMessage": "Otrzymano wiadomość z serwera.",
@@ -1877,5 +1879,6 @@
  "watchParty.whoSeen.notWatched": "Nieobejrzane",
  "watchParty.whoSeen.title": "Kto już widział",
  "watchParty.whoSeen.watched": "Obejrzane",
- "watchParty.whoSeen.watchlist": "{state} · Do obejrzenia"
+ "watchParty.whoSeen.watchlist": "{state} · Do obejrzenia",
+ "web.player.session.endedNoProgress": "Odtwarzanie zatrzymano, ponieważ zbyt długo nie postępowało."
 }

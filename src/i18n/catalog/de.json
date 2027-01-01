@@ -828,8 +828,10 @@
  "player.introSkip.undoAccessibility": "Intro übersprungen. Intro ansehen",
  "player.notice.adminEnded": "Ein Admin hat diese Wiedergabesitzung beendet.",
  "player.notice.adminStopped": "Ein Admin hat diese Wiedergabesitzung gestoppt.",
+ "player.notice.adminStoppedTitle": "Wiedergabe vom Admin gestoppt",
  "player.notice.connectionLostBeforeEnd": "Die Verbindung zum Server ist vor dem Ende der Folge abgebrochen.",
  "player.notice.connectionLostTitle": "Verbindung unterbrochen",
+ "player.notice.endedTitle": "Wiedergabe beendet",
  "player.notice.reconnectingBody": "Die Verbindung zum Server wurde unterbrochen. Die Wiedergabe wird dort fortgesetzt, wo du aufgehört hast.",
  "player.notice.reconnectingTitle": "Verbindung wird wiederhergestellt…",
  "player.notice.serverMessage": "Eine Servernachricht wurde empfangen.",
@@ -1877,5 +1879,6 @@
  "watchParty.whoSeen.notWatched": "Nicht gesehen",
  "watchParty.whoSeen.title": "Wer es gesehen hat",
  "watchParty.whoSeen.watched": "Gesehen",
- "watchParty.whoSeen.watchlist": "{state} · Merkliste"
+ "watchParty.whoSeen.watchlist": "{state} · Merkliste",
+ "web.player.session.endedNoProgress": "Die Wiedergabe wurde beendet, weil sie zu lange hing."
 }

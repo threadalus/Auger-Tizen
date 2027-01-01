@@ -828,8 +828,10 @@
  "player.introSkip.undoAccessibility": "Úvod přeskočen. Sledovat úvod",
  "player.notice.adminEnded": "Správce ukončil tuto relaci přehrávání.",
  "player.notice.adminStopped": "Správce zastavil tuto relaci přehrávání.",
+ "player.notice.adminStoppedTitle": "Přehrávání zastavil správce",
  "player.notice.connectionLostBeforeEnd": "Spojení se serverem se přerušilo před koncem dílu.",
  "player.notice.connectionLostTitle": "Spojení ztraceno",
+ "player.notice.endedTitle": "Přehrávání bylo zastaveno",
  "player.notice.reconnectingBody": "Připojení k serveru bylo ztraceno. Přehrávání bude pokračovat tam, kde skončilo.",
  "player.notice.reconnectingTitle": "Obnovování připojení…",
  "player.notice.serverMessage": "Byla přijata zpráva ze serveru.",
@@ -1877,5 +1879,6 @@
  "watchParty.whoSeen.notWatched": "Nezhlédnuto",
  "watchParty.whoSeen.title": "Kdo už viděl",
  "watchParty.whoSeen.watched": "Zhlédnuto",
- "watchParty.whoSeen.watchlist": "{state} · na seznamu ke zhlédnutí"
+ "watchParty.whoSeen.watchlist": "{state} · na seznamu ke zhlédnutí",
+ "web.player.session.endedNoProgress": "Přehrávání bylo zastaveno, protože se příliš dlouho nehýbalo z místa."
 }

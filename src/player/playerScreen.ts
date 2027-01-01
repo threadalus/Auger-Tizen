@@ -49,6 +49,7 @@ export { episodeTag } from "./playerText.ts";
 export interface PlayerScreen {
     destroy(): void;
     readonly remote?: RemotePlaybackPort;
+    readonly showingSessionEnd?: boolean;
 }
 
 export interface PlayerWatchPartyOptions {

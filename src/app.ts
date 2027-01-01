@@ -578,6 +578,11 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
 
     const handleWatchPartyContext = (server: ConnectedServer, active: ProfileHandoff, content: Browse, context: WatchPartyPlaybackContext | undefined, hub: WatchPartyHub): void => {
         if (destroyed || active.signal.aborted || browse !== content) return;
+        if (context === undefined && player?.showingSessionEnd) {
+            activeWatchPartyContext = undefined;
+            deferredWatchParty = undefined;
+            return;
+        }
         if (appOverlayActive()) {
             if (context === undefined) {
                 deferredWatchParty = undefined;

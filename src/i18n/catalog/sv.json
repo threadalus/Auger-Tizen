@@ -828,8 +828,10 @@
  "player.introSkip.undoAccessibility": "Introt hoppades över. Se introt",
  "player.notice.adminEnded": "En administratör avslutade den här uppspelningssessionen.",
  "player.notice.adminStopped": "En administratör stoppade den här uppspelningssessionen.",
+ "player.notice.adminStoppedTitle": "Uppspelning stoppad av administratör",
  "player.notice.connectionLostBeforeEnd": "Anslutningen till servern bröts innan avsnittet var slut.",
  "player.notice.connectionLostTitle": "Anslutningen bröts",
+ "player.notice.endedTitle": "Uppspelningen stoppades",
  "player.notice.reconnectingBody": "Anslutningen till servern bröts. Uppspelningen fortsätter där du slutade.",
  "player.notice.reconnectingTitle": "Återansluter…",
  "player.notice.serverMessage": "Ett meddelande från servern har tagits emot.",
@@ -1877,5 +1879,6 @@
  "watchParty.whoSeen.notWatched": "Inte sedd",
  "watchParty.whoSeen.title": "Vilka har sett den",
  "watchParty.whoSeen.watched": "Sedd",
- "watchParty.whoSeen.watchlist": "{state} · Bevakningslista"
+ "watchParty.whoSeen.watchlist": "{state} · Bevakningslista",
+ "web.player.session.endedNoProgress": "Uppspelningen stoppades eftersom den hade fastnat för länge."
 }

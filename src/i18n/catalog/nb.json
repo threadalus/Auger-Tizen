@@ -828,8 +828,10 @@
  "player.introSkip.undoAccessibility": "Intro hoppet over. Se intro",
  "player.notice.adminEnded": "En administrator avsluttet denne avspillingsøkten.",
  "player.notice.adminStopped": "En administrator stoppet denne avspillingsøkten.",
+ "player.notice.adminStoppedTitle": "Avspilling stoppet av administrator",
  "player.notice.connectionLostBeforeEnd": "Mistet tilkoblingen til serveren før episoden var ferdig.",
  "player.notice.connectionLostTitle": "Tilkoblingen ble brutt",
+ "player.notice.endedTitle": "Avspillingen ble stoppet",
  "player.notice.reconnectingBody": "Tilkoblingen til serveren ble brutt. Avspillingen fortsetter der du slapp.",
  "player.notice.reconnectingTitle": "Kobler til igjen …",
  "player.notice.serverMessage": "Mottok en melding fra serveren.",
@@ -1877,5 +1879,6 @@
  "watchParty.whoSeen.notWatched": "Ikke sett",
  "watchParty.whoSeen.title": "Hvem har sett den",
  "watchParty.whoSeen.watched": "Sett",
- "watchParty.whoSeen.watchlist": "{state} · Huskeliste"
+ "watchParty.whoSeen.watchlist": "{state} · Huskeliste",
+ "web.player.session.endedNoProgress": "Avspillingen stoppet fordi den sto fast for lenge."
 }

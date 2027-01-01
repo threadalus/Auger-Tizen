@@ -828,8 +828,10 @@
  "player.introSkip.undoAccessibility": "Alkutunnus ohitettu. Katso alkutunnus",
  "player.notice.adminEnded": "Ylläpitäjä lopetti tämän toistoistunnon.",
  "player.notice.adminStopped": "Ylläpitäjä pysäytti tämän toistoistunnon.",
+ "player.notice.adminStoppedTitle": "Ylläpitäjä pysäytti toiston",
  "player.notice.connectionLostBeforeEnd": "Yhteys palvelimeen katkesi ennen jakson loppua.",
  "player.notice.connectionLostTitle": "Yhteys katkesi",
+ "player.notice.endedTitle": "Toisto lopetettiin",
  "player.notice.reconnectingBody": "Yhteys palvelimeen katkesi. Toisto jatkuu siitä, mihin jäit.",
  "player.notice.reconnectingTitle": "Yhdistetään uudelleen…",
  "player.notice.serverMessage": "Palvelimelta saatiin viesti.",
@@ -1877,5 +1879,6 @@
  "watchParty.whoSeen.notWatched": "Ei katsottu",
  "watchParty.whoSeen.title": "Kuka on nähnyt",
  "watchParty.whoSeen.watched": "Katsottu",
- "watchParty.whoSeen.watchlist": "{state} · Katselulistalla"
+ "watchParty.whoSeen.watchlist": "{state} · Katselulistalla",
+ "web.player.session.endedNoProgress": "Toisto pysäytettiin, koska se oli jumissa liian kauan."
 }

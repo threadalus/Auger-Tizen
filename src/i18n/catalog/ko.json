@@ -828,8 +828,10 @@
  "player.introSkip.undoAccessibility": "인트로를 건너뛰었어요. 인트로 보기",
  "player.notice.adminEnded": "관리자가 이 재생 세션을 종료했어요.",
  "player.notice.adminStopped": "관리자가 이 재생 세션을 중지했어요.",
+ "player.notice.adminStoppedTitle": "관리자가 재생을 중지함",
  "player.notice.connectionLostBeforeEnd": "에피소드가 끝나기 전에 서버와의 연결이 끊겼어요.",
  "player.notice.connectionLostTitle": "연결 끊김",
+ "player.notice.endedTitle": "재생 중지됨",
  "player.notice.reconnectingBody": "서버와의 연결이 끊겼어요. 중단한 위치부터 이어서 재생돼요.",
  "player.notice.reconnectingTitle": "다시 연결하는 중…",
  "player.notice.serverMessage": "서버에서 메시지를 받았어요.",
@@ -1877,5 +1879,6 @@
  "watchParty.whoSeen.notWatched": "시청 안 함",
  "watchParty.whoSeen.title": "본 사람",
  "watchParty.whoSeen.watched": "시청 완료",
- "watchParty.whoSeen.watchlist": "{state} · 보고 싶은 목록"
+ "watchParty.whoSeen.watchlist": "{state} · 보고 싶은 목록",
+ "web.player.session.endedNoProgress": "너무 오래 멈춰 있어서 재생이 중지됐어요."
 }

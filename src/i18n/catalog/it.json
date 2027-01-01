@@ -828,8 +828,10 @@
  "player.introSkip.undoAccessibility": "Intro saltata. Guarda l’intro",
  "player.notice.adminEnded": "Un amministratore ha terminato questa sessione di riproduzione.",
  "player.notice.adminStopped": "Un amministratore ha interrotto questa sessione di riproduzione.",
+ "player.notice.adminStoppedTitle": "Riproduzione interrotta dall’amministratore",
  "player.notice.connectionLostBeforeEnd": "Connessione al server persa prima della fine dell’episodio.",
  "player.notice.connectionLostTitle": "Connessione persa",
+ "player.notice.endedTitle": "Riproduzione interrotta",
  "player.notice.reconnectingBody": "La connessione al server si è interrotta. La riproduzione riprenderà da dove l’avevi lasciata.",
  "player.notice.reconnectingTitle": "Riconnessione…",
  "player.notice.serverMessage": "È stato ricevuto un messaggio dal server.",
@@ -1877,5 +1879,6 @@
  "watchParty.whoSeen.notWatched": "Non visto",
  "watchParty.whoSeen.title": "Chi l’ha visto",
  "watchParty.whoSeen.watched": "Visto",
- "watchParty.whoSeen.watchlist": "{state} · Da guardare"
+ "watchParty.whoSeen.watchlist": "{state} · Da guardare",
+ "web.player.session.endedNoProgress": "La riproduzione si è interrotta perché è rimasta bloccata troppo a lungo."
 }

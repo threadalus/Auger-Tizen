@@ -726,6 +726,7 @@ test("a progress 410 leaves the Watch Party but keeps the explanation until Back
         assert.equal(party.sentOf("state_report").length, reports);
         assert.equal(await tv.page.locator(".player-error-wall").isVisible(), true);
         assert.equal(await tv.focused(), "back");
+        await tv.page.clock.resume();
         await tv.remote(BACK);
         await assertHubFocus(tv, "rejoin", "Rejoin Movie 0004");
         assert.deepEqual(tv.console, []);

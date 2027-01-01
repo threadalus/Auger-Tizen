@@ -828,8 +828,10 @@
  "player.introSkip.undoAccessibility": "تم تخطي المقدمة. مشاهدة المقدمة",
  "player.notice.adminEnded": "أنهى أحد المسؤولين جلسة التشغيل هذه.",
  "player.notice.adminStopped": "أوقف أحد المسؤولين جلسة التشغيل هذه.",
+ "player.notice.adminStoppedTitle": "أوقف المسؤول التشغيل",
  "player.notice.connectionLostBeforeEnd": "انقطع الاتصال بالخادم قبل انتهاء الحلقة.",
  "player.notice.connectionLostTitle": "انقطع الاتصال",
+ "player.notice.endedTitle": "توقف التشغيل",
  "player.notice.reconnectingBody": "انقطع الاتصال بالخادم. سيُستأنف التشغيل من حيث توقفت.",
  "player.notice.reconnectingTitle": "جارٍ إعادة الاتصال…",
  "player.notice.serverMessage": "تم تلقي رسالة من الخادم.",
@@ -1877,5 +1879,6 @@
  "watchParty.whoSeen.notWatched": "لم تتم المشاهدة",
  "watchParty.whoSeen.title": "من شاهده",
  "watchParty.whoSeen.watched": "تمت المشاهدة",
- "watchParty.whoSeen.watchlist": "{state} · قائمة المشاهدة"
+ "watchParty.whoSeen.watchlist": "{state} · قائمة المشاهدة",
+ "web.player.session.endedNoProgress": "توقف التشغيل لأنه بقي متعثرًا مدة طويلة جدًا."
 }

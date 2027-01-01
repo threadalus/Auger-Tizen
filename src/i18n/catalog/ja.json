@@ -828,8 +828,10 @@
  "player.introSkip.undoAccessibility": "イントロをスキップしました。イントロを見る",
  "player.notice.adminEnded": "管理者がこの再生セッションを終了しました。",
  "player.notice.adminStopped": "管理者がこの再生セッションを停止しました。",
+ "player.notice.adminStoppedTitle": "管理者が再生を停止",
  "player.notice.connectionLostBeforeEnd": "エピソードの終了前にサーバーとの接続が切れました。",
  "player.notice.connectionLostTitle": "接続が切れました",
+ "player.notice.endedTitle": "再生が停止しました",
  "player.notice.reconnectingBody": "サーバーとの接続が切れました。中断したところから再生を続けます。",
  "player.notice.reconnectingTitle": "再接続中…",
  "player.notice.serverMessage": "サーバーからメッセージを受信しました。",
@@ -1877,5 +1879,6 @@
  "watchParty.whoSeen.notWatched": "未視聴",
  "watchParty.whoSeen.title": "視聴済みのメンバー",
  "watchParty.whoSeen.watched": "視聴済み",
- "watchParty.whoSeen.watchlist": "{state} · ウォッチリスト"
+ "watchParty.whoSeen.watchlist": "{state} · ウォッチリスト",
+ "web.player.session.endedNoProgress": "再生が長時間停止したままだったため、再生を停止しました。"
 }

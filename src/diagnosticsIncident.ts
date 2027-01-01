@@ -203,7 +203,7 @@ export const QUALITIES = ["auto", "original", "2160p", "1080p", "720p", "480p", 
 const MAX_STEPS = 16;
 const MAX_COUNT = 99;
 const DELIVERIES = new Set(["original_http", "server_remux_progressive", "server_remux_hls", "server_transcode_hls", "unknown"]);
-const EXPECTED_REFUSALS = new Set(["version_unavailable", "subtitle_selection_unavailable"]);
+const EXPECTED_REFUSALS = new Set(["version_unavailable", "subtitle_selection_unavailable", "playback_session_ended"]);
 
 /** An allowlisted AVPlay code or a recognized technical code; anything else is dropped. */
 export function cleanIncidentCode(raw: string | undefined): string | undefined {
