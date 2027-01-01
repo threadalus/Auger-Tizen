@@ -46,8 +46,12 @@ export type LiveHevc = {
     readonly max_height: number;
 };
 
-export function liveAvailable(value: unknown): boolean {
-    const body = decodeLiveCapabilities(value);
+export interface LiveStalls {
+    readonly stall_count: number;
+    readonly stalled_ms: number;
+}
+
+export function supportsLive(body: LiveTVCapabilities): boolean {
     return body.state === "available" && body.allowed && body.supportedModes.includes("live");
 }
 

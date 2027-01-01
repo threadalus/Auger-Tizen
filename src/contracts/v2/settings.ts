@@ -42,6 +42,7 @@ export const SPOILER_IMAGE_KEY = "catalog.hide_unwatched_episode_images";
 /** Profile and profile-device booleans from settings manifest revision 11, read and written by `ThemeMusicPreferences` only. */
 export const THEME_MUSIC_ENABLED_KEY = "ui.theme_music_enabled";
 export const THEME_MUSIC_LOOP_KEY = "ui.theme_music_loop";
+export const LAST_CHANNEL_KEY = "tv.last_channel";
 export const TV_TIMEZONE_KEY = "tv.timezone";
 /** Profile and profile-device language tag from settings manifest revision 28, read and written by `AppLanguagePreferences` only. Null follows the device. */
 export const APP_LANGUAGE_KEY = "ui.app_language";
@@ -54,7 +55,7 @@ export const NEXT_UP_MODE_KEY = "ui.next_up_mode";
 export const NEW_RELEASES_FIRST_KEY = "ui.next_up_new_releases_first";
 export const HIDE_WATCHED_KEY = "home.hide_watched_items";
 export const HOME_PREFERENCE_KEYS = [NEXT_UP_MODE_KEY, NEW_RELEASES_FIRST_KEY, HIDE_WATCHED_KEY] as const;
-export const SETTINGS_KEYS = [HIDDEN_KEY, AUDIO_KEY, QUALITY_KEY, BITRATE_KEY, ...SKIP_KEYS, ...HDR_KEYS, TITLE_ART_KEY, AUTO_NEXT_KEY, NEXT_UP_KEY, NEXT_UP_ENABLED_KEY, SUBTITLE_SYNC_KEY, ...ROW_KEYS, ...HOME_PREFERENCE_KEYS] as const;
+export const SETTINGS_KEYS = [LAST_CHANNEL_KEY, HIDDEN_KEY, AUDIO_KEY, QUALITY_KEY, BITRATE_KEY, ...SKIP_KEYS, ...HDR_KEYS, TITLE_ART_KEY, AUTO_NEXT_KEY, NEXT_UP_KEY, NEXT_UP_ENABLED_KEY, SUBTITLE_SYNC_KEY, ...ROW_KEYS, ...HOME_PREFERENCE_KEYS] as const;
 export type SettingsKey = (typeof SETTINGS_KEYS)[number] | typeof AUTO_NEXT_KEY | (typeof SUBTITLE_PROFILE_KEYS)[number] | typeof CARD_OVERLAYS_KEY | typeof CARD_OVERLAYS_ENABLED_KEY | typeof CARD_PRESENTATION_KEY | typeof PRIMARY_MENU_KEY | typeof SPOILER_IMAGE_KEY | typeof SPOILER_OVERVIEW_KEY | typeof THEME_MUSIC_ENABLED_KEY | typeof THEME_MUSIC_LOOP_KEY | typeof APP_LANGUAGE_KEY | typeof TV_TIMEZONE_KEY;
 type Json = null | boolean | string | number | readonly Json[] | { readonly [member: string]: Json | undefined };
 export type SettingValue = null | boolean | string | number | readonly number[] | { readonly [member: string]: Json | undefined };
@@ -144,6 +145,9 @@ export function decodeSettingsContract(value: unknown): SettingsContract {
             titleArtSeen = true;
         }
         const schema = object(def.value_schema, "setting_definition.value_schema");
+        if (key === LAST_CHANNEL_KEY && (def.persistence !== "remote" || def.introduced_in !== 39 || def.default_value !== null
+            || schema.type !== "string" || schema.nullable !== true || schema.min_length !== 1 || schema.max_length !== 64
+            || JSON.stringify(def.allowed_scopes) !== JSON.stringify(["profile_device"]) || JSON.stringify(def.resolution_order) !== JSON.stringify(["profile_device", "default"]))) continue;
         const extra = ROW_KEYS.some(row => row === key);
         const home = HOME_PREFERENCE_KEYS.some(preference => preference === key);
         if (home && (def.persistence !== "remote" || schema.type !== (key === NEXT_UP_MODE_KEY ? "enum" : "boolean"))) continue;
@@ -249,6 +253,10 @@ export function isOriginalAudioLanguage(value: string): boolean {
 }
 
 export function decodeSettingValue(key: SettingsKey, value: unknown): SettingValue {
+    if (key === LAST_CHANNEL_KEY) {
+        if (value === null || (typeof value === "string" && value.length > 0 && Array.from(value).length <= 64)) return value;
+        throw new WireError(key, "a channel ID of 1 to 64 characters or null");
+    }
     if (key === TV_TIMEZONE_KEY) {
         if (typeof value !== "string" || !value.trim()) throw new WireError(key, "a time zone name");
         return value;

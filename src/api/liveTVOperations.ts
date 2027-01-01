@@ -1,4 +1,4 @@
-import { decodeCollections, decodeGroups, decodeGuidePage, decodeProgram, type GuidePage, type ProgramKind, type LiveTVProgram, decodeChannelFile, type ChannelFile, decodeLiveCapabilities, decodeLivePage, decodeLiveSession, decodeLiveTVChannelPage, decodeLiveTVOnNowPage, decodeLiveTVTune, liveAvailable, type LiveHevc, type LivePage, type LiveSession, type LiveTVCapabilities, type LiveTVChannelPage, type LiveTVMode, type LiveTVOnNowPage, type LiveTVTune } from "../contracts/v2/liveTV.ts";
+import { decodeCollections, decodeGroups, decodeGuidePage, decodeProgram, type GuidePage, type ProgramKind, type LiveTVProgram, decodeChannelFile, type ChannelFile, decodeLiveCapabilities, decodeLivePage, decodeLiveSession, decodeLiveTVChannelPage, decodeLiveTVOnNowPage, decodeLiveTVTune, type LiveHevc, type LivePage, type LiveSession, type LiveStalls, type LiveTVCapabilities, type LiveTVChannelPage, type LiveTVMode, type LiveTVOnNowPage, type LiveTVTune } from "../contracts/v2/liveTV.ts";
 import type { RequestSpec } from "./http.ts";
 import { object, WireError } from "../contracts/v2/wire.ts";
 import { decodeWatchDetail, type WatchDetail } from "../contracts/v2/catalog.ts";
@@ -59,7 +59,6 @@ export const liveTV = {
         method: "GET", path: `/watch/${encodeURIComponent(id)}?file_id=${encodeURIComponent(file)}`, retry: "safe",
         decode: value => decodeChannelFile(value, id, file, audio),
     }),
-    capabilities: (): RequestSpec<boolean> => ({ method: "GET", path: "/tv/capabilities", retry: "safe", decode: liveAvailable }),
     capabilityDetails: (): RequestSpec<LiveTVCapabilities> => ({ method: "GET", path: "/tv/capabilities", retry: "safe", decode: decodeLiveCapabilities }),
     channels: (cursor?: string): RequestSpec<LivePage> => ({
         method: "GET", path: `/tv/channels?mode=live${cursor === undefined ? "" : "&cursor=" + encodeURIComponent(cursor)}`,
@@ -111,9 +110,9 @@ export const liveTV = {
     read: (id: string): RequestSpec<LiveSession> => ({
         method: "GET", path: `/tv/sessions/${encodeURIComponent(id)}`, retry: "never", timeoutMs: 10000, decode: decodeLiveSession,
     }),
-    heartbeat: (id: string, paused: boolean): RequestSpec<LiveSession> => ({
+    heartbeat: (id: string, paused: boolean, stalls?: LiveStalls): RequestSpec<LiveSession> => ({
         method: "POST", path: `/tv/sessions/${encodeURIComponent(id)}/heartbeat`, retry: "never", replayAfterRefresh: true, timeoutMs: 10000,
-        body: { is_paused: paused }, decode: decodeLiveSession,
+        body: { is_paused: paused, ...stalls }, decode: decodeLiveSession,
     }),
     stop: (id: string): RequestSpec<undefined> => ({
         method: "DELETE", path: `/tv/sessions/${encodeURIComponent(id)}`, retry: "safe", replayAfterRefresh: true, decode: () => undefined,

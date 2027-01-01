@@ -1017,6 +1017,116 @@ test("leaving during a selected live start releases a late grant without loading
     assert.equal(requests(read, "DELETE").length, 1);
 });
 
+const reports = { status: 200, body: { ...fixture("tv_capabilities_available"), supported_modes: ["live"], live_stall_reports: true } };
+const totals = (stall_count: number, stalled_ms: number, is_paused = false) => ({ is_paused, stall_count, stalled_ms });
+
+test("live stall reports include an open stall once, keep failed beats and ignore waits shorter than 250 ms", async () => {
+    const { fake, player, avplay, requests, play, clock } = await rig();
+    fake.script("/tv/capabilities", reports);
+    fake.script(beat, { status: 502 });
+    await play();
+    const av = avplay.listener!;
+    av.onbufferingstart();
+    await clock.advance(249);
+    av.onbufferingcomplete();
+    av.onbufferingstart();
+    await clock.advance(250);
+    av.onbufferingcomplete();
+    await clock.advance(1501);
+    av.onbufferingstart();
+    await clock.advance(500);
+    av.onbufferingstart();
+    await clock.advance(500);
+    assert.deepEqual(requests(beat).map(r => r.body), [totals(2, 1250)]);
+    await clock.advance(3000);
+    assert.deepEqual(requests(beat).at(-1)?.body, totals(2, 4250));
+    await clock.advance(125);
+    av.onbufferingcomplete();
+    av.onbufferingcomplete();
+    await clock.advance(2875);
+    assert.deepEqual(requests(beat).map(r => r.body), [totals(2, 1250), totals(2, 4250), totals(2, 4375)]);
+    assert.equal(requests("/tv/capabilities").length, 1);
+    assert.equal(requests(start).length, 1);
+    player.stop();
+});
+
+test("startup, a pause at the join position and resume buffering do not count as stalls", async () => {
+    const { fake, player, avplay, requests, open, clock } = await rig();
+    fake.script("/tv/capabilities", reports);
+    await open();
+    const av = avplay.listener!;
+    av.onbufferingstart();
+    await clock.advance(3000);
+    avplay.finishPrepare();
+    avplay.tick(12000);
+    av.onbufferingstart();
+    await clock.advance(3000);
+    player.pause(true);
+    av.onbufferingstart();
+    await clock.advance(3000);
+    player.pause(false);
+    av.onbufferingstart();
+    await clock.advance(3000);
+    av.onbufferingcomplete();
+    avplay.tick(12500);
+    av.onbufferingstart();
+    await clock.advance(700);
+    player.pause(true);
+    await clock.advance(3000);
+    assert.deepEqual(requests(beat).map(r => r.body), [
+        totals(0, 0), totals(0, 0), totals(0, 0, true), totals(0, 0, true),
+        totals(0, 0), totals(0, 0), totals(1, 700, true), totals(1, 700, true),
+    ]);
+    player.stop();
+});
+
+test("a reconnect closes the stall at eight seconds on the same session and a new session starts at zero", async () => {
+    const { fake, player, avplay, requests, play, clock } = await rig();
+    fake.script("/tv/capabilities", reports);
+    await play();
+    fake.script(delivery, { status: 200, text: mediaBody }, { status: 200, text: mediaBody });
+    const old = avplay.listener!;
+    old.onbufferingstart();
+    await clock.advance(8000);
+    assert.equal(avplay.urls.length, 2);
+    assert.equal(requests(read, "GET").length, 1);
+    old.onbufferingcomplete();
+    avplay.finishPrepare();
+    avplay.tick(0);
+    avplay.tick(500);
+    await clock.advance(3000);
+    assert.deepEqual(requests(beat).map(r => r.body), [totals(1, 3000), totals(1, 6000), totals(1, 8000)]);
+    fake.script(beat, ended("upstream_lost"));
+    const next = { ...ready, id: "session-8" };
+    fake.script(start, { status: 201, body: next });
+    const nextBeat = "/tv/sessions/session-8/heartbeat";
+    fake.script(nextBeat, { status: 200, body: next });
+    await clock.advance(3000);
+    assert.equal(requests(start).length, 2);
+    assert.deepEqual(requests(beat).at(-1)?.body, totals(1, 8000));
+    avplay.finishPrepare();
+    avplay.tick(0);
+    avplay.tick(500);
+    old.onbufferingstart();
+    await clock.advance(3000);
+    assert.deepEqual(requests(nextBeat).map(r => r.body), [totals(0, 0)]);
+    player.stop();
+});
+
+test("a server without live stall reports receives only is_paused and no new request", async () => {
+    const { fake, player, avplay, requests, play, clock } = await rig();
+    const { live_stall_reports: _, ...older } = reports.body;
+    fake.script("/tv/capabilities", { status: 200, body: older });
+    await play();
+    const before = fake.requests.length;
+    avplay.listener!.onbufferingstart();
+    await clock.advance(3000);
+    assert.deepEqual(requests(beat).map(r => r.body), [{ is_paused: false }]);
+    assert.equal(fake.requests.length, before + 1);
+    assert.equal(requests("/tv/capabilities").length, 1);
+    player.stop();
+});
+
 test("Try again is independent of automatic retries for every live refusal and end reason", () => {
     type Message = Parameters<typeof liveCard>[0];
     const check = (actual: Message, message: Message, canRetry: boolean, title: Message = message, detail?: Message) => {

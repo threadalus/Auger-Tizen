@@ -104,6 +104,12 @@ export class FakeSettings {
                     value_schema: { type: "boolean" }, default_value: false, recommended_control: "switch",
                 });
             }
+            if (this.revision >= 39 && Array.isArray(contract.definitions)) {
+                contract.definitions.push({
+                    key: "tv.last_channel", introduced_in: 39, persistence: "remote", allowed_scopes: ["profile_device"],
+                    resolution_order: ["profile_device", "default"], value_schema: { type: "string", min_length: 1, max_length: 64, nullable: true }, default_value: null,
+                });
+            }
             if (this.channelLogos && Array.isArray(contract.definitions)) {
                 contract.definitions.push({
                     key: "tv.on_screen_logos", introduced_in: 39, persistence: "remote", allowed_scopes: ["profile", "profile_device"],
@@ -206,7 +212,7 @@ export class FakeSettings {
         }
         const key = pathname.slice("/settings/values/".length) as SettingsKey;
         if (!SETTINGS_KEYS.some(known => known === key) && key !== TITLE && key !== SPOILER_IMAGE_KEY && key !== SPOILER_OVERVIEW_KEY && key !== THEME_MUSIC_ENABLED_KEY && key !== THEME_MUSIC_LOOP_KEY && key !== APP_LANGUAGE_KEY && key !== SUBTITLE_LANGUAGE_KEY && key !== "playback.subtitle_fallback_language" && key !== SUBTITLE_MODE_KEY && key !== SHOW_FORCED_KEY) return problem(422, "validation_failed", "Unknown setting");
-        if (scope !== "profile" && !(key === "ui.card_presentation" && scope === "profile_client") && !([TITLE, "playback.subtitle_appearance", "playback.subtitle_brightness", SUBTITLE_SYNC_KEY, "ui.card_presentation", AUDIO_KEY, QUALITY_KEY, "playback.max_bitrate_kbps", "playback.auto_play_next", "playback.next_up_prompt_seconds", "playback.next_up_enabled", "playback.intro_skip_mode", "playback.auto_skip_recap", "playback.auto_skip_credits", "tv.on_screen_logos", BUFFERING_MODE_KEY, HDR_KEY, THEME_MUSIC_ENABLED_KEY, THEME_MUSIC_LOOP_KEY, APP_LANGUAGE_KEY].includes(key) && scope === "profile_device" && device)) return problem(422, "validation_failed", "Invalid scope");
+        if (scope !== "profile" && !(key === "ui.card_presentation" && scope === "profile_client") && !([TITLE, "playback.subtitle_appearance", "playback.subtitle_brightness", SUBTITLE_SYNC_KEY, "ui.card_presentation", AUDIO_KEY, QUALITY_KEY, "playback.max_bitrate_kbps", "playback.auto_play_next", "playback.next_up_prompt_seconds", "playback.next_up_enabled", "playback.intro_skip_mode", "playback.auto_skip_recap", "playback.auto_skip_credits", "tv.on_screen_logos", "tv.last_channel", BUFFERING_MODE_KEY, HDR_KEY, THEME_MUSIC_ENABLED_KEY, THEME_MUSIC_LOOP_KEY, APP_LANGUAGE_KEY].includes(key) && scope === "profile_device" && device)) return problem(422, "validation_failed", "Invalid scope");
         if (method === "DELETE") {
             if (!rows.delete(key)) return problem(404, "not_found", "Unset");
             return { status: 204 };

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LivePlayer } from "../../src/player/liveTV.ts";
+import { decodeLiveCapabilities } from "../../src/contracts/v2/liveTV.ts";
 import { HDR_KEY } from "../../src/contracts/v2/settings.ts";
 import type { StartupSettingsCache } from "../../src/player/startupSettings.ts";
 import { FakeAVPlay } from "./support/fakeAVPlay.ts";
@@ -298,4 +299,17 @@ for (const exit of ["leaving", "a Profile switch", "sign-out"] as const) test(`$
     await clock.advance(60000);
     assert.equal(declared().length, 1);
     assert.equal(avplay.state, "NONE");
+});
+
+test("an HEVC TV reuses the Live tab probe for both the start and heartbeat", async () => {
+    const { player, declared, requests, clock, moving } = await rig({ uhd: true, hdr: false });
+    const details = decodeLiveCapabilities({ ...fixture("tv_capabilities_available"), supported_modes: ["live"], live_hevc: true, live_stall_reports: true });
+    player.start("ch-000", undefined, () => details);
+    await settle();
+    moving();
+    await clock.advance(3000);
+    assert.deepEqual(declared(), [UHD_SDR]);
+    assert.equal(requests("/tv/capabilities").length, 0);
+    assert.deepEqual(requests(read + "/heartbeat").map(r => r.body), [{ is_paused: false, stall_count: 0, stalled_ms: 0 }]);
+    player.stop();
 });

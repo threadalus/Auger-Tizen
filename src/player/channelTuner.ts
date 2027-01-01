@@ -52,6 +52,7 @@ export class ChannelTuner {
     private askAgain = false;
     private deadline = 0;
     private errors = 0;
+    private prompted = false;
     private playFailures = 0;
     private retry: { run: () => void; cancel: () => void } | undefined;
     private cancelRejoin: (() => void) | undefined;
@@ -85,7 +86,7 @@ export class ChannelTuner {
         this.next = undefined;
         this.channel = undefined;
         this.current = undefined;
-        this.finished = this.asking = this.askAgain = false;
+        this.finished = this.asking = this.askAgain = this.prompted = false;
         this.errors = this.playFailures = 0;
     };
 
@@ -223,6 +224,7 @@ export class ChannelTuner {
             if (signal.aborted) return;
             this.cancelPreload();
             this.asking = false;
+            const again = this.askAgain;
             this.askAgain = false;
             const trouble = failure(error);
             if (error instanceof ApiError && (error.problemId === "tv_stream_limit_reached" ||
@@ -238,6 +240,13 @@ export class ChannelTuner {
                 this.show({ kind: "gone" });
                 return;
             }
+            // The guide or clock changed while this tune was out, so check once without waiting.
+            // A server that reports a change on every failed tune still gets the usual delays.
+            if (again && !this.prompted) {
+                this.prompted = true;
+                return this.ask();
+            }
+            this.prompted = false;
             if (!this.current || this.finished) this.show({ kind: "unreachable" });
             this.wait(1000 * retries[Math.min(this.errors++, retries.length - 1)]!, () => void this.ask());
             return;
@@ -253,6 +262,7 @@ export class ChannelTuner {
         this.settled();
         const preload = this.preload;
         this.errors = 0;
+        this.prompted = false;
         if (answer.mode !== channel.mode) {
             this.cancelPreload();
             this.current = undefined;

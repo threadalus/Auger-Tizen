@@ -1,6 +1,6 @@
 import { ApiError } from "../api/errors.ts";
 import { liveTV } from "../api/liveTVOperations.ts";
-import type { LiveTVMode } from "../contracts/v2/liveTV.ts";
+import type { LiveTVCapabilities, LiveTVMode } from "../contracts/v2/liveTV.ts";
 import type { NativeSession } from "../session/session.ts";
 
 /** One Browse lifetime is one Authority. An older success cannot undo a newer answer. */
@@ -12,6 +12,7 @@ export class LiveTVFeature {
     private started = 0;
     private latest = 0;
     private allowed = false;
+    private details: LiveTVCapabilities | undefined;
     private scheduledOnly = false;
     private access = new AbortController();
     private watched: string | undefined;
@@ -26,6 +27,7 @@ export class LiveTVFeature {
     }
 
     get accessSignal(): AbortSignal { return this.access.signal; }
+    get capabilities(): LiveTVCapabilities | undefined { return this.allowed ? this.details : undefined; }
     get enabled(): boolean { return this.allowed; }
     get watching(): boolean { return this.watched !== undefined; }
 
@@ -72,6 +74,7 @@ export class LiveTVFeature {
         const answer = await this.session.call({ ...liveTV.capabilityDetails(), profileScoped: true, signal }).catch(() => undefined);
         if (!answer || signal.aborted || ordinal <= this.latest) return;
         this.latest = ordinal;
+        this.details = answer;
         const scheduledOnly = answer.supportedModes.includes("scheduled") && !answer.supportedModes.includes("live");
         this.set(answer.state === "available" && answer.allowed, scheduledOnly);
         if (this.mode === "live" && !answer.supportedModes.includes("live")) this.access.abort();
