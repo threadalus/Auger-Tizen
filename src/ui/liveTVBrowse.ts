@@ -141,7 +141,12 @@ export class LiveBrowse {
     }
 
     private acceptRead(count: number): boolean {
-        if (this.entry?.reset && this.entry.moved) return false;
+        if (this.entry?.reset && this.entry.moved) {
+            if (this.hasRows) return false;
+            // With nothing on screen to keep, show the reset listing without taking focus.
+            this.place = { index: 0 };
+            if (this.view === "guide") this.start = undefined;
+        }
         this.retryReset = !!this.entry?.reset && count === 0;
         return !this.retryReset || !this.hasRows;
     }
@@ -212,7 +217,7 @@ export class LiveBrowse {
         } catch (error) {
             if (signal.aborted) return;
             if (error instanceof ApiError && (error.status === 403 || error.problemId === "capability_disabled")) return this.refused();
-            if (!reset || !entry.moved) this.failed = true;
+            if (!reset || !entry.moved || !this.hasRows) this.failed = true;
         } finally {
             if (!signal.aborted) this.finishRead();
         }
