@@ -270,6 +270,7 @@ for (const [where, leave] of [
         await tv.page.locator('[data-focus="privacy"]').click();
         await tv.page.locator('[data-view="settings:privacy"]').waitFor();
     }],
+    ["Auger is hidden", async (tv: Tv) => { await tv.page.evaluate(() => { Object.defineProperty(document, "hidden", { configurable: true, value: true }); }); }],
 ] as const) {
     updateTest(`a check asked for in Settings shows nothing once ${where}`, true, async ({ tv, launch }) => {
         await launch();
