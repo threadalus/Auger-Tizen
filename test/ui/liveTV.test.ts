@@ -1767,10 +1767,12 @@ test("scheduled channel transport shows station, time, status and the library tr
         assert.equal(await footer.count(), 1);
         assert.match(await footer.innerText(), /1\s+Movies/);
         assert.match(await footer.innerText(), /Live/);
-        assert.match(await footer.innerText(), /Next: The Long Voyage/);
+        assert.match(await footer.innerText(), /PG-13\nMovie/);
         assert.match(await footer.innerText(), /The Glass Horizon/);
         assert.match(await footer.innerText(), /New/);
-        assert.match(await footer.innerText(), /[0-9]+:30.*[0-9]+:22/);
+        const info = await tv.page.locator(".shelf-info").textContent() ?? "";
+        assert.match(info, /The Long Voyage/);
+        assert.match(info, /[0-9]+:30.*[0-9]+:22/);
         assert.equal((await footer.locator(".live-tv-logo").boundingBox())?.width, 52);
         assert.equal(await tv.page.locator(".player-bar").getAttribute("aria-valuenow"), "90");
         await tv.eventually(async () => (await buttons(tv)).includes("audio") && await footer.evaluate(root => {
