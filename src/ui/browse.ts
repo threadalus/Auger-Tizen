@@ -1,5 +1,7 @@
 import type { ChannelRequest } from "../player/channelPlayer.ts";
 import { LiveBrowse } from "./liveTVBrowse.ts";
+import { LAST_CHANNEL_KEY } from "../contracts/v2/settings.ts";
+import { lastChannelWriter } from "./lastChannel.ts";
 import { LiveTVFeature } from "./liveTVFeature.ts";
 import type { PlayerPlatform } from "../player/startPlayback.ts";
 // Native Movies and Series browsing for the active profile: Home, libraries, search and item
@@ -819,6 +821,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         shuffleStart?.abort();
         shuffleStart = undefined;
     };
+    const rememberChannel = lastChannelWriter(session, () => presentation.supportsDeviceSetting(LAST_CHANNEL_KEY));
     const liveFeature = new LiveTVFeature(session, enabled => {
         if (torn || session.authoritySignal.aborted) return;
         const focus = host.focused();
@@ -3205,7 +3208,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             if (!open || !liveFeature.enabled || route?.kind !== "live" || playing || torn) return;
             liveFeature.watch(request.channel.id);
             hideForOverlay(() => open({
-                ...request, access: liveFeature.accessSignal, onSelect: id => {
+                ...request, rememberChannel, access: liveFeature.accessSignal, onSelect: id => {
                     liveFeature.watch(id);
                     live.selectChannel(id);
                     route.focus = live.loaded ? { zone: "channels", key: "channel:" + id } : undefined;

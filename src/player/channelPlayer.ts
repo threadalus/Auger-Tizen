@@ -30,6 +30,7 @@ export interface ChannelRequest {
     readonly schedule: OnNow;
     readonly lineup: readonly LiveTVChannel[];
     readonly access?: AbortSignal;
+    readonly rememberChannel?: (channelId: string) => void;
     readonly onSelect?: (channelId: string) => void;
 }
 
@@ -44,6 +45,7 @@ const cards = {
 const startDelay = [5, 15, 30, 60];
 const CHANNEL_HOLD_MS = 500;
 const DOUBLE_PLAY_PAUSE_MS = 400;
+const LAST_CHANNEL_DWELL_MS = 5000;
 
 /** One AVPlay surface for the visit. Only the tuner can replace a scheduled programme. */
 export function mountChannelPlayer(
@@ -82,6 +84,8 @@ export function mountChannelPlayer(
     let channel = request.channel;
     let lineup = request.lineup;
     let lineupRead: AbortController | undefined;
+    let dwellLeft = LAST_CHANNEL_DWELL_MS;
+    let dwell: { until: number; cancel: () => void } | undefined;
     let cancelWatch: (() => void) | undefined;
     let cancelSwitch: (() => void) | undefined;
     let player: PlayerScreen | undefined;
@@ -272,6 +276,7 @@ export function mountChannelPlayer(
         // A live stream can pause before AVPlay reports its first moving frame.
         if ((!live || (live.state.phase === "playing" && live.state.mode === "playing")) && recent[0]?.id !== channel.id) {
             recent = [channel, ...recent.slice(0, 1)];
+            if (live) request.rememberChannel?.(channel.id);
         }
         cancelWatch ??= request.schedule.watch(channel.id, tuner.prepareNext);
         lastPicture = channel;
@@ -314,7 +319,16 @@ export function mountChannelPlayer(
         if (!drawer && (!actions.contains(document.activeElement) || previous.hidden)) channelsButton.focus();
     }
 
+    // A programme change keeps time already watched on this channel, but waiting for the next file earns none.
+    function pauseDwell(): void {
+        if (!dwell) return;
+        dwell.cancel();
+        dwellLeft = Math.max(0, dwell.until - clock.now());
+        dwell = undefined;
+    }
+
     function stopMedia(): void {
+        pauseDwell();
         cancelRetry?.();
         cancelRetry = undefined;
         const stream = live;
@@ -329,6 +343,7 @@ export function mountChannelPlayer(
 
     function update(state: TuneState): void {
         stopMedia();
+        if (state.kind !== "scheduled") dwellLeft = LAST_CHANNEL_DWELL_MS;
         if (state.kind === "refused" && returnAfterRefusal(state.message)) return;
         if (state.kind === "gone" && returnAfterRefusal("tv.player.channelGone.body")) return;
         if (state.kind === "refused") return card(state.message);
@@ -372,6 +387,8 @@ export function mountChannelPlayer(
         card(...cards.tuning);
         const failed = (error: PlaybackError): void => {
             if (scheduled !== controller || cancelRetry) return;
+            pauseDwell();
+            dwellLeft = LAST_CHANNEL_DWELL_MS;
             const reason = error.kind === "terminal" ? error.reason
                 : error.kind === "server" && error.reason && "status" in error.reason ? error.reason.problemId : undefined;
             if (reason === "stream_limit_reached" || reason === "tv_stream_limit_reached") {
@@ -391,6 +408,7 @@ export function mountChannelPlayer(
                 onBack: leave,
                 onEnd: reason => {
                     if (scheduled !== controller) return;
+                    pauseDwell();
                     if (reason === "completed") tuner.ended(state);
                     else if (reason === "ended_by_server") card(...cards.failed);
                 },
@@ -414,6 +432,10 @@ export function mountChannelPlayer(
             if (view.phase === "error") failed(view.error);
             if (view.phase === "playing" || view.phase === "paused") {
                 failures = 0;
+                if (!dwell && dwellLeft > 0) {
+                    const id = channel.id;
+                    dwell = { until: clock.now() + dwellLeft, cancel: clock.schedule(() => request.rememberChannel?.(id), dwellLeft) };
+                }
                 picture();
                 if (!player) {
                     if (drawer) resize(true);

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Browser } from "playwright";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
+import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { fixture, problem } from "../native/support/fakeSilo.ts";
 import { signIn } from "./support/accounts.ts";
@@ -392,6 +393,105 @@ const sessionPath = "/tv/sessions/session-7";
 const liveStart = "/tv/channels/ch-104/session";
 const ready = { ...fixture("tv_live_session_ready"), heartbeat_interval_seconds: 3 };
 const livePage = { status: 200, body: { ...page, items: [card("ch-104", "live")] } };
+
+const lastChannel = "/settings/values/tv.last_channel?scope=profile_device";
+const channelWrites = (tv: Tv) => tv.fake.requests.filter(r => r.path === lastChannel);
+
+for (const action of ["stay", "change", "leave"]) test(`last channel waits for five seconds of scheduled picture before a save: ${action}`, async () => {
+    const { tv } = await open();
+    try {
+        const settings = new FakeSettings(tv.fake);
+        settings.revision = 39;
+        tv.fake.script(feed, { status: 200, body: page });
+        tv.fake.script(list, lineup(rows.map(row => row.channel)));
+        tv.fake.script(tunePath, airing("a", "42", 60000));
+        tv.fake.script(station("ch-001"), problem(404, "not_found", "gone"));
+        await enter(tv);
+        await tv.eventually(async () => await tv.focused() === "channel:ch-000", "scheduled station");
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "waiting on AVPlay");
+        await tv.jump(5000);
+        assert.equal(channelWrites(tv).length, 0);
+        await finishProgrammeStart(tv);
+        await tv.jump(4999);
+        assert.equal(channelWrites(tv).length, 0);
+        if (action === "change") await tv.remote(427);
+        if (action === "leave") await tv.remote(413);
+        await tv.jump(1);
+        if (action === "stay") {
+            await tv.eventually(async () => channelWrites(tv).length === 1, "saved after five seconds");
+            const [save] = channelWrites(tv);
+            assert.equal(save?.method, "PUT");
+            assert.deepEqual(save?.body, { value: "ch-000" });
+            assert.equal(save?.headers["x-profile-id"], "p-owner");
+            assert.ok(save?.headers["x-silo-device-id"]);
+        }
+        await tv.jump(300);
+        if (action === "change") await tv.eventually(async () => paths(tv).includes(station("ch-001")) && !tv.pendingReplies, "refused");
+        await tv.jump(6000);
+        assert.equal(channelWrites(tv).length, action === "stay" ? 1 : 0);
+    } finally { await tv.page.context().close(); }
+});
+
+test("last channel counts time on the same station across a scheduled programme change", async () => {
+    const { tv } = await open();
+    try {
+        new FakeSettings(tv.fake).revision = 39;
+        tv.fake.script(feed, { status: 200, body: page });
+        tv.fake.script(list, lineup(rows.map(row => row.channel)));
+        tv.fake.script(tunePath, airing("a", "42", 2600), airing("b", "43", 60000));
+        await enter(tv);
+        await tv.eventually(async () => await tv.focused() === "channel:ch-000", "scheduled station");
+        await tv.page.keyboard.press("Enter");
+        await finishProgrammeStart(tv);
+        await tv.jump(3000);
+        await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "next programme");
+        await tv.jump(2000);
+        assert.equal(channelWrites(tv).length, 0);
+        await finishProgrammeStart(tv);
+        await tv.jump(1999);
+        assert.equal(channelWrites(tv).length, 0);
+        await tv.jump(1);
+        await tv.eventually(async () => channelWrites(tv).length === 1, "five seconds on this station");
+        assert.deepEqual(channelWrites(tv)[0]?.body, { value: "ch-000" });
+    } finally { await tv.page.context().close(); }
+});
+
+for (const join of [0, 36000]) test(`last channel saves the first moving live picture after ${join} ms and a failed save leaves it playing`, async () => {
+    const { tv } = await open();
+    try {
+        new FakeSettings(tv.fake).revision = 39;
+        tv.fake.script(feed, livePage);
+        tv.fake.script(list, lineup([channel("ch-104", "live")]));
+        tv.fake.script(station("ch-104"), liveTune);
+        tv.fake.script(liveStart, { status: 201, body: ready });
+        tv.fake.script(String(fixture("tv_live_session_ready").master_url).slice("/api/v2".length), { status: 200, text: "#EXTM3U\n#EXTINF:5,\ns.ts" });
+        tv.fake.script(sessionPath + "/heartbeat", ...Array(4).fill({ status: 200, body: ready }));
+        tv.fake.script(lastChannel, problem(500, "internal", "private"));
+        await enter(tv, ["live"]);
+        await tv.eventually(async () => await tv.focused() === "channel:ch-104", "live station");
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "live prepare");
+        await tv.page.evaluate(position => {
+            const av = window.webapis.avplay;
+            av.finishPrepare();
+            av.tick(position);
+            av.tick(position);
+        }, join);
+        await tv.remote(10252);
+        await tv.eventually(async () => await transportState(tv) === "PAUSED" && !tv.pendingReplies, "paused at join");
+        assert.equal(channelWrites(tv).length, 0);
+        await tv.remote(10252);
+        await tv.page.evaluate(position => window.webapis.avplay.tick(position), join + 500);
+        await tv.eventually(async () => channelWrites(tv).length === 1 && !tv.pendingReplies, "moving picture");
+        assert.deepEqual(channelWrites(tv)[0]?.body, { value: "ch-104" });
+        await tv.page.evaluate(position => window.webapis.avplay.tick(position), join + 1000);
+        await tv.jump(3000);
+        assert.equal(await transportState(tv), "PLAYING");
+        assert.equal(channelWrites(tv).length, 1);
+        assert.equal(paths(tv).filter(p => p === liveStart).length, 1);
+    } finally { await tv.page.context().close(); }
+});
 
 test("the selected live channel waits for tune, preflights, plays, pauses and releases on Back", async () => {
     const { tv } = await open();
