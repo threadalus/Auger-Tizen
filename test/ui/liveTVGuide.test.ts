@@ -1025,6 +1025,35 @@ test("moving down during a Guide reset lines up the rows and half hours", async 
     } finally { await tv.page.context().close(); }
 });
 
+test("choosing a programme at the edge during a Guide reset keeps it focused and the window full", async () => {
+    const { tv } = await open(40);
+    try {
+        await select(tv);
+        await on(tv, "channel:0");
+        await tv.jump(10 * 60_000);
+        for (let i = 0; i < 6; i++) await tv.remote(39);
+        await tv.remote(10009);
+        await select(tv);
+        await tv.page.clock.runFor(418);
+        await tv.remote(40);
+        await tv.remote(39);
+        const chosen = await tv.focused();
+        assert.match(chosen!, /^program:/);
+        await tv.page.clock.runFor(100);
+        assert.equal(await tv.focused(), chosen);
+
+        for (let i = 0; i < 12; i++) await tv.remote(39);
+        await tv.remote(10009);
+        await select(tv);
+        await tv.page.clock.runFor(34);
+        await tv.remote(40);
+        await tv.page.clock.runFor(100);
+        const edge = await tv.page.locator(".guide-row").first().evaluate(row => Math.max(...[...row.querySelectorAll<HTMLElement>(".guide-cell")]
+            .map(cell => cell.offsetLeft + cell.offsetWidth)));
+        assert.ok(edge >= 343 + 1420 - 6, String(edge));
+    } finally { await tv.page.context().close(); }
+});
+
 test("moving down during an On Now reset lands on a visible first card", async () => {
     const { tv } = await open(5);
     try {

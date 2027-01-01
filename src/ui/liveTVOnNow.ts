@@ -380,6 +380,7 @@ export class OnNow {
 
     cover(): void {
         this.active?.abort();
+        this.loading = false;
         this.active = undefined;
         this.observer?.disconnect();
         this.observer = undefined;
