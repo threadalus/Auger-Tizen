@@ -13,7 +13,8 @@ export class ChannelHistory {
     private holds = 0;
     private recent: string[] = [];
     private known = new Map<string, LiveTVOnNowItem>();
-    private marks = new Map<string, { favorite: boolean; turn: number }>();
+    /** What the viewer or the panel settled. It outlives every answer asked for before it. No favorite means the channel is gone. */
+    private settled = new Map<string, { favorite?: boolean; turn: number }>();
     private turn = 0;
     private revision: string | undefined;
 
@@ -47,12 +48,12 @@ export class ChannelHistory {
 
     /** The Profile cannot watch this channel now, so the next read asks again. */
     forget(id: string): void {
+        this.settled.set(id, { turn: ++this.turn });
         this.known.delete(id);
     }
 
-    /** A mark the viewer just changed outlives every answer asked for before it. */
     mark(id: string, favorite: boolean): void {
-        this.marks.set(id, { favorite, turn: ++this.turn });
+        this.settled.set(id, { favorite, turn: ++this.turn });
         const item = this.known.get(id);
         if (item) this.known.set(id, { ...item, channel: { ...item.channel, favorite } });
     }
@@ -81,8 +82,11 @@ export class ChannelHistory {
                 const turn = this.turn;
                 const page = await session.call({ ...liveTV.watched(id), signal, profileScoped: true });
                 let item = page.items.find(item => item.channel.id === id && !item.channel.unplayable);
-                const mark = this.marks.get(id);
-                if (item && mark && mark.turn > turn) item = { ...item, channel: { ...item.channel, favorite: mark.favorite } };
+                const settled = this.settled.get(id);
+                if (item && settled && settled.turn > turn) {
+                    if (settled.favorite === undefined) return undefined;
+                    item = { ...item, channel: { ...item.channel, favorite: settled.favorite } };
+                }
                 if (!signal.aborted && item?.now && (!schedule.revision || schedule.revision === page.lineupRevision)) known.set(id, item);
                 return item;
             } catch (error) {

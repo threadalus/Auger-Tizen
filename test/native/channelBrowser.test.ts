@@ -80,6 +80,15 @@ test("a favorite set while Recent is being read outlives that answer, here and i
     fake.script(watched("ch-000"), problem(404, "not_found", "private"));
     assert.deepEqual(await history.list(session, player, session.authoritySignal), []);
     assert.equal(paths().length, 2, "a forgotten channel is asked for again");
+    fake.script(watched("ch-000"), answer([first]), answer([first]));
+    const late = fake.hold(watched("ch-000"), true);
+    const pending = history.list(session, player, session.authoritySignal);
+    await settle();
+    history.forget("ch-000");
+    late.release();
+    assert.deepEqual(await pending, [], "an answer asked for before it was gone cannot bring it back");
+    assert.equal((await history.list(session, player, session.authoritySignal)).length, 1);
+    assert.equal(paths().length, 4, "nor was that answer kept");
 });
 
 test("a collection without listed channels names none, so it cannot place a neighbour", () => {
