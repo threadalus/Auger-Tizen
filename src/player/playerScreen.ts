@@ -694,10 +694,8 @@ export function mountPlayerScreen(
                     scrub.cancel();
                     bar.focus();
                 }
-                if (shelf?.open) {
-                    shelf.close();
-                    pause.focus();
-                }
+                if (shelf?.open) pause.focus();
+                shelf?.close(); // Also cancel a Down press waiting for the first episode.
                 if (playing !== undefined) controls.seekBy(key === "rewind" ? -playing.seekIntervals.backward : playing.seekIntervals.forward);
             }
             reveal();

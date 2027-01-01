@@ -2147,7 +2147,7 @@ appTest("EOF during a refused subtitle change still offers manual continuation",
     assert.ok(id !== undefined);
     playback.next.push({ terminal: "adaptation_unavailable" });
     const response = tv.fake.hold(`/playback/${id}/replan`);
-    await tv.remote(40);
+    assert.equal(await tv.focused(), "pause");
     await tv.remote(39);
     assert.equal(await tv.focused(), "subtitles");
     await tv.remote(13);

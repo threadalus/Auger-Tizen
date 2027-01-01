@@ -208,7 +208,9 @@ export function mountPlayerShelf(section: HTMLElement, controls: PlayerControls,
                 episodeCards.push(card);
                 episodes.append(card.button);
             }
-            episodeCards[index]!.update(item, kind === "deck", view.seasonNumber);
+            const card = episodeCards[index]!;
+            const titleChanged = card.update(item, kind === "deck", view.seasonNumber);
+            if (titleChanged && document.activeElement === card.button) rollName(card.button);
         });
         episodeIndex = Math.min(episodeIndex, Math.max(0, episodeCards.length - 1));
         if (waiting && (chapterCards.length || episodeCards.length)) {
@@ -230,7 +232,9 @@ export function mountPlayerShelf(section: HTMLElement, controls: PlayerControls,
 
     return {
         get open() { return opener !== undefined; },
-        get selectTarget() { return row === "chapters" ? "chapter:" + items?.[chapterIndex ?? 0]?.seconds : "episode:" + episodeIndex; },
+        get selectTarget() {
+            return row === "chapters" ? "chapter:" + items?.[chapterIndex ?? 0]?.seconds : "episode:" + episodeCards[episodeIndex]?.selectTarget;
+        },
         update, reset, close,
         key(key: RemoteKey, transport: HTMLElement, pause: HTMLButtonElement): boolean {
             waiting = undefined;
