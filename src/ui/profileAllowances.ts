@@ -137,6 +137,11 @@ export function showAllowedTitles(
             }
             busy = false;
             await load(false, focus);
+            // The answer was lost and the list still has the title, so the removal did not happen.
+            if (result === "unconfirmed" && !failed && active() && snapshot.page.items.some(item => item.id === id)) {
+                failed = { error: errorState(undefined), append: false, id };
+                draw();
+            }
         } catch (error) {
             if (!active()) return;
             busy = saving = false;

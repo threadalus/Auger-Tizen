@@ -3011,6 +3011,21 @@ tvTest("Allowed titles keeps a refused title local and checks a lost answer befo
     assert.deepEqual(titleReads(tv), ["GET " + supportPath, "GET " + firstPage, "DELETE " + path, "DELETE " + path, "GET " + firstPage, "GET " + firstPage]);
 });
 
+tvTest("Allowed titles says when a removal with a lost answer did not happen", async tv => {
+    const path = titlesPath + "/movie%3AA";
+    tv.fake.script(firstPage, pageOf(["A"]), pageOf(["A"]), pageOf([]));
+    tv.fake.script(path, { status: 204 }, { status: 204 });
+    await editLimited(tv);
+    await tv.page.locator(allowedRow).click();
+    tv.fake.dropNextAnswer(path);
+    await tv.page.getByRole("button", { name: "Stop allowing A" }).click();
+    await shows(tv, translate("shell.error.generic"));
+    assert.equal(await tv.focused(), "allowed:movie:A");
+    await tv.page.keyboard.press("Enter");
+    await shows(tv, "No titles allowed yet.");
+    assert.deepEqual(titleReads(tv).slice(2), ["DELETE " + path, "GET " + firstPage, "DELETE " + path, "GET " + firstPage]);
+});
+
 tvTest("Allowed titles ignores a stale answer after Back and cancels the editor's pending check", async tv => {
     tv.fake.script(firstPage, pageOf(["A"]), pageOf(["A"]), pageOf([]));
     tv.fake.script(titlesPath + "/movie%3AA", { status: 204 });
