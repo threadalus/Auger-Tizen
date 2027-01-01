@@ -84,6 +84,12 @@ The reference is the `feat/watch-companion` branch of [silo-apple at ba1fe4df](h
 - **Evidence.** On 30 December 2026 the signed build on an S95C and the Apple TV simulator at `ba1fe4df` were compared with the same Server, Profile, movie, episode and stored recaps. Placement, wrapping, scrolling, focus and Show original matched. Apple draws a line beside the quoted subtitle. Keys on the TV came through its debugger, not a physical remote.
 - **Not built.** The Server contract has an Ask feature, but Apple TV has no screen for it, so Auger does not offer one.
 
+## Player rows
+
+Chapters run left to right in every language. Arabic mirrors the words, time and status within each card. Back returns to Play/Pause. Up returns to the opening button. Fast Forward and Rewind close the row before seeking. Selecting a chapter hides the controls even on pause.
+
+The row keeps its card sizes while it has focus. A fresh picture can replace an existing one in place. Switching between a text card and a picture waits until the viewer leaves the row. Signed chapter pictures last 15 minutes, so opening the controls or entering Chapters checks whether the last read is over ten minutes old. A failed refresh keeps the existing chapters. See `silo-apple` at `9cf66a72`, `TVPlayerLibraryRows.swift:16-54`, `TVPlayerCells.swift:308-310,388-389` and `PlayerViewModel.swift:10444-10449`.
+
 ## Missing playback session before the first picture
 
 Apple TV renews a missing session at the requested position even before playback starts. It treats both HTTP 404 and `installation_changed` as a missing session. See `silo-apple` at `0b9a7c079d694136ae682b74bcda63149b8e8ec3`, `PlayerViewModel.swift:4730-4735,8817-8889` and `PlaybackSessionBridge.swift:3037-3044`.

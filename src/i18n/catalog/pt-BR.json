@@ -783,6 +783,7 @@
  "player.aspect.stretch": "Esticar",
  "player.audio.pause": "Pausar",
  "player.audio.play": "Reproduzir",
+ "player.chapters.a11yNowPlaying": "Reproduzindo agora",
  "player.controls.scrubber": "Barra de progresso",
  "player.error.cantPlayTitle": "Não é possível reproduzir este título",
  "player.error.connectionLost": "Conexão perdida\nNão foi possível reconectar o Auger ao servidor. Verifique sua conexão e tente novamente para continuar de onde parou.",

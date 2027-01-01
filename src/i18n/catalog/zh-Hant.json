@@ -783,6 +783,7 @@
  "player.aspect.stretch": "延展",
  "player.audio.pause": "暫停",
  "player.audio.play": "播放",
+ "player.chapters.a11yNowPlaying": "正在播放",
  "player.controls.scrubber": "時間軸",
  "player.error.cantPlayTitle": "無法播放此影片",
  "player.error.connectionLost": "連線中斷\nAuger 無法重新連線至伺服器。請檢查你的連線，然後再試一次，從上次中斷的地方繼續觀看。",

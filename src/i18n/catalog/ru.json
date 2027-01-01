@@ -783,6 +783,7 @@
  "player.aspect.stretch": "Растянуть",
  "player.audio.pause": "Пауза",
  "player.audio.play": "Воспроизвести",
+ "player.chapters.a11yNowPlaying": "Сейчас воспроизводится",
  "player.controls.scrubber": "Шкала времени",
  "player.error.cantPlayTitle": "Не удаётся воспроизвести это видео",
  "player.error.connectionLost": "Соединение потеряно\nAuger не удалось снова подключиться к серверу. Проверьте подключение и повторите попытку, чтобы продолжить с того же места.",

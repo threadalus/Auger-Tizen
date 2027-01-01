@@ -783,6 +783,7 @@
  "player.aspect.stretch": "Strekk",
  "player.audio.pause": "Pause",
  "player.audio.play": "Spill av",
+ "player.chapters.a11yNowPlaying": "Spilles nå",
  "player.controls.scrubber": "Tidslinje",
  "player.error.cantPlayTitle": "Kan ikke spille av denne tittelen",
  "player.error.connectionLost": "Mistet tilkoblingen\nAuger kunne ikke koble til serveren igjen. Sjekk tilkoblingen, og prøv deretter igjen for å fortsette der du slapp.",

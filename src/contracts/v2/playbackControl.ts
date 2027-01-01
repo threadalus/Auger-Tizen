@@ -5,6 +5,7 @@
 // `internal/api/handlers/playback_control_socket_v2.go`, `internal/api/handlers/socket_close.go`,
 // `internal/playback/realtime.go`.
 
+import { chapterPicture } from "./chapters.ts";
 import { boolean, integer, nonEmptyString, object, optionalString, string, WireError } from "./wire.ts";
 
 export const PLAYBACK_CONTROL_SOCKET_PROTOCOL = "silo.playback-control.v2";
@@ -54,7 +55,17 @@ export interface PlaybackControlCommand {
     readonly payload: Readonly<Record<string, unknown>>;
 }
 
-export type PlaybackControlServerFrame = PlaybackControlCommand | { readonly type: "ignored" };
+// silo-server 6df18e8a, internal/playback/realtime.go:132-146,258-276.
+export interface ChapterPictureEvent {
+    readonly type: "chapter_thumbnail_ready";
+    readonly sessionId: string;
+    readonly fileId: string;
+    readonly index: number;
+    readonly thumbnailUrl: string;
+    readonly thumbnailThumbhash: string | undefined;
+}
+
+export type PlaybackControlServerFrame = PlaybackControlCommand | ChapterPictureEvent | { readonly type: "ignored" };
 
 const TICKET_CHARACTERS = /^[A-Za-z0-9_-]+$/;
 const MIN_TICKET_TTL_SECONDS = 1;
@@ -194,6 +205,16 @@ export function decodePlaybackControlFrame(raw: string): PlaybackControlServerFr
         parsed = JSON.parse(raw);
     } catch {
         return { type: "ignored" };
+    }
+    if (isRecord(parsed) && parsed.type === "event" && parsed.name === "chapter_thumbnail_ready" && isRecord(parsed.payload)) {
+        const { session_id, file_id, chapter_index, thumbnail_url, thumbnail_thumbhash } = parsed.payload;
+        const thumbnailUrl = chapterPicture(thumbnail_url);
+        if (typeof session_id === "string" && session_id && session_id === parsed.session_id && thumbnailUrl
+            && typeof file_id === "number" && Number.isSafeInteger(file_id) && file_id > 0
+            && typeof chapter_index === "number" && Number.isSafeInteger(chapter_index) && chapter_index >= 0
+            && (thumbnail_thumbhash === undefined || typeof thumbnail_thumbhash === "string")) {
+            return { type: "chapter_thumbnail_ready", sessionId: session_id, fileId: String(file_id), index: chapter_index, thumbnailUrl, thumbnailThumbhash: thumbnail_thumbhash };
+        }
     }
     if (!isRecord(parsed) || parsed.type !== "command") {
         return { type: "ignored" };

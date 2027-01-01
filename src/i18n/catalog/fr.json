@@ -783,6 +783,7 @@
  "player.aspect.stretch": "Étirer",
  "player.audio.pause": "Pause",
  "player.audio.play": "Lire",
+ "player.chapters.a11yNowPlaying": "En cours de lecture",
  "player.controls.scrubber": "Barre de lecture",
  "player.error.cantPlayTitle": "Impossible de lire ce titre",
  "player.error.connectionLost": "Connexion perdue\nAuger n’a pas pu se reconnecter au serveur. Vérifiez votre connexion, puis réessayez pour reprendre là où vous vous étiez arrêté.",

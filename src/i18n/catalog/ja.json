@@ -783,6 +783,7 @@
  "player.aspect.stretch": "ストレッチ",
  "player.audio.pause": "一時停止",
  "player.audio.play": "再生",
+ "player.chapters.a11yNowPlaying": "再生中",
  "player.controls.scrubber": "タイムライン",
  "player.error.cantPlayTitle": "このタイトルを再生できません",
  "player.error.connectionLost": "接続が切断されました\nAugerはサーバーに再接続できませんでした。接続を確認してから、もう一度お試しください。中断したところから再開します。",

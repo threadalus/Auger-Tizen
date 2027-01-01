@@ -783,6 +783,7 @@
  "player.aspect.stretch": "Roztáhnout",
  "player.audio.pause": "Pozastavit",
  "player.audio.play": "Přehrát",
+ "player.chapters.a11yNowPlaying": "Právě hraje",
  "player.controls.scrubber": "Časová osa",
  "player.error.cantPlayTitle": "Tento titul nelze přehrát",
  "player.error.connectionLost": "Připojení ztraceno\nAplikaci Auger se nepodařilo znovu připojit k serveru. Zkontrolujte připojení a zkuste to znovu, přehrávání bude pokračovat tam, kde skončilo.",

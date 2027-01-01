@@ -783,6 +783,7 @@
  "player.aspect.stretch": "Estendi",
  "player.audio.pause": "Pausa",
  "player.audio.play": "Riproduci",
+ "player.chapters.a11yNowPlaying": "In riproduzione",
  "player.controls.scrubber": "Barra di avanzamento",
  "player.error.cantPlayTitle": "Impossibile riprodurre questo titolo",
  "player.error.connectionLost": "Connessione persa\nImpossibile riconnettersi al server. Controlla la connessione, poi riprova per continuare da dove avevi interrotto.",

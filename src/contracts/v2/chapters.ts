@@ -1,8 +1,21 @@
 import { integer, object, optionalString, WireError } from "./wire.ts";
 
 export interface PlayerChapter {
+    readonly index?: number;
+    readonly thumbnailUrl?: string;
+    readonly thumbnailThumbhash?: string | undefined;
     readonly title: string | undefined;
     readonly seconds: number;
+}
+
+/** WatchChapter and ChapterThumbnailReadyPayload use the same signed URLs. */
+export function chapterPicture(value: unknown): string | undefined {
+    if (typeof value !== "string" || !/^(?:\/(?!\/)|https?:\/\/)/i.test(value) || /[\s\\#]/.test(value)) return undefined;
+    try {
+        const url = new URL(value, "https://chapter.invalid");
+        if (!url.username && !url.password) return value;
+    } catch { /* Invalid artwork leaves the chapter playable. */ }
+    return undefined;
 }
 
 export function decodePlayerChapters(value: unknown, fileId: string): readonly PlayerChapter[] {
@@ -19,6 +32,11 @@ export function decodePlayerChapters(value: unknown, fileId: string): readonly P
         const end = chapter.end_seconds;
         if (index < 0 || typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 0 || typeof end !== "number" || !Number.isFinite(end) || end < seconds) throw new WireError("watch.chapter", "a valid source-time interval");
         const title = optionalString(chapter, "title", "watch.chapter")?.trim();
-        return { title: title === undefined || title === "" ? undefined : title, seconds };
+        const thumbnailUrl = chapterPicture(chapter.thumbnail_url);
+        return {
+            index, title: title || undefined, seconds,
+            ...(thumbnailUrl ? { thumbnailUrl } : {}),
+            ...(typeof chapter.thumbnail_thumbhash === "string" ? { thumbnailThumbhash: chapter.thumbnail_thumbhash } : {}),
+        };
     }).sort((a, b) => a.seconds - b.seconds);
 }
