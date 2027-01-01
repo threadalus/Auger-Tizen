@@ -13,6 +13,9 @@ export class ChannelHistory {
     private holds = 0;
     private recent: string[] = [];
     private known = new Map<string, LiveTVOnNowItem>();
+    /** What the viewer or the panel settled. It outlives every answer asked for before it. No favorite means the channel is gone. */
+    private settled = new Map<string, { favorite?: boolean; turn: number }>();
+    private turn = 0;
     private revision: string | undefined;
 
     constructor(storage: PublicStorage | undefined, server: string, profile: string | undefined) {
@@ -38,31 +41,66 @@ export class ChannelHistory {
         this.save();
     }
 
+    remove(id: string): void {
+        this.recent = this.recent.filter(item => item !== id);
+        this.save();
+    }
+
+    /** The Profile cannot watch this channel now, so the next read asks again. */
+    forget(id: string): void {
+        this.settled.set(id, { turn: ++this.turn });
+        this.known.delete(id);
+    }
+
+    mark(id: string, favorite: boolean): void {
+        this.settled.set(id, { favorite, turn: ++this.turn });
+        const item = this.known.get(id);
+        if (item) this.known.set(id, { ...item, channel: { ...item.channel, favorite } });
+    }
+
     invalidate(): void {
         this.known = new Map();
     }
 
     async list(session: NativeSession, schedule: OnNow, signal: AbortSignal): Promise<LiveTVOnNowItem[]> {
+        return (await this.read(session, schedule, signal)).items;
+    }
+
+    /** LiveTVStore+PlayerRows.swift:8-61. Not whole when a read failed. A channel the Profile cannot watch now is left out. */
+    async read(session: NativeSession, schedule: OnNow, signal: AbortSignal, besides?: string, limit = 20): Promise<{ items: LiveTVOnNowItem[]; whole: boolean }> {
         if (this.revision !== schedule.revision) this.invalidate();
         this.revision = schedule.revision;
         const known = this.known;
-        const items = await Promise.all(this.ids.map(async id => {
+        let whole = true;
+        const readItem = async (id: string) => {
             const cached = schedule.watchedItem(id) ?? known.get(id);
             if (cached?.now && !cached.channel.unplayable) {
                 const program = cached.now.program;
                 if (program.startAt <= schedule.now && schedule.now < program.endAt) return cached;
             }
             try {
+                const turn = this.turn;
                 const page = await session.call({ ...liveTV.watched(id), signal, profileScoped: true });
-                const item = page.items.find(item => item.channel.id === id && !item.channel.unplayable);
+                let item = page.items.find(item => item.channel.id === id && !item.channel.unplayable);
+                const settled = this.settled.get(id);
+                if (item && settled && settled.turn > turn) {
+                    if (settled.favorite === undefined) return undefined;
+                    item = { ...item, channel: { ...item.channel, favorite: settled.favorite } };
+                }
                 if (!signal.aborted && item?.now && (!schedule.revision || schedule.revision === page.lineupRevision)) known.set(id, item);
                 return item;
             } catch (error) {
                 if (signal.aborted || lostTV(error) || error instanceof ApiError && error.status === 401) throw error;
+                if (!(error instanceof ApiError && error.status === 404)) whole = false;
                 return undefined;
             }
-        }));
-        return items.filter((item): item is LiveTVOnNowItem => !!item);
+        };
+        const ids = this.ids.filter(id => id !== besides);
+        const items: LiveTVOnNowItem[] = [];
+        while (ids.length && items.length < limit) {
+            for (const item of await Promise.all(ids.splice(0, limit - items.length).map(readItem))) if (item) items.push(item);
+        }
+        return { items, whole };
     }
 
     held(): void {

@@ -199,7 +199,7 @@ test("transport symbols draw at Apple's sizes", async () => {
     });
     try {
         // The shared transport renders every symbol in a 32 pt frame (TVPlayerChrome.swift).
-        const expected: Record<string, readonly [number, number]> = { pause: [16, 21], "up-next": [18, 15], audio: [25, 19], subtitles: [26, 25], playback: [26, 22] };
+        const expected: Record<string, readonly [number, number]> = { pause: [16, 21], "up-next": [25, 21], audio: [25, 19], subtitles: [26, 25], playback: [26, 22] };
         await show(page, { ...playing(TRACKS), nextButton: "episode", phase: "playing" });
         const drawn = await ink();
         await show(page, { ...playing(TRACKS), nextButton: "episode", phase: "paused" });
@@ -8140,8 +8140,9 @@ test("player rows keep the current chapter, fall back to a preview then text, an
     const { page } = await open();
     try {
         await page.route("**/stills/*", route => route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="169"><rect width="300" height="169" fill="#355a70"/><path d="M0,130L90,53L190,112L300,40V169H0Z" fill="#162e3e"/></svg>' }));
-        await page.evaluate(() => window.player.setThumbnail(async seconds => seconds === 400 ? {
-            url: "https://media.test/stills/two", index: 0, sheet: 0, x: 0, y: 0, width: 300, height: 169, sheetWidth: 300, sheetHeight: 169,
+        await page.route("**/stills/two", route => route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"><rect width="320" height="240" fill="#355a70"/></svg>' }));
+        await page.evaluate(() => window.player.setThumbnail(async (seconds, source) => seconds === 400 && source === "chapter" ? {
+            url: "https://media.test/stills/two", index: 0, sheet: 0, x: 160, y: 120, width: 160, height: 120, sheetWidth: 320, sheetHeight: 240,
         } : undefined));
         await show(page, chapterView());
         const peek = await page.locator(".player-shelf").boundingBox();
@@ -8151,6 +8152,8 @@ test("player rows keep the current chapter, fall back to a preview then text, an
         await remote(page, DOWN);
         assert.equal(await focused(page), "shelf-chapter:0");
         await page.locator(".player-shelf img[src$='/two']").waitFor();
+        // A 4:3 tile covers the 300 by 169 frame, cropped evenly above and below.
+        assert.deepEqual(await page.locator(".player-shelf img[src$='/two']").evaluate(node => [node.style.width, node.style.height, node.style.left, node.style.top]), ["600px", "450px", "-300px", "-253px"]);
         assert.equal(await page.locator(".player-shelf img[src$='/one']").count(), 1);
         assert.match(await page.locator(".player-shelf :focus").innerText(), /Now playing/);
         assert.equal(await page.locator(".player-shelf :focus .shelf-picture").boundingBox().then(box => box?.y), 760);
@@ -8187,6 +8190,20 @@ test("player rows keep the current chapter, fall back to a preview then text, an
         await remote(page, ENTER);
         assert.deepEqual(await commands(page), ["seekToSeconds 400"]);
         assert.equal(await page.locator(".player-shelf").isVisible(), false);
+    } finally { await page.close(); }
+});
+
+test("the time line names the chapter being played", async () => {
+    const { page } = await open();
+    try {
+        const name = page.locator(".player-time-chapter");
+        await show(page, chapterView(20));
+        await remote(page, UP);
+        assert.equal(await name.innerText(), "Part 01");
+        await show(page, chapterView(420));
+        assert.equal(await name.innerText(), "Part 02");
+        await show(page, { ...chapterView(420), hud: { ...chapterView().hud, chapters: [] } });
+        assert.equal(await name.textContent(), "");
     } finally { await page.close(); }
 });
 
@@ -8359,6 +8376,33 @@ const episodeRow = {
         backdropUrl: "/private/still", hideBackdrop: true as const, backdropThumbhash: "1QcSHQRnh493V4dIh4eXh1h4kJUI",
     })),
 };
+
+test("the row names dated and two-part episodes as the episode list does", async () => {
+    const { page } = await open();
+    try {
+        const [dated, pair, other] = episodeRow.items;
+        await show(page, { ...playing(TRACKS), seasonNumber: 1, shelf: { kind: "episodes", items: [
+            { ...dated!, episodeLabels: "air_date", airDate: "2026-11-20" }, { ...pair!, episodeNumberEnd: 6 }, { ...other!, seasonNumber: 2 },
+        ] } });
+        assert.deepEqual(await page.locator(".shelf-code").allInnerTexts(), ["Nov 20, 2026", "S1·E5–E6", "S2 E6"]);
+    } finally { await page.close(); }
+});
+
+test("a row that arrives after Down opens from the button it was pressed on", async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing(TRACKS));
+        await remote(page, RIGHT);
+        const button = await focused(page);
+        assert.notEqual(button, "pause");
+        await remote(page, DOWN);
+        assert.equal(await focused(page), button);
+        await show(page, { ...playing(TRACKS), shelf: episodeRow });
+        assert.equal(await focused(page), "shelf-episode:0");
+        await remote(page, UP);
+        assert.equal(await focused(page), button);
+    } finally { await page.close(); }
+});
 
 test("Next Episodes remembers its selection separately from Chapters and never loads a hidden still", async () => {
     const { page } = await open();
@@ -8540,6 +8584,11 @@ test("Info follows Chapters and Next Episodes, pages alone over the picture and 
         await remote(page, BACK);
         assert.equal(await focused(page), "pause");
         assert.deepEqual(await commands(page), []);
+        for (const key of [DOWN, DOWN, DOWN, ENTER]) await remote(page, key);
+        assert.equal(await focused(page), "shelf-details");
+        await remote(page, 417);
+        assert.equal(await details.isVisible(), false, "a seek closes the sheet");
+        assert.equal(await focused(page), "pause");
     } finally { await page.close(); }
 });
 

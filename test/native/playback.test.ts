@@ -10671,6 +10671,10 @@ test("a row selection saves the previous position before starting and Return pla
     await r.h.clock.advance(0);
     const pick = rowView(r).shelf?.items[0];
     assert.equal(pick?.contentId, "episode:s1e13");
+    for (const stale of [{ ...pick, fileId: "another-file" }, { ...pick, contentId: "episode:gone" }]) r.controller.playNext(stale);
+    await r.h.clock.advance(0);
+    assert.equal(bodies(r.h, "/start").length, 1, "only an item still in the row can start");
+    assert.equal(r.h.fake.requests.some(req => req.method === "DELETE"), false);
     const stop = r.h.fake.hold("/playback/" + first);
     r.controller.playNext(pick);
     await r.h.clock.advance(0);

@@ -1720,6 +1720,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         onTVSessionEnded: (id, reason) => channelUpdates?.sessionEnded(id, reason),
         onTVChanged: () => {
             liveFeature.invalidateRead();
+            channelUpdates?.invalidate();
             // LiveTVStore.reloadSettle groups changes from the first event, even on a busy guide.
             cancelTVChange ??= clock.schedule(() => void refreshTV(), 300);
         },

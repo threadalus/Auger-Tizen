@@ -7,6 +7,8 @@ import { centerInline } from "../ui/inlineAxis.ts";
 import type { RemoteKey } from "../ui/keys.ts";
 import { el } from "../ui/screen.ts";
 import type { ChannelPresentation } from "./channelPresentation.ts";
+import { mountChannelRows } from "./channelRows.ts";
+import { shelfName, rollName } from "./shelfName.ts";
 import { mountPlayerInfo } from "./playerInfo.ts";
 import type { StatsRow } from "./playerHUD.ts";
 import type { PlayerControls } from "./controller.ts";
@@ -15,24 +17,6 @@ import { chapterTitle, currentChapter } from "./playerHUD.ts";
 import { clockText } from "./playerText.ts";
 import type { PlayingView } from "./playingView.ts";
 import { createSeekTileRenderer } from "./seekThumbnailView.ts";
-
-// TVPlayerCells.swift:88-144. Measure only the focused title, and animate its already drawn text.
-function shelfName(): HTMLElement {
-    const box = el("span", "shelf-name");
-    box.append(document.createElement("span"));
-    return box;
-}
-
-function rollName(button: HTMLElement): void {
-    const name = button.querySelector<HTMLElement>(".shelf-name");
-    if (!name) return;
-    const hidden = name.scrollHeight - name.clientHeight;
-    name.classList.toggle("rolling", hidden > 2);
-    if (hidden <= 2) return;
-    const lines = hidden / parseFloat(getComputedStyle(name).lineHeight);
-    name.style.setProperty("--roll-distance", -hidden + "px");
-    name.style.setProperty("--roll-duration", Math.max(0.8, lines) + "s");
-}
 
 // Chromium 56 treats scrollIntoView(options) as scrollIntoView(true).
 function focusCard(button: HTMLButtonElement): void {
@@ -116,14 +100,14 @@ function chapterCard(index: number, controls: PlayerControls, clock: Clock, base
     };
 }
 
-interface ShelfRow {
+export interface ShelfRow {
     readonly element: HTMLElement;
-    readonly cards: readonly { button: HTMLButtonElement; load?(): void }[];
+    cards: readonly { button: HTMLButtonElement; load?(): void }[];
     label: string;
     start?: number;
 }
 
-type ShelfSource = { channel: ChannelPresentation } | {
+type ShelfSource = { channel: ChannelPresentation; dismiss(): void } | {
     controls: PlayerControls; clock: Clock; baseUrl: string; canSeek(): boolean; jump(seconds: number): void;
 };
 
@@ -132,6 +116,8 @@ type ShelfSource = { channel: ChannelPresentation } | {
 export function mountPlayerShelf(section: HTMLElement, source: ShelfSource) {
     const shelf = el("div", "player-shelf");
     const heading = document.createElement("h2");
+    const peek = el("div", "shelf-peek");
+    peek.setAttribute("aria-hidden", "true");
     const chapterCards: ReturnType<typeof chapterCard>[] = [];
     const episodeCards: ReturnType<typeof episodeCard>[] = [];
     const chapters: ShelfRow = { element: el("div", "shelf-strip"), cards: chapterCards, label: "" };
@@ -139,11 +125,12 @@ export function mountPlayerShelf(section: HTMLElement, source: ShelfSource) {
     const episodes: ShelfRow = { element: el("div", "shelf-strip"), cards: episodeCards, label: "" };
     const info = mountPlayerInfo(section, "channel" in source ? source.channel : undefined);
     const summary: ShelfRow = { element: info.button, cards: [info], label: "" };
-    const rows = [chapters, episodes, summary];
-    shelf.append(heading, ...rows.map(row => row.element));
+    const channels = "channel" in source ? mountChannelRows(section, source.channel, source.dismiss, refresh) : undefined;
+    const rows = channels ? [...channels.rows, summary] : [chapters, episodes, summary];
+    shelf.append(heading, ...rows.map(row => row.element), peek);
     shelf.hidden = true;
     section.append(shelf);
-    const places = new Map<ShelfRow, number>();
+    const places = new Map<ShelfRow, { index: number; id: string | undefined }>();
     let available: ShelfRow[] = [];
     let row: ShelfRow | undefined;
     let opener: HTMLButtonElement | undefined;
@@ -169,6 +156,7 @@ export function mountPlayerShelf(section: HTMLElement, source: ShelfSource) {
         if (shelf.hidden && !waiting) return;
         close();
         info.reset();
+        channels?.hide();
         shelf.hidden = true;
         trim(chapterCards, 0);
         trim(episodeCards, 0);
@@ -180,16 +168,22 @@ export function mountPlayerShelf(section: HTMLElement, source: ShelfSource) {
     function show(next: ShelfRow | undefined, index?: number): void {
         if (!next) return;
         const { cards, label } = next;
-        index ??= Math.min(places.get(next) ?? next.start ?? 0, cards.length - 1);
+        if (index === undefined) {
+            const place = places.get(next);
+            const remembered = place && cards.findIndex(card => card.button.dataset.focus === place.id);
+            index = remembered !== undefined && remembered >= 0 ? remembered : Math.min(place?.index ?? next.start ?? 0, cards.length - 1);
+        }
         const card = cards[index];
         if (!card) return;
         row = next;
-        if (opener) places.set(row, index);
+        if (opener) places.set(row, { index, id: card.button.dataset.focus });
         for (const entry of rows) entry.element.hidden = entry !== row;
         if (heading.textContent !== label) heading.textContent = label;
+        const below = opener && available[available.indexOf(row) + 1]?.label || "";
+        if (peek.textContent !== below) peek.textContent = below;
         shelf.hidden = false;
         section.classList.toggle("shelf-open", !!opener);
-        if (opener && !info.open) focusCard(card.button);
+        if (opener && !info.open && !channels?.panel.open) focusCard(card.button);
         // Start the visible cards and one screen around focus, even on engines without IntersectionObserver.
         for (const near of cards.slice(Math.max(0, index - 6), index + 7)) near.load?.();
     }
@@ -236,7 +230,12 @@ export function mountPlayerShelf(section: HTMLElement, source: ShelfSource) {
         if (view) updateLibrary(view);
         info.update(view, live);
         summary.label = translate("options.tabInfo");
-        available = rows.filter(entry => entry.cards.length && (entry !== summary || view?.hud || "channel" in source));
+        channels?.update();
+        refresh(!!view?.hud);
+    }
+
+    function refresh(hasInfo = true): void {
+        available = rows.filter(entry => entry.cards.length && (entry !== summary || hasInfo || channels));
         if (waiting && available.length) {
             if (document.activeElement === waiting) opener = waiting;
             waiting = undefined;
@@ -251,20 +250,23 @@ export function mountPlayerShelf(section: HTMLElement, source: ShelfSource) {
 
     return {
         get open() { return opener !== undefined; },
-        get detailsOpen() { return info.open; },
+        get detailsOpen() { return info.open || !!channels?.panel.open; },
         get selectTarget() {
-            const index = (row && places.get(row)) ?? 0;
-            return row === chapters ? "chapter:" + items?.[index]?.seconds : row === episodes ? "episode:" + episodeCards[index]?.selectTarget : "info";
+            const { index = 0, id } = (row && places.get(row)) ?? {};
+            return row === chapters ? "chapter:" + items?.[index]?.seconds : row === episodes ? "episode:" + episodeCards[index]?.selectTarget : id ?? "";
         },
         update, reset, close,
         destroy() {
             reset();
             info.destroy();
+            channels?.destroy();
             shelf.remove();
         },
         key(key: RemoteKey, transport: HTMLElement, pause: HTMLButtonElement): boolean {
             waiting = undefined;
-            if (info.open) {
+            if (channels?.panel.open) {
+                channels.panel.key(key);
+            } else if (info.open) {
                 info.key(key);
             } else if (!opener || !row) {
                 const button = document.activeElement;
@@ -276,7 +278,7 @@ export function mountPlayerShelf(section: HTMLElement, source: ShelfSource) {
                 if (!available.length) {
                     // A Shuffle only asks for its pick on Down. Open it on arrival unless focus moved on.
                     waiting = button;
-                    return false;
+                    return true;
                 }
                 opener = button;
                 show(available[0]);
@@ -287,9 +289,9 @@ export function mountPlayerShelf(section: HTMLElement, source: ShelfSource) {
                 show(available[available.indexOf(row) + (key === "down" ? 1 : -1)]);
             } else if (key === "left" || key === "right") {
                 const delta = key === "left" ? -1 : 1;
-                show(row, (places.get(row) ?? 0) + (row !== chapters && section.dir === "rtl" ? -delta : delta));
+                show(row, (places.get(row)?.index ?? 0) + (row !== chapters && section.dir === "rtl" ? -delta : delta));
             } else if (key === "enter") {
-                row.cards[places.get(row) ?? 0]?.button.click();
+                row.cards[places.get(row)?.index ?? 0]?.button.click();
             }
             return true;
         },

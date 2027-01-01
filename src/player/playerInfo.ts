@@ -1,8 +1,9 @@
+import { liveTV } from "../api/liveTVOperations.ts";
 import { translate } from "../i18n/translate.ts";
 import { scheduleTime } from "../ui/liveTVTime.ts";
 import { episodeLine, programTitle } from "../ui/liveTVView.ts";
 import { el } from "../ui/screen.ts";
-import { displayName, timeRange, type ChannelPresentation } from "./channelPresentation.ts";
+import { displayName, stationProgram, timeRange, type ChannelPresentation } from "./channelPresentation.ts";
 import { statsColumn } from "./hudPanes.ts";
 import { statLabel, type StatsRow } from "./playerHUD.ts";
 import { episodeTag, runtimeText } from "./playerText.ts";
@@ -36,6 +37,7 @@ export function mountPlayerInfo(section: HTMLElement, channel?: ChannelPresentat
     section.append(details);
     let read: AbortController | undefined;
     let reading: string | undefined;
+    let broadcast: { readonly id: string; readonly description: string | undefined } | undefined;
     let lastFacts: string | undefined;
     let lastStats: string | undefined;
     let lastLines: string | undefined;
@@ -63,8 +65,7 @@ export function mountPlayerInfo(section: HTMLElement, channel?: ChannelPresentat
     function update(file: PlayingView | undefined, live: readonly StatsRow[]): void {
         view = file;
         const item = channel?.schedule.item(channel.station.id);
-        const tuned = channel?.program;
-        const slot = channel?.station.mode === "live" && (!tuned || channel.schedule.now >= tuned.endAt) ? item?.now?.program : tuned;
+        const slot = channel && stationProgram(channel);
         const program = slot?.listing === "none" ? undefined : slot;
         const current = item?.now?.program.id === program?.id ? item?.now : undefined;
         const range = channel && program ? timeRange(program, channel.schedule.timezone) : "";
@@ -104,11 +105,15 @@ export function mountPlayerInfo(section: HTMLElement, channel?: ChannelPresentat
         read = undefined;
         reading = id;
         describe(file?.hud?.overview || program?.description || current?.summary?.overview || "");
-        if (channel && id && !program?.description) {
+        if (channel && id && broadcast?.id === id) {
+            if (broadcast.description) describe(broadcast.description);
+        } else if (channel && id && !program?.description) {
             read = new AbortController();
             const { signal } = read;
-            void channel.readProgram(id, signal).then(answer => {
-                if (!signal.aborted && answer.description) describe(answer.description);
+            void channel.session.call({ ...liveTV.program(id, channel.station.id), profileScoped: true, signal }).then(answer => {
+                if (signal.aborted) return;
+                broadcast = { id, description: answer.description };
+                if (answer.description) describe(answer.description);
             }, () => { /* Keep the summary if the full broadcast description is unavailable. */ });
         }
     }

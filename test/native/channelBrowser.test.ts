@@ -60,8 +60,43 @@ async function browser() {
     const schedule = new OnNow(session, h.clock, () => {}, refused);
     const pages = new ChannelPages(session, h.clock, schedule, history, () => {});
     const paths = () => h.fake.requests.filter(r => r.path.startsWith("/tv/")).map(r => r.path);
-    return { ...h, pages, history, schedule, paths };
+    return { ...h, pages, history, schedule, session, paths };
 }
+
+test("a favorite set while Recent is being read outlives that answer, here and in the kept copy", async () => {
+    const { history, schedule, fake, session, paths } = await browser();
+    const player = schedule.forPlayer([], Date.parse(String(source.server_time)));
+    history.note("ch-000");
+    fake.script(watched("ch-000"), answer([{ ...first, channel: { ...first.channel as object, favorite: false } }]));
+    const held = fake.hold(watched("ch-000"), true);
+    const read = history.list(session, player, session.authoritySignal);
+    await settle();
+    history.mark("ch-000", true);
+    held.release();
+    assert.deepEqual((await read).map(item => item.channel.favorite), [true]);
+    assert.deepEqual((await history.list(session, player, session.authoritySignal)).map(item => item.channel.favorite), [true]);
+    assert.equal(paths().length, 1, "the second list used the kept copy");
+    history.forget("ch-000");
+    fake.script(watched("ch-000"), problem(404, "not_found", "private"));
+    assert.deepEqual(await history.list(session, player, session.authoritySignal), []);
+    assert.equal(paths().length, 2, "a forgotten channel is asked for again");
+    fake.script(watched("ch-000"), answer([first]), answer([first]));
+    const late = fake.hold(watched("ch-000"), true);
+    const pending = history.list(session, player, session.authoritySignal);
+    await settle();
+    history.forget("ch-000");
+    late.release();
+    assert.deepEqual(await pending, [], "an answer asked for before it was gone cannot bring it back");
+    assert.equal((await history.list(session, player, session.authoritySignal)).length, 1);
+    assert.equal(paths().length, 4, "nor was that answer kept");
+});
+
+test("a collection without listed channels names none, so it cannot place a neighbour", () => {
+    const page = fixture("tv_collections_list_with_hidden");
+    const [listed, other] = page.items as Record<string, unknown>[];
+    const { channel_ids: _, ...unlisted } = listed!;
+    assert.deepEqual(liveTV.collections().decode({ ...page, items: [unlisted, other] }).items[0]?.channelIds, []);
+});
 
 test("Recent rechecks missing stations, keeps viewing order and omits inaccessible and unplayable channels", async () => {
     const { history, pages, fake, paths } = await browser();
@@ -354,4 +389,66 @@ test("a watched programme from a previous lineup cannot make a revoked channel a
     assert.equal((await history.list(core.session, schedule, signal)).length, 0);
     assert.deepEqual(paths(), [watched("ch-000"), all, watched("ch-000")]);
     stop();
+});
+
+test("the shelf reads a channel group and the first matching collection in Server order", () => {
+    const station = liveTV.onNow().decode({ ...source, items: [{ ...first, channel: { ...first.channel as object, group: "Coastal" } }] });
+    assert.equal(station.items[0]?.channel.group, "Coastal");
+    const collections = liveTV.collections().decode(fixture("tv_collections_list_with_hidden"));
+    assert.deepEqual(collections.items.map(item => item.channelIds), [["ch-000", "ch-001"], ["ch-001"]]);
+});
+
+test("a late Recent read cannot display a channel under a different Profile", async () => {
+    const { core, history, schedule, fake } = await browser();
+    const profiles = await core.profiles.list();
+    history.note("ch-000");
+    const path = "/tv/on-now?channel_id=ch-000&upcoming=5";
+    const late = fake.hold(path, true);
+    fake.script(path, answer([first]));
+    const pending = history.read(core.session, schedule, new AbortController().signal, "ch-002", 7);
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    core.profiles.select(profiles[1]!);
+    late.release();
+    assert.deepEqual((await pending).items, []);
+});
+
+test("Recent fills seven places in viewing order, skipping the current and revoked channels", async () => {
+    const { core, history, schedule, fake, paths } = await browser();
+    const watched = (id: string) => "/tv/on-now?channel_id=" + id + "&upcoming=5";
+    for (let i = 9; i >= 0; i--) {
+        const id = String(i);
+        history.note(id);
+        fake.script(watched(id), i === 3 ? problem(404, "not_found", "private") : answer([{ channel: { ...first.channel as object, id } }]));
+    }
+    const { items, whole } = await history.read(core.session, schedule, new AbortController().signal, "0", 7);
+    assert.equal(whole, true);
+    assert.deepEqual(items.map(item => item.channel.id), ["1", "2", "4", "5", "6", "7", "8"]);
+    assert.deepEqual(paths(), ["1", "2", "3", "4", "5", "6", "7", "8"].map(watched));
+});
+
+test("removing a channel fills its place with the next one and keeps what was already read", async () => {
+    const { core, history, schedule, fake, paths } = await browser();
+    const signal = new AbortController().signal;
+    const player = schedule.forPlayer([], Date.parse(String(source.server_time)));
+    for (let i = 8; i >= 0; i--) {
+        history.note(String(i));
+        fake.script(watched(String(i)), answer([{ ...first, channel: { ...first.channel as object, id: String(i) } }]));
+    }
+    const ids = async () => (await history.read(core.session, player, signal, "0", 7)).items.map(item => item.channel.id);
+    assert.deepEqual(await ids(), ["1", "2", "3", "4", "5", "6", "7"]);
+    history.mark("2", true);
+    history.remove("1");
+    assert.deepEqual(await ids(), ["2", "3", "4", "5", "6", "7", "8"]);
+    assert.deepEqual(paths(), ["1", "2", "3", "4", "5", "6", "7", "8"].map(watched));
+    assert.equal((await history.read(core.session, player, signal, "0", 1)).items[0]?.channel.favorite, true);
+});
+
+test("a failed Recent read is not whole, and lost access is passed on", async () => {
+    const { core, history, schedule, fake } = await browser();
+    const signal = new AbortController().signal;
+    history.note("bad");
+    fake.script(watched("bad"), failed, problem(403, "permission_denied", "private"));
+    assert.deepEqual(await history.read(core.session, schedule, signal, undefined, 7), { items: [], whole: false });
+    await assert.rejects(history.read(core.session, schedule, signal, undefined, 7), { status: 403 });
 });

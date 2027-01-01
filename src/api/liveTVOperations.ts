@@ -81,8 +81,8 @@ export const liveTV = {
     groups: (cursor?: string): RequestSpec<ReturnType<typeof decodeGroups>> => ({
         method: "GET", path: `/tv/groups${tvQuery({ cursor })}`, retry: "safe", decode: decodeGroups,
     }),
-    collections: (): RequestSpec<ReturnType<typeof decodeCollections>> => ({
-        method: "GET", path: "/tv/collections?include_hidden=true", retry: "safe", decode: decodeCollections,
+    collections: (includeHidden = true): RequestSpec<ReturnType<typeof decodeCollections>> => ({
+        method: "GET", path: includeHidden ? "/tv/collections?include_hidden=true" : "/tv/collections", retry: "safe", decode: decodeCollections,
     }),
     program: (id: string, channel: string): RequestSpec<LiveTVProgram> => ({
         method: "GET", path: `/tv/programs/${encodeURIComponent(id)}`, retry: "safe", decode: value => decodeProgram(value, id, channel),
