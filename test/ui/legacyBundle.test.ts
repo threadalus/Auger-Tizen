@@ -300,6 +300,44 @@ test("the lowered bundle keeps Profile editor settings rows aligned", async () =
     } finally { await tv.page.context().close(); }
 });
 
+test("the lowered Arabic Profile editor lists and removes Allowed titles for an age limit", async () => {
+    const tv = await openTv(browser, { packaged: true, locale: "ar", prepare: ageEngine });
+    try {
+        const items = tv.fake.profiles.items;
+        assert.ok(Array.isArray(items));
+        tv.fake.profiles.items = [items[0], { ...items[1], max_advisory_age: 10 }];
+        const path = "/profiles/p-kid/allowed-titles";
+        tv.fake.script("/capabilities/title-allowances", { status: 200, body: { state: "available", allowed: true } });
+        tv.fake.script(path + "?limit=50", { status: 200, body: {
+            items: [{ content_id: "series:s1", type: "series", title: "Silo" }], page: { has_more: false },
+        } }, { status: 200, body: { items: [], page: { has_more: false } } });
+        tv.fake.script(path + "/series%3As1", { status: 204 });
+        await tv.page.fill("#signin-address", "silo.example.test");
+        await tv.page.locator('[data-focus="connect"]').click();
+        await approveCode(tv);
+        if (await tv.screen() === "notice") await tv.page.locator('[data-focus="continue"]').click();
+        await tv.page.locator('[data-focus="manage-profiles"]').click();
+        await tv.page.locator('[data-focus="profile:p-kid"]').click();
+        await tv.page.getByRole("button", { name: translate("web.profiles.allowedTitles.heading", {}, "ar") }).click();
+        assert.deepEqual(bundleReads(tv), LEGACY);
+        const title = tv.page.locator('[data-focus="allowed:series:s1"]');
+        assert.deepEqual(await title.evaluate(row => [
+            getComputedStyle(row).direction,
+            row.querySelector(".settings-row-title")!.getBoundingClientRect().left > row.querySelector('[aria-hidden="true"]')!.getBoundingClientRect().right,
+        ]), ["rtl", true]);
+        assert.equal(await tv.focused(), "allowed:series:s1");
+        await tv.page.keyboard.press("Enter");
+        await tv.page.getByText(translate("web.profiles.allowedTitles.none", {}, "ar")).waitFor();
+        assert.equal(await tv.focused(), "allowed-done");
+        await tv.remote(BACK);
+        assert.equal(await tv.focused(), "edit-allowed-titles");
+        assert.deepEqual(tv.fake.paths().filter(p => p.includes("allowed-titles")), [
+            "GET " + path + "?limit=50", "DELETE " + path + "/series%3As1", "GET " + path + "?limit=50",
+        ]);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
 async function checkPlayerMenu(page: Page, width: number): Promise<void> {
     const rect = await page.locator(".player-menu").evaluate(node => node.getBoundingClientRect());
     assert.deepEqual([rect.width, rect.right, rect.bottom], [width, 1840, 754]);
@@ -2084,6 +2122,38 @@ for (const legacy of [true, false]) for (const rtl of [true, false]) test(
         assert.equal(await tv.focused(), "channel:abc");
         await tv.remote(BACK);
         assert.equal(await tv.focused(), "guide");
+        tv.fake.extraRoutes.unshift((_, path) => {
+            if (path === "/tv/groups") return { status: 200, body: { ...fixture("tv_groups_list"), lineup_revision: String(revision) } };
+            if (path === "/tv/collections?include_hidden=true") return { status: 200, body: { ...fixture("tv_collections_list_with_hidden"), lineup_revision: String(revision) } };
+            if (!path.startsWith("/tv/guide?") || !path.includes("program_kind=movie")) return;
+            const q = new URLSearchParams(path.split("?")[1]);
+            const start = q.get("start")!, end = q.get("end")!;
+            const channel = { id: "film", name: "Movies", mode: "live", favorite: false, listed: true };
+            const program = { ...fixture("tv_program_read"), channel_id: "film", kind: "movie", start_at: start, end_at: end };
+            return { status: 200, body: { ...fixture("tv_guide_page"), start, end, server_time: start, search_revision: "movie",
+                page: { has_more: false }, position: { offset: 0, total: 1 }, items: [
+                    { channel, cells: [{ start_at: start, end_at: end, status: "program", program }] },
+                ] } };
+        });
+        await tv.remote(forward);
+        await tv.remote(forward);
+        assert.equal(await tv.focused(), "scope");
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.focused(), "all");
+        await tv.remote(38);
+        assert.equal(await tv.focused(), "guide-color");
+        await tv.remote(38);
+        assert.equal(await tv.focused(), "program-kind");
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.focused(), "kind:all");
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "kind:movie");
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => await tv.focused() === "channel:film", "first movie");
+        const movie = rtl ? "فيلم" : "Movie";
+        assert.equal(await tv.page.locator('[data-focus="scope"] bdi').innerText(), movie);
+        assert.ok((await tv.page.locator(".browse .guide-cell").getAttribute("aria-label"))?.includes(movie));
+        assert.equal(tv.fake.requests.filter(r => r.path.includes("program_kind=")).length, 1);
         assert.deepEqual(violations, []);
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
@@ -2134,22 +2204,42 @@ for (const legacy of [false, true]) test(`Always on saves the whole pair on retr
     } finally { hold.release(); await tv.page.context().close(); }
 });
 
-test("the lowered player opens Chapters below Pause and gives Back to the buttons", async () => {
+for (const rtl of [false, true]) test(`the lowered player opens Chapters below Pause and gives Back to the buttons in ${rtl ? "Arabic" : "English"}`, async () => {
     const catalog = new FakeCatalog();
     const { tv, violations } = await openPackage(ageEngine, catalog);
     try {
+        if (rtl) {
+            const settings = new FakeSettings(tv.fake);
+            settings.revision = 33;
+            settings.profile().set(APP_LANGUAGE_KEY, "ar");
+        }
         await signIn(tv);
+        if (rtl) await tv.page.locator('html[dir="rtl"]').waitFor();
         await openDetails(tv);
-        catalog.watchOverrides.set("movie:m0001", { versions: [{ file_id: "42", chapters: [
-            { index: 0, start_seconds: 0, end_seconds: 60, title: "Opening" },
-            { index: 1, start_seconds: 60, end_seconds: 100, title: "Second" },
-        ] }] });
+        catalog.watchOverrides.set("movie:m0001", { versions: [{ file_id: "42", chapters: Array.from({ length: 14 }, (_, index) => ({
+            index, start_seconds: 60 * index, end_seconds: 60 * (index + 1), title: "Chapter " + (index + 1),
+        })) }] });
         await play(tv);
         await tv.page.locator(".player-bar-tick").first().waitFor();
+        await tv.page.evaluate(() => {
+            // Chromium 56 treats an options object as true instead of centring the card.
+            const scroll = Element.prototype.scrollIntoView;
+            Element.prototype.scrollIntoView = function () { scroll.call(this, true); };
+        });
+        await tv.page.locator(".shelf-text").first().waitFor();
         await tv.remote(40);
         assert.equal(await tv.focused(), "shelf-chapter:0");
+        const time = (await tv.page.locator(".shelf-card:focus .shelf-time").boundingBox())!;
+        const caption = (await tv.page.locator(".shelf-card:focus .shelf-caption").boundingBox())!;
+        assert.ok(rtl ? time.x >= caption.x + caption.width : caption.x >= time.x + time.width);
         await tv.remote(39);
         assert.equal(await tv.focused(), "shelf-chapter:1");
+        for (let index = 2; index < 14; index++) {
+            await tv.remote(39);
+            assert.equal(await tv.focused(), "shelf-chapter:" + index);
+            const box = (await tv.page.locator(".shelf-card:focus").boundingBox())!;
+            assert.ok(box.x >= 12 && box.x + box.width <= 1908, "whole chapter " + (index + 1) + " stays visible");
+        }
         await tv.remote(10009);
         assert.equal(await tv.focused(), "pause");
         assert.deepEqual(violations, []);

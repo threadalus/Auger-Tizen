@@ -144,11 +144,13 @@ async function open(timelineOffset = 0, intervals?: { backward: number; forward:
         async close() { await page.evaluate(() => window.trickplay.destroy()); await context.close(); } };
 }
 
-const remote = (page: Page, keyCode: number): Promise<void> => page.evaluate((code) => {
-    const target = document.activeElement ?? document.body;
-    target.dispatchEvent(new KeyboardEvent("keydown", { keyCode: code, bubbles: true, cancelable: true }));
-    target.dispatchEvent(new KeyboardEvent("keyup", { keyCode: code, bubbles: true, cancelable: true }));
-}, keyCode);
+const remote = (page: Page, ...keys: number[]): Promise<void> => page.evaluate(codes => {
+    for (const keyCode of codes) {
+        const target = document.activeElement ?? document.body;
+        target.dispatchEvent(new KeyboardEvent("keydown", { keyCode, bubbles: true, cancelable: true }));
+        target.dispatchEvent(new KeyboardEvent("keyup", { keyCode, bubbles: true, cancelable: true }));
+    }
+}, keys);
 const focus = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute("data-focus"));
 const capture = async (page: Page, name: string): Promise<void> => { if (CAPTURE !== undefined) await page.screenshot({ path: join(CAPTURE, `${name}.png`), animations: "disabled" }); };
 
@@ -209,8 +211,9 @@ test("matched native-size seek journey: active JPEG, failure fallback and cancel
         await r.page.evaluate(() => { window.trickplay.avplay.tick(1225000); window.trickplay.avplay.tick(985000); });
         r.status(403);
         const failed = BASELINE === undefined ? r.page.waitForResponse((response) => response.url().includes("sig=synthetic-2") && response.status() === 403) : Promise.resolve();
-        if (BASELINE === undefined) await remote(r.page, 13);
-        await remote(r.page, 39);
+        // Let only the final target request the failing sheet. A response between presses could renew it twice.
+        if (BASELINE === undefined) await remote(r.page, 13, 39);
+        else await remote(r.page, 39);
         await failed.catch((error: unknown) => { throw new Error(`Synthetic failure journey: ${JSON.stringify({ sheets: r.sheets.map((sheet) => sheet.url), manifestReads: r.previews.manifestReads, watchReads: r.previews.watchReads })}: ${String(error)}`); });
         if (BASELINE === undefined) {
             await r.page.waitForFunction(() => document.querySelector(".player-thumbnail img") === null);
@@ -303,8 +306,7 @@ for (const failure of [401, 404, 503, "offline"] as const) {
             const failed = r.page.waitForResponse((response) => response.url().includes("/trickplay?file_id=42") && r.previews.manifestReads === 2);
             const predicate = (request: Request): boolean => request.url().includes(".jpg?exp=") && request.url().includes("sig=synthetic-2");
             const secondImage = failure === "offline" ? r.page.waitForEvent("requestfailed", { predicate }) : r.page.waitForEvent("requestfinished", { predicate });
-            await remote(r.page, 13);
-            await remote(r.page, 39);
+            await remote(r.page, 13, 39);
             await failed;
             await secondImage;
             await remote(r.page, 10009);

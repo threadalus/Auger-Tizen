@@ -61,6 +61,44 @@ test("READY foreground restore reapplies the selected speed and aspect", async (
     r.controller.destroy();
 });
 
+test("chapter pictures renew once after ten minutes and keep the last set through a failure", async () => {
+    const r = await rig();
+    const path = "/watch/movie-1?file_id=42";
+    const pictures = (url: string) => ({ status: 200, body: { versions: [{ file_id: "42", chapters: [
+        { index: 0, title: "First", start_seconds: 0, end_seconds: 90, thumbnail_url: url },
+    ] }] } });
+    r.h.fake.script(path, pictures("/first"), pictures("/first"));
+    await playMovie(r);
+    r.controller.setPaused(true);
+    const thumbnail = () => {
+        const current = last(r.views);
+        assert.ok(current.phase === "paused");
+        assert.equal(current.hud?.chapterState, "ready");
+        return current.hud?.chapters[0]?.thumbnailUrl;
+    };
+    assert.equal(thumbnail(), "/first");
+    const reads = () => r.h.fake.requests.filter(request => request.path === path).length;
+    const before = reads();
+    r.h.fake.scripted.set(path, [pictures("/fresh"), problem(404, "not_found", "Unavailable")]);
+    await r.h.clock.advance(600_000);
+    r.controller.renewChapterPictures();
+    await r.h.clock.advance(1);
+    assert.equal(reads(), before);
+    r.controller.renewChapterPictures();
+    r.controller.renewChapterPictures();
+    assert.equal(thumbnail(), "/first");
+    await r.h.clock.advance(0);
+    assert.equal(reads(), before + 1);
+    assert.equal(thumbnail(), "/fresh");
+    await r.h.clock.advance(600_001);
+    r.controller.renewChapterPictures();
+    await r.h.clock.advance(0);
+    assert.equal(reads(), before + 2);
+    assert.equal(thumbnail(), "/fresh");
+    assert.equal(sessionIds(r.server).length, 1);
+    r.controller.destroy();
+});
+
 test("HUD chapters read the effective watch file, expose failures and retry without restarting playback", async () => {
     const r = await rig();
     r.h.fake.script("/watch/movie-1?file_id=42", problem(404, "not_found", "Unavailable"));
@@ -557,6 +595,17 @@ test("a Shuffle pick entering the prompt window offers the announced pick before
     assert.equal(card.countdown, 20, "Auto-play counts down to the end, as for a next episode");
     assert.equal(shuffleReads(r), 1);
     assert.equal(ops(r.h).includes("DELETE /playback/S1"), false, "the pick keeps playing");
+    r.controller.destroy();
+});
+
+test("the Shuffle button reopens the announced pick without another request", async () => {
+    const r = await shufflePreEnd(true);
+    r.controller.keepWatching();
+    const view = last(r.views);
+    assert.ok(view.phase === "playing" && view.upNext === undefined && view.nextButton === "shuffle");
+    r.controller.showUpNext();
+    assert.equal(upNext(r).next?.contentId, "movie-2");
+    assert.equal(shuffleReads(r), 1);
     r.controller.destroy();
 });
 
@@ -6299,6 +6348,9 @@ test("a stream that ends early offers Keep Watching on the finished card, which 
 test("a Watch Party request without room sync reaches the early end card without a connection warning (#1360)", async () => {
     const r = await autoplayRig(false);
     await playMovie(r, { ...EPISODE, watchParty: true });
+    const view = last(r.views);
+    assert.ok(view.phase === "playing");
+    assert.equal(view.nextButton, undefined);
     r.avplay.tick(600000);
     r.avplay.listener?.onstreamcompleted();
     assert.equal(completion(r).showConnectionLost, undefined);

@@ -39,16 +39,30 @@ export function mountLivePlayer(
     if (av.setSilentSubtitle) captions = inventory.find(track => track.type === "TEXT")?.index;
     text.hidden = captions === undefined;
     text.setAttribute("aria-pressed", String(current.some(track => track.type === "TEXT")));
+    row.label();
     const audio = inventory.filter(track => track.type === "AUDIO");
     row.menuButtons.audio.hidden = audio.length < 2;
     let selectedAudio = current.find(track => track.type === "AUDIO")?.index ?? audio[0]?.index;
+    let pendingAudio: number | undefined;
+
+    function applyAudio(): void {
+        if (pendingAudio === undefined || paused()) return;
+        try {
+            if (av.getState() !== "PLAYING" || !av.setSelectTrack) return;
+            const index = pendingAudio;
+            pendingAudio = undefined;
+            av.setSelectTrack("AUDIO", index);
+            selectedAudio = index;
+        } catch { /* A rejected track leaves the current track playing. */ }
+    }
+
     function tracks(): TrackView {
         const choices = audio.map((track, index) => ({
             id: "audio:" + track.index,
             ...audioRow({ language: trackLanguage(track), codec: undefined, channels: undefined, title: undefined, isDefault: false }, index),
         }));
         return {
-            audio: { state: "ready", choices }, selectedAudioId: "audio:" + selectedAudio,
+            audio: { state: "ready", choices }, selectedAudioId: "audio:" + (pendingAudio ?? selectedAudio),
             subtitles: [], selectedSubtitleId: undefined, subtitleMode: "off", change: { state: "idle" }, notices: [],
         };
     }
@@ -76,12 +90,9 @@ export function mountLivePlayer(
             setVideo(_, value) { if (value === "Fit" || value === "Stretch") setAspect(value); },
             selectAudio(id) {
                 const track = audio.find(item => "audio:" + item.index === id);
-                if (!track || track.index === selectedAudio) return;
-                try {
-                    if (av.getState() !== "PLAYING" || !av.setSelectTrack) return;
-                    av.setSelectTrack("AUDIO", track.index);
-                    selectedAudio = track.index;
-                } catch { /* A rejected track leaves the current track playing. */ }
+                if (!track) return;
+                pendingAudio = track.index === selectedAudio ? undefined : track.index;
+                applyAudio();
             },
         },
     });
@@ -100,6 +111,12 @@ export function mountLivePlayer(
             try { av.setSelectTrack?.("TEXT", captions); }
             catch {
                 if (!canSelectText()) return;
+                try {
+                    const available = av.getTotalTrackInfo?.();
+                    if (!available) return;
+                    captions = available.find(track => track.type === "TEXT")?.index;
+                } catch { return; }
+                if (captions !== undefined) return;
                 row.pause.focus();
                 text.hidden = true;
                 return;
@@ -108,6 +125,7 @@ export function mountLivePlayer(
         try { av.setSilentSubtitle?.(!enable); }
         catch { return; }
         text.setAttribute("aria-pressed", String(enable));
+        row.label();
     }
 
     function draw(): void {
@@ -168,6 +186,7 @@ export function mountLivePlayer(
         get menuOpen() { return menu.open; },
         update() {
             if (!wasPaused && paused()) mode = "controls";
+            applyAudio();
             const changed = wasPaused !== paused();
             wasPaused = paused();
             draw();

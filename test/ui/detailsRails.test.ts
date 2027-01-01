@@ -6,7 +6,7 @@ import { CARD_PRESENTATION_KEY } from "../../src/contracts/v2/settings.ts";
 import { shiftDay } from "../../src/ui/calendarState.ts";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
-import { afterPaint, suiteBrowser, openTv, pauseTvClock, type Tv } from "./support/tv.ts";
+import { afterPaint, suiteBrowser, openTv, pauseTvClock, readLive, type Tv } from "./support/tv.ts";
 import { assertPressedLook } from "./support/pressed.ts";
 
 const browser = suiteBrowser();
@@ -144,8 +144,14 @@ railTest("an empty season reads No episodes available in the reserved rail heigh
     const empty = tv.page.locator(".details-episodes-empty");
     await empty.waitFor();
     assert.equal(await tv.page.getByText("This season has no episodes yet.", { exact: true }).count(), 0);
-    assert.deepEqual(await empty.evaluate(node => { const style = getComputedStyle(node), box = node.getBoundingClientRect(); return { text: node.textContent, size: style.fontSize, color: style.color, height: box.height, left: box.left + parseFloat(style.paddingLeft) }; }),
-        { text: "No episodes available", size: "21.307px", color: "rgba(237, 237, 237, 0.6)", height: 298, left: 100 });
+    // Trailers and ratings can repaint Details between finding the message and measuring it.
+    const shown = await readLive(tv, () => {
+        const node = document.querySelector(".details-episodes-empty");
+        if (!node) return null;
+        const style = getComputedStyle(node), box = node.getBoundingClientRect();
+        return { text: node.textContent, size: style.fontSize, color: style.color, height: box.height, left: box.left + parseFloat(style.paddingLeft) };
+    }, undefined, value => value.height > 0, "the empty season message");
+    assert.deepEqual(shown, { text: "No episodes available", size: "21.307px", color: "rgba(237, 237, 237, 0.6)", height: 298, left: 100 });
 });
 
 railTest("a series without seasons keeps the pill row and reads No episodes available", async (tv, details) => {

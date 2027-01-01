@@ -1,4 +1,5 @@
 import { watchChapters } from "../api/chapterOperations.ts";
+import { systemClock, type Clock } from "../api/clock.ts";
 import { operations } from "../api/operations.ts";
 import type { ChannelFile } from "../contracts/v2/liveTV.ts";
 import type { ItemDetail } from "../contracts/v2/catalog.ts";
@@ -22,6 +23,13 @@ export class HUDState {
     private contentId: string | undefined;
     private fileId: string | undefined;
     private generation = 0;
+    private readonly clock: Clock;
+    private picturesReadAt = 0;
+    private renewing = false;
+
+    constructor(clock: Clock = systemClock) {
+        this.clock = clock;
+    }
 
     channelEpisode: ChannelFile["episode"];
 
@@ -37,8 +45,11 @@ export class HUDState {
         this.chapterState = file?.chapters ? "ready" : "failed";
     }
 
-    read(session: NativeSession, contentId: string, fileId: string, signal: AbortSignal, changed: () => void, retry = false): void {
-        if (this.contentId !== contentId || retry && this.metadataFailed) {
+    read(session: NativeSession, contentId: string, fileId: string, signal: AbortSignal, changed: () => void, action?: "retry" | "renew"): void {
+        const renew = action === "renew";
+        // PlayerViewModel.swift:10444-10449. Signed pictures last 15 minutes. Keep showing the row during renewal.
+        if (renew && (this.fileId !== fileId || !this.chapters.length || this.renewing || this.clock.now() - this.picturesReadAt <= 600_000)) return;
+        if (this.contentId !== contentId || action === "retry" && this.metadataFailed) {
             this.contentId = contentId;
             this.metadataFailed = false;
             void session.call({ ...operations.getCatalogItem(contentId), signal, profileScoped: true }).then(detail => {
@@ -52,18 +63,28 @@ export class HUDState {
             });
         }
         // A details retry keeps loaded chapters; only a failed chapter read is read again.
-        if ((!retry || this.chapterState !== "failed") && this.fileId === fileId) return;
+        if (!renew && (action !== "retry" || this.chapterState !== "failed") && this.fileId === fileId) return;
         this.fileId = fileId;
         const generation = ++this.generation;
-        this.chapters = [];
-        this.chapterState = "loading";
+        this.renewing = renew;
+        const previous = this.chapters;
+        if (!renew) {
+            this.chapters = [];
+            this.chapterState = "loading";
+        }
         void session.call({ ...watchChapters(contentId, fileId), signal, profileScoped: true }).then(chapters => {
             if (signal.aborted || generation !== this.generation) return;
+            this.renewing = false;
+            // A chapter_thumbnail_ready event can carry a newer address than the response.
+            if (renew && previous !== this.chapters) return;
+            this.picturesReadAt = this.clock.now();
             this.chapters = chapters;
             this.chapterState = "ready";
             changed();
         }, () => {
             if (signal.aborted || generation !== this.generation) return;
+            this.renewing = false;
+            if (renew) return;
             this.chapterState = "failed";
             changed();
         });

@@ -182,7 +182,7 @@ export function mountPlayerScreen(
         },
     }, titleArt);
     if (!channel) section.append(surface);
-    section.append(backdrop, spinner, overlay, chrome.paused, status, capsule.element, skip, pill.caption, alerts.element, card.element, menu.element, menu.dialog);
+    section.append(backdrop, spinner, capsule.element, status, overlay, chrome.paused, skip, pill.caption, alerts.element, card.element, menu.element, menu.dialog);
     const shelf = channel ? undefined : mountPlayerShelf(section, controls, clock, baseUrl, seconds => {
         shelf?.reset();
         cancelHide?.();
@@ -293,7 +293,12 @@ export function mountPlayerScreen(
         backdrop.hidden = pictureShown || view.phase !== "loading";
         renderSubtitles(view);
         if (!active || !canSeek()) scrub.cancel();
-        if (channel?.covered()) { wasCovered = true; return; }
+        if (channel?.covered()) {
+            wasCovered = true;
+            section.classList.remove("player-raised", "player-below-header");
+            section.style.removeProperty("--player-clearance");
+            return;
+        }
         const liveAlert = view.phase === "loading" ? view : activeView;
         const syncStatus = watchParty !== undefined && view.phase !== "error" && view.phase !== "closed" && view.phase !== "completion" && liveAlert?.bufferingPill === undefined
             ? watchParty.hub.state.playbackSyncStatus
@@ -354,8 +359,7 @@ export function mountPlayerScreen(
         }
         const conceal = view.phase === "loading" || showingInfo;
         const hidden = controlsHidden();
-        chrome.layout(conceal ? "clear" : passive ? "timeline" : hidden ? "hidden" : "controls", view.phase === "paused");
-        chrome.corner.classList.toggle("player-clock-shifted", !!syncStatus || !!message);
+        chrome.layout(conceal ? "clear" : passive ? "timeline" : hidden ? "hidden" : "controls", view.phase === "paused" && !view.buffering && !scrub.holding);
         spinnerTimer.setActive(view.phase === "loading" || (active && view.buffering));
         spinner.hidden = !spinnerTimer.visible;
         if (view.phase === "loading") {
@@ -445,9 +449,9 @@ export function mountPlayerScreen(
         wasCovered = false;
         // TVPlayerControls.swift:803-811. Only dialogue moves. Positioned signs follow the picture.
         const clearance = passive ? 200 : conceal || hidden ? 0 : menu.panel === "chapters" ? 580 : shelf?.open || scrub.preview !== undefined ? 570 : 310;
-        const topCaptions = activeView?.captions?.appearance.position === "top";
-        section.classList.toggle("player-raised", clearance > 0 && !topCaptions);
-        section.classList.toggle("player-below-header", topCaptions && !hidden);
+        const placement = activeView?.captions?.appearance.position;
+        section.classList.toggle("player-raised", clearance > 0 && placement !== "top" && !(passive && placement === "lower-third"));
+        section.classList.toggle("player-below-header", placement === "top" && !hidden && !conceal && !menuOpen());
         section.style.setProperty("--player-clearance", clearance + "px");
         overlay.className = ["player-overlay", hidden && !passive ? "player-overlay-hidden" : "", conceal ? "player-overlay-clear" : ""].filter(Boolean).join(" ");
         pill.style(hidden);
@@ -550,6 +554,7 @@ export function mountPlayerScreen(
             if (target !== undefined) return `up-next:play-next:${target}`;
             return "up-next";
         }
+        if (shelf?.open) return shelf.selectTarget;
         // A hidden Skip offer cannot change the action of a press on a menu row.
         return [menuOpen() ? undefined : pill.offer, view.phase, companion?.isOpen, menu.open, scrub.timeline, scrub.holding, scrub.preview !== undefined, scrub.holding ? undefined : scrub.rate, controlsHidden(), pill.usable, returns?.offered, alerts.buttons.length, alerts.target].join("|");
     };
@@ -688,6 +693,10 @@ export function mountPlayerScreen(
                 if (scrub.active) {
                     scrub.cancel();
                     bar.focus();
+                }
+                if (shelf?.open) {
+                    shelf.close();
+                    pause.focus();
                 }
                 if (playing !== undefined) controls.seekBy(key === "rewind" ? -playing.seekIntervals.backward : playing.seekIntervals.forward);
             }
