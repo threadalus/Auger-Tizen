@@ -2426,6 +2426,32 @@ for (const [resolution, terminal, only4K] of [
     } finally { await tv.page.context().close(); }
 });
 
+test("a scheduled start rejoins live five seconds after the last 503 without another tune", async () => {
+    const { tv } = await open();
+    try {
+        tv.fake.script(feed, { status: 200, body: page });
+        tv.fake.script(tunePath, airing("a", "42", 60000));
+        const busy = problem(503, "unavailable", "private");
+        tv.fake.script("/playback/start", busy, busy, busy);
+        await enter(tv);
+        await tv.eventually(async () => await tv.focused() === "channel:ch-000", "scheduled station");
+        const replies = await trackReplyBodies(tv, "/playback/start", 503);
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => await replies() === 1, "start refused");
+        await tv.jump(1000);
+        await tv.eventually(async () => await replies() === 2, "first resend refused");
+        await tv.jump(2000);
+        await message(tv, "Can’t reach the channel");
+        await tv.jump(4999);
+        assert.equal(starts(tv).length, 3);
+        await tv.jump(1);
+        await finishProgrammeStart(tv);
+        assert.deepEqual(starts(tv).map(r => [r.body?.file_id, r.body?.start_position]),
+            [["42", 12.5], ["42", 12.5], ["42", 12.5], ["42", 20.5]]);
+        assert.deepEqual(tunes(tv), [tunePath]);
+    } finally { await tv.page.context().close(); }
+});
+
 test("a paused early stop rejoins live once after release, then backs off and cancels on Back", async () => {
     const tv = await watchScheduled(60000);
     try {

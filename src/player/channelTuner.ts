@@ -133,10 +133,12 @@ export class ChannelTuner {
     // A lost source needs a new play of this airing, not a new slot. Its
     // original tune clock still gives the live position at the next START.
     retryPlay(play: Scheduled): void {
-        if (play !== this.current || this.finished || this.retry || this.asking) return;
+        if (play !== this.current || this.finished) return;
         this.settled();
         this.current = undefined;
         this.show({ kind: "unreachable" });
+        // A pending boundary tune owns the next start, even if it confirms the same file.
+        if (this.asking || this.retry) return;
         const delay = 1000 * playRetries[Math.min(this.playFailures++, playRetries.length - 1)]!;
         this.wait(delay, () => {
             const remaining = play.endsOnDevice - this.clock.now();

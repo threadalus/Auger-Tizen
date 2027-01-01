@@ -992,6 +992,27 @@ test("network recovery consumes one live retry and leaves no duplicate timer or 
     assert.equal(requests(read, "DELETE").length, 1);
 });
 
+test("a timed-out live ingest waits for DELETE before reopening", async () => {
+    const { player, fake, requests, clock, open } = await rig();
+    fake.script(start, { status: 201, body: starting });
+    fake.script(read, ...Array(51).fill({ status: 200, body: starting }));
+    await open();
+    await clock.advance(50000);
+    assert.equal(requests(read, "DELETE").length, 0);
+    const lastPoll = fake.hold(read);
+    await clock.advance(1000);
+    const release = fake.hold(read);
+    lastPoll.release();
+    await settle();
+    assert.equal(requests(read, "DELETE").length, 1);
+    await clock.advance(5000);
+    assert.equal(requests(start).length, 1);
+    release.release();
+    await settle();
+    assert.equal(requests(start).length, 2);
+    player.stop();
+});
+
 test("a new live player waits for the outgoing late grant and its DELETE", async () => {
     const { player, core, fake, clock, requests, avplay } = await rig();
     const held = fake.hold(start);

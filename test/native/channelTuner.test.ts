@@ -1125,6 +1125,31 @@ test("Off chosen during a channel subtitle switch still applies on the replaceme
     tuner.stop();
 });
 
+test("an early end during an audio change rejoins live instead of opening the replacement plan", async () => {
+    const { tuner, fake, clock, playback, play, avplay, states, reads } = await programmes();
+    const controller = await play();
+    const id = [...playback.sessions.keys()][0]!;
+    const held = fake.hold(`/playback/${id}/replan`);
+    controller.selectAudio("file:42:audio:1");
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    avplay.tick(14000);
+    avplay.listener!.onstreamcompleted();
+    held.release();
+    await settle();
+    assert.equal(avplay.pendingPrepares, 0);
+    assert.equal(fake.requests.filter(r => r.method === "DELETE" && r.path === `/playback/${id}`).length, 1);
+    await clock.advance(4999);
+    assert.equal(states.at(-1)?.kind, "unreachable");
+    await clock.advance(1);
+    const rejoined = await play();
+    assert.deepEqual(fake.requests.filter(r => r.path === "/playback/start").map(r => r.body?.start_position), [12.5, 17.5]);
+    assert.equal(reads().length, 1);
+    rejoined.destroy();
+    controller.destroy();
+    tuner.stop();
+});
+
 test("a programme ending during a subtitle file change holds for the final five seconds", async () => {
     const { tuner, fake, clock, playback, play, avplay, states, reads } = await programmes();
     playback.next.push({ durationSeconds: 17.5 }, { effectiveFileId: "43" });
@@ -1366,6 +1391,30 @@ test("a lost airing ignores a stale true end and can rejoin a repeat tune with t
     assert.notEqual(states.at(-1), play);
     await clock.advance(600);
     assert.equal(states.filter(s => s.kind === "scheduled").length, 2);
+    tuner.stop();
+});
+
+for (const retry of [false, true]) test(`an early end during the boundary tune${retry ? " retry delay" : ""} restarts a confirmed repeat only once`, async () => {
+    const { tuner, states, fake, reads, clock } = await rig();
+    fake.script(path, onAir("a"), ...(retry ? [problem(400, "other", "private")] : []), onAir("a", 60000));
+    tuner.start(channel);
+    await settle();
+    const play = states.at(-1);
+    assert.ok(play?.kind === "scheduled");
+    const held = retry ? undefined : fake.hold(path);
+    await clock.advance(10400);
+    assert.equal(reads().length, 2);
+    tuner.ended(play, true);
+    await clock.advance(retry ? 1999 : 5000);
+    assert.equal(states.filter(s => s.kind === "scheduled").length, 1);
+    held?.release();
+    await clock.advance(retry ? 1 : 0);
+    const next = states.at(-1);
+    assert.ok(next?.kind === "scheduled");
+    assert.equal(next.request.tvReceivedAt, clock.now());
+    await clock.advance(5000);
+    assert.equal(states.filter(s => s.kind === "scheduled").length, 2);
+    assert.equal(reads().length, retry ? 3 : 2);
     tuner.stop();
 });
 
