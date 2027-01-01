@@ -2738,6 +2738,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         attempt.seekFailure = undefined;
         attempt.changeFailure = undefined;
         attempt.endedDuringChange = false;
+        attempt.stoppedEarlyAt = undefined;
         this.party.publish(attempt);
         if (attempt.tracks === undefined) {
             this.readTracks(attempt);

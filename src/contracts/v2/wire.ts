@@ -440,6 +440,12 @@ export function decodeProfileEdit(value: unknown, targetId: string, primaryId: s
 
 export type ProfileEdit = ReturnType<typeof decodeProfileEdit>;
 
+export function decodeTitleAllowanceCapability(value: unknown): boolean {
+    const path = "title_allowances";
+    const capability = object(value, path);
+    return string(capability, "state", path) === "available" && boolean(capability, "allowed", path);
+}
+
 export type ProfileVerification =
     | { readonly valid: true; readonly profileToken: string; readonly expiresAt: number | undefined }
     | { readonly valid: false };

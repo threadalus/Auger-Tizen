@@ -971,6 +971,7 @@
  "profiles.delete.confirmTitle": "{name} silinsin mi?",
  "profiles.delete.option": "Profili sil",
  "profiles.edit.age": "En yüksek önerilen yaş",
+ "profiles.edit.allowancesError": "Silo, tek tek içeriklere izin verip veremeyeceğinizi kontrol edemedi.",
  "profiles.edit.initials": "Baş harfleri kullan",
  "profiles.edit.manage": "Profilleri yönet",
  "profiles.edit.pinLabel": "Yeni 4 haneli PIN (mevcut PIN’i korumak için boş bırakın)",
@@ -1919,5 +1920,10 @@
  "web.tv.typeFilter.all": "Tüm türler",
  "web.tv.typeFilter.empty.body": "Kanallar, bu türde bir program yayınlarken burada görünür. Başka bir tür seçin veya tümünü gösterin.",
  "web.tv.typeFilter.empty.title": "Şu anda bu türde yayın yok",
- "web.tv.typeFilter.label": "Program türü"
+ "web.tv.typeFilter.label": "Program türü",
+ "web.profiles.allowedTitles.heading": "İzin verilen içerikler",
+ "web.profiles.allowedTitles.hint": "Bu profilin, sınırının üzerinde olsalar da izleyebileceği içerikler.",
+ "web.profiles.allowedTitles.none": "Henüz izin verilen içerik yok.",
+ "web.profiles.allowedTitles.showMore": "Daha fazla göster",
+ "web.profiles.allowedTitles.stopAllowing": "İzni kaldır: {title}"
 }

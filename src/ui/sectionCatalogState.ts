@@ -12,6 +12,14 @@ export interface SectionSnapshot {
     readonly unavailable: boolean;
 }
 
+/** Keep the next title in the same slot, or step back when the last one leaves. */
+export function removeSectionTitle(page: CatalogPage, id: string): { page: CatalogPage; neighbor: Card | undefined } | undefined {
+    const index = page.items.findIndex(item => item.id === id);
+    if (index < 0) return undefined;
+    const items = page.items.filter(item => item.id !== id);
+    return { page: { ...page, items, total: items.length }, neighbor: items[index] ?? items[index - 1] };
+}
+
 function checkedCollection(previous: SectionSnapshot, first: CatalogPage): SectionSnapshot | undefined {
     const count = first.items.length;
     if (!count || count !== previous.firstPage?.items.length || !first.items.every((card, i) => card.id === previous.page.items[i]?.id)) return;
@@ -35,7 +43,7 @@ export async function readSectionCatalog(
     append: boolean,
     read: (cursor: string | undefined, limit: number) => Promise<CatalogPage>,
     signal: AbortSignal,
-    mode: "batch" | "all" | "collection" | "check" = "batch",
+    mode: "batch" | "all" | "collection" | "check" | "titles" = "batch",
 ): Promise<SectionSnapshot> {
     const collection = mode === "collection" || mode === "check";
     let firstPage = append ? previous?.firstPage : undefined;
@@ -46,8 +54,9 @@ export async function readSectionCatalog(
     let cursors = new Set(append ? previous?.cursors : undefined);
     const loaded = previous?.page.items.length ?? 0;
     // CollectionDetailViewModel.fetch publishes the first usable page, even a single card.
-    const fromTop = Math.max(collection ? 1 : LOAD_MORE_LEAD, loaded);
-    let target = append ? items.length + LOAD_MORE_LEAD : fromTop;
+    const lead = mode === "titles" ? 1 : LOAD_MORE_LEAD;
+    const fromTop = Math.max(collection ? 1 : lead, loaded);
+    let target = append ? items.length + lead : fromTop;
     let totalExact = !append || previous?.page.totalExact === true;
     let restarted = false;
     let thinPages = 0;
@@ -77,7 +86,7 @@ export async function readSectionCatalog(
                 continue;
             }
             if (error instanceof ApiError && error.problemId === "invalid_cursor") throw new ApiError({ kind: "invalid_response", path: "catalog.page.cursor" });
-            if (error instanceof ApiError && error.status === 404 && !append && !collection) {
+            if (error instanceof ApiError && error.status === 404 && !append && !collection && mode !== "titles") {
                 return { page: { items: [], nextCursor: undefined, total: 0, totalExact: true }, cursors: new Set(), unavailable: true };
             }
             throw error;

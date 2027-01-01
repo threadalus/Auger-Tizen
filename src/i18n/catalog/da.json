@@ -971,6 +971,7 @@
  "profiles.delete.confirmTitle": "Slet {name}?",
  "profiles.delete.option": "Slet profil",
  "profiles.edit.age": "Maksimal vejledende alder",
+ "profiles.edit.allowancesError": "Silo kunne ikke tjekke, om du kan tillade enkelte titler.",
  "profiles.edit.initials": "Brug initialer",
  "profiles.edit.manage": "Administrer profiler",
  "profiles.edit.pinLabel": "Ny 4-cifret PIN-kode (lad feltet stå tomt for at beholde den nuværende)",
@@ -1919,5 +1920,10 @@
  "web.tv.typeFilter.all": "Alle typer",
  "web.tv.typeFilter.empty.body": "Kanaler vises her, mens de sender et program af denne type. Vælg en anden type, eller vis dem alle.",
  "web.tv.typeFilter.empty.title": "Der sendes intet af denne type nu",
- "web.tv.typeFilter.label": "Programtype"
+ "web.tv.typeFilter.label": "Programtype",
+ "web.profiles.allowedTitles.heading": "Tilladte titler",
+ "web.profiles.allowedTitles.hint": "Titler, som denne profil kan se, selv om de ligger over dens grænse.",
+ "web.profiles.allowedTitles.none": "Ingen tilladte titler endnu.",
+ "web.profiles.allowedTitles.showMore": "Vis flere",
+ "web.profiles.allowedTitles.stopAllowing": "Stop med at tillade {title}"
 }

@@ -971,6 +971,7 @@
  "profiles.delete.confirmTitle": "Eliminare {name}?",
  "profiles.delete.option": "Elimina profilo",
  "profiles.edit.age": "Età massima consigliata",
+ "profiles.edit.allowancesError": "Silo non è riuscito a verificare se puoi consentire singoli titoli.",
  "profiles.edit.initials": "Usa iniziali",
  "profiles.edit.manage": "Gestisci profili",
  "profiles.edit.pinLabel": "Nuovo PIN a 4 cifre (lascia vuoto per mantenere quello attuale)",
@@ -1919,5 +1920,10 @@
  "web.tv.typeFilter.all": "Tutti i tipi",
  "web.tv.typeFilter.empty.body": "I canali compaiono qui mentre trasmettono un programma di questo tipo. Scegli un altro tipo o mostrali tutti.",
  "web.tv.typeFilter.empty.title": "Nessun programma di questo tipo in onda ora",
- "web.tv.typeFilter.label": "Tipo di programma"
+ "web.tv.typeFilter.label": "Tipo di programma",
+ "web.profiles.allowedTitles.heading": "Titoli consentiti",
+ "web.profiles.allowedTitles.hint": "Titoli che questo profilo può guardare anche se superano il suo limite.",
+ "web.profiles.allowedTitles.none": "Nessun titolo ancora consentito.",
+ "web.profiles.allowedTitles.showMore": "Mostra altro",
+ "web.profiles.allowedTitles.stopAllowing": "Non consentire più {title}"
 }

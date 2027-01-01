@@ -971,6 +971,7 @@
  "profiles.delete.confirmTitle": "Poistetaanko profiili {name}?",
  "profiles.delete.option": "Poista profiili",
  "profiles.edit.age": "Suositeltu enimmäisikäraja",
+ "profiles.edit.allowancesError": "Silo ei voinut tarkistaa, voitko sallia yksittäisiä nimikkeitä.",
  "profiles.edit.initials": "Käytä nimikirjaimia",
  "profiles.edit.manage": "Hallitse profiileja",
  "profiles.edit.pinLabel": "Uusi 4-numeroinen PIN (säilytä nykyinen jättämällä tyhjäksi)",
@@ -1919,5 +1920,10 @@
  "web.tv.typeFilter.all": "Kaikki tyypit",
  "web.tv.typeFilter.empty.body": "Kanavat näkyvät täällä, kun niillä on menossa tämäntyyppinen ohjelma. Valitse toinen tyyppi tai näytä kaikki.",
  "web.tv.typeFilter.empty.title": "Tämäntyyppistä ohjelmaa ei ole nyt menossa",
- "web.tv.typeFilter.label": "Ohjelmatyyppi"
+ "web.tv.typeFilter.label": "Ohjelmatyyppi",
+ "web.profiles.allowedTitles.heading": "Sallitut nimikkeet",
+ "web.profiles.allowedTitles.hint": "Nimikkeet, joita tämä profiili voi katsoa, vaikka ne ylittävät sen rajan.",
+ "web.profiles.allowedTitles.none": "Sallittuja nimikkeitä ei vielä ole.",
+ "web.profiles.allowedTitles.showMore": "Näytä lisää",
+ "web.profiles.allowedTitles.stopAllowing": "Lopeta kohteen {title} salliminen"
 }

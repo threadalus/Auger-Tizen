@@ -971,6 +971,7 @@
  "profiles.delete.confirmTitle": "Excluir {name}?",
  "profiles.delete.option": "Excluir perfil",
  "profiles.edit.age": "Idade indicativa máxima",
+ "profiles.edit.allowancesError": "O Silo não conseguiu verificar se você pode permitir títulos individuais.",
  "profiles.edit.initials": "Usar iniciais",
  "profiles.edit.manage": "Gerenciar perfis",
  "profiles.edit.pinLabel": "Novo PIN de 4 dígitos (deixe em branco para manter o atual)",
@@ -1919,5 +1920,10 @@
  "web.tv.typeFilter.all": "Todos os tipos",
  "web.tv.typeFilter.empty.body": "Os canais aparecem aqui enquanto exibem um programa deste tipo. Escolha outro tipo ou mostre todos.",
  "web.tv.typeFilter.empty.title": "Nada deste tipo está passando agora",
- "web.tv.typeFilter.label": "Tipo de programa"
+ "web.tv.typeFilter.label": "Tipo de programa",
+ "web.profiles.allowedTitles.heading": "Títulos permitidos",
+ "web.profiles.allowedTitles.hint": "Títulos que este perfil pode assistir mesmo estando acima do limite dele.",
+ "web.profiles.allowedTitles.none": "Nenhum título permitido ainda.",
+ "web.profiles.allowedTitles.showMore": "Mostrar mais",
+ "web.profiles.allowedTitles.stopAllowing": "Deixar de permitir {title}"
 }

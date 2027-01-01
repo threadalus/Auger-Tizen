@@ -971,6 +971,7 @@
  "profiles.delete.confirmTitle": "Izbrisati {name}?",
  "profiles.delete.option": "Izbriši profil",
  "profiles.edit.age": "Najviša preporučena dob",
+ "profiles.edit.allowancesError": "Silo nije mogao provjeriti možete li dopustiti pojedinačne naslove.",
  "profiles.edit.initials": "Koristi inicijale",
  "profiles.edit.manage": "Upravljaj profilima",
  "profiles.edit.pinLabel": "Novi PIN od 4 znamenke (ostavite prazno za zadržavanje trenutačnog)",
@@ -1919,5 +1920,10 @@
  "web.tv.typeFilter.all": "Sve vrste",
  "web.tv.typeFilter.empty.body": "Kanali se ovdje prikazuju dok emitiraju program ove vrste. Odaberite drugu vrstu ili prikažite sve.",
  "web.tv.typeFilter.empty.title": "Trenutačno se ne emitira ništa ove vrste",
- "web.tv.typeFilter.label": "Vrsta programa"
+ "web.tv.typeFilter.label": "Vrsta programa",
+ "web.profiles.allowedTitles.heading": "Dopušteni naslovi",
+ "web.profiles.allowedTitles.hint": "Naslovi koje ovaj profil može gledati iako su iznad njegova ograničenja.",
+ "web.profiles.allowedTitles.none": "Još nema dopuštenih naslova.",
+ "web.profiles.allowedTitles.showMore": "Prikaži više",
+ "web.profiles.allowedTitles.stopAllowing": "Prestani dopuštati {title}"
 }

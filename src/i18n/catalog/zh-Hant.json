@@ -971,6 +971,7 @@
  "profiles.delete.confirmTitle": "要刪除 {name} 嗎？",
  "profiles.delete.option": "刪除個人檔案",
  "profiles.edit.age": "建議年齡上限",
+ "profiles.edit.allowancesError": "Silo 無法確認你是否可以允許個別作品。",
  "profiles.edit.initials": "使用姓名縮寫",
  "profiles.edit.manage": "管理個人檔案",
  "profiles.edit.pinLabel": "新的 4 位數 PIN（留空則保留目前的 PIN）",
@@ -1919,5 +1920,10 @@
  "web.tv.typeFilter.all": "所有類型",
  "web.tv.typeFilter.empty.body": "頻道播出此類型的節目時會顯示在這裡。請選擇其他類型，或顯示全部頻道。",
  "web.tv.typeFilter.empty.title": "目前沒有播出此類型的節目",
- "web.tv.typeFilter.label": "節目類型"
+ "web.tv.typeFilter.label": "節目類型",
+ "web.profiles.allowedTitles.heading": "允許的作品",
+ "web.profiles.allowedTitles.hint": "此個人檔案可觀看的作品，即使超出其限制。",
+ "web.profiles.allowedTitles.none": "尚未允許任何作品。",
+ "web.profiles.allowedTitles.showMore": "顯示更多",
+ "web.profiles.allowedTitles.stopAllowing": "停止允許 {title}"
 }

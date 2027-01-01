@@ -971,6 +971,7 @@
  "profiles.delete.confirmTitle": "Radera {name}?",
  "profiles.delete.option": "Radera profil",
  "profiles.edit.age": "Högsta rekommenderade ålder",
+ "profiles.edit.allowancesError": "Silo kunde inte kontrollera om du kan tillåta enskilda titlar.",
  "profiles.edit.initials": "Använd initialer",
  "profiles.edit.manage": "Hantera profiler",
  "profiles.edit.pinLabel": "Ny 4-siffrig PIN-kod (lämna tomt för att behålla nuvarande)",
@@ -1919,5 +1920,10 @@
  "web.tv.typeFilter.all": "Alla typer",
  "web.tv.typeFilter.empty.body": "Kanaler visas här medan de sänder ett program av den här typen. Välj en annan typ eller visa alla.",
  "web.tv.typeFilter.empty.title": "Inget av den här typen sänds nu",
- "web.tv.typeFilter.label": "Programtyp"
+ "web.tv.typeFilter.label": "Programtyp",
+ "web.profiles.allowedTitles.heading": "Tillåtna titlar",
+ "web.profiles.allowedTitles.hint": "Titlar som den här profilen kan se trots att de ligger över profilens gräns.",
+ "web.profiles.allowedTitles.none": "Inga titlar tillåtna än.",
+ "web.profiles.allowedTitles.showMore": "Visa fler",
+ "web.profiles.allowedTitles.stopAllowing": "Sluta tillåta {title}"
 }

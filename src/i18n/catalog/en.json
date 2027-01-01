@@ -2328,6 +2328,7 @@
  "profiles.delete.confirmTitle": "Delete {name}?",
  "profiles.delete.option": "Delete profile",
  "profiles.edit.age": "Maximum advisory age",
+ "profiles.edit.allowancesError": "Silo couldn’t check whether you can allow individual titles.",
  "profiles.edit.initials": "Use Initials",
  "profiles.edit.manage": "Manage Profiles",
  "profiles.edit.pinLabel": "New 4-Digit PIN (leave blank to keep current)",
@@ -4229,5 +4230,10 @@
  "web.tv.typeFilter.all": "All types",
  "web.tv.typeFilter.empty.body": "Channels appear here while they show a program of this type. Choose another type or show them all.",
  "web.tv.typeFilter.empty.title": "Nothing of this type is on now",
- "web.tv.typeFilter.label": "Program type"
+ "web.tv.typeFilter.label": "Program type",
+ "web.profiles.allowedTitles.heading": "Allowed titles",
+ "web.profiles.allowedTitles.hint": "Titles this profile can watch even though they're above its limit.",
+ "web.profiles.allowedTitles.none": "No titles allowed yet.",
+ "web.profiles.allowedTitles.showMore": "Show more",
+ "web.profiles.allowedTitles.stopAllowing": "Stop allowing {title}"
 }

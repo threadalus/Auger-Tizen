@@ -409,6 +409,11 @@ test("TV discovery respects Retry-After and a Server without TV stays Home-only"
     socket.frame({ type: "subscribed", channels: tvChannels });
     socket.frame({ type: "snapshot", channel: "tv", data: null });
     assert.deepEqual(socket.sent, [{ type: "subscribe", channels: ["user_state", "catalog"] }]);
+    rig.coordinator.setSurface("playback");
+    await settle();
+    assert.equal(rig.ticketCalls.length, 1);
+    assert.equal(rig.sockets.length, 1);
+    assert.equal(rig.lastSocket().closedWith, undefined);
     rig.coordinator.setSurface("browse");
     assert.equal(socket.closedWith?.code, 1000);
     await rig.clock.advance(60000);
