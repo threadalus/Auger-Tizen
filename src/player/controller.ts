@@ -2561,10 +2561,18 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         else attempt.bufferingQuality.replanFailed(buffering);
     }
 
+    /** A seek's reload failed: recovery opens where the viewer's last skip was going. */
+    private dropSeekReload(attempt: Attempt): void {
+        if (!attempt.seekReanchoring) return;
+        attempt.seekReanchoring = false;
+        if (attempt.queuedSeekSeconds !== undefined) attempt.sourceSeconds = attempt.queuedSeekSeconds;
+        attempt.queuedSeekSeconds = undefined;
+    }
+
     /** A codec or route failure on this TV: the server picks the next route, a bounded number of times. */
     private routeFailed(attempt: Attempt, classification: string): void {
         this.settleRemoteReanchor(false, attempt);
-        attempt.seekReanchoring = false;
+        this.dropSeekReload(attempt);
         attempt.queuedSeekSeconds = undefined;
         attempt.queuedSkips = undefined;
         attempt.pendingSkipUndo = undefined;
@@ -3481,10 +3489,6 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
     }
 
     private showLoading(attempt: Attempt, detail: "reconnecting" | "restoring" | undefined): void {
-        if (detail === "reconnecting" && attempt.seekReanchoring) {
-            attempt.seekReanchoring = false;
-            attempt.queuedSeekSeconds = undefined;
-        }
         this.show({ phase: "loading", title: attempt.request.title, ...(detail === undefined ? {} : { detail }),
             ...(detail === undefined && attempt.seekReanchoring && attempt.seekTarget !== undefined ? { seekTarget: attempt.seekTarget } : {}) });
     }
@@ -3499,6 +3503,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             return;
         }
         this.capturePosition(attempt);
+        this.dropSeekReload(attempt);
         traceFailure(attempt.trace, "fallback", failureCode);
         attempt.trace.reconnects++;
         attempt.cancelTimer?.();
