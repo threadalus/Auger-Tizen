@@ -817,6 +817,35 @@ test("HLS rendition report coalesces latest pick and rolls back to sidecar on 40
 
 // --- 5. Dual / SECONDARY subtitles and primary failure clearing ---
 
+test("a second track stacks all signs in their own track, then restores the first sign without another read", async () => {
+    const { h, clock, host, session, profileId } = await rig();
+    try {
+        const first = "/captions/en.vtt?token=synthetic", second = "/captions/fr.vtt?token=synthetic";
+        h.fake.script(first, { status: 200, text: "WEBVTT\n\n00:00.000 --> 00:30.000 line:10%\nSign\n\n00:00.000 --> 00:30.000\nHello" });
+        h.fake.script(second, { status: 200, text: "WEBVTT\n\n00:00.000 --> 00:30.000 line:80%\nSortie\n\n00:00.000 --> 00:30.000\nBonjour" });
+        const plan = makePlan(h.fake.origin);
+        host.plan = plan;
+        session.onPlanAdopted(plan, profileId);
+        await flush(clock);
+        const view = () => session.captionsView(plan, false);
+        const signs = [{ text: "Sign", placement: { alignment: 8, position: { x: 0.5, y: 0.1 } } }];
+        assert.equal(view()?.text, "Hello");
+        assert.deepEqual(view()?.positioned, signs);
+        session.selectSecondarySubtitle("file:42:subtitle:1");
+        assert.equal(view()?.text, "Sign\nHello", "even while the other track is loading");
+        await flush(clock);
+        assert.equal(view()?.text, "Sign\nHello");
+        assert.equal(view()?.secondaryText, "Sortie\nBonjour");
+        assert.equal(view()?.positioned, undefined);
+        session.selectSecondarySubtitle(undefined);
+        await flush(clock);
+        assert.equal(view()?.secondaryText, "");
+        assert.equal(view()?.text, "Hello");
+        assert.deepEqual(view()?.positioned, signs);
+        assert.deepEqual(h.fake.requests.map(req => req.path).filter(path => path.startsWith("/captions/")), [first, second]);
+    } finally { session.destroy(); }
+});
+
 test("secondary subtitle tracks primary origin changes and clears if primary fails", async () => {
     const { h, clock, host, session, profileId } = await rig();
     try {

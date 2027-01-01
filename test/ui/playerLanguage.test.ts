@@ -481,6 +481,74 @@ test("a cue takes its own direction from its text, not from an Arabic interface:
     } finally { await page.close(); }
 });
 
+test("positioned subtitles keep physical anchors in Arabic through Fit, Stretch and Up Next", async () => {
+    const page = await open("ar");
+    try {
+        const positioned = [{ text: "Exit!", placement: { alignment: 7, position: { x: 0.25, y: 0.1 } } }] as const;
+        const captions = { text: "", positioned, appearance: DEFAULT_APPEARANCE };
+        const wide = { ...captions, pictureAspect: 2.39 };
+        const sign = page.locator(".player-caption-viewport").getByText("Exit!", { exact: true });
+        const point = async () => {
+            const rect = (await sign.boundingBox())!;
+            return [Math.round(rect.x), Math.round(rect.y)];
+        };
+        await show(page, playing({ captions: wide }));
+        assert.equal(await direction(page, "section.player"), "rtl");
+        assert.equal(await sign.count(), 1);
+        assert.deepEqual(await point(), [480, 219]);
+        await show(page, playing({ captions: wide, hud: { ...HUD, aspect: "Stretch" } }));
+        assert.deepEqual(await point(), [480, 108]);
+        await show(page, playing({ captions }));
+        assert.deepEqual(await point(), [480, 108], "unknown source size");
+        await show(page, playing({ captions: { ...captions, pictureAspect: 4 / 3 } }));
+        assert.deepEqual(await point(), [600, 108], "pillarboxed picture");
+        await show(page, { ...promptView(), captions: wide });
+        assert.deepEqual(await point(), [208, 143], "the 480px preview starts at (88, 88)");
+        await show(page, playing({ captions: wide, phase: "paused" }));
+        assert.deepEqual(await point(), [480, 219]);
+        await show(page, playing());
+        assert.equal(await sign.count(), 0);
+    } finally { await page.close(); }
+});
+
+test("positioned subtitles wrap towards each edge and keep every row on screen at the largest size", async () => {
+    const page = await open("ar");
+    try {
+        const appearance = { ...DEFAULT_APPEARANCE, fontFamily: "monospace", fontSize: "xxlarge" } as const;
+        for (const [alignment, x, side] of [[7, 0.88, "left"], [9, 0.12, "right"]] as const) {
+            const positioned = [{ text: "WIDE WORD SIGN", placement: { alignment, position: { x, y: 0.97 } } }];
+            const captions = { text: "", appearance, positioned };
+            await show(page, playing({ captions }));
+            const sign = page.getByText("WIDE WORD SIGN", { exact: true });
+            assert.equal(await sign.count(), 1);
+            const box = (await sign.boundingBox())!;
+            assert.equal(Math.round(side === "left" ? box.x : box.x + box.width), side === "left" ? 1690 : 230);
+            assert.ok(box.width <= 231 && box.height > 2 * 88);
+            assert.ok(box.x >= 0 && box.x + box.width <= 1920 && box.y >= 0 && box.y + box.height <= 1080);
+            assert.equal(await sign.evaluate(node => getComputedStyle(node).textAlign), side);
+            const rows = await sign.evaluate(node => {
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                return Array.from(range.getClientRects(), rect => [rect.left, rect.top, rect.right, rect.bottom] as const);
+            });
+            assert.ok(rows.length >= 3 && rows.every(([l, t, r, b]) => l >= 0 && t >= 0 && r <= 1920 && b <= 1080));
+        }
+        const positioned = [{ text: "Centre", placement: { alignment: 2, position: { x: 0.5, y: 0.75 } } }] as const;
+        const captions = { text: "", appearance, positioned };
+        await show(page, playing({ captions }));
+        const box = (await page.getByText("Centre", { exact: true }).boundingBox())!;
+        assert.equal(Math.round(box.x + box.width / 2), 960);
+        assert.equal(Math.round(box.y + box.height), 810);
+        const huge = { text: "W".repeat(80), placement: { alignment: 7, position: { x: 1, y: 1 } } } as const;
+        const top = { text: "Top", placement: { alignment: 7 } } as const;
+        await show(page, playing({ captions: { ...captions, positioned: [huge, top] } }));
+        const edge = (await page.getByText(huge.text, { exact: true }).boundingBox())!;
+        assert.ok(edge.width > 0 && edge.height > 0 && edge.x >= 0 && edge.y >= 0 && edge.x + edge.width <= 1920 && edge.y + edge.height <= 1080);
+        const inset = (await page.locator(".player-caption-viewport").getByText("Top", { exact: true }).boundingBox())!;
+        assert.deepEqual([Math.round(inset.x), Math.round(inset.y)], [77, 86]);
+    } finally { await page.close(); }
+});
+
 test("English keeps the corners: the skip pill and the buffering card on the right, the transport and the scrubber left to right", async () => {
     const page = await open(undefined);
     try {
