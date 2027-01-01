@@ -306,14 +306,13 @@ export function guideGrid(store: LiveBrowse, page: GuideWindow, base: string, wa
             left = horizontal * remaining;
             draw(horizontal > 0, top * remaining);
         }, () => items[0]?.element.focus({ preventScroll: true }), () => {
-            // Stop on whole rows and half hours. Moving the time rebuilds the cells, so focus the chosen one again.
-            // Going back to the half hour keeps a cell cut off on the left. Only one starting past the right edge needs the next.
-            const before = Math.floor(left / 270) * 270;
-            const half = px(instant - page.start) < before + WIDTH ? before : Math.min(before + 270, px(page.end - page.start) - WIDTH);
+            // Stop on whole rows and half hours. Going back keeps a cell cut off on the left.
+            // Moving the time rebuilds the cells, so focus the chosen one again.
+            const half = Math.floor(left / 270) * 270;
             const shifted = half !== left;
             left = half;
             draw(shifted);
-            if (shifted) items.find(item => item.key === target())?.element.focus({ preventScroll: true });
+            if (shifted) (items.find(item => item.key === target()) ?? items[0])?.element.focus({ preventScroll: true });
         });
     };
     if (!store.panel) store.tick = () => {
