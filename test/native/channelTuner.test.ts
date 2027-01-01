@@ -1411,6 +1411,59 @@ test("a lost stream rejoins the same airing after 5, 15, 30 and 60 seconds, neve
     tuner.stop();
 });
 
+for (const id of ["a", "b"]) test("a pending rejoin drops its old deadline when Guide confirms " +
+    (id === "a" ? "an extension" : "a different programme"), async () => {
+    const { tuner, states, fake, reads, clock } = await rig();
+    fake.script(path, onAir("a", 10000), onAir(id, 60000), onAir("c"));
+    tuner.start(channel);
+    await settle();
+    const first = states.at(-1);
+    assert.ok(first?.kind === "scheduled");
+    tuner.ended(first, true);
+    await clock.advance(5000);
+    const retry = states.at(-1);
+    assert.ok(retry?.kind === "scheduled" && retry !== first);
+    tuner.verify();
+    await settle();
+    const verified = states.at(-1);
+    assert.ok(verified?.kind === "scheduled" && verified.program.id === id);
+    assert.equal(verified === retry, id === "a");
+    await clock.advance(5000);
+    assert.equal(states.at(-1), verified);
+    await clock.advance(54999);
+    assert.equal(states.at(-1), verified);
+    await clock.advance(1);
+    assert.equal(states.at(-1)?.kind, id === "a" ? "tuning" : "scheduled");
+    assert.equal(reads().length, 2);
+    await clock.advance(400);
+    const next = states.at(-1);
+    assert.ok(next?.kind === "scheduled" && next.program.id === "c");
+    assert.equal(reads().length, 3);
+    tuner.stop();
+});
+
+for (const [kind, reply] of [
+    ["offAir", { status: 200, body: { ...fixture("tv_tune_unavailable"), retry_after_seconds: 300 } }],
+    ["gone", problem(404, "not_found", "private")],
+    ["refused", problem(409, "tv_stream_limit_reached", "private")],
+] as const) test("a pending rejoin cannot replace a verified " + kind + " card", async () => {
+    const { tuner, states, fake, reads, clock } = await rig();
+    fake.script(path, onAir("a", 10000), reply);
+    tuner.start(channel);
+    await settle();
+    const first = states.at(-1);
+    assert.ok(first?.kind === "scheduled");
+    tuner.ended(first, true);
+    await clock.advance(5000);
+    tuner.verify();
+    await settle();
+    assert.equal(states.at(-1)?.kind, kind);
+    await clock.advance(5000);
+    assert.equal(states.at(-1)?.kind, kind);
+    assert.equal(reads().length, 2);
+    tuner.stop();
+});
+
 for (const action of ["stop", "change", "profile"] as const) test("a pending rejoin is cancelled on " + action, async () => {
     const { tuner, states, fake, reads, clock, profiles, core } = await rig();
     fake.script(path, onAir("a", 60000));
