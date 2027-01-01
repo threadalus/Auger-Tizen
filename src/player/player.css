@@ -331,7 +331,7 @@
     pointer-events: none;
 }
 
-/* Quick Info and the opening load take the transport off the picture. */
+/* Info and the opening load take the transport off the picture. */
 .player-overlay-clear {
     background: none;
 }
@@ -339,7 +339,7 @@
 /*
  * Apple TVIntroSkipPill and TVPlayerControls.segmentSkipLayer (TVPlayerControls.swift:96-98, 114-119, 132, 435, 512).
  * tvOS adds its 80 px side and 60 px top and bottom safe area to each layer's own padding, so the shared inset is
- * 300 px (240 + 60) with controls up and 156 px (96 + 60) when hidden or with Quick Info open.
+ * 300 px (240 + 60) with controls up and 156 px (96 + 60) when hidden.
  */
 .player-button.player-skip {
     position: absolute;
@@ -1445,10 +1445,9 @@
     inset-inline-end: 80px;
 }
 
-/* Down opens Info 60pt below the safe area. From Playback it is a cover, which ignores the safe area (TVPlayerInfoHUD.infoPanel). */
-.player[data-menu="info"] .player-hud-cover { top: 60px; }
-.player[data-menu="info"] .player-hud:not(.player-hud-cover) { top: 120px; }
+/* The Playback menu presents Info as a cover (TVPlayerInfoHUD.infoPanel). */
 .player[data-menu="info"] .player-hud {
+    top: 60px;
     bottom: auto;
     left: 410px;
     right: 410px;

@@ -251,7 +251,7 @@ const RAIL_MAX_WIDTH = "60%";
 /** Wide cards leave room under the badges for a title block or progress bar (CardOverlays.swift:137-144). */
 const WIDE_BOTTOM_INSET = 24;
 
-/** CardWatchStatus.swift:17: Tailwind's `emerald-500` as Apple writes it, sRGB (0, 0.737, 0.49). */
+/** silo-apple 9cf66a72 Theme/Colors.swift:95, siloWatchedBadge. */
 const WATCHED_FILL = `rgb(0,${0.737 * 255},${0.49 * 255})`;
 /** CardWatchStatus.swift:43: the episodes-left count's point size at the reference width. */
 const EPISODES_LEFT_FONT_SIZE = 11;
@@ -282,6 +282,19 @@ export function watchStatus(card: Card, artWidth: number): HTMLElement | undefin
     node.style.fontSize = `calc(${px(EPISODES_LEFT_FONT_SIZE)} * var(--silo-sf-cap-scale))`;
     node.style.padding = `0 ${px(EPISODES_LEFT_FONT_SIZE * 0.4)}`;
     node.style.letterSpacing = px(interShortfall(EPISODES_LEFT_FONT_SIZE * scale, 700) * EPISODES_LEFT_FONT_SIZE);
+    return node;
+}
+
+/** EpisodeThumbCard.swift:60-68 and CardWatchStatus.swift:19-25,59-68 at 9cf66a72. */
+export function wideWatchedCheck(posterScale: number): HTMLElement {
+    const height = 200 * posterScale;
+    const diameter = Math.min(30, Math.max(24, Math.round(height * 0.125)));
+    const inset = Math.min(12, Math.max(8, Math.round(height * 0.045)));
+    const node = el("span", "card-watch-status card-watch-status-played browse-watched");
+    node.style.top = node.style.right = `${inset}px`;
+    node.style.width = node.style.height = `${diameter}px`;
+    node.style.backgroundColor = WATCHED_FILL;
+    node.appendChild(watchedCheck(`${diameter * 0.7}px`));
     return node;
 }
 

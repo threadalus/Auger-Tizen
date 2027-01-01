@@ -3,10 +3,12 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { playbackIncident } from "../../src/diagnosticsIncident.ts";
 import { RECONNECT_STABLE_MS } from "../../src/player/playbackRecovery.ts";
 import { PlaybackController, type PlaybackView, type PlayRequest } from "../../src/player/controller.ts";
 import { fixture, problem, type RecordedRequest } from "./support/fakeSilo.ts";
 import { FakeAVPlay } from "./support/fakeAVPlay.ts";
+import { FakeSettings } from "./support/fakeSettings.ts";
 import { FakePlayback } from "./support/fakePlayback.ts";
 import { connected, type Harness, signIn } from "./support/harness.ts";
 
@@ -1315,6 +1317,281 @@ test("twelve unanswered attempts span 135 seconds and then stop without a thirte
     assert.equal(stop?.position, 15);
     assert.equal(stop?.is_paused, false);
     assert.deepEqual(r.exits, ["back"]);
+    r.controller.destroy();
+});
+
+async function prepareResume(r: Rig, options: Partial<PlayRequest> = {}): Promise<string> {
+    r.server.next.push({ delivery: "server_remux_hls", protocol: "hls" });
+    r.controller.play({ ...MOVIE, ...options, startSeconds: 1062 });
+    await r.h.clock.advance(0);
+    const [id] = r.server.sessions.keys();
+    assert.ok(id);
+    return id;
+}
+
+async function failStartSeek(r: Rig): Promise<void> {
+    r.avplay.finishPrepare();
+    assert.equal(r.avplay.calls.at(-1), "seekTo 1062000");
+    r.avplay.finishSeek("InvalidValuesError");
+    await r.h.clock.advance(0);
+}
+
+async function loseResumeSession(r: Rig, id: string): Promise<void> {
+    r.server.sessions.delete(id);
+    await failStartSeek(r);
+    assert.equal(replans(r.h).length, 1);
+    assert.equal(replans(r.h)[0]?.operation, "failure_recovery");
+    assert.equal(replans(r.h)[0]?.position_seconds, 1062);
+    assert.deepEqual(bodies(r.h, "/start").map(body => body.start_position), [1062, 1062]);
+}
+
+test("a missing session before the first picture starts one replacement at the requested position (#1411)", async () => {
+    const r = await rig();
+    const id = await prepareResume(r);
+    const held = r.h.fake.hold("/playback/start");
+    await loseResumeSession(r, id);
+    assert.equal(starts(r.h), 2);
+    assert.equal(last(r.views).phase, "loading");
+    assert.equal(r.avplay.urls.length, 1);
+    held.release();
+    await r.h.clock.advance(0);
+    assert.equal(r.avplay.urls.length, 2);
+    assert.equal(last(r.views).phase, "loading");
+    r.controller.destroy();
+});
+
+test("the replacement keeps the selected file, tracks, quality and pending pause with a new start identity (#1411)", async () => {
+    const r = await rig();
+    const settings = new FakeSettings(r.h.fake);
+    settings.profile().set("playback.preferred_quality", "1080p");
+    settings.profile().set("playback.max_bitrate_kbps", 4000);
+    const id = await prepareResume(r, {
+        audioTrackId: "file:42:audio:1", subtitleTrackId: "file:42:subtitle:1",
+        remotePlaybackAttemptId: "remote-attempt-1", remoteStartPaused: true, allowAlternateVersions: false,
+    });
+    await loseResumeSession(r, id);
+    const [first, second] = bodies(r.h, "/start");
+    assert.ok(first && second);
+    assert.equal(typeof second.playback_attempt_id, "string");
+    assert.notEqual(second.playback_attempt_id, first.playback_attempt_id);
+    assert.deepEqual([second.file_id, second.audio_track_id, second.subtitle_track_id], ["42", "file:42:audio:1", "file:42:subtitle:1"]);
+    assert.deepEqual([second.quality_preference, second.bandwidth_cap_kbps, second.allow_alternate_versions], ["1080p", 4000, false]);
+    await resumePlan(r);
+    assert.equal(last(r.views).phase, "paused");
+    assert.equal(r.avplay.state, "PAUSED");
+    r.controller.destroy();
+});
+
+test("the replacement plays without sending STOP to the missing session (#1411)", async () => {
+    const r = await rig();
+    const id = await prepareResume(r);
+    await loseResumeSession(r, id);
+    await resumePlan(r);
+    assert.equal(r.avplay.state, "PLAYING");
+    const view = last(r.views);
+    assert.equal(view.phase === "playing" && view.positionSeconds, 1062);
+    assert.equal(stops(r.h), 0);
+    r.avplay.listener?.onerror("PLAYER_ERROR_CONNECTION_FAILED");
+    await r.h.clock.advance(1000);
+    assert.equal(replans(r.h).length, 2, "the startup replacement did not spend a mid-stream reconnect");
+    assert.equal(replans(r.h)[1]?.operation, "track_change");
+    r.controller.destroy();
+});
+
+test("a second missing session before the first picture offers Retry at the same position (#1411)", async () => {
+    const r = await rig();
+    await loseResumeSession(r, await prepareResume(r));
+    const [replacement] = r.server.sessions.keys();
+    assert.ok(replacement);
+    r.server.sessions.delete(replacement);
+    await failStartSeek(r);
+    await r.h.clock.advance(135000);
+    assert.equal(starts(r.h), 2);
+    assert.equal(replans(r.h).length, 2);
+    assert.equal(stops(r.h), 0);
+    const view = last(r.views);
+    assert.ok(view.phase === "error" && view.retryable);
+    assert.deepEqual(view.error, { kind: "playback_failed" });
+    r.controller.retryCompletion();
+    await resumePlan(r);
+    assert.deepEqual(bodies(r.h, "/start").map(body => body.start_position), [1062, 1062, 1062]);
+    assert.equal(replans(r.h).length, 2);
+    assert.equal(last(r.views).phase, "playing");
+    r.controller.destroy();
+});
+
+test("the replacement uses its own session and only the remaining recovery replans (#1411)", async () => {
+    const r = await rig();
+    const id = await prepareResume(r);
+    await loseResumeSession(r, id);
+    const [replacement] = r.server.sessions.keys();
+    assert.ok(replacement && replacement !== id);
+    const route = { timeline: { source_start_seconds: 1062, player_start_seconds: 1062, timeline_offset_seconds: 0 } };
+    r.server.next.push(route, route);
+    await failStartSeek(r);
+    await failStartSeek(r);
+    await failStartSeek(r);
+    assert.equal(starts(r.h), 2);
+    const requests = playback(r.h).filter(request => request.path.endsWith("/replan"));
+    assert.deepEqual(requests.map(request => request.path), [id, replacement, replacement].map(session => `/playback/${session}/replan`));
+    assert.deepEqual(replans(r.h).map(body => body.attempt_count), [1, 2, 3]);
+    assert.ok(replans(r.h).every(body => body.operation === "failure_recovery" && body.position_seconds === 1062));
+    assert.equal(replans(r.h)[1]?.playback_attempt_id, bodies(r.h, "/start")[1]?.playback_attempt_id);
+    const view = last(r.views);
+    assert.ok(view.phase === "error" && view.retryable && view.error.kind === "playback_failed");
+    r.controller.destroy();
+});
+
+for (const [code, reason] of [[410, "playback_session_ended"], [409, "installation_changed"], [401, "authentication_required"], [403, "forbidden"]] as const) {
+    test(`a ${code} on the first recovery replan cannot replace the session (#1411)`, async () => {
+        const r = await rig();
+        const id = await prepareResume(r);
+        const refusal = problem(code, reason, "Refused");
+        r.h.fake.script(`/playback/${id}/replan`, refusal, refusal);
+        await failStartSeek(r);
+        await r.h.clock.advance(135000);
+        assert.equal(starts(r.h), 1);
+        assert.equal(replans(r.h).length, code === 401 ? 2 : 1, "only 401 replays once after token refresh");
+        const view = last(r.views);
+        if (code === 410) assert.deepEqual(r.exits, ["end:ended_by_server"]);
+        else if (code === 409) assert.ok(view.phase === "error" && view.error.kind === "installation_changed");
+        else assert.deepEqual(view.phase === "error" && view.error, { kind: "server", reason: { status: code, problemId: reason } });
+        r.controller.destroy();
+    });
+}
+
+test("a progress 404 before the first picture still ends the session (#1411)", async () => {
+    const r = await rig();
+    const id = await prepareResume(r);
+    r.server.sessions.delete(id);
+    await r.h.clock.advance(10000);
+    const view = last(r.views);
+    assert.ok(view.phase === "error" && view.error.kind === "session_expired");
+    assert.equal(starts(r.h), 1);
+    assert.equal(replans(r.h).length, 0);
+    r.controller.destroy();
+});
+
+test("scheduled channels keep their own retry policy for a missing session (#1411)", async () => {
+    const r = await rig();
+    const id = await prepareResume(r, { tvReceivedAt: r.h.clock.now() });
+    r.server.sessions.delete(id);
+    await failStartSeek(r);
+    const view = last(r.views);
+    assert.ok(view.phase === "error" && view.error.kind === "session_expired");
+    assert.equal(starts(r.h), 1);
+    assert.equal(replans(r.h).length, 1);
+    r.controller.destroy();
+});
+
+for (const code of [400, 503]) test(`a replacement start answered ${code} shows the server error without another start (#1411)`, async () => {
+    const r = await rig();
+    const id = await prepareResume(r);
+    r.h.fake.script("/playback/start", { status: code });
+    await loseResumeSession(r, id);
+    await r.h.clock.advance(135000);
+    const view = last(r.views);
+    assert.deepEqual(view.phase === "error" && view.error, { kind: "server", reason: { status: code } });
+    assert.equal(starts(r.h), 2);
+    assert.equal(stops(r.h), 0);
+    r.controller.destroy();
+});
+
+test("a start from another device keeps its attempt id through a replacement before the first picture (#1411)", async () => {
+    const r = await rig();
+    const id = await prepareResume(r, { allowAlternateVersions: false, remotePlaybackAttemptId: "remote-1" });
+    await loseResumeSession(r, id);
+    const replaced = r.controller.remoteState();
+    assert.ok(replaced?.sessionId !== undefined && replaced.sessionId !== id);
+    assert.equal(replaced.playbackAttemptId, "remote-1");
+    r.avplay.finishPrepare();
+    r.avplay.finishSeek();
+    await r.h.clock.advance(0);
+    r.avplay.tick(1_062_000);
+    assert.equal(r.controller.remoteState()?.presented, true);
+    assert.equal(r.controller.remoteState()?.playbackAttemptId, "remote-1");
+    r.controller.destroy();
+});
+
+for (const [code, released] of [[400, true], [503, false]] as const) test(`another device's start is ${released ? "" : "not "}reported as released after its replacement is answered ${code} (#1411)`, async () => {
+    const r = await rig();
+    const id = await prepareResume(r, { allowAlternateVersions: false, remotePlaybackAttemptId: "remote-1" });
+    r.h.fake.script("/playback/start", { status: code });
+    await loseResumeSession(r, id);
+    assert.equal(await r.controller.remoteAbandon("remote-1"), released);
+    r.controller.destroy();
+});
+
+test("a refused replacement start shows the refusal once (#1411)", async () => {
+    const r = await rig();
+    const id = await prepareResume(r);
+    r.server.next.push({ terminal: "source_unreadable", retryable: false });
+    await loseResumeSession(r, id);
+    await r.h.clock.advance(135000);
+    const view = last(r.views);
+    assert.ok(view.phase === "error" && view.error.kind === "terminal");
+    assert.equal(view.error.reason, "source_unreadable");
+    assert.equal(starts(r.h), 2);
+    assert.equal(stops(r.h), 0);
+    r.controller.destroy();
+});
+
+for (const exit of ["Back", "Profile change", "Authority loss"]) test(`${exit} cancels a pending replacement before the first picture (#1411)`, async () => {
+    const r = await rig();
+    const id = await prepareResume(r);
+    const held = r.h.fake.hold("/playback/start", true);
+    await loseResumeSession(r, id);
+    if (exit === "Back") r.controller.back();
+    else if (exit === "Profile change") {
+        const other = (await r.h.core.profiles.list()).find(profile => profile.id === "p-kid");
+        assert.ok(other);
+        r.h.core.profiles.select(other);
+        assert.deepEqual(await r.h.core.profiles.verifyPin(other.id, "2468"), { status: "verified" });
+    } else r.h.core.profiles.clear();
+    held.release();
+    await r.h.clock.advance(60000);
+    assert.deepEqual(r.exits, [exit === "Back" ? "back" : "end:authority_changed"]);
+    assert.equal(r.avplay.urls.length, 1);
+    assert.equal(starts(r.h), 2);
+    assert.equal(replans(r.h).length, 1);
+    assert.equal(bodies(r.h, "/progress").length, 0);
+    assert.equal(bodies(r.h, `/playback/${id}`).length, 0);
+    assert.equal(stops(r.h), exit === "Back" ? 1 : 0, "only Back can release the late replacement");
+    r.controller.destroy();
+});
+
+test("a missing session during a hidden resume waits for the app to return (#1411)", async () => {
+    const r = await rig();
+    const id = await prepareResume(r);
+    const held = r.h.fake.hold(`/playback/${id}/replan`);
+    r.server.sessions.delete(id);
+    await failStartSeek(r);
+    r.controller.suspend();
+    held.release();
+    await r.h.clock.advance(60000);
+    assert.equal(starts(r.h), 1);
+    assert.equal(replans(r.h).length, 1);
+    assert.equal(last(r.views).phase, "loading");
+    r.controller.restore();
+    await resumePlan(r);
+    assert.deepEqual(bodies(r.h, "/start").map(body => body.start_position), [1062, 1062]);
+    assert.equal(last(r.views).phase, "playing");
+    r.controller.destroy();
+});
+
+test("diagnostics retain the failed start seek, recovery 404 and replacement attempt (#1411)", async () => {
+    const r = await rig();
+    const id = await prepareResume(r);
+    r.server.next.push({ terminal: "source_unreadable" });
+    await loseResumeSession(r, id);
+    const trace = r.controller.incidentTrace();
+    const view = last(r.views);
+    assert.ok(trace && view.phase === "error");
+    const incident = playbackIncident(trace, view.error);
+    assert.ok(incident);
+    assert.deepEqual([incident.stage, incident.code, incident.av?.f], ["avplay_seek", "seekTo:failed", "seekTo:failed"]);
+    assert.ok(incident.t.includes("recovery:fallback:http_404"));
+    assert.deepEqual([incident.fs, incident.rec.n, incident.rec.c, incident.shown], ["reconnect", 1, 1, false]);
     r.controller.destroy();
 });
 

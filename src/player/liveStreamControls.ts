@@ -69,6 +69,7 @@ export function mountStreamControls(
 
     function conceal(): void {
         if (channel.covered()) return;
+        if (channel.controlsPinned()) return reveal();
         cancel?.();
         hide?.();
         row.element.hidden = true;
@@ -91,6 +92,12 @@ export function mountStreamControls(
     reveal(paused());
     return {
         update() { reveal(paused()); },
+        restore() {
+            if (row.element.hidden && !paused()) conceal();
+            else reveal(paused());
+            // The control that opened the list can have gone with the lineup.
+            if (!row.element.hidden && !row.element.contains(document.activeElement)) row.pause.focus();
+        },
         key(key: RemoteKey) {
             if (key === "back") {
                 if (row.element.hidden || paused()) close();
@@ -100,10 +107,6 @@ export function mountStreamControls(
                 live.pause(key === "play_pause" ? !paused() : key === "pause");
             } else if (row.element.hidden) {
                 if (key === "left") channel.channels();
-                else if (key === "up" || key === "down") {
-                    if (channel.canStep()) channel.step(key === "down" ? 1 : -1);
-                    else reveal();
-                }
                 else reveal(true);
             } else {
                 reveal(true);

@@ -14,13 +14,14 @@ import { trailerCards, type TrailerCard } from "./trailerRail.ts";
 import { actionButton, artwork, cardItem, heading, lines, mediaItem, type ViewContext, zoneNode } from "./browseViews.ts";
 import { boxSetMovieRow, type BoxSetRowState } from "./boxSetRow.ts";
 import { itemCollectionsRow, type ItemCollectionsRowState } from "./itemCollectionsRow.ts";
+import { wideWatchedCheck } from "./cardOverlays.ts";
 import { blurEpisodeStill, hidesEpisodeListStill } from "./episodeSpoilers.ts";
 import { personMetadataBadges, personPortrait } from "./personHero.ts";
 import { el, onDecoded } from "./screen.ts";
 import { reducedMotion } from "./performanceMode.ts";
 import { detailAction, detailPanel, ratingAction, ratingHint, ratingStar, shadeResume } from "./detailsActions.ts";
 import { starsText } from "./ratingEditor.ts";
-import { defaultSubtitle, initialSubtitle, matchesSubtitle } from "../player/preplaySubtitles.ts";
+import { catalogSubtitle, language as subtitleLanguage, matchesSubtitle } from "../player/preplaySubtitles.ts";
 import { audioTitle as trackAudioTitle, languageName, orderSubtitles, subtitlePillSummary, titleIndicatesHearingImpaired } from "../player/trackLabels.ts";
 import type { SubtitleSignature } from "../contracts/v2/preplaySubtitles.ts";
 import { gapArtwork, seasonName, seasonRequestLabel, seriesEpisodesView } from "./seriesEpisodesView.ts";
@@ -635,11 +636,15 @@ export function itemView(detail: ItemDetail, seasons: readonly Season[], context
     const subtitle = tracks?.subtitleIntent();
     const subtitleLabel = (track: SubtitleSignature): string => subtitlePillSummary(track, "Unknown language");
     const selectedSubtitleLabel = subtitle?.kind === "track" ? subtitleLabel(subtitle.signature) : subtitle?.kind === "off" ? translate("detail.off") : autoLabel;
-    const startDefault = defaultSubtitle(file?.subtitles ?? []);
-    // Apple orders the Details preview as the start request does, externals first, so a forced fallback names the track that plays; ids stay catalog offsets.
-    const autoSubtitle = file?.effectiveSubtitle === undefined ? undefined : initialSubtitle({ kind: "auto" }, (file.subtitles ?? []).map((track, index) => ({ ...track, trackId: String(index), combinedIndex: index, delivery: "unknown" as const, url: undefined, streamIndex: undefined, containerTrackId: undefined, nativeSelectable: undefined, hlsRendition: undefined })).sort((a, b) => Number(b.source === "external") - Number(a.source === "external")), { ...file.effectiveSubtitle, audioLanguage: resolvedAudioTrack?.language }, startDefault === undefined ? undefined : String(file.subtitles?.indexOf(startDefault)));
-    const autoSubtitleTrack = autoSubtitle === undefined ? undefined : file?.subtitles?.[Number(autoSubtitle)];
-    const subtitleSummary = subtitle?.kind === "track" || subtitle?.kind === "off" ? selectedSubtitleLabel : translate("detail.autoValue", { value: autoSubtitleTrack === undefined ? translate("detail.none") : subtitleLabel(autoSubtitleTrack) });
+    let subtitleSummary = selectedSubtitleLabel;
+    const saved = file?.effectiveSubtitle;
+    // Only the plan lists downloads, so Details cannot name the one that will start.
+    const savedDownload = saved?.signature?.source === "downloaded" && (saved.mode === "always" || (saved.mode === "auto" && !subtitleLanguage(saved.language)));
+    if (subtitle?.kind !== "track" && subtitle?.kind !== "off" && file?.effectiveSubtitle !== undefined && !savedDownload
+        && !preferences?.subtitlePreference.pending && !preferences?.subtitlePreference.failed) {
+        const pick = catalogSubtitle(file.fileId, { kind: "auto" }, file.subtitles ?? [], { ...file.effectiveSubtitle, audioLanguage: resolvedAudioTrack?.language });
+        subtitleSummary = translate("detail.autoValue", { value: pick === undefined ? translate("detail.none") : subtitleLabel(pick.track) });
+    }
     const audioDetails = (index: number): string => {
         const track = audio[index];
         const rawLayout = track?.layout?.replace(/\(.*\)/, '').trim();
@@ -1265,9 +1270,9 @@ export function seasonView(name: string, title: string, episodes: readonly Episo
         const runtime = episode.runtimeMinutes > 0 ? `${episode.runtimeMinutes} min` : "";
         info.appendChild(el("span", "browse-card-subtitle", runtime));
         if (episode.played) {
-            const badge = el("span", "browse-watched");
+            const badge = wideWatchedCheck(context.posterScale?.() ?? 1);
             badge.appendChild(el("span", "silo-sr-only", translate("detail.watched")));
-            element.firstElementChild?.appendChild(badge);
+            art.appendChild(badge);
         }
         element.appendChild(info);
         element.addEventListener("click", () => context.playEpisode === undefined ? context.open({ kind: "item", id: episode.id, title: episode.title }) : context.playEpisode(episode.id, episode.title));

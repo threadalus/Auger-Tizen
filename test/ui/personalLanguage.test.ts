@@ -85,11 +85,11 @@ test("the empty Watchlist, Favorites and History read in German", async () => {
         for (const id of catalog.titles.keys()) catalog.excluded.add(id);
         await openList(tv, "watchlist", ".personal-empty");
         assert.equal(await tv.page.locator(".personal-empty-title").innerText(), "Merkliste ist leer");
-        assert.equal(await tv.page.locator(".personal-empty-subtitle").innerText(), text("personal.watchlist.emptyTapHint", "de"));
+        assert.equal(await tv.page.locator(".personal-empty-subtitle").innerText(), "Füge Titel auf einer Detailseite hinzu, dann erscheinen sie hier.");
         await tv.remote(10009);
         await openList(tv, "favorites", ".personal-empty");
         assert.equal(await tv.page.locator(".personal-empty-title").innerText(), "Keine Favoriten");
-        assert.equal(await tv.page.locator(".personal-empty-subtitle").innerText(), text("personal.favorites.emptyTapHint", "de"));
+        assert.equal(await tv.page.locator(".personal-empty-subtitle").innerText(), "Füge Favoriten auf einer Detailseite hinzu, dann erscheinen sie hier.");
         await tv.remote(10009);
         await openList(tv, "history", ".personal-empty");
         assert.equal(await tv.page.locator(".personal-empty-title").innerText(), "Kein Wiedergabeverlauf");

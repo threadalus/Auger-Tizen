@@ -9,6 +9,7 @@ import { registerSourceCatalogs } from "../native/support/catalogs.ts";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { problem } from "../native/support/fakeSilo.ts";
+import { assertPickerFits } from "./support/settingsPicker.ts";
 import { suiteBrowser, openTv, trackReplyBodies, type Tv } from "./support/tv.ts";
 
 const browser = suiteBrowser();
@@ -224,9 +225,7 @@ test("a picker title that wraps in German leaves its options in view", async () 
         const dialog = tv.page.getByRole("dialog");
         const lines = await dialog.locator(".settings-picker-title").evaluate(node => node.getBoundingClientRect().height / parseFloat(getComputedStyle(node).lineHeight));
         assert.equal(Math.round(lines), 2, "the title wraps");
-        // 72 per option less 19, as under a one-line title. Apple's height formula shows the last row in part.
-        assert.equal(await dialog.locator(".settings-modal-options button").count(), 4);
-        assert.equal(Math.round((await dialog.locator(".settings-modal-options").boundingBox())!.height), 269);
+        await assertPickerFits(tv, 4);
     }, settings => { settings.bufferingRows = true; settings.profile().set(APP_LANGUAGE_KEY, "de"); });
 });
 

@@ -1118,18 +1118,21 @@ test("a start with no subtitle choice follows the profile's subtitle policy inst
     }
 });
 
-test("a start with no subtitle choice and no subtitle language keeps the server's default track", async () => {
-    const r = await rig();
-    r.server.next.push({ subtitle: 0 });
-    scriptWatch(r, { effective_subtitle_mode: "auto", effective_show_forced_subtitles: false });
-    try {
-        await playMovie(r);
-        assert.equal(tracks(r).selectedSubtitleId, "file:42:subtitle:0");
-        assert.equal(replans(r.h).length, 0);
-    } finally { r.controller.destroy(); }
+test("without a subtitle language playback clears the plan's dialogue track before opening AVPlay", async () => {
+    for (const mode of ["auto", "always"]) {
+        const r = await rig();
+        r.server.next.push({ subtitle: 0 });
+        scriptWatch(r, { effective_subtitle_mode: mode, effective_show_forced_subtitles: false });
+        try {
+            await playMovie(r);
+            assert.equal(tracks(r).selectedSubtitleId, undefined);
+            assert.deepEqual(only(replans(r.h)).selected_tracks, { audio: { id: "file:42:audio:0", index: 0 } });
+            assert.equal(r.avplay.urls.length, 1);
+        } finally { r.controller.destroy(); }
+    }
 });
 
-test("Auto with no subtitle language starts on the file's default track, else a forced one, as Apple's start does", async () => {
+test("without a subtitle language Auto starts forced subtitles in the audio language even with a different file default", async () => {
     const decision = decodePlaybackDecision(fixture("playback_start_opaque_ids"));
     assert.equal(decision.outcome, "playable");
     if (decision.outcome !== "playable") return;
@@ -1137,7 +1140,7 @@ test("Auto with no subtitle language starts on the file's default track, else a 
     const watch = { effective_subtitle_mode: "auto", effective_show_forced_subtitles: true };
     const preferences = { mode: "auto" as const, language: undefined, audioLanguage: "en", showForced: true, signature: undefined };
     for (const [label, catalog] of [["forced", inventory], ["default", inventory.map((track, index) => index === 2 ? { ...track, isDefault: true as const } : track)]] as const) {
-        const expected = label === "forced" ? "file:42:subtitle:1" : "file:42:subtitle:2";
+        const expected = "file:42:subtitle:1";
         for (const request of [{ ...MOVIE, subtitleTracks: catalog }, { ...MOVIE, subtitle: { kind: "auto" as const }, subtitleTracks: catalog, subtitlePreferences: preferences }]) {
             const r = await rig();
             scriptWatch(r, watch);

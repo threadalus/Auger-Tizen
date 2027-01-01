@@ -123,7 +123,10 @@ export class ProfileLaunch {
         let away = this.awayAt ?? 0;
         try { away = this.awayAt ?? Number(this.storage?.getItem(`${this.key()}:away`)); } catch { /* Use the current session's away interval. */ }
         const behavior = this.behavior;
-        return away > 0 && (behavior === "askEveryLaunch" || (behavior !== "automatic" && now - away >= (behavior === "afterOneHour" ? 3600 : 43200) * 1000));
+        if (behavior === "automatic") return false;
+        if (behavior === "askEveryLaunch") return away > 0;
+        const limit = (behavior === "afterOneHour" ? 3600 : 43200) * 1000;
+        return away > 0 && (away > now || now - away >= limit);
     }
     /** Every Time asks at each launch, even when the last run never recorded a time away (ProfileLaunchState.requiresSelectionAtLaunch). */
     requiresSelectionAtLaunch(now = Date.now()): boolean {
