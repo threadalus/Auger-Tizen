@@ -221,6 +221,85 @@ test("Play/Pause opens Row Options with focus; a refused hide restores the rows 
     } finally { await tv.page.context().close(); }
 });
 
+test("Done and Back keep a newer edit through a pending and failed reload, then Retry saves it once", async () => {
+    const { tv, sections } = await setup();
+    try {
+        await openEditor(tv);
+        await tv.page.locator(".rows-editor-row").first().waitFor();
+        const layoutReads = () => tv.fake.paths().filter(path => path === "GET /profile/sections/settings?scope=home").length;
+        const save = tv.fake.hold("/profile/sections");
+        sections.putReply = () => ({ status: 200, text: "{" });
+        const hide = async () => {
+            await tv.page.keyboard.press("MediaPlayPause");
+            await tv.page.keyboard.press("Enter");
+        };
+        await hide();
+        await tv.eventually(async () => sections.puts.length === 1, "first hide sent");
+        assert.equal(await focusedKey(tv), "books");
+        await hide();
+        assert.deepEqual(await rowTitles(tv), ["Recently Added", "My Picks"]);
+        const reload = tv.fake.hold("/profile/sections/settings");
+        sections.settingsReply = () => problem(500, "internal", "Unavailable");
+        save.release();
+        await tv.eventually(async () => layoutReads() === 2 && tv.fake.heldReplies === 1, "reload held");
+        const tryLeaving = async () => {
+            await tv.page.locator('.rows-editor [data-focus="done"]').click();
+            await tv.page.keyboard.press("Enter");
+            await tv.remote(10009);
+            assert.equal(await tv.page.locator(".rows-editor").count(), 1);
+            assert.equal(layoutReads(), 2);
+            assert.equal(sections.puts.length, 1);
+        };
+        await tryLeaving();
+        reload.release();
+        await tv.page.locator(".rows-editor-failed").waitFor();
+        assert.equal(await focusedKey(tv), "retry");
+        await tryLeaving();
+        sections.settingsReply = () => ({ status: 200, body: settingsBody() });
+        sections.putReply = () => ({ status: 204 });
+        await tv.page.locator('.rows-editor [data-focus="retry"]').click();
+        await tv.eventually(async () => sections.puts.length === 2 && !tv.pendingReplies, "replayed hide saved");
+        assert.deepEqual(positions(sections.puts[1]?.body), [["books", null, true], ["trending", null, true], ["mine", 4, false]]);
+        assert.deepEqual(await rowTitles(tv), ["Continue Watching", "Recently Added", "My Picks"]);
+        await tv.page.locator('[data-focus="done"]').click();
+        await tv.page.locator('[data-focus="customize-rows:home"]').waitFor();
+        assert.equal(layoutReads(), 3);
+        assert.equal(tv.fake.paths().filter(path => path === "GET /profile/sections?scope=home").length, 3);
+        assert.equal(sections.puts.length, 2);
+    } finally { await tv.page.context().close(); }
+});
+
+for (const panel of ["options", "next-up-mode", "reset"]) test(`a failed reload dismisses ${panel} and keeps the earlier save error separate`, async () => {
+    const { tv, sections } = await setup(settings => { settings.homeOptionRows = true; });
+    try {
+        await openEditor(tv, "home", true);
+        await tv.page.locator(".rows-editor-row").first().waitFor();
+        const save = tv.fake.hold("/profile/sections");
+        sections.putReply = () => ({ status: 200, text: "{" });
+        await tv.page.keyboard.press("MediaPlayPause");
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => sections.puts.length === 1, "save held");
+        await tv.page.locator('[data-focus="options"]').click();
+        if (panel !== "options") await tv.page.locator(`[data-focus="${panel}"]`).click();
+        assert.equal(await focusedKey(tv), panel === "options" ? "next-up-mode" : panel === "reset" ? "confirm-reset" : "nextup:combined");
+        sections.settingsReply = () => problem(500, "internal", "Unavailable");
+        save.release();
+        await tv.page.locator(".rows-editor-failed").waitFor();
+        assert.equal(await tv.page.locator(".rows-editor-options-panel").count(), 0);
+        assert.equal(await focusedKey(tv), "retry");
+        const message = "The server ran into a problem. Try again in a moment.";
+        assert.equal(await tv.page.getByText(message, { exact: true }).count(), 1);
+        const saveError = tv.page.locator(".rows-editor-error");
+        assert.equal(await saveError.textContent(), "The server response was in an unexpected format.");
+        sections.settingsReply = () => ({ status: 200, body: settingsBody() });
+        await tv.page.keyboard.press("Enter");
+        await tv.page.locator(".rows-editor-row").first().waitFor();
+        assert.equal(await tv.page.getByText(message, { exact: true }).count(), 0);
+        assert.equal(await saveError.textContent(), "The server response was in an unexpected format.");
+        assert.equal(sections.puts.length, 1);
+    } finally { await tv.page.context().close(); }
+});
+
 test("a failed load shows the error with Retry and Done, and Retry loads the rows", async () => {
     const { tv, sections } = await setup();
     try {
