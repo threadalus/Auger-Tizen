@@ -1050,6 +1050,11 @@
 .profile-footer .signin-button:focus { box-shadow: 0 14px 48px rgba(0,0,0,.5); }
 .profile-footer .signin-button:is(:active, [data-pressed]) { opacity: .7; }
 .profile-editor [data-screen="profile-create"], .profile-editor [data-screen="profile-create:alert"], .profile-editor [data-screen="profile-create:picker"] { display: flex; flex-direction: column; width: 1920px; max-width: none; height: 1080px; padding: 120px 160px 0; background: radial-gradient(circle 900px at center, rgba(255,255,255,.06), transparent), var(--silo-background); }
+.profile-editor [data-screen="profile-create:allowed-titles"] { display: flex; flex-direction: column; width: 1920px; max-width: none; height: 1080px; padding: 120px 380px 0; background: var(--silo-background); }
+.allowed-titles-loading { display: flex; justify-content: center; padding: 16px; }
+.allowed-title-year { opacity: .65; }
+.allowed-title-remove { flex: none; margin-inline-start: auto; border: 2px solid currentColor; border-radius: 50%; width: 28px; height: 28px; line-height: 22px; text-align: center; color: #ff453a; }
+.profile-settings-row:focus .allowed-title-remove { color: #d22f3f; }
 .profile-create-heading { display: flex; flex-direction: column; gap: 4px; }
 .profile-create-title { margin: 0; font-size: calc(48px * var(--silo-sf-cap-scale)); line-height: 58px; font-weight: 600; letter-spacing: -.4px; }
 .profile-create-subtitle { margin: 0; font-size: calc(23px * var(--silo-sf-cap-scale)); line-height: 28px; font-weight: 400; color: rgba(255,255,255,.55); }
@@ -1090,6 +1095,7 @@
 .profile-editor .profile-settings-row:focus { transform: scale(1.012); background: #f4f4f7; color: #060608; border-color: transparent; box-shadow: 0 9px 22px rgba(0,0,0,.55); }
 .profile-editor .profile-settings-row .settings-row-title { min-width: 0; overflow-wrap: anywhere; }
 .profile-editor .profile-settings-row .settings-row-value { margin-inline-start: auto; }
+.profile-editor [data-focus="edit-allowed-titles"] .settings-row-title { flex: 1; }
 .profile-editor .profile-settings-row .settings-chevron { flex: none; width: 18px; height: 18px; margin-inline-start: 10px; opacity: .68; }
 .profile-editor .profile-settings-row .settings-switch { margin-inline-start: auto; }
 .profile-create-switch-text { min-width: 0; margin-inline-end: 16px; overflow-wrap: anywhere; }

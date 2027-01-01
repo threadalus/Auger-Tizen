@@ -554,7 +554,7 @@ test("HUD Video pane keeps only Sleep Timer in the Playback column during a Watc
     }
 });
 
-test("losing seek permission disarms a Watch Party arrow even if the host role returns before release", async () => {
+for (const startRole of ["host", "guest"] as const) test(`losing seek permission disarms a Watch Party arrow pressed as ${startRole} and released as host`, async () => {
     const { tv, party, advance } = await setupAppWithParty({ role: "host" });
     try {
         party.autoCommandOnAttach = { action: "play", playbackState: "playing", positionSeconds: 0 };
@@ -566,12 +566,16 @@ test("losing seek permission disarms a Watch Party arrow even if the host role r
         await playRoom(tv, party, 1);
         await pauseTvClock(tv);
         await tv.remote(BACK);
-        await tv.down(RIGHT);
-        await advance(200);
+        const press = async () => {
+            await tv.down(RIGHT);
+            await advance(200);
+        };
+        if (startRole === "host") await press();
         for (const role of ["guest", "host"] as const) {
             party.role = role;
             party.snapshot();
             await tv.eventually(async () => await tv.page.locator(".player-bar").getAttribute("aria-disabled") === String(role === "guest"), role);
+            if (role === "guest" && startRole === "guest") await press();
         }
         await tv.up(RIGHT);
         await advance(350);
