@@ -37,7 +37,7 @@ export function askToPlayChannel(container: HTMLElement, host: FocusHost, party:
     const message = () => translate(party.state.room?.selfRole === "host" ? "watchParty.leave.hostBody" : "watchParty.soloGuard.guestBody");
     const content = centredDialog({
         style: "alert", id: "leave-for-channel", title: translate("watchParty.soloGuard.title"), message: message(),
-        buttons: [confirm.element, cancel.element], destructive: confirm.element, behind: [],
+        buttons: [cancel.element, confirm.element], destructive: confirm.element, behind: [],
     });
     const unsubscribe = party.subscribe(state => {
         if (state.room?.roomId !== room.roomId || !samePlaybackContext(state.playbackContext, playback)) dismiss();
@@ -49,7 +49,7 @@ export function askToPlayChannel(container: HTMLElement, host: FocusHost, party:
     container.after(overlay);
     modal.listen();
     modal.show({
-        name: "live:leave-party", content, zones: [{ id: "departure", layout: "column", items: [confirm, cancel] }],
+        name: "live:leave-party", content, zones: [{ id: "departure", layout: "row", items: [cancel, confirm] }],
         focus: { zone: "departure", key: cancel.key }, back: dismiss,
     });
     return dismiss;

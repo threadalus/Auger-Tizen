@@ -169,8 +169,11 @@ for (const legacy of [false, true]) for (const language of ["en", "ar"]) {
             party.role = "host";
             party.snapshot();
             await alert.getByText(rtl ? /بعد دقيقتين/ : /two minutes after you leave, unless you rejoin/).waitFor();
-            await tv.remote(38);
+            await tv.remote(rtl ? 37 : 39);
             assert.equal(await tv.focused(), "leave-and-play");
+            const [cancelBox, leaveBox] = [await button(tv, "cancel-channel").boundingBox(), await button(tv, "leave-and-play").boundingBox()];
+            assert.ok(cancelBox && leaveBox && cancelBox.y === leaveBox.y && (rtl ? leaveBox.x < cancelBox.x : cancelBox.x < leaveBox.x), "one row, Cancel first");
+            assert.equal(cancelBox.height, leaveBox.height);
             assert.deepEqual(tunes(tv), []);
             const path = "/tv/channels/ch-001/tune";
             tv.fake.script(path, { status: 200, body: fixture("tv_tune_unavailable") });
@@ -194,7 +197,7 @@ test("an ended party cancels a live search choice without starting the channel",
         await select(tv);
         const alert = tv.page.getByRole("alertdialog", { name: "Leave the Watch Party to play this?" });
         assert.equal(await alert.isVisible(), true);
-        await tv.remote(38);
+        await tv.remote(39);
         await tv.page.keyboard.down("Enter");
         party.push({ type: "room_closed", reason: "ended" });
         await alert.waitFor({ state: "hidden" });
@@ -235,7 +238,7 @@ test("Confirm cannot leave for a channel after the room has chosen a different t
         party.role = "host";
         party.snapshot();
         await tv.page.getByRole("alertdialog").getByText(/two minutes after you leave/).waitFor();
-        await tv.remote(38);
+        await tv.remote(39);
         await select(tv);
         assert.equal(await tv.focused(), "channel:ch-000");
         assert.deepEqual(tunes(tv), []);
@@ -258,7 +261,7 @@ test("the Support & About live test also asks before taking over a party", async
         assert.deepEqual(tv.fake.requests.filter(r => r.path.startsWith("/tv/")).map(r => r.path), ["/tv/capabilities"]);
         checkParty(party, false);
         await tv.remote(10252);
-        await tv.remote(38);
+        await tv.remote(39);
         assert.equal(await tv.focused(), "leave-and-play");
         await select(tv);
         await tv.page.locator(".live-test").waitFor();
