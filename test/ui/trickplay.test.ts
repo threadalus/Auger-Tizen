@@ -307,6 +307,8 @@ for (const failure of [401, 404, 503, "offline"] as const) {
             await remote(r.page, 39);
             await failed;
             await secondImage;
+            // The network can finish before the image error reaches the player and starts its backoff.
+            assert.equal(await r.page.evaluate(() => window.trickplay.thumbnail), undefined);
             await remote(r.page, 10009);
             // Old focus was "player". Cancelling a preview stays on the scrubber.
             assert.equal(await focus(r.page), "position");
@@ -314,10 +316,11 @@ for (const failure of [401, 404, 503, "offline"] as const) {
             await remote(r.page, 39);
             assert.match(await r.page.locator(".player-time").innerText(), /^20:35/);
             assert.equal(await focus(r.page), "position");
+            assert.equal(await r.page.evaluate(() => window.trickplay.thumbnail), undefined);
             await remote(r.page, 13);
             assert.equal(await r.page.locator(".player-thumbnail:not([hidden])").count(), 0);
             assert.equal(await r.page.evaluate(() => window.trickplay.avplay.calls.filter((call) => call === "seekTo 1235000").length), 1);
-            assert.ok(r.sheets.length <= 2);
+            assert.equal(r.sheets.length, 2);
             assert.equal(r.previews.manifestReads, 2);
             await r.page.evaluate(() => window.trickplay.avplay.finishSeek());
         } finally { await r.close(); }
