@@ -3,7 +3,7 @@ import { after, test } from "node:test";
 import { deliver, FakeEventsServer, type TrackedSocket } from "./support/events.ts";
 import { HIDDEN_KEY } from "../../src/contracts/v2/settings.ts";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
-import { FakeHome } from "../native/support/fakeHome.ts";
+import { enrichHome, FakeHome } from "../native/support/fakeHome.ts";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { fixture, problem } from "../native/support/fakeSilo.ts";
@@ -105,6 +105,99 @@ async function signInApp(tv: Tv, events: FakeEventsServer): Promise<{ catalog: F
     await afterPaint(tv);
     return { catalog, playback };
 }
+
+const displayReads = [
+    "/settings/values/effective?keys=ui.title_art",
+    "/settings/overlay-config",
+    "/settings/values/effective?keys=ui.card_overlays&keys=ui.card_overlays_enabled",
+    "/settings/values/effective?keys=ui.card_presentation",
+    "/settings/values/effective?keys=nav.primary_menu",
+    "/settings/values/effective?keys=catalog.hide_unwatched_episode_images&keys=catalog.hide_unwatched_episode_overviews",
+];
+
+function assertDisplayReads(tv: Tv, count: number): void {
+    for (const path of displayReads) assert.equal(tv.fake.requests.filter(r => r.path === path).length, count, path);
+}
+
+test("Home refreshes display settings once per connection loss, keeping confirmed choices and menu focus", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    const events = new FakeEventsServer();
+    const catalog = new FakeHome();
+    catalog.episodeStills = true;
+    enrichHome(catalog, { "movie:m0006": { logo_url: "/art/logo.svg", overlay_summary: { resolution: "2160p" } } });
+    try {
+        const settings = await signInBrowse(tv, catalog, events);
+        await settleInitialSubscribe(tv, events);
+        assertDisplayReads(tv, 1);
+        await events.close(tv, 4003);
+        await settleInitialSubscribe(tv, events, 1);
+        assertDisplayReads(tv, 1);
+
+        const poster = tv.page.locator('[data-section="recent/12"] [data-focus="movie:m0006"]');
+        const title = tv.page.locator(".skyline-marquee-layer:not(.skyline-outgoing) h1");
+        const blur = tv.page.locator('[data-focus="episode:s1e12"] .episode-spoiler-blur');
+        await poster.focus();
+        await tv.jump(300);
+        await title.locator("img.skyline-logo").waitFor();
+        assert.ok(await poster.locator(".card-overlay").count() > 0);
+        assert.equal(await blur.count(), 0);
+        const width = await poster.evaluate(el => el.clientWidth);
+        await events.close(tv, 4004);
+        settings.titleDefault = false;
+        settings.overlayConfig = { enabled: false };
+        settings.profile().set("ui.card_presentation", { poster_size: "large", caption: "title_metadata" });
+        settings.profile().set("nav.primary_menu", { items: [{ type: "builtin", destination: "home" }] });
+        settings.profile().set("catalog.hide_unwatched_episode_images", true);
+        await tv.jump(1000);
+        await settleInitialSubscribe(tv, events, 2);
+        assertDisplayReads(tv, 2);
+        assert.equal(await tv.focused(), "movie:m0006");
+        assert.equal(await title.textContent(), "Movie 0006");
+        assert.equal(await poster.locator(".card-overlay").count(), 0);
+        const large = await poster.evaluate(el => el.clientWidth);
+        assert.ok(large > width);
+        assert.equal(await blur.count(), 1);
+
+        await tv.page.locator('[data-focus="profiles"]').click();
+        await tv.page.locator('.skyline-selector [data-focus="settings"]').focus();
+        await events.close(tv, 4004);
+        for (const path of displayReads) tv.fake.script(path, problem(500, "internal", "Unavailable"));
+        await tv.jump(1000);
+        await settleInitialSubscribe(tv, events, 3);
+        assertDisplayReads(tv, 3);
+        assert.equal(await tv.focused(), "settings");
+        assert.equal(await poster.evaluate(el => el.clientWidth), large);
+        assert.equal(await poster.locator(".card-overlay").count(), 0);
+        assert.equal(await blur.count(), 1);
+        await tv.remote(BACK);
+        await poster.focus();
+        await tv.jump(300);
+        assert.equal(await title.textContent(), "Movie 0006");
+    } finally { await tv.page.context().close(); }
+});
+
+test("a failed first subscription and returning to the foreground each refresh display settings once", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    const events = new FakeEventsServer();
+    try {
+        const settings = await signInBrowse(tv, new FakeHome(), events);
+        await events.close(tv, 4004);
+        await tv.jump(1000);
+        await settleInitialSubscribe(tv, events, 1);
+        assertDisplayReads(tv, 2);
+        await tv.page.locator('[data-focus="profiles"]').click();
+        await tv.page.locator('.skyline-selector [data-focus="settings"]').focus();
+        settings.profile().set("ui.card_presentation", { poster_size: "compact", caption: "title_metadata" });
+        for (const hidden of [true, false]) await tv.page.evaluate(value => {
+            Object.defineProperty(document, "hidden", { configurable: true, value });
+            document.dispatchEvent(new Event("visibilitychange"));
+        }, hidden);
+        await settleInitialSubscribe(tv, events, 2);
+        assertDisplayReads(tv, 3);
+        assert.equal(await tv.focused(), "settings");
+        assert.equal(await tv.page.locator(".browse").evaluate(el => getComputedStyle(el).getPropertyValue("--poster-scale")), "0.86");
+    } finally { await tv.page.context().close(); }
+});
 
 test("TV snapshots and access events change Live without disturbing an open Profile menu", async () => {
     const tv = await openTv(browser, { app: "browse" });

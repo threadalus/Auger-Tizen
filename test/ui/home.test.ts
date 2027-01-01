@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import { build } from "esbuild";
 import { FakeCalendar } from "../native/support/fakeCalendar.ts";
-import { FakeHome } from "../native/support/fakeHome.ts";
+import { enrichHome, FakeHome } from "../native/support/fakeHome.ts";
 import { FakeDetails } from "../native/support/fakeDetails.ts";
 import { problem } from "../native/support/fakeSilo.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
@@ -925,17 +925,6 @@ for (const [cors, thumbhash] of [[true, undefined], [false, undefined], [false, 
         await Promise.all([server, pageServer].map(server => new Promise<void>((resolve, reject) => server.close(error => error === undefined ? resolve() : reject(error)))));
     }
 });
-
-/** Adds contract members (`CatalogItem` at the pinned SOURCE) the synthetic Home cards lack. */
-function enrichHome(catalog: FakeHome, extra: Record<string, Record<string, unknown>>): void {
-    const route = catalog.route.bind(catalog);
-    catalog.route = (method, path, profile, body) => {
-        const reply = route(method, path, profile, body);
-        if (!path.startsWith("/home/sections") || reply?.status !== 200) return reply;
-        const response = reply.body as { sections: { items: Record<string, unknown>[] }[] };
-        return { ...reply, body: { ...response, sections: response.sections.map(row => ({ ...row, items: row.items.map(item => ({ ...item, ...extra[String(item.content_id)] })) })) } };
-    };
-}
 
 /** Adds item-detail members (`CatalogItemDetail` at the pinned SOURCE) to the synthetic detail answers. */
 function enrichDetails(catalog: FakeHome, extra: Record<string, Record<string, unknown>>): void {
