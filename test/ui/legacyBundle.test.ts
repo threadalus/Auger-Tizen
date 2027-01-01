@@ -1998,7 +1998,7 @@ for (const legacy of [true, false]) for (const rtl of [true, false]) test(
         const forward = rtl ? LEFT : RIGHT, back = rtl ? RIGHT : LEFT;
         let revision = 1;
         tv.fake.extraRoutes.push((_method, path) => {
-            if (path === "/tv/capabilities") return { status: 200, body: fixture("tv_capabilities_available") };
+            if (path === "/tv/capabilities") return { status: 200, body: { ...fixture("tv_capabilities_available"), supported_modes: ["live"] } };
             if (!path.startsWith("/tv/guide?")) return undefined;
             const query = new URLSearchParams(path.split("?")[1]);
             const start = query.get("start")!, end = query.get("end")!;

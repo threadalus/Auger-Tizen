@@ -2528,6 +2528,7 @@ for (const [resolution, terminal, only4K] of [
     const { tv, playback } = await open();
     try {
         tv.fake.script(feed, { status: 200, body: page });
+        tv.fake.script(watchedStation, { status: 200, body: fixture("tv_on_now_channel") });
         tv.fake.script(tunePath, airing("a", "42", 60000));
         tv.fake.script("/watch/movie-1?file_id=42", { status: 200, body: { content_id: "movie-1", type: "movie", title: "Film",
             versions: [{ file_id: "42", resolution: "2160p", duration_seconds: 60 }, { file_id: "43", resolution, duration_seconds: 60 }] } });
@@ -2536,6 +2537,7 @@ for (const [resolution, terminal, only4K] of [
         await tv.eventually(async () => await tv.focused() === "channel:ch-000", "station");
         await tv.page.keyboard.press("Enter");
         await message(tv, "This program can’t be played right now");
+        await tv.eventually(async () => paths(tv).includes(watchedStation) && !tv.pendingReplies, "watched schedule");
         const text = await tv.page.locator(".channel-card").innerText();
         assert.equal(text.includes("4K transcoding is turned off"), only4K);
         assert.match(text, /The Long Voyage/);
@@ -2704,13 +2706,17 @@ test("a live source that never answered shows its next programme and yields its 
         const start = Date.parse(String(page.server_time)) + 601000;
         const next = { program: { ...now.program as object, channel_id: "ch-104", title: "Later news",
             start_at: new Date(start).toISOString(), end_at: new Date(start + 3600000).toISOString() } };
-        tv.fake.script(feed, { status: 200, body: { ...page, items: [{ channel: channel("ch-104", "live"), next }] } });
+        const listing = { status: 200, body: { ...page, items: [{ channel: channel("ch-104", "live"), next }] } };
+        const watched = "/tv/on-now?channel_id=ch-104&upcoming=5";
+        tv.fake.script(feed, listing);
+        tv.fake.script(watched, listing);
         tv.fake.script(station("ch-104"), liveTune);
         tv.fake.script(liveStart, problem(503, "dependency_unavailable", "private"), problem(409, "tv_stream_limit_reached", "private"));
         await enter(tv, ["live"]);
         await tv.eventually(async () => await tv.focused() === "channel:ch-104", "live station");
         await tv.page.keyboard.press("Enter");
         await message(tv, "The channel is not answering");
+        await tv.eventually(async () => paths(tv).includes(watched) && !tv.pendingReplies, "watched schedule");
         assert.match(await tv.page.locator(".channel-card").innerText(), /Trying again by itself[\s\S]*Up next.*Later news/);
         assert.equal(await tv.page.locator(".channel-card [role=progressbar]").isVisible(), true);
         assert.equal(await tv.focused(), "guide");
@@ -2730,6 +2736,7 @@ test("a missing file in the scheduled title shows the failure card without openi
     const { tv, playback } = await open();
     try {
         tv.fake.script(feed, { status: 200, body: page });
+        tv.fake.script(watchedStation, { status: 200, body: fixture("tv_on_now_channel") });
         tv.fake.script(tunePath, airing("a", "42", 60000));
         const detail = "/watch/movie-1?file_id=42";
         tv.fake.script(detail, { status: 200, body: { content_id: "movie-1", type: "movie", title: "Film",
@@ -2738,6 +2745,7 @@ test("a missing file in the scheduled title shows the failure card without openi
         await tv.eventually(async () => await tv.focused() === "channel:ch-000", "station");
         await tv.page.keyboard.press("Enter");
         await message(tv, "This program can’t be played right now");
+        await tv.eventually(async () => paths(tv).includes(watchedStation) && !tv.pendingReplies, "watched schedule");
         assert.match(await tv.page.locator(".channel-card").innerText(), /The Long Voyage/);
         assert.equal(await tv.focused(), "guide");
         assert.equal(tv.fake.requests.filter(r => r.path === detail).length, 1);

@@ -1311,6 +1311,7 @@ test("Channels shown puts a forward chevron after each setting value", async () 
         await select(tv);
         await on(tv, "channel:0");
         await key(tv, "scope").click();
+        await key(tv, "group:News").waitFor();
         for (const setting of ["program-kind", "guide-color"]) {
             const row = key(tv, setting);
             assert.equal(await row.locator("span + svg.icon-forward").count(), 1);
