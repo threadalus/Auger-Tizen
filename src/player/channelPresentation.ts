@@ -15,6 +15,7 @@ export interface ChannelPresentation extends ChannelActions {
     readonly schedule: OnNow;
     readonly base: string;
     readonly program: LiveTVProgram | undefined;
+    readonly returning: boolean;
     covered(): boolean;
     controlsPinned(): boolean;
     holdVertical(key: "up" | "down", tap: (release: KeyboardEvent) => void): void;
@@ -34,29 +35,18 @@ function displayName(channel: LiveTVChannel): string {
     return [channel.number, channel.name].filter(Boolean).join(" ");
 }
 
-/** TVPlayerControls.titleFooter and LiveTVStreamView.currentProgram. */
+/** TVPlayerControls.swift:681-696,744-777 and LiveTVHUD.swift:261-286. */
 export function mountStationLine(context: ChannelPresentation, footer: HTMLElement, title: HTMLElement) {
     const { station, schedule, base } = context;
     const line = el("div", "channel-line");
     const range = el("span", "channel-range");
-    const status = el("span", "channel-live-badge");
+    const badge = el("span", "channel-live-badge");
     const next = el("span", "channel-next");
     const mark = el("span", "channel-mark");
-    const progress = el("div", "channel-progress");
-    const fill = el("div", "live-tv-progress");
-    progress.append(fill);
     const stream = station.mode === "live";
-    line.append(el("bdi", "channel-station", displayName(station)), range);
+    line.append(stationLogo(station, base, footer), el("bdi", "channel-station", displayName(station)), badge, range, next);
     title.after(mark);
-    if (stream) {
-        const copy = el("div", "channel-stream-copy");
-        copy.append(line, title.parentElement!, next, progress);
-        footer.append(stationLogo(station, base, footer), copy, status);
-    } else {
-        line.prepend(stationLogo(station, base, footer));
-        line.append(status, next);
-        footer.prepend(line);
-    }
+    footer.prepend(line);
     let previous: LiveTVProgram | undefined;
     let locale: string | undefined;
     let zone: ScheduleZone;
@@ -81,11 +71,10 @@ export function mountStationLine(context: ChannelPresentation, footer: HTMLEleme
         const following = item?.next;
         next.textContent = following && program?.listing !== "none" && following.program.id !== program?.id
             ? translate("tv.player.next", { title: isolated(programTitle(following)) }) : "";
-        status.hidden = behind;
-        status.classList.toggle("paused", stream && paused);
-        status.textContent = stream && paused ? translate("player.stats.phasePaused") : translate("tv.player.live");
-        progress.hidden = !listed;
-        if (stream && listed) fill.style.width = Math.max(0, Math.min(100, (time - program.startAt) * 100 / (program.endAt - program.startAt))) + "%";
+        badge.hidden = behind;
+        badge.classList.toggle("paused", stream && paused);
+        badge.textContent = stream && paused ? translate("player.stats.phasePaused") : translate("tv.player.live");
+        return listed ? program : undefined;
     };
 }
 

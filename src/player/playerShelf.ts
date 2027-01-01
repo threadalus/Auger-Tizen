@@ -107,7 +107,6 @@ export function mountPlayerShelf(section: HTMLElement, controls: PlayerControls,
     let current = -1;
 
     function close(): void {
-        shelf.hidden = true;
         section.classList.remove("shelf-open");
         opener = undefined;
     }
@@ -115,6 +114,7 @@ export function mountPlayerShelf(section: HTMLElement, controls: PlayerControls,
     function reset(): void {
         if (!cards.length) return;
         close();
+        shelf.hidden = true;
         for (const card of cards) card.destroy();
         cards = [];
         chapters = undefined;
@@ -161,6 +161,11 @@ export function mountPlayerShelf(section: HTMLElement, controls: PlayerControls,
         });
         if (selected !== undefined) selected = Math.min(selected, cards.length - 1);
         if (opener && selected !== undefined) show(selected);
+        else {
+            // TVPlayerChrome.swift:6-22,78-92. The first 118 pixels are visible below the buttons.
+            shelf.hidden = false;
+            for (const card of cards.slice(0, 6)) card.load();
+        }
     }
 
     return {
@@ -173,7 +178,7 @@ export function mountPlayerShelf(section: HTMLElement, controls: PlayerControls,
                 opener = button;
                 show(selected ?? Math.max(0, current));
             } else if (key === "back" || key === "up") {
-                (opener.hidden || !opener.isConnected ? pause : opener).focus();
+                (key === "back" || opener.hidden || !opener.isConnected ? pause : opener).focus();
                 close();
             } else if (key === "left" || key === "right") {
                 show((selected ?? 0) + (key === "left" ? -1 : 1));

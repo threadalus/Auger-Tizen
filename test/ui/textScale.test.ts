@@ -1376,12 +1376,12 @@ test("Sign-in screens and shared alert dialogs use Apple's points times the cap 
 
 /** Player controls, panels, dialogs, Up Next, and error view text roles, paths under iosApp/iosApp/ (silo-apple d74a30aa). */
 const PLAYER_ROLES: readonly Role[] = [
-    [".player-series", 20, "500", "Screens/Player/tvOS/TVPlayerControls.swift:589; Theme/Typography.swift:34"],
-    [".player-overlay .player-title", 36, "600", "Screens/Player/tvOS/TVPlayerControls.swift:595; Theme/Typography.swift:14"],
-    [".player-episode", 20, "400", "Screens/Player/tvOS/TVPlayerControls.swift:600; Theme/Typography.swift:34"],
-    [".player-time-elapsed", 28, "600", "Screens/Player/tvOS/TVPlayerControls.swift:706"],
-    [".player-time-remaining", 28, "600", "Screens/Player/tvOS/TVPlayerControls.swift:706"],
-    [".player-transport .player-transport-label", 24, "600", "Screens/Player/tvOS/TVPlayerTransportCluster.swift:138,155"],
+    [".player-series", 44, "700", "9cf66a72 TVPlayerControls.swift:700"],
+    [".player-episode-line .player-title", 27, "500", "9cf66a72 TVPlayerControls.swift:701-707"],
+    [".player-episode", 27, "500", "9cf66a72 TVPlayerControls.swift:701-707"],
+    [".player-time-elapsed", 27, "600", "9cf66a72 TVPlayerControls.swift:882"],
+    [".player-time-remaining", 27, "600", "9cf66a72 TVPlayerControls.swift:882"],
+    [".player-transport .player-transport-label", 25, "600", "9cf66a72 TVPlayerChrome.swift:229"],
     [".player-thumbnail-time", 24, "600", "Screens/Player/tvOS/TVPlayerControls.swift:787"],
     [".player-rate-value", 18, "700", "Screens/Player/tvOS/TVPlayerScrubber.swift:291"],
     [".player-hold-seek-rate", 44, "800", "Screens/Player/tvOS/HoldSeekIndicator.swift:50"],

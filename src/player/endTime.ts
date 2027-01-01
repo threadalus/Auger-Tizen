@@ -1,4 +1,4 @@
-// PlayerEndTime.swift (silo-apple main 3289bedb): the wall-clock finish shown beside the time remaining.
+// TVPlayerChrome.swift:139-166 (silo-apple 9cf66a72): the wall-clock finish shown below the clock.
 import { isolated } from "../i18n/direction.ts";
 import { scheduleTime, type ScheduleZone } from "../ui/liveTVTime.ts";
 import { translate } from "../i18n/translate.ts";
@@ -11,9 +11,6 @@ export function endDate(nowMs: number, remainingSeconds: number, speed: number):
     return Number.isNaN(end.getTime()) ? undefined : end;
 }
 
-/** `time`, followed by "· Ends 11:42 PM" in the shown language when there is a finish time. */
-export function withEndTime(time: string, nowMs: number, remainingSeconds: number, speed: number, zone?: ScheduleZone): string {
-    const end = endDate(nowMs, remainingSeconds, speed);
-    if (end === undefined) return time;
-    return `${time} · ${isolated(translate("player.scrubber.endsAt", { time: scheduleTime(end.getTime(), zone, false) }))}`;
+export function endLabel(end: number | undefined, zone?: ScheduleZone): string {
+    return end === undefined ? "" : isolated(translate("player.scrubber.endsAt", { time: scheduleTime(end, zone, false) }));
 }
