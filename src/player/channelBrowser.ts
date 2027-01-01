@@ -1,6 +1,7 @@
 import type { Clock } from "../api/clock.ts";
 import { liveTV } from "../api/liveTVOperations.ts";
 import { PROGRAM_KINDS, type LiveTVChannel } from "../contracts/v2/liveTV.ts";
+import { groupedCount } from "../i18n/format.ts";
 import { translate } from "../i18n/translate.ts";
 import type { NativeSession } from "../session/session.ts";
 import type { RemoteKey } from "../ui/keys.ts";
@@ -15,7 +16,18 @@ import { stationRow } from "./channelPresentation.ts";
 import { channelPreview } from "./channelPreview.ts";
 
 type Menu = "main" | "type" | "collections" | "groups";
-type Scope = Extract<ChannelChoice, { kind: "group" | "collection" }>;
+type Scope = Extract<ChannelChoice, { kind: "group" | "collection" }> & { count: number };
+
+const ROW_PITCH = 120;
+const INLINE_NAMES = 10;
+const icons = { search: "search", recent: "clock", favorites: "star", all: "channel-list", type: "filter",
+    collections: "channel-collections", groups: "folder", hide: "xmark" };
+
+function scopeKey(choice: ChannelChoice): string {
+    if (choice.kind === "group") return "group:" + choice.name;
+    if (choice.kind === "collection") return "collection:" + choice.id;
+    return choice.kind;
+}
 
 function scopeName(choice: ChannelChoice): string {
     switch (choice.kind) {
@@ -33,9 +45,10 @@ function vertical(column: HTMLElement, delta: number): void {
     const next = buttons[index + delta];
     if (!next) return;
     next.focus({ preventScroll: true });
-    if (next.offsetTop < column.scrollTop) column.scrollTop = next.offsetTop;
-    if (next.offsetTop + next.offsetHeight > column.scrollTop + column.clientHeight) {
-        column.scrollTop = next.offsetTop + next.offsetHeight - column.clientHeight;
+    const margin = 44;
+    if (next.offsetTop < column.scrollTop + margin) column.scrollTop = next.offsetTop - margin;
+    if (next.offsetTop + next.offsetHeight + margin > column.scrollTop + column.clientHeight) {
+        column.scrollTop = next.offsetTop + next.offsetHeight + margin - column.clientHeight;
     }
 }
 
@@ -57,26 +70,33 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
     const drawer = el("div", "channel-drawer");
     drawer.setAttribute("role", "dialog");
     drawer.setAttribute("aria-label", translate("tv.player.channels"));
+    const rail = el("div", "channel-rail");
+    rail.setAttribute("aria-hidden", "true");
     const head = el("h1", "");
+    const count = el("span", "channel-count");
     const label = el("span", "channel-scope-name");
     const input = el("input", "live-search-input");
     input.placeholder = translate("search.title");
     input.setAttribute("aria-label", input.placeholder);
     input.dataset.focus = "browser:search-input";
-    const type = el("span", "channel-type");
-    head.append(menuIcon("filter"), label, input, type, menuIcon("chevron-right"));
+    head.append(label, count, input);
+    const type = el("div", "channel-type");
+    const typeName = el("span", "");
+    type.append(menuIcon("filter"), typeName);
     const list = el("div", "channel-stations");
     const space = el("div", "channel-space");
     list.append(space);
     const explanation = el("div", "channel-explanation");
     explanation.setAttribute("role", "status");
-    const message = el("button", "live-option channel-result");
+    const message = el("button", "channel-result");
+    const result = el("div", "channel-state");
+    result.append(explanation, message);
     const menu = el("div", "channel-menu");
     menu.hidden = true;
     const hint = el("div", "channel-tip", translate("tv.player.holdTip"));
     hint.hidden = !tip;
-    const preview = channelPreview(session, clock, schedule, current, select);
-    drawer.append(head, list, explanation, message, menu, preview.column);
+    const preview = channelPreview(session, clock, schedule, current, base, select);
+    drawer.append(rail, head, type, list, result, menu, preview.column);
     root.append(drawer, preview.preview, hint);
     const pages = new ChannelPages(session, clock, schedule, history, paint);
     let menuRead = new AbortController();
@@ -88,8 +108,8 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
     const groupCursors = new Set<string>();
     let collections: Scope[] = [];
     let scopeIndex = 0;
-    let favorites = !!complete?.some(item => item.favorite);
-    let recent = !!complete?.some(item => !item.unplayable && history.ids.includes(item.id));
+    let favorites = current.favorite || !!complete?.some(item => item.favorite);
+    let recent = history.ids.includes(current.id) && !current.unplayable || !!complete?.some(item => !item.unplayable && history.ids.includes(item.id));
     const asked = new Set<string>();
 
     function choose(next: ChannelChoice, delay = 0, around?: string): void {
@@ -98,10 +118,19 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
         index = -1;
         const search = next.kind === "search";
         input.hidden = !search;
-        label.hidden = search;
-        type.textContent = next.programKind ? kindName(next.programKind) : "";
-        if (search && document.activeElement !== input) input.value = next.text;
+        label.hidden = count.hidden = search;
+        head.classList.toggle("searching", search);
+        type.hidden = !next.programKind;
+        typeName.textContent = next.programKind ? kindName(next.programKind) : "";
+        if (search && (document.activeElement !== input || pages.choice.kind !== "search")) input.value = next.text;
         pages.choose(next, around, complete, delay);
+        drawRail();
+    }
+
+    function clearFilter(next: ChannelChoice): void {
+        // An existing search or scope still reads its first page. Prefer the playing row if it is there.
+        choose(next, 0, next.kind === "all" ? current.id : undefined);
+        if (next.kind !== "all") pages.anchor = current.id;
     }
 
     input.oninput = () => {
@@ -110,53 +139,102 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
         choose({ kind: "search", text, programKind: pages.choice.programKind }, 250);
     };
 
+    function drawRail(): void {
+        const choice = pages.choice;
+        rail.replaceChildren();
+        function icon(key: keyof typeof icons, selected: boolean): void {
+            const entry = el("div", "channel-rail-icon");
+            if (selected) entry.setAttribute("aria-current", "true");
+            entry.append(menuIcon(icons[key]));
+            rail.append(entry);
+        }
+        icon("search", choice.kind === "search");
+        if (recent) icon("recent", choice.kind === "recent");
+        if (favorites) icon("favorites", choice.kind === "favorites");
+        icon("all", choice.kind === "all");
+        icon("type", !!choice.programKind);
+        if (collections.length) {
+            rail.append(el("hr", ""));
+            icon("collections", choice.kind === "collection");
+        }
+        if (groups.length) {
+            rail.append(el("hr", ""));
+            icon("groups", choice.kind === "group");
+        }
+    }
+
     function showMenu(open: Menu, focus?: string, position?: number): void {
         pane = open;
         menu.hidden = false;
+        menu.classList.toggle("channel-picker", open !== "main");
         menu.replaceChildren();
         const active = pages.choice;
         const programKind = active.programKind;
-        const add = (id: string, title: string, action: () => void, icon?: string) => {
+        const selected = scopeKey(active);
+        const add = (id: string, title: string, action: () => void, icon?: keyof typeof icons) => {
             const button = el("button", "live-option");
             button.dataset.focus = "browser:" + id;
-            if (icon) button.append(menuIcon(icon));
+            if (icon) button.append(menuIcon(icons[icon]));
             button.append(el("bdi", "", title));
+            if (open === "type" ? id === (programKind ?? "any") : id === selected) {
+                button.setAttribute("aria-current", "true");
+                if (open === "type") button.append(menuIcon("checkmark"));
+            }
             button.onclick = action;
             menu.append(button);
+            return button;
         };
+        const nameRow = (entry: Scope) => {
+            const button = add(scopeKey(entry), entry.name, () => choose({ ...entry, programKind }));
+            if (open !== "main") button.append(el("span", "", groupedCount(entry.count)));
+        };
+        function section(key: "groups" | "collections", entries: Scope[]): void {
+            if (!entries.length) return;
+            menu.append(el("hr", ""), el("h2", "", translate(key === "groups" ? "tv.player.groups" : "tv.collections.title")));
+            if (entries.length <= INLINE_NAMES && !(key === "groups" && moreGroups)) return entries.forEach(nameRow);
+            const current = entries.find(entry => scopeKey(entry) === selected);
+            if (current) nameRow(current);
+            const button = add(key, translate(key === "groups" ? "tv.player.allGroups" : "tv.player.allCollections"), () => showMenu(key));
+            if (key !== "groups" || !moreGroups) button.append(el("span", "", groupedCount(entries.length)));
+            button.append(menuIcon("chevron-right"));
+        }
         if (open === "type") {
-            add("any", translate("web.tv.typeFilter.all"), () => choose({ ...active, programKind: undefined }));
+            menu.append(el("h1", "", translate("web.tv.typeFilter.label")));
+            add("any", translate("web.tv.typeFilter.all"), () => clearFilter({ ...active, programKind: undefined }));
             for (const kind of PROGRAM_KINDS) add(kind, kindName(kind), () => choose({ ...active, programKind: kind }));
             focus ??= programKind ?? "any";
         } else if (open === "collections" || open === "groups") {
             const entries = open === "groups" ? groups : collections;
-            const id = (item: Scope) => item.kind === "group" ? item.name : item.id;
-            const selected = active.kind === "group" || active.kind === "collection" ? id(active) : undefined;
-            scopeIndex = position ?? Math.max(0, entries.findIndex(item => id(item) === selected));
-            focus = id(entries[scopeIndex]!);
-            for (const entry of entries.slice(Math.max(0, scopeIndex - 12), scopeIndex + 13)) {
-                add(id(entry), entry.name, () => choose({ ...entry, programKind }));
-            }
+            const heading = el("h1", "", translate(open === "groups" ? "tv.player.allGroups" : "tv.player.allCollections"));
+            if (open !== "groups" || !moreGroups) heading.append(el("span", "channel-count", groupedCount(entries.length)));
+            menu.append(heading);
+            scopeIndex = position ?? Math.max(0, entries.findIndex(item => scopeKey(item) === selected));
+            focus = scopeKey(entries[scopeIndex]!);
+            entries.slice(Math.max(0, scopeIndex - 12), scopeIndex + 13).forEach(nameRow);
             if (open === "groups" && moreGroups && groups.length - scopeIndex <= 6) void readGroups(moreGroups);
         } else {
             add("search", translate("search.title"), () => {
+                input.hidden = false;
+                input.focus({ preventScroll: true });
                 choose({ kind: "search", text: active.kind === "search" ? active.text : "", programKind });
-                input.focus();
             }, "search");
-            if (recent) {
-                add("recent", translate("setup.recent"), () => choose({ kind: "recent", programKind }), "clock");
+            if (recent) add("recent", translate("setup.recent"), () => choose({ kind: "recent", programKind }), "recent");
+            if (favorites) add("favorites", translate("tv.guide.favorites"), () => choose({ kind: "favorites", programKind }), "favorites");
+            add("all", translate("tv.player.allChannels"), () => clearFilter({ kind: "all", programKind }), "all");
+            const kinds = add("type", translate("web.tv.typeFilter.label"), () => showMenu("type"), "type");
+            if (programKind) kinds.append(el("span", "", kindName(programKind)));
+            kinds.append(menuIcon("chevron-right"));
+            section("collections", collections);
+            section("groups", groups);
+            if (!hint.hidden) {
+                menu.append(el("hr", ""));
+                add("hide", translate("tv.player.hideTips"), () => {
+                    history.hideTip();
+                    hint.hidden = true;
+                    returnToList();
+                }, "hide");
             }
-            if (favorites) add("favorites", translate("tv.guide.favorites"), () => choose({ kind: "favorites", programKind }), "star");
-            add("all", translate("tv.player.allChannels"), () => choose({ kind: "all", programKind }), "guide");
-            add("type", translate("web.tv.typeFilter.label"), () => showMenu("type"), "filter");
-            if (collections.length) add("collections", translate("tv.collections.title"), () => showMenu("collections"), "Collections");
-            if (groups.length) add("groups", translate("tv.player.groups"), () => showMenu("groups"), "Browse");
-            if (!hint.hidden) add("hide", translate("tv.player.hideTips"), () => {
-                history.hideTip();
-                hint.hidden = true;
-                returnToList();
-            });
-            focus ??= active.kind === "group" ? "groups" : active.kind === "collection" ? "collections" : active.kind;
+            focus ??= selected;
         }
         const buttons = Array.from(menu.querySelectorAll("button"));
         const target = buttons.find(button => button.dataset.focus === "browser:" + focus) ?? buttons[0];
@@ -165,6 +243,7 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
     }
 
     function redrawMenu(): void {
+        drawRail();
         if (pane === "main") showMenu("main", (document.activeElement as HTMLElement | null)?.dataset.focus?.slice(8));
     }
 
@@ -183,13 +262,13 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
                 if (lostTV(error)) schedule.refused();
             });
         }
-        if (!recent && history.ids.length) {
+        if (pane === "main" && !recent && history.ids.length) {
             request("recent", () => history.list(session, schedule, signal), items => {
                 recent = items.length > 0;
                 if (!recent) asked.delete("recent");
             });
         }
-        if (!complete) {
+        if (pane === "main" && !complete) {
             request("favorites", () => session.call({ ...liveTV.onNow(undefined, { favorites_only: true }, 1), signal, profileScoped: true }),
                 page => { favorites = page.items.length > 0; });
         }
@@ -229,17 +308,20 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
     function paint(delta = 0): void {
         const { stations, state, choice } = pages;
         label.textContent = scopeName(choice);
+        const total = pages.count;
+        count.textContent = total === undefined ? "" : groupedCount(total);
         const previous = index;
         const focused = stations.findIndex(station => station.id === pages.anchor);
         index = stations.length ? Math.max(0, focused) : -1;
         const station = stations[index];
         if (focused < 0) preview.column.hidden = true;
         const atList = !pane && preview.column.hidden && document.activeElement !== input;
-        message.hidden = !!station && state.phase !== "failed";
+        result.hidden = !!station && state.phase !== "failed";
+        list.hidden = !station;
         explanation.textContent = station || state.phase === "loading" ? ""
             : translate(state.phase === "failed" ? "tv.onNow.loadFailed" : choice.programKind ? "web.tv.typeFilter.empty.title"
-                : choice.kind === "search" ? "search.empty" : "tv.guide.empty.title");
-        if (!message.hidden) {
+                : choice.kind === "all" ? "tv.guide.empty.title" : "search.empty");
+        if (!result.hidden) {
             const failed = state.phase === "failed";
             const loading = state.phase === "loading";
             message.dataset.focus = "browser:" + (failed ? "retry" : loading ? "loading" : "clear");
@@ -247,9 +329,10 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
                 : choice.programKind ? "web.tv.typeFilter.all" : "tv.player.allChannels");
             message.onclick = () => {
                 if (failed) pages.retry();
-                else if (!loading) choose(choice.programKind ? { ...choice, programKind: undefined } : { kind: "all" });
+                else if (!loading) clearFilter(choice.programKind ? { ...choice, programKind: undefined } : { kind: "all" });
             };
-            message.classList.toggle("channel-retry-edge", !!station);
+            result.classList.toggle("channel-retry-edge", !!station);
+            message.classList.toggle("channel-clear-type", !!choice.programKind && !failed && !loading);
         }
         const near = stations.slice(Math.max(0, index - 9), index + 10);
         const kept = new Set(near.map(item => item.id));
@@ -257,8 +340,7 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
             row.button.remove();
             mounted.delete(id);
         }
-        const height = 121;
-        space.style.height = Math.max(0, stations.length * height - 4) + "px";
+        space.style.height = Math.max(0, stations.length * ROW_PITCH - 4) + "px";
         const now = schedule.now;
         for (const [i, item] of near.entries()) {
             let entry = mounted.get(item.id);
@@ -267,21 +349,26 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
                 mounted.set(item.id, entry);
                 space.append(entry.button);
             }
-            entry.button.style.top = (Math.max(0, index - 9) + i) * height + "px";
-            entry.update(pages.rows.get(item.id)?.now, now);
+            entry.button.style.top = (Math.max(0, index - 9) + i) * ROW_PITCH + "px";
+            const row = pages.rows.get(item.id);
+            entry.update(row?.now, now, !!row?.next && row.next.program.listing !== "none", schedule.timezone);
         }
         pages.anchor = station?.id ?? pages.anchor;
-        preview.rest(station, station && pages.rows.get(station.id));
+        const resting = station && document.activeElement !== input ? station : current;
+        preview.rest(resting, pages.rows.get(resting.id) ?? schedule.item(resting.id));
         if (!station) {
             if (atList) message.focus();
             return;
         }
         const button = mounted.get(station.id)!.button;
         // A minute tick must not take focus off Retry at the end of the list.
-        if (atList && (message.hidden || document.activeElement !== message)) button.focus({ preventScroll: true });
+        if (atList && (result.hidden || document.activeElement !== message)) button.focus({ preventScroll: true });
         const top = button.offsetTop;
-        if (previous < 0) list.scrollTop = top - list.clientHeight / 2;
-        else if (!delta && focused >= 0) list.scrollTop += (index - previous) * height;
+        if (previous < 0) {
+            const watched = document.activeElement === input && choice.kind === "search" && !choice.text ? mounted.get(current.id) : undefined;
+            list.scrollTop = (watched?.button.offsetTop ?? top) - (list.clientHeight - button.offsetHeight) / 2;
+        }
+        else if (!delta && focused >= 0) list.scrollTop += (index - previous) * ROW_PITCH;
         else if (top < list.scrollTop + 90) list.scrollTop = top - 90;
         else if (top + button.offsetHeight > list.scrollTop + list.clientHeight - 90) {
             list.scrollTop = top + button.offsetHeight - list.clientHeight + 90;
@@ -338,6 +425,7 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
     }
 
     choose(choice, 0, current.id);
+    readMenu();
     return {
         key,
         refresh() {
@@ -349,11 +437,11 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
             groupCursors.clear();
             moreGroups = undefined;
             collections = [];
-            recent = favorites = false;
-            if (pane) {
-                showMenu("main");
-                readMenu();
-            }
+            favorites = false;
+            recent = history.ids.includes(current.id) && !current.unplayable;
+            drawRail();
+            if (pane) showMenu("main");
+            readMenu();
             if (pages.choice.kind === "recent") pages.choose(pages.choice, pages.anchor);
             else {
                 preview.refresh();

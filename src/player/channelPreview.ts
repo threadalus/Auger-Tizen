@@ -5,13 +5,15 @@ import { translate } from "../i18n/translate.ts";
 import type { NativeSession } from "../session/session.ts";
 import { at, type OnNow } from "../ui/liveTVOnNow.ts";
 import { scheduleTime } from "../ui/liveTVTime.ts";
-import { kindLabel, programTitle } from "../ui/liveTVView.ts";
+import { runtimeText } from "../ui/cardPresentation.ts";
+import { menuIcon } from "../ui/navigationIcon.ts";
+import { programTitle, stationLogo } from "../ui/liveTVView.ts";
 import { el } from "../ui/screen.ts";
 import { lostTV } from "./channelPages.ts";
 import { timeRange } from "./channelPresentation.ts";
 
 // TVLiveTVChannelBrowser.swift:65-116,959-1034. The watched channel already has a five-slot read.
-export function channelPreview(session: NativeSession, clock: Clock, schedule: OnNow, current: LiveTVChannel,
+export function channelPreview(session: NativeSession, clock: Clock, schedule: OnNow, current: LiveTVChannel, base: string,
     select: (station: LiveTVChannel) => void) {
     const preview = el("div", "channel-preview");
     const column = el("div", "channel-schedule");
@@ -47,19 +49,22 @@ export function channelPreview(session: NativeSession, clock: Clock, schedule: O
         return undefined;
     }
 
-    function show(slot?: LiveTVOnNowProgram): void {
+    function show(slot: LiveTVOnNowProgram | undefined, next?: LiveTVOnNowProgram[]): void {
         preview.replaceChildren();
         if (!station) return;
         const program = slot?.program;
         const heading = el("div", "channel-preview-name");
         heading.append(el("bdi", "", station.name));
-        if (program && program.listing !== "none") {
-            heading.append(el("span", "", timeRange(program, schedule.timezone)));
-            if (program.kind) heading.append(kindLabel(program.kind));
-        }
-        preview.append(heading, el("bdi", "channel-preview-title", title(slot)));
+        if (program && program.listing !== "none") heading.append(" · ", timeRange(program, schedule.timezone));
+        preview.append(el("bdi", "channel-preview-title", title(slot)), heading);
         const text = describe(slot);
         if (program?.listing !== "none" && text) preview.append(el("bdi", "channel-preview-detail", text));
+        if (!next?.length) return;
+        const upcoming = el("div", "channel-preview-next");
+        for (const { program } of next.slice(0, 2)) {
+            upcoming.append(el("span", "", scheduleTime(program.startAt, schedule.timezone, false)), el("bdi", "", program.title));
+        }
+        preview.append(el("div", "channel-preview-label", translate("home.addRow.sectionSchedule")), upcoming);
     }
 
     function title(slot?: LiveTVOnNowProgram): string {
@@ -70,18 +75,27 @@ export function channelPreview(session: NativeSession, clock: Clock, schedule: O
     function draw(): void {
         const time = schedule.now;
         const item = detail ? at(detail, time) : row;
-        if (column.hidden || !station) return show(item?.now);
-        const was = column.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.focus : undefined;
-        const channel = station;
         const later = (item?.upcoming ?? (item?.next ? [item.next] : []))
             .filter(slot => slot.program.startAt > time && slot.program.listing !== "none").slice(0, 5);
-        column.replaceChildren(el("h1", "channel-schedule-name", channel.name));
+        if (column.hidden || !station) return show(item?.now, later);
+        const was = column.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.focus : undefined;
+        const channel = station;
+        const heading = el("h1", "channel-schedule-name");
+        const back = el("span", "channel-schedule-back");
+        back.append(menuIcon("chevron-right"));
+        heading.append(back, stationLogo(channel, base, heading), el("bdi", "", channel.name));
+        column.replaceChildren(heading);
         for (const [index, slot] of [item?.now, ...later].entries()) {
             const button = el("button", "live-option");
             button.dataset.focus = index && slot ? "schedule:" + slot.program.id : "schedule:now";
             const when = index && slot ? scheduleTime(slot.program.startAt, schedule.timezone, false) : translate("tv.guide.onNow");
             button.append(el("span", "", when), el("bdi", "", title(slot)));
-            button.onfocus = () => show(slot);
+            if (slot && slot.program.listing !== "none") {
+                const { startAt, endAt } = slot.program;
+                const duration = runtimeText(index ? Math.floor((endAt - startAt) / 60000) : Math.ceil((endAt - time) / 60000));
+                if (duration) button.append(el("span", "", index ? duration : translate("tv.progress.timeLeft", { time: duration })));
+            }
+            button.onfocus = () => show(slot, index ? undefined : later);
             if (!index) button.onclick = () => select(channel);
             column.append(button);
         }

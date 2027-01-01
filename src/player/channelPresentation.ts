@@ -1,9 +1,9 @@
 import type { LiveTVChannel, LiveTVOnNowProgram, LiveTVProgram } from "../contracts/v2/liveTV.ts";
 import { isolated, textIsRightToLeft } from "../i18n/direction.ts";
-import { scheduleTime, type ScheduleZone } from "../ui/liveTVTime.ts";
+import { scheduleStart, scheduleTime, type ScheduleZone } from "../ui/liveTVTime.ts";
 import { shownLocale } from "../i18n/format.ts";
 import { translate } from "../i18n/translate.ts";
-import { waveformIcon } from "./playerIcons.ts";
+import { menuIcon } from "../ui/navigationIcon.ts";
 import { kindLabel, markedHeading, programTitle, stationLogo, updateClock } from "../ui/liveTVView.ts";
 import type { OnNow } from "../ui/liveTVOnNow.ts";
 import { el } from "../ui/screen.ts";
@@ -88,48 +88,49 @@ export function stationRow(station: LiveTVChannel, current: LiveTVChannel, base:
     button.dataset.focus = "station:" + station.id;
     if (station.id === current.id) button.setAttribute("aria-current", "true");
     const text = el("span", "channel-station-copy");
-    const tile = el("span", "channel-station-tile");
-    tile.append(stationLogo(station, base, button));
-    if (station.number) tile.append(el("bdi", "", station.number));
     const stationLine = el("span", "channel-station-line");
     const remaining = el("span", "channel-remaining");
-    if (station.id === current.id) {
-        const wave = el("span", "channel-wave");
-        wave.innerHTML = waveformIcon();
-        stationLine.append(wave);
-    }
+    if (station.number) stationLine.append(el("bdi", "channel-number", station.number));
+    stationLine.append(el("bdi", "channel-station", station.name));
     if (station.favorite) {
         const star = el("span", "live-tv-star");
         star.setAttribute("aria-label", translate("tv.guide.favorites"));
         stationLine.append(star);
     }
-    stationLine.append(el("bdi", "channel-station", station.name), remaining);
-    let heading: HTMLElement | undefined;
+    stationLine.append(remaining);
+    const fixed = station.unplayable || station.id === current.id;
+    if (fixed) remaining.textContent = translate(station.unplayable ? "tv.live.unplayable" : "tv.player.watching");
+    if (station.unplayable) button.classList.add("unplayable");
+    const programLine = el("span", "channel-program-line");
+    const link = el("span", "channel-schedule-link", translate("home.addRow.sectionSchedule"));
+    link.append(menuIcon("chevron-right"));
+    programLine.append(link);
     let previous: LiveTVOnNowProgram | undefined;
+    let heading: HTMLElement | undefined;
     const track = el("span", "channel-progress");
     const progress = el("span", "live-tv-progress");
     track.append(progress);
-    text.append(stationLine, track);
-    if (station.unplayable) {
-        button.classList.add("unplayable");
-        remaining.textContent = translate("tv.live.unplayable");
-    }
-    button.append(tile, text);
+    text.append(stationLine, programLine, track);
+    button.append(stationLogo(station, base, button), text);
     button.addEventListener("click", () => select(station));
-    const update = (slot: LiveTVOnNowProgram | undefined, time: number): void => {
+    const update = (slot: LiveTVOnNowProgram | undefined, time: number, hasSchedule: boolean, zone: ScheduleZone): void => {
         const program = slot?.program;
         const unlisted = program?.listing === "none";
+        const match = station.matched;
+        const later = match?.by === "upcoming" && match.start !== undefined && match.title;
+        link.hidden = !hasSchedule;
         if (!heading || slot !== previous) {
-            const title = unlisted ? translate("tv.guide.noListings") : slot ? programTitle(slot)
+            const title = later ? scheduleStart(match.start!, () => zone, time) + " · " + match.title
+                : unlisted ? translate("tv.guide.noListings") : slot ? programTitle(slot)
                 : station.mode === "live" ? translate("tv.player.live") : translate("tv.guide.nothingScheduled");
             heading?.remove();
-            heading = markedHeading("channel-station-title", title === station.name ? translate("tv.player.live") : title, unlisted ? undefined : program);
-            track.before(heading);
+            heading = markedHeading("channel-station-title", title === station.name ? translate("tv.player.live") : title, unlisted || later ? undefined : program);
+            programLine.prepend(heading);
             previous = slot;
-            track.hidden = !program || unlisted;
+            track.hidden = !program || unlisted || !!later;
         }
-        if (program && !unlisted) updateClock(program, time, progress, station.unplayable ? undefined : remaining);
-        else if (!station.unplayable) remaining.textContent = "";
+        if (program && !unlisted && !later) updateClock(program, time, progress, fixed ? undefined : remaining);
+        else if (!fixed) remaining.textContent = "";
     };
-    return { id: station.id, button, update };
+    return { button, update };
 }

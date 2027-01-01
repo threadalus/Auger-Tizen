@@ -43,6 +43,12 @@ export class ChannelPages {
         this.paint = paint;
     }
 
+    get count(): number | undefined {
+        if (this.choice.kind === "group" && !this.choice.programKind && this.choice.count !== undefined) return this.choice.count;
+        if (this.page && (this.page.offset || this.page.page?.hasMore || this.page.searchPartial)) return undefined;
+        return this.state.phase === "ready" ? this.stations.length : undefined;
+    }
+
     choose(choice: ChannelChoice, around?: string, complete?: readonly LiveTVChannel[], delay = 0): void {
         this.stop();
         this.choice = choice;
