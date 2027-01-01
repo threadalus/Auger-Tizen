@@ -2,7 +2,7 @@ import { sleep, type Clock } from "../api/clock.ts";
 import { abortedError, SubtitleTruncated } from "../api/http.ts";
 import { operations } from "../api/operations.ts";
 import type { PlaybackPlan, SubtitleTrack } from "../contracts/v2/playback.ts";
-import { DEFAULT_APPEARANCE, decodeCues, type SubtitleAppearance, type SubtitleCue, type SubtitleRange } from "../contracts/v2/subtitles.ts";
+import { DEFAULT_APPEARANCE, decodeCues, type SubtitleAppearance, type SubtitleCue, type SubtitlePlacement, type SubtitleRange } from "../contracts/v2/subtitles.ts";
 import { translate } from "../i18n/translate.ts";
 import type { PublicStorage } from "../session/deviceIdentity.ts";
 import type { NativeSession } from "../session/session.ts";
@@ -67,9 +67,16 @@ export type PreferenceLoadState =
     | { readonly kind: "deferred_legacy" }
     | { readonly kind: "failed_modern" };
 
+interface PositionedSubtitle {
+    readonly text: string;
+    readonly placement: SubtitlePlacement;
+}
+
 export interface CaptionsOverlayView {
     readonly text: string;
     readonly secondaryText?: string;
+    readonly positioned?: readonly PositionedSubtitle[];
+    readonly pictureAspect?: number | undefined;
     readonly appearance: SubtitleAppearance;
     readonly brightness?: number;
     readonly status?: "none" | "loading" | "failed" | "ready";
@@ -367,11 +374,26 @@ export class SubtitleCaptions {
         };
     }
 
-    captionsView(captionTime: number, hidden: boolean, range: SubtitleRange = "sdr"): CaptionsOverlayView | undefined {
+    captionsView(captionTime: number, hidden: boolean, range: SubtitleRange = "sdr", pictureAspect?: number): CaptionsOverlayView | undefined {
         if (hidden) return undefined;
+        const active = (cue: SubtitleCue) => captionTime >= cue.start && captionTime < cue.end;
+        const lines: string[] = [];
+        const positioned: PositionedSubtitle[] = [];
+        for (const cue of this.cues) {
+            if (!active(cue)) continue;
+            const { text, placement } = cue;
+            if (!placement || this.hasSecondary) { lines.push(text); continue; }
+            if (!text.trim()) continue;
+            // Lines sent to the same edge stack, as dialogue does. Lines given an exact point keep it.
+            const same = placement.position ? -1 : positioned.findIndex(other => !other.placement.position && other.placement.alignment === placement.alignment);
+            const above = positioned[same];
+            if (above) positioned[same] = { ...above, text: above.text + "\n" + text };
+            else positioned.push({ text, placement });
+        }
         return {
-            text: this.cues.filter(cue => captionTime >= cue.start && captionTime < cue.end).map(cue => cue.text).join("\n"),
-            secondaryText: this.secondaryCues.filter(cue => captionTime >= cue.start && captionTime < cue.end).map(cue => cue.text).join("\n"),
+            text: lines.join("\n"),
+            ...(positioned.length ? { positioned, pictureAspect } : {}),
+            secondaryText: this.secondaryCues.filter(active).map(cue => cue.text).join("\n"),
             appearance: this.appearance,
             brightness: this.display?.brightnessPreference?.levels[range] ?? 100,
             status: this.notice === CAPTION_LOADING ? "loading" : this.notice === CAPTION_FAILED ? "failed" : this.cues.length > 0 ? "ready" : "none",
