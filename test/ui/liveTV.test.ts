@@ -2511,6 +2511,7 @@ for (const same of [true, false]) test(`audio chosen before a paused channel rec
     const { tv } = await watchStream();
     try {
         tv.fake.script(probe, { status: 200, body: { ...available, supported_modes: ["live"] } });
+        tv.fake.scripted.set(sessionPath + "/heartbeat", Array(9).fill({ status: 200, body: ready }));
         await tv.remote(19);
         await tv.page.locator('[data-focus="audio"]').focus();
         await tv.page.keyboard.press("Enter");
@@ -3605,7 +3606,17 @@ test("clearing an empty type restores the playing station and the centred Channe
         assert.equal(await tv.focused(), "browser:search-input", "Select keeps the field for the TV's keyboard");
         await tv.remote(40);
         assert.equal(await tv.focused(), "station:16", "Down reaches the playing channel, which the empty search shows");
-        assert.deepEqual(paths(tv).filter(p => p.startsWith(browserPage)), [shopping]);
+        tv.fake.script(browserPage + "&q=new", browserReply([]));
+        await chooseChannelMenu(tv, "search");
+        const input = tv.page.locator(".channel-drawer input");
+        await input.fill("new");
+        await tv.jump(250);
+        await tv.eventually(async () => !tv.pendingReplies, "no match");
+        await input.fill("");
+        await tv.jump(250);
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "station:16", "clearing the search keeps it too");
+        assert.deepEqual(paths(tv).filter(p => p.startsWith(browserPage)), [shopping, browserPage + "&q=new"]);
     } finally { await tv.page.context().close(); }
 });
 
@@ -4070,20 +4081,20 @@ test("Up passes Retry on a failed earlier page to reach search", async () => {
     } finally { await tv.page.context().close(); }
 });
 
-test("an expired group cursor starts the groups again once", async () => {
+test("an expired group cursor starts the groups again once, even when fewer come back", async () => {
     const tv = await watchScheduled();
     const groups = "/tv/groups";
     const more = groups + "?cursor=next";
     try {
         const names = (length: number, from = 0) => Array.from({ length }, (_, n) => ({ name: "Group " + (n + from), channel_count: 1 }));
-        tv.fake.script(groups, browserReply(names(8), { page: { has_more: true, next_cursor: "next" } }), browserReply(names(9)));
-        tv.fake.script(more, problem(400, "invalid_cursor", "private"));
+        tv.fake.script(groups, browserReply(names(8), { page: { has_more: true, next_cursor: "next" } }), browserReply(names(3), { page: { has_more: true, next_cursor: "next" } }));
+        tv.fake.script(more, problem(400, "invalid_cursor", "private"), problem(400, "invalid_cursor", "private"));
         await holdForChannels(tv);
         await chooseChannelMenu(tv, "groups");
         for (let i = 0; i < 4; i++) await tv.remote(40);
-        await tv.eventually(async () => await tv.page.locator('[data-focus="browser:group:Group 8"]').count() === 1, "groups read again");
-        assert.equal(await tv.focused(), "browser:group:Group 4");
-        assert.deepEqual(paths(tv).filter(path => path.startsWith(groups)), [groups, more, groups]);
+        await tv.eventually(async () => await tv.focused() === "browser:group:Group 2" && paths(tv).filter(path => path === more).length === 2 && !tv.pendingReplies, "groups read again");
+        await tv.jump(1000);
+        assert.deepEqual(paths(tv).filter(path => path.startsWith(groups)), [groups, more, groups, more]);
     } finally { await tv.page.context().close(); }
 });
 
