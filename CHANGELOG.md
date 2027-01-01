@@ -6,6 +6,31 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.44.0] - 2027-01-01
+
+### Features
+
+- **Playback**: Show Info below the playback buttons ([#1479](https://github.com/threadalus/Auger-Tizen/pull/1479), [`c9fbc638`](https://github.com/threadalus/Auger-Tizen/commit/c9fbc638))
+- **Playback**: Show recent and nearby channels below the controls ([#1480](https://github.com/threadalus/Auger-Tizen/pull/1480), [`dafc5cde`](https://github.com/threadalus/Auger-Tizen/commit/dafc5cde))
+
+## [1.43.0] - 2027-01-01
+
+### Features
+
+- **Playback**: Browse channels and schedules while watching ([#1474](https://github.com/threadalus/Auger-Tizen/pull/1474), [`5a46cfb3`](https://github.com/threadalus/Auger-Tizen/commit/5a46cfb3))
+
+## [1.42.0] - 2027-01-01
+
+### Features
+
+- **Playback**: Choose later episodes and return to the previous title or time ([#1471](https://github.com/threadalus/Auger-Tizen/pull/1471), [`e4fd487e`](https://github.com/threadalus/Auger-Tizen/commit/e4fd487e))
+
+## [1.41.0] - 2027-01-01
+
+### Features
+
+- **Playback**: Browse Chapters below the player buttons ([#1466](https://github.com/threadalus/Auger-Tizen/pull/1466), [`4ae135c1`](https://github.com/threadalus/Auger-Tizen/commit/4ae135c1))
+
 ## [1.40.0] - 2027-01-01
 
 ### Features

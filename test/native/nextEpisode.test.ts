@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { ApiError } from "../../src/api/errors.ts";
 import type { RequestSpec } from "../../src/api/http.ts";
 import { decodeEpisodes, decodeSeasons, decodeWatchDetail } from "../../src/contracts/v2/catalog.ts";
-import { nextEpisode, onDeckPlay } from "../../src/player/nextEpisode.ts";
+import { laterEpisodes, nextEpisode, onDeckPlay, onDeckPlays } from "../../src/player/nextEpisode.ts";
 
 const SERIES = "opaque/series+9";
 const CURRENT = "unparseable-current";
@@ -144,6 +144,36 @@ test("a fresh candidate must match the authorized row and expose a readable perm
     }
 });
 
+// PlayerViewModel.swift:5095-5124, silo-apple 9cf66a72.
+test("an On Deck episode shows its own still, and the series' picture when the season has none or cannot be read", async () => {
+    for (const [season, expected] of [
+        [{ items: [{ ...row(NEXT, 1, 2), still_url: "/images/still.jpg", still_is_episode_still: true }] }, ["/images/still.jpg", true]],
+        [{ items: [row(NEXT, 1, 2)] }, ["/images/series.jpg", false]],
+        [new Error("down"), ["/images/series.jpg", false]],
+    ] as const) {
+        const r = rig();
+        r.data.set(watchPath(CURRENT), { ...watch(CURRENT, 1, 1), series_id: "other-series" });
+        r.data.set(seasonPath(1), season);
+        r.data.set("/home/sections", { sections: [{ id: "next_up", section_type: "next_up", title: "Next Up", items: [
+            { content_id: NEXT, type: "episode", title: "Pilot", series_id: SERIES, backdrop_url: "/images/series.jpg", backdrop_is_episode_still: false },
+        ] }] });
+        const result = await onDeckPlay(r.read, CURRENT);
+        assert.deepEqual([result?.backdropUrl, result?.backdropIsEpisodeStill], expected);
+    }
+});
+
+test("On Deck episodes from one season share a single season read", async () => {
+    const r = rig();
+    r.data.set(watchPath(CURRENT), { ...watch(CURRENT, 1, 1), series_id: "other-series" });
+    r.data.set(watchPath("third"), watch("third", 1, 3));
+    r.data.set(seasonPath(1), { items: [NEXT, "third"].map((id, n) => ({ ...row(id, 1, n + 2), still_url: `/images/${id}.jpg`, still_is_episode_still: true })) });
+    r.data.set("/home/sections", { sections: [{ id: "next_up", section_type: "next_up", title: "Next Up", items: [NEXT, "third"].map(id =>
+        ({ content_id: id, type: "episode", title: id, series_id: SERIES, backdrop_url: "/images/series.jpg", backdrop_is_episode_still: false })) }] });
+    const result = await onDeckPlays(r.read, CURRENT);
+    assert.deepEqual(result.map(item => item.backdropUrl), [`/images/${NEXT}.jpg`, "/images/third.jpg"]);
+    assert.equal(r.reads.filter(path => path === seasonPath(1)).length, 1);
+});
+
 test("an On Deck episode keeps the card series title and the fresh season and episode numbers", async () => {
     const current = "episode:here";
     const other = "episode:there";
@@ -259,4 +289,35 @@ test("On Deck keeps fallback card progress out of authoritative spoiler watch st
     const item = await onDeckPlay(read, CURRENT);
     assert.deepEqual(item?.watch, { played: false, isInProgress: false });
     assert.equal(item?.thumbnailPositionSeconds, undefined);
+});
+
+async function collect<T>(items: AsyncIterable<T>): Promise<T[]> {
+    const result: T[] = [];
+    for await (const item of items) result.push(item);
+    return result;
+}
+
+test("the player row stops at ten playable files across seasons, skipping covered episodes and specials", async () => {
+    const r = rig();
+    r.data.set(seasonsPath, { items: [3, 2, 1, 0].map(n => ({ content_id: "s" + n, season_number: n, title: "Season", episode_count: 12, is_specials: n === 2 })) });
+    r.data.set(watchPath(CURRENT), { ...watch(CURRENT, 1, 1), versions: [{ file_id: "effective", duration_seconds: 5000, multi_episode_start: 1, multi_episode_end: 3 }] });
+    r.data.set(seasonPath(1), { items: [row(CURRENT, 1, 1), row("covered", 1, 3), row("missing", 1, 4, []), row("unreadable", 1, 5, [{ file_id: "bad", unreadable: true }]),
+        { ...row("pair", 1, 6), episode_number_end: 7, still_thumbhash: "AQID" }, row("second", 1, 7)] });
+    r.data.set(watchPath("pair"), watch("pair", 1, 6));
+    const episodes = Array.from({ length: 10 }, (_, i) => row("next" + i, 3, i + 1));
+    r.data.set(seasonPath(3), { items: episodes.reverse() });
+    for (let i = 0; i < 9; i++) r.data.set(watchPath("next" + i), watch("next" + i, 3, i + 1));
+    const result = await collect(laterEpisodes(r.read, CURRENT, "effective"));
+    assert.deepEqual(result.map(item => item.contentId), ["pair", "next0", "next1", "next2", "next3", "next4", "next5", "next6", "next7", "next8"]);
+    assert.equal(result[0]?.backdropThumbhash, "AQID");
+    assert.equal(r.reads.filter(path => path.startsWith("/watch/")).length, 11);
+});
+
+test("a special has only later specials, and the last one has no episode row", async () => {
+    const r = rig(0);
+    r.data.set(seasonsPath, { items: [0, 1].map(n => ({ content_id: "s" + n, season_number: n, title: "Season", episode_count: 2 })) });
+    assert.deepEqual((await collect(laterEpisodes(r.read, CURRENT, "effective"))).map(item => item.contentId), [NEXT]);
+    r.data.set(seasonPath(0), { items: [row(CURRENT, 0, 1)] });
+    assert.deepEqual(await collect(laterEpisodes(r.read, CURRENT, "effective")), []);
+    assert.equal(r.reads.includes(seasonPath(1)), false);
 });

@@ -1,7 +1,7 @@
 import { operations } from "../api/operations.ts";
 import { ApiError } from "../api/errors.ts";
 import type { RequestSpec } from "../api/http.ts";
-import type { WatchDetail } from "../contracts/v2/catalog.ts";
+import type { Episode, WatchDetail } from "../contracts/v2/catalog.ts";
 import { startVersion } from "../contracts/v2/versions.ts";
 import { resumeSeconds } from "../ui/browseModel.ts";
 import type { PlayRequest } from "./controller.ts";
@@ -33,6 +33,13 @@ function episode(detail: WatchDetail): { series: string; season: number; number:
 
 /** Fresh authorized data only. A failed read is never mistaken for an exhausted season. */
 export async function nextEpisode(read: Read, contentId: string, effectiveFileId: string, seriesTitle?: string, quality?: string): Promise<PlayRequest | undefined> {
+    const first = await laterEpisodes(read, contentId, effectiveFileId, seriesTitle, quality).next();
+    return first.done ? undefined : first.value;
+}
+
+/** Pause after the first item for Up Next. Only a viewer opening the row needs more reads. */
+export async function* laterEpisodes(read: Read, contentId: string, effectiveFileId: string, seriesTitle?: string, quality?: string): AsyncGenerator<PlayRequest, void> {
+    let count = 0;
     const current = await read(operations.watchDetail(contentId));
     if (current.id !== contentId) invalid();
     const context = episode(current);
@@ -53,9 +60,9 @@ export async function nextEpisode(read: Read, contentId: string, effectiveFileId
             const own = rows.find(row => row.id === current.id && row.episodeNumber === context.number) ?? rows.find(row => foldsEpisode(row, current.id));
             if (own === undefined) invalid();
             lastCovered = Math.max(lastCovered, own.episodeNumberEnd ?? own.episodeNumber);
-        }
+        } else lastCovered = 0;
         for (const row of [...rows].sort((a, b) => a.episodeNumber - b.episodeNumber)) {
-            if (season.seasonNumber === context.season && row.episodeNumber <= lastCovered) continue;
+            if (row.episodeNumber <= lastCovered) continue;
             const readable = (row.files ?? []).filter(file => !file.unreadable);
             if (readable.length === 0) continue;
             const detail = await read(operations.watchDetail(row.id));
@@ -69,19 +76,21 @@ export async function nextEpisode(read: Read, contentId: string, effectiveFileId
             // The season row already has the synopsis and still (Apple's PlayerNextUpEpisode reads them there), so the card needs no second read.
             const airDate = row.airDate ?? detail.airDate;
             const episodeLabels = detail.episodeLabels ?? current.episodeLabels;
-            return {
+            lastCovered = Math.max(row.episodeNumberEnd ?? row.episodeNumber, version.multiEpisodeEnd ?? 0);
+            yield {
                 contentId: detail.id, fileId: version.fileId, title: detail.title, startSeconds: resume ?? 0, episode: true, seriesId: next.series, ...(seriesTitle === undefined ? {} : { seriesTitle }), seasonNumber: detail.seasonNumber, episodeNumber: detail.episodeNumber, ...(watch === undefined ? {} : { watch }),
                 ...(row.overview === undefined ? {} : { overview: row.overview }),
                 ...(airDate === undefined ? {} : { airDate }),
                 ...(row.episodeNumberEnd === undefined ? {} : { episodeNumberEnd: row.episodeNumberEnd }),
                 ...(episodeLabels === undefined ? {} : { episodeLabels }),
                 runtimeMinutes: row.runtimeMinutes,
+                ...(row.stillThumbhash === undefined ? {} : { backdropThumbhash: row.stillThumbhash }),
                 ...(row.stillUrl === undefined ? {} : { backdropUrl: row.stillUrl }),
                 ...(row.stillIsEpisodeStill === undefined ? {} : { backdropIsEpisodeStill: row.stillIsEpisodeStill }),
             };
+            if (++count === 10) return;
         }
     }
-    return undefined;
 }
 
 /**
@@ -101,6 +110,21 @@ export async function onDeckPlays(read: Read, contentId: string, publish?: (item
     }
 }
 
+/** PlayerViewModel.swift:5095-5124. An episode shows its own still before the series' picture. */
+async function episodeArtwork(readSeason: (seriesId: string, season: number) => Promise<readonly Episode[]>, { id, seriesId, seasonNumber, episodeNumber }: WatchDetail): Promise<Pick<PlayRequest, "backdropUrl" | "backdropThumbhash" | "backdropIsEpisodeStill"> | undefined> {
+    if (!seriesId || seasonNumber === undefined) return;
+    try {
+        const rows = await readSeason(seriesId, seasonNumber);
+        const row = rows.find(row => row.id === id || foldsEpisode(row, id) || row.episodeNumber === episodeNumber);
+        if (!row?.stillUrl) return;
+        return {
+            backdropUrl: row.stillUrl,
+            ...(row.stillThumbhash === undefined ? {} : { backdropThumbhash: row.stillThumbhash }),
+            ...(row.stillIsEpisodeStill === undefined ? {} : { backdropIsEpisodeStill: row.stillIsEpisodeStill }),
+        };
+    } catch { /* The series' picture stays. */ }
+}
+
 /** Throws when the current title or the On Deck rows cannot be read. An empty row resolves to []. */
 export async function readOnDeck(read: Read, contentId: string, publish?: (items: readonly PlayRequest[]) => void, quality?: string): Promise<PlayRequest[]> {
     let seriesId: string | undefined;
@@ -109,6 +133,13 @@ export async function readOnDeck(read: Read, contentId: string, publish?: (items
     seriesId = current.seriesId;
     const sections = await read(operations.listHomeSections());
     const result: PlayRequest[] = [];
+    const seasons = new Map<string, Promise<readonly Episode[]>>();
+    const season = (series: string, number: number) => {
+        const key = JSON.stringify([series, number]);
+        const rows = seasons.get(key) ?? read(operations.listSeasonEpisodes(series, number));
+        seasons.set(key, rows);
+        return rows;
+    };
     const seen = new Set<string>();
     for (const section of sections) {
         if (!ON_DECK_SECTIONS.has(section.sectionType)) continue;
@@ -130,14 +161,18 @@ export async function readOnDeck(read: Read, contentId: string, publish?: (items
                 const seriesTitle = card.seriesTitle?.trim();
                 const episodeLabels = card.episodeLabels ?? detail.episodeLabels;
                 const airDate = card.airDate ?? detail.airDate;
+                const artwork = detail.type === "episode" && !card.backdropIsEpisodeStill && await episodeArtwork(season, detail) || {
+                    backdropUrl: card.backdropUrl,
+                    ...(card.backdropThumbhash === undefined ? {} : { backdropThumbhash: card.backdropThumbhash }),
+                    ...(card.backdropIsEpisodeStill === undefined ? {} : { backdropIsEpisodeStill: card.backdropIsEpisodeStill }),
+                };
                 result.push({
                     contentId: detail.id,
                     fileId: file.fileId,
                     title: detail.title,
                     ...(card.year === undefined ? {} : { year: card.year }),
                     overview: card.overview,
-                    backdropUrl: card.backdropUrl,
-                    ...(card.backdropIsEpisodeStill === undefined ? {} : { backdropIsEpisodeStill: card.backdropIsEpisodeStill }),
+                    ...artwork,
                     startSeconds: start ?? 0,
                     ...(thumbnailPositionSeconds === undefined ? {} : { thumbnailPositionSeconds }),
                     ...(durationSeconds === undefined ? {} : { durationSeconds }),

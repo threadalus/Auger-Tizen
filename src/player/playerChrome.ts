@@ -6,6 +6,7 @@ import { el } from "../ui/screen.ts";
 import { type ChannelPresentation, mountStationLine } from "./channelPresentation.ts";
 import { endDate, endLabel } from "./endTime.ts";
 import { sleepCountdown } from "./hudPanes.ts";
+import { chapterTitle, currentChapter } from "./playerHUD.ts";
 import { menuSleepIcon, transportPauseIcon } from "./playerIcons.ts";
 import { clockText, episodeTag, runtimeText } from "./playerText.ts";
 import type { PlayingView } from "./playingView.ts";
@@ -47,7 +48,8 @@ export function mountPlayerChrome(row: ReturnType<typeof mountTransport>, channe
     const remaining = el("span", "player-time-remaining");
     const note = el("span", "player-time-note");
     note.hidden = true;
-    time.append(elapsed, note, remaining);
+    const chapter = el("span", "player-time-chapter");
+    time.append(elapsed, note, chapter, remaining);
     overlay.append(header, corner, bar, time, row.element);
 
     function layout(mode: "controls" | "timeline" | "identity" | "hidden" | "clear", isPaused: boolean): void {
@@ -93,6 +95,9 @@ export function mountPlayerChrome(row: ReturnType<typeof mountTransport>, channe
             const duration = file.view.durationSeconds;
             const left = duration && duration > 0 ? Math.max(0, duration - file.position) : undefined;
             elapsed.textContent = clockText(file.position);
+            const chapters = file.view.hud?.chapters ?? [];
+            const index = currentChapter(chapters, file.position);
+            chapter.textContent = index < 0 ? "" : chapterTitle(chapters[index]!, index);
             remaining.textContent = left === undefined ? "" : "−" + clockText(left);
             if (left !== undefined) end = endDate(at, left, file.view.hud?.speed ?? 1)?.getTime();
         }

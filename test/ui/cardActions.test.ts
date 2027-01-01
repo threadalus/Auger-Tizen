@@ -1576,7 +1576,8 @@ for (const surface of ["Search", "Person", "live Home"] as const) test(`a fresh 
             await tv.page.locator('.details-people [data-focus^="credit:7:"]').first().click();
         } else {
             const before = homeReads(tv);
-            await events.acceptSubscribe(tv);
+            // Returning from Details opens a second socket; answering the first one leaves Home waiting.
+            await events.acceptSubscribe(tv, 1);
             await tv.jump(1200);
             await tv.eventually(async () => homeReads(tv) === before + 1 && tv.pendingReplies === 0, "Home catch-up answered");
             await afterPaint(tv);

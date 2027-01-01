@@ -1,6 +1,7 @@
+import { liveTV } from "../api/liveTVOperations.ts";
 import { systemClock } from "../api/clock.ts";
 import { operations } from "../api/operations.ts";
-import type { LiveTVCapabilities, LiveTVChannel } from "../contracts/v2/liveTV.ts";
+import type { LiveTVCapabilities, LiveTVChannel, LiveTVChannelPage } from "../contracts/v2/liveTV.ts";
 import { CHANNEL_LOGOS_KEY } from "../contracts/v2/settingsRows.ts";
 import { applyScreenDirection, isolated } from "../i18n/direction.ts";
 import { translate, type MessageKey } from "../i18n/translate.ts";
@@ -24,11 +25,16 @@ import type { PlayerSettingsFlusher } from "./playerSettingsFlusher.ts";
 import type { PlayerPlatform } from "./startPlayback.ts";
 import type { StartupSettingsCache } from "./startupSettings.ts";
 import { mountPlayerScreen, type PlayerScreen } from "./playerScreen.ts";
-import { stationList, type ChannelPresentation } from "./channelPresentation.ts";
+import { mountChannelBrowser } from "./channelBrowser.ts";
+import { ChannelHistory } from "./channelHistory.ts";
+import type { ChannelChoice } from "./channelPages.ts";
+import type { PublicStorage } from "../session/deviceIdentity.ts";
+import type { ChannelPresentation } from "./channelPresentation.ts";
 import { mountLivePlayer } from "./livePlayer.ts";
 
 export interface ChannelUpdates {
     readonly schedule: OnNow;
+    invalidate(): void;
     verify(): void;
     sessionEnded(sessionId: string, reason: string): void;
 }
@@ -38,6 +44,8 @@ export interface ChannelRequest {
     readonly base: string;
     readonly schedule: OnNow;
     readonly lineup: readonly LiveTVChannel[];
+    readonly lineupComplete?: boolean;
+    readonly storage?: PublicStorage | undefined;
     readonly access?: AbortSignal;
     readonly capabilities?: () => LiveTVCapabilities | undefined;
     readonly rememberChannel?: (channelId: string) => void;
@@ -103,7 +111,12 @@ export function mountChannelPlayer(
     let cancelSwitch: (() => void) | undefined;
     let player: PlayerScreen | undefined;
     let streamControls: ReturnType<typeof mountLivePlayer> | undefined;
-    let drawer: ReturnType<typeof stationList> | undefined;
+    const history = new ChannelHistory(request.storage, session.server.serverId, session.activeProfile?.id);
+    let choice: ChannelChoice = { kind: "all" };
+    let drawer: ReturnType<typeof mountChannelBrowser> | undefined;
+    let partial: LiveTVChannelPage | "stale" | undefined;
+    let complete = !!request.lineupComplete && lineup.length <= 100;
+    let queuedStep: number | undefined;
     let opener: HTMLElement | undefined;
     let cancelNotice: (() => void) | undefined;
     let vertical: {
@@ -138,7 +151,7 @@ export function mountChannelPlayer(
     labelWithSymbol(guide, menuIcon("guide").outerHTML, translate("tv.guide.guide"));
     const previous = transportButton("previous-channel", () => step(-1));
     const next = transportButton("next-channel", () => step(1));
-    const channelsButton = transportButton("channels", channels, true);
+    const channelsButton = transportButton("channels", () => channels(), true);
     setIcon(previous, translate("tv.player.channelDown"), transportChannelIcon(true));
     setIcon(next, translate("tv.player.channelUp"), transportChannelIcon(false));
     labelWithSymbol(channelsButton, transportChannelsIcon(), translate("tv.player.channels"));
@@ -176,9 +189,22 @@ export function mountChannelPlayer(
         visit.pause = paused ? { at: undefined } : undefined;
     }
 
+    let guideChanged: ((ready: boolean) => void) | undefined;
     const updates: ChannelUpdates = {
         schedule: request.schedule,
-        verify: () => tuner.verify(),
+        invalidate: () => guideChanged?.(false),
+        verify() {
+            // Reopen around the current channel. Only the dedicated keys need the entire new lineup.
+            lineupRead?.abort();
+            lineupRead = new AbortController();
+            partial = "stale";
+            complete = false;
+            queuedStep = undefined;
+            history.invalidate();
+            tuner.verify();
+            drawer?.refresh();
+            guideChanged?.(true);
+        },
         sessionEnded: (id, reason) => live?.sessionEnded(id, reason),
     };
 
@@ -186,9 +212,18 @@ export function mountChannelPlayer(
         lineupRead?.abort();
         lineupRead = new AbortController();
         const signal = lineupRead.signal;
-        void readLineup(session, signal).then(items => {
-            if (signal.aborted || !items.length) return;
-            lineup = items;
+        partial = undefined;
+        queuedStep = undefined;
+        void session.call({ ...liveTV.channelList(), profileScoped: true, signal }).then(page => {
+            if (signal.aborted) return;
+            if (page.page?.hasMore) {
+                partial = page;
+                complete = false;
+            } else {
+                const listed = page.items.filter(item => item.listed);
+                if (listed.length) lineup = listed;
+                complete = listed.length > 0 && listed.length <= 100;
+            }
             if (!canStep() && (previous === document.activeElement || next === document.activeElement)) channelsButton.focus();
             previous.hidden = next.hidden = !canStep();
             scheduled?.refreshView();
@@ -197,15 +232,18 @@ export function mountChannelPlayer(
     }
 
     function canStep(): boolean {
-        return lineup.length > 1 || (lineup.length === 1 && lineup[0]?.id !== channel.id);
+        return !!partial || lineup.length > 1 || (lineup.length === 1 && lineup[0]?.id !== channel.id);
     }
 
     function presentation(state: Extract<TuneState, { kind: "scheduled" | "live" }>): ChannelPresentation {
         const station = channel;
         return {
             station, program: state.program, schedule: request.schedule, base: request.base,
+            history, session, clock, select,
+            browse(scope, anchor) { choice = scope; channels(anchor); },
+            onGuideChange(listener) { guideChanged = listener; },
             covered: () => !!drawer, controlsPinned: () => !!vertical || !!drawer,
-            holdVertical, doublePlayPause, channels, returning,
+            holdVertical, doublePlayPause, channels: () => channels(), returning,
             ...(state.kind === "scheduled" ? {
                 livePosition: () => scheduled?.livePosition() ?? 0,
                 goLive: () => scheduled?.goLive(),
@@ -231,6 +269,7 @@ export function mountChannelPlayer(
 
     function closeDrawer(): void {
         if (!drawer) return;
+        choice = drawer.choice;
         drawer.destroy();
         drawer = undefined;
         section.classList.remove("browsing-channels");
@@ -243,20 +282,24 @@ export function mountChannelPlayer(
         opener = undefined;
     }
 
-    function channels(): void {
+    function channels(anchor?: string): void {
         if (drawer || closed || suspended) return;
+        if (queuedStep !== undefined) queuedStep = 0;
         const origin = vertical?.origin ?? document.activeElement;
         // The bare picture is not a control: closing the list then leaves focus where the player puts it.
         opener = origin instanceof HTMLElement && origin.dataset.focus !== "player" ? origin : undefined;
-        drawer = stationList(lineup, channel, request.schedule, request.base, target => {
-            closeDrawer();
-            if (target.id !== channel.id || !panel.hidden) select(target);
-        });
+        if (vertical) history.held();
         section.classList.add("browsing-channels");
-        section.append(drawer.element);
+        drawer = mountChannelBrowser(section, session, clock, {
+            schedule: request.schedule, base: request.base, current: channel, complete: complete ? lineup : undefined,
+            history, tip: !vertical && history.needsTip, choice, anchor, close: closeDrawer,
+            select(target) {
+                closeDrawer();
+                if (target.id !== channel.id || !panel.hidden) select(target);
+            },
+        });
         resize(true);
         scheduled?.refreshView();
-        drawer.move(0);
     }
 
     function clearNotice(): void {
@@ -285,15 +328,34 @@ export function mountChannelPlayer(
 
     // LiveTVStreamController.switchTo: stop at once and open only the final choice.
     function step(delta: number): void {
+        // Dedicated channel keys wrap the complete lineup. Opening the browser never walks these pages.
+        if (partial) {
+            if (queuedStep !== undefined) {
+                queuedStep += delta;
+                return;
+            }
+            queuedStep = delta;
+            const signal = lineupRead!.signal;
+            void readLineup(session, signal, partial === "stale" ? undefined : partial).then(items => {
+                if (signal.aborted) return;
+                partial = undefined;
+                lineup = items;
+                const change = queuedStep;
+                queuedStep = undefined;
+                if (change) step(change);
+            }, () => { if (!signal.aborted) queuedStep = undefined; });
+            return;
+        }
         const from = refused && clock.now() - refused.at < 60000 ? refused.id : channel.id;
         const index = lineup.findIndex(item => item.id === from);
-        const target = lineup[index < 0 ? 0 : (index + delta + lineup.length) % lineup.length];
+        const target = lineup[index < 0 ? 0 : (index + delta % lineup.length + lineup.length) % lineup.length];
         if (target && target.id !== channel.id) select(target);
         // The press reached the station on screen, so the next one counts from there.
         else refused = undefined;
     }
 
     function select(target: LiveTVChannel): void {
+        if (queuedStep !== undefined) queuedStep = 0;
         resume = undefined;
         if (target.id !== channel.id) {
             visit.pause = visit.audio = undefined;
@@ -342,6 +404,7 @@ export function mountChannelPlayer(
     function picture(): void {
         // A live stream can pause before AVPlay reports its first moving frame.
         if (!live || (live.state.phase === "playing" && live.state.mode === "playing")) {
+            history.note(channel.id);
             if (recent[0]?.id !== channel.id) {
                 recent = [channel, ...recent.slice(0, 1)];
                 if (live) request.rememberChannel?.(channel.id);
@@ -551,7 +614,7 @@ export function mountChannelPlayer(
     // Defer the tap so a hold leaves the initiating control (or bare picture) intact.
     function holdVertical(key: "up" | "down", tap: (release: KeyboardEvent) => void): void {
         endVertical();
-        vertical = { key, at: clock.now(), origin: document.activeElement, tap, cancel: clock.schedule(channels, CHANNEL_HOLD_MS) };
+        vertical = { key, at: clock.now(), origin: document.activeElement, tap, cancel: clock.schedule(() => channels(), CHANNEL_HOLD_MS) };
     }
 
     function endVertical(): void {
@@ -610,12 +673,13 @@ export function mountChannelPlayer(
             return;
         }
         if (drawer && key !== "play_pause") {
-            if (key === "enter") return;
+            if (key === "enter" && event.target instanceof HTMLButtonElement) return;
+            // Select reopens the TV's keyboard.
+            if (event.target instanceof HTMLInputElement && (key === "left" || key === "right" || key === "enter")) return;
             event.preventDefault();
             event.stopPropagation();
-            if (key === "up" || key === "down") drawer.move(key === "up" ? -1 : 1);
-            if (key === "back" && !event.repeat) closeDrawer();
             if (key === "stop") leave();
+            else if (key && (!event.repeat || key === "up" || key === "down")) drawer.key(key);
             return;
         }
         // Dedicated broadcast keys work even when a library menu owns focus.
@@ -631,7 +695,7 @@ export function mountChannelPlayer(
         if (event.repeat && key !== "left" && key !== "right") return;
         if (!streamControls?.menuOpen && (key === "up" || key === "down")) return holdVertical(key, release => streamControls?.key(key, release));
         if (key === "play_pause") {
-            if (doublePlayPause(!!drawer || !panel.hidden || !!streamControls?.menuOpen)) return;
+            if (doublePlayPause(!!drawer || !panel.hidden || !!streamControls?.covered)) return;
             if (player) return scheduled?.togglePause();
         }
         const physical = physicalKey(event);
@@ -662,6 +726,8 @@ export function mountChannelPlayer(
             stopMedia();
         } else {
             visit.sleepTimer.reconcile();
+            history.invalidate();
+            complete = false;
             readChannels();
             tuner.start(channel);
         }

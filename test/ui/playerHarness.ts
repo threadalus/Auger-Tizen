@@ -37,7 +37,7 @@ export interface PlayerHarness {
     companion(script: CompanionScript): void;
     /** The Watch Companion requests so far. */
     readonly companionRequests: readonly string[];
-    setThumbnail(provider: ((seconds: number) => Promise<SeekThumbnail | undefined>) | undefined): void;
+    setThumbnail(provider: ((seconds: number, source?: string) => Promise<SeekThumbnail | undefined>) | undefined): void;
     /** The shown language; a catalog registers as the packaged file does, so a screen already up redraws. */
     setLanguage(tag: string, catalog?: Readonly<Record<string, string>>): void;
     destroy(): void;
@@ -63,7 +63,7 @@ let dismissesBufferingPill = false;
 let skipPillShown = false;
 let refreshes = 0;
 let listener: ((view: PlaybackView) => void) | undefined;
-let thumbnailProvider: ((seconds: number) => Promise<SeekThumbnail | undefined>) | undefined;
+let thumbnailProvider: ((seconds: number, source?: string) => Promise<SeekThumbnail | undefined>) | undefined;
 let companionScript: CompanionScript | undefined;
 let companionPlayback: WatchCompanionPlayback | undefined;
 const companionRequests: string[] = [];
@@ -120,6 +120,7 @@ const controls: PlayerControls = {
     retryTrackInfo: () => commands.push("retryTrackInfo"),
     retrySettings: () => commands.push("retrySettings"),
     retryCompletion: () => commands.push("retryCompletion"),
+    loadEpisodeRow() {},
     playNext: request => commands.push(request === undefined ? "playNext" : `playNext ${request.contentId} ${request.fileId}`),
     showUpNext: () => commands.push("showUpNext"),
     cancelAutoplay: () => commands.push("cancelAutoplay"),
@@ -133,8 +134,8 @@ const controls: PlayerControls = {
     resetSubtitleTiming: key => commands.push(`resetSubtitleTiming ${key}`),
     selectSecondarySubtitle: id => commands.push(`selectSecondarySubtitle ${id ?? "off"}`),
     subtitleTool: action => commands.push(`subtitleTool ${JSON.stringify(action)}`),
-    seekThumbnail: async (seconds, signal, load) => {
-        const tile = await thumbnailProvider?.(seconds);
+    seekThumbnail: async (seconds, signal, load, source) => {
+        const tile = await thumbnailProvider?.(seconds, source);
         if (tile !== undefined) await load(tile, signal);
         return tile;
     },

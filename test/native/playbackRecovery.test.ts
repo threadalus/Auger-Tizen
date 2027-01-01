@@ -1468,15 +1468,27 @@ for (const [code, reason] of [[410, "playback_session_ended"], [409, "installati
     });
 }
 
-test("a progress 404 before the first picture still ends the session (#1411)", async () => {
+test("a progress 404 before the first picture offers Retry for the same file and position without a start of its own (#1481)", async () => {
     const r = await rig();
     const id = await prepareResume(r);
     r.server.sessions.delete(id);
     await r.h.clock.advance(10000);
     const view = last(r.views);
-    assert.ok(view.phase === "error" && view.error.kind === "session_expired");
+    assert.ok(view.phase === "error" && view.error.kind === "session_expired" && view.retryable);
     assert.equal(starts(r.h), 1);
     assert.equal(replans(r.h).length, 0);
+    await r.h.clock.advance(60000);
+    assert.equal(starts(r.h), 1, "only the viewer starts it again");
+    r.controller.retryCompletion();
+    await r.h.clock.advance(0);
+    r.avplay.finishPrepare();
+    await resumePlan(r);
+    const [first, second] = bodies(r.h, "/start");
+    assert.equal(starts(r.h), 2);
+    assert.deepEqual([second?.file_id, second?.start_position], [first?.file_id, first?.start_position]);
+    assert.notEqual(second?.playback_attempt_id, first?.playback_attempt_id);
+    assert.equal(stops(r.h), 0);
+    assert.equal(last(r.views).phase, "playing");
     r.controller.destroy();
 });
 

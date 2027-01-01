@@ -218,7 +218,7 @@ type MenuView = Pick<PlayingView, "tracks" | "hud" | "positionSeconds" | "durati
     | "seriesTitle" | "seasonNumber" | "episodeNumber" | "airDate" | "episodeLabels">;
 
 export type PlayerMenuHost = (
-    | { stream?: false; controls: PlayerControls }
+    | { stream?: false; controls: PlayerControls; jump(seconds: number): void }
     | { stream: true; controls: Pick<PlayerControls, "setVideo" | "setSleepTimer" | "selectAudio"> }
 ) & {
     readonly fixedSpeed: boolean;
@@ -673,7 +673,7 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         ["chapter:", (value, view) => {
             const chapter = canSeek() ? view.hud?.chapters[Number(value)] : undefined;
             if (chapter === undefined) return;
-            controls?.seekToSeconds(chapter.seconds);
+            if (!host.stream) host.jump(chapter.seconds);
             dismiss();
         }],
         ["secondary:", value => { dismiss("track"); controls?.selectSecondarySubtitle(value); }],

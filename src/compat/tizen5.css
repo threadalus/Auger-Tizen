@@ -37,6 +37,10 @@
     .profile-picker .profile-grid { width: 1744px; padding: 0 20px; flex-shrink: 0; max-height: 684px; }
     .profile-picker .profile-grid.profile-grid-multirow { justify-content: flex-start; margin: 14px 0 40px; }
     .profile-picker .profile-grid > .profile-tile { flex: 0 0 240px; margin: 0 22px !important; padding: 30px 0; }
+    /* One width for the start times, as the two columns cannot share one. */
+    .channel-drawer button.live-option, .channel-program-line .live-tv-heading-row { font-weight: 600; }
+    .channel-preview-next > span { flex: 0 0 130px; width: 130px; }
+    .channel-preview-next > bdi { flex: 0 0 768px; width: 768px; }
     .search-scene > .browse-grid { width: calc(var(--search-columns, 6) * (220px * var(--poster-scale, 1) + 40px) + 18px) !important; }
     .search-scene > .browse-grid > .browse-card { margin-inline: 0 var(--tz-x) !important; }
 }

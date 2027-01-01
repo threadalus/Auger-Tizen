@@ -1720,6 +1720,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         onTVSessionEnded: (id, reason) => channelUpdates?.sessionEnded(id, reason),
         onTVChanged: () => {
             liveFeature.invalidateRead();
+            channelUpdates?.invalidate();
             // LiveTVStore.reloadSettle groups changes from the first event, even on a busy guide.
             cancelTVChange ??= clock.schedule(() => void refreshTV(), 300);
         },
@@ -3285,7 +3286,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             const complete = live.completeLineup;
             liveFeature.watch(request.channel.id, request.channel.mode);
             hideForOverlay(() => open({
-                ...request, rememberChannel, capabilities: () => liveFeature.capabilities,
+                ...request, storage: options.publicStorage, rememberChannel, capabilities: () => liveFeature.capabilities,
                 access: liveFeature.accessSignal, onSelect: ({ id, mode }, updates) => {
                     channelUpdates = updates;
                     liveFeature.watch(id, mode);
@@ -3446,6 +3447,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 watchParty: watchPartyHub,
                 livePlatform: options.livePlatform,
                 liveTV: () => liveFeature.capabilities,
+                refreshLiveTV: () => liveFeature.refresh(),
                 openNotInterested: () => {
                     if (settingsScreen === undefined) return;
                     const settings = settingsScreen;

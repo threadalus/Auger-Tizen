@@ -68,6 +68,11 @@ export interface Attempt {
         creditsCountdown: number | undefined;
         creditsDeadline: number | undefined;
         cancelCreditsTimer: (() => void) | undefined;
+        rowRequested?: boolean;
+        later?: AsyncGenerator<PlayRequest, void>;
+        following?: PlayRequest[];
+        returnTitle?: PlayRequest;
+        cancelReturn?: () => void;
         episodeLoading: boolean;
         deckLoading: boolean;
         episodeSettled: boolean;

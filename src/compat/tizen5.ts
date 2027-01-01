@@ -1,4 +1,5 @@
 import "core-js/actual/global-this.js";
+import "core-js/actual/symbol/async-iterator.js";
 import "core-js/actual/array/at.js";
 import "core-js/actual/array/flat.js";
 import "core-js/actual/array/flat-map.js";

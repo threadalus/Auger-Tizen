@@ -81,8 +81,8 @@ export const liveTV = {
     groups: (cursor?: string): RequestSpec<ReturnType<typeof decodeGroups>> => ({
         method: "GET", path: `/tv/groups${tvQuery({ cursor })}`, retry: "safe", decode: decodeGroups,
     }),
-    collections: (): RequestSpec<ReturnType<typeof decodeCollections>> => ({
-        method: "GET", path: "/tv/collections?include_hidden=true", retry: "safe", decode: decodeCollections,
+    collections: (includeHidden = true): RequestSpec<ReturnType<typeof decodeCollections>> => ({
+        method: "GET", path: includeHidden ? "/tv/collections?include_hidden=true" : "/tv/collections", retry: "safe", decode: decodeCollections,
     }),
     program: (id: string, channel: string): RequestSpec<LiveTVProgram> => ({
         method: "GET", path: `/tv/programs/${encodeURIComponent(id)}`, retry: "safe", decode: value => decodeProgram(value, id, channel),
@@ -91,8 +91,8 @@ export const liveTV = {
         method: marked ? "PUT" : "DELETE", path: `/tv/${kind}/${encodeURIComponent(id)}`, successStatus: 204,
         retry: "safe", replayAfterRefresh: true, decode: () => undefined,
     }),
-    onNow: (cursor?: string, listing: TVListing = {}, limit = 100): RequestSpec<LiveTVOnNowPage> => ({
-        method: "GET", path: `/tv/on-now${tvQuery({ limit, cursor, ...listing })}`,
+    onNow: (cursor?: string, listing: TVListing = {}, limit = 100, around?: string): RequestSpec<LiveTVOnNowPage> => ({
+        method: "GET", path: `/tv/on-now${tvQuery({ limit, cursor, around: cursor ? undefined : around, ...listing })}`,
         retry: "safe", decode: value => checkKind(decodeLiveTVOnNowPage(value), listing.program_kind),
     }),
     watched: (channelId: string): RequestSpec<LiveTVOnNowPage> => ({

@@ -2,7 +2,7 @@
 // errors. Opening is the Auger wordmark and spinner on black. Remote matches the Apple TV transport: Left/Right
 // on the timeline skip the Profile interval, Select scrubs or commits and Back cancels.
 // Up, Down and Select over the picture reveal Play/Pause. Select answers a visible
-// prompt first. Up from Play/Pause reaches the timeline. Info is under Playback.
+// prompt first. Up from Play/Pause reaches the timeline.
 // The channel player owns held Up and Down and double Play/Pause (1 January 2027).
 // The screen removes only its own child of the root, so a screen the parent already
 // showed (after a profile switch, say) is never erased.
@@ -34,6 +34,7 @@ import { mountWatchPartyCapsule } from "./watchPartyCapsule.ts";
 import { mountScrub, SKIP_TIMELINE_MS } from "./scrub.ts";
 import { hasAudio, hasSubtitles, mountPlayerMenu, type PlayerMenuEntry } from "./playerMenu.ts";
 import { clockText } from "./playerText.ts";
+import { mountPlayerReturns } from "./playerReturns.ts";
 import { mountPlayerShelf } from "./playerShelf.ts";
 import { mountPlayerCard } from "./playerCard.ts";
 import { type ChannelPresentation } from "./channelPresentation.ts";
@@ -158,15 +159,17 @@ export function mountPlayerScreen(
         render();
     });
     /** A panel above the timeline holds the remote. */
-    const menuOpen = (): boolean => menu.open || companion?.isOpen === true;
+    const menuOpen = (): boolean => menu.open || companion?.isOpen === true || shelf.detailsOpen;
     const episodesButton = transportButton("up-next", () => controls.showUpNext(), true);
     episodesButton.hidden = true;
     transport.append(episodesButton);
     if (companion) menuButtons.playback.before(companion.button);
+    const returns = channel || isWatchParty ? undefined : mountPlayerReturns(section, pause, controls, clock, () => playingView(view), () => render());
+    const jump = returns?.jump ?? ((seconds: number) => controls.seekToSeconds(seconds));
     const transportButtons = Array.from(transport.querySelectorAll("button"));
     const menu = mountPlayerMenu({
         controls, fixedSpeed: isWatchParty || !!channel, canSeek,
-        live: () => playingView(view),
+        jump, live: () => playingView(view),
         render: () => render(),
         reveal: () => reveal(),
     });
@@ -180,14 +183,22 @@ export function mountPlayerScreen(
     }, titleArt);
     if (!channel) section.append(surface);
     section.append(backdrop, spinner, capsule.element, status, overlay, chrome.paused, skip, pill.caption, alerts.element, card.element, menu.element, menu.dialog);
-    const shelf = channel ? undefined : mountPlayerShelf(section, controls, clock, baseUrl, seconds => {
-        shelf?.reset();
+    const shelf = mountPlayerShelf(section, channel ? { channel, dismiss: dismissControls } : { controls, clock, baseUrl, canSeek, jump: jumpFromShelf });
+    function dismissControls(): void {
+        hideTimeline();
         cancelHide?.();
         cancelHide = undefined;
         dismissed = true;
-        controls.seekToSeconds(seconds);
         render();
-    });
+    }
+    function jumpFromShelf(seconds: number): void {
+        shelf.reset();
+        cancelHide?.();
+        cancelHide = undefined;
+        dismissed = true;
+        jump(seconds);
+        render();
+    }
     const holdSeekIndicator = mountHoldSeekIndicator(section, controls, clock);
     /** Text drawn once: `draw` sets the rest on every view, and a language that lands later runs this again. */
     const labelStatics = (): void => {
@@ -241,7 +252,7 @@ export function mountPlayerScreen(
     let reloadingSkip: PlayingView | undefined;
     const scrub = mountScrub({
         controls, clock, thumbnail, holdSeekIndicator, isWatchParty, canSeek, livePosition: channel?.livePosition,
-        live: () => playingView(view),
+        jump, live: () => playingView(view),
         skipView: () => reloadingSkip ?? playingView(view),
         render: () => render(),
         reveal: () => reveal(),
@@ -272,7 +283,10 @@ export function mountPlayerScreen(
     const timelineOnly = (): boolean => cancelTimeline !== undefined && cancelHide === undefined;
     const controlsHidden = (): boolean => scrub.holding || timelineOnly() || (((view.phase === "playing" && !view.buffering) || dismissed) && cancelHide === undefined && !menuOpen() && scrub.preview === undefined);
 
+    let destroyed = false;
     const render = (): void => {
+        // Choosing another channel removes this screen inside the key press that draws it.
+        if (destroyed) return;
         draw();
         // PlayerView.isPictureClear (silo-apple b54178b4).
         logo?.draw(view, controlsHidden() && !timelineOnly() && !scrub.holding && !channel?.covered());
@@ -314,8 +328,10 @@ export function mountPlayerScreen(
         if (scrub.preview === undefined) thumbnail.clear();
         bar.setAttribute("aria-disabled", String(!active || !canSeek()));
         const upNextOpen = upNextShown();
-        if (!active || upNextOpen || controlsHidden() || !canSeek()) shelf?.reset();
-        else shelf?.update(activeView);
+        if (!active && !(view.phase === "loading" && view.seekTarget !== undefined)) returns?.clear();
+        returns?.draw(activeView, !active || upNextOpen || menuOpen() || pill.usable || scrub.active || alerts.buttons.length > 0, controlsHidden());
+        if (!active || upNextOpen || controlsHidden()) shelf.reset();
+        else shelf.update(activeView);
         overlay.style.display = view.phase === "error" || upNextOpen ? "none" : "block";
         const showingInfo = menu.panel === "info";
         if ((!active && !reloadingSkip) || upNextOpen || (view.phase === "paused" && timelineOnly() && !dismissed)) hideTimeline();
@@ -449,7 +465,7 @@ export function mountPlayerScreen(
         if (wasCovered && !hidden) reveal();
         wasCovered = false;
         // TVPlayerControls.swift:803-811. Only dialogue moves. Positioned signs follow the picture.
-        const clearance = passive ? 200 : conceal || hidden ? 0 : menu.panel === "chapters" ? 580 : shelf?.open || scrub.preview !== undefined ? 570 : 310;
+        const clearance = passive ? 200 : conceal || hidden || shelf.detailsOpen ? 0 : menu.panel === "chapters" ? 580 : shelf.open || scrub.preview !== undefined ? 570 : 310;
         const placement = activeView?.captions?.appearance.position;
         section.classList.toggle("player-raised", clearance > 0 && placement !== "top" && !(passive && placement === "lower-third"));
         section.classList.toggle("player-below-header", placement === "top" && !hidden && !conceal && !menuOpen());
@@ -470,7 +486,7 @@ export function mountPlayerScreen(
             if (roomPanel === undefined && document.activeElement !== overlay) overlay.focus();
         } else if (active) {
             const focusedNode = document.activeElement;
-            const held = shelf?.open || transport.contains(focusedNode) || focusedNode === bar || (focusedNode === skip && pill.usable) || alerts.holdsFocus();
+            const held = shelf.open || focusedNode === returns?.time || transport.contains(focusedNode) || focusedNode === bar || (focusedNode === skip && pill.usable) || alerts.holdsFocus();
             if (roomPanel === undefined && !held) pause.focus();
         }
         if (roomPanel === undefined && active && !menu.open) {
@@ -491,7 +507,7 @@ export function mountPlayerScreen(
 
     const scrubberOwnsArrows = (): boolean => {
         if (menuOpen() || playingView(view) === undefined) return false;
-        return !transport.contains(document.activeElement);
+        return document.activeElement !== returns?.time && !transport.contains(document.activeElement);
     };
 
     const reveal = (): void => {
@@ -499,7 +515,7 @@ export function mountPlayerScreen(
         dismissed = false;
         cancelHide?.();
         cancelHide = clock.schedule(() => {
-            if (channel?.controlsPinned() || shelf?.open) return reveal();
+            if (channel?.controlsPinned() || shelf.open) return reveal();
             cancelHide = undefined;
             render();
         }, OVERLAY_MS);
@@ -517,6 +533,7 @@ export function mountPlayerScreen(
             scrub.cancel();
             if (menu.open) menu.close();
             companion?.close();
+            shelf.reset();
             const panelHost = section.parentElement ?? section;
             const hostedInRoot = panelHost !== section;
             setPlayerBackdropInert(true, hostedInRoot);
@@ -556,9 +573,9 @@ export function mountPlayerScreen(
             if (target !== undefined) return `up-next:play-next:${target}`;
             return "up-next";
         }
-        if (shelf?.open) return shelf.selectTarget;
+        if (shelf.open) return shelf.selectTarget;
         // A hidden Skip offer cannot change the action of a press on a menu row.
-        return [menuOpen() ? undefined : pill.offer, view.phase, companion?.isOpen, menu.open, scrub.timeline, scrub.holding, scrub.preview !== undefined, scrub.holding ? undefined : scrub.rate, controlsHidden(), pill.usable, alerts.buttons.length, alerts.target].join("|");
+        return [menuOpen() ? undefined : pill.offer, view.phase, companion?.isOpen, menu.open, scrub.timeline, scrub.holding, scrub.preview !== undefined, scrub.holding ? undefined : scrub.rate, controlsHidden(), pill.usable, returns?.offered, alerts.buttons.length, alerts.target].join("|");
     };
     let openingArrow: "up" | "down" | undefined;
     let openingArrowAt = 0;
@@ -584,10 +601,10 @@ export function mountPlayerScreen(
         const hiddenPrompt = controlsHidden() && !menuOpen() && !scrub.timeline;
         const opensControls = hiddenPrompt && playingView(view) && !scrub.holding && !upNextShown()
             && (key === "up" || key === "down"
-                || (key === "enter" && !released && isFreshSelect() && !pill.usable && !alerts.buttons.length));
+                || (key === "enter" && !released && isFreshSelect() && !pill.usable && returns?.offered === undefined && !alerts.buttons.length));
         // A channel hold takes longer than the skip debounce. Cancel on keydown, before waiting for release.
         if (opensControls && scrub.active) scrub.cancel();
-        if (channel && !menuOpen() && (!scrub.active || timelineOnly()) && event.type === "keydown" && (key === "up" || key === "down")) {
+        if (channel && !shelf.open && !menuOpen() && (!scrub.active || timelineOnly()) && event.type === "keydown" && (key === "up" || key === "down")) {
             if (!event.repeat) channel.holdVertical(key, onKey);
             return;
         }
@@ -667,6 +684,10 @@ export function mountPlayerScreen(
             skip.click();
             return;
         }
+        if (key === "enter" && returns?.offered !== undefined && (hiddenPrompt || document.activeElement === returns.time)) {
+            returns.time.click();
+            return;
+        }
         if (key === "play_pause" || key === "play" || key === "pause" || key === "stop" || key === "rewind" || key === "fast_forward") {
             if (!reloadingSkip) scrub.pendingTarget = undefined;
             if (key === "stop") {
@@ -692,10 +713,10 @@ export function mountPlayerScreen(
                     scrub.cancel();
                     bar.focus();
                 }
-                if (shelf?.open) {
-                    shelf.close();
-                    pause.focus();
-                }
+                if (shelf.open) pause.focus();
+                // Seeking closes the details sheet. A plain close also cancels a Down press waiting for the first episode.
+                if (shelf.detailsOpen) shelf.reset();
+                else shelf.close();
                 if (playing !== undefined) controls.seekBy(key === "rewind" ? -playing.seekIntervals.backward : playing.seekIntervals.forward);
             }
             reveal();
@@ -711,7 +732,7 @@ export function mountPlayerScreen(
             render();
             return;
         }
-        if (!scrub.active && shelf?.key(key, transport, pause)) {
+        if (!scrub.active && shelf.key(key, transport, pause)) {
             if (key !== "enter") reveal();
             render();
             return;
@@ -734,11 +755,7 @@ export function mountPlayerScreen(
         }
         // Back hides the controls first, including over a paused picture.
         if (key === "back" && playing && !controlsHidden() && !scrub.active) {
-            hideTimeline();
-            cancelHide?.();
-            cancelHide = undefined;
-            dismissed = true;
-            render();
+            dismissControls();
             return;
         }
         reveal();
@@ -748,6 +765,15 @@ export function mountPlayerScreen(
         }
         const visibleTransport = transportButtons.filter(button => !button.hidden);
         const at = visibleTransport.findIndex(button => button === document.activeElement);
+        if (returns?.offered !== undefined && key === "right" && at === visibleTransport.length - 1) {
+            returns.time.focus();
+            return;
+        }
+        if (returns && document.activeElement === returns.time && (key === "left" || key === "right" || key === "up")) {
+            if (key === "left") visibleTransport.at(-1)?.focus();
+            if (key === "up") bar.focus();
+            return;
+        }
         if (document.activeElement === skip && key === "down") {
             pause.focus();
             render();
@@ -874,7 +900,9 @@ export function mountPlayerScreen(
             const samePhase = active.phase === nextActive.phase;
             const samePlanLanding = samePhase && active.previewKey === undefined && (readyPreviewKey === undefined || nextActive.previewKey === readyPreviewKey);
             const groupSeek = samePhase && active.groupId !== undefined && nextActive.previewKey === undefined;
-            if (active.groupId !== nextActive.groupId || (nextActive.previewKey !== active.previewKey && !samePlanLanding && !groupSeek)) scrub.cancel();
+            // Our own skip hides the key too. An arrow that went down just before it was sent is the next skip.
+            const sendingSkip = samePhase && nextActive.previewKey === undefined && scrub.pendingTarget !== undefined && !scrub.active;
+            if (active.groupId !== nextActive.groupId || (nextActive.previewKey !== active.previewKey && !samePlanLanding && !groupSeek && !sendingSkip)) scrub.cancel();
         }
         view = next;
         menu.update(active?.tracks);
@@ -911,7 +939,7 @@ export function mountPlayerScreen(
     // A language file that lands while the player is up redraws its words once no Select is held: the panel, an open picker and the Up Next deck are cached by what they show, so they are drawn afresh.
     const late = lateRedraw(() => false, () => {
         // The controller's view carries track names and Up Next words built in the old language: it sends them again first, so the picker below is rebuilt from the new view.
-        shelf?.relabel();
+        shelf.relabel();
         controls.refreshView();
         labelStatics();
         applyScreenDirection(section);
@@ -925,6 +953,7 @@ export function mountPlayerScreen(
 
     return {
         destroy() {
+            destroyed = true;
             roomPanel?.destroy();
             roomPanel = undefined;
             stopCompanionAuthority?.();
@@ -936,7 +965,8 @@ export function mountPlayerScreen(
             scrub.cancel();
             thumbnail.clear();
             holdSeekIndicator.clear();
-            shelf?.reset();
+            shelf.destroy();
+            returns?.clear();
             pill.destroy();
             spinnerTimer.reset();
             unsubscribe();

@@ -326,7 +326,7 @@ test("corner capsule delays 500 ms, shows Syncing / Reconnecting, shifts status 
                     back: noop, background: noop, suspend: noop, restore: noop, dismissError: noop,
                     selectAudio: noop, selectSubtitle: noop, selectQuality: noop,
                     retryTrackInfo: noop, retrySettings: noop, retryCompletion: noop,
-                    playNext: noop, showUpNext: noop, cancelAutoplay: noop, stopShuffling: noop, pickAnother: noop, keepWatching: noop,
+                    loadEpisodeRow: noop, playNext: noop, showUpNext: noop, cancelAutoplay: noop, stopShuffling: noop, pickAnother: noop, keepWatching: noop,
                     startSubtitleAI: noop, subtitleAIAction: noop, selectAIResult: noop,
                     syncSubtitle: noop, resetSubtitleTiming: noop, selectSecondarySubtitle: noop, subtitleTool: noop,
                     seekThumbnail: async () => undefined,
@@ -588,6 +588,32 @@ for (const startRole of ["host", "guest"] as const) test(`losing seek permission
         }
         await tv.up(RIGHT);
         await advance(350);
+        assert.deepEqual(party.sentOf("transport_request"), []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("a guest without seek permission reads Info, and Stop leaves it for the room panel", async () => {
+    const { tv, party } = await setupAppWithParty({ role: "host", withChaptersAndIntro: true });
+    try {
+        party.autoCommandOnAttach = { action: "play", playbackState: "playing", positionSeconds: 0 };
+        await openWatchPartyLobby(tv, party);
+        await button(tv, "choose").click();
+        await button(tv, "movie:m0004").click();
+        await button(tv, "confirm").click();
+        await button(tv, "start").click();
+        await playRoom(tv, party, 1);
+        await pauseTvClock(tv);
+        party.role = "guest";
+        party.snapshot();
+        await tv.eventually(async () => await tv.page.locator(".player-bar").getAttribute("aria-disabled") === "true", "guest");
+        await button(tv, "playback").focus();
+        await tv.remote(DOWN);
+        assert.equal(await tv.focused(), "shelf-info", "no Chapters row without seek permission");
+        await tv.remote(13);
+        assert.equal(await tv.focused(), "shelf-details");
+        await tv.remote(413);
+        assert.equal(await tv.page.locator(".shelf-details:visible").count(), 0);
+        assert.equal(await tv.page.evaluate(() => !!document.activeElement!.closest('[role="dialog"]')), true, "the room panel has the remote");
         assert.deepEqual(party.sentOf("transport_request"), []);
     } finally { await tv.page.context().close(); }
 });

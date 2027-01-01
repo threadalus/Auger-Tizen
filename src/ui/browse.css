@@ -4,6 +4,7 @@
    of specificity, so the centred captions' own rules (two classes or more) still win; a view pinned left to right is left alone. Only in a right-to-left page, so English
    and a left-to-right page with an Arabic title are unchanged. This is the one list: add a class when a new element shows server text. */
 :where(:root[dir="rtl"]) :is(.browse-card-title, .browse-card-subtitle, .discovery-collection-name, .browse-overview, .skyline-title, .skyline-synopsis, .skyline-meta,
+.channel-preview-title, .channel-preview-detail, .channel-scope-name, .channel-schedule-name,
 .details-description-title, .description-episode, .description-value, .description-heading, .description-tagline, .description-text,
 .requests-title-primary, .requests-title-secondary, .requests-synopsis, .watch-party-overview, .watch-party-choice-overview, .watch-party-hero-title,
 .watch-party-seat-name, .watch-party-candidate-title, .watch-party-candidate-line, .watch-party-choice-title, .watch-party-episodes-title, .watch-party-episode-title,

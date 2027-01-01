@@ -33,7 +33,7 @@ import type { PlaybackCapabilities, PlaybackDecision, PlaybackDefaults, Playback
 import type { PublicStorage, RandomBytes } from "../session/deviceIdentity.ts";
 import type { NativeSession } from "../session/session.ts";
 import { type Attempt, changeHoldsBusy, PlaybackSession, restorePending } from "./attempt.ts";
-import type { AVPlay, AVPlayListener } from "./avplay.ts";
+import type { AVPlay, AVPlayListener, AVPlayTrackInfo } from "./avplay.ts";
 import { episodeSeriesId, sameEpisodeTrack, waitForEpisodeTrackSaves, saveEpisodeTrack, selectedAudio } from "./episodeTracks.ts";
 import { UpNext } from "./upNext.ts";
 import { refused } from "./upNextItem.ts";
@@ -104,8 +104,8 @@ import { EMPTY_WATCH_PARTY_SNAPSHOT, isBeforeNaturalEnd, type WatchPartyPlayback
 export { AUTOPLAY_COUNTDOWN_SECONDS, endCreditsStart } from "./upNextItem.ts";
 export { orderedInventory, unsupportedFormat, type SubtitleToolAction, type TrackChange, type TrackChoice };
 
-/** LiveTVChannelsLayout leaves 54% of the width for a centred 16:9 picture. */
-export const CHANNEL_LIST_RECT = [0, 248, 1036, 584] as const;
+/** LiveTVChannelsLayout puts the picture 96 from the top. The list leaves it 54% of the width here. */
+export const CHANNEL_LIST_RECT = [0, 96, 1036, 584] as const;
 
 /** What browse hands over: one file of one catalog item. */
 export interface PlayRequest {
@@ -114,6 +114,7 @@ export interface PlayRequest {
     readonly airDate?: string | undefined;
     readonly runtimeMinutes?: number | undefined;
     readonly backdropUrl?: string | undefined;
+    readonly backdropThumbhash?: string;
     /** False for series key art. Absent or true is an episode still. */
     readonly backdropIsEpisodeStill?: boolean | undefined;
     /** The show's own art, for Up Next's page background. Never an episode still. */
@@ -319,6 +320,9 @@ export type PlaybackView =
           readonly buffering: boolean;
           /** Up Next may still offer On Deck or a retry without a transport button. */
           readonly episodes?: boolean;
+          readonly seriesId?: string | undefined;
+          readonly returnTitle?: PlayRequest;
+          readonly shelf?: { readonly kind: "episodes" | "upNext" | "deck"; readonly items: readonly PlayRequest[] };
           readonly nextButton?: "episode" | "shuffle";
           readonly upNext?: { readonly next: PlayRequest | undefined; readonly deck: readonly PlayRequest[]; readonly countdown: number | undefined; /** The countdown's full length, for the ring (Apple's `nextUpCountdownTotalSeconds`). */ readonly countdownTotal?: number; readonly status: string; readonly loading?: boolean; readonly failed?: boolean; readonly shuffle?: true; readonly shuffleScopeLabel?: string; readonly shuffleActionError?: MessageKey; /** The playing item's art, when nothing is next or the next is of the same show. */ readonly finishedBackdropUrl?: string | undefined; readonly finishedTitle?: string; readonly episode?: true };
           readonly resumePending?: boolean;
@@ -385,6 +389,7 @@ export interface PlayerControls {
     retryTrackInfo(): void;
     retrySettings(): void;
     retryCompletion(): void;
+    loadEpisodeRow(): void;
     playNext(request?: PlayRequest): void;
     /** Opens the manual Up Next panel. Apple tvOS `showNextUpNow`. */
     showUpNext(): void;
@@ -425,8 +430,8 @@ export interface ChannelVisit {
     releasing?: Promise<void>;
     pause: { readonly at: PlayRequest | undefined } | undefined;
     aspect: PlayerAspect;
-    /** The track index picked while paused, until the channel plays. */
-    audio?: number | undefined;
+    /** The track picked while paused, until the channel plays. */
+    audio?: AVPlayTrackInfo | undefined;
 }
 
 export interface PlaybackDeps {
@@ -602,7 +607,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             view: () => this.current,
             show: view => this.show(view),
             draw: attempt => this.showPlayback(attempt),
-            start: (request, unattended) => this.startPlay(request, unattended),
+            start: (request, unattended, back) => this.startPlay(request, unattended, back),
             play: request => this.play(request),
             holdNext: () => { this.sleepPausePending = true; },
             resume: () => this.setPaused(false),
@@ -663,7 +668,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         return this.stillWatching.shouldGate(this.readStillWatchingThreshold());
     }
 
-    private startPlay(request: PlayRequest, preserveGuard: boolean): void {
+    private startPlay(request: PlayRequest, preserveGuard: boolean, returnTitle?: PlayRequest): void {
         if (this.upNext.finishing) return;
         speedRetest.playbackStarting();
         const previous = this.attempt;
@@ -702,7 +707,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             bufferingQuality, bufferingMode: syncedWatchParty ? "never" : (this.lastBufferingMode ?? DEFAULT_BUFFERING_QUALITY_MODE), bufferingAdvertised: false, bufferingRestore: undefined, skipPillShown: false,
             autoNextSupported: false,
             promptSeconds: 30, promptDismissed: false, promptPending: false, promptLookedUp: false, prompt: undefined,
-            offer: { started: false, manual: false, credits: false, creditsCountdown: undefined, creditsDeadline: undefined, cancelCreditsTimer: undefined, episodeLoading: false, deckLoading: false, episodeSettled: false, episodeFailed: false, episode: undefined, deckSettled: false, deckFailed: false, episodeWindowRetried: false, deckWindowRetried: false, deckRetried: false, episodeManualRetried: false, deckManualRetried: false, deck: [], presentationFor: undefined, pickingAnother: undefined, pickAnotherError: undefined },
+            offer: { ...(returnTitle && { returnTitle }), started: false, manual: false, credits: false, creditsCountdown: undefined, creditsDeadline: undefined, cancelCreditsTimer: undefined, episodeLoading: false, deckLoading: false, episodeSettled: false, episodeFailed: false, episode: undefined, deckSettled: false, deckFailed: false, episodeWindowRetried: false, deckWindowRetried: false, deckRetried: false, episodeManualRetried: false, deckManualRetried: false, deck: [], presentationFor: undefined, pickingAnother: undefined, pickAnotherError: undefined },
             rectPending: false,
             appliedRect: undefined,
             transportCommandCount: 0,
@@ -3013,6 +3018,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         }
         // Apple reads the next episode and On Deck once the item loads (PlayerViewModel.swift:6604-6607), so Show Up Next is offered from the start.
         this.upNext.beginDiscovery(attempt);
+        this.upNext.startReturnTimer(attempt);
         this.upNext.updatePrompt(attempt);
         // Hiding dropped the picture rectangle. One AVPlay refuses here is retried on the next tick.
         if (resumed) {
@@ -3327,11 +3333,15 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             this.arm(attempt, true, step);
             return;
         }
-        if (this.shownError !== undefined && (retryableStart(this.shownError) || this.shownError.kind === "playback_failed")) {
-            const replay = this.shownError.kind === "playback_failed" || (!attempt?.started && this.shownError.kind !== "settings");
+        if (this.shownError !== undefined && (retryableStart(this.shownError) || replaysStart(this.shownError, attempt))) {
+            const replay = replaysStart(this.shownError, attempt) || (!attempt?.started && this.shownError.kind !== "settings");
             const next = attempt !== undefined && replay ? sameStart(attempt) : this.upNext.owed;
             if (next !== undefined) this.play(next);
         }
+    }
+
+    loadEpisodeRow(): void {
+        this.upNext.loadEpisodeRow();
     }
 
     playNext(selected?: PlayRequest): void {
@@ -3392,6 +3402,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         attempt.live = false;
         attempt.channelLoad?.waiting.abort();
         this.party.attemptEnds();
+        attempt.offer.cancelReturn?.();
         this.upNext.cancelCreditsCountdown(attempt, false);
         attempt.bufferingQuality.destroy();
         this.clearThumbnails(attempt);
@@ -3443,8 +3454,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             return;
         }
         this.shownError = error;
-        const exhausted = error.kind === "playback_failed";
-        const retryable = exhausted || (!attempt.started && retryableStart(error) && (error.kind !== "settings" || this.upNext.owed !== undefined));
+        const retryable = replaysStart(error, attempt) || (!attempt.started && retryableStart(error) && (error.kind !== "settings" || this.upNext.owed !== undefined));
         this.show({ phase: "error", title: attempt.request.title, error, retryable });
         if (this.party.synced(attempt)) {
             const reason = error.kind === "terminal"
@@ -4260,6 +4270,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             title: labels.title,
             positionSeconds: this.group?.pendingSeek ?? this.party.position(attempt),
             seriesTitle: labels.seriesTitle,
+            seriesId: attempt.request.seriesId ?? attempt.hud.metadata?.seriesId,
             seasonNumber: labels.seasonNumber,
             episodeNumber: labels.episodeNumber,
             ...(labels.episodeLabels === undefined ? {} : { episodeLabels: labels.episodeLabels }),
@@ -4634,6 +4645,11 @@ function lostPlaybackAuthority(error: PlaybackError): boolean {
 
 function retryableStart(error: PlaybackError): boolean {
     return error.kind === "network" || error.kind === "server" || error.kind === "settings" || (error.kind === "terminal" && error.retryable);
+}
+
+/** Retry sends the whole start again. A session lost before its first picture has nothing else to return to. */
+function replaysStart(error: PlaybackError, attempt: Attempt | undefined): boolean {
+    return error.kind === "playback_failed" || (error.kind === "session_expired" && attempt?.presented === false);
 }
 
 /** The failed start again. A plan that already chose a position keeps that position. */

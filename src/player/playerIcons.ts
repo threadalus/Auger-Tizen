@@ -215,7 +215,7 @@ export function transportPauseIcon(): string {
 
 /** `forward.end.fill` at 25pt semibold. */
 export function transportNextIcon(): string {
-    return transportSvg(`<g fill="currentColor"><path stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M9.8 12.8v18.8L26 22.2z"/><rect x="26.4" y="12" width="7.4" height="20.4" rx="1.2"/></g>`);
+    return transportSvg(`<g fill="currentColor"><path stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M9.8 12.8v18.8L26 22.2z"/><rect x="26.4" y="12" width="7.4" height="20.4" rx="1.2"/></g>`, 5.5, 32);
 }
 
 /** `speaker.wave.2` at 25pt semibold, in its 38px frame. */
