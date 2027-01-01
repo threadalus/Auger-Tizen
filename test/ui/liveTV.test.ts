@@ -2106,6 +2106,38 @@ test("a channel keeps its Play/Pause and arrows after the TV loses a release", a
     } finally { await tv.page.context().close(); }
 });
 
+test("a long hold stays one press on a channel, however long it lasts and whether or not the TV marks its repeats", async () => {
+    const tv = await watchScheduled();
+    const hold = async (key: number): Promise<void> => {
+        for (let repeat = 0; repeat < 3; repeat++) {
+            await tv.jump(600);
+            await tv.down(key);
+        }
+        await tv.jump(1100);
+        await tv.down(key, true);
+    };
+    try {
+        await tv.down(10252, true);
+        assert.equal(await transportState(tv), "PLAYING", "a key already held when the channel opened is not a press");
+        await tv.up(10252);
+        await tv.down(10252);
+        assert.equal(await transportState(tv), "PAUSED");
+        await hold(10252);
+        assert.equal(await transportState(tv), "PAUSED");
+        await tv.up(10252);
+        await tv.down(40);
+        await tv.jump(500);
+        assert.equal(await tv.focused(), "station:ch-000");
+        await tv.down(40);
+        await hold(40);
+        assert.equal(await tv.focused(), "station:ch-000");
+        await tv.up(40);
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "station:ch-001");
+        assert.deepEqual(tunes(tv), [tunePath]);
+    } finally { await tv.page.context().close(); }
+});
+
 test("a channel arrow cancels Select even before the hold opens Channels", async () => {
     const tv = await watchScheduled();
     try {

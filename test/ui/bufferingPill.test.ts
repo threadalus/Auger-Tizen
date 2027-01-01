@@ -406,6 +406,19 @@ test("a pill that appears with the controls up leaves focus alone, Up reaches it
     } finally { await page.close(); }
 });
 
+test("Up during a seek preview leaves the timeline focused when the prompt is up", async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing());
+        await show(page, playing({ bufferingPill: PROMPT }));
+        await remote(page, UP);
+        assert.equal(await focused(page), "position");
+        await remote(page, RIGHT);
+        await remote(page, UP);
+        assert.equal(await focused(page), "position");
+    } finally { await page.close(); }
+});
+
 test("while a plan loads Select, Left and Right act on the pill, and Back is the pill's", async () => {
     const { page } = await open();
     try {
