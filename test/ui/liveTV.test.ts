@@ -6,7 +6,7 @@ import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { fixture, problem } from "../native/support/fakeSilo.ts";
-import { signIn } from "./support/accounts.ts";
+import { approveCode, signIn } from "./support/accounts.ts";
 import { FakeEventsServer } from "./support/events.ts";
 import { launchBrowser, openTv, pauseTvClock, trackReplyBodies, type Tv } from "./support/tv.ts";
 
@@ -3523,7 +3523,8 @@ test("Channels retries an earlier page only at the top and can still load the la
         for (let i = 0; i < 3; i++) await tv.remote(38);
         assert.equal(await tv.focused(), "browser:retry");
         await tv.page.keyboard.press("Enter");
-        await tv.eventually(async () => await tv.focused() === "station:ch-000" && !tv.pendingReplies, "earlier stations");
+        await tv.eventually(async () => await tv.focused() === "station:ch-000" && !tv.pendingReplies
+            && await tv.page.locator('[data-focus="station:prior"]').count() === 1, "earlier stations");
         await tv.remote(38);
         assert.equal(await tv.focused(), "station:prior");
         assert.deepEqual(paths(tv).filter(p => p.includes("cursor=")), [earlier, later, earlier]);
@@ -3639,5 +3640,115 @@ test("Channels retries unavailable menu data on reopening and follows empty grou
         await tv.eventually(async () => !tv.pendingReplies, "menu reopened");
         assert.deepEqual(paths(tv).filter(p => p === collections || p.startsWith(groups)), [collections, groups, next, collections]);
         for (const id of ["groups", "collections"]) assert.equal(await tv.page.locator('[data-focus="browser:' + id + '"]').isVisible(), true);
+    } finally { await tv.page.context().close(); }
+});
+
+test("after a package reload Channels remembers Recent and the retired tip for the same Profile", async () => {
+    const tv = await watchScheduled();
+    try {
+        await tv.remote(39);
+        await tv.page.keyboard.press("Enter");
+        await chooseChannelMenu(tv, "hide");
+        await tv.remote(10009);
+        await tv.remote(10009);
+        await tv.remote(10009);
+        await stopped(tv, "/playback/", 1);
+        await tv.eventually(async () => !tv.pendingReplies, "player closed");
+        tv.fake.scripted.set(feed, [browserReply([rows[1], first])]);
+        tv.fake.script(list, lineup([rows[1]!.channel, first.channel]));
+        tv.fake.script(station("ch-001"), gap);
+        tv.fake.script(stationSchedule("ch-001"), browserReply([rows[1]]));
+        tv.fake.script(watchedStation, browserReply([first]));
+        await tv.page.reload();
+        // The fake TV gets a new KeyManager on reload. Sign into the same Server and Profile again.
+        tv.fake.script(probe, { status: 200, body: available });
+        await tv.page.locator('[data-focus="add-account"]').click();
+        await approveCode(tv);
+        await tv.page.locator('[data-focus="profile:p-owner"]').click();
+        await tv.page.locator(tab).click();
+        await tv.eventually(async () => await tv.focused() === "channel:ch-001", "waiting channel");
+        await tv.page.keyboard.press("Enter");
+        await message(tv, "Nothing playing right now");
+        await tv.page.locator('[data-focus="channels"]:visible').click();
+        assert.equal(await tv.page.locator(".channel-tip").isVisible(), false);
+        await chooseChannelMenu(tv, "recent");
+        await tv.eventually(async () => await tv.focused() === "station:ch-000", "station from the previous visit");
+        assert.equal(await tv.page.locator(".channel-station-row").count(), 1);
+    } finally { await tv.page.context().close(); }
+});
+
+test("Select on the schedule tunes once and leaves the Live tab's original search intact", async () => {
+    const { tv } = await open();
+    try {
+        const query = feed + "&q=movies";
+        tv.fake.script(feed, browserReply(rows));
+        tv.fake.script(query, browserReply([first]), browserReply([first]));
+        tv.fake.script(list, lineup(rows.map(item => item.channel)));
+        tv.fake.script(tunePath, airing("a", "42", 60000));
+        tv.fake.script(watchedStation, browserReply([first]));
+        tv.fake.script(browserPage + "&q=other", browserReply([rows[1]]));
+        tv.fake.script(station("ch-001"), gap);
+        tv.fake.script(stationSchedule("ch-001"), browserReply([rows[1]]), browserReply([rows[1]]));
+        await enter(tv, ["live", "scheduled"]);
+        await tv.page.locator('[data-focus="search-live"]').click();
+        await tv.page.locator(".live-search-input").fill("movies");
+        await tv.page.locator('[data-focus="apply-search"]').click();
+        await tv.eventually(async () => paths(tv).includes(query) && await tv.focused() === "channel:ch-000", "filtered grid");
+        await tv.page.keyboard.press("Enter");
+        await finishProgrammeStart(tv);
+        await holdForChannels(tv);
+        await chooseChannelMenu(tv, "search");
+        await tv.page.locator(".channel-drawer input").fill("other");
+        await tv.jump(250);
+        await tv.page.locator('[data-focus="station:ch-001"]').waitFor();
+        await tv.remote(40);
+        await tv.remote(39);
+        assert.equal(await tv.focused(), "schedule:now");
+        await tv.page.keyboard.press("Enter");
+        await tv.jump(300);
+        await message(tv, "Nothing playing right now");
+        await tv.remote(10009);
+        await tv.eventually(async () => await tv.focused() === "channel:ch-000" && !tv.pendingReplies, "original search");
+        assert.equal(await tv.page.locator('[data-focus="search-live"]').innerText(), "movies");
+        assert.equal(paths(tv).filter(p => p === query).length, 2);
+        assert.deepEqual(tunes(tv), [tunePath, station("ch-001")]);
+    } finally { await tv.page.context().close(); }
+});
+
+test("a guide change removes cached Recent rows until the Profile can watch them again", async () => {
+    const events = new FakeEventsServer();
+    const { tv } = await open();
+    const old = stationSchedule("other");
+    const other = { channel: channel("other"), now: { program: { ...now.program as object, id: "old", channel_id: "other" } } };
+    try {
+        events.advertiseTV(tv);
+        await events.attach(tv);
+        tv.fake.script(feed, browserReply([first, other]));
+        tv.fake.script(list, lineup([first.channel, other.channel]));
+        tv.fake.script(tunePath, airing("a", "42", 60000), airing("a", "42", 60000));
+        tv.fake.script(watchedStation, browserReply([first]), browserReply([first]));
+        tv.fake.script(old, browserReply([other]), problem(404, "not_found", "private"));
+        await enter(tv);
+        await events.acceptTV(tv);
+        await tv.page.evaluate(server => localStorage.setItem("auger.channelHistory." + JSON.stringify([server, "p-owner"]),
+            JSON.stringify({ ids: ["other"] })), tv.fake.serverId);
+        await tv.eventually(async () => await tv.focused() === "channel:ch-000", "playing station");
+        await tv.page.keyboard.press("Enter");
+        await finishProgrammeStart(tv);
+        await holdForChannels(tv);
+        await chooseChannelMenu(tv, "recent");
+        const saved = tv.page.locator('[data-focus="station:other"]');
+        await saved.waitFor();
+        assert.equal(paths(tv).filter(p => p === old).length, 1);
+        const recheck = tv.fake.hold(old);
+        tv.fake.script(probe, { status: 200, body: available });
+        await events.send(tv, guideChange);
+        await tv.jump(500);
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "rechecking Recent");
+        assert.equal(await saved.count(), 0);
+        recheck.release();
+        await tv.eventually(async () => !tv.pendingReplies && await tv.focused() === "station:ch-000", "remaining station");
+        assert.equal(await saved.count(), 0);
+        assert.equal(paths(tv).filter(p => p === old).length, 2);
     } finally { await tv.page.context().close(); }
 });

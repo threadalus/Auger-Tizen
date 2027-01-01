@@ -2069,6 +2069,7 @@ for (const legacy of [true, false]) test(`the ${legacy ? "lowered" : "modern"} A
         await tv.remote(LEFT);
         assert.equal(await tv.focused(), "schedule:now");
         await tv.eventually(async () => !tv.pendingReplies, "Arabic programme schedule");
+        await tv.page.clock.runFor(32); // The legacy selector marks settle on the next animation frame.
         for (const selector of [".channel-preview-title", ".channel-preview-detail", ".channel-drawer > h1 span:first-of-type", ".channel-schedule h1"]) {
             assert.deepEqual(await tv.page.locator(selector).evaluate(node => {
                 const style = getComputedStyle(node);

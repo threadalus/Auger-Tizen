@@ -290,3 +290,18 @@ test("a failed later page leaves the earlier cursor usable and Retry still asks 
     assert.deepEqual(pages.stations.map(item => item.id), ["ch-000", "ch-001", "ch-002"]);
     pages.stop();
 });
+
+test("a watched programme from a previous lineup cannot make a revoked channel appear in Recent", async () => {
+    const { history, schedule, core, fake, paths } = await browser();
+    const signal = new AbortController().signal;
+    history.note("ch-000");
+    fake.script(watched("ch-000"), answer([first]), missing);
+    fake.script(all, answer([], { lineup_revision: "changed" }));
+    const stop = schedule.watch("ch-000");
+    await settle();
+    assert.equal((await history.list(core.session, schedule, signal)).length, 1);
+    await schedule.channelPage({}, signal);
+    assert.equal((await history.list(core.session, schedule, signal)).length, 0);
+    assert.deepEqual(paths(), [watched("ch-000"), all, watched("ch-000")]);
+    stop();
+});
