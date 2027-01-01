@@ -7,7 +7,7 @@
 .live-tv-state span.library-empty-icon, .live-search .library-empty-icon { display: flex; align-items: center; }
 .live-tv-state .library-empty-icon svg, .live-search .library-empty-icon svg { width: 92px; height: 92px; }
 .live-tv-state [data-symbol=star] svg { width: 108px; height: 108px; }
-.live-tv-state [data-symbol="square.stack.3d.up.fill"] svg { width: 112px; height: 112px; }
+.live-tv-state [data-symbol="square.stack.3d.up"] svg { width: 112px; height: 112px; }
 .live-tv-state .library-empty-title, .live-search .library-empty-title { font-size: calc(38px * var(--silo-sf-cap-scale)); line-height: 46px; font-weight: 700; letter-spacing: .5px; }
 .live-tv-state .library-empty-body { font-size: calc(29px * var(--silo-sf-cap-scale)); line-height: 36px; letter-spacing: .3px; }
 [dir="rtl"] .live-tv-state .library-empty * { letter-spacing: 0; }
@@ -248,7 +248,6 @@
 .live-option span { opacity: .7; font-size: 23px; }
 .live-choices { margin-top: 14px; min-height: 0; border-top: 1px solid rgba(255,255,255,.17); }
 .player-alert.live-warning { position: fixed; z-index: 11; bottom: 80px; inset-inline-end: 80px; max-width: 760px; pointer-events: none; }
-.live-failure { color: #ffada8; }
 .browse[data-view="live:search"] .skyline-content { box-sizing: border-box; top: 0; left: 0; width: 1920px; height: 1080px; padding: 64px 108px; background: black; z-index: 8; }
 .live-search-input { display: block; box-sizing: border-box; width: 100%; height: 72px; padding: 0 28px; border: 0; border-radius: 40px; background: #2a2a2a; color: white; font-size: 28px; }
 .live-search-input:focus { background: white; color: black; outline: none; }

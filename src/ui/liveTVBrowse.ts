@@ -79,8 +79,8 @@ export class LiveBrowse {
     guide: GuideWindow | undefined;
     failed = false;
     private cancelWarning: (() => void) | undefined;
-    get favoriteFailed(): boolean { return !!this.cancelWarning; }
-    collectionFailed = false;
+    /** LiveTVStore.Notice: the save that was refused, shown for five seconds. */
+    warning: "tv.favorite.saveFailed" | "tv.collections.saveFailed" | undefined;
 
     constructor(session: NativeSession, clock: Clock, storage: PublicStorage | undefined, paint: (focus?: LiveFocus) => void, refused: (channelId?: string) => void) {
         this.session = session;
@@ -130,8 +130,7 @@ export class LiveBrowse {
     cover(): void {
         // The writer belongs to this Profile. Only its optimistic display belongs to the visit.
         for (const [id, state] of this.favorites) this.applyFavorite(id, state.confirmed);
-        this.cancelWarning?.();
-        this.cancelWarning = undefined;
+        this.dismissWarning();
         this.saving?.abort();
         this.saving = undefined;
         this.stopReading();
@@ -154,7 +153,6 @@ export class LiveBrowse {
         this.entry = undefined;
         this.searchSince = undefined;
         this.glide = undefined;
-        this.collectionFailed = false;
         this.panel = undefined;
     }
 
@@ -316,7 +314,7 @@ export class LiveBrowse {
                     // around returns 404 for a station outside the new lineup or filter.
                     if (!(error instanceof ApiError && error.status === 404)) throw error;
                     if (signal.aborted) return;
-                    if (place.fromPlayer && this.filtered) {
+                    if (place.fromPlayer && (this.filter.kind !== "all" || this.filter.programKind)) {
                         this.filter = { kind: "all" };
                         return this.refresh();
                     }
@@ -699,6 +697,20 @@ export class LiveBrowse {
         this.paint();
     }
 
+    private dismissWarning(): void {
+        this.cancelWarning?.();
+        this.cancelWarning = this.warning = undefined;
+    }
+
+    private warn(warning: NonNullable<LiveBrowse["warning"]>): void {
+        this.dismissWarning();
+        this.warning = warning;
+        this.cancelWarning = this.clock.schedule(() => {
+            this.dismissWarning();
+            this.paint();
+        }, 5000);
+    }
+
     private applyFavorite(id: string, favorite: boolean): void {
         const panel = this.panel;
         if ((panel?.kind === "details" || panel?.kind === "menu") && panel.selection.channel.id === id) {
@@ -715,8 +727,7 @@ export class LiveBrowse {
         const state = pending ?? { confirmed: !marked, desired: marked, controller: new AbortController(), write: Promise.resolve() };
         state.desired = marked;
         this.favorites.set(id, state);
-        this.cancelWarning?.();
-        this.cancelWarning = undefined;
+        this.dismissWarning();
         this.applyFavorite(id, marked);
         this.paint();
         if (pending) return pending.write;
@@ -738,18 +749,14 @@ export class LiveBrowse {
                 if (this.visit.signal.aborted) return;
                 this.applyFavorite(id, state.confirmed);
                 if (failed) {
-                    this.cancelWarning?.();
-                    this.cancelWarning = this.clock.schedule(() => {
-                        this.cancelWarning = undefined;
-                        this.paint();
-                    }, 5000);
+                    this.warn("tv.favorite.saveFailed");
                     if (!this.panel) this.paint();
                 }
                 if (this.panel) {
                     this.dirty = true;
                     this.panelListing?.abort();
                     this.paint();
-                } else await this.refresh();
+                } else await this.refresh(this.entry, this.searchSince);
                 return;
             }
         };
@@ -761,9 +768,8 @@ export class LiveBrowse {
         if (this.visit.signal.aborted) return;
         if (kind === "favorites") return this.favorite(id, marked);
         if (this.saving) return;
-        const origin = this.panel;
         const { signal } = this.saving = new AbortController();
-        this.collectionFailed = false;
+        this.dismissWarning();
         try {
             await this.session.call({ ...liveTV.mark(kind, id, marked), profileScoped: true, signal });
             if (signal.aborted) return;
@@ -778,8 +784,8 @@ export class LiveBrowse {
                 this.onNow.clearListing();
             }
         } catch {
-            if (signal.aborted || this.panel !== origin) return;
-            this.collectionFailed = true;
+            if (signal.aborted) return;
+            this.warn("tv.collections.saveFailed");
         } finally {
             if (!signal.aborted) this.saving = undefined;
         }
