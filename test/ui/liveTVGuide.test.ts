@@ -569,6 +569,12 @@ test("Guide keeps its picture and station logos behind each menu without program
         await on(tv, "channel:0");
         const pictures = () => tv.page.locator(".guide-station img, .guide-hero img").evaluateAll(images =>
             images.map(img => (img as HTMLImageElement).naturalWidth ? (img as HTMLImageElement).src : ""));
+        await key(tv, "scope").click();
+        await key(tv, "group:News").waitFor();
+        await tv.jump(500);
+        assert.equal(details(tv).length, 0, "a menu opened first keeps the programme unread");
+        await tv.remote(10009);
+        await key(tv, "channel:0").focus();
         await tv.jump(180);
         await tv.eventually(async () => (await pictures()).filter(Boolean).length === 4 && !tv.pendingReplies, "preview loaded");
         const shown = await pictures();
@@ -899,7 +905,7 @@ test("collection visibility handles refusal, hide and restore, and favorites sha
         const path = "/tv/hidden-collections/col-1";
         tv.fake.script(path, problem(404, "not_found", "private"), { status: 204 }, { status: 204 });
         await select(tv);
-        await tv.page.locator('[role="alert"]').waitFor();
+        await tv.page.getByRole("alert").filter({ hasText: "Couldn’t update the collection." }).waitFor();
         assert.equal(await toggle.getAttribute("aria-checked"), "true");
         await select(tv);
         await tv.eventually(async () => await toggle.getAttribute("aria-checked") === "false", "hidden");
@@ -1557,15 +1563,15 @@ test("an accepted type updates the rows without taking focus back from Search", 
     } finally { await tv.page.context().close(); }
 });
 
-for (const membership of ["outside", "later page", "filtered 404"]) test("Guide from a waiting channel targets the station at now with " + membership, async () => {
+for (const membership of ["outside", "favorite", "later page", "filtered 404"]) test("Guide from a waiting channel targets the station at now with " + membership, async () => {
     const { tv } = await open(5);
     try {
         await select(tv);
         await on(tv, "channel:0");
         await key(tv, "scope").click();
-        await key(tv, "group:News").click();
+        await key(tv, membership === "favorite" ? "favorites" : "group:News").click();
         await on(tv, "channel:0");
-        if (membership !== "outside") {
+        if (membership !== "outside" && membership !== "favorite") {
             const feed = fixture("tv_on_now");
             tv.fake.extraRoutes.unshift((_, path) => {
                 if (path.startsWith("/tv/on-now?") && path.includes("group=News")) return { status: 200, body: { ...feed,
@@ -1579,7 +1585,7 @@ for (const membership of ["outside", "later page", "filtered 404"]) test("Guide 
         await key(tv, "onNow").click();
         await on(tv, "channel:ch-000");
         const channels = fixture("tv_on_now").items as { channel: object }[];
-        tv.fake.script("/tv/channels", { status: 200, body: { ...fixture("tv_channels_list"), items: [channels[0]!.channel, display(start, 3).channel] } });
+        tv.fake.script("/tv/channels", { status: 200, body: { ...fixture("tv_channels_list"), items: [channels[0]!.channel, { ...display(start, 3).channel, favorite: membership === "favorite" }] } });
         tv.fake.script("/tv/channels/ch-000/tune", { status: 200, body: fixture("tv_tune_unavailable") });
         tv.fake.script("/tv/channels/3/tune", { status: 200, body: { ...fixture("tv_tune_unavailable"), mode: "live" } });
         await select(tv);
@@ -1594,9 +1600,10 @@ for (const membership of ["outside", "later page", "filtered 404"]) test("Guide 
         const reads = guide(tv).slice(before).map(r => new URLSearchParams(r.path.split("?")[1]));
         assert.equal(reads.length, membership === "filtered 404" ? 2 : 1);
         assert.ok(reads.every(q => q.get("around") === "3"));
-        assert.equal(reads[0]!.get("group"), membership === "outside" ? null : "News");
+        assert.equal(reads[0]!.get("group"), membership === "outside" || membership === "favorite" ? null : "News");
+        assert.equal(reads[0]!.get("favorites_only"), membership === "favorite" ? "true" : null);
         assert.equal(reads.at(-1)!.get("group"), membership === "later page" ? "News" : null);
-        assert.equal(await key(tv, "scope").innerText(), membership === "later page" ? "News" : "All");
+        assert.equal(await key(tv, "scope").innerText(), membership === "later page" ? "News" : membership === "favorite" ? "Favorites" : "All");
         assert.equal(await tv.page.locator(".channel-player").count(), 0);
         assert.equal(await tv.page.locator(".guide-now").isVisible(), true);
     } finally { await tv.page.context().close(); }
@@ -1613,8 +1620,9 @@ test("Guide releases the live grant exactly once, including a connection retry w
             status: "session_required", mode: "live", server_time: iso(start + 600000), lineup_revision: "a",
         } });
         tv.fake.script("/tv/channels/0/session", { status: 201, body: ready });
-        tv.fake.script(String(fixture("tv_live_session_ready").master_url).slice("/api/v2".length), { status: 200, text: "#EXTM3U\n#EXTINF:5,\ns.ts" });
-        tv.fake.script(path, { status: 204 });
+        const playlist = { status: 200, text: "#EXTM3U\n#EXTINF:5,\ns.ts" };
+        tv.fake.script(String(fixture("tv_live_session_ready").master_url).slice("/api/v2".length), playlist, playlist);
+        tv.fake.script(path, { status: 200, body: ready }, { status: 204 });
         await select(tv);
         await on(tv, "channel:0");
         await select(tv);
@@ -1626,10 +1634,12 @@ test("Guide releases the live grant exactly once, including a connection retry w
             player.tick(500);
             player.listener!.onstreamcompleted();
         });
+        await tv.jump(1000);
+        await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "the same session loads again");
         await tv.page.locator('.channel-card [data-focus="guide"]').click();
         await on(tv, "program:0:" + start);
         await tv.jump(5000);
-        assert.deepEqual(tv.fake.requests.filter(r => r.path === path).map(r => r.method), ["DELETE"]);
+        assert.deepEqual(tv.fake.requests.filter(r => r.path === path).map(r => r.method), ["GET", "DELETE"]);
         assert.equal(tv.fake.requests.filter(r => r.path === tune).length, 1);
         assert.equal(await tv.page.evaluate(() => window.webapis.avplay.state), "NONE");
         assert.equal(guide(tv).length, 2);

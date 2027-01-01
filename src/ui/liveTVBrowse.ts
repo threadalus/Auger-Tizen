@@ -314,7 +314,7 @@ export class LiveBrowse {
                     // around returns 404 for a station outside the new lineup or filter.
                     if (!(error instanceof ApiError && error.status === 404)) throw error;
                     if (signal.aborted) return;
-                    if (place.fromPlayer && this.filtered) {
+                    if (place.fromPlayer && (this.filter.kind !== "all" || this.filter.programKind)) {
                         this.filter = { kind: "all" };
                         return this.refresh();
                     }

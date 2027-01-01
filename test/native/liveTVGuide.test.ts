@@ -868,6 +868,26 @@ for (const view of ["guide", "onNow"] as const) {
         store.cover();
     });
 
+    test(view + " keeps a pending type change through a refused favorite", async () => {
+        const { store, state, clock, fake, ids } = await kindBrowse(view);
+        await store.refresh();
+        fake.script("/tv/favorites/a", problem(404, "not_found", "private"));
+        state.answer = "partial";
+        store.choose(view, { kind: "all", programKind: "movie" });
+        await settle();
+        assert.equal(store.checking, true);
+        await store.mark("favorites", "a", true);
+        assert.equal(store.warning, "tv.favorite.saveFailed");
+        assert.equal(store.checking, true);
+        state.answer = "complete";
+        state.ids = ["c"];
+        await clock.advance(1500);
+        assert.equal(store.checking, false);
+        assert.equal(store.filter.programKind, "movie");
+        assert.deepEqual(ids(), ["c"]);
+        store.cover();
+    });
+
     test(view + " clears a refusal while a different type loads", async () => {
         const { store, state, ids, fake, requests } = await kindBrowse(view);
         await store.refresh();
