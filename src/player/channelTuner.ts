@@ -181,7 +181,7 @@ export class ChannelTuner {
     verify(): void {
         if (this.channel?.mode !== "scheduled" || this.channel.unplayable) return;
         if (this.asking) this.askAgain = true;
-        else if (this.cancel) void this.ask();
+        else if (this.cancel || this.retry) void this.ask();
     }
 
     private schedule(ms: number): void {

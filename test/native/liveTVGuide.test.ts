@@ -1079,6 +1079,22 @@ test("On Now drops a different kind at the programme boundary even before anothe
     store.cover();
 });
 
+test("On Now has no rows when the last movie ends before the next read", async () => {
+    const { store, state, clock, requests, ids } = await kindBrowse("onNow");
+    state.ids = ["a"];
+    state.boundary = clock.now() + 1000;
+    store.choose("onNow", { kind: "all", programKind: "movie" });
+    await settle();
+    assert.deepEqual(ids(), ["a"]);
+    assert.equal(store.hasRows, true);
+    await clock.advance(1000);
+    assert.equal(store.onNow.item("a")?.now?.program.kind, "news");
+    assert.deepEqual(ids(), []);
+    assert.equal(store.hasRows, false);
+    assert.deepEqual(requests().map(kindQuery), ["movie"]);
+    store.cover();
+});
+
 test("programme type comes only from the Server and does not repeat a genre in either language", () => {
     const decode = liveTV.program("prog-1", "ch-000").decode;
     const program = decode({ ...fixture("tv_program_read"), kind: "movie", categories: ["MOVIE", "pelÍCula", "Thriller"],

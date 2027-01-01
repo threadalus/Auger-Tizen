@@ -559,6 +559,23 @@ test("changing Profile cancels both the held release and its queued start", asyn
     tuner.stop();
 });
 
+for (const wait of ["offAir", "unreachable"] as const) test(`a guide change replaces the ${wait} retry with one immediate tune`, async () => {
+    const { tuner, states, fake, reads, clock } = await rig();
+    const gap = { status: 200, body: { ...fixture("tv_tune_unavailable"), retry_after_seconds: 300 } };
+    fake.script(path, wait === "offAir" ? gap : problem(400, "other", "private"), onAir("a", 360000));
+    tuner.start(channel);
+    await settle();
+    assert.equal(states.at(-1)?.kind, wait);
+    assert.equal(reads().length, 1);
+    tuner.verify();
+    await settle();
+    assert.equal(reads().length, 2);
+    assert.deepEqual(states.map(s => s.kind), ["tuning", wait, "scheduled"]);
+    await clock.advance(300000);
+    assert.equal(reads().length, 2);
+    tuner.stop();
+});
+
 test("a guide change during a tune checks again once without starting a second copy", async () => {
     const { tuner, states, fake, reads } = await rig();
     const hold = fake.hold(path);
