@@ -143,7 +143,7 @@ export function parseAVPlayTextTracks(tracks: readonly AVPlayTrackInfo[]): reado
         .map((track) => ({ index: track.index, language: trackLanguage(track) }));
 }
 
-function trackLanguage(track: AVPlayTrackInfo): string | undefined {
+export function trackLanguage(track: AVPlayTrackInfo): string | undefined {
     try {
         const extra: unknown = JSON.parse(track.extra_info);
         if (typeof extra !== "object" || extra === null || !("track_lang" in extra)) return undefined;

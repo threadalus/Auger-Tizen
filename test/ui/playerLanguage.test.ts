@@ -104,7 +104,7 @@ const show = (page: Page, view: PlaybackView): Promise<void> => page.evaluate(ne
 /** Transport is physical left to right. */
 async function openPanel(page: Page, target: "audio" | "subtitles" | "playback" | "stats" | "info"): Promise<void> {
     await remote(page, DOWN);
-    for (const id of ["forward", "audio", "subtitles", "playback"]) {
+    for (const id of ["subtitles", "audio", "playback"]) {
         await remote(page, RIGHT);
         assert.equal(await focusedId(page), id);
         if (target === id) break;
@@ -153,19 +153,16 @@ for (const language of ["de", "ar"]) {
     test(`the transport and its labels read in ${language}`, async () => {
         const page = await open(language);
         try {
-            await show(page, playing({ episodes: true }));
+            await show(page, playing({ nextButton: "episode" }));
             assert.equal(await label(page, "pause"), text("player.audio.pause", language));
-            assert.equal(await label(page, "backward"), text("player.skip.back", language, { seconds: 10 }));
-            assert.equal(await label(page, "forward"), text("player.skip.forward", language, { seconds: 10 }));
-            // TVPlayerTransportCluster.swift:147-162 (silo-apple 39fedb9).
-            for (const [key, name] of [["up-next", "player.controls.nextUp"], ["audio", "options.tabAudio"], ["subtitles", "options.tabSubtitles"], ["playback", "player.hud.playback"]] as const) {
-                assert.equal(await page.locator(`[data-focus="${key}"]`).innerText(), key === "up-next" ? "" : text(name, language));
+            assert.equal(await page.locator('[data-focus="backward"], [data-focus="forward"], [data-focus="close"]').count(), 0);
+            for (const [key, name] of [["up-next", "settings.playback.nextEpisode"], ["audio", "options.tabAudio"], ["subtitles", "options.tabSubtitles"], ["playback", "player.hud.playback"]] as const) {
+                assert.equal(await page.locator(`[data-focus="${key}"]`).innerText(), text(name, language));
                 assert.equal(await page.getByRole("button", { name: text(name, language), exact: true }).count(), 1);
             }
             const row = await page.locator(".player-transport .player-button:not([hidden])").evaluateAll(nodes => nodes.map(node => ({ left: node.getBoundingClientRect().left, right: node.getBoundingClientRect().right, clipped: node.scrollWidth > node.clientWidth })));
             assert.deepEqual(row.filter(button => button.clipped), [], "no name is cut off");
             assert.ok(row.every((button, index) => index === 0 || (row[index - 1]?.right ?? 0) <= button.left), "left to right, with no button over another");
-            assert.equal(await label(page, "close"), text("player.audio.close", language));
             assert.equal(await page.getByRole("slider").getAttribute("aria-label"), text("player.controls.scrubber", language));
             await show(page, { phase: "loading", title: "The Movie" });
             assert.equal(await page.locator(".player-spinner").getAttribute("aria-label"), text("common.loading", language));
@@ -256,7 +253,7 @@ for (const language of ["de", "ar"]) {
             await page.locator('[data-focus="subtitle-appearance"]').focus();
             await remote(page, ENTER);
             const appearance = await page.locator(".player-appearance-dialog").evaluate(node => node.getBoundingClientRect());
-            assert.deepEqual([appearance.left, appearance.bottom, appearance.width], [language === "ar" ? 80 : 1120, 824, 720]);
+            assert.deepEqual([appearance.left, appearance.bottom, appearance.width], [language === "ar" ? 80 : 1120, 754, 720]);
             assert.equal(await page.locator(".player-appearance-eyebrow").textContent(), text("player.hud.appearanceEyebrow", language));
             assert.equal(await page.locator(".player-appearance-title").textContent(), text("player.hud.styleAndColors", language));
             assert.equal(await label(page, "subtitle-appearance-close"), text("player.hud.closeAppearance", language));
@@ -270,7 +267,7 @@ for (const language of ["de", "ar"]) {
             await page.locator('[data-focus="subtitle-appearance:textOpacity"]').focus();
             await remote(page, ENTER);
             const dialog = await page.locator(".player-menu-picker").evaluate(node => node.getBoundingClientRect());
-            assert.deepEqual([dialog.left, dialog.bottom, dialog.width], [language === "ar" ? 80 : 1220, 824, 620]);
+            assert.deepEqual([dialog.left, dialog.bottom, dialog.width], [language === "ar" ? 80 : 1220, 754, 620]);
             const pickerOptions = await texts(page, ".player-menu-picker .player-choice-label");
             assert.ok(pickerOptions.includes(expected100) && pickerOptions.includes(expected75), `expected localized percents in ${JSON.stringify(pickerOptions)}`);
             await remote(page, 10009);
@@ -451,7 +448,7 @@ test("in Arabic the player mirrors, and only the transport, the scrubber and its
         assert.equal(await page.locator("section.player").getAttribute("lang"), "ar");
         assert.equal(await direction(page, "section.player"), "rtl");
         for (const selector of [".player-transport", ".player-bar", ".player-time"]) assert.equal(await direction(page, selector), "ltr", selector);
-        assert.ok(await center(page, '[data-focus="backward"]') < await center(page, '[data-focus="pause"]') && await center(page, '[data-focus="pause"]') < await center(page, '[data-focus="forward"]'), "the transport reads backward, pause, forward from the left");
+        assert.ok(await center(page, '[data-focus="pause"]') < await center(page, '[data-focus="subtitles"]') && await center(page, '[data-focus="subtitles"]') < await center(page, '[data-focus="audio"]'));
         assert.ok(await center(page, ".player-time-elapsed") < await center(page, ".player-time-remaining"), "elapsed on the left, remaining on the right");
         assert.ok(await center(page, ".player-skip") < MIDDLE, "the skip pill takes the bottom-leading corner, on the left");
         assert.ok(await center(page, ".player-buffering") < MIDDLE, "the buffering card takes the top-leading corner, on the left");
@@ -556,7 +553,7 @@ test("English keeps the corners: the skip pill and the buffering card on the rig
         assert.equal(await direction(page, "section.player"), "ltr");
         assert.ok(await center(page, ".player-skip") > MIDDLE);
         assert.ok(await center(page, ".player-buffering") > MIDDLE);
-        assert.ok(await center(page, '[data-focus="backward"]') < await center(page, '[data-focus="forward"]'));
+        assert.ok(await center(page, '[data-focus="pause"]') < await center(page, '[data-focus="playback"]'));
     } finally { await page.close(); }
 });
 
@@ -566,10 +563,10 @@ test("the transport, the scrubber and a held seek keep the remote's physical key
         await show(page, playing());
         await page.locator('[data-focus="pause"]').focus();
         await remote(page, RIGHT);
-        assert.equal(await focusedId(page), "forward", "Right is the next button to the right, as on the screen");
+        assert.equal(await focusedId(page), "subtitles", "Right is the next button to the right, as on the screen");
         await remote(page, LEFT);
         await remote(page, LEFT);
-        assert.equal(await focusedId(page), "backward");
+        assert.equal(await focusedId(page), "pause");
         await page.locator('[data-focus="position"]').focus();
         await page.evaluate(() => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { keyCode: 39, bubbles: true, cancelable: true })));
         await page.clock.fastForward(1500);
@@ -590,7 +587,7 @@ test("larger German text wraps track details and every audio row scrolls clear o
         await openPanel(page, "audio");
         await page.evaluate(() => document.fonts.ready);
         const panel = await page.locator(".player-menu").evaluate(node => node.getBoundingClientRect());
-        assert.deepEqual([panel.width, panel.height, panel.right, panel.bottom], [570, 580, 1760, 764]);
+        assert.deepEqual([panel.width, panel.height, panel.right, panel.bottom], [570, 580, 1840, 754]);
         for (const { id } of choices) {
             assert.equal(await focusedId(page), id);
             const bounds = await page.locator(".player-choice:focus").evaluate(node => {
@@ -619,7 +616,7 @@ test("the options panel reads from the right in Arabic: the detail rows and the 
         });
         assert.ok(info.label > info.value, "the label starts on the right, the value on the left");
         await remote(page, BACK);
-        assert.equal(await page.locator(".player-menu").evaluate(node => node.getBoundingClientRect().left), 160);
+        assert.equal(await page.locator(".player-menu").evaluate(node => node.getBoundingClientRect().left), 80);
         const details = await page.locator(".player-menu-playback-details button").evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top));
         assert.ok(details[0]! < details[1]!, "detail rows stay in order");
         assert.equal(await focusedId(page), "playback-info");
@@ -658,7 +655,7 @@ for (const language of [undefined, "ar"]) {
             const columns = page.locator(".player-menu-subtitles .player-menu-column");
             assert.equal(await columns.count(), 2, "Subtitles has two sections");
             const panel = await page.locator(".player-menu").evaluate(node => node.getBoundingClientRect());
-            assert.equal(panel.left, language === undefined ? 1190 : 160);
+            assert.equal(panel.left, language === undefined ? 1270 : 80);
             const sections = await columns.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect()));
             assert.equal(sections[0]!.left, sections[1]!.left);
             assert.ok(sections[0]!.bottom < sections[1]!.top);
@@ -754,7 +751,7 @@ test("English is unchanged", async () => {
     try {
         await show(page, playing());
         assert.equal(await page.locator('[data-focus="pause"]').getAttribute("aria-label"), "Pause");
-        assert.deepEqual(await texts(page, ".player-transport-label:not([hidden])"), ["Audio", "Subtitles", "Playback"]);
+        assert.deepEqual(await texts(page, ".player-transport-label:not([hidden])"), ["Pause", "Subtitles", "Audio", "Playback"]);
         await openPanel(page, "playback");
         assert.deepEqual(await texts(page, ".player-menu-playback-details .player-setting-label"), ["Chapters", "Info"]);
     } finally { await page.close(); }
@@ -764,9 +761,11 @@ test("a German catalog that lands while the player is up redraws it in German", 
     const page = await open(undefined);
     try {
         await show(page, playing());
-        assert.equal(await label(page, "backward"), "Back 10 seconds");
+        const playback = page.locator('.player-transport [data-focus="playback"]');
+        assert.equal(await playback.innerText(), "Playback");
         await page.evaluate(strings => window.player.setLanguage("de", strings), catalog("de"));
-        await page.waitForFunction(expected => document.querySelector('[data-focus="backward"]')?.getAttribute("aria-label") === expected, text("player.skip.back", "de", { seconds: 10 }));
+        await page.getByRole("button", { name: text("player.hud.playback", "de"), exact: true }).waitFor();
+        assert.equal(await playback.innerText(), "Wiedergabe");
         await openPanel(page, "playback");
         assert.equal(await page.locator('[data-focus="playback-stats"]').textContent(), text("options.tabStats", "de"));
     } finally { await page.close(); }
@@ -906,8 +905,8 @@ test("scrubber end time, episode tag in footer and Info, and rate chip digits lo
     try {
         await show(de, playing({ seriesTitle: "Die Serie", seasonNumber: 1, episodeNumber: 25, positionSeconds: 754, durationSeconds: 7200 }));
         assert.equal(await de.locator(".player-episode").textContent(), "S1 · F25");
-        assert.match(await de.locator(".player-time-remaining").textContent() ?? "", /^−1:47:26 · /);
-        assert.ok((await de.locator(".player-time-remaining").textContent() ?? "").includes(catalog("de")["player.scrubber.endsAt"]!.split("{time}")[0]!));
+        assert.match(await de.locator(".player-time-remaining").textContent() ?? "", /^−1:47:26$/);
+        assert.ok((await de.locator(".player-ends").textContent() ?? "").includes(catalog("de")["player.scrubber.endsAt"]!.split("{time}")[0]!));
         await openPanel(de, "info");
         assert.equal(await de.locator(".player-info-episode").textContent(), "S1 · F25");
     } finally { await de.close(); }
@@ -916,7 +915,7 @@ test("scrubber end time, episode tag in footer and Info, and rate chip digits lo
     try {
         await show(ar, playing({ seriesTitle: "مسلسل", seasonNumber: 1, episodeNumber: 25, positionSeconds: 754, durationSeconds: 7200 }));
         assert.equal(await ar.locator(".player-episode").textContent(), "م1 · ح25");
-        const remainingText = await ar.locator(".player-time-remaining").textContent() ?? "";
+        const remainingText = await ar.locator(".player-ends").textContent() ?? "";
         assert.ok(remainingText.includes("\u2068") && remainingText.includes("\u2069"), `Arabic end time is isolated: ${remainingText}`);
         await remote(ar, UP);
         await ar.evaluate(() => {

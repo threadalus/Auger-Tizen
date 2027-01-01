@@ -439,7 +439,7 @@ test("corner capsule delays 500 ms, shows Syncing / Reconnecting, shifts status 
     }
 });
 
-test("Back/Close opens WatchPartyRoomPanel over live player, isolates keys, shows EOF Return everyone to lobby, and auto-dismisses", async () => {
+test("Back opens WatchPartyRoomPanel over live player, isolates keys, shows EOF Return everyone to lobby, and auto-dismisses", async () => {
     const { tv, party } = await setupAppWithParty({ role: "host", withChaptersAndIntro: true });
     try {
         await openWatchPartyLobby(tv, party, "create");
@@ -489,6 +489,9 @@ test("Back/Close opens WatchPartyRoomPanel over live player, isolates keys, show
 
         await tv.page.evaluate(() => { window.appHarness.avplay.tick(7195000); window.appHarness.avplay.listener?.onstreamcompleted(); });
         await tv.eventually(() => tv.page.evaluate(() => window.appHarness.avplay.state === "PAUSED"), "paused at EOF");
+        await tv.remote(BACK);
+        assert.equal(await tv.focused(), "player");
+        assert.equal(await tv.page.locator('[data-screen="watch-party-panel"]').count(), 0);
         await tv.remote(BACK);
         await tv.page.locator('[data-screen="watch-party-panel"]').waitFor();
         const returnLobbyButton = button(tv, "return-lobby");
@@ -626,8 +629,8 @@ test("enforces host_only, guest_play_pause, and host transport, scrub, skip, and
             await afterPaint(tv);
             assert.equal(await button(tv, "skip").isVisible(), false, "guest has no skip intro pill");
             assert.equal(await button(tv, "pause").getAttribute("aria-disabled"), "true");
-            assert.equal(await button(tv, "backward").getAttribute("aria-disabled"), "true");
-            assert.equal(await button(tv, "forward").getAttribute("aria-disabled"), "true");
+            assert.equal(await button(tv, "backward").count(), 0);
+            assert.equal(await button(tv, "forward").count(), 0);
             assert.equal(await button(tv, "position").getAttribute("aria-disabled"), "true");
 
             const callsBefore = await tv.page.evaluate(() => window.appHarness.avplay.calls.filter(c => c.startsWith("seekTo") || c === "pause" || c === "play").length);
@@ -636,6 +639,8 @@ test("enforces host_only, guest_play_pause, and host transport, scrub, skip, and
             await tv.remote(PLAY);
             await tv.remote(REWIND);
             await tv.remote(FAST_FORWARD);
+            await tv.remote(UP);
+            assert.equal(await tv.focused(), "position");
             await tv.remote(RIGHT);
             await tv.remote(ENTER);
             assert.equal(await tv.page.locator(".player-bar-preview").count(), 0, "guest cannot enter timeline scrub");
@@ -657,7 +662,7 @@ test("enforces host_only, guest_play_pause, and host transport, scrub, skip, and
             await tv.remote(BACK);
             assert.equal(await tv.focused(), "playback");
             await tv.eventually(async () => (await button(tv, "pause").getAttribute("aria-disabled")) === "false", "policy update enables play/pause");
-            assert.equal(await button(tv, "forward").getAttribute("aria-disabled"), "true");
+            assert.equal(await button(tv, "position").getAttribute("aria-disabled"), "true");
             await tv.remote(PLAY_PAUSE);
             await tv.eventually(async () => party.sentOf("transport_request").length === 1, "guest_play_pause sends play/pause transport_request");
             assert.equal(party.sentOf("transport_request")[0]?.action, "pause");

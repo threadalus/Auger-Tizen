@@ -644,8 +644,14 @@ export class UpNext {
     // --- the panel while the video plays ---
 
     /** The panel and the button that opens it, as the player's view carries them. */
-    view(attempt: Attempt, plan: PlaybackPlan): Pick<PlayingView, "episodes" | "upNext"> {
-        const episodes = this.episodesVisible(attempt) ? { episodes: true as const } : {};
+    view(attempt: Attempt, plan: PlaybackPlan): Pick<PlayingView, "episodes" | "nextButton" | "upNext"> {
+        // TVPlayerTransportCluster.swift:96-103. On Deck never supplies a next episode.
+        const next = attempt.request.watchParty ? undefined : attempt.offer.episode;
+        const episodes = {
+            ...(this.episodesVisible(attempt) ? { episodes: true as const } : {}),
+            ...(next?.episode ? { nextButton: "episode" as const } :
+                next && attempt.request.shuffleId ? { nextButton: "shuffle" as const } : {}),
+        };
         const prompt = attempt.prompt;
         if (prompt === undefined) return episodes;
         const shuffle = attempt.request.shuffleId !== undefined;
@@ -773,9 +779,8 @@ export class UpNext {
 
     showUpNext(): void {
         const attempt = this.liveAttempt();
-        if (attempt?.started !== true || attempt.plan === undefined || !this.player.canPaint(attempt) || attempt.request.shuffleId !== undefined) return;
-        // A hidden button opens nothing: a film with nothing to offer stays closed.
-        if (!this.episodesVisible(attempt)) return;
+        if (attempt?.started !== true || attempt.plan === undefined || !this.player.canPaint(attempt)) return;
+        if (attempt.request.shuffleId !== undefined ? !attempt.offer.episode || attempt.request.watchParty : !this.episodesVisible(attempt)) return;
         this.stillWatching.recordViewerAction();
         attempt.offer.manual = true;
         if (!attempt.offer.started) this.beginDiscovery(attempt);

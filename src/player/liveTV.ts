@@ -59,6 +59,8 @@ export class LivePlayer {
     private readonly abort = new AbortController();
     private readonly playerId: string;
     private grant: Grant | undefined;
+    private opening: Promise<void> | undefined;
+    private releasing: Promise<void> = Promise.resolve();
     private cancelStep: (() => void) | undefined;
     private cancelBeat: (() => void) | undefined;
     private sessionOperation = 0;
@@ -95,11 +97,12 @@ export class LivePlayer {
         this.changed();
     }
 
-    private readonly authorityEnded = (): void => this.stop();
+    private readonly authorityEnded = (): void => { void this.stop(); };
 
     /** The viewer already tuned this channel. Only the hidden diagnostic picks a test station. */
     start(channelId?: string, releasing?: Promise<void>): void {
         if (this.state.phase !== "idle") return;
+        if (releasing) this.releasing = releasing;
         speedRetest.playbackStarting();
         this.session.authoritySignal.addEventListener("abort", this.authorityEnded, { once: true });
         this.set({ phase: "starting", message: "tv.player.tuning" });
@@ -149,9 +152,9 @@ export class LivePlayer {
     private open(attempt = randomHex(this.platform.randomBytes, 16)): void {
         if (this.abort.signal.aborted) return;
         const spec = liveTV.start(this.channel, this.installation, this.playerId, attempt, this.hevc);
-        void this.session.acquire({ ...spec, profileScoped: true, signal: this.abort.signal },
+        this.opening = this.session.acquire({ ...spec, profileScoped: true, signal: this.abort.signal },
             value => value.state === "ended" ? undefined : liveTV.stop(value.id)).then(grant => {
-            if (this.abort.signal.aborted) { void grant.release().catch(() => {}); return; }
+            if (this.abort.signal.aborted) return grant.release().catch(() => {});
             this.grant = { ...grant, since: this.clock.now() };
             this.follow(this.grant, grant.value);
         }, error => {
@@ -213,8 +216,8 @@ export class LivePlayer {
         if (heartbeat || grant.loaded || this.state.phase === "playing") return this.scheduleBeat(grant);
         if (value.state !== "ready") {
             if (this.clock.now() - grant.since > 50000) {
-                void this.drop();
-                return this.retry(endReason("ingest_ended"), () => this.open());
+                this.releasing = this.drop();
+                return this.retry(endReason("ingest_ended"), () => { void this.releasing.then(() => this.open()); });
             }
             this.step(() => this.read(grant), 1000);
             return;
@@ -238,7 +241,8 @@ export class LivePlayer {
         this.hevc = undefined;
         this.set({ phase: "starting", message: "tv.player.tuning" });
         // The Account may allow one stream, so the old session goes first.
-        void this.drop().then(() => this.open());
+        this.releasing = this.drop();
+        void this.releasing.then(() => this.open());
         return true;
     }
 
@@ -388,14 +392,18 @@ export class LivePlayer {
         if (release) await grant.release().catch(() => {});
     }
 
-    stop(): void { this.finish("ended", "tv.live.ended.stopped"); }
+    /** The next channel waits for this session, including a late grant, to be released. */
+    stop(): Promise<void> {
+        this.finish("ended", "tv.live.ended.stopped");
+        return this.releasing;
+    }
 
     private finish(phase: "ended" | "refused", message: MessageKey): void {
         if (this.abort.signal.aborted) return;
         this.abort.abort();
         this.session.authoritySignal.removeEventListener("abort", this.authorityEnded);
         this.set({ phase: "ending" });
-        void this.drop();
+        this.releasing = Promise.all([this.releasing, this.opening, this.drop()]).then(() => {});
         this.set({ phase, message });
     }
 }

@@ -213,22 +213,9 @@ export function transportPauseIcon(): string {
     return transportSvg(`<g fill="currentColor"><rect x="12.4" y="10.4" width="7.9" height="25.2" rx="1.2"/><rect x="23.7" y="10.4" width="7.9" height="25.2" rx="1.2"/></g>`);
 }
 
-/** Numbered `gobackward.N` / `goforward.N` at 25pt semibold, or the plain arrow when Apple has no numbered symbol. */
-export function transportSkipIcon(direction: "backward" | "forward", seconds: number): string {
-    const mirror = direction === "forward" ? ` transform="matrix(-1 0 0 1 44 0)"` : "";
-    const digits = String(seconds);
-    const number = NUMBERED_SECONDS.has(seconds) ? `<text x="22" y="29" text-anchor="middle" font-size="13.8" font-weight="600" textLength="${6.3 * digits.length}" lengthAdjust="spacingAndGlyphs" fill="currentColor">${digits}</text>` : "";
-    return transportSvg(`<g${mirror}><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M24.5 11.6A11.7 11.7 0 1 1 15.6 13.2"/><path fill="currentColor" d="M18.3 12l6.6-3.9v7.8z"/></g>${number}`);
-}
-
 /** `forward.end.fill` at 25pt semibold. */
 export function transportNextIcon(): string {
     return transportSvg(`<g fill="currentColor"><path stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M9.8 12.8v18.8L26 22.2z"/><rect x="26.4" y="12" width="7.4" height="20.4" rx="1.2"/></g>`);
-}
-
-/** `xmark` at 25pt semibold. */
-export function transportCloseIcon(): string {
-    return transportSvg(`<path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" d="M13.6 14.6l16.8 16.8M30.4 14.6L13.6 31.4"/>`);
 }
 
 /** `speaker.wave.2` at 25pt semibold, in its 38px frame. */
