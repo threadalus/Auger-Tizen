@@ -4315,8 +4315,7 @@ test("Channels retries a failed current station schedule before the automatic re
         tv.fake.script(watch, browserReply([{ channel: channel("ch-104", "live"), next, upcoming: [next] }]));
         await holdForChannels(tv);
         await tv.remote(39);
-        await tv.eventually(async () => !tv.pendingReplies, "schedule opened");
-        assert.equal(await tv.page.locator('[data-focus="schedule:retry"]').isVisible(), true);
+        await tv.page.locator('[data-focus="schedule:retry"]').waitFor();
         await tv.remote(40);
         await tv.page.keyboard.press("Enter");
         await tv.eventually(async () => !tv.pendingReplies && (await tv.page.locator(".channel-schedule").innerText()).includes("Late news"), "upcoming");
