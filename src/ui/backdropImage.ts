@@ -3,6 +3,7 @@ import { onDecoded } from "./screen.ts";
 /** One visible backdrop. A new selection supersedes the pending image even while its catalog read is outstanding. */
 export function backdropImage(holder: HTMLElement) {
     let requested: string | null | undefined;
+    let failed: string | undefined;
     let pending: HTMLImageElement | undefined;
     return (url: string | null | undefined, ready?: (image: HTMLImageElement) => void): void => {
         if (requested === url) return;
@@ -21,7 +22,9 @@ export function backdropImage(holder: HTMLElement) {
         });
         image.onerror = () => {
             if (pending !== image) return;
-            pending = requested = undefined; // The next draw asks again.
+            pending = undefined;
+            // The next draw asks once more. Playback draws every second, so a second failure is final.
+            if (failed !== url) { failed = url; requested = undefined; }
             holder.replaceChildren();
         };
         image.src = url;

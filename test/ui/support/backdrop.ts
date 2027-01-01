@@ -37,6 +37,8 @@ export async function checkBackdrop(page: Page, choose: (id: string) => Promise<
     assert.equal(await shown(), "new", "late image cannot replace the newer one");
     await choose("bad");
     await waitFor(async () => requests.includes("bad") && await shown() === undefined, "failed image clears stale art");
+    for (let draw = 0; draw < 5; draw++) { await choose("bad"); await page.clock.runFor(1000); }
+    assert.equal(requests.filter(id => id === "bad").length, 2, "a broken picture is asked for once more, not on every draw");
     await choose("retry");
     await waitFor(async () => requests.includes("retry"), "first try");
     await waitFor(async () => { await choose("retry"); return await shown() === "retry"; }, "the same picture loads after one failure");
@@ -45,6 +47,6 @@ export async function checkBackdrop(page: Page, choose: (id: string) => Promise<
     await waitFor(async () => await shown() === "last", "recovered image");
     await choose("missing");
     await waitFor(async () => await shown() === undefined, "no image clears stale art");
-    // A failed picture is asked for again on each draw, and one change can draw more than once.
+    // A failed picture is asked for once more, so its two requests count as one here.
     assert.deepEqual(requests.filter((id, index) => id !== requests[index - 1]), ["first", "old", "new", "bad", "retry", "last"]);
 }

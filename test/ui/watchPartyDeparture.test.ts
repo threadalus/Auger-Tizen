@@ -111,10 +111,15 @@ for (const legacy of [false, true]) for (const language of ["en", "ar"]) {
             await select(tv);
             await tv.remote(rtl ? 37 : 39);
             assert.equal(await tv.focused(), "confirm-leave");
+            await tv.remote(rtl ? 39 : 37);
+            await tv.page.keyboard.down("Enter");
             party.role = "host";
             party.snapshot();
             await alert.getByText(rtl ? /خلال دقيقتين/ : /in two minutes unless you turn on Watch Party and rejoin/).waitFor();
-            assert.equal(await tv.focused(), "confirm-leave");
+            await tv.page.keyboard.up("Enter");
+            await alert.waitFor({ state: "hidden" }); // A redraw would have dropped the held Select.
+            checkParty(party, false);
+            await select(tv);
             party.push({ type: "room_closed", reason: "ended" });
             await alert.waitFor({ state: "hidden" });
             assert.equal(await tv.focused(), "experimental-watchParty");

@@ -56,6 +56,7 @@ type Category = keyof typeof CATEGORIES;
 const FEATURE_TITLES = { watchParty: "settings.general.watchPartyTitle" } as const satisfies Record<ExperimentalFeature, MessageKey>;
 /** First sentence of SettingsViewModel.hdrFooterText (136-143), without "without Dolby Vision". The tvOS original-file sentence is omitted. */
 const HDR_FOOTER = "With HDR off, videos the server converts for this device are sent in SDR.";
+const leavePartyMessage = (party: WatchPartyHub): string => translate(party.state.room?.selfRole === "host" ? "settings.general.watchPartyOffHostMessage" : "settings.general.watchPartyOffGuestMessage");
 const LAUNCH_CHOICES = [["automatic", "settings.profileLaunch.automatic"], ["askEveryLaunch", "settings.profileLaunch.askEveryLaunch"], ["afterOneHour", "settings.profileLaunch.afterOneHour"], ["afterTwelveHours", "settings.profileLaunch.afterTwelveHours"]] as const satisfies readonly (readonly [LaunchBehavior, MessageKey])[];
 /** Apple scrolls its Acknowledgements document by remote presses while the document holds focus. */
 const DOCUMENT_STEP = 160;
@@ -199,7 +200,8 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     const stopWatchParty = actions?.watchParty?.subscribe(({ room }) => {
         if (activeDialog?.kind !== "leave-watch-party") return;
         if (room === undefined) dismissDialog(activeDialog);
-        else render();
+        // A redraw would drop a Select held on one of the buttons.
+        else container.querySelector("#settings-leave-watch-party-message")!.textContent = leavePartyMessage(activeDialog.party);
     });
     const stopThemeMusic = themeMusic?.subscribe(() => { if (!torn) render(host.focused()); }) ?? (() => undefined);
     const stopDiagnostics = diagnosticsCollector.subscribe(() => { if (!torn && category === "supportAbout") render(host.focused()); });
@@ -622,7 +624,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                 name: "settings:leave-watch-party",
                 id: "settings-leave-watch-party",
                 title,
-                message: translate(dialog.party.state.room?.selfRole === "host" ? "settings.general.watchPartyOffHostMessage" : "settings.general.watchPartyOffGuestMessage"),
+                message: leavePartyMessage(dialog.party),
                 cancel: actionButton("cancel-leave", translate("common.cancel"), dismiss),
                 confirm: actionButton("confirm-leave", title, () => {
                     if (activeDialog !== dialog || torn) return;
