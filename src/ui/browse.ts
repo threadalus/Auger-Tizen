@@ -3447,6 +3447,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 watchParty: watchPartyHub,
                 livePlatform: options.livePlatform,
                 liveTV: () => liveFeature.capabilities,
+                refreshLiveTV: () => liveFeature.refresh(),
                 openNotInterested: () => {
                     if (settingsScreen === undefined) return;
                     const settings = settingsScreen;

@@ -80,7 +80,7 @@ type DialogChoice =
     | { readonly kind: "playback-reset" | "appearance-reset" | "diagnostics-send" | "diagnostics-qr" | "privacy" | "sign-out" | "acknowledgements" };
 type SettingsDialog = DialogChoice & { readonly returnFocus: FocusTarget; readonly paneTop: number };
 export interface UpdateActions { readonly check: (signal: AbortSignal) => Promise<ReleaseCheck>; readonly offer: (version: string) => void }
-export interface SettingsActions { readonly watchParty?: WatchPartyHub | undefined; readonly updates?: UpdateActions; readonly livePlatform?: PlayerPlatform | undefined; readonly openNotInterested: () => void; readonly showAudiobooks?: ShowAudiobooks; readonly liveTV?: () => LiveTVCapabilities | undefined; readonly stillWatching?: StillWatchingPreference; readonly playerSettings?: PlayerSettingsFlusher; readonly profileName: string; readonly profileAvatarUrl?: string | undefined; readonly profileAvatarText?: string | undefined; readonly accountName?: string | undefined; readonly switchProfile: () => void; readonly signOut?: () => void; readonly serverName?: string | undefined; readonly switchServer?: (back: () => void) => void; /** True when this sign-out removes the saved server. Unreadable account lists return false. */ readonly removesServer?: () => boolean; /** Home and library pages whose rows Appearance customizes, and each page's rows as last loaded for artwork. */ readonly homeRows?: { readonly libraries: () => readonly UserLibrary[]; readonly sections: (scope: ProfileSectionsScope) => readonly HomeSection[] } }
+export interface SettingsActions { readonly watchParty?: WatchPartyHub | undefined; readonly updates?: UpdateActions; readonly livePlatform?: PlayerPlatform | undefined; readonly openNotInterested: () => void; readonly showAudiobooks?: ShowAudiobooks; readonly liveTV?: () => LiveTVCapabilities | undefined; readonly refreshLiveTV?: () => Promise<void>; readonly stillWatching?: StillWatchingPreference; readonly playerSettings?: PlayerSettingsFlusher; readonly profileName: string; readonly profileAvatarUrl?: string | undefined; readonly profileAvatarText?: string | undefined; readonly accountName?: string | undefined; readonly switchProfile: () => void; readonly signOut?: () => void; readonly serverName?: string | undefined; readonly switchServer?: (back: () => void) => void; /** True when this sign-out removes the saved server. Unreadable account lists return false. */ readonly removesServer?: () => boolean; /** Home and library pages whose rows Appearance customizes, and each page's rows as last loaded for artwork. */ readonly homeRows?: { readonly libraries: () => readonly UserLibrary[]; readonly sections: (scope: ProfileSectionsScope) => readonly HomeSection[] } }
 export interface SettingsScreen { destroy(): void; resume(): void }
 
 function settingsChevron(): SVGSVGElement {
@@ -191,6 +191,16 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         if (checked !== undefined) paneSnapshot?.querySelector('[data-focus="advisory-age"]')?.setAttribute("aria-checked", String(checked));
     };
     document.addEventListener("visibilitychange", refreshAppearance);
+    const liveBufferDefault = (): number | undefined => {
+        const live = actions?.liveTV?.();
+        return live && supportsLive(live) ? live.liveBufferDefaultSeconds : undefined;
+    };
+    const refreshLiveBuffer = async (): Promise<void> => {
+        const before = liveBufferDefault();
+        await actions?.refreshLiveTV?.();
+        // An open picker stays as it is. Closing it draws the rows with the new default.
+        if (!torn && category === "playback" && activeDialog === undefined && liveBufferDefault() !== before) render(host.focused());
+    };
     const connection = new ConnectionSpeed(session, () => { if (!torn) render(host.focused()); });
     const stopSpoilers = spoilers?.subscribe(() => { if (!torn) render(host.focused()); }) ?? (() => undefined);
     const stopPlayerSettings = actions?.playerSettings?.subscribe(() => {
@@ -853,6 +863,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                     void serializePlayerSetting(row.key, () => state.reset(row.key)).then(finishEdit);
                 });
                 const inherited = unsettled === undefined && state.stored(row.key)?.isSet !== true;
+                reset.element.setAttribute("role", "radio");
                 reset.element.setAttribute("aria-checked", String(inherited));
                 if (inherited) for (const item of controls) item.element.setAttribute("aria-checked", "false");
                 controls.unshift(reset);
@@ -960,7 +971,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             item.element.replaceChildren(icon, copy);
             item.element.setAttribute("aria-label", `${translate(title)}, ${detail}`);
             item.element.setAttribute("aria-current", id === category ? "page" : "false");
-            item.element.addEventListener("focus", () => { if (category !== id) { category = id; render({ zone: "settings-categories", key: id }); } });
+            item.element.addEventListener("focus", () => { if (category !== id) { category = id; render({ zone: "settings-categories", key: id }); if (id === "playback") void refreshLiveBuffer(); } });
             return item;
         });
         if (actions !== undefined) {
@@ -1411,7 +1422,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         const bufferingRow = choices.find(row => row.id === BUFFERING_ROW_ID);
         if (bufferingRow !== undefined) addChoice(bufferingRow);
         const live = category === "playback" && state.loaded ? actions?.liveTV?.() : undefined;
-        const liveBuffer = live && supportsLive(live) ? liveBufferRow(state, live.liveBufferDefaultSeconds) : undefined;
+        const liveBuffer = live && liveBufferRow(state, liveBufferDefault());
         if (liveBuffer) {
             addChoice(liveBuffer);
             captions.set(liveBuffer.id, translate("settings.liveBuffer.help"));

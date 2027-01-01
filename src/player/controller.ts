@@ -3282,8 +3282,8 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             this.arm(attempt, true, step);
             return;
         }
-        if (this.shownError !== undefined && (retryableStart(this.shownError) || this.shownError.kind === "playback_failed")) {
-            const replay = this.shownError.kind === "playback_failed" || (!attempt?.started && this.shownError.kind !== "settings");
+        if (this.shownError !== undefined && (retryableStart(this.shownError) || replaysStart(this.shownError, attempt))) {
+            const replay = replaysStart(this.shownError, attempt) || (!attempt?.started && this.shownError.kind !== "settings");
             const next = attempt !== undefined && replay ? sameStart(attempt) : this.upNext.owed;
             if (next !== undefined) this.play(next);
         }
@@ -3403,8 +3403,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             return;
         }
         this.shownError = error;
-        const exhausted = error.kind === "playback_failed";
-        const retryable = exhausted || (!attempt.started && retryableStart(error) && (error.kind !== "settings" || this.upNext.owed !== undefined));
+        const retryable = replaysStart(error, attempt) || (!attempt.started && retryableStart(error) && (error.kind !== "settings" || this.upNext.owed !== undefined));
         this.show({ phase: "error", title: attempt.request.title, error, retryable });
         if (this.party.synced(attempt)) {
             const reason = error.kind === "terminal"
@@ -4578,6 +4577,11 @@ function lostPlaybackAuthority(error: PlaybackError): boolean {
 
 function retryableStart(error: PlaybackError): boolean {
     return error.kind === "network" || error.kind === "server" || error.kind === "settings" || (error.kind === "terminal" && error.retryable);
+}
+
+/** Retry sends the whole start again. A session lost before its first picture has nothing else to return to. */
+function replaysStart(error: PlaybackError, attempt: Attempt | undefined): boolean {
+    return error.kind === "playback_failed" || (error.kind === "session_expired" && attempt?.presented === false);
 }
 
 /** The failed start again. A plan that already chose a position keeps that position. */

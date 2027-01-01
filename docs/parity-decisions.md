@@ -100,6 +100,8 @@ For library playback, Auger replaces a session before the first picture only whe
 
 Apple TV checks whether it already tried to renew that session ID. To avoid a loop when successive sessions disappear, Auger allows one replacement before the first picture. Both sessions share the limit of three recovery replans. If the replacement also disappears, Retry starts at the same position (#1411).
 
+A progress report that returns 404 before the first picture starts nothing on its own. The error card offers Retry, which starts the same file at the same position (#1481).
+
 ## Connection speed retest
 
 The references are `silo-apple` at `37650bd7` (`BandwidthProbeScheduler.swift`) and `silo-server` at `878cd81c` (`docs/playback-api.md`). Settled in #1351.

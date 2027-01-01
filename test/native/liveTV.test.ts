@@ -1128,6 +1128,46 @@ test("a reconnect closes the stall at eight seconds on the same session and a ne
     player.stop();
 });
 
+test("one wait counts once through a reconnect of the same session until the picture moves", async () => {
+    const { fake, player, avplay, requests, play, clock } = await rig();
+    fake.script("/tv/capabilities", reports);
+    await play();
+    fake.script(delivery, ...Array.from({ length: 4 }, () => ({ status: 200, text: mediaBody })));
+    avplay.listener!.onbufferingstart();
+    await clock.advance(8000);
+    assert.equal(avplay.urls.length, 2);
+    avplay.finishPrepare();
+    avplay.tick(0);
+    await clock.advance(19000);
+    assert.deepEqual(requests(beat).at(-1)?.body, totals(1, 26000), "a heartbeat carries the wait so far");
+    await clock.advance(2000);
+    assert.equal(avplay.urls.length, 3, "20 seconds without a picture reconnects again");
+    avplay.finishPrepare();
+    avplay.tick(0);
+    await clock.advance(1000);
+    avplay.tick(500);
+    await clock.advance(3000);
+    assert.deepEqual(requests(beat).at(-1)?.body, totals(1, 30000));
+    assert.equal(requests(start).length, 1);
+    player.stop();
+});
+
+test("the viewer's pause after a reconnect is not stalled time", async () => {
+    const { fake, player, avplay, requests, play, clock } = await rig();
+    fake.script("/tv/capabilities", reports);
+    await play();
+    fake.script(delivery, { status: 200, text: mediaBody }, { status: 200, text: mediaBody });
+    avplay.listener!.onbufferingstart();
+    await clock.advance(8000);
+    avplay.finishPrepare();
+    avplay.tick(0);
+    await clock.advance(2000);
+    player.pause(true);
+    await clock.advance(9000);
+    assert.deepEqual(requests(beat).at(-1)?.body, totals(1, 10000, true));
+    player.stop();
+});
+
 test("a server without live stall reports receives only is_paused and no new request", async () => {
     const { fake, player, avplay, requests, play, clock } = await rig();
     const { live_stall_reports: _, ...older } = reports.body;
