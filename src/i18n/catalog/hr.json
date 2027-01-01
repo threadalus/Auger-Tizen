@@ -828,8 +828,10 @@
  "player.introSkip.undoAccessibility": "Uvod je preskočen. Pogledaj uvod",
  "player.notice.adminEnded": "Administrator je završio ovu sesiju reprodukcije.",
  "player.notice.adminStopped": "Administrator je zaustavio ovu sesiju reprodukcije.",
+ "player.notice.adminStoppedTitle": "Administrator je zaustavio reprodukciju",
  "player.notice.connectionLostBeforeEnd": "Veza s poslužiteljem prekinuta je prije kraja epizode.",
  "player.notice.connectionLostTitle": "Veza je prekinuta",
+ "player.notice.endedTitle": "Reprodukcija je zaustavljena",
  "player.notice.reconnectingBody": "Veza s poslužiteljem je prekinuta. Reprodukcija će se nastaviti ondje gdje ste stali.",
  "player.notice.reconnectingTitle": "Ponovno povezivanje…",
  "player.notice.serverMessage": "Primljena je poruka poslužitelja.",
@@ -1883,5 +1885,6 @@
  "web.profiles.allowedTitles.hint": "Naslovi koje ovaj profil može gledati iako su iznad njegova ograničenja.",
  "web.profiles.allowedTitles.none": "Još nema dopuštenih naslova.",
  "web.profiles.allowedTitles.showMore": "Prikaži više",
- "web.profiles.allowedTitles.stopAllowing": "Prestani dopuštati {title}"
+ "web.profiles.allowedTitles.stopAllowing": "Prestani dopuštati {title}",
+ "web.player.session.endedNoProgress": "Reprodukcija je zaustavljena jer je predugo zastala."
 }

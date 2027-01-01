@@ -134,6 +134,12 @@ test("a removed row is distinct from a valid empty row", async () => {
     assert.equal(empty.unavailable, false);
 });
 
+test("a refused list of allowed titles fails instead of reading as an empty one", async () => {
+    await assert.rejects(readSectionCatalog(undefined, false, async () => {
+        throw new ApiError({ kind: "http", status: 404, retryAfterSeconds: undefined });
+    }, signal(), "titles"), error => error instanceof ApiError && error.status === 404);
+});
+
 test("a removed row during append leaves the loaded snapshot usable", async () => {
     const before = await readSectionCatalog(undefined, false, async () => page(["a", "b", "c", "d", "e", "f"], "second"), signal());
     await assert.rejects(readSectionCatalog(before, true, async () => {
@@ -220,4 +226,43 @@ test("a personal Collection rejects a repeated cursor, including one reissued af
         }, signal(), "collection"), error => error instanceof ApiError && error.failure.kind === "invalid_response");
         assert.deepEqual(calls, expire ? ["stuck", undefined] : ["stuck"]);
     }
+});
+
+test("a check of a one-page Collection keeps the same cards when nothing changed", async () => {
+    const first = page(["a", "b"], undefined, true);
+    const before = await readSectionCatalog(undefined, false, async () => first, signal(), "collection");
+    const check = (top: CatalogPage) => readSectionCatalog(before, false, async () => top, signal(), "check");
+    const same = await check({ ...page(["a", "b"], undefined, true), total: 2 });
+    assert.equal(same.page.items, before.page.items);
+    assert.equal(same.page.total, 2);
+    const changed = await check({ ...first, items: [{ ...card("a"), played: true }, card("b")] });
+    assert.deepEqual(changed.page.items.map(item => item.played), [true, undefined]);
+});
+
+test("a Collection check updates watched state and keeps later pages only for the same first IDs and exact size", async () => {
+    const first = page(["a", "b"], "second", true);
+    const start = await readSectionCatalog(undefined, false, async () => first, signal(), "collection");
+    const before = await readSectionCatalog(start, true, async () => page(["c", "d"], undefined, true), signal(), "collection");
+    const calls: (string | undefined)[] = [];
+    const check = (top: CatalogPage) => readSectionCatalog(before, false, async cursor => {
+        calls.push(cursor);
+        return cursor === undefined ? top : page(["e", "f"]);
+    }, signal(), "check");
+    const changed = await check({ ...first, items: [{ ...card("a"), played: true }, card("b")] });
+    assert.deepEqual([...calls], [undefined]);
+    assert.equal(changed.page.items[0]?.played, true);
+    assert.deepEqual(changed.page.items.map(item => item.id), ["a", "b", "c", "d"]);
+    for (const top of [{ ...first, total: 100 }, { ...first, totalExact: false }, page(["b", "a"], "second", true)]) {
+        calls.length = 0;
+        const replaced = await check(top);
+        assert.deepEqual([...calls], [undefined, "second"]);
+        assert.deepEqual(replaced.page.items.slice(-2).map(item => item.id), ["e", "f"]);
+    }
+    calls.length = 0;
+    const refreshed = await readSectionCatalog(before, false, async cursor => {
+        calls.push(cursor);
+        return cursor === undefined ? first : page(["c", "d"]);
+    }, signal(), "collection");
+    assert.deepEqual([...calls], [undefined, "second"]);
+    assert.equal(refreshed.page.totalExact, false);
 });

@@ -828,8 +828,10 @@
  "player.introSkip.undoAccessibility": "Giriş atlandı. Girişi izle",
  "player.notice.adminEnded": "Bir yönetici bu oynatma oturumunu sonlandırdı.",
  "player.notice.adminStopped": "Bir yönetici bu oynatma oturumunu durdurdu.",
+ "player.notice.adminStoppedTitle": "Oynatma yönetici tarafından durduruldu",
  "player.notice.connectionLostBeforeEnd": "Bölüm bitmeden sunucu bağlantısı kesildi.",
  "player.notice.connectionLostTitle": "Bağlantı kesildi",
+ "player.notice.endedTitle": "Oynatma durduruldu",
  "player.notice.reconnectingBody": "Sunucu bağlantısı kesildi. Oynatma kaldığınız yerden devam edecek.",
  "player.notice.reconnectingTitle": "Yeniden bağlanılıyor…",
  "player.notice.serverMessage": "Bir sunucu mesajı alındı.",
@@ -1883,5 +1885,6 @@
  "web.profiles.allowedTitles.hint": "Bu profilin, sınırının üzerinde olsalar da izleyebileceği içerikler.",
  "web.profiles.allowedTitles.none": "Henüz izin verilen içerik yok.",
  "web.profiles.allowedTitles.showMore": "Daha fazla göster",
- "web.profiles.allowedTitles.stopAllowing": "İzni kaldır: {title}"
+ "web.profiles.allowedTitles.stopAllowing": "İzni kaldır: {title}",
+ "web.player.session.endedNoProgress": "Çok uzun süre ilerlemediği için oynatma durduruldu."
 }

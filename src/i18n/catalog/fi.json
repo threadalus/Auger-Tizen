@@ -828,8 +828,10 @@
  "player.introSkip.undoAccessibility": "Alkutunnus ohitettu. Katso alkutunnus",
  "player.notice.adminEnded": "Ylläpitäjä lopetti tämän toistoistunnon.",
  "player.notice.adminStopped": "Ylläpitäjä pysäytti tämän toistoistunnon.",
+ "player.notice.adminStoppedTitle": "Ylläpitäjä pysäytti toiston",
  "player.notice.connectionLostBeforeEnd": "Yhteys palvelimeen katkesi ennen jakson loppua.",
  "player.notice.connectionLostTitle": "Yhteys katkesi",
+ "player.notice.endedTitle": "Toisto lopetettiin",
  "player.notice.reconnectingBody": "Yhteys palvelimeen katkesi. Toisto jatkuu siitä, mihin jäit.",
  "player.notice.reconnectingTitle": "Yhdistetään uudelleen…",
  "player.notice.serverMessage": "Palvelimelta saatiin viesti.",
@@ -1883,5 +1885,6 @@
  "web.profiles.allowedTitles.hint": "Nimikkeet, joita tämä profiili voi katsoa, vaikka ne ylittävät sen rajan.",
  "web.profiles.allowedTitles.none": "Sallittuja nimikkeitä ei vielä ole.",
  "web.profiles.allowedTitles.showMore": "Näytä lisää",
- "web.profiles.allowedTitles.stopAllowing": "Lopeta kohteen {title} salliminen"
+ "web.profiles.allowedTitles.stopAllowing": "Lopeta kohteen {title} salliminen",
+ "web.player.session.endedNoProgress": "Toisto pysäytettiin, koska se oli jumissa liian kauan."
 }

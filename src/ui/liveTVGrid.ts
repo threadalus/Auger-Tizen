@@ -10,6 +10,7 @@ import { destination, STEP, type GuideWindow } from "./liveTVGuide.ts";
 import { scheduleTime, type ScheduleZone } from "./liveTVTime.ts";
 import { episodeLine, facts, markedHeading, programTitle, stationLogo } from "./liveTVView.ts";
 import { menuIcon } from "./navigationIcon.ts";
+import { reducedMotion } from "./performanceMode.ts";
 import { el } from "./screen.ts";
 
 const WIDTH = 1420;
@@ -96,13 +97,35 @@ export function programPanel(store: LiveBrowse, selection: Selection, base: stri
     return panel;
 }
 
+// Keep the switch focused during the return. A new view or focus move cancels the claim.
+export function glideToStart(grid: HTMLElement, moving: boolean, draw: (remaining: number) => void, enter: () => void, interrupted: () => void): void {
+    if (!moving || reducedMotion()) return enter();
+    const origin = document.activeElement;
+    let moved = false;
+    origin?.addEventListener("blur", () => { moved = true; }, { once: true });
+    const start = performance.now();
+    const frame = (now: number) => {
+        if (!grid.isConnected) return;
+        if (grid.contains(document.activeElement)) return interrupted();
+        const progress = Math.max(0, Math.min(1, (now - start) / 550));
+        draw(1 - progress * progress * (3 - 2 * progress));
+        if (progress < 1) requestAnimationFrame(frame);
+        else if (!moved && document.activeElement === origin) enter();
+    };
+    frame(start);
+}
+
 export function guideGrid(store: LiveBrowse, page: GuideWindow, base: string, watch: (channel: LiveTVChannel) => void): View {
-    let index = destination(page.items, store.place, page.offset);
+    const lower = page.total === undefined ? 0 : -page.offset;
+    const upper = page.total === undefined ? page.items.length : page.total - page.offset;
+    let index = !store.place.channel && page.total !== undefined
+        ? Math.max(lower, Math.min(upper - 1, store.place.index - page.offset))
+        : destination(page.items, store.place, page.offset);
     const now = store.now;
     const saved = store.place.ahead && (store.place.instant ?? Infinity) <= now ? undefined : store.place.instant;
     let instant = saved !== undefined && saved >= page.start && saved < page.end ? saved : now >= page.start && now < page.end ? now : page.start;
     let program = !!store.place.program;
-    let first = Math.min(Math.max(0, index - 2), Math.max(0, page.items.length - VISIBLE));
+    let first = Math.min(Math.max(lower, index - 2), Math.max(lower, upper - VISIBLE));
     let left = instant - page.start < 4 * STEP ? 0 : Math.min(px(page.end - page.start) - WIDTH, px(instant - page.start - STEP));
     const hero = el("div", "guide-header");
     const ruler = el("div", "guide-ruler");
@@ -119,8 +142,8 @@ export function guideGrid(store: LiveBrowse, page: GuideWindow, base: string, wa
     const at = (row: GuideRow) => row.cells.find(cell => current(cell, instant))!;
     const key = (row: GuideRow, cell?: GuideCell) => cell ? "program:" + row.channel.id + ":" + cell.start : "channel:" + row.channel.id;
     const target = () => {
-        const row = page.items[index]!;
-        return key(row, program ? at(row) : undefined);
+        const row = page.items[index];
+        return row ? key(row, program ? at(row) : undefined) : "unread:" + (index + page.offset);
     };
     function moveMarker(time: number): void {
         const x = px(time - page.start) - left;
@@ -142,8 +165,24 @@ export function guideGrid(store: LiveBrowse, page: GuideWindow, base: string, wa
         moveMarker(store.now);
     };
 
-    function makeRow(row: GuideRow, i: number) {
+    function remember(i: number, channel?: string): void {
+        index = i;
+        store.place = { ...(channel ? { channel } : {}), index: page.offset + index, program, instant,
+            ahead: instant > store.now, top: first + page.offset, left };
+        updateHero();
+        void store.nearEdge(index);
+    }
+
+    function makeRow(row: GuideRow | undefined, i: number) {
         const element = el("div", "guide-row");
+        grid.insertBefore(element, grid.children[i - first + 1] ?? null);
+        if (!row) {
+            const item = actionButton("unread:" + (i + page.offset), translate("tv.guide.loading"), () => {});
+            item.element.className = "guide-cell guide-unread";
+            item.element.addEventListener("focus", () => remember(i));
+            element.append(item.element);
+            return { element, items: [item], loadLogo: undefined };
+        }
         const { channel } = row;
         const button = (cell?: GuideCell): FocusItem => {
             const selected = () => store.selection(row, cell ?? row.cells.find(entry => current(entry, store.now)));
@@ -151,14 +190,11 @@ export function guideGrid(store: LiveBrowse, page: GuideWindow, base: string, wa
             const item = actionButton(key(row, cell), "", () => cell && !current(cell, store.now) ? details() : watch(channel));
             item.element.dataset.channel = channel.id;
             item.element.addEventListener("focus", () => {
-                index = i;
                 program = !!cell;
                 if (cell && !current(cell, instant)) instant = current(cell, store.now) ? store.now : cell.start;
-                store.place = { channel: channel.id, index: page.offset + index, program, instant, ahead: instant > store.now };
-                updateHero();
-                void store.nearEdge(index);
+                remember(i, channel.id);
             });
-            return { ...item, play: details, quickAction: () => store.open({ kind: "menu", selection: selected() }) };
+            return { ...item, play: () => watch(channel), quickAction: () => store.open({ kind: "menu", selection: selected() }) };
         };
         const station = button();
         station.element.className = "guide-station" + (channel.unplayable ? " unplayable" : "");
@@ -193,14 +229,14 @@ export function guideGrid(store: LiveBrowse, page: GuideWindow, base: string, wa
             element.append(item.element);
             stops.push(item);
         }
-        grid.append(element);
         return { element, items: stops, loadLogo };
     }
 
     function updateHero(): void {
-        const row = page.items[index]!;
-        const cell = program ? at(row) : row.cells.find(entry => current(entry, store.now)) ?? at(row);
+        const row = page.items[index];
         hero.textContent = "";
+        if (!row) return store.stopPreview();
+        const cell = program ? at(row) : row.cells.find(entry => current(entry, store.now)) ?? at(row);
         hero.append(programPanel(store, store.selection(row, cell), base, {
             detail: false,
             rest() {
@@ -212,7 +248,7 @@ export function guideGrid(store: LiveBrowse, page: GuideWindow, base: string, wa
         }));
     }
 
-    function draw(movedTime: boolean): void {
+    function draw(movedTime: boolean, top = first): void {
         if (movedTime) setTime();
         items.length = 0;
         for (const [i, row] of rows) {
@@ -221,29 +257,32 @@ export function guideGrid(store: LiveBrowse, page: GuideWindow, base: string, wa
                 rows.delete(i);
             }
         }
-        for (let i = first; i < first + VISIBLE && i < page.items.length; i++) {
-            const row = rows.get(i) ?? makeRow(page.items[i]!, i);
+        for (let i = first; i < first + VISIBLE && i < upper; i++) {
+            const row = rows.get(i) ?? makeRow(page.items[i], i);
             rows.set(i, row);
-            row.element.style.top = (i - first) * 84 + "px";
+            row.element.style.top = (i - top) * 84 + "px";
             items.push(...row.items);
         }
     }
 
+    grid.addEventListener("keyup", () => store.hold.reset());
     grid.addEventListener("keydown", event => {
         const direction = remoteKey(event);
+        if (direction !== "up" && direction !== "down") store.hold.reset();
         if (direction !== "up" && direction !== "down" && direction !== "left" && direction !== "right") return;
         event.preventDefault();
-        const row = page.items[index]!;
+        const row = page.items[index];
         const oldLeft = left;
         if (direction === "up" || direction === "down") {
-            if (!index && direction === "up") {
-                if (!page.offset) time.element.focus({ preventScroll: true });
+            if (index === lower && direction === "up") {
+                if (index + page.offset === 0) time.element.focus({ preventScroll: true });
                 return;
             }
-            if (direction === "down" && index + 1 >= page.items.length) return;
-            index += direction === "down" ? 1 : -1;
+            const step = store.hold.move(direction === "down" ? 1 : -1, event.repeat && !reducedMotion(), store.clock.now(), VISIBLE);
+            index = Math.max(lower, Math.min(upper - 1, index + step));
             first = Math.max(index - VISIBLE + 1, Math.min(first, index));
-        } else if (!program) {
+        } else if (!row) return;
+        else if (!program) {
             if (direction === "left") return;
             program = true;
         } else {
@@ -252,18 +291,34 @@ export function guideGrid(store: LiveBrowse, page: GuideWindow, base: string, wa
             program = !!next;
             if (next) instant = current(next, store.now) ? store.now : next.start;
         }
-        const selected = at(page.items[index]!);
         const x = px(instant - page.start);
-        if (x < left || x >= left + WIDTH || (direction === "right" && px(selected.end - page.start) > left + WIDTH)) {
+        if (x < left || x >= left + WIDTH || (direction === "right" && row && px(at(row).end - page.start) > left + WIDTH)) {
             left = Math.max(0, Math.min(px(page.end - page.start) - WIDTH, Math.floor((x - 270) / 270) * 270));
         }
         draw(oldLeft !== left);
         items.find(item => item.key === target())?.element.focus({ preventScroll: true });
     });
+    store.glide = from => {
+        const top = Math.min(from.top ?? 0, 12, Math.max(0, upper - VISIBLE));
+        const horizontal = from.left ?? 0;
+        glideToStart(grid, top > 0 || horizontal > 0, remaining => {
+            first = Math.ceil(top * remaining);
+            left = horizontal * remaining;
+            draw(horizontal > 0, top * remaining);
+        }, () => items[0]?.element.focus({ preventScroll: true }), () => {
+            // Stop on whole rows and half hours. Going back keeps a cell cut off on the left.
+            // Moving the time rebuilds the cells, so focus the chosen one again.
+            const half = Math.floor(left / 270) * 270;
+            const shifted = half !== left;
+            left = half;
+            draw(shifted);
+            if (shifted) (items.find(item => item.key === target()) ?? items[0])?.element.focus({ preventScroll: true });
+        });
+    };
     if (!store.panel) store.tick = () => {
         const time = store.now;
         for (const i of rows.keys()) {
-            if (page.items[i]!.cells.some(cell => current(cell, time) !== current(cell, now))) {
+            if (page.items[i]?.cells.some(cell => current(cell, time) !== current(cell, now))) {
                 store.paint();
                 return;
             }

@@ -44,7 +44,7 @@ import { Skyline, type SkylineNowPlaying } from "./skyline.ts";
 import { decodeImageCapabilities, detailArtworkQuery, episodeArtworkQuery, type ImageCapabilities, homeArtworkQuery, watchPartyArtworkQuery } from "../contracts/v2/images.ts";
 import { FocusHost, type FocusTarget, type Zone } from "./browseFocus.ts";
 import { type Destination, type PlayRequest, applySeriesLine, artworkUrl, destinationOf, seriesLineFor, playChoices, visibleLibraries, withStartAudioLanguage } from "./browseModel.ts";
-import { isPersonalCollection, libraryResults, newPages, newRoute, PAGE_SIZE, type BrowseRoute, type Pages, type PersonalCollectionRoute, type Route } from "./browseRoutes.ts";
+import { isCollectionRoute, libraryResults, newPages, newRoute, PAGE_SIZE, type BrowseRoute, type Pages, type CollectionRoute, type Route } from "./browseRoutes.ts";
 import { errorState, failureBody, failureState, failureText } from "./errorState.ts";
 import { routeView } from "./browseRouteView.ts";
 import { browsableRows, shownRows } from "./recommendationsView.ts";
@@ -94,7 +94,7 @@ import { BROWSE_PAGE_SIZE, leavePanel } from "./libraryBrowseViews.ts";
 import type { BrowseChange, DiscoveryState } from "./libraryDiscovery.ts";
 import { shufflePick } from "../player/nextShuffle.ts";
 import type { AudiobookPlayRequest } from "../player/audiobookController.ts";
-import { PlayerSettingsFlusher, sessionPlayerSettingsTransport } from "../player/playerSettingsFlusher.ts";
+import { PlayerSettingsFlusher, retryDelayMs, sessionPlayerSettingsTransport } from "../player/playerSettingsFlusher.ts";
 import { StartupSettingsCache } from "../player/startupSettings.ts";
 import { StillWatchingPreference } from "../player/stillWatchingGuard.ts";
 import type { ShuffleCapability } from "../contracts/v2/shuffle.ts";
@@ -203,6 +203,7 @@ const PAGE_HEIGHT = 1080;
 const KEYBOARD_UP_HEIGHT = (568 + PAGE_HEIGHT) / 2;
 /** SectionRowLimit.cards (silo-apple SectionRowLimit.swift:6). */
 const HOME_SECTION_CARDS = 20;
+const COLLECTION_RETRY = { baseMs: 5000, maximumMs: 30000, maximumAutomaticRetries: Infinity };
 
 /** The server refused `item_limit` as an unknown query parameter (SectionRowLimit.swift:32). */
 function unsupportedHomeItemLimit(error: unknown): boolean {
@@ -307,6 +308,9 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     let activeSection: SectionCatalog | undefined;
     let activeBrowse: Pages | undefined;
     let activePersonal: object | undefined;
+    // One Browse mount belongs to one Authority. Only page one survives a pop.
+    const collectionPages = new Map<string, CatalogPage>();
+    const collectionKey = ({ source, library }: CollectionRoute): string => JSON.stringify([source.groupKind, source.id, library.id, library.type]);
     const personalSnapshots = new WeakMap<Extract<Route, { kind: "personal" }>, SectionSnapshot>();
     // Without allowAudiobooks the stored `nav.show_audiobooks` choice is never read, so no earlier opt-in brings the tab back.
     const showAudiobooks = allowAudiobooks ? new ShowAudiobooks(options.publicStorage, `silo.nav.showAudiobooks:${JSON.stringify([server.server.serverId, session.account?.id ?? "", session.activeProfile.id])}`) : undefined;
@@ -380,6 +384,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         activeSection?.stop();
         if (activeBrowse !== undefined) stopFeed(activeBrowse);
         if (activePersonal !== undefined) stopFeed(activePersonal);
+        cancelCollectionRetry();
         foreground.abort();
         if (current.kind === "homeSection" || current.kind === "personal") current.pendingIndex = undefined;
         menuOrigin = { route: current, focus: host.focused() };
@@ -441,7 +446,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 return;
             case "title.watched":
                 if (entry === signal.source) { entry.stale = true; return; }
-                if (entry.kind === "home" || entry.kind === "for_you" || isSectionRoute(entry) || entry.kind === "calendar" || (entry.kind === "library" && entry.discovery?.mode === "Browse")) entry.stale = true;
+                if (entry.kind === "home" || entry.kind === "for_you" || isSectionRoute(entry) || isCollectionRoute(entry) || entry.kind === "calendar" || (entry.kind === "library" && entry.discovery?.mode === "Browse")) entry.stale = true;
                 if (entry.kind === "audiobook" && entry.id === signal.id) entry.stale = true;
                 if (entry.kind === "season" && entry.seriesId === signal.seriesId && (signal.type !== "season" || entry.seasonNumber === signal.seasonNumber)) entry.stale = true;
                 if (entry.kind === "item") {
@@ -523,7 +528,10 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                     route.placement.stop();
                     delete route.placement;
                 }
-                if (isPersonalCollection(route)) stopFeed(route);
+                if (isCollectionRoute(route)) {
+                    cancelCollectionRetry();
+                    stopFeed(route);
+                }
                 stopDetails();
             },
             retire: route => retireRoute(route),
@@ -662,7 +670,11 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     // A key acts on the screen the last answers drew, as it did when each answer repainted at once.
     // A pointer press does not: repainting between its down and up would drop the click.
     const recordKey = (): void => { flushDetailsPaint(); recordInput(); };
-    const recordFocus = (): void => { interactions++; };
+    const recordFocus = (event: FocusEvent): void => {
+        interactions++;
+        const route = browseStack.top();
+        if (route?.kind === "live") route.live.focusMoved((event.target as HTMLElement).dataset?.focus);
+    };
     document.addEventListener("keydown", recordKey, true);
     document.addEventListener("pointerdown", recordInput, true);
     document.addEventListener("focus", recordFocus, true);
@@ -828,7 +840,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     const live = new LiveBrowse(session, clock, options.publicStorage, target => {
         if (torn || playing || settingsScreen || top()?.kind !== "live") return;
         const focus = host.focused();
-        const enter = target === "enter" || target === "pending" || (target === undefined && (enterLiveAt === inputRevision || focus?.key === "retry"));
+        const enter = target === "enter" || target === "pending" || (target === undefined && (enterLiveAt === inputRevision || (focus?.key === "retry" && !live.readFailed && !live.retryReset)));
         enterLiveAt = target === "pending" ? inputRevision : undefined;
         render(typeof target === "object" ? target : enter ? undefined : focus);
         if (enter) host.focusDefault();
@@ -1115,6 +1127,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     void probeImages();
     const requestsVisibility = (): void => {
         homeRealtime?.setVisible(isDocumentVisible());
+        syncCollectionRetry(top());
         if (document.hidden) {
             // A libraries miss is read again on the next foreground, as Apple does
             // after backgrounding (TVMainTabView scenePhase, TVMainTabView.swift:334-342).
@@ -2217,7 +2230,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 }, quiet);
                 return;
             case "libraryResults":
-                if (isPersonalCollection(current)) loadCollection(current, false);
+                if (isCollectionRoute(current)) loadCollection(current, false);
                 else loadPage(current, current.pages, current.pages.index, quiet);
                 return;
             case "search":
@@ -2421,24 +2434,29 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         }
     };
 
-    const collectionQuery = (route: Extract<Route, { kind: "libraryResults" }>): CatalogQueryRequest => {
+    const collectionQuery = (route: CollectionRoute): CatalogQueryRequest => {
         void probeShuffles();
         const narrowed = serverLibrary(route.library.id)?.type === "mixed" && route.library.type !== "mixed";
         return {
-            source: isPersonalCollection(route) ? "user_collection" : "library_collection",
+            source: route.source.groupKind === "user_collections" ? "user_collection" : "library_collection",
             collection_id: route.source.id, limit: 60, match: "all",
             ...(narrowed ? libraryScope(route.library) : {}),
         };
     };
-    const loadCollection = (route: PersonalCollectionRoute, append: boolean): void => {
+    const loadCollection = (route: CollectionRoute, append: boolean): void => {
+        cancelCollectionRetry();
+        route.appending = append;
+        route.failure = undefined;
         const query = collectionQuery(route);
         const previous = route.snapshot;
         load(route, signal => readSectionCatalog(previous, append, async cursor => {
             const page = await read(operations.queryCatalogItems(cursor === undefined ? query : { ...query, cursor }), signal);
             const items = page.items.filter(card => destinationOf(card) !== undefined);
             return { ...page, items, totalExact: page.totalExact && items.length === page.items.length };
-        }, signal, "collection"), snapshot => {
+        }, signal, !append && !route.stale ? "check" : "collection"), snapshot => {
             route.snapshot = snapshot;
+            delete route.retryAttempt;
+            if (snapshot.firstPage) collectionPages.set(collectionKey(route), snapshot.firstPage);
             route.error = undefined;
             return host.focused();
         }, previous !== undefined);
@@ -2448,8 +2466,30 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             render(focus?.zone === "retry" && last !== undefined ? { zone: "grid", key: last.id } : focus);
         }
     };
-    const moreCollection = (route: PersonalCollectionRoute): void => {
-        if (torn || playing || top() !== route || foreground.busy() || cardActions.active || settingsScreen !== undefined || shuffleFailure?.route === route || route.placement?.menuVisible || route.failure !== undefined || route.snapshot?.page.nextCursor === undefined) return;
+    const collectionReady = (route: CollectionRoute): boolean => !torn && !playing && top() === route && !foreground.busy()
+        && !cardActions.active && settingsScreen === undefined && shuffleFailure?.route !== route && !route.placement?.menuVisible;
+    let collectionRetryTimer: (() => void) | undefined;
+    const cancelCollectionRetry = (): void => {
+        collectionRetryTimer?.();
+        collectionRetryTimer = undefined;
+    };
+    const syncCollectionRetry = (route: Route | undefined): void => {
+        // Only the standalone CollectionDetailView has TVRetryWhileVisible. The Library tab uses CollectionsView.
+        if (!route || !isCollectionRoute(route) || route.library.id || route.source.groupKind !== "user_collections" || !route.appending
+            || !route.failure || !collectionReady(route) || !isDocumentVisible() || shuffleStart) {
+            cancelCollectionRetry();
+            return;
+        }
+        const attempt = route.retryAttempt ?? 1;
+        collectionRetryTimer ??= clock.schedule(() => {
+            collectionRetryTimer = undefined;
+            if (!collectionReady(route) || !isDocumentVisible() || !route.failure || shuffleStart) return;
+            route.retryAttempt = attempt + 1;
+            retry(route);
+        }, retryDelayMs(COLLECTION_RETRY, attempt));
+    };
+    const moreCollection = (route: CollectionRoute): void => {
+        if (!collectionReady(route) || route.failure !== undefined || route.snapshot?.page.nextCursor === undefined) return;
         loadCollection(route, true);
     };
 
@@ -2476,11 +2516,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         if (current.kind === "libraryResults") {
             load(current, async signal => {
                 const cursor = pages.cursors[index];
-                const source = current.source;
-                if (source.kind === "section") {
-                    return read(operations.queryCatalogItems({ ...librarySectionQuery(current.library.id, source.id), limit: PAGE_SIZE, ...(cursor === undefined ? {} : { cursor }) }), signal);
-                }
-                return read(operations.queryCatalogItems({ ...collectionQuery(current), ...(cursor === undefined ? {} : { cursor }) }), signal);
+                return read(operations.queryCatalogItems({ ...librarySectionQuery(current.library.id, current.source.id), limit: PAGE_SIZE, ...(cursor === undefined ? {} : { cursor }) }), signal);
             }, page => {
                 recordPage(pages, index, page);
             }, quiet || pages.page !== undefined);
@@ -2544,9 +2580,9 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         if (source.kind !== "collection" || (route.placement && !route.stale)) return;
         route.placement?.stop();
         route.placement = new CollectionPlacement(session, {
-            ...source, title: route.title, personal: isPersonalCollection(route), libraryId: route.library.id,
+            ...source, title: route.title, personal: source.groupKind === "user_collections", libraryId: route.library.id,
         }, () => pendingHomeLibraries ?? (home.kind === "home" ? home.data?.libraries : undefined) ?? [], focus => {
-            if (top() !== route || !hasData(route)) return;
+            if (top() !== route) return;
             render(focus === "more" ? { zone: "controls", key: "more" } : focus === "menu" ? undefined : host.focused());
         }, scope => {
             if (scope?.kind !== "library") {
@@ -2565,7 +2601,11 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     const replaceTop = (next: Route): void => { browseStack.replaceTop(next); };
 
     const showRoute = (current: Route, focus: FocusTarget | undefined, arrival: Arrival = "push"): void => {
-        if (current.kind === "libraryResults") startPlacement(current);
+        if (isCollectionRoute(current)) {
+            startPlacement(current);
+            const page = collectionPages.get(collectionKey(current));
+            if (!current.snapshot && page?.items.length) current.snapshot = { page, firstPage: page, cursors: new Set(), unavailable: false };
+        }
         if (current === home && pendingHomeRefusal !== undefined && !isHomeOverlayOpen()) {
             const refusal = pendingHomeRefusal;
             syncHomeRealtime();
@@ -2653,7 +2693,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             detailWork = current.data.details;
             detailWork.start(current.kind === "audiobook" ? "personal" : "full");
         }
-        if (!hasData(current) || current.stale || (current.failure !== undefined && !isPersonalCollection(current))) {
+        if (isCollectionRoute(current) || !hasData(current) || current.stale || current.failure !== undefined) {
             loadRoute(current, hasData(current));
             if (current.kind === "calendar") render(focus);
         } else if (isSectionRoute(current) && sectionCatalog(current).shuffleLookup?.signal.aborted) {
@@ -2754,7 +2794,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             return;
         }
         current.focus = focus ?? host.focused();
-        if (isPersonalCollection(current)) { stopFeed(current); foreground.abort(); }
+        if (isCollectionRoute(current)) { cancelCollectionRetry(); stopFeed(current); foreground.abort(); }
         stopDetails();
         playing = true;
         syncHomeRealtime();
@@ -2842,6 +2882,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         activeBrowse = undefined;
         cancelCalendarDay();
         const current = top();
+        syncCollectionRetry(current);
         if (current === undefined || torn || playing || cardActions.active || requestMenu.active || settingsScreen !== undefined) {
             return;
         }
@@ -2869,7 +2910,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 : undefined,
         };
         container.classList.toggle("section-catalog", isSectionRoute(current));
-        container.classList.toggle("personal-collection", isPersonalCollection(current));
+        container.classList.toggle("personal-collection", isCollectionRoute(current));
         const browsing = current.kind === "library" && current.discovery?.mode === "Browse";
         container.classList.toggle("library-browse", browsing);
         container.classList.toggle("personal-lists", current.kind === "personal" && current.source !== "history");
@@ -2887,7 +2928,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         container.classList.toggle("details-series-scene", current.kind === "item" && current.data?.detail.type === "series");
         container.classList.toggle("requests-hub", current.kind === "requests" && current.page.root);
         if (browsing) activeBrowse = current.pages;
-        const feedOwner = isPersonalCollection(current) ? current : current.kind === "personal" ? current.pages : current.kind === "person" ? current.person.snapshot().feedKey : current.kind === "search" ? current.search.snapshot().feedKey : undefined;
+        const feedOwner = isCollectionRoute(current) ? current : current.kind === "personal" ? current.pages : current.kind === "person" ? current.person.snapshot().feedKey : current.kind === "search" ? current.search.snapshot().feedKey : undefined;
         if (feedOwner !== undefined) {
             if (activePersonal !== undefined && activePersonal !== feedOwner) stopFeed(activePersonal);
             activePersonal = feedOwner;
@@ -2977,7 +3018,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             const removedEpisodeRetry = host.focused()?.key === "retry-episodes" && !view.zones.some(zone => zone.items.some(item => item.key === "retry-episodes"));
             host.holdVisit();
             shell.hide();
-            if (current.kind === "item" || current.kind === "audiobook" || isPersonalCollection(current)) {
+            if (current.kind === "item" || current.kind === "audiobook" || isCollectionRoute(current)) {
                 let visitKey = detailVisits.get(current);
                 if (visitKey === undefined) {
                     visitKey = `details-visit:${++detailVisitSequence}`;
@@ -3002,10 +3043,11 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             current.page.retry();
             return;
         }
+        if (isCollectionRoute(current) && (!collectionReady(current) || !current.failure)) return;
         current.failure = undefined;
         current.error = undefined;
-        if (isPersonalCollection(current) && current.snapshot !== undefined) {
-            loadCollection(current, !current.stale && current.snapshot.page.nextCursor !== undefined);
+        if (isCollectionRoute(current) && current.snapshot !== undefined) {
+            loadCollection(current, !current.stale && current.appending === true);
             return;
         }
         if (current.kind === "personal" && current.watchlist !== undefined && personalSnapshots.has(current)) {
@@ -3252,6 +3294,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             cancelShuffle();
             stopDetails();
             cancelCalendarDay();
+            cancelCollectionRetry();
             foreground.abort();
             host.holdVisit();
             shell.hide();

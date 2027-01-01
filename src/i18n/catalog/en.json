@@ -2023,6 +2023,7 @@
  "player.notice.delayedTitle": "Playback delayed",
  "player.notice.downloadEndsEarly": "The downloaded video file ends early. Delete and re-download it.",
  "player.notice.downloadIncompleteTitle": "Download incomplete",
+ "player.notice.endedTitle": "Playback stopped",
  "player.notice.liveSubtitlesFailedTitle": "Subtitles unavailable",
  "player.notice.liveSubtitlesPreparing": "Generating subtitles for the current scene — playback resumes in a moment.",
  "player.notice.liveSubtitlesPreparingTitle": "Preparing subtitles",
@@ -4195,5 +4196,6 @@
  "web.profiles.allowedTitles.hint": "Titles this profile can watch even though they're above its limit.",
  "web.profiles.allowedTitles.none": "No titles allowed yet.",
  "web.profiles.allowedTitles.showMore": "Show more",
- "web.profiles.allowedTitles.stopAllowing": "Stop allowing {title}"
+ "web.profiles.allowedTitles.stopAllowing": "Stop allowing {title}",
+ "web.player.session.endedNoProgress": "Playback stopped because it stalled for too long."
 }

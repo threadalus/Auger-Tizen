@@ -828,8 +828,10 @@
  "player.introSkip.undoAccessibility": "Заставка пропущена. Смотреть заставку",
  "player.notice.adminEnded": "Администратор завершил этот сеанс воспроизведения.",
  "player.notice.adminStopped": "Администратор остановил этот сеанс воспроизведения.",
+ "player.notice.adminStoppedTitle": "Воспроизведение остановлено администратором",
  "player.notice.connectionLostBeforeEnd": "Соединение с сервером потеряно до конца серии.",
  "player.notice.connectionLostTitle": "Соединение потеряно",
+ "player.notice.endedTitle": "Воспроизведение остановлено",
  "player.notice.reconnectingBody": "Соединение с сервером потеряно. Воспроизведение продолжится с того же места.",
  "player.notice.reconnectingTitle": "Повторное подключение…",
  "player.notice.serverMessage": "Получено сообщение от сервера.",
@@ -1883,5 +1885,6 @@
  "web.profiles.allowedTitles.hint": "Фильмы и сериалы, которые этот профиль может смотреть, даже если они выше его ограничения.",
  "web.profiles.allowedTitles.none": "Разрешённых фильмов и сериалов пока нет.",
  "web.profiles.allowedTitles.showMore": "Показать ещё",
- "web.profiles.allowedTitles.stopAllowing": "Больше не разрешать: {title}"
+ "web.profiles.allowedTitles.stopAllowing": "Больше не разрешать: {title}",
+ "web.player.session.endedNoProgress": "Воспроизведение остановлено, потому что оно слишком долго не продвигалось."
 }

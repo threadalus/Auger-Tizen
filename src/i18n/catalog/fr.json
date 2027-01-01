@@ -828,8 +828,10 @@
  "player.introSkip.undoAccessibility": "Intro ignorée. Regarder l’intro",
  "player.notice.adminEnded": "Un administrateur a mis fin à cette session de lecture.",
  "player.notice.adminStopped": "Un administrateur a arrêté cette session de lecture.",
+ "player.notice.adminStoppedTitle": "Lecture arrêtée par l’administrateur",
  "player.notice.connectionLostBeforeEnd": "La connexion au serveur a été perdue avant la fin de l’épisode.",
  "player.notice.connectionLostTitle": "Connexion perdue",
+ "player.notice.endedTitle": "Lecture arrêtée",
  "player.notice.reconnectingBody": "La connexion au serveur a été perdue. La lecture reprendra là où vous l’avez laissée.",
  "player.notice.reconnectingTitle": "Reconnexion…",
  "player.notice.serverMessage": "Un message du serveur a été reçu.",
@@ -1883,5 +1885,6 @@
  "web.profiles.allowedTitles.hint": "Titres que ce profil peut regarder même s’ils dépassent sa limite.",
  "web.profiles.allowedTitles.none": "Aucun titre autorisé pour l’instant.",
  "web.profiles.allowedTitles.showMore": "Afficher plus",
- "web.profiles.allowedTitles.stopAllowing": "Ne plus autoriser {title}"
+ "web.profiles.allowedTitles.stopAllowing": "Ne plus autoriser {title}",
+ "web.player.session.endedNoProgress": "La lecture s’est arrêtée, car elle est restée bloquée trop longtemps."
 }

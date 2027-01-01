@@ -828,8 +828,10 @@
  "player.introSkip.undoAccessibility": "Intro overgeslagen. Intro bekijken",
  "player.notice.adminEnded": "Een beheerder heeft deze afspeelsessie beëindigd.",
  "player.notice.adminStopped": "Een beheerder heeft deze afspeelsessie gestopt.",
+ "player.notice.adminStoppedTitle": "Afspelen gestopt door beheerder",
  "player.notice.connectionLostBeforeEnd": "De verbinding met de server is verbroken voordat de aflevering afgelopen was.",
  "player.notice.connectionLostTitle": "Verbinding verbroken",
+ "player.notice.endedTitle": "Afspelen gestopt",
  "player.notice.reconnectingBody": "De verbinding met de server is verbroken. Het afspelen gaat verder waar je gebleven was.",
  "player.notice.reconnectingTitle": "Opnieuw verbinden…",
  "player.notice.serverMessage": "Er is een bericht van de server ontvangen.",
@@ -1883,5 +1885,6 @@
  "web.profiles.allowedTitles.hint": "Titels die dit profiel kan bekijken, ook al liggen ze boven de limiet.",
  "web.profiles.allowedTitles.none": "Nog geen titels toegestaan.",
  "web.profiles.allowedTitles.showMore": "Meer tonen",
- "web.profiles.allowedTitles.stopAllowing": "{title} niet meer toestaan"
+ "web.profiles.allowedTitles.stopAllowing": "{title} niet meer toestaan",
+ "web.player.session.endedNoProgress": "Het afspelen is gestopt omdat het te lang vastliep."
 }

@@ -828,8 +828,10 @@
  "player.introSkip.undoAccessibility": "Intro übersprungen. Intro ansehen",
  "player.notice.adminEnded": "Ein Admin hat diese Wiedergabesitzung beendet.",
  "player.notice.adminStopped": "Ein Admin hat diese Wiedergabesitzung gestoppt.",
+ "player.notice.adminStoppedTitle": "Wiedergabe vom Admin gestoppt",
  "player.notice.connectionLostBeforeEnd": "Die Verbindung zum Server ist vor dem Ende der Folge abgebrochen.",
  "player.notice.connectionLostTitle": "Verbindung unterbrochen",
+ "player.notice.endedTitle": "Wiedergabe beendet",
  "player.notice.reconnectingBody": "Die Verbindung zum Server wurde unterbrochen. Die Wiedergabe wird dort fortgesetzt, wo du aufgehört hast.",
  "player.notice.reconnectingTitle": "Verbindung wird wiederhergestellt…",
  "player.notice.serverMessage": "Eine Servernachricht wurde empfangen.",
@@ -1883,5 +1885,6 @@
  "web.profiles.allowedTitles.hint": "Titel, die dieses Profil ansehen darf, obwohl sie über seinem Limit liegen.",
  "web.profiles.allowedTitles.none": "Noch keine Titel freigegeben.",
  "web.profiles.allowedTitles.showMore": "Mehr anzeigen",
- "web.profiles.allowedTitles.stopAllowing": "Freigabe für {title} aufheben"
+ "web.profiles.allowedTitles.stopAllowing": "Freigabe für {title} aufheben",
+ "web.player.session.endedNoProgress": "Die Wiedergabe wurde beendet, weil sie zu lange hing."
 }

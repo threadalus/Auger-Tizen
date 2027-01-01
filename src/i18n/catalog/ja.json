@@ -828,8 +828,10 @@
  "player.introSkip.undoAccessibility": "イントロをスキップしました。イントロを見る",
  "player.notice.adminEnded": "管理者がこの再生セッションを終了しました。",
  "player.notice.adminStopped": "管理者がこの再生セッションを停止しました。",
+ "player.notice.adminStoppedTitle": "管理者が再生を停止",
  "player.notice.connectionLostBeforeEnd": "エピソードの終了前にサーバーとの接続が切れました。",
  "player.notice.connectionLostTitle": "接続が切れました",
+ "player.notice.endedTitle": "再生が停止しました",
  "player.notice.reconnectingBody": "サーバーとの接続が切れました。中断したところから再生を続けます。",
  "player.notice.reconnectingTitle": "再接続中…",
  "player.notice.serverMessage": "サーバーからメッセージを受信しました。",
@@ -1883,5 +1885,6 @@
  "web.profiles.allowedTitles.hint": "制限を超えていても、このプロフィールで視聴できるタイトルです。",
  "web.profiles.allowedTitles.none": "許可済みのタイトルはまだありません。",
  "web.profiles.allowedTitles.showMore": "さらに表示",
- "web.profiles.allowedTitles.stopAllowing": "{title}の許可を取り消す"
+ "web.profiles.allowedTitles.stopAllowing": "{title}の許可を取り消す",
+ "web.player.session.endedNoProgress": "再生が長時間停止したままだったため、再生を停止しました。"
 }

@@ -6,7 +6,7 @@ import type { decodeCollections, decodeGroups, GuideCell, GuideRow, LiveTVChanne
 import type { PublicStorage } from "../session/deviceIdentity.ts";
 import type { NativeSession } from "../session/session.ts";
 import type { FocusTarget } from "./browseFocus.ts";
-import { guideZone, loadGuide, PAGE, STEP, terms, WINDOW, windowStart, type GuideWindow, type LivePlace } from "./liveTVGuide.ts";
+import { GuideHold, guideZone, loadGuide, PAGE, STEP, terms, WINDOW, windowStart, type GuideWindow, type LivePlace } from "./liveTVGuide.ts";
 import { OnNow } from "./liveTVOnNow.ts";
 import type { ScheduleZone } from "./liveTVTime.ts";
 
@@ -25,10 +25,12 @@ type Panel =
     | { kind: "details" | "menu"; selection: Selection; description?: string | undefined; library?: string }
     | { kind: "search"; text: string; everywhere: boolean; items?: readonly LiveTVOnNowItem[] | undefined; failed?: boolean; partial?: boolean; input?: HTMLInputElement };
 
+type Entry = { key: "guide" | "onNow" | "scope" | "retry"; reset: boolean; moved?: boolean };
 const VIEW = "auger.liveView";
 export type LiveFocus = FocusTarget | "enter" | "pending";
 
 export class LiveBrowse {
+    readonly hold = new GuideHold();
     readonly onNow: OnNow;
     readonly clock: Clock;
     readonly paint: (focus?: LiveFocus) => void;
@@ -38,6 +40,10 @@ export class LiveBrowse {
     private readonly authority: AbortSignal;
     private visit = new AbortController();
     private paging: { page: GuideWindow } | undefined;
+    private cancelPageRetry: (() => void) | undefined;
+    private entry: Entry | undefined;
+    retryReset = false;
+    glide: ((from: LivePlace) => void) | undefined;
     private saving: AbortController | undefined;
     private serverOffset = 0;
     private cancelTick: (() => void) | undefined;
@@ -52,7 +58,9 @@ export class LiveBrowse {
     filter: Filter = { kind: "all" };
     query = "";
     view: "guide" | "onNow" = "guide";
-    place: LivePlace = { index: 0 };
+    private places: Record<"guide" | "onNow", LivePlace> = { guide: { index: 0 }, onNow: { index: 0 } };
+    get place(): LivePlace { return this.places[this.view]; }
+    set place(place: LivePlace) { this.places[this.view] = place; }
     guide: GuideWindow | undefined;
     failed = false;
     writeFailed = false;
@@ -66,10 +74,12 @@ export class LiveBrowse {
         this.authority = session.authoritySignal;
         this.authority.addEventListener("abort", () => this.clear(), { once: true });
         try { if (storage?.getItem(VIEW) === "onNow") this.view = "onNow"; } catch { /* Use Guide. */ }
-        this.onNow = new OnNow(session, clock, () => { paint(); this.schedule(); }, refused, () => this.listing());
+        this.onNow = new OnNow(session, clock, () => this.finishRead(), refused, () => this.listing(), count => this.acceptRead(count));
     }
 
     get loaded(): boolean { return this.view === "guide" ? !!this.guide : this.onNow.loaded; }
+    get hasRows(): boolean { return this.view === "guide" ? !!this.guide?.items.length : this.onNow.hasRows; }
+    get readFailed(): boolean { return this.view === "guide" ? this.failed : this.onNow.failed; }
     get now(): number { return this.view === "onNow" ? this.onNow.now : this.clock.now() + this.serverOffset; }
     get filtered(): boolean { return this.filter.kind !== "all" || !!this.query; }
 
@@ -92,12 +102,17 @@ export class LiveBrowse {
     }
 
     private stopReading(): void {
+        this.hold.reset();
         this.visit.abort();
         this.onNow.cover();
         this.stopPreview();
         this.cancelTick?.();
         this.tick = undefined;
         this.paging = undefined;
+        this.cancelPageRetry?.();
+        this.cancelPageRetry = undefined;
+        this.entry = undefined;
+        this.glide = undefined;
         this.writeFailed = false;
         this.panel = undefined;
     }
@@ -107,7 +122,8 @@ export class LiveBrowse {
         this.guide = this.start = undefined;
         this.onNow.clear();
         this.descriptions.clear();
-        this.place = { index: 0 };
+        this.places = { guide: { index: 0 }, onNow: { index: 0 } };
+        this.retryReset = false;
         this.filter = { kind: "all" };
         this.query = "";
         this.serverOffset = 0;
@@ -120,13 +136,55 @@ export class LiveBrowse {
         return this.visit.signal;
     }
 
-    async refresh(): Promise<void> {
+    focusMoved(key: string | undefined): void {
+        if (this.entry && this.entry.key !== key) this.entry.moved = true;
+    }
+
+    private acceptRead(count: number): boolean {
+        if (this.entry?.reset && this.entry.moved) {
+            if (this.hasRows) return false;
+            // With nothing on screen to keep, show the reset listing without taking focus.
+            this.place = { index: 0 };
+            if (this.view === "guide") this.start = undefined;
+        }
+        this.retryReset = !!this.entry?.reset && count === 0;
+        return !this.retryReset || !this.hasRows;
+    }
+
+    private finishRead(): void {
+        const entry = this.entry;
+        this.entry = undefined;
+        if (entry?.reset && this.readFailed) this.retryReset = true;
+        if (entry && !entry.moved && this.hasRows && !this.readFailed && !this.retryReset) {
+            if (entry.reset) this.enterFirst();
+            else this.paint("enter");
+        } else if (entry && !entry.moved) {
+            this.paint({ zone: entry.key === "retry" && !this.hasRows ? "actions" : "views", key: entry.key });
+        } else this.paint();
+        this.schedule();
+    }
+
+    private enterFirst(): void {
+        const from = this.place;
+        this.place = { index: 0 };
+        if (this.view === "guide") this.start = undefined;
+        this.paint({ zone: "views", key: this.view });
+        this.glide?.(from);
+    }
+
+    retry(): void {
+        void this.refresh({ key: "retry", reset: this.retryReset });
+    }
+
+    async refresh(entry?: Entry): Promise<void> {
         if (this.authority.aborted) return;
         const signal = this.begin();
         this.dirty = false;
+        this.entry = entry;
+        const reset = entry?.reset;
         if (this.view === "onNow") return this.onNow.refresh();
-        const start = this.start ?? windowStart(this.now);
-        const place = this.place;
+        const start = reset ? windowStart(this.now) : this.start ?? windowStart(this.now);
+        const place: LivePlace = reset ? { index: 0 } : this.place;
         try {
             const choice = this.onNow.readZoneChoice(signal);
             const read = (around?: string, offset?: number) => loadGuide(this.session, this.clock, signal, this.listing(), start, { limit: PAGE, around, offset });
@@ -150,6 +208,8 @@ export class LiveBrowse {
             }
             const chosen = await choice;
             if (signal.aborted) return;
+            if (reset && page.offset !== 0) throw new Error("Unexpected first channel");
+            if (!this.acceptRead(page.items.length)) return;
             this.serverOffset = page.serverTime - page.received;
             this.guide = { ...page, zone: chosen ? guideZone(page) : () => undefined };
             this.descriptions.clear();
@@ -157,10 +217,10 @@ export class LiveBrowse {
         } catch (error) {
             if (signal.aborted) return;
             if (error instanceof ApiError && (error.status === 403 || error.problemId === "capability_disabled")) return this.refused();
-            this.failed = true;
+            if (!reset || !entry.moved || !this.hasRows) this.failed = true;
+        } finally {
+            if (!signal.aborted) this.finishRead();
         }
-        this.paint();
-        this.schedule();
     }
 
     private schedule(): void {
@@ -188,17 +248,36 @@ export class LiveBrowse {
     async nearEdge(index: number): Promise<void> {
         const page = this.guide;
         const signal = this.visit.signal;
-        if (!page || signal.aborted || this.paging?.page === page || this.failed || this.panel) return;
+        if (!page || signal.aborted || this.paging?.page === page || this.cancelPageRetry || (this.failed && !this.retryReset) || this.panel || this.entry) return;
         const before = page.offset > 0 && index < 12;
-        if (!before && (!page.more || index < page.items.length - 12)) return;
+        const end = page.offset + page.items.length;
+        const more = page.total === undefined ? page.more : end < page.total;
+        if (!before && (!more || index < page.items.length - 12)) return;
         const request = this.paging = { page };
-        const limit = before ? Math.min(PAGE, page.offset) : PAGE;
-        const offset = before ? page.offset - limit : page.offset + page.items.length;
+        const seek = page.total !== undefined && (index < -PAGE || index >= page.items.length + PAGE);
+        const limit = before && !seek ? Math.min(PAGE, page.offset) : PAGE;
+        const offset = seek ? Math.max(0, Math.min(page.total! - PAGE, page.offset + index - PAGE / 2))
+            : before ? page.offset - limit : end;
         try {
             const next = await loadGuide(this.session, this.clock, signal, this.listing(), page.start, { limit, offset });
             if (signal.aborted || this.guide !== page) return;
             if (next.lineupRevision !== page.lineupRevision || next.searchRevision !== page.searchRevision || next.timezone !== page.timezone) {
                 void this.refresh();
+                return;
+            }
+            const current = this.place.index - page.offset;
+            if (page.total !== undefined && (seek
+                ? this.place.index < offset || this.place.index >= offset + limit
+                : current < -PAGE || current >= page.items.length + PAGE)) {
+                this.paging = undefined;
+                void this.nearEdge(current);
+                return;
+            }
+            if (seek) {
+                if (next.offset !== offset || !next.items[this.place.index - offset]) throw new Error("Missing Guide position");
+                this.guide = { ...next, zone: page.zone };
+                this.descriptions.clear();
+                this.paint();
                 return;
             }
             const loaded = new Set(page.items.map(row => row.channel.id));
@@ -208,7 +287,6 @@ export class LiveBrowse {
             // Retain one page either side. A late response must never evict a viewer who reversed direction.
             const excess = page.items.length + next.items.length - 3 * PAGE;
             if (excess > 0) {
-                const current = this.place.index - page.offset;
                 if (before ? current >= page.items.length - excess : current < excess) {
                     this.paging = undefined;
                     void this.nearEdge(current);
@@ -241,6 +319,13 @@ export class LiveBrowse {
         } catch (error) {
             if (signal.aborted || this.guide !== page) return;
             if (error instanceof ApiError && (error.status === 403 || error.problemId === "capability_disabled")) return this.refused();
+            if (page.total !== undefined) {
+                this.cancelPageRetry = this.clock.schedule(() => {
+                    this.cancelPageRetry = undefined;
+                    if (this.guide === page) void this.nearEdge(this.place.index - page.offset);
+                }, 2000);
+                return;
+            }
             this.failed = true;
         } finally {
             if (this.paging === request) this.paging = undefined;
@@ -248,27 +333,44 @@ export class LiveBrowse {
         if (!signal.aborted) this.paint();
     }
 
-    choose(view: "guide" | "onNow", filter = this.filter, query = this.query, place?: LivePlace): void {
+    choose(view: "guide" | "onNow", filter?: Filter, query = this.query, place?: LivePlace): void {
+        const switching = view !== this.view;
+        if (switching) {
+            try { this.storage?.setItem(VIEW, view); } catch { /* Keep the choice for this visit. */ }
+        }
+        this.view = view;
+        if (!filter) {
+            const current = view === "onNow" ? !this.onNow.loading : (this.guide?.offset === 0 && this.guide.start === windowStart(this.now));
+            if (!switching && current && this.hasRows && !this.readFailed && !this.retryReset && !this.entry) {
+                if (view === "guide") {
+                    this.begin();
+                    this.schedule();
+                }
+                this.enterFirst();
+                return;
+            }
+            if (switching) this.retryReset = false;
+            void this.refresh({ key: view, reset: true });
+            this.paint({ zone: "views", key: view });
+            return;
+        }
         const changed = filter !== this.filter || query !== this.query;
-        if (!changed && !place && view === this.view && this.loaded && !this.failed) {
+        if (!changed && !place && !switching && this.loaded && !this.readFailed) {
             this.close("enter");
             return;
         }
-        if (view !== this.view) {
-            try { this.storage?.setItem(VIEW, view); } catch { /* Keep the choice for this visit. */ }
-        }
+        const scope = this.panel?.kind === "filters";
+        this.places = { guide: { index: 0 }, onNow: { index: 0 } };
         if (place) this.place = place;
-        else if (changed) this.place = { index: 0 };
-        if (!place && view !== this.view) this.start = undefined;
-        this.view = view;
+        this.retryReset = false;
         this.filter = filter;
         this.query = query;
         this.searchSince = undefined;
         this.guide = undefined;
         this.onNow.clearListing();
         this.failed = false;
-        void this.refresh();
-        this.paint("pending");
+        void this.refresh(scope ? { key: "scope", reset: false } : undefined);
+        this.paint(scope ? { zone: "views", key: "scope" } : "pending");
     }
 
     clearFilter(): void {
@@ -304,20 +406,20 @@ export class LiveBrowse {
         return { channel: row.channel, cell, slot: slot(cell), next: slot(next), zone: page.zone };
     }
 
-    scheduleForPlayer(): LiveTVChannel[] {
-        if (this.view === "onNow") return this.onNow.rows.map(item => item.channel);
+    scheduleForPlayer(): { schedule: OnNow; lineup: LiveTVChannel[] } {
+        if (this.view === "onNow") return { schedule: this.onNow.forPlayer(), lineup: this.onNow.rows.map(item => item.channel) };
         const page = this.guide;
-        if (!page) return [];
+        if (!page) return { schedule: this.onNow.forPlayer([]), lineup: [] };
         const now = this.now;
-        this.onNow.seed(page.items.map(row => {
+        const schedule = this.onNow.forPlayer(page.items.map(row => {
             const cell = row.cells.find(entry => entry.start <= now && now < entry.end);
             const { slot, next } = this.selection(row, cell);
             return { channel: row.channel, now: slot, next, upcoming: undefined, reason: undefined };
         }), now, page.zone(now));
-        return page.items.map(row => row.channel);
+        return { schedule, lineup: page.items.map(row => row.channel) };
     }
 
-    private stopPreview(): void {
+    stopPreview(): void {
         this.cancelPreview?.();
         this.preview?.abort();
     }
@@ -434,7 +536,11 @@ export class LiveBrowse {
             } else {
                 const collection = (panel?.kind === "collections" || panel?.kind === "filters") && panel.collections.find(entry => entry.id === id);
                 if (collection) collection.hidden = marked;
-                if (marked && this.filter.kind === "collection" && this.filter.id === id) this.filter = { kind: "all" };
+                if (marked && this.filter.kind === "collection" && this.filter.id === id) {
+                    this.filter = { kind: "all" };
+                    this.guide = undefined;
+                    this.onNow.clearListing();
+                }
             }
         } catch {
             if (signal.aborted || this.panel !== origin) return;

@@ -828,8 +828,10 @@
  "player.introSkip.undoAccessibility": "Intro sprunget over. Se intro",
  "player.notice.adminEnded": "En administrator afsluttede denne afspilningssession.",
  "player.notice.adminStopped": "En administrator stoppede denne afspilningssession.",
+ "player.notice.adminStoppedTitle": "Afspilning stoppet af administrator",
  "player.notice.connectionLostBeforeEnd": "Forbindelsen til serveren blev afbrudt, før afsnittet var slut.",
  "player.notice.connectionLostTitle": "Forbindelse mistet",
+ "player.notice.endedTitle": "Afspilningen blev stoppet",
  "player.notice.reconnectingBody": "Forbindelsen til serveren blev afbrudt. Afspilningen fortsætter, hvor du slap.",
  "player.notice.reconnectingTitle": "Genopretter forbindelse…",
  "player.notice.serverMessage": "Der blev modtaget en besked fra serveren.",
@@ -1883,5 +1885,6 @@
  "web.profiles.allowedTitles.hint": "Titler, som denne profil kan se, selv om de ligger over dens grænse.",
  "web.profiles.allowedTitles.none": "Ingen tilladte titler endnu.",
  "web.profiles.allowedTitles.showMore": "Vis flere",
- "web.profiles.allowedTitles.stopAllowing": "Stop med at tillade {title}"
+ "web.profiles.allowedTitles.stopAllowing": "Stop med at tillade {title}",
+ "web.player.session.endedNoProgress": "Afspilningen stoppede, fordi den sad fast for længe."
 }

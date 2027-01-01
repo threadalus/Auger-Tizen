@@ -828,8 +828,10 @@
  "player.introSkip.undoAccessibility": "인트로를 건너뛰었어요. 인트로 보기",
  "player.notice.adminEnded": "관리자가 이 재생 세션을 종료했어요.",
  "player.notice.adminStopped": "관리자가 이 재생 세션을 중지했어요.",
+ "player.notice.adminStoppedTitle": "관리자가 재생을 중지함",
  "player.notice.connectionLostBeforeEnd": "에피소드가 끝나기 전에 서버와의 연결이 끊겼어요.",
  "player.notice.connectionLostTitle": "연결 끊김",
+ "player.notice.endedTitle": "재생 중지됨",
  "player.notice.reconnectingBody": "서버와의 연결이 끊겼어요. 중단한 위치부터 이어서 재생돼요.",
  "player.notice.reconnectingTitle": "다시 연결하는 중…",
  "player.notice.serverMessage": "서버에서 메시지를 받았어요.",
@@ -1883,5 +1885,6 @@
  "web.profiles.allowedTitles.hint": "제한을 넘더라도 이 프로필이 볼 수 있는 작품이에요.",
  "web.profiles.allowedTitles.none": "아직 허용된 작품이 없어요.",
  "web.profiles.allowedTitles.showMore": "더 보기",
- "web.profiles.allowedTitles.stopAllowing": "허용 해제: {title}"
+ "web.profiles.allowedTitles.stopAllowing": "허용 해제: {title}",
+ "web.player.session.endedNoProgress": "너무 오래 멈춰 있어서 재생이 중지됐어요."
 }

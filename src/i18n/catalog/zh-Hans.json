@@ -828,8 +828,10 @@
  "player.introSkip.undoAccessibility": "已跳过片头。观看片头",
  "player.notice.adminEnded": "管理员已结束此播放会话。",
  "player.notice.adminStopped": "管理员已停止此播放会话。",
+ "player.notice.adminStoppedTitle": "管理员已停止播放",
  "player.notice.connectionLostBeforeEnd": "本集播放结束前与服务器的连接已断开。",
  "player.notice.connectionLostTitle": "连接已断开",
+ "player.notice.endedTitle": "播放已停止",
  "player.notice.reconnectingBody": "与服务器的连接已断开。播放将从你上次停止的位置继续。",
  "player.notice.reconnectingTitle": "正在重新连接……",
  "player.notice.serverMessage": "收到一条服务器消息。",
@@ -1883,5 +1885,6 @@
  "web.profiles.allowedTitles.hint": "即使超出限制，此个人资料也能观看的作品。",
  "web.profiles.allowedTitles.none": "尚未允许任何作品。",
  "web.profiles.allowedTitles.showMore": "显示更多",
- "web.profiles.allowedTitles.stopAllowing": "停止允许{title}"
+ "web.profiles.allowedTitles.stopAllowing": "停止允许{title}",
+ "web.player.session.endedNoProgress": "卡顿时间过长，播放已停止。"
 }
