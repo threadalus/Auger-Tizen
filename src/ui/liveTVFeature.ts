@@ -6,18 +6,19 @@ import type { NativeSession } from "../session/session.ts";
 /** One Browse lifetime is one Authority. An older success cannot undo a newer answer. */
 export class LiveTVFeature {
     private readonly session: NativeSession;
-    private readonly changed: (enabled: boolean) => void;
+    private readonly changed: (enabled: boolean, scheduledOnly: boolean) => void;
     private readonly abort = new AbortController();
     private readonly authority: AbortSignal;
     private started = 0;
     private latest = 0;
     private allowed = false;
+    private scheduledOnly = false;
     private access = new AbortController();
     private watched: string | undefined;
     private mode: LiveTVMode | undefined;
     private stationCheck: AbortController | undefined;
 
-    constructor(session: NativeSession, changed: (enabled: boolean) => void) {
+    constructor(session: NativeSession, changed: (enabled: boolean, scheduledOnly: boolean) => void) {
         this.session = session;
         this.changed = changed;
         this.authority = session.authoritySignal;
@@ -71,7 +72,8 @@ export class LiveTVFeature {
         const answer = await this.session.call({ ...liveTV.capabilityDetails(), profileScoped: true, signal }).catch(() => undefined);
         if (!answer || signal.aborted || ordinal <= this.latest) return;
         this.latest = ordinal;
-        this.set(answer.state === "available" && answer.allowed);
+        const scheduledOnly = answer.supportedModes.includes("scheduled") && !answer.supportedModes.includes("live");
+        this.set(answer.state === "available" && answer.allowed, scheduledOnly);
         if (this.mode === "live" && !answer.supportedModes.includes("live")) this.access.abort();
     }
 
@@ -81,11 +83,12 @@ export class LiveTVFeature {
         void this.refresh();
     }
 
-    private set(value: boolean): void {
-        if (value === this.allowed) return;
+    private set(value: boolean, scheduledOnly = false): void {
+        if (value === this.allowed && (!value || this.scheduledOnly === scheduledOnly)) return;
+        this.scheduledOnly = scheduledOnly;
         this.allowed = value;
         if (value && !this.watching && this.access.signal.aborted) this.access = new AbortController();
-        this.changed(value);
+        this.changed(value, scheduledOnly);
         // Browse removes the revoked root before the covered player gives focus back.
         if (!value) this.access.abort();
     }

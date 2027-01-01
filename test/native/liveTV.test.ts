@@ -1018,28 +1018,60 @@ test("leaving during a selected live start releases a late grant without loading
 });
 
 test("Try again is independent of automatic retries for every live refusal and end reason", () => {
-    const check = (message: Parameters<typeof liveCard>[0], canRetry: boolean) => {
-        assert.equal(liveCard(message, false).canRetry, canRetry, message);
-        assert.equal(liveCard(message, true).canRetry, false, message);
+    type Message = Parameters<typeof liveCard>[0];
+    const check = (actual: Message, message: Message, canRetry: boolean, title: Message = message, detail?: Message) => {
+        assert.equal(actual, message);
+        assert.deepEqual(liveCard(actual, false), { title, ...(detail && { detail }), canRetry }, message);
+        assert.equal(liveCard(actual, true).canRetry, false, message);
     };
-    for (const code of ["source", "account", "server", "conversion_limit", "conversion_too_slow", "unknown", "conversion_off"]) {
-        check(refusal({ type: "tv_stream_limit_reached", code }).message, code !== "conversion_off");
+    const limit = (code: string) => refusal({ type: "tv_stream_limit_reached", code }).message;
+    for (const code of ["source", "account", "server", "conversion_limit"] as const) {
+        const message = `tv.live.refused.limit.${code}` as const;
+        check(limit(code), message, true, "tv.live.refused.limit.title", message);
     }
-    for (const type of ["tv_stream_stopped", "dependency_unavailable", "rate_limited", "conflict", "idempotency_conflict", "tv_session_ended", "unknown"]) {
-        check(refusal({ type }).message, true);
+    check(limit("conversion_too_slow"), "player.subtitleSync.failureUnavailable", true, "tv.live.refused.error.title", "player.subtitleSync.failureUnavailable");
+    check(limit("unknown"), "tv.live.refused.limit.title", true, "tv.live.refused.limit.title", "tv.live.refused.limit.unknown");
+    check(limit("conversion_off"), "tv.live.refused.limit.conversion_off", false, "tv.live.refused.unsupported.title", "tv.live.refused.limit.conversion_off");
+
+    const refused = (type: string) => refusal({ type }).message;
+    for (const type of ["permission_denied", "capability_unsupported", "capability_disabled", "capability_not_configured",
+        "installation_changed", "validation_failed", "profile_verification_required", "authentication_required"] as const) {
+        check(refused(type), `error.${type}`, false);
     }
-    for (const type of ["permission_denied", "tv_unsupported_source", "tv_source_refused", "not_found", "capability_unsupported",
-        "capability_disabled", "capability_not_configured", "installation_changed", "validation_failed", "profile_verification_required", "authentication_required"]) {
-        check(refusal({ type }).message, false);
+    for (const type of ["rate_limited", "conflict", "idempotency_conflict"] as const) {
+        check(refused(type), `error.${type}`, true, "tv.live.refused.error.title", `error.${type}`);
     }
-    for (const reason of ["ingest_ended", "upstream_lost", "server_stopping", "expired", "source_changed", "stopped",
-        "stopped_by_admin", "replaced", "repeating_clip", "outranked", "unknown"]) check(endReason(reason).message, true);
-    for (const reason of ["access_changed", "profile_changed", "signed_out", "unsupported_source"]) check(endReason(reason).message, false);
-    check("tv.live.unplayable", false);
-    check("detail.trackUnsupported", false);
-    check("tv.live.refused.unreachable.title", true);
-    for (const code of [403, 404]) {
-        check(failure(new ApiError({ kind: "http", status: code, retryAfterSeconds: undefined })).message, false);
+    check(refused("unknown"), "tv.live.refused.error.body", true, "tv.live.refused.error.title", "tv.live.refused.error.body");
+    check(refused("tv_stream_stopped"), "tv.live.ended.stoppedByAdmin", true, "tv.live.ended.title", "tv.live.ended.stoppedByAdmin");
+    check(refused("tv_source_refused"), "error.tv_source_refused", false, "tv.live.refused.unsupported.title", "error.tv_source_refused");
+    for (const message of [refused("tv_unsupported_source"), endReason("unsupported_source").message]) {
+        check(message, "error.tv_unsupported_source", false, "tv.live.refused.unsupported.title", "tv.live.refused.unsupported.body");
+    }
+    for (const message of [refused("dependency_unavailable"), endReason("ingest_ended").message, endReason("upstream_lost").message]) {
+        check(message, "tv.live.refused.unavailable.title", true, "tv.live.refused.unavailable.title", "tv.live.refused.unavailable.gaveUp");
+        assert.deepEqual(liveCard(message, true), { title: message, detail: "tv.live.refused.unavailable.body", canRetry: false });
+    }
+    for (const message of [refused("tv_session_ended"), endReason("unknown").message]) {
+        check(message, "tv.live.ended.title", true, "tv.live.ended.title", "tv.live.ended.stopped");
+    }
+    for (const [reason, message, retry] of [
+        ["stopped", "tv.live.ended.stopped", true], ["stopped_by_admin", "tv.live.ended.stoppedByAdmin", true],
+        ["replaced", "tv.live.ended.replaced", true], ["access_changed", "tv.live.ended.access", false],
+        ["profile_changed", "tv.live.ended.signedOut", false], ["signed_out", "tv.live.ended.signedOut", false],
+    ] as const) check(endReason(reason).message, message, retry, "tv.live.ended.title", message);
+    check(endReason("repeating_clip").message, "tv.live.ended.repeatingClip", true, "tv.live.refused.repeatingClip.title", "tv.live.ended.repeatingClip");
+    check(endReason("outranked").message, "tv.live.refused.limit.source", true, "tv.live.refused.limit.title", "tv.live.refused.limit.source");
+    for (const [reason, message] of [
+        ["server_stopping", "player.notice.serverRestartingTitle"], ["expired", "tv.live.reconnecting"], ["source_changed", "tv.live.reconnecting"],
+    ] as const) check(endReason(reason).message, message, true, "tv.live.refused.unreachable.title", "tv.live.refused.unreachable.gaveUp");
+
+    check("tv.live.unplayable", "tv.live.unplayable", false);
+    check("detail.trackUnsupported", "detail.trackUnsupported", false);
+    check("tv.live.refused.unreachable.title", "tv.live.refused.unreachable.title", true, "tv.live.refused.unreachable.title", "tv.live.refused.unreachable.gaveUp");
+    const http = (code: number) => failure(new ApiError({ kind: "http", status: code, retryAfterSeconds: undefined })).message;
+    check(http(403), "error.permission_denied", false);
+    for (const message of [http(404), refused("not_found")]) {
+        check(message, "tv.player.channelGone.body", false, "tv.player.channelGone.title", "tv.player.channelGone.body");
     }
 });
 

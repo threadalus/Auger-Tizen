@@ -6,8 +6,8 @@ import { actionButton, artwork } from "./browseViews.ts";
 import { remoteKey } from "./keys.ts";
 import type { LiveBrowse, Selection } from "./liveTVBrowse.ts";
 import { destination, STEP, type GuideWindow } from "./liveTVGuide.ts";
-import { scheduleStart, scheduleTime, type ScheduleZone } from "./liveTVTime.ts";
-import { episodeLine, facts, guideTint, kindLabel, kindName, markedHeading, programTitle, stationLogo } from "./liveTVView.ts";
+import { guideTimes, scheduleStart, scheduleTime, type ScheduleZone } from "./liveTVTime.ts";
+import { episodeLine, facts, guideTint, kindLabel, kindName, markedHeading, programMark, programTitle, stationInitials, stationLogo } from "./liveTVView.ts";
 import { menuIcon } from "./navigationIcon.ts";
 import { reducedMotion } from "./performanceMode.ts";
 import { el } from "./screen.ts";
@@ -115,6 +115,7 @@ export function guideGrid(store: LiveBrowse, page: GuideWindow, base: string, wa
         ? Math.max(lower, Math.min(upper - 1, store.place.index - page.offset))
         : destination(page.items, store.place, page.offset);
     const now = store.now;
+    const times = guideTimes(page.start, page.end, page.zone);
     const saved = store.place.ahead && (store.place.instant ?? Infinity) <= now ? undefined : store.place.instant;
     let instant = saved !== undefined && saved >= page.start && saved < page.end ? saved : now >= page.start && now < page.end ? now : page.start;
     let program = !!store.place.program;
@@ -155,7 +156,8 @@ export function guideGrid(store: LiveBrowse, page: GuideWindow, base: string, wa
         for (let tick = page.start; tick < page.end; tick += STEP) {
             const x = px(tick - page.start) - left;
             if (x < 0 || x >= WIDTH) continue;
-            const label = el("span", "guide-tick", scheduleTime(tick, page.zone(tick), false));
+            const text = times.tick(tick, STEP);
+            const label = el("span", text.length > 16 ? "guide-tick dated" : "guide-tick", text);
             position(label, x);
             ticks.append(label);
         }
@@ -195,7 +197,7 @@ export function guideGrid(store: LiveBrowse, page: GuideWindow, base: string, wa
         };
         const station = button();
         station.element.className = "guide-station" + (channel.unplayable ? " unplayable" : "");
-        const logo = el("div", "live-tv-logo", channel.callsign || channel.name.slice(0, 2));
+        const logo = el("div", "live-tv-logo", stationInitials(channel));
         const loadLogo = () => logo.replaceWith(stationLogo(channel, base, station.element));
         const name = el("div", "guide-label");
         if (channel.number) name.append(el("bdi", "", channel.number));
@@ -219,7 +221,15 @@ export function guideGrid(store: LiveBrowse, page: GuideWindow, base: string, wa
             const tint = guideTint(store.guideColor === "type" ? p?.kind : undefined,
                 store.guideColor === "channel" && (p || cell.count) ? channel.color : undefined, isNow);
             if (tint) item.element.style.setProperty("--guide-tint", tint);
-            item.element.setAttribute("aria-label", [channel.name, label, p?.kind && kindName(p.kind), line, isNow && translate("tv.guide.onNow")].filter(Boolean).join(", "));
+            const mark = programMark(p, isNow);
+            const range = times.range(cell.program?.startAt ?? cell.start, cell.program?.endAt ?? cell.end);
+            const spoken = cell.count ? "tv.guide.spoken.cellShortPrograms" : !cell.program ? "tv.guide.spoken.cellNothingScheduled"
+                : isNow ? "tv.guide.spoken.cellOnNow" : "tv.guide.spoken.cell";
+            item.element.setAttribute("aria-label", translate(spoken, {
+                channel: isolated([channel.number, channel.name].filter(Boolean).join(" ")),
+                title: isolated([label, p?.kind && kindName(p.kind), mark && translate(mark), line].filter(Boolean).join(", ")),
+                start: isolated(range.start), end: isolated(range.end),
+            }));
             if (width >= 110) {
                 const text = el("div", "guide-label");
                 text.append(markedHeading("guide-program", label, p?.isLive && !isNow ? { ...p, isLive: false } : p));

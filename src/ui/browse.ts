@@ -826,10 +826,20 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         shuffleStart?.abort();
         shuffleStart = undefined;
     };
-    let channelUpdates: ChannelUpdates | undefined;
     let dismissChannelQuestion: (() => void) | undefined;
-    const liveFeature = new LiveTVFeature(session, enabled => {
+    let channelUpdates: ChannelUpdates | undefined;
+    const liveFeature = new LiveTVFeature(session, (enabled, scheduledOnly) => {
         if (torn || session.authoritySignal.aborted) return;
+        if (live.scheduledOnly !== scheduledOnly) {
+            live.scheduledOnly = scheduledOnly;
+            if (scheduledOnly && (live.query || live.filter.kind === "group" || live.panel?.kind === "search" || live.panel?.kind === "filters")) {
+                live.clear();
+            }
+            if (enabled && !playing && !settingsScreen && !dismissChannelQuestion && top()?.kind === "live") {
+                render(host.focused());
+                if (!live.loaded) void live.refresh();
+            }
+        }
         const focus = host.focused();
         shell.setLiveEnabled(enabled);
         if (!enabled) {
@@ -3269,17 +3279,20 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                     });
                 return;
             }
+            const complete = live.completeLineup;
             liveFeature.watch(request.channel.id, request.channel.mode);
             hideForOverlay(() => open({
                 ...request, access: liveFeature.accessSignal, onSelect: ({ id, mode }, updates) => {
                     channelUpdates = updates;
                     liveFeature.watch(id, mode);
                     live.selectChannel(id);
-                    route.focus = live.loaded ? { zone: "channels", key: "channel:" + id } : undefined;
+                    route.focus = live.loaded && !live.place.program ? { zone: "channels", key: "channel:" + id } : undefined;
                 },
                 onGuide: station => {
                     route.focus = undefined;
-                    live.showMatch(station, request.schedule.now, !request.lineup.some(item => item.id === station.id));
+                    const outside = live.filter.kind === "favorites" ? !station.favorite
+                        : complete && !request.lineup.some(item => item.id === station.id);
+                    live.showMatch(station, request.schedule.now, outside, "player");
                 },
                 onReconnect: recover => {
                     recoverChannel = recover;
@@ -3347,6 +3360,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             route.discovery = { ...discoveryState(), mode: destinationMode };
             route.pages = newPages();
         }
+        if (route.kind === "live" && route !== current) route.live.restoreView();
         browseStack.selectRoot(
             route,
             route.focus?.zone === "nav" ? undefined : route.focus,
