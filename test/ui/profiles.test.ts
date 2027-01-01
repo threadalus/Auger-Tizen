@@ -2309,6 +2309,17 @@ tvTest("Profile pictures: Initials keeps its row while removing the saved pictur
     assert.equal(await tv.page.locator(".profile-create-preview img").count(), 0);
     assert.equal(await initials.count(), 1, "Initials remains mounted after clearing the picture");
     assert.equal(await tv.focused(), "avatar-initials", "focus stays on the Initials row");
+    // Focus scales the row, which also anchors the tick, so check the resting row.
+    await tv.page.locator('[data-focus="create-name"]').focus();
+    await tv.eventually(async () => await initials.evaluate(node => getComputedStyle(node).transform) === "none", "the Initials row settled");
+    for (const direction of ["ltr", "rtl"]) {
+        const gaps = await initials.evaluate((node, dir) => {
+            (node as HTMLElement).dir = dir;
+            const row = node.getBoundingClientRect(), tick = node.querySelector(".settings-checkmark")!.getBoundingClientRect();
+            return { end: dir === "ltr" ? row.right - tick.right : tick.left - row.left, middle: tick.top + tick.height / 2 - row.top - row.height / 2 };
+        }, direction);
+        assert.ok(Math.abs(gaps.end - 26) < 1 && Math.abs(gaps.middle) < 1, `the tick sits at the end of its row (${direction}): ${JSON.stringify(gaps)}`);
+    }
     tv.fake.script("/profiles/p-kid", { status: 200, body: { ...profile("p-kid", "Kid"), avatar: "", avatar_url: undefined } });
     await tv.page.locator('[data-focus="create-submit"]').click();
     await screenIs(tv, "profiles");
