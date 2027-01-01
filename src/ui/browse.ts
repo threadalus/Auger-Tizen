@@ -1142,6 +1142,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             // after backgrounding (TVMainTabView scenePhase, TVMainTabView.swift:334-342).
             homeLibrariesNeedForeground = true;
             cancelTVChange?.();
+            cancelTVChange = undefined;
             live.cover();
             return;
         }
@@ -1672,6 +1673,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     }
     let cancelTVChange: (() => void) | undefined;
     const refreshTV = async () => {
+        cancelTVChange = undefined;
         const player = channelUpdates;
         const current = await liveFeature.recheck(player?.schedule.refreshWatched);
         if (!current || torn || document.hidden) return;
@@ -1684,8 +1686,9 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         refresh: refreshHomeQuietly,
         onTVSessionEnded: (id, reason) => channelUpdates?.sessionEnded(id, reason),
         onTVChanged: () => {
-            cancelTVChange?.();
-            cancelTVChange = clock.schedule(() => void refreshTV(), 150);
+            liveFeature.invalidateRead();
+            // LiveTVStore.reloadSettle groups changes from the first event, even on a busy guide.
+            cancelTVChange ??= clock.schedule(() => void refreshTV(), 300);
         },
         onReconnect: reloadDisplaySettings,
         onCatalogChanged: (ids) => {

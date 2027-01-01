@@ -37,9 +37,13 @@ export class LiveTVFeature {
     }
 
     /** An event invalidates earlier probes, even if the new read fails. */
-    async recheck(refreshWatched?: (check: AbortSignal) => Promise<void>): Promise<boolean> {
+    invalidateRead(): void {
         this.latest = this.started;
         this.stationCheck?.abort();
+    }
+
+    async recheck(refreshWatched?: (check: AbortSignal) => Promise<void>): Promise<boolean> {
+        this.invalidateRead();
         const id = this.watched;
         const check = new AbortController();
         this.stationCheck = check;

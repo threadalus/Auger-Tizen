@@ -320,10 +320,12 @@ test("a late reset cannot move focus from the filter or overwrite a new listing"
 });
 
 async function guideBurst(tv: Tv, events: FakeEventsServer) {
-    for (const event of ["tv.guide_changed", "tv.collections_changed", "tv.guide_changed"]) {
-        await events.send(tv, { type: "event", channel: "tv", event, data: { lineup_revision: "b" } });
-    }
-    await tv.jump(250);
+    const frame = { type: "event", channel: "tv", data: { lineup_revision: "b" } };
+    await events.send(tv, { ...frame, event: "tv.guide_changed" });
+    await tv.jump(200);
+    await events.send(tv, { ...frame, event: "tv.collections_changed" });
+    await events.send(tv, { ...frame, event: "tv.guide_changed" });
+    await tv.jump(100);
 }
 
 test("a Guide burst keeps a shifted, filtered programme and its scroll position, then follows the nearest station", async () => {
@@ -361,7 +363,7 @@ test("a Guide burst keeps a shifted, filtered programme and its scroll position,
     } finally { await tv.page.context().close(); }
 });
 
-test("a retired access check cannot refresh the new Guide again", async () => {
+for (const beforeRead of [true, false]) test(`a retired access check cannot refresh the Guide ${beforeRead ? "during a new burst" : "after its replacement"}`, async () => {
     const events = new FakeEventsServer();
     const { tv } = await open(8, "UTC", "profile", events);
     try {
@@ -372,9 +374,19 @@ test("a retired access check cannot refresh the new Guide again", async () => {
         const slow = tv.fake.hold("/tv/capabilities", true);
         await guideBurst(tv, events);
         await tv.eventually(async () => tv.fake.heldReplies === 1, "first probe waiting");
-        await guideBurst(tv, events);
-        await tv.eventually(async () => guide(tv).length === 2 && tv.pendingReplies === 1, "new Guide arrived");
-        slow.release();
+        if (beforeRead) {
+            await events.send(tv, { type: "event", channel: "tv", event: "tv.guide_changed", data: null });
+            slow.release();
+            await tv.eventually(async () => await probes() === 1 && !tv.pendingReplies, "retired probe answered");
+            await tv.page.clock.runFor(100);
+            assert.equal(guide(tv).length, 1);
+            await tv.jump(200);
+            await tv.eventually(async () => guide(tv).length === 2, "replacement Guide arrived");
+        } else {
+            await guideBurst(tv, events);
+            await tv.eventually(async () => guide(tv).length === 2 && tv.pendingReplies === 1, "new Guide arrived");
+            slow.release();
+        }
         await tv.eventually(async () => await probes() === 2 && !tv.pendingReplies, "older probe finished");
         await tv.page.clock.runFor(100);
         assert.equal(guide(tv).length, 2);
@@ -449,7 +461,7 @@ test("a TV access change closes an open Guide panel and restores Home focus", as
         await key(tv, "later").waitFor();
         tv.fake.script("/tv/capabilities", { status: 200, body: fixture("tv_capabilities_disabled") });
         await events.send(tv, { type: "event", channel: "tv", event: "tv.guide_changed", data: null });
-        await tv.jump(150);
+        await tv.jump(300);
         await tv.eventually(async () => await key(tv, "live").count() === 0 && !tv.pendingReplies, "Guide revoked");
         assert.equal(await tv.page.locator(".browse .live-panel").count(), 0);
         assert.equal(await tv.focused(), "home");

@@ -219,12 +219,12 @@ test("TV snapshots and access events change Live without disturbing an open Prof
         const focused = await settings.elementHandle();
         const snapshot = { type: "snapshot", channel: "tv", data: null };
         await events.send(tv, snapshot);
-        await tv.jump(150);
+        await tv.jump(300);
         await tv.eventually(() => tab.isVisible(), "first allowed channel");
         assert.equal(await focused.evaluate(el => document.activeElement === el), true);
         await events.send(tv, snapshot);
         await events.send(tv, { type: "event", channel: "tv", event: "tv.collections_changed", data: { lineup_revision: "b" } });
-        await tv.jump(150);
+        await tv.jump(300);
         await tv.eventually(async () => await tab.count() === 0 && !tv.pendingReplies, "last channel removed");
         assert.equal(await focused.evaluate(el => document.activeElement === el), true);
         assert.deepEqual(tv.fake.requests.filter(r => r.path === probe).map(r => r.headers["x-profile-id"]), ["p-owner", "p-owner", "p-owner"]);
@@ -248,7 +248,7 @@ test("Live grants survive rapid tab changes and a reconnect without refreshing H
         const stale = tv.fake.hold(probe, true);
         const snapshot = { type: "snapshot", channel: "tv", data: null };
         await events.send(tv, snapshot);
-        await tv.jump(150);
+        await tv.jump(300);
         await tv.eventually(async () => tv.fake.heldReplies === 1, "earlier answer held");
         for (const key of ["movies", "home", "movies"]) await tv.page.locator(`[data-focus="${key}"]`).click();
         await tv.eventually(async () => tv.pendingReplies === 1 && await tv.page.locator('[data-view="library:12"]').count() === 1, "Movies active");
@@ -259,18 +259,18 @@ test("Live grants survive rapid tab changes and a reconnect without refreshing H
         assert.equal(socket.closed, false);
         const change = { type: "event", channel: "tv", event: "tv.guide_changed", data: { lineup_revision: "b" } };
         await events.send(tv, change);
-        await tv.jump(150);
+        await tv.jump(300);
         await tv.eventually(() => tab.isVisible(), "grant on another tab");
         stale.release();
         await events.send(tv, change);
-        await tv.jump(150);
+        await tv.jump(300);
         await tv.eventually(async () => !tv.pendingReplies && tv.fake.requests.filter(r => r.path === probe).length === 4, "failed probe settled");
         assert.equal(await tab.isVisible(), true);
         assert.equal(await tv.focused(), "calendar");
         await events.close(tv, 4003);
         await events.acceptTV(tv, 1);
         await events.send(tv, snapshot);
-        await tv.jump(150);
+        await tv.jump(300);
         await tv.eventually(async () => await tab.count() === 0, "reconnect revoked access");
         await tv.jump(1250);
         assert.equal(await tv.focused(), "calendar");
@@ -303,7 +303,7 @@ test("Live changes keep a library flyout anchored and its row focused", async ()
         assert.equal(await tv.focused(), "section:browse");
         for (const count of [1, 0]) {
             await events.send(tv, { type: "event", channel: "tv", event: "tv.guide_changed", data: null });
-            await tv.jump(150);
+            await tv.jump(300);
             await tv.eventually(async () => await tv.page.locator('[data-focus="live"]').count() === count, "Live membership");
             assert.equal(await tv.focused(), "section:browse");
             assert.equal(await movies.getAttribute("aria-expanded"), "true");
@@ -847,7 +847,7 @@ for (const withTV of [false, true]) test(`full app defers refresh behind Exit di
             for (const event of ["tv.guide_changed", "tv.collections_changed", "tv.guide_changed"]) {
                 await events.send(tv, { type: "event", channel: "tv", event, data: null });
             }
-            await tv.jump(150);
+            await tv.jump(300);
             await tv.eventually(async () => probes() > count && !tv.pendingReplies, "TV checked behind movie");
             assert.equal(probes(), count + 1);
         }

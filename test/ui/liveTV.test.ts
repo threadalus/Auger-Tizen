@@ -1825,7 +1825,7 @@ test("TV event removes the last channel during live playback and stops AVPlay an
         await tv.eventually(async () => beats() === 1 && !tv.pendingReplies, "first heartbeat");
         tv.fake.script(probe, { status: 200, body: { ...available, allowed: false } });
         await events.send(tv, guideChange);
-        await tv.jump(150);
+        await tv.jump(300);
         await tv.eventually(async () => await transportState(tv) === "NONE" && !tv.pendingReplies, "stream released");
         assert.equal(await tv.page.locator(".channel-player").count(), 0);
         assert.equal(await tv.page.locator(tab).count(), 0);
@@ -1849,7 +1849,7 @@ test("a revoked scheduled station exits to Home even when another channel keeps 
         tv.fake.script(probe, { status: 200, body: available });
         tv.fake.script(watch, problem(404, "not_found", "TV channel not found."));
         await events.send(tv, { type: "snapshot", channel: "tv", data: { lineup_revision: "new" } });
-        await tv.jump(150);
+        await tv.jump(300);
         await tv.eventually(async () => await transportState(tv) === "NONE" && !tv.pendingReplies, "scheduled file released");
         assert.equal(await tv.focused(), "home");
         assert.equal(await tv.page.locator(tab).isVisible(), true);
