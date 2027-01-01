@@ -208,6 +208,8 @@ export class LiveBrowse {
         this.entry = entry;
         const reset = entry?.reset;
         if (this.view === "onNow") return this.onNow.refresh();
+        // Opening a panel cancels this read. In that case close() must catch up.
+        this.dirty = event && !this.panel;
         const start = reset ? windowStart(this.now) : this.start ?? (event ? this.guide?.start : undefined) ?? windowStart(this.now);
         const place: LivePlace = reset ? { index: 0 } : this.place;
         try {
@@ -245,7 +247,10 @@ export class LiveBrowse {
             if (this.filter.kind === "collection" && error instanceof ApiError && error.status === 404) return this.missingCollection();
             if (!reset || !entry.moved || !this.hasRows) this.failed = true;
         } finally {
-            if (!signal.aborted) this.finishRead();
+            if (!signal.aborted) {
+                if (!this.panel) this.dirty = false;
+                this.finishRead();
+            }
         }
     }
 
@@ -528,22 +533,27 @@ export class LiveBrowse {
         panel.loading = true;
         panel.failed = false;
         try {
-            const [groups, collections] = await Promise.all([
-                this.session.call({ ...liveTV.groups(panel.cursor), profileScoped: true, signal }),
-                this.session.call({ ...liveTV.collections(), profileScoped: true, signal }),
-            ]);
-            if (signal.aborted) return;
-            const revision = this.view === "guide" ? this.guide?.lineupRevision : this.onNow.revision;
-            if (groups.lineupRevision !== collections.lineupRevision || (revision && groups.lineupRevision !== revision)) {
-                if (this.panelListing) throw new Error("TV filters changed while loading");
-                this.dirty = true;
-                this.close("enter");
-                return;
+            for (let attempt = 0; attempt < 2; attempt++) {
+                const cursor = attempt ? undefined : panel.cursor;
+                const [groups, collections] = await Promise.all([
+                    this.session.call({ ...liveTV.groups(cursor), profileScoped: true, signal }),
+                    this.session.call({ ...liveTV.collections(), profileScoped: true, signal }),
+                ]);
+                if (signal.aborted) return;
+                const revision = this.view === "guide" ? this.guide?.lineupRevision : this.onNow.revision;
+                if (groups.lineupRevision !== collections.lineupRevision || (revision && groups.lineupRevision !== revision)) {
+                    if (this.panelListing && !attempt) continue;
+                    this.dirty = true;
+                    if (!this.panelListing) return this.close("enter");
+                    break;
+                }
+                if (cursor && cursor === groups.page?.nextCursor) throw new Error("Repeated group cursor");
+                if (!cursor) panel.groups = [];
+                panel.groups.push(...groups.items);
+                panel.cursor = groups.page?.nextCursor;
+                panel.collections = collections.items;
+                break;
             }
-            if (panel.cursor && panel.cursor === groups.page?.nextCursor) throw new Error("Repeated group cursor");
-            panel.groups.push(...groups.items);
-            panel.cursor = groups.page?.nextCursor;
-            panel.collections = collections.items;
         } catch {
             if (signal.aborted) return;
             panel.failed = true;

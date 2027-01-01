@@ -247,7 +247,8 @@ export class HomeRealtimeCoordinator {
     private shouldConnect(): boolean {
         return !this.stopped
             && this.surface !== "inactive"
-            && (this.homeActive || this.surface === "playback" || this.channels === undefined || this.channels.includes("tv"))
+            && (this.homeActive || this.channels === undefined || this.channels.includes("tv")
+                || (this.surface === "playback" && this.closeActiveSocket !== undefined))
             && this.visible
             && !this.permanentlyStopped
             && this.session.activeProfile !== undefined;
