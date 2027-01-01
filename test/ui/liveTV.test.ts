@@ -1177,13 +1177,17 @@ test("scheduled skips distinguish five seconds behind live from Go to live and s
 });
 
 test("live picture skips show the timeline and the rewind note without moving focus or seeking", async () => {
-    const { tv, tune } = await watchStream();
+    const { tv, tune } = await watchStream({ listed: true });
     try {
-        for (const key of [37, 39]) {
+        const timeline = tv.page.locator(".channel-timeline");
+        for (const [key, width] of [[37, "30.4315%"], [39, "30.4762%"]] as const) {
             await tv.remote(key);
             assert.equal(await tv.page.locator(".channel-player:focus").count(), 1);
             assert.equal(await tv.page.locator(".channel-drawer, .player-transport:visible, .player-title:visible").count(), 0);
-            assert.equal(await tv.page.locator(".channel-timeline .channel-progress").isVisible(), true);
+            assert.equal(await timeline.locator(".channel-progress").isVisible(), true);
+            assert.equal(await timeline.locator(".channel-start").innerText(), "4:30 AM");
+            assert.equal(await timeline.locator(".live-tv-progress").evaluate(node => (node as HTMLElement).style.width), width);
+            assert.equal(await timeline.locator(".channel-remaining").innerText(), "1h 18m left");
             assert.equal(await tv.page.getByText("Rewind isn’t available").isVisible(), true);
             await tv.jump(2999);
             assert.equal(await tv.page.getByText("Rewind isn’t available").isVisible(), true);
@@ -1847,8 +1851,8 @@ async function finishStreamStart(tv: Tv) {
     await tv.eventually(async () => !tv.pendingReplies && await tv.page.locator(".channel-stream").isVisible(), "stream banner");
 }
 
-async function watchStream(events?: FakeEventsServer) {
-    const { tv } = await open();
+async function watchStream({ events, listed }: { events?: FakeEventsServer; listed?: boolean } = {}) {
+    const { tv } = await open(listed ? "Australia/Melbourne" : undefined);
     if (events) {
         events.advertiseTV(tv);
         await events.attach(tv);
@@ -1857,7 +1861,9 @@ async function watchStream(events?: FakeEventsServer) {
     const watch = "/tv/on-now?channel_id=ch-104&upcoming=5";
     const stream = lineup([channel("ch-104", "live")]);
     const playlist = { status: 200, text: "#EXTM3U\n#EXTINF:5,\ns.ts" };
-    tv.fake.script(feed, livePage, livePage);
+    const stationNow = { channel: channel("ch-104", "live"), now: { program: { ...now.program as object, channel_id: "ch-104" } } };
+    const schedule = listed ? { status: 200, body: { ...page, items: [stationNow] } } : livePage;
+    tv.fake.script(feed, schedule, schedule);
     tv.fake.script(list, stream, stream);
     tv.fake.script(watch, problem(500, "unexpected", "private"), problem(500, "unexpected", "private"));
     tv.fake.script(tune, liveTune, liveTune);
@@ -1876,7 +1882,7 @@ async function watchStream(events?: FakeEventsServer) {
 
 test("TV event removes the last channel during live playback and stops AVPlay and heartbeats once", async () => {
     const events = new FakeEventsServer();
-    const { tv, tune, watch } = await watchStream(events);
+    const { tv, tune, watch } = await watchStream({ events });
     try {
         const socket = await events.acceptTV(tv);
         const beats = () => paths(tv).filter(path => path.endsWith("/heartbeat")).length;
