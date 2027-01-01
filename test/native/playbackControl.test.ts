@@ -1229,8 +1229,26 @@ async function groupRig(leads: boolean) {
         room.operations = [{ ...room.operations[0], status: result }];
         await refresh();
     };
+    const replan = async () => {
+        const reply = h.fake.hold(`/playback/${session}/replan`);
+        rig.server.next.push({ timeline: { source_start_seconds: 12.5, player_start_seconds: 12.5, timeline_offset_seconds: 0 } });
+        avplay.listener?.onerror("PLAYER_ERROR_NOT_SUPPORTED_FORMAT");
+        await h.clock.advance(0);
+        assert.equal(views.at(-1)?.phase, "loading");
+        return async () => {
+            reply.release();
+            await h.clock.advance(0);
+            assert.equal(avplay.pendingPrepares, 1);
+        };
+    };
+    const startReplacement = async () => {
+        avplay.finishPrepare();
+        assert.equal(avplay.calls.at(-1), "seekTo 12500");
+        avplay.finishSeek();
+        await h.clock.advance(0);
+    };
     const close = () => { remote.destroy(); controller.destroy(); };
-    return { ...rig, session, socket, requests, responses, speeds, view, room, join, refresh, deliver, finish, close };
+    return { ...rig, session, socket, requests, responses, speeds, view, room, remote, join, refresh, deliver, finish, replan, startReplacement, close };
 }
 
 for (const leads of [true, false]) {
@@ -1302,6 +1320,135 @@ test("rapid TV skips add up from the last request and toggles use pending group 
     assert.deepEqual(r.requests().map(req => req.body?.action), ["seek", "seek", "pause", "play"]);
 });
 
+test("group Pause then Play while loading wait for the replacement stream and apply in order", async t => {
+    const r = await groupRig(true);
+    t.after(r.close);
+    await r.join();
+    const release = await r.replan();
+    r.controller.togglePause();
+    r.controller.togglePause();
+    await release();
+    await r.deliver("pause");
+    assert.deepEqual(r.requests().map(req => req.body?.action), ["pause"]);
+    assert.deepEqual(r.responses(), [], "AVPlay has not finished preparing");
+    await r.startReplacement();
+    assert.equal(r.avplay.state, "PAUSED");
+    assert.deepEqual(r.responses(), ["applied"]);
+    await r.finish();
+    assert.deepEqual(r.requests().map(req => req.body?.action), ["pause", "play"]);
+    await r.deliver("play");
+    assert.equal(r.avplay.state, "PLAYING");
+    assert.deepEqual(r.responses(), ["applied", "applied"]);
+    assert.equal(r.requests().length, 2);
+});
+
+test("hiding detaches the group and a new group Pause waits for restore", async t => {
+    const r = await groupRig(true);
+    t.after(r.close);
+    await r.join();
+    r.remote.setVisible(false);
+    r.controller.suspend();
+    r.controller.setPaused(true);
+    r.controller.setPaused(false);
+    r.controller.restore();
+    await r.join();
+    assert.equal(r.requests().length, 0);
+    r.controller.setPaused(true);
+    await r.h.clock.advance(0);
+    await r.deliver("pause");
+    assert.deepEqual(r.responses(), []);
+    r.avplay.finishRestore();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.requests().map(req => req.body?.action), ["pause"]);
+    assert.deepEqual(r.responses(), ["applied"]);
+    assert.equal(r.avplay.state, "PAUSED");
+});
+
+test("two group skips during a replan leave no local seek when the TV leaves the group", async t => {
+    const r = await groupRig(true);
+    t.after(r.close);
+    await r.join();
+    const release = await r.replan();
+    const before = r.avplay.calls.length;
+    r.controller.seekBy(30);
+    r.controller.seekBy(30);
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.requests().map(req => req.body?.position), [42.5]);
+    await r.finish();
+    assert.deepEqual(r.requests().map(req => req.body?.position), [42.5, 72.5]);
+    r.room.grouped = false;
+    await r.refresh();
+    await release();
+    await r.startReplacement();
+    assert.deepEqual(r.avplay.calls.slice(before).filter(call => call.startsWith("seekTo ")), ["seekTo 12500"]);
+    assert.equal(r.view().positionSeconds, 12.5);
+    assert.equal(r.requests().length, 2);
+});
+
+test("solo Pause then Play and two skips during a replan still resume at the original position", async t => {
+    const r = await groupRig(true);
+    t.after(r.close);
+    const release = await r.replan();
+    const before = r.avplay.calls.length;
+    r.controller.togglePause();
+    assert.equal(r.controller.remoteState()?.paused, true);
+    r.controller.togglePause();
+    assert.equal(r.controller.remoteState()?.paused, false);
+    r.controller.seekBy(30);
+    r.controller.seekBy(30);
+    await release();
+    await r.startReplacement();
+    assert.deepEqual(r.avplay.calls.slice(before).filter(call => call.startsWith("seekTo ")), ["seekTo 12500"]);
+    assert.equal(r.avplay.state, "PLAYING");
+    assert.equal(r.view().positionSeconds, 12.5);
+    assert.equal(r.requests().length, 0);
+});
+
+test("group skips cannot extend a queued solo skip when its preceding seek fails", async t => {
+    const r = await groupRig(true);
+    t.after(r.close);
+    const before = r.avplay.calls.length;
+    r.controller.seekBy(10);
+    r.controller.seekBy(10);
+    await r.join();
+    r.controller.seekBy(30);
+    r.controller.seekBy(30);
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.requests().map(req => req.body?.position), [62.5]);
+    r.room.grouped = false;
+    await r.refresh();
+    r.avplay.finishSeek("UnknownError");
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.avplay.calls.slice(before).filter(call => call.startsWith("seekTo ")), ["seekTo 22500", "seekTo 22500"]);
+    r.avplay.finishSeek();
+    await r.h.clock.advance(0);
+    assert.equal(r.view().positionSeconds, 22.5);
+    assert.equal(r.requests().length, 1);
+});
+
+for (const outcome of ["cancelled", "vanished"]) {
+    test(`a ${outcome} group seek silently releases its preview and sends the queued Pause once`, async t => {
+        const r = await groupRig(false);
+        t.after(r.close);
+        await r.join();
+        r.controller.seekBy(30);
+        r.controller.setPaused(true);
+        await r.h.clock.advance(0);
+        assert.deepEqual(r.requests().map(req => req.body?.action), ["seek"]);
+        assert.equal(r.view().positionSeconds, 42.5);
+        r.room.operations = outcome === "vanished" ? [] : [{ ...r.room.operations[0], status: "failed", reason: "cancelled" }];
+        await r.refresh();
+        assert.equal(r.view().remoteNotice, undefined);
+        assert.equal(r.view().positionSeconds, 12.5);
+        assert.deepEqual(r.requests().map(req => req.body?.action), ["seek", "pause"]);
+        await r.deliver("pause");
+        await r.finish();
+        assert.deepEqual(r.responses(), ["applied"]);
+        assert.equal(r.requests().length, 2);
+        assert.equal(r.view().remoteNotice, undefined);
+    });
+}
+
 test("refusal and failed group operations release the preview, show a local error and leave playback alone", async t => {
     const r = await groupRig(false);
     t.after(r.close);
@@ -1314,6 +1461,8 @@ test("refusal and failed group operations release the preview, show a local erro
     assert.equal(r.requests().length, 1);
     assert.equal(r.view().positionSeconds, 12.5);
     assert.equal(r.view().remoteNotice?.title, "Couldn’t change playback. Try again.");
+    await r.h.clock.advance(6_000);
+    assert.equal(r.view().remoteNotice, undefined);
     r.controller.setPaused(true);
     await r.h.clock.advance(0);
     await r.finish("failed");
