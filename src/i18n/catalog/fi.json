@@ -1342,7 +1342,7 @@
  "settings.subtitles.brightnessFooter": "Himmentää tekstitystä tekemättä siitä läpinäkyvää. Koskee teksti-, ASS- ja kuvapohjaisia tekstityksiä.",
  "settings.subtitles.brightnessHdr": "HDR-kirkkaus",
  "settings.subtitles.brightnessSdr": "SDR-kirkkaus",
- "settings.subtitles.chooseLanguageNote": "Valitse ensisijainen tekstityskieli.",
+ "settings.subtitles.chooseLanguageNote": "Valitse ensisijainen tekstityskieli. Ilman sitä vain pakotetut tekstitykset voivat näkyä.",
  "settings.subtitles.chooseLanguageTitle": "Valitse tekstityskieli",
  "settings.subtitles.fontColor": "Fontin väri",
  "settings.subtitles.fontFamily": "Fonttiperhe",

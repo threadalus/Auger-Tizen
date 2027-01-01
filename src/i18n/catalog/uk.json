@@ -1342,7 +1342,7 @@
  "settings.subtitles.brightnessFooter": "Приглушує субтитри, не роблячи їх прозорими. Застосовується до текстових, ASS і графічних субтитрів.",
  "settings.subtitles.brightnessHdr": "Яскравість HDR",
  "settings.subtitles.brightnessSdr": "Яскравість SDR",
- "settings.subtitles.chooseLanguageNote": "Виберіть бажану мову субтитрів.",
+ "settings.subtitles.chooseLanguageNote": "Виберіть бажану мову субтитрів. Без неї можуть з’являтися лише примусові субтитри.",
  "settings.subtitles.chooseLanguageTitle": "Виберіть мову субтитрів",
  "settings.subtitles.fontColor": "Колір шрифту",
  "settings.subtitles.fontFamily": "Шрифт",

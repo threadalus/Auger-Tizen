@@ -1342,7 +1342,7 @@
  "settings.subtitles.brightnessFooter": "Ztlumí titulky, aniž by byly průhledné. Platí pro textové, ASS a obrázkové titulky.",
  "settings.subtitles.brightnessHdr": "Jas HDR",
  "settings.subtitles.brightnessSdr": "Jas SDR",
- "settings.subtitles.chooseLanguageNote": "Vyberte preferovaný jazyk titulků.",
+ "settings.subtitles.chooseLanguageNote": "Vyberte preferovaný jazyk titulků. Bez něj se mohou zobrazit jen vynucené titulky.",
  "settings.subtitles.chooseLanguageTitle": "Vyberte jazyk titulků",
  "settings.subtitles.fontColor": "Barva písma",
  "settings.subtitles.fontFamily": "Rodina písma",

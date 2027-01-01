@@ -1342,7 +1342,7 @@
  "settings.subtitles.brightnessFooter": "يخفّف سطوع الترجمة دون جعلها شفافة. ينطبق على الترجمة النصية وترجمة ASS والترجمة المعتمدة على الصور.",
  "settings.subtitles.brightnessHdr": "سطوع HDR",
  "settings.subtitles.brightnessSdr": "سطوع SDR",
- "settings.subtitles.chooseLanguageNote": "اختر لغة الترجمة المفضّلة.",
+ "settings.subtitles.chooseLanguageNote": "اختر لغة الترجمة المفضّلة. بدونها، لا يمكن أن تظهر إلا الترجمة الإجبارية.",
  "settings.subtitles.chooseLanguageTitle": "اختيار لغة الترجمة",
  "settings.subtitles.fontColor": "لون الخط",
  "settings.subtitles.fontFamily": "عائلة الخط",

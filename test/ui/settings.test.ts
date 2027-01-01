@@ -3135,7 +3135,7 @@ const profilePatch = "/profiles/p-owner";
 const subtitleWrites = (tv: Tv) => tv.fake.requests.filter(r => ["PATCH", "PUT", "DELETE"].includes(r.method)).map(r => [r.method, r.path, r.body]);
 const modeRow = '[data-focus="subtitle-mode"]';
 const languageRow = '[data-focus="subtitle-language"]';
-const languageNote = "Choose a preferred subtitle language.";
+const languageNote = "Choose a preferred subtitle language. Without one, only forced subtitles can appear.";
 
 async function openSubtitleMode(tv: Tv): Promise<void> {
     await openSettings(tv);

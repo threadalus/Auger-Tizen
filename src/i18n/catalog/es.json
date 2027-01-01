@@ -1342,7 +1342,7 @@
  "settings.subtitles.brightnessFooter": "Atenúa los subtítulos sin hacerlos transparentes. Se aplica a los subtítulos de texto, ASS y basados en imágenes.",
  "settings.subtitles.brightnessHdr": "Brillo en HDR",
  "settings.subtitles.brightnessSdr": "Brillo en SDR",
- "settings.subtitles.chooseLanguageNote": "Elige un idioma de subtítulos preferido.",
+ "settings.subtitles.chooseLanguageNote": "Elige un idioma de subtítulos preferido. Si no hay ninguno, solo pueden aparecer subtítulos forzados.",
  "settings.subtitles.chooseLanguageTitle": "Elige un idioma de subtítulos",
  "settings.subtitles.fontColor": "Color de la fuente",
  "settings.subtitles.fontFamily": "Familia de fuentes",

@@ -1342,7 +1342,7 @@
  "settings.subtitles.brightnessFooter": "Dunkelt Untertitel ab, ohne sie transparent zu machen. Gilt für Text-, ASS- und bildbasierte Untertitel.",
  "settings.subtitles.brightnessHdr": "Helligkeit für HDR",
  "settings.subtitles.brightnessSdr": "Helligkeit für SDR",
- "settings.subtitles.chooseLanguageNote": "Wähle eine bevorzugte Untertitelsprache.",
+ "settings.subtitles.chooseLanguageNote": "Wähle eine bevorzugte Untertitelsprache. Ohne sie können nur erzwungene Untertitel angezeigt werden.",
  "settings.subtitles.chooseLanguageTitle": "Untertitelsprache wählen",
  "settings.subtitles.fontColor": "Schriftfarbe",
  "settings.subtitles.fontFamily": "Schriftart",

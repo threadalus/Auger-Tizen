@@ -1342,7 +1342,7 @@
  "settings.subtitles.brightnessFooter": "자막을 투명하게 만들지 않고 어둡게 해요. 텍스트, ASS, 이미지 기반 자막에 적용돼요.",
  "settings.subtitles.brightnessHdr": "HDR 밝기",
  "settings.subtitles.brightnessSdr": "SDR 밝기",
- "settings.subtitles.chooseLanguageNote": "선호하는 자막 언어를 선택하세요.",
+ "settings.subtitles.chooseLanguageNote": "선호하는 자막 언어를 선택하세요. 선택하지 않으면 강제 자막만 표시될 수 있어요.",
  "settings.subtitles.chooseLanguageTitle": "자막 언어 선택",
  "settings.subtitles.fontColor": "글꼴 색상",
  "settings.subtitles.fontFamily": "글꼴 종류",

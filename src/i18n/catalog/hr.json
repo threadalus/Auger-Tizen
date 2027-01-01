@@ -1342,7 +1342,7 @@
  "settings.subtitles.brightnessFooter": "Zatamnjuje titlove, ali ih ne čini prozirnima. Primjenjuje se na tekstne titlove, ASS titlove i titlove temeljene na slikama.",
  "settings.subtitles.brightnessHdr": "Svjetlina za HDR",
  "settings.subtitles.brightnessSdr": "Svjetlina za SDR",
- "settings.subtitles.chooseLanguageNote": "Odaberite željeni jezik titlova.",
+ "settings.subtitles.chooseLanguageNote": "Odaberite željeni jezik titlova. Bez njega se mogu prikazati samo prisilni titlovi.",
  "settings.subtitles.chooseLanguageTitle": "Odaberite jezik titlova",
  "settings.subtitles.fontColor": "Boja fonta",
  "settings.subtitles.fontFamily": "Vrsta fonta",

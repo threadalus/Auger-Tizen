@@ -1342,7 +1342,7 @@
  "settings.subtitles.brightnessFooter": "调暗字幕而不使其透明。适用于文本、ASS和图像字幕。",
  "settings.subtitles.brightnessHdr": "HDR亮度",
  "settings.subtitles.brightnessSdr": "SDR亮度",
- "settings.subtitles.chooseLanguageNote": "请选择首选字幕语言。",
+ "settings.subtitles.chooseLanguageNote": "请选择首选字幕语言。未选择时，只有强制字幕可能会显示。",
  "settings.subtitles.chooseLanguageTitle": "选择字幕语言",
  "settings.subtitles.fontColor": "字体颜色",
  "settings.subtitles.fontFamily": "字体",

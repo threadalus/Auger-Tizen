@@ -1342,7 +1342,7 @@
  "settings.subtitles.brightnessFooter": "Maakt ondertitels donkerder zonder ze transparant te maken. Geldt voor tekst-, ASS- en op afbeeldingen gebaseerde ondertitels.",
  "settings.subtitles.brightnessHdr": "HDR-helderheid",
  "settings.subtitles.brightnessSdr": "SDR-helderheid",
- "settings.subtitles.chooseLanguageNote": "Kies een voorkeurstaal voor ondertitels.",
+ "settings.subtitles.chooseLanguageNote": "Kies een voorkeurstaal voor ondertitels. Zonder voorkeurstaal kunnen alleen geforceerde ondertitels verschijnen.",
  "settings.subtitles.chooseLanguageTitle": "Kies een ondertiteltaal",
  "settings.subtitles.fontColor": "Tekstkleur",
  "settings.subtitles.fontFamily": "Lettertype",

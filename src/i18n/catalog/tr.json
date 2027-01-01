@@ -1342,7 +1342,7 @@
  "settings.subtitles.brightnessFooter": "Altyazıları saydamlaştırmadan karartır. Metin, ASS ve görüntü tabanlı altyazılara uygulanır.",
  "settings.subtitles.brightnessHdr": "HDR parlaklığı",
  "settings.subtitles.brightnessSdr": "SDR parlaklığı",
- "settings.subtitles.chooseLanguageNote": "Tercih edilen bir altyazı dili seçin.",
+ "settings.subtitles.chooseLanguageNote": "Tercih edilen bir altyazı dili seçin. Dil seçilmezse yalnızca zorunlu altyazılar görünebilir.",
  "settings.subtitles.chooseLanguageTitle": "Altyazı dili seçin",
  "settings.subtitles.fontColor": "Yazı rengi",
  "settings.subtitles.fontFamily": "Yazı tipi",

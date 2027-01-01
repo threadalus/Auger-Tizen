@@ -1342,7 +1342,7 @@
  "settings.subtitles.brightnessFooter": "Dämpar undertexterna utan att göra dem genomskinliga. Gäller text-, ASS- och bildbaserade undertexter.",
  "settings.subtitles.brightnessHdr": "HDR-ljusstyrka",
  "settings.subtitles.brightnessSdr": "SDR-ljusstyrka",
- "settings.subtitles.chooseLanguageNote": "Välj ett önskat undertextspråk.",
+ "settings.subtitles.chooseLanguageNote": "Välj ett önskat undertextspråk. Utan det kan bara tvingade undertexter visas.",
  "settings.subtitles.chooseLanguageTitle": "Välj ett undertextspråk",
  "settings.subtitles.fontColor": "Teckenfärg",
  "settings.subtitles.fontFamily": "Typsnitt",

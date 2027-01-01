@@ -1342,7 +1342,7 @@
  "settings.subtitles.brightnessFooter": "Escurece as legendas sem deixá-las transparentes. Vale para legendas de texto, ASS e baseadas em imagem.",
  "settings.subtitles.brightnessHdr": "Brilho em HDR",
  "settings.subtitles.brightnessSdr": "Brilho em SDR",
- "settings.subtitles.chooseLanguageNote": "Escolha um idioma de legendas preferido.",
+ "settings.subtitles.chooseLanguageNote": "Escolha um idioma de legendas preferido. Sem ele, só legendas forçadas podem aparecer.",
  "settings.subtitles.chooseLanguageTitle": "Escolha um idioma de legendas",
  "settings.subtitles.fontColor": "Cor da fonte",
  "settings.subtitles.fontFamily": "Família da fonte",
