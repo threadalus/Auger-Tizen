@@ -1142,7 +1142,7 @@ test("scheduled picture skips add up to the live edge and a held skip cannot pas
     } finally { await tv.page.context().close(); }
 });
 
-test("Channels opens from Play/Pause after a pending picture skip", async () => {
+for (const origin of ["Play/Pause", "the picture"]) test(`Channels opens from ${origin} after a pending picture skip`, async () => {
     const tv = await watchScheduled();
     try {
         await tv.remote(10009);
@@ -1150,8 +1150,8 @@ test("Channels opens from Play/Pause after a pending picture skip", async () => 
         await tv.remote(37);
         await tv.page.evaluate(() => window.webapis.avplay.finishSeek());
         await tv.remote(37);
-        await tv.remote(13);
-        assert.equal(await tv.focused(), "pause");
+        if (origin === "Play/Pause") await tv.remote(13);
+        assert.equal(await tv.focused(), origin === "Play/Pause" ? "pause" : "player");
         await holdForChannels(tv);
         assert.equal(await tv.focused(), "station:ch-000");
         assert.deepEqual(await seekCalls(tv), [...initial, "seekTo 80000"]);
