@@ -91,20 +91,25 @@ function sameForcedTrack(track: SubtitleSignature, signature: SubtitleSignature)
         && (!signature.label || normalized(track.label) === normalized(signature.label) || (unnamed(track) && unnamed(signature)));
 }
 
-/** PlaybackPrefsResolver.swift:171-181 and DetailPlaybackFormatting.swift:306-315 at 9cf66a72.
- * A similar forced track must not become an explicit choice before the fallback can run. */
+/** PlaybackPrefsResolver.swift:616-632. Full fallback dialogue plays only when no preferred dialogue can. */
+function fullFallbackPlays(tracks: readonly SubtitleSignature[], preferences: SubtitlePreferences): boolean {
+    const fallback = primary(usableFallback(preferences));
+    if (!fallback) return false;
+    const wanted = primary(preferences.language);
+    const audio = primary(preferences.audioLanguage);
+    if (preferences.mode === "auto" && (audio === wanted || audio === fallback)) return false;
+    const dialogue = tracks.filter(track => deliverable(track) && !track.forced).map(track => primary(track.language));
+    return !dialogue.includes(wanted) && dialogue.includes(fallback);
+}
+
+/** PlaybackPrefsResolver.swift:171-181 at 9cf66a72. Only the saved forced track itself stays ahead of fallback dialogue. */
 export function savedSubtitle<Track extends SubtitleSignature>(tracks: readonly Track[], preferences: SubtitlePreferences): Track | undefined {
     const signature = preferences.signature;
     if (!signature) return undefined;
     const match = preferredCatalogSubtitle(tracks, signature);
-    if (!match?.forced || !usableFallback(preferences)) return match;
-    if (signature.forced) {
-        const same = sameForcedTrack(match, signature) ? match : tracks.find(track => sameForcedTrack(track, signature));
-        if (same) return same;
-    }
-    const wanted = primary(preferences.language);
-    return primary(match.language) !== wanted && matchesSubtitle(match, signature)
-        && tracks.some(track => deliverable(track) && !track.forced && primary(track.language) === wanted) ? match : undefined;
+    if (!match?.forced || !fullFallbackPlays(tracks, preferences)) return match;
+    if (!signature.forced) return undefined;
+    return sameForcedTrack(match, signature) ? match : tracks.find(track => sameForcedTrack(track, signature));
 }
 
 /** PlaybackPrefsResolver.swift:634-666. Downloads are unknown to Details, so try known sources first for SDH. */
@@ -256,11 +261,11 @@ export function initialSubtitle(intent: SubtitleIntent, tracks: readonly Subtitl
         const exact = inventory.filter(track => sameRole(track, signature) && matchesSubtitle(track, signature));
         if (exact.length === 1) return exact[0]?.trackId;
     }
+    const saved = fallback ? savedSubtitle(inventory, preferences) : undefined;
+    if (saved) return saved.trackId;
     const audio = language(preferences.audioLanguage);
     if (preferences.mode === "auto" && audio && audio.split("-")[0] === wanted.split("-")[0]) return forced();
     if (fallback) {
-        const saved = savedSubtitle(inventory, preferences);
-        if (saved) return saved.trackId;
         const dialogue = inventory.filter(track => !track.forced);
         const full = preferred(dialogue, wanted, signature);
         if (full) return full.trackId;

@@ -424,6 +424,27 @@ for (const mode of ["auto", "always"] as const) test(`${mode} uses full fallback
     assert.equal(initialSubtitle(auto, [unrelated], { ...settings, showForced: false }, "current"), "current");
 });
 
+test("a similar forced track gives way only when full fallback dialogue will play", () => {
+    const other = { ...forced, label: "Other" };
+    const italian = { ...other, trackId: "it-forced", language: "it" };
+    for (const mode of ["auto", "always"] as const) for (const showForced of [true, false]) {
+        const base = { ...fallback, mode, showForced };
+        for (const similar of [other, italian]) {
+            const settings = { ...base, signature: { ...similar, label: "Signs" } };
+            for (const rows of [[similar, track, french], [similar], [similar, { ...french, unplayable: true }]]) {
+                assert.equal(savedSubtitle(rows, settings), similar);
+                assert.equal(initialSubtitle(auto, rows, settings), similar.trackId);
+            }
+            assert.equal(savedSubtitle([similar, french], settings), undefined);
+            assert.equal(initialSubtitle(auto, [similar, french], settings), french.trackId);
+            for (const audioLanguage of ["eng", "fr-FR"]) {
+                const expected = mode === "auto" ? similar.trackId : french.trackId;
+                assert.equal(initialSubtitle(auto, [similar, french], { ...settings, audioLanguage }), expected, audioLanguage);
+            }
+        }
+    }
+});
+
 test("Auto suppresses the default when the audio already matches the fallback, unless preferred subtitles exist", () => {
     const matching = { ...fallback, audioLanguage: "fr-FR" };
     assert.equal(initialSubtitle(auto, [french], matching, french.trackId), undefined);
