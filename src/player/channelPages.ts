@@ -130,7 +130,9 @@ export class ChannelPages {
                 this.cancelCheck = this.clock.schedule(() => void this.load({ around: this.anchor }, since), CHECK_PROGRAMS_MS);
                 if (!page.items.length) return;
             }
-            this.page = read.edge && this.page ? join(this.page, page, read.edge) : page;
+            const joined = read.edge && this.page ? join(this.page, page, read.edge) : page;
+            if (!joined) return this.refresh();
+            this.page = joined;
             this.state = otherFailure ?? { phase: "ready" };
             this.watch(this.page.items.map(item => item.channel), this.page.items);
         } catch (error) {
@@ -156,11 +158,9 @@ export class ChannelPages {
     }
 }
 
-function join(loaded: LiveTVOnNowPage, next: LiveTVOnNowPage, edge: Edge): LiveTVOnNowPage {
+function join(loaded: LiveTVOnNowPage, next: LiveTVOnNowPage, edge: Edge): LiveTVOnNowPage | undefined {
     const [first, last] = edge === "before" ? [next, loaded] : [loaded, next];
     const ids = new Set(loaded.items.map(item => item.channel.id));
-    if (!next.items.length || first.offset + first.items.length !== last.offset || next.items.some(item => ids.has(item.channel.id))) {
-        throw new Error("Discontinuous channel list");
-    }
+    if (!next.items.length || first.offset + first.items.length !== last.offset || next.items.some(item => ids.has(item.channel.id))) return undefined;
     return { ...first, page: last.page, items: [...first.items, ...last.items] };
 }

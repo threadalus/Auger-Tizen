@@ -3490,6 +3490,12 @@ test("Channels returns Up to search after a failed first page or a failed later 
         await tv.eventually(async () => await tv.focused() === "station:ch-000", "retried search");
         await tv.remote(40);
         await retry.waitFor();
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "browser:retry");
+        await tv.jump(61_000);
+        assert.equal(await tv.focused(), "browser:retry");
+        await tv.remote(38);
+        assert.equal(await tv.focused(), "station:ch-001");
         await tv.remote(38);
         await tv.remote(38);
         assert.equal(await tv.focused(), "browser:search-input");

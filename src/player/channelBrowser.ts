@@ -277,7 +277,8 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
             return;
         }
         const button = mounted.get(station.id)!.button;
-        if (atList) button.focus({ preventScroll: true });
+        // A minute tick must not take focus off Retry at the end of the list.
+        if (atList && (message.hidden || document.activeElement !== message)) button.focus({ preventScroll: true });
         const top = button.offsetTop;
         if (previous < 0) list.scrollTop = top - list.clientHeight / 2;
         else if (!delta && focused >= 0) list.scrollTop += (index - previous) * height;
@@ -319,7 +320,10 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
                 paint();
             }
         } else if (document.activeElement === message && pages.stations.length) {
-            if (delta) paint();
+            if (delta) {
+                message.blur();
+                paint();
+            }
         } else if (key === "right" && pages.stations.length) preview.open();
         else if (delta) {
             const next = pages.stations[index + delta];

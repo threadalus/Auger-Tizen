@@ -164,6 +164,25 @@ test("a page from a different revision restarts at the focused station", async (
     pages.stop();
 });
 
+test("a later page that no longer joins on restarts at the focused station instead of failing for good", async () => {
+    const { pages, fake, paths } = await browser();
+    const path = "/tv/on-now?limit=40";
+    const after = path + "&cursor=more";
+    const anchored = path + "&around=ch-000";
+    fake.script(path, answer([first], { page: { has_more: true, next_cursor: "more" } }));
+    fake.script(after, answer([rows[1]], { position: { offset: 2, total: 3 } }));
+    fake.script(anchored, answer([first, rows[1], rows[2]]));
+    pages.choose({ kind: "all" });
+    await settle();
+    pages.anchor = "ch-000";
+    pages.near(0, 1);
+    await settle();
+    assert.equal(pages.state.phase, "ready");
+    assert.deepEqual(pages.stations.map(item => item.id), ["ch-000", "ch-001", "ch-002"]);
+    assert.deepEqual(paths(), [path, after, anchored]);
+    pages.stop();
+});
+
 const all = "/tv/on-now?limit=40";
 const watched = (id: string) => "/tv/on-now?channel_id=" + id + "&upcoming=5";
 const missing = problem(404, "not_found", "private");
