@@ -235,6 +235,20 @@ for (const view of ["guide", "onNow"] as const) for (const code of [404, 500, "n
     });
 }
 
+test("closing a panel after a completed Guide event does not read the Guide again", async () => {
+    const { store, change, requests } = await browse();
+    await store.refresh();
+    change();
+    store.refreshOnChange();
+    await settle();
+    assert.equal(store.guide?.lineupRevision, "b");
+    store.open({ kind: "time" });
+    store.close();
+    await settle();
+    assert.equal(requests().filter(r => r.path.startsWith("/tv/guide?")).length, 2);
+    store.cover();
+});
+
 test("opening a panel during a Guide event read catches up once when the panel closes", async () => {
     const { store, fake, change, requests } = await browse();
     await store.refresh();
@@ -730,6 +744,25 @@ async function kindBrowse(view: "guide" | "onNow") {
 }
 
 for (const view of ["guide", "onNow"] as const) {
+    test(view + " clears loaded rows from a deleted collection even when All fails to load", async () => {
+        const { store, fake, requests, state, ids } = await kindBrowse(view);
+        store.filter = { kind: "collection", id: "gone", name: "Gone", programKind: "movie" };
+        await store.refresh();
+        assert.deepEqual(ids(), ["a", "b"]);
+        fake.extraRoutes.unshift((_, path) => params(path).get("collection_id") === "gone"
+            ? problem(404, "not_found", "private") : undefined);
+        state.answer = "refused";
+        store.refreshOnChange();
+        await settle();
+        assert.deepEqual(store.filter, { kind: "all", programKind: "movie" });
+        assert.equal(store.readFailed, true);
+        assert.equal(store.hasRows, false);
+        assert.equal(store.loaded, false);
+        assert.deepEqual(requests().map(r => [params(r.path).get("collection_id"), kindQuery(r)]),
+            [["gone", "movie"], ["gone", "movie"], [null, "movie"]]);
+        store.cover();
+    });
+
     test(view + " drops a deleted collection from a pending type change and keeps that type on events", async () => {
         const { store, fake, requests, ids, state } = await kindBrowse(view);
         await store.refresh();
