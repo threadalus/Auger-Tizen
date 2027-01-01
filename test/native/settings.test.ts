@@ -1591,6 +1591,18 @@ test("the fallback setting accepts nullable language tags and checks Profile ide
     assert.throws(() => decodeExplicitSettings([fallbackKey], { revision: 40, items: [wrongProfile] }, "profile", { profileId: "p-owner", deviceId: "tv" }), /profile_id/);
 });
 
+test("a fallback definition from another revision or kept on the device is not offered", () => {
+    const fallback = { key: fallbackKey, introduced_in: 40, persistence: "remote", allowed_scopes: ["profile"], resolution_order: ["profile", "default"],
+        value_schema: { type: "language_tag", nullable: true }, default_value: null, recommended_control: "select", suggested_options: "playback_subtitle_languages", unset_label: "None" };
+    for (const change of [{}, { introduced_in: 39 }, { persistence: "local" }]) {
+        const contract = fixture("settings_contract_ok");
+        assert.ok(Array.isArray(contract.definitions));
+        contract.definitions = [...contract.definitions.filter(def => (def as { key?: string }).key !== fallbackKey), { ...fallback, ...change }];
+        contract.option_sets = { ...contract.option_sets as object, playback_subtitle_languages: { type: "language_tag", options: [{ value: "fr", introduced_in: 1 }] } };
+        assert.equal(decodeSettingsContract(contract).definitions.some(def => def.key === fallbackKey), Object.keys(change).length === 0, JSON.stringify(change));
+    }
+});
+
 test("only a revision 40 offer adds fallback to the existing Profile and effective reads", async () => {
     const { state, fakeSettings, fake } = await setup();
     fakeSettings.profileSubtitles = true;

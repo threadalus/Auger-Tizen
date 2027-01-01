@@ -4,7 +4,8 @@ import { decodeCatalogSubtitles, decodeSubtitlePreferences, type CatalogSubtitle
 import { initialSubtitle, language, playableIntent, preferredCatalogSubtitle, startSubtitleTrackId } from "../../src/player/preplaySubtitles.ts";
 import { subtitlePillSummary, titleIndicatesCommentary } from "../../src/player/trackLabels.ts";
 import type { AudioTrackInfo, SubtitleTrack } from "../../src/contracts/v2/playback.ts";
-import type { PlayableFile } from "../../src/contracts/v2/catalog.ts";
+import { decodeItemDetail, type PlayableFile } from "../../src/contracts/v2/catalog.ts";
+import { fixture } from "./support/fakeSilo.ts";
 import { withStartAudioLanguage } from "../../src/ui/browseModel.ts";
 
 const track: SubtitleTrack = { trackId: "file:42:subtitle:9", combinedIndex: 9, source: "embedded", delivery: "sidecar", label: "English", codec: "srt", language: "en", forced: false, hearingImpaired: false, url: undefined, streamIndex: undefined, containerTrackId: undefined, nativeSelectable: undefined, hlsRendition: undefined };
@@ -378,6 +379,15 @@ test("watch preferences read the optional fallback language and reject a malform
     const decode = (value: unknown) => decodeSubtitlePreferences({ ...body, effective_subtitle_fallback_language: value }, "movie:1", "42", undefined);
     assert.equal(decode("fr-CA").fallbackLanguage, "fr-CA");
     assert.throws(() => decode(42), /effective_subtitle_fallback_language/);
+});
+
+test("Details keeps a fallback language sent without any other subtitle choice", () => {
+    const item = fixture("get_catalog_item_ok");
+    for (const field of ["mode", "language", "fallback_language"]) delete item[`effective_subtitle_${field}`];
+    delete item.effective_show_forced_subtitles;
+    delete item.effective_subtitle_track_signature;
+    assert.equal(decodeItemDetail(item).versions[0]?.effectiveSubtitle, undefined);
+    assert.equal(decodeItemDetail({ ...item, effective_subtitle_fallback_language: "fr" }).versions[0]?.effectiveSubtitle?.fallbackLanguage, "fr");
 });
 
 for (const mode of ["auto", "always"] as const) test(`${mode} uses full fallback subtitles only when no preferred dialogue or saved forced choice can play`, () => {
