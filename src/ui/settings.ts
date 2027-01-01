@@ -465,9 +465,6 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         }
         card.append(...content);
         if (name !== "settings:privacy" && name !== "settings:diagnostics-qr") {
-            // TVSettingsComponents.preferredCardHeight: 158 + 72 per plain option, less the one-line header and padding.
-            // Sizing the list, not the card, lets a title that wraps make the card taller.
-            if (content.length === 1 && zone !== "settings-launch") list.style.height = (72 * controls.length - 19.25) + "px";
             const hint = el("span", "settings-picker-hint");
             const icon = el("span", "", "↩︎"); icon.setAttribute("aria-hidden", "true");
             hint.append(icon, el("span", "", translate("settings.picker.backToClose")));

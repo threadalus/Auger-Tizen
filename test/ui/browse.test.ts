@@ -2860,6 +2860,10 @@ browseTest("S-D2 aggregate watched reconciles visible episodes in both direction
     assert.equal(await tv.page.locator(".browse-episode", { hasText: "Watched" }).count(), 3);
     assert.equal(await tv.page.locator('.browse-episode .browse-card-subtitle', { hasText: 'Watched' }).count(), 0, 'watched state is a badge rather than visible caption text');
     assert.equal(await tv.page.locator('.browse-episode .browse-watched').count(), 3);
+    assert.deepEqual(await tv.page.locator('.browse-episode .browse-watched').first().evaluate(node => {
+        const { width, height, top, right, backgroundColor } = getComputedStyle(node);
+        return [width, height, top, right, backgroundColor, getComputedStyle(node.querySelector("svg")!).stroke];
+    }), ["25px", "25px", "9px", "9px", "rgb(0, 188, 125)", "rgb(0, 0, 0)"]);
     await detailsMore(tv);
     await tv.page.getByRole("button", { name: "Mark Season Unwatched", exact: true }).click();
             await tv.eventually(async () => catalog.mutations.length === 1, "aggregate write sent");

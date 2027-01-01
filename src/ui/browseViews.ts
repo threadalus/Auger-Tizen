@@ -8,7 +8,7 @@ import { serverText, translate } from "../i18n/translate.ts";
 import { errorHeadline, errorMessage, type ErrorState } from "./errorState.ts";
 import type { FocusItem, View, Zone } from "./browseFocus.ts";
 import { artworkUrl, type Destination, type EpisodeSelection, type SeriesLine, browseCardDestination, destinationOf } from "./browseModel.ts";
-import { type CardOverlayPrefs, overlayLayer, watchStatus } from "./cardOverlays.ts";
+import { type CardOverlayPrefs, overlayLayer, watchStatus, wideWatchedCheck } from "./cardOverlays.ts";
 import { homeCaption } from "./cardPresentation.ts";
 import type { CardMenuOptions, MenuCard } from "./cardActions.ts";
 import type { HomeDismissal } from "../api/detailOperations.ts";
@@ -407,14 +407,17 @@ export function cardItem(card: Card, context: ViewContext): FocusItem | undefine
     const square = !thumbnail && (context.cardLayout === "square" || ((context.cardLayout === undefined || context.cardLayout === "grid") && card.type === "audiobook"));
     if (square) element.classList.add("browse-card-square");
     const backdrop = cardUsesBackdrop(card, thumbnail);
-    const art = artwork("browse-art", backdrop ? card.backdropUrl : card.posterUrl, context.baseUrl, defaultArtwork(artworkSymbol(card.type)), backdrop ? card.backdropThumbhash : card.posterThumbhash);
+    const home = context.homeDismissals === true;
+    const framed = thumbnail && home;
+    const art = artwork(framed ? "home-still-image" : "browse-art", backdrop ? card.backdropUrl : card.posterUrl, context.baseUrl, defaultArtwork(artworkSymbol(card.type)), backdrop ? card.backdropThumbhash : card.posterThumbhash);
     if (hidesCardImage(card, spoilerSettings(context), thumbnail)) blurEpisodeStill(art);
-    element.appendChild(art);
+    if (framed) element.appendChild(el("div", "browse-art home-still-frame")).appendChild(art);
+    else element.appendChild(art);
     if (thumbnail) {
         element.classList.add("skyline-continue");
         // EpisodeThumbCard draws ProgressBar on every thumbnail row, Continue Watching included.
         if (card.positionSeconds !== undefined && card.durationSeconds !== undefined && card.durationSeconds > 0 && card.positionSeconds > 0) {
-            element.firstElementChild?.appendChild(thumbnailProgress(card.positionSeconds / card.durationSeconds));
+            art.appendChild(thumbnailProgress(card.positionSeconds / card.durationSeconds));
         }
     }
     // Badges sit under the progress bar and the watch status, which win a shared corner.
@@ -423,14 +426,14 @@ export function cardItem(card: Card, context: ViewContext): FocusItem | undefine
     const artWidth = (thumbnail ? HOME_STILL_WIDTH : context.posterWidth ?? (context.homeCaptions === true ? HOME_POSTER_WIDTH : 260)) * scale;
     const overlays = context.overlays ?? context.cardOverlays?.();
     const badges = overlays === undefined ? undefined : overlayLayer(saved === undefined ? card : { ...card, overlay: saved }, overlays, thumbnail ? "wide" : "poster", artWidth, context.baseUrl);
-    if (badges !== undefined) element.firstElementChild?.insertBefore(badges, element.firstElementChild.querySelector(".skyline-progress"));
-    // TVMediaCard.swift:237-243 draws CardWatchStatus on every poster; a still keeps EpisodeThumbCard's check (:211-225).
-    const status = thumbnail ? undefined : watchStatus(card, artWidth);
-    if (status !== undefined) element.firstElementChild?.appendChild(status);
-    if (thumbnail && card.played === true) {
-        const tick = el("span", "browse-watched");
+    if (badges !== undefined) art.insertBefore(badges, art.querySelector(".skyline-progress"));
+    if (!thumbnail) {
+        const mark = watchStatus(card, artWidth);
+        if (mark !== undefined) art.appendChild(mark);
+    } else if (card.played === true) {
+        const tick = wideWatchedCheck(scale);
         tick.appendChild(el("span", "silo-sr-only", "Watched"));
-        element.firstElementChild?.appendChild(tick);
+        art.appendChild(tick);
     }
     const caption = homeCaption(card, context.homeCaptions === true && thumbnail, context.seriesYears === true);
     element.appendChild(el("span", "browse-card-title", caption.title));
@@ -442,7 +445,6 @@ export function cardItem(card: Card, context: ViewContext): FocusItem | undefine
     const line = episodeLine(card);
     const play = card.type === "movie" || card.type === "episode" ? () => context.resume?.(card.id, card.title, line) : undefined;
     const sectionRow = context.homeRow !== undefined;
-    const home = context.homeDismissals === true;
     return mediaItem({ key: card.id, element, ...(play === undefined ? {} : { play }) }, card, context, { play: continuing ? play : undefined, dismissal: home ? homeDismissal(card, context.homeRow) : undefined, home, sectionRow, wide: thumbnail });
 }
 

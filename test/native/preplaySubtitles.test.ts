@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decodeCatalogSubtitles, decodeSubtitlePreferences, type CatalogSubtitleTrack, type SubtitlePreferences } from "../../src/contracts/v2/preplaySubtitles.ts";
-import { initialSubtitle, preferredCatalogSubtitle, startSubtitleTrackId } from "../../src/player/preplaySubtitles.ts";
+import { initialSubtitle, language, playableIntent, preferredCatalogSubtitle, startSubtitleTrackId } from "../../src/player/preplaySubtitles.ts";
 import { subtitlePillSummary, titleIndicatesCommentary } from "../../src/player/trackLabels.ts";
 import type { AudioTrackInfo, SubtitleTrack } from "../../src/contracts/v2/playback.ts";
 import type { PlayableFile } from "../../src/contracts/v2/catalog.ts";
@@ -67,6 +67,7 @@ test("a saved downloaded subtitle names no catalog row before start", () => {
     const downloaded = { ...spanish, source: "downloaded" as const, label: "Spanish (downloaded)" };
     assert.equal(startSubtitleTrackId("42", { kind: "auto" }, [spanish], { ...prefs, mode: "always", language: "es", signature: downloaded }), undefined);
     assert.equal(startSubtitleTrackId("42", { kind: "auto" }, [spanish], { ...prefs, mode: "always", language: "es" }), "file:42:subtitle:0");
+    assert.equal(startSubtitleTrackId("42", auto, [spanish], { ...anyLanguage, signature: downloaded }), undefined);
     const forcedEnglish = { ...spanish, language: "en", forced: true, label: "English (Forced)" };
     assert.equal(startSubtitleTrackId("42", { kind: "auto" }, [forcedEnglish], { ...prefs, mode: "off", audioLanguage: "en", signature: downloaded }), "file:42:subtitle:0", "Off still names the forced track");
 });
@@ -121,39 +122,109 @@ test("the automatic and initial pick never choose a track the plan flags unplaya
     assert.throws(() => initialSubtitle({ kind: "track", signature: french }, [track]), "a chosen track missing from the plan is still an error");
 });
 
-test("mode always with no subtitle language picks the best available track as Apple does, and an empty language still means none", () => {
-    const sdh: SubtitleTrack = { ...track, trackId: "file:42:subtitle:10", combinedIndex: 10, hearingImpaired: true };
-    const external: SubtitleTrack = { ...track, trackId: "file:42:subtitle:11", combinedIndex: 11, source: "external" };
-    const always: SubtitlePreferences = { ...prefs, mode: "always", language: undefined, showForced: false };
-    assert.equal(initialSubtitle({ kind: "auto" }, [forced, sdh, external, track], always), track.trackId, "full dialogue first, embedded before external");
-    assert.equal(initialSubtitle({ kind: "auto" }, [sdh, forced], always), sdh.trackId, "a forced track is the last resort");
-    assert.equal(initialSubtitle({ kind: "auto" }, [track, forced], { ...always, showForced: true }), forced.trackId, "show forced puts the forced class first");
-    assert.equal(initialSubtitle({ kind: "auto" }, [track, forced], { ...always, language: "" }), undefined);
-    assert.equal(initialSubtitle({ kind: "auto" }, [], always), undefined);
+test("without a usable subtitle language only a saved track or forced subtitles in the playing audio language can start", () => {
+    const korean = { ...track, language: "ko", label: "Korean", isDefault: true as const };
+    for (const mode of ["auto", "always"] as const) for (const language of [undefined, "", "  ", "und", " UND ", "@@@"]) {
+        const settings = { ...prefs, mode, language };
+        const check = (rows: SubtitleTrack[], preferences: SubtitlePreferences, expected: number | undefined): void => {
+            const catalog = rows.map((row, index) => ({ ...row, selectionIndex: index, externalPath: "" }));
+            const message = `${mode}, language ${JSON.stringify(language)}, audio ${preferences.audioLanguage}, forced ${preferences.showForced}`;
+            assert.equal(startSubtitleTrackId("42", auto, catalog, preferences), expected === undefined ? undefined : `file:42:subtitle:${expected}`, message);
+            assert.equal(initialSubtitle(auto, rows, preferences, rows[0]?.trackId), expected === undefined ? undefined : rows[expected]?.trackId, message);
+        };
+        check([], settings, undefined);
+        check([korean], settings, undefined);
+        check([korean, { ...forced, label: "English (CC)", forced: false }], settings, undefined);
+        check([korean, forced], settings, undefined);
+        for (const audioLanguage of [undefined, "", "und", "@@@"]) check([korean, forced], { ...settings, audioLanguage }, undefined);
+        const english = { ...settings, audioLanguage: "eng" };
+        check([korean, forced], english, 1);
+        check([korean, { ...forced, codec: undefined }], english, undefined);
+        check([korean, forced], { ...english, showForced: false }, undefined);
+        check([korean, forced], { ...english, showForced: false, signature: forced }, 1);
+        check([korean, forced], { ...english, signature: korean }, 0);
+        check([korean], { ...settings, audioLanguage: undefined, signature: korean }, 0);
+    }
 });
 
-test("mode always puts renderable tracks ahead of burn-in-only ones, as Apple's ranking does", () => {
+test("unnamed saved subtitles need a matching source, format and flags on an untagged film track", () => {
+    const unnamed = { ...track, trackId: "unnamed", language: undefined, label: undefined };
+    const sig = { ...unnamed, language: "und", codec: "subrip" };
+    const others: SubtitleTrack[] = [
+        track, { ...unnamed, source: "external" }, { ...unnamed, codec: "ass" }, { ...unnamed, forced: true },
+        { ...unnamed, hearingImpaired: true }, { ...unnamed, label: "Commentary" }, { ...unnamed, codec: undefined },
+    ];
+    for (const signature of [sig, { ...sig, label: "SUBRIP" }]) {
+        const preferences = { ...anyLanguage, signature };
+        assert.equal(preferredCatalogSubtitle(others, signature), undefined);
+        assert.equal(initialSubtitle(auto, others, preferences), undefined);
+        assert.equal(preferredCatalogSubtitle([...others, unnamed], signature), unnamed);
+        assert.equal(initialSubtitle(auto, [...others, unnamed], preferences), unnamed.trackId);
+        assert.equal(initialSubtitle(auto, [{ ...unnamed, unplayable: true }], preferences), undefined);
+    }
+    const ass = { ...unnamed, codec: "ass" };
+    assert.equal(preferredCatalogSubtitle([ass], { ...ass, label: "Class" }), undefined, "a title containing ass is still a title");
+    const generated = { ...unnamed, label: "Track 4 (srt)" };
+    assert.equal(preferredCatalogSubtitle([{ ...unnamed, label: "Signs" }, generated], sig), generated);
+    assert.equal(preferredCatalogSubtitle([track], { ...sig, label: "English" }), undefined, "a label cannot supply a missing language");
+    assert.equal(preferredCatalogSubtitle([{ ...track, language: "fr" }], track), undefined, "a shared label cannot change languages");
+    assert.equal(preferredCatalogSubtitle([unnamed], { ...sig, codec: undefined }), undefined);
+});
+
+test("a saved match prefers its source on equal scores, then the first track in playback order", () => {
+    const external: SubtitleTrack = { ...track, source: "external", trackId: "external" };
+    const second = { ...track, trackId: "second" };
+    const catalog = [track, second, external].map((row, index) => ({ ...row, selectionIndex: index, externalPath: "" }));
+    for (const [source, match, index] of [["embedded", track, 1], ["external", external, 0], ["unknown", external, 0]] as const) {
+        const signature = { ...track, source };
+        const preferences = { ...anyLanguage, signature };
+        assert.equal(preferredCatalogSubtitle(catalog, signature)?.trackId, match.trackId);
+        assert.equal(startSubtitleTrackId("42", auto, catalog, preferences), `file:42:subtitle:${index}`);
+        assert.equal(initialSubtitle(auto, [external, track, second], preferences), match.trackId);
+    }
+    const better = { ...external, label: "Signs" };
+    const signature = { ...track, label: "Signs" };
+    assert.equal(initialSubtitle(auto, [track, better], { ...anyLanguage, signature }), better.trackId, "a stronger label match beats source");
+    assert.equal(initialSubtitle({ kind: "track", signature: track, saved: true }, [track, second]), track.trackId, "a saved tie never becomes an ambiguous manual pick");
+    assert.throws(() => initialSubtitle({ kind: "track", signature: track }, [track, second]));
+});
+
+test("a saved choice stays while any matching track can play, and becomes Auto once none can", () => {
+    const saved = { kind: "track", signature: track, saved: true } as const;
+    const second = { ...track, trackId: "second" };
+    assert.deepEqual(playableIntent(saved, [track, second]), saved);
+    assert.deepEqual(playableIntent(saved, [{ ...track, unplayable: true }, second]), saved);
+    const sidecar = { ...track, source: "external", codec: "srt", label: "Film.en.srt" } as const;
+    const planned: SubtitleTrack = { ...track, source: "external", codec: "subrip", label: "English" };
+    assert.equal(playableIntent({ kind: "track", signature: sidecar, saved: true }, [planned]).kind, "track", "the plan can name the same track differently");
+    assert.deepEqual(playableIntent(saved, [forced]), auto);
+    assert.deepEqual(playableIntent(saved, [{ ...track, unplayable: true }]), auto);
+});
+
+test("an undetermined language counts as none, also where Intl.Locale leaves it out", t => {
+    assert.deepEqual([" UND ", "und", "en_US"].map(language), ["", "", "en-us"]);
+    const read = Object.getOwnPropertyDescriptor(Intl.Locale.prototype, "language")!.get!;
+    t.mock.getter(Intl.Locale.prototype, "language", function (this: Intl.Locale) {
+        const value = read.call(this);
+        return value === "und" ? undefined : value;
+    });
+    assert.deepEqual([" UND ", "und", "en_US"].map(language), ["", "", "en-us"]);
+});
+
+test("a saved regional track wins over another region listed first", () => {
+    const british = { ...track, trackId: "file:42:subtitle:1", combinedIndex: 1, language: "en-GB" };
+    const american = { ...track, trackId: "file:42:subtitle:2", combinedIndex: 2, language: "en-US" };
+    assert.equal(preferredCatalogSubtitle([british, american], american), american);
+    for (const mode of ["auto", "always"] as const) {
+        assert.equal(initialSubtitle({ kind: "auto" }, [british, american], { ...prefs, mode, language: undefined, signature: american }), american.trackId);
+    }
+});
+
+test("Always on with a preferred language still ranks renderable dialogue before burn-in", () => {
     const bitmap: SubtitleTrack = { ...track, trackId: "file:42:subtitle:13", combinedIndex: 13, codec: "hdmv_pgs_subtitle", delivery: "burn_in_only" };
     const external: SubtitleTrack = { ...track, trackId: "file:42:subtitle:14", combinedIndex: 14, source: "external" };
-    const always: SubtitlePreferences = { ...prefs, mode: "always", language: undefined, showForced: false };
-    assert.equal(initialSubtitle({ kind: "auto" }, [bitmap, external], always), external.trackId);
-    assert.equal(initialSubtitle({ kind: "auto" }, [bitmap], always), bitmap.trackId, "burn-in still wins when nothing else is on offer");
-});
-
-test("Auto with no subtitle language leaves the plan's selection alone, and a saved pick still wins", () => {
-    const quiet: SubtitlePreferences = { ...prefs, mode: "auto", language: undefined, showForced: false };
-    assert.equal(initialSubtitle({ kind: "auto" }, [forced, track], quiet, forced.trackId), forced.trackId, "the plan's own track stands");
-    assert.equal(initialSubtitle({ kind: "auto" }, [forced, track], quiet, undefined), undefined, "nothing selected stays nothing");
-    const signature = { source: track.source, language: track.language, codec: track.codec, label: track.label, forced: false, hearingImpaired: false };
-    assert.equal(initialSubtitle({ kind: "auto" }, [forced, track], { ...quiet, signature }, forced.trackId), track.trackId);
-    assert.equal(initialSubtitle({ kind: "auto" }, [forced, track], { ...prefs, language: "" }, forced.trackId), undefined, "an empty language is an explicit none");
-});
-
-test("mode always with no language treats a CC or SDH title as an accessibility track, as Apple's classes do", () => {
-    const cc: SubtitleTrack = { ...track, trackId: "file:42:subtitle:15", combinedIndex: 15, label: "English (CC)" };
-    const always: SubtitlePreferences = { ...prefs, mode: "always", language: undefined, showForced: false };
-    assert.equal(initialSubtitle({ kind: "auto" }, [cc, track], always), track.trackId);
-    assert.equal(initialSubtitle({ kind: "auto" }, [cc], always), cc.trackId, "an accessibility track still beats nothing");
+    assert.equal(initialSubtitle(auto, [bitmap, external], always), external.trackId);
+    assert.equal(initialSubtitle(auto, [bitmap], always), bitmap.trackId);
 });
 
 const withoutDefault = ({ isDefault: _isDefault, ...track }: CatalogSubtitleTrack): CatalogSubtitleTrack => track;
@@ -168,22 +239,22 @@ const aladdin: CatalogSubtitleTrack[] = ([
 ] as const).map(([language, label, flags], index) => ({ selectionIndex: index + 3, externalPath: "", source: "embedded" as const, language, codec: "subrip", label, forced: false, hearingImpaired: false, ...flags }));
 const aladdinDefaults: SubtitlePreferences = { mode: "auto", language: undefined, audioLanguage: "pt-BR", showForced: true, signature: undefined };
 
-test("Auto with no subtitle language starts on the file's default track, else a forced one, as Apple's start request does (Aladdin)", () => {
-    assert.equal(startSubtitleTrackId("7", { kind: "auto" }, aladdin, aladdinDefaults), "file:7:subtitle:17", "Portuguese Brazilian (Forced), the first default row");
+test("without a subtitle language Auto follows Portuguese audio even when the file defaults to another track (Aladdin)", () => {
+    assert.equal(startSubtitleTrackId("7", { kind: "auto" }, aladdin, aladdinDefaults), "file:7:subtitle:17", "Brazilian Portuguese matches the audio");
     const europeanDefault = aladdin.map(track => track.label === "Brazilian (Forced)" ? withoutDefault(track) : track);
-    assert.equal(startSubtitleTrackId("7", { kind: "auto" }, europeanDefault, aladdinDefaults), "file:7:subtitle:18", "the default flag decides, not the audio language");
+    assert.equal(startSubtitleTrackId("7", { kind: "auto" }, europeanDefault, aladdinDefaults), "file:7:subtitle:17", "the audio language decides");
     const noDefault = aladdin.map(withoutDefault);
-    assert.equal(startSubtitleTrackId("7", { kind: "auto" }, noDefault, aladdinDefaults), "file:7:subtitle:17", "with no default row, the first forced one");
+    assert.equal(startSubtitleTrackId("7", { kind: "auto" }, noDefault, aladdinDefaults), "file:7:subtitle:17", "the same track without a default");
     const plain = noDefault.filter(track => !track.forced);
     assert.equal(startSubtitleTrackId("7", { kind: "auto" }, plain, aladdinDefaults), undefined, "nothing default or forced leaves subtitles off");
     const unroutable = aladdin.map(track => track.label === "Brazilian (Forced)" ? { ...track, codec: undefined } : track);
-    assert.equal(startSubtitleTrackId("7", { kind: "auto" }, unroutable, aladdinDefaults), "file:7:subtitle:18", "a default row the server cannot deliver is skipped");
+    assert.equal(startSubtitleTrackId("7", { kind: "auto" }, unroutable, aladdinDefaults), "file:7:subtitle:18", "another Portuguese track when the exact match cannot play");
     const external = { ...aladdin[0]!, source: "external" as const, selectionIndex: undefined, externalPath: "Aladdin.en.srt", language: "en", label: "English", isDefault: true as const };
-    assert.equal(startSubtitleTrackId("7", { kind: "auto" }, [...aladdin, external], aladdinDefaults), "file:7:subtitle:0", "externals come first in the combined order Apple scans");
+    assert.equal(startSubtitleTrackId("7", { kind: "auto" }, [...aladdin, external], aladdinDefaults), "file:7:subtitle:18", "the external default shifts ordinals but does not replace Portuguese");
 });
 
-test("an empty subtitle language still starts Aladdin with subtitles off", () => {
-    assert.equal(startSubtitleTrackId("7", { kind: "auto" }, aladdin, { ...aladdinDefaults, language: "" }), undefined);
+test("an empty subtitle language also allows forced subtitles in the audio language", () => {
+    assert.equal(startSubtitleTrackId("7", { kind: "auto" }, aladdin, { ...aladdinDefaults, language: "" }), "file:7:subtitle:17");
 });
 
 test("Auto with a subtitle language the file lacks starts on the first forced track when forced subtitles are on, else the file's default (Apple's last resolver branch)", () => {
@@ -239,7 +310,7 @@ test("a commentary title is a word starting with comment, and the French word fo
 
 test("Auto picks SDH before a commentary in the wanted language, before start and from the plan", () => {
     for (const rows of [[sdh, commentary], [commentary, sdh]]) {
-        for (const preferences of [prefs, always, anyLanguage]) assert.equal(initialSubtitle(auto, rows, preferences), sdh.trackId, `${preferences.mode} ${preferences.language}`);
+        for (const preferences of [prefs, always, anyLanguage]) assert.equal(initialSubtitle(auto, rows, preferences), preferences.language ? sdh.trackId : undefined, `${preferences.mode} ${preferences.language}`);
         const catalog = rows.map((row, index): CatalogSubtitleTrack => ({ ...saved(row.label, row), selectionIndex: index, externalPath: "" }));
         assert.equal(startSubtitleTrackId("42", auto, catalog, prefs), `file:42:subtitle:${rows.indexOf(sdh)}`);
     }
@@ -254,7 +325,7 @@ test("every other track in the language comes before a commentary", () => {
         ["forced only", { ...forced, trackId: "other" }],
     ];
     for (const [name, other] of others) for (const preferences of [prefs, always, anyLanguage, { ...anyLanguage, showForced: true }]) {
-        assert.equal(initialSubtitle(auto, [commentary, other], preferences), other.trackId, `${name}, ${preferences.mode} ${preferences.language}`);
+        assert.equal(initialSubtitle(auto, [commentary, other], preferences), preferences.language ? other.trackId : undefined, `${name}, ${preferences.mode} ${preferences.language}`);
     }
     const forcedCommentary = { ...commentary, forced: true };
     assert.equal(initialSubtitle(auto, [forcedCommentary, forced], { ...prefs, audioLanguage: "en" }), forced.trackId, "the forced pick for matching audio");
@@ -266,7 +337,7 @@ test("a commentary is still used when it is alone in the language or the viewer 
     const french = { ...track, trackId: "file:42:subtitle:22", language: "fr", label: "French" };
     for (const preferences of [prefs, always]) assert.equal(initialSubtitle(auto, [french, commentary], preferences), commentary.trackId);
     assert.equal(initialSubtitle(auto, [{ ...sdh, unplayable: true }, commentary], prefs), commentary.trackId, "a track the server cannot deliver is not suitable");
-    assert.equal(initialSubtitle(auto, [commentary], anyLanguage), commentary.trackId);
+    assert.equal(initialSubtitle(auto, [commentary], anyLanguage), undefined, "no language means no unsaved commentary either");
     assert.equal(initialSubtitle({ kind: "track", signature: commentary }, [track, sdh, commentary]), commentary.trackId);
 });
 
@@ -274,7 +345,7 @@ test("a saved normal choice never moves to a commentary on the next episode", ()
     for (const label of ["English", undefined, ""]) for (const base of [always, anyLanguage, { ...prefs, language: undefined, showForced: false }]) {
         const preferences = { ...base, signature: saved(label) };
         const name = `${label}, ${base.mode} ${base.language}`;
-        assert.equal(initialSubtitle(auto, [commentary, sdh], preferences), base.mode === "auto" ? undefined : sdh.trackId, name);
+        assert.equal(initialSubtitle(auto, [commentary, sdh], preferences), sdh.trackId, name);
         assert.equal(preferredCatalogSubtitle([commentary, sdh], preferences.signature), sdh, name);
         assert.equal(preferredCatalogSubtitle([commentary], preferences.signature), undefined, name);
     }
@@ -291,9 +362,9 @@ test("a saved commentary choice stays on commentary, and without one follows ord
         for (const base of [prefs, always, anyLanguage, quiet]) assert.equal(initialSubtitle(auto, [track, sdh, german, commentary], { ...base, signature }), commentary.trackId, `${label}, ${base.mode} ${base.language}`);
         assert.equal(preferredCatalogSubtitle([track, sdh, german, commentary], signature), commentary);
         assert.equal(preferredCatalogSubtitle([track, sdh, german], signature), undefined);
-        for (const base of [prefs, always, anyLanguage]) assert.equal(initialSubtitle(auto, [sdh, german, track], { ...base, signature }), track.trackId, "another language's commentary does not carry the choice");
+        for (const base of [prefs, always, anyLanguage]) assert.equal(initialSubtitle(auto, [sdh, german, track], { ...base, signature }), base.language ? track.trackId : undefined, "another language's commentary does not carry the choice");
     }
     const external = { ...sdh, trackId: "file:42:subtitle:24", source: "external" as const };
     assert.equal(initialSubtitle(auto, [external, track], { ...always, signature: { ...saved("Commentary"), source: "external" } }), track.trackId, "the commentary's other traits do not rank dialogue");
-    assert.equal(initialSubtitle(auto, [track, commentary], { ...always, language: "", signature: saved("Cast comments") }), undefined, "an empty language is still an explicit none");
+    assert.equal(initialSubtitle(auto, [track, commentary], { ...always, language: "", signature: saved("Cast comments") }), commentary.trackId, "an empty language allows the saved commentary");
 });
