@@ -784,6 +784,7 @@
  "player.audio.close": "Luk afspiller",
  "player.audio.pause": "Pause",
  "player.audio.play": "Afspil",
+ "player.chapters.a11yNowPlaying": "Afspilles nu",
  "player.controls.nextUp": "Næste afsnit",
  "player.controls.scrubber": "Tidslinje",
  "player.error.cantPlayTitle": "Kan ikke afspille denne titel",

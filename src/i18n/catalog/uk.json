@@ -784,6 +784,7 @@
  "player.audio.close": "Закрити плеєр",
  "player.audio.pause": "Пауза",
  "player.audio.play": "Відтворити",
+ "player.chapters.a11yNowPlaying": "Зараз відтворюється",
  "player.controls.nextUp": "Наступні епізоди",
  "player.controls.scrubber": "Шкала відтворення",
  "player.error.cantPlayTitle": "Не вдається відтворити цей твір",

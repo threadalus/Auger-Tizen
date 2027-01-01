@@ -34,6 +34,7 @@ import { mountWatchPartyCapsule } from "./watchPartyCapsule.ts";
 import { mountScrub, SKIP_TIMELINE_MS } from "./scrub.ts";
 import { hasAudio, hasSubtitles, mountPlayerMenu, type PlayerMenuEntry } from "./playerMenu.ts";
 import { clockText, episodeTag } from "./playerText.ts";
+import { mountPlayerShelf } from "./playerShelf.ts";
 import { mountPlayerCard } from "./playerCard.ts";
 import { mountStationLine, type ChannelPresentation } from "./channelPresentation.ts";
 import { mountTransport, setIcon, transportButton } from "./transportRow.ts";
@@ -213,6 +214,13 @@ export function mountPlayerScreen(
     }, titleArt);
     if (!channel) section.append(surface);
     section.append(backdrop, spinner, overlay, status, capsule.element, skip, pill.caption, alerts.element, card.element, menu.element, menu.dialog);
+    const shelf = channel ? undefined : mountPlayerShelf(section, controls, clock, baseUrl, seconds => {
+        shelf?.reset();
+        cancelHide?.();
+        cancelHide = undefined;
+        controls.seekToSeconds(seconds);
+        render();
+    });
     const holdSeekIndicator = mountHoldSeekIndicator(section, controls, clock);
     /** Text drawn once: `draw` sets the rest on every view, and a language that lands later runs this again. */
     const labelStatics = (): void => {
@@ -337,6 +345,8 @@ export function mountPlayerScreen(
         if (scrub.preview === undefined) thumbnail.clear();
         bar.setAttribute("aria-disabled", String(!active || !canSeek()));
         const upNextOpen = upNextShown();
+        if (!active || upNextOpen || controlsHidden() || !canSeek()) shelf?.reset();
+        else shelf?.update(activeView);
         overlay.style.display = view.phase === "error" || upNextOpen ? "none" : "block";
         const showingInfo = menu.panel === "info";
         if (!active || upNextOpen || (view.phase === "paused" && timelineOnly())) hideTimeline();
@@ -514,7 +524,7 @@ export function mountPlayerScreen(
             if (roomPanel === undefined && document.activeElement !== overlay) overlay.focus();
         } else if (active) {
             const focusedNode = document.activeElement;
-            const held = transport.contains(focusedNode) || focusedNode === bar || (focusedNode === skip && pill.usable) || alerts.holdsFocus();
+            const held = shelf?.open || transport.contains(focusedNode) || focusedNode === bar || (focusedNode === skip && pill.usable) || alerts.holdsFocus();
             if (roomPanel === undefined && !held) {
                 // A prompt that was already there does not take the controls' first focus.
                 if (pill.usable && !opened) skip.focus();
@@ -546,7 +556,7 @@ export function mountPlayerScreen(
         dismissed = false;
         cancelHide?.();
         cancelHide = clock.schedule(() => {
-            if (channel?.controlsPinned()) return reveal();
+            if (channel?.controlsPinned() || shelf?.open) return reveal();
             cancelHide = undefined;
             render();
         }, OVERLAY_MS);
@@ -750,6 +760,11 @@ export function mountPlayerScreen(
             render();
             return;
         }
+        if (!scrub.active && shelf?.key(key, transport, pause)) {
+            if (key !== "enter") reveal();
+            render();
+            return;
+        }
         if (key === "back" && pill.transient && pill.usable && !scrub.active) {
             // Apple's most transient pill: Back takes it down and the press ends there, so it neither hides the controls nor exits.
             pill.decide();
@@ -935,6 +950,7 @@ export function mountPlayerScreen(
     // A language file that lands while the player is up redraws its words once no Select is held: the panel, an open picker and the Up Next deck are cached by what they show, so they are drawn afresh.
     const late = lateRedraw(() => false, () => {
         // The controller's view carries track names and Up Next words built in the old language: it sends them again first, so the picker below is rebuilt from the new view.
+        shelf?.relabel();
         controls.refreshView();
         labelStatics();
         applyScreenDirection(section);
@@ -959,6 +975,7 @@ export function mountPlayerScreen(
             scrub.cancel();
             thumbnail.clear();
             holdSeekIndicator.clear();
+            shelf?.reset();
             pill.destroy();
             spinnerTimer.reset();
             unsubscribe();

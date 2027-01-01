@@ -784,6 +784,7 @@
  "player.audio.close": "Закрыть плеер",
  "player.audio.pause": "Пауза",
  "player.audio.play": "Воспроизвести",
+ "player.chapters.a11yNowPlaying": "Сейчас воспроизводится",
  "player.controls.nextUp": "Следующая серия",
  "player.controls.scrubber": "Шкала времени",
  "player.error.cantPlayTitle": "Не удаётся воспроизвести это видео",

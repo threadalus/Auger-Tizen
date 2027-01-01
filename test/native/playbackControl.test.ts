@@ -1169,3 +1169,32 @@ test("out-of-window remote seek waits for reanchor playback start and rejects wh
     epochControl.stop();
     epochRig.controller.destroy();
 });
+
+test("chapter pictures update only the matching session, file and server index without transport commands", async () => {
+    const rig = await controlRig();
+    rig.h.fake.extraRoutes.unshift((method, path) => method === "GET" && path === "/watch/movie-1?file_id=42"
+        ? { status: 200, body: { versions: [{ file_id: "42", chapters: [
+            { index: 7, start_seconds: 0, end_seconds: 5 }, { index: 6, start_seconds: 5, end_seconds: 20 },
+        ] }] } } : undefined);
+    const socket = await startMovie(rig);
+    const session_id = rig.server.sessions.keys().next().value as string;
+    const payload = { session_id, file_id: 42, chapter_index: 6, thumbnail_url: "/art/ready", thumbnail_thumbhash: "AQID" };
+    const frame = { type: "event", session_id, name: "chapter_thumbnail_ready", payload };
+    const before = rig.views.length;
+    const commands = [...rig.avplay.calls];
+    for (const bad of [{ session_id: "old" }, { file_id: 43 }, { file_id: "42" }, { chapter_index: 1 }, { thumbnail_url: true }, { thumbnail_url: "javascript:foo" }]) {
+        socket.frame({ ...frame, payload: { ...payload, ...bad } });
+    }
+    socket.frame({ ...frame, session_id: "old", payload: { ...payload, session_id: "old" } });
+    assert.equal(rig.views.length, before);
+    socket.frame(frame);
+    const view = rig.views.at(-1);
+    assert.ok(view?.phase === "playing");
+    assert.deepEqual(view.hud?.chapters, [
+        { index: 7, title: undefined, seconds: 0 },
+        { index: 6, title: undefined, seconds: 5, thumbnailUrl: "/art/ready", thumbnailThumbhash: "AQID" },
+    ]);
+    assert.deepEqual(rig.avplay.calls, commands);
+    assert.equal(socket.sent.length, 1, "events have no acknowledgement");
+    rig.controller.destroy();
+});

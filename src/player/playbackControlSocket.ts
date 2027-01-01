@@ -17,6 +17,7 @@ import {
     PLAYBACK_CONTROL_SOCKET_PROTOCOL,
     playbackControlSocketHandshake,
     SUPPORTED_PLAYBACK_CONTROL_COMMANDS,
+    type ChapterPictureEvent,
     type PlaybackControlCommand,
     type PlaybackControlCommandName,
     type PlaybackControlTicket,
@@ -41,6 +42,7 @@ export type PlaybackControlCommandResult =
 export interface PlaybackControlSocketOptions {
     readonly session: PlaybackControlSession;
     readonly client: { readonly name: string; readonly version: string };
+    readonly onChapterPicture?: (event: ChapterPictureEvent) => void;
     readonly onCommand: (command: PlaybackControlCommand) => PlaybackControlCommandResult | Promise<PlaybackControlCommandResult>;
     readonly onSessionEnded?: (reason: "paused_timeout", error: ApiError) => void;
     readonly clock?: Clock;
@@ -90,6 +92,7 @@ class CancelledWait extends Error {}
 export class PlaybackControlSocket {
     private readonly session: PlaybackControlSession;
     private readonly client: { readonly name: string; readonly version: string };
+    private readonly onChapterPicture: PlaybackControlSocketOptions["onChapterPicture"];
     private readonly onCommand: PlaybackControlSocketOptions["onCommand"];
     private readonly onSessionEnded: PlaybackControlSocketOptions["onSessionEnded"];
     private readonly clock: Clock;
@@ -113,6 +116,7 @@ export class PlaybackControlSocket {
     constructor(options: PlaybackControlSocketOptions) {
         this.session = options.session;
         this.client = options.client;
+        this.onChapterPicture = options.onChapterPicture;
         this.onCommand = options.onCommand;
         this.onSessionEnded = options.onSessionEnded;
         this.clock = options.clock ?? systemClock;
@@ -483,7 +487,11 @@ export class PlaybackControlSocket {
                     return;
                 }
                 const frame = decodePlaybackControlFrame(frameText(event.data));
-                if (frame.type !== "command" || frame.sessionId !== sessionId) return;
+                if (frame.type === "ignored" || frame.sessionId !== sessionId) return;
+                if (frame.type === "chapter_thumbnail_ready") {
+                    this.onChapterPicture?.(frame);
+                    return;
+                }
                 if (this.inFlightCommands.has(frame.commandId) || this.seenCommands.has(frame.commandId)) return;
 
                 if (frame.name === "terminate" && frame.issuedByKind === "admin") {

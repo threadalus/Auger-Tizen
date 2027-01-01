@@ -73,7 +73,7 @@ test("HUD chapters read the effective watch file, expose failures and retry with
     await r.h.clock.advance(0);
     view = last(r.views);
     assert.ok(view.phase === "playing");
-    assert.deepEqual(view.hud?.chapters, [{ title: "First", seconds: 0 }]);
+    assert.deepEqual(view.hud?.chapters, [{ index: 0, title: "First", seconds: 0 }]);
     assert.equal(sessionIds(r.server).length, 1);
     r.controller.destroy();
 });

@@ -784,6 +784,7 @@
  "player.audio.close": "Fermer le lecteur",
  "player.audio.pause": "Pause",
  "player.audio.play": "Lire",
+ "player.chapters.a11yNowPlaying": "En cours de lecture",
  "player.controls.nextUp": "Prochains épisodes",
  "player.controls.scrubber": "Barre de lecture",
  "player.error.cantPlayTitle": "Impossible de lire ce titre",

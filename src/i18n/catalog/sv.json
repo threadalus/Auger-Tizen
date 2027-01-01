@@ -784,6 +784,7 @@
  "player.audio.close": "Stäng spelaren",
  "player.audio.pause": "Pausa",
  "player.audio.play": "Spela upp",
+ "player.chapters.a11yNowPlaying": "Spelas nu",
  "player.controls.nextUp": "Nästa avsnitt",
  "player.controls.scrubber": "Tidslinje",
  "player.error.cantPlayTitle": "Det går inte att spela upp den här titeln",

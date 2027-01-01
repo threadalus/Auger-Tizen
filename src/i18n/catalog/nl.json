@@ -784,6 +784,7 @@
  "player.audio.close": "Speler sluiten",
  "player.audio.pause": "Pauzeren",
  "player.audio.play": "Afspelen",
+ "player.chapters.a11yNowPlaying": "Wordt nu afgespeeld",
  "player.controls.nextUp": "Volgende aflevering",
  "player.controls.scrubber": "Tijdlijn",
  "player.error.cantPlayTitle": "Kan deze titel niet afspelen",

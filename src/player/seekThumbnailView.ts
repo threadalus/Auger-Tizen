@@ -51,7 +51,7 @@ export function createSeekTileRenderer(
     frameWidth: number,
     frameHeight: number,
     onLoaded: (loaded: boolean) => void,
-    options?: { readonly coalesce?: boolean },
+    options?: { readonly coalesce?: boolean; readonly source?: "chapter" },
 ): { request(seconds: number): void; clear(): void } {
     const coalesce = options?.coalesce === true;
     let active: AbortController | undefined;
@@ -100,7 +100,7 @@ export function createSeekTileRenderer(
                 start(next);
             }
         };
-        void controls.seekThumbnail(seconds, target.signal, loadSheet).then((tile) => {
+        void controls.seekThumbnail(seconds, target.signal, loadSheet, options?.source).then((tile) => {
             if (target.signal.aborted || active !== target) return;
             if (tile === undefined || sheet === undefined) {
                 crop.textContent = "";
@@ -108,13 +108,13 @@ export function createSeekTileRenderer(
                 drain();
                 return;
             }
-            const scale = frameWidth / tile.width;
+            const scale = options?.source === "chapter" ? Math.max(frameWidth / tile.width, frameHeight / tile.height) : frameWidth / tile.width;
             crop.style.width = `${frameWidth}px`;
             crop.style.height = `${frameHeight}px`;
             sheet.style.width = `${tile.sheetWidth * scale}px`;
             sheet.style.height = `${tile.sheetHeight * scale}px`;
-            sheet.style.left = `${-tile.x * scale}px`;
-            sheet.style.top = `${-tile.y * scale}px`;
+            sheet.style.left = `${-tile.x * scale - (tile.width * scale - frameWidth) / 2}px`;
+            sheet.style.top = `${-tile.y * scale - (options?.source === "chapter" ? (tile.height * scale - frameHeight) / 2 : 0)}px`;
             crop.textContent = "";
             crop.appendChild(sheet);
             onLoaded(true);

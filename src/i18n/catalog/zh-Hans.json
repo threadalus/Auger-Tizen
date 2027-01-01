@@ -784,6 +784,7 @@
  "player.audio.close": "关闭播放器",
  "player.audio.pause": "暂停",
  "player.audio.play": "播放",
+ "player.chapters.a11yNowPlaying": "正在播放",
  "player.controls.nextUp": "接下来",
  "player.controls.scrubber": "进度条",
  "player.error.cantPlayTitle": "无法播放此作品",

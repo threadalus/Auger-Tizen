@@ -784,6 +784,7 @@
  "player.audio.close": "Sulje soitin",
  "player.audio.pause": "Tauko",
  "player.audio.play": "Toista",
+ "player.chapters.a11yNowPlaying": "Toistetaan nyt",
  "player.controls.nextUp": "Seuraavat jaksot",
  "player.controls.scrubber": "Aikajana",
  "player.error.cantPlayTitle": "Kohdetta ei voi toistaa",

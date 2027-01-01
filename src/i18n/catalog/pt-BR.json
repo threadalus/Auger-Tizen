@@ -784,6 +784,7 @@
  "player.audio.close": "Fechar player",
  "player.audio.pause": "Pausar",
  "player.audio.play": "Reproduzir",
+ "player.chapters.a11yNowPlaying": "Reproduzindo agora",
  "player.controls.nextUp": "Próximos episódios",
  "player.controls.scrubber": "Barra de progresso",
  "player.error.cantPlayTitle": "Não é possível reproduzir este título",

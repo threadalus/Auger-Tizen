@@ -290,3 +290,13 @@ test("playbackStatus follows Apple's PlaybackPhase precedence across all nine ph
     assert.equal(playbackStatus({ rebuffering: true }), "Rebuffering");
     assert.equal(playbackStatus({}), "Playing");
 });
+
+test("chapter art is optional, and server indexes survive sorting by time", () => {
+    assert.deepEqual(decodePlayerChapters({ versions: [{ file_id: "42", chapters: [
+        { index: 5, start_seconds: 9.25, end_seconds: 30, thumbnail_url: false, thumbnail_thumbhash: {} },
+        { index: 7, start_seconds: 0, end_seconds: 9, thumbnail_url: "/art/opening", thumbnail_thumbhash: "AQID" },
+    ] }] }, "42"), [
+        { index: 7, title: undefined, seconds: 0, thumbnailUrl: "/art/opening", thumbnailThumbhash: "AQID" },
+        { index: 5, title: undefined, seconds: 9.25 },
+    ]);
+});

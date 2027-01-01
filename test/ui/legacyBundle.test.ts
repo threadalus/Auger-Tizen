@@ -2082,3 +2082,26 @@ for (const legacy of [false, true]) test(`Always on saves the whole pair on retr
         assert.deepEqual(tv.console, []);
     } finally { hold.release(); await tv.page.context().close(); }
 });
+
+test("the lowered player opens Chapters below Pause and gives Back to the buttons", async () => {
+    const catalog = new FakeCatalog();
+    const { tv, violations } = await openPackage(ageEngine, catalog);
+    try {
+        await signIn(tv);
+        await openDetails(tv);
+        catalog.watchOverrides.set("movie:m0001", { versions: [{ file_id: "42", chapters: [
+            { index: 0, start_seconds: 0, end_seconds: 60, title: "Opening" },
+            { index: 1, start_seconds: 60, end_seconds: 100, title: "Second" },
+        ] }] });
+        await play(tv);
+        await tv.page.locator(".player-bar-tick").first().waitFor();
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "shelf-chapter:0");
+        await tv.remote(39);
+        assert.equal(await tv.focused(), "shelf-chapter:1");
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), "pause");
+        assert.deepEqual(violations, []);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});

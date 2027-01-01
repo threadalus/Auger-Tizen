@@ -784,6 +784,7 @@
  "player.audio.close": "關閉播放器",
  "player.audio.pause": "暫停",
  "player.audio.play": "播放",
+ "player.chapters.a11yNowPlaying": "正在播放",
  "player.controls.nextUp": "接下來",
  "player.controls.scrubber": "時間軸",
  "player.error.cantPlayTitle": "無法播放此影片",

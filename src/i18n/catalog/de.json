@@ -784,6 +784,7 @@
  "player.audio.close": "Player schließen",
  "player.audio.pause": "Pause",
  "player.audio.play": "Wiedergeben",
+ "player.chapters.a11yNowPlaying": "Wird gerade abgespielt",
  "player.controls.nextUp": "Nächste Folgen",
  "player.controls.scrubber": "Zeitleiste",
  "player.error.cantPlayTitle": "Dieser Titel kann nicht abgespielt werden",

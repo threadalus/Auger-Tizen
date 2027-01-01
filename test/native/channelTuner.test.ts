@@ -125,7 +125,7 @@ test("the next programme moves one Watch read eight seconds ahead of the boundar
     const view = views.at(-1);
     assert.ok(view?.phase === "playing");
     assert.deepEqual([view.title, view.seriesTitle, view.seasonNumber, view.episodeNumber], ["Landfall", "Voyage", 2, 5]);
-    assert.deepEqual(view.hud?.chapters, [{ title: "Opening", seconds: 3 }]);
+    assert.deepEqual(view.hud?.chapters, [{ index: 0, title: "Opening", seconds: 3 }]);
     assert.deepEqual({ before, after: watchPaths().slice(before.length) }, { before: [watch], after: [] });
     assert.equal(fake.requests.find(r => r.path === watch)?.headers["x-profile-id"], "p-owner");
     assert.deepEqual([...playback.sessions.values()].map(s => [s.effectiveFileId, !!s.receipt]), [["42", true], ["43", false]]);
@@ -146,7 +146,7 @@ test("restoring the same scheduled file keeps the prepared episode and chapters 
     const view = views.at(-1);
     assert.ok(view?.phase === "playing");
     assert.equal(view.title, "Landfall");
-    assert.deepEqual(view.hud?.chapters, [{ title: "Opening", seconds: 3 }]);
+    assert.deepEqual(view.hud?.chapters, [{ index: 0, title: "Opening", seconds: 3 }]);
     assert.deepEqual(watchPaths(), [watch]);
     restored.destroy();
     stop();
@@ -809,7 +809,7 @@ for (const retry of [true, false]) test(`resuming on the scheduled file after ${
     assert.ok(view?.phase === "playing");
     assert.equal(view.tracks.selectedAudioId, "file:42:audio:0");
     assert.equal(view.tracks.selectedSubtitleId, undefined);
-    assert.deepEqual(view.hud?.chapters, [{ title: "Only on 42", seconds: 4 }]);
+    assert.deepEqual(view.hud?.chapters, [{ index: 0, title: "Only on 42", seconds: 4 }]);
     assert.deepEqual(fake.requests.filter(r => r.path.startsWith("/watch/")).map(r => r.path), [watchPath]);
     assert.equal(controller.livePosition(), 12.5);
     controller.destroy();
@@ -950,7 +950,7 @@ test("a Server fallback moves the live point at plan receipt and uses the playin
     const view = views.at(-1);
     assert.ok(view?.phase === "playing");
     assert.equal(view.tracks.selectedAudioId, "file:43:audio:0");
-    assert.deepEqual(view.hud?.chapters, [{ title: "New cut", seconds: 4 }]);
+    assert.deepEqual(view.hud?.chapters, [{ index: 0, title: "New cut", seconds: 4 }]);
     controller.seekToSeconds(500);
     assert.equal(avplay.calls.at(-1), "seekTo 9500");
     avplay.finishSeek();

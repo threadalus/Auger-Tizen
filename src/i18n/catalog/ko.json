@@ -784,6 +784,7 @@
  "player.audio.close": "플레이어 닫기",
  "player.audio.pause": "일시정지",
  "player.audio.play": "재생",
+ "player.chapters.a11yNowPlaying": "재생 중",
  "player.controls.nextUp": "다음 에피소드",
  "player.controls.scrubber": "타임라인",
  "player.error.cantPlayTitle": "이 타이틀을 재생할 수 없어요",
