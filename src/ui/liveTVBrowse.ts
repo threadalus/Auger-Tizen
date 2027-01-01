@@ -65,7 +65,7 @@ export class LiveBrowse {
     failed = false;
     writeFailed = false;
 
-    constructor(session: NativeSession, clock: Clock, storage: PublicStorage | undefined, paint: (focus?: LiveFocus) => void, refused: () => void) {
+    constructor(session: NativeSession, clock: Clock, storage: PublicStorage | undefined, paint: (focus?: LiveFocus) => void, refused: (channelId?: string) => void) {
         this.session = session;
         this.clock = clock;
         this.storage = storage;

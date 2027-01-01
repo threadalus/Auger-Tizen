@@ -1704,7 +1704,7 @@ async function finishStreamStart(tv: Tv) {
     await tv.eventually(async () => !tv.pendingReplies && await tv.page.locator(".channel-stream").isVisible(), "stream banner");
 }
 
-async function watchStream(events?: FakeEventsServer) {
+async function watchStream(events?: FakeEventsServer, program?: object) {
     const { tv } = await open();
     if (events) {
         events.advertiseTV(tv);
@@ -1717,7 +1717,7 @@ async function watchStream(events?: FakeEventsServer) {
     tv.fake.script(feed, livePage, livePage);
     tv.fake.script(list, stream, stream);
     tv.fake.script(watch, problem(500, "unexpected", "private"), problem(500, "unexpected", "private"));
-    tv.fake.script(tune, liveTune, liveTune);
+    tv.fake.script(tune, { ...liveTune, body: { ...liveTune.body, program } }, liveTune);
     tv.fake.script(liveStart, { status: 201, body: ready }, { status: 201, body: ready });
     tv.fake.script(String(fixture("tv_live_session_ready").master_url).slice("/api/v2".length), playlist, playlist);
     tv.fake.script(sessionPath + "/heartbeat", { status: 200, body: ready }, { status: 200, body: ready });
@@ -1754,6 +1754,66 @@ test("only a pushed end for this Profile and session stops live TV before the he
     } finally { await tv.page.context().close(); }
 });
 
+test("a guide change replaces the live programme in the banner without reopening the stream", async () => {
+    const events = new FakeEventsServer();
+    const { tv, watch, tune } = await watchStream(events, { ...now.program as object, channel_id: "ch-104" });
+    try {
+        await events.acceptTV(tv);
+        tv.fake.script(probe, { status: 200, body: { ...available, supported_modes: ["live", "scheduled"] } });
+        const programme = { ...now.program as object, id: "new", channel_id: "ch-104", title: "Evening News" };
+        tv.fake.scripted.set(watch, [{ status: 200, body: { ...page, items: [
+            { channel: channel("ch-104", "live"), now: { program: programme } },
+        ] } }]);
+        await events.send(tv, guideChange);
+        await tv.jump(500);
+        await tv.eventually(async () => paths(tv).filter(p => p === watch).length === 2 && !tv.pendingReplies, "station refreshed");
+        await tv.jump(1000);
+        assert.equal(await tv.page.locator(".channel-stream .player-title").innerText(), "Evening News");
+        assert.deepEqual(tunes(tv), [tune]);
+        assert.equal(paths(tv).filter(p => p === liveStart).length, 1);
+    } finally { await tv.page.context().close(); }
+});
+
+test("live-only withdrawal releases the stream once and keeps the Live tab", async () => {
+    const events = new FakeEventsServer();
+    const { tv, watch } = await watchStream(events);
+    try {
+        await events.acceptTV(tv);
+        tv.fake.script(probe, { status: 200, body: { ...available, supported_modes: ["scheduled"] } });
+        await events.send(tv, guideChange);
+        await tv.jump(500);
+        await stopped(tv, sessionPath, 1);
+        await tv.eventually(async () => await transportState(tv) === "NONE" && !tv.pendingReplies, "stream left");
+        assert.equal(await tv.page.locator(tab).isVisible(), true);
+        assert.equal(paths(tv).filter(p => p === watch).length, 1);
+        await tv.jump(31000);
+        await stopped(tv, sessionPath, 1);
+        assert.equal(paths(tv).filter(p => p.endsWith("/heartbeat")).length, 0);
+    } finally { await tv.page.context().close(); }
+});
+
+test("one guide burst refreshes the watched channel and position without restarting scheduled playback", async () => {
+    const events = new FakeEventsServer();
+    const tv = await watchScheduled(60000, false, events);
+    try {
+        await events.acceptTV(tv);
+        const focus = await tv.focused();
+        const before = paths(tv).length;
+        tv.fake.script(probe, { status: 200, body: { ...available, supported_modes: ["scheduled"] } });
+        tv.fake.scripted.set(tunePath, [airing("a", "42", 60000)]);
+        tv.fake.script(watchedStation, { status: 200, body: fixture("tv_on_now_channel") });
+        for (const event of ["tv.guide_changed", "tv.collections_changed", "tv.guide_changed"]) {
+            await events.send(tv, { ...guideChange, event });
+        }
+        await tv.jump(500);
+        await tv.eventually(async () => tunes(tv).length === 2 && !tv.pendingReplies, "same programme confirmed");
+        assert.deepEqual(paths(tv).slice(before), [probe, watchedStation, tunePath]);
+        assert.equal(starts(tv).length, 1);
+        assert.equal(await transportState(tv), "PLAYING");
+        assert.equal(await tv.focused(), focus);
+    } finally { await tv.page.context().close(); }
+});
+
 test("TV event removes the last channel during live playback and stops AVPlay and heartbeats once", async () => {
     const events = new FakeEventsServer();
     const { tv, tune, watch } = await watchStream(events);
@@ -1764,6 +1824,7 @@ test("TV event removes the last channel during live playback and stops AVPlay an
         await tv.eventually(async () => beats() === 1 && !tv.pendingReplies, "first heartbeat");
         tv.fake.script(probe, { status: 200, body: { ...available, allowed: false } });
         await events.send(tv, guideChange);
+        await tv.jump(150);
         await tv.eventually(async () => await transportState(tv) === "NONE" && !tv.pendingReplies, "stream released");
         assert.equal(await tv.page.locator(".channel-player").count(), 0);
         assert.equal(await tv.page.locator(tab).count(), 0);
@@ -1787,6 +1848,7 @@ test("a revoked scheduled station exits to Home even when another channel keeps 
         tv.fake.script(probe, { status: 200, body: available });
         tv.fake.script(watch, problem(404, "not_found", "TV channel not found."));
         await events.send(tv, { type: "snapshot", channel: "tv", data: { lineup_revision: "new" } });
+        await tv.jump(150);
         await tv.eventually(async () => await transportState(tv) === "NONE" && !tv.pendingReplies, "scheduled file released");
         assert.equal(await tv.focused(), "home");
         assert.equal(await tv.page.locator(tab).isVisible(), true);

@@ -845,7 +845,10 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         enterLiveAt = target === "pending" ? inputRevision : undefined;
         render(typeof target === "object" ? target : enter ? undefined : focus);
         if (enter) host.focusDefault();
-    }, () => liveFeature.refused());
+    }, channelId => {
+        if (channelId === undefined) liveFeature.refused();
+        else void liveFeature.refresh();
+    });
     const requestsController = new AbortController();
     const notifications = new NotificationBadge(session, requestsController.signal, () => {
         if (torn) return;
@@ -1133,6 +1136,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             // A libraries miss is read again on the next foreground, as Apple does
             // after backgrounding (TVMainTabView scenePhase, TVMainTabView.swift:334-342).
             homeLibrariesNeedForeground = true;
+            cancelTVChange?.();
             live.cover();
             return;
         }
@@ -1176,6 +1180,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         if (activeBrowse !== undefined) stopFeed(activeBrowse);
         if (activePersonal !== undefined) stopFeed(activePersonal);
         homeDetails.stop();
+        cancelTVChange?.();
         homeRealtime?.stop();
         live.cover();
         liveFeature.destroy();
@@ -1659,12 +1664,23 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         }
         homeRealtime?.notifyOverlayClosed();
     }
+    let cancelTVChange: (() => void) | undefined;
+    const refreshTV = async () => {
+        const player = channelUpdates;
+        await liveFeature.recheck(player?.schedule.refreshWatched);
+        if (torn || document.hidden || !liveFeature.enabled) return;
+        if (player && player === channelUpdates) player.verify();
+    };
     homeRealtime = new HomeRealtimeCoordinator({
         session,
         clock,
         refresh: refreshHomeQuietly,
         onTVSessionEnded: (id, reason) => channelUpdates?.sessionEnded(id, reason),
-        onTVChanged: () => { void liveFeature.recheck(); },
+        onTVChanged: () => {
+            cancelTVChange?.();
+            if (top()?.kind === "live") cancelTVChange = clock.schedule(() => void refreshTV(), 150);
+            else void refreshTV();
+        },
         onCatalogChanged: (ids) => {
             if (torn) return;
             const staleSpecs: RequestSpec<unknown>[] = [
@@ -3199,11 +3215,11 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             const open = options.onPlayChannel;
             const route = top();
             if (!open || !liveFeature.enabled || route?.kind !== "live" || playing || torn) return;
-            liveFeature.watch(request.channel.id);
+            liveFeature.watch(request.channel.id, request.channel.mode);
             hideForOverlay(() => open({
-                ...request, access: liveFeature.accessSignal, onSelect: ({ id }, updates) => {
+                ...request, access: liveFeature.accessSignal, onSelect: ({ id, mode }, updates) => {
                     channelUpdates = updates;
-                    liveFeature.watch(id);
+                    liveFeature.watch(id, mode);
                     live.selectChannel(id);
                     route.focus = live.loaded ? { zone: "channels", key: "channel:" + id } : undefined;
                 },

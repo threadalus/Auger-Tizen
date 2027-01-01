@@ -25,6 +25,8 @@ import { stationList, type ChannelPresentation } from "./channelPresentation.ts"
 import { mountStreamControls } from "./liveStreamControls.ts";
 
 export interface ChannelUpdates {
+    readonly schedule: OnNow;
+    verify(): void;
     sessionEnded(sessionId: string, reason: string): void;
 }
 
@@ -141,6 +143,8 @@ export function mountChannelPlayer(
     }
 
     const updates: ChannelUpdates = {
+        schedule: request.schedule,
+        verify: () => tuner.verify(),
         sessionEnded: (id, reason) => live?.sessionEnded(id, reason),
     };
 

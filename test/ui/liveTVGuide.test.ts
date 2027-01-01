@@ -330,6 +330,7 @@ test("a TV access change closes an open Guide panel and restores Home focus", as
         await key(tv, "later").waitFor();
         tv.fake.script("/tv/capabilities", { status: 200, body: fixture("tv_capabilities_disabled") });
         await events.send(tv, { type: "event", channel: "tv", event: "tv.guide_changed", data: null });
+        await tv.jump(150);
         await tv.eventually(async () => await key(tv, "live").count() === 0 && !tv.pendingReplies, "Guide revoked");
         assert.equal(await tv.page.locator(".browse .live-panel").count(), 0);
         assert.equal(await tv.focused(), "home");

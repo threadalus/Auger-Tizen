@@ -1,5 +1,6 @@
 import { ApiError } from "../api/errors.ts";
 import { liveTV } from "../api/liveTVOperations.ts";
+import type { LiveTVMode } from "../contracts/v2/liveTV.ts";
 import type { NativeSession } from "../session/session.ts";
 
 /** One Browse lifetime is one Authority. An older success cannot undo a newer answer. */
@@ -13,6 +14,7 @@ export class LiveTVFeature {
     private allowed = false;
     private access = new AbortController();
     private watched: string | undefined;
+    private mode: LiveTVMode | undefined;
     private stationCheck: AbortController | undefined;
 
     constructor(session: NativeSession, changed: (enabled: boolean) => void) {
@@ -26,15 +28,16 @@ export class LiveTVFeature {
     get enabled(): boolean { return this.allowed; }
     get watching(): boolean { return this.watched !== undefined; }
 
-    watch(id: string | undefined): void {
-        if (this.watched === id) return;
+    watch(id: string | undefined, mode?: LiveTVMode): void {
+        if (this.watched === id && this.mode === mode) return;
+        this.mode = mode;
         this.stationCheck?.abort();
         this.watched = id;
         if (this.allowed && this.access.signal.aborted) this.access = new AbortController();
     }
 
     /** An event invalidates earlier probes, even if the new read fails. */
-    async recheck(): Promise<void> {
+    async recheck(refreshWatched?: (check: AbortSignal) => Promise<void>): Promise<void> {
         this.latest = this.started;
         this.stationCheck?.abort();
         const id = this.watched;
@@ -45,6 +48,7 @@ export class LiveTVFeature {
         if (check.signal.aborted || !this.allowed || this.access.signal.aborted) return;
         // A Profile may still have other channels. Hidden stations remain readable by ID.
         try {
+            if (refreshWatched) return await refreshWatched(check.signal);
             await this.session.call({ ...liveTV.watched(id), profileScoped: true, signal: check.signal });
         } catch (error) {
             if (check.signal.aborted || !(error instanceof ApiError)) return;
@@ -61,6 +65,7 @@ export class LiveTVFeature {
         if (!answer || signal.aborted || ordinal <= this.latest) return;
         this.latest = ordinal;
         this.set(answer.state === "available" && answer.allowed);
+        if (this.mode === "live" && !answer.supportedModes.includes("live")) this.access.abort();
     }
 
     refused(): void {

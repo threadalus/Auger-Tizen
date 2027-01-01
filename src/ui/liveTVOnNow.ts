@@ -64,7 +64,7 @@ export class OnNow {
     private readonly session: NativeSession;
     private readonly clock: Clock;
     private readonly paint: () => void;
-    private readonly refused: () => void;
+    private readonly refused: (channelId?: string) => void;
     private readonly listing: () => TVListing;
     private readonly accept: (count: number) => boolean;
     revision: string | undefined;
@@ -76,7 +76,15 @@ export class OnNow {
     private observer: IntersectionObserver | undefined;
     private shown: ReadonlySet<string> | undefined;
     private items: readonly LiveTVOnNowItem[] = [];
-    private watchedId: string | undefined;
+    private sequence = 0;
+    private clockRead = 0;
+    private itemReads = new Map<string, number>();
+    private watched: {
+        id: string;
+        read: (check?: AbortSignal) => Promise<void>;
+        schedule: (item: LiveTVOnNowItem) => void;
+    } | undefined;
+
     private drawerChanged: ((item: LiveTVOnNowItem) => void) | undefined;
     private offset = 0;
     private readAt = 0;
@@ -100,7 +108,7 @@ export class OnNow {
         }
     }
 
-    constructor(session: NativeSession, clock: Clock, paint: () => void, refused: () => void, listing: () => TVListing = () => ({}), accept: (count: number) => boolean = () => true) {
+    constructor(session: NativeSession, clock: Clock, paint: () => void, refused: (channelId?: string) => void, listing: () => TVListing = () => ({}), accept: (count: number) => boolean = () => true) {
         this.session = session;
         this.clock = clock;
         this.paint = paint;
@@ -108,6 +116,10 @@ export class OnNow {
         this.listing = listing;
         this.accept = accept;
     }
+
+    get refreshWatched() { return this.watched?.read; }
+    private get watchedId() { return this.watched?.id; }
+    hasRead(channelId: string): boolean { return this.itemReads.has(channelId); }
 
     get hasRows(): boolean { return this.items.length > 0; }
     get now(): number { return this.clock.now() + this.offset; }
@@ -127,12 +139,13 @@ export class OnNow {
             authority.removeEventListener("abort", stop);
             controller.abort();
             cancel?.();
-            if (this.watchedId === channelId) this.watchedId = undefined;
+            if (this.watched?.read === read) this.watched = undefined;
         };
         const announce = (item: LiveTVOnNowItem) => {
             changed?.(item.channel.mode === "scheduled" ? item.next?.program : undefined);
         };
         const schedule = (item: LiveTVOnNowItem) => {
+            cancel?.();
             announce(item);
             const boundary = item.now?.program.endAt ?? item.next?.program.startAt;
             cancel = this.clock.schedule(() => {
@@ -141,26 +154,46 @@ export class OnNow {
                 else void read();
             }, boundary === undefined ? 300000 : Math.max(3000, boundary - this.now));
         };
-        const read = async () => {
+        let latest = 0;
+        const read = async (check?: AbortSignal) => {
+            cancel?.();
+            const order = latest = ++this.sequence;
+            const stale = () => signal.aborted || check?.aborted || latest !== order || order < (this.itemReads.get(channelId) ?? 0);
             try {
-                const page = await this.session.call({ ...liveTV.watched(channelId), signal, profileScoped: true });
-                if (signal.aborted) return;
+                const page = await this.session.call({ ...liveTV.watched(channelId), signal: check ?? signal, profileScoped: true });
+                if (stale()) return;
                 const item = page.items[0];
                 if (!item || item.channel.id !== channelId) throw new Error("Unexpected TV station");
-                this.offset = page.serverTime - this.clock.now();
-                this.timezone = displayZone(page, this.zoneChosen ?? this.timezone !== undefined);
+                this.itemReads.set(channelId, order);
+                if (order > this.clockRead) {
+                    this.clockRead = order;
+                    this.offset = page.serverTime - this.clock.now();
+                    this.timezone = displayZone(page, this.zoneChosen ?? this.timezone !== undefined);
+                }
                 this.items = this.items.some(row => row.channel.id === channelId)
                     ? this.items.map(row => row.channel.id === channelId ? item : row) : [...this.items, item];
                 schedule(item);
                 this.drawerChanged?.(item);
             } catch (error) {
-                if (signal.aborted) return;
-                if (error instanceof ApiError && (error.status === 403 || error.status === 404)) return;
+                if (stale()) return;
+                if (error instanceof ApiError && (error.status === 403 || error.status === 404 || error.problemId === "capability_disabled")) {
+                    this.itemReads.set(channelId, order);
+                    const row = this.item(channelId);
+                    if (row) {
+                        const cleared = { ...row, now: undefined, next: undefined, upcoming: undefined };
+                        this.items = this.items.map(item => item.channel.id === channelId ? cleared : item);
+                        this.drawerChanged?.(cleared);
+                    }
+                    changed?.(undefined);
+                    if (check) throw error;
+                    this.refused(error.problemId === "capability_disabled" ? undefined : channelId);
+                    return;
+                }
                 cancel = this.clock.schedule(() => { void read(); }, 20000);
             }
         };
         if (!authority.aborted) {
-            this.watchedId = channelId;
+            this.watched = { id: channelId, read, schedule };
             authority.addEventListener("abort", stop, { once: true });
             const cached = this.item(channelId);
             if (cached) announce(cached);
@@ -277,6 +310,7 @@ export class OnNow {
         this.active = new AbortController();
         const signal = this.active.signal;
         this.loading = true;
+        const order = ++this.sequence;
         try {
             const listing = this.listing();
             const [result, chosen] = await Promise.all([
@@ -286,11 +320,29 @@ export class OnNow {
             if (signal.aborted) return;
             this.readAt = result.received;
             if (!this.accept(result.items.length)) return;
-            this.items = result.items;
+            // A station read may have finished while this lineup was still paging.
+            const reads = new Map<string, number>();
+            this.items = result.items.map(row => {
+                const id = row.channel.id;
+                const previous = this.itemReads.get(id) ?? 0;
+                reads.set(id, Math.max(order, previous));
+                if (previous > order) return this.items.find(item => item.channel.id === id)
+                    ?? { ...row, now: undefined, next: undefined, upcoming: undefined };
+                return row;
+            });
+            this.itemReads = reads;
             this.revision = result.first.lineupRevision;
             this.searchPartial = result.first.searchPartial === true;
-            this.timezone = displayZone(result.first, chosen);
-            this.offset = result.first.serverTime - result.received;
+            if (order > this.clockRead) {
+                this.clockRead = order;
+                this.timezone = displayZone(result.first, chosen);
+                this.offset = result.first.serverTime - result.received;
+            }
+            if (this.watched && reads.get(this.watched.id) === order) {
+                const current = this.item(this.watched.id)!;
+                this.watched.schedule(current);
+                this.drawerChanged?.(current);
+            }
             this.failed = false;
             this.loaded = true;
         } catch (error) {
@@ -372,6 +424,7 @@ export class OnNow {
     clearListing(): void {
         this.cover();
         this.items = [];
+        this.itemReads.clear();
         this.revision = undefined;
         this.searchPartial = false;
         this.timezone = undefined;
