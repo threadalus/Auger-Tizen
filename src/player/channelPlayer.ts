@@ -27,13 +27,19 @@ import { mountPlayerScreen, type PlayerScreen } from "./playerScreen.ts";
 import { stationList, type ChannelPresentation } from "./channelPresentation.ts";
 import { mountStreamControls } from "./liveStreamControls.ts";
 
+export interface ChannelUpdates {
+    readonly schedule: OnNow;
+    verify(): void;
+    sessionEnded(sessionId: string, reason: string): void;
+}
+
 export interface ChannelRequest {
     readonly channel: LiveTVChannel;
     readonly base: string;
     readonly schedule: OnNow;
     readonly lineup: readonly LiveTVChannel[];
     readonly access?: AbortSignal;
-    readonly onSelect?: (channelId: string) => void;
+    readonly onSelect?: (channel: LiveTVChannel, updates: ChannelUpdates) => void;
     readonly onGuide?: (station: LiveTVChannel) => void;
     readonly onReconnect?: (recover: () => void) => () => void;
 }
@@ -164,6 +170,12 @@ export function mountChannelPlayer(
         visit.pause = paused ? { at: undefined } : undefined;
     }
 
+    const updates: ChannelUpdates = {
+        schedule: request.schedule,
+        verify: () => tuner.verify(),
+        sessionEnded: (id, reason) => live?.sessionEnded(id, reason),
+    };
+
     function readChannels(): void {
         lineupRead?.abort();
         lineupRead = new AbortController();
@@ -257,7 +269,7 @@ export function mountChannelPlayer(
         channel = lastPicture;
         logoVisit = {};
         lastPicture = undefined;
-        request.onSelect?.(channel.id);
+        request.onSelect?.(channel, updates);
         tuner.start(channel);
         return true;
     }
@@ -286,7 +298,7 @@ export function mountChannelPlayer(
         stopMedia();
         channel = target;
         moved = false;
-        request.onSelect?.(target.id);
+        request.onSelect?.(target, updates);
         card(...cards.tuning);
         cancelSwitch = clock.schedule(() => tuner.start(channel), 300);
     }
@@ -651,7 +663,7 @@ export function mountChannelPlayer(
     window.addEventListener("blur", resetPresses);
     window.addEventListener("online", recover);
     document.addEventListener("visibilitychange", visibility);
-    request.onSelect?.(channel.id);
+    request.onSelect?.(channel, updates);
     readChannels();
     tuner.start(channel);
     return { destroy };

@@ -165,6 +165,8 @@ export interface PlayRequest {
     readonly startSeconds: number | undefined;
     /** Device clock when a scheduled TV tune answered. TV never saves a library resume point. */
     readonly tvReceivedAt?: number;
+    /** The same airing can receive a corrected live point without a new playback start. */
+    readonly tvPosition?: { readonly seconds: number; readonly receivedAt: number };
     readonly tvWatch?: () => PreparedChannelFile | undefined;
     /** Restore a torn-down airing without moving the live point from the new tune. */
     readonly tvResume?: {
@@ -177,7 +179,8 @@ export interface PlayRequest {
 }
 
 function scheduledPosition(request: PlayRequest, now: number): number {
-    return (request.startSeconds ?? 0) + Math.max(0, now - (request.tvReceivedAt ?? now)) / 1000;
+    const point = request.tvPosition;
+    return (point?.seconds ?? request.startSeconds ?? 0) + Math.max(0, now - (point?.receivedAt ?? request.tvReceivedAt ?? now)) / 1000;
 }
 
 export type EndReason = "completed" | "ended_by_server" | "authority_changed";

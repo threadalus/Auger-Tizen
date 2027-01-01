@@ -59,6 +59,7 @@ export class LivePlayer {
     private readonly abort = new AbortController();
     private readonly playerId: string;
     private grant: Grant | undefined;
+    private pendingEnds: Map<string, string> | undefined;
     private cancelStep: (() => void) | undefined;
     private retryNow: (() => void) | undefined;
     private opening: Promise<void> | undefined;
@@ -152,13 +153,19 @@ export class LivePlayer {
     private open(attempt = randomHex(this.platform.randomBytes, 16)): void {
         if (this.abort.signal.aborted) return;
         const spec = liveTV.start(this.channel, this.installation, this.playerId, attempt, this.hevc);
+        // A lost start replays the same attempt. Keep its events until we learn the session ID.
+        this.pendingEnds ??= new Map();
         this.opening = this.session.acquire({ ...spec, profileScoped: true, signal: this.abort.signal },
             value => value.state === "ended" ? undefined : liveTV.stop(value.id)).then(grant => {
             if (this.abort.signal.aborted) return grant.release().catch(() => {});
+            const reason = this.pendingEnds?.get(grant.value.id);
+            this.pendingEnds = undefined;
             this.grant = { ...grant, since: this.clock.now() };
-            this.follow(this.grant, grant.value);
+            if (reason && grant.value.state !== "ended") this.sessionEnded(grant.value.id, reason);
+            else this.follow(this.grant, grant.value);
         }, error => {
             const trouble = failure(error);
+            if (trouble.retry !== "network") this.pendingEnds = undefined;
             if (this.hevc && refusesDeclaration(error)) {
                 // A Server of a cluster can be older than the one that offered HEVC.
                 this.hevc = undefined;
@@ -375,6 +382,12 @@ export class LivePlayer {
         });
     }
 
+    sessionEnded(id: string, reason: string): void {
+        const grant = this.grant;
+        if (grant?.value.id === id) this.follow(grant, { ...grant.value, state: "ended", endReason: reason });
+        else if (this.pendingEnds && !this.pendingEnds.has(id)) this.pendingEnds.set(id, reason);
+    }
+
     private ended(grant: Grant, trouble: LiveTrouble): void {
         const state = this.state;
         const played = state.phase === "playing";
@@ -416,6 +429,7 @@ export class LivePlayer {
     private finish(phase: "ended" | "refused", message: MessageKey): void {
         if (this.abort.signal.aborted) return;
         this.abort.abort();
+        this.pendingEnds = undefined;
         this.session.authoritySignal.removeEventListener("abort", this.authorityEnded);
         this.set({ phase: "ending" });
         void this.drop();

@@ -17,8 +17,8 @@ import { settle } from "./support/clock.ts";
 const channel = decodeLiveTVChannelPage(fixture("tv_channels_list")).items[0]!;
 const path = "/tv/channels/ch-000/tune";
 const tune = fixture("tv_tune_on_air");
-const onAir = (id: string, duration = 10000) => ({
-    status: 200, body: { ...tune, media_item_id: "movie-1", file_id: "42", start_position_seconds: 12.5,
+const onAir = (id: string, duration = 10000, position = 12.5) => ({
+    status: 200, body: { ...tune, media_item_id: "movie-1", file_id: "42", start_position_seconds: position,
         program: { ...tune.program as object, id },
         slot_end_at: new Date(Date.parse(String(tune.server_time)) + duration).toISOString() },
 });
@@ -44,15 +44,15 @@ const second = { status: 200, body: {
     ...tune, program: following, media_item_id: "episode:2", file_id: "43", server_time: at(10400),
     start_position_seconds: 0.4, slot_end_at: at(70000),
 } };
-function listing(next: object | null = following) {
+function listing(next: object | null = following, current: object = first) {
     const page = fixture("tv_on_now_channel");
     const row = (page.items as object[])[0];
-    return { status: 200, body: { ...page, server_time: at(0), items: [
-        { ...row, now: { program: first }, next: next ? { program: next } : undefined, upcoming: undefined },
+    return { status: 200, body: { ...page, server_time: at(current === first ? 0 : 10000), items: [
+        { ...row, now: { program: current }, next: next ? { program: next } : undefined, upcoming: undefined },
     ] } };
 }
 
-async function programmes(nextTune: Reply = second) {
+async function programmes(nextTune: Reply = second, duration = 10000) {
     const h = await rig();
     const { fake, core, clock, states, tuner } = h;
     const schedule = new OnNow(core.session, clock, () => assert.fail(), () => assert.fail());
@@ -92,11 +92,11 @@ async function programmes(nextTune: Reply = second) {
     };
     const watchPaths = () => fake.requests.filter(r => r.path.startsWith(watch)).map(r => r.path);
     const observe = (reply: Reply = { status: 200, body: detail }) => {
-        fake.script(station, listing());
+        fake.script(station, listing(), listing(null, following));
         fake.script(watch, reply);
         return schedule.watch(channel.id, tuner.prepareNext);
     };
-    fake.script(path, onAir("a"), nextTune);
+    fake.script(path, onAir("a", duration), nextTune);
     fake.script(scoped, { status: 200, body: detail });
     tuner.start(channel);
     await settle();
@@ -116,6 +116,7 @@ test("the next programme moves one Watch read eight seconds ahead of the boundar
     assert.equal(reads().length, 1);
     await clock.advance(1);
     assert.equal(reads().length, 2);
+    assert.equal(fake.requests.filter(r => r.path === station).length, 2);
     assert.equal(playback.sessions.size, 1);
     assert.equal(avplay.pendingPrepares, 0);
     held.release();
@@ -288,7 +289,7 @@ test("gaps, repeats, missing or unlisted programmes, other stations, live channe
         const schedule = new OnNow(core.session, clock, () => assert.fail(), () => assert.fail());
         const live = { status: 200, body: { status: "session_required", mode: "live", server_time: at(0), lineup_revision: "one" } };
         fake.script(path, next === "live" ? live : onAir("a"), second);
-        fake.script(station, listing(next === null ? null : typeof next === "string" ? following : { ...following, ...next }));
+        fake.script(station, listing(next === null ? null : typeof next === "string" ? following : { ...following, ...next }), listing(null, following));
         tuner.start(next === "live" ? { ...channel, mode: "live" } : channel);
         await settle();
         const stop = schedule.watch(channel.id, tuner.prepareNext);
@@ -569,6 +570,67 @@ test("changing Profile cancels both the held release and its queued start", asyn
         ["POST /playback/start", `DELETE /playback/${id}`]);
     next.destroy();
     tuner.stop();
+});
+
+for (const wait of ["offAir", "unreachable"] as const) test(`a guide change replaces the ${wait} retry with one immediate tune`, async () => {
+    const { tuner, states, fake, reads, clock } = await rig();
+    const gap = { status: 200, body: { ...fixture("tv_tune_unavailable"), retry_after_seconds: 300 } };
+    fake.script(path, wait === "offAir" ? gap : problem(400, "other", "private"), onAir("a", 360000));
+    tuner.start(channel);
+    await settle();
+    assert.equal(states.at(-1)?.kind, wait);
+    assert.equal(reads().length, 1);
+    tuner.verify();
+    await settle();
+    assert.equal(reads().length, 2);
+    assert.deepEqual(states.map(s => s.kind), ["tuning", wait, "scheduled"]);
+    await clock.advance(300000);
+    assert.equal(reads().length, 2);
+    tuner.stop();
+});
+
+test("a guide change during a tune checks again once without starting a second copy", async () => {
+    const { tuner, states, fake, reads } = await rig();
+    const hold = fake.hold(path);
+    fake.script(path, onAir("a"), onAir("a"), onAir("b"));
+    tuner.start(channel);
+    await settle();
+    tuner.verify();
+    tuner.verify();
+    assert.equal(reads().length, 1);
+    hold.release();
+    await settle();
+    assert.equal(reads().length, 2);
+    assert.deepEqual(states.map(s => s.kind), ["tuning", "scheduled"]);
+    tuner.verify();
+    await settle();
+    assert.deepEqual(states.map(s => s.kind === "scheduled" ? s.program.id : s.kind), ["tuning", "a", "b"]);
+    tuner.stop();
+});
+
+test("a change of the TV clock in either direction rechecks the live point and the next deadline in place", async () => {
+    const { tuner, states, fake, reads, clock, play } = await programmes(onAir("a", 300000, 44), 300000);
+    const wall = clock.now.bind(clock);
+    let shift = 0;
+    clock.now = () => wall() + shift;
+    fake.script(path, onAir("a", 5000, 73), onAir("b"));
+    const current = await play();
+    assert.equal(current.livePosition(), 12.5);
+    for (const [jump, count, position] of [[60000, 2, 44], [-120000, 3, 73]] as const) {
+        shift += jump;
+        await clock.advance(30000);
+        assert.equal(reads().length, count);
+        assert.equal(current.livePosition(), position);
+        assert.equal(states.length, 2);
+        assert.equal(fake.requests.filter(r => r.path === "/playback/start").length, 1);
+    }
+    await clock.advance(5399);
+    assert.equal(reads().length, 3);
+    await clock.advance(1);
+    assert.equal(reads().length, 4);
+    assert.deepEqual(states.map(s => s.kind === "scheduled" ? s.program.id : s.kind), ["tuning", "a", "b"]);
+    tuner.stop();
+    current.destroy();
 });
 
 test("a channel advances once by the server clock, keeps the same airing and ignores a stale file end", async () => {
@@ -1359,6 +1421,59 @@ test("a lost stream rejoins the same airing after 5, 15, 30 and 60 seconds, neve
     assert.equal(reads().length, 2);
     const next = states.at(-1);
     assert.ok(next?.kind === "scheduled" && next.program.id === "b");
+    tuner.stop();
+});
+
+for (const id of ["a", "b"]) test("a pending rejoin drops its old deadline when Guide confirms " +
+    (id === "a" ? "an extension" : "a different programme"), async () => {
+    const { tuner, states, fake, reads, clock } = await rig();
+    fake.script(path, onAir("a", 10000), onAir(id, 60000), onAir("c"));
+    tuner.start(channel);
+    await settle();
+    const first = states.at(-1);
+    assert.ok(first?.kind === "scheduled");
+    tuner.ended(first, true);
+    await clock.advance(5000);
+    const retry = states.at(-1);
+    assert.ok(retry?.kind === "scheduled" && retry !== first);
+    tuner.verify();
+    await settle();
+    const verified = states.at(-1);
+    assert.ok(verified?.kind === "scheduled" && verified.program.id === id);
+    assert.equal(verified === retry, id === "a");
+    await clock.advance(5000);
+    assert.equal(states.at(-1), verified);
+    await clock.advance(54999);
+    assert.equal(states.at(-1), verified);
+    await clock.advance(1);
+    assert.equal(states.at(-1)?.kind, id === "a" ? "tuning" : "scheduled");
+    assert.equal(reads().length, 2);
+    await clock.advance(400);
+    const next = states.at(-1);
+    assert.ok(next?.kind === "scheduled" && next.program.id === "c");
+    assert.equal(reads().length, 3);
+    tuner.stop();
+});
+
+for (const [kind, reply] of [
+    ["offAir", { status: 200, body: { ...fixture("tv_tune_unavailable"), retry_after_seconds: 300 } }],
+    ["gone", problem(404, "not_found", "private")],
+    ["refused", problem(409, "tv_stream_limit_reached", "private")],
+] as const) test("a pending rejoin cannot replace a verified " + kind + " card", async () => {
+    const { tuner, states, fake, reads, clock } = await rig();
+    fake.script(path, onAir("a", 10000), reply);
+    tuner.start(channel);
+    await settle();
+    const first = states.at(-1);
+    assert.ok(first?.kind === "scheduled");
+    tuner.ended(first, true);
+    await clock.advance(5000);
+    tuner.verify();
+    await settle();
+    assert.equal(states.at(-1)?.kind, kind);
+    await clock.advance(5000);
+    assert.equal(states.at(-1)?.kind, kind);
+    assert.equal(reads().length, 2);
     tuner.stop();
 });
 

@@ -46,6 +46,7 @@ export class LiveBrowse {
     private readonly refused: () => void;
     private readonly authority: AbortSignal;
     private visit = new AbortController();
+    private panelListing: AbortController | undefined;
     private paging: { page: GuideWindow } | undefined;
     private cancelPageRetry: (() => void) | undefined;
     private entry: Entry | undefined;
@@ -75,7 +76,7 @@ export class LiveBrowse {
     failed = false;
     writeFailed = false;
 
-    constructor(session: NativeSession, clock: Clock, storage: PublicStorage | undefined, paint: (focus?: LiveFocus) => void, refused: () => void) {
+    constructor(session: NativeSession, clock: Clock, storage: PublicStorage | undefined, paint: (focus?: LiveFocus) => void, refused: (channelId?: string) => void) {
         this.session = session;
         this.clock = clock;
         this.storage = storage;
@@ -90,10 +91,11 @@ export class LiveBrowse {
             if (saved === "channel" || saved === "none") this.guideColor = saved;
         } catch { /* Use programme colours. */ }
         this.onNow = new OnNow(session, clock, () => this.finishRead(), refused, {
+            missingCollection: () => this.missingCollection(),
             listing: () => this.listing(),
             accept: (count, partial) => this.acceptRead(count, partial),
             redraw: () => this.paint(),
-            canRefresh: () => !this.retryEntry?.change && !this.checking,
+            canRefresh: () => this.canRefresh,
         });
     }
 
@@ -109,6 +111,7 @@ export class LiveBrowse {
     get filtered(): boolean { return this.filter.kind !== "all" || !!this.filter.programKind || !!this.query; }
 
     get checking(): boolean { return this.searchSince !== undefined; }
+    private get canRefresh(): boolean { return !this.retryEntry?.change && !this.checking; }
 
     private listing(q = this.query, everywhere = false, filter = this.filter): TVListing {
         const scope = everywhere || filter.kind === "all" ? {} : filter.kind === "group" ? { group: filter.name }
@@ -122,10 +125,14 @@ export class LiveBrowse {
         this.stopReading();
     }
 
-    private stopReading(): void {
+    private stopReading(keepListing = false): void {
         this.hold.reset();
         this.visit.abort();
-        this.onNow.cover();
+        if (!keepListing) {
+            this.panelListing?.abort();
+            this.onNow.cover();
+        }
+        this.panelListing = undefined;
         this.stopPreview();
         this.cancelTick?.();
         this.tick = undefined;
@@ -198,6 +205,7 @@ export class LiveBrowse {
     }
 
     private finishRead(): void {
+        if (this.panel) return;
         const entry = this.entry;
         if (this.readFailed) {
             this.searchSince = undefined;
@@ -235,14 +243,40 @@ export class LiveBrowse {
         void this.refresh(entry);
     }
 
-    async refresh(entry?: Entry, searchSince?: number): Promise<void> {
+    refreshOnChange(): void {
+        if (!this.visit.signal.aborted && this.canRefresh) void this.refresh(this.entry, this.searchSince, true);
+    }
+
+    private missingCollection(): void {
+        const change = this.entry?.change;
+        const asked = change?.filter ?? this.filter;
+        if (asked.kind !== "collection") return;
+        const all: Filter = { kind: "all", programKind: asked.programKind };
+        if (change) change.filter = all;
+        else {
+            this.filter = all;
+            this.guide = undefined;
+            this.onNow.clearListing();
+        }
+        this.retryEntry = undefined;
+        void this.refresh(this.entry, this.searchSince, true);
+    }
+
+    async refresh(entry?: Entry, searchSince?: number, event = false): Promise<void> {
         if (this.authority.aborted) return;
-        const signal = this.begin();
-        this.dirty = false;
+        // A panel owns its own preview, details or filter request until the viewer closes it.
+        if (event && this.panel) {
+            this.panelListing?.abort();
+            this.panelListing = new AbortController();
+        }
+        const signal = event && this.panelListing ? this.panelListing.signal : this.begin();
+        // Opening a panel cancels this read. In that case close() must catch up.
+        this.dirty = event && !this.panel && this.view === "guide";
         this.entry = entry;
         this.searchSince = searchSince;
         const reset = entry?.reset;
         const listing = this.listing(entry?.change?.query, false, entry?.change?.filter);
+        let readingCollection = false;
         try {
             // Text search has its own revision. Before applying the first type over a search,
             // require a revision on a one-row read without the text.
@@ -251,7 +285,8 @@ export class LiveBrowse {
                 if (signal.aborted) return;
             }
             if (this.view === "onNow") return this.onNow.refresh(listing);
-            const start = reset ? windowStart(this.now) : this.start ?? windowStart(this.now);
+            readingCollection = !!listing.collection_id;
+            const start = reset ? windowStart(this.now) : this.start ?? (event ? this.guide?.start : undefined) ?? windowStart(this.now);
             const place: LivePlace = reset || entry?.change ? { index: 0 } : this.place;
             const choice = this.onNow.readZoneChoice(signal);
             const read = (around?: string, offset?: number) => loadGuide(this.session, this.clock, signal, listing, start, { limit: PAGE, around, offset });
@@ -285,9 +320,11 @@ export class LiveBrowse {
         } catch (error) {
             if (signal.aborted) return;
             if (error instanceof ApiError && (error.status === 403 || error.problemId === "capability_disabled")) return this.refused();
+            if (readingCollection && error instanceof ApiError && error.status === 404) return this.missingCollection();
             if (this.view === "onNow") this.onNow.failed = true;
             else if (!reset || !entry.moved || !this.hasRows) this.failed = true;
         }
+        if (!this.panel) this.dirty = false;
         this.finishRead();
     }
 
@@ -377,6 +414,8 @@ export class LiveBrowse {
                 for (const id of page.summaries.keys()) if (!retained.has(id)) page.summaries.delete(id);
                 this.descriptions.clear();
             }
+            // Without a total, focus stops at the loaded edge. Reveal the newly joined page.
+            if (page.total === undefined && current === (before ? 0 : page.items.length - 1)) delete this.place.top;
             if (before) {
                 page.items.unshift(...next.items);
                 page.offset = offset;
@@ -532,10 +571,17 @@ export class LiveBrowse {
     close(target: LiveFocus = "enter"): void {
         const panel = this.panel;
         if (!panel) { this.paint(target); return; }
-        const refresh = this.dirty || this.view === "onNow" || !this.guide;
-        this.begin();
-        if (refresh) void this.refresh();
-        else this.schedule();
+        if (this.panelListing && !this.dirty) {
+            // Keep the event read even if the viewer closes the panel before it answers.
+            const listing = this.panelListing;
+            this.stopReading(true);
+            this.visit = listing;
+            this.schedule();
+        } else if (this.dirty || this.view === "onNow" || !this.guide) void this.refresh();
+        else {
+            this.begin();
+            this.schedule();
+        }
         this.paint(target);
     }
 
@@ -578,21 +624,27 @@ export class LiveBrowse {
         panel.loading = true;
         panel.failed = false;
         try {
-            const [groups, collections] = await Promise.all([
-                this.session.call({ ...liveTV.groups(panel.cursor), profileScoped: true, signal }),
-                this.session.call({ ...liveTV.collections(), profileScoped: true, signal }),
-            ]);
-            if (signal.aborted) return;
-            const revision = this.view === "guide" ? this.guide?.lineupRevision : this.onNow.revision;
-            if (groups.lineupRevision !== collections.lineupRevision || (revision && groups.lineupRevision !== revision)) {
-                this.dirty = true;
-                this.close("enter");
-                return;
+            for (let attempt = 0; attempt < 2; attempt++) {
+                const cursor = attempt ? undefined : panel.cursor;
+                const [groups, collections] = await Promise.all([
+                    this.session.call({ ...liveTV.groups(cursor), profileScoped: true, signal }),
+                    this.session.call({ ...liveTV.collections(), profileScoped: true, signal }),
+                ]);
+                if (signal.aborted) return;
+                const revision = this.view === "guide" ? this.guide?.lineupRevision : this.onNow.revision;
+                if (groups.lineupRevision !== collections.lineupRevision || (revision && groups.lineupRevision !== revision)) {
+                    if (this.panelListing && !attempt) continue;
+                    this.dirty = true;
+                    if (!this.panelListing) return this.close("enter");
+                    break;
+                }
+                if (cursor && cursor === groups.page?.nextCursor) throw new Error("Repeated group cursor");
+                if (!cursor) panel.groups = [];
+                panel.groups.push(...groups.items);
+                panel.cursor = groups.page?.nextCursor;
+                panel.collections = collections.items;
+                break;
             }
-            if (panel.cursor && panel.cursor === groups.page?.nextCursor) throw new Error("Repeated group cursor");
-            panel.groups.push(...groups.items);
-            panel.cursor = groups.page?.nextCursor;
-            panel.collections = collections.items;
         } catch {
             if (signal.aborted) return;
             panel.failed = true;
