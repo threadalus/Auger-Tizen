@@ -319,13 +319,13 @@ export function mountPlayerScreen(
         if (active) pictureShown = true;
         backdrop.hidden = pictureShown || view.phase !== "loading";
         renderSubtitles(view);
+        if (!active || !canSeek()) scrub.cancel();
         if (channel?.covered()) { wasCovered = true; return; }
         const liveAlert = view.phase === "loading" ? view : activeView;
         const syncStatus = watchParty !== undefined && view.phase !== "error" && view.phase !== "closed" && view.phase !== "completion" && liveAlert?.bufferingPill === undefined
             ? watchParty.hub.state.playbackSyncStatus
             : undefined;
         capsule.draw(syncStatus);
-        if ((!active || !canSeek()) && scrub.active) scrub.cancel();
         pill.draw(view, canSeek(), scrub.timeline, menuOpen());
         alerts.draw(view);
         if (roomPanel === undefined && !pill.usable && document.activeElement === skip) pause.focus();
@@ -628,6 +628,11 @@ export function mountPlayerScreen(
         event.preventDefault();
         if (key !== "left" && key !== "right") scrub.dropPress();
         const hiddenPrompt = controlsHidden() && !menuOpen() && !scrub.timeline;
+        const opensControls = hiddenPrompt && view.phase === "playing" && !scrub.holding && !upNextShown()
+            && (key === "up" || key === "down"
+                || (key === "enter" && !released && isFreshSelect() && !pill.usable && !alerts.buttons.length));
+        // A channel hold takes longer than the skip debounce. Cancel on keydown, before waiting for release.
+        if (opensControls && scrub.active) scrub.cancel();
         if (channel && !menuOpen() && (!scrub.active || timelineOnly()) && event.type === "keydown" && (key === "up" || key === "down")) {
             if (!event.repeat) channel.holdVertical(key, onKey);
             return;
@@ -639,9 +644,7 @@ export function mountPlayerScreen(
             openingArrow = undefined;
         }
         // Consume the whole press that revealed the transport, including unmarked TV repeats.
-        if (hiddenPrompt && view.phase === "playing" && !scrub.holding && !upNextShown()
-            && (key === "up" || key === "down"
-                || (key === "enter" && !released && isFreshSelect() && !pill.usable && !alerts.buttons.length))) {
+        if (opensControls) {
             if (!channel && (key === "up" || key === "down")) { openingArrow = key; openingArrowAt = clock.now(); }
             selectHeld = undefined;
             reveal();

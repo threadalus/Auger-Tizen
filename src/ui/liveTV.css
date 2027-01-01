@@ -133,7 +133,7 @@
 .channel-station-row:focus .live-tv-star::before { background: black; }
 .channel-wave { color: var(--station-tint, #f75259); }
 .channel-wave svg { width: 100%; height: 100%; }
-.channel-remaining { flex: none; margin-inline-start: auto; font-weight: 400; opacity: .76; }
+.channel-drawer .channel-remaining { flex: none; margin-inline-start: auto; font-weight: 400; opacity: .76; }
 .channel-station-copy .channel-station-title { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 31px; }
 .channel-station-row .channel-progress { height: 5px; margin-top: 7px; }
 .channel-station-row:focus .channel-progress { background: rgba(0,0,0,.2); }
