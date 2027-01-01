@@ -475,6 +475,7 @@
  "home.addRow.groupWhatsNew": "Uutta",
  "home.addRow.noCollectionsTitle": "Ei kokoelmia",
  "home.addRow.sectionRows": "Rivit",
+ "home.addRow.sectionSchedule": "Aikataulu",
  "home.addRow.sectionServerCollections": "Palvelimen kokoelmat",
  "home.addRow.sectionYourCollections": "Omat kokoelmasi",
  "home.airedOn": "Esitetty {date}",

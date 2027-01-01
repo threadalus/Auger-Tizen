@@ -475,6 +475,7 @@
  "home.addRow.groupWhatsNew": "Что нового",
  "home.addRow.noCollectionsTitle": "Нет коллекций",
  "home.addRow.sectionRows": "Ряды",
+ "home.addRow.sectionSchedule": "Расписание",
  "home.addRow.sectionServerCollections": "Коллекции сервера",
  "home.addRow.sectionYourCollections": "Ваши коллекции",
  "home.airedOn": "Эфир: {date}",

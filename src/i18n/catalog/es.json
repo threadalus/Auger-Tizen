@@ -475,6 +475,7 @@
  "home.addRow.groupWhatsNew": "Novedades",
  "home.addRow.noCollectionsTitle": "No hay colecciones",
  "home.addRow.sectionRows": "Filas",
+ "home.addRow.sectionSchedule": "Programación",
  "home.addRow.sectionServerCollections": "Colecciones del servidor",
  "home.addRow.sectionYourCollections": "Tus colecciones",
  "home.airedOn": "Emitido el {date}",

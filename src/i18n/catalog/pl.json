@@ -475,6 +475,7 @@
  "home.addRow.groupWhatsNew": "Nowości",
  "home.addRow.noCollectionsTitle": "Brak kolekcji",
  "home.addRow.sectionRows": "Rzędy",
+ "home.addRow.sectionSchedule": "Harmonogram",
  "home.addRow.sectionServerCollections": "Kolekcje serwera",
  "home.addRow.sectionYourCollections": "Twoje kolekcje",
  "home.airedOn": "Emisja: {date}",

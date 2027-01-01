@@ -475,6 +475,7 @@
  "home.addRow.groupWhatsNew": "Nyheter",
  "home.addRow.noCollectionsTitle": "Inga samlingar",
  "home.addRow.sectionRows": "Rader",
+ "home.addRow.sectionSchedule": "Schema",
  "home.addRow.sectionServerCollections": "Serversamlingar",
  "home.addRow.sectionYourCollections": "Dina samlingar",
  "home.airedOn": "Sändes {date}",

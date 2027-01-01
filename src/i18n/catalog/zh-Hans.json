@@ -475,6 +475,7 @@
  "home.addRow.groupWhatsNew": "最新内容",
  "home.addRow.noCollectionsTitle": "没有合集",
  "home.addRow.sectionRows": "行",
+ "home.addRow.sectionSchedule": "计划",
  "home.addRow.sectionServerCollections": "服务器合集",
  "home.addRow.sectionYourCollections": "你的合集",
  "home.airedOn": "播出于{date}",
