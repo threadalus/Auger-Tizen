@@ -83,6 +83,26 @@ test("both lists restart a changed revision, deduplicate in order and reject cur
     store.cover();
 });
 
+for (const scheduledOnly of [false, true]) test(`On Now ${scheduledOnly ? "reads every page on a scheduled-only server" : "leaves later pages until they are needed"}`, async () => {
+    const h = await connected();
+    await signIn(h);
+    h.core.profiles.select((await h.core.profiles.list())[0]!);
+    const store = new OnNow(h.core.session, h.clock, () => {}, () => assert.fail("unexpected refusal"), {
+        listing: () => ({}), accept: () => true, redraw: () => {}, canRefresh: () => true,
+        scheduledOnly: () => scheduledOnly, missingCollection: () => {},
+    });
+    const row = (n: number) => ({ ...first, channel: { ...first.channel as object, id: `ch-${n}` } });
+    const tv = () => h.fake.requests.filter(r => r.path.startsWith("/tv/on-now")).map(r => r.path);
+    h.fake.script(path, ok([1, 2, 3, 4].map(row), "more"));
+    h.fake.script(path + "&cursor=more", ok([row(5)]));
+    await store.refresh();
+    await settle();
+    assert.deepEqual(tv(), scheduledOnly ? [path, path + "&cursor=more"] : [path]);
+    assert.equal(store.rows.length, scheduledOnly ? 5 : 4);
+    assert.equal(store.complete, scheduledOnly);
+    store.cover();
+});
+
 test("leaving a pending On Now read ignores even an uncancellable response", async () => {
     const { store, fake, paints, paths, clock } = await rig();
     const held = fake.hold(path, true);

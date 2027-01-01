@@ -626,6 +626,37 @@ test("a guide change during a failing tune checks again at once", async () => {
     tuner.stop();
 });
 
+test("a guide change during every failing tune still waits between tunes", async () => {
+    const { tuner, states, fake, reads, clock } = await rig();
+    fake.script(path, ...Array.from({ length: 4 }, () => problem(400, "other", "private")), onAir("a", 360000));
+    const fail = async () => {
+        tuner.verify();
+        hold.release();
+        hold = fake.hold(path);
+        await settle();
+    };
+    let hold = fake.hold(path);
+    tuner.start(channel);
+    await settle();
+    await fail();
+    assert.equal(reads().length, 2);
+    await fail();
+    assert.equal(reads().length, 2);
+    assert.equal(states.at(-1)?.kind, "unreachable");
+    await clock.advance(5000);
+    assert.equal(reads().length, 3);
+    await fail();
+    assert.equal(reads().length, 4);
+    await fail();
+    assert.equal(reads().length, 4);
+    await clock.advance(5000);
+    hold.release();
+    await settle();
+    assert.equal(reads().length, 5);
+    assert.equal(states.at(-1)?.kind, "scheduled");
+    tuner.stop();
+});
+
 test("a change of the TV clock in either direction rechecks the live point and the next deadline in place", async () => {
     const { tuner, states, fake, reads, clock, play } = await programmes(onAir("a", 300000, 44), 300000);
     const wall = clock.now.bind(clock);
