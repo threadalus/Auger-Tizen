@@ -971,6 +971,7 @@
  "profiles.delete.confirmTitle": "Slett {name}?",
  "profiles.delete.option": "Slett profil",
  "profiles.edit.age": "Maksimal anbefalt alder",
+ "profiles.edit.allowancesError": "Silo kunne ikke sjekke om du kan tillate enkelttitler.",
  "profiles.edit.initials": "Bruk initialer",
  "profiles.edit.manage": "Administrer profiler",
  "profiles.edit.pinLabel": "Ny firesifret PIN (la stå tom for å beholde nåværende)",
@@ -1877,5 +1878,10 @@
  "watchParty.whoSeen.notWatched": "Ikke sett",
  "watchParty.whoSeen.title": "Hvem har sett den",
  "watchParty.whoSeen.watched": "Sett",
- "watchParty.whoSeen.watchlist": "{state} · Huskeliste"
+ "watchParty.whoSeen.watchlist": "{state} · Huskeliste",
+ "web.profiles.allowedTitles.heading": "Tillatte titler",
+ "web.profiles.allowedTitles.hint": "Titler denne profilen kan se selv om de er over grensen dens.",
+ "web.profiles.allowedTitles.none": "Ingen titler er tillatt ennå.",
+ "web.profiles.allowedTitles.showMore": "Vis mer",
+ "web.profiles.allowedTitles.stopAllowing": "Slutt å tillate {title}"
 }

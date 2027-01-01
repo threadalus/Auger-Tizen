@@ -971,6 +971,7 @@
  "profiles.delete.confirmTitle": "{name} verwijderen?",
  "profiles.delete.option": "Profiel verwijderen",
  "profiles.edit.age": "Maximale adviesleeftijd",
+ "profiles.edit.allowancesError": "Silo kan niet controleren of je afzonderlijke titels kunt toestaan.",
  "profiles.edit.initials": "Initialen gebruiken",
  "profiles.edit.manage": "Profielen beheren",
  "profiles.edit.pinLabel": "Nieuwe 4-cijferige PIN (leeg laten om huidige te behouden)",
@@ -1877,5 +1878,10 @@
  "watchParty.whoSeen.notWatched": "Niet bekeken",
  "watchParty.whoSeen.title": "Wie heeft het gezien",
  "watchParty.whoSeen.watched": "Bekeken",
- "watchParty.whoSeen.watchlist": "{state} · Kijklijst"
+ "watchParty.whoSeen.watchlist": "{state} · Kijklijst",
+ "web.profiles.allowedTitles.heading": "Toegestane titels",
+ "web.profiles.allowedTitles.hint": "Titels die dit profiel kan bekijken, ook al liggen ze boven de limiet.",
+ "web.profiles.allowedTitles.none": "Nog geen titels toegestaan.",
+ "web.profiles.allowedTitles.showMore": "Meer tonen",
+ "web.profiles.allowedTitles.stopAllowing": "{title} niet meer toestaan"
 }

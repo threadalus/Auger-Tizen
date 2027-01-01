@@ -25,7 +25,7 @@ export async function readSectionCatalog(
     append: boolean,
     read: (cursor: string | undefined, limit: number) => Promise<CatalogPage>,
     signal: AbortSignal,
-    mode: "batch" | "all" | "collection" = "batch",
+    mode: "batch" | "all" | "collection" | "titles" = "batch",
 ): Promise<SectionSnapshot> {
     let items: Card[] = append ? [...(previous?.page.items ?? [])] : [];
     const seen = new Set(items.map(card => card.id));
@@ -34,8 +34,9 @@ export async function readSectionCatalog(
     let cursors = new Set(append ? previous?.cursors : undefined);
     const loaded = previous?.page.items.length ?? 0;
     // CollectionDetailViewModel.fetch publishes the first usable page, even a single card.
-    const fromTop = Math.max(mode === "collection" ? 1 : LOAD_MORE_LEAD, loaded);
-    let target = append ? items.length + LOAD_MORE_LEAD : fromTop;
+    const lead = mode === "titles" ? 1 : LOAD_MORE_LEAD;
+    const fromTop = Math.max(mode === "collection" ? 1 : lead, loaded);
+    let target = append ? items.length + lead : fromTop;
     let totalExact = !append || previous?.page.totalExact === true;
     let restarted = false;
     let thinPages = 0;
@@ -65,7 +66,7 @@ export async function readSectionCatalog(
                 continue;
             }
             if (error instanceof ApiError && error.problemId === "invalid_cursor") throw new ApiError({ kind: "invalid_response", path: "catalog.page.cursor" });
-            if (error instanceof ApiError && error.status === 404 && !append && mode !== "collection") {
+            if (error instanceof ApiError && error.status === 404 && !append && mode !== "collection" && mode !== "titles") {
                 return { page: { items: [], nextCursor: undefined, total: 0, totalExact: true }, cursors: new Set(), unavailable: true };
             }
             throw error;

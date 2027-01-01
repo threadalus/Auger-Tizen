@@ -971,6 +971,7 @@
  "profiles.delete.confirmTitle": "¿Eliminar {name}?",
  "profiles.delete.option": "Eliminar perfil",
  "profiles.edit.age": "Edad máxima recomendada",
+ "profiles.edit.allowancesError": "Silo no pudo comprobar si puedes permitir títulos concretos.",
  "profiles.edit.initials": "Usar iniciales",
  "profiles.edit.manage": "Administrar perfiles",
  "profiles.edit.pinLabel": "Nuevo PIN de 4 dígitos (déjalo vacío para conservar el actual)",
@@ -1877,5 +1878,10 @@
  "watchParty.whoSeen.notWatched": "No visto",
  "watchParty.whoSeen.title": "Quién lo ha visto",
  "watchParty.whoSeen.watched": "Visto",
- "watchParty.whoSeen.watchlist": "{state} · Lista para ver"
+ "watchParty.whoSeen.watchlist": "{state} · Lista para ver",
+ "web.profiles.allowedTitles.heading": "Títulos permitidos",
+ "web.profiles.allowedTitles.hint": "Títulos que este perfil puede ver aunque superen su límite.",
+ "web.profiles.allowedTitles.none": "Aún no hay títulos permitidos.",
+ "web.profiles.allowedTitles.showMore": "Mostrar más",
+ "web.profiles.allowedTitles.stopAllowing": "Dejar de permitir {title}"
 }

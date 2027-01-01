@@ -971,6 +971,7 @@
  "profiles.delete.confirmTitle": "Eliminare {name}?",
  "profiles.delete.option": "Elimina profilo",
  "profiles.edit.age": "Età massima consigliata",
+ "profiles.edit.allowancesError": "Silo non è riuscito a verificare se puoi consentire singoli titoli.",
  "profiles.edit.initials": "Usa iniziali",
  "profiles.edit.manage": "Gestisci profili",
  "profiles.edit.pinLabel": "Nuovo PIN a 4 cifre (lascia vuoto per mantenere quello attuale)",
@@ -1877,5 +1878,10 @@
  "watchParty.whoSeen.notWatched": "Non visto",
  "watchParty.whoSeen.title": "Chi l’ha visto",
  "watchParty.whoSeen.watched": "Visto",
- "watchParty.whoSeen.watchlist": "{state} · Da guardare"
+ "watchParty.whoSeen.watchlist": "{state} · Da guardare",
+ "web.profiles.allowedTitles.heading": "Titoli consentiti",
+ "web.profiles.allowedTitles.hint": "Titoli che questo profilo può guardare anche se superano il suo limite.",
+ "web.profiles.allowedTitles.none": "Nessun titolo ancora consentito.",
+ "web.profiles.allowedTitles.showMore": "Mostra altro",
+ "web.profiles.allowedTitles.stopAllowing": "Non consentire più {title}"
 }

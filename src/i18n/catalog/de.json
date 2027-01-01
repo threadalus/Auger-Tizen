@@ -971,6 +971,7 @@
  "profiles.delete.confirmTitle": "{name} löschen?",
  "profiles.delete.option": "Profil löschen",
  "profiles.edit.age": "Maximales Altersempfehlung",
+ "profiles.edit.allowancesError": "Silo konnte nicht prüfen, ob du einzelne Titel erlauben kannst.",
  "profiles.edit.initials": "Initialen verwenden",
  "profiles.edit.manage": "Profile verwalten",
  "profiles.edit.pinLabel": "Neue 4-stellige PIN (leer lassen, um die aktuelle zu behalten)",
@@ -1877,5 +1878,10 @@
  "watchParty.whoSeen.notWatched": "Nicht gesehen",
  "watchParty.whoSeen.title": "Wer es gesehen hat",
  "watchParty.whoSeen.watched": "Gesehen",
- "watchParty.whoSeen.watchlist": "{state} · Merkliste"
+ "watchParty.whoSeen.watchlist": "{state} · Merkliste",
+ "web.profiles.allowedTitles.heading": "Freigegebene Titel",
+ "web.profiles.allowedTitles.hint": "Titel, die dieses Profil ansehen darf, obwohl sie über seinem Limit liegen.",
+ "web.profiles.allowedTitles.none": "Noch keine Titel freigegeben.",
+ "web.profiles.allowedTitles.showMore": "Mehr anzeigen",
+ "web.profiles.allowedTitles.stopAllowing": "Freigabe für {title} aufheben"
 }
