@@ -103,12 +103,14 @@ export class LiveBrowse {
         this.stopReading();
     }
 
-    private stopReading(): void {
+    private stopReading(keepListing = false): void {
         this.hold.reset();
         this.visit.abort();
-        this.panelListing?.abort();
+        if (!keepListing) {
+            this.panelListing?.abort();
+            this.onNow.cover();
+        }
         this.panelListing = undefined;
-        this.onNow.cover();
         this.stopPreview();
         this.cancelTick?.();
         this.tick = undefined;
@@ -156,11 +158,7 @@ export class LiveBrowse {
     }
 
     private finishRead(): void {
-        if (this.panel) {
-            this.panelListing = undefined;
-            this.onNow.cover();
-            return;
-        }
+        if (this.panel) return;
         const entry = this.entry;
         this.entry = undefined;
         if (entry?.reset && this.readFailed) this.retryReset = true;
@@ -334,6 +332,8 @@ export class LiveBrowse {
                 for (const id of page.summaries.keys()) if (!retained.has(id)) page.summaries.delete(id);
                 this.descriptions.clear();
             }
+            // Without a total, focus stops at the loaded edge. Reveal the newly joined page.
+            if (page.total === undefined && current === (before ? 0 : page.items.length - 1)) delete this.place.top;
             if (before) {
                 page.items.unshift(...next.items);
                 page.offset = offset;
@@ -475,10 +475,17 @@ export class LiveBrowse {
     close(target: LiveFocus = "enter"): void {
         const panel = this.panel;
         if (!panel) { this.paint(target); return; }
-        const refresh = this.dirty || this.panelListing || this.view === "onNow" || !this.guide;
-        this.begin();
-        if (refresh) void this.refresh();
-        else this.schedule();
+        if (this.panelListing && !this.dirty) {
+            // Keep the event read even if the viewer closes the panel before it answers.
+            const listing = this.panelListing;
+            this.stopReading(true);
+            this.visit = listing;
+            this.schedule();
+        } else if (this.dirty || this.view === "onNow" || !this.guide) void this.refresh();
+        else {
+            this.begin();
+            this.schedule();
+        }
         this.paint(target);
     }
 
@@ -528,6 +535,7 @@ export class LiveBrowse {
             if (signal.aborted) return;
             const revision = this.view === "guide" ? this.guide?.lineupRevision : this.onNow.revision;
             if (groups.lineupRevision !== collections.lineupRevision || (revision && groups.lineupRevision !== revision)) {
+                if (this.panelListing) throw new Error("TV filters changed while loading");
                 this.dirty = true;
                 this.close("enter");
                 return;

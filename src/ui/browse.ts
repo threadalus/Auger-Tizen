@@ -1673,8 +1673,8 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     let cancelTVChange: (() => void) | undefined;
     const refreshTV = async () => {
         const player = channelUpdates;
-        await liveFeature.recheck(player?.schedule.refreshWatched);
-        if (torn || document.hidden || !liveFeature.enabled) return;
+        const current = await liveFeature.recheck(player?.schedule.refreshWatched);
+        if (!current || torn || document.hidden) return;
         if (player && player === channelUpdates) player.verify();
         else if (!player && !playing && !settingsScreen && top()?.kind === "live") live.refreshOnChange();
     };
@@ -1685,8 +1685,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         onTVSessionEnded: (id, reason) => channelUpdates?.sessionEnded(id, reason),
         onTVChanged: () => {
             cancelTVChange?.();
-            if (top()?.kind === "live") cancelTVChange = clock.schedule(() => void refreshTV(), 150);
-            else void refreshTV();
+            cancelTVChange = clock.schedule(() => void refreshTV(), 150);
         },
         onReconnect: reloadDisplaySettings,
         onCatalogChanged: (ids) => {

@@ -52,9 +52,13 @@ function onNowView(store: LiveBrowse, rows: readonly LiveTVOnNowItem[], base: st
     });
     store.glide = from => {
         const top = Math.min(from.top ?? 0, cards[20]?.offsetTop ?? grid.scrollHeight);
-        glideToStart(grid, top > 0, remaining => { grid.scrollTop = top * remaining; }, () => cards[0]?.focus({ preventScroll: true }),
+        glideToStart(grid, top > 0, remaining => { grid.scrollTop = top * remaining; }, () => {
+            grid.scrollTop = 0;
+            cards[0]?.focus({ preventScroll: true });
+        }, () => {
             // Down during the return enters the first card, which is still above the picture.
-            () => { if (document.activeElement === cards[0]) grid.scrollTop = 0; });
+            if (document.activeElement === cards[0]) grid.scrollTop = 0;
+        });
     };
     const entry = items[destination(rows, store.place, 0)]!.key;
     return {

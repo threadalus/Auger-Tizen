@@ -180,6 +180,33 @@ for (const source of ["filter", "Guide"]) test(`the drawer fills missing ${sourc
     close();
 });
 
+test("a late drawer refill cannot move the watched station back to the previous programme", async () => {
+    const { store, fake, core, paths } = await rig();
+    fake.script("/tv/channels", ok([first.channel, slots[1]!.channel]));
+    const stations = await readLineup(core.session, core.session.authoritySignal);
+    const a = { program: { ...now.program as object, id: "a", end_at: at(10000) } };
+    const b = { program: { ...next.program as object, id: "b", start_at: at(10000) } };
+    fake.script(one, ok([{ ...first, now: a, next: b }]), {
+        status: 200, body: { ...page, server_time: at(10000), items: [{ ...first, now: b, next: undefined }] },
+    });
+    const stop = store.watch("ch-000");
+    await settle();
+    fake.script(path, ok(slots));
+    const held = fake.hold(path);
+    const seen: (string | undefined)[] = [];
+    const close = store.watchDrawer(stations, rows => seen.push(rows.get("ch-000")?.now?.program.id));
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    await store.refreshWatched!();
+    held.release();
+    await settle();
+    assert.deepEqual(seen, ["a", "b", "b"]);
+    assert.equal(store.now, server + 10000);
+    assert.deepEqual(paths(), ["/tv/channels", one, path, one]);
+    close();
+    stop();
+});
+
 test("the drawer advances the last watched slot while its single refill is still pending", async () => {
     const { store, fake, clock, paths, paints } = await rig();
     const a = { program: { ...now.program as object, id: "a", end_at: at(10000) } };

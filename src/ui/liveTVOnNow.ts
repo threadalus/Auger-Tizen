@@ -129,6 +129,13 @@ export class OnNow {
         return row && at(row, this.now);
     }
 
+    private syncClock(order: number, page: LiveTVOnNowPage, received: number, chosen = this.zoneChosen ?? this.timezone !== undefined): void {
+        if (order <= this.clockRead) return;
+        this.clockRead = order;
+        this.offset = page.serverTime - received;
+        this.timezone = displayZone(page, chosen);
+    }
+
     // LiveTVStore.watchChannel keeps now/next current while the grid is covered.
     // Consume short clips locally until the last known programme becomes current.
     watch(channelId: string, changed?: (next: LiveTVProgram | undefined) => void): () => void {
@@ -166,11 +173,7 @@ export class OnNow {
                 const item = page.items[0];
                 if (!item || item.channel.id !== channelId) throw new Error("Unexpected TV station");
                 this.itemReads.set(channelId, order);
-                if (order > this.clockRead) {
-                    this.clockRead = order;
-                    this.offset = page.serverTime - this.clock.now();
-                    this.timezone = displayZone(page, this.zoneChosen ?? this.timezone !== undefined);
-                }
+                this.syncClock(order, page, this.clock.now());
                 this.items = this.items.some(row => row.channel.id === channelId)
                     ? this.items.map(row => row.channel.id === channelId ? item : row) : [...this.items, item];
                 schedule(item);
@@ -226,10 +229,11 @@ export class OnNow {
         let reading = false;
         const refill = async () => {
             reading = true;
+            const order = ++this.sequence;
             try {
                 const result = await this.readPages(signal, {});
                 if (signal.aborted) return;
-                this.offset = result.first.serverTime - result.received;
+                this.syncClock(order, result.first, result.received);
                 const fresh = new Map(result.items.filter(row => row.channel.listed).map(row => [row.channel.id, row]));
                 for (const station of stations) {
                     if (station.id === this.watchedId) continue;
@@ -334,11 +338,7 @@ export class OnNow {
             this.itemReads = reads;
             this.revision = result.first.lineupRevision;
             this.searchPartial = result.first.searchPartial === true;
-            if (order > this.clockRead) {
-                this.clockRead = order;
-                this.timezone = displayZone(result.first, chosen);
-                this.offset = result.first.serverTime - result.received;
-            }
+            this.syncClock(order, result.first, result.received, chosen);
             if (this.watched && reads.get(this.watched.id) === order) {
                 const current = this.item(this.watched.id)!;
                 this.watched.schedule(current);

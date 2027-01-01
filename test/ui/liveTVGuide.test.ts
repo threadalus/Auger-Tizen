@@ -361,6 +361,27 @@ test("a Guide burst keeps a shifted, filtered programme and its scroll position,
     } finally { await tv.page.context().close(); }
 });
 
+test("a retired access check cannot refresh the new Guide again", async () => {
+    const events = new FakeEventsServer();
+    const { tv } = await open(8, "UTC", "profile", events);
+    try {
+        await events.acceptTV(tv);
+        await select(tv);
+        await on(tv, "channel:0");
+        const probes = await trackReplyBodies(tv, "/tv/capabilities", 200);
+        const slow = tv.fake.hold("/tv/capabilities", true);
+        await guideBurst(tv, events);
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "first probe waiting");
+        await guideBurst(tv, events);
+        await tv.eventually(async () => guide(tv).length === 2 && tv.pendingReplies === 1, "new Guide arrived");
+        slow.release();
+        await tv.eventually(async () => await probes() === 2 && !tv.pendingReplies, "older probe finished");
+        await tv.page.clock.runFor(100);
+        assert.equal(guide(tv).length, 2);
+        assert.equal(await tv.focused(), "channel:0");
+    } finally { await tv.page.context().close(); }
+});
+
 test("a Guide event refreshes behind Search without detaching the keyboard or dropping typed text", async () => {
     const events = new FakeEventsServer();
     const { tv } = await open(10, "UTC", "profile", events);
