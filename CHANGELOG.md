@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.35.1] - 2027-01-01
+
+### Fixes
+
+- **Live**: Explain channel failures and rejoin interrupted programmes ([#1461](https://github.com/threadalus/Auger-Tizen/pull/1461), [`675a27f5`](https://github.com/threadalus/Auger-Tizen/commit/675a27f5))
+
 ## [1.35.0] - 2027-01-01
 
 ### Features
