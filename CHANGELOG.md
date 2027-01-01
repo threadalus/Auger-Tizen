@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.30.3] - 2027-01-01
+
+### Fixes
+
+- **Home**: Keep your place, edits and display settings after reconnecting ([#1451](https://github.com/threadalus/Auger-Tizen/pull/1451), [`2172048d`](https://github.com/threadalus/Auger-Tizen/commit/2172048d))
+
 ## [1.30.2] - 2027-01-01
 
 ### Fixes
