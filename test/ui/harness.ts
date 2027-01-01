@@ -32,6 +32,8 @@ export interface SignInHarness {
     readonly storage: MemoryPublicStorage;
     readonly handoffs: Handoff[];
     discoveryRequests: number;
+    /** How many screens hold the remote's number buttons. */
+    numberKeys: number;
     saveHold: ReturnType<FakeKeyManager["holdSaves"]> | undefined;
     /** Rewrites the saved account as a pre-accounts record, so the next restore migrates it. */
     makeAccountLegacy(baseUrl: string): Promise<void>;
@@ -102,6 +104,7 @@ const harness: SignInHarness = {
     storage,
     handoffs: [],
     discoveryRequests: 0,
+    numberKeys: 0,
     saveHold: undefined,
     async makeAccountLegacy(baseUrl) {
         if (keyManager === undefined) {
@@ -244,6 +247,7 @@ const continueSignedIn = (server: ConnectedServer): void => {
         server,
         onSelected: browse,
         onSignedOut: backToSignIn,
+        registerNumberKeys: () => { harness.numberKeys++; return () => { harness.numberKeys--; }; },
         ...(harness.routesExpiry ? { launch: server.profileLaunch, onSessionExpired: () => { harness.expiries++; } } : {}),
         onChangeServer: () => {
             profileScreens?.destroy();

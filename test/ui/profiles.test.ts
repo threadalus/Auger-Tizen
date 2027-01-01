@@ -2084,8 +2084,10 @@ tvTest("Manage Profiles asks for the Primary PIN, reloads the target and only re
     await shows(tv, "Wrong PIN. Try again.");
     assert.deepEqual(profileWrites(tv), []);
     tv.fake.profiles = { items: [owner, { ...kid, name: "Fresh" }] };
-    await enterPin(tv, "1357");
+    assert.equal(await tv.page.evaluate(() => window.harness.numberKeys), 1);
+    for (const code of [49, 51, 53, 55]) await tv.remote(code);
     await screenIs(tv, "profile-create");
+    assert.equal(await tv.page.evaluate(() => window.harness.numberKeys), 0, "the form keeps its own text entry");
     assert.equal(await tv.page.locator(".profile-create-title").innerText(), "Edit Profile");
     assert.equal(await tv.page.locator("#create-profile-name").inputValue(), "Fresh");
     assert.equal(await tv.page.locator("#create-profile-pin").inputValue(), "");
