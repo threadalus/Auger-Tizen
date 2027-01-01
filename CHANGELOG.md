@@ -6,6 +6,18 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.30.2] - 2027-01-01
+
+### Fixes
+
+- **Playback**: Explain why Silo ended playback ([#1454](https://github.com/threadalus/Auger-Tizen/pull/1454), [`645a6c03`](https://github.com/threadalus/Auger-Tizen/commit/645a6c03))
+
+## [1.30.1] - 2027-01-01
+
+### Fixes
+
+- **Collections**: Check for changes on return and keep scrolling ([#1452](https://github.com/threadalus/Auger-Tizen/pull/1452), [`159f999b`](https://github.com/threadalus/Auger-Tizen/commit/159f999b))
+
 ## [1.30.0] - 2027-01-01
 
 ### Features

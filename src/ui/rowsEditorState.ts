@@ -197,7 +197,10 @@ export function reduceEditor(state: RowsEditorState, action: EditorAction): Rows
         }
         case "loadFailed":
             if (action.load !== state.load || state.reset === "sending") return state;
-            return settle({ ...state, phase: { kind: "failed", message: action.message }, saveError: action.message, focus: { zone: "footer", key: "retry" }, grab: undefined });
+            return settle({
+                ...state, phase: { kind: "failed", message: action.message }, focus: { zone: "footer", key: "retry" }, grab: undefined,
+                overlay: state.overlay.kind === "add-row" ? state.overlay : NO_OVERLAY,
+            });
         case "move":
             return state.leaving || state.overlay.kind !== "none" ? state : move(state, action.direction);
         case "select":
@@ -384,7 +387,9 @@ function replay(edits: readonly RowsEdit[], rows: readonly ProfileSectionSetting
 /** `waitForPendingSaves` then close: leave once nothing is out or unsaved, or stay once to show a failure that was not yet seen. */
 function settle(state: RowsEditorState): RowsEditorState {
     if (!state.leaving || state.inFlight !== undefined || state.reset !== undefined || (state.phase.kind === "ready" && !sameLayout(state.rows, state.baseline))) return state;
-    return state.unacknowledgedFailure ? { ...state, leaving: false, unacknowledgedFailure: false } : { ...state, leaving: false, closed: true };
+    const needsReload = state.phase.kind !== "ready" && state.unsent.length > 0;
+    if (needsReload || state.unacknowledgedFailure) return { ...state, leaving: false, unacknowledgedFailure: false };
+    return { ...state, leaving: false, closed: true };
 }
 
 /** `normalizeHighlight`: focus moves only when its item has gone. */

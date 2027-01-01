@@ -69,6 +69,7 @@ export class SettingsState {
     private batchedEffective = false;
     private manifestRevision: number | undefined;
     private negotiatedRevision = 0;
+    private advisoryRevision = 0;
     private readonly controller = new AbortController();
     private readonly stopAuthority: () => void;
 
@@ -154,8 +155,23 @@ export class SettingsState {
         return this.session.call({ ...spec, ...(spec.path.includes(CARD_PRESENTATION_KEY) ? { clientFamily: "tv" } : {}), profileScoped: true, replayAfterRefresh: spec.method === "GET", signal: this.controller.signal });
     }
 
+    async refreshAdvisoryAge(): Promise<boolean | undefined> {
+        if (!this.active || !this.loaded || this.busy || !this.effective.has(ADVISORY_KEY)) return;
+        const revision = ++this.advisoryRevision;
+        try {
+            const values = await this.call(operations.effectiveSettings([ADVISORY_KEY], this.identity));
+            const age = values.get(ADVISORY_KEY);
+            if (!this.active || revision !== this.advisoryRevision || typeof age?.value !== "boolean") return;
+            this.effective.set(ADVISORY_KEY, age);
+            return age.value;
+        } catch {
+            // Keep the last confirmed switch and any save error on screen.
+        }
+    }
+
     async load(): Promise<void> {
         if (!this.active || this.busy || this.clock.now() < this.retryAt) return;
+        this.advisoryRevision++;
         this.busy = true;
         this.loaded = false;
         this.uiCustomizationUnsupported = false;
@@ -295,6 +311,7 @@ export class SettingsState {
         if (this.retryEdit !== undefined && this.retryEdit !== edit) return;
         const requestedKey = "key" in edit ? edit.key : undefined;
         if (requestedKey !== undefined && !this.definitions.some(def => def.key === requestedKey)) return;
+        if (requestedKey === ADVISORY_KEY) this.advisoryRevision++;
         if ("key" in edit && edit.kind !== "title" && edit.kind !== "next-episode") {
             if (edit.scope === undefined) edit = { ...edit, scope: this.writeScope(edit.key) };
             if (edit.kind === "value" && edit.value !== null && typeof edit.value === "object" && !Array.isArray(edit.value) && edit.snapshot === undefined) edit = { ...edit, snapshot: this.stored(edit.key) ?? { isSet: false } };

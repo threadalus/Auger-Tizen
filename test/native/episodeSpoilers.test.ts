@@ -78,7 +78,7 @@ async function preferences() {
     settings.profile().set(SPOILER_IMAGE_KEY, false);
     settings.profile().set(SPOILER_OVERVIEW_KEY, false);
     const store = new EpisodeSpoilerPreferences(h.core.session, h.storage);
-    store.start();
+    void store.refresh();
     await settle();
     assert.equal(store.allowsEditing, true);
     return { ...h, settings, store };
@@ -106,7 +106,7 @@ test("a stale spoiler refresh cannot overwrite a completed write", async () => {
     const h = await preferences();
     try {
         const read = h.fake.hold(effectivePath);
-        h.store.start();
+        void h.store.refresh();
         await settle();
         h.store.toggle("images");
         await settle();
@@ -123,7 +123,7 @@ for (const items of [[], [{ key: SPOILER_IMAGE_KEY, value: "yes" }, { key: SPOIL
         h.store.toggle("images");
         await settle();
         h.fake.script(effectivePath, { status: 200, body: { revision: 24, items } });
-        h.store.start();
+        void h.store.refresh();
         await settle();
         assert.deepEqual(h.store.settings, images);
         assert.match(h.store.footer, /Couldn't refresh spoiler settings/);
