@@ -846,7 +846,7 @@ test("watchlist, favorites and history are continuous Apple pages", async () => 
         await tv.page.locator('[data-focus="for_you"]').focus(); await tv.remote(40);
         await tv.page.locator('[data-focus="favorites"]').click();
         await tv.page.getByText("No favorites", { exact: true }).waitFor();
-        await tv.page.getByText("Tap the heart icon on any item to add it here", { exact: true }).waitFor();
+        assert.equal(await tv.page.locator(".personal-empty-subtitle").innerText(), "Add favorites from a detail page and they will appear here.");
         assert.equal(await tv.page.locator('[data-focus="filter:movie"]').count(), 0);
         catalog.excluded.clear();
         await openList(tv, "history");
@@ -1251,7 +1251,7 @@ test("Watchlist and Favorites read without /capabilities/personal-lists, recover
         await tv.page.locator('[data-focus="for_you"]').focus(); await tv.remote(40);
         await tv.page.locator('[data-focus="watchlist"]').click();
         await tv.page.getByText("Watchlist is empty", { exact: true }).waitFor();
-        await tv.page.getByText("Tap the bookmark icon on any item to add it here", { exact: true }).waitFor();
+        assert.equal(await tv.page.locator(".personal-empty-subtitle").innerText(), "Add titles from a detail page and they will appear here.");
         assert.equal(await tv.focused(), "status");
         await tv.page.keyboard.press("ArrowUp");
         assert.equal(await tv.focused(), "home");

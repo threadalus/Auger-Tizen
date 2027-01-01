@@ -202,7 +202,8 @@ test("matched native-size seek journey: active JPEG, failure fallback and cancel
         assert.match(await r.page.locator(".player-time").innerText(), /^20:25/);
         assert.equal(await r.page.locator(".player-thumbnail:not([hidden])").count(), 0);
         await capture(r.page, "03-cancel");
-        await r.page.evaluate(() => window.trickplay.avplay.tick(985000));
+        // A stream's first reading cannot fall behind its start, so the earlier position comes second.
+        await r.page.evaluate(() => { window.trickplay.avplay.tick(1225000); window.trickplay.avplay.tick(985000); });
         r.status(403);
         const failed = BASELINE === undefined ? r.page.waitForResponse((response) => response.url().includes("sig=synthetic-2") && response.status() === 403) : Promise.resolve();
         await remote(r.page, 39);

@@ -53,7 +53,8 @@ The reference for #1212 is `silo-apple` at `39fedb946d5af37801246083ca9bd50092b3
 - **English parity rule:** only adopt an Apple catalog key when its English matches Tizen's current English unless making an intentional parity change.
 - **Verify upstream wire schema before adding reads:** before enriching a UI surface with an extra network request (for example Watch Party Continue Together `next_up`), check both `silo-server`'s wire schema and `silo-apple`'s call sites; match upstream when it intentionally omits a read.
 - **Uniform `PlayRequest` metadata gating:** gate optional episode label metadata on `PlayRequest` (`airDate` and `episodeLabels`) through `labelsByAirDate(episodeLabels)` consistently across `playChoices`, `seriesPlayback`, `seriesLineFor`, and `readOnDeck` so non-dated series payloads stay unchanged (`nextEpisode` still carries `airDate` for the Up Next card's date/runtime subtitle, while `airDateLabel` gates label substitution on `labelsByAirDate`).
-- **Commentary subtitles:** follows `silo-apple` `5856f438` (`PlaybackPrefsResolver.swift`) except for a saved choice. When no track shares its role (commentary or the film's own), Apple still matches it to the closest track in the language. Auger drops the saved match and follows the ordinary Auto rules, where a lone commentary can still be used. Details applies the same rule before start. Apple's Details selector (`DetailPlaybackFormatting.bestSignatureMatch`, checked at `87be8a02`) has no commentary check (#1347).
+- **Subtitle language.** Auto and Always on treat an unparseable language as unset. A saved track can still play, as can enabled forced subtitles in the playing audio's language. Apple TV accepts any nonempty value except `und` after trimming spaces (`silo-apple` `26dbb2bf`, `TrackSelectionPersistence.swift:431-436`). A malformed value can then leave the file's default selected (`PlaybackPrefsResolver.swift:211-219`). Auger skips that default to avoid starting dialogue in an unrequested language.
+- **Commentary subtitles.** Details and the player keep a saved film track separate from commentary. Apple TV ranks the same role first but can accept the other role when nothing else matches (`silo-apple` `26dbb2bf`, `PlaybackPrefsResolver.swift:297-336`, `DetailPlaybackFormatting.swift:301-310`). Auger drops that saved match and uses the ordinary Auto rules. A lone commentary can still play in a requested language (#1347).
 
 ## Watch Companion
 
@@ -73,6 +74,14 @@ The reference is the `feat/watch-companion` branch of [silo-apple at ba1fe4df](h
 - **Leaving it.** Another episode, version, Profile or page ends its reads and closes it. Back returns to More, which holds its row, or to Play when it is no longer offered.
 - **Evidence.** On 30 December 2026 the signed build on an S95C and the Apple TV simulator at `ba1fe4df` were compared with the same Server, Profile, movie, episode and stored recaps. Placement, wrapping, scrolling, focus and Show original matched. Apple draws a line beside the quoted subtitle. Keys on the TV came through its debugger, not a physical remote.
 - **Not built.** The Server contract has an Ask feature, but Apple TV has no screen for it, so Auger does not offer one.
+
+## Missing playback session before the first picture
+
+Apple TV renews a missing session at the requested position even before playback starts. It treats both HTTP 404 and `installation_changed` as a missing session. See `silo-apple` at `0b9a7c079d694136ae682b74bcda63149b8e8ec3`, `PlayerViewModel.swift:4730-4735,8817-8889` and `PlaybackSessionBridge.swift:3037-3044`.
+
+For library playback, Auger replaces a session before the first picture only when a `failure_recovery` replan returns 404. A changed installation ends the attempt because the session belongs to the previous installation.
+
+Apple TV checks whether it already tried to renew that session ID. To avoid a loop when successive sessions disappear, Auger allows one replacement before the first picture. Both sessions share the limit of three recovery replans. If the replacement also disappears, Retry starts at the same position (#1411).
 
 ## Connection speed retest
 

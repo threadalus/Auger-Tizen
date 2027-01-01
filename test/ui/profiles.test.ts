@@ -7,6 +7,7 @@ import type { Browser, Locator } from "playwright";
 import type { ProfileSummary } from "../../src/contracts/v2/wire.ts";
 import { translate } from "../../src/i18n/translate.ts";
 import { fixture, problem } from "../native/support/fakeSilo.ts";
+import { assertPickerFits } from "./support/settingsPicker.ts";
 import { pressPin } from "./support/pin.ts";
 import { assertSelectLook } from "./support/pressed.ts";
 import { ACCOUNT_LIST_KEY, DEVICE_ID_KEY, assertNoKeptProfilePin, savedLastUsedAt } from "./support/profilePinStorage.ts";
@@ -2675,6 +2676,7 @@ tvTest("Profile editor picker keeps the form behind it and restores scroll", asy
     await tv.page.locator('[data-focus="edit-quality"]').evaluate(node => (node as HTMLElement).focus({ preventScroll: true }));
     await tv.page.keyboard.press("Enter");
     await screenIs(tv, "profile-create:picker");
+    await assertPickerFits(tv, 3);
     assert.ok(before > 0, "the form was scrolled before opening the list");
     assert.equal(await column.evaluate(node => node.scrollTop), before, "opening the list holds the form in place");
     const behind = await tv.page.locator('[data-screen="profile-create:picker"]').evaluate(node => ({
