@@ -4307,7 +4307,7 @@ test("Channels hides Recent when no saved station on a paged lineup is playable"
         await holdForChannels(tv);
         await tv.eventually(async () => await tv.focused() === "station:ch-001", "current station");
         await tv.remote(37);
-        await tv.eventually(async () => paths(tv).includes("/tv/groups") && !tv.pendingReplies, "menu settled");
+        await tv.eventually(async () => ["/tv/groups", stationSchedule("gone")].every(path => paths(tv).includes(path)) && !tv.pendingReplies, "menu settled");
         assert.equal(await tv.page.locator('[data-focus="browser:recent"]').count(), 0);
         assert.deepEqual(paths(tv).filter(p => p.includes("channel_id=gone")), [stationSchedule("gone")]);
     } finally { await tv.page.context().close(); }
