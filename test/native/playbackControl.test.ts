@@ -1325,6 +1325,21 @@ for (const marker of ["intro", "recap", "credits"] as const) {
     });
 }
 
+test("a rejected automatic group skip leaves no Watch Intro action on the unskipped picture", async t => {
+    const r = await groupRig(true, "intro");
+    t.after(r.close);
+    await r.join();
+    r.h.fake.script(GROUP_OPERATIONS, problem(409, "conflict", "Refused"));
+    r.avplay.tick(20_000);
+    await r.h.clock.advance(0);
+    assert.equal(r.requests().length, 1);
+    assert.equal(r.view().positionSeconds, 20);
+    assert.equal(r.view().undoSkipSeconds, undefined);
+    r.avplay.tick(21_000);
+    await r.h.clock.advance(0);
+    assert.equal(r.requests().length, 1);
+});
+
 for (const leads of [true, false]) test(`automatic end credits open Up Next without a seek while the TV ${leads ? "leads" : "follows"}`, async t => {
     const r = await groupRig(leads, "end credits");
     t.after(r.close);
@@ -1581,8 +1596,8 @@ for (const [code, reason] of [[401, "unauthorized"], [403, "forbidden"], [409, "
         assert.equal(r.avplay.state, "PAUSED");
         await r.h.clock.advance(31_000);
         assert.equal(polls(), before);
-        assert.ok(r.requests().length > 0);
-        assert.ok(r.requests().every(request => request.body?.action === "seek"));
+        assert.deepEqual(r.requests().map(request => request.body?.action), code === 401 ? ["seek", "seek"] : ["seek"]);
+        assert.equal(new Set(r.requests().map(request => request.body?.id)).size, 1);
     });
 }
 
@@ -1597,6 +1612,24 @@ test("a group Retry-After beyond the command lifetime fails without a late repla
     assert.equal(r.view().remoteNotice?.title, "Couldn’t change playback. Try again.");
     await r.h.clock.advance(60_000);
     assert.equal(r.requests().length, 1);
+});
+
+test("a group retry honours a short Retry-After but cannot extend the original deadline", async t => {
+    const r = await groupRig(true);
+    t.after(r.close);
+    await r.join();
+    const busy = problem(503, "unavailable", "Wait", { "retry-after": "8" });
+    r.h.fake.script(GROUP_OPERATIONS, busy, busy);
+    r.controller.seekToSeconds(90);
+    await r.h.clock.advance(7_999);
+    assert.equal(r.requests().length, 1);
+    assert.equal(r.view().positionSeconds, 90);
+    await r.h.clock.advance(1);
+    assert.equal(r.requests().length, 2);
+    assert.deepEqual(r.requests()[0]?.body, r.requests()[1]?.body);
+    assert.equal(r.view().positionSeconds, 12.5);
+    await r.h.clock.advance(8_000);
+    assert.equal(r.requests().length, 2);
 });
 
 test("a lost group reply reuses the operation ID and cannot replay after the Profile leaves", async t => {
