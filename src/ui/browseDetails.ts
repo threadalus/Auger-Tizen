@@ -1254,7 +1254,7 @@ function seasonItem(seriesId: string, seriesTitle: string, season: Season, conte
     element.appendChild(el("span", "browse-card-title", season.title));
     element.appendChild(el("span", "browse-card-subtitle", translate("detail.episodeCount", { count: season.episodeCount, count_text: integerText(season.episodeCount) })));
     element.addEventListener("click", () => context.open({ kind: "season", id: season.id, seriesId, seasonNumber: season.seasonNumber, title: `${seriesTitle} · ${season.title}` }));
-    return mediaItem({ key, element }, { id: season.id, title: season.title, type: "season" }, context);
+    return mediaItem({ key, element }, { id: season.id, title: season.title, type: "season", played: season.userData?.played }, context);
 }
 
 export function seasonView(name: string, title: string, episodes: readonly Episode[], context: ViewContext, back: () => void, play: (request: PlayRequest) => void, detail?: ItemDetail, state?: DetailsState): View {

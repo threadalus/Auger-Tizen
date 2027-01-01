@@ -6,6 +6,24 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.32.2] - 2027-01-01
+
+### Fixes
+
+- **Watch Party**: Confirm departures and keep artwork visible while loading ([#1457](https://github.com/threadalus/Auger-Tizen/pull/1457), [`2207e6d3`](https://github.com/threadalus/Auger-Tizen/commit/2207e6d3))
+
+## [1.32.1] - 2027-01-01
+
+### Fixes
+
+- **Details**: Open episode menus from known flags ([#1453](https://github.com/threadalus/Auger-Tizen/pull/1453), [`02f66c2f`](https://github.com/threadalus/Auger-Tizen/commit/02f66c2f))
+
+## [1.32.0] - 2027-01-01
+
+### Features
+
+- **Subtitles**: Place WebVTT and ASS signs on the picture ([#1455](https://github.com/threadalus/Auger-Tizen/pull/1455), [`c1e23280`](https://github.com/threadalus/Auger-Tizen/commit/c1e23280))
+
 ## [1.31.0] - 2027-01-01
 
 ### Features

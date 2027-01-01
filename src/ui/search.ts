@@ -9,6 +9,7 @@ import type { CatalogBoxSet } from "../contracts/v2/boxSets.ts";
 import type { CatalogPage } from "../contracts/v2/catalog.ts";
 import type { Person } from "../contracts/v2/details.ts";
 import type { RequestTitle } from "../contracts/v2/requests.ts";
+import type { CardFlags } from "./cardFlags.ts";
 import type { NativeSession } from "../session/session.ts";
 import { createForegroundRunner, idleFocusReader, type Arrival, type FocusReader, type ForegroundRunner, type ForegroundSlot, type Paint, type RouteEntry } from "./browseEnv.ts";
 import type { FocusTarget } from "./browseFocus.ts";
@@ -25,6 +26,7 @@ const REFUSAL_PROBLEMS = new Set(["capability_disabled", "capability_not_configu
 
 export interface SearchOptions {
     readonly session: NativeSession;
+    readonly cardFlags?: CardFlags;
     readonly clock?: Clock;
     readonly focus?: FocusReader;
     readonly foreground?: ForegroundRunner;
@@ -289,18 +291,23 @@ export function createSearch(options: SearchOptions): SearchModule {
             },
         });
         titlesSlot = slot;
+        const readPage = async (type: ReturnType<typeof scopeFor>, cursor?: string): Promise<CatalogPage> => {
+            const record = options.cardFlags?.listing();
+            const page = await session.call({ ...operations.listCatalogItems({ q: reqQuery.trim(), type, limit: SEARCH_PAGE_SIZE, cursor }), profileScoped: true, signal: slot.signal });
+            if (slot.active() && !retired) record?.(page.items);
+            return page;
+        };
 
         void (async (): Promise<{ page: CatalogPage; startsOver: boolean; cursors?: (string | undefined)[]; skipped?: (string | undefined)[] }> => {
             if (append && shownPage !== undefined) {
                 const cursor = shownCursors[shownIndex + 1];
                 const scope = scopeFor(searchType ?? "video");
-                const first = (): Promise<CatalogPage> => session.call({ ...operations.listCatalogItems({ q: reqQuery.trim(), type: scope, limit: SEARCH_PAGE_SIZE, cursor: undefined }), profileScoped: true, signal: slot.signal });
                 let rejected: unknown;
                 try {
                     const seen = new Set(shownPage.items.map(item => item.id));
                     const skipped: (string | undefined)[] = [];
                     for (let next = cursor; ;) {
-                        const fetched = await session.call({ ...operations.listCatalogItems({ q: reqQuery.trim(), type: scope, limit: SEARCH_PAGE_SIZE, cursor: next }), profileScoped: true, signal: slot.signal });
+                        const fetched = await readPage(scope, next);
                         if (fetched.nextCursor !== undefined && (shownCursors.includes(fetched.nextCursor) || skipped.includes(fetched.nextCursor))) {
                             rejected = new ApiError({ kind: "invalid_response", path: "search.page.next_cursor" });
                             break;
@@ -318,7 +325,7 @@ export function createSearch(options: SearchOptions): SearchModule {
                 }
                 // Restart once; a restarted list whose cursor is rejected again shows the error until Try Again.
                 if (restarted) throw rejected;
-                return { page: await first(), startsOver: true };
+                return { page: await readPage(scope), startsOver: true };
             }
 
             let baseType = searchType;
@@ -339,13 +346,13 @@ export function createSearch(options: SearchOptions): SearchModule {
             const scope = scopeFor(baseType);
             startPeople(scope);
             startBoxSets();
-            let fetched = await session.call({ ...operations.listCatalogItems({ q: reqQuery.trim(), type: scope, limit: SEARCH_PAGE_SIZE, cursor: undefined }), profileScoped: true, signal: slot.signal });
+            let fetched = await readPage(scope);
             const nextCursors: (string | undefined)[] = [undefined, fetched.nextCursor];
             const items = [...fetched.items];
             const seen = new Set(items.map(item => item.id));
             while (nextCursors.length - 1 < depth && fetched.nextCursor !== undefined) {
                 try {
-                    fetched = await session.call({ ...operations.listCatalogItems({ q: reqQuery.trim(), type: scope, limit: SEARCH_PAGE_SIZE, cursor: fetched.nextCursor }), profileScoped: true, signal: slot.signal });
+                    fetched = await readPage(scope, fetched.nextCursor);
                 } catch (err) {
                     // The list changed under the refresh: keep the fresh pages read so far.
                     if (slot.signal.aborted || !(err instanceof ApiError) || err.problemId !== "invalid_cursor") throw err;
