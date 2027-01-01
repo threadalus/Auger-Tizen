@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.40.0] - 2027-01-01
+
+### Features
+
+- **Playback**: Share controls for films and channels (#1416 part 3) ([#1469](https://github.com/threadalus/Auger-Tizen/pull/1469), [`513fb1a6`](https://github.com/threadalus/Auger-Tizen/commit/513fb1a6))
+
 ## [1.39.0] - 2027-01-01
 
 ### Features
