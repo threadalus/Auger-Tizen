@@ -4579,6 +4579,31 @@ test("holding a recent channel shows the schedule, toggles its favorite and retu
     } finally { await tv.page.context().close(); }
 });
 
+test("rows that reload while Select is held still open the channel panel", async () => {
+    const tv = await watchRows(undefined, 1);
+    const late = tv.fake.hold(nearbyPath, true);
+    try {
+        await tv.remote(40);
+        await tv.jump(15000);
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "rows read again");
+        await tv.page.keyboard.down("Enter");
+        await tv.jump(200);
+        const reply = tv.page.waitForResponse(response => response.url().endsWith(nearbyPath));
+        late.release();
+        await (await reply).finished();
+        for (let i = 0; i < 5; i++) await tv.page.evaluate(() => new Promise<void>(done => { const c = new MessageChannel(); c.port1.onmessage = () => done(); c.port2.postMessage(0); }));
+        await tv.jump(300);
+        await tv.page.keyboard.up("Enter");
+        assert.equal(await tv.focused(), "channel-panel:watch");
+        assert.deepEqual(tunes(tv), [tunePath]);
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), "recent:ch-001");
+        await tv.jump(1000);
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "more:ch-000", "the new rows appear after the release");
+    } finally { late.release(); await tv.page.context().close(); }
+});
+
 test("a guide change removes cached Recent rows until the Profile can watch them again", async () => {
     const events = new FakeEventsServer();
     const { tv } = await open();

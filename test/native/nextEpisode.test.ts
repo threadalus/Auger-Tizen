@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { ApiError } from "../../src/api/errors.ts";
 import type { RequestSpec } from "../../src/api/http.ts";
 import { decodeEpisodes, decodeSeasons, decodeWatchDetail } from "../../src/contracts/v2/catalog.ts";
-import { laterEpisodes, nextEpisode, onDeckPlay } from "../../src/player/nextEpisode.ts";
+import { laterEpisodes, nextEpisode, onDeckPlay, onDeckPlays } from "../../src/player/nextEpisode.ts";
 
 const SERIES = "opaque/series+9";
 const CURRENT = "unparseable-current";
@@ -160,6 +160,18 @@ test("an On Deck episode shows its own still, and the series' picture when the s
         const result = await onDeckPlay(r.read, CURRENT);
         assert.deepEqual([result?.backdropUrl, result?.backdropIsEpisodeStill], expected);
     }
+});
+
+test("On Deck episodes from one season share a single season read", async () => {
+    const r = rig();
+    r.data.set(watchPath(CURRENT), { ...watch(CURRENT, 1, 1), series_id: "other-series" });
+    r.data.set(watchPath("third"), watch("third", 1, 3));
+    r.data.set(seasonPath(1), { items: [NEXT, "third"].map((id, n) => ({ ...row(id, 1, n + 2), still_url: `/images/${id}.jpg`, still_is_episode_still: true })) });
+    r.data.set("/home/sections", { sections: [{ id: "next_up", section_type: "next_up", title: "Next Up", items: [NEXT, "third"].map(id =>
+        ({ content_id: id, type: "episode", title: id, series_id: SERIES, backdrop_url: "/images/series.jpg", backdrop_is_episode_still: false })) }] });
+    const result = await onDeckPlays(r.read, CURRENT);
+    assert.deepEqual(result.map(item => item.backdropUrl), [`/images/${NEXT}.jpg`, "/images/third.jpg"]);
+    assert.equal(r.reads.filter(path => path === seasonPath(1)).length, 1);
 });
 
 test("an On Deck episode keeps the card series title and the fresh season and episode numbers", async () => {

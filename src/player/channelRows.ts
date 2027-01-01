@@ -154,7 +154,9 @@ export function mountChannelRows(section: HTMLElement, context: ChannelPresentat
     }
 
     let cards: ReturnType<typeof card>[] = [];
+    let redraw = false;
     function draw() {
+        redraw = false;
         saved = saved.map(marked);
         if (nearby) nearby.items = nearby.items.map(marked);
         recent.label = translate("tv.player.recentChannels");
@@ -202,7 +204,9 @@ export function mountChannelRows(section: HTMLElement, context: ChannelPresentat
             const ends = [...saved, ...group?.items ?? []].map(item => item.now?.program.endAt ?? Infinity);
             reloadAt = Math.min(now + 600000, ...ends.filter(end => end > now));
         }
-        draw();
+        // New cards under a held Select would turn the hold into a tap.
+        if (heldSelect()) redraw = true;
+        else draw();
     }
 
     function hide() {
@@ -230,6 +234,7 @@ export function mountChannelRows(section: HTMLElement, context: ChannelPresentat
         rows, panel, hide,
         update() {
             shown = true;
+            if (redraw && !heldSelect()) draw();
             if (!stale && (!pending || schedule.now >= reloadAt && !panel.open)) void load();
             for (const card of cards) card.tick();
         },

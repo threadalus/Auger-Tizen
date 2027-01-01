@@ -1,7 +1,7 @@
 import { operations } from "../api/operations.ts";
 import { ApiError } from "../api/errors.ts";
 import type { RequestSpec } from "../api/http.ts";
-import type { WatchDetail } from "../contracts/v2/catalog.ts";
+import type { Episode, WatchDetail } from "../contracts/v2/catalog.ts";
 import { startVersion } from "../contracts/v2/versions.ts";
 import { resumeSeconds } from "../ui/browseModel.ts";
 import type { PlayRequest } from "./controller.ts";
@@ -111,10 +111,10 @@ export async function onDeckPlays(read: Read, contentId: string, publish?: (item
 }
 
 /** PlayerViewModel.swift:5095-5124. An episode shows its own still before the series' picture. */
-async function episodeArtwork(read: Read, { id, seriesId, seasonNumber, episodeNumber }: WatchDetail): Promise<Pick<PlayRequest, "backdropUrl" | "backdropThumbhash" | "backdropIsEpisodeStill"> | undefined> {
+async function episodeArtwork(readSeason: (seriesId: string, season: number) => Promise<readonly Episode[]>, { id, seriesId, seasonNumber, episodeNumber }: WatchDetail): Promise<Pick<PlayRequest, "backdropUrl" | "backdropThumbhash" | "backdropIsEpisodeStill"> | undefined> {
     if (!seriesId || seasonNumber === undefined) return;
     try {
-        const rows = await read(operations.listSeasonEpisodes(seriesId, seasonNumber));
+        const rows = await readSeason(seriesId, seasonNumber);
         const row = rows.find(row => row.id === id || foldsEpisode(row, id) || row.episodeNumber === episodeNumber);
         if (!row?.stillUrl) return;
         return {
@@ -133,6 +133,13 @@ export async function readOnDeck(read: Read, contentId: string, publish?: (items
     seriesId = current.seriesId;
     const sections = await read(operations.listHomeSections());
     const result: PlayRequest[] = [];
+    const seasons = new Map<string, Promise<readonly Episode[]>>();
+    const season = (series: string, number: number) => {
+        const key = JSON.stringify([series, number]);
+        const rows = seasons.get(key) ?? read(operations.listSeasonEpisodes(series, number));
+        seasons.set(key, rows);
+        return rows;
+    };
     const seen = new Set<string>();
     for (const section of sections) {
         if (!ON_DECK_SECTIONS.has(section.sectionType)) continue;
@@ -154,7 +161,7 @@ export async function readOnDeck(read: Read, contentId: string, publish?: (items
                 const seriesTitle = card.seriesTitle?.trim();
                 const episodeLabels = card.episodeLabels ?? detail.episodeLabels;
                 const airDate = card.airDate ?? detail.airDate;
-                const artwork = detail.type === "episode" && !card.backdropIsEpisodeStill && await episodeArtwork(read, detail) || {
+                const artwork = detail.type === "episode" && !card.backdropIsEpisodeStill && await episodeArtwork(season, detail) || {
                     backdropUrl: card.backdropUrl,
                     ...(card.backdropThumbhash === undefined ? {} : { backdropThumbhash: card.backdropThumbhash }),
                     ...(card.backdropIsEpisodeStill === undefined ? {} : { backdropIsEpisodeStill: card.backdropIsEpisodeStill }),
