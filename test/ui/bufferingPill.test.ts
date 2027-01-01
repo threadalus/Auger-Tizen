@@ -314,6 +314,10 @@ test("buffering card and notice leave room beside Playback and below Info (#777)
         });
         assert.equal(await page.locator(".player-hud").isVisible(), false);
         assert.ok(await belowClock() >= 11);
+        await page.getByRole("button", { name: "Playback", exact: true }).click();
+        await page.locator('[data-focus="playback-chapters"]').click();
+        assert.equal(await page.locator(".player-overlay").evaluate(node => node.closest(".player")!.getAttribute("data-menu")), "chapters");
+        assert.ok(await belowClock() >= 11, "the prompt stays under the clock while Chapters is open");
     } finally { await page.close(); }
 });
 

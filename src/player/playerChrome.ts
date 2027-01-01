@@ -110,7 +110,9 @@ export function mountPlayerChrome(row: ReturnType<typeof mountTransport>, channe
             const box = panel.getBoundingClientRect();
             return box.top < clock.bottom && box.bottom > clock.top && box.left < clock.right && box.right > clock.left;
         }) ? "hidden" : "";
-        if (alerts) alerts.style.top = menu || !clock.height || overlay.dataset.mode === "hidden" ? "" : Math.max(112, clock.bottom + 12) + "px";
+        // Every other menu moves the alerts beside or below itself.
+        const moved = menu && menu.getAttribute("data-menu") !== "chapters";
+        if (alerts) alerts.style.top = moved || !clock.height || overlay.dataset.mode === "hidden" ? "" : Math.max(112, clock.bottom + 12) + "px";
     }
     return { overlay, corner, paused, bar, track, fill, puck, note, layout, draw, clearClock };
 }
