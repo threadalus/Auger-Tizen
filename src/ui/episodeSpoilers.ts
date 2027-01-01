@@ -158,7 +158,6 @@ export class EpisodeSpoilerPreferences {
     private readonly session: NativeSession;
     private readonly storage: PublicStorage | undefined;
     private readonly listeners = new Set<() => void>();
-    private readonly onVisible: () => void;
     private controller = new AbortController();
     private shown: EpisodeSpoilerSettings = OFF;
     private confirmed: EpisodeSpoilerSettings | undefined;
@@ -175,12 +174,7 @@ export class EpisodeSpoilerPreferences {
     constructor(session: NativeSession, storage: PublicStorage | undefined) {
         this.session = session;
         this.storage = storage;
-        this.onVisible = () => {
-            if (typeof document === "undefined" || document.hidden || this.controller.signal.aborted) return;
-            void this.refresh();
-        };
         this.loadCache();
-        if (typeof document !== "undefined") document.addEventListener("visibilitychange", this.onVisible);
     }
 
     get settings(): EpisodeSpoilerSettings { return this.shown; }
@@ -196,11 +190,8 @@ export class EpisodeSpoilerPreferences {
         return () => { this.listeners.delete(listener); };
     }
 
-    start(): void { void this.refresh(); }
-
     stop(): void {
         this.controller.abort();
-        if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.onVisible);
         this.listeners.clear();
     }
 
@@ -226,7 +217,7 @@ export class EpisodeSpoilerPreferences {
         return undefined;
     }
 
-    private async refresh(): Promise<void> {
+    async refresh(): Promise<void> {
         if (this.controller.signal.aborted) return;
         const sequence = ++this.refreshSequence;
         const writeRevision = this.writeRevision;

@@ -217,11 +217,13 @@ export class FocusHost {
         // direction because the old focused node can disappear during the repaint.
         const inbox = view.name === "notifications";
         const collection = sameVisit && this.container.classList.contains("personal-collection");
-        const revealViewport = this.viewport();
-        const revealing = sameVisit && (view.name.startsWith("item:") || inbox || collection) ? this.scroll.motion(revealViewport) : undefined;
         const previous = sameVisit ? this.locate(document.activeElement) : undefined;
-        // An instant reveal leaves no motion to resume: rows a Details repaint adds above focus must not move the focused card.
-        const focusedTop = performanceMode() && revealing === undefined && sameVisit && view.name.startsWith("item:") ? previous?.item.element.getBoundingClientRect().top : undefined;
+        const homeCard = view.name === "home" && previous?.zone.id.startsWith("section:");
+        const revealViewport = this.viewport();
+        const revealing = sameVisit && (homeCard || view.name.startsWith("item:") || inbox || collection) ? this.scroll.motion(revealViewport) : undefined;
+        // Hold Home's card even on the frame before a resumed scroll runs.
+        const focusedTop = homeCard || (performanceMode() && revealing === undefined && view.name.startsWith("item:"))
+            ? previous?.item.element.getBoundingClientRect().top : undefined;
         const kept = previous === undefined ? undefined : { zone: previous.zone.id, key: previous.item.key };
         const unchanged = sameVisit ? kept ?? focus ?? this.memoryTarget() : undefined;
         const previousZone = view.zones.find(zone => zone.id === previous?.zone.id);
