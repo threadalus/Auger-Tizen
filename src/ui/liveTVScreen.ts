@@ -83,9 +83,9 @@ function listing(store: LiveBrowse, base: string, watch: Watch): View {
     if (store.view === "guide" && store.guide?.items.length) return guideGrid(store, store.guide, base, watch);
     const cards = store.view === "onNow" ? store.onNow.rows : [];
     if (cards.length) return onNowView(store, cards, base, watch);
-    const empty = el("div", "live-tv-state");
-    empty.setAttribute("role", "status");
     const guide = store.view === "guide";
+    const empty = el("div", guide ? "live-tv-state guide" : "live-tv-state");
+    empty.setAttribute("role", "status");
     const failed = store.readFailed;
     const retry = failed || store.retryReset ? actionButton("retry", translate("common.retry"), () => store.retry()) : undefined;
     const message = failed ? guide ? "tv.guide.loadFailed" : "tv.onNow.loadFailed"

@@ -1369,7 +1369,7 @@ for (const view of ["guide", "onNow"]) test(view + " keeps focus and loaded rows
                 gap: body.getBoundingClientRect().top - heading.getBoundingClientRect().bottom,
             };
         });
-        assert.deepEqual(layout, { above: true, icon: "rgba(237, 237, 237, 0.35)", size: 34, body: "rgba(237, 237, 237, 0.6)", gap: 6 });
+        assert.deepEqual(layout, { above: true, icon: "rgba(237, 237, 237, 0.35)", size: 36.803, body: "rgba(237, 237, 237, 0.6)", gap: 4 });
         assert.equal(await key(tv, "scope").innerText(), "Shopping");
         await on(tv, "scope");
         await tv.remote(37);
