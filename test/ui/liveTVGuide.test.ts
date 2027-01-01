@@ -1234,9 +1234,10 @@ for (const view of ["guide", "onNow"]) test(view + " keeps focus and loaded rows
                 size: parseFloat(getComputedStyle(heading).fontSize),
                 body: getComputedStyle(body).color,
                 gap: body.getBoundingClientRect().top - heading.getBoundingClientRect().bottom,
+                top: getComputedStyle(node.firstElementChild!).paddingTop,
             };
         });
-        assert.deepEqual(layout, { above: true, icon: "rgba(237, 237, 237, 0.35)", size: 36.803, body: "rgba(237, 237, 237, 0.6)", gap: 4 });
+        assert.deepEqual(layout, { above: true, icon: "rgba(237, 237, 237, 0.35)", size: 36.803, body: "rgba(237, 237, 237, 0.6)", gap: 4, top: view === "guide" ? "134px" : "30px" });
         assert.equal(await key(tv, "scope").innerText(), "Shopping");
         await on(tv, "scope");
         await tv.remote(37);
