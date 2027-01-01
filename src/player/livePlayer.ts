@@ -196,6 +196,7 @@ export function mountLivePlayer(
     return {
         arrow,
         get menuOpen() { return menu.open || shelf.open; },
+        get covered() { return menu.open || shelf.detailsOpen; },
         update() {
             if (!wasPaused && paused()) mode = "controls";
             applyAudio();

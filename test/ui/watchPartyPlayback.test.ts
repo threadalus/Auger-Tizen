@@ -592,6 +592,32 @@ for (const startRole of ["host", "guest"] as const) test(`losing seek permission
     } finally { await tv.page.context().close(); }
 });
 
+test("a guest without seek permission reads Info, and Stop leaves it for the room panel", async () => {
+    const { tv, party } = await setupAppWithParty({ role: "host", withChaptersAndIntro: true });
+    try {
+        party.autoCommandOnAttach = { action: "play", playbackState: "playing", positionSeconds: 0 };
+        await openWatchPartyLobby(tv, party);
+        await button(tv, "choose").click();
+        await button(tv, "movie:m0004").click();
+        await button(tv, "confirm").click();
+        await button(tv, "start").click();
+        await playRoom(tv, party, 1);
+        await pauseTvClock(tv);
+        party.role = "guest";
+        party.snapshot();
+        await tv.eventually(async () => await tv.page.locator(".player-bar").getAttribute("aria-disabled") === "true", "guest");
+        await button(tv, "playback").focus();
+        await tv.remote(DOWN);
+        assert.equal(await tv.focused(), "shelf-info", "no Chapters row without seek permission");
+        await tv.remote(13);
+        assert.equal(await tv.focused(), "shelf-details");
+        await tv.remote(413);
+        assert.equal(await tv.page.locator(".shelf-details:visible").count(), 0);
+        assert.equal(await tv.page.evaluate(() => !!document.activeElement!.closest('[role="dialog"]')), true, "the room panel has the remote");
+        assert.deepEqual(party.sentOf("transport_request"), []);
+    } finally { await tv.page.context().close(); }
+});
+
 test("two Right taps on the host's picture send one Watch Party seek 350 ms after the last tap", async () => {
     const { tv, party, advance } = await setupAppWithParty({ role: "host" });
     try {

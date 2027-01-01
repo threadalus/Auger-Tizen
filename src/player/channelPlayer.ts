@@ -633,7 +633,7 @@ export function mountChannelPlayer(
         if (event.repeat && key !== "left" && key !== "right") return;
         if (!streamControls?.menuOpen && (key === "up" || key === "down")) return holdVertical(key, release => streamControls?.key(key, release));
         if (key === "play_pause") {
-            if (doublePlayPause(!!drawer || !panel.hidden || !!streamControls?.menuOpen)) return;
+            if (doublePlayPause(!!drawer || !panel.hidden || !!streamControls?.covered)) return;
             if (player) return scheduled?.togglePause();
         }
         const physical = physicalKey(event);

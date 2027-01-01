@@ -3299,7 +3299,7 @@
 .shelf-fact + .shelf-fact { margin-top: 9px; }
 .shelf-fact > span { flex: none; opacity: .66; margin-inline-end: 30px; }
 .shelf-fact > bdi { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.player.shelf-reading > :not(.shelf-details):not(.player-video):not(.channel-drawer),
+.player.shelf-reading > :not(.shelf-details):not(.player-video):not(.player-caption-viewport):not(.channel-drawer),
 .browsing-channels .player-shelf { visibility: hidden; }
 .shelf-details {
     position: absolute;

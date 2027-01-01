@@ -124,7 +124,7 @@ interface ShelfRow {
 }
 
 type ShelfSource = { channel: ChannelPresentation } | {
-    controls: PlayerControls; clock: Clock; baseUrl: string; jump(seconds: number): void;
+    controls: PlayerControls; clock: Clock; baseUrl: string; canSeek(): boolean; jump(seconds: number): void;
 };
 
 // TVPlayerShelf.swift:28-41,108-121 and TVPlayerCollection.swift:122-135,263-282.
@@ -197,7 +197,8 @@ export function mountPlayerShelf(section: HTMLElement, source: ShelfSource) {
     function updateLibrary(view: PlayingView): void {
         if ("channel" in source) return;
         const { controls, clock, baseUrl, jump } = source;
-        const ready = view.hud?.chapterState === "ready" ? view.hud.chapters : undefined;
+        // A Watch Party guest who cannot seek still reads Info (TVPlayerControls.swift:588-590).
+        const ready = source.canSeek() && view.hud?.chapterState === "ready" ? view.hud.chapters : undefined;
         const playing = ready ? currentChapter(ready, view.positionSeconds) : -1;
         if (items !== ready || current !== playing) {
             if (!chapterCards.length && ready?.length) controls.renewChapterPictures();

@@ -8525,6 +8525,10 @@ test("Info follows Chapters and Next Episodes, pages alone over the picture and 
         assert.match(await details.innerText(), /Original HTTP/);
         assert.equal(await page.locator(".player-overlay:visible, .player-shelf:visible, .player-menu:visible").count(), 0);
         await capture(page, "shelf-details");
+        await show(page, { ...view, title: "Arrival", seriesTitle: "The shore", seasonNumber: 1, episodeNumber: 3,
+            shelf: episodeRow, hud: { ...view.hud, stats: STATS, overview }, captions: { text: "Dialogue", appearance: DEFAULT_APPEARANCE } });
+        assert.equal(await page.locator(".player-captions").evaluate(node => getComputedStyle(node).visibility), "visible", "dialogue stays under the sheet");
+        assert.equal(await page.locator(".player-raised").count(), 0);
         await remote(page, DOWN);
         assert.ok(await details.evaluate(node => node.scrollTop > 0));
         await remote(page, BACK);

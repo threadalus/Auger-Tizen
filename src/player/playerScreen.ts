@@ -183,7 +183,7 @@ export function mountPlayerScreen(
     }, titleArt);
     if (!channel) section.append(surface);
     section.append(backdrop, spinner, capsule.element, status, overlay, chrome.paused, skip, pill.caption, alerts.element, card.element, menu.element, menu.dialog);
-    const shelf = mountPlayerShelf(section, channel ? { channel } : { controls, clock, baseUrl, jump: jumpFromShelf });
+    const shelf = mountPlayerShelf(section, channel ? { channel } : { controls, clock, baseUrl, canSeek, jump: jumpFromShelf });
     function jumpFromShelf(seconds: number): void {
         shelf.reset();
         cancelHide?.();
@@ -320,7 +320,7 @@ export function mountPlayerScreen(
         const upNextOpen = upNextShown();
         if (!active && !(view.phase === "loading" && view.seekTarget !== undefined)) returns?.clear();
         returns?.draw(activeView, !active || upNextOpen || menuOpen() || pill.usable || scrub.active || alerts.buttons.length > 0, controlsHidden());
-        if (!active || upNextOpen || controlsHidden() || !canSeek()) shelf.reset();
+        if (!active || upNextOpen || controlsHidden()) shelf.reset();
         else shelf.update(activeView);
         overlay.style.display = view.phase === "error" || upNextOpen ? "none" : "block";
         const showingInfo = menu.panel === "info";
@@ -454,7 +454,7 @@ export function mountPlayerScreen(
         if (wasCovered && !hidden) reveal();
         wasCovered = false;
         // TVPlayerControls.swift:803-811. Only dialogue moves. Positioned signs follow the picture.
-        const clearance = passive ? 200 : conceal || hidden ? 0 : menu.panel === "chapters" ? 580 : shelf.open || scrub.preview !== undefined ? 570 : 310;
+        const clearance = passive ? 200 : conceal || hidden || shelf.detailsOpen ? 0 : menu.panel === "chapters" ? 580 : shelf.open || scrub.preview !== undefined ? 570 : 310;
         const placement = activeView?.captions?.appearance.position;
         section.classList.toggle("player-raised", clearance > 0 && placement !== "top" && !(passive && placement === "lower-third"));
         section.classList.toggle("player-below-header", placement === "top" && !hidden && !conceal && !menuOpen());
@@ -522,6 +522,7 @@ export function mountPlayerScreen(
             scrub.cancel();
             if (menu.open) menu.close();
             companion?.close();
+            shelf.reset();
             const panelHost = section.parentElement ?? section;
             const hostedInRoot = panelHost !== section;
             setPlayerBackdropInert(true, hostedInRoot);
