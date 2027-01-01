@@ -284,6 +284,7 @@ export function decodeNotInterestedCapability(value: unknown): boolean {
 }
 
 export interface CatalogSearchCapabilities {
+    readonly itemsBatch?: boolean | undefined;
     readonly peopleMediaScope?: boolean | undefined;
     /** `searchCatalogBoxSets` and `getCatalogBoxSet`. Absent on older servers. */
     readonly boxSets?: boolean | undefined;
@@ -310,6 +311,7 @@ export function decodeCatalogSearchCapabilities(value: unknown): CatalogSearchCa
         peopleMediaScope: optionalBoolean(obj, "people_media_scope", path),
         boxSets: optionalBoolean(obj, "box_sets", path),
         itemCollections: optionalBoolean(obj, "item_collections", path),
+        itemsBatch: optionalBoolean(obj, "items_batch", path),
         provider: provider === undefined ? undefined : enumValue<"postgres" | "meilisearch">(provider, ["postgres", "meilisearch"]),
     };
 }

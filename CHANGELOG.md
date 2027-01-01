@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.32.0] - 2027-01-01
+
+### Features
+
+- **Subtitles**: Place WebVTT and ASS signs on the picture ([#1455](https://github.com/threadalus/Auger-Tizen/pull/1455), [`c1e23280`](https://github.com/threadalus/Auger-Tizen/commit/c1e23280))
+
 ## [1.31.0] - 2027-01-01
 
 ### Features
