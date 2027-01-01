@@ -433,6 +433,36 @@ for (const action of ["stay", "change", "leave"]) test(`last channel waits for f
     } finally { await tv.page.context().close(); }
 });
 
+for (const firstMs of [4000, 5000]) test(`a scheduled switch after ${firstMs} ms needs five seconds on the new station`, async () => {
+    const { tv } = await open();
+    try {
+        new FakeSettings(tv.fake).revision = 39;
+        tv.fake.script(feed, { status: 200, body: page });
+        tv.fake.script(list, lineup(rows.map(row => row.channel)));
+        tv.fake.script(tunePath, airing("a", "42", 60000));
+        tv.fake.script(station("ch-001"), airing("b", "43", 60000, "ch-001"));
+        await enter(tv);
+        await tv.eventually(async () => await tv.focused() === "channel:ch-000", "scheduled station");
+        await tv.page.keyboard.press("Enter");
+        await finishProgrammeStart(tv);
+        await tv.jump(firstMs);
+        const saved = () => channelWrites(tv).map(r => r.body?.value);
+        const before = firstMs === 5000 ? ["ch-000"] : [];
+        if (before.length) await tv.eventually(async () => saved().length === 1 && !tv.pendingReplies, "first station saved");
+        await tv.remote(427);
+        await tv.jump(300);
+        await finishProgrammeStart(tv);
+        await tv.jump(1000);
+        assert.deepEqual(saved(), before);
+        await tv.jump(3999);
+        assert.deepEqual(saved(), before);
+        await tv.jump(1);
+        await tv.eventually(async () => saved().length === before.length + 1, "second station saved");
+        assert.deepEqual(saved(), [...before, "ch-001"]);
+        assert.deepEqual(tunes(tv), [tunePath, station("ch-001")]);
+    } finally { await tv.page.context().close(); }
+});
+
 test("last channel counts time on the same station across a scheduled programme change", async () => {
     const { tv } = await open();
     try {
