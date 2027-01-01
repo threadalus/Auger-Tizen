@@ -3236,6 +3236,12 @@ for (const mode of ["scheduled", "live"]) test(`Info below the ${mode} controls 
         assert.equal(await tv.focused(), "shelf-info");
         const summary = mode === "live" ? /Tonight at the observatory/ : /orbital weather array/;
         await tv.eventually(async () => summary.test(await tv.page.locator(".shelf-info").innerText()), "programme overview");
+        const facts = await tv.page.locator(".shelf-info .shelf-fact").allInnerTexts();
+        if (mode === "live") assert.deepEqual(facts, ["Audio\nTrack 1", "Subtitles\nOff"]);
+        else {
+            assert.deepEqual(facts.slice(0, 4), ["Video\n1080p", "Audio\nEnglish · EAC3 5.1", "Subtitles\nOff", "Playback\nDirect play"]);
+            assert.match(facts[4]!, /^Next\nThe Long Voyage, \d+:\d\d\s[AP]M$/);
+        }
         await tv.page.keyboard.press("Enter");
         assert.equal(await tv.focused(), "shelf-details");
         assert.match(await tv.page.locator(".shelf-details").innerText(), summary);
