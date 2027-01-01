@@ -1,4 +1,4 @@
-import type { ChannelRequest } from "../player/channelPlayer.ts";
+import type { ChannelRequest, ChannelUpdates } from "../player/channelPlayer.ts";
 import { LiveBrowse } from "./liveTVBrowse.ts";
 import { LiveTVFeature } from "./liveTVFeature.ts";
 import type { PlayerPlatform } from "../player/startPlayback.ts";
@@ -819,6 +819,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         shuffleStart?.abort();
         shuffleStart = undefined;
     };
+    let channelUpdates: ChannelUpdates | undefined;
     const liveFeature = new LiveTVFeature(session, enabled => {
         if (torn || session.authoritySignal.aborted) return;
         const focus = host.focused();
@@ -1662,6 +1663,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         session,
         clock,
         refresh: refreshHomeQuietly,
+        onTVSessionEnded: (id, reason) => channelUpdates?.sessionEnded(id, reason),
         onTVChanged: () => { void liveFeature.recheck(); },
         onCatalogChanged: (ids) => {
             if (torn) return;
@@ -1698,7 +1700,8 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     homeRealtime.setVisible(isDocumentVisible());
     const syncHomeRealtime = (): void => {
         const current = top();
-        if (torn || !current || (playing && !liveFeature.watching)) homeRealtime?.setSurface("inactive");
+        if (torn || !current) homeRealtime?.setSurface("inactive");
+        else if (playing || current.kind === "resume") homeRealtime?.setSurface("playback");
         else homeRealtime?.setSurface(current === home ? "home" : "browse");
     };
     // Detail the rows don't carry. Continue Watching reads its saved file when the row loads, four at a time.
@@ -3198,7 +3201,8 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             if (!open || !liveFeature.enabled || route?.kind !== "live" || playing || torn) return;
             liveFeature.watch(request.channel.id);
             hideForOverlay(() => open({
-                ...request, access: liveFeature.accessSignal, onSelect: id => {
+                ...request, access: liveFeature.accessSignal, onSelect: ({ id }, updates) => {
+                    channelUpdates = updates;
                     liveFeature.watch(id);
                     live.selectChannel(id);
                     route.focus = live.loaded ? { zone: "channels", key: "channel:" + id } : undefined;
@@ -3460,6 +3464,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 return;
             }
             const revoked = liveFeature.watching && liveFeature.accessSignal.aborted;
+            channelUpdates = undefined;
             liveFeature.watch(undefined);
             playing = false;
             cache.invalidate();

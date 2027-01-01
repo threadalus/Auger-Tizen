@@ -584,7 +584,7 @@ test("defers refresh while Card Actions or Settings is open and flushes after di
     }
 });
 
-for (const withTV of [false, true]) test(`full app defers refresh behind Exit dialog and closes socket during video playback${withTV ? " with TV events" : ""}`, async () => {
+for (const withTV of [false, true]) test(`full app defers refresh behind Exit dialog and keeps the socket during video playback${withTV ? " with TV events" : ""}`, async () => {
     const tv = await openTv(browser, { app: "application" });
     const events = new FakeEventsServer();
     try {
@@ -611,16 +611,15 @@ for (const withTV of [false, true]) test(`full app defers refresh behind Exit di
         await tv.eventually(async () => homeReads(tv) === beforeExit + 1 && tv.pendingReplies === 0, "flushed after Exit dialog");
         assert.equal(await tv.page.locator('[data-view="home"] [data-focus="movie:m0002"]').count() > 0, true);
 
-        // 2. Starting video playback directly from Home Continue Watching closes the open Home socket; leaving player returns to Home and reconnects.
+        // The same subscription spans Continue Watching, playback and the return to Home.
         const cwCard = tv.page.locator('[data-section="continue_watching"] .browse-card[data-focus="movie:m0001"]');
         await cwCard.focus();
         assert.equal(events.lastSocket().closed, false, "Home socket is open immediately before playback takeover");
         const socketCountBeforePlay = events.sockets.length;
+        const before = homeReads(tv);
         await tv.remote(MEDIA_PLAY);
-        await tv.eventually(
-            async () => events.lastSocket().closed && (await tv.page.evaluate(() => window.appHarness.avplay.pendingPrepares > 0)),
-            "playback takeover closes events socket",
-        );
+        await tv.eventually(() => tv.page.evaluate(() => window.appHarness.avplay.pendingPrepares > 0), "playback takeover");
+        assert.equal(events.lastSocket().closed, false);
         await tv.page.evaluate(() => {
             const avplay = window.appHarness.avplay;
             avplay.finishPrepare();
@@ -629,15 +628,29 @@ for (const withTV of [false, true]) test(`full app defers refresh behind Exit di
             }
         });
         await tv.eventually(async () => await tv.page.evaluate(() => window.appHarness.avplay.state === "PLAYING"), "playing");
+        const focus = await tv.focused();
+        await events.send(tv, { type: "event", channel: "user_state", event: "user_state.changed", data: { profile_id: "p-owner" } });
+        if (withTV) {
+            const probe = "/tv/capabilities";
+            const probes = () => tv.fake.requests.filter(r => r.path === probe).length;
+            const count = probes();
+            tv.fake.script(probe, { status: 200, body: fixture("tv_capabilities_available") });
+            await events.send(tv, { type: "event", channel: "tv", event: "tv.guide_changed", data: null });
+            await tv.eventually(async () => probes() === count + 1 && !tv.pendingReplies, "TV checked behind movie");
+        }
+        assert.equal(await tv.focused(), focus);
         await tv.jump(5000);
+        // Only the player's On Deck read. Home requests large artwork.
+        assert.deepEqual(tv.fake.requests.filter(r => r.path.startsWith("/home/sections")).slice(before).map(r => r.path),
+            ["/home/sections?image_size=small"]);
         assert.equal(events.sockets.length, socketCountBeforePlay, "no reconnect while playing");
         assert.equal(await tv.page.locator(".player-overlay-hidden").count(), 1, "controls auto-hid during playback");
 
         await tv.remote(BACK);
         await tv.page.locator('[data-view="home"]').waitFor();
-        if (withTV) await events.acceptTV(tv, socketCountBeforePlay);
-        else await events.acceptSubscribe(tv, socketCountBeforePlay);
-        assert.equal(events.ticketRequests.length >= 2, true);
+        assert.equal(events.lastSocket().closed, false);
+        assert.equal(events.sockets.length, socketCountBeforePlay);
+        assert.equal(events.ticketRequests.length, 1);
         assert.deepEqual(tv.console, []);
     } finally {
         await tv.page.context().close();

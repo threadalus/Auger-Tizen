@@ -24,13 +24,17 @@ import { mountPlayerScreen, type PlayerScreen } from "./playerScreen.ts";
 import { stationList, type ChannelPresentation } from "./channelPresentation.ts";
 import { mountStreamControls } from "./liveStreamControls.ts";
 
+export interface ChannelUpdates {
+    sessionEnded(sessionId: string, reason: string): void;
+}
+
 export interface ChannelRequest {
     readonly channel: LiveTVChannel;
     readonly base: string;
     readonly schedule: OnNow;
     readonly lineup: readonly LiveTVChannel[];
     readonly access?: AbortSignal;
-    readonly onSelect?: (channelId: string) => void;
+    readonly onSelect?: (channel: LiveTVChannel, updates: ChannelUpdates) => void;
 }
 
 const cards = {
@@ -136,6 +140,10 @@ export function mountChannelPlayer(
         visit.pause = paused ? { at: undefined } : undefined;
     }
 
+    const updates: ChannelUpdates = {
+        sessionEnded: (id, reason) => live?.sessionEnded(id, reason),
+    };
+
     function readChannels(): void {
         lineupRead?.abort();
         lineupRead = new AbortController();
@@ -229,7 +237,7 @@ export function mountChannelPlayer(
         channel = lastPicture;
         logoVisit = {};
         lastPicture = undefined;
-        request.onSelect?.(channel.id);
+        request.onSelect?.(channel, updates);
         tuner.start(channel);
         return true;
     }
@@ -258,7 +266,7 @@ export function mountChannelPlayer(
         stopMedia();
         channel = target;
         failures = 0;
-        request.onSelect?.(target.id);
+        request.onSelect?.(target, updates);
         card(...cards.tuning);
         cancelSwitch = clock.schedule(() => tuner.start(channel), 300);
     }
@@ -574,7 +582,7 @@ export function mountChannelPlayer(
     document.addEventListener("keyup", onKeyUp, true);
     window.addEventListener("blur", resetPresses);
     document.addEventListener("visibilitychange", visibility);
-    request.onSelect?.(channel.id);
+    request.onSelect?.(channel, updates);
     readChannels();
     tuner.start(channel);
     return { destroy };

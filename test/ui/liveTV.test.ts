@@ -1731,6 +1731,29 @@ async function watchStream(events?: FakeEventsServer) {
     return { tv, tune, watch };
 }
 
+test("only a pushed end for this Profile and session stops live TV before the heartbeat", async () => {
+    const events = new FakeEventsServer();
+    const { tv } = await watchStream(events);
+    try {
+        await pauseTvClock(tv);
+        await events.acceptTV(tv);
+        const end = { ...guideChange, event: "tv.session_ended" };
+        const data = { session_id: "session-7", reason: "stopped_by_admin" };
+        await events.send(tv, { ...end, profile_id: "other", data });
+        await events.send(tv, { ...end, data: { ...data, profile_id: "other" } });
+        await events.send(tv, { ...end, data: { ...data, session_id: "other" } });
+        await events.send(tv, { ...end, data: { ...data, reason: 4 } });
+        assert.equal(await transportState(tv), "PLAYING");
+        await events.send(tv, { ...end, data });
+        await events.send(tv, { ...end, data });
+        await message(tv, "An administrator stopped this stream.");
+        assert.equal(await transportState(tv), "NONE");
+        await tv.jump(4000);
+        assert.equal(paths(tv).filter(p => p.startsWith(sessionPath)).length, 0);
+        assert.equal(paths(tv).filter(p => p === liveStart).length, 1);
+    } finally { await tv.page.context().close(); }
+});
+
 test("TV event removes the last channel during live playback and stops AVPlay and heartbeats once", async () => {
     const events = new FakeEventsServer();
     const { tv, tune, watch } = await watchStream(events);
