@@ -1996,6 +1996,46 @@ test("lowered RTL gap cards keep unwatched images and descriptions out of the ra
     } finally { await tv.page.context().close(); }
 });
 
+for (const rtl of [true, false]) test("Live search mirrors Clear, Cancel and the On Now button in " + (rtl ? "Arabic" : "English"), async () => {
+    const { tv, violations } = await openPackage(rtl ? ageEngine : undefined);
+    try {
+        const settings = new FakeSettings(tv.fake);
+        settings.revision = 33;
+        if (rtl) settings.profile().set(APP_LANGUAGE_KEY, "ar");
+        const button = (name: string) => tv.page.locator('[data-focus="' + name + '"]');
+        tv.fake.script("/tv/capabilities", { status: 200, body: { ...fixture("tv_capabilities_available"), supported_modes: ["live", "scheduled"] } });
+        tv.fake.extraRoutes.push((_, path) => path.startsWith("/tv/on-now?") ? { status: 200, body: fixture("tv_on_now") } : undefined);
+        await tv.page.evaluate(() => localStorage.setItem("auger.liveView", "onNow"));
+        await signIn(tv);
+        await pauseTvClock(tv);
+        await button("live").focus();
+        await tv.page.keyboard.press("Enter");
+        await button("channel:ch-000").waitFor();
+        const grid = await button("onNow").locator("svg path").getAttribute("d");
+        await button("search-live").click();
+        await button("live-query").fill("news");
+        await tv.jump(260);
+        await tv.eventually(async () => await tv.page.locator(".live-search-card:enabled").count() > 0, "matching channels");
+        const clear = button("clear-query"), cancel = button("cancel"), apply = button("apply-search");
+        const a = (await clear.boundingBox())!, b = (await cancel.boundingBox())!;
+        assert.equal(rtl ? a.x - b.x - b.width : b.x - a.x - a.width, 20);
+        assert.equal(await clear.locator("svg").count(), 1);
+        assert.equal(await apply.locator("svg").count(), 2);
+        assert.equal(await apply.locator("svg path").first().getAttribute("d"), grid);
+        assert.equal(await apply.locator("svg").last().evaluate(icon => getComputedStyle(icon).transform !== "none"), rtl);
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "clear-query");
+        await tv.remote(rtl ? LEFT : RIGHT);
+        assert.equal(await tv.focused(), "cancel");
+        await tv.remote(rtl ? RIGHT : LEFT);
+        assert.equal(await tv.focused(), "clear-query");
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await button("live-query").inputValue(), "");
+        assert.equal(await tv.focused(), "live-query");
+        assert.deepEqual(violations, []);
+    } finally { await tv.page.context().close(); }
+});
+
 test("the lowered Arabic player skips in physical directions without focusing the timeline", async () => {
     const { tv, violations } = await openPackage(ageEngine);
     try {
@@ -2072,8 +2112,8 @@ for (const rtl of [true, false]) test("Live search mirrors Clear, Cancel and the
     } finally { await tv.page.context().close(); }
 });
 
-test("the lowered Arabic Live grid and channel controls mirror and return to the selected channel", async () => {
-    const { tv, violations } = await openPackage(ageEngine);
+for (const legacy of [true, false]) test(`the ${legacy ? "lowered" : "modern"} Arabic Live grid and channel controls mirror and return to the selected channel`, async () => {
+    const { tv, violations } = await openPackage(legacy ? ageEngine : undefined);
     try {
         const settings = new FakeSettings(tv.fake);
         settings.revision = 33;
@@ -2113,11 +2153,33 @@ test("the lowered Arabic Live grid and channel controls mirror and return to the
         await tv.up(40);
         await tv.remote(38);
         assert.equal(await tv.focused(), "station:ch-000");
+        const drawer = tv.page.locator(".channel-drawer");
+        assert.equal(await drawer.evaluate(node => getComputedStyle(node).direction), "rtl");
+        assert.equal(await drawer.evaluate(node => node.getBoundingClientRect().right), 1920);
+        await tv.remote(RIGHT);
+        assert.equal(await tv.focused(), "browser:all");
+        assert.equal(await tv.page.locator(".channel-menu").evaluate(node => node.getBoundingClientRect().right), 1920);
+        await tv.remote(LEFT);
+        assert.equal(await tv.focused(), "station:ch-000");
+        tv.fake.script("/tv/on-now?channel_id=ch-000&upcoming=5", { status: 200, body: fixture("tv_on_now_channel") });
+        await tv.remote(LEFT);
+        assert.equal(await tv.focused(), "schedule:now");
+        await tv.eventually(async () => !tv.pendingReplies, "Arabic programme schedule");
+        await tv.page.clock.runFor(32); // The legacy selector marks settle on the next animation frame.
+        for (const selector of [".channel-preview-title", ".channel-preview-detail", ".channel-drawer > h1 span:first-of-type", ".channel-schedule h1"]) {
+            assert.deepEqual(await tv.page.locator(selector).evaluate(node => {
+                const style = getComputedStyle(node);
+                return [style.textAlign, style.unicodeBidi];
+            }), ["right", "plaintext"], selector);
+        }
+        assert.equal(await tv.page.locator(".channel-schedule button").count(), 2);
+        await tv.remote(RIGHT);
+        assert.equal(await tv.focused(), "station:ch-000");
         await tv.remote(BACK);
         assert.equal(await tv.focused(), "next-channel");
         await tv.remote(BACK);
         await tv.eventually(async () => await tv.focused() === "channel:ch-001", "selected channel");
-        assert.deepEqual(bundleReads(tv), LEGACY);
+        assert.deepEqual(bundleReads(tv), legacy ? LEGACY : MODERN);
         assert.deepEqual(violations, []);
     } finally { await tv.page.context().close(); }
 });

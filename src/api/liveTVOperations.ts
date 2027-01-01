@@ -91,8 +91,8 @@ export const liveTV = {
         method: marked ? "PUT" : "DELETE", path: `/tv/${kind}/${encodeURIComponent(id)}`, successStatus: 204,
         retry: "safe", replayAfterRefresh: true, decode: () => undefined,
     }),
-    onNow: (cursor?: string, listing: TVListing = {}, limit = 100): RequestSpec<LiveTVOnNowPage> => ({
-        method: "GET", path: `/tv/on-now${tvQuery({ limit, cursor, ...listing })}`,
+    onNow: (cursor?: string, listing: TVListing = {}, limit = 100, around?: string): RequestSpec<LiveTVOnNowPage> => ({
+        method: "GET", path: `/tv/on-now${tvQuery({ limit, cursor, around: cursor ? undefined : around, ...listing })}`,
         retry: "safe", decode: value => checkKind(decodeLiveTVOnNowPage(value), listing.program_kind),
     }),
     watched: (channelId: string): RequestSpec<LiveTVOnNowPage> => ({

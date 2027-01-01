@@ -33,7 +33,7 @@ import type { PlaybackCapabilities, PlaybackDecision, PlaybackDefaults, Playback
 import type { PublicStorage, RandomBytes } from "../session/deviceIdentity.ts";
 import type { NativeSession } from "../session/session.ts";
 import { type Attempt, changeHoldsBusy, PlaybackSession, restorePending } from "./attempt.ts";
-import type { AVPlay, AVPlayListener } from "./avplay.ts";
+import type { AVPlay, AVPlayListener, AVPlayTrackInfo } from "./avplay.ts";
 import { episodeSeriesId, sameEpisodeTrack, waitForEpisodeTrackSaves, saveEpisodeTrack, selectedAudio } from "./episodeTracks.ts";
 import { UpNext } from "./upNext.ts";
 import { refused } from "./upNextItem.ts";
@@ -103,8 +103,8 @@ import { EMPTY_WATCH_PARTY_SNAPSHOT, isBeforeNaturalEnd, type WatchPartyPlayback
 export { AUTOPLAY_COUNTDOWN_SECONDS, endCreditsStart } from "./upNextItem.ts";
 export { orderedInventory, unsupportedFormat, type SubtitleToolAction, type TrackChange, type TrackChoice };
 
-/** LiveTVChannelsLayout leaves 54% of the width for a centred 16:9 picture. */
-export const CHANNEL_LIST_RECT = [0, 248, 1036, 584] as const;
+/** LiveTVChannelsLayout puts the picture 96 from the top. The list leaves it 54% of the width here. */
+export const CHANNEL_LIST_RECT = [0, 96, 1036, 584] as const;
 
 /** What browse hands over: one file of one catalog item. */
 export interface PlayRequest {
@@ -427,8 +427,8 @@ export interface ChannelVisit {
     releasing?: Promise<void>;
     pause: { readonly at: PlayRequest | undefined } | undefined;
     aspect: PlayerAspect;
-    /** The track index picked while paused, until the channel plays. */
-    audio?: number | undefined;
+    /** The track picked while paused, until the channel plays. */
+    audio?: AVPlayTrackInfo | undefined;
 }
 
 export interface PlaybackDeps {
