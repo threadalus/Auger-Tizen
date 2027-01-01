@@ -414,6 +414,7 @@ test("an older TV loads only the lowered bundle and signs in, opens Details and 
         assert.equal(await tv.page.locator(".player-overlay-hidden").count(), 1);
         await tv.remote(ENTER);
         assert.equal(await tv.page.locator(".player-overlay-hidden").count(), 0);
+        assert.equal(await tv.focused(), "pause");
         assert.equal(await tv.page.evaluate(() => window.webapis.avplay.state), "PLAYING");
         assert.equal(await tv.page.locator(".player-bar-preview").count(), 0);
         for (const name of ["Audio", "Subtitles", "Playback"]) {
@@ -710,7 +711,9 @@ for (const [mode, label] of [["ask", "Skip Intro"], ["always", "Watch Intro"]] a
 }
 
 for (const older of [false, true]) test(`positioned subtitles in the ${older ? "lowered" : "modern"} bundle keep the sign on the picture and dialogue at the Profile inset`, async () => {
-    const { tv, playback, violations } = await openPackage(older ? ageEngine : undefined);
+    const catalog = new FakeCatalog();
+    const { tv, playback, violations } = await openPackage(older ? ageEngine : undefined, catalog);
+    catalog.watchOverrides.set("movie:m0001", { effective_subtitle_track_signature: playback.file("42").inventory[1] });
     const settings = new FakeSettings(tv.fake);
     settings.revision = 32;
     settings.subtitleBrightness = settings.remainingRows = true;
@@ -746,16 +749,22 @@ for (const older of [false, true]) test(`positioned subtitles in the ${older ? "
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });
+async function openCaptionedMovie() {
+    const catalog = new FakeCatalog();
+    const { tv, playback, violations } = await openPackage(ageEngine, catalog);
+    catalog.watchOverrides.set("movie:m0001", { effective_subtitle_track_signature: playback.file("42").inventory[1] });
+    playback.next.push({ subtitle: 1, subtitleArtifact: { url: `${tv.fake.origin}/api/v2/captions?token=synthetic`, format: "vtt", timing_origin_seconds: 0 } });
+    tv.fake.script("/captions?token=synthetic", { status: 200, text: "WEBVTT\n\n00:00:00.000 --> 02:00:00.000\nHello" });
+    return { tv, violations };
+}
 
 test("the lowered bundle edits brightness on a visible cue and returns focus to the active range", async () => {
-    const { tv, playback, violations } = await openPackage(ageEngine);
+    const { tv, violations } = await openCaptionedMovie();
     const key = "playback.subtitle_brightness";
     const settings = new FakeSettings(tv.fake);
     settings.revision = 32;
     settings.subtitleBrightness = true;
     settings.profile().set(key, { sdr: 63, hdr: 30, dolbyVision: 81 });
-    playback.next.push({ subtitle: 1, subtitleArtifact: { url: `${tv.fake.origin}/api/v2/captions?token=synthetic`, format: "vtt", timing_origin_seconds: 0 } });
-    tv.fake.script("/captions?token=synthetic", { status: 200, text: "WEBVTT\n\n00:00:00.000 --> 02:00:00.000\nHello" });
     try {
         await signIn(tv);
         assert.deepEqual(bundleReads(tv), LEGACY);
@@ -798,7 +807,7 @@ test("the lowered bundle edits brightness on a visible cue and returns focus to 
 });
 
 test("the lowered player completes a style-only override and retries the same switch after a partial save", async () => {
-    const { tv, playback, violations } = await openPackage(ageEngine);
+    const { tv, violations } = await openCaptionedMovie();
     const settings = new FakeSettings(tv.fake);
     settings.revision = 32;
     settings.subtitleBrightness = settings.subtitleSync = settings.remainingRows = true;
@@ -806,8 +815,6 @@ test("the lowered player completes a style-only override and retries the same sw
     settings.profile().set(appearance, { fontSize: "large" });
     settings.profile().set(timing, 0);
     settings.profile().set(brightness, { sdr: 63, hdr: 30, dolbyVision: 81 });
-    playback.next.push({ subtitle: 1, subtitleArtifact: { url: `${tv.fake.origin}/api/v2/captions?token=synthetic`, format: "vtt", timing_origin_seconds: 0 } });
-    tv.fake.script("/captions?token=synthetic", { status: 200, text: "WEBVTT\n\n00:00:00.000 --> 02:00:00.000\nHello" });
     try {
         await signIn(tv);
         const id = tv.fake.requests.find(request => request.headers["x-silo-device-id"])?.headers["x-silo-device-id"];
@@ -1249,6 +1256,73 @@ test("a held button gives way on an older TV as it does on Tizen 8.0", async () 
             assert.deepEqual(await sizes("main-legacy"), modern, `Reduce Motion: ${reduced}`);
         }
     } finally { await page.close(); }
+});
+
+for (const [size, height, diameter, inset, legacy] of [
+    ["compact", 172, 24, 8, false], ["standard", 200, 25, 9, false], ["large", 240, 30, 11, false],
+    ["standard", 200, 25, 9, true],
+] as const) test(`Home wide cards keep the watched check and full focus ring at ${size} size on ${legacy ? "older TVs" : "Tizen 8.0"}`, async () => {
+    const catalog = new class extends FakeCatalog {
+        protected override card(id: string) {
+            return { ...super.card(id), duration_seconds: 3600, user_state: { played: id === "movie:m0001", watched_count: 1, unplayed_count: 3 } };
+        }
+    }();
+    const { tv } = await openPackage(legacy ? ageEngine : undefined, catalog);
+    try {
+        if (legacy) {
+            const css = readFileSync(new URL("js/main-legacy.css", PACKAGE), "utf8").replace("@supports not (scrollbar-gutter: stable)", "@supports (scrollbar-gutter: stable)");
+            await tv.page.route("**/js/main-legacy.css", route => route.fulfill({ contentType: "text/css", body: css }));
+            await tv.page.reload();
+        }
+        const settings = new FakeSettings(tv.fake);
+        settings.revision = 28;
+        settings.profile().set(CARD_PRESENTATION_KEY, { poster_size: size, caption: "title_metadata" });
+        const rtl = legacy || size === "large";
+        if (rtl) settings.profile().set(APP_LANGUAGE_KEY, "ar");
+        await signIn(tv);
+        const row = tv.page.locator('[data-section="continue_watching"]');
+        const card = row.locator('[data-focus="movie:m0001"]');
+        const art = card.locator(".browse-art");
+        await tv.eventually(() => art.evaluate((node, expected) => node.clientHeight === expected, height), "poster size applied");
+        assert.equal(await row.evaluate(node => getComputedStyle(node).direction), rtl ? "rtl" : "ltr");
+        const unwatched = row.locator('[data-focus="episode:s1e12"] .browse-art');
+        assert.equal(await unwatched.getByText("3", { exact: true }).count(), 0, "no episodes-left count on a still");
+        assert.equal(await unwatched.locator(".browse-watched, .card-watch-status").count(), 0);
+        assert.equal(await art.locator(".silo-sr-only").textContent(), "Watched");
+        const tick = await art.evaluate(node => {
+            const badge = node.querySelector(".browse-watched")!, style = getComputedStyle(badge);
+            const progress = node.querySelector(".skyline-progress")!.getBoundingClientRect();
+            return {
+                size: [style.width, style.height], corner: [style.top, style.right], fill: style.backgroundColor,
+                stroke: getComputedStyle(badge.querySelector("polyline")!).stroke,
+                clear: badge.getBoundingClientRect().bottom < progress.top && progress.bottom < node.getBoundingClientRect().bottom - 2,
+            };
+        });
+        assert.deepEqual(tick, {
+            size: [`${diameter}px`, `${diameter}px`], corner: [`${inset}px`, `${inset}px`],
+            fill: "rgb(0, 188, 125)", stroke: "rgb(0, 0, 0)", clear: true,
+        });
+        await card.focus();
+        for (const mode of ["normal", "performance", "reduced"]) {
+            await tv.page.emulateMedia({ reducedMotion: mode === "reduced" ? "reduce" : "no-preference" });
+            await tv.page.evaluate(on => {
+                if (on) document.documentElement.setAttribute("data-performance-mode", "");
+                else document.documentElement.removeAttribute("data-performance-mode");
+            }, mode === "performance");
+            const ring = await art.evaluate(node => {
+                for (const animation of node.getAnimations({ subtree: true })) animation.finish();
+                const edge = getComputedStyle(node, "::after"), box = node.getBoundingClientRect(), row = node.closest(".browse-row")!.getBoundingClientRect();
+                return {
+                    border: edge.border, radius: edge.borderRadius, offsets: [edge.top, edge.right, edge.bottom, edge.left],
+                    visible: edge.content !== "none" && getComputedStyle(node).overflow === "visible"
+                        && box.left - 3 >= row.left && box.right + 3 <= row.right && box.top - 3 >= row.top && box.bottom + 3 <= row.bottom,
+                };
+            });
+            assert.deepEqual(ring, {
+                border: "4px solid rgba(255, 255, 255, 0.7)", radius: "14px", offsets: ["-2px", "-2px", "-2px", "-2px"], visible: true,
+            }, mode);
+        }
+    } finally { await tv.page.context().close(); }
 });
 
 test("an older TV draws the focus ring on the same cards as Tizen 8.0", async () => {
@@ -1889,8 +1963,19 @@ test("the lowered Arabic Live grid and channel controls mirror and return to the
         await tv.remote(LEFT);
         assert.equal(await tv.focused(), "channel:ch-001");
         await tv.page.keyboard.press("Enter");
-        await tv.eventually(async () => await tv.focused() === "channels", "channel row");
+        await tv.eventually(async () => await tv.focused() === "channels" && !tv.pendingReplies, "channel row");
+        await pauseTvClock(tv);
         await tv.remote(RIGHT);
+        assert.equal(await tv.focused(), "next-channel");
+        await tv.down(40);
+        await tv.jump(500);
+        assert.equal(await tv.focused(), "station:ch-001");
+        await tv.down(40);
+        assert.equal(await tv.focused(), "station:ch-001");
+        await tv.up(40);
+        await tv.remote(38);
+        assert.equal(await tv.focused(), "station:ch-000");
+        await tv.remote(BACK);
         assert.equal(await tv.focused(), "next-channel");
         await tv.remote(BACK);
         await tv.eventually(async () => await tv.focused() === "channel:ch-001", "selected channel");

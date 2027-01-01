@@ -779,8 +779,9 @@ for (const retry of [true, false]) test(`resuming on the scheduled file after ${
     const { fake, controller, play, tuner, starts, server, avplay, views } = await scheduledRig();
     if (retry) fake.script("/playback/start", problem(404, "not_found", "private"));
     else server.next.push({ effectiveFileId: "42", clearSubtitle: true, timeline: { source_start_seconds: 8.5, player_start_seconds: 8.5 } });
-    fake.script(watchPath, watchReply([{ ...scheduled, audio_tracks: server.file("42").audio,
-        chapters: [{ index: 0, title: "Only on 42", start_seconds: 4, end_seconds: 90 }] }]));
+    const watch = watchReply([{ ...scheduled, audio_tracks: server.file("42").audio,
+        chapters: [{ index: 0, title: "Only on 42", start_seconds: 4, end_seconds: 90 }] }]);
+    fake.script(watchPath, { ...watch, body: { ...watch.body, effective_show_forced_subtitles: false } });
     controller.play({ ...play.request, audioTrackId: "file:43:audio:0", tvResume: {
         fileId: "43", offset: -5, position: 3.5, subtitle: "file:43:subtitle:1",
         info: { episode: undefined, chapters: [{ title: "Only on 43", seconds: 2 }] },

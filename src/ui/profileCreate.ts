@@ -339,10 +339,8 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
         pinBlock.append(field(pinInput, "lock"), pinHint);
         if (!draft.removePin) column.appendChild(section(translate(profile?.hasPin ? "profiles.edit.pinLabel" : "newProfile.pin"), pinBlock));
         const pickerOption = (value: string | number | null, label: string): readonly [string | number | null, string] => [value, label];
-        let pickerScrollTop: number | undefined;
         const showPicker = (key: string, returnFocus: string, title: string, choices: readonly (readonly [string | number | null, string])[], current: string | number | null, select: (value: string | number | null) => void): void => {
-            const formScrollTop = pickerScrollTop ?? column.scrollTop;
-            pickerScrollTop = undefined;
+            const formScrollTop = column.scrollTop;
             const rowSelector = `[data-focus="${returnFocus}"]`;
             const rowTop = column.querySelector<HTMLElement>(rowSelector)?.offsetTop ?? 0;
             const close = (): void => {
@@ -403,7 +401,6 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
                 if (choices !== undefined && select !== undefined) showPicker(key === "create-rating" ? "rating" : key.replace(/^edit-/, ""), key, title, choices, pickerValue, select);
                 else { change(); render(key, column.scrollTop); }
             });
-            if (choices !== undefined) control.element.addEventListener("pointerdown", () => { pickerScrollTop = column.scrollTop; }, { capture: true });
             control.element.className = "browse-button profile-settings-row";
             control.element.setAttribute("aria-label", choices === undefined || typeof value === "boolean" ? title : `${title}, ${display}`);
             const text = el("span", "settings-row-title", title);
@@ -427,6 +424,28 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
                 control.element.appendChild(el("span", "settings-row-value", display));
             }
             if (choices !== undefined) {
+                let press: { pointerId: number; top: number } | undefined;
+                const endPress = (event?: Event): void => {
+                    if (event && "pointerId" in event && event.pointerId !== press?.pointerId) return;
+                    document.removeEventListener("pointerup", endPress, true);
+                    document.removeEventListener("pointercancel", endPress, true);
+                    window.removeEventListener("blur", endPress);
+                    if (event?.type === "pointerup" && event.target instanceof Node && control.element.contains(event.target)) return;
+                    press = undefined;
+                };
+                control.element.addEventListener("pointerdown", event => {
+                    if (event.button !== 0) return;
+                    press = { pointerId: event.pointerId, top: column.scrollTop };
+                    document.addEventListener("pointerup", endPress, true);
+                    document.addEventListener("pointercancel", endPress, true);
+                    window.addEventListener("blur", endPress);
+                }, { capture: true });
+                // On the column, because before Chromium 89 a capture listener on the row itself ran after the one that opens the picker.
+                column.addEventListener("click", event => {
+                    // Restore the pre-focus offset before the picker opens. Remote clicks have no click count.
+                    if (event.detail > 0 && press && (!("pointerId" in event) || event.pointerId === press.pointerId)) column.scrollTop = press.top;
+                    endPress();
+                }, { capture: true });
                 const chevron = navigationIcon("chevron-right");
                 chevron.classList.add("settings-chevron");
                 chevron.setAttribute("aria-hidden", "true");

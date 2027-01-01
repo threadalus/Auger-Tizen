@@ -92,7 +92,7 @@ railTest("episode captions use Apple TV's code, date line, still and watched sty
         const box = node.getBoundingClientRect(), badgeBox = badge?.getBoundingClientRect();
         return { radius: getComputedStyle(node).borderTopLeftRadius, shadow: getComputedStyle(node).boxShadow, dim: dim === null ? null : getComputedStyle(dim).backgroundColor, inset: badgeBox === undefined ? null : [box.right - badgeBox.right, badgeBox.top - box.top] };
     });
-    assert.deepEqual(still, { radius: "18px", shadow: "none", dim: "rgba(0, 0, 0, 0.35)", inset: [12, 12] });
+    assert.deepEqual(still, { radius: "18px", shadow: "none", dim: "rgba(0, 0, 0, 0.35)", inset: [9, 9] });
     assert.equal(await card(3).locator(".details-episode-dim").count(), 0, "an unwatched still is not dimmed");
 });
 

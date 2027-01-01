@@ -17,7 +17,7 @@ import { freshPlayPosition } from "./playbackPreparation.ts";
 import { PreplayAudioPreference } from "./preplayAudioPreference.ts";
 import { PreplayTrackPreference } from "./preplayTrackPreference.ts";
 import { subtitlePreferenceOperations, type SubtitlePreferencePick, type SubtitlePreference } from "../api/subtitlePreferenceOperations.ts";
-import { matchesSubtitle, preferredCatalogSubtitle } from "../player/preplaySubtitles.ts";
+import { language, matchesSubtitle, preferredCatalogSubtitle } from "../player/preplaySubtitles.ts";
 import { DescriptionTranslations, type ItemDescriptionTranslation } from "./descriptionTranslation.ts";
 import { translate } from "../i18n/translate.ts";
 import { TrailerFetch } from "./trailerFetch.ts";
@@ -735,6 +735,8 @@ export class DetailsState {
             if (pick === undefined && !this.subtitleAuto) {
                 const effective = file?.effectiveSubtitle;
                 if (effective?.mode === "off") return { kind: effective.showForced ? "auto" : "off" };
+                // With a chosen language, a track in the file can still stand in for the downloaded one.
+                if (effective?.signature?.source === "downloaded" && !language(effective.language)) return { kind: "auto" };
                 const match = preferredCatalogSubtitle(file?.subtitles ?? [], effective?.signature);
                 if (match !== undefined && file?.subtitles?.filter(track => matchesSubtitle(track, match)).length === 1) return { kind: "track", signature: match, saved: true };
             }
