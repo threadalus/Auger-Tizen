@@ -111,6 +111,12 @@ export function mountLivePlayer(
             try { av.setSelectTrack?.("TEXT", captions); }
             catch {
                 if (!canSelectText()) return;
+                try {
+                    const available = av.getTotalTrackInfo?.();
+                    if (!available) return;
+                    captions = available.find(track => track.type === "TEXT")?.index;
+                } catch { return; }
+                if (captions !== undefined) return;
                 row.pause.focus();
                 text.hidden = true;
                 return;
