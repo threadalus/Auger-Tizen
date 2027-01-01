@@ -46,8 +46,12 @@ export type LiveHevc = {
     readonly max_height: number;
 };
 
-export function liveAvailable(value: unknown): boolean {
-    const body = decodeLiveCapabilities(value);
+export interface LiveStalls {
+    readonly stall_count: number;
+    readonly stalled_ms: number;
+}
+
+export function supportsLive(body: LiveTVCapabilities): boolean {
     return body.state === "available" && body.allowed && body.supportedModes.includes("live");
 }
 
@@ -164,7 +168,11 @@ export function decodeLiveTVChannelPage(value: unknown): LiveTVChannelPage {
     };
 }
 
+export const PROGRAM_KINDS = ["movie", "series", "sports", "news", "kids", "music", "documentary", "shopping"] as const;
+export type ProgramKind = typeof PROGRAM_KINDS[number];
+
 export interface LiveTVProgram {
+    readonly kind?: ProgramKind | undefined;
     readonly id: string;
     readonly channelId: string;
     readonly startAt: number;
@@ -210,6 +218,7 @@ export function decodeProgram(value: unknown, id?: string, channel?: string): Li
         episodeNumber: optionalInteger(body, "episode_number", "program"),
         year: optionalInteger(body, "year", "program"),
         rating: optionalString(body, "rating", "program"),
+        kind: PROGRAM_KINDS.find(kind => kind === body.kind),
         categories: stringArray(body, "categories", "program"),
         mediaItemId: optionalString(body, "media_item_id", "program"),
         listing: optionalString(body, "listing", "program"),

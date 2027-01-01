@@ -53,6 +53,7 @@ export type EventsServerMessage =
         readonly seriesId?: string;
     }
     | { readonly type: "access_changed" }
+    | { readonly type: "tv_session_ended"; readonly sessionId: string; readonly reason: string; readonly profileId?: string }
     | { readonly type: "tv_snapshot" | "tv_changed"; readonly profileId?: string }
     | { readonly type: "ignored" };
 
@@ -150,6 +151,14 @@ export function decodeEventsServerFrame(raw: string): EventsServerMessage {
     }
     if (!isRecord(parsed) || typeof parsed.type !== "string") {
         return { type: "ignored" };
+    }
+    if (parsed.type === "event" && parsed.event === "tv.session_ended") {
+        if (parsed.channel !== "tv" || !isRecord(parsed.data)) return { type: "ignored" };
+        const { session_id: sessionId, reason, profile_id: profileId = parsed.profile_id } = parsed.data;
+        if (parsed.profile_id !== undefined && parsed.profile_id !== profileId) return { type: "ignored" };
+        if (typeof sessionId !== "string" || !sessionId.trim() || typeof reason !== "string" || !reason.trim()
+            || (profileId !== undefined && (typeof profileId !== "string" || !profileId.trim()))) return { type: "ignored" };
+        return { type: "tv_session_ended", sessionId, reason, ...(profileId === undefined ? {} : { profileId }) };
     }
     if (parsed.channel === "tv" && (parsed.type === "snapshot" ||
         (parsed.type === "event" && (parsed.event === "tv.guide_changed" || parsed.event === "tv.collections_changed")))) {

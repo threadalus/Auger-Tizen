@@ -5,6 +5,7 @@ import { WireError } from "../../src/contracts/v2/wire.ts";
 import { setAppLanguage } from "../../src/i18n/language.ts";
 import { LiveBrowse } from "../../src/ui/liveTVBrowse.ts";
 import { loadGuide, gridCells, guideZone, destination, terms, windowStart } from "../../src/ui/liveTVGuide.ts";
+import { guideTimes } from "../../src/ui/liveTVTime.ts";
 import { facts } from "../../src/ui/liveTVView.ts";
 import { registerSourceCatalogs } from "./support/catalogs.ts";
 import { connected, signIn } from "./support/harness.ts";
@@ -131,6 +132,19 @@ test("cancelling an uncooperative guide response never follows its cursor", asyn
     assert.deepEqual(fake.requests.filter(r => r.path.startsWith("/tv/guide")).map(r => r.path), [path(start)]);
 });
 
+test("Guide reuses clock, date and zone formatters across different programme times", t => {
+    const format = t.mock.method(Intl, "DateTimeFormat");
+    const times = guideTimes(start, start + 6 * hour, () => "Europe/Berlin");
+    assert.equal(times.tick(start, hour), "7:00 PM");
+    const setup = format.mock.callCount();
+    for (let i = 1; i <= 30; i++) {
+        const time = start + i * 60000;
+        assert.equal(times.range(time, time + hour).start, "7:" + String(i).padStart(2, "0") + " PM");
+        times.tick(time, hour);
+    }
+    assert.equal(format.mock.callCount(), setup);
+});
+
 test("the guide uses each UTC offset on an unknown zone and combines only adjacent broadcasts under five minutes", () => {
     const page = liveTV.guide(start, end, {}, { limit: 40 }).decode(fixture("tv_guide_offset_change"));
     const zone = guideZone({ ...page, timezone: "Future/City" });
@@ -206,6 +220,128 @@ const zoneSettings = "/settings/values/effective?keys=tv.timezone";
 const chosenZone = { status: 200, body: {
     revision: 30, items: [{ key: "tv.timezone", source: "profile", value: "Europe/Berlin", definition_revision: 26 }],
 } };
+
+for (const view of ["guide", "onNow"] as const) for (const code of [404, 500, "network"] as const) {
+    test(`${view} resets only a confirmed missing collection and keeps the search after ${code}`, async () => {
+        const { store, fake, requests, clock } = await browse();
+        store.view = view;
+        store.filter = { kind: "collection", id: "gone", name: "Gone" };
+        store.query = "news";
+        const from = windowStart(clock.now());
+        const list = (scope: { collection_id?: string }) => view === "guide"
+            ? liveTV.guide(from, from + 6 * hour, { ...scope, q: "news" }, { limit: 40 }).path
+            : liveTV.onNow(undefined, { ...scope, q: "news" }).path;
+        const scoped = list({ collection_id: "gone" });
+        if (code === "network") {
+            fake.dropNextAnswer(scoped);
+            fake.dropNextAnswer(scoped);
+        } else fake.script(scoped, problem(code, code === 404 ? "not_found" : "server_error", "private"));
+        if (view === "onNow") fake.script(list({}), { status: 200, body: fixture("tv_on_now") });
+        const reading = store.refresh();
+        await clock.advance(5000);
+        await reading;
+        assert.equal(store.query, "news");
+        assert.equal(store.filter.kind, code === 404 ? "all" : "collection");
+        assert.equal(store.readFailed, code !== 404);
+        assert.equal(store.hasRows, code === 404);
+        assert.deepEqual(requests().map(r => r.path), code === 404 ? [scoped, list({})] : code === "network" ? [scoped, scoped] : [scoped]);
+        store.cover();
+    });
+}
+
+test("closing a panel after a completed Guide event does not read the Guide again", async () => {
+    const { store, change, requests } = await browse();
+    await store.refresh();
+    change();
+    store.refreshOnChange();
+    await settle();
+    assert.equal(store.guide?.lineupRevision, "b");
+    store.open({ kind: "time" });
+    store.close();
+    await settle();
+    assert.equal(requests().filter(r => r.path.startsWith("/tv/guide?")).length, 2);
+    store.cover();
+});
+
+test("opening a panel during a Guide event read catches up once when the panel closes", async () => {
+    const { store, fake, change, requests } = await browse();
+    await store.refresh();
+    change();
+    const held = fake.hold("/tv/guide");
+    store.refreshOnChange();
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    store.open({ kind: "time" });
+    held.release();
+    await settle();
+    assert.equal(store.panel?.kind, "time");
+    store.close();
+    await settle();
+    assert.equal(store.guide?.lineupRevision, "b");
+    assert.equal(requests().filter(r => r.path.startsWith("/tv/guide?")).length, 3);
+    store.cover();
+});
+
+test("a panel loading the old revision stays open while the Guide changes underneath it", async () => {
+    const { store, fake, change, requests } = await browse();
+    await store.refresh();
+    const held = fake.hold("/tv/groups");
+    const filters = (name: string) => ["a", "b"].map(lineup_revision => ({ status: 200, body: { ...fixture(name), lineup_revision } }));
+    fake.script("/tv/groups", ...filters("tv_groups_list"));
+    fake.script("/tv/collections?include_hidden=true", ...filters("tv_collections_list_with_hidden"));
+    store.open({ kind: "filters", groups: [], collections: [], loading: false, failed: false });
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    change();
+    store.refreshOnChange();
+    await settle();
+    held.release();
+    await settle();
+    assert.equal(store.panel?.kind, "filters");
+    assert.equal(store.panel.failed, false);
+    assert.equal(store.panel.loading, false);
+    assert.deepEqual(store.panel.groups.map(group => group.name), ["News", "Sports"]);
+    assert.deepEqual(store.panel.collections.map(collection => collection.id), ["col-1", "col-2"]);
+    assert.equal(requests().filter(r => r.path === "/tv/groups").length, 2);
+    assert.equal(requests().filter(r => r.path === "/tv/collections?include_hidden=true").length, 2);
+    assert.equal(store.guide?.lineupRevision, "b");
+    assert.equal(requests().filter(r => r.path.startsWith("/tv/guide?")).length, 2);
+    store.cover();
+});
+
+test("closing Search after an On Now event reuses the fresh rows and resumes schedule checks", async () => {
+    const { store, fake, requests, clock } = await browse();
+    store.view = "onNow";
+    const path = liveTV.onNow().path;
+    const reply = { status: 200, body: fixture("tv_on_now") };
+    fake.script(path, reply, reply, reply);
+    await store.refresh();
+    store.open({ kind: "search", text: "", everywhere: false });
+    store.refreshOnChange();
+    await settle();
+    assert.equal(store.panel?.kind, "search");
+    store.close();
+    await settle();
+    const reads = () => requests().filter(r => r.path === path).length;
+    assert.equal(reads(), 2);
+    const boundary = store.onNow.rows[0]!.now!.program.endAt;
+    await clock.advance(boundary - store.now);
+    assert.equal(reads(), 3);
+    store.cover();
+});
+
+test("a missing channel around the Guide position does not clear an existing collection", async () => {
+    const { store, fake, requests } = await browse();
+    store.filter = { kind: "collection", id: "sports", name: "Sports" };
+    store.place = { channel: "gone", index: 4 };
+    fake.extraRoutes.unshift((_, path) => path.includes("around=gone") ? problem(404, "not_found", "private") : undefined);
+    await store.refresh();
+    assert.equal(store.filter.kind, "collection");
+    assert.equal(store.hasRows, true);
+    assert.equal(requests().length, 2);
+    assert.ok(requests().every(r => r.path.includes("collection_id=sports")));
+    store.cover();
+});
 
 test("Guide retries a failed zone read on refresh, then shares the Profile choice with On Now", async () => {
     const { store, fake } = await browse();
@@ -348,6 +484,24 @@ test("Back before a favorite reply reconciles the committed change on the open g
     assert.equal(store.guide?.lineupRevision, "b");
     assert.deepEqual(requests().map(r => r.method), ["GET", "PUT", "GET"]);
     store.cover();
+});
+
+for (const leave of ["cover", "profile"] as const) test("queued favorite presses after " + leave, async () => {
+    const { store, hold, pending, core, requests, paints, clock } = await closeDuringFavorite();
+    const second = store.mark("favorites", "0", false);
+    store.cover();
+    if (leave === "profile") core.profiles.clear();
+    const before = paints();
+    hold.release();
+    await Promise.all([pending, second]);
+    await clock.advance(60000);
+    assert.equal(paints(), before);
+    assert.deepEqual(requests().map(r => r.method), leave === "cover" ? ["GET", "PUT", "DELETE"] : ["GET", "PUT"]);
+    if (leave === "cover") {
+        await store.refresh();
+        assert.equal(store.guide?.items[0]?.channel.favorite, false);
+        store.cover();
+    }
 });
 
 test("Back before the active collection is hidden restores the unfiltered guide", async () => {
@@ -559,5 +713,694 @@ test("a delayed Guide reset cannot replace On Now or a changed filter", async ()
     assert.equal(store.loaded, false);
     await settle();
     assert.equal(store.guide?.offset, 0);
+    store.cover();
+});
+
+const kinds = ["movie", "series", "sports", "news", "kids", "music", "documentary", "shopping"] as const;
+const params = (path: string) => new URLSearchParams(path.split("?")[1]);
+const kindQuery = (request: { path: string }) => params(request.path).get("program_kind");
+
+async function kindBrowse(view: "guide" | "onNow") {
+    const h = await browse();
+    const state = { answer: "complete", ids: ["a", "b"], boundary: Infinity, first: "matching" };
+    h.store.view = view;
+    h.fake.extraRoutes.unshift((_, path) => {
+        if (!/^\/tv\/(guide|on-now)\?/.test(path)) return;
+        const q = params(path);
+        const kind = q.get("program_kind");
+        if (state.answer === "refused") return problem(422, "validation_failed", "program_kind");
+        const partial = state.answer === "partial" || state.answer === "partial rows";
+        const ids = state.answer === "partial" || state.answer === "empty" ? [] : state.ids;
+        const now = h.clock.now();
+        const from = q.has("start") ? Date.parse(q.get("start")!) : windowStart(now);
+        const page = chunk(from, from + 6 * hour, ids);
+        const filtered = kind && state.answer !== "old" && state.answer !== "ignored";
+        const common = { server_time: iso(now), search_revision: filtered || q.has("q") ? "matches" : undefined,
+            search_partial: partial, page: { has_more: false }, position: { offset: 0, total: ids.length } };
+        const items = page.body.items.map(({ channel, cells }) => {
+            const cell = cells[0]!;
+            const first = channel.id === "a" ? state.first : "matching";
+            const program = { ...cell.program, start_at: cell.start_at, end_at: cell.end_at,
+                kind: state.answer === "ignored" ? undefined : first === "changed" ? "series" : kind ?? "movie" };
+            if (first === "gap") return path.startsWith("/tv/guide?")
+                ? { channel, cells: [{ start_at: cell.start_at, end_at: cell.end_at, status: "unavailable" }] }
+                : { channel, reason: "no_program" };
+            if (first === "block") return { channel, cells: [{ start_at: cell.start_at, end_at: cell.end_at, status: "block", block: { program_count: 3 } }] };
+            if (path.startsWith("/tv/guide?")) return { channel, cells: [{ ...cell, program }] };
+            if (channel.id !== "a" || state.boundary === Infinity) return { channel, now: { program } };
+            const change = iso(state.boundary);
+            return { channel, now: { program: { ...program, end_at: change } },
+                next: { program: { ...program, id: "next", kind: "news", start_at: change } } };
+        });
+        return { status: 200, body: { ...page.body, ...common, items } };
+    });
+    return { ...h, state, ids: () => (view === "guide" ? h.store.guide?.items : h.store.onNow.rows)?.map(row => row.channel.id) };
+}
+
+for (const view of ["guide", "onNow"] as const) {
+    test(view + " clears loaded rows from a deleted collection even when All fails to load", async () => {
+        const { store, fake, requests, state, ids } = await kindBrowse(view);
+        store.filter = { kind: "collection", id: "gone", name: "Gone", programKind: "movie" };
+        await store.refresh();
+        assert.deepEqual(ids(), ["a", "b"]);
+        fake.extraRoutes.unshift((_, path) => params(path).get("collection_id") === "gone"
+            ? problem(404, "not_found", "private") : undefined);
+        state.answer = "refused";
+        store.refreshOnChange();
+        await settle();
+        assert.deepEqual(store.filter, { kind: "all", programKind: "movie" });
+        assert.equal(store.readFailed, true);
+        assert.equal(store.hasRows, false);
+        assert.equal(store.loaded, false);
+        assert.deepEqual(requests().map(r => [params(r.path).get("collection_id"), kindQuery(r)]),
+            [["gone", "movie"], ["gone", "movie"], [null, "movie"]]);
+        store.cover();
+    });
+
+    test(view + " drops a deleted collection from a pending type change and keeps that type on events", async () => {
+        const { store, fake, requests, ids, state } = await kindBrowse(view);
+        await store.refresh();
+        fake.extraRoutes.unshift((_, path) => params(path).get("collection_id") === "gone"
+            ? problem(404, "not_found", "private") : undefined);
+        store.choose(view, { kind: "collection", id: "gone", name: "Gone", programKind: "sports" });
+        await settle();
+        assert.deepEqual(store.filter, { kind: "all", programKind: "sports" });
+        assert.equal(store.readFailed, false);
+        assert.deepEqual(ids(), ["a", "b"]);
+        state.ids = ["b"];
+        store.refreshOnChange();
+        await settle();
+        assert.deepEqual(ids(), ["b"]);
+        assert.deepEqual(requests().map(r => [params(r.path).get("collection_id"), kindQuery(r)]),
+            [[null, null], ["gone", "sports"], [null, "sports"], [null, "sports"]]);
+        store.cover();
+    });
+
+    test(view + " leaves Retry and partial type checks in charge when TV events arrive", async () => {
+        const { store, state, requests, clock, ids } = await kindBrowse(view);
+        await store.refresh();
+        state.answer = "refused";
+        store.choose(view, { kind: "all", programKind: "sports" });
+        await settle();
+        state.answer = "partial";
+        store.refreshOnChange();
+        await settle();
+        assert.equal(store.readFailed, true);
+        assert.deepEqual(requests().map(kindQuery), [null, "sports"]);
+        store.retry();
+        await settle();
+        assert.equal(store.checking, true);
+        state.answer = "complete";
+        state.ids = ["c"];
+        store.refreshOnChange();
+        await clock.advance(1499);
+        assert.deepEqual(ids(), ["a", "b"]);
+        assert.deepEqual(requests().map(kindQuery), [null, "sports", "sports"]);
+        await clock.advance(1);
+        assert.deepEqual(ids(), ["c"]);
+        assert.deepEqual(requests().map(kindQuery), [null, "sports", "sports", "sports"]);
+        store.cover();
+    });
+
+    for (const first of ["changed", "gap"]) test(view + " accepts a filtered list across a " + (first === "changed" ? "type change" : "schedule gap"), async () => {
+        const { store, state, ids, requests } = await kindBrowse(view);
+        state.first = first;
+        store.choose(view, { kind: "all", programKind: "movie" });
+        await settle();
+        assert.equal(store.readFailed, false);
+        assert.equal(store.filter.programKind, "movie");
+        assert.deepEqual(ids(), view === "guide" ? ["a", "b"] : ["b"]);
+        assert.deepEqual(requests().map(kindQuery), ["movie"]);
+        store.cover();
+    });
+
+    test(view + " checks type support independently of text search", async () => {
+        const { store, state, ids, requests, clock } = await kindBrowse(view);
+        state.answer = "ignored";
+        store.choose(view, { kind: "all" }, "film");
+        await settle();
+        if (view === "guide") {
+            store.showTime(3 * hour);
+            await settle();
+            assert.equal(store.guide?.start, windowStart(clock.now()) + 3 * hour);
+        }
+        store.place = { channel: "b", index: 1 };
+        state.ids = ["c"];
+        store.choose(view, { kind: "all", programKind: "movie" });
+        await settle();
+        assert.equal(store.readFailed, true);
+        assert.equal(store.filter.programKind, undefined);
+        assert.deepEqual(store.place, { channel: "b", index: 1 });
+        assert.deepEqual(ids(), ["a", "b"]);
+        state.answer = "partial";
+        store.retry();
+        await settle();
+        assert.equal(store.checking, true);
+        assert.deepEqual(ids(), ["a", "b"]);
+        state.answer = "complete";
+        await clock.advance(1500);
+        assert.equal(store.readFailed, false);
+        assert.equal(store.filter.programKind, "movie");
+        assert.deepEqual(ids(), ["c"]);
+        const limit = view === "guide" ? "40" : "100";
+        assert.deepEqual(requests().filter(kindQuery).map(r => [kindQuery(r), params(r.path).get("q"), params(r.path).get("limit"), r.headers["x-profile-id"]]),
+            [["movie", null, "1", "p-owner"], ["movie", null, "1", "p-owner"], ["movie", "film", limit, "p-owner"], ["movie", "film", limit, "p-owner"]]);
+        store.cover();
+    });
+
+    test(view + " keeps a pending type change through a refused favorite", async () => {
+        const { store, state, clock, fake, ids } = await kindBrowse(view);
+        await store.refresh();
+        fake.script("/tv/favorites/a", problem(404, "not_found", "private"));
+        state.answer = "partial";
+        store.choose(view, { kind: "all", programKind: "movie" });
+        await settle();
+        assert.equal(store.checking, true);
+        await store.mark("favorites", "a", true);
+        assert.equal(store.warning, "tv.favorite.saveFailed");
+        assert.equal(store.checking, true);
+        state.answer = "complete";
+        state.ids = ["c"];
+        await clock.advance(1500);
+        assert.equal(store.checking, false);
+        assert.equal(store.filter.programKind, "movie");
+        assert.deepEqual(ids(), ["c"]);
+        store.cover();
+    });
+
+    test(view + " clears a refusal while a different type loads", async () => {
+        const { store, state, ids, fake, requests } = await kindBrowse(view);
+        await store.refresh();
+        state.answer = "refused";
+        store.choose(view, { kind: "all", programKind: "movie" });
+        await settle();
+        assert.equal(store.readFailed, true);
+        state.answer = "complete";
+        state.ids = ["c"];
+        const held = fake.hold(view === "guide" ? "/tv/guide" : "/tv/on-now");
+        store.choose(view, { kind: "all", programKind: "news" });
+        await settle();
+        assert.equal(fake.heldReplies, 1);
+        assert.equal(store.readFailed, false);
+        assert.deepEqual(ids(), ["a", "b"]);
+        held.release();
+        await settle();
+        assert.deepEqual(ids(), ["c"]);
+        assert.deepEqual(requests().map(kindQuery), [null, "movie", "news"]);
+        store.cover();
+    });
+
+    test(view + " sends every supported programme kind, combines channel filters and clears search first", async () => {
+        const { store, requests, core } = await kindBrowse(view);
+        for (const programKind of kinds) {
+            store.choose(view, { kind: "favorites", programKind });
+            await settle();
+            assert.equal(store.filter.programKind, programKind);
+        }
+        assert.deepEqual(requests().map(kindQuery), kinds);
+        assert.ok(requests().every(r => params(r.path).get("favorites_only") === "true" && r.headers["x-profile-id"] === "p-owner"));
+        store.choose(view, { kind: "group", name: "A/B", programKind: "news" }, "local");
+        await settle();
+        store.clearFilter();
+        await settle();
+        store.choose(view, { kind: "collection", id: "one", name: "My channels", programKind: "music" });
+        await settle();
+        store.clearFilter();
+        await settle();
+        assert.deepEqual(requests().slice(8).map(r => {
+            const q = params(r.path);
+            return ["program_kind", "group", "collection_id", "q"].map(key => q.get(key));
+        }), [["news", "A/B", null, "local"], ["news", "A/B", null, null], ["music", null, "one", null], [null, null, null, null]]);
+        store.choose(view, { kind: "all", programKind: "kids" });
+        await settle();
+        assert.equal(store.filter.programKind, "kids");
+        core.profiles.clear();
+        assert.equal(store.filter.programKind, undefined);
+        assert.equal(store.hasRows, false);
+    });
+
+    test(view + " keeps the applied kind and place through refusals, ignored filters and a stale response", async () => {
+        const { store, fake, state, requests, ids, paints, clock } = await kindBrowse(view);
+        store.choose(view, { kind: "all", programKind: "movie" });
+        await settle();
+        store.place = { channel: "b", index: 1 };
+        state.ids = ["c"];
+        for (const answer of ["refused", "old", "ignored"]) {
+            state.answer = answer;
+            store.choose(view, { kind: "all", programKind: "sports" });
+            await settle();
+            assert.deepEqual(ids(), ["a", "b"]);
+            assert.equal(store.filter.programKind, "movie");
+            assert.equal(store.readFailed, true);
+            assert.deepEqual(store.place, { channel: "b", index: 1 });
+        }
+        state.answer = "complete";
+        const held = fake.hold(view === "guide" ? "/tv/guide" : "/tv/on-now", true);
+        store.retry();
+        await settle();
+        assert.equal(fake.heldReplies, 1);
+        await clock.advance(31000);
+        assert.deepEqual(ids(), ["a", "b"]);
+        assert.equal(store.filter.programKind, "movie");
+        state.ids = ["d"];
+        store.choose(view, { kind: "all", programKind: "news" });
+        await settle();
+        const before = paints();
+        held.release();
+        await settle();
+        assert.equal(paints(), before);
+        assert.deepEqual(ids(), ["d"]);
+        assert.deepEqual(store.place, { index: 0 });
+        assert.equal(store.filter.programKind, "news");
+        assert.equal(store.readFailed, false);
+        assert.deepEqual(requests().map(kindQuery), ["movie", "sports", "sports", "sports", "sports", "news"]);
+        store.cover();
+    });
+
+    test(view + " checks partial answers before showing empty, then finds newly matching channels on the clock", async () => {
+        const { store, state, requests, ids, clock } = await kindBrowse(view);
+        await store.refresh();
+        state.answer = "partial";
+        store.choose(view, { kind: "all", programKind: "shopping" });
+        await settle();
+        assert.equal(store.checking, true);
+        assert.deepEqual(ids(), ["a", "b"]);
+        assert.equal(store.filter.programKind, undefined);
+        await clock.advance(1499);
+        assert.deepEqual(requests().map(kindQuery), [null, "shopping"]);
+        state.answer = "empty";
+        await clock.advance(1);
+        assert.equal(store.checking, false);
+        assert.equal(store.filter.programKind, "shopping");
+        assert.deepEqual(ids(), []);
+        assert.equal(store.readFailed, false);
+        state.answer = "complete";
+        await clock.advance(29999);
+        assert.deepEqual(requests().map(kindQuery), [null, "shopping", "shopping"]);
+        await clock.advance(1);
+        assert.deepEqual(ids(), ["a", "b"]);
+        assert.deepEqual(requests().map(kindQuery), [null, "shopping", "shopping", "shopping"]);
+        store.cover();
+        await clock.advance(60000);
+        assert.equal(requests().length, 4);
+    });
+
+    test(view + " repeats the kind after a stale cursor and on every page", async () => {
+        const { store, fake, requests, ids } = await kindBrowse(view);
+        let attempt = 0;
+        fake.extraRoutes.unshift((_, path) => {
+            if (!/^\/tv\/(guide|on-now)\?/.test(path)) return;
+            const cursor = params(path).get("cursor");
+            if (cursor && ++attempt === 1) return problem(400, "invalid_cursor", "changed");
+            const from = Date.parse(params(path).get("start") ?? iso(start));
+            const page = chunk(from, from + 6 * hour, [cursor ? "b" : "a"], cursor ? undefined : "more");
+            const items = page.body.items.map(({ channel, cells }) => {
+                const program = { ...cells[0]!.program, kind: "series", start_at: iso(from), end_at: iso(from + 6 * hour) };
+                return view === "guide" ? { channel, cells: [{ ...cells[0], program }] } : { channel, now: { program } };
+            });
+            return { status: 200, body: { ...page.body, items, server_time: iso(from), search_revision: "filtered" } };
+        });
+        store.choose(view, { kind: "all", programKind: "series" });
+        await settle();
+        assert.deepEqual(ids(), ["a", "b"]);
+        assert.deepEqual(requests().map(r => [kindQuery(r), params(r.path).get("cursor")]),
+            [["series", null], ["series", "more"], ["series", null], ["series", "more"]]);
+        store.cover();
+    });
+}
+
+test("a cancelled type check cannot start the combined search under a new Profile", async () => {
+    const { store, fake, core, requests, paints } = await kindBrowse("guide");
+    const held = fake.hold("/tv/on-now", true);
+    store.choose("guide", { kind: "all", programKind: "movie" }, "film");
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    core.profiles.clear();
+    const before = paints();
+    held.release();
+    await settle();
+    assert.equal(paints(), before);
+    assert.deepEqual(requests().map(r => r.path), ["/tv/on-now?limit=1&program_kind=movie"]);
+    assert.equal(store.loaded, false);
+});
+
+test("Guide accepts a programme block and rechecks partial rows with a changed type", async () => {
+    const { store, state, clock, requests } = await kindBrowse("guide");
+    state.first = "block";
+    store.choose("guide", { kind: "all", programKind: "movie" });
+    await settle();
+    assert.equal(store.guide?.items[0]?.cells[0]?.count, 3);
+    state.first = "changed";
+    state.answer = "partial rows";
+    await store.refresh();
+    assert.equal(store.readFailed, false);
+    assert.equal(store.checking, true);
+    assert.equal(store.guide?.items[0]?.cells[0]?.program?.kind, "series");
+    state.answer = "complete";
+    state.ids = ["b"];
+    await clock.advance(1500);
+    assert.equal(store.checking, false);
+    assert.equal(store.guide?.items[0]?.channel.id, "b");
+    assert.deepEqual(requests().map(kindQuery), ["movie", "movie", "movie"]);
+    store.cover();
+});
+
+test("hiding the active collection keeps the programme type on reload", async () => {
+    const { store, fake, requests } = await kindBrowse("guide");
+    store.choose("guide", { kind: "collection", id: "c", name: "C", programKind: "sports" });
+    await settle();
+    fake.script("/tv/hidden-collections/c", { status: 204 });
+    await store.mark("hidden-collections", "c", true);
+    assert.deepEqual(store.filter, { kind: "all", programKind: "sports" });
+    assert.deepEqual(requests().map(r => [r.method, params(r.path).get("collection_id"), kindQuery(r)]),
+        [["GET", "c", "sports"], ["PUT", null, null], ["GET", null, "sports"]]);
+    store.cover();
+});
+
+test("Guide keeps a reset to now pending through a partial empty type check", async () => {
+    const { store, state, clock, requests, ids } = await kindBrowse("guide");
+    store.choose("guide", { kind: "all", programKind: "movie" });
+    await settle();
+    store.showTime(3 * hour);
+    await settle();
+    const now = windowStart(clock.now());
+    const shifted = now + 3 * hour;
+    const place = { channel: "b", index: 1, instant: shifted };
+    store.place = place;
+    state.answer = "partial";
+    store.choose("guide");
+    await settle();
+    assert.equal(store.checking, true);
+    assert.equal(store.guide?.start, shifted);
+    assert.deepEqual(store.place, place);
+    state.answer = "complete";
+    state.ids = ["c"];
+    await clock.advance(1500);
+    assert.equal(store.checking, false);
+    assert.equal(store.guide?.start, now);
+    assert.deepEqual(store.place, { index: 0 });
+    assert.deepEqual(ids(), ["c"]);
+    assert.deepEqual(requests().map(r => params(r.path).get("start")), [now, shifted, now, now].map(iso));
+    store.cover();
+});
+
+test("a filtered Guide waits for paging, keeps the station and time and pages the applied kind during a change", async () => {
+    const { store, fake, clock, requests } = await browse();
+    fake.extraRoutes.unshift((_, path) => {
+        if (!path.startsWith("/tv/guide?")) return;
+        const q = params(path);
+        const from = Date.parse(q.get("start")!);
+        if (q.get("program_kind") === "shopping") return problem(422, "validation_failed", "program_kind");
+        const offset = q.has("around") ? 10 : Number(q.get("offset"));
+        const page = chunk(from, from + 6 * hour, Array.from({ length: 40 }, (_, i) => String(offset + i)));
+        const items = page.body.items.map(row => ({ ...row, cells: row.cells.map(cell => ({ ...cell,
+            program: { ...cell.program, start_at: cell.start_at, end_at: cell.end_at, kind: q.get("program_kind") } })) }));
+        return { status: 200, body: { ...page.body, server_time: iso(clock.now()), items, search_revision: "one", position: { offset, total: 100 } } };
+    });
+    store.choose("guide", { kind: "all", programKind: "kids" });
+    await settle();
+    const place = { index: 30, channel: "30", instant: clock.now() + hour, program: true };
+    store.place = place;
+    await clock.advance(29000);
+    const held = fake.hold("/tv/guide");
+    const pending = store.nearEdge(30);
+    await clock.advance(1000);
+    assert.equal(fake.heldReplies, 1);
+    assert.equal(requests().length, 2);
+    held.release();
+    await pending;
+    await clock.advance(30000);
+    assert.equal(params(requests()[2]!.path).get("around"), "30");
+    assert.deepEqual(store.place, place);
+    store.choose("guide", { kind: "all", programKind: "shopping" });
+    await settle();
+    assert.equal(store.readFailed, true);
+    const changing = fake.hold("/tv/guide");
+    store.choose("guide", { kind: "all", programKind: "music" });
+    await settle();
+    await store.nearEdge(35);
+    assert.deepEqual(requests().map(kindQuery), ["kids", "kids", "kids", "shopping", "music", "kids"]);
+    assert.equal(store.guide?.items.length, 80);
+    assert.equal(store.filter.programKind, "kids");
+    changing.release();
+    await settle();
+    assert.equal(store.filter.programKind, "music");
+    assert.deepEqual(store.place, { index: 0 });
+    store.cover();
+});
+
+test("On Now drops a different kind at the programme boundary even before another network read", async () => {
+    const { store, state, clock, requests, ids, paints } = await kindBrowse("onNow");
+    state.boundary = clock.now() + 1000;
+    store.choose("onNow", { kind: "all", programKind: "movie" });
+    await settle();
+    const before = paints();
+    await clock.advance(999);
+    assert.deepEqual(ids(), ["a", "b"]);
+    await clock.advance(1);
+    assert.deepEqual(ids(), ["b"]);
+    assert.equal(paints(), before + 1);
+    assert.deepEqual(requests().map(kindQuery), ["movie"]);
+    store.cover();
+});
+
+test("On Now has no rows when the last movie ends before the next read", async () => {
+    const { store, state, clock, requests, ids } = await kindBrowse("onNow");
+    state.ids = ["a"];
+    state.boundary = clock.now() + 1000;
+    store.choose("onNow", { kind: "all", programKind: "movie" });
+    await settle();
+    assert.deepEqual(ids(), ["a"]);
+    assert.equal(store.hasRows, true);
+    await clock.advance(1000);
+    assert.equal(store.onNow.item("a")?.now?.program.kind, "news");
+    assert.deepEqual(ids(), []);
+    assert.equal(store.hasRows, false);
+    assert.deepEqual(requests().map(kindQuery), ["movie"]);
+    store.cover();
+});
+
+test("programme type comes only from the Server and does not repeat a genre in either language", () => {
+    const decode = liveTV.program("prog-1", "ch-000").decode;
+    const program = decode({ ...fixture("tv_program_read"), kind: "movie", categories: ["MOVIE", "pelÍCula", "Thriller"],
+        episode_number: undefined, season_number: undefined, subtitle: undefined, year: undefined });
+    assert.equal(program.kind, "movie");
+    assert.equal(decode({ ...fixture("tv_program_read"), kind: "future", categories: ["Movie"] }).kind, undefined);
+    registerSourceCatalogs();
+    setAppLanguage("es");
+    try {
+        assert.equal(facts({ program, summary: undefined }, "expanded"), "Thriller · TV-14");
+    } finally { setAppLanguage(null); }
+});
+
+test("Guide colour belongs to one Profile on this TV, while the kind belongs to the visit", async () => {
+    const { core, clock, store, storage } = await kindBrowse("guide");
+    const reopen = () => new LiveBrowse(core.session, clock, {
+        getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key),
+    }, () => {}, () => assert.fail());
+    assert.equal(store.guideColor, "type");
+    store.setGuideColor("none");
+    store.choose("guide", { kind: "all", programKind: "sports" });
+    await settle();
+    assert.equal(store.filter.programKind, "sports");
+    const again = reopen();
+    assert.equal(again.guideColor, "none");
+    assert.equal(again.filter.programKind, undefined);
+    const profiles = await core.profiles.list();
+    core.profiles.select(profiles[1]!);
+    const other = reopen();
+    assert.equal(other.guideColor, "type");
+    other.setGuideColor("channel");
+    assert.equal(reopen().guideColor, "channel");
+    core.profiles.select(profiles[0]!);
+    assert.equal(reopen().guideColor, "none");
+});
+
+test("On Now removes a non-match even when its boundary coincides with a held 30-second refresh", async () => {
+    const { store, state, clock, requests, ids, paints, fake } = await kindBrowse("onNow");
+    state.boundary = clock.now() + 30000;
+    store.choose("onNow", { kind: "all", programKind: "movie" });
+    await settle();
+    const before = paints();
+    const held = fake.hold("/tv/on-now");
+    state.ids = ["b", "c"];
+    await clock.advance(30000);
+    assert.equal(fake.heldReplies, 1);
+    assert.deepEqual(ids(), ["b"]);
+    assert.equal(paints(), before + 1);
+    held.release();
+    await settle();
+    assert.deepEqual(ids(), ["b", "c"]);
+    assert.deepEqual(requests().map(kindQuery), ["movie", "movie"]);
+    store.cover();
+});
+
+for (const filter of [{ kind: "favorites" }, { kind: "group", name: "News" },
+    { kind: "collection", id: "sports", name: "Sports" }, { kind: "all" }] as const) {
+    const query = filter.kind === "all" ? "missing" : "";
+    test("empty " + (query ? "search" : filter.kind) + " stays empty without Retry across Live views", async () => {
+        const { store, state, requests } = await kindBrowse("guide");
+        state.answer = "empty";
+        store.choose("guide", filter, query);
+        await settle();
+        for (const view of ["onNow", "guide"] as const) {
+            store.choose(view);
+            await settle();
+            assert.equal(store.loaded, true);
+            assert.equal(store.hasRows, false);
+            assert.equal(store.readFailed, false);
+            assert.equal(store.retryReset, false);
+            assert.deepEqual(store.filter, filter);
+            assert.equal(store.query, query);
+        }
+        assert.equal(requests().length, 3);
+        store.cover();
+    });
+}
+
+test("a shared empty type stays empty when switching views, without offering Retry", async () => {
+    const { store, state, requests } = await kindBrowse("guide");
+    state.answer = "empty";
+    store.choose("guide", { kind: "all", programKind: "shopping" });
+    await settle();
+    for (const view of ["onNow", "guide"] as const) {
+        store.choose(view);
+        await settle();
+        assert.equal(store.loaded, true);
+        assert.equal(store.hasRows, false);
+        assert.equal(store.readFailed, false);
+        assert.equal(store.retryReset, false);
+        assert.equal(store.filter.programKind, "shopping");
+    }
+    assert.deepEqual(requests().map(kindQuery), ["shopping", "shopping", "shopping"]);
+    store.cover();
+});
+
+for (const view of ["guide", "onNow"] as const) test(view + " keeps a loaded listing when the type check never finishes", async () => {
+    const { store, state, requests, ids, clock } = await kindBrowse(view);
+    await store.refresh();
+    state.answer = "partial";
+    store.choose(view, { kind: "all", programKind: "documentary" });
+    await clock.advance(30000);
+    assert.equal(store.checking, false);
+    assert.deepEqual(ids(), ["a", "b"]);
+    assert.equal(store.filter.programKind, undefined);
+    assert.equal(store.readFailed, true);
+    assert.deepEqual(requests().map(kindQuery), [null, ...Array(21).fill("documentary")]);
+    state.answer = "complete";
+    state.ids = ["c"];
+    store.retry();
+    await settle();
+    assert.equal(store.filter.programKind, "documentary");
+    assert.deepEqual(ids(), ["c"]);
+    assert.equal(requests().length, 23);
+    store.cover();
+});
+
+test("Guide from a covered player uses its updated Server clock and leaves one read to Browse", async () => {
+    const { store, clock, requests } = await browse();
+    await store.refresh();
+    const station = store.guide!.items[0]!.channel;
+    store.cover();
+    const current = clock.now() + 10 * 60000;
+    store.showMatch(station, current, false);
+    await settle();
+    assert.equal(requests().length, 1);
+    assert.equal(store.now, current);
+    assert.equal(store.place.instant, current);
+    await store.refresh();
+    assert.equal(requests().length, 2);
+    assert.match(requests()[1]!.path, /around=0/);
+    assert.equal(store.place.channel, "0");
+    store.cover();
+});
+
+test("favorite presses update both views immediately and a refusal restores the last confirmation", async () => {
+    const { store, fake, requests } = await browse();
+    const page = fixture("tv_on_now");
+    fake.script("/tv/on-now?limit=100", { status: 200, body: { ...page, items: [
+        { channel: { id: "0", name: "Seven", mode: "live", listed: true, favorite: false }, reason: "no_program" },
+    ] } });
+    store.choose("onNow");
+    await settle();
+    store.choose("guide");
+    await settle();
+    const selection = store.selection(store.guide!.items[0]!);
+    store.open({ kind: "menu", selection });
+    const values = () => [selection.channel.favorite, store.guide?.items[0]?.channel.favorite, store.onNow.rows[0]?.channel.favorite];
+    const path = "/tv/favorites/0";
+    const writes = () => requests().filter(r => r.path === path).map(r => r.method);
+    fake.script(path, { status: 204 }, problem(404, "not_found", "private"));
+    const held = fake.hold(path, true);
+    const first = store.mark("favorites", "0", true);
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    assert.deepEqual(values(), [true, true, true]);
+    store.refreshOnChange();
+    await settle();
+    assert.deepEqual(values(), [true, true, true]);
+    const second = store.mark("favorites", "0", false);
+    assert.deepEqual(values(), [false, false, false]);
+    assert.deepEqual(writes(), ["PUT"]);
+    held.release();
+    await Promise.all([first, second]);
+    assert.deepEqual(writes(), ["PUT", "DELETE"]);
+    assert.deepEqual(values(), [true, true, true]);
+    assert.equal(store.warning, "tv.favorite.saveFailed");
+    store.cover();
+});
+
+test("a refused collection change warns for five seconds, even after Back", async () => {
+    const { store, fake, clock } = await browse();
+    store.open({ kind: "collections", groups: [], collections: [], loading: false, failed: false });
+    await settle();
+    fake.script("/tv/hidden-collections/1", problem(404, "not_found", "private"));
+    const held = fake.hold("/tv/hidden-collections/1", true);
+    const saving = store.mark("hidden-collections", "1", true);
+    await settle();
+    store.close();
+    await settle();
+    held.release();
+    await saving;
+    await settle();
+    assert.equal(store.warning, "tv.collections.saveFailed");
+    await clock.advance(4_999);
+    assert.equal(store.warning, "tv.collections.saveFailed");
+    await clock.advance(1);
+    assert.equal(store.warning, undefined);
+    store.cover();
+});
+
+test("return to the launch station after several tunes restores the original Guide window and programme", async () => {
+    const { store } = await browse();
+    await store.refresh();
+    const origin = { channel: "7", index: 7, instant: store.now + hour, program: true, ahead: true, left: 270, top: 5 };
+    store.place = { ...origin };
+    store.scheduleForPlayer();
+    store.cover();
+    store.selectChannel("7");
+    store.selectChannel("101");
+    assert.equal(store.place.channel, "101");
+    assert.equal(store.place.instant, undefined);
+    store.selectChannel("21");
+    store.selectChannel("7");
+    assert.deepEqual(store.place, origin);
+    store.selectChannel("21");
+    assert.deepEqual(store.place, { channel: "21", previous: "7", index: 7 });
+});
+
+test("a Later match uses Guide for this visit and an explicit Guide choice saves the view", async () => {
+    const { store, storage, fake } = await browse();
+    fake.script("/tv/on-now?limit=100", { status: 200, body: fixture("tv_on_now") });
+    await store.refresh();
+    const station = store.guide!.items[0]!.channel;
+    store.choose("onNow");
+    await settle();
+    store.showMatch(station, store.now + hour, false);
+    await settle();
+    assert.equal(store.view, "guide");
+    assert.equal(storage.get("auger.liveView"), "onNow");
+    store.choose("guide");
+    assert.equal(storage.get("auger.liveView"), "guide");
     store.cover();
 });

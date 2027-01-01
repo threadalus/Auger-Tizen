@@ -616,8 +616,11 @@ appTest("Back from Add Profile's PIN retains Movies with avatar focus", async tv
     tv.fake.profiles = { ...tv.fake.profiles, items: profileItems(tv).map(item => ({ ...item, has_pin: true })) };
     await tv.page.locator('[data-focus="add-profile"]').click();
     await tv.page.locator('[data-screen="pin"]').waitFor();
+    const numberKeys = () => tv.page.evaluate(() => window.appHarness.numberKeys);
+    assert.equal(await numberKeys(), 1);
     await tv.remote(10009);
     await returnedToMovies(tv);
+    assert.equal(await numberKeys(), 0);
 });
 
 appTest("cancelling Add Profile after PIN renewal opens usable content under the renewed authority", async tv => {
@@ -2147,7 +2150,7 @@ appTest("EOF during a refused subtitle change still offers manual continuation",
     assert.ok(id !== undefined);
     playback.next.push({ terminal: "adaptation_unavailable" });
     const response = tv.fake.hold(`/playback/${id}/replan`);
-    await tv.remote(40);
+    assert.equal(await tv.focused(), "pause");
     await tv.remote(39);
     assert.equal(await tv.focused(), "subtitles");
     await tv.remote(13);
@@ -2221,6 +2224,48 @@ appTest("the final episode has a focusable Back action and no cross-title start"
     assert.equal(await tv.focused(), "episode:s1e23");
     assert.equal(tv.fake.requests.filter(r => r.path === "/playback/start").length, 1);
 }, true);
+
+for (const [action, landing] of [
+    ["five taps", "before debounce"], ["five taps", "after debounce"], ["Back", "after debounce"],
+    ["reverse", "before last tap"], ["reverse", "before debounce"], ["reverse", "after debounce"],
+] as const) {
+    appTest(`picture skips survive a seek reload: ${action}, first jump lands ${landing}`, async (tv, playback) => {
+        await signIn(tv);
+        const plan = (at: number) => ({ delivery: "server_remux_hls",
+            timeline: { can_seek_anywhere: false, source_start_seconds: at, stream_origin_seconds: at, timeline_offset_seconds: at, player_start_seconds: 0 } });
+        playback.next.push(plan(100), plan(110), plan(150));
+        await tv.page.locator('.skyline-continue[data-focus="movie:m0001"]').focus();
+        await tv.remote(415);
+        await prepare(tv);
+        await pauseTvClock(tv);
+        await tv.remote(10009);
+        const targets = () => tv.fake.requests.filter(r => r.path.endsWith("/replan")).map(r => r.body?.position_seconds);
+        await tv.remote(39);
+        await tv.remote(39);
+        await tv.eventually(() => tv.page.evaluate(() => window.appHarness.avplay.pendingPrepares === 1), "first skip reload");
+        if (landing === "before last tap") await prepare(tv);
+        if (action === "Back") await tv.remote(10009);
+        else if (action === "reverse") await tv.remote(37);
+        else for (let i = 0; i < 3; i++) await tv.remote(39);
+        assert.deepEqual(targets(), [110]);
+        if (landing === "before debounce") await prepare(tv);
+        await tv.jump(349);
+        assert.deepEqual(targets(), [110]);
+        await tv.jump(1);
+        if (landing === "after debounce") await tv.page.evaluate(() => window.appHarness.avplay.finishPrepare());
+        if (action !== "five taps") {
+            await tv.jump(1000);
+            assert.deepEqual(targets(), [110]);
+            assert.equal(await tv.page.evaluate(() => window.appHarness.avplay.state), "PLAYING");
+        } else {
+            await tv.eventually(async () => targets().length === 2, "the remaining four taps seek together");
+            assert.deepEqual(targets(), [110, 150]);
+            await prepare(tv);
+            assert.equal(await tv.page.locator(".player-bar").getAttribute("aria-valuenow"), "150");
+            assert.equal(await tv.focused(), "player");
+        }
+    });
+}
 
 appTest("saved server profile 15/45 reaches the composed controller and every remote seek surface", async (tv, playback) => {
     const settings = new FakeSettings(tv.fake);
@@ -3711,6 +3756,9 @@ appTest("cold startup shows the Auger startup splash while migrating saved accou
     await tv.remote(10009);
     const exitDialog = tv.page.getByRole("dialog", { name: "Exit Auger?" });
     await exitDialog.waitFor({ state: "visible" });
+    await tv.page.evaluate(() => document.addEventListener("keydown", () => { document.body.dataset.leaked = ""; }, { once: true }));
+    await tv.down(49);
+    assert.equal(await tv.page.locator("body[data-leaked]").count(), 0, "a number button never reaches the screen behind the dialog");
     const stacking = await tv.page.evaluate(() => {
         const dialog = document.querySelector<HTMLElement>(".app-exit")!;
         const panel = document.querySelector<HTMLElement>(".app-exit-panel")!;

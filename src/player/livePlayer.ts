@@ -40,17 +40,30 @@ export function mountLivePlayer(
     if (av.setSilentSubtitle) captions = inventory.find(track => track.type === "TEXT")?.index;
     text.hidden = captions === undefined;
     text.setAttribute("aria-pressed", String(current.some(track => track.type === "TEXT")));
+    row.label();
     const audio = inventory.filter(track => track.type === "AUDIO");
     row.menuButtons.audio.hidden = audio.length < 2;
     let selectedAudio = current.find(track => track.type === "AUDIO")?.index ?? audio[0]?.index;
     const audioLabel = (track: AVPlayTrackInfo, index: number) => audioRow({ language: trackLanguage(track), codec: undefined, channels: undefined, title: undefined, isDefault: false }, index);
+
+    function applyAudio(): void {
+        if (visit.audio === undefined || paused()) return;
+        try {
+            if (av.getState() !== "PLAYING" || !av.setSelectTrack) return;
+            const index = visit.audio;
+            visit.audio = undefined;
+            av.setSelectTrack("AUDIO", index);
+            selectedAudio = index;
+        } catch { /* A rejected track leaves the current track playing. */ }
+    }
+
     function tracks(): TrackView {
         const choices = audio.map((track, index) => ({
             id: "audio:" + track.index,
             ...audioLabel(track, index),
         }));
         return {
-            audio: { state: "ready", choices }, selectedAudioId: "audio:" + selectedAudio,
+            audio: { state: "ready", choices }, selectedAudioId: "audio:" + (visit.audio ?? selectedAudio),
             subtitles: [], selectedSubtitleId: undefined, subtitleMode: "off", change: { state: "idle" }, notices: [],
         };
     }
@@ -78,12 +91,9 @@ export function mountLivePlayer(
             setVideo(_, value) { if (value === "Fit" || value === "Stretch") setAspect(value); },
             selectAudio(id) {
                 const track = audio.find(item => "audio:" + item.index === id);
-                if (!track || track.index === selectedAudio) return;
-                try {
-                    if (av.getState() !== "PLAYING" || !av.setSelectTrack) return;
-                    av.setSelectTrack("AUDIO", track.index);
-                    selectedAudio = track.index;
-                } catch { /* A rejected track leaves the current track playing. */ }
+                if (!track) return;
+                visit.audio = track.index === selectedAudio ? undefined : track.index;
+                applyAudio();
             },
         },
     });
@@ -103,6 +113,12 @@ export function mountLivePlayer(
             try { av.setSelectTrack?.("TEXT", captions); }
             catch {
                 if (!canSelectText()) return;
+                try {
+                    const available = av.getTotalTrackInfo?.();
+                    if (!available) return;
+                    captions = available.find(track => track.type === "TEXT")?.index;
+                } catch { return; }
+                if (captions !== undefined) return;
                 row.pause.focus();
                 text.hidden = true;
                 return;
@@ -111,6 +127,7 @@ export function mountLivePlayer(
         try { av.setSilentSubtitle?.(!enable); }
         catch { return; }
         text.setAttribute("aria-pressed", String(enable));
+        row.label();
     }
 
     function draw(): void {
@@ -139,6 +156,7 @@ export function mountLivePlayer(
             if (origin) row.menuButtons[origin.opener].focus();
             else if (!shelf.open && !row.element.contains(document.activeElement)) row.pause.focus();
         }
+        chrome.clearClock(menu.open ? menu.element : undefined);
         cancelTick = clock.schedule(draw, 1000);
     }
 
@@ -172,6 +190,7 @@ export function mountLivePlayer(
     }
 
     let wasPaused = paused();
+    applyAudio();
     draw();
     arm();
     return {
@@ -179,6 +198,7 @@ export function mountLivePlayer(
         get menuOpen() { return menu.open || shelf.open; },
         update() {
             if (!wasPaused && paused()) mode = "controls";
+            applyAudio();
             const changed = wasPaused !== paused();
             wasPaused = paused();
             draw();

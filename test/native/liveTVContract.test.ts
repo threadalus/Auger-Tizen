@@ -1,18 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { liveTV } from "../../src/api/liveTVOperations.ts";
+import { supportsLive } from "../../src/contracts/v2/liveTV.ts";
 import { decodeProblem, WireError } from "../../src/contracts/v2/wire.ts";
 import { DiagnosticsCollector, redactDiagnosticText } from "../../src/diagnostics.ts";
 import { fixture } from "./support/fakeSilo.ts";
 
 test("TV requires an allowed Profile and live support, and selects only listed playable live channels", () => {
-    const capability = liveTV.capabilities();
+    const capability = liveTV.capabilityDetails();
     assert.equal(capability.path, "/tv/capabilities");
     const available = fixture("tv_capabilities_available");
-    assert.equal(capability.decode(available), false, "this fixture supports scheduled channels only");
-    assert.equal(capability.decode({ ...available, supported_modes: ["live"] }), true);
-    assert.equal(capability.decode({ ...fixture("tv_capabilities_disabled"), supported_modes: ["live"] }), false);
-    assert.equal(capability.decode({ ...available, supported_modes: ["live"], allowed: false }), false);
+    assert.equal(supportsLive(capability.decode(available)), false, "this fixture supports scheduled channels only");
+    assert.equal(supportsLive(capability.decode({ ...available, supported_modes: ["live"] })), true);
+    assert.equal(supportsLive(capability.decode({ ...fixture("tv_capabilities_disabled"), supported_modes: ["live"] })), false);
+    assert.equal(supportsLive(capability.decode({ ...available, supported_modes: ["live"], allowed: false })), false);
     const list = liveTV.channels();
     assert.equal(list.path, "/tv/channels?mode=live");
     const page = list.decode(fixture("tv_channels_live_only"));

@@ -6,6 +6,74 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.38.0] - 2027-01-01
+
+### Features
+
+- **Settings**: Let this TV choose the live channel buffer ([#1477](https://github.com/threadalus/Auger-Tizen/pull/1477), [`ff47edbf`](https://github.com/threadalus/Auger-Tizen/commit/ff47edbf))
+
+## [1.37.0] - 2027-01-01
+
+### Features
+
+- **Live TV**: Remember the last channel and report stalls ([#1462](https://github.com/threadalus/Auger-Tizen/pull/1462), [`0a997088`](https://github.com/threadalus/Auger-Tizen/commit/0a997088))
+
+## [1.36.1] - 2027-01-01
+
+### Fixes
+
+- **Live**: Keep your place while loading channels and searching the Guide ([#1468](https://github.com/threadalus/Auger-Tizen/pull/1468), [`f03e9e42`](https://github.com/threadalus/Auger-Tizen/commit/f03e9e42))
+
+## [1.36.0] - 2027-01-01
+
+### Features
+
+- **Profiles**: Type a Profile PIN with the remote's number buttons ([#1475](https://github.com/threadalus/Auger-Tizen/pull/1475), [`7863c6f5`](https://github.com/threadalus/Auger-Tizen/commit/7863c6f5))
+
+## [1.35.2] - 2027-01-01
+
+### Fixes
+
+- **Live**: Act on TV changes without losing the viewer’s place ([#1464](https://github.com/threadalus/Auger-Tizen/pull/1464), [`b80ddaf4`](https://github.com/threadalus/Auger-Tizen/commit/b80ddaf4))
+
+### Tests
+
+- **Profiles**: Wait for the title list to refresh before the next removal ([#1476](https://github.com/threadalus/Auger-Tizen/pull/1476), [`826f1b81`](https://github.com/threadalus/Auger-Tizen/commit/826f1b81))
+
+## [1.35.1] - 2027-01-01
+
+### Fixes
+
+- **Live**: Explain channel failures and rejoin interrupted programmes ([#1461](https://github.com/threadalus/Auger-Tizen/pull/1461), [`675a27f5`](https://github.com/threadalus/Auger-Tizen/commit/675a27f5))
+
+## [1.35.0] - 2027-01-01
+
+### Features
+
+- **Subtitles**: Use a second language when full subtitles are missing ([#1465](https://github.com/threadalus/Auger-Tizen/pull/1465), [`12531583`](https://github.com/threadalus/Auger-Tizen/commit/12531583))
+
+### Tests
+
+- **Details**: Wait for the screen in two flaky Details tests ([#1473](https://github.com/threadalus/Auger-Tizen/pull/1473), [`0eeac80a`](https://github.com/threadalus/Auger-Tizen/commit/0eeac80a))
+
+## [1.34.0] - 2027-01-01
+
+### Features
+
+- **Livetv**: Filter Guide and On Now by programme type ([#1460](https://github.com/threadalus/Auger-Tizen/pull/1460), [`0895489f`](https://github.com/threadalus/Auger-Tizen/commit/0895489f))
+
+## [1.33.0] - 2027-01-01
+
+### Features
+
+- **Profiles**: List and remove allowed titles in Edit Profile ([#1458](https://github.com/threadalus/Auger-Tizen/pull/1458), [`083eca94`](https://github.com/threadalus/Auger-Tizen/commit/083eca94))
+
+## [1.32.2] - 2027-01-01
+
+### Fixes
+
+- **Watch Party**: Confirm departures and keep artwork visible while loading ([#1457](https://github.com/threadalus/Auger-Tizen/pull/1457), [`2207e6d3`](https://github.com/threadalus/Auger-Tizen/commit/2207e6d3))
+
 ## [1.32.1] - 2027-01-01
 
 ### Fixes

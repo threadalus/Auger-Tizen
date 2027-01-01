@@ -210,7 +210,7 @@ export function transportPlayIcon(): string {
 
 /** `pause.fill` at 30pt semibold. */
 export function transportPauseIcon(): string {
-    return transportSvg(`<g fill="currentColor"><rect x="12.4" y="10.4" width="7.9" height="25.2" rx="1.2"/><rect x="23.7" y="10.4" width="7.9" height="25.2" rx="1.2"/></g>`);
+    return transportSvg(`<g fill="currentColor"><rect x="11" y="9" width="8.9" height="27.6" rx="1.2"/><rect x="24.1" y="9" width="8.9" height="27.6" rx="1.2"/></g>`);
 }
 
 /** `forward.end.fill` at 25pt semibold. */
@@ -226,7 +226,8 @@ export function transportAudioIcon(): string {
 const TRANSPORT_BUBBLE = `<path fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" d="M12.4 11.3h17.2a4 4 0 0 1 4 4V26a4 4 0 0 1-4 4h-9l-5.4 4.7V30h-2.8a4 4 0 0 1-4-4V15.3a4 4 0 0 1 4-4z"/>`;
 
 /** `captions.bubble` at 25pt semibold, in its 34px frame. */
-export function transportSubtitlesIcon(): string {
+export function transportSubtitlesIcon(on = false): string {
+    if (on) return transportSvg('<path fill="currentColor" fill-rule="evenodd" d="M12.4 10h17.2a5.3 5.3 0 0 1 5.3 5.3V26a5.3 5.3 0 0 1-5.3 5.3H21l-7 6v-6h-1.6A5.3 5.3 0 0 1 7.1 26V15.3a5.3 5.3 0 0 1 5.3-5.3ZM13 20h5v2h-5zM20 20h9v2h-9zM13 24h3v2h-3zM18 24h6v2h-6zM26 24h3v2h-3z"/>', 4, 34);
     return transportSvg(`${TRANSPORT_BUBBLE}<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.9" d="M13.8 21h3.8M21 21h7.2M13.8 24.4h1.4M18 24.4h4.8M26.2 24.4h2"/>`, 4, 34);
 }
 

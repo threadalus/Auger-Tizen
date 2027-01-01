@@ -199,7 +199,7 @@ test("transport symbols draw at Apple's sizes", async () => {
     });
     try {
         // The shared transport renders every symbol in a 32 pt frame (TVPlayerChrome.swift).
-        const expected: Record<string, readonly [number, number]> = { pause: [14, 18], "up-next": [18, 15], audio: [25, 19], subtitles: [26, 25], playback: [26, 22] };
+        const expected: Record<string, readonly [number, number]> = { pause: [16, 21], "up-next": [18, 15], audio: [25, 19], subtitles: [26, 25], playback: [26, 22] };
         await show(page, { ...playing(TRACKS), nextButton: "episode", phase: "playing" });
         const drawn = await ink();
         await show(page, { ...playing(TRACKS), nextButton: "episode", phase: "paused" });
@@ -630,8 +630,10 @@ test("Catch Up sits before Playback, reads once, and opens on the text at once (
         await page.evaluate(() => { document.activeElement?.setAttribute("data-kept", ""); });
         await show(page, playing(TRACKS));
         assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute("data-kept")), true);
+        assert.equal(await page.locator(".player-clock").isVisible(), false, "the panel reaches the clock");
         await remote(page, BACK);
         assert.equal(await page.locator(".companion").count(), 0);
+        assert.equal(await page.locator(".player-clock").isVisible(), true);
         assert.equal(await focused(page), "companion");
         assert.deepEqual(await commands(page), ["pauseForCompanion", "resumeAfterCompanion"]);
         assert.deepEqual(logs, []);
@@ -906,6 +908,37 @@ test("Back that hides the controls disarms a pending skip or hold seek", async (
         await page.clock.runFor(1000);
         assert.deepEqual(await commands(page), [], "neither the hold nor the tap seeks");
         assert.equal(await page.locator(".player-overlay-hidden").count(), 1, "nothing brings the controls back");
+    } finally { await page.close(); }
+});
+
+test("a paused picture hides the pause badge during a hold seek and a track notice", async () => {
+    const { page } = await open();
+    try {
+        const paused = { ...playing(TRACKS), phase: "paused" as const };
+        await show(page, paused);
+        await remote(page, BACK);
+        const badge = page.locator(".player-paused");
+        assert.equal(await badge.isVisible(), true);
+        await remote(page, RIGHT);
+        assert.equal(await page.locator(".player-overlay").getAttribute("data-mode"), "timeline");
+        assert.equal(await badge.isVisible(), true);
+        await page.clock.runFor(5000);
+        await holdKey(page, RIGHT);
+        await page.clock.runFor(300);
+        assert.equal(await page.locator(".player-hold-seek").isVisible(), true);
+        assert.equal(await badge.isVisible(), false);
+        await keyEvent(page, "keyup", RIGHT);
+        await remote(page, BACK);
+        await remote(page, UP);
+        await openTransport(page, "audio");
+        await remote(page, DOWN);
+        await remote(page, ENTER);
+        await show(page, { ...paused, tracks: { ...TRACKS, change: { state: "refused", message: "Track unavailable" } } });
+        await remote(page, BACK);
+        assert.equal(await page.locator(".player-status").isVisible(), true);
+        assert.equal(await badge.isVisible(), false);
+        await page.clock.runFor(5000);
+        assert.equal(await badge.isVisible(), true);
     } finally { await page.close(); }
 });
 
@@ -1262,6 +1295,25 @@ for (const origin of ["picture", "timeline"]) test(`a ${origin} hold starts from
     } finally { await page.close(); }
 });
 
+for (const origin of ["picture", "timeline"]) test(`a ${origin} hold takes over before the second tap lands`, async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing(TRACKS));
+        await remote(page, origin === "picture" ? BACK : UP);
+        await remote(page, RIGHT);
+        await remote(page, RIGHT);
+        assert.equal(await page.locator(".player-bar").getAttribute("aria-valuenow"), "774");
+        await holdKey(page, RIGHT);
+        await page.clock.runFor(300);
+        await keyEvent(page, "keyup", RIGHT);
+        await remote(page, ENTER);
+        await page.clock.runFor(350);
+        assert.deepEqual(await commands(page), origin === "picture"
+            ? ["seekToSeconds 764", "seekToSeconds 766"]
+            : ["seekToSeconds 764", "seekToSeconds 776", "setPaused false"]);
+    } finally { await page.close(); }
+});
+
 test("loading disarms an arrow before its hold begins even if playback returns before release", async () => {
     const { page } = await open();
     try {
@@ -1398,6 +1450,9 @@ test("Next episode is the last labelled capsule and draws nothing when hidden", 
         await show(page, { ...playing(TRACKS), nextButton: "episode" });
         assert.equal(await page.getByRole("button", { name: "Next episode", exact: true }).count(), 1, "the icon keeps its spoken name");
         assert.equal(await page.getByRole("button", { name: "Playback", exact: true }).count(), 1, "the spoken name is the visible name");
+        await show(page, { ...playing(TRACKS), nextButton: "shuffle" });
+        assert.equal(await page.locator('[data-focus="up-next"]').textContent(), "Pick Another");
+        await show(page, { ...playing(TRACKS), nextButton: "episode" });
         const unfocused = { height: 66, radius: "33px", clipped: false, icon: 32, gap: 12, fill: "rgba(0, 0, 0, 0.42)", ink: "rgb(255, 255, 255)", stroke: "rgba(255, 255, 255, 0.2)" };
         const focusedLook = { ...unfocused, fill: "rgb(255, 255, 255)", ink: "rgb(0, 0, 0)", stroke: "rgba(0, 0, 0, 0)" };
         await show(page, { ...playing(TRACKS), nextButton: "episode", phase: "paused" });
@@ -5886,8 +5941,11 @@ for (const [detail, position] of [["info", "top"], ["chapters", "bottom"], ["sta
             await openDetail(page, detail);
             const box = (await captionBoxes(page))[0]!;
             const panel = (await page.locator(".player-menu").boundingBox())!;
-            if (detail === "info") assert.deepEqual(box, before[0]);
-            else if (detail === "chapters") assert.ok(box.y + box.height < panel.y, JSON.stringify({ box, panel }));
+            if (detail === "info") {
+                assert.equal(before[0].y, 240);
+                assert.ok(Math.abs(box.y - 1080 * .08) < .02, "Info hides the header and restores the saved inset");
+                assert.deepEqual({ ...box, y: before[0].y }, before[0]);
+            } else if (detail === "chapters") assert.ok(box.y + box.height < panel.y, JSON.stringify({ box, panel }));
             else assert.ok(box.x + box.width < panel.x, JSON.stringify({ box, panel }));
             await remote(page, BACK);
             await remote(page, BACK);
@@ -7349,6 +7407,33 @@ test("Up and Down skip disabled formats in the secondary picker", async () => {
     } finally { await page.close(); }
 });
 
+test("a passive timeline never lowers lower-third captions and a hidden header releases top captions", async () => {
+    const { page } = await open();
+    try {
+        const view = (position: "lower-third" | "top") => ({
+            ...playing(TRACKS), captions: { text: "Primary", secondaryText: "Secondary", appearance: { ...DEFAULT_APPEARANCE, position } },
+            hud: { chapters: [], chapterState: "ready" as const, overview: "Film", stats: NO_STATS, speeds: [], aspects: [], speed: 1, aspect: "Fit" as const, autoNext: false, busy: false },
+        });
+        const tops = () => page.locator(".player-captions, .player-captions-secondary").evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().top));
+        await show(page, view("lower-third"));
+        await remote(page, BACK);
+        const lower = await tops();
+        await remote(page, RIGHT);
+        assert.equal(await page.locator(".player-bar-passive").isVisible(), true);
+        assert.deepEqual(await tops(), lower);
+        await page.clock.runFor(3000);
+        await show(page, view("top"));
+        const top = await tops();
+        await remote(page, UP);
+        assert.notDeepEqual(await tops(), top);
+        await openTransport(page, "playback");
+        assert.deepEqual(await tops(), top);
+        await stepTo(page, DOWN, "playback-info");
+        await remote(page, ENTER);
+        assert.deepEqual(await tops(), top);
+    } finally { await page.close(); }
+});
+
 test("the second line draws under the primary at Apple's offsets for each position (lower third #797)", async () => {
     const { page } = await open();
     try {
@@ -8120,6 +8205,152 @@ test("player rows keep media order in Arabic and respect Reduce Motion on text c
     } finally { await page.close(); }
 });
 
+test("Arabic chapter titles and text times mirror inside a left-to-right strip", async () => {
+    const { page } = await open();
+    try {
+        await page.evaluate(catalog => window.player.setLanguage("ar", catalog), JSON.parse(readFileSync(new URL("../../src/i18n/catalog/ar.json", import.meta.url), "utf8")));
+        const view = chapterView();
+        view.hud.chapters = [{ title: "البداية", seconds: 0 }, { title: "النهاية", seconds: 400 }];
+        await show(page, view);
+        await page.locator(".shelf-text").first().waitFor();
+        await remote(page, DOWN);
+        const card = page.locator(".shelf-chapter:focus");
+        const time = (await card.locator(".shelf-time").boundingBox())!;
+        const caption = (await card.locator(".shelf-caption").boundingBox())!;
+        assert.ok(time.x > caption.x + caption.width, "the current time is on the right");
+        const title = await card.locator(".shelf-name").evaluate(node => {
+            const range = document.createRange();
+            range.selectNodeContents(node.firstChild!);
+            return node.getBoundingClientRect().right - range.getBoundingClientRect().right;
+        });
+        assert.ok(Math.abs(title) < 2, "the title aligns to the right");
+        await remote(page, RIGHT);
+        assert.equal(await focused(page), "shelf-chapter:1");
+    } finally { await page.close(); }
+});
+
+test("focused chapter keeps its size and title roll until leaving the row", async () => {
+    const { page } = await open();
+    try {
+        await page.route("**/stills/*", route => route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="169"/>' }));
+        const view = chapterView(800);
+        await show(page, view);
+        const card = page.locator('[data-focus="shelf-chapter:2"]');
+        await card.locator(".shelf-picture").waitFor({ state: "hidden" });
+        await remote(page, DOWN);
+        const name = card.locator(".shelf-name > span");
+        const box = await card.boundingBox();
+        const roll = await name.evaluateHandle(node => node.getAnimations()[0]!);
+        assert.equal(await roll.evaluate(animation => !!animation), true);
+        const next = chapterView(800);
+        next.hud.chapters[2]!.thumbnailUrl = "/stills/ready";
+        await show(page, next);
+        assert.equal(await focused(page), "shelf-chapter:2");
+        assert.deepEqual(await card.boundingBox(), box);
+        assert.equal(await name.evaluate((node, animation) => node.getAnimations()[0] === animation, roll), true);
+        await remote(page, UP);
+        await card.locator("img").waitFor({ state: "attached" });
+        await remote(page, DOWN);
+        assert.equal(await card.locator(".shelf-picture").isVisible(), true);
+        assert.equal(await name.evaluate(node => node.getAnimations().length), 1);
+    } finally { await page.close(); }
+});
+
+test("a paused chapter selection dismisses controls and seeks once", async () => {
+    const { page } = await open();
+    try {
+        const view = { ...chapterView(), phase: "paused" as const };
+        await show(page, view);
+        await remote(page, DOWN);
+        await remote(page, RIGHT);
+        await remote(page, ENTER);
+        await show(page, { ...view, positionSeconds: 400 });
+        assert.deepEqual(await commands(page), ["seekToSeconds 400"]);
+        assert.equal(await focused(page), "player");
+        assert.equal(await page.locator(".player-shelf").isVisible(), false);
+        assert.equal(await page.locator(".player-paused").isVisible(), true);
+    } finally { await page.close(); }
+});
+
+test("chapter controls clear captions and Skip, return to Pause and close before media seeks", async () => {
+    const { page } = await open();
+    try {
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await show(page, { ...chapterView(20), skipMarker: INTRO, captions: { text: "Dialogue", appearance: DEFAULT_APPEARANCE } });
+        await remote(page, RIGHT);
+        assert.equal(await focused(page), "subtitles");
+        await remote(page, DOWN);
+        assert.equal(await focused(page), "shelf-chapter:0");
+        const rect = async (selector: string) => (await page.locator(selector).boundingBox())!;
+        const shelf = await rect(".player-shelf");
+        const buttons = await rect(".player-transport");
+        const bar = await rect(".player-bar");
+        const captions = await rect(".player-captions");
+        const pill = await rect(".player-skip");
+        assert.ok(captions.y + captions.height <= bar.y);
+        const times = await rect(".player-time");
+        assert.ok(bar.y + bar.height <= times.y && times.y + times.height <= buttons.y);
+        assert.ok(buttons.y + buttons.height <= shelf.y && times.y + times.height <= pill.y);
+        assert.ok(pill.y + pill.height <= shelf.y);
+        await remote(page, BACK);
+        assert.equal(await focused(page), "pause");
+        await remote(page, DOWN);
+        await keyEvent(page, "keydown", ENTER);
+        await remote(page, 417);
+        await keyEvent(page, "keyup", ENTER);
+        assert.equal(await focused(page), "pause");
+        assert.deepEqual(await commands(page), ["seekBy 10"]);
+        await remote(page, DOWN);
+        await remote(page, 412);
+        assert.equal(await focused(page), "pause");
+        assert.deepEqual(await commands(page), ["seekBy 10", "seekBy -10"]);
+    } finally { await page.close(); }
+});
+
+test("a held chapter Select follows its time, independent of a newly arriving Skip", async () => {
+    const { page } = await open();
+    try {
+        const view = chapterView(20);
+        await show(page, view);
+        await remote(page, DOWN);
+        await keyEvent(page, "keydown", ENTER);
+        view.hud.chapters[0]!.seconds = 5;
+        await show(page, view);
+        await keyEvent(page, "keyup", ENTER);
+        assert.deepEqual(await commands(page), []);
+        await keyEvent(page, "keydown", ENTER);
+        await show(page, { ...view, skipMarker: INTRO });
+        await keyEvent(page, "keyup", ENTER);
+        assert.deepEqual(await commands(page), ["seekToSeconds 5"]);
+    } finally { await page.close(); }
+});
+
+test("the chapter title rolls only when it overflows the current card", async () => {
+    const { page } = await open();
+    try {
+        await page.route("**/stills/*", route => route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="169"/>' }));
+        const view = chapterView(800);
+        view.hud.chapters[2]!.title = "A title that wraps across three lines when displayed under the picture";
+        await show(page, view);
+        const card = page.locator('[data-focus="shelf-chapter:2"]');
+        await card.locator(".shelf-picture").waitFor({ state: "hidden" });
+        await remote(page, DOWN);
+        const rolls = () => card.locator(".shelf-name > span").evaluate(node => node.getAnimations().length);
+        assert.equal(await rolls(), 0);
+        view.hud.chapters[2]!.thumbnailUrl = "/stills/ready";
+        await show(page, view);
+        await card.locator("img").waitFor({ state: "attached" });
+        const overflow = await card.locator(".shelf-name").evaluate(node => node.scrollHeight - node.clientHeight > 2);
+        assert.equal(await rolls(), Number(overflow), "the roll matches the displayed card after the image loads");
+        await remote(page, UP);
+        await remote(page, DOWN);
+        assert.equal(await rolls(), 1);
+        view.hud.chapters[2]!.title = "Scene";
+        await show(page, view);
+        assert.equal(await rolls(), 0);
+    } finally { await page.close(); }
+});
+
 const episodeRow = {
     kind: "episodes" as const,
     items: Array.from({ length: 5 }, (_, i) => ({
@@ -8217,7 +8448,7 @@ test("Return to time survives a seek reload, yields to Skip Intro and clears on 
         await remote(page, LEFT);
         await remote(page, ENTER);
         const button = page.locator('[data-focus="return-time"]');
-        await show(page, { phase: "loading", title: "The Movie", seeking: true });
+        await show(page, { phase: "loading", title: "The Movie", seekTarget: 0 });
         assert.equal(await button.isVisible(), false);
         await show(page, { ...chapterView(20), skipMarker: INTRO });
         assert.equal(await pill(page), "Skip Intro");
@@ -8330,5 +8561,99 @@ test("Info follows On Deck for a film, skips empty rows and forgets the previous
         assert.equal(await focused(page), "shelf-info");
         await remote(page, BACK);
         assert.equal(await focused(page), "pause");
+    } finally { await page.close(); }
+});
+
+for (const kind of ["episodes", "deck"] as const) test(kind + " keeps the focused Arabic card in view and closes on a media seek", async () => {
+    const { page } = await open();
+    try {
+        await page.evaluate(catalog => window.player.setLanguage("ar", catalog), JSON.parse(readFileSync(new URL("../../src/i18n/catalog/ar.json", import.meta.url), "utf8")));
+        const items = Array.from({ length: 10 }, (_, index) => ({
+            ...episodeRow.items[0]!, contentId: "episode:" + index, title: "الحلقة " + index, seriesTitle: "المسلسل " + index,
+        }));
+        const view = { ...playing(TRACKS), seasonNumber: 1, shelf: { kind, items } };
+        await show(page, view);
+        await remote(page, RIGHT);
+        await remote(page, DOWN);
+        for (let i = 1; i < items.length; i++) {
+            await remote(page, LEFT);
+            assert.equal(await focused(page), "shelf-episode:" + i);
+            const box = (await page.locator(".shelf-card:focus").boundingBox())!;
+            assert.ok(box.x >= 0 && box.x + box.width <= 1920);
+        }
+        const current = items[9]!;
+        const mark = (await page.locator(".shelf-card:focus .shelf-code").boundingBox())!;
+        const runtime = (await page.locator(".shelf-card:focus .shelf-runtime").boundingBox())!;
+        assert.ok(mark.x >= runtime.x + runtime.width);
+        const name = page.locator(".shelf-card:focus .shelf-name > span");
+        assert.equal(await name.evaluate(node => getComputedStyle(node).direction), "rtl");
+        assert.equal(await name.evaluate(node => node.getAnimations().length), 0);
+        const long = "عنوان الحلقة طويل جداً ".repeat(10);
+        await show(page, { ...view, shelf: { kind, items: [...items.slice(0, 9), { ...current, title: long, seriesTitle: long }] } });
+        assert.equal(await name.evaluate(node => node.getAnimations().length), 1);
+        const animation = await name.evaluateHandle(node => node.getAnimations()[0]!);
+        const box = await page.locator(".shelf-card:focus").boundingBox();
+        await show(page, { ...view, shelf: { kind, items: [...items.slice(0, 9), { ...current, title: long, seriesTitle: long, backdropUrl: "/private/replaced", runtimeMinutes: 59 }] } });
+        assert.deepEqual(await page.locator(".shelf-card:focus").boundingBox(), box);
+        assert.equal(await name.evaluate((node, roll) => node.getAnimations()[0] === roll, animation), true);
+        await show(page, view);
+        assert.equal(await name.evaluate(node => node.getAnimations().length), 0);
+        await remote(page, BACK);
+        assert.equal(await focused(page), "pause");
+        await remote(page, DOWN);
+        assert.equal(await focused(page), "shelf-episode:9");
+        await remote(page, 417);
+        assert.deepEqual(await commands(page), ["seekBy 10"]);
+        assert.equal(await focused(page), "pause");
+    } finally { await page.close(); }
+});
+
+for (const kind of ["episodes", "deck"] as const) test(kind + " cancels a held episode Select if the file changes under focus", async () => {
+    const { page } = await open();
+    try {
+        const view = { ...playing(TRACKS), phase: "paused" as const, shelf: { kind, items: episodeRow.items } };
+        await show(page, view);
+        await remote(page, DOWN);
+        await keyEvent(page, "keydown", ENTER);
+        await show(page, { ...view, shelf: { kind, items: [{ ...episodeRow.items[0]!, fileId: "other" }] } });
+        await keyEvent(page, "keyup", ENTER);
+        assert.equal(await focused(page), "shelf-episode:0");
+        assert.deepEqual(await commands(page), []);
+        await remote(page, ENTER);
+        assert.deepEqual(await commands(page), ["playNext episode:4 other"]);
+    } finally { await page.close(); }
+});
+
+test("a late episode row cannot take focus after a media seek", async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing(TRACKS));
+        await remote(page, DOWN);
+        await remote(page, 412);
+        await show(page, { ...playing(TRACKS), shelf: episodeRow });
+        assert.equal(await focused(page), "pause");
+        assert.deepEqual(await commands(page), ["seekBy -10"]);
+    } finally { await page.close(); }
+});
+
+test("Return to time clears the row and the subtitle stays above the timeline", async () => {
+    const { page } = await open();
+    try {
+        const view = { ...chapterView(400), shelf: episodeRow, captions: { text: "Dialogue", appearance: DEFAULT_APPEARANCE } };
+        await show(page, view);
+        await remote(page, DOWN);
+        await remote(page, LEFT);
+        await remote(page, ENTER);
+        await show(page, { ...view, positionSeconds: 0 });
+        await remote(page, DOWN);
+        await remote(page, DOWN);
+        await remote(page, DOWN);
+        assert.equal(await focused(page), "shelf-episode:0");
+        const box = async (selector: string) => (await page.locator(selector).boundingBox())!;
+        const button = await box('[data-focus="return-time"]');
+        const captions = await box(".player-captions");
+        assert.ok(button.y + button.height <= (await box(".player-shelf")).y);
+        assert.ok(captions.y + captions.height <= (await box(".player-bar")).y);
+        assert.deepEqual(await commands(page), ["seekToSeconds 0"]);
     } finally { await page.close(); }
 });

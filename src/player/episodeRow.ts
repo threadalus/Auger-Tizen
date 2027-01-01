@@ -58,17 +58,20 @@ export function episodeCard(index: number, title: HTMLElement, controls: PlayerC
 
     return {
         button, destroy,
-        update(next: PlayRequest, deck: boolean, season: number | undefined): void {
+        get selectTarget() { return JSON.stringify([item.contentId, item.fileId]); },
+        update(next: PlayRequest, deck: boolean, season: number | undefined): boolean {
             if (item && (item.backdropUrl !== next.backdropUrl || item.hideBackdrop !== next.hideBackdrop || item.backdropThumbhash !== next.backdropThumbhash)) destroy();
             item = next;
             const text = deck ? item.seriesTitle ?? item.title : item.title;
             const key = [textLanguage(), item.contentId, text, season, deck, item.runtimeMinutes, item.durationSeconds].join("|");
-            if (labelKey === key) return;
+            if (labelKey === key) return false;
             labelKey = key;
-            title.firstChild!.textContent = text;
             code.textContent = mark(item, deck ? undefined : season);
             const minutes = item.runtimeMinutes ?? Math.floor((item.durationSeconds ?? 0) / 60);
             runtime.textContent = minutes > 0 ? durationText(minutes, false) : "";
+            if (title.firstChild!.textContent === text) return false;
+            title.firstChild!.textContent = text;
+            return true;
         },
         load(): void {
             if (loaded) return;

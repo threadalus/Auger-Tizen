@@ -64,6 +64,23 @@ test("On Now watches only visible programme ends and off-air starts, retaining c
     store.cover();
 });
 
+test("a failed On Now read tries again by itself after exactly 20 seconds", async () => {
+    const { store, fake, clock, paths } = await rig();
+    const missing = problem(404, "not_found", "private");
+    fake.script(path, ok([first]), missing, ok([first, slots[1]]));
+    await store.refresh();
+    await store.refresh();
+    assert.equal(store.failed, true);
+    assert.equal(store.rows.length, 1);
+    await clock.advance(19999);
+    assert.equal(paths().length, 2);
+    await clock.advance(1);
+    assert.equal(paths().length, 3);
+    assert.equal(store.failed, false);
+    assert.equal(store.rows.length, 2);
+    store.cover();
+});
+
 test("both lists restart a changed revision, deduplicate in order and reject cursor loops atomically", async () => {
     const { store, fake, core, paths } = await rig();
     const second = path + "&cursor=x%2Fy";
@@ -83,6 +100,26 @@ test("both lists restart a changed revision, deduplicate in order and reject cur
     store.cover();
 });
 
+for (const scheduledOnly of [false, true]) test(`On Now ${scheduledOnly ? "reads every page on a scheduled-only server" : "leaves later pages until they are needed"}`, async () => {
+    const h = await connected();
+    await signIn(h);
+    h.core.profiles.select((await h.core.profiles.list())[0]!);
+    const store = new OnNow(h.core.session, h.clock, () => {}, () => assert.fail("unexpected refusal"), {
+        listing: () => ({}), accept: () => true, redraw: () => {}, canRefresh: () => true,
+        scheduledOnly: () => scheduledOnly, missingCollection: () => {},
+    });
+    const row = (n: number) => ({ ...first, channel: { ...first.channel as object, id: `ch-${n}` } });
+    const tv = () => h.fake.requests.filter(r => r.path.startsWith("/tv/on-now")).map(r => r.path);
+    h.fake.script(path, ok([1, 2, 3, 4].map(row), "more"));
+    h.fake.script(path + "&cursor=more", ok([row(5)]));
+    await store.refresh();
+    await settle();
+    assert.deepEqual(tv(), scheduledOnly ? [path, path + "&cursor=more"] : [path]);
+    assert.equal(store.rows.length, scheduledOnly ? 5 : 4);
+    assert.equal(store.complete, scheduledOnly);
+    store.cover();
+});
+
 test("leaving a pending On Now read ignores even an uncancellable response", async () => {
     const { store, fake, paints, paths, clock } = await rig();
     const held = fake.hold(path, true);
@@ -99,6 +136,63 @@ test("leaving a pending On Now read ignores even an uncancellable response", asy
 });
 
 const one = "/tv/on-now?channel_id=ch-000&upcoming=5";
+
+for (const firstRead of ["lineup", "station"]) for (const firstAnswer of ["lineup", "station"] as const) {
+    test(`On Now starts with the ${firstRead} read and gets the ${firstAnswer} answer first`, async () => {
+        const { fake, store, paths } = await rig();
+        const entry = (id: string) => ({ ...first, now: { ...now, program: { ...now.program as object, id } } });
+        fake.script(path, ok([entry("lineup"), slots[1]]));
+        fake.script(one, ok([entry("station")]));
+        const holds = { lineup: fake.hold(path, true), station: fake.hold(one, true) };
+        let stop!: () => void;
+        const lineup = () => { void store.refresh(); };
+        const station = () => { stop = store.watch("ch-000"); };
+        if (firstRead === "lineup") { lineup(); station(); } else { station(); lineup(); }
+        await settle();
+        assert.equal(fake.heldReplies, 2);
+        holds[firstAnswer].release();
+        await settle();
+        holds[firstAnswer === "lineup" ? "station" : "lineup"].release();
+        await settle();
+        assert.equal(store.item("ch-000")?.now?.program.id, firstRead === "lineup" ? "station" : "lineup");
+        assert.deepEqual(store.rows.map(r => r.channel.id), ["ch-000", "ch-001"]);
+        assert.deepEqual(paths(), firstRead === "lineup" ? [path, one] : [one, path]);
+        stop();
+        store.cover();
+    });
+}
+
+for (const code of [403, 404]) test(`a watched ${code} clears stale programmes and checks access once`, async () => {
+    let checks = 0;
+    const { fake, store, clock, paths } = await rig(() => checks++);
+    fake.script(path, ok([first]));
+    fake.script(one, problem(code, code === 403 ? "permission_denied" : "not_found", "private"));
+    await store.refresh();
+    store.cover();
+    const stop = store.watch("ch-000");
+    await clock.advance(30000);
+    assert.equal(store.item("ch-000")?.now, undefined);
+    assert.equal(store.item("ch-000")?.next, undefined);
+    assert.equal(checks, 1);
+    assert.deepEqual(paths(), [path, one]);
+    stop();
+});
+
+test("a transient watched read keeps the details until the 20 second retry", async () => {
+    const { fake, store, clock, paths } = await rig();
+    fake.script(path, ok([first]));
+    fake.script(one, problem(500, "server_error", "private"), ok([{ ...first, next: undefined }]));
+    await store.refresh();
+    store.cover();
+    const stop = store.watch("ch-000");
+    await clock.advance(19999);
+    assert.equal(store.item("ch-000")?.next?.program.id, "prog-2");
+    assert.deepEqual(paths(), [path, one]);
+    await clock.advance(1);
+    assert.equal(store.item("ch-000")?.next, undefined);
+    assert.deepEqual(paths(), [path, one, one]);
+    stop();
+});
 
 for (const source of ["filter", "Guide"]) test(`the drawer fills missing ${source} listings once, using the lineup clock`, async () => {
     const { store, fake, core, clock, paths, paints } = await rig();
@@ -121,6 +215,33 @@ for (const source of ["filter", "Guide"]) test(`the drawer fills missing ${sourc
     assert.deepEqual(paths(), ["/tv/channels", path, path], "a confirmed empty schedule does not cause repeated reads");
     assert.equal(paints(), 1);
     close();
+});
+
+test("a late drawer refill cannot move the watched station back to the previous programme", async () => {
+    const { store, fake, core, paths } = await rig();
+    fake.script("/tv/channels", ok([first.channel, slots[1]!.channel]));
+    const stations = await readLineup(core.session, core.session.authoritySignal);
+    const a = { program: { ...now.program as object, id: "a", end_at: at(10000) } };
+    const b = { program: { ...next.program as object, id: "b", start_at: at(10000) } };
+    fake.script(one, ok([{ ...first, now: a, next: b }]), {
+        status: 200, body: { ...page, server_time: at(10000), items: [{ ...first, now: b, next: undefined }] },
+    });
+    const stop = store.watch("ch-000");
+    await settle();
+    fake.script(path, ok(slots));
+    const held = fake.hold(path);
+    const seen: (string | undefined)[] = [];
+    const close = store.watchDrawer(stations, rows => seen.push(rows.get("ch-000")?.now?.program.id));
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    await store.refreshWatched!();
+    held.release();
+    await settle();
+    assert.deepEqual(seen, ["a", "b", "b"]);
+    assert.equal(store.now, server + 10000);
+    assert.deepEqual(paths(), ["/tv/channels", one, path, one]);
+    close();
+    stop();
 });
 
 test("the drawer advances the last watched slot while its single refill is still pending", async () => {
