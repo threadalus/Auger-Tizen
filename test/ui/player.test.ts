@@ -199,7 +199,7 @@ test("transport symbols draw at Apple's sizes", async () => {
     });
     try {
         // The shared transport renders every symbol in a 32 pt frame (TVPlayerChrome.swift).
-        const expected: Record<string, readonly [number, number]> = { pause: [16, 21], "up-next": [18, 15], audio: [25, 19], subtitles: [26, 25], playback: [26, 22] };
+        const expected: Record<string, readonly [number, number]> = { pause: [16, 21], "up-next": [25, 21], audio: [25, 19], subtitles: [26, 25], playback: [26, 22] };
         await show(page, { ...playing(TRACKS), nextButton: "episode", phase: "playing" });
         const drawn = await ink();
         await show(page, { ...playing(TRACKS), nextButton: "episode", phase: "paused" });

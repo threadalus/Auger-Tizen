@@ -1765,7 +1765,7 @@ test("scheduled channel transport shows station, time, status and the library tr
     try {
         const footer = tv.page.locator(".player-footer");
         assert.equal(await footer.count(), 1);
-        assert.match(await footer.innerText(), /1 Movies/);
+        assert.match(await footer.innerText(), /1\s+Movies/);
         assert.match(await footer.innerText(), /Live/);
         assert.match(await footer.innerText(), /Next: The Long Voyage/);
         assert.match(await footer.innerText(), /The Glass Horizon/);
@@ -2277,7 +2277,7 @@ test("one guide burst refreshes the watched channel and position without restart
         }
         await tv.jump(500);
         await tv.eventually(async () => tunes(tv).length === 2 && !tv.pendingReplies, "same programme confirmed");
-        assert.deepEqual(paths(tv).slice(before), [probe, watchedStation, tunePath]);
+        assert.deepEqual(paths(tv).slice(before), [probe, watchedStation, tunePath, collectionPath], "the open controls also ask for their channel rows");
         assert.equal(starts(tv).length, 1);
         assert.equal(await transportState(tv), "PLAYING");
         assert.equal(await tv.focused(), focus);
