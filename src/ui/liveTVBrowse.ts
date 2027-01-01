@@ -69,6 +69,7 @@ export class LiveBrowse {
     filter: Filter = { kind: "all" };
     query = "";
     view: "guide" | "onNow" = "guide";
+    private launch: LivePlace | undefined;
     private places: Record<"guide" | "onNow", LivePlace> = { guide: { index: 0 }, onNow: { index: 0 } };
     get place(): LivePlace { return this.places[this.view]; }
     set place(place: LivePlace) { this.places[this.view] = place; }
@@ -147,6 +148,7 @@ export class LiveBrowse {
 
     clear(): void {
         this.cover();
+        this.launch = undefined;
         this.guide = this.start = undefined;
         this.onNow.clear();
         this.descriptions.clear();
@@ -434,7 +436,7 @@ export class LiveBrowse {
 
     choose(view: "guide" | "onNow", filter?: Filter, query = this.query, place?: LivePlace): void {
         const switching = view !== this.view;
-        if (switching) {
+        if (!filter) {
             try { this.storage?.setItem(VIEW, view); } catch { /* Keep the choice for this visit. */ }
         }
         this.view = view;
@@ -506,7 +508,11 @@ export class LiveBrowse {
 
     selectChannel(id: string): void {
         if (this.place.channel === id) return;
-        const previous = this.place.previous ?? this.place.channel;
+        if (this.launch?.channel === id) {
+            this.place = this.launch;
+            return;
+        }
+        const previous = this.launch?.channel ?? this.place.channel;
         this.place = { channel: id, index: this.place.index, ...(previous ? { previous } : {}) };
         if (this.view === "guide" && !this.guide?.items.some(row => row.channel.id === id)) this.guide = undefined;
     }
@@ -520,6 +526,7 @@ export class LiveBrowse {
     }
 
     scheduleForPlayer(): { schedule: OnNow; lineup: LiveTVChannel[] } {
+        this.launch = this.place;
         if (this.view === "onNow") return { schedule: this.onNow.forPlayer(), lineup: this.onNow.rows.map(item => item.channel) };
         const page = this.guide;
         if (!page) return { schedule: this.onNow.forPlayer([]), lineup: [] };

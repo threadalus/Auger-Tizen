@@ -14,6 +14,9 @@
 .live-tv-picture img, .live-tv-logo img { width: 100%; height: 100%; object-fit: cover; }
 .live-tv-picture.contain img, .live-tv-logo img { object-fit: contain; }
 .live-tv-logo img { box-sizing: border-box; padding: 14%; }
+.live-tv-logo .browse-art-fallback { padding: 0; font: inherit; color: inherit; }
+.live-tv-logo > .station-initials { position: absolute; }
+.live-tv-logo img.is-loaded + .station-initials, .live-tv-logo img.is-cached + .station-initials { display: none; }
 .live-tv-logo.dark-logo img { background: white; }
 .live-tv-logo.outlined { box-shadow: inset 0 0 0 1px rgba(255,255,255,.28); }
 .live-tv-badge, .live-tv-star, .live-tv-play { position: absolute; background: rgba(0,0,0,.72); color: white; border-radius: 30px; }
@@ -188,6 +191,7 @@
 .guide-now { position: absolute; width: 2px; top: -3px; bottom: 0; background: #ff453a; z-index: 2; pointer-events: none; }
 .guide-now::before { content: ""; position: absolute; top: 0; left: -14px; width: 30px; height: 7px; border-radius: 7px; background: #ff453a; }
 .guide-row { position: absolute; width: 100%; height: 84px; }
+.guide-tick.dated { font-size: 21px; }
 .guide-station, .guide-cell { position: absolute; top: 5px; height: 74px; overflow: hidden; border-radius: 12px; color: white; padding: 0 14px; }
 .guide-station { width: 330px; padding: 0 8px; gap: 12px; background: transparent; }
 .guide-station.unplayable:not(:focus) { opacity: .45; }

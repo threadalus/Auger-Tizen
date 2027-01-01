@@ -3235,7 +3235,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                     channelUpdates = updates;
                     liveFeature.watch(id, mode);
                     live.selectChannel(id);
-                    route.focus = live.loaded ? { zone: "channels", key: "channel:" + id } : undefined;
+                    route.focus = live.loaded && !live.place.program ? { zone: "channels", key: "channel:" + id } : undefined;
                 },
                 onGuide: station => {
                     route.focus = undefined;
