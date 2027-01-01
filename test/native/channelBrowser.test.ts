@@ -1,0 +1,345 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { liveTV } from "../../src/api/liveTVOperations.ts";
+import { ChannelHistory } from "../../src/player/channelHistory.ts";
+import { MemoryPublicStorage } from "./support/keyManager.ts";
+import { ChannelPages } from "../../src/player/channelPages.ts";
+import { OnNow } from "../../src/ui/liveTVOnNow.ts";
+import { settle } from "./support/clock.ts";
+import { fixture, problem } from "./support/fakeSilo.ts";
+import { connected, signIn } from "./support/harness.ts";
+
+test("the player centres On Now on a channel, then uses only the cursor and the same filters", () => {
+    const filter = { group: "A & B", program_kind: "movie" as const };
+    const start = liveTV.onNow(undefined, filter, 40, "a/b");
+    assert.equal(start.path, "/tv/on-now?limit=40&around=a%2Fb&group=A%20%26%20B&program_kind=movie");
+    assert.throws(() => start.decode(fixture("tv_on_now")), /search_revision/);
+    const page = start.decode({ ...fixture("tv_on_now"), search_revision: "search", position: { offset: 80, total: 320, previous_cursor: "a/b" } });
+    assert.equal(liveTV.onNow(page.previousCursor, filter, 40, "a/b").path,
+        "/tv/on-now?limit=40&cursor=a%2Fb&group=A%20%26%20B&program_kind=movie");
+});
+
+test("Recent holds the last twenty distinct pictures in viewing order for this server and Profile", () => {
+    const storage = new MemoryPublicStorage();
+    const history = new ChannelHistory(storage, "one", "p");
+    for (let i = 0; i < 22; i++) history.note(String(i));
+    history.note("5");
+    history.note("5");
+    assert.deepEqual(new ChannelHistory(storage, "one", "p").ids,
+        ["5", "21", "20", "19", "18", "17", "16", "15", "14", "13", "12", "11", "10", "9", "8", "7", "6", "4", "3", "2"]);
+    assert.deepEqual(new ChannelHistory(storage, "one", "other").ids, []);
+    assert.deepEqual(new ChannelHistory(storage, "two", "p").ids, []);
+});
+
+test("the shortcut tip retires on the third successful hold or Hide Tips, across launches", () => {
+    const storage = new MemoryPublicStorage();
+    const launch = (profile = "p") => new ChannelHistory(storage, "server", profile);
+    for (let i = 0; i < 3; i++) {
+        assert.equal(launch().needsTip, true);
+        launch().held();
+    }
+    assert.equal(launch().needsTip, false);
+    assert.equal(launch("other").needsTip, true);
+    launch("other").hideTip();
+    assert.equal(launch("other").needsTip, false);
+    assert.equal(new ChannelHistory(storage, "another", "p").needsTip, true);
+});
+
+const source = fixture("tv_on_now");
+const rows = source.items as Record<string, unknown>[];
+const first = rows[0]!;
+const answer = (items: unknown[], extra: object = {}) => ({ status: 200, body: { ...source, items, ...extra } });
+
+async function browser() {
+    const h = await connected();
+    await signIn(h);
+    h.core.profiles.select((await h.core.profiles.list())[0]!);
+    const session = h.core.session;
+    const history = new ChannelHistory(h.storage, session.server.serverId, session.activeProfile?.id);
+    const refused = () => assert.fail("unexpected refusal");
+    const schedule = new OnNow(session, h.clock, () => {}, refused);
+    const pages = new ChannelPages(session, h.clock, schedule, history, () => {});
+    const paths = () => h.fake.requests.filter(r => r.path.startsWith("/tv/")).map(r => r.path);
+    return { ...h, pages, history, schedule, paths };
+}
+
+test("Recent rechecks missing stations, keeps viewing order and omits inaccessible and unplayable channels", async () => {
+    const { history, pages, fake, paths } = await browser();
+    for (const id of ["ch-001", "gone", "blocked", "ch-000"]) history.note(id);
+    fake.script(watched("ch-000"), answer([first]));
+    fake.script(watched("ch-001"), answer([rows[1]]));
+    fake.script(watched("gone"), problem(404, "not_found", "private"));
+    fake.script(watched("blocked"), answer([{ channel: { ...first.channel as object, id: "blocked", unplayable: "unsupported" } }]));
+    pages.choose({ kind: "recent" });
+    await settle();
+    assert.deepEqual(pages.stations.map(item => item.id), ["ch-000", "ch-001"]);
+    assert.deepEqual(paths(), ["ch-000", "blocked", "gone", "ch-001"].map(watched));
+    pages.stop();
+});
+
+test("a superseded group cannot overwrite a collection, even if its cancelled reply arrives", async () => {
+    const { pages, fake, paths, clock } = await browser();
+    const group = "/tv/on-now?limit=40&group=News";
+    const collection = "/tv/on-now?limit=40&collection_id=local";
+    const old = fake.hold(group, true);
+    fake.script(group, answer([first]));
+    fake.script(collection, answer([rows[1]]));
+    pages.choose({ kind: "group", name: "News" });
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    pages.choose({ kind: "collection", id: "local", name: "Local" });
+    await settle();
+    old.release();
+    await settle();
+    assert.deepEqual(pages.stations.map(item => item.id), ["ch-001"]);
+    pages.stop();
+    await clock.advance(310000);
+    assert.deepEqual(paths(), [group, collection]);
+});
+
+test("an incomplete Type read checks again at 1.5 seconds and refreshes just the centred filtered page after 30 seconds", async () => {
+    const { pages, fake, paths, clock } = await browser();
+    const movies = "/tv/on-now?limit=40&program_kind=movie";
+    const centred = "/tv/on-now?limit=40&around=ch-000&program_kind=movie";
+    fake.script(movies, answer([], { search_partial: true, search_revision: "checking" }),
+        answer([first, rows[1]], { search_revision: "ready" }));
+    fake.script(centred, answer([], { search_revision: "new" }));
+    pages.choose({ kind: "all", programKind: "movie" });
+    await clock.advance(1499);
+    assert.deepEqual(paths(), [movies]);
+    assert.equal(pages.state.phase, "loading");
+    await clock.advance(1);
+    assert.deepEqual(pages.stations.map(item => item.id), ["ch-000"]);
+    pages.anchor = "ch-000";
+    await clock.advance(29999);
+    assert.deepEqual(paths(), [movies, movies]);
+    await clock.advance(1);
+    assert.deepEqual(paths(), [movies, movies, centred]);
+    assert.equal(pages.stations.length, 0);
+    pages.stop();
+});
+
+test("a current station outside the saved Type resumes at the first match without dropping Type", async () => {
+    const { pages, fake, paths } = await browser();
+    const start = "/tv/on-now?limit=40&around=other&program_kind=movie";
+    const movies = "/tv/on-now?limit=40&program_kind=movie";
+    fake.script(start, problem(404, "not_found", "private"));
+    fake.script(movies, answer([first], { search_revision: "ready" }));
+    pages.choose({ kind: "all", programKind: "movie" }, "other");
+    await settle();
+    assert.deepEqual(paths(), [start, movies]);
+    assert.deepEqual(pages.stations.map(item => item.id), ["ch-000"]);
+    pages.stop();
+});
+
+test("an expired page never spins on one stale Server answer", async () => {
+    const { pages, fake, paths, clock } = await browser();
+    const movies = "/tv/on-now?limit=40&group=News";
+    const past = { ...first, next: undefined, now: { program: { ...(first.now as { program: object }).program,
+        start_at: "2025-01-02T00:00:00Z", end_at: "2025-01-02T01:00:00Z" } } };
+    fake.script(movies, answer([past]), answer([]));
+    pages.choose({ kind: "group", name: "News" });
+    await clock.advance(19999);
+    assert.deepEqual(paths(), [movies]);
+    await clock.advance(1);
+    assert.deepEqual(paths(), [movies, movies]);
+    pages.stop();
+});
+
+test("a page from a different revision restarts at the focused station", async () => {
+    const { pages, fake, paths } = await browser();
+    const path = "/tv/on-now?limit=40";
+    const after = path + "&cursor=more";
+    const anchored = path + "&around=ch-000";
+    fake.script(path, answer([first], { page: { has_more: true, next_cursor: "more" } }));
+    fake.script(after, answer([rows[1]], { lineup_revision: "new", position: { offset: 1, total: 3 } }));
+    fake.script(anchored, answer([first, rows[2]], { lineup_revision: "new" }));
+    pages.choose({ kind: "all" });
+    await settle();
+    pages.anchor = "ch-000";
+    pages.near(0, 1);
+    await settle();
+    assert.deepEqual(pages.stations.map(item => item.id), ["ch-000", "ch-002"]);
+    assert.deepEqual(paths(), [path, after, anchored]);
+    pages.stop();
+});
+
+test("an expired later page restarts at the focused station with the same filter", async () => {
+    const { pages, fake, paths } = await browser();
+    const news = "/tv/on-now?limit=40";
+    const after = news + "&cursor=more&group=News";
+    const anchored = news + "&around=ch-000&group=News";
+    fake.script(news + "&group=News", answer([first], { page: { has_more: true, next_cursor: "more" } }));
+    fake.script(after, problem(400, "invalid_cursor", "expired"));
+    fake.script(anchored, answer([first, rows[1]]));
+    pages.choose({ kind: "group", name: "News" });
+    await settle();
+    pages.anchor = "ch-000";
+    pages.near(0, 1);
+    await settle();
+    assert.equal(pages.state.phase, "ready");
+    assert.deepEqual(pages.stations.map(item => item.id), ["ch-000", "ch-001"]);
+    assert.deepEqual(paths(), [news + "&group=News", after, anchored]);
+    pages.stop();
+});
+
+test("a later page that no longer joins on restarts at the focused station instead of failing for good", async () => {
+    const { pages, fake, paths } = await browser();
+    const path = "/tv/on-now?limit=40";
+    const after = path + "&cursor=more";
+    const anchored = path + "&around=ch-000";
+    fake.script(path, answer([first], { page: { has_more: true, next_cursor: "more" } }));
+    fake.script(after, answer([rows[1]], { position: { offset: 2, total: 3 } }));
+    fake.script(anchored, answer([first, rows[1], rows[2]]));
+    pages.choose({ kind: "all" });
+    await settle();
+    pages.anchor = "ch-000";
+    pages.near(0, 1);
+    await settle();
+    assert.equal(pages.state.phase, "ready");
+    assert.deepEqual(pages.stations.map(item => item.id), ["ch-000", "ch-001", "ch-002"]);
+    assert.deepEqual(paths(), [path, after, anchored]);
+    pages.stop();
+});
+
+const all = "/tv/on-now?limit=40";
+const watched = (id: string) => "/tv/on-now?channel_id=" + id + "&upcoming=5";
+const missing = problem(404, "not_found", "private");
+const failed = problem(500, "unexpected", "private");
+
+test("Recent ignores malformed and duplicate saved IDs before applying the twenty-channel limit", () => {
+    const storage = new MemoryPublicStorage();
+    const ids = Array.from({ length: 20 }, (_, n) => String(n));
+    storage.setItem('auger.channelHistory.["one","p"]', JSON.stringify({ ids: ["0", null, "", 1, ...ids] }));
+    const history = new ChannelHistory(storage, "one", "p");
+    history.note("0");
+    assert.deepEqual(history.ids, ids);
+});
+
+test("Recent never treats the launch grid as proof a station is still available", async () => {
+    const { history, schedule, core, fake, paths } = await browser();
+    const snapshot = liveTV.onNow().decode(source);
+    const player = schedule.forPlayer(snapshot.items, snapshot.serverTime);
+    history.note("ch-000");
+    fake.script(watched("ch-000"), missing);
+    assert.equal((await history.list(core.session, player, new AbortController().signal)).length, 0);
+    assert.deepEqual(paths(), [watched("ch-000")]);
+});
+
+test("Recent isolates a failed station and reuses a good answer only until the programme ends", async () => {
+    const { history, schedule, core, fake, paths, clock } = await browser();
+    const snapshot = liveTV.onNow().decode(source);
+    const player = schedule.forPlayer([], snapshot.items[0]!.now!.program.endAt - 1000);
+    const read = () => history.list(core.session, player, new AbortController().signal);
+    history.note("ch-000");
+    history.note("bad");
+    fake.script(watched("ch-000"), answer([first]), missing);
+    fake.script(watched("bad"), failed, failed, failed);
+    for (let i = 0; i < 2; i++) assert.deepEqual((await read()).map(row => row.channel.id), ["ch-000"]);
+    await clock.advance(1000);
+    assert.deepEqual(await read(), []);
+    assert.deepEqual(paths(), ["bad", "ch-000", "bad", "bad", "ch-000"].map(watched));
+});
+
+test("Recent drops cached programmes when another page reports a new lineup and propagates lost access", async () => {
+    const { history, schedule, core, fake } = await browser();
+    const player = schedule.forPlayer([], Date.parse(String(source.server_time)));
+    const signal = new AbortController().signal;
+    history.note("ch-000");
+    fake.script(watched("ch-000"), answer([first]), problem(403, "permission_denied", "private"));
+    fake.script(all, answer([], { lineup_revision: "changed" }));
+    assert.equal((await history.list(core.session, player, signal)).length, 1);
+    await player.channelPage({}, signal);
+    await assert.rejects(history.list(core.session, player, signal), { status: 403 });
+});
+
+test("All channels falls back once when the playing channel is outside the lineup", async () => {
+    const { pages, fake, paths } = await browser();
+    fake.script(all + "&around=hidden", missing);
+    fake.script(all, answer([first]));
+    pages.choose({ kind: "all" }, "hidden");
+    await settle();
+    assert.deepEqual(paths(), [all + "&around=hidden", all]);
+    assert.deepEqual(pages.stations.map(item => item.id), ["ch-000"]);
+    pages.stop();
+});
+
+test("a deleted collection returns to All channels and keeps the selected programme type", async () => {
+    const { pages, fake, paths } = await browser();
+    const collection = "&collection_id=local&program_kind=movie";
+    const movies = all + "&program_kind=movie";
+    fake.script(all + "&around=hidden" + collection, missing);
+    fake.script(all + collection, missing);
+    fake.script(movies, answer([first], { search_revision: "movies" }));
+    pages.choose({ kind: "collection", id: "local", name: "Local", programKind: "movie" }, "hidden");
+    await settle();
+    assert.deepEqual(paths(), [all + "&around=hidden" + collection, all + collection, movies]);
+    assert.deepEqual(pages.choice, { kind: "all", programKind: "movie" });
+    assert.deepEqual(pages.stations.map(item => item.id), ["ch-000"]);
+    pages.stop();
+});
+
+test("a response size limit cannot truncate the drawer refill of a complete lineup", async () => {
+    const { pages, fake, paths } = await browser();
+    const stations = liveTV.onNow().decode(source).items.map(item => item.channel);
+    const feed = "/tv/on-now?limit=100";
+    fake.script(feed, answer([first], { page: { has_more: true, next_cursor: "second" } }));
+    fake.script(feed + "&cursor=second", answer(rows.slice(1)));
+    pages.choose({ kind: "all" }, "ch-000", stations);
+    await settle();
+    assert.deepEqual(paths(), [feed, feed + "&cursor=second"]);
+    assert.equal(pages.rows.get("ch-001")?.next?.program.title, "The Long Voyage");
+    pages.stop();
+});
+
+test("a failed refresh stops the previous complete lineup's refill clock", async () => {
+    const { pages, fake, paths, clock } = await browser();
+    const stations = liveTV.onNow().decode(source).items.map(item => item.channel);
+    fake.script("/tv/on-now?limit=100", answer(rows));
+    fake.script(all + "&around=ch-000", failed);
+    pages.choose({ kind: "all" }, "ch-000", stations);
+    await settle();
+    pages.refresh();
+    await clock.advance(300001);
+    assert.equal(pages.state.phase, "failed");
+    assert.deepEqual(paths(), ["/tv/on-now?limit=100", all + "&around=ch-000"]);
+    pages.stop();
+});
+
+test("a failed later page leaves the earlier cursor usable and Retry still asks for the later page", async () => {
+    const { pages, fake, paths } = await browser();
+    const earlier = all + "&cursor=before";
+    const later = all + "&cursor=after";
+    fake.script(all, answer([rows[1]], { position: { offset: 1, total: 3, previous_cursor: "before" },
+        page: { has_more: true, next_cursor: "after" } }));
+    fake.script(later, failed, answer([rows[2]], { position: { offset: 2, total: 3 } }));
+    fake.script(earlier, answer([first]));
+    pages.choose({ kind: "all" });
+    await settle();
+    pages.near(0, 1);
+    await settle();
+    assert.equal(pages.state.phase, "failed");
+    pages.near(0, -1);
+    await settle();
+    assert.deepEqual(pages.stations.map(item => item.id), ["ch-000", "ch-001"]);
+    pages.retry();
+    await settle();
+    assert.deepEqual(paths(), [all, later, earlier, later]);
+    assert.deepEqual(pages.stations.map(item => item.id), ["ch-000", "ch-001", "ch-002"]);
+    pages.stop();
+});
+
+test("a watched programme from a previous lineup cannot make a revoked channel appear in Recent", async () => {
+    const { history, schedule, core, fake, paths } = await browser();
+    const signal = new AbortController().signal;
+    history.note("ch-000");
+    fake.script(watched("ch-000"), answer([first]), missing);
+    fake.script(all, answer([], { lineup_revision: "changed" }));
+    const stop = schedule.watch("ch-000");
+    await settle();
+    assert.equal((await history.list(core.session, schedule, signal)).length, 1);
+    await schedule.channelPage({}, signal);
+    assert.equal((await history.list(core.session, schedule, signal)).length, 0);
+    assert.deepEqual(paths(), [watched("ch-000"), all, watched("ch-000")]);
+    stop();
+});

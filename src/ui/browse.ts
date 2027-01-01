@@ -3285,7 +3285,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             const complete = live.completeLineup;
             liveFeature.watch(request.channel.id, request.channel.mode);
             hideForOverlay(() => open({
-                ...request, rememberChannel, capabilities: () => liveFeature.capabilities,
+                ...request, storage: options.publicStorage, rememberChannel, capabilities: () => liveFeature.capabilities,
                 access: liveFeature.accessSignal, onSelect: ({ id, mode }, updates) => {
                     channelUpdates = updates;
                     liveFeature.watch(id, mode);
