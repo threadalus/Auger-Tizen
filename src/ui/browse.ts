@@ -64,7 +64,7 @@ import { globalSearchView } from "./globalSearch.ts";
 import { createPerson } from "./person.ts";
 import { personFilmographyView } from "./personFilmography.ts";
 import { createSearch } from "./search.ts";
-import { mountSettings, type SettingsScreen } from "./settings.ts";
+import { mountSettings, type SettingsScreen, type UpdateActions } from "./settings.ts";
 import { type DiagnosticsCategory, DiagnosticsCollector, type DiagnosticsScreen, type DiagnosticsSendResult } from "../diagnostics.ts";
 import type { NavigationSource } from "../diagnosticsNavigation.ts";
 import { signOutRemovesServer } from "./signOutConfirmation.ts";
@@ -127,6 +127,8 @@ export interface BrowseOptions {
     readonly onAddProfile?: (back: () => void) => void;
     /** Home finished a full load, whether it worked or failed. */
     readonly onHomeLoaded?: () => void;
+    /** Settings checks for a newer Auger. Missing where Auger never looks for one. */
+    readonly updates?: UpdateActions;
     readonly onSignOut?: () => void;
     readonly onSwitchServer?: (back: () => void) => void;
     readonly onAccounts?: (back: () => void) => void;
@@ -3325,6 +3327,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                         ? (home.kind === "home" ? home.data?.sections : undefined) ?? cache.peek(operations.listHomeSections()) ?? []
                         : browseStack.entries().flatMap(entry => entry.kind === "library" && entry.library.id === scope.libraryId ? entry.discovery?.data?.sections ?? [] : []),
                 },
+                ...(options.updates === undefined ? {} : { updates: options.updates }),
                 ...(options.onSignOut === undefined ? {} : { signOut: options.onSignOut }),
                 ...(options.onSwitchServer === undefined ? {} : { switchServer: options.onSwitchServer }),
             }, options.onAccounts, episodeSpoilers, experimental, themePrefs, languagePrefs, diagnostics, options.sendDiagnostics);

@@ -38,6 +38,7 @@ import { textLanguage, translate, translateTv, type MessageKey } from "../i18n/t
 import { heldSelect } from "./selectRelease.ts";
 import { mountRowsEditor, type HomePreferences, type RowsEditorPage } from "./rowsEditor.ts";
 import type { HomeSection, UserLibrary } from "../contracts/v2/catalog.ts";
+import type { ReleaseCheck } from "../updateCheck.ts";
 import type { ProfileSectionsScope } from "../contracts/v2/profileSections.ts";
 import { buildDiagnosticsReportUrl, DIAGNOSTICS_CATEGORIES, type DiagnosticsCategory, DiagnosticsCollector, type DiagnosticsSendResult, formatDeviceDetails, sendDiagnosticsReportFor } from "../diagnostics.ts";
 
@@ -72,7 +73,8 @@ type DialogChoice =
     | { readonly kind: "launch"; readonly launch: ProfileLaunch }
     | { readonly kind: "playback-reset" | "appearance-reset" | "diagnostics-send" | "diagnostics-qr" | "privacy" | "sign-out" | "acknowledgements" };
 type SettingsDialog = DialogChoice & { readonly returnFocus: FocusTarget; readonly paneTop: number };
-export interface SettingsActions { readonly livePlatform?: PlayerPlatform | undefined; readonly openNotInterested: () => void; readonly showAudiobooks?: ShowAudiobooks; /** Whether this Profile can watch Live TV now. */ readonly liveTV?: () => boolean; readonly stillWatching?: StillWatchingPreference; readonly playerSettings?: PlayerSettingsFlusher; readonly profileName: string; readonly profileAvatarUrl?: string | undefined; readonly profileAvatarText?: string | undefined; readonly accountName?: string | undefined; readonly switchProfile: () => void; readonly signOut?: () => void; readonly serverName?: string | undefined; readonly switchServer?: (back: () => void) => void; /** True when this sign-out removes the saved server. Unreadable account lists return false. */ readonly removesServer?: () => boolean; /** Home and library pages whose rows Appearance customizes, and each page's rows as last loaded for artwork. */ readonly homeRows?: { readonly libraries: () => readonly UserLibrary[]; readonly sections: (scope: ProfileSectionsScope) => readonly HomeSection[] } }
+export interface UpdateActions { readonly check: (signal: AbortSignal) => Promise<ReleaseCheck>; readonly offer: (version: string) => void }
+export interface SettingsActions { readonly updates?: UpdateActions; readonly livePlatform?: PlayerPlatform | undefined; readonly openNotInterested: () => void; readonly showAudiobooks?: ShowAudiobooks; /** Whether this Profile can watch Live TV now. */ readonly liveTV?: () => boolean; readonly stillWatching?: StillWatchingPreference; readonly playerSettings?: PlayerSettingsFlusher; readonly profileName: string; readonly profileAvatarUrl?: string | undefined; readonly profileAvatarText?: string | undefined; readonly accountName?: string | undefined; readonly switchProfile: () => void; readonly signOut?: () => void; readonly serverName?: string | undefined; readonly switchServer?: (back: () => void) => void; /** True when this sign-out removes the saved server. Unreadable account lists return false. */ readonly removesServer?: () => boolean; /** Home and library pages whose rows Appearance customizes, and each page's rows as last loaded for artwork. */ readonly homeRows?: { readonly libraries: () => readonly UserLibrary[]; readonly sections: (scope: ProfileSectionsScope) => readonly HomeSection[] } }
 export interface SettingsScreen { destroy(): void; resume(): void }
 
 function settingsChevron(): SVGSVGElement {
@@ -130,6 +132,21 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     let diagnosticsSending = false;
     let diagnosticsStatus: { readonly kind: "ok" | "error"; readonly text: string } | undefined;
     const diagnosticsSendController = new AbortController();
+    let updateStatus: "checking" | "current" | "failed" | undefined;
+    const updateController = new AbortController();
+    const checkForUpdate = async (updates: UpdateActions): Promise<void> => {
+        if (updateStatus === "checking") return;
+        const show = (next: typeof updateStatus): void => {
+            updateStatus = next;
+            if (category === "supportAbout") render(host.focused());
+        };
+        show("checking");
+        const found = await updates.check(updateController.signal);
+        if (torn) return;
+        show(typeof found === "string" ? found : undefined);
+        // The viewer may have moved on by now.
+        if (typeof found !== "string" && category === "supportAbout" && activeDialog === undefined && !container.hidden && !document.hidden) updates.offer(found.version);
+    };
     let paneSnapshot: HTMLElement | undefined;
     let languageRead = false;
     let torn = false;
@@ -204,6 +221,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         stopAppLanguage();
         stopDiagnostics();
         diagnosticsSendController.abort();
+        updateController.abort();
         document.removeEventListener("keyup", onKeyUp);
         launchController.abort();
         stopAuthority();
@@ -1029,6 +1047,15 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             const policy = actionButton("privacy", translate("settings.about.privacyPolicy"), () => openDialog({ kind: "privacy" }, rowFocus("privacy")));
             const item = actionButton("acknowledgements", translate("settings.about.acknowledgements"), () => openDialog({ kind: "acknowledgements" }, rowFocus("acknowledgements")));
             body.append(el("h3", "settings-section-header", translate("settings.about.headerTv")), info(translate("settings.about.appVersion"), APP_VERSION));
+            const updates = actions?.updates;
+            if (updates !== undefined) {
+                const check = actionButton("check-updates", "Check for Updates", () => { void checkForUpdate(updates); });
+                check.element.classList.add("settings-server-action");
+                check.element.prepend(navigationIcon("retry"));
+                if (updateStatus !== undefined) check.element.append(el("span", "settings-row-value", { checking: "Checking…", current: "Up to Date", failed: "Couldn’t Check" }[updateStatus]));
+                rows.push(check);
+                body.appendChild(check.element);
+            }
             serverAction(policy, "privacy", "qr");
             serverAction(item, "credits", "document");
         }

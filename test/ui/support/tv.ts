@@ -162,9 +162,10 @@ export async function openTv(
     browser: Browser,
     /**
      * `origin`: where the page and the fake server live; an http one serves Silo over plain HTTP.
+     * `styles`: choose a stylesheet bundle independently of the harness, e.g. for shared screens.
      * `packaged`: opens the built package (dist/wgt) under its own content policy instead of a harness.
      */
-    options: { packaged?: boolean; sessionOnly?: boolean; profiles?: boolean; production?: boolean; video?: string; app?: TvApp; origin?: string; time?: number; locale?: string; prepare?: (page: Page) => Promise<void> } = {},
+    options: { packaged?: boolean; sessionOnly?: boolean; profiles?: boolean; production?: boolean; video?: string; app?: TvApp; styles?: TvApp; origin?: string; time?: number; locale?: string; prepare?: (page: Page) => Promise<void> } = {},
 ): Promise<Tv> {
     const app = options.app ?? "signIn";
     const origin = options.origin ?? ORIGIN;
@@ -257,7 +258,7 @@ export async function openTv(
             return;
         }
         if (url.pathname === "/tv/app.css") {
-            await route.fulfill({ status: 200, contentType: "text/css", body: THEME + CSS[app] });
+            await route.fulfill({ status: 200, contentType: "text/css", body: THEME + CSS[options.styles ?? app] });
             return;
         }
         const font = PACKAGED_FONTS[url.pathname];

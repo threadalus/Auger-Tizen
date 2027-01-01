@@ -17,7 +17,7 @@ export interface UpdateDialogOptions {
 }
 
 export function mountUpdateDialog(root: HTMLElement, options: UpdateDialogOptions): AppDialog {
-    const text = el("p", "skyline-confirm-message", `Auger ${options.version} is ready to install. You have ${options.current}.`);
+    const text = el("p", "skyline-confirm-message", `Auger ${options.version} is available. You have ${options.current}.`);
     text.setAttribute("role", "status");
     const fill = el("div", "update-progress-fill");
     const bar = el("div", "update-progress");
@@ -58,7 +58,7 @@ export function mountUpdateDialog(root: HTMLElement, options: UpdateDialogOption
             if (!open) return;
             if (result === "ready") { options.restart(); return; }
             if (result === "failed") {
-                stopped("Couldn’t Update Auger", "Auger will offer the update again next time you open it.", () => dialog.dismiss());
+                stopped("Couldn’t Update Auger", "Try again in Settings, under Support & About.", () => dialog.dismiss());
                 return;
             }
         }

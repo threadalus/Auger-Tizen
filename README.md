@@ -48,7 +48,8 @@ under **Settings → Installing → Your sources**.
 
 ### Update or change install methods
 
-Auger tells you at launch when a new version is out. On Tizen 5.0 and later,
+Auger tells you at launch when a new version is out. To look yourself, open
+**Settings → Support & About → Check for Updates**. On Tizen 5.0 and later,
 **Update** installs it and restarts Auger. On Tizen 4.0, or when a release needs
 a new package, it opens [TV-Store](https://github.com/Apps2Samsung/TV-Store) if
 it's on your TV. Otherwise, update the same way you installed Auger.

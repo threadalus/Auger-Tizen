@@ -29,7 +29,7 @@ const FIXTURES: readonly Fixture[] = [
     { name: "Profile face", html: '<div class="signin profile-picker"><button class="profile-tile" data-focus-target><span class="profile-face" data-measure></span></button></div>', on: "none" },
     { name: "Profile footer", html: '<div class="signin"><div class="profile-footer"><button class="signin-button" data-focus-target></button></div></div>', on: "none" },
     { name: "Profile preset", html: '<div class="signin"><button class="profile-preset" data-focus-target></button></div>', on: "none" },
-    { name: "Profile submit", html: '<div class="signin profile-editor"><button data-focus="create-submit" data-focus-target></button></div>', on: "none" },
+    { name: "Profile submit", html: '<div class="signin profile-editor"><button class="profile-create-submit" data-focus="create-submit" data-focus-target></button></div>', on: "none" },
     { name: "confirmation", html: '<div class="confirm-dialog"><div class="skyline-confirm-actions"><button data-focus-target></button></div></div>', on: "none" },
     { name: "menu confirmation", html: '<div class="skyline-selector" data-confirmation><button class="browse-button" data-focus-target></button></div>', on: "none" },
     { name: "account card", html: '<div class="accounts-screen"><div class="accounts-pane"><button class="account-card" data-focus-target></button></div></div>', on: "none" },

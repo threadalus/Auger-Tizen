@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchApp } from "../../src/appLaunch.ts";
-import { CATALOG_WAIT_MS, declineUpdate, DECLINED_KEY, DECLINED_REST_MS, findUpdate, LATEST_RELEASE_URL } from "../../src/updateCheck.ts";
+import { CATALOG_WAIT_MS, checkRelease, declineUpdate, DECLINED_KEY, DECLINED_REST_MS, findUpdate, LATEST_RELEASE_URL } from "../../src/updateCheck.ts";
 import { MemoryPublicStorage } from "./support/keyManager.ts";
 
 const PUBLISHED = "2026-12-30T10:45:48Z";
@@ -51,6 +51,16 @@ test("a failed or unreadable check offers nothing", async () => {
     const signal = new AbortController().signal;
     assert.equal(await findUpdate(() => Promise.reject(new TypeError("offline")), undefined, "1.23.0", READY, signal), undefined);
     assert.equal(await findUpdate(() => Promise.resolve(new Response("null")), undefined, "1.23.0", READY, signal), undefined);
+});
+
+test("a check someone asked for tells up to date from failed, and skips the launch notice's waits", async () => {
+    const ask = (reply: () => Promise<Response>, current = "1.23.0") => checkRelease(reply, current, new AbortController().signal);
+    const release = (tag: string) => (): Promise<Response> => Promise.resolve(new Response(JSON.stringify({ tag_name: tag, published_at: PUBLISHED })));
+    assert.deepEqual(await ask(release("v1.24.0")), { version: "1.24.0", published: Date.parse(PUBLISHED) });
+    for (const tag of ["v1.23.0", "v1.22.9"]) assert.equal(await ask(release(tag)), "current", tag);
+    assert.equal(await ask(release("nightly")), "failed");
+    assert.equal(await ask(() => Promise.resolve(new Response("{}", { status: 403 }))), "failed");
+    assert.equal(await ask(() => Promise.reject(new TypeError("offline"))), "failed");
 });
 
 test("closing the app stops a check in flight", async () => {
