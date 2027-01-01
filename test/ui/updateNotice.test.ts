@@ -88,7 +88,7 @@ async function assertCard(dialog: Locator, buttons: 1 | 2): Promise<void> {
 updateTest("Update opens TV-Store, and an update left there is offered again next launch", true, async ({ tv, reads, launch }) => {
     await launch();
     const dialog = await offered(tv);
-    assert.equal(await dialog.locator("p").textContent(), "Auger 1.24.0 is ready to install. You have 1.23.0.");
+    assert.equal(await dialog.locator("p").textContent(), "Auger 1.24.0 is available. You have 1.23.0.");
     await assertCard(dialog, 2);
     assert.equal(await tv.focused(), "update");
     await tv.remote(RIGHT);
@@ -207,18 +207,22 @@ async function updateRow(tv: Tv): Promise<Locator> {
     return row;
 }
 
-updateTest("Check for Updates offers a release that was turned down", true, async ({ tv, reads, launch }) => {
+updateTest("Check for Updates offers a release that was turned down, however new", true, async ({ tv, launch }) => {
     await launch();
     await offered(tv);
     await tv.remote(BACK);
     const row = await updateRow(tv);
     assert.equal(await row.textContent(), "Check for Updates");
+    // Too new for the launch notice.
+    const published = new Date(await tv.page.evaluate(() => Date.now()) - 3_600_000).toISOString();
+    let asked = 0;
+    await tv.page.route(LATEST_RELEASE_URL, route => { asked++; return route.fulfill({ status: 200, headers: { "access-control-allow-origin": "*" }, contentType: "application/json", body: JSON.stringify({ tag_name: "v1.24.0", published_at: published }) }); });
     for (const leave of [BACK, ENTER]) {
-        const before = reads();
+        const before = asked;
         await tv.page.keyboard.press("Enter");
         const dialog = tv.page.getByRole("dialog", { name: "Update Available" });
         await dialog.waitFor();
-        assert.equal(reads(), before + 1);
+        assert.equal(asked, before + 1);
         assert.equal(await tv.focused(), "update");
         await tv.remote(leave);
         await dialog.waitFor({ state: "detached" });
@@ -253,23 +257,38 @@ updateTest("Check for Updates says when there is nothing newer and when it could
     assert.equal(await tv.page.getByRole("dialog", { name: "Update Available" }).count(), 0);
 });
 
-updateTest("a check asked for in Settings shows nothing once Settings has closed", true, async ({ tv, launch }) => {
-    await launch();
-    await offered(tv);
-    await tv.remote(BACK);
-    const row = await updateRow(tv);
-    let answer = (): void => undefined;
-    const held = new Promise<void>(resolve => { answer = resolve; });
-    await tv.page.route(LATEST_RELEASE_URL, async route => { await held; await route.fallback().catch(() => undefined); });
-    await tv.page.keyboard.press("Enter");
-    await tv.eventually(async () => await row.textContent() === "Check for UpdatesChecking…", "the check starting");
-    await tv.remote(BACK);
-    await tv.remote(BACK);
-    await tv.page.locator('[data-view="home"] [data-focus="movie:m0001"]').first().waitFor();
-    answer();
-    await afterPaint(tv);
-    assert.equal(await tv.page.getByRole("dialog", { name: "Update Available" }).count(), 0);
-});
+for (const [where, leave] of [
+    ["Settings has closed", async (tv: Tv) => {
+        const stopped = tv.page.waitForEvent("requestfailed", request => request.url() === LATEST_RELEASE_URL);
+        await tv.remote(BACK);
+        await tv.remote(BACK);
+        await tv.page.locator('[data-view="home"] [data-focus="movie:m0001"]').first().waitFor();
+        await stopped;
+    }],
+    ["another category is open", async (tv: Tv) => { await tv.page.locator('[data-focus="playback"]').click(); }],
+    ["a Settings dialog is open", async (tv: Tv) => {
+        await tv.page.locator('[data-focus="privacy"]').click();
+        await tv.page.locator('[data-view="settings:privacy"]').waitFor();
+    }],
+] as const) {
+    updateTest(`a check asked for in Settings shows nothing once ${where}`, true, async ({ tv, launch }) => {
+        await launch();
+        await offered(tv);
+        await tv.remote(BACK);
+        const row = await updateRow(tv);
+        let answer = (): void => undefined;
+        const held = new Promise<void>(resolve => { answer = resolve; });
+        await tv.page.route(LATEST_RELEASE_URL, async route => { await held; await route.fallback().catch(() => undefined); });
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => await row.textContent() === "Check for UpdatesChecking…", "the check starting");
+        await leave(tv);
+        const landed = where === "Settings has closed" ? undefined : tv.page.waitForResponse(LATEST_RELEASE_URL);
+        answer();
+        await (await landed)?.finished();
+        await afterPaint(tv);
+        assert.equal(await tv.page.getByRole("dialog", { name: "Update Available" }).count(), 0);
+    });
+}
 
 /** The notice with an in-place install under way. */
 async function installing(tv: Tv, launch: () => Promise<void>): Promise<Locator> {

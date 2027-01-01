@@ -144,8 +144,8 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         const found = await updates.check(updateController.signal);
         if (torn) return;
         show(typeof found === "string" ? found : undefined);
-        // Another screen may cover Settings by now.
-        if (typeof found !== "string" && !container.hidden && !document.hidden) updates.offer(found.version);
+        // The viewer may have moved on by now.
+        if (typeof found !== "string" && category === "supportAbout" && activeDialog === undefined && !container.hidden && !document.hidden) updates.offer(found.version);
     };
     let paneSnapshot: HTMLElement | undefined;
     let languageRead = false;
