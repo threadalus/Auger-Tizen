@@ -2961,6 +2961,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
     }
 
     private listen(attempt: Attempt, transport: number): AVPlayListener {
+        let firstReading = true;
         let advanced = false;
         const current = (): boolean => transport === this.transport.generation && attempt.live;
         return {
@@ -2983,7 +2984,13 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
                 const plan = attempt.plan;
                 if (current() && attempt.started && (!attempt.busy || changeHoldsBusy(attempt)) && plan !== undefined) {
                     const previousSeconds = attempt.sourceSeconds;
-                    attempt.sourceSeconds = milliseconds / 1000 + plan.timeline.timelineOffsetSeconds;
+                    const seconds = milliseconds / 1000 + plan.timeline.timelineOffsetSeconds;
+                    if (firstReading) {
+                        firstReading = false;
+                        // A backward seek can land before the first tick of this stream.
+                        if (seconds < Math.min(plan.timeline.sourceStartSeconds, previousSeconds)) return;
+                    }
+                    attempt.sourceSeconds = seconds;
                     if (!advanced && !attempt.paused && this.transport.seeking === undefined && attempt.trace.stage === "playing" && attempt.sourceSeconds > previousSeconds) {
                         advanced = true;
                         if (tracePlaying(attempt.trace)) {

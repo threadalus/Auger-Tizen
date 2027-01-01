@@ -1977,7 +1977,7 @@ test("a recap skip queued behind a subtitle switch settles after its reanchor", 
     await r.h.clock.advance(0);
     assert.equal(r.avplay.calls.at(-1), "seekTo 45000", "the queued recap reanchor runs after the subtitle switch starts");
     r.avplay.finishSeek("InvalidStateError");
-    r.avplay.tick(1000);
+    r.avplay.tick(13_000);
     assert.deepEqual(r.avplay.calls.filter(call => call.startsWith("seekTo")), ["seekTo 12500", "seekTo 45000", "seekTo 45000"], "the failed queued reanchor releases the recap claim for retry");
     r.controller.destroy();
 });
@@ -2351,9 +2351,9 @@ test("confirmed 15/45 deltas clamp in the real controller at zero and source dur
     const settings = new FakeSettings(r.h.fake);
     settings.profile().set(SEEK_BACK_KEY, 15);
     settings.profile().set(SEEK_FORWARD_KEY, 45);
-    r.server.next.push({ durationSeconds: 200, timeline: { source_start_seconds: 100, player_start_seconds: 100, timeline_offset_seconds: 0 } });
+    r.server.next.push({ durationSeconds: 200 });
     try {
-        await playMovie(r);
+        await playMovie(r, { ...MOVIE, startSeconds: 5 });
         r.avplay.tick(5000);
         r.controller.seekBy(-15);
         assert.equal(r.avplay.calls[r.avplay.calls.length - 1], "seekTo 0");
@@ -3301,6 +3301,59 @@ test("a replan whose answer is lost is resent unchanged; a new replan gets a new
     assert.equal(next.attempt_count, 2);
 });
 
+for (const first of [0, 595, 599.999]) test(`a first clock reading of ${first}s cannot rewind a 600s resume point`, async () => {
+    const r = await rig();
+    await playMovie(r, { ...MOVIE, startSeconds: 600 });
+    r.avplay.tick(first * 1000);
+    await r.h.clock.advance(10_000);
+    assert.equal(only(bodies(r.h, "/progress")).position, 600);
+    r.avplay.tick(596_000);
+    await r.h.clock.advance(10_000);
+    assert.deepEqual(bodies(r.h, "/progress").map(body => body.position), [600, 596]);
+});
+
+test("a backward seek before the first clock reading keeps the viewer's earlier position", async () => {
+    const r = await rig();
+    await playMovie(r, { ...MOVIE, startSeconds: 600 });
+    r.controller.seekBy(-10);
+    r.avplay.finishSeek();
+    r.avplay.tick(591_000);
+    await r.h.clock.advance(10_000);
+    assert.equal(only(bodies(r.h, "/progress")).position, 591);
+});
+
+test("a replacement stream checks its first clock reading in source time before stopping", async () => {
+    const r = await rig();
+    const id = await playMovie(r);
+    r.avplay.tick(600_000);
+    r.server.next.push({
+        delivery: "server_remux_hls",
+        timeline: { source_start_seconds: 600, stream_origin_seconds: 594, player_start_seconds: 6, timeline_offset_seconds: 594 },
+    });
+    r.controller.selectSubtitle("file:42:subtitle:1");
+    await r.h.clock.advance(0);
+    assert.equal(only(bodies(r.h, "/replan")).position_seconds, 600);
+    await finishReplacement(r);
+    assert.equal(r.avplay.positionMs, 6000);
+    r.avplay.tick(1000);
+    r.controller.back();
+    await r.h.clock.advance(0);
+    assert.equal(only(bodies(r.h, "/playback/" + id)).position, 600);
+});
+
+test("a replacement session keeps its resume point on the first clock reading", async () => {
+    const r = await rig();
+    const id = await playMovie(r);
+    r.avplay.tick(600_000);
+    r.server.sessions.delete(id);
+    await r.h.clock.advance(10_000);
+    assert.deepEqual(bodies(r.h, "/start").map(body => body.start_position), [12.5, 600]);
+    await finishReplacement(r);
+    r.avplay.tick(0);
+    await r.h.clock.advance(10_000);
+    assert.deepEqual(bodies(r.h, "/progress").map(body => body.position), [600, 600]);
+});
+
 test("an offset timeline reports source time and reanchors seeks through the server", async () => {
     const r = await rig();
     r.server.next.push({
@@ -3449,7 +3502,7 @@ for (const [name, start, skips, outcome, landing] of [
     ["two skips behind a failed seek", 30, [30, -10, -10], "fails", 10],
 ] as const) test(`${name} where each press is held at 0 and the duration`, async () => {
     const r = await rig();
-    await playMovie(r);
+    await playMovie(r, { ...MOVIE, startSeconds: start });
     r.avplay.tick(start * 1000);
     for (const skip of skips) r.controller.seekBy(skip);
     r.avplay.finishSeek(outcome === "fails" ? "UnknownError" : undefined);
@@ -8030,7 +8083,7 @@ test("a track retimed while it is not shown is read again when chosen, not serve
     r.h.fake.script(`/subtitles/42/sync/${SYNC_KEY}`,
         { status: 202, body: { subtitle: syncState({ sync: syncJob("pending", { phase: "queued", progress: 0 }) }) } },
         { status: 200, body: { subtitle: syncState({ timing: { offset_ms: -3000, scale: 1 }, sync: syncJob("synced", { result: { offset_ms: -3000, scale: 1 } }) }) } });
-    await playMovie(r);
+    await playMovie(r, { ...MOVIE, startSeconds: 0 });
     await r.h.clock.advance(0);
     r.controller.selectSecondarySubtitle("file:42:subtitle:4");
     await r.h.clock.advance(0);
@@ -8102,7 +8155,7 @@ test("a hidden track's retime is not served from a stale cached copy: the server
         r.h.fake.script(`/subtitles/42/sync/${SYNC_KEY}`,
             { status: 202, body: { subtitle: syncState({ sync: syncJob("pending", { phase: "queued", progress: 0 }) }) } },
             { status: 200, body: { subtitle: syncState({ timing: { offset_ms: -3000, scale: 1 }, sync: syncJob("synced", { result: { offset_ms: -3000, scale: 1 } }) }) } });
-        await playMovie(r);
+        await playMovie(r, { ...MOVIE, startSeconds: 0 });
         await r.h.clock.advance(0);
         r.controller.selectSecondarySubtitle("file:42:subtitle:4");
         await r.h.clock.advance(0);
