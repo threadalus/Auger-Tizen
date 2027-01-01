@@ -1043,7 +1043,7 @@ test("a prompt that appears while Select is held does not take the release", asy
     } finally { await page.close(); }
 });
 
-test("a Select held while the controls hide does not run on the scrubber it lands on", async () => {
+test("a Select held while the controls hide does not run on the picture", async () => {
     const { page } = await open();
     try {
         await show(page, playing(TRACKS));
@@ -1054,6 +1054,7 @@ test("a Select held while the controls hide does not run on the scrubber it land
         await page.evaluate((code) => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { keyCode: code, bubbles: true, cancelable: true })), ENTER);
         await page.clock.runFor(5000);
         assert.notEqual(await focused(page), held, "hiding the controls moved focus");
+        assert.equal(await focused(page), "player");
         await page.evaluate((code) => document.activeElement?.dispatchEvent(new KeyboardEvent("keyup", { keyCode: code, bubbles: true, cancelable: true })), ENTER);
         assert.deepEqual(await commands(page), [], "the release ran nothing");
         assert.equal(await page.locator(".player-hud").isVisible(), false);
@@ -1071,6 +1072,7 @@ test("Up, Down and Select open on Play/Pause at keydown and consume the rest of 
             await keyEvent(page, "keydown", code);
             assert.equal(await focused(page), "pause");
             await page.clock.runFor(500);
+            if (code === UP) await remote(page, DOWN); // Up is still physically down.
             await page.evaluate(keyCode => {
                 document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { keyCode, repeat: true, bubbles: true }));
             }, code);
@@ -4215,7 +4217,7 @@ test("loading, playing and paused are readable; the remote cancels a seek previe
         await remote(page, BACK);
         await remote(page, BACK);
         assert.deepEqual(await commands(page), ["setPaused true", "back"]);
-        // Old focus was "player", the empty overlay. Resting focus is the scrubber.
+        // Cancelling the scrub returns focus to the timeline.
         assert.equal(await focused(page), "position");
         assert.deepEqual(logs, []);
     } finally {

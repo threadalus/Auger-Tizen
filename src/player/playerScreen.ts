@@ -597,7 +597,6 @@ export function mountPlayerScreen(
         event.preventDefault();
         const hiddenPrompt = overlay.classList.contains("player-overlay-hidden") && !menuOpen() && !scrub.timeline;
         if (openingArrow === key) return;
-        openingArrow = undefined;
         // Consume the whole press that revealed the transport, including unmarked TV repeats.
         if (hiddenPrompt && view.phase === "playing" && !scrub.active && !upNextShown()
             && (key === "up" || key === "down" || (channel && key === "right")
