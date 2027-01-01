@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.41.0] - 2027-01-01
+
+### Features
+
+- **Playback**: Browse Chapters below the player buttons ([#1466](https://github.com/threadalus/Auger-Tizen/pull/1466), [`4ae135c1`](https://github.com/threadalus/Auger-Tizen/commit/4ae135c1))
+
 ## [1.40.0] - 2027-01-01
 
 ### Features
