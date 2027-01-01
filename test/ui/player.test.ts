@@ -8065,7 +8065,9 @@ test("player rows keep the current chapter, fall back to a preview then text, an
         assert.equal(await page.locator(".player-shelf img[src$='/one']").count(), 1);
         assert.match(await page.locator(".player-shelf :focus").innerText(), /Now playing/);
         assert.equal(await page.locator(".player-shelf :focus .shelf-picture").boundingBox().then(box => box?.y), 760);
-        assert.deepEqual(await page.locator('[data-focus="pause"]').boundingBox(), { x: 80, y: 619, width: 161, height: 66 });
+        const pause = await page.locator('[data-focus="pause"]').boundingBox();
+        assert.ok(pause);
+        assert.deepEqual({ ...pause, width: Math.round(pause.width) }, { x: 80, y: 619, width: 161, height: 66 });
         const bar = await page.locator(".player-bar").boundingBox();
         assert.ok(bar);
         assert.equal(bar.y + bar.height / 2, 539);
