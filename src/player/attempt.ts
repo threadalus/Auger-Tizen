@@ -103,6 +103,8 @@ export interface Attempt {
     readonly skippedRecaps: Set<string>;
     /** The recap skip currently waiting for AVPlay, so a refused seek can be retried. */
     pendingRecapSkip: string | undefined;
+    groupSkip: { id: string; marker: SkipMarker; recapKey: string | undefined } | undefined;
+    refusedGroupSkip: SkipMarker | undefined;
     /** Where Watch Intro returns to. The player screen's skip timer decides how long it is offered, as Apple's IntroSkipPrompt does. */
     undoSkip: number | undefined;
     pendingSkipUndo: number | undefined;

@@ -695,6 +695,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             transportCommandCount: 0,
             autoNext: false, settingsEpoch: 0,
             introMode: "ask", skipRecap: false, skipCredits: false, skippedMarkers: new Set(), skippedRecaps: new Set(), pendingRecapSkip: undefined, undoSkip: undefined, pendingSkipUndo: undefined,
+            groupSkip: undefined, refusedGroupSkip: undefined,
             subtitles,
             request,
             signal,
@@ -776,8 +777,20 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         this.group = group;
         const attempt = this.active();
         if (!attempt) return;
-        // A refused or withdrawn automatic skip has no AVPlay callback to retire its undo.
-        if (previous && !attempt.busy && group?.pendingSeek === undefined) attempt.pendingSkipUndo = undefined;
+        if (previous !== group) attempt.refusedGroupSkip = undefined;
+        const skip = attempt.groupSkip;
+        if (skip) {
+            // Only this operation can earn the skip. An unrelated AVPlay seek may land first.
+            const state = group?.seekState(skip.id);
+            if (state !== "pending") attempt.groupSkip = undefined;
+            if (state === undefined) {
+                attempt.undoSkip = undefined;
+                if (skip.recapKey !== undefined) attempt.skippedRecaps.delete(skip.recapKey);
+                else attempt.skippedMarkers.delete(skip.marker);
+                // Don't submit on every tick. Retry on re-entry or when the group changes.
+                if (previous === group) attempt.refusedGroupSkip = skip.marker;
+            }
+        }
         this.showPlayback(attempt);
         if (failed) this.showRemoteNotice({ title: translate("remote.devices.failed"), message: "", tone: "warning" }, 6_000);
     }
@@ -1324,8 +1337,8 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         return true;
     }
 
-    private requestGroupSeek(group: GroupTransport, attempt: Attempt, seconds: number): void {
-        group.requestSeek(this.newId(), Math.max(0, Math.min(seconds, attempt.plan?.durationSeconds ?? Infinity)));
+    private requestGroupSeek(group: GroupTransport, attempt: Attempt, seconds: number, id = this.newId()): void {
+        group.requestSeek(id, Math.max(0, Math.min(seconds, attempt.plan?.durationSeconds ?? Infinity)));
     }
 
     seekToSeconds(seconds: number): void {
@@ -3069,6 +3082,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
                         }
                     }
                     const marker = markerAt(attempt.markers?.segments ?? [], attempt.sourceSeconds);
+                    if (marker !== attempt.refusedGroupSkip) attempt.refusedGroupSkip = undefined;
                     if (marker && this.autoSkipMarker(attempt, marker)) return;
                     this.upNext.updatePrompt(attempt);
                     this.showPlayback(attempt);
@@ -4109,23 +4123,30 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
     private autoSkipMarker(attempt: Attempt, marker: SkipMarker): boolean {
         if (!attempt.started || attempt.busy || attempt.hidden || attempt.paused || attempt.suspended || attempt.suspendedReady || restorePending(attempt) || attempt.request.tvReceivedAt !== undefined || this.party.synced(attempt)) return false;
         const endCredits = marker.kind === "credits" && this.upNext.creditsEndTime(attempt, marker.endSeconds) !== undefined;
-        if (this.group?.follows && !endCredits) return false;
+        if (!endCredits && (this.group?.follows || attempt.groupSkip || attempt.refusedGroupSkip === marker)) return false;
+        let recapKey: string | undefined;
         if (marker.kind === "recap") {
             if (!attempt.skipRecap || !attempt.markers || attempt.queuedReanchorSeconds !== undefined) return false;
-            const key = `${attempt.markers.fileId}:${marker.startSeconds}:${marker.endSeconds}`;
-            if (attempt.skippedRecaps.has(key)) return false;
-            attempt.skippedRecaps.add(key);
-            if (!this.group) attempt.pendingRecapSkip = key;
+            recapKey = `${attempt.markers.fileId}:${marker.startSeconds}:${marker.endSeconds}`;
+            if (attempt.skippedRecaps.has(recapKey)) return false;
+            attempt.skippedRecaps.add(recapKey);
+            if (!this.group) attempt.pendingRecapSkip = recapKey;
         } else {
             if (marker.kind === "intro" ? attempt.introMode !== "always" : !attempt.skipCredits) return false;
             if (attempt.skippedMarkers.has(marker)) return false;
             attempt.skippedMarkers.add(marker);
         }
-        attempt.undoSkip = undefined;
-        attempt.pendingSkipUndo = marker.kind === "intro" ? marker.startSeconds : undefined;
+        const undo = marker.kind === "intro" ? marker.startSeconds : undefined;
         if (this.group && !endCredits) {
-            this.requestGroupSeek(this.group, attempt, marker.endSeconds);
-        } else if (marker.kind === "credits") {
+            const id = this.newId();
+            attempt.groupSkip = { id, marker, recapKey };
+            attempt.undoSkip = undo;
+            this.requestGroupSeek(this.group, attempt, marker.endSeconds, id);
+            return true;
+        }
+        attempt.undoSkip = undefined;
+        attempt.pendingSkipUndo = undo;
+        if (marker.kind === "credits") {
             this.upNext.performCreditsSkip(attempt, marker.endSeconds, !!this.group);
         } else {
             this.seekAbsolute(marker.endSeconds);

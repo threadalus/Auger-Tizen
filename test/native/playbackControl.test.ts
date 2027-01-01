@@ -1326,8 +1326,8 @@ for (const marker of ["intro", "recap", "credits"] as const) {
     });
 }
 
-test("a rejected automatic group skip leaves no Watch Intro action on the unskipped picture", async t => {
-    const r = await groupRig(true, "intro");
+for (const marker of ["intro", "recap", "credits"] as const) test(`a rejected group ${marker} skip offers no undo and retries only on re-entry`, async t => {
+    const r = await groupRig(true, marker);
     t.after(r.close);
     await r.join();
     r.h.fake.script(GROUP_OPERATIONS, problem(409, "conflict", "Refused"));
@@ -1339,6 +1339,81 @@ test("a rejected automatic group skip leaves no Watch Intro action on the unskip
     r.avplay.tick(21_000);
     await r.h.clock.advance(0);
     assert.equal(r.requests().length, 1);
+    assert.equal(r.view().positionSeconds, 21);
+    assert.equal(r.view().undoSkipSeconds, undefined);
+    r.avplay.tick(46_000);
+    r.avplay.tick(20_000);
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.requests().map(request => request.body?.position), [45, 45]);
+    if (marker === "recap") {
+        // A local correction must not settle the group's pending recap.
+        const correction = r.controller.remoteControl("seek", 21);
+        await r.h.clock.advance(0);
+        r.avplay.finishSeek("InvalidStateError");
+        assert.equal((await correction).status, "rejected");
+    }
+    await r.deliver("seek", 45);
+    await r.finish();
+    assert.equal(r.view().undoSkipSeconds, marker === "intro" ? 20 : undefined);
+    r.avplay.tick(20_000);
+    await r.h.clock.advance(0);
+    assert.equal(r.requests().length, 2, "the successful retry claimed only this marker");
+});
+
+test("a failed group intro skip cannot give a newer seek a Watch Intro action", async t => {
+    const r = await groupRig(true, "intro");
+    t.after(r.close);
+    await r.join();
+    r.avplay.tick(20_000);
+    await r.h.clock.advance(0);
+    assert.equal(r.view().undoSkipSeconds, 20);
+    r.controller.seekToSeconds(75);
+    await r.finish("failed");
+    assert.deepEqual(r.requests().map(request => request.body?.position), [45, 75]);
+    assert.equal(r.view().undoSkipSeconds, undefined);
+    await r.deliver("seek", 75);
+    assert.equal(r.view().positionSeconds, 75);
+    assert.equal(r.view().undoSkipSeconds, undefined);
+});
+
+test("leaving a group during an unrelated seek releases the pending intro for local playback", async t => {
+    const r = await groupRig(true, "intro");
+    t.after(r.close);
+    await r.join();
+    r.avplay.tick(20_000);
+    await r.h.clock.advance(0);
+    const correction = r.controller.remoteControl("seek", 21);
+    await r.h.clock.advance(0);
+    assert.equal(r.avplay.calls.at(-1), "seekTo 21000");
+    r.room.grouped = false;
+    await r.refresh();
+    r.avplay.finishSeek();
+    assert.equal((await correction).status, "completed");
+    assert.equal(r.view().undoSkipSeconds, undefined);
+    r.avplay.tick(22_000);
+    assert.equal(r.avplay.calls.at(-1), "seekTo 45000");
+    assert.equal(r.requests().length, 1);
+    r.avplay.finishSeek();
+    assert.equal(r.view().undoSkipSeconds, 20);
+});
+
+test("a withdrawn group recap skip is available again after leaving the group", async t => {
+    const r = await groupRig(true, "recap");
+    t.after(r.close);
+    await r.join();
+    r.avplay.tick(20_000);
+    await r.h.clock.advance(0);
+    r.room.operations = [];
+    await r.refresh();
+    assert.equal(r.view().positionSeconds, 20);
+    assert.equal(r.view().remoteNotice, undefined);
+    r.room.grouped = false;
+    await r.refresh();
+    r.avplay.tick(21_000);
+    assert.equal(r.avplay.calls.at(-1), "seekTo 45000");
+    r.avplay.finishSeek();
+    assert.equal(r.requests().length, 1);
+    assert.equal(r.view().undoSkipSeconds, undefined);
 });
 
 for (const leads of [true, false]) for (const nextUp of [true, false]) {
@@ -1625,6 +1700,26 @@ for (const [code, reason] of [[401, "unauthorized"], [403, "forbidden"], [409, "
         assert.equal(new Set(r.requests().map(request => request.body?.id)).size, 1);
     });
 }
+
+test("a late refusal cannot detach a group after sync acknowledged its seek", async t => {
+    const r = await groupRig(true);
+    t.after(r.close);
+    await r.join();
+    const reply = r.h.fake.hold(GROUP_OPERATIONS);
+    r.h.fake.script(GROUP_OPERATIONS, problem(403, "forbidden", "Refused"));
+    r.controller.seekBy(30);
+    await r.h.clock.advance(0);
+    r.room.operations = [{ id: r.requests()[0]?.body?.id, action: "seek", status: "pending" }];
+    await r.refresh();
+    reply.release();
+    await r.h.clock.advance(0);
+    assert.equal(r.view().groupId, "group");
+    assert.equal(r.view().positionSeconds, 42.5);
+    assert.equal(r.view().remoteNotice, undefined);
+    await r.deliver("seek", 42.5);
+    assert.deepEqual(r.responses(), ["applied"]);
+    assert.equal(r.requests().length, 1);
+});
 
 test("a group Retry-After beyond the command lifetime fails without a late replay", async t => {
     const r = await groupRig(true);

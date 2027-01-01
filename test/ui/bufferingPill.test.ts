@@ -368,7 +368,7 @@ test("with the controls hidden Select acts on the prompt, Left and Right choose 
     } finally { await page.close(); }
 });
 
-test("the undo pill's one button is Select's target, and Left and Right still scrub", async () => {
+test("Select acts on the undo pill and Right skips with focus on the picture", async () => {
     const { page } = await open();
     try {
         await show(page, playing({ bufferingPill: UNDO, buffering: false }));
@@ -377,6 +377,9 @@ test("the undo pill's one button is Select's target, and Left and Right still sc
         assert.deepEqual(await commands(page), ["selectBufferingPrimary"]);
         await remote(page, RIGHT);
         assert.equal(await focused(page), "player");
+        assert.equal(await page.locator(".player-overlay:focus").count(), 1);
+        assert.equal(await page.locator(".player-bar").isVisible(), true);
+        assert.equal(await page.locator(".player-transport").isVisible(), false);
         assert.deepEqual(await commands(page), ["selectBufferingPrimary", "seekToSeconds 764"]);
     } finally { await page.close(); }
 });

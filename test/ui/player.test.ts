@@ -3967,10 +3967,10 @@ for (const change of ["plan", "group"]) test(`a pending group skip cannot cross 
     } finally { await page.close(); }
 });
 
-test("a playing group timeline hold sends only the seek", async () => {
+for (const phase of ["playing", "paused"] as const) test(`a ${phase} group timeline hold sends only the seek`, async () => {
     const { page } = await open();
     try {
-        const group = { ...playing(TRACKS), groupId: "room" };
+        const group = { ...playing(TRACKS), phase, groupId: "room", resumePending: phase === "paused" };
         await show(page, group);
         await remote(page, UP);
         await holdKey(page, RIGHT);

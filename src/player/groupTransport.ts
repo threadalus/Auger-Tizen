@@ -54,6 +54,11 @@ export class GroupTransport {
         return toggle === undefined || toggle.action === "seek" ? undefined : toggle.action === "pause";
     }
 
+    seekState(id: string): "pending" | "applied" | undefined {
+        if (this.current?.request.id === id) return this.current.applied ? "applied" : "pending";
+        return this.queued.some(request => request.id === id) ? "pending" : undefined;
+    }
+
     requestPause(id: string, paused: boolean): void {
         this.enqueue({ id, action: paused ? "pause" : "play", source_id: this.source.id, session_id: this.source.sessionId });
     }
@@ -117,7 +122,7 @@ export class GroupTransport {
             try {
                 snapshot = await this.host.session.call(spec);
             } catch (error) {
-                if (this.current !== current || this.host.disableIfRefused(error) || current.acknowledged) return;
+                if (this.current !== current || current.acknowledged || this.host.disableIfRefused(error)) return;
                 if (attempt >= 2 || !(error instanceof ApiError)) break;
                 if (error.failure.kind !== "network" && error.failure.kind !== "timeout" && (error.status ?? 0) < 500) break;
                 const delay = Math.max(250 << attempt, (error.retryAfterSeconds ?? 0) * 1000);
