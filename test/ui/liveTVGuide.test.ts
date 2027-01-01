@@ -319,6 +319,104 @@ test("a late reset cannot move focus from the filter or overwrite a new listing"
     } finally { await tv.page.context().close(); }
 });
 
+async function guideBurst(tv: Tv, events: FakeEventsServer) {
+    for (const event of ["tv.guide_changed", "tv.collections_changed", "tv.guide_changed"]) {
+        await events.send(tv, { type: "event", channel: "tv", event, data: { lineup_revision: "b" } });
+    }
+    await tv.jump(250);
+}
+
+test("a Guide burst keeps a shifted, filtered programme and its scroll position, then follows the nearest station", async () => {
+    const events = new FakeEventsServer();
+    const { tv, state } = await open(38, "UTC", "profile", events);
+    try {
+        await events.acceptTV(tv);
+        await select(tv);
+        await on(tv, "channel:0");
+        await key(tv, "scope").click();
+        await key(tv, "group:News").click();
+        await on(tv, "channel:0");
+        await key(tv, "time").click();
+        await key(tv, "later").click();
+        await on(tv, "channel:0");
+        await moves(tv, 8);
+        await moves(tv, 7, 39);
+        const focused = await tv.focused();
+        assert.match(focused!, /^program:8:/);
+        const box = await tv.page.locator(".guide-cell:focus").boundingBox();
+        const before = guide(tv).length;
+        state.revision = "b";
+        await guideBurst(tv, events);
+        await tv.eventually(async () => guide(tv).length === before + 1 && !tv.pendingReplies, "one replacement guide");
+        const query = new URLSearchParams(guide(tv).at(-1)!.path.split("?")[1]);
+        assert.equal(query.get("group"), "News");
+        assert.equal(query.get("start"), iso(start + 3 * 3600000));
+        assert.equal(query.get("around"), "8");
+        assert.equal(await tv.focused(), focused);
+        assert.deepEqual(await tv.page.locator(".guide-cell:focus").boundingBox(), box);
+        state.removed = 8;
+        await guideBurst(tv, events);
+        await on(tv, focused!.replace("program:8:", "program:9:"));
+        assert.equal(guide(tv).length, before + 3);
+    } finally { await tv.page.context().close(); }
+});
+
+test("a Guide event refreshes behind Search without detaching the keyboard or dropping typed text", async () => {
+    const events = new FakeEventsServer();
+    const { tv } = await open(10, "UTC", "profile", events);
+    try {
+        await events.acceptTV(tv);
+        await select(tv);
+        await on(tv, "channel:0");
+        await key(tv, "search-live").click();
+        const input = tv.page.locator(".live-search-input");
+        await input.fill("night");
+        const typing = await input.elementHandle();
+        await guideBurst(tv, events);
+        await tv.eventually(async () => guide(tv).length === 2 && !tv.pendingReplies, "one background guide");
+        assert.equal(await typing.evaluate(el => el === document.activeElement), true);
+        assert.equal(await input.inputValue(), "night");
+        await tv.page.keyboard.type("ly");
+        assert.equal(await input.inputValue(), "nightly");
+        await tv.remote(10009);
+        await on(tv, "search-live");
+        assert.equal(guide(tv).length, 2);
+    } finally { await tv.page.context().close(); }
+});
+
+test("On Now keeps a searched grid at the same card and scroll offset during a collection change", async () => {
+    const events = new FakeEventsServer();
+    const { tv } = await open(40, "UTC", "profile", events);
+    try {
+        await events.acceptTV(tv);
+        await select(tv);
+        await on(tv, "channel:0");
+        const path = "/tv/on-now?limit=100&q=news";
+        const items = Array.from({ length: 40 }, (_, i) => ({ channel: display(start, i).channel, reason: "no_program" }));
+        const body = { ...fixture("tv_on_now"), items };
+        tv.fake.script(path, { status: 200, body }, { status: 200, body: { ...body, lineup_revision: "b" } });
+        await key(tv, "onNow").click();
+        await on(tv, "channel:ch-000");
+        await key(tv, "search-live").click();
+        await tv.page.locator(".live-search-input").fill("news");
+        await key(tv, "apply-search").click();
+        await on(tv, "channel:0");
+        await moves(tv, 7);
+        await tv.page.clock.runFor(400);
+        const top = () => tv.page.locator(".live-tv-grid").evaluate(node => node.scrollTop);
+        const before = await top();
+        assert.ok(before > 0);
+        const focused = await tv.focused();
+        await guideBurst(tv, events);
+        const reads = () => tv.fake.requests.filter(r => r.path === path).length;
+        await tv.eventually(async () => reads() === 2 && !tv.pendingReplies, "one searched lineup refresh");
+        await tv.page.clock.runFor(400);
+        assert.equal(reads(), 2);
+        assert.equal(await tv.focused(), focused);
+        assert.equal(await top(), before);
+    } finally { await tv.page.context().close(); }
+});
+
 test("a TV access change closes an open Guide panel and restores Home focus", async () => {
     const events = new FakeEventsServer();
     const { tv } = await open(5, "UTC", "profile", events);

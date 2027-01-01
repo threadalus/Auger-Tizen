@@ -32,6 +32,7 @@ function pill(key: string, text: string, run: () => void, selected = false, icon
 function onNowView(store: LiveBrowse, rows: readonly LiveTVOnNowItem[], base: string, watch: Watch): View {
     const schedule = store.onNow;
     const grid = el("div", "live-tv-grid");
+    grid.dataset.scrollKey = "live-on-now";
     const time = schedule.now;
     const items = rows.map((row, index) => {
         const item = tile(row, time, schedule.timezone, base, () => watch(row.channel));

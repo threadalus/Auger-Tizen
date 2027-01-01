@@ -67,6 +67,7 @@ export class OnNow {
     private readonly refused: (channelId?: string) => void;
     private readonly listing: () => TVListing;
     private readonly accept: (count: number) => boolean;
+    missingCollection: (() => void) | undefined;
     revision: string | undefined;
     searchPartial = false;
     private active: AbortController | undefined;
@@ -350,6 +351,9 @@ export class OnNow {
             if (error instanceof ApiError && (error.problemId === "capability_disabled" || error.status === 403)) {
                 this.refused();
                 return;
+            }
+            if (error instanceof ApiError && error.status === 404 && this.listing().collection_id && this.missingCollection) {
+                return this.missingCollection();
             }
             this.failed = true;
             this.readAt = this.clock.now();

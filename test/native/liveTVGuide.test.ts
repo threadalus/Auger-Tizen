@@ -207,6 +207,43 @@ const chosenZone = { status: 200, body: {
     revision: 30, items: [{ key: "tv.timezone", source: "profile", value: "Europe/Berlin", definition_revision: 26 }],
 } };
 
+for (const view of ["guide", "onNow"] as const) for (const code of [404, 500]) {
+    test(`${view} resets only a confirmed missing collection and keeps the search after HTTP ${code}`, async () => {
+        const { store, fake, requests, clock } = await browse();
+        store.view = view;
+        store.filter = { kind: "collection", id: "gone", name: "Gone" };
+        store.query = "news";
+        const from = windowStart(clock.now());
+        const list = (scope: { collection_id?: string }) => view === "guide"
+            ? liveTV.guide(from, from + 6 * hour, { ...scope, q: "news" }, { limit: 40 }).path
+            : liveTV.onNow(undefined, { ...scope, q: "news" }).path;
+        const scoped = list({ collection_id: "gone" });
+        fake.script(scoped, problem(code, code === 404 ? "not_found" : "server_error", "private"));
+        if (view === "onNow") fake.script(list({}), { status: 200, body: fixture("tv_on_now") });
+        await store.refresh();
+        await settle();
+        assert.equal(store.query, "news");
+        assert.equal(store.filter.kind, code === 404 ? "all" : "collection");
+        assert.equal(store.readFailed, code !== 404);
+        assert.equal(store.hasRows, code === 404);
+        assert.deepEqual(requests().map(r => r.path), code === 404 ? [scoped, list({})] : [scoped]);
+        store.cover();
+    });
+}
+
+test("a missing channel around the Guide position does not clear an existing collection", async () => {
+    const { store, fake, requests } = await browse();
+    store.filter = { kind: "collection", id: "sports", name: "Sports" };
+    store.place = { channel: "gone", index: 4 };
+    fake.extraRoutes.unshift((_, path) => path.includes("around=gone") ? problem(404, "not_found", "private") : undefined);
+    await store.refresh();
+    assert.equal(store.filter.kind, "collection");
+    assert.equal(store.hasRows, true);
+    assert.equal(requests().length, 2);
+    assert.ok(requests().every(r => r.path.includes("collection_id=sports")));
+    store.cover();
+});
+
 test("Guide retries a failed zone read on refresh, then shares the Profile choice with On Now", async () => {
     const { store, fake } = await browse();
     const reads = () => fake.requests.filter(r => r.path === zoneSettings);

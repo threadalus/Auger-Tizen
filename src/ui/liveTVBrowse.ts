@@ -39,6 +39,7 @@ export class LiveBrowse {
     private readonly refused: () => void;
     private readonly authority: AbortSignal;
     private visit = new AbortController();
+    private panelListing: AbortController | undefined;
     private paging: { page: GuideWindow } | undefined;
     private cancelPageRetry: (() => void) | undefined;
     private entry: Entry | undefined;
@@ -75,6 +76,7 @@ export class LiveBrowse {
         this.authority.addEventListener("abort", () => this.clear(), { once: true });
         try { if (storage?.getItem(VIEW) === "onNow") this.view = "onNow"; } catch { /* Use Guide. */ }
         this.onNow = new OnNow(session, clock, () => this.finishRead(), refused, () => this.listing(), count => this.acceptRead(count));
+        this.onNow.missingCollection = () => this.missingCollection();
     }
 
     get loaded(): boolean { return this.view === "guide" ? !!this.guide : this.onNow.loaded; }
@@ -104,6 +106,8 @@ export class LiveBrowse {
     private stopReading(): void {
         this.hold.reset();
         this.visit.abort();
+        this.panelListing?.abort();
+        this.panelListing = undefined;
         this.onNow.cover();
         this.stopPreview();
         this.cancelTick?.();
@@ -152,6 +156,11 @@ export class LiveBrowse {
     }
 
     private finishRead(): void {
+        if (this.panel) {
+            this.panelListing = undefined;
+            this.onNow.cover();
+            return;
+        }
         const entry = this.entry;
         this.entry = undefined;
         if (entry?.reset && this.readFailed) this.retryReset = true;
@@ -176,14 +185,32 @@ export class LiveBrowse {
         void this.refresh({ key: "retry", reset: this.retryReset });
     }
 
-    async refresh(entry?: Entry): Promise<void> {
+    refreshOnChange(): void {
+        if (!this.visit.signal.aborted) void this.refresh(this.entry, true);
+    }
+
+    private missingCollection(): void {
+        if (this.filter.kind !== "collection") return;
+        const { name, id, ...filter } = this.filter;
+        this.filter = { ...filter, kind: "all" };
+        this.guide = undefined;
+        this.onNow.clearListing();
+        void this.refresh(this.entry, true);
+    }
+
+    async refresh(entry?: Entry, event = false): Promise<void> {
         if (this.authority.aborted) return;
-        const signal = this.begin();
+        // A panel owns its own preview, details or filter request until the viewer closes it.
+        if (event && this.panel) {
+            this.panelListing?.abort();
+            this.panelListing = new AbortController();
+        }
+        const signal = event && this.panelListing ? this.panelListing.signal : this.begin();
         this.dirty = false;
         this.entry = entry;
         const reset = entry?.reset;
         if (this.view === "onNow") return this.onNow.refresh();
-        const start = reset ? windowStart(this.now) : this.start ?? windowStart(this.now);
+        const start = reset ? windowStart(this.now) : this.start ?? (event ? this.guide?.start : undefined) ?? windowStart(this.now);
         const place: LivePlace = reset ? { index: 0 } : this.place;
         try {
             const choice = this.onNow.readZoneChoice(signal);
@@ -217,6 +244,7 @@ export class LiveBrowse {
         } catch (error) {
             if (signal.aborted) return;
             if (error instanceof ApiError && (error.status === 403 || error.problemId === "capability_disabled")) return this.refused();
+            if (this.filter.kind === "collection" && error instanceof ApiError && error.status === 404) return this.missingCollection();
             if (!reset || !entry.moved || !this.hasRows) this.failed = true;
         } finally {
             if (!signal.aborted) this.finishRead();
@@ -447,7 +475,7 @@ export class LiveBrowse {
     close(target: LiveFocus = "enter"): void {
         const panel = this.panel;
         if (!panel) { this.paint(target); return; }
-        const refresh = this.dirty || this.view === "onNow" || !this.guide;
+        const refresh = this.dirty || this.panelListing || this.view === "onNow" || !this.guide;
         this.begin();
         if (refresh) void this.refresh();
         else this.schedule();

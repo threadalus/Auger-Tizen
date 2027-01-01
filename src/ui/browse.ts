@@ -1670,6 +1670,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         await liveFeature.recheck(player?.schedule.refreshWatched);
         if (torn || document.hidden || !liveFeature.enabled) return;
         if (player && player === channelUpdates) player.verify();
+        else if (!player && !playing && !settingsScreen && top()?.kind === "live") live.refreshOnChange();
     };
     homeRealtime = new HomeRealtimeCoordinator({
         session,
