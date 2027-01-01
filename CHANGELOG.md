@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.42.0] - 2027-01-01
+
+### Features
+
+- **Playback**: Choose later episodes and return to the previous title or time ([#1471](https://github.com/threadalus/Auger-Tizen/pull/1471), [`e4fd487e`](https://github.com/threadalus/Auger-Tizen/commit/e4fd487e))
+
 ## [1.41.0] - 2027-01-01
 
 ### Features
