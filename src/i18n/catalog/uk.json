@@ -973,6 +973,7 @@
  "profiles.delete.confirmTitle": "Видалити {name}?",
  "profiles.delete.option": "Видалити профіль",
  "profiles.edit.age": "Максимальний рекомендований вік",
+ "profiles.edit.allowancesError": "Silo не вдалося перевірити, чи можна дозволяти окремі назви.",
  "profiles.edit.initials": "Використовувати ініціали",
  "profiles.edit.manage": "Керувати профілями",
  "profiles.edit.pinLabel": "Новий PIN-код із 4 цифр (залиште порожнім, щоб не змінювати)",
@@ -1920,5 +1921,10 @@
  "web.tv.typeFilter.all": "Усі типи",
  "web.tv.typeFilter.empty.body": "Канали з’являються тут, поки показують програму цього типу. Виберіть інший тип або покажіть усі.",
  "web.tv.typeFilter.empty.title": "Зараз в ефірі немає програм цього типу",
- "web.tv.typeFilter.label": "Тип програми"
+ "web.tv.typeFilter.label": "Тип програми",
+ "web.profiles.allowedTitles.heading": "Дозволені назви",
+ "web.profiles.allowedTitles.hint": "Назви, які цей профіль може дивитися, навіть якщо вони перевищують його обмеження.",
+ "web.profiles.allowedTitles.none": "Ще немає дозволених назв.",
+ "web.profiles.allowedTitles.showMore": "Показати більше",
+ "web.profiles.allowedTitles.stopAllowing": "Більше не дозволяти «{title}»"
 }

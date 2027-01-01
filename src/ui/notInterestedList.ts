@@ -8,18 +8,17 @@ import { cardActionIcon } from "./cardActions.ts";
 import { artworkSymbol } from "./defaultArtwork.ts";
 import type { NotInterestedStore } from "./notInterestedStore.ts";
 import { el } from "./screen.ts";
+import { removeSectionTitle } from "./sectionCatalogState.ts";
 
 type ListRoute = Extract<Route, { kind: "notInterested" }>;
 
 export function removeRestoredTitle(route: ListRoute, id: string, focus: FocusTarget | undefined): FocusTarget | undefined {
     if (route.data === undefined) return focus;
-    const page = route.data.page;
-    const index = page.items.findIndex(item => item.id === id);
-    if (index < 0) return focus;
-    const items = page.items.filter(item => item.id !== id);
-    route.data = { ...route.data, page: { ...page, items, total: items.length } };
+    const removed = removeSectionTitle(route.data.page, id);
+    if (!removed) return focus;
+    route.data = { ...route.data, page: removed.page };
     if (focus?.key !== id && focus?.key !== `restore:${id}`) return focus;
-    const next = items[index] ?? items[index - 1];
+    const next = removed.neighbor;
     if (next === undefined) return undefined;
     return { zone: "titles", key: focus.key === id ? next.id : `restore:${next.id}` };
 }

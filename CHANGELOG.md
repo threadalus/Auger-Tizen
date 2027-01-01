@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.32.2] - 2027-01-01
+
+### Fixes
+
+- **Watch Party**: Confirm departures and keep artwork visible while loading ([#1457](https://github.com/threadalus/Auger-Tizen/pull/1457), [`2207e6d3`](https://github.com/threadalus/Auger-Tizen/commit/2207e6d3))
+
 ## [1.32.1] - 2027-01-01
 
 ### Fixes

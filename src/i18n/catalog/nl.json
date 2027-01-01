@@ -973,6 +973,7 @@
  "profiles.delete.confirmTitle": "{name} verwijderen?",
  "profiles.delete.option": "Profiel verwijderen",
  "profiles.edit.age": "Maximale adviesleeftijd",
+ "profiles.edit.allowancesError": "Silo kan niet controleren of je afzonderlijke titels kunt toestaan.",
  "profiles.edit.initials": "Initialen gebruiken",
  "profiles.edit.manage": "Profielen beheren",
  "profiles.edit.pinLabel": "Nieuwe 4-cijferige PIN (leeg laten om huidige te behouden)",
@@ -1920,5 +1921,10 @@
  "web.tv.typeFilter.all": "Alle typen",
  "web.tv.typeFilter.empty.body": "Zenders verschijnen hier zolang ze een programma van dit type uitzenden. Kies een ander type of toon ze allemaal.",
  "web.tv.typeFilter.empty.title": "Er is nu niets van dit type te zien",
- "web.tv.typeFilter.label": "Programmatype"
+ "web.tv.typeFilter.label": "Programmatype",
+ "web.profiles.allowedTitles.heading": "Toegestane titels",
+ "web.profiles.allowedTitles.hint": "Titels die dit profiel kan bekijken, ook al liggen ze boven de limiet.",
+ "web.profiles.allowedTitles.none": "Nog geen titels toegestaan.",
+ "web.profiles.allowedTitles.showMore": "Meer tonen",
+ "web.profiles.allowedTitles.stopAllowing": "{title} niet meer toestaan"
 }

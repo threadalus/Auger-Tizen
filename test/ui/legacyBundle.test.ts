@@ -300,6 +300,44 @@ test("the lowered bundle keeps Profile editor settings rows aligned", async () =
     } finally { await tv.page.context().close(); }
 });
 
+test("the lowered Arabic Profile editor lists and removes Allowed titles for an age limit", async () => {
+    const tv = await openTv(browser, { packaged: true, locale: "ar", prepare: ageEngine });
+    try {
+        const items = tv.fake.profiles.items;
+        assert.ok(Array.isArray(items));
+        tv.fake.profiles.items = [items[0], { ...items[1], max_advisory_age: 10 }];
+        const path = "/profiles/p-kid/allowed-titles";
+        tv.fake.script("/capabilities/title-allowances", { status: 200, body: { state: "available", allowed: true } });
+        tv.fake.script(path + "?limit=50", { status: 200, body: {
+            items: [{ content_id: "series:s1", type: "series", title: "Silo" }], page: { has_more: false },
+        } }, { status: 200, body: { items: [], page: { has_more: false } } });
+        tv.fake.script(path + "/series%3As1", { status: 204 });
+        await tv.page.fill("#signin-address", "silo.example.test");
+        await tv.page.locator('[data-focus="connect"]').click();
+        await approveCode(tv);
+        if (await tv.screen() === "notice") await tv.page.locator('[data-focus="continue"]').click();
+        await tv.page.locator('[data-focus="manage-profiles"]').click();
+        await tv.page.locator('[data-focus="profile:p-kid"]').click();
+        await tv.page.getByRole("button", { name: translate("web.profiles.allowedTitles.heading", {}, "ar") }).click();
+        assert.deepEqual(bundleReads(tv), LEGACY);
+        const title = tv.page.locator('[data-focus="allowed:series:s1"]');
+        assert.deepEqual(await title.evaluate(row => [
+            getComputedStyle(row).direction,
+            row.querySelector(".settings-row-title")!.getBoundingClientRect().left > row.querySelector('[aria-hidden="true"]')!.getBoundingClientRect().right,
+        ]), ["rtl", true]);
+        assert.equal(await tv.focused(), "allowed:series:s1");
+        await tv.page.keyboard.press("Enter");
+        await tv.page.getByText(translate("web.profiles.allowedTitles.none", {}, "ar")).waitFor();
+        assert.equal(await tv.focused(), "allowed-done");
+        await tv.remote(BACK);
+        assert.equal(await tv.focused(), "edit-allowed-titles");
+        assert.deepEqual(tv.fake.paths().filter(p => p.includes("allowed-titles")), [
+            "GET " + path + "?limit=50", "DELETE " + path + "/series%3As1", "GET " + path + "?limit=50",
+        ]);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
 async function checkPlayerMenu(page: Page, width: number): Promise<void> {
     const rect = await page.locator(".player-menu").evaluate(node => node.getBoundingClientRect());
     assert.deepEqual([rect.width, rect.right, rect.bottom], width === 570 ? [570, 1760, 764] : [width, 1840, 824]);
