@@ -456,3 +456,18 @@ test("a saved forced pick lost between Details and the plan does not promote a d
     const playable = playableIntent(intent, plan, preferences);
     assert.equal(initialSubtitle(playable, plan, preferences), french.trackId);
 });
+
+test("a saved forced track keeps its exact source before accepting a compatible tag or changed source", () => {
+    const external = { ...forced, source: "external" as const, trackId: "external" };
+    const settings = { ...fallback, signature: forced };
+    assert.equal(initialSubtitle(auto, [external, forced, french], settings), forced.trackId);
+    const regional = { ...settings, signature: { ...forced, language: "en-US" } };
+    assert.equal(initialSubtitle(auto, [external, french], regional), external.trackId);
+    assert.equal(initialSubtitle(auto, [{ ...external, language: "en-GB" }, french], regional), french.trackId);
+});
+
+test("a saved SDH choice with no source prefers embedded fallback subtitles", () => {
+    const external = { ...french, language: "fr-CA", hearingImpaired: true };
+    const embedded = { ...sdh, language: "fr" };
+    assert.equal(initialSubtitle(auto, [external, embedded], { ...fallback, signature: { ...sdh, source: "unknown" } }), embedded.trackId);
+});

@@ -81,6 +81,16 @@ function usableFallback(preferences: SubtitlePreferences): string | undefined {
     return fallback;
 }
 
+/** PlaybackPrefsResolver.swift:384-427. A source can change, but two named regions must agree. */
+function sameForcedTrack(track: SubtitleSignature, signature: SubtitleSignature): boolean {
+    const actual = language(track.language);
+    const saved = language(signature.language);
+    if (actual !== saved && (primary(actual) !== primary(saved) || (actual.includes("-") && saved.includes("-")))) return false;
+    return deliverable(track) && track.forced && sameRole(track, signature)
+        && track.hearingImpaired === signature.hearingImpaired && savedFormat(track.codec) === savedFormat(signature.codec)
+        && (!signature.label || normalized(track.label) === normalized(signature.label) || (unnamed(track) && unnamed(signature)));
+}
+
 /** PlaybackPrefsResolver.swift:171-181 and DetailPlaybackFormatting.swift:306-315 at 9cf66a72.
  * A similar forced track must not become an explicit choice before the fallback can run. */
 export function savedSubtitle<Track extends SubtitleSignature>(tracks: readonly Track[], preferences: SubtitlePreferences): Track | undefined {
@@ -95,10 +105,7 @@ export function savedSubtitle<Track extends SubtitleSignature>(tracks: readonly 
     }
     if (!match.forced) return match;
     if (!signature.forced) return undefined;
-    return tracks.find(track => deliverable(track) && track.forced && sameRole(track, signature)
-        && track.hearingImpaired === signature.hearingImpaired && savedFormat(track.codec) === savedFormat(signature.codec)
-        && language(track.language) === language(signature.language)
-        && (!signature.label || normalized(track.label) === normalized(signature.label) || (unnamed(track) && unnamed(signature))));
+    return sameForcedTrack(match, signature) ? match : tracks.find(track => sameForcedTrack(track, signature));
 }
 
 /** PlaybackPrefsResolver.swift:634-666. Downloads are unknown to Details, so try known sources first for SDH. */
@@ -115,8 +122,9 @@ function fallbackSubtitle(inventory: readonly SubtitleTrack[], fallback: string,
     prefer(track => track.delivery !== "burn_in_only" && !isBitmapFormat(track.codec));
     prefer(track => !track.forced);
     if (sdh) {
+        const source = signature.source === "unknown" ? "embedded" : signature.source;
         prefer(track => track.source !== "downloaded");
-        prefer(track => track.source === signature.source);
+        prefer(track => track.source === source);
     }
     prefer(track => accessible(track) === sdh);
     return preferred(candidates, fallback);
