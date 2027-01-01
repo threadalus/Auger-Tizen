@@ -1125,27 +1125,32 @@ test("Off chosen during a channel subtitle switch still applies on the replaceme
     tuner.stop();
 });
 
-test("an early end during an audio change rejoins live instead of opening the replacement plan", async () => {
-    const { tuner, fake, clock, playback, play, avplay, states, reads } = await programmes();
+test("an early end during an audio change continues on the picked track with a queued seek", async () => {
+    const { tuner, fake, clock, playback, play, avplay, states, views } = await programmes();
     const controller = await play();
     const id = [...playback.sessions.keys()][0]!;
     const held = fake.hold(`/playback/${id}/replan`);
     controller.selectAudio("file:42:audio:1");
     await settle();
     assert.equal(fake.heldReplies, 1);
+    controller.seekToSeconds(4);
     avplay.tick(14000);
     avplay.listener!.onstreamcompleted();
     held.release();
     await settle();
-    assert.equal(avplay.pendingPrepares, 0);
-    assert.equal(fake.requests.filter(r => r.method === "DELETE" && r.path === `/playback/${id}`).length, 1);
-    await clock.advance(4999);
-    assert.equal(states.at(-1)?.kind, "unreachable");
-    await clock.advance(1);
-    const rejoined = await play();
-    assert.deepEqual(fake.requests.filter(r => r.path === "/playback/start").map(r => r.body?.start_position), [12.5, 17.5]);
-    assert.equal(reads().length, 1);
-    rejoined.destroy();
+    assert.equal(avplay.pendingPrepares, 1);
+    avplay.finishPrepare();
+    await settle();
+    avplay.finishSeek();
+    await settle();
+    assert.equal(avplay.calls.filter(c => c.startsWith("seekTo")).at(-1), "seekTo 4000");
+    avplay.finishSeek();
+    await settle();
+    assert.equal(views.at(-1)?.phase, "playing");
+    assert.deepEqual(fake.requests.filter(r => r.path === `/playback/${id}/replan`).map(r => r.body?.selected_tracks), [{ audio: { id: "file:42:audio:1" } }]);
+    assert.deepEqual(fake.requests.filter(r => r.path === "/playback/start" || r.method === "DELETE").map(r => r.path), ["/playback/start"]);
+    await clock.advance(5000);
+    assert.equal(states.at(-1)?.kind, "scheduled");
     controller.destroy();
     tuner.stop();
 });
