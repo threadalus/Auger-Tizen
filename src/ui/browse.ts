@@ -2470,7 +2470,8 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         collectionRetryTimer = undefined;
     };
     const syncCollectionRetry = (route: Route | undefined): void => {
-        if (!route || !isCollectionRoute(route) || route.source.groupKind !== "user_collections" || !route.appending
+        // Only the standalone CollectionDetailView has TVRetryWhileVisible. The Library tab uses CollectionsView.
+        if (!route || !isCollectionRoute(route) || route.library.id || route.source.groupKind !== "user_collections" || !route.appending
             || !route.failure || !collectionReady(route) || !isDocumentVisible() || shuffleStart) {
             cancelCollectionRetry();
             return;

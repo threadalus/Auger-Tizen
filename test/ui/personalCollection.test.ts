@@ -123,6 +123,7 @@ for (const change of ["Account", "Server"]) journey(`forgets page one when the $
         await tv.page.locator('[data-focus="add-server"]').click();
         tv.fake.script("/system/identity", { status: 200, body: { server_id: "328fc23c-a86c-4a59-896e-fe6c4fa54e67" } });
         await signIn(tv);
+        assert.deepEqual(tv.fake.scripted.get("/system/identity"), [], "the new Server identity was read");
     }
     const held = tv.fake.hold("/catalog/query", true);
     try {
@@ -339,6 +340,8 @@ journey("distinguishes empty, first-read failure, and a reply without a continua
     await tv.page.locator('[data-focus="retry"]').waitFor();
     assert.equal(await tv.focused(), "retry");
     assert.doesNotMatch(await tv.page.locator(".browse").innerText(), /private server detail|Collection is empty/);
+    await tv.jump(35000);
+    assert.deepEqual(cursors(tv), [undefined, undefined, undefined], "the first-read error waits for Try Again");
     await tv.page.keyboard.press("Enter");
     await tv.page.locator(GRID).waitFor();
     assert.equal(await tv.page.locator(COUNT).innerText(), "1 item");
@@ -465,6 +468,30 @@ journey("preserves a mixed library's Movies scope on every Collections tab read"
     assert.deepEqual(tv.fake.requests.filter(r => r.body?.source === "user_collection").map(r => r.body), [query, { ...query, cursor: "cursor-60" }]);
     await tv.remote(BACK);
     assert.equal(await tv.focused(), "collection:u1");
+});
+
+journey("keeps a personal Collection opened in a Library on the Series query and manual retry", async (tv, catalog) => {
+    catalog.households.get("p-owner")!.libraries.find(library => library.id === "13")!.type = "mixed";
+    await signIn(tv);
+    await tv.page.locator('[data-focus="series"]').click();
+    await tv.page.locator('[data-view="library:13"]').waitFor();
+    catalog.failNext("/library/13/collections", { status: 200, body: { ...fixture("get_library_collections_ok"), library_id: "13" } });
+    await selectLibraryMode(tv, "Collections");
+    const page = (n: number) => ({ status: 200, body: { window_cursor: "series", total: 2, total_exact: true,
+        items: [{ content_id: "series:s" + n, type: "series", title: "Show " + n }],
+        page: n === 1 ? { has_more: true, next_cursor: "second" } : { has_more: false } } });
+    catalog.failNext("/catalog/query", page(1), problem(422, "invalid_request", "private failure"), page(2));
+    await tv.page.locator('[data-focus="collection:u1"]').click();
+    const retry = tv.page.locator('[data-focus="retry"]');
+    await retry.waitFor({ timeout: 5000 });
+    await tv.jump(35000);
+    await afterPaint(tv);
+    assert.deepEqual(cursors(tv), [undefined, "second"]);
+    await retry.click();
+    await tv.page.locator(GRID).nth(1).waitFor();
+    const query = { source: "user_collection", collection_id: "u1", match: "all", limit: 60, type: "series", library_id: "13" };
+    assert.deepEqual(tv.fake.requests.filter(r => r.body?.source === "user_collection").map(r => r.body),
+        [query, { ...query, cursor: "second" }, { ...query, cursor: "second" }]);
 });
 
 journey("appends a curated Collection in a mixed Library and restores its later poster", async (tv, catalog) => {
