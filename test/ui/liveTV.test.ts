@@ -1341,7 +1341,7 @@ for (const mode of ["auto", "off"] as const) test(`a channel episode gets its ow
             content_id: id, type: "episode", series_title: "Harbor Lights", title: "Harbor Lights chapter 1.2", season_number: 1, episode_number: 2,
             versions: [{ file_id: "43", audio_tracks: playback.files.get("43")!.audio, subtitle_tracks: [
                 { index: 1, language: "eng", title: "English", codec: "pgs", default: true },
-            ] }], effective_subtitle_mode: mode,
+            ] }], effective_subtitle_mode: mode, effective_subtitle_language: "en",
         } });
         await enter(tv);
         await tv.eventually(async () => await tv.focused() === "channel:ch-000", "grid");
