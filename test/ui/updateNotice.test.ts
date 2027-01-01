@@ -194,6 +194,83 @@ for (const [where, leave] of [
     });
 }
 
+/** Settings' Support & About, with its update row focused. */
+async function updateRow(tv: Tv): Promise<Locator> {
+    await tv.page.locator('[data-focus="profiles"]').click();
+    await tv.page.locator('[data-focus="settings"]').click();
+    await tv.page.locator('[data-focus="supportAbout"]').click();
+    const row = tv.page.locator('[data-focus="check-updates"]');
+    await row.waitFor();
+    await tv.eventually(() => Promise.resolve(tv.pendingReplies === 0), "Settings' reads");
+    await afterPaint(tv);
+    await row.focus();
+    return row;
+}
+
+updateTest("Check for Updates offers a release that was turned down", true, async ({ tv, reads, launch }) => {
+    await launch();
+    await offered(tv);
+    await tv.remote(BACK);
+    const row = await updateRow(tv);
+    assert.equal(await row.textContent(), "Check for Updates");
+    for (const leave of [BACK, ENTER]) {
+        const before = reads();
+        await tv.page.keyboard.press("Enter");
+        const dialog = tv.page.getByRole("dialog", { name: "Update Available" });
+        await dialog.waitFor();
+        assert.equal(reads(), before + 1);
+        assert.equal(await tv.focused(), "update");
+        await tv.remote(leave);
+        await dialog.waitFor({ state: "detached" });
+        assert.equal(await tv.focused(), "check-updates", "focus returns to the row");
+    }
+    assert.equal(await tv.page.evaluate(() => window.appHarness.storeRequests), 1);
+});
+
+updateTest("Check for Updates says when there is nothing newer and when it could not check", true, async ({ tv, launch }) => {
+    await launch();
+    await offered(tv);
+    await tv.remote(BACK);
+    const row = await updateRow(tv);
+    let asked = 0;
+    for (const [tag, says] of [["v1.23.0", "Up to Date"], ["nightly", "Couldn’t Check"]] as const) {
+        let answer = (): void => undefined;
+        const held = new Promise<void>(resolve => { answer = resolve; });
+        await tv.page.route(LATEST_RELEASE_URL, async route => {
+            asked++;
+            await held;
+            await route.fulfill({ status: 200, headers: { "access-control-allow-origin": "*" }, contentType: "application/json", body: JSON.stringify({ tag_name: tag }) });
+        });
+        const before = asked;
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => await row.textContent() === "Check for UpdatesChecking…", "the check starting");
+        await tv.page.keyboard.press("Enter");
+        answer();
+        await tv.eventually(async () => await row.textContent() === `Check for Updates${says}`, says);
+        assert.equal(asked, before + 1, "a second press while checking asks nothing");
+        assert.equal(await tv.focused(), "check-updates");
+    }
+    assert.equal(await tv.page.getByRole("dialog", { name: "Update Available" }).count(), 0);
+});
+
+updateTest("a check asked for in Settings shows nothing once Settings has closed", true, async ({ tv, launch }) => {
+    await launch();
+    await offered(tv);
+    await tv.remote(BACK);
+    const row = await updateRow(tv);
+    let answer = (): void => undefined;
+    const held = new Promise<void>(resolve => { answer = resolve; });
+    await tv.page.route(LATEST_RELEASE_URL, async route => { await held; await route.fallback().catch(() => undefined); });
+    await tv.page.keyboard.press("Enter");
+    await tv.eventually(async () => await row.textContent() === "Check for UpdatesChecking…", "the check starting");
+    await tv.remote(BACK);
+    await tv.remote(BACK);
+    await tv.page.locator('[data-view="home"] [data-focus="movie:m0001"]').first().waitFor();
+    answer();
+    await afterPaint(tv);
+    assert.equal(await tv.page.getByRole("dialog", { name: "Update Available" }).count(), 0);
+});
+
 /** The notice with an in-place install under way. */
 async function installing(tv: Tv, launch: () => Promise<void>): Promise<Locator> {
     await tv.page.evaluate(() => window.appHarness.updatesFrom(true, true));
@@ -260,7 +337,7 @@ updateTest("a failed update says so and is offered again next launch", true, asy
     await finish(tv, "failed");
     const dialog = tv.page.getByRole("dialog", { name: "Couldn’t Update Auger" });
     await dialog.getByRole("button", { name: "Done", exact: true }).waitFor();
-    assert.match(await dialog.locator("p").textContent() ?? "", /offer the update again/);
+    assert.equal(await dialog.locator("p").textContent(), "Try again in Settings, under Support & About.");
     assert.equal(await dialog.getByRole("progressbar").count(), 0);
     await assertCard(dialog, 1);
     assert.equal(await tv.focused(), "update-later");

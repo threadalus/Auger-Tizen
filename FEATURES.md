@@ -232,7 +232,7 @@ File pointers are repository-relative.
 | Signed builds on GitHub Releases | ✅ | ✅ | ✅ | Tizen: the Release workflow publishes signed `.wgt` builds with checksums ([Releasing](docs/releasing.md)). Apple: TestFlight. Android: Release workflow publishes Play beta and GitHub prerelease APKs |
 | Samsung TV hardware beta | 🟡 | ✅ | ✅ | One S95C (Tizen 9) checked; Tizen 8.0 hardware open (#14). Android: Play beta track and sideload beta APKs |
 | Apps2Samsung distribution | ✅ | ➖ | ➖ | Apps2Samsung installs from this repository and signs with the viewer's own Samsung certificate ([Releasing](docs/releasing.md)) |
-| Update notice | ✅ | ➖ | ➖ | Offers a newer release once at launch. Tizen 5.0 and later install it inside Auger; Tizen 4.0 opens TV-Store ([Releasing](docs/releasing.md#in-app-updates)). Tizen 5.0 to 7.0 passed in desktop browsers only. Proven on the S95C with TV-Store 0.3.48 |
+| Update notice | ✅ | ➖ | ➖ | Offers a newer release once at launch. Settings → Support & About has Check for Updates. Tizen 5.0 and later install it inside Auger; Tizen 4.0 opens TV-Store ([Releasing](docs/releasing.md#in-app-updates)). Tizen 5.0 to 7.0 passed in desktop browsers only. Proven on the S95C with TV-Store 0.3.48 |
 | Remote keys (arrows, Enter, Back, media keys), Reduced Motion | ✅ | ✅ | 🟡 | Focus rules in [Tizen platform constraints](docs/tizen-platform.md#remote-focus-and-chromium-108-quirks). Android: D-pad and media keys handled (`TvPlayerRemoteKeyBridge`); Reduced Motion not found |
 
 ---

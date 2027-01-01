@@ -126,7 +126,8 @@ Auger asks GitHub for the latest release once per launch, after Home loads, and 
 - When the release cannot be installed that way, **Update** opens Auger's page in [TV-Store](https://github.com/Apps2Samsung/TV-Store/blob/main/docs/other-apps.md). If TV-Store is missing or refuses, the notice explains the other ways to update. If TV-Store is already open, it can come forward without changing page (seen with 0.3.48 on the S95C).
 - **Not Now** or Back hides that version for good and any later version for seven days, because several releases can ship in one day.
 - A release is offered once it is six hours old, so the Apps2Samsung catalog, which syncs every two hours, has it.
-- Nothing shows during playback, when the check fails, or in an untagged build (`0.0.1`).
+- **Check for Updates** in Settings, under Support & About, asks whenever it is pressed. It ignores **Not Now** and the six-hour wait, so on a TV that updates through TV-Store it can offer a release the catalog does not have yet.
+- At launch, nothing shows during playback, when the check fails, or in an untagged build (`0.0.1`).
 
 The requests carry no account, server or device details. GitHub sees the TV's public IP address and browser user agent.
 

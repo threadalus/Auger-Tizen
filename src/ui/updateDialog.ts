@@ -58,7 +58,7 @@ export function mountUpdateDialog(root: HTMLElement, options: UpdateDialogOption
             if (!open) return;
             if (result === "ready") { options.restart(); return; }
             if (result === "failed") {
-                stopped("Couldn’t Update Auger", "Auger will offer the update again next time you open it.", () => dialog.dismiss());
+                stopped("Couldn’t Update Auger", "Try again in Settings, under Support & About.", () => dialog.dismiss());
                 return;
             }
         }

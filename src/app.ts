@@ -17,7 +17,7 @@ import type { WatchPartyHub } from "./ui/watchPartyHub.ts";
 import type { AppDialog } from "./ui/appDialog.ts";
 import { mountExitDialog } from "./ui/exitDialog.ts";
 import { mountUpdateDialog } from "./ui/updateDialog.ts";
-import { declineUpdate, findUpdate } from "./updateCheck.ts";
+import { checkRelease, declineUpdate, findUpdate, isReleaseBuild } from "./updateCheck.ts";
 import { remoteKey } from "./ui/keys.ts";
 import { avatarReference, avatarText } from "./ui/profilePicker.ts";
 import { mountProfiles, type ProfileHandoff, type ProfileScreens } from "./ui/profiles.ts";
@@ -485,6 +485,10 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
             isExternalOverlayOpen: appOverlayActive,
             // Home repaints as it loads, which would end a press on the notice.
             onHomeLoaded: () => { void offerUpdate(); },
+            ...(options.openUpdateStore === undefined || !isReleaseBuild(runningVersion()) ? {} : { updates: {
+                check: signal => checkRelease(options.core.fetch, runningVersion(), signal),
+                offer: version => { if (!destroyed && player === undefined && !appOverlayActive()) showUpdate(version); },
+            } }),
             ...(options.core.clock === undefined ? {} : { clock: options.core.clock }),
         });
         const host = options.player === undefined
@@ -695,19 +699,23 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
     };
 
     const updateController = new AbortController();
+    const runningVersion = (): string => activeCore.clientVersion ?? APP_VERSION;
     let updateChecked = false;
     /** Once per launch, after Home first loads. If the viewer has moved on from Home, the next launch offers it. */
     const offerUpdate = async (): Promise<void> => {
-        const openStore = options.openUpdateStore;
-        if (openStore === undefined || updateChecked) return;
+        if (options.openUpdateStore === undefined || updateChecked) return;
         updateChecked = true;
-        const current = activeCore.clientVersion ?? APP_VERSION;
-        const version = await findUpdate(options.core.fetch, options.core.publicStorage, current, Date.now(), updateController.signal);
+        const version = await findUpdate(options.core.fetch, options.core.publicStorage, runningVersion(), Date.now(), updateController.signal);
         if (version === undefined || destroyed || document.hidden || browse?.showsHome() !== true) return;
+        showUpdate(version);
+    };
+    const showUpdate = (version: string): void => {
+        const openStore = options.openUpdateStore;
+        if (openStore === undefined) return;
         const install = options.installUpdate;
         appDialog = mountUpdateDialog(root, {
             version,
-            current,
+            current: runningVersion(),
             ...(install === undefined ? {} : { install: (progress, signal) => install(version, progress, signal) }),
             restart: () => { options.restart?.(); },
             openStore,
