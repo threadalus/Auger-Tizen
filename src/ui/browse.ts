@@ -3281,7 +3281,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             }
             liveFeature.watch(request.channel.id, request.channel.mode);
             hideForOverlay(() => open({
-                ...request, access: liveFeature.accessSignal, onSelect: ({ id, mode }, updates) => {
+                ...request, storage: options.publicStorage, access: liveFeature.accessSignal, onSelect: ({ id, mode }, updates) => {
                     channelUpdates = updates;
                     liveFeature.watch(id, mode);
                     live.selectChannel(id);

@@ -2016,8 +2016,8 @@ test("the lowered Arabic player skips in physical directions without focusing th
     } finally { await tv.page.context().close(); }
 });
 
-test("the lowered Arabic Live grid and channel controls mirror and return to the selected channel", async () => {
-    const { tv, violations } = await openPackage(ageEngine);
+for (const legacy of [true, false]) test(`the ${legacy ? "lowered" : "modern"} Arabic Live grid and channel controls mirror and return to the selected channel`, async () => {
+    const { tv, violations } = await openPackage(legacy ? ageEngine : undefined);
     try {
         const settings = new FakeSettings(tv.fake);
         settings.revision = 33;
@@ -2057,11 +2057,26 @@ test("the lowered Arabic Live grid and channel controls mirror and return to the
         await tv.up(40);
         await tv.remote(38);
         assert.equal(await tv.focused(), "station:ch-000");
+        const drawer = tv.page.locator(".channel-drawer");
+        assert.equal(await drawer.evaluate(node => getComputedStyle(node).direction), "rtl");
+        assert.equal(await drawer.evaluate(node => node.getBoundingClientRect().right), 1920);
+        await tv.remote(RIGHT);
+        assert.equal(await tv.focused(), "browser:all");
+        assert.equal(await tv.page.locator(".channel-menu").evaluate(node => node.getBoundingClientRect().right), 1920);
+        await tv.remote(LEFT);
+        assert.equal(await tv.focused(), "station:ch-000");
+        tv.fake.script("/tv/on-now?channel_id=ch-000&upcoming=5", { status: 200, body: fixture("tv_on_now_channel") });
+        await tv.remote(LEFT);
+        assert.equal(await tv.focused(), "schedule:now");
+        await tv.eventually(async () => !tv.pendingReplies, "Arabic programme schedule");
+        assert.equal(await tv.page.locator(".channel-schedule button").count(), 2);
+        await tv.remote(RIGHT);
+        assert.equal(await tv.focused(), "station:ch-000");
         await tv.remote(BACK);
         assert.equal(await tv.focused(), "next-channel");
         await tv.remote(BACK);
         await tv.eventually(async () => await tv.focused() === "channel:ch-001", "selected channel");
-        assert.deepEqual(bundleReads(tv), LEGACY);
+        assert.deepEqual(bundleReads(tv), legacy ? LEGACY : MODERN);
         assert.deepEqual(violations, []);
     } finally { await tv.page.context().close(); }
 });
