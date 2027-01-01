@@ -10,7 +10,7 @@ import { menuIcon } from "../ui/navigationIcon.ts";
 import { el } from "../ui/screen.ts";
 import { lostTV } from "./channelPages.ts";
 import { stationName, timeRange, type ChannelPresentation } from "./channelPresentation.ts";
-import { closeIcon, playIcon, starFillIcon } from "./playerIcons.ts";
+import { closeIcon, starFillIcon, transportPlayIcon } from "./playerIcons.ts";
 import { labelWithSymbol } from "./symbolLabel.ts";
 import { transportButton } from "./transportRow.ts";
 
@@ -111,7 +111,7 @@ export function mountChannelPanel(section: HTMLElement, context: ChannelPresenta
                 close();
                 context.select(channel);
             }, true);
-            labelWithSymbol(watch, playIcon(), translate("tv.detail.watch"));
+            labelWithSymbol(watch, transportPlayIcon(), translate("tv.detail.watch"));
             buttons.append(watch);
         }
         let marked = channel.favorite;

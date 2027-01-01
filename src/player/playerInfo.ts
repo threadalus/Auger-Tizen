@@ -37,6 +37,7 @@ export function mountPlayerInfo(section: HTMLElement, channel?: ChannelPresentat
     section.append(details);
     let read: AbortController | undefined;
     let reading: string | undefined;
+    let broadcast: { readonly id: string; readonly description: string | undefined } | undefined;
     let lastFacts: string | undefined;
     let lastStats: string | undefined;
     let lastLines: string | undefined;
@@ -104,11 +105,15 @@ export function mountPlayerInfo(section: HTMLElement, channel?: ChannelPresentat
         read = undefined;
         reading = id;
         describe(file?.hud?.overview || program?.description || current?.summary?.overview || "");
-        if (channel && id && !program?.description) {
+        if (channel && id && broadcast?.id === id) {
+            if (broadcast.description) describe(broadcast.description);
+        } else if (channel && id && !program?.description) {
             read = new AbortController();
             const { signal } = read;
             void channel.session.call({ ...liveTV.program(id, channel.station.id), profileScoped: true, signal }).then(answer => {
-                if (!signal.aborted && answer.description) describe(answer.description);
+                if (signal.aborted) return;
+                broadcast = { id, description: answer.description };
+                if (answer.description) describe(answer.description);
             }, () => { /* Keep the summary if the full broadcast description is unavailable. */ });
         }
     }

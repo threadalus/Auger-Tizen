@@ -713,7 +713,9 @@ export function mountPlayerScreen(
                     bar.focus();
                 }
                 if (shelf.open) pause.focus();
-                shelf.close(); // Also cancel a Down press waiting for the first episode.
+                // Seeking closes the details sheet. A plain close also cancels a Down press waiting for the first episode.
+                if (shelf.detailsOpen) shelf.reset();
+                else shelf.close();
                 if (playing !== undefined) controls.seekBy(key === "rewind" ? -playing.seekIntervals.backward : playing.seekIntervals.forward);
             }
             reveal();

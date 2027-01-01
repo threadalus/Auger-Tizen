@@ -3381,7 +3381,7 @@
 .shelf-channel:focus .channel-progress, .shelf-held .channel-progress { background: rgba(0,0,0,.2); }
 .shelf-channel-time { margin-top: 8px; }
 .shelf-channel-list { padding-top: 56px; font-size: calc(26px * var(--silo-sf-cap-scale)); font-weight: 600; }
-.shelf-channel-list svg { display: block; width: 44px; height: 44px; margin-bottom: 12px; }
+.shelf-channel-list svg { display: block; width: 44px; height: 57px; margin: -7px 0 6px; }
 .shelf-channel-list bdi { margin-top: 6px; }
 .shelf-channel-panel:not([hidden]) {
     position: absolute;

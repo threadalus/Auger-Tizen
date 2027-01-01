@@ -8140,8 +8140,9 @@ test("player rows keep the current chapter, fall back to a preview then text, an
     const { page } = await open();
     try {
         await page.route("**/stills/*", route => route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="169"><rect width="300" height="169" fill="#355a70"/><path d="M0,130L90,53L190,112L300,40V169H0Z" fill="#162e3e"/></svg>' }));
-        await page.evaluate(() => window.player.setThumbnail(async seconds => seconds === 400 ? {
-            url: "https://media.test/stills/two", index: 0, sheet: 0, x: 0, y: 0, width: 300, height: 169, sheetWidth: 300, sheetHeight: 169,
+        await page.route("**/stills/two", route => route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"><rect width="320" height="240" fill="#355a70"/></svg>' }));
+        await page.evaluate(() => window.player.setThumbnail(async (seconds, source) => seconds === 400 && source === "chapter" ? {
+            url: "https://media.test/stills/two", index: 0, sheet: 0, x: 160, y: 120, width: 160, height: 120, sheetWidth: 320, sheetHeight: 240,
         } : undefined));
         await show(page, chapterView());
         const peek = await page.locator(".player-shelf").boundingBox();
@@ -8151,6 +8152,8 @@ test("player rows keep the current chapter, fall back to a preview then text, an
         await remote(page, DOWN);
         assert.equal(await focused(page), "shelf-chapter:0");
         await page.locator(".player-shelf img[src$='/two']").waitFor();
+        // A 4:3 tile covers the 300 by 169 frame, cropped evenly above and below.
+        assert.deepEqual(await page.locator(".player-shelf img[src$='/two']").evaluate(node => [node.style.width, node.style.height, node.style.left, node.style.top]), ["600px", "450px", "-300px", "-253px"]);
         assert.equal(await page.locator(".player-shelf img[src$='/one']").count(), 1);
         assert.match(await page.locator(".player-shelf :focus").innerText(), /Now playing/);
         assert.equal(await page.locator(".player-shelf :focus .shelf-picture").boundingBox().then(box => box?.y), 760);
@@ -8540,6 +8543,11 @@ test("Info follows Chapters and Next Episodes, pages alone over the picture and 
         await remote(page, BACK);
         assert.equal(await focused(page), "pause");
         assert.deepEqual(await commands(page), []);
+        for (const key of [DOWN, DOWN, DOWN, ENTER]) await remote(page, key);
+        assert.equal(await focused(page), "shelf-details");
+        await remote(page, 417);
+        assert.equal(await details.isVisible(), false, "a seek closes the sheet");
+        assert.equal(await focused(page), "pause");
     } finally { await page.close(); }
 });
 
