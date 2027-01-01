@@ -820,8 +820,18 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         shuffleStart = undefined;
     };
     let channelUpdates: ChannelUpdates | undefined;
-    const liveFeature = new LiveTVFeature(session, enabled => {
+    const liveFeature = new LiveTVFeature(session, (enabled, scheduledOnly) => {
         if (torn || session.authoritySignal.aborted) return;
+        if (live.scheduledOnly !== scheduledOnly) {
+            live.scheduledOnly = scheduledOnly;
+            if (scheduledOnly && (live.query || live.filter.kind === "group" || live.panel?.kind === "search" || live.panel?.kind === "filters")) {
+                live.clear();
+            }
+            if (enabled && !playing && !settingsScreen && top()?.kind === "live") {
+                render(host.focused());
+                if (!live.loaded) void live.refresh();
+            }
+        }
         const focus = host.focused();
         shell.setLiveEnabled(enabled);
         if (!enabled) {

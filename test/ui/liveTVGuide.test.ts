@@ -734,6 +734,7 @@ test("Guide details check library access, roll back a refused favorite, and neve
         await tv.eventually(async () => (await key(tv, "favorite").innerText()).includes("Remove"), "favorite saved");
         await select(tv);
         await tv.eventually(async () => (await key(tv, "favorite").innerText()).includes("Add"), "favorite removed");
+        await tv.eventually(async () => tv.fake.requests.filter(r => r.path === "/tv/favorites/0").length === 3 && !tv.pendingReplies, "favorite writes completed");
         assert.deepEqual(tv.fake.requests.filter(r => r.path.includes("favorites/0")).map(r => r.method), ["PUT", "PUT", "DELETE"]);
         await tv.remote(10009);
         await tv.eventually(async () => (await tv.page.locator(":focus").innerText()).includes("Show 0-1"), "focused broadcast");
