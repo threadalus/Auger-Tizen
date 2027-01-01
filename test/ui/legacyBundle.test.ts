@@ -2210,16 +2210,26 @@ test("the lowered player opens Chapters below Pause and gives Back to the button
     try {
         await signIn(tv);
         await openDetails(tv);
-        catalog.watchOverrides.set("movie:m0001", { versions: [{ file_id: "42", chapters: [
-            { index: 0, start_seconds: 0, end_seconds: 60, title: "Opening" },
-            { index: 1, start_seconds: 60, end_seconds: 100, title: "Second" },
-        ] }] });
+        catalog.watchOverrides.set("movie:m0001", { versions: [{ file_id: "42", chapters: Array.from({ length: 14 }, (_, index) => ({
+            index, start_seconds: 60 * index, end_seconds: 60 * (index + 1), title: "Chapter " + (index + 1),
+        })) }] });
         await play(tv);
         await tv.page.locator(".player-bar-tick").first().waitFor();
+        await tv.page.evaluate(() => {
+            // Chromium 56 treats an options object as true instead of centring the card.
+            const scroll = Element.prototype.scrollIntoView;
+            Element.prototype.scrollIntoView = function () { scroll.call(this, true); };
+        });
         await tv.remote(40);
         assert.equal(await tv.focused(), "shelf-chapter:0");
         await tv.remote(39);
         assert.equal(await tv.focused(), "shelf-chapter:1");
+        for (let index = 2; index < 14; index++) {
+            await tv.remote(39);
+            assert.equal(await tv.focused(), "shelf-chapter:" + index);
+            const box = (await tv.page.locator(".shelf-card:focus").boundingBox())!;
+            assert.ok(box.x >= 12 && box.x + box.width <= 1908, "whole chapter " + (index + 1) + " stays visible");
+        }
         await tv.remote(10009);
         assert.equal(await tv.focused(), "pause");
         assert.deepEqual(violations, []);
