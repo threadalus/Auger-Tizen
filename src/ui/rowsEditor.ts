@@ -280,7 +280,7 @@ export function mountRowsEditor(root: HTMLElement, session: NativeSession, optio
 
     /** `bannerErrors` without Home Options' error: Settings' error covers the whole page, so it shows on Options' Retry row only. */
     function errors(): HTMLElement[] {
-        if (state.saveError === undefined || state.phase.kind === "failed") return [];
+        if (state.saveError === undefined || (state.phase.kind === "failed" && state.phase.message === state.saveError)) return [];
         const node = el("div", "rows-editor-error");
         node.setAttribute("role", "alert");
         node.append(symbol("M12 3 22 20H2ZM12 10V14M12 17V17.5", "rows-editor-error-icon"), el("span", "", state.saveError));
