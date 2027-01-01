@@ -146,6 +146,11 @@ export class FakeCatalog implements CatalogRoutes {
             if (body?.type === "video_with_episodes" && body.source !== undefined && body.source !== "query") {
                 return problem(422, "validation_failed", "Unsupported search scope");
             }
+            if (method === "POST" && url.pathname === "/catalog/items/batch" && Array.isArray(body?.ids)) {
+                const ids = body.ids.map(String);
+                const items = ids.filter(id => this.visible(household, id)).map(id => this.card(id));
+                return { status: 200, body: { items, missing_ids: ids.filter(id => !this.visible(household, id)) } };
+            }
             if (method === "POST" && url.pathname === "/catalog/query" && typeof body?.q === "string") {
                 const params = new URLSearchParams();
                 for (const [key, value] of Object.entries(body)) if (typeof value === "string" || typeof value === "number") params.set(key, String(value));

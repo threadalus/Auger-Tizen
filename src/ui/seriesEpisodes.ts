@@ -1,6 +1,7 @@
 import { operations } from "../api/operations.ts";
 import { ApiError } from "../api/errors.ts";
 import type { Episode, Season, UnavailableSeason } from "../contracts/v2/catalog.ts";
+import type { CardFlags } from "./cardFlags.ts";
 import type { NativeSession } from "../session/session.ts";
 import { contiguousNeighborSeasons, episodeWindow, orderedEpisodeSeasons, retainEpisodePages } from "./episodeRail.ts";
 import { rowFor } from "./episodeLabel.ts";
@@ -92,13 +93,15 @@ export class SeriesEpisodes {
         return this.controller !== undefined || (this.selectsUnavailableSeason && !this.failed && !this.gaps.page(this.seasonNumber));
     }
     private readonly session: NativeSession;
+    private readonly cardFlags: CardFlags | undefined;
     private readonly seriesId: string;
     private readonly artwork: () => Promise<Readonly<Record<string, string>>>;
     seasons: readonly Season[];
     private readonly changed: (reason: SeriesEpisodeUpdate) => void;
 
-    constructor(session: NativeSession, seriesId: string, seasons: readonly Season[], changed: (reason: SeriesEpisodeUpdate) => void, preferredSeason?: number, preferredEpisode?: string, artwork: () => Promise<Readonly<Record<string, string>>> = async () => ({}), libraryId?: string) {
+    constructor(session: NativeSession, seriesId: string, seasons: readonly Season[], changed: (reason: SeriesEpisodeUpdate) => void, preferredSeason?: number, preferredEpisode?: string, artwork: () => Promise<Readonly<Record<string, string>>> = async () => ({}), libraryId?: string, cardFlags?: CardFlags) {
         this.session = session;
+        this.cardFlags = cardFlags;
         this.gaps = new EpisodeGaps(session, seriesId, libraryId, () => {
             if (this.selectsUnavailableSeason) {
                 // Keep a restored missing season selected until the day's picker answer settles.
@@ -415,7 +418,7 @@ export class SeriesEpisodes {
         this.libraryFailed = retain && this.failed;
         this.changed("load");
         const current = (): boolean => this.active && this.controller === controller && !controller.signal.aborted;
-        this.artwork().then(artwork => this.session.call({ ...operations.listSeasonEpisodes(this.seriesId, season, artwork), retry: "never", profileScoped: true, signal: controller.signal })).then(episodes => {
+        this.readPage(season, controller.signal).then(episodes => {
             if (!current()) return;
             this.controller = undefined;
             this.automaticRead = false;
@@ -570,6 +573,14 @@ export class SeriesEpisodes {
         void run();
     }
 
+    private async readPage(number: number, signal: AbortSignal): Promise<readonly Episode[]> {
+        const spec = operations.listSeasonEpisodes(this.seriesId, number, await this.artwork());
+        const record = this.cardFlags?.listing();
+        const page = await this.session.call({ ...spec, retry: "never", profileScoped: true, signal });
+        if (!signal.aborted) record?.(page);
+        return page;
+    }
+
     private async readNeighbor(number: number, retry = false): Promise<readonly Episode[] | undefined> {
         if (!this.active || this.pages.has(number) || this.pendingNeighbors.has(number) || (!retry && this.failedNeighbors.has(number))) return;
         this.neighbors ??= new AbortController();
@@ -578,7 +589,7 @@ export class SeriesEpisodes {
         // TVItemDetailView.swift:935: a prefetch clears carouselLoadFailed when it starts; a failure sets it again.
         if (retry && this.failedNeighbors.delete(number)) this.retryingNeighbors.add(number);
         try {
-            const page = this.parked.get(number) ?? await this.session.call({ ...operations.listSeasonEpisodes(this.seriesId, number, await this.artwork()), retry: "never", profileScoped: true, signal: controller.signal });
+            const page = this.parked.get(number) ?? await this.readPage(number, controller.signal);
             this.parked.delete(number);
             if (!this.active || controller.signal.aborted) return;
             this.failedNeighbors.delete(number);
