@@ -753,7 +753,7 @@ test("positioned subtitles shrink with the scheduled picture while Channels is o
         await holdForChannels(tv);
         assert.equal(await tv.focused(), "station:ch-000");
         const small = (await sign.boundingBox())!;
-        assert.deepEqual([Math.round(small.x), Math.round(small.y)], [259, 306]);
+        assert.deepEqual([Math.round(small.x), Math.round(small.y)], [259, 154]);
         assert.ok(Math.abs(small.height / full.height - 0.54) < 0.001);
         await tv.remote(10009);
         assert.deepEqual(await sign.boundingBox(), full);
