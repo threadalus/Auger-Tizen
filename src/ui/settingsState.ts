@@ -25,9 +25,11 @@ const NEXT_EPISODE_KEYS = [AUTO_NEXT_KEY, NEXT_UP_KEY, NEXT_UP_ENABLED_KEY] as c
 const PLAYBACK_RESET_KEYS: readonly SettingsKey[] = [QUALITY_KEY, BITRATE_KEY, AUDIO_KEY, ...NEXT_EPISODE_KEYS, BUFFERING_MODE_KEY, INTRO_SKIP_KEY, RECAP_SKIP_KEY, CREDITS_SKIP_KEY, CHANNEL_LOGOS_KEY];
 export type NextEpisodeMode = "autoPlay" | "ask" | "off";
 const SUBTITLE_KEYS: readonly SettingsKey[] = [APPEARANCE_KEY, BRIGHTNESS_KEY, SUBTITLE_SYNC_KEY];
+const ALWAYS_ON_KEYS = [SUBTITLE_LANGUAGE_KEY, SUBTITLE_MODE_KEY] as const;
+type AlwaysOnEdit = { kind: "always-on"; language: string; unconfirmed: boolean };
 type SubtitleDeviceEdit = { kind: "subtitle-device"; enabled: boolean };
 type SubtitleResetEdit = { kind: "subtitle-reset" };
-type Edit = TitleEdit | { key: typeof AUTO_NEXT_KEY; kind: "next-episode"; mode: NextEpisodeMode } | SubtitleDeviceEdit | SubtitleResetEdit | SingleEdit;
+type Edit = TitleEdit | { key: typeof AUTO_NEXT_KEY; kind: "next-episode"; mode: NextEpisodeMode } | SubtitleDeviceEdit | SubtitleResetEdit | AlwaysOnEdit | SingleEdit;
 type SingleEdit = { key: SettingsKey; scope?: SettingsScope; snapshot?: ExplicitSetting } & ({ kind: "reset" } | { kind: "device-reset" } | { kind: "value"; value: SettingValue } | { kind: "hidden"; id: number; hidden: boolean });
 class SettingsConflict extends Error {}
 
@@ -69,6 +71,7 @@ export class SettingsState {
     private batchedEffective = false;
     private manifestRevision: number | undefined;
     private negotiatedRevision = 0;
+    private advisoryRevision = 0;
     private readonly controller = new AbortController();
     private readonly stopAuthority: () => void;
 
@@ -143,6 +146,34 @@ export class SettingsState {
         const stored = this.explicit.get(key);
         return stored?.isSet ? stored.value : key === SUBTITLE_LANGUAGE_KEY ? null : key === SUBTITLE_MODE_KEY ? "auto" : true;
     }
+    async checkSubtitleLanguage(): Promise<void> {
+        if (!this.active || this.busy || !this.loaded || this.canRetry || this.clock.now() < this.retryAt) return;
+        this.busy = true;
+        this.error = undefined;
+        this.effective.delete(SUBTITLE_LANGUAGE_KEY);
+        this.changed();
+        try {
+            const values = await this.call(operations.effectiveSettings([SUBTITLE_LANGUAGE_KEY], this.identity));
+            if (!this.active) return;
+            const language = values.get(SUBTITLE_LANGUAGE_KEY)!;
+            this.effective.set(SUBTITLE_LANGUAGE_KEY, language);
+            if (language.value === null && !this.subtitleOptions.length) this.failure = { key: "settings.profilePrefs.unsupported" };
+        } catch (error) {
+            if (this.active) this.fail(error);
+        } finally {
+            this.busy = false;
+            if (this.active) this.changed();
+        }
+    }
+    setAlwaysOn(language: string): Promise<void> {
+        if (!this.subtitleOptions.includes(language)) return Promise.resolve();
+        return this.edit({ kind: "always-on", language, unconfirmed: false });
+    }
+    dismissAlwaysOn(): void {
+        if (this.retryEdit?.kind !== "always-on" || this.retryEdit.unconfirmed) return;
+        this.retryEdit = undefined;
+        this.error = undefined;
+    }
     get qualityOptions(): SettingDefinition["options"] { return this.definitions.find(def => def.key === QUALITY_KEY)?.options.filter(option => !option.deprecated && option.value !== "original") ?? []; }
     private get active(): boolean { return !this.controller.signal.aborted; }
     private get identity(): SettingsIdentity {
@@ -154,8 +185,23 @@ export class SettingsState {
         return this.session.call({ ...spec, ...(spec.path.includes(CARD_PRESENTATION_KEY) ? { clientFamily: "tv" } : {}), profileScoped: true, replayAfterRefresh: spec.method === "GET", signal: this.controller.signal });
     }
 
+    async refreshAdvisoryAge(): Promise<boolean | undefined> {
+        if (!this.active || !this.loaded || this.busy || !this.effective.has(ADVISORY_KEY)) return;
+        const revision = ++this.advisoryRevision;
+        try {
+            const values = await this.call(operations.effectiveSettings([ADVISORY_KEY], this.identity));
+            const age = values.get(ADVISORY_KEY);
+            if (!this.active || revision !== this.advisoryRevision || typeof age?.value !== "boolean") return;
+            this.effective.set(ADVISORY_KEY, age);
+            return age.value;
+        } catch {
+            // Keep the last confirmed switch and any save error on screen.
+        }
+    }
+
     async load(): Promise<void> {
         if (!this.active || this.busy || this.clock.now() < this.retryAt) return;
+        this.advisoryRevision++;
         this.busy = true;
         this.loaded = false;
         this.uiCustomizationUnsupported = false;
@@ -225,9 +271,9 @@ export class SettingsState {
         const read = async <T>(group: readonly SettingsKey[], spec: RequestSpec<Map<SettingsKey, T>>): Promise<Map<SettingsKey, T>> => {
             try { return await this.call(spec); }
             catch (error) {
-                if (this.loaded || !group.includes(TITLE_ART_KEY) || !this.active) throw error;
-                // An isolated Title Art read can fail without taking the other rows away.
-                if (group.length === 1 && error instanceof ApiError && error.status !== 429) return new Map();
+                // An isolated read can fail without taking the other rows away. Behavior can still cycle to Off.
+                if (!this.loaded && this.active && group.length === 1 && (group[0] === TITLE_ART_KEY || group[0] === SUBTITLE_LANGUAGE_KEY)
+                    && error instanceof ApiError && error.status !== 429) return new Map();
                 throw error;
             }
         };
@@ -295,6 +341,7 @@ export class SettingsState {
         if (this.retryEdit !== undefined && this.retryEdit !== edit) return;
         const requestedKey = "key" in edit ? edit.key : undefined;
         if (requestedKey !== undefined && !this.definitions.some(def => def.key === requestedKey)) return;
+        if (requestedKey === ADVISORY_KEY) this.advisoryRevision++;
         if ("key" in edit && edit.kind !== "title" && edit.kind !== "next-episode") {
             if (edit.scope === undefined) edit = { ...edit, scope: this.writeScope(edit.key) };
             if (edit.kind === "value" && edit.value !== null && typeof edit.value === "object" && !Array.isArray(edit.value) && edit.snapshot === undefined) edit = { ...edit, snapshot: this.stored(edit.key) ?? { isSet: false } };
@@ -305,6 +352,7 @@ export class SettingsState {
         this.changed();
         try {
             if (edit.kind === "title") return await this.applyTitleEdit(edit);
+            if (edit.kind === "always-on") return await this.applyAlwaysOn(edit);
             if (edit.kind === "subtitle-device") return await this.applySubtitleDeviceEdit(edit.enabled, this.subtitleDeviceKeys());
             if (edit.kind === "subtitle-reset") return await this.applySubtitleResetEdit();
             if (edit.kind === "next-episode") {
@@ -328,11 +376,36 @@ export class SettingsState {
         } catch (error) {
             if (!this.active) return;
             this.fail(error, edit);
-            if (!(error instanceof SettingsConflict) && (!(error instanceof ApiError) || error.transient || error.status === 404 || error.failure.kind === "invalid_response")) this.retryEdit = edit;
+            const retryable = !(error instanceof ApiError) || error.transient || error.status === 404 || error.failure.kind === "invalid_response";
+            if (edit.kind === "always-on" || (retryable && !(error instanceof SettingsConflict))) this.retryEdit = edit;
         } finally {
             this.busy = false;
             if (this.active) this.changed();
         }
+    }
+
+    private async applyAlwaysOn(edit: AlwaysOnEdit): Promise<void> {
+        const confirmed = async (): Promise<boolean> => {
+            await this.readValues(ALWAYS_ON_KEYS);
+            edit.unconfirmed = false;
+            return this.subtitleProfileValue(SUBTITLE_LANGUAGE_KEY) === edit.language && this.subtitleProfileValue(SUBTITLE_MODE_KEY) === "always";
+        };
+        // A retry after losing both the PATCH reply and its check must first find out whether it committed.
+        if (edit.unconfirmed && (await confirmed() || !this.active)) return;
+        let refused: unknown;
+        try {
+            await this.call(operations.updateProfile(this.identity.profileId, { subtitle_language: edit.language, subtitle_mode: "always" }));
+        } catch (error) {
+            if (error instanceof ApiError && (error.status === 404 || error.status === 405 || error.status === 501)) {
+                if (this.active) this.failure = { key: "settings.profilePrefs.unsupported" };
+                return;
+            }
+            refused = error;
+        }
+        if (!this.active) return;
+        edit.unconfirmed = true;
+        if (await confirmed() || !this.active) return;
+        throw refused ?? new Error("The server did not confirm the change. Check again before retrying.");
     }
 
     private async applyEdit(edit: SingleEdit): Promise<void> {

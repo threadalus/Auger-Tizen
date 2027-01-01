@@ -37,6 +37,7 @@ export interface HomeRealtimeOptions {
     readonly refresh: (request: HomeRealtimeRefreshRequest) => Promise<void>;
     readonly onCatalogChanged?: (invalidatedIds: readonly string[]) => void;
     readonly onAccessChanged?: () => void;
+    readonly onReconnect?: () => void;
     readonly onTVChanged?: () => void;
     readonly clock?: Clock;
     readonly socket?: RoomSocketFactory;
@@ -126,6 +127,7 @@ export class HomeRealtimeCoordinator {
     private readonly refresh: (request: HomeRealtimeRefreshRequest) => Promise<void>;
     private readonly onCatalogChanged: ((invalidatedIds: readonly string[]) => void) | undefined;
     private readonly onAccessChanged: (() => void) | undefined;
+    private readonly onReconnect: (() => void) | undefined;
     private readonly onTVChanged: (() => void) | undefined;
     private readonly clock: Clock;
     private readonly socketFactory: RoomSocketFactory;
@@ -153,6 +155,7 @@ export class HomeRealtimeCoordinator {
         this.refresh = options.refresh;
         this.onCatalogChanged = options.onCatalogChanged;
         this.onAccessChanged = options.onAccessChanged;
+        this.onReconnect = options.onReconnect;
         this.onTVChanged = options.onTVChanged;
         this.clock = options.clock ?? systemClock;
         this.socketFactory = options.socket ?? browserSocket;
@@ -345,6 +348,7 @@ export class HomeRealtimeCoordinator {
     private async runLoop(controller: AbortController): Promise<void> {
         const signal = controller.signal;
         let failures = 0;
+        let gap = false;
         while (!signal.aborted && this.runController === controller && this.shouldConnect()) {
             const generation = this.session.authorityGeneration;
             const profileId = this.session.activeProfile?.id;
@@ -382,6 +386,7 @@ export class HomeRealtimeCoordinator {
                     break;
                 }
                 retryAfterMs = retryAfterDelayMs(error);
+                gap = true;
                 failures++;
                 const waitMs = Math.max(backoffDelayMs(failures), retryAfterMs);
                 if (!await this.waitBackoff(waitMs, signal, controller)) break;
@@ -391,6 +396,7 @@ export class HomeRealtimeCoordinator {
             if (signal.aborted || this.runController !== controller) break;
             if (!this.authorityCurrent(generation, profileId)) continue;
             if (this.clock.now() - mintedAt >= ticket.expiresIn * 1000) {
+                gap = true;
                 failures++;
                 if (!await this.waitBackoff(backoffDelayMs(failures), signal, controller)) break;
                 continue;
@@ -398,12 +404,15 @@ export class HomeRealtimeCoordinator {
 
             const outcome = await this.attachSocket(ticket, this.channels, generation, profileId, controller, () => {
                 failures = 0;
+                if (gap) this.onReconnect?.();
+                gap = false;
             });
             if (signal.aborted || this.runController !== controller || outcome === "aborted") break;
             if (outcome === "credential_invalid") {
                 this.permanentlyStopped = true;
                 break;
             }
+            if (outcome !== "lifetime_ended") gap = true;
             if (outcome === "access_changed" || outcome === "lifetime_ended") {
                 failures = 0;
                 continue;

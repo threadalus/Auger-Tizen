@@ -40,6 +40,7 @@ export class FakeSettings {
     audioSuggestions?: readonly (string | null)[];
     /** Adds the profile subtitle definitions Apple TV edits. The vendored fixture omits them. */
     profileSubtitles = false;
+    subtitleLanguages = ["en", "fr"];
     /** Offers device-only HDR, plus Dolby Vision and Seek Cache, which this client must not read or write. The vendored fixture omits all three. */
     hdrRows = false;
     remainingRows = false;
@@ -140,7 +141,7 @@ export class FakeSettings {
             }
             if (this.profileSubtitles && Array.isArray(contract.definitions)) {
                 const sets = contract.option_sets;
-                if (typeof sets === "object" && sets !== null) Object.assign(sets, { playback_subtitle_languages: { type: "language_tag", options: [{ value: "en", introduced_in: 1 }, { value: "fr", introduced_in: 1 }] } });
+                if (typeof sets === "object" && sets !== null) Object.assign(sets, { playback_subtitle_languages: { type: "language_tag", options: this.subtitleLanguages.map(value => ({ value, introduced_in: 1 })) } });
                 const scopes = ["profile", "profile_device", "profile_library", "profile_series"];
                 const order = ["profile_series", "profile_library", "profile_device", "profile", "default"];
                 contract.definitions = [...contract.definitions, {
@@ -163,6 +164,10 @@ export class FakeSettings {
             const key = "playback.subtitle_appearance";
             const appearance = this.device(profile, device ?? "").get(key) ?? this.profile(profile).get(key) ?? {};
             return { status: 200, body: { profile_id: profile, effective_value: JSON.stringify(appearance) } };
+        }
+        if (this.profileSubtitles && method === "PATCH" && profile && pathname === `/profiles/${profile}` && body?.subtitle_mode === "always" && typeof body.subtitle_language === "string") {
+            this.profile(profile).set(SUBTITLE_LANGUAGE_KEY, body.subtitle_language).set(SUBTITLE_MODE_KEY, "always");
+            return { status: 200, body: { id: profile, name: "Laura", has_pin: false, is_primary: true, is_child: false, ...body } };
         }
         if (!pathname.startsWith("/settings/values")) return undefined;
         if (profile === undefined) return problem(422, "validation_failed", "Profile required");
