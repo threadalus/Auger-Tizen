@@ -254,7 +254,7 @@ export const operations = {
         method: "GET", path: "/profiles", retry: "safe",
         decode: value => decodeProfileEdit(value, id, primaryId, verified),
     }),
-    updateProfile: (id: string, patch: ProfilePatch): Spec<undefined> => ({
+    updateProfile: (id: string, patch: ProfilePatch | { subtitle_language: string; subtitle_mode: "always" }): Spec<undefined> => ({
         method: "PATCH", path: `/profiles/${encodeURIComponent(id)}`, successStatus: 200,
         retry: "never", replayAfterRefresh: false, body: { ...patch },
         decode: value => {
