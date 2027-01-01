@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import stat
@@ -2060,6 +2061,8 @@ class ReleaseWorkflowChangelogRangeTest(unittest.TestCase):
             profile_run = subprocess.run(
                 ["bash", str(SCRIPT_DIR / "ci/create-signing-profile.sh")],
                 env=env,
+                # OpenSSL 4.1 cannot read an encrypted key while stdin is a socket.
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
             )
@@ -2076,7 +2079,31 @@ class ReleaseWorkflowChangelogRangeTest(unittest.TestCase):
             self.assertIn(f'distributor="1" key="{dist_p12}"', profiles_xml)
             author_p12 = runner_temp / "tizen-signing/auger-public.p12"
             self.assertIn(f'distributor="0" key="{author_p12}"', profiles_xml)
-            self.assertTrue(author_p12.is_file())
+            # Open it the way the CLI does: with the profile's password and Java 8's encryption.
+            author_item = re.search(
+                r'distributor="0" key="[^"]+" password="([^"]+)"', profiles_xml
+            )
+            assert author_item is not None
+            p12_dump = subprocess.run(
+                [
+                    "openssl",
+                    "pkcs12",
+                    "-in",
+                    str(author_p12),
+                    "-passin",
+                    "env:P12_PASSWORD",
+                    "-nodes",
+                    "-info",
+                ],
+                env={**os.environ, "P12_PASSWORD": author_item.group(1)},
+                stdin=subprocess.DEVNULL,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            self.assertIn("PRIVATE KEY", p12_dump.stdout)
+            self.assertEqual(2, p12_dump.stdout.count("BEGIN CERTIFICATE"))
+            self.assertIn("pbeWithSHA1And3-KeyTripleDES-CBC", p12_dump.stderr)
             # The SDK's own generator stamps a fixed expiry of 1 January 2027, so the script must not use it.
             self.assertNotIn("certificate ", tizen_log.read_text(encoding="utf-8"))
             author_cer = str(runner_temp / "tizen-signing/author.cer")
@@ -2098,6 +2125,14 @@ class ReleaseWorkflowChangelogRangeTest(unittest.TestCase):
                 check=True,
                 capture_output=True,
             )
+            author_text = subprocess.run(
+                ["openssl", "x509", "-in", author_cer, "-noout", "-text"],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout
+            for extension in ("CA:FALSE", "Digital Signature", "Code Signing"):
+                self.assertIn(extension, author_text)
             self.assertNotIn("should-be-ignored", profiles_xml)
             self.assertIn(
                 f"cli-config profiles.path={profiles_path}",
