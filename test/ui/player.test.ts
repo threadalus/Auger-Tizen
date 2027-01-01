@@ -5928,8 +5928,11 @@ for (const [detail, position] of [["info", "top"], ["chapters", "bottom"], ["sta
             await openDetail(page, detail);
             const box = (await captionBoxes(page))[0]!;
             const panel = (await page.locator(".player-menu").boundingBox())!;
-            if (detail === "info") assert.deepEqual(box, before[0]);
-            else if (detail === "chapters") assert.ok(box.y + box.height < panel.y, JSON.stringify({ box, panel }));
+            if (detail === "info") {
+                assert.equal(before[0].y, 240);
+                assert.ok(Math.abs(box.y - 1080 * .08) < .02, "Info hides the header and restores the saved inset");
+                assert.deepEqual({ ...box, y: before[0].y }, before[0]);
+            } else if (detail === "chapters") assert.ok(box.y + box.height < panel.y, JSON.stringify({ box, panel }));
             else assert.ok(box.x + box.width < panel.x, JSON.stringify({ box, panel }));
             await remote(page, BACK);
             await remote(page, BACK);
