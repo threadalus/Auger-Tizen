@@ -16,6 +16,9 @@ export interface ChannelPresentation extends ChannelActions {
     readonly base: string;
     readonly program: LiveTVProgram | undefined;
     covered(): boolean;
+    controlsPinned(): boolean;
+    holdVertical(key: "up" | "down", tap: (release: KeyboardEvent) => void): void;
+    doublePlayPause(blocked: boolean): boolean;
     livePosition?(): number;
     /** Scheduled channels only. */
     readonly logo?: ChannelLogoSource;

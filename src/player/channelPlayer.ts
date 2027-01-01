@@ -10,7 +10,7 @@ import { spinnerIcon, transportChannelIcon, transportChannelsIcon } from "./play
 import { labelWithSymbol } from "./symbolLabel.ts";
 import { setIcon, transportButton } from "./transportRow.ts";
 import { readLineup, type OnNow } from "../ui/liveTVOnNow.ts";
-import { physicalKey, remoteKey } from "../ui/keys.ts";
+import { KEY_REPEAT_GAP_MS, physicalKey, remoteKey } from "../ui/keys.ts";
 import { el } from "../ui/screen.ts";
 import { AudiobookSleepTimer } from "./audiobookSleepTimer.ts";
 import type { ChannelLogoSource } from "./channelLogo.ts";
@@ -42,6 +42,8 @@ const cards = {
     failed: ["tv.player.startFailed.title", "tv.player.startFailed.nextProgram"],
 } as const;
 const startDelay = [5, 15, 30, 60];
+const CHANNEL_HOLD_MS = 500;
+const DOUBLE_PLAY_PAUSE_MS = 400;
 
 /** One AVPlay surface for the visit. Only the tuner can replace a scheduled programme. */
 export function mountChannelPlayer(
@@ -87,6 +89,18 @@ export function mountChannelPlayer(
     let drawer: ReturnType<typeof stationList> | undefined;
     let opener: HTMLElement | undefined;
     let cancelNotice: (() => void) | undefined;
+    let vertical: {
+        key: "up" | "down";
+        at: number;
+        origin: Element | null;
+        tap: (release: KeyboardEvent) => void;
+        cancel: () => void;
+    } | undefined;
+    let playPauseDown = false;
+    let playPauseAt = 0;
+    let firstPlayPause: number | undefined;
+    // The two most recent pictures survive a refused switch, unlike the one-shot recovery target.
+    let recent: LiveTVChannel[] = [];
     let lastPicture: LiveTVChannel | undefined;
     let refused: { id: string; at: number } | undefined;
     const actions = el("div", "channel-actions");
@@ -144,7 +158,8 @@ export function mountChannelPlayer(
         const station = channel;
         return {
             station, program: state.program, schedule: request.schedule, base: request.base,
-            covered: () => !!drawer, canStep, step, channels,
+            covered: () => !!drawer, controlsPinned: () => !!vertical || !!drawer,
+            holdVertical, doublePlayPause, canStep, step, channels,
             ...(state.kind === "scheduled" ? {
                 livePosition: () => scheduled?.livePosition() ?? 0,
                 goLive: () => scheduled?.goLive(),
@@ -175,16 +190,18 @@ export function mountChannelPlayer(
         section.classList.remove("browsing-channels");
         resize(false);
         scheduled?.refreshView();
-        streamControls?.update();
-        if (opener?.isConnected && !opener.closest("[hidden], .player-overlay-hidden")) opener.focus();
+        streamControls?.restore();
+        if (opener !== section && opener?.isConnected && !opener.closest("[hidden], .player-overlay-hidden")) opener.focus();
         else if (!panel.hidden) channelsButton.focus();
-        else if (!player) section.focus();
+        else if (!player && !streamControls) section.focus();
         opener = undefined;
     }
 
     function channels(): void {
         if (drawer || closed || suspended) return;
-        opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+        const origin = vertical?.origin ?? document.activeElement;
+        // The bare picture is not a control: closing the list then leaves focus where the player puts it.
+        opener = origin instanceof HTMLElement && origin.dataset.focus !== "player" ? origin : undefined;
         drawer = stationList(lineup, channel, request.schedule, request.base, target => {
             closeDrawer();
             if (target.id !== channel.id || !panel.hidden) select(target);
@@ -252,6 +269,10 @@ export function mountChannelPlayer(
     }
 
     function picture(): void {
+        // A live stream can pause before AVPlay reports its first moving frame.
+        if ((!live || (live.state.phase === "playing" && live.state.mode === "playing")) && recent[0]?.id !== channel.id) {
+            recent = [channel, ...recent.slice(0, 1)];
+        }
         cancelWatch ??= request.schedule.watch(channel.id, tuner.prepareNext);
         lastPicture = channel;
         if (panel.hidden) return;
@@ -274,6 +295,7 @@ export function mountChannelPlayer(
     }
 
     function card(title: MessageKey, body?: MessageKey): void {
+        firstPlayPause = undefined;
         if (title !== "tv.player.tuning") lastPicture = undefined;
         spinner.hidden = title !== "tv.player.tuning" && title !== "tv.player.unreachable.title";
         const slot = title === "tv.player.tuning" ? request.schedule.item(channel.id)?.now : undefined;
@@ -402,12 +424,67 @@ export function mountChannelPlayer(
         controller.play(play);
     }
 
+    // Defer the tap so a hold leaves the initiating control (or bare picture) intact.
+    function holdVertical(key: "up" | "down", tap: (release: KeyboardEvent) => void): void {
+        endVertical();
+        vertical = { key, at: clock.now(), origin: document.activeElement, tap, cancel: clock.schedule(channels, CHANNEL_HOLD_MS) };
+    }
+
+    function endVertical(): void {
+        vertical?.cancel();
+        vertical = undefined;
+    }
+
+    function resetPresses(): void {
+        endVertical();
+        playPauseDown = false;
+        firstPlayPause = undefined;
+    }
+
+    function onKeyUp(event: KeyboardEvent): void {
+        const key = physicalKey(event);
+        if (key === "play_pause") playPauseDown = false;
+        if (!vertical || vertical.key !== key) return;
+        const { origin, tap } = vertical;
+        endVertical();
+        if (!drawer && origin === document.activeElement) tap(event);
+    }
+
+    function doublePlayPause(blocked: boolean): boolean {
+        const target = recent.find(item => item.id !== channel.id);
+        const now = clock.now();
+        const first = firstPlayPause;
+        firstPlayPause = undefined;
+        if (blocked || !target) return false;
+        if (first === undefined || now - first > DOUBLE_PLAY_PAUSE_MS) {
+            firstPlayPause = now;
+            return false;
+        }
+        select(target);
+        return true;
+    }
+
     function onKey(event: KeyboardEvent): void {
         const key = remoteKey(event);
         const up = event.keyCode === 427 || event.key === "ChannelUp";
         const down = event.keyCode === 428 || event.key === "ChannelDown";
         if (!key && !up && !down) return;
-        if (drawer) {
+        const now = clock.now();
+        // A TV can lose a keyup. Repeats come closer together than this, so a later press is a new one.
+        const repeats = (at: number): boolean => event.repeat || now - at <= KEY_REPEAT_GAP_MS;
+        if (vertical && (key !== vertical.key || !repeats(vertical.at))) endVertical();
+        const held = !!vertical || (key === "play_pause" && (event.repeat || (playPauseDown && repeats(playPauseAt))));
+        if (vertical) vertical.at = now;
+        if (key === "play_pause") {
+            playPauseDown = true;
+            playPauseAt = now;
+        }
+        if (held) {
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+        }
+        if (drawer && key !== "play_pause") {
             if (key === "enter") return;
             event.preventDefault();
             event.stopPropagation();
@@ -422,15 +499,19 @@ export function mountChannelPlayer(
             event.stopPropagation();
             return step(up ? 1 : -1);
         }
-        if (player) return;
+        if (player && !drawer) return;
         if (key === "enter" && event.target instanceof HTMLButtonElement) return;
         event.preventDefault();
         event.stopPropagation();
-        if (event.repeat && key !== "up" && key !== "down" && key !== "left" && key !== "right") return;
+        if (event.repeat && key !== "left" && key !== "right") return;
+        if (key === "up" || key === "down") return holdVertical(key, () => streamControls?.key(key));
+        if (key === "play_pause") {
+            if (doublePlayPause(!!drawer || !panel.hidden)) return;
+            if (player) return scheduled?.togglePause();
+        }
         const physical = physicalKey(event);
         if (streamControls && physical) return streamControls.key(physical);
-        if (key === "down" || key === "up") step(key === "down" ? 1 : -1);
-        else if (key === "left" || key === "right") move(key === "left" ? -1 : 1);
+        if (key === "left" || key === "right") move(key === "left" ? -1 : 1);
         else if (key === "back" || key === "stop") leave();
         else if (key === "play_pause" && live?.state.phase === "playing"
             && (live.state.mode === "expired" || live.state.mode === "interrupted")) live.pause(false);
@@ -441,6 +522,7 @@ export function mountChannelPlayer(
         if (suspended === document.hidden) return;
         suspended = document.hidden;
         if (suspended) {
+            resetPresses();
             if (currentProgramId) resume = scheduled?.channelResume(currentProgramId);
             // A stream that drops, or waits too long, while paused is still the viewer's pause.
             if (live?.state.phase === "playing" && ["paused", "interrupted", "expired"].includes(live.state.mode)) visit.pause = { at: undefined };
@@ -462,6 +544,7 @@ export function mountChannelPlayer(
     function destroy(): void {
         if (closed) return;
         closed = true;
+        resetPresses();
         clearNotice();
         releaseKeys?.();
         cancelSwitch?.();
@@ -471,6 +554,8 @@ export function mountChannelPlayer(
         authority.removeEventListener("abort", destroy);
         document.removeEventListener("visibilitychange", visibility);
         section.removeEventListener("keydown", onKey);
+        document.removeEventListener("keyup", onKeyUp, true);
+        window.removeEventListener("blur", resetPresses);
         tuner.stop();
         stopWatching();
         stopMedia();
@@ -486,6 +571,8 @@ export function mountChannelPlayer(
     request.access?.addEventListener("abort", leave, { once: true });
     authority.addEventListener("abort", destroy, { once: true });
     section.addEventListener("keydown", onKey);
+    document.addEventListener("keyup", onKeyUp, true);
+    window.addEventListener("blur", resetPresses);
     document.addEventListener("visibilitychange", visibility);
     request.onSelect?.(channel.id);
     readChannels();

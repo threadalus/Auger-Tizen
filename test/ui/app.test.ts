@@ -2257,6 +2257,7 @@ appTest("saved server profile 15/45 reaches the composed controller and every re
     const position = () => tv.page.getByRole("slider").getAttribute("aria-valuenow");
     assert.equal(await tv.page.getByRole("button", { name: "Back 15 seconds", exact: true }).count(), 1);
     assert.equal(await tv.page.getByRole("button", { name: "Forward 45 seconds", exact: true }).count(), 1);
+    await tv.remote(38);
     await tv.remote(37);
     assert.equal(await position(), "85");
     await tv.remote(39);
@@ -2427,9 +2428,10 @@ appTest("the composed app signs in, selects a profile, plays and returns to the 
     await startMovie(tv);
     assert.equal(await tv.page.locator(".browse").isVisible(), false);
     assert.equal(await tv.page.locator("object.player-video").count(), 1);
+    await tv.remote(38);
     await tv.page.keyboard.press("Enter");
     assert.equal(await tv.page.evaluate(() => window.appHarness.avplay.state), "PAUSED");
-    // Old path: Enter toggled pause, and one Back left playback. Select now enters timeline scrub, so the first Back cancels it.
+    // Select on the timeline enters scrub, so the first Back cancels it.
     await tv.remote(10009);
     assert.equal(await tv.page.locator('[data-screen="player"]').count(), 1);
     // Back starts STOP and the Details refresh together. The fake snapshots progress before holding a reply.
@@ -3058,6 +3060,7 @@ appTest("reopening a committed scrub holds its pending resume until Select", asy
     await signIn(tv);
     await startMovie(tv);
     await pauseTvClock(tv);
+    await tv.remote(38);
     await tv.remote(13);
     await tv.remote(39);
     await tv.remote(13);
@@ -3075,6 +3078,7 @@ for (const [command, state] of [[415, "PLAYING"], [19, "PAUSED"], [10252, "PAUSE
     await signIn(tv);
     await startMovie(tv);
     await pauseTvClock(tv);
+    await tv.remote(38);
     await tv.remote(13);
     await tv.remote(39);
     await tv.remote(13);
@@ -3099,6 +3103,7 @@ appTest("the composed remote seeks and changes audio through the real playback o
     await settleUpNextLookup(tv);
     await pauseTvClock(tv);
     await tv.page.evaluate(() => window.appHarness.avplay.tick(90000));
+    await tv.remote(38);
     await tv.page.keyboard.press("ArrowLeft");
     assert.equal(await tv.page.evaluate(() => window.appHarness.avplay.positionMs), 90000, "preview leaves playback untouched");
     await tv.page.keyboard.press("Enter");

@@ -6,6 +6,18 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.29.1] - 2027-01-01
+
+### Fixes
+
+- **Profiles**: Keep your place after a cancelled limit press ([#1446](https://github.com/threadalus/Auger-Tizen/pull/1446), [`e9ca717b`](https://github.com/threadalus/Auger-Tizen/commit/e9ca717b))
+
+## [1.29.0] - 2027-01-01
+
+### Features
+
+- **Playback**: Use Apple TV's Up, Down, Select and Play/Pause keys ([#1444](https://github.com/threadalus/Auger-Tizen/pull/1444), [`c0203a43`](https://github.com/threadalus/Auger-Tizen/commit/c0203a43))
+
 ## [1.28.2] - 2027-01-01
 
 ### Fixes
