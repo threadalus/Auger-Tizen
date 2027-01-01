@@ -401,7 +401,7 @@ tvTest("the next number button after a refused PIN starts again", async (tv) => 
     assert.equal(await filled(tv), 1);
     await tv.remote(10009);
     await tv.remote(10009);
-    assert.equal(await tv.screen(), "profiles");
+    await tv.page.locator('[data-screen="profiles"]').waitFor();
     assert.equal(await numberKeys(tv), 0);
     assert.equal(await tv.down(49), false, "other screens leave digits alone");
 });
