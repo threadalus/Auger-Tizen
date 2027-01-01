@@ -1593,7 +1593,9 @@ test("Live search retains matches while typing and after a failed recheck, and l
         await input.fill("abc");
         await tv.jump(260);
         await key(tv, "later:3").waitFor();
-        const later = await key(tv, "later:3").innerText();
+        const laterCard = key(tv, "later:3");
+        const later = await laterCard.innerText();
+        assert.ok(await laterCard.evaluate(node => node.scrollWidth <= node.clientWidth), "the day and zone fit inside the card");
         await tv.jump(1500);
         await tv.eventually(async () => tv.fake.requests.filter(r => r.path === read).length === 2 && !tv.pendingReplies, "recheck");
         assert.equal(await key(tv, "channel:0").count(), 1);
