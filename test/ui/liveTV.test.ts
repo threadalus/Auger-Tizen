@@ -490,6 +490,34 @@ test("last channel counts time on the same station across a scheduled programme 
     } finally { await tv.page.context().close(); }
 });
 
+for (const early of [false, true]) test(`last channel ${early ? "starts over after an early stop" : "keeps watched time across a natural gap"}`, async () => {
+    const { tv } = await open();
+    try {
+        new FakeSettings(tv.fake).revision = 39;
+        tv.fake.script(feed, { status: 200, body: page });
+        tv.fake.script(list, lineup(rows.map(row => row.channel)));
+        tv.fake.script(tunePath, airing("a", "42", early ? 60000 : 10000), airing("b", "43", 60000));
+        await enter(tv);
+        await tv.eventually(async () => await tv.focused() === "channel:ch-000", "scheduled station");
+        await tv.page.keyboard.press("Enter");
+        await finishProgrammeStart(tv);
+        await tv.jump(3000);
+        await tv.page.evaluate(position => {
+            window.webapis.avplay.tick(position);
+            window.webapis.avplay.listener!.onstreamcompleted();
+        }, early ? 25000 : 7200000);
+        await stopped(tv, "/playback/", 1);
+        await tv.jump(early ? 5000 : 7400);
+        await finishProgrammeStart(tv);
+        assert.deepEqual(starts(tv).map(r => r.body?.file_id), ["42", early ? "42" : "43"]);
+        await tv.jump(early ? 4999 : 1999);
+        assert.equal(channelWrites(tv).length, 0);
+        await tv.jump(1);
+        await tv.eventually(async () => channelWrites(tv).length === 1, "five seconds of scheduled picture");
+        assert.deepEqual(channelWrites(tv)[0]?.body, { value: "ch-000" });
+    } finally { await tv.page.context().close(); }
+});
+
 for (const join of [0, 36000]) test(`last channel saves the first moving live picture after ${join} ms and a failed save leaves it playing`, async () => {
     const { tv } = await open();
     try {
