@@ -107,6 +107,7 @@ export class OnNow {
         this.listing = listing;
     }
 
+    get hasRows(): boolean { return this.items.length > 0; }
     get now(): number { return this.clock.now() + this.offset; }
     item(channelId: string): LiveTVOnNowItem | undefined {
         const row = this.items.find(item => item.channel.id === channelId);
@@ -255,18 +256,21 @@ export class OnNow {
         return this.items.map(item => at(item, time));
     }
 
-    // The same player watches a station opened from either listing, even outside the current filter.
-    seed(items: readonly LiveTVOnNowItem[], now: number, zone: ScheduleZone): void {
-        this.items = items;
-        this.offset = now - this.clock.now();
-        this.timezone = zone;
+    // The player can switch to stations outside the current filter. Keep its updates out of the cached cards.
+    forPlayer(items = this.items, now = this.now, zone = this.timezone): OnNow {
+        const schedule = new OnNow(this.session, this.clock, () => {}, this.refused);
+        schedule.items = items;
+        schedule.offset = now - this.clock.now();
+        schedule.timezone = zone;
+        schedule.zoneChosen = this.zoneChosen;
+        return schedule;
     }
 
     favorite(id: string, favorite: boolean): void {
         this.items = this.items.map(item => item.channel.id === id ? { ...item, channel: { ...item.channel, favorite } } : item);
     }
 
-    async refresh(): Promise<void> {
+    async refresh(accept?: (count: number) => boolean): Promise<void> {
         this.cover();
         this.active = new AbortController();
         const signal = this.active.signal;
@@ -278,12 +282,13 @@ export class OnNow {
                 this.readZoneChoice(signal),
             ]);
             if (signal.aborted) return;
+            this.readAt = result.received;
+            if (accept && !accept(result.items.length)) return;
             this.items = result.items;
             this.revision = result.first.lineupRevision;
             this.searchPartial = result.first.searchPartial === true;
             this.timezone = displayZone(result.first, chosen);
             this.offset = result.first.serverTime - result.received;
-            this.readAt = result.received;
             this.failed = false;
             this.loaded = true;
         } catch (error) {
@@ -294,10 +299,13 @@ export class OnNow {
             }
             this.failed = true;
             this.readAt = this.clock.now();
+        } finally {
+            if (!signal.aborted) {
+                this.loading = false;
+                this.paint();
+                this.schedule();
+            }
         }
-        this.loading = false;
-        this.paint();
-        this.schedule();
     }
 
     observe(cards: readonly HTMLElement[], tick: (time: number, shown: ReadonlySet<string> | undefined) => void): void {

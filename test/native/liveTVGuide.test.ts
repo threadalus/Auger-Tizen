@@ -405,3 +405,77 @@ test("On Now repeats an empty partial search after 1.5 seconds and stops on a co
     assert.equal(requests().length, 2);
     store.cover();
 });
+
+test("Guide accepts an offset without inventing a channel total", () => {
+    const decode = liveTV.guide(start, end, {}, { limit: 40 }).decode;
+    const page = fixture("tv_guide_page");
+    const legacy = decode({ ...page, position: undefined });
+    assert.equal(legacy.offset, undefined);
+    assert.equal(legacy.total, undefined);
+    const partial = decode({ ...page, position: { offset: 40 } });
+    assert.equal(partial.offset, 40);
+    assert.equal(partial.total, undefined);
+});
+
+test("a reset that outlives its Profile cannot restore either listing", async () => {
+    const { store, fake, core, paints } = await browse();
+    await store.refresh();
+    store.place = { index: 170, channel: "170" };
+    await store.refresh();
+    assert.equal(store.guide?.offset, 150);
+    const held = fake.hold("/tv/guide", true);
+    store.choose("guide");
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    const before = paints();
+    core.profiles.clear();
+    held.release();
+    await settle();
+    assert.equal(store.guide, undefined);
+    assert.equal(store.onNow.rows.length, 0);
+    assert.equal(paints(), before);
+});
+
+test("a Guide tune cannot seed a failed On Now reset with another listing", async () => {
+    const { store, fake } = await browse();
+    const path = "/tv/on-now?limit=100";
+    fake.script(path, { status: 200, body: fixture("tv_on_now") }, problem(404, "not_found", "private"));
+    store.choose("onNow");
+    await settle();
+    store.choose("guide");
+    await settle();
+    store.scheduleForPlayer();
+    store.cover();
+    store.choose("onNow");
+    await settle();
+    assert.equal(store.onNow.failed, true);
+    assert.deepEqual(store.onNow.rows.map(row => row.channel.id), ["ch-000", "ch-001", "ch-002"]);
+    store.cover();
+});
+
+test("a delayed Guide reset cannot replace On Now or a changed filter", async () => {
+    const { store, fake, paints } = await browse();
+    await store.refresh();
+    store.place = { channel: "200", index: 200 };
+    await store.refresh();
+    const held = fake.hold("/tv/guide", true);
+    store.choose("guide");
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    fake.script("/tv/on-now?limit=100", { status: 200, body: fixture("tv_on_now") });
+    store.choose("onNow");
+    await settle();
+    assert.equal(store.onNow.rows.length, 3);
+    const before = paints();
+    held.release();
+    await settle();
+    assert.equal(paints(), before);
+    assert.equal(store.guide?.offset, 180);
+    assert.equal(store.view, "onNow");
+    store.choose("guide", { kind: "favorites" });
+    assert.equal(store.onNow.rows.length, 0);
+    assert.equal(store.loaded, false);
+    await settle();
+    assert.equal(store.guide?.offset, 0);
+    store.cover();
+});

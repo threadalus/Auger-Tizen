@@ -662,7 +662,11 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     // A key acts on the screen the last answers drew, as it did when each answer repainted at once.
     // A pointer press does not: repainting between its down and up would drop the click.
     const recordKey = (): void => { flushDetailsPaint(); recordInput(); };
-    const recordFocus = (): void => { interactions++; };
+    const recordFocus = (event: FocusEvent): void => {
+        interactions++;
+        const route = browseStack.top();
+        if (route?.kind === "live") route.live.focusMoved((event.target as HTMLElement).dataset?.focus);
+    };
     document.addEventListener("keydown", recordKey, true);
     document.addEventListener("pointerdown", recordInput, true);
     document.addEventListener("focus", recordFocus, true);
@@ -828,7 +832,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     const live = new LiveBrowse(session, clock, options.publicStorage, target => {
         if (torn || playing || settingsScreen || top()?.kind !== "live") return;
         const focus = host.focused();
-        const enter = target === "enter" || target === "pending" || (target === undefined && (enterLiveAt === inputRevision || focus?.key === "retry"));
+        const enter = target === "enter" || target === "pending" || (target === undefined && (enterLiveAt === inputRevision || (focus?.key === "retry" && !live.readFailed)));
         enterLiveAt = target === "pending" ? inputRevision : undefined;
         render(typeof target === "object" ? target : enter ? undefined : focus);
         if (enter) host.focusDefault();
