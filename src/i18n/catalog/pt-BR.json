@@ -1880,5 +1880,21 @@
  "watchParty.whoSeen.title": "Quem já assistiu",
  "watchParty.whoSeen.watched": "Assistido",
  "watchParty.whoSeen.watchlist": "{state} · Lista para assistir",
- "web.player.session.endedNoProgress": "A reprodução foi interrompida porque ficou travada por tempo demais."
+ "web.player.session.endedNoProgress": "A reprodução foi interrompida porque ficou travada por tempo demais.",
+ "web.tv.guide.colorBy.channel": "Canal",
+ "web.tv.guide.colorBy.label": "Colorir por",
+ "web.tv.guide.colorBy.none": "Nenhum",
+ "web.tv.guide.colorBy.type": "Tipo",
+ "web.tv.kind.documentary": "Documentário",
+ "web.tv.kind.kids": "Infantil",
+ "web.tv.kind.movie": "Filme",
+ "web.tv.kind.music": "Música",
+ "web.tv.kind.news": "Notícias",
+ "web.tv.kind.series": "Série",
+ "web.tv.kind.shopping": "Compras",
+ "web.tv.kind.sports": "Esportes",
+ "web.tv.typeFilter.all": "Todos os tipos",
+ "web.tv.typeFilter.empty.body": "Os canais aparecem aqui enquanto exibem um programa deste tipo. Escolha outro tipo ou mostre todos.",
+ "web.tv.typeFilter.empty.title": "Nada deste tipo está passando agora",
+ "web.tv.typeFilter.label": "Tipo de programa"
 }

@@ -1,6 +1,6 @@
-import { decodeCollections, decodeGroups, decodeGuidePage, decodeProgram, type GuidePage, type LiveTVProgram, decodeChannelFile, type ChannelFile, decodeLiveCapabilities, decodeLivePage, decodeLiveSession, decodeLiveTVChannelPage, decodeLiveTVOnNowPage, decodeLiveTVTune, liveAvailable, type LiveHevc, type LivePage, type LiveSession, type LiveTVCapabilities, type LiveTVChannelPage, type LiveTVMode, type LiveTVOnNowPage, type LiveTVTune } from "../contracts/v2/liveTV.ts";
+import { decodeCollections, decodeGroups, decodeGuidePage, decodeProgram, type GuidePage, type ProgramKind, type LiveTVProgram, decodeChannelFile, type ChannelFile, decodeLiveCapabilities, decodeLivePage, decodeLiveSession, decodeLiveTVChannelPage, decodeLiveTVOnNowPage, decodeLiveTVTune, liveAvailable, type LiveHevc, type LivePage, type LiveSession, type LiveTVCapabilities, type LiveTVChannelPage, type LiveTVMode, type LiveTVOnNowPage, type LiveTVTune } from "../contracts/v2/liveTV.ts";
 import type { RequestSpec } from "./http.ts";
-import { object } from "../contracts/v2/wire.ts";
+import { object, WireError } from "../contracts/v2/wire.ts";
 import { decodeWatchDetail, type WatchDetail } from "../contracts/v2/catalog.ts";
 
 function tvQuery(params: Record<string, string | number | boolean | undefined>): string {
@@ -13,6 +13,21 @@ export interface TVListing {
     readonly group?: string;
     readonly collection_id?: string;
     readonly favorites_only?: true;
+    readonly program_kind?: ProgramKind;
+}
+
+// A kind always carries a search revision. A text search can supply one too,
+// so also check what is on air. A shifted Guide window need not contain now.
+function checkKind(page: GuidePage | LiveTVOnNowPage, kind: ProgramKind | undefined): void {
+    if (!kind || (page.searchPartial && !page.items.length)) return;
+    if (!page.searchRevision) throw new WireError("search_revision", "a filtered TV listing");
+    for (const row of page.items) {
+        if ("cells" in row) {
+            const current = row.cells.find(cell => cell.start <= page.serverTime && page.serverTime < cell.end);
+            if (!current || current.count || current.program?.kind === kind) continue;
+        } else if (row.now?.program.kind === kind) continue;
+        throw new WireError("program.kind", "the requested programme type");
+    }
 }
 
 export interface GuidePosition {
@@ -69,7 +84,11 @@ export const liveTV = {
             start: new Date(start).toISOString(), end: new Date(end).toISOString(), limit, include: "summary", backdrop_width: 640,
             cursor, ...(!cursor && (around ? { around } : offset ? { offset } : {})), ...listing,
         });
-        return { method: "GET", path: `/tv/guide${query}`, retry: "safe", decode: decodeGuidePage };
+        return { method: "GET", path: `/tv/guide${query}`, retry: "safe", decode: value => {
+            const page = decodeGuidePage(value);
+            checkKind(page, listing.program_kind);
+            return page;
+        } };
     },
     groups: (cursor?: string): RequestSpec<ReturnType<typeof decodeGroups>> => ({
         method: "GET", path: `/tv/groups${tvQuery({ cursor })}`, retry: "safe", decode: decodeGroups,
@@ -86,7 +105,11 @@ export const liveTV = {
     }),
     onNow: (cursor?: string, listing: TVListing = {}, limit = 100): RequestSpec<LiveTVOnNowPage> => ({
         method: "GET", path: `/tv/on-now${tvQuery({ limit, cursor, ...listing })}`,
-        retry: "safe", decode: decodeLiveTVOnNowPage,
+        retry: "safe", decode: value => {
+            const page = decodeLiveTVOnNowPage(value);
+            checkKind(page, listing.program_kind);
+            return page;
+        },
     }),
     watched: (channelId: string): RequestSpec<LiveTVOnNowPage> => ({
         method: "GET", path: `/tv/on-now${tvQuery({ channel_id: channelId, upcoming: 5 })}`,

@@ -1880,5 +1880,21 @@
  "watchParty.whoSeen.title": "Kuka on nähnyt",
  "watchParty.whoSeen.watched": "Katsottu",
  "watchParty.whoSeen.watchlist": "{state} · Katselulistalla",
- "web.player.session.endedNoProgress": "Toisto pysäytettiin, koska se oli jumissa liian kauan."
+ "web.player.session.endedNoProgress": "Toisto pysäytettiin, koska se oli jumissa liian kauan.",
+ "web.tv.guide.colorBy.channel": "Kanava",
+ "web.tv.guide.colorBy.label": "Väritysperuste",
+ "web.tv.guide.colorBy.none": "Ei mitään",
+ "web.tv.guide.colorBy.type": "Tyyppi",
+ "web.tv.kind.documentary": "Dokumentti",
+ "web.tv.kind.kids": "Lapset",
+ "web.tv.kind.movie": "Elokuva",
+ "web.tv.kind.music": "Musiikki",
+ "web.tv.kind.news": "Uutiset",
+ "web.tv.kind.series": "Sarja",
+ "web.tv.kind.shopping": "Ostos-tv",
+ "web.tv.kind.sports": "Urheilu",
+ "web.tv.typeFilter.all": "Kaikki tyypit",
+ "web.tv.typeFilter.empty.body": "Kanavat näkyvät täällä, kun niillä on menossa tämäntyyppinen ohjelma. Valitse toinen tyyppi tai näytä kaikki.",
+ "web.tv.typeFilter.empty.title": "Tämäntyyppistä ohjelmaa ei ole nyt menossa",
+ "web.tv.typeFilter.label": "Ohjelmatyyppi"
 }

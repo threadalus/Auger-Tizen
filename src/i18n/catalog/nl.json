@@ -1880,5 +1880,21 @@
  "watchParty.whoSeen.title": "Wie heeft het gezien",
  "watchParty.whoSeen.watched": "Bekeken",
  "watchParty.whoSeen.watchlist": "{state} · Kijklijst",
- "web.player.session.endedNoProgress": "Het afspelen is gestopt omdat het te lang vastliep."
+ "web.player.session.endedNoProgress": "Het afspelen is gestopt omdat het te lang vastliep.",
+ "web.tv.guide.colorBy.channel": "Zender",
+ "web.tv.guide.colorBy.label": "Kleuren op basis van",
+ "web.tv.guide.colorBy.none": "Geen",
+ "web.tv.guide.colorBy.type": "Type",
+ "web.tv.kind.documentary": "Documentaire",
+ "web.tv.kind.kids": "Kinderen",
+ "web.tv.kind.movie": "Film",
+ "web.tv.kind.music": "Muziek",
+ "web.tv.kind.news": "Nieuws",
+ "web.tv.kind.series": "Serie",
+ "web.tv.kind.shopping": "Telewinkelen",
+ "web.tv.kind.sports": "Sport",
+ "web.tv.typeFilter.all": "Alle typen",
+ "web.tv.typeFilter.empty.body": "Zenders verschijnen hier zolang ze een programma van dit type uitzenden. Kies een ander type of toon ze allemaal.",
+ "web.tv.typeFilter.empty.title": "Er is nu niets van dit type te zien",
+ "web.tv.typeFilter.label": "Programmatype"
 }
