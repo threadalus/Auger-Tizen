@@ -307,6 +307,9 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     let activeSection: SectionCatalog | undefined;
     let activeBrowse: Pages | undefined;
     let activePersonal: object | undefined;
+    // One Browse mount belongs to one Authority. Only page one survives a pop.
+    const collectionPages = new Map<string, CatalogPage>();
+    const collectionKey = ({ source, library }: CollectionRoute): string => JSON.stringify([source.groupKind, source.id, library.id, library.type]);
     const personalSnapshots = new WeakMap<Extract<Route, { kind: "personal" }>, SectionSnapshot>();
     // Without allowAudiobooks the stored `nav.show_audiobooks` choice is never read, so no earlier opt-in brings the tab back.
     const showAudiobooks = allowAudiobooks ? new ShowAudiobooks(options.publicStorage, `silo.nav.showAudiobooks:${JSON.stringify([server.server.serverId, session.account?.id ?? "", session.activeProfile.id])}`) : undefined;
@@ -441,7 +444,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 return;
             case "title.watched":
                 if (entry === signal.source) { entry.stale = true; return; }
-                if (entry.kind === "home" || entry.kind === "for_you" || isSectionRoute(entry) || entry.kind === "calendar" || (entry.kind === "library" && entry.discovery?.mode === "Browse")) entry.stale = true;
+                if (entry.kind === "home" || entry.kind === "for_you" || isSectionRoute(entry) || isCollectionRoute(entry) || entry.kind === "calendar" || (entry.kind === "library" && entry.discovery?.mode === "Browse")) entry.stale = true;
                 if (entry.kind === "audiobook" && entry.id === signal.id) entry.stale = true;
                 if (entry.kind === "season" && entry.seriesId === signal.seriesId && (signal.type !== "season" || entry.seasonNumber === signal.seasonNumber)) entry.stale = true;
                 if (entry.kind === "item") {
@@ -2431,14 +2434,17 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         };
     };
     const loadCollection = (route: CollectionRoute, append: boolean): void => {
+        route.appending = append;
+        route.failure = undefined;
         const query = collectionQuery(route);
         const previous = route.snapshot;
         load(route, signal => readSectionCatalog(previous, append, async cursor => {
             const page = await read(operations.queryCatalogItems(cursor === undefined ? query : { ...query, cursor }), signal);
             const items = page.items.filter(card => destinationOf(card) !== undefined);
             return { ...page, items, totalExact: page.totalExact && items.length === page.items.length };
-        }, signal, "collection"), snapshot => {
+        }, signal, !append && !route.stale ? "check" : "collection"), snapshot => {
             route.snapshot = snapshot;
+            if (snapshot.firstPage) collectionPages.set(collectionKey(route), snapshot.firstPage);
             route.error = undefined;
             return host.focused();
         }, previous !== undefined);
@@ -2561,7 +2567,11 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     const replaceTop = (next: Route): void => { browseStack.replaceTop(next); };
 
     const showRoute = (current: Route, focus: FocusTarget | undefined, arrival: Arrival = "push"): void => {
-        if (current.kind === "libraryResults") startPlacement(current);
+        if (isCollectionRoute(current)) {
+            startPlacement(current);
+            const page = collectionPages.get(collectionKey(current));
+            if (!current.snapshot && page?.items.length) current.snapshot = { page, firstPage: page, cursors: new Set(), unavailable: false };
+        }
         if (current === home && pendingHomeRefusal !== undefined && !isHomeOverlayOpen()) {
             const refusal = pendingHomeRefusal;
             syncHomeRealtime();
@@ -2649,7 +2659,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             detailWork = current.data.details;
             detailWork.start(current.kind === "audiobook" ? "personal" : "full");
         }
-        if (!hasData(current) || current.stale || (current.failure !== undefined && !isCollectionRoute(current))) {
+        if (isCollectionRoute(current) || !hasData(current) || current.stale || current.failure !== undefined) {
             loadRoute(current, hasData(current));
             if (current.kind === "calendar") render(focus);
         } else if (isSectionRoute(current) && sectionCatalog(current).shuffleLookup?.signal.aborted) {
@@ -3001,7 +3011,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         current.failure = undefined;
         current.error = undefined;
         if (isCollectionRoute(current) && current.snapshot !== undefined) {
-            loadCollection(current, !current.stale && current.snapshot.page.nextCursor !== undefined);
+            loadCollection(current, !current.stale && current.appending === true);
             return;
         }
         if (current.kind === "personal" && current.watchlist !== undefined && personalSnapshots.has(current)) {

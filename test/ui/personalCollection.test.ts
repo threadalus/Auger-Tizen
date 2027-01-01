@@ -91,18 +91,48 @@ journey("appends once at the edge and restores the later poster and scroll on Ba
     await tv.page.locator('[data-view="item:movie:m0078"]').waitFor();
     await tv.remote(BACK);
     await cards.nth(119).waitFor();
+    await tv.eventually(async () => cursors(tv).length === 3 && tv.pendingReplies === 0, "first page checked");
     await afterPaint(tv);
+    assert.equal(await cards.count(), 120);
+    assert.equal(await originals.evaluate((nodes, selector) => nodes.every((node, index) => node === document.querySelectorAll(selector)[index]), GRID), true);
     assert.equal(await tv.focused(), id(78));
     assert.equal(await scroll(tv), y);
-    assert.deepEqual(cursors(tv), [undefined, "cursor-60"]);
+    assert.deepEqual(cursors(tv), [undefined, "cursor-60", undefined]);
     await tv.remote(BACK);
     assert.equal(await tv.focused(), "collection:user:u1");
+    const check = tv.fake.hold("/catalog/query", true);
+    try {
+        await tv.page.locator(OPEN).click();
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "reopen held");
+        assert.equal(await cards.count(), 60);
+        assert.equal(await tv.focused(), id(1));
+        assert.equal(await tv.page.locator(COUNT).innerText(), "120 items");
+        assert.equal(await tv.page.locator('[aria-label="Loading more titles"]').count(), 0);
+        assert.deepEqual(cursors(tv), [undefined, "cursor-60", undefined, undefined]);
+    } finally { check.release(); }
+});
+
+journey("checks edits on Back, keeps the same title, then picks the nearest survivor", async (tv, catalog) => {
+    await signIn(tv);
+    await tv.page.locator(OPEN).click();
+    const cards = tv.page.locator(GRID);
+    await cards.nth(7).focus();
+    for (const [order, focused] of [[[9, 2, 8, 3], 8], [[9, 2], 2]] as const) {
+        await tv.page.keyboard.press("Enter");
+        await tv.page.locator('[data-view="item:movie:m0008"]').waitFor();
+        catalog.failNext("/catalog/query", batch([...order]));
+        await tv.remote(BACK);
+        await tv.eventually(async () => await cards.count() === order.length, "changed Collection");
+        assert.deepEqual(await cards.evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus"))), order.map(id));
+        assert.equal(await tv.focused(), id(focused));
+    }
+    assert.deepEqual(cursors(tv), [undefined, undefined, undefined]);
 });
 
 journey("keeps a short first page and retries a failed continuation in place", async (tv, catalog) => {
     await signIn(tv);
     catalog.failNext("/catalog/query", batch([1, 2, 2], "more"), problem(422, "invalid_request", "private failure"),
-        batch([2, 3, 3, 4]));
+        problem(422, "invalid_request", "private check"), batch([1, 2, 2, 3, 3, 4]));
     await tv.page.locator(OPEN).click();
     const cards = tv.page.locator(GRID);
     await tv.page.locator('[data-focus="retry"]').waitFor({ timeout: 5000 });
@@ -119,14 +149,14 @@ journey("keeps a short first page and retries a failed continuation in place", a
     await tv.page.locator('[data-focus="retry"]').waitFor();
     await afterPaint(tv);
     assert.equal(await tv.focused(), id(1));
-    assert.deepEqual(cursors(tv), [undefined, "more"]);
+    assert.deepEqual(cursors(tv), [undefined, "more", undefined]);
     await tv.remote(40);
     assert.equal(await tv.focused(), "retry");
     await tv.page.keyboard.press("Enter");
     await cards.nth(3).waitFor({ timeout: 5000 });
     assert.deepEqual(await cards.evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus"))), [id(1), id(2), id(3), id(4)]);
     assert.equal(await tv.page.locator(COUNT).innerText(), "4 items");
-    assert.deepEqual(cursors(tv), [undefined, "more", "more"]);
+    assert.deepEqual(cursors(tv), [undefined, "more", undefined, undefined]);
 });
 
 journey("distinguishes empty, first-read failure, and a reply without a continuation", async (tv, catalog) => {
@@ -189,6 +219,7 @@ journey("cancels a covered continuation and ignores its late reply after Back an
     const cards = tv.page.locator(GRID);
     await cards.nth(59).waitFor();
     const first = tv.fake.hold("/catalog/query", true);
+    const check = tv.fake.hold("/catalog/query", true);
     const resumed = tv.fake.hold("/catalog/query", true);
     const cancelled = () => tv.page.waitForEvent("requestfailed", { predicate: req => new URL(req.url()).pathname === "/api/v2/catalog/query", timeout: 5000 });
     try {
@@ -200,7 +231,10 @@ journey("cancels a covered continuation and ignores its late reply after Back an
         await covered;
         assert.deepEqual(cursors(tv), [undefined, "cursor-60"]);
         await tv.remote(BACK);
-        await tv.eventually(async () => cursors(tv).length === 3, "rearmed on return");
+        await tv.eventually(async () => cursors(tv).length === 3, "check on return");
+        assert.deepEqual(cursors(tv), [undefined, "cursor-60", undefined]);
+        check.release();
+        await tv.eventually(async () => cursors(tv).length === 4, "rearmed after check");
         first.release();
         await afterPaint(tv);
         assert.equal(await cards.count(), 60);
@@ -208,10 +242,10 @@ journey("cancels a covered continuation and ignores its late reply after Back an
         const popped = cancelled();
         await tv.remote(BACK);
         await popped;
-    } finally { first.release(); resumed.release(); }
+    } finally { first.release(); check.release(); resumed.release(); }
     await afterPaint(tv);
     assert.equal(await tv.focused(), "collection:user:u1");
-    assert.deepEqual(cursors(tv), [undefined, "cursor-60", "cursor-60"]);
+    assert.deepEqual(cursors(tv), [undefined, "cursor-60", undefined, "cursor-60"]);
     assert.equal(await cards.count(), 0);
 });
 
@@ -292,6 +326,8 @@ journey("appends a curated Collection in a mixed Library and restores its later 
     await afterPaint(tv);
     assert.equal(await tv.focused(), id(78));
     assert.equal(await scroll(tv), y);
+    await tv.eventually(async () => reads().length === 3 && tv.pendingReplies === 0, "Library check");
+    assert.deepEqual(reads(), [query, { ...query, cursor: "cursor-60" }, query]);
     await tv.remote(BACK);
     assert.equal(await tv.focused(), "collection:highlights");
 });

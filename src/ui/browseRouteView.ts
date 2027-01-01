@@ -85,8 +85,8 @@ export function routeView(current: Route, handlers: RouteHandlers): View {
                 const page = current.snapshot?.page;
                 if (page === undefined) break;
                 const columns = handlers.gridColumns;
-                const grid = feedGrid(current, page, { ...context, seriesYears: true }, columns, handlers.busy, () => handlers.moreCollection(current), columns, 220);
-                if (current.failure !== undefined || handlers.shuffle?.failure !== undefined || current.placement?.menuVisible) stopFeed(current);
+                const grid = feedGrid(current, page, { ...context, seriesYears: true }, columns, handlers.busy && !!current.appending, () => handlers.moreCollection(current), columns, 220);
+                if (handlers.busy || current.failure !== undefined || handlers.shuffle?.failure !== undefined || current.placement?.menuVisible) stopFeed(current);
                 return resultsView(current, grid, handlers);
             } else if (current.pages.page !== undefined) {
                 return resultsView(current, grid(current, current.pages, current.pages.page, handlers), handlers);
