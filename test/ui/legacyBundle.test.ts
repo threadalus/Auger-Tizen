@@ -706,6 +706,22 @@ for (const [bundle, prepare] of [["modern", undefined], ["legacy", ageEngine]] a
     }
 }
 
+for (const older of [false, true]) test(`number buttons open a PIN Profile on the ${older ? "lowered" : "modern"} bundle`, async () => {
+    const { tv } = await openPackage(older ? ageEngine : undefined);
+    try {
+        await tv.page.fill("#signin-address", "silo.example.test");
+        await tv.page.getByRole("button", { name: "Connect", exact: true }).click();
+        await approveCode(tv);
+        if (await tv.screen() === "notice") await tv.page.getByRole("button", { name: "Continue", exact: true }).click();
+        await tv.page.locator('[data-focus="profile:p-kid"]').click();
+        await tv.page.locator('[data-screen="pin"]').waitFor();
+        for (const code of [50, 52, 54, 56]) await tv.remote(code);
+        await tv.page.locator('[data-focus="ask-every-launch"]').waitFor();
+        assert.deepEqual(tv.fake.requests.filter(request => request.path === "/profiles/p-kid/verify-pin").map(request => request.body), [{ pin: "2468" }]);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
 for (const [mode, label] of [["ask", "Skip Intro"], ["always", "Watch Intro"]] as const) {
     test(`the lowered player clips the five-second ${label} fill to the rounded track`, async () => {
         const { tv } = await openPackage(ageEngine);

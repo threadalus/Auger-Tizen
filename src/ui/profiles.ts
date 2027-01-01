@@ -57,6 +57,8 @@ export interface ProfileOptions {
     readonly onSignedOut: (notice: LogoutResult | undefined) => void;
     /** Branding name of the signed-in server, read when Sign out asks. */
     readonly serverName?: () => string | undefined;
+    /** Asks the TV for the remote's number buttons and returns their release. Held only while a PIN is asked for. */
+    readonly registerNumberKeys?: () => () => void;
 }
 
 export interface ProfileScreens {
@@ -84,6 +86,7 @@ export function mountProfiles(root: HTMLElement, options: ProfileOptions): Profi
         launchSplash = undefined;
     };
     let backdrop: MarqueeBackdrop | undefined;
+    let releaseNumberKeys: (() => void) | undefined;
     let creation: ProfileCreateFlow | undefined;
     /** Increases whenever the screens move on; an answer for an older view is dropped. */
     let view = 0;
@@ -100,6 +103,11 @@ export function mountProfiles(root: HTMLElement, options: ProfileOptions): Profi
     let confirmingSignOut = false;
     /** Draws the screen on display again, for a language file that lands after it was drawn; undefined for a screen with its own text handling. */
     let redrawer: (() => void) | undefined;
+
+    const dropNumberKeys = (): void => {
+        releaseNumberKeys?.();
+        releaseNumberKeys = undefined;
+    };
 
     const show = (screen: Screen, focus?: string): void => {
         clearLaunchSplash();
@@ -120,11 +128,14 @@ export function mountProfiles(root: HTMLElement, options: ProfileOptions): Profi
         }
         root.classList.toggle("profile-editor", screen.name === "profile-create" || screen.name === "profile-create:alert" || screen.name === "profile-create:picker" || screen.name === "profile-create:allowed-titles");
         root.classList.toggle("profile-pin", screen.name === "pin");
+        if (screen.name === "pin") releaseNumberKeys ??= options.registerNumberKeys?.();
+        else dropNumberKeys();
         host.show(screen, focus);
     };
 
     const release = (): void => {
         clearLaunchSplash();
+        dropNumberKeys();
         if (host !== undefined) {
             host.destroy();
             host = undefined;

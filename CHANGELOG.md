@@ -6,6 +6,16 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.35.2] - 2027-01-01
+
+### Fixes
+
+- **Live**: Act on TV changes without losing the viewer’s place ([#1464](https://github.com/threadalus/Auger-Tizen/pull/1464), [`b80ddaf4`](https://github.com/threadalus/Auger-Tizen/commit/b80ddaf4))
+
+### Tests
+
+- **Profiles**: Wait for the title list to refresh before the next removal ([#1476](https://github.com/threadalus/Auger-Tizen/pull/1476), [`826f1b81`](https://github.com/threadalus/Auger-Tizen/commit/826f1b81))
+
 ## [1.35.1] - 2027-01-01
 
 ### Fixes
