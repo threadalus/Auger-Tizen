@@ -1172,6 +1172,7 @@ test("Off chosen during a channel subtitle switch still applies on the replaceme
 
 test("an early end during an audio change continues on the picked track with a queued seek", async () => {
     const { tuner, fake, clock, playback, play, avplay, states, views } = await programmes();
+    playback.next.push({ durationSeconds: 22 }, { durationSeconds: 22 });
     const controller = await play();
     const id = [...playback.sessions.keys()][0]!;
     const held = fake.hold(`/playback/${id}/replan`);
@@ -1179,7 +1180,7 @@ test("an early end during an audio change continues on the picked track with a q
     await settle();
     assert.equal(fake.heldReplies, 1);
     controller.seekToSeconds(4);
-    avplay.tick(14000);
+    avplay.tick(5000);
     avplay.listener!.onstreamcompleted();
     held.release();
     await settle();
@@ -1194,7 +1195,10 @@ test("an early end during an audio change continues on the picked track with a q
     assert.equal(views.at(-1)?.phase, "playing");
     assert.deepEqual(fake.requests.filter(r => r.path === `/playback/${id}/replan`).map(r => r.body?.selected_tracks), [{ audio: { id: "file:42:audio:1" } }]);
     assert.deepEqual(fake.requests.filter(r => r.path === "/playback/start" || r.method === "DELETE").map(r => r.path), ["/playback/start"]);
-    await clock.advance(5000);
+    // The lost stream is history: reaching the real end later holds the slot instead of rejoining.
+    await clock.advance(9600);
+    controller.goLive();
+    await settle();
     assert.equal(states.at(-1)?.kind, "scheduled");
     controller.destroy();
     tuner.stop();
