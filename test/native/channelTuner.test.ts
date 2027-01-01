@@ -17,8 +17,8 @@ import { settle } from "./support/clock.ts";
 const channel = decodeLiveTVChannelPage(fixture("tv_channels_list")).items[0]!;
 const path = "/tv/channels/ch-000/tune";
 const tune = fixture("tv_tune_on_air");
-const onAir = (id: string, duration = 10000) => ({
-    status: 200, body: { ...tune, media_item_id: "movie-1", file_id: "42", start_position_seconds: 12.5,
+const onAir = (id: string, duration = 10000, position = 12.5) => ({
+    status: 200, body: { ...tune, media_item_id: "movie-1", file_id: "42", start_position_seconds: position,
         program: { ...tune.program as object, id },
         slot_end_at: new Date(Date.parse(String(tune.server_time)) + duration).toISOString() },
 });
@@ -579,17 +579,18 @@ test("a guide change during a tune checks again once without starting a second c
 });
 
 test("a change of the TV clock in either direction rechecks the live point and the next deadline in place", async () => {
-    const { tuner, states, fake, reads, clock, play } = await programmes(onAir("a", 300000), 300000);
+    const { tuner, states, fake, reads, clock, play } = await programmes(onAir("a", 300000, 44), 300000);
     const wall = clock.now.bind(clock);
     let shift = 0;
     clock.now = () => wall() + shift;
-    fake.script(path, onAir("a", 5000), onAir("b"));
+    fake.script(path, onAir("a", 5000, 73), onAir("b"));
     const current = await play();
-    for (const [jump, count] of [[60000, 2], [-120000, 3]] as const) {
+    assert.equal(current.livePosition(), 12.5);
+    for (const [jump, count, position] of [[60000, 2, 44], [-120000, 3, 73]] as const) {
         shift += jump;
         await clock.advance(30000);
         assert.equal(reads().length, count);
-        assert.equal(current.livePosition(), 12.5);
+        assert.equal(current.livePosition(), position);
         assert.equal(states.length, 2);
         assert.equal(fake.requests.filter(r => r.path === "/playback/start").length, 1);
     }

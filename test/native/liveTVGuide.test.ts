@@ -235,12 +235,32 @@ for (const view of ["guide", "onNow"] as const) for (const code of [404, 500, "n
     });
 }
 
+test("opening a panel during a Guide event read catches up once when the panel closes", async () => {
+    const { store, fake, change, requests } = await browse();
+    await store.refresh();
+    change();
+    const held = fake.hold("/tv/guide");
+    store.refreshOnChange();
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    store.open({ kind: "time" });
+    held.release();
+    await settle();
+    assert.equal(store.panel?.kind, "time");
+    store.close();
+    await settle();
+    assert.equal(store.guide?.lineupRevision, "b");
+    assert.equal(requests().filter(r => r.path.startsWith("/tv/guide?")).length, 3);
+    store.cover();
+});
+
 test("a panel loading the old revision stays open while the Guide changes underneath it", async () => {
     const { store, fake, change, requests } = await browse();
     await store.refresh();
     const held = fake.hold("/tv/groups");
-    fake.script("/tv/groups", { status: 200, body: { ...fixture("tv_groups_list"), lineup_revision: "a" } });
-    fake.script("/tv/collections?include_hidden=true", { status: 200, body: { ...fixture("tv_collections_list_with_hidden"), lineup_revision: "a" } });
+    const filters = (name: string) => ["a", "b"].map(lineup_revision => ({ status: 200, body: { ...fixture(name), lineup_revision } }));
+    fake.script("/tv/groups", ...filters("tv_groups_list"));
+    fake.script("/tv/collections?include_hidden=true", ...filters("tv_collections_list_with_hidden"));
     store.open({ kind: "filters", groups: [], collections: [], loading: false, failed: false });
     await settle();
     assert.equal(fake.heldReplies, 1);
@@ -250,6 +270,12 @@ test("a panel loading the old revision stays open while the Guide changes undern
     held.release();
     await settle();
     assert.equal(store.panel?.kind, "filters");
+    assert.equal(store.panel.failed, false);
+    assert.equal(store.panel.loading, false);
+    assert.deepEqual(store.panel.groups.map(group => group.name), ["News", "Sports"]);
+    assert.deepEqual(store.panel.collections.map(collection => collection.id), ["col-1", "col-2"]);
+    assert.equal(requests().filter(r => r.path === "/tv/groups").length, 2);
+    assert.equal(requests().filter(r => r.path === "/tv/collections?include_hidden=true").length, 2);
     assert.equal(store.guide?.lineupRevision, "b");
     assert.equal(requests().filter(r => r.path.startsWith("/tv/guide?")).length, 2);
     store.cover();
