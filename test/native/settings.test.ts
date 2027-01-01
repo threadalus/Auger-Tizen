@@ -1456,3 +1456,126 @@ test("the TV time zone setting is a non-blank name", () => {
     assert.equal(decodeSettingValue(TV_TIMEZONE_KEY, zone), zone);
     for (const value of [null, undefined, "", " ", 0, true]) assert.throws(() => decodeSettingValue(TV_TIMEZONE_KEY, value), WireError, String(value));
 });
+
+const subtitlePairPath = "/profiles/p-owner";
+const pairRead = "/settings/values?scope=profile&keys=playback.subtitle_language&keys=playback.subtitle_mode";
+const effectivePairRead = "/settings/values/effective?keys=playback.subtitle_language&keys=playback.subtitle_mode";
+const pairWrite = ["PATCH", subtitlePairPath, { subtitle_language: "fr", subtitle_mode: "always" }, "p-owner"];
+
+async function setupSubtitlePair() {
+    const h = await setup();
+    h.fakeSettings.profileSubtitles = true;
+    await h.state.load();
+    const start = h.fake.requests.length;
+    const requests = () => h.fake.requests.slice(start).map(r => [r.method, r.path, r.body, r.headers["x-profile-id"]]);
+    const values = () => [h.state.subtitleProfileValue("playback.subtitle_language"), h.state.subtitleProfileValue("playback.subtitle_mode")];
+    return { ...h, requests, values };
+}
+
+test("a lost Always on answer is confirmed only by both Profile values, even under an override", async () => {
+    const { state, fake, fakeSettings, requests, values } = await setupSubtitlePair();
+    fakeSettings.overrides.set("playback.subtitle_language", "en");
+    fake.dropNextAnswer(subtitlePairPath);
+    await state.setAlwaysOn("fr");
+    assert.deepEqual(requests(), [pairWrite, ["GET", pairRead, undefined, "p-owner"], ["GET", effectivePairRead, undefined, "p-owner"]]);
+    assert.equal(state.error, undefined);
+    assert.equal(state.canRetry, false);
+    assert.deepEqual(values(), ["fr", "always"]);
+    assert.equal(state.effective.get("playback.subtitle_language")?.value, "en");
+    state.stop();
+});
+
+for (const [language, mode] of [["fr", "auto"], ["en", "always"]] as const) test(`a lost Always on answer stays retryable after reading ${language} and ${mode}`, async () => {
+    const { state, fake, requests, values } = await setupSubtitlePair();
+    fake.dropNextAnswer(subtitlePairPath);
+    fake.script(pairRead, { status: 200, body: { revision: 24, items: [
+        { key: "playback.subtitle_language", scope: "profile", profile_id: "p-owner", is_set: true, revision: 1, value: language },
+        { key: "playback.subtitle_mode", scope: "profile", profile_id: "p-owner", is_set: true, revision: 1, value: mode },
+    ] } });
+    await state.setAlwaysOn("fr");
+    assert.deepEqual(values(), [language, mode]);
+    assert.ok(state.error);
+    assert.equal(state.canRetry, true);
+    assert.deepEqual(requests().filter(r => r[0] !== "GET"), [pairWrite]);
+    await state.retry();
+    assert.deepEqual(requests().filter(r => r[0] !== "GET"), [pairWrite, pairWrite]);
+    assert.deepEqual(values(), ["fr", "always"]);
+    assert.equal(state.canRetry, false);
+    assert.equal(state.error, undefined);
+    state.stop();
+});
+
+test("retry checks an unconfirmed pair before writing again and rejects another Profile's answer", async () => {
+    const { state, fake, requests, values } = await setupSubtitlePair();
+    fake.dropNextAnswer(subtitlePairPath);
+    fake.script(pairRead, { status: 200, body: { revision: 24, items: [
+        { key: "playback.subtitle_language", scope: "profile", profile_id: "p-kid", is_set: true, revision: 1, value: "fr" },
+        { key: "playback.subtitle_mode", scope: "profile", profile_id: "p-kid", is_set: true, revision: 1, value: "always" },
+    ] } });
+    await state.setAlwaysOn("fr");
+    assert.deepEqual(values(), [null, "auto"]);
+    assert.ok(state.error);
+    assert.equal(state.canRetry, true);
+    await state.retry();
+    assert.deepEqual(requests().map(r => r[1]), [subtitlePairPath, pairRead, effectivePairRead, pairRead, effectivePairRead]);
+    assert.deepEqual(values(), ["fr", "always"]);
+    assert.equal(state.canRetry, false);
+    assert.equal(state.error, undefined);
+    state.stop();
+});
+
+test("a refused Always on save cannot be confirmed by overrides, and retry sends both fields", async () => {
+    const { state, fake, fakeSettings, requests, values } = await setupSubtitlePair();
+    fakeSettings.overrides.set("playback.subtitle_language", "fr").set("playback.subtitle_mode", "always");
+    fake.script(subtitlePairPath, problem(422, "validation_failed", "Refused"));
+    await state.setAlwaysOn("fr");
+    assert.deepEqual(values(), [null, "auto"]);
+    assert.equal(state.canRetry, true);
+    await state.retry();
+    assert.deepEqual(requests().filter(r => r[0] !== "GET"), [pairWrite, pairWrite]);
+    assert.deepEqual(values(), ["fr", "always"]);
+    assert.equal(state.error, undefined);
+    state.stop();
+});
+
+for (const leave of ["switch Profile", "leave Settings"]) test(`late Always on answer after ${leave} cannot refresh or retry`, async () => {
+    const { state, fake, core, requests } = await setupSubtitlePair();
+    const hold = fake.hold(subtitlePairPath, true);
+    const saving = state.setAlwaysOn("fr");
+    while (!fake.heldReplies) await new Promise<void>(resolve => setImmediate(resolve));
+    await state.setAlwaysOn("en");
+    if (leave === "switch Profile") core.profiles.select((await core.profiles.list())[1]!);
+    else state.stop();
+    hold.release();
+    await saving;
+    assert.deepEqual(requests().filter(r => r[1] !== "/profiles"), [pairWrite]);
+    assert.equal(state.loaded, false);
+    assert.equal(state.explicit.size, 0);
+    assert.equal(state.canRetry, false);
+});
+
+test("an empty subtitle language reads as null in all effective fields but remains invalid for writes", () => {
+    const key = "playback.subtitle_language";
+    const row = { key, source: "profile", definition_revision: 24, value: "", requested_value: "", stored_value: "" };
+    const effective = decodeEffectiveSettings([key], { revision: 24, items: [row] }).get(key);
+    assert.equal(effective?.value, null);
+    assert.equal(effective?.requestedValue, null);
+    assert.equal(effective?.storedValue, null);
+    assert.throws(() => decodeSettingValue(key, ""));
+});
+
+test("an empty stored language and an unavailable language read leave Behavior usable", async () => {
+    const { state, fake, fakeSettings } = await setup();
+    fakeSettings.profileSubtitles = true;
+    fakeSettings.supportsBatchedEffective = false;
+    fakeSettings.profile().set("playback.subtitle_language", "");
+    fake.script("/settings/values/effective?keys=playback.subtitle_language", problem(422, "validation_failed", "Unavailable"));
+    await state.load();
+    assert.equal(state.loaded, true);
+    assert.equal(state.effective.has("playback.subtitle_language"), false);
+    assert.equal(state.subtitleProfileValue("playback.subtitle_language"), null);
+    await state.save("playback.subtitle_mode", "off");
+    assert.equal(state.subtitleProfileValue("playback.subtitle_mode"), "off");
+    assert.deepEqual(fake.requests.filter(r => r.method === "PUT").map(r => [r.path, r.body]), [["/settings/values/playback.subtitle_mode?scope=profile", { value: "off" }]]);
+    state.stop();
+});
