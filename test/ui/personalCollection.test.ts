@@ -4,7 +4,7 @@ import { APP_LANGUAGE_KEY, CARD_PRESENTATION_KEY, SPOILER_IMAGE_KEY } from "../.
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { fixture, problem } from "../native/support/fakeSilo.ts";
-import { signIn } from "./support/accounts.ts";
+import { addAlex, openChangeAccount, signIn } from "./support/accounts.ts";
 import { selectLibraryMode } from "./support/library.ts";
 import { afterPaint, openTv, pauseTvClock, suiteBrowser, trackReplyBodies, type Tv } from "./support/tv.ts";
 
@@ -110,6 +110,27 @@ journey("appends once at the edge and restores the later poster and scroll on Ba
         assert.equal(await tv.page.locator('[aria-label="Loading more titles"]').count(), 0);
         assert.deepEqual(cursors(tv), [undefined, "cursor-60", undefined, undefined]);
     } finally { check.release(); }
+});
+
+for (const change of ["Account", "Server"]) journey(`forgets page one when the ${change} changes but the Profile ID is reused`, async tv => {
+    await signIn(tv);
+    await tv.page.locator(OPEN).click();
+    await tv.page.locator(GRID).nth(59).waitFor();
+    await tv.remote(BACK);
+    if (change === "Account") await addAlex(tv);
+    else {
+        await openChangeAccount(tv);
+        await tv.page.locator('[data-focus="add-server"]').click();
+        tv.fake.script("/system/identity", { status: 200, body: { server_id: "328fc23c-a86c-4a59-896e-fe6c4fa54e67" } });
+        await signIn(tv);
+    }
+    const held = tv.fake.hold("/catalog/query", true);
+    try {
+        await tv.page.locator(OPEN).click({ timeout: 5000 });
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "new session reading the same Collection");
+        assert.equal(await tv.page.locator(GRID).count(), 0);
+        assert.deepEqual(cursors(tv), [undefined, undefined]);
+    } finally { held.release(); }
 });
 
 journey("checks edits on Back, keeps the same title, then picks the nearest survivor", async (tv, catalog) => {
@@ -675,6 +696,7 @@ heroTest("opens on a ready Shuffle and moves between More and the grid without f
         await afterPaint(tv);
     } finally { held.release(); }
     await tv.page.locator('.collection-hero [data-focus="more"]').waitFor();
+    await tv.page.locator(".collection-detail-grid .browse-card").first().waitFor();
     assert.equal(await tv.focused(), "shuffle");
     const before = tv.fake.requests.length;
     await tv.remote(39);
