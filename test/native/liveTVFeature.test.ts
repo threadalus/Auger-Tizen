@@ -54,6 +54,19 @@ test("only a confirmed live withdrawal stops a live visit and scheduled access s
     store.destroy();
 });
 
+test("losing and regaining live channels tells Browse even while TV stays on", async () => {
+    const h = await connected();
+    await signIn(h);
+    h.core.profiles.select((await h.core.profiles.list())[0]!);
+    const changes: [boolean, boolean][] = [];
+    const store = new LiveTVFeature(h.core.session, (enabled, scheduledOnly) => changes.push([enabled, scheduledOnly]));
+    const modes = (...supported_modes: string[]) => ({ status: 200, body: { ...fixture("tv_capabilities_available"), supported_modes } });
+    h.fake.script("/tv/capabilities", modes("scheduled", "live"), modes("scheduled"), modes("scheduled"), modes("scheduled", "live"));
+    for (let read = 0; read < 4; read++) await store.refresh();
+    assert.deepEqual(changes, [[true, false], [true, true], [true, false]]);
+    store.destroy();
+});
+
 test("a disabled capability on the watched station revokes playback before the next probe returns", async () => {
     const h = await connected();
     await signIn(h);
