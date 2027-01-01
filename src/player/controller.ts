@@ -1349,9 +1349,10 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
     skipCredits(seconds: number): void {
         const attempt = this.active();
         if (attempt === undefined || !attempt.started || attempt.busy) return;
-        if (this.requestSharedSeek(attempt, seconds)) return;
+        if (this.party.requestSeek(attempt, seconds)) return;
         this.stillWatching.recordViewerAction();
-        this.upNext.performCreditsSkip(attempt, seconds);
+        if (this.group && this.upNext.creditsEndTime(attempt, seconds) === undefined) return this.requestGroupSeek(this.group, attempt, seconds);
+        this.upNext.performCreditsSkip(attempt, seconds, !!this.group);
     }
 
     private seekAbsolute(seconds: number, requestedPaused?: boolean): void {
@@ -4266,7 +4267,8 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
 
     /** AVPlay's callback comes twice a second, too coarse for a phone that plays in step. Its clock was good to 10 ms on an S95C. */
     private positionNow(attempt: Attempt): number {
-        const reported = this.reportPosition(attempt);
+        // Up Next can mark a title finished while the group still follows the playing credits.
+        const reported = this.group ? attempt.sourceSeconds : this.reportPosition(attempt);
         if (attempt.plan === undefined || attempt.paused || attempt.busy || attempt.buffering || attempt.hidden || this.transport.seeking !== undefined || reported !== attempt.sourceSeconds) return reported;
         try {
             const seconds = this.deps.avplay.getCurrentTime() / 1000 + attempt.plan.timeline.timelineOffsetSeconds;

@@ -1174,7 +1174,7 @@ test("out-of-window remote seek waits for reanchor playback start and rejects wh
 
 const GROUP_OPERATIONS = "/playback/remote/operations";
 
-async function groupRig(leads: boolean, marker?: "intro" | "recap" | "credits" | "end credits", nextUp = true) {
+async function groupRig(leads: boolean, marker?: "intro" | "recap" | "credits" | "end credits" | "manual end credits", nextUp = true) {
     const rig = await controlRig();
     const { h, controller, avplay, views } = rig;
     const speeds: number[] = [];
@@ -1187,10 +1187,11 @@ async function groupRig(leads: boolean, marker?: "intro" | "recap" | "credits" |
         settings.profile().set("playback.next_up_enabled", nextUp);
         settings.profile().set("playback.intro_skip_mode", "always");
         settings.profile().set("playback.auto_skip_recap", true);
-        settings.profile().set("playback.auto_skip_credits", true);
+        settings.profile().set("playback.auto_skip_credits", marker !== "manual end credits");
         rig.server.next.push({ durationSeconds: 120 });
+        const toEnd = marker === "end credits" || marker === "manual end credits";
         h.fake.script("/markers/files/42", { status: 200, body: { file_id: "42", marker_segments: [
-            { kind: marker === "end credits" ? "credits" : marker, start_seconds: 20, end_seconds: marker === "end credits" ? 120 : 45 },
+            { kind: toEnd ? "credits" : marker, start_seconds: 20, end_seconds: toEnd ? 120 : 45 },
         ] } });
     }
     const socket = await startMovie(rig);
@@ -1339,6 +1340,30 @@ test("a rejected automatic group skip leaves no Watch Intro action on the unskip
     await r.h.clock.advance(0);
     assert.equal(r.requests().length, 1);
 });
+
+for (const leads of [true, false]) for (const nextUp of [true, false]) {
+    test(`manual end credits while the TV ${leads ? "leads" : "follows"} with Up Next ${nextUp ? "on" : "off"} never seek`, async t => {
+        const r = await groupRig(leads, "manual end credits", nextUp);
+        t.after(r.close);
+        await r.join();
+        r.room.position = 20;
+        r.avplay.tick(20_000);
+        await r.h.clock.advance(0);
+        const marker = r.view().skipMarker;
+        assert.equal(marker?.kind, "credits");
+        assert.equal(marker.endSeconds, 120);
+        assert.equal(r.controller.remoteState()?.positionSeconds, 19.7);
+        const before = r.avplay.calls.length;
+        r.controller.skipCredits(marker.endSeconds);
+        await r.h.clock.advance(0);
+        assert.equal(r.requests().length, 0);
+        assert.deepEqual(r.avplay.calls.slice(before).filter(call => call.startsWith("seekTo")), []);
+        if (nextUp) {
+            assert.ok(r.view().upNext);
+            assert.equal(r.controller.remoteState()?.positionSeconds, 19.7, "the group still follows the playing picture");
+        } else assert.deepEqual(r.exits, ["end:completed"]);
+    });
+}
 
 for (const leads of [true, false]) test(`automatic end credits open Up Next without a seek while the TV ${leads ? "leads" : "follows"}`, async t => {
     const r = await groupRig(leads, "end credits");
