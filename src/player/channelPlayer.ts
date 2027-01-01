@@ -489,6 +489,7 @@ export function mountChannelPlayer(
             if (transient) return tuner.retryPlay(state);
             card(...cards.failed, false, error.kind === "terminal" && error.only4K ? "tv.player.startFailed.only4K" : undefined);
         };
+        let ended = false;
         const controller = new PlaybackController({
             channel: visit,
             session, clock, settingsFlusher, startupSettings, avplay: platform.avplay, randomBytes: platform.randomBytes,
@@ -497,6 +498,7 @@ export function mountChannelPlayer(
                 onBack: leave,
                 onEnd: (reason, early) => {
                     if (scheduled !== controller) return;
+                    ended = true;
                     pauseDwell();
                     if (reason === "completed") tuner.ended(state, early);
                     else if (reason === "ended_by_server") {
@@ -524,7 +526,7 @@ export function mountChannelPlayer(
             if (view.phase === "error") failed(view.error);
             if (view.phase === "playing" || view.phase === "paused") {
                 tuner.settled();
-                if (!dwell && dwellLeft > 0) {
+                if (!ended && !dwell && dwellLeft > 0) {
                     const id = channel.id;
                     dwell = { until: clock.now() + dwellLeft, cancel: clock.schedule(() => request.rememberChannel?.(id), dwellLeft) };
                 }
