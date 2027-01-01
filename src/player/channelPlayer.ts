@@ -187,7 +187,7 @@ export function mountChannelPlayer(
             previous.hidden = next.hidden = !canStep();
             scheduled?.refreshView();
             streamControls?.update();
-        }, () => { /* The complete On Now list still provides neighbours when this read fails. */ });
+        }, () => { /* Keep the neighbours from the pages reached in Guide or On Now. */ });
     }
 
     function canStep(): boolean {

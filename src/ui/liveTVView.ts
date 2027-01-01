@@ -44,22 +44,33 @@ export function guideTint(kind: ProgramKind | undefined, channelColor: string | 
     return "rgba(" + [rgb >> 16, (rgb >> 8) & 255, rgb & 255, airing ? 0.4 : 0.17].join(",") + ")";
 }
 
+export function stationInitials(channel: LiveTVChannel): string {
+    const words = channel.name.match(/[\p{L}\p{N}]+/gu);
+    if (!words?.length) return channel.number ?? "";
+    const first = Array.from(words[0]!);
+    return (words[1] ? first[0]! + Array.from(words[1])[0]! : first.slice(0, 2).join("")).toUpperCase();
+}
+
 export function stationLogo(channel: LiveTVChannel, base: string, host: HTMLElement): HTMLElement {
     const colors = palette.get(channel.color ?? "");
     if (colors) host.style.setProperty("--station-tint", colors[1]);
-    const initials = channel.name.split(/\s+/).slice(0, 2).map(word => word.charAt(0)).join("").toUpperCase();
+    const initials = el("span", "station-initials", stationInitials(channel));
     const logo = artwork("live-tv-logo", channel.logoUrl, base, initials);
+    if (logo.querySelector("img")) logo.append(initials);
     logo.style.backgroundColor = colors?.[0] ?? "#2a2d34";
     if (channel.logoTone === "dark") logo.classList.add("dark-logo");
     if (!colors || ["indigo", "purple", "slate"].includes(channel.color ?? "")) logo.classList.add("outlined");
     return logo;
 }
 
+export function programMark(program: LiveTVProgram | undefined, onNow = true) {
+    return onNow && program?.isLive ? "tv.program.live" : program?.isPremiere ? "tv.program.premiere" : program?.isNew ? "tv.onNow.new" : undefined;
+}
+
 export function markedHeading(className: string, title: string, program: LiveTVProgram | undefined): HTMLElement {
     const line = el("span", "live-tv-heading-row");
     line.append(el("bdi", className, title));
-    // LiveTVProgram.mark gives a live broadcast precedence over a premiere, then New.
-    const mark = program?.isLive ? "tv.program.live" : program?.isPremiere ? "tv.program.premiere" : program?.isNew ? "tv.onNow.new" : undefined;
+    const mark = programMark(program);
     if (mark) line.append(el("span", program?.isLive ? "live-tv-mark broadcast" : "live-tv-mark", translate(mark)));
     return line;
 }

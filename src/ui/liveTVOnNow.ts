@@ -7,20 +7,28 @@ import { TV_TIMEZONE_KEY } from "../contracts/v2/settings.ts";
 import { displayZone, type ScheduleZone } from "./liveTVTime.ts";
 import type { NativeSession } from "../session/session.ts";
 
-// LiveTVOnNowLoader and LiveTVGuideLoader.restarting at silo-apple 39fedb94.
-// A cursor expires with its revision. Publish a whole list or keep the last good one.
+interface Continuation<P> {
+    first: P;
+    received: number;
+    cursor: string;
+    cursors: ReadonlySet<string>;
+}
+
+// LiveTVStore.swift:1362-1447. Refresh the reached rows together. A stale append
+// rebuilds that range from the beginning, never joining different revisions.
 async function pages<T, P extends LiveTVChannelPage | LiveTVOnNowPage>(
     signal: AbortSignal, read: (cursor?: string) => Promise<P>, items: (page: P) => readonly T[], id: (item: T) => string,
-    now: () => number,
+    now: () => number, target = Infinity, resume?: Continuation<P> & { items: readonly T[] },
 ) {
     for (let restart = 0; restart <= 3; restart++) {
-        const seen = new Set<string>();
-        const cursors = new Set<string>();
-        const result: T[] = [];
-        let first: P | undefined;
-        let received = 0;
-        let cursor: string | undefined;
-        for (let i = 0; i < 50; i++) {
+        const held = restart === 0 ? resume : undefined;
+        const result = held ? [...held.items] : [];
+        const seen = new Set(result.map(id));
+        const cursors = new Set(held?.cursors);
+        let first = held?.first;
+        let received = held?.received ?? 0;
+        let cursor = held?.cursor;
+        for (let i = cursors.size; i < 50; i++) {
             if (signal.aborted) throw new Error("Cancelled");
             let page: P;
             try { page = await read(cursor); }
@@ -38,10 +46,11 @@ async function pages<T, P extends LiveTVChannelPage | LiveTVOnNowPage>(
                 seen.add(key);
                 result.push(item);
             }
-            if (!page.page?.hasMore) return { items: result, first, received };
+            if (!page.page?.hasMore) return { items: result, first, received, next: undefined };
             cursor = page.page.nextCursor;
             if (!cursor || cursors.has(cursor) || i === 49) throw new Error("Invalid TV cursor");
             cursors.add(cursor);
+            if (result.length >= target) return { items: result, first, received, next: { first, received, cursor, cursors } };
         }
     }
     throw new Error("Unstable TV lineup");
@@ -65,6 +74,7 @@ interface OnNowBrowse {
     accept(count: number, partial: boolean): boolean;
     redraw(): void;
     canRefresh(): boolean;
+    scheduledOnly(): boolean;
     missingCollection(): void;
 }
 
@@ -80,8 +90,11 @@ export class OnNow {
     private cancelPaint: (() => void) | undefined;
     private tick: ((time: number, shown: ReadonlySet<string> | undefined) => void) | undefined;
     private observer: IntersectionObserver | undefined;
+    private appendCards: ((rows: readonly LiveTVOnNowItem[]) => HTMLElement[]) | undefined;
     private shown: ReadonlySet<string> | undefined;
     private items: readonly LiveTVOnNowItem[] = [];
+    private next: Continuation<LiveTVOnNowPage> | undefined;
+    moreFailed = false;
     private sequence = 0;
     private clockRead = 0;
     private itemReads = new Map<string, number>();
@@ -214,10 +227,10 @@ export class OnNow {
         return stop;
     }
 
-    private readPages(signal: AbortSignal, listing: TVListing) {
+    private readPages(signal: AbortSignal, listing: TVListing, target = Infinity, next?: Continuation<LiveTVOnNowPage>) {
         return pages<LiveTVOnNowItem, LiveTVOnNowPage>(signal,
             cursor => this.session.call({ ...liveTV.onNow(cursor, listing), signal, profileScoped: true }),
-            page => page.items, item => item.channel.id, () => this.clock.now());
+            page => page.items, item => item.channel.id, () => this.clock.now(), target, next && { ...next, items: this.items });
     }
 
     // Browse stays covered. One clock advances every row, even while a refill is in flight.
@@ -299,6 +312,8 @@ export class OnNow {
         return stop;
     }
 
+    get complete(): boolean { return this.loaded && !this.next; }
+
     get rows(): readonly LiveTVOnNowItem[] {
         const time = this.now;
         const kind = this.browse?.listing().program_kind;
@@ -320,21 +335,34 @@ export class OnNow {
         this.items = this.items.map(item => item.channel.id === id ? { ...item, channel: { ...item.channel, favorite } } : item);
     }
 
-    async refresh(listing: TVListing = this.browse?.listing() ?? {}): Promise<void> {
-        this.cover();
-        this.active = new AbortController();
+    more(retry = false): void {
+        if (!this.next || !this.active || this.loading || (this.failed && !retry) || !this.browse?.canRefresh()) return;
+        void this.refresh(this.browse.listing(), "append");
+    }
+
+    async refresh(listing: TVListing = this.browse?.listing() ?? {}, mode: "refresh" | "replace" | "append" = "refresh"): Promise<void> {
+        const next = mode === "append" ? this.next : undefined;
+        const reached = mode === "replace" ? 0 : this.items.length;
+        const complete = !this.browse || (reached > 0 && this.browse.scheduledOnly());
+        const target = complete ? Infinity : Math.max(1, reached + (next ? 1 : 0));
+        if (!next) this.cover();
+        this.active ??= new AbortController();
         const signal = this.active.signal;
+        this.cancelRead?.();
         this.loading = true;
+        let appended = false;
         const order = ++this.sequence;
         if (this.browse?.listing().program_kind) this.schedule();
         try {
             const [result, chosen] = await Promise.all([
-                this.readPages(signal, listing),
+                this.readPages(signal, listing, target, next),
                 this.readZoneChoice(signal),
             ]);
             if (signal.aborted) return;
             this.readAt = result.received;
             if (this.browse && !this.browse.accept(result.items.length, result.first.searchPartial === true)) return;
+            this.next = result.next;
+            this.moreFailed = false;
             // A station read may have finished while this lineup was still paging.
             const reads = new Map<string, number>();
             this.items = result.items.map(row => {
@@ -353,6 +381,14 @@ export class OnNow {
                 this.watched.schedule(current);
                 this.drawerChanged?.(current);
             }
+            // Append to the mounted grid without replacing its focused card. A revision
+            // restart, retry or programme-type change needs a fresh layout instead.
+            if (next?.first === result.first && !this.failed && !listing.program_kind && this.appendCards) {
+                const now = this.now;
+                const cards = this.appendCards(this.items.slice(reached).map(row => at(row, now)));
+                for (const card of cards) this.observer?.observe(card);
+                appended = true;
+            }
             this.failed = false;
             this.loaded = true;
         } catch (error) {
@@ -365,18 +401,23 @@ export class OnNow {
                 return this.browse.missingCollection();
             }
             this.failed = true;
+            this.moreFailed = !!next;
             this.readAt = this.clock.now();
         } finally {
             if (!signal.aborted) {
                 this.loading = false;
-                this.paint();
+                if (!appended) this.paint();
                 this.schedule();
+                // Complete a short first row, and keep scheduled-only servers' complete lineup.
+                if (!signal.aborted && (this.items.length < 4 || this.browse?.scheduledOnly())) this.more();
             }
         }
     }
 
-    observe(cards: readonly HTMLElement[], tick: (time: number, shown: ReadonlySet<string> | undefined) => void): void {
+    observe(cards: readonly HTMLElement[], tick: (time: number, shown: ReadonlySet<string> | undefined) => void,
+        append: (rows: readonly LiveTVOnNowItem[]) => HTMLElement[]): void {
         this.tick = tick;
+        this.appendCards = append;
         this.observer?.disconnect();
         if (!this.active || typeof IntersectionObserver === "undefined" || !cards.length) return;
         const ids = new Set<string>();
@@ -441,6 +482,8 @@ export class OnNow {
         this.cover();
         this.items = [];
         this.itemReads.clear();
+        this.next = undefined;
+        this.moreFailed = false;
         this.revision = undefined;
         this.timezone = undefined;
         this.loaded = this.failed = false;
@@ -454,6 +497,7 @@ export class OnNow {
         this.observer = undefined;
         this.shown = undefined;
         this.tick = undefined;
+        this.appendCards = undefined;
         this.cancelRead?.();
         this.cancelPaint?.();
     }

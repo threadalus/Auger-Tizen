@@ -41,6 +41,7 @@ const PATHS = {
     "switch-server": "M3 3H21V10H3ZM3 14H21V21H3ZM7 6H8M7 17H8",
     signout: "M10 3H3V21H10M8 12H22M17 7 22 12 17 17",
     reset: "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5",
+    xmark: "M5 5 19 19M19 5 5 19",
     "xmark-circle": "M12 2A10 10 0 1 1 12 22A10 10 0 1 1 12 2ZM9 9 15 15M15 9 9 15",
 } as const;
 
@@ -52,6 +53,7 @@ const PATHS = {
  * adds a stroked part; Watch Party and Sign Out are Apple's outline symbols traced at the same size.
  */
 const FILLED: Readonly<Record<string, { readonly fill: string; readonly stroke?: string; readonly strokeWidth?: number }>> = {
+    "star.fill": { fill: PATHS.star },
     // Filled Settings symbols. The rectangles and people extend past their square frame.
     "settings-appearance": { fill: "M-3 4Q-3 2 0 2H12Q14 2 14 4V10H-3ZM-3 13H11V20Q11 22 9 22H0Q-3 22-3 20ZM14 12H16V6Q16 4 18 4H25Q27 4 27 6V19Q27 21 25 21H16Q14 21 14 19Z" },
     "settings-play": { fill: "M5 4Q5 1 8 2.7L22 10.5Q24 12 22 13.5L8 21.3Q5 23 5 20Z" },
