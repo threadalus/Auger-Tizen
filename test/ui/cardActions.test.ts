@@ -1371,7 +1371,11 @@ test("a card's menu keeps an accepted Details change when every later read fails
         const membership = "/watchlist/movie%3Am0001/membership";
         tv.fake.script(membership, problem(404, "not_found", "Not found"));
         const before = tv.fake.requests.length;
-        await watchlist.click();
+        // A late Details read can repaint the button under the press; press again only while no write was sent.
+        await tv.eventually(async () => {
+            if (catalog.mutations.length === 0) await watchlist.click({ timeout: 2000 }).catch(() => undefined);
+            return catalog.mutations.length === 1;
+        }, "the write is sent");
         await tv.eventually(async () => tv.fake.requests.slice(before).some(r => r.path === membership) && tv.pendingReplies === 0, "the read after the write failed");
         await tv.page.getByRole("alertdialog").waitFor();
         await tv.remote(10009);
