@@ -176,6 +176,12 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         });
     };
     const state = new SettingsState(session, () => { if (rowsEditor === undefined) render(); else rowsEditor.refresh(); });
+    const refreshAppearance = async (): Promise<void> => {
+        if (document.hidden || container.hidden || category !== "appearance") return;
+        const checked = await state.refreshAdvisoryAge();
+        if (checked !== undefined) paneSnapshot?.querySelector('[data-focus="advisory-age"]')?.setAttribute("aria-checked", String(checked));
+    };
+    document.addEventListener("visibilitychange", refreshAppearance);
     const connection = new ConnectionSpeed(session, () => { if (!torn) render(host.focused()); });
     const stopSpoilers = spoilers?.subscribe(() => { if (!torn) render(host.focused()); }) ?? (() => undefined);
     const stopPlayerSettings = actions?.playerSettings?.subscribe(() => {
@@ -223,6 +229,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         diagnosticsSendController.abort();
         updateController.abort();
         document.removeEventListener("keyup", onKeyUp);
+        document.removeEventListener("visibilitychange", refreshAppearance);
         launchController.abort();
         stopAuthority();
         state.stop();
@@ -1135,12 +1142,13 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         }
         const addChoice = (row: SettingsRow): void => {
             const unsettled = row.member === undefined ? actions?.playerSettings?.unsettledValue(row.key) : undefined;
-            const value = unsettled !== undefined ? unsettled : rowValue(row, state);
+            const currentValue = () => unsettled !== undefined ? unsettled : rowValue(row, state);
+            const value = currentValue();
             const isToggle = row.id === "advisory-age" || row.id === "skip-recaps" || row.id === CHANNEL_LOGOS_ROW_ID || row.member === "textOutline";
             const cycle = row.id === "poster-size" || row.member === "position";
             const item = button(row.id, row.title, () => {
                 if (row.id === "poster-size" && state.effective.get(row.key)?.source === "profile_device") return;
-                if (isToggle) { void state.save(row.key, rowEdit(row, value !== true, state)); return; }
+                if (isToggle) { void state.save(row.key, rowEdit(row, currentValue() !== true, state)); return; }
                 if (cycle) {
                     const next = row.choices[(row.choices.findIndex(([choice]) => choice === value) + 1) % row.choices.length];
                     if (next) void state.save(row.key, rowEdit(row, next[0], state));

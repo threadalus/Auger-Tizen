@@ -2023,6 +2023,7 @@
  "player.notice.delayedTitle": "Playback delayed",
  "player.notice.downloadEndsEarly": "The downloaded video file ends early. Delete and re-download it.",
  "player.notice.downloadIncompleteTitle": "Download incomplete",
+ "player.notice.endedTitle": "Playback stopped",
  "player.notice.liveSubtitlesFailedTitle": "Subtitles unavailable",
  "player.notice.liveSubtitlesPreparing": "Generating subtitles for the current scene — playback resumes in a moment.",
  "player.notice.liveSubtitlesPreparingTitle": "Preparing subtitles",
@@ -4189,5 +4190,6 @@
  "web.detail.mediaInfo.row.bitDepthLabel": "Bit Depth",
  "web.detail.mediaInfo.row.bitrate": "Bitrate",
  "web.detail.mediaInfo.row.frameRateLabel": "Frame Rate",
- "web.detail.mediaInfo.title": "Media Info"
+ "web.detail.mediaInfo.title": "Media Info",
+ "web.player.session.endedNoProgress": "Playback stopped because it stalled for too long."
 }

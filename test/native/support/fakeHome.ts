@@ -70,3 +70,14 @@ function record(value: unknown): Record<string, unknown> {
     if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("Expected synthetic object");
     return value as Record<string, unknown>;
 }
+
+/** Adds contract members (`CatalogItem` at the pinned SOURCE) the synthetic Home cards lack. */
+export function enrichHome(catalog: FakeHome, extra: Record<string, Record<string, unknown>>): void {
+    const route = catalog.route.bind(catalog);
+    catalog.route = (method, path, profile, body) => {
+        const reply = route(method, path, profile, body);
+        if (!path.startsWith("/home/sections") || reply?.status !== 200) return reply;
+        const response = reply.body as { sections: { items: Record<string, unknown>[] }[] };
+        return { ...reply, body: { ...response, sections: response.sections.map(row => ({ ...row, items: row.items.map(item => ({ ...item, ...extra[String(item.content_id)] })) })) } };
+    };
+}

@@ -40,7 +40,7 @@ async function open(count = 320, timezone = "Future/City", source = "profile", e
     tv.fake.script(zoneSettings, { status: 200, body: {
         revision: 30, items: [{ key: "tv.timezone", value: timezone, source, definition_revision: 26 }],
     } });
-    const state = { revision: "a", removed: -1, fail: false, count };
+    const state = { revision: "a", removed: -1, fail: false, count, position: "total" };
     tv.fake.extraRoutes.push((method, path) => {
         if (path === "/tv/capabilities") return { status: 200, body: { ...fixture("tv_capabilities_available"), supported_modes: ["live", "scheduled"] } };
         if (path.startsWith("/tv/guide?")) {
@@ -54,7 +54,7 @@ async function open(count = 320, timezone = "Future/City", source = "profile", e
             const items = query.get("q") === "missing" ? [] : ids.slice(offset, offset + limit).map(id => display(from, id));
             return { status: 200, body: { ...base, items, start: iso(from), end: iso(from + 21600000), server_time: iso(start + 600000),
                 lineup_revision: state.revision, timezone, utc_offsets: [{ from: iso(from), utc_offset_seconds: timezone === "UTC" ? 0 : 19800 }],
-                page: { has_more: items.length > 0 && offset + items.length < ids.length, next_cursor: "more" }, position: { offset, total: ids.length } } };
+                page: { has_more: items.length > 0 && offset + items.length < ids.length, next_cursor: "more" }, position: state.position === "none" ? undefined : { offset, total: state.position === "total" ? ids.length : undefined } } };
         }
         if (path.startsWith("/tv/programs/")) {
             const id = path.split("/").at(-1)!;
@@ -80,6 +80,244 @@ async function open(count = 320, timezone = "Future/City", source = "profile", e
     await key(tv, "live").focus();
     return { tv, state };
 }
+
+async function holdSelect(tv: Tv) {
+    await tv.down(13);
+    await tv.jump(650);
+    await tv.up(13);
+}
+
+async function openDetails(tv: Tv) {
+    await holdSelect(tv);
+    assert.equal(await tv.focused(), "details");
+    assert.deepEqual(await tv.page.locator(".live-choices button").evaluateAll(nodes => nodes.map(n => n.dataset.focus)), ["details", "favorite"]);
+    await select(tv);
+}
+
+async function moves(tv: Tv, count: number, code = 40) {
+    return tv.page.evaluate(({ count, code }) => {
+        for (let i = 0; i < count; i++) {
+            document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, keyCode: code, repeat: true }));
+        }
+        return (document.activeElement as HTMLElement).dataset.focus;
+    }, { count, code });
+}
+
+for (const target of ["station", "current", "past", "future", "card"]) test(`Play/Pause tunes the ${target} channel once`, async () => {
+    const { tv } = await open(10);
+    try {
+        await select(tv);
+        await on(tv, "channel:0");
+        if (target === "card") {
+            await key(tv, "onNow").click();
+            await on(tv, "channel:ch-000");
+        } else {
+            await moves(tv, 3);
+            if (target === "past") {
+                await key(tv, "time").click();
+                await key(tv, "earlier").click();
+                await on(tv, "channel:3");
+            }
+            if (target !== "station") await tv.remote(39);
+            if (target === "future") await tv.remote(39);
+        }
+        const tune = "/tv/channels/" + (target === "card" ? "ch-000" : "3") + "/tune";
+        tv.fake.script(tune, { status: 200, body: { ...fixture("tv_tune_unavailable"), mode: target === "card" ? "scheduled" : "live" } });
+        await tv.down(10252);
+        await tv.down(10252, true);
+        await tv.up(10252);
+        assert.equal(await tv.page.locator(".guide-detail").count(), 0);
+        await tv.eventually(async () => tv.fake.requests.some(r => r.path === tune), "tuned the focused channel");
+        assert.deepEqual(tv.fake.requests.filter(r => r.path.endsWith("/tune")).map(r => r.path), [tune]);
+    } finally { await tv.page.context().close(); }
+});
+
+test("holding Select offers details then favorite and never tunes a station or card", async () => {
+    const { tv } = await open(10);
+    try {
+        await select(tv);
+        await on(tv, "channel:0");
+        await openDetails(tv);
+        await on(tv, "watch");
+        await tv.remote(10009);
+        await key(tv, "onNow").click();
+        await on(tv, "channel:ch-000");
+        await openDetails(tv);
+        await on(tv, "watch");
+        await tv.remote(10009);
+        await on(tv, "channel:ch-000");
+        await tv.remote(39);
+        await holdSelect(tv);
+        assert.equal(await tv.focused(), "favorite");
+        assert.equal(await key(tv, "watch").count(), 0);
+        assert.equal(await key(tv, "details").count(), 0);
+        await select(tv);
+        await tv.eventually(async () => tv.fake.requests.some(r => r.path === "/tv/favorites/ch-001"), "favorite saved");
+        assert.equal(tv.fake.requests.filter(r => r.path.endsWith("/tune")).length, 0);
+    } finally { await tv.page.context().close(); }
+});
+
+test("held Guide arrows skip unread pages, land at the same instant and reset the scoped shifted Guide", async () => {
+    const { tv } = await open(500);
+    try {
+        await select(tv);
+        await on(tv, "channel:0");
+        await key(tv, "scope").click();
+        await key(tv, "group:News").click();
+        await on(tv, "channel:0");
+        await key(tv, "search-live").click();
+        await tv.page.locator(".live-search-input").fill("show");
+        await key(tv, "apply-search").click();
+        await on(tv, "channel:0");
+        await key(tv, "time").click();
+        await key(tv, "later").click();
+        await on(tv, "channel:0");
+        for (const code of [39, 39, 39]) await tv.remote(code);
+        const held = tv.fake.hold("/tv/guide");
+        try {
+            await moves(tv, 499);
+            assert.equal(await tv.page.locator(".guide-row :focus").count(), 1);
+            assert.equal(await tv.page.locator(":focus").getAttribute("data-channel"), null);
+            await tv.eventually(async () => tv.fake.heldReplies === 1, "one pending page");
+            assert.equal(guide(tv).length, 5);
+        } finally { held.release(); }
+        await on(tv, "program:499:" + (start + 4 * 3600000));
+        assert.equal(guide(tv).length, 6);
+        assert.match(guide(tv).at(-1)!.path, /offset=4[6-9]\d/);
+        await tv.remote(10009);
+        const read = await trackReplyBodies(tv, "/tv/guide", 200);
+        await select(tv);
+        await tv.eventually(async () => await read() === 1, "read the first page again");
+        await tv.page.clock.runFor(260);
+        assert.equal(await tv.focused(), "guide");
+        const halfway = Number(await tv.page.locator(".browse .guide-station").first().getAttribute("data-channel"));
+        assert.ok(halfway > 0 && halfway < 12, String(halfway));
+        assert.equal(await tv.page.locator(".browse .guide-row").count(), 6);
+        await tv.page.clock.runFor(350);
+        assert.equal(await tv.focused(), "channel:0");
+        assert.equal(await tv.page.locator(".guide-now").isVisible(), true);
+        assert.equal(guide(tv).length, 7);
+        const last = guide(tv).at(-1)!.path;
+        assert.match(last, /start=2026-01-02T18.*group=News&q=show/);
+        assert.doesNotMatch(last, /around=|offset=/);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("Guide retries visible unread rows after two seconds without moving focus", async () => {
+    const { tv, state } = await open(500);
+    try {
+        await select(tv);
+        await on(tv, "channel:0");
+        state.fail = true;
+        const failed = await trackReplyBodies(tv, "/tv/guide", 404);
+        const waiting = await moves(tv, 43);
+        await tv.eventually(async () => await failed() === 1, "page failed");
+        assert.equal(await tv.page.locator(":focus").getAttribute("data-channel"), null);
+        state.fail = false;
+        await tv.jump(1999);
+        assert.equal(guide(tv).length, 2);
+        assert.equal(await tv.focused(), waiting);
+        await tv.jump(1);
+        await on(tv, "channel:43");
+        assert.equal(guide(tv).length, 3);
+        assert.equal(guide(tv)[1]!.path, guide(tv)[2]!.path);
+    } finally { await tv.page.context().close(); }
+});
+
+for (const position of ["none", "offset"] as const) test(`Guide with ${position} position only traverses loaded channels`, async () => {
+    const { tv, state } = await open(80);
+    try {
+        state.position = position;
+        await select(tv);
+        await on(tv, "channel:0");
+        const held = tv.fake.hold("/tv/guide");
+        try {
+            assert.equal(await moves(tv, 70), "channel:39");
+            assert.equal(await tv.page.locator(".guide-row").count(), 6);
+        } finally { held.release(); }
+        await tv.eventually(async () => await key(tv, "channel:40").count() === 1, "second page joined");
+        assert.equal(await moves(tv, 60), "channel:79");
+        await tv.remote(10009);
+        await select(tv);
+        await tv.page.clock.runFor(600);
+        assert.equal(await tv.focused(), "channel:0");
+        assert.equal(guide(tv).length, 2);
+    } finally { await tv.page.context().close(); }
+});
+
+test("a failed or empty Guide reset keeps the shifted listing and control focus through Retry", async () => {
+    const { tv, state } = await open(20);
+    try {
+        await select(tv);
+        await on(tv, "channel:0");
+        await key(tv, "time").click();
+        await key(tv, "later").click();
+        await on(tv, "channel:0");
+        await tv.remote(40);
+        await tv.remote(10009);
+        state.fail = true;
+        const failed = await trackReplyBodies(tv, "/tv/guide", 404);
+        await select(tv);
+        await tv.eventually(async () => await failed() === 1, "reset failed");
+        assert.equal(await tv.focused(), "guide");
+        assert.equal(await key(tv, "channel:1").count(), 1);
+        assert.equal(await tv.page.locator(".guide-now").isVisible(), false);
+        await key(tv, "retry").focus();
+        await select(tv);
+        await tv.eventually(async () => await failed() === 2, "retry failed");
+        assert.equal(await tv.focused(), "retry");
+        state.fail = false;
+        state.count = 0;
+        const read = await trackReplyBodies(tv, "/tv/guide", 200);
+        await select(tv);
+        await tv.eventually(async () => await read() === 1, "empty reset");
+        assert.equal(await tv.focused(), "retry");
+        assert.equal(await key(tv, "channel:1").count(), 1);
+        state.count = 20;
+        await select(tv);
+        await on(tv, "channel:0");
+        assert.equal(await tv.page.locator(".guide-now").isVisible(), true);
+    } finally { await tv.page.context().close(); }
+});
+
+test("a late reset cannot move focus from the filter or overwrite a new listing", async () => {
+    const { tv, state } = await open(10);
+    try {
+        await select(tv);
+        await on(tv, "channel:0");
+        await key(tv, "time").click();
+        await key(tv, "later").click();
+        await on(tv, "channel:0");
+        const held = tv.fake.hold("/tv/guide", true);
+        const read = await trackReplyBodies(tv, "/tv/guide", 200);
+        try {
+            await key(tv, "guide").click();
+            await tv.eventually(async () => tv.fake.heldReplies === 1, "reset held");
+            await tv.remote(39);
+            await tv.remote(39);
+            assert.equal(await tv.focused(), "scope");
+        } finally { held.release(); }
+        await tv.eventually(async () => await read() === 1, "late answer");
+        assert.equal(await tv.focused(), "scope");
+        assert.equal(await tv.page.locator(".guide-now").isVisible(), false);
+        const stale = tv.fake.hold("/tv/guide", true);
+        try {
+            await key(tv, "guide").click();
+            await tv.eventually(async () => tv.fake.heldReplies === 1, "second reset held");
+            await key(tv, "scope").click();
+            state.fail = true;
+            await key(tv, "favorites").click();
+            await key(tv, "retry").waitFor();
+            assert.equal(await tv.focused(), "scope");
+            assert.equal(await tv.page.locator(".browse .guide-row").count(), 0);
+        } finally { stale.release(); }
+        await tv.jump(300);
+        assert.equal(await tv.focused(), "scope");
+        assert.equal(await tv.page.locator(".guide-row").count(), 0);
+        assert.match(guide(tv).at(-1)!.path, /favorites_only=true/);
+    } finally { await tv.page.context().close(); }
+});
 
 test("a TV access change closes an open Guide panel and restores Home focus", async () => {
     const events = new FakeEventsServer();
@@ -322,7 +560,7 @@ test("Guide shows episode captions, expanded facts and channel progress above th
         assert.equal(await tv.page.locator(":focus .guide-subtitle").innerText(), "S2 · E5 · Landfall");
         const facts = "S2 · E5 · Landfall · TV-14 · 52m";
         assert.equal(await tv.page.locator(".guide-hero .guide-facts").innerText(), facts);
-        await tv.remote(10252);
+        await openDetails(tv);
         await on(tv, "watch");
         await key(tv, "library").waitFor();
         assert.equal(await tv.page.locator(".guide-detail .guide-facts").innerText(), facts);
@@ -365,7 +603,7 @@ test("Guide details check library access, roll back a refused favorite, and neve
         await tv.remote(10009);
         await tv.eventually(async () => (await tv.page.locator(":focus").innerText()).includes("Show 0-1"), "focused broadcast");
         await tv.remote(37);
-        await tv.remote(10252);
+        await openDetails(tv);
         await on(tv, "watch");
         await tv.remote(10009);
         assert.match(await tv.page.locator(":focus").innerText(), /Show 0-0/);
@@ -562,14 +800,14 @@ test("details follow airtime, the channel player returns to the program and Open
         await select(tv);
         await on(tv, "channel:0");
         await tv.remote(39);
-        await tv.remote(10252);
+        await openDetails(tv);
         await on(tv, "watch");
         tv.fake.script("/tv/channels/0/tune", { status: 200, body: { ...fixture("tv_tune_unavailable"), mode: "live" } });
         await select(tv);
         await tv.eventually(async () => tv.fake.requests.some(r => r.path === "/tv/channels/0/tune"), "station handed to player");
         await tv.remote(10009);
         await on(tv, "program:0:" + start);
-        await tv.remote(10252);
+        await openDetails(tv);
         await on(tv, "watch");
         await tv.eventually(async () => await key(tv, "library").count() === 1, "catalog verified before advancing clock");
         await tv.jump(20 * 60000);
@@ -606,4 +844,275 @@ test("a late search cannot replace its successor or reopen a covered panel", asy
         assert.equal(await input.count(), 0);
         assert.equal(guide(tv).length, 1);
     } finally { hold.release(); await tv.page.context().close(); }
+});
+
+for (const mode of ["normal", "reduce", "performance"]) test(`Guide and On Now return to the top with ${mode} motion`, async () => {
+    const { tv } = await open(40);
+    try {
+        if (mode === "performance") await tv.page.evaluate(() => document.documentElement.setAttribute("data-performance-mode", ""));
+        if (mode === "reduce") await tv.page.emulateMedia({ reducedMotion: "reduce" });
+        await select(tv);
+        await on(tv, "channel:0");
+        await tv.down(40);
+        await moves(tv, 6);
+        await tv.jump(1700);
+        await moves(tv, 10);
+        const index = Number((await tv.focused())!.split(":")[1]);
+        if (mode === "normal") assert.ok(index > 17 && index <= 22, String(index));
+        else assert.equal(index, 17);
+        await tv.up(40);
+        await tv.remote(38);
+        assert.equal(await tv.focused(), "channel:" + (index - 1));
+        await tv.remote(10009);
+        await select(tv);
+        if (mode === "normal") {
+            await tv.page.clock.runFor(260);
+            assert.equal(await tv.focused(), "guide");
+            assert.equal(await tv.page.locator(".guide-row").count(), 6);
+            await tv.page.clock.runFor(350);
+        }
+        assert.equal(await tv.focused(), "channel:0");
+        const items = Array.from({ length: 40 }, (_, i) => ({ channel: display(start, i).channel, reason: "no_program" }));
+        tv.fake.script("/tv/on-now?limit=100", { status: 200, body: { ...fixture("tv_on_now"), items } });
+        await key(tv, "onNow").click();
+        await tv.page.locator(".live-tv-card:focus").waitFor();
+        await moves(tv, 7);
+        await tv.page.clock.runFor(400);
+        const top = () => tv.page.locator(".live-tv-grid").evaluate(node => node.scrollTop);
+        const previous = await top();
+        assert.ok(previous > 0);
+        await tv.remote(10009);
+        await select(tv);
+        if (mode === "normal") {
+            await tv.page.clock.runFor(250);
+            assert.equal(await tv.focused(), "onNow");
+            const halfway = await top();
+            assert.ok(halfway < previous && halfway > 0, String(halfway));
+            await tv.page.clock.runFor(350);
+        }
+        assert.equal(await top(), 0);
+        assert.equal(await tv.focused(), "channel:0");
+        assert.equal(tv.fake.requests.filter(r => r.path.startsWith("/tv/on-now?")).length, 1);
+        assert.equal(guide(tv).length, 1);
+    } finally { await tv.page.context().close(); }
+});
+
+test("On Now keeps its own cards across failed and empty switch reads", async () => {
+    const { tv } = await open(5);
+    try {
+        await select(tv);
+        await on(tv, "channel:0");
+        await key(tv, "onNow").click();
+        await on(tv, "channel:ch-000");
+        await tv.remote(39);
+        await key(tv, "guide").click();
+        await on(tv, "channel:0");
+        const path = "/tv/on-now?limit=100";
+        const refused = problem(404, "not_found", "private");
+        tv.fake.script(path, refused, refused, { status: 200, body: { ...fixture("tv_on_now"), items: [] } });
+        await key(tv, "onNow").click();
+        await key(tv, "retry").waitFor();
+        assert.equal(await tv.focused(), "onNow");
+        assert.equal(await tv.page.locator(".browse .live-tv-card").count(), 3);
+        await key(tv, "retry").focus();
+        const failed = await trackReplyBodies(tv, "/tv/on-now", 404);
+        await tv.jump(20_000);
+        await tv.eventually(async () => await failed() === 1, "the next read by itself fails");
+        assert.equal(await tv.focused(), "retry");
+        const read = await trackReplyBodies(tv, "/tv/on-now", 200);
+        await key(tv, "retry").click();
+        await tv.eventually(async () => await read() === 1, "empty On Now");
+        assert.equal(await tv.focused(), "retry");
+        assert.equal(await tv.page.locator(".browse .live-tv-card").count(), 3);
+        await select(tv);
+        await on(tv, "channel:ch-000");
+        assert.equal(tv.fake.requests.filter(r => r.path === path).length, 5);
+    } finally { await tv.page.context().close(); }
+});
+
+test("held Up crosses unread positions, and a reversal leaves the visible station focused", async () => {
+    const { tv } = await open(500);
+    try {
+        await select(tv);
+        await on(tv, "channel:0");
+        await tv.remote(39);
+        await tv.remote(39);
+        await moves(tv, 499);
+        await on(tv, "program:499:" + (start + 1800000));
+        assert.equal(guide(tv).length, 3);
+        const held = tv.fake.hold("/tv/guide", true);
+        try {
+            await moves(tv, 250, 38);
+            assert.equal(await tv.page.locator(".guide-row :focus").count(), 1);
+            assert.equal(await tv.page.locator(":focus").getAttribute("data-channel"), null);
+            await moves(tv, 5);
+            await tv.eventually(async () => tv.fake.heldReplies === 1, "one earlier page");
+        } finally { held.release(); }
+        await on(tv, "program:254:" + (start + 1800000));
+        assert.equal(guide(tv).length, 5);
+        assert.equal(await tv.page.locator(".guide-row").count(), 6);
+        assert.equal(details(tv).length, 0);
+    } finally { await tv.page.context().close(); }
+});
+
+test("Guide drops a pending reset claim when the viewer moves away and back", async () => {
+    const { tv } = await open(40);
+    try {
+        await select(tv);
+        await on(tv, "channel:0");
+        await key(tv, "time").click();
+        await key(tv, "later").click();
+        await on(tv, "channel:0");
+        const read = await trackReplyBodies(tv, "/tv/guide", 200);
+        const held = tv.fake.hold("/tv/guide", true);
+        try {
+            await key(tv, "guide").click();
+            await tv.eventually(async () => tv.fake.heldReplies === 1, "reset held");
+            await tv.remote(39);
+            await tv.remote(37);
+            assert.equal(await tv.focused(), "guide");
+        } finally { held.release(); }
+        await tv.eventually(async () => await read() === 1, "old reset returned");
+        assert.equal(await tv.focused(), "guide");
+        assert.equal(await tv.page.locator(".guide-now").isVisible(), false);
+    } finally { await tv.page.context().close(); }
+});
+
+test("an empty first On Now reset leaves focus on the switch and on Retry", async () => {
+    const { tv } = await open(5);
+    try {
+        await select(tv);
+        await on(tv, "channel:0");
+        const path = "/tv/on-now?limit=100";
+        const empty = { status: 200, body: { ...fixture("tv_on_now"), items: [] } };
+        tv.fake.script(path, empty, empty);
+        await key(tv, "onNow").click();
+        await key(tv, "retry").waitFor();
+        assert.equal(await tv.focused(), "onNow");
+        assert.match(await tv.page.locator(".browse .live-tv-state").innerText(), /No channels yet/);
+        const read = await trackReplyBodies(tv, "/tv/on-now", 200);
+        await key(tv, "retry").click();
+        await tv.eventually(async () => await read() === 1, "still empty");
+        assert.equal(await tv.focused(), "retry");
+        await select(tv);
+        await on(tv, "channel:ch-000");
+        assert.equal(tv.fake.requests.filter(r => r.path === path).length, 3);
+    } finally { await tv.page.context().close(); }
+});
+
+test("moving down during a Guide reset lines up the rows and half hours", async () => {
+    const { tv } = await open(40);
+    try {
+        await select(tv);
+        await on(tv, "channel:0");
+        for (let i = 0; i < 8; i++) await tv.remote(39);
+        await moves(tv, 22);
+        await tv.remote(10009);
+        await select(tv);
+        await tv.page.clock.runFor(260);
+        await tv.remote(40);
+        const station = await tv.focused();
+        await tv.page.clock.runFor(100);
+        assert.equal(await tv.focused(), station);
+        const layout = await tv.page.evaluate(() => ({
+            rows: [...document.querySelectorAll<HTMLElement>(".guide-row")].map(row => parseFloat(row.style.top) % 84),
+            ticks: [...document.querySelectorAll<HTMLElement>(".guide-tick")].map(tick => parseFloat(tick.style.left || tick.style.right) % 270),
+        }));
+        assert.deepEqual(layout.rows, [0, 0, 0, 0, 0, 0]);
+        assert.equal(new Set(layout.ticks).size, 1);
+        assert.equal(layout.ticks[0]! % 1, 0);
+        assert.match(await key(tv, "time").innerText(), /:[03]0/);
+    } finally { await tv.page.context().close(); }
+});
+
+test("choosing a programme at the edge during a Guide reset keeps it focused and the window full", async () => {
+    const { tv } = await open(40);
+    try {
+        await select(tv);
+        await on(tv, "channel:0");
+        await tv.jump(10 * 60_000);
+        for (let i = 0; i < 6; i++) await tv.remote(39);
+        await tv.remote(10009);
+        await select(tv);
+        await tv.page.clock.runFor(418);
+        await tv.remote(40);
+        await tv.remote(39);
+        const chosen = await tv.focused();
+        assert.match(chosen!, /^program:/);
+        await tv.page.clock.runFor(100);
+        assert.equal(await tv.focused(), chosen);
+
+        for (let i = 0; i < 12; i++) await tv.remote(39);
+        await tv.remote(10009);
+        await select(tv);
+        await tv.page.clock.runFor(34);
+        await tv.remote(40);
+        await tv.page.clock.runFor(100);
+        const edge = await tv.page.locator(".guide-row").first().evaluate(row => Math.max(...[...row.querySelectorAll<HTMLElement>(".guide-cell")]
+            .map(cell => cell.offsetLeft + cell.offsetWidth)));
+        assert.ok(edge >= 343 + 1420 - 6, String(edge));
+    } finally { await tv.page.context().close(); }
+});
+
+test("moving down during an On Now reset lands on a visible first card", async () => {
+    const { tv } = await open(5);
+    try {
+        await select(tv);
+        await on(tv, "channel:0");
+        const items = Array.from({ length: 40 }, (_, i) => ({ channel: display(start, i).channel, reason: "no_program" }));
+        tv.fake.script("/tv/on-now?limit=100", { status: 200, body: { ...fixture("tv_on_now"), items } });
+        await key(tv, "onNow").click();
+        await tv.page.locator(".live-tv-card:focus").waitFor();
+        await moves(tv, 7);
+        await tv.page.clock.runFor(400);
+        await tv.remote(10009);
+        await select(tv);
+        await tv.page.clock.runFor(250);
+        await tv.remote(40);
+        await tv.page.clock.runFor(400);
+        assert.equal(await tv.focused(), "channel:0");
+        assert.equal(await tv.page.locator(".live-tv-grid").evaluate(node => node.scrollTop), 0);
+    } finally { await tv.page.context().close(); }
+});
+
+test("a programme change after an empty Guide reset leaves focus on Retry", async () => {
+    const { tv, state } = await open(5);
+    try {
+        await select(tv);
+        await on(tv, "channel:0");
+        await tv.remote(39);
+        await key(tv, "onNow").click();
+        await on(tv, "channel:ch-000");
+        state.count = 0;
+        await key(tv, "guide").click();
+        await key(tv, "retry").waitFor({ timeout: 5000 });
+        await key(tv, "retry").focus();
+        const before = await tv.page.locator(".guide-grid").elementHandle();
+        await tv.jump(20 * 60_000);
+        await tv.page.clock.runFor(31_000);
+        assert.equal(await before!.evaluate(node => node.isConnected), false, "the programme change redrew the Guide");
+        assert.equal(await tv.focused(), "retry");
+        assert.equal(guide(tv).length, 2);
+    } finally { await tv.page.context().close(); }
+});
+
+test("moving down during a Guide reset keeps the chosen row mounted and focused", async () => {
+    const { tv } = await open(40);
+    try {
+        await select(tv);
+        await on(tv, "channel:0");
+        await moves(tv, 22);
+        await tv.remote(10009);
+        await select(tv);
+        await tv.page.clock.runFor(260);
+        await tv.remote(40);
+        const station = await tv.focused();
+        assert.match(station!, /^channel:[1-9]/);
+        const focused = await tv.page.locator(":focus").elementHandle();
+        await tv.page.clock.runFor(400);
+        assert.equal(await focused!.evaluate(node => node.isConnected && node === document.activeElement), true);
+        assert.equal(await tv.focused(), station);
+        assert.equal(await tv.page.locator(".guide-row").count(), 6);
+        assert.equal(guide(tv).length, 1);
+    } finally { await tv.page.context().close(); }
 });

@@ -9,7 +9,7 @@ import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { fixture } from "../native/support/fakeSilo.ts";
 import { FakeWatchParty, ROOM_FILE_ID, ROOM_ID } from "../native/support/fakeWatchParty.ts";
-import { afterPaint, suiteBrowser, openTv, type Tv } from "./support/tv.ts";
+import { afterPaint, suiteBrowser, openTv, pauseTvClock, type Tv } from "./support/tv.ts";
 import { button } from "./support/watchParty.ts";
 
 const ROOT_DIR = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -701,6 +701,34 @@ test("app-wide lifecycle: holds behind secondary sheets, auto-opens on closing, 
         party.push({ type: "room_closed", reason: "host_closed" });
         await tv.page.locator('[data-screen="player"]').waitFor({ state: "detached" });
         await tv.page.locator('[data-view="home"]').waitFor();
+        assert.deepEqual(tv.console, []);
+    } finally {
+        await tv.page.context().close();
+    }
+});
+
+test("a progress 410 leaves the Watch Party but keeps the explanation until Back", async () => {
+    const { tv, party, playback, advance } = await setupAppWithParty({ role: "guest" });
+    try {
+        party.autoCommandOnAttach = { action: "play", playbackState: "playing", positionSeconds: 0 };
+        await openWatchPartyLobby(tv, party, "join");
+        Object.assign(party, { phase: "playing", playbackState: "waiting", selectedContentId: "movie:m0004", selectedFileId: ROOM_FILE_ID, selectionRevision: 1 });
+        party.snapshot();
+        await playRoom(tv, party, 1);
+        await pauseTvClock(tv);
+        const [id] = playback.sessions.keys();
+        assert.ok(id);
+        playback.endByAdmin(id);
+        await advance(10000);
+        await tv.eventually(async () => party.sockets.at(-1)?.closed === true, "room left");
+        const reports = party.sentOf("state_report").length;
+        await advance(60000);
+        assert.equal(party.sentOf("state_report").length, reports);
+        assert.equal(await tv.page.locator(".player-error-wall").isVisible(), true);
+        assert.equal(await tv.focused(), "back");
+        await tv.page.clock.resume();
+        await tv.remote(BACK);
+        await assertHubFocus(tv, "rejoin", "Rejoin Movie 0004");
         assert.deepEqual(tv.console, []);
     } finally {
         await tv.page.context().close();
