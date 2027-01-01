@@ -10702,3 +10702,25 @@ test("closing the player drops Return to and discards an old title selection", a
     assert.equal(last(r.views).phase, "closed");
     r.controller.destroy();
 });
+
+for (const kind of ["deck", "episodes"] as const) test("a paused selection from " + kind + " leaves the old controls before STOP returns", async () => {
+    const r = await episodeRig();
+    r.catalog.fileIds.set("movie:m0001", "42");
+    r.server.items.set("movie:m0001", ["42"]);
+    const id = await playMovie(r, kind === "deck" ? { ...MOVIE, contentId: "movie:m0001" } : EPISODE);
+    await r.h.clock.advance(0);
+    r.controller.setPaused(true);
+    const view = rowView(r);
+    assert.equal(view.phase, "paused");
+    assert.equal(view.shelf?.kind, kind);
+    const pick = view.shelf.items[0]!;
+    const stop = r.h.fake.hold("/playback/" + id);
+    r.controller.playNext(pick);
+    assert.deepEqual(last(r.views), { phase: "loading", title: pick.title });
+    await r.h.clock.advance(0);
+    assert.equal(bodies(r.h, "/start").length, 1);
+    stop.release();
+    await r.h.clock.advance(0);
+    assert.equal(bodies(r.h, "/start").length, 2);
+    r.controller.destroy();
+});
