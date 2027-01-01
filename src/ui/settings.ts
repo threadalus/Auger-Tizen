@@ -20,6 +20,7 @@ import { settingsRows, rowValue, rowEdit, BUFFERING_ROW_ID, CHANNEL_LOGOS_ROW_ID
 import { APPEARANCE_KEY, BRIGHTNESS_KEY, BUFFERING_MODE_KEY } from "../contracts/v2/settingsRows.ts";
 import { qrCode } from "./qr.ts";
 import { profileMenuAvatar } from "./navigationAvatar.ts";
+import { askToPlayChannel } from "./watchPartyChannel.ts";
 import type { WatchPartyHub } from "./watchPartyHub.ts";
 import { centredDialog } from "./confirmationDialog.ts";
 import { menuIcon, navigationIcon } from "./navigationIcon.ts";
@@ -130,6 +131,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     let activeDialog: SettingsDialog | undefined;
     let previewRange: SubtitleRange = "sdr";
     let pendingPlaybackReset: SettingsKey[] = [];
+    let dismissChannelQuestion: (() => void) | undefined;
     let closeLiveTest: (() => void) | undefined;
     let diagnosticsSending = false;
     let diagnosticsStatus: { readonly kind: "ok" | "error"; readonly text: string } | undefined;
@@ -217,6 +219,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     const destroy = (): void => {
         if (torn) return;
         torn = true;
+        dismissChannelQuestion?.();
         closeLiveTest?.();
         rowsEditor?.destroy();
         capability.abort();
@@ -889,7 +892,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     };
 
     function render(focus?: FocusTarget): void {
-        if (torn || closeLiveTest) return;
+        if (torn || closeLiveTest || dismissChannelQuestion) return;
         repaintAfterRelease = false;
         if (activeDialog !== undefined) {
             renderDialog(activeDialog);
@@ -993,7 +996,11 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             clear.element.prepend(navigationIcon("reset"));
             const platform = actions?.livePlatform;
             const play = (): void => {
-                if (!platform) return;
+                if (!platform || dismissChannelQuestion) return;
+                if (actions.watchParty?.state.room !== undefined) {
+                    dismissChannelQuestion = askToPlayChannel(container, host, actions.watchParty, play, () => { dismissChannelQuestion = undefined; });
+                    return;
+                }
                 host.stop();
                 container.hidden = true;
                 closeLiveTest = mountLiveTest(root, session, platform, () => {

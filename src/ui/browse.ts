@@ -100,6 +100,7 @@ import { StillWatchingPreference } from "../player/stillWatchingGuard.ts";
 import type { ShuffleCapability } from "../contracts/v2/shuffle.ts";
 import { avatarReference, avatarText } from "./profilePicker.ts";
 import { ExperimentalFeatures } from "../session/experimentalFeatures.ts";
+import { askToPlayChannel } from "./watchPartyChannel.ts";
 import { WatchPartyHub, watchPartyApi } from "./watchPartyHub.ts";
 import type { WatchPartyPlaybackContext } from "../player/watchPartySync.ts";
 import { samePlaybackContext } from "../player/watchPartySync.ts";
@@ -807,11 +808,13 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         shuffleStart?.abort();
         shuffleStart = undefined;
     };
+    let dismissChannelQuestion: (() => void) | undefined;
     const liveFeature = new LiveTVFeature(session, enabled => {
         if (torn || session.authoritySignal.aborted) return;
         const focus = host.focused();
         shell.setLiveEnabled(enabled);
         if (!enabled) {
+            dismissChannelQuestion?.();
             live.clear();
             browseStack.deleteRoot("live");
             if (home.focus?.zone === "nav" && home.focus.key === "live") home.focus = tabFocus(home);
@@ -826,7 +829,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     });
     let enterLiveAt: number | undefined;
     const live = new LiveBrowse(session, clock, options.publicStorage, target => {
-        if (torn || playing || settingsScreen || top()?.kind !== "live") return;
+        if (torn || playing || settingsScreen || dismissChannelQuestion || top()?.kind !== "live") return;
         const focus = host.focused();
         const enter = target === "enter" || target === "pending" || (target === undefined && (enterLiveAt === inputRevision || focus?.key === "retry"));
         enterLiveAt = target === "pending" ? inputRevision : undefined;
@@ -1116,6 +1119,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     const requestsVisibility = (): void => {
         homeRealtime?.setVisible(isDocumentVisible());
         if (document.hidden) {
+            dismissChannelQuestion?.();
             // A libraries miss is read again on the next foreground, as Apple does
             // after backgrounding (TVMainTabView scenePhase, TVMainTabView.swift:334-342).
             homeLibrariesNeedForeground = true;
@@ -1144,6 +1148,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             return;
         }
         torn = true;
+        dismissChannelQuestion?.();
         cancelShuffle();
         options.diagnostics?.navigation.detach(navigationSource);
         translations.reset();
@@ -2805,6 +2810,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     let lastRoot: { readonly route: Route; readonly viewName: string; readonly baseZones: readonly Zone[] } | undefined;
 
     const render = (focus?: FocusTarget): void => {
+        if (dismissChannelQuestion) return;
         // Focus that a render moves itself is not a viewer's move.
         try { draw(focus); } finally { renderedInteractions = interactions; }
     };
@@ -2821,6 +2827,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     };
 
     const refreshChrome = (focus?: FocusTarget): void => {
+        if (dismissChannelQuestion) return;
         const current = top();
         if (!torn && !playing && settingsScreen === undefined && !foreground.busy() && !cardActions.active && !requestMenu.active
             && current !== undefined && current === lastRoot?.route && host.name === lastRoot.viewName
@@ -3153,7 +3160,15 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         playChannel: (request: ChannelRequest) => {
             const open = options.onPlayChannel;
             const route = top();
-            if (!open || !liveFeature.enabled || route?.kind !== "live" || playing || torn) return;
+            if (!open || !liveFeature.enabled || route?.kind !== "live" || playing || torn || dismissChannelQuestion) return;
+            if (watchPartyHub?.state.room !== undefined) {
+                dismissChannelQuestion = askToPlayChannel(container, host, watchPartyHub,
+                    () => baseHandlers.playChannel(request), () => {
+                        dismissChannelQuestion = undefined;
+                        if (!torn && liveFeature.enabled) render(host.focused());
+                    });
+                return;
+            }
             liveFeature.watch(request.channel.id);
             hideForOverlay(() => open({
                 ...request, access: liveFeature.accessSignal, onSelect: id => {
@@ -3495,6 +3510,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         watchPartyHub: () => watchPartyHub,
         enterWatchPartyPlayback() {
             if (torn) return;
+            dismissChannelQuestion?.();
             watchPartyPlayerMounted = true;
             pendingWatchPartyContext = undefined;
             if (settingsScreen !== undefined) {
