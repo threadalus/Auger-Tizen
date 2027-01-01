@@ -892,6 +892,8 @@ preplay("a delayed movie refresh moves focus from cached Play to Resume and Sele
     assert.equal(await tv.focused(), "movie:m0001");
 
     catalog.progress.set("movie:m0001", 1500);
+    // Keep the original resume timeline. A forced track would request a second plan.
+    withMovie(catalog, body => ({ ...body, effective_show_forced_subtitles: false }));
     const movieReads = () => detailReads(tv).filter(id => id === "movie:m0001").length;
     const before = movieReads();
     const refresh = tv.fake.hold("/catalog/items/movie%3Am0001");
@@ -910,6 +912,7 @@ preplay("a delayed movie refresh moves focus from cached Play to Resume and Sele
     await tv.page.keyboard.press("Enter");
     await prepare(tv);
     assert.deepEqual(starts(tv).map(request => request.body?.start_position), [1500]);
+    assert.equal(tv.fake.requests.filter(request => request.path.endsWith("/replan")).length, 0);
     assert.equal(await tv.page.evaluate(() => window.appHarness.avplay.positionMs), 1_500_000);
 }, true, false, catalog => catalog.progress.delete("movie:m0001"), '[data-focus="watchlist"][aria-pressed]');
 
