@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.34.0] - 2027-01-01
+
+### Features
+
+- **Livetv**: Filter Guide and On Now by programme type ([#1460](https://github.com/threadalus/Auger-Tizen/pull/1460), [`0895489f`](https://github.com/threadalus/Auger-Tizen/commit/0895489f))
+
 ## [1.33.0] - 2027-01-01
 
 ### Features
