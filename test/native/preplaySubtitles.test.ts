@@ -189,6 +189,15 @@ test("a saved match prefers its source on equal scores, then the first track in 
     assert.throws(() => initialSubtitle({ kind: "track", signature: track }, [track, second]));
 });
 
+test("a saved regional track wins over another region listed first", () => {
+    const british = { ...track, trackId: "file:42:subtitle:1", combinedIndex: 1, language: "en-GB" };
+    const american = { ...track, trackId: "file:42:subtitle:2", combinedIndex: 2, language: "en-US" };
+    assert.equal(preferredCatalogSubtitle([british, american], american), american);
+    for (const mode of ["auto", "always"] as const) {
+        assert.equal(initialSubtitle({ kind: "auto" }, [british, american], { ...prefs, mode, language: undefined, signature: american }), american.trackId);
+    }
+});
+
 test("Always on with a preferred language still ranks renderable dialogue before burn-in", () => {
     const bitmap: SubtitleTrack = { ...track, trackId: "file:42:subtitle:13", combinedIndex: 13, codec: "hdmv_pgs_subtitle", delivery: "burn_in_only" };
     const external: SubtitleTrack = { ...track, trackId: "file:42:subtitle:14", combinedIndex: 14, source: "external" };

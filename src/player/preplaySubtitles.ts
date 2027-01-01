@@ -53,6 +53,9 @@ export function preferredCatalogSubtitle<Track extends SubtitleSignature>(tracks
             && track.forced === signature.forced && track.hearingImpaired === signature.hearingImpaired);
         return matches.find(track => normalized(track.label) === label) ?? matches.find(unnamed) ?? (label ? undefined : matches[0]);
     }
+    // The score compares base languages, so only an exact match tells en-US from en-GB.
+    const exact = candidates.filter(track => matchesSubtitle(track, signature));
+    if (exact.length === 1) return exact[0];
     let best: Track | undefined;
     let bestScore = 0;
     for (const track of candidates) {
