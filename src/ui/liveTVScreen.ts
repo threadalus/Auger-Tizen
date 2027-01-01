@@ -5,6 +5,7 @@ import type { FocusItem, View, Zone } from "./browseFocus.ts";
 import type { RouteHandlers } from "./browseRoutes.ts";
 import { actionButton } from "./browseViews.ts";
 import { remoteKey } from "./keys.ts";
+import { emptyState } from "./libraryStates.ts";
 import type { LiveBrowse, Selection } from "./liveTVBrowse.ts";
 import { destination, STEP, terms } from "./liveTVGuide.ts";
 import { glideToStart, guideGrid, programPanel } from "./liveTVGrid.ts";
@@ -89,8 +90,9 @@ function listing(store: LiveBrowse, base: string, watch: Watch): View {
         : store.query || store.filter.kind === "group" ? "search.empty"
         : store.filter.kind === "favorites" ? "tv.guide.emptyFavorites.title"
         : store.filter.kind === "collection" ? "tv.guide.emptyCollection.title" : "tv.guide.empty.title";
-    empty.append(el("h1", "", translate(message)));
-    if (message === "web.tv.typeFilter.empty.title") empty.append(el("p", "", translate("web.tv.typeFilter.empty.body")));
+    if (message === "web.tv.typeFilter.empty.title") {
+        empty.append(emptyState("tv", translate(message), translate("web.tv.typeFilter.empty.body")));
+    } else empty.append(el("h1", "", translate(message)));
     if (retry) empty.append(retry.element);
     else if (store.loaded && !store.filtered) empty.append(el("p", "", translate("tv.guide.empty.body")));
     return { name: "live:state", content: [empty], back: undefined,
@@ -251,9 +253,9 @@ function dialog(store: LiveBrowse, handlers: RouteHandlers, watch: Watch): View 
             store.paint("enter");
         };
         add("program-kind", translate("web.tv.typeFilter.label"), () => pick("program-kind"))
-            .append(programKind ? kindLabel(programKind) : el("span", "", translate("web.tv.typeFilter.all")));
+            .append(programKind ? kindLabel(programKind) : el("span", "", translate("web.tv.typeFilter.all")), menuIcon("chevron-right"));
         add("guide-color", translate("web.tv.guide.colorBy.label"), () => pick("guide-color"))
-            .append(el("span", "", translate(colorNames[store.guideColor])));
+            .append(el("span", "", translate(colorNames[store.guideColor])), menuIcon("chevron-right"));
         add("all", translate("tv.guide.all"), () => store.choose(store.view, { kind: "all", programKind }), filter.kind === "all", "Browse");
         add("favorites", translate("tv.guide.favorites"), () => store.choose(store.view, { kind: "favorites", programKind }), filter.kind === "favorites", "star");
         for (const { name, id, hidden } of panel.collections) {

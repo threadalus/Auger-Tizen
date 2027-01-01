@@ -1,4 +1,7 @@
 .live-tv-state { margin: 280px auto 0; text-align: center; font-size: 28px; }
+.live-tv-state .library-empty { gap: 6px; }
+.live-tv-state .library-empty-icon { margin-bottom: 6px; color: rgba(237,237,237,.35); }
+.live-tv-state .library-empty-title { font-size: 34px; line-height: 41px; }
 .browse[data-view^="live:"] .skyline-content { left: 80px; width: 1760px; top: 138px; height: 850px; }
 .live-tv-title { margin: 0 12px; height: 70px; display: flex; align-items: center; gap: 18px; }
 .live-tv-grid { display: grid; position: relative; overflow: hidden; box-sizing: border-box; height: 780px; align-content: start; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-gap: 12px 22px; padding: 12px 12px 50px; }
@@ -224,6 +227,7 @@
 .live-option { width: 100%; height: 68px; padding: 0 22px; gap: 18px; background: transparent; border-radius: 14px; color: white; }
 .live-option + .live-option { margin-top: 6px; }
 .live-option bdi { flex: 1; }
+.live-option .icon-forward { width: 20px; height: 20px; opacity: .65; }
 .live-option .program-kind { opacity: 1; font-size: inherit; }
 .live-checking { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 23px; }
 .live-option span { opacity: .7; font-size: 23px; }
