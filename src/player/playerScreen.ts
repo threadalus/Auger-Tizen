@@ -685,7 +685,7 @@ export function mountPlayerScreen(
                 if (scrub.active) {
                     scrub.cancel();
                     bar.focus();
-                }
+                } else if (hiddenPrompt) pause.focus();
                 if (key === "play_pause") controls.togglePause();
                 else controls.setPaused(key === "pause");
             } else {

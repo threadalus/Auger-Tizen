@@ -411,6 +411,7 @@ test("an older TV loads only the lowered bundle and signs in, opens Details and 
         assert.equal(await tv.page.locator(".player-overlay-hidden").count(), 1);
         await tv.remote(ENTER);
         assert.equal(await tv.page.locator(".player-overlay-hidden").count(), 0);
+        assert.equal(await tv.focused(), "pause");
         assert.equal(await tv.page.evaluate(() => window.webapis.avplay.state), "PLAYING");
         assert.equal(await tv.page.locator(".player-bar-preview").count(), 0);
         for (const name of ["Audio", "Subtitles", "Playback"]) {

@@ -1093,6 +1093,18 @@ test("Up, Down and Select open on Play/Pause at keydown and consume the rest of 
     } finally { await page.close(); }
 });
 
+test("Play/Pause over an existing Skip prompt reveals the transport on Play/Pause", async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing(TRACKS));
+        await remote(page, BACK);
+        await show(page, inMarker(INTRO, 25));
+        await remote(page, 10252);
+        assert.equal(await focused(page), "pause");
+        assert.deepEqual(await commands(page), ["togglePause"]);
+    } finally { await page.close(); }
+});
+
 test("blur clears a lost Up release and opening over Skip leaves Play/Pause focused", async () => {
     const { page } = await open();
     try {
