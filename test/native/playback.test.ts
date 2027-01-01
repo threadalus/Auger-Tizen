@@ -3453,6 +3453,33 @@ test("a failed seek reload discards the next skip", async t => {
     assert.equal(r.avplay.state, "PLAYING");
 });
 
+for (const failure of ["PLAYER_ERROR_NOT_SUPPORTED_FORMAT", "PLAYER_ERROR_CONNECTION_FAILED", "lost reply"]) test(`a seek reload ending in ${failure} lands once on the newest skip`, async t => {
+    const r = await rig();
+    t.after(() => r.controller.destroy());
+    const plan = (at: number) => ({ delivery: "server_remux_hls", durationSeconds: 7200,
+        timeline: { can_seek_anywhere: false, source_start_seconds: at, stream_origin_seconds: at, timeline_offset_seconds: at, player_start_seconds: 0 } });
+    r.server.next.push(plan(100), plan(110), plan(130));
+    const id = await playMovie(r);
+    const lost = failure === "lost reply";
+    if (lost) r.h.fake.dropNextAnswer(`/playback/${id}/replan`);
+    r.controller.seekBy(10);
+    if (!lost) await r.h.clock.advance(0);
+    r.controller.seekBy(10);
+    r.controller.seekBy(10);
+    if (!lost) r.avplay.finishPrepare(failure);
+    await r.h.clock.advance(5000);
+    assert.deepEqual(bodies(r.h, "/replan").map(body => [body.operation, body.position_seconds]),
+        lost ? [["seek_reanchor", 110], ["seek_reanchor", 110]] : [["seek_reanchor", 110], ["failure_recovery", 130]]);
+    r.avplay.finishPrepare();
+    await r.h.clock.advance(0);
+    if (lost) r.avplay.finishPrepare();
+    await r.h.clock.advance(5000);
+    const view = last(r.views);
+    assert.equal(view.phase, "playing");
+    assert.equal(view.positionSeconds, 130);
+    assert.equal(bodies(r.h, "/replan").length, lost ? 3 : 2, "the newest skip runs once");
+});
+
 test("an old stream completing during a held seek reanchor cannot end the replacement", async () => {
     const r = await rig();
     r.server.next.push({ timeline: { can_seek_anywhere: false } });
