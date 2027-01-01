@@ -301,6 +301,7 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
                 moreGroups = next;
             }
             groups = [...found.values()];
+            if (!groups.length) drawRail();
             if (pane === "groups") showMenu(groups.length ? "groups" : "main", undefined, Math.min(scopeIndex, groups.length - 1));
             else redrawMenu();
         } catch (error) {
@@ -454,6 +455,7 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
             asked.clear();
             groups = [];
             groupCursors.clear();
+            groupsRestarted = false;
             moreGroups = undefined;
             collections = [];
             favorites = false;

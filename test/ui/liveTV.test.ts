@@ -3617,6 +3617,19 @@ test("clearing an empty type restores the playing station and the centred Channe
         await tv.remote(40);
         assert.equal(await tv.focused(), "station:16", "clearing the search keeps it too");
         assert.deepEqual(paths(tv).filter(p => p.startsWith(browserPage)), [shopping, browserPage + "&q=new"]);
+        const around = browserPage + "&around=16&program_kind=shopping", typed = browserPage + "&program_kind=shopping&q=new";
+        for (const path of [shopping, around, typed]) tv.fake.script(path, browserReply([]));
+        await chooseChannelMenu(tv, "type");
+        for (let i = 0; i < 8; i++) await tv.remote(40);
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => !tv.pendingReplies, "no shopping programmes");
+        await input.fill("new");
+        await tv.jump(250);
+        await tv.eventually(async () => paths(tv).includes(typed), "the search keeps the type");
+        const before = paths(tv).filter(p => p === around).length;
+        await input.fill("");
+        await tv.jump(250);
+        await tv.eventually(async () => paths(tv).filter(p => p === around).length === before + 1, "a cleared search with a type asks around the playing channel");
     } finally { await tv.page.context().close(); }
 });
 
