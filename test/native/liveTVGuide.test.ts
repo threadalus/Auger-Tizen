@@ -562,6 +562,24 @@ test("a delayed Guide reset cannot replace On Now or a changed filter", async ()
     store.cover();
 });
 
+test("Guide from a covered player uses its updated Server clock and leaves one read to Browse", async () => {
+    const { store, clock, requests } = await browse();
+    await store.refresh();
+    const station = store.guide!.items[0]!.channel;
+    store.cover();
+    const current = clock.now() + 10 * 60000;
+    store.showMatch(station, current, false);
+    await settle();
+    assert.equal(requests().length, 1);
+    assert.equal(store.now, current);
+    assert.equal(store.place.instant, current);
+    await store.refresh();
+    assert.equal(requests().length, 2);
+    assert.match(requests()[1]!.path, /around=0/);
+    assert.equal(store.place.channel, "0");
+    store.cover();
+});
+
 const kinds = ["movie", "series", "sports", "news", "kids", "music", "documentary", "shopping"] as const;
 const params = (path: string) => new URLSearchParams(path.split("?")[1]);
 const kindQuery = (request: { path: string }) => params(request.path).get("program_kind");

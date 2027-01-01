@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { ApiError } from "../../src/api/errors.ts";
 import { LivePlayer } from "../../src/player/liveTV.ts";
+import { endReason, failure, liveCard, refusal } from "../../src/player/liveTVTrouble.ts";
 import { FakeAVPlay } from "./support/fakeAVPlay.ts";
 import { ManualClock, settle } from "./support/clock.ts";
 import { FakeSilo, fixture, problem, type Reply } from "./support/fakeSilo.ts";
@@ -943,4 +945,96 @@ test("leaving during a selected live start releases a late grant without loading
     await settle();
     assert.equal(requests(delivery).length, 0);
     assert.equal(requests(read, "DELETE").length, 1);
+});
+
+test("Try again is independent of automatic retries for every live refusal and end reason", () => {
+    const check = (message: Parameters<typeof liveCard>[0], canRetry: boolean) => {
+        assert.equal(liveCard(message, false).canRetry, canRetry, message);
+        assert.equal(liveCard(message, true).canRetry, false, message);
+    };
+    for (const code of ["source", "account", "server", "conversion_limit", "conversion_too_slow", "unknown", "conversion_off"]) {
+        check(refusal({ type: "tv_stream_limit_reached", code }).message, code !== "conversion_off");
+    }
+    for (const type of ["tv_stream_stopped", "dependency_unavailable", "rate_limited", "conflict", "idempotency_conflict", "tv_session_ended", "unknown"]) {
+        check(refusal({ type }).message, true);
+    }
+    for (const type of ["permission_denied", "tv_unsupported_source", "tv_source_refused", "not_found", "capability_unsupported",
+        "capability_disabled", "capability_not_configured", "installation_changed", "validation_failed", "profile_verification_required", "authentication_required"]) {
+        check(refusal({ type }).message, false);
+    }
+    for (const reason of ["ingest_ended", "upstream_lost", "server_stopping", "expired", "source_changed", "stopped",
+        "stopped_by_admin", "replaced", "repeating_clip", "outranked", "unknown"]) check(endReason(reason).message, true);
+    for (const reason of ["access_changed", "profile_changed", "signed_out", "unsupported_source"]) check(endReason(reason).message, false);
+    check("tv.live.unplayable", false);
+    check("detail.trackUnsupported", false);
+    check("tv.live.refused.unreachable.title", true);
+    for (const code of [403, 404]) {
+        check(failure(new ApiError({ kind: "http", status: code, retryAfterSeconds: undefined })).message, false);
+    }
+});
+
+test("network recovery consumes one live retry and leaves no duplicate timer or load", async () => {
+    const { fake, clock, player, open, requests, avplay } = await rig();
+    fake.script(start, problem(503, "dependency_unavailable", "private"));
+    await open();
+    await clock.advance(100);
+    assert.equal(requests(start).length, 1);
+    player.recover();
+    player.recover();
+    await settle();
+    assert.equal(requests(start).length, 2);
+    assert.equal(avplay.pendingPrepares, 1);
+    await clock.advance(4900);
+    assert.equal(requests(start).length, 2);
+    assert.equal(avplay.urls.length, 1);
+    player.stop();
+    await settle();
+    assert.equal(requests(read, "DELETE").length, 1);
+});
+
+test("a timed-out live ingest waits for DELETE before reopening", async () => {
+    const { player, fake, requests, clock, open } = await rig();
+    fake.script(start, { status: 201, body: starting });
+    fake.script(read, ...Array(51).fill({ status: 200, body: starting }));
+    await open();
+    await clock.advance(50000);
+    assert.equal(requests(read, "DELETE").length, 0);
+    const lastPoll = fake.hold(read);
+    await clock.advance(1000);
+    const release = fake.hold(read);
+    lastPoll.release();
+    await settle();
+    assert.equal(requests(read, "DELETE").length, 1);
+    await clock.advance(5000);
+    assert.equal(requests(start).length, 1);
+    release.release();
+    await settle();
+    assert.equal(requests(start).length, 2);
+    player.stop();
+});
+
+test("a new live player waits for the outgoing late grant and its DELETE", async () => {
+    const { player, core, fake, clock, requests, avplay } = await rig();
+    const held = fake.hold(start);
+    const release = fake.hold(read);
+    player.start("ch-000");
+    await settle();
+    player.stop();
+    const next = new LivePlayer(core.session, { avplay, clock, randomBytes: bytes => bytes.fill(99) }, () => {});
+    next.start("ch-000", player.released());
+    await settle();
+    assert.equal(requests(start).length, 1);
+    held.release();
+    await settle();
+    assert.equal(requests(read, "DELETE").length, 1);
+    assert.equal(requests(start).length, 1);
+    assert.equal(avplay.urls.length, 0);
+    release.release();
+    await settle();
+    assert.equal(requests(start).length, 2);
+    assert.equal(avplay.pendingPrepares, 1);
+    assert.equal(avplay.urls.length, 1);
+    next.stop();
+    await next.released();
+    assert.equal(requests(read, "DELETE").length, 2);
 });

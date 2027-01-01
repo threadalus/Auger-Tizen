@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
+import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { fixture, problem } from "../native/support/fakeSilo.ts";
 import { signIn } from "./support/accounts.ts";
 import { FakeEventsServer } from "./support/events.ts";
@@ -1116,6 +1117,70 @@ test("moving down during a Guide reset keeps the chosen row mounted and focused"
         assert.equal(await tv.focused(), station);
         assert.equal(await tv.page.locator(".guide-row").count(), 6);
         assert.equal(guide(tv).length, 1);
+    } finally { await tv.page.context().close(); }
+});
+
+test("Guide from a waiting channel leaves filtered On Now for the selected station at now", async () => {
+    const { tv } = await open(5);
+    try {
+        await select(tv);
+        await on(tv, "channel:0");
+        await key(tv, "scope").click();
+        await key(tv, "group:News").click();
+        await on(tv, "channel:0");
+        await key(tv, "onNow").click();
+        await on(tv, "channel:ch-000");
+        const channels = fixture("tv_on_now").items as { channel: object }[];
+        tv.fake.script("/tv/channels", { status: 200, body: { ...fixture("tv_channels_list"), items: [channels[0]!.channel, display(start, 3).channel] } });
+        tv.fake.script("/tv/channels/ch-000/tune", { status: 200, body: fixture("tv_tune_unavailable") });
+        tv.fake.script("/tv/channels/3/tune", { status: 200, body: { ...fixture("tv_tune_unavailable"), mode: "live" } });
+        await select(tv);
+        await tv.eventually(async () => await tv.page.locator(".channel-action:visible").count() === 4, "waiting");
+        await tv.remote(427);
+        await tv.jump(300);
+        await tv.eventually(async () => await tv.page.locator(".channel-action:visible").count() === 4, "live waiting");
+        const before = guide(tv).length;
+        await tv.page.locator('.channel-card [data-focus="guide"]').click();
+        await on(tv, "program:3:" + start);
+        assert.equal(guide(tv).length, before + 1);
+        assert.match(guide(tv).at(-1)!.path, /around=3/);
+        assert.doesNotMatch(guide(tv).at(-1)!.path, /group=News/);
+        assert.equal(await tv.page.locator(".channel-player").count(), 0);
+        assert.equal(await tv.page.locator(".guide-now").isVisible(), true);
+    } finally { await tv.page.context().close(); }
+});
+
+test("Guide releases the live grant exactly once, including a connection retry with a session", async () => {
+    const { tv } = await open(5);
+    try {
+        new FakePlayback(tv.fake);
+        const ready = { ...fixture("tv_live_session_ready"), channel_id: "0" };
+        const path = "/tv/sessions/session-7";
+        const tune = "/tv/channels/0/tune";
+        tv.fake.script(tune, { status: 200, body: {
+            status: "session_required", mode: "live", server_time: iso(start + 600000), lineup_revision: "a",
+        } });
+        tv.fake.script("/tv/channels/0/session", { status: 201, body: ready });
+        tv.fake.script(String(fixture("tv_live_session_ready").master_url).slice("/api/v2".length), { status: 200, text: "#EXTM3U\n#EXTINF:5,\ns.ts" });
+        tv.fake.script(path, { status: 204 });
+        await select(tv);
+        await on(tv, "channel:0");
+        await select(tv);
+        await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "one live load");
+        await tv.page.evaluate(() => {
+            const player = window.webapis.avplay;
+            player.finishPrepare();
+            player.tick(0);
+            player.tick(500);
+            player.listener!.onstreamcompleted();
+        });
+        await tv.page.locator('.channel-card [data-focus="guide"]').click();
+        await on(tv, "program:0:" + start);
+        await tv.jump(5000);
+        assert.deepEqual(tv.fake.requests.filter(r => r.path === path).map(r => r.method), ["DELETE"]);
+        assert.equal(tv.fake.requests.filter(r => r.path === tune).length, 1);
+        assert.equal(await tv.page.evaluate(() => window.webapis.avplay.state), "NONE");
+        assert.equal(guide(tv).length, 2);
     } finally { await tv.page.context().close(); }
 });
 

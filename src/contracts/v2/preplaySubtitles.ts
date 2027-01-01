@@ -14,6 +14,7 @@ export interface SubtitlePreferences {
     readonly episode?: { readonly seriesId: string; readonly fileId: string; readonly external: readonly CatalogSubtitleTrack[] };
     readonly mode: "auto" | "always" | "off";
     readonly language: string | undefined;
+    readonly fallbackLanguage?: string;
     readonly audioLanguage: string | undefined;
     readonly showForced: boolean;
     readonly signature: SubtitleSignature | undefined;
@@ -51,5 +52,6 @@ export function decodeSubtitlePreferences(value: unknown, contentId: string, fil
     }
     const seriesId = body.type === "episode" ? optionalString(body, "series_id", "watch_subtitles") : undefined;
     const episode = seriesId ? { seriesId, fileId, external: decodeCatalogSubtitles(version, "watch_subtitles.version").filter(track => track.source === "external") } : undefined;
-    return { ...(episode ? { episode } : {}), mode, language: optionalString(body, "effective_subtitle_language", "watch_subtitles"), audioLanguage: selected?.language, showForced: body.effective_show_forced_subtitles === undefined ? true : boolean(body, "effective_show_forced_subtitles", "watch_subtitles"), signature };
+    const fallbackLanguage = optionalString(body, "effective_subtitle_fallback_language", "watch_subtitles");
+    return { ...(episode ? { episode } : {}), ...(fallbackLanguage === undefined ? {} : { fallbackLanguage }), mode, language: optionalString(body, "effective_subtitle_language", "watch_subtitles"), audioLanguage: selected?.language, showForced: body.effective_show_forced_subtitles === undefined ? true : boolean(body, "effective_show_forced_subtitles", "watch_subtitles"), signature };
 }

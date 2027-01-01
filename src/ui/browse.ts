@@ -846,6 +846,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         refreshChrome(focus);
     });
     let enterLiveAt: number | undefined;
+    let recoverChannel: (() => void) | undefined;
     const live = new LiveBrowse(session, clock, options.publicStorage, target => {
         if (torn || playing || settingsScreen || dismissChannelQuestion || top()?.kind !== "live") return;
         const focus = host.focused();
@@ -1687,7 +1688,10 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         session,
         clock,
         refresh: refreshHomeQuietly,
-        onReconnect: reloadDisplaySettings,
+        onReconnect: () => {
+            reloadDisplaySettings();
+            recoverChannel?.();
+        },
         onTVChanged: () => { void liveFeature.recheck(); },
         onCatalogChanged: (ids) => {
             if (torn) return;
@@ -3249,6 +3253,14 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                     liveFeature.watch(id);
                     live.selectChannel(id);
                     route.focus = live.loaded ? { zone: "channels", key: "channel:" + id } : undefined;
+                },
+                onGuide: station => {
+                    route.focus = undefined;
+                    live.showMatch(station, request.schedule.now, !request.lineup.some(item => item.id === station.id));
+                },
+                onReconnect: recover => {
+                    recoverChannel = recover;
+                    return () => { recoverChannel = undefined; };
                 },
             }));
         },
