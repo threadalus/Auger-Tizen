@@ -857,10 +857,10 @@ for (const [name, signature, pickAudio, expected, preview] of [
     withMovie(catalog, body => ({ ...body, effective_subtitle_mode: "auto", effective_show_forced_subtitles: true, effective_subtitle_track_signature: signature }));
 });
 
-for (const [mode, language] of [["auto", undefined], ["always", "en"]] as const) preplay(`Details shows plain Auto for a saved download it cannot list (${mode}, ${language ?? "no language"})`, async tv => {
-    assert.equal(await tv.page.locator('[data-track-summary="subtitles"] span').textContent(), "Auto");
+for (const [mode, language, preview] of [["auto", undefined, "Auto"], ["always", "en", "Auto"], ["auto", "fr", "Auto · French · SRT"]] as const) preplay(`Details names only the track it can know for a saved download (${mode}, ${language ?? "no language"})`, async tv => {
+    assert.equal(await tv.page.locator('[data-track-summary="subtitles"] span').textContent(), preview);
 }, true, false, catalog => {
-    catalog.subtitleFiles.set("42", [{ index: 2, language: "en", codec: "srt", forced: true }]);
+    catalog.subtitleFiles.set("42", [{ index: 2, language: "en", codec: "srt", forced: true }, { index: 3, language: "fr", codec: "srt" }]);
     withMovie(catalog, body => ({ ...body, effective_subtitle_mode: mode, effective_subtitle_language: language, effective_show_forced_subtitles: true,
         effective_subtitle_track_signature: { source: "downloaded", language: "es", codec: "srt", label: "Spanish" } }));
 });
