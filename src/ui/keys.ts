@@ -39,7 +39,7 @@ const BY_NAME: Readonly<Record<string, RemoteKey>> = {
 };
 
 /** Keydowns of one held key arrive closer together than this, whether or not the TV marks them as repeats. */
-const KEY_REPEAT_GAP_MS = 1000;
+export const KEY_REPEAT_GAP_MS = 1000;
 
 export function repeatsKey(event: KeyboardEvent, now: number, lastDown: number): boolean {
     return event.repeat || now - lastDown <= KEY_REPEAT_GAP_MS;
