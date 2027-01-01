@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.39.0] - 2027-01-01
+
+### Features
+
+- **Playback**: Skip with Left and Right over the picture ([#1463](https://github.com/threadalus/Auger-Tizen/pull/1463), [`c3b53e8f`](https://github.com/threadalus/Auger-Tizen/commit/c3b53e8f))
+
 ## [1.38.0] - 2027-01-01
 
 ### Features
