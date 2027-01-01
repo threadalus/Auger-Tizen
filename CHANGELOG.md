@@ -6,6 +6,18 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.37.0] - 2027-01-01
+
+### Features
+
+- **Live TV**: Remember the last channel and report stalls ([#1462](https://github.com/threadalus/Auger-Tizen/pull/1462), [`0a997088`](https://github.com/threadalus/Auger-Tizen/commit/0a997088))
+
+## [1.36.1] - 2027-01-01
+
+### Fixes
+
+- **Live**: Keep your place while loading channels and searching the Guide ([#1468](https://github.com/threadalus/Auger-Tizen/pull/1468), [`f03e9e42`](https://github.com/threadalus/Auger-Tizen/commit/f03e9e42))
+
 ## [1.36.0] - 2027-01-01
 
 ### Features

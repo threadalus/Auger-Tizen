@@ -1,3 +1,4 @@
+import { supportsLive, type LiveTVCapabilities } from "../contracts/v2/liveTV.ts";
 import { mountLiveTest } from "../player/liveTVScreen.ts";
 import type { PlayerPlatform } from "../player/startPlayback.ts";
 import type { NativeSession } from "../session/session.ts";
@@ -16,7 +17,7 @@ import { acknowledgementsDocument } from "./acknowledgements.ts";
 import type { EpisodeSpoilerPreferences } from "./episodeSpoilers.ts";
 import type { ThemeMusicMode, ThemeMusicPreferences } from "./themeMusicPreferences.ts";
 import type { AppLanguagePreferences } from "./appLanguagePreferences.ts";
-import { settingsRows, rowValue, rowEdit, BUFFERING_ROW_ID, CHANNEL_LOGOS_ROW_ID, type Choice, type SettingsRow } from "./settingsRows.ts";
+import { liveBufferRow, settingsRows, rowValue, rowEdit, BUFFERING_ROW_ID, CHANNEL_LOGOS_ROW_ID, type Choice, type SettingsRow } from "./settingsRows.ts";
 import { APPEARANCE_KEY, BRIGHTNESS_KEY, BUFFERING_MODE_KEY } from "../contracts/v2/settingsRows.ts";
 import { qrCode } from "./qr.ts";
 import { profileMenuAvatar } from "./navigationAvatar.ts";
@@ -79,7 +80,7 @@ type DialogChoice =
     | { readonly kind: "playback-reset" | "appearance-reset" | "diagnostics-send" | "diagnostics-qr" | "privacy" | "sign-out" | "acknowledgements" };
 type SettingsDialog = DialogChoice & { readonly returnFocus: FocusTarget; readonly paneTop: number };
 export interface UpdateActions { readonly check: (signal: AbortSignal) => Promise<ReleaseCheck>; readonly offer: (version: string) => void }
-export interface SettingsActions { readonly watchParty?: WatchPartyHub | undefined; readonly updates?: UpdateActions; readonly livePlatform?: PlayerPlatform | undefined; readonly openNotInterested: () => void; readonly showAudiobooks?: ShowAudiobooks; /** Whether this Profile can watch Live TV now. */ readonly liveTV?: () => boolean; readonly stillWatching?: StillWatchingPreference; readonly playerSettings?: PlayerSettingsFlusher; readonly profileName: string; readonly profileAvatarUrl?: string | undefined; readonly profileAvatarText?: string | undefined; readonly accountName?: string | undefined; readonly switchProfile: () => void; readonly signOut?: () => void; readonly serverName?: string | undefined; readonly switchServer?: (back: () => void) => void; /** True when this sign-out removes the saved server. Unreadable account lists return false. */ readonly removesServer?: () => boolean; /** Home and library pages whose rows Appearance customizes, and each page's rows as last loaded for artwork. */ readonly homeRows?: { readonly libraries: () => readonly UserLibrary[]; readonly sections: (scope: ProfileSectionsScope) => readonly HomeSection[] } }
+export interface SettingsActions { readonly watchParty?: WatchPartyHub | undefined; readonly updates?: UpdateActions; readonly livePlatform?: PlayerPlatform | undefined; readonly openNotInterested: () => void; readonly showAudiobooks?: ShowAudiobooks; readonly liveTV?: () => LiveTVCapabilities | undefined; readonly stillWatching?: StillWatchingPreference; readonly playerSettings?: PlayerSettingsFlusher; readonly profileName: string; readonly profileAvatarUrl?: string | undefined; readonly profileAvatarText?: string | undefined; readonly accountName?: string | undefined; readonly switchProfile: () => void; readonly signOut?: () => void; readonly serverName?: string | undefined; readonly switchServer?: (back: () => void) => void; /** True when this sign-out removes the saved server. Unreadable account lists return false. */ readonly removesServer?: () => boolean; /** Home and library pages whose rows Appearance customizes, and each page's rows as last loaded for artwork. */ readonly homeRows?: { readonly libraries: () => readonly UserLibrary[]; readonly sections: (scope: ProfileSectionsScope) => readonly HomeSection[] } }
 export interface SettingsScreen { destroy(): void; resume(): void }
 
 function settingsChevron(): SVGSVGElement {
@@ -848,7 +849,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                 return item;
             });
             if (row.member === undefined && state.scope(row.key) === "profile_device") {
-                const reset = button("reset-row", translate("settings.profileSettings.useRow"), () => {
+                const reset = button("reset-row", row.resetLabel ?? translate("settings.profileSettings.useRow"), () => {
                     void serializePlayerSetting(row.key, () => state.reset(row.key)).then(finishEdit);
                 });
                 const inherited = unsettled === undefined && state.stored(row.key)?.isSet !== true;
@@ -1235,7 +1236,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             });
             item.element.replaceChildren(el("span", "settings-row-title", row.title));
             const backgroundOff = (row.member === "backgroundOpacity" || row.member === "backgroundColor") && rowValue({ ...row, member: "backgroundStyle" }, state) !== "box";
-            const text = row.choices.find(([choice]) => choice === value)?.[1] ?? String(value);
+            const text = row.valueLabel ?? row.choices.find(([choice]) => choice === value)?.[1] ?? String(value);
             if (isToggle || row.id === "skip-credits") {
                 toggle(item, value === true);
             } else if (cycle) {
@@ -1409,6 +1410,12 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         }
         const bufferingRow = choices.find(row => row.id === BUFFERING_ROW_ID);
         if (bufferingRow !== undefined) addChoice(bufferingRow);
+        const live = category === "playback" && state.loaded ? actions?.liveTV?.() : undefined;
+        const liveBuffer = live && supportsLive(live) ? liveBufferRow(state, live.liveBufferDefaultSeconds) : undefined;
+        if (liveBuffer) {
+            addChoice(liveBuffer);
+            captions.set(liveBuffer.id, translate("settings.liveBuffer.help"));
+        }
         // The server's default mode is Automatically; Never ignores the limit (SettingsViewModel.learnedConnectionLimitText).
         const learned = category === "playback" && state.effective.get(BUFFERING_MODE_KEY)?.value !== "never" ? connection.learnedLimit : undefined;
         if (learned !== undefined) {
@@ -1416,9 +1423,9 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             const item = button("learned-limit", text, () => {
                 void connection.resetLearnedLimit().then(cleared => {
                     if (!cleared || torn) return;
-                    // The row is gone, so focus moves to the row above it only if it is still on Reset (TVPlaybackSettingsView.swift:116-124).
+                    // The row is gone, so focus moves to the row above it only if it is still on Reset (TVPlaybackSettingsView.swift:193-202).
                     const focused = host.focused();
-                    render(focused?.key === "learned-limit" ? { zone: "settings-rows", key: bufferingRow === undefined ? "bitrate" : BUFFERING_ROW_ID } : focused);
+                    render(focused?.key === "learned-limit" ? { zone: "settings-rows", key: liveBuffer?.id ?? bufferingRow?.id ?? "bitrate" } : focused);
                 });
             });
             item.element.replaceChildren(el("span", "settings-row-title", text), el("span", "settings-row-value", translate("settings.learnedLimit.reset")));
@@ -1525,7 +1532,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         }
         if (state.loaded) {
             const logos = choices.find(row => row.id === CHANNEL_LOGOS_ROW_ID);
-            if (logos !== undefined && actions?.liveTV?.() === true) {
+            if (logos !== undefined && live !== undefined) {
                 body.appendChild(el("h3", "settings-section-header", heading("settings.playback.virtualChannels.section")));
                 addChoice(logos);
                 captions.set(logos.id, translate("settingsManifest.tv.on_screen_logos.description"));

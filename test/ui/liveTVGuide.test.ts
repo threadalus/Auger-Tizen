@@ -5,7 +5,7 @@ import { FakePlayback } from "../native/support/fakePlayback.ts";
 import { fixture, problem } from "../native/support/fakeSilo.ts";
 import { signIn } from "./support/accounts.ts";
 import { FakeEventsServer } from "./support/events.ts";
-import { openTv, pauseTvClock, suiteBrowser, trackReplyBodies, type Tv } from "./support/tv.ts";
+import { jumpUntil, openTv, pauseTvClock, suiteBrowser, trackReplyBodies, type Tv } from "./support/tv.ts";
 
 const browser = suiteBrowser();
 after(async () => { await browser.close(); });
@@ -1144,8 +1144,7 @@ test("On Now keeps its own cards across failed and empty switch reads", async ()
         assert.equal(await tv.page.locator(".browse .live-tv-card").count(), 3);
         await key(tv, "retry").focus();
         const failed = await trackReplyBodies(tv, "/tv/on-now", 404);
-        await tv.jump(20_000);
-        await tv.eventually(async () => await failed() === 1, "the next read by itself fails");
+        await jumpUntil(tv, 20_000, async () => await failed() === 1, "the next read by itself fails");
         assert.equal(await tv.focused(), "retry");
         const read = await trackReplyBodies(tv, "/tv/on-now", 200);
         await key(tv, "retry").click();
