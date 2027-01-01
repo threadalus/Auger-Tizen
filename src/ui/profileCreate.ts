@@ -339,7 +339,7 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
         pinBlock.append(field(pinInput, "lock"), pinHint);
         if (!draft.removePin) column.appendChild(section(translate(profile?.hasPin ? "profiles.edit.pinLabel" : "newProfile.pin"), pinBlock));
         const pickerOption = (value: string | number | null, label: string): readonly [string | number | null, string] => [value, label];
-        const showPicker = (key: string, returnFocus: string, title: string, choices: readonly (readonly [string | number | null, string])[], current: string | number | null, select: (value: string | number | null) => void): void => {
+        const returnToRow = (returnFocus: string) => {
             const formScrollTop = column.scrollTop;
             const rowSelector = `[data-focus="${returnFocus}"]`;
             const rowTop = column.querySelector<HTMLElement>(rowSelector)?.offsetTop ?? 0;
@@ -350,6 +350,10 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
                 const row = form?.querySelector<HTMLElement>(rowSelector);
                 if (form && row) form.scrollTop = formScrollTop + row.offsetTop - rowTop;
             };
+            return { close, formScrollTop };
+        };
+        const showPicker = (key: string, returnFocus: string, title: string, choices: readonly (readonly [string | number | null, string])[], current: string | number | null, select: (value: string | number | null) => void): void => {
+            const { close, formScrollTop } = returnToRow(returnFocus);
             const selected = choices.some(([value]) => value === current) ? current : choices[0]?.[0];
             const pickerControls: Control[] = [];
             const list = el("div", "settings-modal-options");
@@ -392,6 +396,34 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
             column.scrollTop = formScrollTop;
             pickerOpen = true;
         };
+        const pageLink = (control: Control): void => {
+            let press: { pointerId: number; top: number } | undefined;
+            const endPress = (event?: Event): void => {
+                if (event && "pointerId" in event && event.pointerId !== press?.pointerId) return;
+                document.removeEventListener("pointerup", endPress, true);
+                document.removeEventListener("pointercancel", endPress, true);
+                window.removeEventListener("blur", endPress);
+                if (event?.type === "pointerup" && event.target instanceof Node && control.element.contains(event.target)) return;
+                press = undefined;
+            };
+            control.element.addEventListener("pointerdown", event => {
+                if (event.button !== 0) return;
+                press = { pointerId: event.pointerId, top: column.scrollTop };
+                document.addEventListener("pointerup", endPress, true);
+                document.addEventListener("pointercancel", endPress, true);
+                window.addEventListener("blur", endPress);
+            }, { capture: true });
+            // On the column, because before Chromium 89 a capture listener on the row itself ran after the one that opens the picker.
+            column.addEventListener("click", event => {
+                // Restore the pre-focus offset before the picker opens. Remote clicks have no click count.
+                if (event.detail > 0 && press && (!("pointerId" in event) || event.pointerId === press.pointerId)) column.scrollTop = press.top;
+                endPress();
+            }, { capture: true });
+            const chevron = navigationIcon("chevron-right");
+            chevron.classList.add("settings-chevron");
+            chevron.setAttribute("aria-hidden", "true");
+            control.element.appendChild(chevron);
+        };
         const setting = (key: string, label: MessageKey, value: string | boolean, change: () => void, detail?: MessageKey,
             choices?: readonly (readonly [string | number | null, string])[], select?: (value: string | number | null) => void,
             pickerValue: string | number | null = typeof value === "string" ? value : null): void => {
@@ -423,34 +455,7 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
             } else {
                 control.element.appendChild(el("span", "settings-row-value", display));
             }
-            if (choices !== undefined) {
-                let press: { pointerId: number; top: number } | undefined;
-                const endPress = (event?: Event): void => {
-                    if (event && "pointerId" in event && event.pointerId !== press?.pointerId) return;
-                    document.removeEventListener("pointerup", endPress, true);
-                    document.removeEventListener("pointercancel", endPress, true);
-                    window.removeEventListener("blur", endPress);
-                    if (event?.type === "pointerup" && event.target instanceof Node && control.element.contains(event.target)) return;
-                    press = undefined;
-                };
-                control.element.addEventListener("pointerdown", event => {
-                    if (event.button !== 0) return;
-                    press = { pointerId: event.pointerId, top: column.scrollTop };
-                    document.addEventListener("pointerup", endPress, true);
-                    document.addEventListener("pointercancel", endPress, true);
-                    window.addEventListener("blur", endPress);
-                }, { capture: true });
-                // On the column, because before Chromium 89 a capture listener on the row itself ran after the one that opens the picker.
-                column.addEventListener("click", event => {
-                    // Restore the pre-focus offset before the picker opens. Remote clicks have no click count.
-                    if (event.detail > 0 && press && (!("pointerId" in event) || event.pointerId === press.pointerId)) column.scrollTop = press.top;
-                    endPress();
-                }, { capture: true });
-                const chevron = navigationIcon("chevron-right");
-                chevron.classList.add("settings-chevron");
-                chevron.setAttribute("aria-hidden", "true");
-                control.element.appendChild(chevron);
-            }
+            if (choices !== undefined) pageLink(control);
             row++;
             column.appendChild(control.element);
         };

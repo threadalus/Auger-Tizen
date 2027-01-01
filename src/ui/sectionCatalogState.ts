@@ -11,6 +11,14 @@ export interface SectionSnapshot {
     readonly unavailable: boolean;
 }
 
+/** Keep the next title in the same slot, or step back when the last one leaves. */
+export function removeSectionTitle(page: CatalogPage, id: string): { page: CatalogPage; neighbor: Card | undefined } | undefined {
+    const index = page.items.findIndex(item => item.id === id);
+    if (index < 0) return undefined;
+    const items = page.items.filter(item => item.id !== id);
+    return { page: { ...page, items, total: items.length }, neighbor: items[index] ?? items[index - 1] };
+}
+
 /** Publish only completed batches, so failed refreshes leave the old snapshot usable. */
 export async function readSectionCatalog(
     previous: SectionSnapshot | undefined,
