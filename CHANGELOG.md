@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.30.2] - 2027-01-01
+
+### Fixes
+
+- **Playback**: Explain why Silo ended playback ([#1454](https://github.com/threadalus/Auger-Tizen/pull/1454), [`645a6c03`](https://github.com/threadalus/Auger-Tizen/commit/645a6c03))
+
 ## [1.30.1] - 2027-01-01
 
 ### Fixes
