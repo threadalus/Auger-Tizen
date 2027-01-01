@@ -37,10 +37,12 @@ function onNowView(store: LiveBrowse, rows: readonly LiveTVOnNowItem[], base: st
     const schedule = store.onNow;
     const grid = el("div", "live-tv-grid");
     grid.dataset.scrollKey = "live-on-now";
-    const time = schedule.now;
-    const items = rows.map((row, index) => {
-        const item = tile(row, time, schedule.timezone, base, () => watch(row.channel));
-        item.element.addEventListener("focus", () => { store.place = { channel: row.channel.id, index }; });
+    const card = (row: LiveTVOnNowItem, index: number) => {
+        const item = tile(row, schedule.now, schedule.timezone, base, () => watch(row.channel));
+        item.element.addEventListener("focus", () => {
+            store.place = { channel: row.channel.id, index };
+            if (index > 0 && index >= items.length - 8) schedule.more();
+        });
         const selection = (): Selection => {
             const slot = schedule.item(row.channel.id) ?? row;
             const program = slot.now?.program;
@@ -48,7 +50,8 @@ function onNowView(store: LiveBrowse, rows: readonly LiveTVOnNowItem[], base: st
                 slot: program?.listing === "none" ? undefined : slot.now, next: slot.next, zone: () => schedule.timezone };
         };
         return { ...item, quickAction: () => store.open({ kind: "menu", selection: selection() }) };
-    });
+    };
+    const items = rows.map(card);
     const cards = items.map(item => item.element);
     grid.append(...cards);
     grid.addEventListener("focusout", event => {
@@ -72,9 +75,16 @@ function onNowView(store: LiveBrowse, rows: readonly LiveTVOnNowItem[], base: st
         afterPlace: () => {
             grid.scrollTop = store.place.top ?? 0;
             schedule.observe(cards, (instant, shown) => {
-                items.forEach((item, index) => {
-                    if (!shown || shown.has(rows[index]!.channel.id)) item.tick?.(instant);
-                });
+                for (const item of items) {
+                    if (!shown || shown.has(item.element.dataset.channel!)) item.tick?.(instant);
+                }
+            }, additions => {
+                const more = additions.map((row, i) => card(row, items.length + i));
+                items.push(...more);
+                const elements = more.map(item => item.element);
+                cards.push(...elements);
+                grid.append(...elements);
+                return elements;
             });
         },
     };

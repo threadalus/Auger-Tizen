@@ -98,6 +98,7 @@ export class LiveBrowse {
             accept: (count, partial) => this.acceptRead(count, partial),
             redraw: () => this.paint(),
             canRefresh: () => !this.retryEntry?.change && !this.checking,
+            scheduledOnly: () => this.scheduledOnly,
         });
         this.onNow.missingCollection = () => this.missingCollection();
     }
@@ -247,6 +248,7 @@ export class LiveBrowse {
     }
 
     retry(): void {
+        if (this.view === "onNow" && this.onNow.moreFailed && !this.retryEntry) return this.onNow.more(true);
         const entry: Entry = { key: "retry", reset: this.retryReset };
         if (this.retryEntry?.change) entry.change = this.retryEntry.change;
         void this.refresh(entry);
@@ -285,7 +287,7 @@ export class LiveBrowse {
                 await this.session.call({ ...liveTV.onNow(undefined, { program_kind: listing.program_kind }, 1), profileScoped: true, signal });
                 if (signal.aborted) return;
             }
-            if (this.view === "onNow") return this.onNow.refresh(listing);
+            if (this.view === "onNow") return this.onNow.refresh(listing, entry?.change ? "replace" : "refresh");
             const start = reset ? windowStart(this.now) : this.start ?? (event ? this.guide?.start : undefined) ?? windowStart(this.now);
             const place: LivePlace = reset || entry?.change ? { index: 0 } : this.place;
             const choice = this.onNow.readZoneChoice(signal);

@@ -1828,3 +1828,59 @@ test("Guide Back after two other stations restores the launch programme and its 
         assert.equal(await key(tv, launch).evaluate(node => node.getBoundingClientRect().left), left);
     } finally { await tv.page.context().close(); }
 });
+
+test("Live paging refreshes all reached cards atomically and ignores an append after leaving", async () => {
+    const events = new FakeEventsServer();
+    const { tv } = await open(40, "UTC", "profile", events);
+    const feed = "/tv/on-now?limit=100";
+    const second = feed + "&cursor=two", third = feed + "&cursor=three";
+    const reply = (from: number, cursor: string, revision: string) => ({
+        status: 200, body: { ...fixture("tv_on_now"), lineup_revision: "a", search_revision: revision,
+            items: Array.from({ length: 20 }, (_, i) => ({ channel: { ...display(start, from + i).channel, name: revision + (from + i) }, reason: "no_program" })),
+            page: { has_more: true, next_cursor: cursor } },
+    });
+    const cards = tv.page.locator(".live-tv-card");
+    const reads = () => tv.fake.requests.filter(r => r.path.startsWith(feed)).map(r => r.path);
+    try {
+        await events.acceptTV(tv);
+        tv.fake.script(feed, reply(0, "two", "old"), reply(0, "two", "new"));
+        tv.fake.script(second, reply(20, "three", "old"), reply(20, "three", "new"));
+        tv.fake.script(third, reply(40, "four", "new"));
+        await select(tv);
+        await on(tv, "channel:0");
+        await key(tv, "onNow").click();
+        await on(tv, "channel:0");
+        assert.equal(await cards.count(), 20);
+        await moves(tv, 4);
+        await tv.eventually(async () => await cards.count() === 40, "second page painted");
+        await moves(tv, 2);
+        await tv.page.clock.runFor(400);
+        await on(tv, "channel:24");
+        const top = () => tv.page.locator(".live-tv-grid").evaluate(node => node.scrollTop);
+        const before = await top();
+        const refresh = tv.fake.hold(second);
+        try {
+            await guideBurst(tv, events);
+            await tv.eventually(async () => tv.fake.heldReplies === 1, "refresh of reached page");
+            assert.match(await cards.first().innerText(), /old0/);
+            assert.equal(await cards.count(), 40);
+            assert.equal(await tv.focused(), "channel:24");
+        } finally { refresh.release(); }
+        await tv.eventually(async () => (await cards.last().innerText()).includes("new39"), "refreshed list");
+        assert.equal(await cards.count(), 40);
+        assert.equal(await tv.focused(), "channel:24");
+        assert.equal(await top(), before);
+        assert.deepEqual(reads(), [feed, second, feed, second]);
+        const stale = tv.fake.hold(third, true);
+        try {
+            await moves(tv, 3);
+            await tv.eventually(async () => tv.fake.heldReplies === 1, "third page");
+            await key(tv, "guide").click();
+            await on(tv, "channel:0");
+        } finally { stale.release(); }
+        await tv.eventually(async () => !tv.pendingReplies, "obsolete page delivered");
+        assert.equal(await cards.count(), 0);
+        assert.equal(await tv.focused(), "channel:0");
+        assert.deepEqual(reads(), [feed, second, feed, second, third]);
+    } finally { await tv.page.context().close(); }
+});
