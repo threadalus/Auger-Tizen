@@ -489,6 +489,115 @@ test("coalesces bursts behind debounce and runs one follow-up for events arrivin
     }
 });
 
+const rowChange = { type: "event", channel: "user_state", event: "user_state.changed", data: { profile_id: "p-owner" } };
+
+async function focusedHomePosition(tv: Tv) {
+    return tv.page.evaluate(() => {
+        const card = document.activeElement;
+        const section = card?.closest(".home-section");
+        const viewport = section?.closest(".skyline-content");
+        if (!card || !section || !viewport) throw new Error("No Home card focused");
+        return {
+            key: card.getAttribute("data-focus"),
+            section: section.getAttribute("data-section"),
+            top: card.getBoundingClientRect().top,
+            offset: section.getBoundingClientRect().top - viewport.getBoundingClientRect().top,
+            scroll: viewport.scrollTop,
+        };
+    });
+}
+
+test("Home holds a lower card when a row appears, resizes or leaves, but never anchors the top bar", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    const events = new FakeEventsServer();
+    const catalog = new FakeHome();
+    const home = catalog.households.get("p-owner")!;
+    const refresh = async () => {
+        const reads = homeReads(tv);
+        await events.send(tv, rowChange);
+        await tv.jump(1000);
+        await tv.eventually(async () => homeReads(tv) === reads + 1 && !tv.pendingReplies, "quiet Home reload");
+        await afterPaint(tv);
+    };
+    try {
+        await signInBrowse(tv, catalog, events);
+        await settleInitialSubscribe(tv, events);
+        await tv.remote(40);
+        await tv.remote(40);
+        const viewport = tv.page.locator(".browse > .skyline-content");
+        await viewport.evaluate(el => { el.scrollTop -= 37; });
+        const before = await focusedHomePosition(tv);
+        assert.equal(before.section, "because/opaque");
+        assert.equal(Math.round(before.offset), 37);
+        const inserted = { id: "extra", title: "Extra", sectionType: "recently_added", items: ["movie:m0030"] };
+        home.sections.unshift(inserted);
+        for (const type of ["recently_added", "next_up"]) {
+            inserted.sectionType = type;
+            await refresh();
+            const height = await viewport.evaluate(el => el.children[1]!.getBoundingClientRect().top - el.children[0]!.getBoundingClientRect().top);
+            const after = await focusedHomePosition(tv);
+            assert.equal(after.key, before.key);
+            assert.equal(after.section, before.section);
+            assert.ok(Math.abs(after.top - before.top) <= 1);
+            assert.equal(after.scroll, before.scroll + Math.round(height));
+        }
+        home.sections.shift();
+        await refresh();
+        assert.deepEqual(await focusedHomePosition(tv), before);
+
+        home.sections.splice(0, 2);
+        await refresh();
+        const first = await focusedHomePosition(tv);
+        assert.equal(first.key, before.key);
+        assert.equal(first.section, before.section);
+        assert.equal(first.scroll, 0);
+
+        await tv.remote(BACK);
+        assert.equal(await tv.focused(), "home");
+        home.sections.unshift(inserted);
+        await refresh();
+        assert.equal(await tv.focused(), "home");
+        assert.equal(await viewport.evaluate(el => el.scrollTop), 0);
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "movie:m0030");
+    } finally { await tv.page.context().close(); }
+});
+
+test("Home holds a moving card through a row insertion and finishes the original scroll", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    const events = new FakeEventsServer();
+    const catalog = new FakeHome();
+    try {
+        await signInBrowse(tv, catalog, events);
+        await settleInitialSubscribe(tv, events);
+        await pauseTvClock(tv);
+        await tv.page.emulateMedia({ reducedMotion: "no-preference" });
+        const reads = homeReads(tv);
+        const held = tv.fake.hold("/home/sections", true);
+        catalog.households.get("p-owner")!.sections.unshift({ id: "extra", title: "Extra", items: ["movie:m0030"] });
+        await events.send(tv, rowChange);
+        await tv.jump(1000);
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "row insertion waiting");
+        await tv.remote(40);
+        await tv.page.clock.runFor(64);
+        const moving = await focusedHomePosition(tv);
+        assert.equal(moving.section, "recent/12");
+        assert.ok(moving.scroll > 0 && moving.offset > 0);
+        held.release();
+        await tv.eventually(async () => await tv.page.locator('[data-section="extra"]').count() === 1, "repaint during scroll");
+        assert.equal(homeReads(tv), reads + 1);
+        const repainted = await focusedHomePosition(tv);
+        assert.equal(repainted.key, moving.key);
+        assert.ok(Math.abs(repainted.top - moving.top) <= 1);
+        await tv.page.clock.runFor(160);
+        const rested = await focusedHomePosition(tv);
+        assert.equal(rested.key, moving.key);
+        assert.equal(rested.section, moving.section);
+        assert.ok(Math.abs(rested.offset) < 0.5);
+        assert.equal(rested.scroll, repainted.scroll + Math.round(repainted.offset));
+    } finally { await tv.page.context().close(); }
+});
+
 test("preserves card focus, nav focus, open top-bar menu, scroll offsets, and falls back when focused card disappears", async () => {
     const tv = await openTv(browser, { app: "browse" });
     const catalog = new FakeHome();
