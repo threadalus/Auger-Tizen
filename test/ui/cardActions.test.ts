@@ -825,14 +825,13 @@ for (const surface of ["library-shelf", "library-grid", "collection", "search", 
         const before = tv.fake.requests.length;
         await card.focus(); await tv.down(13); await tv.jump(650); await tv.up(13);
         await menu(tv).locator('[data-focus="watched"]').waitFor();
-        const read = tv.fake.requests.slice(before).some(r => r.path.startsWith(`/catalog/items/${encodeURIComponent(id ?? "")}`));
+        const reads = tv.fake.requests.slice(before).filter(r => r.path.split("?")[0] === `/catalog/items/${encodeURIComponent(id ?? "")}`);
         if (surface === "library-shelf") {
             // A library shelf is a SectionRow like Home's: it opens from the row, and these rows carry no user state.
-            assert.equal(read, false);
+            assert.equal(reads.length, 0);
             assert.deepEqual(await rowLabels(tv), ["Mark as Watched"]);
         } else {
-            // A card the opener knows no list membership for reads its item once, then opens complete.
-            assert.ok(read);
+            assert.equal(reads.length, surface === "episode" ? 0 : 1, "only the rested episode already has its item");
             // TVSeriesDetailView.swift:632-643: the season pill's menu is Mark Season Watched or Unwatched alone.
             if (surface === "season") assert.deepEqual(await rowLabels(tv), ["Mark Season Unwatched"]);
             else if (surface === "episode") {
@@ -1191,6 +1190,288 @@ test("non-Home card mutation and deferred failures show generic MediaActionFeedb
         assert.equal(await alert.locator(".signin-alert-text").innerText(), "Your change wasn't saved. Please try again.");
         assert.deepEqual(await alert.getByRole("button").allInnerTexts(), ["OK"]);
         await tv.page.keyboard.press("Enter");
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
+const batchPath = "/catalog/items/batch";
+const episodePath = (id: string) => `/catalog/items/${encodeURIComponent(id)}`;
+const episodeCard = (tv: Tv, id: string) => tv.page.locator(`.details-episodes [data-focus="${id}"]`);
+const batches = (tv: Tv) => tv.fake.requests.filter(r => r.path === batchPath).map(r => [r.method, r.headers["x-profile-id"], r.body]);
+const singles = (tv: Tv, from: number) => tv.fake.requests.slice(from).filter(r => /^\/catalog\/items\/episode%3A[^/?]+(\?|$)/.test(r.path)).map(r => decodeURIComponent(r.path.split("?")[0]!.slice("/catalog/items/".length)));
+
+async function openSeries(tv: Tv): Promise<void> {
+    await origin(tv, false, "series:s1").click();
+    await episodeCard(tv, "episode:s1e11").waitFor();
+    await tv.eventually(async () => await tv.focused() === "next-episode" && tv.pendingReplies === tv.fake.heldReplies, "the season opens");
+    await afterPaint(tv);
+}
+
+for (const support of [false, "absent", "unreadable"] as const) test(`episode menu reuses one focused read when items_batch is ${support}`, async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    try {
+        const catalog = await start(tv);
+        if (support === "absent") delete catalog.searchCapabilities.items_batch;
+        else catalog.searchCapabilities.items_batch = support;
+        const id = "episode:s1e12";
+        const before = tv.fake.requests.length;
+        await openSeries(tv);
+        const read = tv.fake.hold(episodePath(id), true);
+        await episodeCard(tv, id).focus();
+        await tv.jump(120);
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "focused episode read held");
+        await tv.down(13); await tv.jump(650);
+        assert.deepEqual(await rowLabels(tv), ["Mark Episode Unwatched"]);
+        assert.equal(await tv.focused(), "watched");
+        await tv.up(13);
+        assert.deepEqual(catalog.mutations, []);
+        await tv.down(13);
+        read.release();
+        await row(tv, "Add to watchlist").waitFor();
+        assert.deepEqual(await rowLabels(tv), ["Mark Episode Unwatched", "Add to Favorites", "Add to watchlist"]);
+        assert.equal(await tv.focused(), "watched");
+        assert.equal(await menu(tv).locator('[data-focus="watched"][data-pressed]').count(), 1);
+        assert.deepEqual(catalog.mutations, []);
+        assert.deepEqual(batches(tv), []);
+        assert.deepEqual(singles(tv, before), ["episode:s1e11", id]);
+        await tv.up(13);
+        await tv.eventually(async () => catalog.mutations.length === 1, "fresh Select activates its original row on release");
+        assert.deepEqual(catalog.mutations, ["DELETE /watched/episode%3As1e12"]);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("episode menu reads a long season in exact batches and keeps flags after eviction and failed reads", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    try {
+        const catalog = await start(tv);
+        const ids = Array.from({ length: 103 }, (_, index) => `episode:s1e1${index + 1}`);
+        ids.slice(3).forEach((id, index) => catalog.add({ id, type: "episode", title: id, libraryId: "13", seriesId: "series:s1", season: 1, episode: index + 4 }));
+        const id = ids[1]!;
+        for (const episode of ids) catalog.watchedEpisodes.add(episode);
+        catalog.route("PUT", "/favorites/episode%3As1e12", "p-owner");
+        tv.fake.script(batchPath,
+            { status: 200, body: { items: [{ content_id: id, type: "episode", user_state: { played: true, is_favorite: true, in_watchlist: false } }], missing_ids: ids.slice(0, 100).filter(other => other !== id) } },
+            { status: 200, body: { items: [], missing_ids: ids.slice(100) } });
+        const before = tv.fake.requests.length;
+        await openSeries(tv);
+        const first = [["POST", "p-owner", { ids: ids.slice(0, 100) }], ["POST", "p-owner", { ids: ids.slice(100) }]];
+        assert.deepEqual(batches(tv), first);
+        assert.deepEqual(singles(tv, before), [ids[0]]);
+        const failure = problem(404, "not_found", "No episode");
+        for (const target of ids.slice(1, 19)) {
+            await episodeCard(tv, target).focus(); await tv.jump(150);
+            await tv.eventually(async () => singles(tv, before).at(-1) === target && tv.pendingReplies === 0, "one focused item answered");
+        }
+        assert.deepEqual(singles(tv, before), ids.slice(0, 19));
+        catalog.failNext(episodePath(id), failure);
+        tv.fake.script(batchPath, failure, failure, failure);
+        for (const season of [2, 1]) {
+            await tv.page.locator(`[data-focus="season:${season}"]`).click();
+            await tv.page.locator(`[data-focus="season:${season}"][aria-pressed="true"]`).waitFor();
+            await tv.eventually(async () => tv.pendingReplies === 0, "season answers delivered");
+        }
+        await episodeCard(tv, id).focus(); await tv.jump(150);
+        await tv.eventually(async () => singles(tv, before).filter(item => item === id).length === 2 && tv.pendingReplies === 0, "evicted episode read fails");
+        const count = tv.fake.requests.length;
+        await tv.down(13); await tv.jump(650); await tv.up(13);
+        assert.deepEqual(await rowLabels(tv), ["Mark Episode Unwatched", "Remove from Favorites", "Add to watchlist"]);
+        assert.equal(await tv.page.getByRole("alertdialog").count(), 0);
+        assert.deepEqual(singles(tv, count), []);
+        assert.deepEqual(singles(tv, before), [...ids.slice(0, 19), id], "failed batches only leave the focused episode read");
+        assert.deepEqual(batches(tv), [...first, ["POST", "p-owner", { ids: ["episode:s1e21", "episode:s1e22", "episode:s1e23"] }], ...first]);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("a late season answer cannot undo an episode change on a rebuilt rail", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    try {
+        const catalog = await start(tv);
+        const id = "episode:s1e12";
+        const old = tv.fake.hold(batchPath, true);
+        tv.fake.script(batchPath, { status: 200, body: { items: [{ content_id: id, type: "episode", user_state: { played: true, is_favorite: false, in_watchlist: false } }], missing_ids: ["episode:s1e11", "episode:s1e13"] } });
+        await openSeries(tv);
+        assert.equal(tv.fake.heldReplies, 1);
+        const card = episodeCard(tv, id);
+        await card.focus(); await tv.jump(150);
+        await tv.eventually(async () => tv.pendingReplies === 1, "focused item answered");
+        await tv.down(13); await tv.jump(650); await tv.up(13);
+        const write = tv.fake.hold("/favorites/episode%3As1e12", true);
+        await row(tv, "Add to Favorites").click();
+        await tv.eventually(async () => tv.fake.heldReplies === 2, "change sent");
+        await card.focus(); await tv.down(13); await tv.jump(650); await tv.up(13);
+        assert.equal(await row(tv, "Add to Favorites").getAttribute("aria-disabled"), "true");
+        write.release();
+        await row(tv, "Remove from Favorites").waitFor();
+        old.release();
+        await tv.eventually(async () => tv.pendingReplies === 0, "old batch delivered");
+        assert.deepEqual(await rowLabels(tv), ["Mark Episode Unwatched", "Remove from Favorites", "Add to watchlist"]);
+        assert.deepEqual(catalog.mutations, ["PUT /favorites/episode%3As1e12"]);
+        tv.fake.script(batchPath, problem(404, "not_found", "Batch unavailable"));
+        catalog.failNext(episodePath(id), problem(404, "not_found", "Episode unavailable"));
+        const original = await card.elementHandle();
+        assert.ok(original);
+        await tv.remote(10009);
+        await tv.eventually(async () => await original.evaluate(node => !node.isConnected) && batches(tv).length >= 2 && tv.pendingReplies === 0, "rail rebuilt");
+        assert.deepEqual(batches(tv), Array(2).fill(["POST", "p-owner", { ids: ["episode:s1e11", id, "episode:s1e13"] }]));
+        await card.focus(); await tv.down(13); await tv.jump(650); await tv.up(13);
+        assert.deepEqual(await rowLabels(tv), ["Mark Episode Unwatched", "Remove from Favorites", "Add to watchlist"]);
+    } finally { await tv.page.context().close(); }
+});
+
+test("a menu read started during a Details change loses to its answer, then a fresh read wins", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    try {
+        const catalog = await start(tv);
+        const id = "movie:m0001";
+        const path = "/catalog/items/movie%3Am0001";
+        tv.fake.script("/recommendations/similar/movie%3Am0001?limit=12&image_size=small",
+            { status: 200, body: { items: [{ content_id: id, type: "movie", title: "The Last Signal" }] } });
+        await origin(tv).click();
+        const related = tv.page.locator('[data-detail-section="related"] [data-focus="movie:m0001"]');
+        await related.waitFor();
+        const watchlist = tv.page.locator('.browse [data-focus="watchlist"]').first();
+        await tv.eventually(async () => await watchlist.getAttribute("aria-disabled") !== "true" && tv.pendingReplies === 0, "Details ready");
+        const old = catalog.route("GET", path, "p-owner");
+        assert.ok(old);
+        const write = tv.fake.hold("/watchlist/movie%3Am0001", true);
+        await watchlist.click();
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "Details write pending");
+        const read = tv.fake.hold(path, true);
+        tv.fake.script(path + "?image_size=large", old, old);
+        const before = tv.fake.requests.length;
+        await related.focus(); await tv.down(13); await tv.jump(650); await tv.up(13);
+        await tv.eventually(async () => tv.fake.heldReplies === 2, "older item answer held");
+        write.release();
+        await tv.eventually(async () => tv.fake.requests.slice(before).some(r => r.path === "/watchlist/movie%3Am0001/membership") && tv.pendingReplies === 1, "Details readback finished");
+        read.release();
+        await menu(tv).waitFor();
+        assert.deepEqual(await rowLabels(tv), ["Mark as Watched", "Add to Favorites", "Remove from Watchlist"]);
+        assert.deepEqual(catalog.mutations, ["PUT /watchlist/movie%3Am0001"]);
+        await tv.remote(10009);
+        await related.focus(); await tv.down(13); await tv.jump(650); await tv.up(13);
+        await menu(tv).waitFor();
+        assert.deepEqual(await rowLabels(tv), ["Mark as Watched", "Add to Favorites", "Add to Watchlist"]);
+        assert.deepEqual(tv.fake.requests.slice(before).filter(r => r.path.split("?")[0] === path).map(r => r.method), ["GET", "GET"]);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("episode menus forget known flags and outstanding season answers when the Profile changes", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    try {
+        const catalog = await start(tv);
+        catalog.households.set("p-kid", catalog.households.get("p-owner")!);
+        const batch = tv.fake.hold(batchPath, true);
+        const id = "episode:s1e11";
+        const old = { status: 200, body: { items: [{ content_id: id, type: "episode", user_state: { played: false, is_favorite: true, in_watchlist: true } }], missing_ids: ["episode:s1e12", "episode:s1e13"] } };
+        tv.fake.script(batchPath, old);
+        await openSeries(tv);
+        assert.equal(tv.fake.heldReplies, 1);
+        await episodeCard(tv, id).focus(); await tv.down(13); await tv.jump(650); await tv.up(13);
+        assert.equal(await menu(tv).getByRole("menuitem").count(), 3);
+        await tv.page.evaluate(() => window.browseHarness.clearProfile());
+        assert.equal(await menu(tv).count(), 0);
+        catalog.searchCapabilities.items_batch = false;
+        assert.equal(await tv.page.evaluate(() => window.browseHarness.selectProfile("p-kid", "2468")), "verified");
+        await tv.page.evaluate(() => window.browseHarness.mount());
+        await origin(tv, false, "series:s1").waitFor();
+        const focused = tv.fake.hold(episodePath(id), true);
+        await openSeries(tv);
+        batch.release();
+        await tv.eventually(async () => tv.pendingReplies === 1, "previous Profile answered");
+        await episodeCard(tv, id).focus(); await tv.down(13); await tv.jump(650); await tv.up(13);
+        assert.deepEqual(await rowLabels(tv), ["Mark Episode Unwatched"]);
+        focused.release();
+        await row(tv, "Add to Favorites").waitFor();
+        assert.deepEqual(await rowLabels(tv), ["Mark Episode Unwatched", "Add to Favorites", "Add to watchlist"]);
+        assert.deepEqual(batches(tv), [["POST", "p-owner", { ids: ["episode:s1e11", "episode:s1e12", "episode:s1e13"] }]]);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("a failed focused episode read keeps the watched row without a retry or update alert", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    try {
+        const catalog = await start(tv);
+        catalog.searchCapabilities.items_batch = false;
+        await openSeries(tv);
+        const id = "episode:s1e12", before = tv.fake.requests.length;
+        catalog.failNext(episodePath(id), problem(404, "not_found", "Unavailable"));
+        await episodeCard(tv, id).focus(); await tv.jump(150);
+        await tv.eventually(async () => singles(tv, before).length === 1 && tv.pendingReplies === 0, "focused episode refused");
+        await tv.down(13); await tv.jump(650); await tv.up(13);
+        assert.deepEqual(await rowLabels(tv), ["Mark Episode Unwatched"]);
+        assert.deepEqual(singles(tv, before), [id]);
+        assert.equal(await tv.page.getByRole("alertdialog").count(), 0);
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), id);
+    } finally { await tv.page.context().close(); }
+});
+
+test("a standalone season opens the episode menu before the item arrives and keeps a newer watched change", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    try {
+        const catalog = await start(tv);
+        catalog.searchCapabilities.items_batch = false;
+        await openSeries(tv);
+        await tv.page.locator('[data-focus="series:s1-S1"]').click();
+        const id = "episode:s1e12";
+        const card = tv.page.locator(`.browse-episode[data-focus="${id}"]`);
+        await card.waitFor();
+        await tv.eventually(async () => tv.pendingReplies === 0, "season ready");
+        const before = tv.fake.requests.length;
+        const read = tv.fake.hold(episodePath(id), true);
+        await card.focus(); await tv.down(13); await tv.jump(650);
+        assert.deepEqual(await rowLabels(tv), ["Mark as Unwatched"]);
+        await tv.up(13);
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "season item answer held");
+        await tv.remote(10009);
+        const write = tv.fake.hold("/watched/episode%3As1e12", true);
+        await card.focus(); await tv.down(13); await tv.jump(650); await tv.up(13);
+        await row(tv, "Add to Watchlist").waitFor();
+        await row(tv, "Mark as Unwatched").click();
+        await tv.eventually(async () => catalog.mutations.length === 1, "watched change sent");
+        await card.focus(); await tv.down(13); await tv.jump(650); await tv.up(13);
+        assert.equal(await menu(tv).locator('[data-focus="watched"]').getAttribute("aria-disabled"), "true");
+        write.release();
+        await row(tv, "Mark as Watched").waitFor();
+        read.release();
+        await tv.eventually(async () => tv.pendingReplies === 0, "cancelled item read finished");
+        assert.deepEqual(await rowLabels(tv), ["Mark as Watched", "Add to Favorites", "Add to Watchlist"]);
+        assert.deepEqual(singles(tv, before), [id, id]);
+        assert.deepEqual(catalog.mutations, ["DELETE /watched/episode%3As1e12"]);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("a batch supplies the focused episode's menu while its older item read is held", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    try {
+        const catalog = await start(tv);
+        const id = "episode:s1e11", before = tv.fake.requests.length;
+        const old = tv.fake.hold(episodePath(id), true);
+        tv.fake.script(batchPath, { status: 200, body: { items: [
+            { content_id: id, type: "episode", user_state: { played: true, is_favorite: true, in_watchlist: true } },
+        ], missing_ids: ["episode:s1e12", "episode:s1e13"] } });
+        await openSeries(tv);
+        const card = episodeCard(tv, id);
+        await card.focus(); await tv.down(13); await tv.jump(650); await tv.up(13);
+        assert.deepEqual(await rowLabels(tv), ["Mark Episode Unwatched", "Remove from Favorites", "Remove from watchlist"]);
+        assert.deepEqual(singles(tv, before), [id]);
+        const write = tv.fake.hold("/watched/episode%3As1e11", true);
+        await row(tv, "Mark Episode Unwatched").click();
+        await tv.eventually(async () => tv.fake.heldReplies === 2, "watched change pending");
+        await card.focus(); await tv.down(13); await tv.jump(650); await tv.up(13);
+        write.release();
+        await row(tv, "Mark Episode Watched").waitFor();
+        old.release();
+        await tv.eventually(async () => tv.pendingReplies === 0, "old focus read answered");
+        await afterPaint(tv);
+        assert.deepEqual(await rowLabels(tv), ["Mark Episode Watched", "Remove from Favorites", "Remove from watchlist"]);
+        assert.deepEqual(singles(tv, before), [id]);
+        assert.deepEqual(catalog.mutations, ["DELETE /watched/episode%3As1e11"]);
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });

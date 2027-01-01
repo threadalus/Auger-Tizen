@@ -21,6 +21,7 @@ import { matchesSubtitle, preferredCatalogSubtitle } from "../player/preplaySubt
 import { DescriptionTranslations, type ItemDescriptionTranslation } from "./descriptionTranslation.ts";
 import { translate } from "../i18n/translate.ts";
 import { TrailerFetch } from "./trailerFetch.ts";
+import type { CardFlags } from "./cardFlags.ts";
 import { NotInterestedStore } from "./notInterestedStore.ts";
 import { ratingOperations } from "../api/ratingOperations.ts";
 import { RatingEditor, type RatingStep } from "./ratingEditor.ts";
@@ -244,6 +245,7 @@ export class DetailsState {
     personalFailed = false;
     /** Called when an audiobook watched refresh fetches the latest book state. */
     onAudiobookRefreshed: ((book: Audiobook) => void) | undefined;
+    cardFlags: CardFlags | undefined;
     /** Shared with the other owners of this browse session; an owner of its own keeps a private one. */
     notInterestedStore = new NotInterestedStore();
     private stopNotInterested: (() => void) | undefined;
@@ -924,6 +926,7 @@ export class DetailsState {
             const owner = new DetailsState({ ...this.detail, id: season.id, type: "season", seriesId: this.detail.id, seasonNumber: season.seasonNumber, played: this.aggregateWatched ?? season.userData?.played },
                 this.session, () => this.changed(), (detail, signal) => this.seasonWatchedChanged(detail, signal),
                 () => this.pending || this.pendingElsewhere(), undefined, undefined, undefined, this.artwork);
+            owner.cardFlags = this.cardFlags;
             owner.presentsAlerts = this.presentsAlerts;
             this.seasonStates.set(season.seasonNumber, owner);
             owner.start("personal");
@@ -1048,6 +1051,7 @@ export class DetailsState {
             if (season === undefined) continue;
             const owner = new DetailsState({ ...prior.detail, played: season.userData?.played }, this.session, () => this.changed(),
                 (detail, signal) => this.seasonWatchedChanged(detail, signal), () => this.pending || this.pendingElsewhere(), undefined, undefined, undefined, this.artwork);
+            owner.cardFlags = this.cardFlags;
             owner.presentsAlerts = this.presentsAlerts;
             for (const [kind, change] of prior.changes) owner.changes.set(kind, { ...change, pending: false, failed: true });
             this.seasonStates.set(number, owner);
@@ -1071,6 +1075,13 @@ export class DetailsState {
         this.nextEpisodeLoading = id !== undefined && this.episodeReads.has(id);
     }
 
+    /** An explicit menu hold keeps a queued focus read alive when focus moves into the menu. */
+    readMenuEpisode(id: string): boolean {
+        if (this.series === undefined) return this.episodeReads.has(id);
+        this.queueEpisode(id);
+        return true;
+    }
+
     private queueEpisode(id: string, focusOnly = false): void {
         // Explicit activation promotes a queued focus read; blur must not cancel it.
         if (!focusOnly && this.queuedFocusEpisode === id) this.queuedFocusEpisode = undefined;
@@ -1091,9 +1102,11 @@ export class DetailsState {
             const id = this.episodeQueue.shift();
             if (id === undefined) break;
             this.episodeWorkers++;
+            const order = this.cardFlags?.stamp();
             this.session.call({ ...this.item(id), profileScoped: true, signal: episodeController.signal }).then(detail => {
                 if (!current()) return;
                 if (detail.id !== id || detail.type !== "episode") throw new ApiError({ kind: "invalid_response", path: "nextEpisode.item" });
+                if (order !== undefined) this.cardFlags?.read(detail, order);
                 this.episodeRefusals.delete(id);
                 const state = new DetailsState(detail, this.session, key => this.episodePreferenceChanged(state, key), this.watchedChanged, this.pendingElsewhere, undefined, this.quality, undefined, this.artwork);
                 // The fallback already on screen can hold this visit's version, audio, or subtitles.
@@ -1264,14 +1277,17 @@ export class DetailsState {
                 if (!this.current(controller) || actual === target) return;
             }
             if (!this.current(controller)) return;
+            const finish = this.cardFlags?.changing(this.detail.id, kind);
             try {
                 await this.session.call({ ...detailOperations.setPersonal(kind, this.detail.id, target), profileScoped: true, replayAfterRefresh: false, signal: controller.signal });
             } catch (error) {
+                finish?.();
                 // MutationDelivery.unconfirmed: no answer may still mean the write landed. A network failure here
                 // cannot tell an unsent request from a lost answer, so it is held like a timeout.
                 unanswered = error instanceof ApiError && (error.failure.kind === "timeout" || error.failure.kind === "network");
                 throw error;
             }
+            finish?.(this.current(controller) ? target : undefined);
             if (!this.current(controller)) return;
             const actual = await this.refresh(kind, controller, target, true);
             if (actual !== target) throw new Error("Personal state was not applied");
@@ -1290,6 +1306,7 @@ export class DetailsState {
     }
 
     private async refresh(kind: PersonalAction, controller: AbortController, requested = false, writeAccepted = false): Promise<boolean> {
+        const order = this.cardFlags?.stamp();
         if (kind === "watched") {
             if (this.detail.type === "audiobook") {
                 const book = await this.read(operations.getAudiobook(this.detail.id), controller, false);
@@ -1301,6 +1318,7 @@ export class DetailsState {
                     this.detail = detail;
                     this.onAudiobookRefreshed?.(book);
                     this.values.set(kind, book.played);
+                    if (order !== undefined) this.cardFlags?.read(detail, order);
                     this.watchedRevision++;
                 }
                 return book.played;
@@ -1324,6 +1342,7 @@ export class DetailsState {
                 // in flight; keep the richer extras/videos rather than wiping them.
                 this.detail = this.mergeDiscoveredTrailers(detail);
                 this.values.set(kind, detail.played);
+                if (order !== undefined) this.cardFlags?.read(detail, order);
                 this.watchedRevision++;
                 if (detail.type === "series" && detail.played === requested && (detail.played === true || writeAccepted)) {
                     this.aggregateWatched = detail.played;
@@ -1357,7 +1376,10 @@ export class DetailsState {
         }
         const membership = await this.read(detailOperations.membership(kind, this.detail.id), controller, false);
         if (membership.id !== this.detail.id) throw new Error("Membership item mismatch");
-        if (this.current(controller)) this.values.set(kind, membership.member);
+        if (this.current(controller)) {
+            this.values.set(kind, membership.member);
+            if (order !== undefined) this.cardFlags?.read({ id: membership.id, [kind === "favorites" ? "favorite" : "watchlist"]: membership.member }, order);
+        }
         return membership.member;
     }
 

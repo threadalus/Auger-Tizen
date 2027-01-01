@@ -37,6 +37,7 @@ import { DescriptionTranslations } from "./descriptionTranslation.ts";
 import { freshPlayPosition } from "./playbackPreparation.ts";
 import { SeriesEpisodes } from "./seriesEpisodes.ts";
 import { CardActions } from "./cardActions.ts";
+import { episodeBatches } from "./cardFlags.ts";
 import type { ConnectedServer } from "../session/core.ts";
 import { SessionError } from "../session/session.ts";
 import type { PublicStorage } from "../session/deviceIdentity.ts";
@@ -383,7 +384,9 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         foreground.abort();
         if (current.kind === "homeSection" || current.kind === "personal") current.pendingIndex = undefined;
         menuOrigin = { route: current, focus: host.focused() };
-        cardActions.open(card, options);
+        const seasonEpisode = current.kind === "season" && card.type === "episode";
+        const rowOrder = options.episodeRail || seasonEpisode ? 0 : rowOrders.get(current) ?? 0;
+        cardActions.open(card, { ...options, seasonEpisode, rowOrder });
     }, watchParty: {
         offered: () => {
             if (!watchPartyOffered) return false;
@@ -561,6 +564,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     const notInterestedStore = new NotInterestedStore();
     /** The store's stamp when each route's latest read began; a write answered since is not undone by that read. */
     const readStamps = new WeakMap<Route, number>();
+    const rowOrders = new WeakMap<Route, number>();
     notInterestedStore.onResult = (id, marked, accepted) => {
         const current = top();
         if (!accepted) {
@@ -579,6 +583,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     };
     const personalPending = (): boolean => detailWork?.pending === true || cardActions.pending;
     const cardActions = new CardActions(container, session, notInterestedStore, {
+        episodeRead: id => detailWork?.readMenuEpisode(id) ?? false,
         applied: (id, watched) => {
             visitedDetails.delete(id);
             // MediaCardWatchedSync.swift:15 refreshes Apple's cached page, which picks its season again; favorites keep it.
@@ -633,6 +638,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             visitOrder.add(id);
             if (visitOrder.size > 20) { const evicted = visitOrder.values().next().value!; visitOrder.delete(evicted); visitedDetails.delete(evicted); seriesSeasons.delete(evicted); }
         }
+        readEpisodeFlags(undefined);
         detailWork?.stop(); detailWork = undefined;
         const active = top();
         if (active?.kind === "live") active.live.cover();
@@ -645,6 +651,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     };
     let titleRowWork: TitleRowRead<unknown>[] = [];
     const titlePage = titlePageCapabilities(() => session.call({ ...operations.getCatalogSearchCapabilities(), profileScoped: true }));
+    const readEpisodeFlags = episodeBatches(session, cardActions.flags, async () => await titlePage.supports("itemsBatch") === "on", () => cardActions.refresh());
     let inputRevision = 0;
     /** Keys, pointer presses and focus moves; a Details change with none since the last render is an async answer. */
     let interactions = 0;
@@ -1205,6 +1212,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     /** Runs one read for the top route; an answer for a route or query no longer shown is dropped. */
     const load = <T>(current: Route, read: (signal: AbortSignal) => Promise<T>, apply: (value: T) => FocusTarget | void, quiet = false, onSettled?: () => void): void => {
         readStamps.set(current, notInterestedStore.stamp());
+        const rowOrder = cardActions.flags.stamp();
         const deferredItem = current.kind === "item" && deferredDetails.delete(current);
         const entryRevision = inputRevision;
         const enterResults = !quiet && (current.kind === "personal" || (current.kind === "library" && host.focused()?.key !== "sort"));
@@ -1227,6 +1235,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 current.failure = undefined;
                 current.stale = false;
                 const focus = apply(value);
+                rowOrders.set(current, rowOrder);
                 if (top() === current) {
                     const enterContent = enterResults && inputRevision === entryRevision;
                     const lateCalendarContext = (current.kind === "item" && current.seriesContext !== undefined) || (current.kind === "season" && current.episodeId !== undefined);
@@ -1770,6 +1779,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             (value, signal) => refreshWatched(current, value, signal),
             personalPending,
         );
+        details.cardFlags = cardActions.flags;
         details.presentsAlerts = true;
         details.onAudiobookRefreshed = refreshed => {
             if (current.data !== undefined) current.data.book = refreshed;
@@ -1780,6 +1790,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     const createItemDetails = (current: Extract<Route, { kind: "item" }>, detail: ItemDetail, artwork: Readonly<Record<string, string>>): DetailsState => {
         let seasonFocus: { season: number | undefined; revision: number } | undefined;
         const details = new DetailsState(detail, session, (audioClosed) => {
+            if (details.series && top() === current) readEpisodeFlags(details.series.loading ? undefined : details.series.episodes);
             if (details.series?.focusSelectedEpisode && seasonFocus?.season !== details.series.seasonNumber) {
                 seasonFocus = { season: details.series.seasonNumber, revision: inputRevision };
             }
@@ -1797,6 +1808,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             }
             detailsChanged(current, audioClosed);
         }, (value, signal) => refreshWatched(current, value, signal), personalPending, translations, () => resolutionCap.quality, signal => resolutionCap.ready(signal), artwork);
+        details.cardFlags = cardActions.flags;
         details.presentsAlerts = true;
         details.notInterestedStore = notInterestedStore;
         details.readStamp = readStamps.get(current) ?? 0;
@@ -1828,6 +1840,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             const episodes = await read(operations.listSeasonEpisodes(current.seriesId, current.seasonNumber, await episodeArtworkWhenKnown()), signal);
             if (signal.aborted || top() !== current || current.data === undefined) return;
             current.data.episodes = episodes;
+            readEpisodeFlags(episodes);
         }
         if (current.kind === "item" && current.data?.detail.type === "movie") current.data.boxSet?.start();
         if (current.kind === "item" && current.data?.details?.series !== undefined) {
@@ -2397,14 +2410,17 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                         previous.readStamp = readStamps.get(current) ?? previous.readStamp;
                         if (data.detail.played !== undefined) previous.values.set("watched", data.detail.played);
                         current.data = { ...data, details: previous };
+                        readEpisodeFlags(data.episodes);
                         detailWork = previous;
                         previous.start();
                         return;
                     }
                     stopDetails();
                     current.data = data;
+                    readEpisodeFlags(data.episodes);
                     if (data.detail !== undefined) {
                         const details = new DetailsState(data.detail, session, (audioClosed) => detailsChanged(current, audioClosed), (detail, signal) => refreshWatched(current, detail, signal), personalPending, translations, () => resolutionCap.quality, signal => resolutionCap.ready(signal), data.artwork);
+                        details.cardFlags = cardActions.flags;
                         details.presentsAlerts = true;
                         details.notInterestedStore = notInterestedStore;
                         details.readStamp = readStamps.get(current) ?? 0;
@@ -2653,6 +2669,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             detailWork = current.data.details;
             detailWork.start(current.kind === "audiobook" ? "personal" : "full");
         }
+        if (current.kind === "season" && !current.stale) readEpisodeFlags(current.data?.episodes);
         if (!hasData(current) || current.stale || (current.failure !== undefined && !isPersonalCollection(current))) {
             loadRoute(current, hasData(current));
             if (current.kind === "calendar") render(focus);

@@ -9,7 +9,7 @@ import type { NativeSession } from "../session/session.ts";
 export type RowSupport = "on" | "off" | "unknown";
 
 export function titlePageCapabilities(read: () => Promise<CatalogSearchCapabilities>): {
-    readonly supports: (feature: "boxSets" | "itemCollections") => Promise<RowSupport>;
+    readonly supports: (feature: "boxSets" | "itemCollections" | "itemsBatch") => Promise<RowSupport>;
     readonly seed: (capability: CatalogSearchCapabilities) => void;
 } {
     let answer: Promise<CatalogSearchCapabilities | undefined> | undefined;
