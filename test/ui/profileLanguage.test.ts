@@ -154,6 +154,29 @@ test("Add Profile offers German built-in pictures on a farm server without a cat
     }, true);
 });
 
+test("Arabic Profile pictures move left across eight columns and clamp to the short last row", async () => {
+    await withAddProfile("ar", async tv => {
+        await tv.page.locator(".profile-preset").first().waitFor();
+        assert.equal(await tv.focused(), "category:animals");
+        await tv.page.keyboard.press("ArrowDown");
+        assert.equal(await tv.focused(), "preset:0");
+        for (let i = 1; i <= 7; i++) {
+            await tv.page.keyboard.press("ArrowLeft");
+            assert.equal(await tv.focused(), `preset:${i}`);
+        }
+        await tv.page.keyboard.press("ArrowDown");
+        assert.equal(await tv.focused(), "preset:11");
+        await tv.page.keyboard.press("ArrowRight");
+        assert.equal(await tv.focused(), "preset:10");
+        await tv.page.keyboard.press("ArrowUp");
+        assert.equal(await tv.focused(), "preset:2");
+        await tv.page.keyboard.press("Enter");
+        const tick = tv.page.locator(".profile-preset .settings-checkmark");
+        assert.equal(await tick.evaluate(node => node.getBoundingClientRect().left - node.parentElement!.getBoundingClientRect().left), 0);
+        assert.deepEqual(await tv.page.locator(".profile-preset").evaluateAll(nodes => [0, 7, 8].map(i => nodes[i]!.getBoundingClientRect().x)), [1206, 170, 1206]);
+    }, true);
+});
+
 test("in Arabic Add Profile is mirrored: its form leads on the right and its labels are Arabic", async () => {
     await withAddProfile("ar", async tv => {
         const screen = tv.page.locator('[data-screen="profile-create"]');
@@ -188,7 +211,7 @@ test("in Arabic Add Profile is mirrored: its form leads on the right and its lab
 /** Opens the PIN screen with the device's German file held back, so the screen first draws in English. */
 async function withHeldCatalog(body: (tv: Tv, land: () => Promise<void>) => Promise<void>): Promise<void> {
     const tv = await openTv(browser, {
-        profiles: true, locale: "de-DE",
+        profiles: true, styles: "application", locale: "de-DE",
         // The page appends the language's script itself; hold that one until the test lands it.
         prepare: async page => { await page.addInitScript(() => {
             const original = Element.prototype.append;
@@ -253,7 +276,7 @@ test("Add Profile holds a late language file while editing the name and translat
         await tv.page.locator('[data-focus="add-profile"]').click();
         await tv.page.locator('[data-screen="profile-create"]').waitFor();
         await tv.page.locator('[data-focus="preset:0"]').waitFor();
-        assert.equal(await tv.focused(), "preset:0");
+        assert.equal(await tv.focused(), "category:animals");
         await tv.page.locator("#create-profile-name").focus();
         await tv.page.locator("#create-profile-name").fill("Kid");
         const name = await tv.page.locator("#create-profile-name").elementHandle();

@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.28.1] - 2027-01-01
+
+### Fixes
+
+- **Profiles**: Match the Profile form to Apple TV on screen ([#1426](https://github.com/threadalus/Auger-Tizen/pull/1426), [`b0be2ddb`](https://github.com/threadalus/Auger-Tizen/commit/b0be2ddb))
+
 ## [1.28.0] - 2027-01-01
 
 ### Features

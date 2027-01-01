@@ -12,6 +12,7 @@ import { shownLanguage } from "../i18n/language.ts";
 import { integerText } from "../i18n/numbers.ts";
 import { onCatalogLoaded, translate, type MessageKey } from "../i18n/translate.ts";
 import { centredDialog } from "./confirmationDialog.ts";
+import { physicalKey } from "./keys.ts";
 import { pinProblem, pinScreen } from "./pinScreen.ts";
 import { profileAvatar } from "./profilePicker.ts";
 import { builtInAvatars, PROFILE_STYLES, profilePresets } from "./profilePresets.ts";
@@ -20,6 +21,7 @@ import { field, textInput } from "./marquee.ts";
 import { navigationIcon } from "./navigationIcon.ts";
 import { lateRedraw } from "./selectRelease.ts";
 
+const PRESET_COLUMNS = 8;
 const CONTENT_RATINGS = [
     ["G", "newProfile.rating.g"],
     ["PG", "newProfile.rating.pg"],
@@ -50,7 +52,7 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
     let libraries: UserLibrary[] | undefined;
     let librariesFailed = false;
     let librariesError = "";
-    let alert: { readonly deleteName: string } | { readonly title: string; readonly message: string; readonly returnFocus: string; readonly reload?: boolean } | undefined;
+    let alert: { readonly deleteName: string; readonly scrollTop: number } | { readonly title: string; readonly message: string; readonly returnFocus: string; readonly reload?: boolean } | undefined;
     let updateLibraries = (): void => undefined;
     let redrawer: (() => void) | undefined;
 
@@ -166,6 +168,21 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
         let drawLibraries: (() => void) | undefined;
         let row = 0;
         const column = el("div", "profile-create-controls");
+        // Leave the neighbouring controls in view. ScreenHost moves focus after this listener, so wait for the frame.
+        column.addEventListener("keydown", event => {
+            const key = physicalKey(event);
+            if (key !== "up" && key !== "down") return;
+            requestAnimationFrame(() => {
+                const target = document.activeElement;
+                if (!(target instanceof HTMLElement) || !column.contains(target)) return;
+                const bounds = column.getBoundingClientRect();
+                const rect = target.getBoundingClientRect();
+                const half = target instanceof HTMLInputElement ? 30 : target.offsetHeight / 2;
+                const centre = rect.top + rect.height / 2;
+                column.scrollTop += key === "up" ? Math.min(0, centre - half - bounds.top - 180)
+                    : Math.max(0, centre + half - bounds.bottom + 180);
+            });
+        });
         const section = (title: string, content: HTMLElement, trailing?: HTMLElement): HTMLElement => {
             const block = el("section", "profile-create-section");
             const heading = el("div", "profile-create-section-heading");
@@ -185,15 +202,20 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
                 const control = rowButton(`preset:${index}`, label, () => {
                     if (pictures !== "dicebear" && draft.avatar === reference) draft.chooseAvatar();
                     else draft.chooseAvatar(reference, url);
-                    render(`preset:${index}`);
-                }, firstRow + Math.floor(index / 6));
+                    render(`preset:${index}`, column.scrollTop);
+                }, firstRow + Math.floor(index / PRESET_COLUMNS));
                 control.element.className = "profile-preset";
                 control.element.setAttribute("aria-pressed", String(draft.avatar === reference));
                 const avatar = profileAvatar({ id: `preset-${index}`, name: draft.name, hasPin: false, isPrimary: false, isChild: child,
-                    avatar: reference, avatarUrl: url }, options.server.server.http.base.baseUrl, 88);
-                avatar.style.background = "none";
+                    avatar: reference, avatarUrl: url }, options.server.server.http.base.baseUrl, 104);
+                avatar.style.background = "rgba(255,255,255,.04)";
                 avatar.querySelector(".navigation-avatar-fallback")?.remove();
                 control.element.appendChild(avatar);
+                if (draft.avatar === reference) {
+                    const check = el("span", "settings-checkmark");
+                    check.setAttribute("aria-hidden", "true");
+                    control.element.appendChild(check);
+                }
                 grid.appendChild(control.element);
             });
             return grid;
@@ -223,7 +245,7 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
                 }));
                 row++;
                 column.appendChild(section(translate("profiles.form.avatar"), presetGrid(presets, row), shuffle.element));
-                row += Math.ceil(presets.length / 6);
+                row += Math.ceil(presets.length / PRESET_COLUMNS);
             } else column.appendChild(section(translate("profiles.form.avatar"), el("p", "signin-text", translate("profiles.form.initialsTitle"))));
         } else {
             // Keep the picture section, including the edit-only Initials row, in the form from the first paint.
@@ -235,7 +257,7 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
                 const active = document.activeElement;
                 const activeFocus = active instanceof HTMLElement ? active.dataset.focus : undefined;
                 const activeInColumn = active instanceof HTMLElement && column.contains(active);
-                const shouldFocusPreset = active instanceof HTMLInputElement && active.dataset.focus === "create-name" && !pictureFocusTaken;
+                const shouldFocusCategory = active instanceof HTMLInputElement && active.dataset.focus === "create-name" && !pictureFocusTaken;
                 for (const old of pictureControls) {
                     const index = controls.indexOf(old);
                     if (index >= 0) controls.splice(index, 1);
@@ -248,7 +270,7 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
                     groups.find(group => group.presets.some(preset => preset.reference === draft.avatar)) ?? groups[0];
                 if (category !== undefined) {
                     categoryId = category.id;
-                    const presetRows = Math.ceil(category.presets.length / 6);
+                    const presetRows = Math.ceil(category.presets.length / PRESET_COLUMNS);
                     const firstRow = -presetRows - 1;
                     const categories = el("div", "profile-style-row");
                     for (const group of groups) {
@@ -260,15 +282,16 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
                     }
                     content.append(categories, presetGrid(category.presets, firstRow));
                 }
-                const clear = profile ? rowButton("avatar-initials", translate("profiles.avatarStyle.initials"), () => {
+                const initials = translate("profiles.edit.initials");
+                const clear = profile ? rowButton("avatar-initials", initials, () => {
                     draft.chooseAvatar();
                     render("avatar-initials", column.scrollTop);
                 }, -1) : undefined;
                 if (clear !== undefined) {
                     pictureControls.push(clear);
                     clear.element.className = "browse-button profile-settings-row profile-avatar-initials";
-                    clear.element.setAttribute("aria-label", translate("profiles.avatarStyle.initials"));
-                    clear.element.replaceChildren(el("span", "settings-row-title", translate("profiles.avatarStyle.initials")));
+                    clear.element.setAttribute("aria-label", initials);
+                    clear.element.replaceChildren(el("span", "settings-row-title", initials));
                     clear.element.setAttribute("aria-pressed", String(draft.avatar === ""));
                     if (draft.avatar === "") {
                         const check = el("span", "settings-checkmark");
@@ -284,12 +307,16 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
                 controls.splice(pictureInsertionIndex, 0, ...pictureControls);
                 pictureSection = section(translate("profiles.form.avatar"), content);
                 column.prepend(pictureSection);
+                if (!pickerOpen && shouldFocusCategory && category) {
+                    pictureControls.find(control => control.key === `category:${category.id}`)?.element.focus();
+                    column.scrollTop = 0;
+                    return;
+                }
                 if (active instanceof HTMLElement && column.contains(active)) {
                     const overflow = active.getBoundingClientRect().bottom - column.getBoundingClientRect().bottom;
                     if (overflow > 0) column.scrollTop += overflow;
                 }
-                if (!pickerOpen && shouldFocusPreset) controls.find(control => control.key === "preset:0")?.element.focus();
-                else if (!pickerOpen && activeInColumn && activeFocus !== undefined) controls.find(control => control.key === activeFocus)?.element.focus({ preventScroll: true });
+                if (!pickerOpen && activeInColumn && activeFocus !== undefined) controls.find(control => control.key === activeFocus)?.element.focus({ preventScroll: true });
             };
             insertPictures();
         }
@@ -379,21 +406,26 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
             if (choices !== undefined) control.element.addEventListener("pointerdown", () => { pickerScrollTop = column.scrollTop; }, { capture: true });
             control.element.className = "browse-button profile-settings-row";
             control.element.setAttribute("aria-label", choices === undefined || typeof value === "boolean" ? title : `${title}, ${display}`);
-            control.element.replaceChildren(el("span", "settings-row-title", title));
+            const text = el("span", "settings-row-title", title);
+            if (detail !== undefined) {
+                const help = el("span", "profile-create-switch-detail", translate(detail));
+                help.id = `profile-${key}-detail`;
+                control.element.setAttribute("aria-describedby", help.id);
+                const copy = el("span", "profile-create-switch-text");
+                copy.append(text, help);
+                control.element.replaceChildren(copy);
+            } else control.element.replaceChildren(text);
             if (typeof value === "boolean") {
+                control.element.classList.add("profile-create-switch");
+                if (key === "create-child") control.element.classList.add("profile-create-child");
                 control.element.setAttribute("role", "switch");
                 control.element.setAttribute("aria-checked", String(value));
                 const indicator = el("span", "settings-switch");
                 indicator.setAttribute("aria-hidden", "true");
                 control.element.appendChild(indicator);
-                const group = el("div", "profile-create-switch");
-                group.appendChild(control.element);
-                if (detail !== undefined) group.appendChild(el("p", "profile-create-switch-detail", translate(detail)));
-                row++;
-                column.appendChild(group);
-                return;
+            } else {
+                control.element.appendChild(el("span", "settings-row-value", display));
             }
-            control.element.appendChild(el("span", "settings-row-value", display));
             if (choices !== undefined) {
                 const chevron = navigationIcon("chevron-right");
                 chevron.classList.add("settings-chevron");
@@ -408,32 +440,16 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
             draft.pin = "";
         });
         if (!bootstrap) {
-            const switchGroup = el("div", "profile-create-switch");
-            const toggle = rowButton("create-child", translate("newProfile.child"), () => { draft.isChild = !child; render("create-child", column.scrollTop); });
-            toggle.element.className = "browse-button profile-settings-row";
-            toggle.element.setAttribute("role", "switch");
-            toggle.element.setAttribute("aria-label", translate("newProfile.child"));
-            toggle.element.setAttribute("aria-checked", String(child));
-            toggle.element.replaceChildren(el("span", "settings-row-title", translate("newProfile.child")));
-            const childIndicator = el("span", "settings-switch");
-            childIndicator.setAttribute("aria-hidden", "true");
-            toggle.element.appendChild(childIndicator);
-            row++;
-            const switchDetail = el("p", "profile-create-switch-detail", translate("newProfile.childDetail"));
-            switchDetail.id = "profile-create-child-detail";
-            toggle.element.setAttribute("aria-describedby", switchDetail.id);
-            switchGroup.append(toggle.element, switchDetail);
-            column.appendChild(switchGroup);
+            setting("create-child", "newProfile.child", child, () => { draft.isChild = !child; }, "newProfile.childDetail");
             const requestsSupported = (initial !== undefined && initial.requests !== undefined) || (initial === undefined && options.household.requestsAllowedSupported);
             if (child || initial) {
-                const ratingOption = CONTENT_RATINGS.find(([value]) => value === rating);
                 const noLimit = translate("settings.noLimit");
                 const ratings = initial ? [
-                    pickerOption("", noLimit), pickerOption("G", translate("newProfile.rating.g")), pickerOption("6", "6"),
-                    pickerOption("PG", translate("newProfile.rating.pg")), pickerOption("12", "12"), pickerOption("PG-13", translate("newProfile.rating.pg13")),
-                    pickerOption("15", "15"), pickerOption("16", "16"), pickerOption("R", translate("newProfile.rating.r")),
+                    pickerOption("", translate("profiles.access.anyRating")), pickerOption("G", translate("newProfile.rating.g")), pickerOption("6", "6 / FSK 6"),
+                    pickerOption("PG", translate("newProfile.rating.pg")), pickerOption("12", "12 / 12A / FSK 12"), pickerOption("PG-13", translate("newProfile.rating.pg13")),
+                    pickerOption("15", "15 / MA 15+"), pickerOption("16", "16"), pickerOption("R", translate("newProfile.rating.r")),
                 ] : CONTENT_RATINGS.map(([value, message]) => pickerOption(value, translate(message)));
-                const currentRating = ratingOption ? translate(ratingOption[1]) : rating || noLimit;
+                const currentRating = ratings.find(([value]) => value === rating)?.[1] ?? rating;
                 if (!ratings.some(([value]) => value === rating)) ratings.push(pickerOption(rating, rating));
                 setting("create-rating", "newProfile.rating", currentRating, () => undefined, undefined, ratings, value => { access.rating = String(value ?? ""); }, rating);
                 if (initial) {
@@ -444,9 +460,9 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
                         setting("edit-age", "profiles.edit.age", age === null ? noLimit : integerText(age), () => undefined, undefined, ages, value => { access.age = value === null ? null : Number(value); }, age);
                         if (age && initial.requireAge !== undefined) setting("edit-require-age", "profiles.edit.requireAge", access.requireAge === true, () => { access.requireAge = !access.requireAge; });
                     }
-                    const quality = [pickerOption("", noLimit), pickerOption("1080p", "1080p"), pickerOption("2160p", "2160p")];
+                    const quality = [pickerOption("", noLimit), pickerOption("1080p", "1080p"), pickerOption("2160p", "4K (2160p)")];
                     if (access.quality !== "" && !quality.some(([value]) => value === access.quality)) quality.push(pickerOption(access.quality, access.quality));
-                    setting("edit-quality", "profiles.edit.quality", access.quality || noLimit, () => undefined, undefined, quality, value => { access.quality = String(value ?? ""); }, access.quality);
+                    setting("edit-quality", "profiles.edit.quality", quality.find(([value]) => value === access.quality)?.[1] ?? access.quality, () => undefined, undefined, quality, value => { access.quality = String(value ?? ""); }, access.quality);
                 }
                 if (requestsSupported) setting("edit-requests", "newProfile.requestsAllowed", access.requests === true,
                     () => { draft.setRequestsAllowed(!access.requests); }, "newProfile.requestsAllowedHelp");
@@ -467,7 +483,7 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
                         } else if (libraries.length === 0) {
                             content.push(el("p", "signin-text", translate("newProfile.librariesEmpty")));
                         } else {
-                            content.push(el("p", "profile-create-subheading", translate("newProfile.allowed")));
+                            content.push(el("h2", "profile-create-label profile-create-subheading", translate("newProfile.allowed")));
                             for (const library of libraries) {
                                 const control = { ...button(`library:${library.id}`, library.name, () => {
                                     if (submitting) return;
@@ -551,11 +567,12 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
             else submit.element.removeAttribute("data-navigation-disabled");
         };
         syncValidity();
+        submit.element.classList.add("profile-create-submit");
         column.appendChild(actions([submit]));
         if (profile && !profile.isPrimary) {
             row++;
             const remove = rowButton("delete-profile", translate("profiles.delete.option"), () => {
-                alert = { deleteName: profile.name };
+                alert = { deleteName: profile.name, scrollTop: column.scrollTop };
                 render();
             });
             remove.element.className = "browse-button profile-settings-row profile-delete-row";
@@ -568,7 +585,7 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
         preview.append(tilePreview, previewHint);
         const updatePreview = (): void => {
             const previewName = draft.name === "" ? translate("newProfile.previewName") : draft.name;
-            const avatar = profileAvatar({ id: profile?.id ?? "new-profile", name: previewName, hasPin: draft.pin !== "", isPrimary: false, isChild: child,
+            const avatar = profileAvatar({ id: profile?.id ?? "preview", name: previewName, hasPin: draft.pin !== "", isPrimary: false, isChild: child,
                 avatarUrl: draft.avatarUrl, avatar: draft.avatar }, options.server.server.http.base.baseUrl);
             const face = el("span", "profile-face");
             face.appendChild(avatar);
@@ -606,7 +623,7 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
             updateLibraries = () => undefined;
             if ("deleteName" in alert) {
                 const confirmation = alert;
-                const dismiss = (): void => { if (!submitting) { alert = undefined; render("delete-profile"); } };
+                const dismiss = (): void => { if (!submitting) { alert = undefined; render("delete-profile", confirmation.scrollTop); } };
                 const back = button("cancel-delete", translate("common.cancel"), dismiss);
                 const remove = button("confirm-delete", translate("profiles.delete.option"), () => {
                     if (alert === confirmation) void submitEdit("delete");
@@ -620,6 +637,7 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
                     controls: [{ ...back, row: 0 }, { ...remove, row: 0 }],
                     focus: back.key, back: dismiss, translated: true,
                 }, focus === remove.key ? remove.key : back.key);
+                column.scrollTop = confirmation.scrollTop;
                 return;
             }
             const currentAlert = alert;
