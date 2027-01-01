@@ -1,6 +1,6 @@
 // A two-button dialog over the whole app, on the card confirmationDialog.ts draws. It holds the remote until it closes; the screen underneath keeps its place.
 
-import { remoteKey } from "./keys.ts";
+import { digitKey, remoteKey } from "./keys.ts";
 import { listenSelectRelease, releasedSelect, swallowSelect } from "./selectRelease.ts";
 import { type Control, el } from "./screen.ts";
 
@@ -65,10 +65,10 @@ export function mountAppDialog(root: HTMLElement, options: AppDialogOptions): Ap
     };
     const onKey = (event: KeyboardEvent): void => {
         const key = remoteKey(event);
-        if (key === undefined) {
+        if (key === undefined && digitKey(event) === undefined) {
             return;
         }
-        // The dialog is modal; the underlying screen must not also navigate on this key.
+        // The dialog is modal; the underlying screen must not also navigate or type on this key.
         event.preventDefault();
         event.stopImmediatePropagation();
         if (key === "back") {

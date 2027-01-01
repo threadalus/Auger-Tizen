@@ -149,6 +149,7 @@ export function pinScreen(profile: ProfileSummary, baseUrl: string, notes: reado
             // Apple focuses the centre key so the pad's four neighbours are one move away.
             focus: "5",
             translated: true,
+            digit: append,
             dispose: () => { stopCatalog(); late.clear(); },
             // onExitCommand: Back deletes a digit, and leaves only when none is left.
             back: () => (digits === "" ? cancel() : remove()),

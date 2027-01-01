@@ -28,6 +28,7 @@ let installs = false;
 let install: { readonly version: string; readonly progress: (share: number) => void; readonly signal: AbortSignal; readonly finish: (result: UpdateResult) => void } | undefined;
 let restarts = 0;
 const registeredKeys: string[] = [];
+let numberKeys = 0;
 
 const mount = (withPlayer = true, allowAudiobooks = false): void => {
     accountsScreen?.destroy();
@@ -52,6 +53,7 @@ const mount = (withPlayer = true, allowAudiobooks = false): void => {
             }
             exits++;
         },
+        registerNumberKeys: () => { numberKeys++; return () => { numberKeys--; }; },
         ...(allowAudiobooks ? { allowAudiobooks: true } : {}),
         ...(storeOpens === undefined ? {} : { openUpdateStore: () => { storeRequests++; return Promise.resolve(storeOpens === true); } }),
         ...(installs ? { installUpdate: (version, progress, signal) => new Promise(finish => { install = { version, progress, signal, finish }; }), restart: () => { restarts++; } } : {}),
@@ -63,6 +65,7 @@ const harness = {
     storage,
     keyManager,
     registeredKeys,
+    get numberKeys() { return numberKeys; },
     get exits() { return exits; },
     failExit() { exitFails = true; },
     /** The next mount runs Auger 1.23.0 on a TV that can open other apps. */

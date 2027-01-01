@@ -83,6 +83,30 @@ test("Samsung channel keys are registered only during a channel visit and releas
     }
 });
 
+test("number keys are registered only when asked, past a refused one, and released", () => {
+    const previous = ["window", "tizen"].map(key => ({ key, descriptor: Object.getOwnPropertyDescriptor(globalThis, key) }));
+    const events: string[] = [];
+    Object.defineProperty(globalThis, "window", { configurable: true, value: { localStorage: undefined } });
+    Object.defineProperty(globalThis, "tizen", { configurable: true, value: { tvinputdevice: {
+        getSupportedKeys: () => ["0", "1", "2", "3", "4", "5", "6", "7", "9"].map(name => ({ name })),
+        registerKey: (key: string) => { events.push(key); if (key === "3") throw new Error("Key unavailable"); },
+        unregisterKey: (key: string) => events.push("-" + key),
+    } } });
+    try {
+        const options = platformOptions("0.26.3");
+        assert.deepEqual(events, []);
+        const release = options.registerNumberKeys!();
+        assert.deepEqual(events.splice(0), ["0", "1", "2", "3", "4", "5", "6", "7", "9"]);
+        release();
+        assert.deepEqual(events, ["-0", "-1", "-2", "-4", "-5", "-6", "-7", "-9"]);
+    } finally {
+        for (const { key, descriptor } of previous) {
+            if (descriptor === undefined) Reflect.deleteProperty(globalThis, key);
+            else Object.defineProperty(globalThis, key, descriptor);
+        }
+    }
+});
+
 test("a TV that can open other apps opens TV-Store on Auger's page", async () => {
     const previous = ["window", "tizen"].map(key => ({ key, descriptor: Object.getOwnPropertyDescriptor(globalThis, key) }));
     class Parts { readonly parts: unknown[]; constructor(...parts: unknown[]) { this.parts = parts; } }
