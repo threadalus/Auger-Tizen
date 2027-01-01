@@ -62,6 +62,7 @@ export interface ScrubHost {
     readonly holdSeekIndicator: ReturnType<typeof mountHoldSeekIndicator>;
     readonly isWatchParty: boolean;
     readonly livePosition?: (() => number) | undefined;
+    jump(seconds: number): void;
     live(): PlayingView | undefined;
     skipView(): PlayingView | undefined;
     canSeek(): boolean;
@@ -163,7 +164,7 @@ export function mountScrub(host: ScrubHost): Scrub {
         thumbnail.clear();
         if (target !== undefined) {
             pendingSkipTarget = target;
-            controls.seekToSeconds(target);
+            host.jump(target);
         }
         render();
     };
@@ -298,7 +299,7 @@ export function mountScrub(host: ScrubHost): Scrub {
         cancelScrub();
         if (target !== undefined) {
             pendingSkipTarget = target;
-            controls.seekToSeconds(target);
+            host.jump(target);
         }
         reveal();
         host.focusBar();
@@ -338,7 +339,7 @@ export function mountScrub(host: ScrubHost): Scrub {
         cancelScrub();
         if (moved && target !== undefined) {
             pendingSkipTarget = target;
-            controls.seekToSeconds(target);
+            host.jump(target);
         }
         if (resume) controls.setPaused(false);
         host.focusBar();

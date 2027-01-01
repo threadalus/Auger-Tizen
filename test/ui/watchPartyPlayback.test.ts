@@ -326,7 +326,7 @@ test("corner capsule delays 500 ms, shows Syncing / Reconnecting, shifts status 
                     back: noop, background: noop, suspend: noop, restore: noop, dismissError: noop,
                     selectAudio: noop, selectSubtitle: noop, selectQuality: noop,
                     retryTrackInfo: noop, retrySettings: noop, retryCompletion: noop,
-                    playNext: noop, showUpNext: noop, cancelAutoplay: noop, stopShuffling: noop, pickAnother: noop, keepWatching: noop,
+                    loadEpisodeRow: noop, playNext: noop, showUpNext: noop, cancelAutoplay: noop, stopShuffling: noop, pickAnother: noop, keepWatching: noop,
                     startSubtitleAI: noop, subtitleAIAction: noop, selectAIResult: noop,
                     syncSubtitle: noop, resetSubtitleTiming: noop, selectSecondarySubtitle: noop, subtitleTool: noop,
                     seekThumbnail: async () => undefined,

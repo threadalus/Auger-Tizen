@@ -14,7 +14,7 @@ import { type EpisodeSpoilerSettings } from "../ui/episodeSpoilers.ts";
 import type { ResolutionCap } from "../ui/resolutionCap.ts";
 import type { Attempt } from "./attempt.ts";
 import type { PlaybackView, PlayRequest } from "./controller.ts";
-import { nextEpisode, onDeckPlays, readOnDeck } from "./nextEpisode.ts";
+import { laterEpisodes, nextEpisode, onDeckPlays, readOnDeck } from "./nextEpisode.ts";
 import { advanceShufflePick, nextShufflePart, refreshShuffle, shufflePick, skipShuffle } from "./nextShuffle.ts";
 import type { PlayerStillWatchingGuard } from "./stillWatchingGuard.ts";
 import { AUTOPLAY_COUNTDOWN_SECONDS, endCreditsStart, finishedTitle, hideSpoilers, loadPresentation, MANUAL_COUNTDOWN_THRESHOLD_SECONDS, NEXT_UP_END_SECONDS, refused } from "./upNextItem.ts";
@@ -27,6 +27,7 @@ type PlayingView = Extract<PlaybackView, { readonly phase: "playing" | "paused" 
 interface Completion {
     readonly attempt: Attempt;
     readonly abort: AbortController;
+    readonly returnTitle?: PlayRequest | undefined;
     /** Absent until the first end card, null after the warning has expired. */
     cancelNotice?: (() => void) | null;
     pending: boolean;
@@ -55,7 +56,7 @@ export interface UpNextPlayer {
     show(view: PlaybackView): void;
     draw(attempt: Attempt): void;
     /** Starts a successor. `unattended`: nobody pressed anything, so Still Watching keeps counting. */
-    start(request: PlayRequest, unattended: boolean): void;
+    start(request: PlayRequest, unattended: boolean, returnTitle?: PlayRequest): void;
     /** The viewer chose this one. */
     play(request: PlayRequest): void;
     /** The sleep timer ran out: the next attempt starts paused. */
@@ -134,12 +135,12 @@ export class UpNext {
         this.beginCompletion(attempt);
     }
 
-    private beginCompletion(attempt: Attempt, shuffleAdvance?: { readonly unattended: boolean }): void {
+    private beginCompletion(attempt: Attempt, shuffleAdvance?: { readonly unattended: boolean }, selection?: { next?: PlayRequest; back?: PlayRequest | undefined }): void {
         attempt.endedDuringChange = false;
         this.player.leave(attempt);
-        this.nextStart = undefined;
+        this.nextStart = selection?.next;
         this.nextStartUnattended = false;
-        this.completion = { attempt, abort: new AbortController(), pending: false, autoplays: false, pickingAnother: undefined, advancingShuffle: false, shuffleScopeLabel: attempt.request.shuffleScopeLabel, ...(shuffleAdvance === undefined ? {} : { shuffleAdvance }) };
+        this.completion = { attempt, returnTitle: selection?.back, abort: new AbortController(), pending: false, autoplays: false, pickingAnother: undefined, advancingShuffle: false, shuffleScopeLabel: attempt.request.shuffleScopeLabel, ...(shuffleAdvance === undefined ? {} : { shuffleAdvance }) };
         this.retry();
     }
 
@@ -176,9 +177,10 @@ export class UpNext {
 
     /** The successor takes over from the finished card. */
     private startNext(request: PlayRequest, unattended: boolean): void {
+        const back = this.completion?.returnTitle;
         this.cancel();
         this.nextStart = request;
-        this.player.start(request, unattended);
+        this.player.start(request, unattended, back?.contentId === request.contentId ? undefined : back);
     }
 
     /**
@@ -232,7 +234,8 @@ export class UpNext {
             this.player.show(this.finishedCard(completion, state, card.next, card.status ?? (state === "finalizing" || state === "resolving" ? working : "upNext.headingFinished"), card.deck, card.retryable === true, state === "failed" && stage === "session"));
         };
         // Apple's playShufflePart loads the next part with a plain loading state, not the end screen.
-        if (shuffleId === undefined || completion.shuffleAdvance !== undefined) show("finalizing");
+        if (this.nextStart && current()) this.player.show({ phase: "loading", title: this.nextStart.title });
+        else if (shuffleId === undefined || completion.shuffleAdvance !== undefined) show("finalizing");
         else if (current()) this.player.show({ phase: "loading", title: attempt.request.title, nextPart: true });
         try {
             // A Retry after a failed lookup finds the session ended already, and sends no STOP of its own.
@@ -261,7 +264,7 @@ export class UpNext {
             if (shuffleAdvance !== undefined) {
                 // Once: a Retry after a failed lookup takes the finished card's path, which reuses the advanced Shuffle.
                 completion.shuffleAdvance = undefined;
-                show("ready", { next: attempt.prompt?.next, status: "upNext.headingShuffle" });
+                show("ready", { next: attempt.prompt?.next ?? attempt.offer.episode, status: "upNext.headingShuffle" });
                 this.advanceNext(undefined, shuffleAdvance.unattended);
                 return;
             }
@@ -424,6 +427,20 @@ export class UpNext {
         if (!unattended) this.stillWatching.recordViewerAction();
         const view = this.player.view();
         const attempt = this.liveAttempt();
+        if ((view.phase === "playing" || view.phase === "paused") && attempt && !attempt.prompt && selected) {
+            if (!this.player.canPaint(attempt) || attempt.signal.aborted || attempt.request.watchParty || attempt.request.tvReceivedAt !== undefined) return;
+            if (selected === attempt.offer.returnTitle) {
+                this.beginCompletion(attempt, undefined, { next: selected });
+                return;
+            }
+            // Only a current row item can replace playback. Never trust a caller's file or resume point.
+            const next = view.shelf?.items.find(item => item.contentId === selected.contentId && item.fileId === selected.fileId);
+            if (!next) return;
+            const back = attempt.offer.returnTitle ?? this.previousTitle(attempt, view);
+            if (attempt.request.shuffleId !== undefined) this.beginCompletion(attempt, { unattended: false }, { back });
+            else this.beginCompletion(attempt, undefined, { next, back });
+            return;
+        }
         if ((view.phase === "playing" || view.phase === "paused") && attempt?.prompt !== undefined) {
             const request = this.liveNext(attempt, selected);
             if (request === undefined) return;
@@ -643,8 +660,63 @@ export class UpNext {
 
     // --- the panel while the video plays ---
 
+    // PlayerViewModel.swift:5628-5678. Returning leaves a Shuffle and never replays a remote start command.
+    private previousTitle(attempt: Attempt, view: PlayingView): PlayRequest {
+        const { contentId, fileId, episode, episodeNumberEnd } = attempt.request;
+        const { title, seriesTitle, seriesId, seasonNumber, episodeNumber, episodeLabels, airDate } = view;
+        return {
+            contentId, fileId: attempt.plan?.effectiveMediaFileId ?? fileId, startSeconds: attempt.sourceSeconds, title,
+            ...(episode && { episode }), ...(seriesId && { seriesId }), seriesTitle, seasonNumber, episodeNumber,
+            episodeNumberEnd, episodeLabels, airDate,
+        };
+    }
+
+    startReturnTimer(attempt: Attempt): void {
+        const offer = attempt.offer;
+        if (!offer.returnTitle || offer.cancelReturn) return;
+        offer.cancelReturn = this.clock.schedule(() => {
+            delete offer.returnTitle;
+            if (this.liveAttempt() === attempt && !attempt.signal.aborted) this.player.draw(attempt);
+        }, 30000);
+    }
+
+    // TVPlayerControls.swift:583-597,642-646. The full-page prompt still has one successor.
+    private shelf(attempt: Attempt): PlayingView["shelf"] {
+        const { offer, request } = attempt;
+        if (request.watchParty || request.tvReceivedAt !== undefined || request.extra || offer.episodeLoading) return;
+        const first = offer.episode;
+        const items = first ? [first, ...(offer.following ?? [])] : offer.deckFailed ? [] : offer.deck;
+        if (!items.length) return;
+        const kind = !first ? "deck" : first.episode ? "episodes" : "upNext";
+        return { kind, items: items.map(item => this.shownNext(item) ?? item) };
+    }
+
+    loadEpisodeRow(): void {
+        const attempt = this.liveAttempt();
+        if (!attempt?.started || attempt.prompt || attempt.signal.aborted || attempt.request.watchParty || attempt.request.tvReceivedAt !== undefined) return;
+        attempt.offer.rowRequested = true;
+        this.beginDiscovery(attempt);
+        void this.expandRow(attempt);
+    }
+
+    private async expandRow(attempt: Attempt): Promise<void> {
+        const { offer } = attempt;
+        if (!offer.rowRequested || !offer.later) return;
+        const rest = offer.later;
+        delete offer.later;
+        try {
+            for await (const item of rest) {
+                if (this.liveAttempt() !== attempt || attempt.signal.aborted) return;
+                (offer.following ??= []).push(item);
+                this.player.draw(attempt);
+            }
+        } catch {
+            // Keep already resolved playable files. A failed later season does not invalidate Up Next.
+        }
+    }
+
     /** The panel and the button that opens it, as the player's view carries them. */
-    view(attempt: Attempt, plan: PlaybackPlan): Pick<PlayingView, "episodes" | "nextButton" | "upNext"> {
+    view(attempt: Attempt, plan: PlaybackPlan): Pick<PlayingView, "episodes" | "nextButton" | "upNext" | "shelf" | "returnTitle"> {
         // TVPlayerTransportCluster.swift:96-103. On Deck never supplies a next episode.
         const next = attempt.request.watchParty ? undefined : attempt.offer.episode;
         const episodes = {
@@ -653,7 +725,11 @@ export class UpNext {
                 next && attempt.request.shuffleId ? { nextButton: "shuffle" as const } : {}),
         };
         const prompt = attempt.prompt;
-        if (prompt === undefined) return episodes;
+        if (prompt === undefined) {
+            const shelf = this.shelf(attempt);
+            const { returnTitle } = attempt.offer;
+            return { ...episodes, ...(shelf && { shelf }), ...(returnTitle && { returnTitle }) };
+        }
         const shuffle = attempt.request.shuffleId !== undefined;
         const scope = shuffle ? prompt.next?.shuffleScopeLabel ?? attempt.request.shuffleScopeLabel : undefined;
         const nothingNext = prompt.next === undefined && prompt.loading !== true;
@@ -906,7 +982,7 @@ export class UpNext {
     beginDiscovery(attempt: Attempt): void {
         const shuffle = attempt.request.shuffleId !== undefined;
         // PlayerViewModel.beginNextUpPostroll: a Shuffle reads its announced pick when the card opens.
-        if (attempt.offer.started || attempt.request.tvReceivedAt !== undefined || attempt.request.watchParty === true || attempt.request.extra === true || (shuffle && !this.inPromptWindow(attempt))) return;
+        if (attempt.offer.started || attempt.request.tvReceivedAt !== undefined || attempt.request.watchParty === true || attempt.request.extra === true || (shuffle && !attempt.offer.rowRequested && !this.inPromptWindow(attempt))) return;
         attempt.offer.started = true;
         attempt.offer.episodeLoading = attempt.request.episode === true || shuffle;
         attempt.offer.deckLoading = !shuffle;
@@ -928,8 +1004,11 @@ export class UpNext {
 
     /** A seek does not cancel this read. Only a new attempt or an aborted session does. */
     private async discover(attempt: Attempt, part: "all" | "episode" | "deck" = "all"): Promise<void> {
-        const read = <T>(spec: RequestSpec<T>): Promise<T> => this.session.call({ ...spec, profileScoped: true, signal: attempt.signal });
-        const live = (): boolean => this.liveAttempt() === attempt && !attempt.signal.aborted;
+        const live = (): boolean => this.liveAttempt() === attempt && !attempt.signal.aborted && attempt.signal === this.session.authoritySignal;
+        const read: Read = spec => {
+            if (!live()) throw abortedError();
+            return this.session.call({ ...spec, profileScoped: true, signal: attempt.signal });
+        };
         const capRead = this.pickQuality(attempt.signal);
         if (part !== "deck") {
             try {
@@ -946,9 +1025,14 @@ export class UpNext {
                 } else if (attempt.request.episode === true) {
                     const fileId = attempt.plan?.effectiveMediaFileId;
                     if (fileId === undefined) throw new ApiError({ kind: "invalid_response", path: "playback_plan.effective_media_file_id" });
-                    const next = await nextEpisode(read, attempt.request.contentId, fileId, attempt.request.seriesTitle, await capRead);
+                    const later = laterEpisodes(read, attempt.request.contentId, fileId, attempt.request.seriesTitle, await capRead);
+                    const first = await later.next();
                     if (!live()) return;
-                    attempt.offer.episode = next;
+                    attempt.offer.episode = first.done ? undefined : first.value;
+                    if (!first.done) {
+                        attempt.offer.later = later;
+                        void this.expandRow(attempt);
+                    }
                     attempt.offer.episodeSettled = true;
                     attempt.offer.episodeFailed = false;
                 } else if (live()) {

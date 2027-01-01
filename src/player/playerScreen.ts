@@ -34,6 +34,7 @@ import { mountWatchPartyCapsule } from "./watchPartyCapsule.ts";
 import { mountScrub, SKIP_TIMELINE_MS } from "./scrub.ts";
 import { hasAudio, hasSubtitles, mountPlayerMenu, type PlayerMenuEntry } from "./playerMenu.ts";
 import { clockText } from "./playerText.ts";
+import { mountPlayerReturns } from "./playerReturns.ts";
 import { mountPlayerShelf } from "./playerShelf.ts";
 import { mountPlayerCard } from "./playerCard.ts";
 import { type ChannelPresentation } from "./channelPresentation.ts";
@@ -163,10 +164,12 @@ export function mountPlayerScreen(
     episodesButton.hidden = true;
     transport.append(episodesButton);
     if (companion) menuButtons.playback.before(companion.button);
+    const returns = channel || isWatchParty ? undefined : mountPlayerReturns(section, pause, controls, clock, () => playingView(view), () => render());
+    const jump = returns?.jump ?? ((seconds: number) => controls.seekToSeconds(seconds));
     const transportButtons = Array.from(transport.querySelectorAll("button"));
     const menu = mountPlayerMenu({
         controls, fixedSpeed: isWatchParty || !!channel, canSeek,
-        live: () => playingView(view),
+        jump, live: () => playingView(view),
         render: () => render(),
         reveal: () => reveal(),
     });
@@ -185,7 +188,7 @@ export function mountPlayerScreen(
         cancelHide?.();
         cancelHide = undefined;
         dismissed = true;
-        controls.seekToSeconds(seconds);
+        jump(seconds);
         render();
     });
     const holdSeekIndicator = mountHoldSeekIndicator(section, controls, clock);
@@ -241,7 +244,7 @@ export function mountPlayerScreen(
     let reloadingSkip: PlayingView | undefined;
     const scrub = mountScrub({
         controls, clock, thumbnail, holdSeekIndicator, isWatchParty, canSeek, livePosition: channel?.livePosition,
-        live: () => playingView(view),
+        jump, live: () => playingView(view),
         skipView: () => reloadingSkip ?? playingView(view),
         render: () => render(),
         reveal: () => reveal(),
@@ -314,6 +317,8 @@ export function mountPlayerScreen(
         if (scrub.preview === undefined) thumbnail.clear();
         bar.setAttribute("aria-disabled", String(!active || !canSeek()));
         const upNextOpen = upNextShown();
+        if (!active && !(view.phase === "loading" && view.seekTarget !== undefined)) returns?.clear();
+        returns?.draw(activeView, !active || upNextOpen || menuOpen() || pill.usable || scrub.active || alerts.buttons.length > 0, controlsHidden());
         if (!active || upNextOpen || controlsHidden() || !canSeek()) shelf?.reset();
         else shelf?.update(activeView);
         overlay.style.display = view.phase === "error" || upNextOpen ? "none" : "block";
@@ -469,7 +474,7 @@ export function mountPlayerScreen(
             if (roomPanel === undefined && document.activeElement !== overlay) overlay.focus();
         } else if (active) {
             const focusedNode = document.activeElement;
-            const held = shelf?.open || transport.contains(focusedNode) || focusedNode === bar || (focusedNode === skip && pill.usable) || alerts.holdsFocus();
+            const held = shelf?.open || focusedNode === returns?.time || transport.contains(focusedNode) || focusedNode === bar || (focusedNode === skip && pill.usable) || alerts.holdsFocus();
             if (roomPanel === undefined && !held) pause.focus();
         }
         if (roomPanel === undefined && active && !menu.open) {
@@ -490,7 +495,7 @@ export function mountPlayerScreen(
 
     const scrubberOwnsArrows = (): boolean => {
         if (menuOpen() || playingView(view) === undefined) return false;
-        return !transport.contains(document.activeElement);
+        return document.activeElement !== returns?.time && !transport.contains(document.activeElement);
     };
 
     const reveal = (): void => {
@@ -557,7 +562,7 @@ export function mountPlayerScreen(
         }
         if (shelf?.open) return shelf.selectTarget;
         // A hidden Skip offer cannot change the action of a press on a menu row.
-        return [menuOpen() ? undefined : pill.offer, view.phase, companion?.isOpen, menu.open, scrub.timeline, scrub.holding, scrub.preview !== undefined, scrub.holding ? undefined : scrub.rate, controlsHidden(), pill.usable, alerts.buttons.length, alerts.target].join("|");
+        return [menuOpen() ? undefined : pill.offer, view.phase, companion?.isOpen, menu.open, scrub.timeline, scrub.holding, scrub.preview !== undefined, scrub.holding ? undefined : scrub.rate, controlsHidden(), pill.usable, returns?.offered, alerts.buttons.length, alerts.target].join("|");
     };
     let openingArrow: "up" | "down" | undefined;
     let openingArrowAt = 0;
@@ -583,7 +588,7 @@ export function mountPlayerScreen(
         const hiddenPrompt = controlsHidden() && !menuOpen() && !scrub.timeline;
         const opensControls = hiddenPrompt && playingView(view) && !scrub.holding && !upNextShown()
             && (key === "up" || key === "down"
-                || (key === "enter" && !released && isFreshSelect() && !pill.usable && !alerts.buttons.length));
+                || (key === "enter" && !released && isFreshSelect() && !pill.usable && returns?.offered === undefined && !alerts.buttons.length));
         // A channel hold takes longer than the skip debounce. Cancel on keydown, before waiting for release.
         if (opensControls && scrub.active) scrub.cancel();
         if (channel && !menuOpen() && (!scrub.active || timelineOnly()) && event.type === "keydown" && (key === "up" || key === "down")) {
@@ -666,6 +671,10 @@ export function mountPlayerScreen(
             skip.click();
             return;
         }
+        if (key === "enter" && returns?.offered !== undefined && (hiddenPrompt || document.activeElement === returns.time)) {
+            returns.time.click();
+            return;
+        }
         if (key === "play_pause" || key === "play" || key === "pause" || key === "stop" || key === "rewind" || key === "fast_forward") {
             scrub.pendingTarget = undefined;
             if (key === "stop") {
@@ -691,10 +700,8 @@ export function mountPlayerScreen(
                     scrub.cancel();
                     bar.focus();
                 }
-                if (shelf?.open) {
-                    shelf.close();
-                    pause.focus();
-                }
+                if (shelf?.open) pause.focus();
+                shelf?.close(); // Also cancel a Down press waiting for the first episode.
                 if (playing !== undefined) controls.seekBy(key === "rewind" ? -playing.seekIntervals.backward : playing.seekIntervals.forward);
             }
             reveal();
@@ -747,6 +754,15 @@ export function mountPlayerScreen(
         }
         const visibleTransport = transportButtons.filter(button => !button.hidden);
         const at = visibleTransport.findIndex(button => button === document.activeElement);
+        if (returns?.offered !== undefined && key === "right" && at === visibleTransport.length - 1) {
+            returns.time.focus();
+            return;
+        }
+        if (returns && document.activeElement === returns.time && (key === "left" || key === "right" || key === "up")) {
+            if (key === "left") visibleTransport.at(-1)?.focus();
+            if (key === "up") bar.focus();
+            return;
+        }
         if (document.activeElement === skip && key === "down") {
             pause.focus();
             render();
@@ -933,6 +949,7 @@ export function mountPlayerScreen(
             thumbnail.clear();
             holdSeekIndicator.clear();
             shelf?.reset();
+            returns?.clear();
             pill.destroy();
             spinnerTimer.reset();
             unsubscribe();

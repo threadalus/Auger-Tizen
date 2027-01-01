@@ -113,6 +113,7 @@ export interface PlayRequest {
     readonly airDate?: string | undefined;
     readonly runtimeMinutes?: number | undefined;
     readonly backdropUrl?: string | undefined;
+    readonly backdropThumbhash?: string;
     /** False for series key art. Absent or true is an episode still. */
     readonly backdropIsEpisodeStill?: boolean | undefined;
     /** The show's own art, for Up Next's page background. Never an episode still. */
@@ -317,6 +318,9 @@ export type PlaybackView =
           readonly buffering: boolean;
           /** Up Next may still offer On Deck or a retry without a transport button. */
           readonly episodes?: boolean;
+          readonly seriesId?: string | undefined;
+          readonly returnTitle?: PlayRequest;
+          readonly shelf?: { readonly kind: "episodes" | "upNext" | "deck"; readonly items: readonly PlayRequest[] };
           readonly nextButton?: "episode" | "shuffle";
           readonly upNext?: { readonly next: PlayRequest | undefined; readonly deck: readonly PlayRequest[]; readonly countdown: number | undefined; /** The countdown's full length, for the ring (Apple's `nextUpCountdownTotalSeconds`). */ readonly countdownTotal?: number; readonly status: string; readonly loading?: boolean; readonly failed?: boolean; readonly shuffle?: true; readonly shuffleScopeLabel?: string; readonly shuffleActionError?: MessageKey; /** The playing item's art, when nothing is next or the next is of the same show. */ readonly finishedBackdropUrl?: string | undefined; readonly finishedTitle?: string; readonly episode?: true };
           readonly resumePending?: boolean;
@@ -382,6 +386,7 @@ export interface PlayerControls {
     retryTrackInfo(): void;
     retrySettings(): void;
     retryCompletion(): void;
+    loadEpisodeRow(): void;
     playNext(request?: PlayRequest): void;
     /** Opens the manual Up Next panel. Apple tvOS `showNextUpNow`. */
     showUpNext(): void;
@@ -598,7 +603,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             view: () => this.current,
             show: view => this.show(view),
             draw: attempt => this.showPlayback(attempt),
-            start: (request, unattended) => this.startPlay(request, unattended),
+            start: (request, unattended, back) => this.startPlay(request, unattended, back),
             play: request => this.play(request),
             holdNext: () => { this.sleepPausePending = true; },
             resume: () => this.setPaused(false),
@@ -659,7 +664,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         return this.stillWatching.shouldGate(this.readStillWatchingThreshold());
     }
 
-    private startPlay(request: PlayRequest, preserveGuard: boolean): void {
+    private startPlay(request: PlayRequest, preserveGuard: boolean, returnTitle?: PlayRequest): void {
         if (this.upNext.finishing) return;
         speedRetest.playbackStarting();
         const previous = this.attempt;
@@ -698,7 +703,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             bufferingQuality, bufferingMode: syncedWatchParty ? "never" : (this.lastBufferingMode ?? DEFAULT_BUFFERING_QUALITY_MODE), bufferingAdvertised: false, bufferingRestore: undefined, skipPillShown: false,
             autoNextSupported: false,
             promptSeconds: 30, promptDismissed: false, promptPending: false, promptLookedUp: false, prompt: undefined,
-            offer: { started: false, manual: false, credits: false, creditsCountdown: undefined, creditsDeadline: undefined, cancelCreditsTimer: undefined, episodeLoading: false, deckLoading: false, episodeSettled: false, episodeFailed: false, episode: undefined, deckSettled: false, deckFailed: false, episodeWindowRetried: false, deckWindowRetried: false, deckRetried: false, episodeManualRetried: false, deckManualRetried: false, deck: [], presentationFor: undefined, pickingAnother: undefined, pickAnotherError: undefined },
+            offer: { ...(returnTitle && { returnTitle }), started: false, manual: false, credits: false, creditsCountdown: undefined, creditsDeadline: undefined, cancelCreditsTimer: undefined, episodeLoading: false, deckLoading: false, episodeSettled: false, episodeFailed: false, episode: undefined, deckSettled: false, deckFailed: false, episodeWindowRetried: false, deckWindowRetried: false, deckRetried: false, episodeManualRetried: false, deckManualRetried: false, deck: [], presentationFor: undefined, pickingAnother: undefined, pickAnotherError: undefined },
             rectPending: false,
             appliedRect: undefined,
             transportCommandCount: 0,
@@ -2963,6 +2968,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         }
         // Apple reads the next episode and On Deck once the item loads (PlayerViewModel.swift:6604-6607), so Show Up Next is offered from the start.
         this.upNext.beginDiscovery(attempt);
+        this.upNext.startReturnTimer(attempt);
         this.upNext.updatePrompt(attempt);
         // Hiding dropped the picture rectangle. One AVPlay refuses here is retried on the next tick.
         if (resumed) {
@@ -3283,6 +3289,10 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         }
     }
 
+    loadEpisodeRow(): void {
+        this.upNext.loadEpisodeRow();
+    }
+
     playNext(selected?: PlayRequest): void {
         this.sleepPausePending = false;
         this.upNext.playNext(selected);
@@ -3341,6 +3351,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         attempt.live = false;
         attempt.channelLoad?.waiting.abort();
         this.party.attemptEnds();
+        attempt.offer.cancelReturn?.();
         this.upNext.cancelCreditsCountdown(attempt, false);
         attempt.bufferingQuality.destroy();
         this.clearThumbnails(attempt);
@@ -4194,6 +4205,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             title: labels.title,
             positionSeconds: this.party.position(attempt),
             seriesTitle: labels.seriesTitle,
+            seriesId: attempt.request.seriesId ?? attempt.hud.metadata?.seriesId,
             seasonNumber: labels.seasonNumber,
             episodeNumber: labels.episodeNumber,
             ...(labels.episodeLabels === undefined ? {} : { episodeLabels: labels.episodeLabels }),

@@ -8346,3 +8346,246 @@ test("the chapter title rolls only when it overflows the current card", async ()
         assert.equal(await rolls(), 0);
     } finally { await page.close(); }
 });
+
+const episodeRow = {
+    kind: "episodes" as const,
+    items: Array.from({ length: 5 }, (_, i) => ({
+        contentId: "episode:" + (i + 4), fileId: "file-" + i, title: ["First Light", "The crossing", "The tide turns", "Homeward", "The last watch"][i]!,
+        seriesId: "series", seasonNumber: 1, episodeNumber: i + 4, episode: true as const, runtimeMinutes: 42 + i, startSeconds: 0,
+        backdropUrl: "/private/still", hideBackdrop: true as const, backdropThumbhash: "1QcSHQRnh493V4dIh4eXh1h4kJUI",
+    })),
+};
+
+test("Next Episodes remembers its selection separately from Chapters and never loads a hidden still", async () => {
+    const { page } = await open();
+    try {
+        let requests = 0;
+        page.on("request", request => { if (request.url().includes("/private/")) requests++; });
+        await show(page, { ...chapterView(), seriesTitle: "The shore", title: "Arrival", seasonNumber: 1, episodeNumber: 3, shelf: episodeRow });
+        await remote(page, DOWN);
+        await remote(page, RIGHT);
+        await remote(page, DOWN);
+        assert.equal(await page.locator(".player-shelf h2:visible").innerText(), "Next Episodes");
+        assert.match(await page.locator(".player-shelf :focus").innerText(), /E4/);
+        assert.equal(await page.locator(".player-shelf :focus canvas").count(), 1);
+        assert.deepEqual(await page.locator(".player-shelf :focus").boundingBox(), { x: 80, y: 760, width: 300, height: 274 });
+        await capture(page, "shelf-episodes");
+        await remote(page, RIGHT);
+        await remote(page, UP);
+        assert.equal(await focused(page), "shelf-chapter:1");
+        await remote(page, DOWN);
+        assert.match(await page.locator(".player-shelf :focus").innerText(), /E5/);
+        await remote(page, ENTER);
+        assert.deepEqual(await commands(page), ["playNext episode:5 file-1"]);
+        assert.equal(requests, 0);
+    } finally { await page.close(); }
+});
+
+test("a film without chapters opens On Deck, with a title return immediately after Pause", async () => {
+    const { page } = await open();
+    try {
+        const returnTitle = { contentId: "old", fileId: "first", title: "Arrival", startSeconds: 400, episode: true as const, seriesId: "series", seasonNumber: 1, episodeNumber: 3 };
+        await show(page, { ...playing(TRACKS), shelf: { kind: "deck", items: [{ contentId: "film", fileId: "f1", title: "Harbour", startSeconds: 0, durationSeconds: 7200 }] } });
+        await remote(page, DOWN);
+        assert.equal(await page.locator(".player-shelf h2:visible").innerText(), "On Deck");
+        await capture(page, "shelf-deck");
+        await remote(page, BACK);
+        await show(page, { ...playing(TRACKS), title: "First Light", seriesId: "series", seasonNumber: 1, episodeNumber: 4, returnTitle });
+        await remote(page, RIGHT);
+        assert.equal(await focused(page), "return-title");
+        assert.match(await page.locator(":focus").innerText(), /Return to E3/);
+        await capture(page, "shelf-return-title");
+        await remote(page, ENTER);
+        assert.deepEqual(await commands(page), ["playNext old first"]);
+    } finally { await page.close(); }
+});
+
+for (const from of [370, 369, 430, 431]) test("a jump to 6:40 from " + from + " offers the old time only beyond 30 seconds for exactly 6 seconds", async () => {
+    const { page } = await open();
+    try {
+        await show(page, chapterView(from));
+        await remote(page, DOWN);
+        if (from < 400) await remote(page, RIGHT);
+        await remote(page, ENTER);
+        const button = page.locator('[data-focus="return-time"]');
+        const offered = Math.abs(from - 400) > 30;
+        assert.equal(await button.isVisible(), offered);
+        await page.clock.runFor(5999);
+        assert.equal(await button.isVisible(), offered);
+        await page.clock.runFor(1);
+        assert.equal(await button.isVisible(), false);
+        assert.deepEqual(await commands(page), ["seekToSeconds 400"]);
+    } finally { await page.close(); }
+});
+
+test("Select over the picture returns to the old time once after a chapter jump", async () => {
+    const { page } = await open();
+    try {
+        await show(page, chapterView(400));
+        await remote(page, DOWN);
+        await remote(page, LEFT);
+        await remote(page, ENTER);
+        assert.match(await page.locator('[data-focus="return-time"]').innerText(), /Return to 6:40/);
+        const fill = page.locator('[data-focus="return-time"] .player-skip-fill');
+        assert.equal(await fill.evaluate(node => getComputedStyle(node).animationDuration), "6s");
+        await page.clock.runFor(1500);
+        await capture(page, "shelf-return-time");
+        await remote(page, ENTER);
+        assert.deepEqual(await commands(page), ["seekToSeconds 0", "seekToSeconds 400"]);
+        assert.equal(await page.locator('[data-focus="return-time"]').isVisible(), false);
+    } finally { await page.close(); }
+});
+
+test("Return to time survives a seek reload, yields to Skip Intro and clears on a new title", async () => {
+    const { page } = await open();
+    try {
+        await show(page, chapterView(400));
+        await remote(page, DOWN);
+        await remote(page, LEFT);
+        await remote(page, ENTER);
+        const button = page.locator('[data-focus="return-time"]');
+        await show(page, { phase: "loading", title: "The Movie", seekTarget: 0 });
+        assert.equal(await button.isVisible(), false);
+        await show(page, { ...chapterView(20), skipMarker: INTRO });
+        assert.equal(await pill(page), "Skip Intro");
+        assert.equal(await button.isVisible(), false);
+        await show(page, chapterView(61));
+        assert.equal(await button.isVisible(), true);
+        await show(page, { phase: "loading", title: "New" });
+        await show(page, { ...playing(TRACKS), title: "New" });
+        assert.equal(await button.isVisible(), false);
+    } finally { await page.close(); }
+});
+
+test("a shuffled film uses Up Next and a long episode title rolls only on focus", async () => {
+    const { page } = await open();
+    try {
+        const movie = { contentId: "film", fileId: "f1", title: "A film", startSeconds: 0, durationSeconds: 7200 };
+        await show(page, { ...playing(TRACKS), shelf: { kind: "upNext", items: [movie] } });
+        await remote(page, DOWN);
+        assert.equal(await page.locator(".player-shelf h2").innerText(), "Up Next");
+        await remote(page, BACK);
+        const next = { ...episodeRow.items[0]!, title: "The longest episode name in this whole season ".repeat(3), seasonNumber: 2, episodeNumber: 1 };
+        await show(page, { ...playing(TRACKS), seasonNumber: 1, shelf: { kind: "episodes", items: [next, episodeRow.items[1]!] } });
+        await remote(page, DOWN);
+        assert.match(await page.locator(".player-shelf :focus").innerText(), /S2 E1/);
+        const rolling = () => page.locator(".shelf-episode .shelf-name > span").first().evaluate(node => node.getAnimations().length);
+        assert.equal(await rolling(), 1);
+        await remote(page, RIGHT);
+        assert.equal(await rolling(), 0);
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await remote(page, LEFT);
+        assert.equal(await rolling(), 0);
+    } finally { await page.close(); }
+});
+
+test("Down opens a delayed pick only if the viewer stayed on its button", async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing(TRACKS));
+        await remote(page, DOWN);
+        await show(page, { ...playing(TRACKS), shelf: episodeRow });
+        assert.equal(await focused(page), "shelf-episode:0");
+        await remote(page, BACK);
+        await show(page, playing(TRACKS));
+        await remote(page, DOWN);
+        await remote(page, UP);
+        const onBar = await focused(page);
+        await show(page, { ...playing(TRACKS), shelf: episodeRow });
+        assert.equal(await focused(page), onBar);
+    } finally { await page.close(); }
+});
+
+for (const kind of ["episodes", "deck"] as const) test(kind + " keeps the focused Arabic card in view and closes on a media seek", async () => {
+    const { page } = await open();
+    try {
+        await page.evaluate(catalog => window.player.setLanguage("ar", catalog), JSON.parse(readFileSync(new URL("../../src/i18n/catalog/ar.json", import.meta.url), "utf8")));
+        const items = Array.from({ length: 10 }, (_, index) => ({
+            ...episodeRow.items[0]!, contentId: "episode:" + index, title: "الحلقة " + index, seriesTitle: "المسلسل " + index,
+        }));
+        const view = { ...playing(TRACKS), seasonNumber: 1, shelf: { kind, items } };
+        await show(page, view);
+        await remote(page, RIGHT);
+        await remote(page, DOWN);
+        for (let i = 1; i < items.length; i++) {
+            await remote(page, LEFT);
+            assert.equal(await focused(page), "shelf-episode:" + i);
+            const box = (await page.locator(".shelf-card:focus").boundingBox())!;
+            assert.ok(box.x >= 0 && box.x + box.width <= 1920);
+        }
+        const current = items[9]!;
+        const mark = (await page.locator(".shelf-card:focus .shelf-code").boundingBox())!;
+        const runtime = (await page.locator(".shelf-card:focus .shelf-runtime").boundingBox())!;
+        assert.ok(mark.x >= runtime.x + runtime.width);
+        const name = page.locator(".shelf-card:focus .shelf-name > span");
+        assert.equal(await name.evaluate(node => getComputedStyle(node).direction), "rtl");
+        assert.equal(await name.evaluate(node => node.getAnimations().length), 0);
+        const long = "عنوان الحلقة طويل جداً ".repeat(10);
+        await show(page, { ...view, shelf: { kind, items: [...items.slice(0, 9), { ...current, title: long, seriesTitle: long }] } });
+        assert.equal(await name.evaluate(node => node.getAnimations().length), 1);
+        const animation = await name.evaluateHandle(node => node.getAnimations()[0]!);
+        const box = await page.locator(".shelf-card:focus").boundingBox();
+        await show(page, { ...view, shelf: { kind, items: [...items.slice(0, 9), { ...current, title: long, seriesTitle: long, backdropUrl: "/private/replaced", runtimeMinutes: 59 }] } });
+        assert.deepEqual(await page.locator(".shelf-card:focus").boundingBox(), box);
+        assert.equal(await name.evaluate((node, roll) => node.getAnimations()[0] === roll, animation), true);
+        await show(page, view);
+        assert.equal(await name.evaluate(node => node.getAnimations().length), 0);
+        await remote(page, BACK);
+        assert.equal(await focused(page), "pause");
+        await remote(page, DOWN);
+        assert.equal(await focused(page), "shelf-episode:9");
+        await remote(page, 417);
+        assert.deepEqual(await commands(page), ["seekBy 10"]);
+        assert.equal(await focused(page), "pause");
+    } finally { await page.close(); }
+});
+
+for (const kind of ["episodes", "deck"] as const) test(kind + " cancels a held episode Select if the file changes under focus", async () => {
+    const { page } = await open();
+    try {
+        const view = { ...playing(TRACKS), phase: "paused" as const, shelf: { kind, items: episodeRow.items } };
+        await show(page, view);
+        await remote(page, DOWN);
+        await keyEvent(page, "keydown", ENTER);
+        await show(page, { ...view, shelf: { kind, items: [{ ...episodeRow.items[0]!, fileId: "other" }] } });
+        await keyEvent(page, "keyup", ENTER);
+        assert.equal(await focused(page), "shelf-episode:0");
+        assert.deepEqual(await commands(page), []);
+        await remote(page, ENTER);
+        assert.deepEqual(await commands(page), ["playNext episode:4 other"]);
+    } finally { await page.close(); }
+});
+
+test("a late episode row cannot take focus after a media seek", async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing(TRACKS));
+        await remote(page, DOWN);
+        await remote(page, 412);
+        await show(page, { ...playing(TRACKS), shelf: episodeRow });
+        assert.equal(await focused(page), "pause");
+        assert.deepEqual(await commands(page), ["seekBy -10"]);
+    } finally { await page.close(); }
+});
+
+test("Return to time clears the row and the subtitle stays above the timeline", async () => {
+    const { page } = await open();
+    try {
+        const view = { ...chapterView(400), shelf: episodeRow, captions: { text: "Dialogue", appearance: DEFAULT_APPEARANCE } };
+        await show(page, view);
+        await remote(page, DOWN);
+        await remote(page, LEFT);
+        await remote(page, ENTER);
+        await show(page, { ...view, positionSeconds: 0 });
+        await remote(page, DOWN);
+        await remote(page, DOWN);
+        await remote(page, DOWN);
+        assert.equal(await focused(page), "shelf-episode:0");
+        const box = async (selector: string) => (await page.locator(selector).boundingBox())!;
+        const button = await box('[data-focus="return-time"]');
+        const captions = await box(".player-captions");
+        assert.ok(button.y + button.height <= (await box(".player-shelf")).y);
+        assert.ok(captions.y + captions.height <= (await box(".player-bar")).y);
+        assert.deepEqual(await commands(page), ["seekToSeconds 0"]);
+    } finally { await page.close(); }
+});

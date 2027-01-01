@@ -90,6 +90,8 @@ Chapters run left to right in every language. Arabic mirrors the words, time and
 
 The row keeps its card sizes while it has focus. A fresh picture can replace an existing one in place. Switching between a text card and a picture waits until the viewer leaves the row. Signed chapter pictures last 15 minutes, so opening the controls or entering Chapters checks whether the last read is over ten minutes old. A failed refresh keeps the existing chapters. See `silo-apple` at `9cf66a72`, `TVPlayerLibraryRows.swift:16-54`, `TVPlayerCells.swift:308-310,388-389` and `PlayerViewModel.swift:10444-10449`.
 
+Next Episodes and On Deck follow the reading direction of the screen. Each row remembers its own selection. A held Select follows the chapter time or the chosen title and file, so an updated picture can finish loading without changing the selection. If the target changes before release, the viewer must press Select again. A media seek also cancels a pending request to open the row when its first item arrives. See `TVPlayerLibraryRows.swift:181-231` and `TVPlayerCells.swift:401-474` at the same revision.
+
 ## Missing playback session before the first picture
 
 Apple TV renews a missing session at the requested position even before playback starts. It treats both HTTP 404 and `installation_changed` as a missing session. See `silo-apple` at `0b9a7c079d694136ae682b74bcda63149b8e8ec3`, `PlayerViewModel.swift:4730-4735,8817-8889` and `PlaybackSessionBridge.swift:3037-3044`.

@@ -33,6 +33,13 @@ function episode(detail: WatchDetail): { series: string; season: number; number:
 
 /** Fresh authorized data only. A failed read is never mistaken for an exhausted season. */
 export async function nextEpisode(read: Read, contentId: string, effectiveFileId: string, seriesTitle?: string, quality?: string): Promise<PlayRequest | undefined> {
+    const first = await laterEpisodes(read, contentId, effectiveFileId, seriesTitle, quality).next();
+    return first.done ? undefined : first.value;
+}
+
+/** Pause after the first item for Up Next. Only a viewer opening the row needs more reads. */
+export async function* laterEpisodes(read: Read, contentId: string, effectiveFileId: string, seriesTitle?: string, quality?: string): AsyncGenerator<PlayRequest, void> {
+    let count = 0;
     const current = await read(operations.watchDetail(contentId));
     if (current.id !== contentId) invalid();
     const context = episode(current);
@@ -53,9 +60,9 @@ export async function nextEpisode(read: Read, contentId: string, effectiveFileId
             const own = rows.find(row => row.id === current.id && row.episodeNumber === context.number) ?? rows.find(row => foldsEpisode(row, current.id));
             if (own === undefined) invalid();
             lastCovered = Math.max(lastCovered, own.episodeNumberEnd ?? own.episodeNumber);
-        }
+        } else lastCovered = 0;
         for (const row of [...rows].sort((a, b) => a.episodeNumber - b.episodeNumber)) {
-            if (season.seasonNumber === context.season && row.episodeNumber <= lastCovered) continue;
+            if (row.episodeNumber <= lastCovered) continue;
             const readable = (row.files ?? []).filter(file => !file.unreadable);
             if (readable.length === 0) continue;
             const detail = await read(operations.watchDetail(row.id));
@@ -69,19 +76,21 @@ export async function nextEpisode(read: Read, contentId: string, effectiveFileId
             // The season row already has the synopsis and still (Apple's PlayerNextUpEpisode reads them there), so the card needs no second read.
             const airDate = row.airDate ?? detail.airDate;
             const episodeLabels = detail.episodeLabels ?? current.episodeLabels;
-            return {
+            lastCovered = Math.max(row.episodeNumberEnd ?? row.episodeNumber, version.multiEpisodeEnd ?? 0);
+            yield {
                 contentId: detail.id, fileId: version.fileId, title: detail.title, startSeconds: resume ?? 0, episode: true, seriesId: next.series, ...(seriesTitle === undefined ? {} : { seriesTitle }), seasonNumber: detail.seasonNumber, episodeNumber: detail.episodeNumber, ...(watch === undefined ? {} : { watch }),
                 ...(row.overview === undefined ? {} : { overview: row.overview }),
                 ...(airDate === undefined ? {} : { airDate }),
                 ...(row.episodeNumberEnd === undefined ? {} : { episodeNumberEnd: row.episodeNumberEnd }),
                 ...(episodeLabels === undefined ? {} : { episodeLabels }),
                 runtimeMinutes: row.runtimeMinutes,
+                ...(row.stillThumbhash === undefined ? {} : { backdropThumbhash: row.stillThumbhash }),
                 ...(row.stillUrl === undefined ? {} : { backdropUrl: row.stillUrl }),
                 ...(row.stillIsEpisodeStill === undefined ? {} : { backdropIsEpisodeStill: row.stillIsEpisodeStill }),
             };
+            if (++count === 10) return;
         }
     }
-    return undefined;
 }
 
 /**
@@ -137,6 +146,7 @@ export async function readOnDeck(read: Read, contentId: string, publish?: (items
                     ...(card.year === undefined ? {} : { year: card.year }),
                     overview: card.overview,
                     backdropUrl: card.backdropUrl,
+                    ...(card.backdropThumbhash === undefined ? {} : { backdropThumbhash: card.backdropThumbhash }),
                     ...(card.backdropIsEpisodeStill === undefined ? {} : { backdropIsEpisodeStill: card.backdropIsEpisodeStill }),
                     startSeconds: start ?? 0,
                     ...(thumbnailPositionSeconds === undefined ? {} : { thumbnailPositionSeconds }),
