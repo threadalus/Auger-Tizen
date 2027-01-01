@@ -5,7 +5,7 @@
 // MediaActionFeedback ("Couldn't Update Item" / "Your change wasn't saved. Please try again.") elsewhere.
 
 import { operations } from "../api/operations.ts";
-import { detailOperations, type HomeDismissal } from "../api/detailOperations.ts";
+import { detailOperations, type HomeDismissal, type PersonalAction } from "../api/detailOperations.ts";
 import type { Card } from "../contracts/v2/catalog.ts";
 import type { NativeSession } from "../session/session.ts";
 import { markEnglishOnly } from "../i18n/direction.ts";
@@ -13,10 +13,11 @@ import { translate } from "../i18n/translate.ts";
 import { centredDialog } from "./confirmationDialog.ts";
 import { remoteKey } from "./keys.ts";
 import { el } from "./screen.ts";
+import { CardFlags, hasMenuFlags } from "./cardFlags.ts";
 import { NotInterestedStore } from "./notInterestedStore.ts";
 import { heldSelect, listenSelectRelease, moveSelect, releasedSelect, swallowSelect } from "./selectRelease.ts";
 
-/** What the opener knows about the card. A field it does not know is read from the item before the menu opens. */
+/** What the opener knows about the card. A missing flag offers no action. */
 export type MenuCard = Pick<Card, "id" | "title" | "type"> & Partial<Pick<Card, "played" | "favorite" | "watchlist" | "notInterested" | "positionSeconds" | "seriesId">> & {
     /** A Details season pill, whose menu is Apple's season-only Mark Season Watched or Unwatched. */
     readonly seasonPill?: boolean;
@@ -33,11 +34,14 @@ export interface CardMenuOptions {
     readonly sectionRow?: boolean | undefined;
     /** Series/season TVEpisodeRail card: localized watched, favorite, and watchlist rows only (silo-apple#1253). */
     readonly episodeRail?: boolean | undefined;
+    /** The standalone season page uses the ordinary card labels. */
+    readonly seasonEpisode?: boolean;
     /** A wide still in a thumbnail row: Apple draws it as EpisodeThumbCard, whose menu has no Not Interested row. */
     readonly wide?: boolean | undefined;
 }
 
 export interface CardActionsHost {
+    readonly episodeRead: (id: string) => boolean;
     /** A change was applied; reread what shows it. `watched` is true for a landed watched change. */
     readonly applied: (id: string, watched: boolean) => void;
     /** The server accepted a new Not interested mark; drop the title from the rows that suggest it before the reread, as HomeViewModel.removeNotInterested does. */
@@ -105,11 +109,8 @@ export class CardActions {
     private reading: AbortController | undefined;
     /** The open menu, so a change landing behind it can redraw its rows. */
     private shown: { readonly card: MenuCard; readonly options: CardMenuOptions; readonly anchor: HTMLElement | undefined; readonly source: MenuCard } | undefined;
-    /**
-     * Changes the server accepted, keyed by the row's own card object. Until a reread replaces that object, reopening
-     * its menu shows the accepted state rather than the row's stale one; fresh rows bring the server's state instead.
-     */
-    private readonly accepted = new WeakMap<MenuCard, Pick<MenuCard, "played" | "favorite" | "watchlist" | "notInterested">>();
+    readonly flags = new CardFlags();
+    private readonly acceptedMark = new WeakMap<MenuCard, boolean>();
     private readonly writes = new Map<string, AbortController>();
     private readonly container: HTMLElement;
     private readonly session: NativeSession;
@@ -141,51 +142,58 @@ export class CardActions {
         if (this.active) return;
         this.shownStamp = this.notInterested.stamp();
         const anchor = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
-        const known = card.played !== undefined && card.favorite !== undefined && card.watchlist !== undefined;
         const source = card;
-        card = { ...card, ...this.accepted.get(source) };
-        if (known || options.home === true || options.sectionRow === true) { this.show(card, options, anchor, source); return; }
-        // Seasons, episode rails and the calendar hold no list membership; read it once, then open complete.
+        const mark = this.acceptedMark.get(source);
+        if (mark !== undefined) card = { ...card, notInterested: mark };
+        const current = this.flags.known(card);
+        const episode = (options.episodeRail || options.seasonEpisode)
+            && (current.played !== undefined || current.favorite !== undefined || current.watchlist !== undefined);
+        if (hasMenuFlags(card) || options.home || options.sectionRow || (episode && hasMenuFlags(current))) {
+            this.show(current, options, anchor, source);
+            return;
+        }
+        if (episode && this.host.episodeRead(card.id)) {
+            this.show(current, options, anchor, source);
+            return;
+        }
         const controller = new AbortController();
         this.reading = controller;
-        this.capture();
-        // Focus leaves the card while the read runs, so a fresh Select cannot activate the card underneath.
-        const sink = el("div", "card-actions-scrim card-menu-loading");
-        sink.tabIndex = -1;
-        sink.setAttribute("aria-busy", "true");
-        sink.setAttribute("aria-label", card.title);
-        this.panel = sink;
-        this.container.appendChild(sink);
-        sink.focus({ preventScroll: true });
-        const settle = (): void => {
+        let sink: HTMLElement | undefined;
+        if (episode) this.show(current, options, anchor, source);
+        else {
+            // A fresh Select during the read must not activate the card underneath.
+            this.capture();
+            sink = el("div", "card-actions-scrim card-menu-loading");
+            sink.tabIndex = -1;
+            sink.setAttribute("aria-busy", "true");
+            sink.setAttribute("aria-label", card.title);
+            this.panel = sink;
+            this.container.appendChild(sink);
+            sink.focus({ preventScroll: true });
+        }
+        const started = this.flags.stamp();
+        void this.session.call({ ...operations.getCatalogItem(card.id), profileScoped: true, signal: controller.signal }).catch(() => undefined).then(detail => {
+            if (this.reading !== controller) return;
             this.reading = undefined;
-            sink.remove();
-            if (this.panel === sink) this.panel = undefined;
-            this.release();
-        };
-        this.session.call({ ...operations.getCatalogItem(card.id), profileScoped: true, signal: controller.signal }).then(detail => {
-            if (this.reading !== controller) return;
-            settle();
-            if (detail.id !== card.id || detail.type !== card.type) {
-                this.alert(false);
-                if (this.deferredAlert !== undefined) this.host.closed();
-                return;
+            const matched = detail?.id === card.id && detail.type === card.type;
+            if (matched) {
+                this.flags.read(detail, started);
+                if (detail.notInterested !== undefined) card = { ...card, notInterested: detail.notInterested };
             }
-            this.show({ ...card, played: detail.played, favorite: detail.favorite, watchlist: detail.watchlist, notInterested: detail.notInterested }, options, anchor, source);
-        }, () => {
-            if (this.reading !== controller) return;
-            settle();
-            this.alert(false);
-            if (this.deferredAlert !== undefined) this.host.closed();
+            if (this.shown) { this.refresh(); return; }
+            if (this.panel !== sink) return;
+            sink?.remove();
+            this.panel = undefined;
+            this.show(this.flags.known(card), options, anchor, source, !matched);
         });
     }
 
-    private show(card: MenuCard, options: CardMenuOptions, anchor: HTMLElement | undefined, source: MenuCard): void {
+    private show(card: MenuCard, options: CardMenuOptions, anchor: HTMLElement | undefined, source: MenuCard, failedRead = false): void {
         const rows = this.menuRows(card, options, source);
-        // Apple attaches no menu to a card without actions.
         if (rows.length === 0) {
-            if (this.active || this.listening) this.dismiss();
-            this.host.closed();
+            this.dismiss();
+            if (failedRead) this.alert(false);
+            if (!this.active) this.host.closed();
             return;
         }
         // While the menu is shown, a Not interested write for its card being answered, from here or from the page, draws it again.
@@ -231,25 +239,9 @@ export class CardActions {
 
     /** Something the rows depend on changed, such as a Details change finishing: redraw the open menu. */
     refresh(): void {
-        if (this.shown !== undefined && this.panel !== undefined) this.redraw(this.shown.card);
-    }
-
-    /** Shows a failure alert that had to wait, once nothing else owns the screen. */
-    showDeferredAlert(): void {
-        if (this.deferredAlert === undefined || this.active || this.host.canAlert?.() === false) return;
-        const { home } = this.deferredAlert;
-        this.deferredAlert = undefined;
-        this.alert(home);
-    }
-
-    /** A change for the open menu's card landed: show its new state with the rows enabled, keeping the focused row. */
-    private redraw(next: MenuCard | undefined): void {
         const shown = this.shown;
-        if (shown === undefined) return;
-        if (next === undefined) {
-            this.close();
-            return;
-        }
+        if (shown === undefined || this.panel === undefined) return;
+        const next = this.flags.known(shown.card);
         const focused = document.activeElement?.getAttribute("data-focus");
         const press = heldSelect();
         const held = press !== undefined && press.element === document.activeElement ? press : undefined;
@@ -262,6 +254,14 @@ export class CardActions {
         if (held !== undefined && kept !== undefined) moveSelect(held, kept);
     }
 
+    /** Shows a failure alert that had to wait, once nothing else owns the screen. */
+    showDeferredAlert(): void {
+        if (this.deferredAlert === undefined || this.active || this.host.canAlert?.() === false) return;
+        const { home } = this.deferredAlert;
+        this.deferredAlert = undefined;
+        this.alert(home);
+    }
+
     private menuRows(card: MenuCard, options: CardMenuOptions, source: MenuCard): Row[] {
         const rows: Row[] = [];
         const home = options.home === true;
@@ -269,22 +269,22 @@ export class CardActions {
         if (card.seasonPill === true) {
             if (card.played === undefined) return rows;
             const watched = card.played;
-            rows.push({ change: true, key: "watched", label: translate(watched ? "detail.more.markSeasonUnwatched" : "detail.more.markSeasonWatched"), icon: watched ? "circle" : "checkmark.circle", run: () => this.send(card.id, detailOperations.setPersonal("watched", card.id, !watched), menu => ({ ...menu, played: !watched }), source, false) });
+            rows.push({ change: true, key: "watched", label: translate(watched ? "detail.more.markSeasonUnwatched" : "detail.more.markSeasonWatched"), icon: watched ? "circle" : "checkmark.circle", run: () => this.change(card.id, "watched", !watched, false) });
             return rows;
         }
         // TVEpisodeRail.swift:614-688 (post-silo-apple#1253): Watch state then Favorites and Watchlist alone.
         if (options.episodeRail === true) {
             if (card.played !== undefined) {
                 const watched = card.played;
-                rows.push({ change: true, key: "watched", label: translate(watched ? "detail.more.markEpisodeUnwatched" : "detail.more.markEpisodeWatched"), icon: watched ? "checkmark.circle.fill" : "checkmark.circle", run: () => this.send(card.id, detailOperations.setPersonal("watched", card.id, !watched), menu => ({ ...menu, played: !watched }), source, false) });
+                rows.push({ change: true, key: "watched", label: translate(watched ? "detail.more.markEpisodeUnwatched" : "detail.more.markEpisodeWatched"), icon: watched ? "checkmark.circle.fill" : "checkmark.circle", run: () => this.change(card.id, "watched", !watched, false) });
             }
             if (card.favorite !== undefined) {
                 const favorite = card.favorite;
-                rows.push({ change: true, key: "favorites", label: translate(favorite ? "detail.more.removeFavorite" : "detail.more.addFavorite"), icon: favorite ? "heart.fill" : "heart", run: () => this.send(card.id, detailOperations.setPersonal("favorites", card.id, !favorite), menu => ({ ...menu, favorite: !favorite }), source, false) });
+                rows.push({ change: true, key: "favorites", label: translate(favorite ? "detail.more.removeFavorite" : "detail.more.addFavorite"), icon: favorite ? "heart.fill" : "heart", run: () => this.change(card.id, "favorites", !favorite, false) });
             }
             if (card.watchlist !== undefined) {
                 const watchlist = card.watchlist;
-                rows.push({ change: true, key: "watchlist", label: translate(watchlist ? "detail.watchlistRemove" : "detail.watchlistAdd"), icon: watchlist ? "bookmark.fill" : "bookmark", run: () => this.send(card.id, detailOperations.setPersonal("watchlist", card.id, !watchlist), menu => ({ ...menu, watchlist: !watchlist }), source, false) });
+                rows.push({ change: true, key: "watchlist", label: translate(watchlist ? "detail.watchlistRemove" : "detail.watchlistAdd"), icon: watchlist ? "bookmark.fill" : "bookmark", run: () => this.change(card.id, "watchlist", !watchlist, false) });
             }
             return rows;
         }
@@ -293,35 +293,42 @@ export class CardActions {
         // MediaCard.canSetWatched: SectionRow's handler, or a card with user state that is not a square audiobook cover.
         if (home || options.sectionRow === true || (card.played !== undefined && card.type !== "audiobook")) {
             const watched = card.played === true;
-            rows.push({ change: true, key: "watched", label: watched ? "Mark as Unwatched" : "Mark as Watched", icon: watched ? "circle" : "checkmark.circle", run: () => this.send(card.id, detailOperations.setPersonal("watched", card.id, !watched), menu => ({ ...menu, played: !watched }), source, home) });
+            rows.push({ change: true, key: "watched", label: watched ? "Mark as Unwatched" : "Mark as Watched", icon: watched ? "circle" : "checkmark.circle", run: () => this.change(card.id, "watched", !watched, home) });
         }
         if (card.favorite !== undefined) {
             const favorite = card.favorite;
-            rows.push({ change: true, key: "favorites", label: favorite ? "Remove from Favorites" : "Add to Favorites", icon: favorite ? "heart.slash" : "heart", run: () => this.send(card.id, detailOperations.setPersonal("favorites", card.id, !favorite), menu => ({ ...menu, favorite: !favorite }), source, home) });
+            rows.push({ change: true, key: "favorites", label: favorite ? "Remove from Favorites" : "Add to Favorites", icon: favorite ? "heart.slash" : "heart", run: () => this.change(card.id, "favorites", !favorite, home) });
         }
         if (card.watchlist !== undefined) {
             const watchlist = card.watchlist;
-            rows.push({ change: true, key: "watchlist", label: watchlist ? "Remove from Watchlist" : "Add to Watchlist", icon: watchlist ? "bookmark.slash" : "bookmark", run: () => this.send(card.id, detailOperations.setPersonal("watchlist", card.id, !watchlist), menu => ({ ...menu, watchlist: !watchlist }), source, home) });
+            rows.push({ change: true, key: "watchlist", label: watchlist ? "Remove from Watchlist" : "Add to Watchlist", icon: watchlist ? "bookmark.slash" : "bookmark", run: () => this.change(card.id, "watchlist", !watchlist, home) });
         }
         // MediaCardPersonalState.offersNotInterested on MediaCard and TVMediaCard: a movie or series from a server that sends the mark. EpisodeThumbCard's menu has none.
         if (options.wide !== true && card.notInterested !== undefined && (card.type === "movie" || card.type === "series")) {
             // A write still out for the title, from this menu or the page, shows the state it will leave.
             const marked = this.notInterested.state(card.id, card.notInterested, this.shownStamp);
-            rows.push({ change: true, key: "not-interested", label: translate(marked ? "cardMenu.showInRecommendations" : "cardMenu.notInterested"), icon: marked ? "hand.thumbsup" : "hand.thumbsdown", run: () => this.send(card.id, detailOperations.setNotInterested(card.id, !marked), menu => ({ ...menu, notInterested: !marked }), source, home, marked ? undefined : () => this.host.markedNotInterested?.(card)) });
+            rows.push({ change: true, key: "not-interested", label: translate(marked ? "cardMenu.showInRecommendations" : "cardMenu.notInterested"), icon: marked ? "hand.thumbsup" : "hand.thumbsdown", run: () => this.send(card.id, detailOperations.setNotInterested(card.id, !marked), home, () => {
+                this.acceptedMark.set(source, !marked);
+                if (!marked) this.host.markedNotInterested?.(card);
+            }) });
         }
         const dismissal = options.dismissal;
         if (dismissal !== undefined) {
-            rows.push({ change: true, key: "remove", label: translate(dismissal.surface === "next_up" ? "cardMenu.removeNextUp" : "cardMenu.removeContinueWatching"), icon: "xmark.circle", destructive: true, run: () => this.send(card.id, detailOperations.dismissHomeItem(card.id, dismissal), () => undefined, source, home, () => this.host.dismissed?.(card)) });
+            rows.push({ change: true, key: "remove", label: translate(dismissal.surface === "next_up" ? "cardMenu.removeNextUp" : "cardMenu.removeContinueWatching"), icon: "xmark.circle", destructive: true, run: () => this.send(card.id, detailOperations.dismissHomeItem(card.id, dismissal), home, () => { this.host.dismissed?.(card); if (this.shown?.card.id === card.id) this.close(); }) });
         }
         return rows;
     }
 
-    /** `landed` gives the card's state after the change, or undefined when the card leaves its row. */
-    private send(id: string, spec: ReturnType<typeof detailOperations.setPersonal>, landed: (card: MenuCard) => MenuCard | undefined, source: MenuCard, home: boolean, accepted?: () => void): void {
+    private change(id: string, kind: PersonalAction, target: boolean, home: boolean): void {
+        this.send(id, detailOperations.setPersonal(kind, id, target), home, undefined, { kind, target });
+    }
+
+    private send(id: string, spec: ReturnType<typeof detailOperations.setPersonal>, home: boolean, accepted?: () => void, change?: { kind: PersonalAction; target: boolean }): void {
         // HomeViewModel.pendingWatchedUpdates: one change per card at a time, and none beside a pending Details change.
         if (this.writes.has(id) || this.notInterested.pending(id) !== undefined || this.host.pendingElsewhere?.() === true) return;
         const controller = new AbortController();
         this.writes.set(id, controller);
+        const finish = change && this.flags.changing(id, change.kind);
         // Not interested goes through the one per-title store, so the page and other menus see this write while it is out.
         const target = spec.path.startsWith("/not-interested/") ? spec.method === "PUT" : undefined;
         if (target !== undefined) this.notInterested.start(id, target);
@@ -329,17 +336,16 @@ export class CardActions {
             if (target !== undefined) this.notInterested.finish(id, this.writes.get(id) === controller ? target : undefined);
             if (this.writes.get(id) !== controller) return;
             this.writes.delete(id);
+            finish?.(change?.target);
             accepted?.();
-            const now = landed({ ...source, ...this.accepted.get(source) });
-            if (now !== undefined) this.accepted.set(source, { played: now.played, favorite: now.favorite, watchlist: now.watchlist, notInterested: now.notInterested });
-            const shown = this.shown;
-            if (shown !== undefined && shown.card.id === id) this.redraw(landed(shown.card));
+            if (this.shown?.card.id === id) this.refresh();
             this.host.applied(id, spec.path.startsWith("/watched/"));
         }, () => {
             if (target !== undefined) this.notInterested.finish(id, this.writes.get(id) === controller ? !target : undefined);
             if (this.writes.get(id) !== controller) return;
             this.writes.delete(id);
-            if (this.shown?.card.id === id) this.redraw(this.shown.card);
+            finish?.();
+            if (this.shown?.card.id === id) this.refresh();
             this.alert(home);
             // Even a lost answer may have landed; reread once the alert closes so the rows show what the server holds.
             this.host.applied(id, false);
@@ -418,6 +424,7 @@ export class CardActions {
         this.deferredAlert = undefined;
         for (const controller of this.writes.values()) controller.abort();
         this.writes.clear();
+        this.flags.clear();
     }
 
     destroy(): void {

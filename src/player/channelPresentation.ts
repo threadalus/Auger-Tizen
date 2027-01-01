@@ -4,7 +4,7 @@ import { scheduleTime, type ScheduleZone } from "../ui/liveTVTime.ts";
 import { shownLocale } from "../i18n/format.ts";
 import { translate } from "../i18n/translate.ts";
 import { waveformIcon } from "./playerIcons.ts";
-import { markedHeading, programTitle, stationLogo, updateClock } from "../ui/liveTVView.ts";
+import { kindLabel, markedHeading, programTitle, stationLogo, updateClock } from "../ui/liveTVView.ts";
 import type { OnNow } from "../ui/liveTVOnNow.ts";
 import { el } from "../ui/screen.ts";
 import type { ChannelLogoSource } from "./channelLogo.ts";
@@ -39,6 +39,7 @@ export function mountStationLine(context: ChannelPresentation, footer: HTMLEleme
     const { station, schedule, base } = context;
     const line = el("div", "channel-line");
     const range = el("span", "channel-range");
+    const kind = el("span", "channel-kind");
     const status = el("span", "channel-live-badge");
     const next = el("span", "channel-next");
     const mark = el("span", "channel-mark");
@@ -46,7 +47,7 @@ export function mountStationLine(context: ChannelPresentation, footer: HTMLEleme
     const fill = el("div", "live-tv-progress");
     progress.append(fill);
     const stream = station.mode === "live";
-    line.append(el("bdi", "channel-station", displayName(station)), range);
+    line.append(el("bdi", "channel-station", displayName(station)), range, kind);
     title.after(mark);
     if (stream) {
         const copy = el("div", "channel-stream-copy");
@@ -64,7 +65,7 @@ export function mountStationLine(context: ChannelPresentation, footer: HTMLEleme
         const item = schedule.item(station.id);
         const time = schedule.now;
         const tuned = context.program;
-        const program = stream && (!tuned || time >= tuned.endAt) ? item?.now?.program : tuned;
+        const program = stream && (schedule.hasRead(station.id) || !tuned || time >= tuned.endAt) ? item?.now?.program : tuned;
         const listed = program && program.listing !== "none";
         if (stream) {
             const heading = item?.now && item.now.program.id === program?.id ? programTitle(item.now) : program?.title;
@@ -74,6 +75,8 @@ export function mountStationLine(context: ChannelPresentation, footer: HTMLEleme
             zone = schedule.timezone;
             previous = program;
             locale = shownLocale();
+            kind.textContent = "";
+            if (listed && program.kind) kind.append(kindLabel(program.kind));
             range.textContent = listed ? timeRange(program, schedule.timezone) : "";
         }
         const broadcast = program?.isLive && program.startAt <= time && time < program.endAt;

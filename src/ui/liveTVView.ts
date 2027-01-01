@@ -1,8 +1,8 @@
-import type { LiveTVChannel, LiveTVOnNowItem, LiveTVOnNowProgram, LiveTVProgram } from "../contracts/v2/liveTV.ts";
+import type { LiveTVChannel, LiveTVOnNowItem, LiveTVOnNowProgram, LiveTVProgram, ProgramKind } from "../contracts/v2/liveTV.ts";
 import { isolated } from "../i18n/direction.ts";
 import { scheduleTime, type ScheduleZone } from "./liveTVTime.ts";
 import { integerText } from "../i18n/numbers.ts";
-import { translate } from "../i18n/translate.ts";
+import { translate, type MessageKey } from "../i18n/translate.ts";
 import type { FocusItem } from "./browseFocus.ts";
 import { actionButton, artwork } from "./browseViews.ts";
 import { runtimeText } from "./cardPresentation.ts";
@@ -18,22 +18,59 @@ const palette = new Map<string, [string, string]>([
     ["pink", ["#be185d", "#f472b6"]], ["slate", ["#475569", "#94a3b8"]],
 ]);
 
+const kinds = {
+    movie: ["web.tv.kind.movie", "purple"],
+    series: ["web.tv.kind.series", "blue"],
+    sports: ["web.tv.kind.sports", "green"],
+    news: ["web.tv.kind.news", "amber"],
+    kids: ["web.tv.kind.kids", "pink"],
+    music: ["web.tv.kind.music", "red"],
+    documentary: ["web.tv.kind.documentary", "teal"],
+    shopping: ["web.tv.kind.shopping", "slate"],
+} as const satisfies Record<ProgramKind, [MessageKey, string]>;
+
+export function kindName(kind: ProgramKind): string { return translate(kinds[kind][0]); }
+
+export function kindLabel(kind: ProgramKind): HTMLElement {
+    const label = el("span", "program-kind", kindName(kind));
+    label.style.setProperty("--kind-color", palette.get(kinds[kind][1])![1]);
+    return label;
+}
+
+export function guideTint(kind: ProgramKind | undefined, channelColor: string | undefined, airing: boolean): string | undefined {
+    const accent = palette.get(kind ? kinds[kind][1] : channelColor ?? "")?.[1];
+    if (!accent) return;
+    const rgb = parseInt(accent.slice(1), 16);
+    return "rgba(" + [rgb >> 16, (rgb >> 8) & 255, rgb & 255, airing ? 0.4 : 0.17].join(",") + ")";
+}
+
+export function stationInitials(channel: LiveTVChannel): string {
+    const words = channel.name.match(/[\p{L}\p{N}]+/gu);
+    if (!words?.length) return channel.number ?? "";
+    const first = Array.from(words[0]!);
+    return (words[1] ? first[0]! + Array.from(words[1])[0]! : first.slice(0, 2).join("")).toUpperCase();
+}
+
 export function stationLogo(channel: LiveTVChannel, base: string, host: HTMLElement): HTMLElement {
     const colors = palette.get(channel.color ?? "");
     if (colors) host.style.setProperty("--station-tint", colors[1]);
-    const initials = channel.name.split(/\s+/).slice(0, 2).map(word => word.charAt(0)).join("").toUpperCase();
+    const initials = el("span", "station-initials", stationInitials(channel));
     const logo = artwork("live-tv-logo", channel.logoUrl, base, initials);
+    if (logo.querySelector("img")) logo.append(initials);
     logo.style.backgroundColor = colors?.[0] ?? "#2a2d34";
     if (channel.logoTone === "dark") logo.classList.add("dark-logo");
     if (!colors || ["indigo", "purple", "slate"].includes(channel.color ?? "")) logo.classList.add("outlined");
     return logo;
 }
 
+export function programMark(program: LiveTVProgram | undefined, onNow = true) {
+    return onNow && program?.isLive ? "tv.program.live" : program?.isPremiere ? "tv.program.premiere" : program?.isNew ? "tv.onNow.new" : undefined;
+}
+
 export function markedHeading(className: string, title: string, program: LiveTVProgram | undefined): HTMLElement {
     const line = el("span", "live-tv-heading-row");
     line.append(el("bdi", className, title));
-    // LiveTVProgram.mark gives a live broadcast precedence over a premiere, then New.
-    const mark = program?.isLive ? "tv.program.live" : program?.isPremiere ? "tv.program.premiere" : program?.isNew ? "tv.onNow.new" : undefined;
+    const mark = programMark(program);
     if (mark) line.append(el("span", program?.isLive ? "live-tv-mark broadcast" : "live-tv-mark", translate(mark)));
     return line;
 }
@@ -54,9 +91,12 @@ export function facts({ program, summary }: LiveTVOnNowProgram, style: "compact"
     const season = summary?.seasonNumber ?? program.seasonNumber;
     const episode = summary?.episodeNumber ?? program.episodeNumber;
     const year = summary?.year ?? program.year;
+    const kind = style === "expanded" ? program.kind : undefined;
+    const genres = summary?.genres ?? program.categories;
+    const labels = kind ? [kind, kindName(kind).toLowerCase()] : [];
     const parts = summary?.type === "episode" || season !== undefined || episode !== undefined
         ? [episodeLine(season, episode, summary?.seriesTitle ? summary.title : program.subtitle, style)]
-        : [program.subtitle, ...(summary?.genres ?? program.categories).slice(0, 2), year ? integerText(year) : undefined];
+        : [program.subtitle, ...genres.filter(genre => !labels.includes(genre.toLowerCase())).slice(0, 2), year ? integerText(year) : undefined];
     const runtime = style === "expanded" ? runtimeText(summary?.runtimeMinutes) : undefined;
     return [...parts, summary?.contentRating || program.rating, runtime].filter(Boolean).join(" · ");
 }

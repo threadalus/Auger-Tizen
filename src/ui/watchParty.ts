@@ -8,7 +8,7 @@ import type { EpisodeSpoilerSettings } from "./episodeSpoilers.ts";
 import { spinner } from "./marquee.ts";
 import { el } from "./screen.ts";
 import { backdrop, banner, enabled, eyebrow, pill, plusIcon, reloadIcon } from "./watchPartyParts.ts";
-import { type LobbyPanelOptions, endView, inviteView, lobbyView, optionsView, suggestionMenuView } from "./watchPartyLobby.ts";
+import { type LobbyPanelOptions, endView, inviteView, lobbyArtwork, lobbyView, optionsView, suggestionMenuView } from "./watchPartyLobby.ts";
 import { choiceView, episodesView, pickerView, searchView } from "./watchPartyPicker.ts";
 import { keepUnchangedNodes } from "./watchPartyKeep.ts";
 import { noticeText, type RecentRoom, type WatchPartyHub } from "./watchPartyHub.ts";
@@ -26,6 +26,7 @@ export interface WatchPartySearchNodes {
 /** What a route keeps across renders: the hub, and the retained containers/fields so focused controls are never rebuilt. */
 export interface WatchPartyScreen {
     readonly hub: WatchPartyHub;
+    readonly art: ReturnType<typeof lobbyArtwork>;
     readonly input: HTMLInputElement;
     readonly search: WatchPartySearchNodes;
     /** The page nodes last shown, which the next draw keeps where they are unchanged. */
@@ -55,7 +56,7 @@ export function watchPartyScreen(hub: WatchPartyHub): WatchPartyScreen {
         body: el("div", "watch-party-search-body watch-party-ui"),
         count: el("p", "watch-party-search-count"),
     };
-    return { hub, input, search, shown: [] };
+    return { hub, input, search, art: lobbyArtwork(), shown: [] };
 }
 
 /** The IME Done key on the Tizen keyboard. */
@@ -72,6 +73,7 @@ export function watchPartyView(
     if (view.name !== "watchParty:hub") return keepUnchangedNodes(screen, view);
     // The code field's handlers edit this draw's Join button and focus list as it is typed in, so a kept page would leave them editing a discarded draw.
     screen.shown = [];
+    screen.art(undefined, false);
     return view;
 }
 
@@ -80,7 +82,7 @@ function drawView(screen: WatchPartyScreen, back: () => void, baseUrl: string, s
     if (hub.state.startingPreview !== undefined) return startingView(hub.state.startingPreview, back, baseUrl);
     const room = hub.state.room;
     if (room === undefined) return entryView(screen, back);
-    const context = { hub, baseUrl, ...(spoilers === undefined ? {} : { spoilers }) };
+    const context = { hub, baseUrl, art: screen.art, ...(spoilers === undefined ? {} : { spoilers }) };
     const page = hub.state.page;
     switch (page.kind) {
         case "options": return optionsView(context, room, panel);
