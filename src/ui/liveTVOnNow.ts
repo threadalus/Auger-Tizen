@@ -56,14 +56,18 @@ async function pages<T, P extends LiveTVChannelPage | LiveTVOnNowPage>(
     throw new Error("Unstable TV lineup");
 }
 
-export async function readLineup(session: NativeSession, signal: AbortSignal): Promise<LiveTVChannel[]> {
+export async function readLineup(session: NativeSession, signal: AbortSignal, first?: LiveTVChannelPage): Promise<LiveTVChannel[]> {
     const result = await pages<LiveTVChannel, LiveTVChannelPage>(signal,
-        cursor => session.call({ ...liveTV.channelList(undefined, cursor), profileScoped: true, signal }),
+        cursor => {
+            const seed = first;
+            first = undefined;
+            return seed ? Promise.resolve(seed) : session.call({ ...liveTV.channelList(undefined, cursor), profileScoped: true, signal });
+        },
         page => page.items, channel => channel.id, Date.now);
     return result.items.filter(channel => channel.listed);
 }
 
-function at(item: LiveTVOnNowItem, instant: number): LiveTVOnNowItem {
+export function at(item: LiveTVOnNowItem, instant: number): LiveTVOnNowItem {
     const following = item.upcoming ?? (item.next ? [item.next] : []);
     const now = [item.now, ...following].find(slot => slot && slot.program.startAt <= instant && instant < slot.program.endAt);
     return { ...item, now, next: following.find(slot => slot.program.startAt > instant) };
@@ -83,7 +87,7 @@ export class OnNow {
     private readonly session: NativeSession;
     private readonly clock: Clock;
     private readonly paint: () => void;
-    private readonly refused: (channelId?: string) => void;
+    readonly refused: (channelId?: string) => void;
     revision: string | undefined;
     private active: AbortController | undefined;
     private cancelRead: (() => void) | undefined;
@@ -138,6 +142,8 @@ export class OnNow {
     get refreshWatched() { return this.watched?.read; }
     private get watchedId() { return this.watched?.id; }
     hasRead(channelId: string): boolean { return this.itemReads.has(channelId); }
+
+    get complete(): boolean { return this.loaded && !this.next; }
 
     get hasRows(): boolean {
         const kind = this.browse?.listing().program_kind;
@@ -233,26 +239,36 @@ export class OnNow {
             page => page.items, item => item.channel.id, () => this.clock.now(), target, next && { ...next, items: this.items });
     }
 
+    async channelPage(listing: TVListing, signal: AbortSignal, cursor?: string, around?: string): Promise<LiveTVOnNowPage> {
+        const order = ++this.sequence;
+        const page = await this.session.call({ ...liveTV.onNow(cursor, listing, 40, around), signal, profileScoped: true });
+        if (!signal.aborted) this.syncClock(order, page, this.clock.now());
+        return page;
+    }
+
     // Browse stays covered. One clock advances every row, even while a refill is in flight.
-    watchDrawer(stations: readonly LiveTVChannel[], paint: (rows: ReadonlyMap<string, LiveTVOnNowItem>, now: number) => void): () => void {
+    watchDrawer(stations: readonly LiveTVChannel[], paint: (rows: ReadonlyMap<string, LiveTVOnNowItem>, now: number) => void,
+        window?: { items: readonly LiveTVOnNowItem[]; filteredByType: boolean; refresh(): void }): () => void {
         const controller = new AbortController();
         const signal = controller.signal;
         const authority = this.session.authoritySignal;
-        const listings = new Map(this.items.map(row => [row.channel.id, row]));
+        const listings = new Map((window?.items ?? this.items).map(row => [row.channel.id, row]));
+        const watched = this.watchedId && this.items.find(item => item.channel.id === this.watchedId);
+        if (watched && this.hasRead(watched.channel.id)) listings.set(watched.channel.id, watched);
         // A filtered grid or a Guide window away from now may not cover the full lineup.
-        const incomplete = stations.some(station => {
+        const incomplete = !window && stations.some(station => {
             const row = listings.get(station.id);
             return station.id !== this.watchedId && !row?.now && !row?.next && !row?.reason;
         });
-        let nextRead = this.clock.now() + (incomplete ? 0 : 300000);
-        let earliest = 0;
+        let nextRead = this.clock.now() + (incomplete ? 0 : window?.filteredByType ? 30000 : 300000);
+        let earliest = window ? this.clock.now() + 20000 : 0;
         let cancel: (() => void) | undefined;
         let reading = false;
         const refill = async () => {
             reading = true;
             const order = ++this.sequence;
             try {
-                const result = await this.readPages(signal, {});
+                const result = await this.readPages(signal, {}, 1);
                 if (signal.aborted) return;
                 this.syncClock(order, result.first, result.received);
                 const fresh = new Map(result.items.filter(row => row.channel.listed).map(row => [row.channel.id, row]));
@@ -293,8 +309,11 @@ export class OnNow {
                 if (end !== undefined && row.now?.program.listing !== "none") delay = Math.min(delay, ((end - time - 1) % 60000) + 1);
             }
             paint(rows, time);
-            if (!reading && stations.some(station => station.id !== this.watchedId)) {
-                if (nextRead <= this.clock.now()) void refill();
+            if (!reading && (window || stations.some(station => station.id !== this.watchedId))) {
+                if (nextRead <= this.clock.now() && window) {
+                    reading = true;
+                    window.refresh();
+                } else if (nextRead <= this.clock.now()) void refill();
                 else delay = Math.min(delay, nextRead - this.clock.now());
             }
             if (Number.isFinite(delay)) cancel = this.clock.schedule(update, delay);

@@ -19,7 +19,24 @@ export interface Selection {
 }
 
 type ChannelFilter = { kind: "all" | "favorites" } | { kind: "group"; name: string; count?: number } | { kind: "collection"; id: string; name: string };
-type Filter = ChannelFilter & { programKind?: ProgramKind | undefined };
+export type Filter = ChannelFilter & { programKind?: ProgramKind | undefined };
+export function tvListing(filter: Filter, q: string, everywhere = false): TVListing {
+    const scope = everywhere || filter.kind === "all" ? {} : filter.kind === "group" ? { group: filter.name }
+        : filter.kind === "collection" ? { collection_id: filter.id } : { favorites_only: true as const };
+    return { ...scope, ...(!everywhere && filter.programKind ? { program_kind: filter.programKind } : {}), ...(q ? { q } : {}) };
+}
+
+// Text search has its own revision. Check support with a type-only read first.
+export function checkTypeSearch(session: NativeSession, listing: TVListing, signal: AbortSignal) {
+    if (listing.q && listing.program_kind) {
+        return session.call({ ...liveTV.onNow(undefined, { program_kind: listing.program_kind }, 1), profileScoped: true, signal });
+    }
+    return undefined;
+}
+
+export const CHECK_PROGRAMS_MS = 1500;
+export const CHECK_PROGRAMS_LIMIT_MS = 30000;
+
 type GuideColor = "type" | "channel" | "none";
 type Panel =
     | { kind: "time" }
@@ -120,9 +137,7 @@ export class LiveBrowse {
     private get canRefresh(): boolean { return !this.retryEntry?.change && !this.checking; }
 
     private listing(q = this.query, everywhere = false, filter = this.filter): TVListing {
-        const scope = everywhere || filter.kind === "all" ? {} : filter.kind === "group" ? { group: filter.name }
-            : filter.kind === "collection" ? { collection_id: filter.id } : { favorites_only: true as const };
-        return { ...scope, ...(!everywhere && filter.programKind ? { program_kind: filter.programKind } : {}), ...(q ? { q } : {}) };
+        return tvListing(filter, q, everywhere);
     }
 
     cover(): void {
@@ -187,7 +202,7 @@ export class LiveBrowse {
         const change = this.entry?.change;
         if (partial) {
             this.searchSince ??= this.clock.now();
-            if (this.clock.now() - this.searchSince >= 30000) this.searchSince = undefined;
+            if (this.clock.now() - this.searchSince >= CHECK_PROGRAMS_LIMIT_MS) this.searchSince = undefined;
         } else this.searchSince = undefined;
         this.retryEntry = undefined;
         if (partial && !count && (change?.filter ?? this.filter).programKind) {
@@ -292,10 +307,9 @@ export class LiveBrowse {
         const listing = this.listing(entry?.change?.query, false, entry?.change?.filter);
         let readingCollection = false;
         try {
-            // Text search has its own revision. Before applying the first type over a search,
-            // require a revision on a one-row read without the text.
-            if (listing.q && listing.program_kind && !this.filter.programKind && !this.checking) {
-                await this.session.call({ ...liveTV.onNow(undefined, { program_kind: listing.program_kind }, 1), profileScoped: true, signal });
+            const probe = !this.filter.programKind && !this.checking && checkTypeSearch(this.session, listing, signal);
+            if (probe) {
+                await probe;
                 if (signal.aborted) return;
             }
             if (this.view === "onNow") return this.onNow.refresh(listing, entry?.change ? "replace" : "refresh");
@@ -350,7 +364,7 @@ export class LiveBrowse {
             this.cancelTick = this.clock.schedule(() => {
                 if (this.paging) this.schedule();
                 else void this.refresh(this.entry, this.searchSince);
-            }, 1500);
+            }, CHECK_PROGRAMS_MS);
             return;
         }
         if (!page || this.view !== "guide") return;
@@ -557,9 +571,12 @@ export class LiveBrowse {
         return { channel: row.channel, cell, slot: slot(cell), next: slot(next), zone: page.zone };
     }
 
-    scheduleForPlayer(): { schedule: OnNow; lineup: LiveTVChannel[] } {
+    scheduleForPlayer(): { schedule: OnNow; lineup: LiveTVChannel[]; lineupComplete?: boolean } {
         this.launch = this.place;
-        if (this.view === "onNow") return { schedule: this.onNow.forPlayer(), lineup: this.onNow.rows.map(item => item.channel) };
+        if (this.view === "onNow") return {
+            schedule: this.onNow.forPlayer(), lineup: this.onNow.rows.map(item => item.channel),
+            lineupComplete: !this.filtered && this.onNow.complete,
+        };
         const page = this.guide;
         if (!page) return { schedule: this.onNow.forPlayer([]), lineup: [] };
         const now = this.now;
