@@ -67,6 +67,7 @@ const pickerTitle = (picker: Picker): string => translate(picker in SKIP_PICKER_
 const BITRATE_CHOICES = [200000, 100000, 60000, 40000, 20000, 15000, 10000, 6000, 4000, 2000, 1500];
 type DialogChoice =
     | { readonly kind: "picker"; readonly picker: Picker }
+    | { readonly kind: "always-on"; readonly picker: "subtitle-language" }
     | { readonly kind: "row-picker"; readonly row: SettingsRow }
     | { readonly kind: "language"; readonly preferences: AppLanguagePreferences }
     | { readonly kind: "still-watching"; readonly preference: StillWatchingPreference }
@@ -126,6 +127,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     let offersNotInterested = false;
     const capability = new AbortController();
     let activeDialog: SettingsDialog | undefined;
+    let declinedAlwaysOn = false;
     let previewRange: SubtitleRange = "sdr";
     let pendingPlaybackReset: SettingsKey[] = [];
     let closeLiveTest: (() => void) | undefined;
@@ -253,9 +255,10 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     };
     const dismissDialog = (dialog: SettingsDialog): boolean => {
         if (torn || activeDialog !== dialog) return false;
-        if ((dialog.kind === "playback-reset" || dialog.kind === "appearance-reset") && state.busy) return false;
+        if ((dialog.kind === "playback-reset" || dialog.kind === "appearance-reset" || dialog.kind === "always-on") && state.busy) return false;
         if (dialog.kind === "diagnostics-send" && diagnosticsSending) return false;
         if (dialog.kind === "playback-reset") pendingPlaybackReset = [];
+        if (dialog.kind === "always-on") state.dismissAlwaysOn();
         activeDialog = undefined;
         render(dialog.returnFocus);
         return true;
@@ -291,6 +294,18 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     container.addEventListener("keydown", onKey, true);
     const openPicker = (next: Picker): void => {
         openDialog({ kind: "picker", picker: next }, rowFocus(next));
+    };
+    const chooseAlwaysOn = async (): Promise<void> => {
+        // TVSubtitleSettingsView.chooseAlwaysOn: after Back or a failed read the next press can reach Off.
+        const declined = declinedAlwaysOn;
+        declinedAlwaysOn = false;
+        if (state.effective.get(SUBTITLE_LANGUAGE_KEY)?.value) return state.save(SUBTITLE_MODE_KEY, "always");
+        if (declined) return state.save(SUBTITLE_MODE_KEY, "off");
+        await state.checkSubtitleLanguage();
+        if (torn || host.focused()?.key !== "subtitle-mode") return;
+        if (state.effective.get(SUBTITLE_LANGUAGE_KEY)?.value) return state.save(SUBTITLE_MODE_KEY, "always");
+        declinedAlwaysOn = true;
+        if (!state.error) openDialog({ kind: "always-on", picker: "subtitle-language" }, rowFocus("subtitle-mode"));
     };
     const blocked = (key: string): boolean => state.busy || (state.canRetry && key !== "retry" && key !== state.errorRow);
     const homePreferences: HomePreferences = {
@@ -520,12 +535,19 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         }), [{ id: "settings-confirm", layout: "row", skipDisabled: true, items: controls }], { zone: "settings-confirm", key: options.cancel.key });
     };
 
-    const renderPicker = (dialog: Extract<SettingsDialog, { kind: "picker" }>): void => {
+    const renderPicker = (dialog: Extract<SettingsDialog, { kind: "picker" | "always-on" }>): void => {
         const picker = dialog.picker;
+        const alwaysOn = dialog.kind === "always-on";
+        const title = alwaysOn ? translate("settings.subtitles.chooseLanguageTitle") : pickerTitle(picker);
         const key = PICKER_KEYS[picker];
         const stored = state.stored(key);
         const controls: FocusItem[] = [];
-        const content: HTMLElement[] = [el("h1", "browse-title", pickerTitle(picker)), ...feedback()];
+        const content: HTMLElement[] = [el("h1", "browse-title", title), ...feedback()];
+        const finishAlwaysOn = (): void => {
+            if (torn || activeDialog !== dialog) return;
+            if (state.canRetry) container.querySelector<HTMLElement>('.settings-modal [data-focus="retry"]')?.focus();
+            else if (state.error === undefined && dismissDialog(dialog)) declinedAlwaysOn = false;
+        };
         if (picker === "audio") {
             const current = state.audioSelection;
             content.push(el("p", "browse-text", state.scope(key) === "profile_device" ? "This TV. Library and series choices can take priority." : "Profile default. Device, library and series choices can take priority."));
@@ -536,10 +558,20 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                 controls.push(item);
             }
         } else if (picker === "subtitle-language") {
-            const current = state.subtitleProfileValue(SUBTITLE_LANGUAGE_KEY);
-            const choices: readonly Choice[] = [[null, translate("settingsManifest.playback.subtitle_language.unsetLabel")], ...state.subtitleOptions.map(value => [value, value] as const)];
-            for (const [value, text] of choices) {
+            const current = alwaysOn ? undefined : state.subtitleProfileValue(SUBTITLE_LANGUAGE_KEY);
+            const choices = alwaysOn ? state.subtitleOptions : [null, ...state.subtitleOptions];
+            const names = alwaysOn && typeof Intl.DisplayNames === "function" ? new Intl.DisplayNames([textLanguage()], { type: "language" }) : undefined;
+            for (const value of choices) {
+                let text = value ?? translate("settingsManifest.playback.subtitle_language.unsetLabel");
+                if (names && value !== null) {
+                    try { text = names.of(value) ?? value; }
+                    catch { /* Private-use tags keep their code. */ }
+                }
                 const item = button(`${picker}:${value ?? "none"}`, text, () => {
+                    if (alwaysOn && value !== null) {
+                        void state.setAlwaysOn(value).then(finishAlwaysOn);
+                        return;
+                    }
                     if (current === value) { dismissDialog(dialog); return; }
                     void commit(dialog, key, value);
                 });
@@ -578,8 +610,11 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             if (state.scope(key) === "profile_device") { reset.element.setAttribute("role", "radio"); reset.element.setAttribute("aria-checked", String(stored?.isSet !== true)); }
             controls.unshift(reset);
         }
-        controls.push(...retryButton());
-        showModal(dialog, `settings:${picker}`, pickerTitle(picker), content, controls);
+        if (!alwaysOn) controls.push(...retryButton());
+        else if (state.canRetry || (state.busy && host.focused()?.key === "retry")) {
+            controls.push(button("retry", translate("common.retry"), () => { void state.retry().then(finishAlwaysOn); }));
+        }
+        showModal(dialog, `settings:${picker}`, title, content, controls);
     };
 
     const renderAcknowledgements = (dismiss: () => void): void => {
@@ -862,6 +897,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         }
         case "acknowledgements":
             return renderAcknowledgements(dismiss);
+        case "always-on":
         case "picker":
             return renderPicker(dialog);
         }
@@ -1395,8 +1431,16 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                 if (language) {
                     const value = state.subtitleProfileValue(SUBTITLE_LANGUAGE_KEY);
                     const item = button("subtitle-language", pickerLabel("subtitle-language"), () => openPicker("subtitle-language"));
-                    item.element.append(el("span", "settings-row-value", typeof value === "string" ? value : translate("settingsManifest.playback.subtitle_language.unsetLabel")), settingsChevron());
+                    const shown = typeof value === "string" ? value : translate("settingsManifest.playback.subtitle_language.unsetLabel");
+                    item.element.append(el("span", "settings-row-value", shown), settingsChevron());
                     rows.push(item);
+                    body.appendChild(item.element);
+                    if (state.subtitleProfileValue(SUBTITLE_MODE_KEY) !== "off" && state.effective.get(SUBTITLE_LANGUAGE_KEY)?.value === null) {
+                        const note = el("p", "settings-value settings-subtitle-note", translate("settings.subtitles.chooseLanguageNote"));
+                        note.setAttribute("aria-hidden", "true");
+                        item.element.setAttribute("aria-label", `${pickerLabel("subtitle-language")}, ${shown}. ${note.textContent}`);
+                        body.appendChild(note);
+                    }
                 }
                 if (mode) {
                     const title = translate("settings.control.behavior");
@@ -1404,18 +1448,20 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                     const value = state.subtitleProfileValue(SUBTITLE_MODE_KEY);
                     const item = button("subtitle-mode", title, () => {
                         const next = modes[(modes.findIndex(([id]) => id === value) + 1) % modes.length]!;
-                        void state.save(SUBTITLE_MODE_KEY, next[0]);
+                        if (next[0] === "always") void chooseAlwaysOn();
+                        else void state.save(SUBTITLE_MODE_KEY, next[0]);
                     });
                     segments(item, title, modes, value);
                     rows.push(item);
+                    body.appendChild(item.element);
                 }
                 if (forced) {
                     const on = state.subtitleProfileValue(SHOW_FORCED_KEY) === true;
                     const item = button("subtitle-forced", translate("settings.control.forced"), () => { void state.save(SHOW_FORCED_KEY, !on); });
                     toggle(item, on);
                     rows.push(item);
+                    body.appendChild(item.element);
                 }
-                for (const item of rows) body.appendChild(item.element);
                 for (const item of rows) captions.set(item.key, translate("settings.subtitles.languageFooter"));
                 const override = subtitleOverride(state);
                 if (override !== undefined) body.appendChild(el("p", "settings-value", translate("settings.subtitles.overrideActive", { message: override })));

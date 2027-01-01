@@ -710,6 +710,45 @@ for (const [mode, label] of [["ask", "Skip Intro"], ["always", "Watch Intro"]] a
     });
 }
 
+for (const older of [false, true]) test(`positioned subtitles in the ${older ? "lowered" : "modern"} bundle keep the sign on the picture and dialogue at the Profile inset`, async () => {
+    const catalog = new FakeCatalog();
+    const { tv, playback, violations } = await openPackage(older ? ageEngine : undefined, catalog);
+    catalog.watchOverrides.set("movie:m0001", { effective_subtitle_track_signature: playback.file("42").inventory[1] });
+    const settings = new FakeSettings(tv.fake);
+    settings.revision = 32;
+    settings.subtitleBrightness = settings.remainingRows = true;
+    settings.profile().set("playback.subtitle_appearance", { fontFamily: "monospace", fontSize: "xxlarge", position: "lower-third", fontColor: "#ff8000", backgroundColor: "#0080ff" });
+    settings.profile().set("playback.subtitle_brightness", { sdr: 50 });
+    playback.next.push({ size: { width: 2390, height: 1000 }, subtitle: 1, subtitleArtifact: { url: `${tv.fake.origin}/api/v2/captions?token=sign`, format: "vtt", timing_origin_seconds: 0 } });
+    tv.fake.script("/captions?token=sign", { status: 200, text: [
+        "WEBVTT", "", "00:00.000 --> 02:00:00.000 line:10% position:25% align:start", "&lt;img src=x&gt;",
+        "", "00:00.000 --> 02:00:00.000", "Dialogue",
+    ].join("\n") });
+    try {
+        await signIn(tv);
+        assert.deepEqual(bundleReads(tv), older ? LEGACY : MODERN);
+        await openDetails(tv);
+        await play(tv);
+        const dialogue = tv.page.locator(".player-captions");
+        await tv.eventually(async () => (await dialogue.textContent())?.includes("Dialogue") === true, "sidecar loaded");
+        assert.equal(await dialogue.textContent(), "Dialogue");
+        const box = (await dialogue.boundingBox())!;
+        assert.equal(Math.round(box.y + box.height), 788);
+        const sign = tv.page.locator(".player-caption-viewport").getByText("<img src=x>", { exact: true });
+        assert.equal(await sign.count(), 1);
+        assert.equal(await sign.locator("img").count(), 0);
+        const rect = (await sign.boundingBox())!;
+        assert.equal(rect.x, 480);
+        assert.equal(Math.round(rect.y), 219, "10% into the 803px high picture");
+        const style = await sign.evaluate(node => {
+            const { fontFamily, fontSize, color, backgroundColor } = getComputedStyle(node);
+            return [fontFamily, Math.round(parseFloat(fontSize)), color, backgroundColor];
+        });
+        assert.deepEqual(style, ["monospace, sans-serif", 65, "rgb(128, 64, 0)", "rgba(0, 64, 128, 0.75)"]);
+        assert.deepEqual(violations, []);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
 async function openCaptionedMovie() {
     const catalog = new FakeCatalog();
     const { tv, playback, violations } = await openPackage(ageEngine, catalog);
@@ -2008,4 +2047,49 @@ for (const legacy of [true, false]) for (const rtl of [true, false]) test(
         assert.deepEqual(violations, []);
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
+});
+
+for (const legacy of [false, true]) test(`Always on saves the whole pair on retry and restores Behavior on the ${legacy ? "lowered" : "modern"} bundle`, async () => {
+    const { tv, violations } = await openPackage(legacy ? ageEngine : undefined);
+    const settings = new FakeSettings(tv.fake);
+    settings.revision = 32;
+    settings.profileSubtitles = true;
+    settings.subtitleLanguages = ["ar", "en"];
+    settings.profile().set(APP_LANGUAGE_KEY, "ar");
+    const path = "/profiles/p-owner";
+    const hold = tv.fake.hold(path, true);
+    try {
+        await signIn(tv);
+        await openSettings(tv);
+        assert.equal(tv.packageReads.includes("js/main-legacy.js"), legacy);
+        await tv.page.locator('[data-focus="subtitles"]').click();
+        await tv.page.locator('[data-focus="subtitle-mode"]').focus();
+        const start = tv.fake.requests.length;
+        tv.fake.script(path, problem(503, "unavailable", "Unavailable"));
+        await tv.page.keyboard.press("Enter");
+        await tv.page.getByRole("dialog", { name: "اختيار لغة الترجمة" }).waitFor();
+        assert.equal(await tv.focused(), "subtitle-language:ar");
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "paired save");
+        await tv.page.keyboard.press("Enter");
+        await tv.remote(BACK);
+        assert.equal(await tv.focused(), "subtitle-language:ar");
+        hold.release();
+        await tv.page.getByRole("alert").waitFor();
+        assert.equal(settings.profile().has("playback.subtitle_mode"), false);
+        assert.equal(settings.profile().has("playback.subtitle_language"), false);
+        const read = tv.fake.hold("/settings/values?scope=profile&keys=playback.subtitle_language&keys=playback.subtitle_mode");
+        assert.equal(await tv.focused(), "retry", "the remote can retry without passing disabled languages");
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "both Profile values");
+        assert.equal(await tv.focused(), "retry");
+        read.release();
+        await tv.page.locator('[data-focus="subtitle-mode"]').waitFor();
+        assert.equal(await tv.focused(), "subtitle-mode");
+        assert.equal(await tv.page.locator('[data-focus="subtitle-mode"] [aria-current]').textContent(), translate("diagnostics.crashReports.always", undefined, "ar"));
+        assert.equal(await tv.page.locator('[data-focus="subtitle-language"] .settings-row-value').textContent(), "ar");
+        assert.deepEqual(tv.fake.requests.slice(start).filter(r => r.method !== "GET").map(r => [r.method, r.path, r.body]), Array(2).fill(["PATCH", path, { subtitle_language: "ar", subtitle_mode: "always" }]));
+        assert.deepEqual(violations, []);
+        assert.deepEqual(tv.console, []);
+    } finally { hold.release(); await tv.page.context().close(); }
 });
