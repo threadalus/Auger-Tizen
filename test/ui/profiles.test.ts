@@ -2975,7 +2975,7 @@ tvTest("Allowed titles removes once, keeps confirmed changes on failed refresh a
     await retry.click();
     await retry.waitFor({ state: "hidden" });
     await tv.page.getByRole("button", { name: "Stop allowing C" }).click();
-    await tv.eventually(async () => await tv.focused() === "allowed:movie:A" && tv.pendingReplies === 0, "previous title");
+    await tv.page.locator('[data-focus="allowed:movie:A"]:focus:not([aria-disabled="true"])').waitFor();
     await tv.page.keyboard.press("Enter");
     await shows(tv, "No titles allowed yet.");
     assert.equal(await tv.focused(), "allowed-done");

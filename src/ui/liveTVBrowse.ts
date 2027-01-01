@@ -78,7 +78,9 @@ export class LiveBrowse {
     set place(place: LivePlace) { this.places[this.view] = place; }
     guide: GuideWindow | undefined;
     failed = false;
-    writeFailed = false;
+    private cancelWarning: (() => void) | undefined;
+    get favoriteFailed(): boolean { return !!this.cancelWarning; }
+    collectionFailed = false;
 
     constructor(session: NativeSession, clock: Clock, storage: PublicStorage | undefined, paint: (focus?: LiveFocus) => void, refused: (channelId?: string) => void) {
         this.session = session;
@@ -126,11 +128,10 @@ export class LiveBrowse {
     }
 
     cover(): void {
-        for (const [id, state] of this.favorites) {
-            state.controller.abort();
-            this.applyFavorite(id, state.confirmed);
-        }
-        this.favorites.clear();
+        // The writer belongs to this Profile. Only its optimistic display belongs to the visit.
+        for (const [id, state] of this.favorites) this.applyFavorite(id, state.confirmed);
+        this.cancelWarning?.();
+        this.cancelWarning = undefined;
         this.saving?.abort();
         this.saving = undefined;
         this.stopReading();
@@ -153,12 +154,14 @@ export class LiveBrowse {
         this.entry = undefined;
         this.searchSince = undefined;
         this.glide = undefined;
-        this.writeFailed = false;
+        this.collectionFailed = false;
         this.panel = undefined;
     }
 
     clear(): void {
         this.cover();
+        for (const state of this.favorites.values()) state.controller.abort();
+        this.favorites.clear();
         this.launch = undefined;
         this.guide = this.start = undefined;
         this.onNow.clear();
@@ -212,7 +215,7 @@ export class LiveBrowse {
             this.place = { index: 0 };
             if (this.view === "guide") this.start = undefined;
         }
-        if (this.entry?.reset && !count && (!this.filter.programKind || this.hasRows)) this.retryEntry = this.entry;
+        if (this.entry?.reset && !count && (!this.filtered || this.hasRows)) this.retryEntry = this.entry;
         return !this.retryReset || !this.hasRows;
     }
 
@@ -231,10 +234,9 @@ export class LiveBrowse {
         }
         this.entry = undefined;
         if (entry?.change && !this.readFailed && entry.moved !== "control") {
-            if (this.hasRows || !this.filtered) this.paint("enter");
-            else this.paint({ zone: "views", key: "scope" });
-        } else if (entry && !entry.moved && this.hasRows && !this.readFailed && !this.retryReset) {
-            if (entry.reset) this.enterFirst();
+            this.paint("enter");
+        } else if (entry && !entry.moved && !this.readFailed && !this.retryReset && (this.hasRows || (this.filtered && !this.checking))) {
+            if (entry.reset && this.hasRows) this.enterFirst();
             else this.paint("enter");
         } else if (entry && !entry.moved) {
             this.paint({ zone: entry.key === "retry" && !this.hasRows ? "actions" : "views", key: entry.key });
@@ -313,6 +315,11 @@ export class LiveBrowse {
                 } catch (error) {
                     // around returns 404 for a station outside the new lineup or filter.
                     if (!(error instanceof ApiError && error.status === 404)) throw error;
+                    if (signal.aborted) return;
+                    if (place.fromPlayer && this.filtered) {
+                        this.filter = { kind: "all" };
+                        return this.refresh();
+                    }
                 }
                 if (signal.aborted) return;
             }
@@ -557,6 +564,13 @@ export class LiveBrowse {
         return { channel: row.channel, cell, slot: slot(cell), next: slot(next), zone: page.zone };
     }
 
+    get completeLineup(): boolean {
+        if (this.query || this.filter.programKind || this.checking) return false;
+        if (this.view === "onNow") return this.onNow.complete;
+        const page = this.guide;
+        return page?.offset === 0 && !page.more && (page.total === undefined || page.total === page.items.length);
+    }
+
     scheduleForPlayer(): { schedule: OnNow; lineup: LiveTVChannel[] } {
         this.launch = this.place;
         if (this.view === "onNow") return { schedule: this.onNow.forPlayer(), lineup: this.onNow.rows.map(item => item.channel) };
@@ -580,7 +594,8 @@ export class LiveBrowse {
         this.stopPreview();
         const { slot, channel } = selection;
         const page = this.guide;
-        if (!page || this.visit.signal.aborted || this.panel) return;
+        if (!page || this.visit.signal.aborted) return;
+        if (this.panel) return show(slot && this.descriptions.get(slot.program.id));
         const controller = this.preview = new AbortController();
         const signal = controller.signal;
         this.cancelPreview = this.clock.schedule(() => {
@@ -700,7 +715,8 @@ export class LiveBrowse {
         const state = pending ?? { confirmed: !marked, desired: marked, controller: new AbortController(), write: Promise.resolve() };
         state.desired = marked;
         this.favorites.set(id, state);
-        this.writeFailed = false;
+        this.cancelWarning?.();
+        this.cancelWarning = undefined;
         this.applyFavorite(id, marked);
         this.paint();
         if (pending) return pending.write;
@@ -708,19 +724,29 @@ export class LiveBrowse {
         const save = async () => {
             while (!signal.aborted) {
                 const value = state.desired;
+                let failed = false;
                 try {
                     await this.session.call({ ...liveTV.mark("favorites", id, value), profileScoped: true, signal });
                     if (signal.aborted) return;
                     state.confirmed = value;
                 } catch {
                     if (signal.aborted) return;
-                    if (value === state.desired) this.writeFailed = true;
+                    failed = true;
                 }
                 if (value !== state.desired) continue;
                 this.favorites.delete(id);
+                if (this.visit.signal.aborted) return;
                 this.applyFavorite(id, state.confirmed);
-                this.dirty = true;
+                if (failed) {
+                    this.cancelWarning?.();
+                    this.cancelWarning = this.clock.schedule(() => {
+                        this.cancelWarning = undefined;
+                        this.paint();
+                    }, 5000);
+                    if (!this.panel) this.paint();
+                }
                 if (this.panel) {
+                    this.dirty = true;
                     this.panelListing?.abort();
                     this.paint();
                 } else await this.refresh();
@@ -737,7 +763,7 @@ export class LiveBrowse {
         if (this.saving) return;
         const origin = this.panel;
         const { signal } = this.saving = new AbortController();
-        this.writeFailed = false;
+        this.collectionFailed = false;
         try {
             await this.session.call({ ...liveTV.mark(kind, id, marked), profileScoped: true, signal });
             if (signal.aborted) return;
@@ -753,7 +779,7 @@ export class LiveBrowse {
             }
         } catch {
             if (signal.aborted || this.panel !== origin) return;
-            this.writeFailed = true;
+            this.collectionFailed = true;
         } finally {
             if (!signal.aborted) this.saving = undefined;
         }
@@ -808,6 +834,8 @@ export class LiveBrowse {
         if (source === "player") this.remember("guide");
         const current = windowStart(this.now);
         this.start = time < current + WINDOW - STEP ? undefined : windowStart(time);
-        this.choose("guide", everywhere ? { kind: "all" } : this.filter, "", { channel: channel.id, instant: time, index: 0, program: true, ahead: true });
+        this.choose("guide", everywhere ? { kind: "all" } : this.filter, "", {
+            channel: channel.id, instant: time, index: 0, program: true, ahead: true, fromPlayer: source === "player",
+        });
     }
 }
