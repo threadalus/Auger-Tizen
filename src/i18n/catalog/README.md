@@ -6,6 +6,7 @@ Run `npm run sync:translations -- <silo-translations-commit-or-tag>` to refresh 
 - `settings.skipIntervals.footerVideo` comes from `silo-android` because Apple's copy names the Siri Remote.
 - The seven subtitle brightness labels use `silo-translations` commit `3d696d6b9b3bb8c4ead58db1d7fb27119dff0582`.
 - The Next episode labels and Custom badge use `silo-translations` commit `7e2e802e9abc5fefd91dbd595050f817abf3d63e`. The other messages remain at `SOURCE`.
+- The Chapters row uses `player.chapters.a11yNowPlaying` from `silo-apple` at `9cf66a72c49131b972b3865ac060da0276537a8d` in all 22 languages. English already had the message.
 - The profile editor uses the profile management strings from `silo-translations` commit `b29e46d434ca0082531a7840b00fc96251c30a0f`. Use that commit or a later one for the next full sync.
 - The Find Trailers `detail.trailerFetch.nothingNew` message comes from `silo-translations` commit `ce1f74697cfd6b36141542713d99c3b39589e3f8` in all 22 languages. `SOURCE` stays at the last full sync.
 - The 45 built-in farm labels use the catalog sync at `a8f8f7ba87c16f087d58d1c5fe206f5ab60e1993`, before the audio-language copy changed. Only the new `profiles.farm.*` keys were added.
@@ -28,4 +29,3 @@ Run `npm run sync:translations -- <silo-translations-commit-or-tag>` to refresh 
 - The Always on prompt title, its language note and the unsupported preference message use `silo-apple`’s `Localizable.xcstrings` at `9cf66a72c49131b972b3865ac060da0276537a8d` in all 22 languages. `SOURCE` stays at the last full sync.
 - The session ending headings `player.notice.adminStoppedTitle` and `player.notice.endedTitle` and the message `web.player.session.endedNoProgress` match `silo-apple`’s `Localizable.xcstrings` at `9cf66a72c49131b972b3865ac060da0276537a8d` in all 22 languages. English already included the administrator heading. `SOURCE` stays at the last full sync.
 - The empty Favorites and Watchlist messages (`personal.favorites.emptyBody` and `personal.watchlist.emptyBody`) match `silo-apple`’s `Localizable.xcstrings` at `9cf66a72c49131b972b3865ac060da0276537a8d` in all 22 languages. They replace both tap hints. `SOURCE` stays at the last full sync.
-- The Chapters row uses `player.chapters.a11yNowPlaying` from `silo-apple` at `9cf66a72c49131b972b3865ac060da0276537a8d` in all 22 languages. English already had the message.
