@@ -1434,6 +1434,26 @@ test("a lost Always on answer is confirmed only by both Profile values, even und
     state.stop();
 });
 
+for (const [language, mode] of [["fr", "auto"], ["en", "always"]] as const) test(`a lost Always on answer stays retryable after reading ${language} and ${mode}`, async () => {
+    const { state, fake, requests, values } = await setupSubtitlePair();
+    fake.dropNextAnswer(subtitlePairPath);
+    fake.script(pairRead, { status: 200, body: { revision: 24, items: [
+        { key: "playback.subtitle_language", scope: "profile", profile_id: "p-owner", is_set: true, revision: 1, value: language },
+        { key: "playback.subtitle_mode", scope: "profile", profile_id: "p-owner", is_set: true, revision: 1, value: mode },
+    ] } });
+    await state.setAlwaysOn("fr");
+    assert.deepEqual(values(), [language, mode]);
+    assert.ok(state.error);
+    assert.equal(state.canRetry, true);
+    assert.deepEqual(requests().filter(r => r[0] !== "GET"), [pairWrite]);
+    await state.retry();
+    assert.deepEqual(requests().filter(r => r[0] !== "GET"), [pairWrite, pairWrite]);
+    assert.deepEqual(values(), ["fr", "always"]);
+    assert.equal(state.canRetry, false);
+    assert.equal(state.error, undefined);
+    state.stop();
+});
+
 test("retry checks an unconfirmed pair before writing again and rejects another Profile's answer", async () => {
     const { state, fake, requests, values } = await setupSubtitlePair();
     fake.dropNextAnswer(subtitlePairPath);
@@ -1481,6 +1501,16 @@ for (const leave of ["switch Profile", "leave Settings"]) test(`late Always on a
     assert.equal(state.loaded, false);
     assert.equal(state.explicit.size, 0);
     assert.equal(state.canRetry, false);
+});
+
+test("an empty subtitle language reads as null in all effective fields but remains invalid for writes", () => {
+    const key = "playback.subtitle_language";
+    const row = { key, source: "profile", definition_revision: 24, value: "", requested_value: "", stored_value: "" };
+    const effective = decodeEffectiveSettings([key], { revision: 24, items: [row] }).get(key);
+    assert.equal(effective?.value, null);
+    assert.equal(effective?.requestedValue, null);
+    assert.equal(effective?.storedValue, null);
+    assert.throws(() => decodeSettingValue(key, ""));
 });
 
 test("an empty stored language and an unavailable language read leave Behavior usable", async () => {

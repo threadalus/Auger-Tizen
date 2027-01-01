@@ -3200,7 +3200,11 @@ test("an unsupported paired save leaves language-first setup available", async (
         tv.fake.script(profilePatch, problem(404, "not_found", "Missing"));
         await tv.page.keyboard.press("Enter");
         await tv.page.locator('[data-focus="subtitle-language:fr"]').click();
-        await tv.page.getByRole("alert").waitFor();
+        const picker = tv.page.getByRole("dialog");
+        const alert = picker.getByRole("alert");
+        await alert.waitFor();
+        assert.equal(await alert.textContent(), "This server can't store that preference.");
+        assert.equal(await picker.locator('[data-focus="retry"]').count(), 0);
         await tv.remote(10009);
         assert.equal(await tv.focused(), "subtitle-mode");
         assert.equal(await tv.page.locator(".settings-pane [aria-disabled=true]").count(), 0);
