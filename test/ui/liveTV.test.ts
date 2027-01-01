@@ -4820,6 +4820,27 @@ test("Remove from Recent focuses the next card and leaves the channel in its col
     } finally { await tv.page.context().close(); }
 });
 
+test("a channel its panel found gone stays out of Recent when the row is read again", async () => {
+    const tv = await watchRows();
+    const gone = stationSchedule("ch-001");
+    const answer = tv.fake.hold(gone, true);
+    try {
+        tv.fake.scripted.set(gone, [problem(404, "not_found", "private"), problem(404, "not_found", "private")]);
+        await tv.remote(40);
+        await holdChannel(tv);
+        answer.release();
+        await tv.eventually(async () => await tv.focused() === "recent:ch-002" && !tv.pendingReplies, "panel closed");
+        const before = paths(tv).filter(p => p === gone).length;
+        await holdChannel(tv);
+        await tv.remote(39);
+        await tv.remote(39);
+        assert.equal(await tv.focused(), "channel-panel:remove");
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => paths(tv).filter(p => p === gone).length === before + 1 && !tv.pendingReplies, "Recent read again");
+        assert.equal(await tv.page.locator('[data-focus^="recent:"]').count(), 0);
+    } finally { answer.release(); await tv.page.context().close(); }
+});
+
 test("Watching channel has no Watch action, a refused favorite stays put and tapping it returns to the picture", async () => {
     const tv = await watchRows();
     try {
