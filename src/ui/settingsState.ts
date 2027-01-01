@@ -47,7 +47,6 @@ export class SettingsState {
     titleDevice: ExplicitSetting | undefined;
     definitions: readonly SettingDefinition[] = [];
     libraries: readonly UserLibrary[] = [];
-    subtitleOptions: readonly string[] = [];
     busy = false;
     loaded = false;
     private uiCustomizationUnsupported = false;
@@ -142,6 +141,9 @@ export class SettingsState {
         if (value === null || (typeof value === "string" && isOriginalAudioLanguage(value))) return translate("settingsManifest.playback.audio_language.unsetLabel");
         return String(value);
     }
+    subtitleOptions(key: typeof SUBTITLE_LANGUAGE_KEY | typeof SUBTITLE_FALLBACK_KEY): readonly string[] {
+        return this.definitions.find(def => def.key === key)?.options.flatMap(option => typeof option.value === "string" ? [option.value] : []) ?? [];
+    }
     subtitleProfileValue(key: (typeof SUBTITLE_PROFILE_KEYS)[number]): SettingValue {
         const stored = this.explicit.get(key);
         return stored?.isSet ? stored.value : key === SUBTITLE_MODE_KEY ? "auto" : key === SHOW_FORCED_KEY ? true : null;
@@ -162,7 +164,7 @@ export class SettingsState {
             if (!this.active) return;
             const language = values.get(SUBTITLE_LANGUAGE_KEY)!;
             this.effective.set(SUBTITLE_LANGUAGE_KEY, language);
-            if (language.value === null && !this.subtitleOptions.length) this.failure = { key: "settings.profilePrefs.unsupported" };
+            if (language.value === null && !this.subtitleOptions(SUBTITLE_LANGUAGE_KEY).length) this.failure = { key: "settings.profilePrefs.unsupported" };
         } catch (error) {
             if (this.active) this.fail(error);
         } finally {
@@ -171,7 +173,7 @@ export class SettingsState {
         }
     }
     setAlwaysOn(language: string): Promise<void> {
-        if (!this.subtitleOptions.includes(language)) return Promise.resolve();
+        if (!this.subtitleOptions(SUBTITLE_LANGUAGE_KEY).includes(language)) return Promise.resolve();
         return this.edit({ kind: "always-on", language, unconfirmed: false });
     }
     dismissAlwaysOn(): void {
@@ -222,7 +224,6 @@ export class SettingsState {
         this.effective.clear();
         this.titleDevice = undefined;
         this.libraries = [];
-        this.subtitleOptions = [];
         this.error = undefined;
         this.changed();
         try {
@@ -246,7 +247,6 @@ export class SettingsState {
             const libraries = keys.includes(HIDDEN_KEY) ? await this.call(operations.listUserLibraries(true)) : [];
             if (!this.active) return;
             this.libraries = libraries;
-            this.subtitleOptions = this.definitions.find(def => def.key === SUBTITLE_LANGUAGE_KEY)?.options.filter(option => option.introducedIn <= revision && typeof option.value === "string").map(option => String(option.value)) ?? [];
             this.loaded = true;
             this.retryEdit = undefined;
             if (capability.manifestRevision < 16) this.lastTitleArt = undefined;
@@ -555,7 +555,6 @@ export class SettingsState {
         this.titleReadFailure = undefined;
         this.definitions = [];
         this.libraries = [];
-        this.subtitleOptions = [];
         this.retryEdit = undefined;
         this.loaded = false;
         this.uiCustomizationUnsupported = false;
