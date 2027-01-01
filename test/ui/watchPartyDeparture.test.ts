@@ -116,6 +116,7 @@ for (const legacy of [false, true]) for (const language of ["en", "ar"]) {
             party.role = "host";
             party.snapshot();
             await alert.getByText(rtl ? /خلال دقيقتين/ : /in two minutes unless you turn on Watch Party and rejoin/).waitFor();
+            assert.equal(await tv.focused(), "cancel-leave");
             await tv.page.keyboard.up("Enter");
             await alert.waitFor({ state: "hidden" }); // A redraw would have dropped the held Select.
             checkParty(party, false);
