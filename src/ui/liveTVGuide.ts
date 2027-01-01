@@ -22,6 +22,32 @@ export interface LivePlace {
     instant?: number;
     program?: boolean;
     ahead?: boolean;
+    top?: number;
+    left?: number;
+}
+
+// TVLibraryScroll.advance adds up to half the distance after one screen of steady travel.
+export class GuideHold {
+    private direction = 0;
+    private started = 0;
+    private steps = 0;
+    private extra = 0;
+
+    reset(): void { this.direction = 0; }
+
+    move(direction: number, repeat: boolean, now: number, visible: number): number {
+        if (!repeat || direction !== this.direction) {
+            this.direction = direction;
+            this.started = now;
+            this.steps = this.extra = 0;
+        }
+        if (++this.steps > visible && now - this.started > 400) {
+            this.extra += Math.min(0.5, (now - this.started - 400) / 2500);
+        }
+        const step = 1 + Math.floor(this.extra);
+        this.extra %= 1;
+        return direction * step;
+    }
 }
 
 export function destination(rows: readonly { channel: { id: string } }[], place: LivePlace, offset: number): number {

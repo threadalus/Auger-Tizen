@@ -405,3 +405,159 @@ test("On Now repeats an empty partial search after 1.5 seconds and stops on a co
     assert.equal(requests().length, 2);
     store.cover();
 });
+
+test("Guide accepts an offset without inventing a channel total", () => {
+    const decode = liveTV.guide(start, end, {}, { limit: 40 }).decode;
+    const page = fixture("tv_guide_page");
+    const legacy = decode({ ...page, position: undefined });
+    assert.equal(legacy.offset, undefined);
+    assert.equal(legacy.total, undefined);
+    const partial = decode({ ...page, position: { offset: 40 } });
+    assert.equal(partial.offset, 40);
+    assert.equal(partial.total, undefined);
+});
+
+test("a reset that outlives its Profile cannot restore either listing", async () => {
+    const { store, fake, core, paints } = await browse();
+    await store.refresh();
+    store.place = { index: 170, channel: "170" };
+    await store.refresh();
+    assert.equal(store.guide?.offset, 150);
+    const held = fake.hold("/tv/guide", true);
+    store.choose("guide");
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    const before = paints();
+    core.profiles.clear();
+    held.release();
+    await settle();
+    assert.equal(store.guide, undefined);
+    assert.equal(store.onNow.rows.length, 0);
+    assert.equal(paints(), before);
+});
+
+test("a Guide tune cannot seed a failed On Now reset with another listing", async () => {
+    const { store, fake } = await browse();
+    const path = "/tv/on-now?limit=100";
+    fake.script(path, { status: 200, body: fixture("tv_on_now") }, problem(404, "not_found", "private"));
+    store.choose("onNow");
+    await settle();
+    store.choose("guide");
+    await settle();
+    store.scheduleForPlayer();
+    store.cover();
+    store.choose("onNow");
+    await settle();
+    assert.equal(store.onNow.failed, true);
+    assert.deepEqual(store.onNow.rows.map(row => row.channel.id), ["ch-000", "ch-001", "ch-002"]);
+    store.cover();
+});
+
+for (const view of ["guide", "onNow"] as const) for (const failed of [false, true]) {
+    test(`a first ${view} read ${failed ? "that fails" : "that succeeds"} after focus moved is never left loading`, async () => {
+        const { store, fake } = await browse();
+        const path = view === "guide" ? "/tv/guide" : "/tv/on-now";
+        store.view = view === "guide" ? "onNow" : "guide";
+        if (view === "onNow") fake.script("/tv/on-now?limit=100", failed ? problem(404, "not_found", "private") : { status: 200, body: fixture("tv_on_now") });
+        else if (failed) fake.extraRoutes.unshift((_method, route) => route.startsWith("/tv/guide?") ? problem(404, "not_found", "private") : undefined);
+        const held = fake.hold(path, true);
+        store.choose(view);
+        await settle();
+        assert.equal(fake.heldReplies, 1);
+        store.place = { index: 170, channel: "170" };
+        store.focusMoved("scope");
+        held.release();
+        await settle();
+        assert.equal(store.readFailed, failed);
+        assert.equal(store.hasRows, !failed);
+        assert.equal(store.place.index, failed ? 170 : 0);
+        store.cover();
+    });
+}
+
+test("hiding the chosen collection drops both of its listings even when the next read fails", async () => {
+    const { store, fake } = await browse();
+    let failed = false;
+    fake.extraRoutes.unshift((_method, route) => {
+        if (route === "/tv/hidden-collections/c") return { status: 204 };
+        if (failed && route.startsWith("/tv/")) return problem(404, "not_found", "private");
+        return route.startsWith("/tv/on-now?") ? { status: 200, body: fixture("tv_on_now") } : undefined;
+    });
+    store.choose("guide", { kind: "collection", id: "c", name: "C" });
+    await settle();
+    store.choose("onNow");
+    await settle();
+    assert.ok(store.guide);
+    assert.equal(store.onNow.rows.length, 3);
+    failed = true;
+    await store.mark("hidden-collections", "c", true);
+    assert.equal(store.filter.kind, "all");
+    assert.equal(store.readFailed, true);
+    assert.equal(store.guide, undefined);
+    assert.equal(store.onNow.rows.length, 0);
+    store.cover();
+});
+
+test("On Now that recovers by itself withdraws Retry", async () => {
+    const { store, fake, clock } = await browse();
+    const ok = { status: 200, body: fixture("tv_on_now") };
+    fake.script("/tv/on-now?limit=100", ok, problem(404, "not_found", "private"), ok);
+    store.choose("onNow");
+    await settle();
+    store.choose("guide");
+    await settle();
+    store.choose("onNow");
+    await settle();
+    assert.equal(store.retryReset, true);
+    await clock.advance(20_000);
+    assert.equal(store.readFailed, false);
+    assert.equal(store.retryReset, false);
+    store.cover();
+});
+
+test("choosing On Now during its own refresh reads again and returns to the first card", async () => {
+    const { store, fake } = await browse();
+    const ok = { status: 200, body: fixture("tv_on_now") };
+    const path = "/tv/on-now?limit=100";
+    fake.script(path, ok, ok, ok);
+    store.choose("onNow");
+    await settle();
+    store.place = { channel: "ch-002", index: 2 };
+    const held = fake.hold("/tv/on-now", true);
+    void store.refresh();
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    store.choose("onNow");
+    held.release();
+    await settle();
+    assert.deepEqual(store.place, { index: 0 });
+    assert.equal(fake.requests.filter(r => r.path === path).length, 3);
+    store.cover();
+});
+
+test("a delayed Guide reset cannot replace On Now or a changed filter", async () => {
+    const { store, fake, paints } = await browse();
+    await store.refresh();
+    store.place = { channel: "200", index: 200 };
+    await store.refresh();
+    const held = fake.hold("/tv/guide", true);
+    store.choose("guide");
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    fake.script("/tv/on-now?limit=100", { status: 200, body: fixture("tv_on_now") });
+    store.choose("onNow");
+    await settle();
+    assert.equal(store.onNow.rows.length, 3);
+    const before = paints();
+    held.release();
+    await settle();
+    assert.equal(paints(), before);
+    assert.equal(store.guide?.offset, 180);
+    assert.equal(store.view, "onNow");
+    store.choose("guide", { kind: "favorites" });
+    assert.equal(store.onNow.rows.length, 0);
+    assert.equal(store.loaded, false);
+    await settle();
+    assert.equal(store.guide?.offset, 0);
+    store.cover();
+});

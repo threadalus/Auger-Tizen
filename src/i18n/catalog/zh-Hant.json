@@ -828,8 +828,10 @@
  "player.introSkip.undoAccessibility": "已略過片頭。觀看片頭",
  "player.notice.adminEnded": "管理員已結束這個播放工作階段。",
  "player.notice.adminStopped": "管理員已停止這個播放工作階段。",
+ "player.notice.adminStoppedTitle": "播放已由管理員停止",
  "player.notice.connectionLostBeforeEnd": "這一集播完前，與伺服器的連線中斷了。",
  "player.notice.connectionLostTitle": "連線中斷",
+ "player.notice.endedTitle": "播放已停止",
  "player.notice.reconnectingBody": "與伺服器的連線已中斷。播放將從你上次停止的位置繼續。",
  "player.notice.reconnectingTitle": "正在重新連線……",
  "player.notice.serverMessage": "已收到伺服器訊息。",
@@ -1877,5 +1879,6 @@
  "watchParty.whoSeen.notWatched": "未觀看",
  "watchParty.whoSeen.title": "誰看過",
  "watchParty.whoSeen.watched": "已看過",
- "watchParty.whoSeen.watchlist": "{state} · 待看清單"
+ "watchParty.whoSeen.watchlist": "{state} · 待看清單",
+ "web.player.session.endedNoProgress": "播放因停滯過久而停止。"
 }

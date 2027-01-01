@@ -23,7 +23,6 @@ export function errorText(error: PlaybackError, retryable = true): string {
         case "settings":
             return "Could not read this profile's seek intervals. Check the connection and retry.";
         case "terminal":
-            // The server's sentence for its own refusal (protocol v3 §7.3).
             return error.message;
         case "unavailable":
             return translate("error.capability_unsupported");
@@ -367,7 +366,8 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
         // PlayerViewModel.retryButtonTitle (silo-apple 3289bedb, PlayerViewModel.swift:518-520): lost connection uses "Try again", other errors use "Retry".
         labelWithSymbol(retry, arrowCounterclockwiseIcon(), translate(view.error.kind === "network" && view.error.noResponse !== true ? "common.tryAgain" : "common.retry"), { size: 25, gap: 16 });
         retry.hidden = view.error.kind !== "settings" && !view.retryable;
-        failureTitle.textContent = translate("player.error.cantPlayTitle");
+        failureTitle.textContent = view.error.kind === "terminal" && view.error.heading !== undefined
+            ? view.error.heading : translate("player.error.cantPlayTitle");
         failureText.textContent = errorText(view.error, view.retryable === true);
         // TVPlayerErrorCard seeds focus each time it appears, and again when the TV wakes with no pill holding it.
         const held = document.activeElement === back || (document.activeElement === retry && !retry.hidden);

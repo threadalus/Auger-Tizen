@@ -1611,6 +1611,21 @@ test("skips pressed during a channel track change add up from the newest target"
     }
 });
 
+test("a 410 on a scheduled channel closes for the channel player, without a card", async () => {
+    let channel: NonNullable<PlaybackDeps["channel"]>;
+    const r = await rig("p-owner", undefined, undefined, undefined, undefined, h => {
+        channel = { pause: undefined, aspect: "Fit", sleepTimer: new AudiobookSleepTimer(h.clock, () => {}, () => {}) };
+        return { channel };
+    });
+    const id = await playMovie(r, { ...MOVIE, tvReceivedAt: r.h.clock.now() });
+    r.server.endByAdmin(id);
+    await r.h.clock.advance(10000);
+    assert.equal(last(r.views).phase, "closed");
+    assert.deepEqual(r.exits, ["end:ended_by_server"]);
+    assert.equal(r.views.some(view => view.phase === "error"), false);
+    r.controller.destroy();
+});
+
 for (const intent of ["live", "play", "live-then-pause"] as const) test(`a waiting channel skip keeps ${intent} during a track change`, async () => {
     let channel: NonNullable<PlaybackDeps["channel"]>;
     const r = await rig("p-owner", undefined, undefined, undefined, undefined, h => {
@@ -3533,18 +3548,66 @@ test("Rewind after a finished Fast Forward measures from the Fast Forward's land
     assert.equal(r.avplay.calls.filter(call => call.startsWith("seekTo ")).at(-1), "seekTo 50000");
 });
 
-test("410 playback_session_ended leaves playback without a new session or stop", async () => {
+const neutralEnd = "This playback session ended. Start playing again.";
+for (const path of ["progress", "replan"] as const) {
+    for (const [reason, message] of [
+        ["admin", "An administrator ended this playback session."],
+        ["no_progress", "Playback stopped because it stalled for too long."],
+        [undefined, neutralEnd],
+        ["future_reason", neutralEnd],
+        [42, neutralEnd],
+        ["unreadable", neutralEnd],
+    ] as const) test(`410 on ${path} explains the end until dismissed (${reason ?? "missing reason"})`, async () => {
+        const r = await rig();
+        const id = await playMovie(r);
+        const refusal = problem(410, "playback_session_ended", "Private title");
+        r.h.fake.script(`/playback/${id}/${path}`, reason === "unreadable" ? { status: 410, text: "Private body" } : {
+            ...refusal, body: { ...refusal.body as object, reason, detail: "Private detail" },
+        });
+        r.avplay.tick(20000);
+        if (path === "replan") r.avplay.listener?.onerror("PLAYER_ERROR_CONNECTION_FAILED");
+        await r.h.clock.advance(path === "replan" ? 1000 : 10000);
+        assert.equal(r.avplay.state, "NONE");
+        const view = last(r.views);
+        assert.equal(view.phase, "error");
+        assert.equal(view.retryable, false);
+        assert.equal(view.error.kind, "terminal");
+        assert.equal(view.error.message, message);
+        const trace = r.controller.incidentTrace();
+        assert.ok(trace);
+        const incident = playbackIncident(trace, view.error);
+        assert.ok(incident);
+        assert.equal(incident.http, 410);
+        assert.equal(incidentAutoEligible(incident), false);
+        assert.doesNotMatch(JSON.stringify({ view, incident }), /Private|future_reason/);
+
+        const requests = ["GET /playback/capabilities", "POST /playback/start", `POST /playback/S1/${path}`];
+        assert.deepEqual(ops(r.h), requests);
+        await r.h.clock.advance(60000);
+        assert.deepEqual(last(r.views), view);
+        assert.deepEqual(r.exits, []);
+        assert.deepEqual(ops(r.h), requests);
+        r.controller.back();
+        await r.h.clock.advance(0);
+        assert.deepEqual(r.exits, ["end:ended_by_server"]);
+        assert.deepEqual(ops(r.h), requests);
+        r.controller.destroy();
+    });
+}
+
+test("a 410 on route recovery before the first picture never replaces the session", async () => {
     const r = await rig();
-    const id = await playMovie(r);
-    r.server.endByAdmin(id);
-    await r.h.clock.advance(10000);
-    assert.equal(r.avplay.state, "NONE");
-    assert.deepEqual(r.exits, ["end:ended_by_server"]);
-    const count = ops(r.h).length;
+    r.controller.play(MOVIE);
+    await r.h.clock.advance(0);
+    r.server.endByAdmin(only(sessionIds(r.server)));
+    r.avplay.finishPrepare("NotSupportedError");
     await r.h.clock.advance(60000);
-    assert.equal(ops(r.h).length, count);
-    assert.equal(ops(r.h).filter((op) => op === "POST /playback/start").length, 1);
-    assert.equal(ops(r.h).filter((op) => op.startsWith("DELETE")).length, 0);
+    assert.deepEqual(ops(r.h), ["GET /playback/capabilities", "POST /playback/start", "POST /playback/S1/replan"]);
+    const view = last(r.views);
+    assert.equal(view.phase, "error");
+    assert.equal(view.retryable, false);
+    assert.deepEqual(r.exits, []);
+    r.controller.destroy();
 });
 
 test("a progress 410 after the first frame reports that playback was paused too long", async () => {

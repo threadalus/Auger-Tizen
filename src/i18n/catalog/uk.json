@@ -828,8 +828,10 @@
  "player.introSkip.undoAccessibility": "Вступ пропущено. Переглянути вступ",
  "player.notice.adminEnded": "Цей сеанс відтворення завершено адміністратором.",
  "player.notice.adminStopped": "Цей сеанс відтворення зупинено адміністратором.",
+ "player.notice.adminStoppedTitle": "Відтворення зупинено адміністратором",
  "player.notice.connectionLostBeforeEnd": "З’єднання із сервером втрачено до завершення епізоду.",
  "player.notice.connectionLostTitle": "З’єднання втрачено",
+ "player.notice.endedTitle": "Відтворення зупинено",
  "player.notice.reconnectingBody": "З’єднання із сервером втрачено. Відтворення продовжиться з того місця, де ви зупинилися.",
  "player.notice.reconnectingTitle": "Повторне під’єднання…",
  "player.notice.serverMessage": "Отримано повідомлення від сервера.",
@@ -1877,5 +1879,6 @@
  "watchParty.whoSeen.notWatched": "Не переглянуто",
  "watchParty.whoSeen.title": "Хто вже бачив",
  "watchParty.whoSeen.watched": "Переглянуто",
- "watchParty.whoSeen.watchlist": "{state} · у списку перегляду"
+ "watchParty.whoSeen.watchlist": "{state} · у списку перегляду",
+ "web.player.session.endedNoProgress": "Відтворення зупинено через задовге зависання."
 }

@@ -86,7 +86,8 @@ test("a library's personal card loads only details, and a missing curated record
     const { fake, model } = await setup({ ...personal, libraryId: "1", personal: false, opener: { backdropUrl: "/card" } });
     await model.load();
     assert.equal(model.details?.backdropUrl, "/card");
-    assert.equal(model.offersMore, false);
+    assert.equal(model.offersMore, true);
+    assert.equal(model.home, undefined);
     assert.deepEqual(fake.requests.map(r => r.path).sort(), [HOME, "/library/1/collections"].sort());
 });
 
@@ -96,7 +97,7 @@ test("sharing requires both the active creator and a strong editor version, even
         fake.script(EDITOR, { status: 200, body: { ...editor, creator_profile_id: creator }, headers: { ETag: tag } });
         fake.script(CAPS, capabilities);
         await model.load();
-        assert.equal(model.offersMore, false);
+        assert.equal(model.offersMore, true);
         assert.equal(model.shared, undefined);
         assert.equal(fake.requests.some(r => r.path === CAPS), false);
     }
@@ -117,11 +118,12 @@ test("a creator keeps Home placement but cannot share when the Server denies sha
     assert.equal(fake.requests.some(r => r.method === "PATCH"), false);
 });
 
-test("an editor failure alone does not offer More on a Server without placement", async () => {
+test("a missing placement endpoint leaves Home disabled and sharing unavailable", async () => {
     const { fake, model } = await setup();
     fake.script(EDITOR, problem(422, "invalid_request", "private editor"));
     await model.load();
-    assert.equal(model.offersMore, false);
+    assert.equal(model.offersMore, true);
+    assert.equal(model.home, undefined);
     assert.equal(model.shared, undefined);
     assert.deepEqual(fake.requests.map(r => r.path).sort(), [EDITOR, HOME].sort());
 });
@@ -156,7 +158,11 @@ test("a refused Home scope does not hide an allowed Library or enable denied one
     assert.equal(model.home, undefined);
     assert.equal(model.offersMore, true);
     await model.open();
-    assert.deepEqual(model.libraries, [{ id: "1", name: "Movies", pinned: true }]);
+    assert.deepEqual(model.libraries, [
+        { id: "2", name: "Shows", pinned: undefined }, { id: "1", name: "Movies", pinned: true },
+        { id: "4", name: "Archive", pinned: undefined },
+    ]);
+    await model.toggle({ kind: "library", libraryId: "2" });
     assert.equal(model.error, undefined);
     await model.toggle(HOME_SCOPE);
     assert.equal(fake.requests.length, 5);
@@ -225,6 +231,34 @@ test("a Library pin sends the curated key at the next sparse position and accept
         item_limit: 20, is_user_added: true, user_section_type: "collection", user_title: "Sunday", user_config: { library_collection_id: "mine" } });
     assert.equal(model.libraries[0]?.pinned, false);
     assert.ok(model.error, "a successful write did not actually pin the Library row");
+});
+
+test("Retry checks just the failed Library, even when Home is unavailable, and never repeats a lost PUT", async () => {
+    const { model, fake } = await setup();
+    const scope = { kind: "library", libraryId: "1" } as const;
+    const settings = "/profile/sections/settings?scope=library&library_id=1";
+    const overrides = "/profile/sections?scope=library&library_id=1";
+    const denied = problem(403, "forbidden", "private reason");
+    fake.script(HOME, denied);
+    fake.script(settings, items(), items(), denied, denied, items(row));
+    fake.script(overrides, items(), { status: 200, cut: true, text: "{" });
+    await model.load();
+    await model.open();
+    await model.toggle(scope);
+    const pin = () => model.libraries.find(entry => entry.id === "1");
+    assert.deepEqual(pin(), { id: "1", name: "Movies", pinned: undefined });
+    const before = fake.requests.length;
+    await model.toggle(scope);
+    assert.equal(fake.requests.length, before);
+    await model.retry();
+    assert.equal(model.menuVisible, true);
+    assert.ok(model.error);
+    assert.doesNotMatch(model.error, /private reason/);
+    await model.retry();
+    assert.equal(model.phase, "closed");
+    assert.equal(pin()?.pinned, true);
+    assert.deepEqual(fake.requests.slice(before).map(r => [r.method, r.path]), [["GET", settings], ["GET", settings]]);
+    assert.equal(fake.requests.filter(r => r.method === "PUT").length, 1);
 });
 
 test("a lost PUT reconciles the affected scope without repeating the edit", async () => {
