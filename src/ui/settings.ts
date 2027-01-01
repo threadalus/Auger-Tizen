@@ -1410,7 +1410,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         }
         const bufferingRow = choices.find(row => row.id === BUFFERING_ROW_ID);
         if (bufferingRow !== undefined) addChoice(bufferingRow);
-        const live = category === "playback" ? actions?.liveTV?.() : undefined;
+        const live = category === "playback" && state.loaded ? actions?.liveTV?.() : undefined;
         const liveBuffer = live && supportsLive(live) ? liveBufferRow(state, live.liveBufferDefaultSeconds) : undefined;
         if (liveBuffer) {
             addChoice(liveBuffer);

@@ -2157,6 +2157,25 @@ test("quality footer and bitrate labels follow Apple TV", async () => {
     } finally { await tv.page.context().close(); }
 });
 
+test("Live TV buffer waits with the other Playback rows when Settings fails to load", async () => {
+    const { tv, settings } = await setup(true);
+    settings.revision = 39;
+    settings.liveBufferDefault = 5;
+    settings.bufferingRows = true;
+    try {
+        tv.fake.script("/tv/capabilities", { status: 200, body: { ...fixture("tv_capabilities_available"), supported_modes: ["live"], live_buffer_default_seconds: 5 } });
+        await tv.page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+        await tv.page.locator('[data-focus="live"]').waitFor();
+        tv.fake.script("/user/libraries?include_hidden=true", problem(404, "not_found", "private"));
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="playback"]').click();
+        await tv.page.locator('.settings-pane [data-focus="retry"]').waitFor();
+        assert.equal(await tv.page.locator('[data-focus="live-buffer"]').count(), 0);
+        await tv.page.locator('.settings-pane [data-focus="retry"]').click();
+        await tv.page.locator('[data-focus="live-buffer"]').waitFor();
+    } finally { await tv.page.context().close(); }
+});
+
 const BUFFERING_MODE_KEY = "playback.buffering_quality_mode";
 const BUFFERING_SENTENCES = "Applies when quality is set to Auto.";
 
