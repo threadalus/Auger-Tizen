@@ -68,7 +68,7 @@ export interface SubtitlePlacement {
 export interface SubtitleCue { readonly start: number; readonly end: number; readonly text: string; readonly placement?: SubtitlePlacement }
 
 function decimal(value: string): number {
-    return /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(value) ? Number(value) : NaN;
+    return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value) ? Number(value) : NaN;
 }
 
 function fraction(value: string, scale: number): number | undefined {

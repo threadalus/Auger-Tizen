@@ -381,8 +381,14 @@ export class SubtitleCaptions {
         const positioned: PositionedSubtitle[] = [];
         for (const cue of this.cues) {
             if (!active(cue)) continue;
-            if (cue.placement && !this.hasSecondary) positioned.push({ text: cue.text, placement: cue.placement });
-            else lines.push(cue.text);
+            const { text, placement } = cue;
+            if (!placement || this.hasSecondary) { lines.push(text); continue; }
+            if (!text.trim()) continue;
+            // Lines sent to the same edge stack, as dialogue does. Lines given an exact point keep it.
+            const same = placement.position ? -1 : positioned.findIndex(other => !other.placement.position && other.placement.alignment === placement.alignment);
+            const above = positioned[same];
+            if (above) positioned[same] = { ...above, text: above.text + "\n" + text };
+            else positioned.push({ text, placement });
         }
         return {
             text: lines.join("\n"),

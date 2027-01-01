@@ -846,6 +846,25 @@ test("a second track stacks all signs in their own track, then restores the firs
     } finally { session.destroy(); }
 });
 
+test("lines sent to the same edge stack, lines with a point keep it, and empty lines draw nothing", async () => {
+    const { h, clock, host, session, profileId } = await rig();
+    try {
+        const cue = (settings: string, text: string) => `\n\n00:00.000 --> 00:30.000 ${settings}\n${text}`;
+        h.fake.script("/captions/en.vtt?token=synthetic", { status: 200, text: "WEBVTT" + cue("line:0", "First") + cue("line:0", "Second") + cue("line:10%", "Sign") + cue("line:10%", "Shadow") + cue("line:-1", "Low") + cue("line:0", "&nbsp;") });
+        const plan = makePlan(h.fake.origin);
+        host.plan = plan;
+        session.onPlanAdopted(plan, profileId);
+        await flush(clock);
+        const point = { alignment: 8, position: { x: 0.5, y: 0.1 } };
+        assert.deepEqual(session.captionsView(plan, false)?.positioned, [
+            { text: "First\nSecond", placement: { alignment: 8 } },
+            { text: "Sign", placement: point },
+            { text: "Shadow", placement: point },
+            { text: "Low", placement: { alignment: 2 } },
+        ]);
+    } finally { session.destroy(); }
+});
+
 test("secondary subtitle tracks primary origin changes and clears if primary fails", async () => {
     const { h, clock, host, session, profileId } = await rig();
     try {

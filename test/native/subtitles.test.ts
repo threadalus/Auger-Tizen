@@ -70,6 +70,10 @@ test("ASS and SSA use inline overrides and script coordinates, never a style's a
         assert.deepEqual(decode(tags), [cue], tags.slice(0, 40));
     }
     assert.deepEqual(decode("\\an7\\pos(1,2)\\p1"), []);
+    // Twenty times slower than a linear check would be, and far under the minutes a backtracking one takes.
+    const started = performance.now();
+    assert.deepEqual(decode("\\pos(" + "1".repeat(200_000) + "x,0)"), [cue]);
+    assert.ok(performance.now() - started < 1000, "a long run of digits is read once");
     for (const tag of ["\\p 1", "\\p+1", "\\p01", "\\p 01"]) assert.deepEqual(decode(tag), [], tag);
     assert.deepEqual(decode("\\p0"), [cue]);
 });
