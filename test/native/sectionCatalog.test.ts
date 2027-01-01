@@ -222,6 +222,17 @@ test("a personal Collection rejects a repeated cursor, including one reissued af
     }
 });
 
+test("a check of a one-page Collection keeps the same cards when nothing changed", async () => {
+    const first = page(["a", "b"], undefined, true);
+    const before = await readSectionCatalog(undefined, false, async () => first, signal(), "collection");
+    const check = (top: CatalogPage) => readSectionCatalog(before, false, async () => top, signal(), "check");
+    const same = await check({ ...page(["a", "b"], undefined, true), total: 2 });
+    assert.equal(same.page.items, before.page.items);
+    assert.equal(same.page.total, 2);
+    const changed = await check({ ...first, items: [{ ...card("a"), played: true }, card("b")] });
+    assert.deepEqual(changed.page.items.map(item => item.played), [true, undefined]);
+});
+
 test("a Collection check updates watched state and keeps later pages only for the same first IDs and exact size", async () => {
     const first = page(["a", "b"], "second", true);
     const start = await readSectionCatalog(undefined, false, async () => first, signal(), "collection");

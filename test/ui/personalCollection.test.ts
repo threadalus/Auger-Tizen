@@ -182,6 +182,29 @@ journey("keeps a short first page and retries a failed continuation in place", a
     assert.deepEqual(cursors(tv), [undefined, "more", undefined, undefined]);
 });
 
+journey("waits for the app to return before retrying a failed continuation", async (tv, catalog) => {
+    await signIn(tv, true);
+    await tv.page.locator(OPEN).click();
+    const cards = tv.page.locator(GRID);
+    await cards.nth(59).waitFor();
+    catalog.failNext("/catalog/query", problem(422, "invalid_request", "private failure"), batch([61]));
+    await pauseTvClock(tv);
+    await cards.nth(55).focus();
+    await tv.page.locator('[data-focus="retry"]').waitFor({ timeout: 5000 });
+    const show = (visible: boolean) => tv.page.evaluate(hidden => {
+        Object.defineProperty(document, "hidden", { configurable: true, value: hidden });
+        document.dispatchEvent(new Event("visibilitychange"));
+    }, !visible);
+    await show(false);
+    await tv.jump(35000);
+    assert.deepEqual(cursors(tv), [undefined, "cursor-60"]);
+    await show(true);
+    await tv.jump(5000);
+    await cards.nth(60).waitFor({ timeout: 5000 });
+    assert.deepEqual(cursors(tv), [undefined, "cursor-60", "cursor-60"]);
+    assert.equal(await tv.focused(), id(56));
+});
+
 journey("retries after 5, 10, 20, 30 and 30 seconds and resets after success", async (tv, catalog) => {
     await signIn(tv);
     await tv.page.locator(OPEN).click();
