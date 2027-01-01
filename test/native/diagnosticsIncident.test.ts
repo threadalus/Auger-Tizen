@@ -88,6 +88,7 @@ test("a pure pause timeout stays manual, while a pause timeout after another fai
     assert.equal(laterFailure.code, "http_404");
     assert.equal(laterFailure.fc, "playback_session_paused_timeout");
     assert.equal(incidentAutoEligible(laterFailure), true);
+    assert.equal(incidentAutoEligible({ ...laterFailure, code: "playback_session_paused_timeout", fc: "http_404" }), true);
 });
 
 test("claiming a pure pause timeout leaves automatic reporting available for the next failure", () => {

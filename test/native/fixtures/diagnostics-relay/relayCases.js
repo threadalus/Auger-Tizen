@@ -156,6 +156,9 @@ const PLAYBACK_CASES = [
       equal(automatic.status, 422, "pause timeout automatic report rejected");
       equal(automatic.json.error, "not_auto_reportable", "pause timeout rejection");
       equal(gh.outbound.length, 0, "rejected pause timeout does not write to GitHub");
+      const otherEndingGh = fakeGitHub();
+      const otherEnding = report({ ...timeoutIncident, fc: "http_404" }, "auto");
+      equal((await send(handleRequest, otherEndingGh, otherEnding)).status, 201, "pause timeout with another ending stays automatic");
       const manualGh = fakeGitHub();
       equal((await send(handleRequest, manualGh, report(timeoutIncident, "manual"))).status, 201, "pause timeout manual report created");
       equal(manualGh.outbound.length, 1, "manual pause timeout writes to GitHub");
