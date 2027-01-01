@@ -479,8 +479,8 @@ html[data-performance-mode] .browse.settings, html[data-performance-mode] .brows
 }
 
 /* TVSettingsWarningFooter is .siloError; the rest of the app uses the ink. */
-.settings .confirm-dialog[aria-labelledby^="settings-reset-"] button { height: auto; min-height: 66px; white-space: normal; overflow-wrap: anywhere; }
-.settings .confirm-dialog[aria-labelledby^="settings-reset-"] button.skyline-destructive:not(:focus) { color: #ff453a; }
+.settings .confirm-dialog:is([aria-labelledby^="settings-reset-"], [aria-labelledby="settings-leave-watch-party-title"]) button { height: auto; min-height: 66px; white-space: normal; overflow-wrap: anywhere; }
+.settings .confirm-dialog:is([aria-labelledby^="settings-reset-"], [aria-labelledby="settings-leave-watch-party-title"]) button.skyline-destructive:not(:focus) { color: #ff453a; }
 .settings .confirm-dialog .skyline-confirm-message.signin-error { color: #ff6961; }
 .browse-error.settings-warning {
     color: var(--silo-error);
@@ -1501,9 +1501,11 @@ html[data-performance-mode] .skyline-title { text-shadow: none; }
 .details-alert-dim { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.45); }
 .browse .signin-alert .signin-actions .browse-button { flex: 1; min-height: 66px; height: auto; margin: 0; padding: 12px 32px; border: 2px solid transparent; border-radius: 40px; background: var(--silo-selected); color: #ededed; font-size: calc(30px * var(--silo-sf-cap-scale)); line-height: 36px; font-weight: 600; text-align: center; box-shadow: none; }
 .browse .signin-alert .signin-actions .browse-button:focus { background: #fff; color: #000; }
-/* tvOS stacks a two-button alert: the destructive Discard Held Change in system red above OK. */
-.browse .signin-alert .signin-actions:has(> .skyline-destructive) { flex-direction: column; gap: 16px; }
-.browse .signin-alert .signin-actions:has(> .skyline-destructive) .browse-button { flex: none; }
+/* tvOS puts two short buttons side by side, and stacks Discard Held Change above OK. */
+.browse .signin-alert .signin-actions:has(> .skyline-destructive) { gap: 16px; }
+.browse .signin-alert .signin-actions:has(> .skyline-destructive) .browse-button { padding: 12px; overflow-wrap: anywhere; }
+.browse .signin-alert .signin-actions:has(> [data-focus="alert-discard"]) { flex-direction: column; }
+.browse .signin-alert .signin-actions:has(> [data-focus="alert-discard"]) .browse-button { flex: none; }
 .browse .signin-alert .signin-actions .browse-button.skyline-destructive { color: #ff453a; }
 .browse .signin-alert .signin-actions .browse-button.skyline-destructive:focus { color: #000; }
 .details-option-subtext { display: block; font-size: 20px; line-height: 26px; opacity: .65; }
