@@ -421,6 +421,8 @@ export interface ChannelVisit {
     releasing?: Promise<void>;
     pause: { readonly at: PlayRequest | undefined } | undefined;
     aspect: PlayerAspect;
+    /** The track index picked while paused, until the channel plays. */
+    audio?: number | undefined;
 }
 
 export interface PlaybackDeps {

@@ -269,6 +269,7 @@ export function mountChannelPlayer(
         notice.textContent = title + "\n" + translate(reason);
         stopWatching();
         channel = lastPicture;
+        visit.audio = undefined;
         returning = true;
         logoVisit = {};
         lastPicture = undefined;
@@ -290,7 +291,7 @@ export function mountChannelPlayer(
     function select(target: LiveTVChannel): void {
         resume = undefined;
         if (target.id !== channel.id) {
-            visit.pause = undefined;
+            visit.pause = visit.audio = undefined;
             logoVisit = {};
         }
         refused = undefined;
@@ -364,7 +365,10 @@ export function mountChannelPlayer(
 
     function card(title: MessageKey, body?: MessageKey, canRetry = false, explanation?: MessageKey): void {
         firstPlayPause = undefined;
-        if (title !== "tv.player.tuning") lastPicture = undefined;
+        if (title !== "tv.player.tuning") {
+            lastPicture = undefined;
+            returning = false;
+        }
         spinner.hidden = title !== "tv.player.tuning" && title !== "tv.player.unreachable.title" && live?.state.phase !== "starting";
         const slot = title === "tv.player.tuning" ? request.schedule.item(channel.id)?.now : undefined;
         const current = slot && programTitle(slot);
@@ -411,7 +415,6 @@ export function mountChannelPlayer(
         stopMedia();
         if (state.kind === "refused" && returnAfterRefusal(state.message)) return;
         if (state.kind === "gone" && returnAfterRefusal("tv.player.channelGone.body")) return;
-        if (state.kind === "offAir") returning = false;
         if (state.kind === "refused") {
             const result = liveCard(state.message, false);
             return card(result.title, result.detail, channel.mode === "live" && result.canRetry);
@@ -620,6 +623,7 @@ export function mountChannelPlayer(
             if (live?.state.phase === "playing" && ["paused", "interrupted", "expired"].includes(live.state.mode)) visit.pause = { at: undefined };
             clearNotice();
             lastPicture = refused = undefined;
+            returning = false;
             cancelSwitch?.();
             closeDrawer();
             lineupRead?.abort();

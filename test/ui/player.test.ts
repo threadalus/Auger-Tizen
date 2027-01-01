@@ -626,8 +626,10 @@ test("Catch Up sits before Playback, reads once, and opens on the text at once (
         await page.evaluate(() => { document.activeElement?.setAttribute("data-kept", ""); });
         await show(page, playing(TRACKS));
         assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute("data-kept")), true);
+        assert.equal(await page.locator(".player-clock").isVisible(), false, "the panel reaches the clock");
         await remote(page, BACK);
         assert.equal(await page.locator(".companion").count(), 0);
+        assert.equal(await page.locator(".player-clock").isVisible(), true);
         assert.equal(await focused(page), "companion");
         assert.deepEqual(await commands(page), ["pauseForCompanion", "resumeAfterCompanion"]);
         assert.deepEqual(logs, []);
@@ -1444,6 +1446,9 @@ test("Next episode is the last labelled capsule and draws nothing when hidden", 
         await show(page, { ...playing(TRACKS), nextButton: "episode" });
         assert.equal(await page.getByRole("button", { name: "Next episode", exact: true }).count(), 1, "the icon keeps its spoken name");
         assert.equal(await page.getByRole("button", { name: "Playback", exact: true }).count(), 1, "the spoken name is the visible name");
+        await show(page, { ...playing(TRACKS), nextButton: "shuffle" });
+        assert.equal(await page.locator('[data-focus="up-next"]').textContent(), "Pick another");
+        await show(page, { ...playing(TRACKS), nextButton: "episode" });
         const unfocused = { height: 66, radius: "33px", clipped: false, icon: 32, gap: 12, fill: "rgba(0, 0, 0, 0.42)", ink: "rgb(255, 255, 255)", stroke: "rgba(255, 255, 255, 0.2)" };
         const focusedLook = { ...unfocused, fill: "rgb(255, 255, 255)", ink: "rgb(0, 0, 0)", stroke: "rgba(0, 0, 0, 0)" };
         await show(page, { ...playing(TRACKS), nextButton: "episode", phase: "paused" });

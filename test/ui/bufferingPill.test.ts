@@ -128,6 +128,18 @@ test("the prompt says Playback keeps buffering with Lower quality and Keep quali
     } finally { await page.close(); }
 });
 
+test("the prompt stays below the clock while the controls are up", async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing({ bufferingPill: PROMPT }));
+        await remote(page, UP);
+        await page.evaluate(() => Promise.all(document.getAnimations().filter(animation => animation instanceof CSSTransition).map(animation => animation.finished)));
+        const edges = () => page.evaluate(() => [".player-clock", ".player-buffering"].map(name => document.querySelector(name)!.getBoundingClientRect()).map(({ top, bottom }) => ({ top, bottom })));
+        const [clock, alert] = await edges();
+        assert.ok(clock!.bottom > clock!.top && alert!.top >= clock!.bottom, JSON.stringify([clock, alert]));
+    } finally { await page.close(); }
+});
+
 interface Legibility { label: string; text: string; background: string; ratio: number }
 
 /**
@@ -279,7 +291,7 @@ test("buffering card and notice leave room beside Playback and below Info (#777)
         await page.emulateMedia({ reducedMotion: "reduce" });
         await show(page, playing({ bufferingPill: PROMPT, bufferingNotice: LOWERED }));
         const before = await page.locator(".player-alerts").evaluate(node => node.getBoundingClientRect().top);
-        assert.equal(before, 112);
+        assert.equal(before, 150, "below the clock");
         await page.getByRole("button", { name: "Playback", exact: true }).click();
         assert.equal(await page.locator(".player-hud").isVisible(), true);
         const layout = await page.evaluate(() => {

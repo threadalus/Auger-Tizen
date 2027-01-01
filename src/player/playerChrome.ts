@@ -63,9 +63,9 @@ export function mountPlayerChrome(row: ReturnType<typeof mountTransport>, channe
 
     // TVPlayerControls:371-380,681-708,888-924. Channel times follow the schedule even with the picture paused.
     function draw(at: number, isPaused: boolean, timer: number | undefined, file?: {
-        view: PlayingView; position: number; behind: boolean; moment: number | undefined;
+        view: PlayingView; position: number; behind: boolean; offersLive: boolean; moment: number | undefined;
     }): void {
-        row.update(isPaused, file?.behind);
+        row.update(isPaused, file?.offersLive);
         if (file) {
             const { view } = file;
             title.textContent = view.title;
@@ -102,5 +102,15 @@ export function mountPlayerChrome(row: ReturnType<typeof mountTransport>, channe
         sleep.hidden = timer === undefined;
         if (timer !== undefined) labelWithSymbol(sleep, menuSleepIcon(), sleepCountdown(timer));
     }
-    return { overlay, corner, paused, bar, track, fill, puck, note, layout, draw };
+    // Apple's menus end below the clock and its alerts start there. Auger's taller panels reach the clock, so it steps aside.
+    function clearClock(menu: Element | undefined, alerts?: HTMLElement): void {
+        const clock = corner.getBoundingClientRect();
+        const panels = menu ? Array.from(menu.querySelectorAll(".player-menu, .player-menu-picker, .player-appearance-dialog")) : [];
+        corner.style.visibility = panels.some(panel => {
+            const box = panel.getBoundingClientRect();
+            return box.top < clock.bottom && box.bottom > clock.top && box.left < clock.right && box.right > clock.left;
+        }) ? "hidden" : "";
+        if (alerts) alerts.style.top = menu || !clock.height || overlay.dataset.mode === "hidden" ? "" : Math.max(112, clock.bottom + 12) + "px";
+    }
+    return { overlay, corner, paused, bar, track, fill, puck, note, layout, draw, clearClock };
 }
