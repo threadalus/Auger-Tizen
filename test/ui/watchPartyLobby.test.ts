@@ -1123,7 +1123,7 @@ for (const invite of [false, true]) test(`the ${invite ? "invitation" : "lobby"}
             return undefined;
         });
         await checkBackdrop(tv.page, choose, shown);
-        assert.equal(tv.fake.requests.filter(request => request.path.startsWith("/catalog/items/movie%3Aparty-")).length, 6);
+        assert.equal(tv.fake.requests.filter(request => request.path.startsWith("/catalog/items/movie%3Aparty-")).length, 7, "one read for each choice");
         assert.equal(await tv.focused(), invite ? "done" : "ready");
     } finally { await tv.page.context().close(); }
 });

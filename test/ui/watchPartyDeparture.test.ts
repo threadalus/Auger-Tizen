@@ -130,9 +130,9 @@ for (const legacy of [false, true]) for (const language of ["en", "ar"]) {
         try {
             const party = await liveParty(tv, language);
             const alert = tv.page.getByRole("alertdialog");
-            const cancel = async (back: boolean) => {
+            const cancel = async (back: boolean, ask = () => select(tv)) => {
                 const from = await tv.focused();
-                await select(tv);
+                await ask();
                 assert.equal(await alert.isVisible(), true);
                 assert.match(await alert.innerText(), rtl ? /ستغادر Watch Party وتشغّل/ : /You'll leave the party and play this on your own\./);
                 assert.equal(await tv.focused(), "cancel-channel");
@@ -146,16 +146,15 @@ for (const legacy of [false, true]) for (const language of ["en", "ar"]) {
             await tv.page.keyboard.down("Enter");
             await tv.jump(700);
             await tv.page.keyboard.up("Enter");
+            assert.equal(await tv.focused(), "details");
+            await select(tv);
             assert.equal(await tv.focused(), "watch");
             await cancel(false);
             await tv.remote(10009);
             await tv.remote(rtl ? 37 : 39);
             assert.match(await tv.focused() ?? "", /^program:ch-000:/);
             await cancel(true);
-            await tv.remote(10252);
-            assert.equal(await tv.focused(), "watch");
-            await cancel(true);
-            await tv.remote(10009);
+            await cancel(true, () => tv.remote(10252));
             await button(tv, "onNow").click();
             await tv.eventually(async () => await tv.focused() === "channel:ch-000", "On Now");
             await tv.remote(rtl ? 37 : 39);
@@ -205,6 +204,23 @@ test("an ended party cancels a live search choice without starting the channel",
     } finally { await tv.page.context().close(); }
 });
 
+test("the channel question closes when the room starts playing", async () => {
+    const tv = await openTv(browser, { packaged: true, time: Date.parse(String(guide.server_time)) });
+    try {
+        const party = await liveParty(tv, "en");
+        await select(tv);
+        const alert = tv.page.getByRole("alertdialog", { name: "Leave the Watch Party to play this?" });
+        assert.equal(await alert.isVisible(), true);
+        party.selectedContentId = "movie:m0004";
+        party.selectedFileId = "101";
+        party.phase = "playing";
+        party.snapshot();
+        await alert.waitFor({ state: "hidden" });
+        assert.deepEqual(tunes(tv), []);
+        assert.equal(party.sockets[0]?.closed, false);
+    } finally { await tv.page.context().close(); }
+});
+
 test("Confirm cannot leave for a channel after the room has chosen a different title", async () => {
     const tv = await openTv(browser, { packaged: true, time: Date.parse(String(guide.server_time)) });
     try {
@@ -236,5 +252,13 @@ test("the Support & About live test also asks before taking over a party", async
         assert.equal(await tv.focused(), "send-diagnostics");
         assert.deepEqual(tv.fake.requests.filter(r => r.path.startsWith("/tv/")).map(r => r.path), ["/tv/capabilities"]);
         checkParty(party, false);
+        await tv.remote(10252);
+        await tv.remote(38);
+        assert.equal(await tv.focused(), "leave-and-play");
+        await select(tv);
+        await tv.page.locator(".live-test").waitFor();
+        await tv.eventually(async () => party.sockets[0]?.closed === true, "left the party");
+        assert.equal(await tv.page.getByRole("alertdialog").count(), 0);
+        checkParty(party, true);
     } finally { await tv.page.context().close(); }
 });

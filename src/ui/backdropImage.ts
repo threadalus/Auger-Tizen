@@ -19,7 +19,11 @@ export function backdropImage(holder: HTMLElement) {
             ready?.(image);
             holder.replaceChildren(image);
         });
-        image.onerror = () => { if (pending === image) holder.replaceChildren(); };
+        image.onerror = () => {
+            if (pending !== image) return;
+            pending = requested = undefined; // The next draw asks again.
+            holder.replaceChildren();
+        };
         image.src = url;
     };
 }
