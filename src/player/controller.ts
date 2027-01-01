@@ -2401,7 +2401,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
                 return;
             }
             if (operation === "seek_reanchor") this.settleRemoteReanchor(false, attempt);
-            this.sessionFailure(attempt, error);
+            this.sessionFailure(attempt, error, operation);
             return;
         }
         if (!current()) {
@@ -3336,12 +3336,22 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
     }
 
     /** A failed progress or replan for the session. */
-    private sessionFailure(attempt: Attempt, error: unknown): void {
+    private sessionFailure(attempt: Attempt, error: unknown, operation?: ReplanOperation): void {
         if (error instanceof ApiError && error.aborted) {
             return;
         }
-        if (error instanceof ApiError && error.status === 404 && attempt.presented && attempt.live && this.shownError === undefined) {
-            // The missing session is this chain's cause; its status lives in the step code, not as the final HTTP.
+        const canReplace = attempt.presented || (operation === "failure_recovery" && attempt.channelLoad === undefined);
+        if (error instanceof ApiError && error.status === 404 && canReplace && attempt.live && this.shownError === undefined) {
+            // Before the first picture only a missing session can have started a recovery cycle.
+            if (!attempt.presented && attempt.recovery !== undefined) {
+                noteApiError(attempt.trace, error);
+                attempt.trace.exhausted = true;
+                this.fail(attempt, { kind: "playback_failed" }, false);
+                return;
+            }
+            // Back during startup must not send a STOP to the missing session.
+            if (!attempt.presented) attempt.session = undefined;
+            // Keep the 404 in the trace even if the replacement fails with another status.
             traceFailure(attempt.trace, "fallback", httpCode(error));
             // Counted after the failure opens its chain, which starts from zero.
             if (attempt.recovery?.active !== true) attempt.trace.reconnects++;
@@ -3692,6 +3702,8 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             }
             this.adoptSession(attempt, replacement);
             attempt.replacementStart = undefined;
+            // Once startup has its replacement, leave the full reconnect budget for playback.
+            if (!attempt.presented) recovery.end(false, this.deps.clock.now());
             this.syncControlSocket(attempt);
             attempt.resuming = true;
             if (this.party.synced(attempt)) attempt.paused = true;
@@ -3707,6 +3719,11 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
                 return;
             }
             const verdict = recoveryVerdict(error, "start");
+            if (!attempt.presented && (verdict.kind === "retry" || verdict.kind === "give_up")) {
+                noteApiError(attempt.trace, error);
+                this.fail(attempt, startFailure(error), false);
+                return;
+            }
             recordReconnectError(attempt.trace, error, verdict);
             await this.applyVerdict(attempt, verdict);
         } finally {
