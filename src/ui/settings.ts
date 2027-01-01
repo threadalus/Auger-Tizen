@@ -20,6 +20,8 @@ import { settingsRows, rowValue, rowEdit, BUFFERING_ROW_ID, CHANNEL_LOGOS_ROW_ID
 import { APPEARANCE_KEY, BRIGHTNESS_KEY, BUFFERING_MODE_KEY } from "../contracts/v2/settingsRows.ts";
 import { qrCode } from "./qr.ts";
 import { profileMenuAvatar } from "./navigationAvatar.ts";
+import { askToPlayChannel } from "./watchPartyChannel.ts";
+import type { WatchPartyHub } from "./watchPartyHub.ts";
 import { centredDialog } from "./confirmationDialog.ts";
 import { menuIcon, navigationIcon } from "./navigationIcon.ts";
 import { decodeAppearance, type SubtitleAppearance, type SubtitleBrightness, type SubtitleRange } from "../contracts/v2/subtitles.ts";
@@ -54,6 +56,7 @@ type Category = keyof typeof CATEGORIES;
 const FEATURE_TITLES = { watchParty: "settings.general.watchPartyTitle" } as const satisfies Record<ExperimentalFeature, MessageKey>;
 /** First sentence of SettingsViewModel.hdrFooterText (136-143), without "without Dolby Vision". The tvOS original-file sentence is omitted. */
 const HDR_FOOTER = "With HDR off, videos the server converts for this device are sent in SDR.";
+const leavePartyMessage = (party: WatchPartyHub): string => translate(party.state.room?.selfRole === "host" ? "settings.general.watchPartyOffHostMessage" : "settings.general.watchPartyOffGuestMessage");
 const LAUNCH_CHOICES = [["automatic", "settings.profileLaunch.automatic"], ["askEveryLaunch", "settings.profileLaunch.askEveryLaunch"], ["afterOneHour", "settings.profileLaunch.afterOneHour"], ["afterTwelveHours", "settings.profileLaunch.afterTwelveHours"]] as const satisfies readonly (readonly [LaunchBehavior, MessageKey])[];
 /** Apple scrolls its Acknowledgements document by remote presses while the document holds focus. */
 const DOCUMENT_STEP = 160;
@@ -71,11 +74,12 @@ type DialogChoice =
     | { readonly kind: "row-picker"; readonly row: SettingsRow }
     | { readonly kind: "language"; readonly preferences: AppLanguagePreferences }
     | { readonly kind: "still-watching"; readonly preference: StillWatchingPreference }
+    | { readonly kind: "leave-watch-party"; readonly party: WatchPartyHub; readonly features: ExperimentalFeatures }
     | { readonly kind: "launch"; readonly launch: ProfileLaunch }
     | { readonly kind: "playback-reset" | "appearance-reset" | "diagnostics-send" | "diagnostics-qr" | "privacy" | "sign-out" | "acknowledgements" };
 type SettingsDialog = DialogChoice & { readonly returnFocus: FocusTarget; readonly paneTop: number };
 export interface UpdateActions { readonly check: (signal: AbortSignal) => Promise<ReleaseCheck>; readonly offer: (version: string) => void }
-export interface SettingsActions { readonly updates?: UpdateActions; readonly livePlatform?: PlayerPlatform | undefined; readonly openNotInterested: () => void; readonly showAudiobooks?: ShowAudiobooks; /** Whether this Profile can watch Live TV now. */ readonly liveTV?: () => boolean; readonly stillWatching?: StillWatchingPreference; readonly playerSettings?: PlayerSettingsFlusher; readonly profileName: string; readonly profileAvatarUrl?: string | undefined; readonly profileAvatarText?: string | undefined; readonly accountName?: string | undefined; readonly switchProfile: () => void; readonly signOut?: () => void; readonly serverName?: string | undefined; readonly switchServer?: (back: () => void) => void; /** True when this sign-out removes the saved server. Unreadable account lists return false. */ readonly removesServer?: () => boolean; /** Home and library pages whose rows Appearance customizes, and each page's rows as last loaded for artwork. */ readonly homeRows?: { readonly libraries: () => readonly UserLibrary[]; readonly sections: (scope: ProfileSectionsScope) => readonly HomeSection[] } }
+export interface SettingsActions { readonly watchParty?: WatchPartyHub | undefined; readonly updates?: UpdateActions; readonly livePlatform?: PlayerPlatform | undefined; readonly openNotInterested: () => void; readonly showAudiobooks?: ShowAudiobooks; /** Whether this Profile can watch Live TV now. */ readonly liveTV?: () => boolean; readonly stillWatching?: StillWatchingPreference; readonly playerSettings?: PlayerSettingsFlusher; readonly profileName: string; readonly profileAvatarUrl?: string | undefined; readonly profileAvatarText?: string | undefined; readonly accountName?: string | undefined; readonly switchProfile: () => void; readonly signOut?: () => void; readonly serverName?: string | undefined; readonly switchServer?: (back: () => void) => void; /** True when this sign-out removes the saved server. Unreadable account lists return false. */ readonly removesServer?: () => boolean; /** Home and library pages whose rows Appearance customizes, and each page's rows as last loaded for artwork. */ readonly homeRows?: { readonly libraries: () => readonly UserLibrary[]; readonly sections: (scope: ProfileSectionsScope) => readonly HomeSection[] } }
 export interface SettingsScreen { destroy(): void; resume(): void }
 
 function settingsChevron(): SVGSVGElement {
@@ -130,6 +134,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     let declinedAlwaysOn = false;
     let previewRange: SubtitleRange = "sdr";
     let pendingPlaybackReset: SettingsKey[] = [];
+    let dismissChannelQuestion: (() => void) | undefined;
     let closeLiveTest: (() => void) | undefined;
     let diagnosticsSending = false;
     let diagnosticsStatus: { readonly kind: "ok" | "error"; readonly text: string } | undefined;
@@ -194,6 +199,12 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     const stopPlayerSettingsCommit = actions?.playerSettings?.onCommit(() => {
         if (!torn && !heldBusy && !state.busy && state.loaded && state.error === undefined) void state.load();
     }) ?? (() => undefined);
+    const stopWatchParty = actions?.watchParty?.subscribe(({ room }) => {
+        if (activeDialog?.kind !== "leave-watch-party") return;
+        if (room === undefined) dismissDialog(activeDialog);
+        // A redraw would drop a Select held on one of the buttons.
+        else container.querySelector("#settings-leave-watch-party-message")!.textContent = leavePartyMessage(activeDialog.party);
+    });
     const stopThemeMusic = themeMusic?.subscribe(() => { if (!torn) render(host.focused()); }) ?? (() => undefined);
     const stopDiagnostics = diagnosticsCollector.subscribe(() => { if (!torn && category === "supportAbout") render(host.focused()); });
     // A language change repaints Settings, but not under a held Select: it waits for the release, as Browse's reconcileLanguage does.
@@ -218,6 +229,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     const destroy = (): void => {
         if (torn) return;
         torn = true;
+        dismissChannelQuestion?.();
         closeLiveTest?.();
         rowsEditor?.destroy();
         capability.abort();
@@ -225,6 +237,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         stopSpoilers();
         stopPlayerSettings();
         stopPlayerSettingsCommit();
+        stopWatchParty?.();
         stopThemeMusic();
         stopAppLanguage();
         stopDiagnostics();
@@ -511,7 +524,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         }, [{ id: zone, layout: "column", items: controls }], { zone, key: selected?.key ?? "" });
     };
 
-    const showResetDialog = (dialog: SettingsDialog, options: {
+    const showConfirmation = (dialog: SettingsDialog, options: {
         readonly name: string;
         readonly id: string;
         readonly title: string;
@@ -527,8 +540,8 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             id: options.id,
             title: options.title,
             message: options.message,
-            ...(state.busy ? { status: state.loaded ? translate("settings.saving") : "Loading settings…" } : {}),
-            ...(state.error === undefined ? {} : { problem: state.error }),
+            ...(dialog.kind !== "leave-watch-party" && state.busy ? { status: state.loaded ? translate("settings.saving") : "Loading settings…" } : {}),
+            ...(dialog.kind === "leave-watch-party" || state.error === undefined ? {} : { problem: state.error }),
             buttons: controls.map(control => control.element),
             destructive: options.confirm.element,
             behind: background === undefined ? [] : [background],
@@ -640,6 +653,22 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     const renderDialog = (dialog: SettingsDialog): void => {
         const dismiss = (): void => { dismissDialog(dialog); };
         switch (dialog.kind) {
+        case "leave-watch-party": {
+            const title = translate("watchParty.options.leave");
+            showConfirmation(dialog, {
+                name: "settings:leave-watch-party",
+                id: "settings-leave-watch-party",
+                title,
+                message: leavePartyMessage(dialog.party),
+                cancel: actionButton("cancel-leave", translate("common.cancel"), dismiss),
+                confirm: actionButton("confirm-leave", title, () => {
+                    if (activeDialog !== dialog || torn) return;
+                    dialog.features.setEnabled("watchParty", false);
+                    dialog.party.leave();
+                }),
+            });
+            return;
+        }
         case "playback-reset": {
             const confirm = button("confirm-playback-reset", translate("settings.subtitles.resetConfirm"), () => {
                 if (state.busy) return;
@@ -648,7 +677,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             });
             const cancel = actionButton("cancel-playback-reset", translate("common.cancel"), dismiss);
             if (state.busy) cancel.element.setAttribute("aria-disabled", "true");
-            showResetDialog(dialog, {
+            showConfirmation(dialog, {
                 name: "settings:reset-playback",
                 id: "settings-reset-playback",
                 title: translate("settings.playback.resetForDeviceConfirmTitle"),
@@ -668,7 +697,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             });
             const cancel = actionButton("cancel", translate("common.cancel"), dismiss);
             if (state.busy) cancel.element.setAttribute("aria-disabled", "true");
-            showResetDialog(dialog, {
+            showConfirmation(dialog, {
                 name: "settings:reset-appearance",
                 id: "settings-reset-appearance",
                 title: translate("settings.subtitles.resetStyleTitle"),
@@ -905,7 +934,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     };
 
     function render(focus?: FocusTarget): void {
-        if (torn || closeLiveTest) return;
+        if (torn || closeLiveTest || dismissChannelQuestion) return;
         repaintAfterRelease = false;
         if (activeDialog !== undefined) {
             renderDialog(activeDialog);
@@ -1009,7 +1038,11 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             clear.element.prepend(navigationIcon("reset"));
             const platform = actions?.livePlatform;
             const play = (): void => {
-                if (!platform) return;
+                if (!platform || dismissChannelQuestion) return;
+                if (actions.watchParty?.state.room !== undefined) {
+                    dismissChannelQuestion = askToPlayChannel(container, host, actions.watchParty, play, () => { dismissChannelQuestion = undefined; });
+                    return;
+                }
                 host.stop();
                 container.hidden = true;
                 closeLiveTest = mountLiveTest(root, session, platform, () => {
@@ -1634,7 +1667,15 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             for (const feature of EXPERIMENTAL_FEATURES) {
                 const on = experimental.isEnabled(feature.id);
                 const key = `experimental-${feature.id}`;
-                const item = actionButton(key, translate(FEATURE_TITLES[feature.id]), () => { experimental.setEnabled(feature.id, !on); render({ zone: "settings-rows", key }); });
+                const item = actionButton(key, translate(FEATURE_TITLES[feature.id]), () => {
+                    const party = actions?.watchParty;
+                    if (feature.id === "watchParty" && on && party?.state.room !== undefined) {
+                        openDialog({ kind: "leave-watch-party", party, features: experimental }, rowFocus(key));
+                        return;
+                    }
+                    experimental.setEnabled(feature.id, !on);
+                    render(rowFocus(key));
+                });
                 toggle(item, on);
                 rows.push(item); body.appendChild(item.element);
                 captions.set(key, translate("settings.general.watchPartySubtitle"));

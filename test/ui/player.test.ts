@@ -12,6 +12,7 @@ import { DEFAULT_APPEARANCE } from "../../src/contracts/v2/subtitles.ts";
 import type { SkipMarker } from "../../src/contracts/v2/markers.ts";
 import { decodeItemDetail, type ItemDetail } from "../../src/contracts/v2/catalog.ts";
 import { suiteBrowser, readLive } from "./support/tv.ts";
+import { checkBackdrop, picture } from "./support/backdrop.ts";
 
 const ORIGIN = "https://tv.example.test";
 const CSS = ["theme.css", "app.css", "ui/browse.css", "player/player.css"].map((name) => readFileSync(new URL(`../../src/${name}`, import.meta.url), "utf8")).join("\n");
@@ -1966,12 +1967,13 @@ test("Up Next draws its text at its own sizes times the cap scale, in every stat
 test("Up Next names the series and the episode code, shows the synopsis and counts down in a ring beside Play Now", async () => {
     const { page } = await open();
     try {
+        await page.route("**/images/harbor-113.jpg", route => route.fulfill(picture));
         const episode = { contentId: "episode:s1e13", fileId: "43", title: "Harbor Lights chapter 1.3", startSeconds: 0, episode: true as const, seriesTitle: "Harbor Lights", seasonNumber: 1, episodeNumber: 13, overview: "A storm closes the harbor.", backdropUrl: "/images/harbor-113.jpg" };
         const backdrop = (): Promise<{ image: string; filter: string; opacity: string; clip: string } | undefined> => page.evaluate(() => {
             const node = document.querySelector<HTMLElement>(".player-next-backdrop");
             if (node === null || node.hidden) return undefined;
             const css = getComputedStyle(node.querySelector(".player-next-backdrop-art")!);
-            return { image: css.backgroundImage, filter: css.filter, opacity: css.opacity, clip: getComputedStyle(node).clipPath };
+            return { image: node.querySelector("img")?.src ?? "none", filter: css.filter, opacity: css.opacity, clip: getComputedStyle(node).clipPath };
         });
         const ring = (): Promise<{ label: string | null; seconds: string; filled: number; afterPlayNow: boolean }> => page.evaluate(() => {
             const node = document.querySelector<HTMLElement>(".player-countdown")!;
@@ -1988,6 +1990,7 @@ test("Up Next names the series and the episode code, shows the synopsis and coun
         assert.equal(await page.locator(".player-next-up .player-error-text").textContent(), "", "the ring replaces the countdown sentence");
         // The next still fills the page behind the scrim. The live video plays
         // under the page on a TV, so the layer leaves a hole over the preview while it plays.
+        await page.locator('.player-next-backdrop-art img[src$="harbor-113.jpg"]').waitFor();
         const shown = await backdrop();
         assert.ok(shown !== undefined && shown.image.includes("/images/harbor-113.jpg"), `the next still is drawn behind the card: ${JSON.stringify(shown)}`);
         assert.equal(shown.filter, "none", "sharp");
@@ -2054,23 +2057,44 @@ test("an episode without season or episode numbers keeps its series line and dro
     } finally { await page.close(); }
 });
 
+test("Up Next keeps its backdrop until the latest selection loads", async () => {
+    const { page } = await open();
+    try {
+        const shown = () => page.locator(".player-next-backdrop-art").evaluate(node => /party-(\w+)\.svg/.exec(node.querySelector("img")?.src ?? "")?.[1]);
+        const choose = async (id: string) => {
+            if (id === "old") {
+                await show(page, { ...playing(TRACKS), upNext: { next: undefined, deck: [], countdown: undefined, status: "Up Next", loading: true } });
+                assert.equal(await shown(), "first", "keep the picture during the next title lookup");
+            }
+            await show(page, { ...playing(TRACKS), upNext: {
+                next: { contentId: "movie:" + id, fileId: "43", title: id, startSeconds: 0,
+                    ...id !== "missing" && { backdropUrl: "/art/party-" + id + ".svg" } },
+                deck: [], countdown: undefined, status: "Up Next",
+            } });
+        };
+        await checkBackdrop(page, choose, shown);
+    } finally { await page.close(); }
+});
+
 // A still the spoiler setting hides is not drawn behind the page either, even when On Deck has art to fall back to.
 test("a spoiler-hidden next still leaves the page background empty, though On Deck has art", async () => {
     const { page } = await open();
     try {
+        await page.route("**/images/*.jpg", route => route.fulfill(picture));
         const deckCard = { contentId: "movie:other", fileId: "5", title: "Other", startSeconds: 0, backdropUrl: "/images/other.jpg" };
         await show(page, { ...playing(TRACKS), upNext: { next: { contentId: "episode:s1e13", fileId: "43", title: "Chapter 1.3", startSeconds: 0, episode: true, backdropUrl: "/images/spoiler.jpg", hideBackdrop: true }, deck: [deckCard], countdown: undefined, status: "Up Next" } });
-        assert.equal(await page.locator(".player-next-backdrop-art").evaluate(node => node.style.backgroundImage), "none");
+        assert.equal(await page.locator(".player-next-backdrop-art img").count(), 0);
         await show(page, { ...playing(TRACKS), upNext: { next: { contentId: "episode:s1e13", fileId: "43", title: "Chapter 1.3", startSeconds: 0, episode: true, backdropUrl: "/images/spoiler.jpg", seriesBackdropUrl: "/images/show.jpg", hideBackdrop: true }, deck: [deckCard], countdown: undefined, status: "Up Next" } });
-        assert.match(await page.locator(".player-next-backdrop-art").evaluate(node => node.style.backgroundImage), /show\.jpg/, "the show's art is no spoiler");
+        assert.equal(await page.locator('.player-next-backdrop-art img[src$="show.jpg"]').getAttribute("src"), "https://media.test/images/show.jpg", "the show's art is no spoiler");
         await show(page, { ...playing(TRACKS), upNext: { next: { contentId: "episode:s1e13", fileId: "43", title: "Chapter 1.3", startSeconds: 0, episode: true, backdropUrl: "/images/still.jpg" }, finishedBackdropUrl: "/images/finished.jpg", deck: [deckCard], countdown: undefined, status: "Up Next" } });
-        assert.match(await page.locator(".player-next-backdrop-art").evaluate(node => node.style.backgroundImage), /finished\.jpg/, "what was just watched stands in for the show's art before the still does");
+        assert.equal(await page.locator('.player-next-backdrop-art img[src$="finished.jpg"]').getAttribute("src"), "https://media.test/images/finished.jpg", "what was just watched stands in for the show's art before the still does");
     } finally { await page.close(); }
 });
 
 test("Up Next renders finished art when the next episode has no series art", async () => {
     const { page } = await open();
     try {
+        await page.route("**/images/show.jpg", route => route.fulfill(picture));
         const episode = { contentId: "episode:s1e13", fileId: "43", title: "Chapter 1.3", startSeconds: 0, episode: true as const, seriesTitle: "Harbor Lights" };
         await show(page, {
             phase: "completion",
@@ -2081,7 +2105,7 @@ test("Up Next renders finished art when the next episode has no series art", asy
             deck: [],
             finishedBackdropUrl: "/images/show.jpg",
         });
-        assert.match(await page.locator(".player-next-backdrop-art").evaluate(node => node.style.backgroundImage), /show\.jpg/);
+        assert.equal(await page.locator('.player-next-backdrop-art img[src$="show.jpg"]').getAttribute("src"), "https://media.test/images/show.jpg");
     } finally { await page.close(); }
 });
 
