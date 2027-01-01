@@ -1344,6 +1344,7 @@ export class DetailsState {
                 // later uses the rollup it was read with. Do that before accepting the read; if
                 // the refresh fails, the series stays watched and Retry can try again.
                 const unwatchedLanded = detail.type === "series" && !writeAccepted && requested === false && detail.played === false && this.values.get(kind) === true;
+                const recordSeasons = this.cardFlags?.listing();
                 const rollups = unwatchedLanded ? await this.read(operations.listSeriesSeasons(this.detail.id), controller) : undefined;
                 if (!this.current(controller)) return detail.played;
                 // Discovery may have published trailers while this watched readback was
@@ -1356,6 +1357,7 @@ export class DetailsState {
                     this.aggregateWatched = detail.played;
                     // A page owner that replaces this one rebuilds its season owners from these rollups.
                     if (this.series !== undefined) this.series.seasons = this.series.seasons.map(season => season.userData === undefined ? season : { ...season, userData: { ...season.userData, played: requested } });
+                    recordSeasons?.(this.series?.seasons.map(season => ({ id: season.id, played: season.userData?.played })) ?? []);
                     for (const owner of this.seasonStates.values()) {
                         owner.values.set("watched", detail.played);
                         owner.detail = { ...owner.detail, played: detail.played };
@@ -1364,6 +1366,7 @@ export class DetailsState {
                 } else if (rollups !== undefined) {
                     if (this.series !== undefined) this.series.seasons = rollups;
                     this.aggregateWatched = undefined;
+                    recordSeasons?.(rollups.map(season => ({ id: season.id, played: season.userData?.played })));
                     for (const [number, owner] of this.seasonStates) {
                         const played = rollups.find(season => season.seasonNumber === number)?.userData?.played;
                         if (played === undefined) continue;
@@ -1372,7 +1375,6 @@ export class DetailsState {
                         owner.changes.delete("watched");
                     }
                 }
-                if (order !== undefined) for (const season of this.series?.seasons ?? []) this.cardFlags?.read({ id: season.id, played: season.userData?.played }, order);
                 this.invalidateEpisodes();
                 this.focusedEpisodeId = undefined;
                 this.nextEpisode = undefined;
