@@ -709,15 +709,22 @@ for (const [mode, label] of [["ask", "Skip Intro"], ["always", "Watch Intro"]] a
     });
 }
 
+async function openCaptionedMovie() {
+    const catalog = new FakeCatalog();
+    const { tv, playback, violations } = await openPackage(ageEngine, catalog);
+    catalog.watchOverrides.set("movie:m0001", { effective_subtitle_track_signature: playback.file("42").inventory[1] });
+    playback.next.push({ subtitle: 1, subtitleArtifact: { url: `${tv.fake.origin}/api/v2/captions?token=synthetic`, format: "vtt", timing_origin_seconds: 0 } });
+    tv.fake.script("/captions?token=synthetic", { status: 200, text: "WEBVTT\n\n00:00:00.000 --> 02:00:00.000\nHello" });
+    return { tv, violations };
+}
+
 test("the lowered bundle edits brightness on a visible cue and returns focus to the active range", async () => {
-    const { tv, playback, violations } = await openPackage(ageEngine);
+    const { tv, violations } = await openCaptionedMovie();
     const key = "playback.subtitle_brightness";
     const settings = new FakeSettings(tv.fake);
     settings.revision = 32;
     settings.subtitleBrightness = true;
     settings.profile().set(key, { sdr: 63, hdr: 30, dolbyVision: 81 });
-    playback.next.push({ subtitle: 1, subtitleArtifact: { url: `${tv.fake.origin}/api/v2/captions?token=synthetic`, format: "vtt", timing_origin_seconds: 0 } });
-    tv.fake.script("/captions?token=synthetic", { status: 200, text: "WEBVTT\n\n00:00:00.000 --> 02:00:00.000\nHello" });
     try {
         await signIn(tv);
         assert.deepEqual(bundleReads(tv), LEGACY);
@@ -760,7 +767,7 @@ test("the lowered bundle edits brightness on a visible cue and returns focus to 
 });
 
 test("the lowered player completes a style-only override and retries the same switch after a partial save", async () => {
-    const { tv, playback, violations } = await openPackage(ageEngine);
+    const { tv, violations } = await openCaptionedMovie();
     const settings = new FakeSettings(tv.fake);
     settings.revision = 32;
     settings.subtitleBrightness = settings.subtitleSync = settings.remainingRows = true;
@@ -768,8 +775,6 @@ test("the lowered player completes a style-only override and retries the same sw
     settings.profile().set(appearance, { fontSize: "large" });
     settings.profile().set(timing, 0);
     settings.profile().set(brightness, { sdr: 63, hdr: 30, dolbyVision: 81 });
-    playback.next.push({ subtitle: 1, subtitleArtifact: { url: `${tv.fake.origin}/api/v2/captions?token=synthetic`, format: "vtt", timing_origin_seconds: 0 } });
-    tv.fake.script("/captions?token=synthetic", { status: 200, text: "WEBVTT\n\n00:00:00.000 --> 02:00:00.000\nHello" });
     try {
         await signIn(tv);
         const id = tv.fake.requests.find(request => request.headers["x-silo-device-id"])?.headers["x-silo-device-id"];

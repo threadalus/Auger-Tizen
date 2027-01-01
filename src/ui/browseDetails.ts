@@ -20,7 +20,7 @@ import { el, onDecoded } from "./screen.ts";
 import { reducedMotion } from "./performanceMode.ts";
 import { detailAction, detailPanel, ratingAction, ratingHint, ratingStar, shadeResume } from "./detailsActions.ts";
 import { starsText } from "./ratingEditor.ts";
-import { defaultSubtitle, initialSubtitle, matchesSubtitle } from "../player/preplaySubtitles.ts";
+import { catalogSubtitle, matchesSubtitle } from "../player/preplaySubtitles.ts";
 import { audioTitle as trackAudioTitle, languageName, orderSubtitles, subtitlePillSummary, titleIndicatesHearingImpaired } from "../player/trackLabels.ts";
 import type { SubtitleSignature } from "../contracts/v2/preplaySubtitles.ts";
 import { gapArtwork, seasonName, seasonRequestLabel, seriesEpisodesView } from "./seriesEpisodesView.ts";
@@ -635,11 +635,12 @@ export function itemView(detail: ItemDetail, seasons: readonly Season[], context
     const subtitle = tracks?.subtitleIntent();
     const subtitleLabel = (track: SubtitleSignature): string => subtitlePillSummary(track, "Unknown language");
     const selectedSubtitleLabel = subtitle?.kind === "track" ? subtitleLabel(subtitle.signature) : subtitle?.kind === "off" ? translate("detail.off") : autoLabel;
-    const startDefault = defaultSubtitle(file?.subtitles ?? []);
-    // Apple orders the Details preview as the start request does, externals first, so a forced fallback names the track that plays; ids stay catalog offsets.
-    const autoSubtitle = file?.effectiveSubtitle === undefined ? undefined : initialSubtitle({ kind: "auto" }, (file.subtitles ?? []).map((track, index) => ({ ...track, trackId: String(index), combinedIndex: index, delivery: "unknown" as const, url: undefined, streamIndex: undefined, containerTrackId: undefined, nativeSelectable: undefined, hlsRendition: undefined })).sort((a, b) => Number(b.source === "external") - Number(a.source === "external")), { ...file.effectiveSubtitle, audioLanguage: resolvedAudioTrack?.language }, startDefault === undefined ? undefined : String(file.subtitles?.indexOf(startDefault)));
-    const autoSubtitleTrack = autoSubtitle === undefined ? undefined : file?.subtitles?.[Number(autoSubtitle)];
-    const subtitleSummary = subtitle?.kind === "track" || subtitle?.kind === "off" ? selectedSubtitleLabel : translate("detail.autoValue", { value: autoSubtitleTrack === undefined ? translate("detail.none") : subtitleLabel(autoSubtitleTrack) });
+    let subtitleSummary = selectedSubtitleLabel;
+    if (subtitle?.kind !== "track" && subtitle?.kind !== "off" && file?.effectiveSubtitle !== undefined
+        && !preferences?.subtitlePreference.pending && !preferences?.subtitlePreference.failed) {
+        const pick = catalogSubtitle(file.fileId, { kind: "auto" }, file.subtitles ?? [], { ...file.effectiveSubtitle, audioLanguage: resolvedAudioTrack?.language });
+        subtitleSummary = translate("detail.autoValue", { value: pick === undefined ? translate("detail.none") : subtitleLabel(pick.track) });
+    }
     const audioDetails = (index: number): string => {
         const track = audio[index];
         const rawLayout = track?.layout?.replace(/\(.*\)/, '').trim();

@@ -735,6 +735,7 @@ export class DetailsState {
             if (pick === undefined && !this.subtitleAuto) {
                 const effective = file?.effectiveSubtitle;
                 if (effective?.mode === "off") return { kind: effective.showForced ? "auto" : "off" };
+                if (effective?.signature?.source === "downloaded") return { kind: "auto" };
                 const match = preferredCatalogSubtitle(file?.subtitles ?? [], effective?.signature);
                 if (match !== undefined && file?.subtitles?.filter(track => matchesSubtitle(track, match)).length === 1) return { kind: "track", signature: match, saved: true };
             }

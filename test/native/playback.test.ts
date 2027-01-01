@@ -3713,6 +3713,11 @@ async function episodeTracks(missing = false, showForced = false) {
     return r;
 }
 
+function startWithSavedSubtitle(r: Rig & { catalog: FakeCatalog }, subtitle: number): void {
+    r.catalog.watchOverrides.set(EPISODE.contentId, { effective_subtitle_track_signature: r.server.file("42").inventory[subtitle] });
+    r.server.next.push({ subtitle });
+}
+
 async function changeEpisodeTrack(r: Rig, kind: "audio" | "subtitle", ordinal?: number): Promise<void> {
     if (kind === "audio") r.controller.selectAudio(`file:42:audio:${ordinal}`);
     else r.controller.selectSubtitle(ordinal === undefined ? undefined : `file:42:subtitle:${ordinal}`);
@@ -3768,7 +3773,7 @@ test("an audio pick leaves primary subtitles alone and a subtitle pick leaves au
     for (const audio of [true, false]) {
         const r = await episodeTracks();
         t.after(() => r.controller.destroy());
-        if (audio) r.server.next.push({ subtitle: 3 });
+        if (audio) startWithSavedSubtitle(r, 3);
         else r.server.automaticAudioIndex = 1;
         await playMovie(r, EPISODE);
         if (audio) await changeEpisodeTrack(r, "audio", 1);
@@ -3782,7 +3787,7 @@ test("explicit episode Off keeps the Profile's forced subtitle rule through Up N
     for (const forced of [false, true]) {
         const r = await episodeTracks(false, forced);
         t.after(() => r.controller.destroy());
-        r.server.next.push({ subtitle: 3 });
+        startWithSavedSubtitle(r, 3);
         await playMovie(r, EPISODE);
         await changeEpisodeTrack(r, "subtitle");
         await autoplayEpisode(r);
@@ -3983,7 +3988,7 @@ for (const pick of ["audio", "subtitle"] as const) {
         for (const [outcome, decision] of Object.entries(fallback)) {
             const r = await episodeTracks();
             t.after(() => r.controller.destroy());
-            if (pick === "audio") r.server.next.push({ subtitle: 1 });
+            if (pick === "audio") startWithSavedSubtitle(r, 1);
             await playMovie(r, EPISODE);
             r.server.next.push({ audio: pick === "audio" ? 1 : 0, subtitle: 1, hlsRenditions: [], timeline: { player_start_seconds: 0 } }, decision);
             if (pick === "audio") r.controller.selectAudio("file:42:audio:1");
@@ -4086,6 +4091,7 @@ test("secondary, session-only and scheduled episode tracks stay out of library p
     t.after(() => r.controller.destroy());
     const file = r.server.file("42");
     r.server.files.set("42", { ...file, inventory: file.inventory.map((track, index) => index === 4 ? { ...track, url: `${String(track.url)}&token=synthetic` } : track) });
+    r.catalog.watchOverrides.set(EPISODE.contentId, { effective_subtitle_track_signature: file.inventory[0] });
     r.server.next.push({ subtitle: 0, subtitleArtifact: { url: `${r.h.fake.origin}/api/v2/captions?token=synthetic`, format: "vtt", timing_origin_seconds: 0 } });
     r.h.fake.script("/captions?token=synthetic", { status: 200, text: "WEBVTT\n\n00:01.000 --> 00:04.000\nPrimary" });
     r.h.fake.script(SECONDARY_PATH, { status: 200, text: "WEBVTT\n\n00:01.000 --> 00:04.000\nSecondary" });
@@ -4098,6 +4104,7 @@ test("secondary, session-only and scheduled episode tracks stay out of library p
     r.server.next.push({ subtitle: 4 });
     await changeEpisodeTrack(r, "subtitle", 4);
     assert.deepEqual(playingTracks(r), ["file:42:audio:0", "file:42:subtitle:4"]);
+    r.catalog.watchOverrides.delete(EPISODE.contentId);
     await playMovie(r, { ...EPISODE, tvReceivedAt: r.h.clock.now() });
     await changeEpisodeTrack(r, "audio", 1);
     await changeEpisodeTrack(r, "subtitle", 3);
@@ -4129,7 +4136,7 @@ test("explicit Off on an already silent episode saves Off without changing the s
 test("confirming the current episode tracks remembers them without reopening the file (#1333)", async t => {
     const r = await episodeTracks();
     t.after(() => r.controller.destroy());
-    r.server.next.push({ subtitle: 3 });
+    startWithSavedSubtitle(r, 3);
     await playMovie(r, EPISODE);
     assert.deepEqual(playingTracks(r), ["file:42:audio:0", "file:42:subtitle:3"]);
     assert.deepEqual(episodeWrites(r), []);

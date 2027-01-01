@@ -162,6 +162,8 @@ test("unnamed saved subtitles need a matching source, format and flags on an unt
         assert.equal(initialSubtitle(auto, [...others, unnamed], preferences), unnamed.trackId);
         assert.equal(initialSubtitle(auto, [{ ...unnamed, unplayable: true }], preferences), undefined);
     }
+    const ass = { ...unnamed, codec: "ass" };
+    assert.equal(preferredCatalogSubtitle([ass], { ...ass, label: "Class" }), undefined, "a title containing ass is still a title");
     const generated = { ...unnamed, label: "Track 4 (srt)" };
     assert.equal(preferredCatalogSubtitle([{ ...unnamed, label: "Signs" }, generated], sig), generated);
     assert.equal(preferredCatalogSubtitle([track], { ...sig, label: "English" }), undefined, "a label cannot supply a missing language");
