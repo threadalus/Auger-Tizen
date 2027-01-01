@@ -3,6 +3,7 @@ import { liveTV } from "../api/liveTVOperations.ts";
 import { PROGRAM_KINDS, type LiveTVChannel } from "../contracts/v2/liveTV.ts";
 import { groupedCount } from "../i18n/format.ts";
 import { translate } from "../i18n/translate.ts";
+import { ApiError } from "../api/errors.ts";
 import type { NativeSession } from "../session/session.ts";
 import type { RemoteKey } from "../ui/keys.ts";
 import { terms } from "../ui/liveTVGuide.ts";
@@ -100,7 +101,7 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
     root.append(drawer, preview.preview, hint);
     const pages = new ChannelPages(session, clock, schedule, history, paint);
     let menuRead = new AbortController();
-    const mounted = new Map<string, ReturnType<typeof stationRow>>();
+    const mounted = new Map<string, ReturnType<typeof stationRow> & { station: LiveTVChannel }>();
     let index = -1;
     let pane: Menu | undefined;
     let groups: Scope[] = [];
@@ -108,6 +109,7 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
     const groupCursors = new Set<string>();
     let collections: Scope[] = [];
     let scopeIndex = 0;
+    let drawn: string | undefined;
     let favorites = current.favorite || !!complete?.some(item => item.favorite);
     let recent = history.ids.includes(current.id) && !current.unplayable || !!complete?.some(item => !item.unplayable && history.ids.includes(item.id));
     const asked = new Set<string>();
@@ -141,6 +143,7 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
 
     function drawRail(): void {
         const choice = pages.choice;
+        drawn = scopeKey(choice);
         rail.replaceChildren();
         function icon(key: keyof typeof icons, selected: boolean): void {
             const entry = el("div", "channel-rail-icon");
@@ -216,7 +219,7 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
             add("search", translate("search.title"), () => {
                 input.hidden = false;
                 input.focus({ preventScroll: true });
-                choose({ kind: "search", text: active.kind === "search" ? active.text : "", programKind });
+                choose({ kind: "search", text: active.kind === "search" ? active.text : "", programKind }, 0, current.id);
             }, "search");
             if (recent) add("recent", translate("setup.recent"), () => choose({ kind: "recent", programKind }), "recent");
             if (favorites) add("favorites", translate("tv.guide.favorites"), () => choose({ kind: "favorites", programKind }), "favorites");
@@ -298,6 +301,11 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
             else redrawMenu();
         } catch (error) {
             if (signal.aborted) return;
+            if (cursor && error instanceof ApiError && error.problemId === "invalid_cursor") {
+                groups = [];
+                groupCursors.clear();
+                return void readGroups();
+            }
             moreGroups = cursor;
             if (!groups.length) asked.delete("groups");
             if (lostTV(error)) schedule.refused();
@@ -308,6 +316,8 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
     function paint(delta = 0): void {
         const { stations, state, choice } = pages;
         label.textContent = scopeName(choice);
+        // A collection that is gone falls back to every channel.
+        if (drawn !== scopeKey(choice)) drawRail();
         const total = pages.count;
         count.textContent = total === undefined ? "" : groupedCount(total);
         const previous = index;
@@ -344,8 +354,12 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
         const now = schedule.now;
         for (const [i, item] of near.entries()) {
             let entry = mounted.get(item.id);
+            if (entry && entry.station !== item && JSON.stringify(entry.station) !== JSON.stringify(item)) {
+                entry.button.remove();
+                entry = undefined;
+            }
             if (!entry) {
-                entry = stationRow(item, current, base, select);
+                entry = { ...stationRow(item, current, base, select), station: item };
                 mounted.set(item.id, entry);
                 space.append(entry.button);
             }
@@ -402,12 +416,13 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
             showMenu("main");
             readMenu();
         } else if (document.activeElement === input) {
-            if (key === "down" || key === "ime_done" || key === "enter") {
+            if (key === "down" || key === "ime_done") {
                 input.blur();
                 paint();
             }
         } else if (document.activeElement === message && pages.stations.length) {
-            if (delta) {
+            if (delta < 0 && !input.hidden && pages.state.phase === "failed" && pages.state.read.edge === "before") input.focus();
+            else if (delta) {
                 message.blur();
                 paint();
             }
@@ -442,11 +457,9 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
             drawRail();
             if (pane) showMenu("main");
             readMenu();
+            preview.refresh();
             if (pages.choice.kind === "recent") pages.choose(pages.choice, pages.anchor);
-            else {
-                preview.refresh();
-                pages.refresh();
-            }
+            else pages.refresh();
         },
         get choice() { return pages.choice; },
         destroy() {

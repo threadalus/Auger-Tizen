@@ -329,6 +329,18 @@ test("a failed later page leaves the earlier cursor usable and Retry still asks 
     pages.stop();
 });
 
+test("a later page of one read leaves the clock on the first page's answer", async () => {
+    const { schedule, fake, clock } = await browser();
+    const signal = new AbortController().signal;
+    fake.script(all, answer([first]));
+    fake.script(all + "&cursor=after", answer([]));
+    await schedule.channelPage({}, signal);
+    const start = schedule.now;
+    await clock.advance(240_000);
+    await schedule.channelPage({}, signal, "after");
+    assert.equal(schedule.now - start, 240_000);
+});
+
 test("a watched programme from a previous lineup cannot make a revoked channel appear in Recent", async () => {
     const { history, schedule, core, fake, paths } = await browser();
     const signal = new AbortController().signal;
