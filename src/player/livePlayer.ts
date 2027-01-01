@@ -7,6 +7,7 @@ import type { ChannelVisit, TrackView } from "./controller.ts";
 import type { LivePlayer } from "./liveTV.ts";
 import { mountPlayerChrome, OVERLAY_MS } from "./playerChrome.ts";
 import { DISPLAY_MODES, type PlayerAspect, videoOptions } from "./playerHUD.ts";
+import { mountPlayerShelf } from "./playerShelf.ts";
 import { mountPlayerMenu } from "./playerMenu.ts";
 import { skipPress, SKIP_TIMELINE_MS } from "./scrub.ts";
 import { trackLanguage } from "./subtitleTransportRules.ts";
@@ -42,10 +43,11 @@ export function mountLivePlayer(
     const audio = inventory.filter(track => track.type === "AUDIO");
     row.menuButtons.audio.hidden = audio.length < 2;
     let selectedAudio = current.find(track => track.type === "AUDIO")?.index ?? audio[0]?.index;
+    const audioLabel = (track: AVPlayTrackInfo, index: number) => audioRow({ language: trackLanguage(track), codec: undefined, channels: undefined, title: undefined, isDefault: false }, index);
     function tracks(): TrackView {
         const choices = audio.map((track, index) => ({
             id: "audio:" + track.index,
-            ...audioRow({ language: trackLanguage(track), codec: undefined, channels: undefined, title: undefined, isDefault: false }, index),
+            ...audioLabel(track, index),
         }));
         return {
             audio: { state: "ready", choices }, selectedAudioId: "audio:" + selectedAudio,
@@ -86,6 +88,7 @@ export function mountLivePlayer(
         },
     });
     parent.append(overlay, chrome.paused, menu.element);
+    const shelf = mountPlayerShelf(parent, { channel });
 
     function canSelectText(): boolean {
         try { return ["PLAYING", "PAUSED"].includes(av.getState()); }
@@ -115,6 +118,14 @@ export function mountLivePlayer(
         if (channel.covered()) return;
         chrome.layout(mode, paused());
         overlay.hidden = mode === "hidden";
+        if (mode === "controls") {
+            const index = audio.findIndex(track => track.index === selectedAudio);
+            const selected = audio[index];
+            const facts = [];
+            if (selected) facts.push({ label: "Audio", value: audioLabel(selected, index).label });
+            facts.push({ label: "Subtitles", value: translate(text.getAttribute("aria-pressed") === "true" ? "options.on" : "options.off") });
+            shelf.update(undefined, facts);
+        } else shelf.reset();
         if (overlay.hidden) return;
         chrome.draw(clock.now(), paused(), timer());
         menu.element.hidden = !menu.open;
@@ -126,7 +137,7 @@ export function mountLivePlayer(
         else if (mode === "controls") {
             const origin = menu.takeReturn();
             if (origin) row.menuButtons[origin.opener].focus();
-            else if (!row.element.contains(document.activeElement)) row.pause.focus();
+            else if (!shelf.open && !row.element.contains(document.activeElement)) row.pause.focus();
         }
         cancelTick = clock.schedule(draw, 1000);
     }
@@ -135,7 +146,7 @@ export function mountLivePlayer(
         cancelHide?.();
         if (menu.open || mode === "hidden" || (mode === "controls" && paused())) return;
         cancelHide = clock.schedule(() => {
-            if (channel.controlsPinned() || menu.open) return arm();
+            if (channel.controlsPinned() || shelf.open || menu.open) return arm();
             conceal();
         }, mode === "timeline" ? SKIP_TIMELINE_MS : OVERLAY_MS);
     }
@@ -165,7 +176,7 @@ export function mountLivePlayer(
     arm();
     return {
         arrow,
-        get menuOpen() { return menu.open; },
+        get menuOpen() { return menu.open || shelf.open; },
         update() {
             if (!wasPaused && paused()) mode = "controls";
             const changed = wasPaused !== paused();
@@ -185,7 +196,10 @@ export function mountLivePlayer(
                 return;
             }
             if (menu.open) menu.key(key);
-            else if (key === "back") return mode === "controls" ? conceal() : close();
+            else if (mode === "controls" && shelf.key(key, row.element, row.pause)) {
+                draw();
+                return arm();
+            } else if (key === "back") return mode === "controls" ? conceal() : close();
             else if (mode !== "controls") {
                 if (key === "left" || key === "right") return arrow.press(key, event, limit, limit);
                 note.hidden = true;
@@ -196,6 +210,7 @@ export function mountLivePlayer(
             arm();
         },
         destroy() {
+            shelf.destroy();
             arrow.drop();
             cancelTick?.();
             cancelHide?.();

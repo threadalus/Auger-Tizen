@@ -1,3 +1,4 @@
+import { liveTV } from "../api/liveTVOperations.ts";
 import { systemClock } from "../api/clock.ts";
 import { operations } from "../api/operations.ts";
 import type { LiveTVChannel } from "../contracts/v2/liveTV.ts";
@@ -159,6 +160,7 @@ export function mountChannelPlayer(
         const station = channel;
         return {
             station, program: state.program, schedule: request.schedule, base: request.base,
+            readProgram: (id, signal) => session.call({ ...liveTV.program(id, station.id), profileScoped: true, signal }),
             covered: () => !!drawer, controlsPinned: () => !!vertical || !!drawer,
             holdVertical, doublePlayPause, channels, returning,
             ...(state.kind === "scheduled" ? {

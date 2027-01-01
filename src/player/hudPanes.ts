@@ -50,7 +50,7 @@ export function fillHUDPane(list: HTMLElement, name: "stats" | "chapters", hud: 
 }
 
 /** A Grid of sections: an uppercase heading over label and value rows; a section with no rows is left out. */
-function statsColumn(sections: readonly (readonly [string, readonly StatsRow[], string?])[]): HTMLElement {
+export function statsColumn(sections: readonly (readonly [string, readonly StatsRow[], string?])[]): HTMLElement {
     const column = el("div", "player-stats-column");
     for (const [title, rows, anchor] of sections) {
         if (rows.length === 0) continue;
