@@ -101,6 +101,7 @@ export interface WatchPartyState {
     page: LobbyPage;
     /** The room's chosen title, from the host's pick until the catalog answers, then from the catalog. */
     selected: LobbyItem | undefined;
+    selectedLoading: boolean;
     /** The catalog refused the chosen title for this profile (Apple selectedItemUnavailable). */
     selectedUnavailable: boolean;
     shelves: readonly PickerShelf[];
@@ -239,7 +240,7 @@ export class WatchPartyHub {
         });
         this.state = {
             supported: options.supported ?? false, checking: false, busy: false, error: undefined, room: undefined, recentRoom: undefined, wasReplaced: false, startingPreview: undefined, connection: "idle", capabilities: undefined,
-            page: LOBBY, selected: undefined, selectedUnavailable: false, shelves: [], shelvesLoading: false, shelvesError: undefined,
+            page: LOBBY, selected: undefined, selectedLoading: false, selectedUnavailable: false, shelves: [], shelvesLoading: false, shelvesError: undefined,
             seasons: undefined, episodes: undefined, browseLoading: false, browseError: undefined, votes: new RoomVotes(), pickerPurpose: "select", search: emptySearch(),
             memberState: undefined, memberStateLoading: false, memberStateError: undefined,
             playbackContext: undefined, playbackSyncStatus: undefined,
@@ -776,7 +777,7 @@ export class WatchPartyHub {
         this.suggestionsRefreshing = false;
         this.refreshPending = false;
         Object.assign(this.state, {
-            room: undefined, connection: "idle", page: LOBBY, selected: undefined, selectedUnavailable: false, shelves: [], shelvesLoading: false, shelvesError: undefined,
+            room: undefined, connection: "idle", page: LOBBY, selected: undefined, selectedLoading: false, selectedUnavailable: false, shelves: [], shelvesLoading: false, shelvesError: undefined,
             seasons: undefined, episodes: undefined, browseLoading: false, browseError: undefined, votes: new RoomVotes(), pickerPurpose: "select", search: emptySearch(),
             memberState: undefined, memberStateLoading: false, memberStateError: undefined,
             playbackContext: undefined, playbackSyncStatus: undefined,
@@ -806,11 +807,12 @@ export class WatchPartyHub {
         if (room.selectionMode === "vote" && previous !== undefined && previous.selectionMode !== "vote") this.refreshSuggestions();
         const id = room.selectedContentId;
         if (id !== previous?.selectedContentId) this.selectionEpoch++;
-        else if (id === undefined || this.state.selected !== undefined) return true;
+        else if (id === undefined || this.state.selected !== undefined || this.state.selectedLoading) return true;
         const preview = id === undefined ? undefined
             : this.state.selected?.contentId === id ? this.state.selected
             : this.state.startingPreview?.contentId === id ? this.state.startingPreview : undefined;
         this.state.selectedUnavailable = false;
+        this.state.selectedLoading = id !== undefined;
         if (id === undefined) { this.state.selected = undefined; return true; }
         if (this.state.selected?.contentId !== id) this.state.selected = undefined;
         void this.refreshSelected(room.roomId, id, preview);
@@ -887,10 +889,13 @@ export class WatchPartyHub {
             if (this.state.recentRoom?.roomId === roomId) this.state.recentRoom = { ...this.state.recentRoom, selectedTitle: item.title() };
         } catch (error) {
             // The title's details are optional, but a refusal means this profile cannot see it and playback will be refused too.
-            if (!current() || !isRefusal(error)) return;
-            this.state.selectedUnavailable = true;
-            this.state.selected = undefined;
+            if (!current()) return;
+            if (isRefusal(error)) {
+                this.state.selectedUnavailable = true;
+                this.state.selected = undefined;
+            }
         }
+        this.state.selectedLoading = false;
         this.notify();
     }
 

@@ -1,0 +1,45 @@
+import assert from "node:assert/strict";
+import type { Page, Route } from "playwright";
+
+export const picture = { contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10" fill="teal"/></svg>' };
+
+/** Hold real image responses so the second selection can finish before the first. */
+export async function checkBackdrop(page: Page, choose: (id: string) => Promise<void>, shown: () => Promise<string | undefined>) {
+    const requests: string[] = [];
+    const held = new Map<string, Route>();
+    await page.route("**/art/party-*.svg", async route => {
+        const id = route.request().url().split("party-")[1]!.split(".")[0]!;
+        requests.push(id);
+        if (id === "bad") await route.fulfill({ status: 404 });
+        else if (id === "old" || id === "new") held.set(id, route);
+        else await route.fulfill(picture);
+    });
+    const waitFor = async (check: () => Promise<boolean>, what: string) => {
+        const deadline = performance.now() + 5000;
+        while (!(await check())) {
+            assert.ok(performance.now() < deadline, `${what}, showing ${await shown()}, requested ${requests}`);
+            await page.evaluate(() => undefined);
+        }
+    };
+    await choose("first");
+    await waitFor(async () => await shown() === "first", "first image");
+    for (const id of ["old", "new"]) {
+        await choose(id);
+        await waitFor(async () => held.has(id), "request for " + id);
+        assert.equal(await shown(), "first", "keep the last picture until its replacement is ready");
+    }
+    await held.get("new")!.fulfill(picture);
+    await waitFor(async () => await shown() === "new", "newest image");
+    const finished = page.waitForEvent("requestfinished", request => request.url().endsWith("party-old.svg"));
+    await held.get("old")!.fulfill(picture);
+    await finished;
+    await page.clock.runFor(100);
+    assert.equal(await shown(), "new", "late image cannot replace the newer one");
+    await choose("bad");
+    await waitFor(async () => requests.includes("bad") && await shown() === undefined, "failed image clears stale art");
+    await choose("last");
+    await waitFor(async () => await shown() === "last", "recovered image");
+    await choose("missing");
+    await waitFor(async () => await shown() === undefined, "no image clears stale art");
+    assert.deepEqual(requests, ["first", "old", "new", "bad", "last"]);
+}
