@@ -6,7 +6,7 @@ import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { fixture, problem } from "../native/support/fakeSilo.ts";
 import { signIn } from "./support/accounts.ts";
 import { selectLibraryMode } from "./support/library.ts";
-import { afterPaint, openTv, suiteBrowser, type Tv } from "./support/tv.ts";
+import { afterPaint, openTv, pauseTvClock, suiteBrowser, trackReplyBodies, type Tv } from "./support/tv.ts";
 
 const browser = suiteBrowser();
 after(async () => { await browser.close(); });
@@ -140,11 +140,12 @@ journey("keeps a short first page and retries a failed continuation in place", a
     assert.equal(await tv.focused(), id(1));
     assert.equal(await tv.page.locator(COUNT).innerText(), "2+ items");
     assert.doesNotMatch(await tv.page.locator(".browse").innerText(), /private failure/);
-    await tv.jump(35000);
-    await afterPaint(tv);
     assert.deepEqual(cursors(tv), [undefined, "more"]);
     await tv.page.keyboard.press("Enter");
     await tv.page.locator('[data-view="item:movie:m0001"]').waitFor();
+    await tv.jump(35000);
+    await afterPaint(tv);
+    assert.deepEqual(cursors(tv), [undefined, "more"], "Details covers the retry");
     await tv.remote(BACK);
     await tv.page.locator('[data-focus="retry"]').waitFor();
     await afterPaint(tv);
@@ -157,6 +158,70 @@ journey("keeps a short first page and retries a failed continuation in place", a
     assert.deepEqual(await cards.evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus"))), [id(1), id(2), id(3), id(4)]);
     assert.equal(await tv.page.locator(COUNT).innerText(), "4 items");
     assert.deepEqual(cursors(tv), [undefined, "more", undefined, undefined]);
+});
+
+journey("retries after 5, 10, 20, 30 and 30 seconds and resets after success", async (tv, catalog) => {
+    await signIn(tv);
+    await tv.page.locator(OPEN).click();
+    const cards = tv.page.locator(GRID);
+    await cards.nth(59).waitFor();
+    const failed = problem(422, "invalid_request", "private failure");
+    const failures = await trackReplyBodies(tv, "/catalog/query", 422);
+    catalog.failNext("/catalog/query", failed, failed, failed, failed, failed,
+        batch(Array.from({ length: 24 }, (_, index) => index + 61), "last"), failed, batch([85]));
+    await pauseTvClock(tv);
+    await cards.nth(55).focus();
+    const retry = tv.page.locator('[data-focus="retry"]');
+    await retry.waitFor({ timeout: 5000 });
+    const y = await scroll(tv);
+    assert.ok(y > 0);
+    const expected: unknown[] = [undefined, "cursor-60"];
+    for (const ms of [5000, 10000, 20000, 30000, 30000]) {
+        await tv.jump(ms - 1);
+        assert.deepEqual(cursors(tv), expected);
+        assert.equal(await cards.count(), 60);
+        assert.equal(await tv.focused(), id(56));
+        assert.equal(await scroll(tv), y);
+        await tv.jump(1);
+        expected.push("cursor-60");
+        if (expected.length < 7) {
+            await tv.eventually(async () => await failures() === expected.length - 1, "timed continuation failure");
+            await retry.waitFor();
+        } else await cards.nth(83).waitFor({ timeout: 5000 });
+        assert.deepEqual(cursors(tv), expected);
+    }
+    assert.equal(await tv.focused(), id(56));
+    await cards.last().focus();
+    await retry.waitFor({ timeout: 5000 });
+    await tv.jump(4999);
+    assert.deepEqual(cursors(tv), [...expected, "last"]);
+    await tv.jump(1);
+    await cards.nth(84).waitFor({ timeout: 5000 });
+    assert.equal(await tv.focused(), id(84));
+    await tv.jump(35000);
+    assert.deepEqual(cursors(tv), [...expected, "last", "last"]);
+});
+
+journey("cancels timed reads under More and on Back", async (tv, catalog) => {
+    await signIn(tv);
+    tv.fake.script("/profile/sections/settings?scope=home", { status: 200, body: { items: [] } });
+    await tv.page.locator(OPEN).click();
+    const cards = tv.page.locator(GRID);
+    await cards.nth(59).waitFor();
+    catalog.failNext("/catalog/query", problem(422, "invalid_request", "private failure"));
+    await cards.last().focus();
+    await tv.page.locator('[data-focus="retry"]').waitFor();
+    await tv.page.locator('.collection-hero [data-focus="more"]').click();
+    await tv.page.getByRole("dialog").waitFor();
+    await tv.jump(35000);
+    await afterPaint(tv);
+    assert.deepEqual(cursors(tv), [undefined, "cursor-60"]);
+    await tv.remote(BACK);
+    await tv.remote(BACK);
+    await tv.jump(35000);
+    await afterPaint(tv);
+    assert.equal(await tv.focused(), "collection:user:u1");
+    assert.deepEqual(cursors(tv), [undefined, "cursor-60"]);
 });
 
 journey("distinguishes empty, first-read failure, and a reply without a continuation", async (tv, catalog) => {
@@ -255,17 +320,26 @@ journey("rejects a repeated cursor and recovers the same poster at its new posit
     const cards = tv.page.locator(GRID);
     await cards.nth(59).waitFor();
     catalog.failNext("/catalog/query", batch([61], "cursor-60"), problem(400, "invalid_cursor", "expired"), batch([60, 1, 2]));
+    await pauseTvClock(tv);
     await cards.last().focus();
     await tv.page.locator('[data-focus="retry"]').waitFor();
-    await tv.jump(35000);
     assert.equal(await cards.count(), 60);
     assert.equal(await tv.focused(), id(60));
     assert.deepEqual(cursors(tv), [undefined, "cursor-60"]);
-    await tv.remote(40);
-    await tv.page.keyboard.press("Enter");
+    await tv.jump(4999);
+    const held = tv.fake.hold("/catalog/query", true);
+    try {
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "retry");
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "manual retry in flight");
+        await tv.jump(1);
+        assert.deepEqual(cursors(tv), [undefined, "cursor-60", "cursor-60"]);
+    } finally { held.release(); }
     await tv.page.getByText("3 items", { exact: true }).waitFor();
     assert.equal(await tv.focused(), id(60));
     assert.equal(await cards.first().getAttribute("data-focus"), id(60));
+    await tv.jump(35000);
     assert.deepEqual(cursors(tv), [undefined, "cursor-60", "cursor-60", undefined]);
 });
 

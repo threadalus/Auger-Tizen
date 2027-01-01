@@ -539,6 +539,27 @@ test("Shuffle cancels a personal Collection continuation before playback", () =>
     } finally { held.release(); refresh.release(); }
 }));
 
+for (const cover of ["playback", "Authority loss"] as const) test(cover + " cancels a personal Collection retry", async () => {
+    const catalog = withRow();
+    await open(catalog, async tv => {
+        tv.fake.script(CAPABILITIES, SUPPORTED);
+        tv.fake.script("/shuffles", { status: 200, body: { id: "sh1", current: { content_id: "movie:m0001" }, next: { content_id: "movie:m0002" } } });
+        await tv.page.locator('[data-focus="collection:user:u1"]').click();
+        const cards = tv.page.locator(".collection-detail-grid .browse-card");
+        await cards.nth(59).waitFor();
+        catalog.failNext("/catalog/query", problem(422, "invalid_request", "private failure"));
+        await cards.last().focus();
+        await tv.page.locator('[data-focus="retry"]').waitFor();
+        if (cover === "playback") {
+            await tv.page.locator('[data-focus="shuffle"]').click();
+            await tv.eventually(() => tv.page.evaluate(() => window.browseHarness.plays.length === 1), "playing");
+        } else await tv.page.evaluate(() => window.browseHarness.clearProfile());
+        await tv.jump(35000);
+        await afterPaint(tv);
+        assert.deepEqual(tv.fake.requests.filter(r => r.body?.source === "user_collection").map(r => r.body?.cursor), [undefined, "cursor-60"]);
+    });
+});
+
 test("a new Profile cannot see a remembered first page with the same Collection ID", async () => {
     const catalog = withRow();
     catalog.households.get("p-kid")!.sections.push({ ...ROW, collections: [PERSONAL] });

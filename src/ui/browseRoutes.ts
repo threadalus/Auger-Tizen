@@ -44,7 +44,7 @@ export interface Pages {
 
 type CollectionSource = Extract<LibrarySource, { kind: "collection" }>;
 type LibraryResults = { readonly kind: "libraryResults"; readonly library: UserLibrary; readonly title: string; placement?: CollectionPlacement } & (
-    | { readonly source: CollectionSource; appending?: boolean; snapshot: SectionSnapshot | undefined }
+    | { readonly source: CollectionSource; appending?: boolean; retryAttempt?: number; snapshot: SectionSnapshot | undefined }
     | { readonly source: Exclude<LibrarySource, CollectionSource>; pages: Pages }
 );
 
