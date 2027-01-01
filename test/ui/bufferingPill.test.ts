@@ -359,6 +359,9 @@ test("with the controls hidden Select acts on the prompt, Left and Right choose 
         await remote(page, BACK);
         assert.deepEqual((await commands(page)).slice(2), ["dismissBufferingPill"]);
         assert.equal(await page.locator(".player-overlay-hidden").count(), 1, "Back that took the pill does not reveal the controls");
+        await remote(page, DOWN);
+        assert.equal(await focused(page), "pause");
+        assert.equal(await visibleText(page, ".player-buffering-lit"), null);
     } finally { await page.close(); }
 });
 

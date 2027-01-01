@@ -1,9 +1,9 @@
 // Full-screen playback: the AVPlay surface plus a readable overlay for loading, progress and
 // errors. Opening is the Auger wordmark and spinner on black. Remote matches the Apple TV transport: Left/Right
-// step the profile skip interval, Select enters timeline scrub, Select again commits or
-// resumes, Menu cancels, and a held arrow auto-seeks. Down from the scrubber focuses
-// Play/Pause and Up returns. With hidden controls, Select or Up reveals the transport
-// and Down opens Quick Info. A transport menu owns navigation until Back dismisses it.
+// on the timeline skip the Profile interval, Select scrubs or commits and Back cancels.
+// Up, Down and Select over the picture reveal Play/Pause. Select answers a visible
+// prompt first. Up from Play/Pause reaches the timeline. Info is under Playback.
+// The channel player owns held Up and Down and double Play/Pause (1 January 2027).
 // The screen removes only its own child of the root, so a screen the parent already
 // showed (after a profile switch, say) is never erased.
 
@@ -157,7 +157,6 @@ export function mountPlayerScreen(
         render();
     }, () => dismissPlayer(), channel);
     const { element: transport, pause, close: closeButton } = row;
-    const defaultControl = channel ? pause : bar;
     const menuButtons = {
         audio: transportButton("audio", () => openMenu("audio"), true),
         subtitles: transportButton("subtitles", () => openMenu("subtitles"), true),
@@ -304,8 +303,8 @@ export function mountPlayerScreen(
         if ((!active || !canSeek()) && scrub.active) scrub.cancel();
         pill.draw(view, canSeek(), scrub.timeline, menuOpen());
         alerts.draw(view);
-        if (roomPanel === undefined && !pill.usable && document.activeElement === skip) bar.focus();
-        if (roomPanel === undefined && alerts.buttons.length === 0 && alerts.holdsFocus()) bar.focus();
+        if (roomPanel === undefined && !pill.usable && document.activeElement === skip) pause.focus();
+        if (roomPanel === undefined && alerts.buttons.length === 0 && alerts.holdsFocus()) pause.focus();
         if (skipShown !== pill.usable) {
             skipShown = pill.usable;
             controls.setSkipPillShown(skipShown);
@@ -385,7 +384,7 @@ export function mountPlayerScreen(
             menuButtons.audio.hidden = !hasAudio(view.tracks);
             menuButtons.subtitles.hidden = !hasSubtitles(view.tracks);
             menuButtons.playback.hidden = false;
-            if (!menuOpen() && transportButtons.some(button => button === held && button.hidden)) (pill.usable ? skip : bar).focus();
+            if (!menuOpen() && transportButtons.some(button => button === held && button.hidden)) (pill.usable ? skip : pause).focus();
             const live = channel?.livePosition?.();
             const behind = live !== undefined && live - view.positionSeconds > 20;
             row.update(view.phase === "paused", behind);
@@ -473,41 +472,39 @@ export function mountPlayerScreen(
         // The controls hiding takes the pill out of the focus graph, as on tvOS: Select then acts on the button that held focus.
         if (hidden && alerts.holdsFocus()) {
             alerts.target = document.activeElement === alerts.buttons[1] ? "secondary" : "primary";
-            bar.focus();
         }
         // With the controls hidden, or a load on screen, Select acts on the pill, so the button it acts on is drawn lit.
         alerts.style(hidden || view.phase === "loading");
-        if (!channel && hidden && transport.contains(document.activeElement)) bar.focus();
         if (menu.open && view.phase !== "loading") {
             menu.draw(view.tracks);
         } else if (companion?.isOpen && view.phase !== "loading") {
             // The panel places its own focus as it draws.
-        } else if (view.phase === "loading" || (channel && hidden)) {
+        } else if (view.phase === "loading" || hidden) {
             if (roomPanel === undefined && document.activeElement !== overlay) overlay.focus();
         } else if (active) {
             const focusedNode = document.activeElement;
             const held = transport.contains(focusedNode) || focusedNode === bar || (focusedNode === skip && pill.usable) || alerts.holdsFocus();
             if (roomPanel === undefined && !held) {
                 if (pill.usable) skip.focus();
-                else defaultControl.focus();
+                else pause.focus();
             }
         }
         const pillAppeared = alerts.takeAppeared();
-        if (roomPanel === undefined && pillAppeared && active && !menuOpen() && !hidden && alerts.buttons.length > 0 && !scrub.active && (document.activeElement === bar || document.activeElement === overlay || document.activeElement === document.body)) {
+        if (roomPanel === undefined && pillAppeared && active && !menuOpen() && !hidden && alerts.buttons.length > 0 && !scrub.active && (document.activeElement === bar || document.activeElement === pause)) {
             alerts.buttons[0]?.focus();
         }
         if (roomPanel === undefined && active && !menu.open) {
             const origin = menu.takeReturn();
             if (origin !== undefined) {
                 const { opener } = origin;
-                const button = opener === "info" ? undefined : menuButtons[opener];
+                const button = menuButtons[opener];
                 switchFocus = origin.switching ? button : undefined;
-                (button && !button.hidden ? button : bar).focus();
+                (button.hidden ? pause : button).focus();
             }
         }
         if (companion?.takeReturn() && roomPanel === undefined && active && !menu.open) {
             reveal();
-            (companion.button.hidden ? bar : companion.button).focus();
+            (companion.button.hidden ? pause : companion.button).focus();
         }
     };
 
@@ -557,7 +554,7 @@ export function mountPlayerScreen(
                     if (view.phase !== "closed") {
                         render();
                         if (view.phase === "error" || upNextShown()) card.focus();
-                        else bar.focus();
+                        else pause.focus();
                     }
                 },
             });
@@ -579,6 +576,7 @@ export function mountPlayerScreen(
         // A hidden Skip offer cannot change the action of a press on a menu row.
         return [menuOpen() ? undefined : pill.offer, view.phase, companion?.isOpen, menu.open, scrub.timeline, scrub.holding, scrub.preview !== undefined, scrub.holding ? undefined : scrub.rate, overlay.classList.contains("player-overlay-hidden"), pill.usable, alerts.buttons.length, alerts.target].join("|");
     };
+    let openingArrow: "up" | "down" | undefined;
     const onKey = (event: KeyboardEvent, released = false): void => {
         if (channel?.covered()) return;
         const key = physicalKey(event);
@@ -597,6 +595,20 @@ export function mountPlayerScreen(
         // The transport, the scrubber and a held seek read `key`, the remote's own Left and Right; Up Next, the buffering card and the panel read `layout`, which follows the screen's mirrored layout.
         const layout = remoteKey(event, section) ?? key;
         event.preventDefault();
+        const hiddenPrompt = overlay.classList.contains("player-overlay-hidden") && !menuOpen() && !scrub.timeline;
+        if (openingArrow === key) return;
+        openingArrow = undefined;
+        // Consume the whole press that revealed the transport, including unmarked TV repeats.
+        if (hiddenPrompt && view.phase === "playing" && !scrub.active && !upNextShown()
+            && (key === "up" || key === "down" || (channel && key === "right")
+                || (key === "enter" && !released && isFreshSelect() && !pill.usable && !alerts.buttons.length))) {
+            if (!channel && (key === "up" || key === "down")) openingArrow = key;
+            selectHeld = undefined;
+            reveal();
+            pause.focus();
+            render();
+            return;
+        }
         // tvOS runs Select on release: a fresh press waits for onKeyUp, and its repeats change nothing.
         if (key === "enter" && !released) {
             // A press on a disabled button stays inert, even if a redraw enables it before release. The scrubber is
@@ -622,7 +634,6 @@ export function mountPlayerScreen(
             card.errorKey(key);
             return;
         }
-        const hiddenPrompt = overlay.classList.contains("player-overlay-hidden") && !menuOpen() && !scrub.timeline;
         if (scrub.holding) {
             if (key === "back") { scrub.cancelHold(); return; }
             if (key === "enter") { scrub.commitHold(); return; }
@@ -704,25 +715,8 @@ export function mountPlayerScreen(
             render();
             return;
         }
-        if (channel && hiddenPrompt) {
-            if (key === "left") return channel.channels();
-            if ((key === "up" || key === "down") && channel.canStep()) return channel.step(key === "up" ? -1 : 1);
-            if (key === "right" || key === "up" || key === "down") {
-                reveal();
-                pause.focus();
-                render();
-                return;
-            }
-        }
         if (hiddenPrompt) {
-            if (key === "up" || (key === "enter" && view.phase === "playing" && !scrub.active)) {
-                reveal();
-                if (pill.usable) skip.focus();
-                else defaultControl.focus();
-                render();
-                return;
-            }
-            if (key === "down") { openMenu("info"); return; }
+            if (channel && key === "left") return channel.channels();
             if (key === "left" || key === "right") {
                 // PlayerView.swift:208-216: holding Left/Right with controls hidden enters hold-seek without revealing controls; a short tap still skips.
                 if (!event.repeat) scrub.press(key, true);
@@ -788,7 +782,7 @@ export function mountPlayerScreen(
     };
 
     // A lost window loses Select's release, so the next press is a fresh one.
-    const endSelect = (): void => { selectHeld = undefined; };
+    const endPress = (): void => { selectHeld = undefined; openingArrow = undefined; };
     // Focus leaving the pressed control ends the press; a repaint handing focus to the same control's new node keeps it.
     const onFocusOut = (event: FocusEvent): void => {
         const held = selectHeld;
@@ -808,6 +802,7 @@ export function mountPlayerScreen(
         if (roomPanel !== undefined) return;
         if (channel?.covered()) return;
         const key = physicalKey(event);
+        if (key === openingArrow) openingArrow = undefined;
         if (key === "enter") {
             const held = selectHeld;
             selectHeld = undefined;
@@ -823,7 +818,7 @@ export function mountPlayerScreen(
     const onVisibility = (): void => {
         if (channel) return;
         if (document.hidden) {
-            selectHeld = undefined;
+            endPress();
             scrub.cancel();
             cancelHide?.();
             cancelHide = undefined;
@@ -842,7 +837,7 @@ export function mountPlayerScreen(
     document.addEventListener("keydown", onKey);
     document.addEventListener("keyup", onKeyUp);
     document.addEventListener("visibilitychange", onVisibility);
-    window.addEventListener("blur", endSelect);
+    window.addEventListener("blur", endPress);
     document.addEventListener("focusout", onFocusOut, true);
     const unsubscribe = controls.subscribe((next) => {
         if ((next.phase !== "playing" && next.phase !== "paused") || next.previewKey !== undefined) scrub.pendingTarget = undefined;
@@ -884,7 +879,7 @@ export function mountPlayerScreen(
             const button = switchFocus;
             if (!button.hidden || nextActive.tracks.audio.state !== "loading") {
                 switchFocus = undefined;
-                if (!button.hidden && !controlsHidden() && document.activeElement === defaultControl) button.focus();
+                if (!button.hidden && !controlsHidden() && document.activeElement === pause) button.focus();
             }
         }
         if (roomPanel !== undefined && watchParty !== undefined) {
@@ -937,7 +932,7 @@ export function mountPlayerScreen(
             document.removeEventListener("keydown", onKey);
             document.removeEventListener("keyup", onKeyUp);
             document.removeEventListener("visibilitychange", onVisibility);
-            window.removeEventListener("blur", endSelect);
+            window.removeEventListener("blur", endPress);
             document.removeEventListener("focusout", onFocusOut, true);
             if (section.parentNode === root) {
                 root.removeChild(section);

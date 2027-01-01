@@ -135,6 +135,9 @@ async function open(timelineOffset = 0, intervals?: { backward: number; forward:
     await page.waitForFunction(() => window.trickplay.avplay.state === "PLAYING");
     // Navigation resumes the fake clock. Hold it so a skip preview stays until the test commits it.
     await page.clock.pauseAt(await page.evaluate(() => Date.now() + 2000));
+    // These journeys start on the timeline, one Up from Play/Pause.
+    if (BASELINE === undefined) await remote(page, 38);
+    assert.equal(await focus(page), "position");
     return { page, fake, playback, previews, sheets, errors,
         status(value: number) { sheetStatus = value; }, offline() { offline = true; },
         holdImage(fn: () => Promise<void>) { holdImage = fn; },
