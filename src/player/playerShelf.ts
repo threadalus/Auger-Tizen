@@ -3,6 +3,7 @@ import type { PlayerChapter } from "../contracts/v2/chapters.ts";
 import { translate } from "../i18n/translate.ts";
 import { artworkUrl } from "../ui/browseModel.ts";
 import { thumbhashCanvas } from "../ui/heroBackdrop.ts";
+import { centerInline } from "../ui/inlineAxis.ts";
 import type { RemoteKey } from "../ui/keys.ts";
 import { el } from "../ui/screen.ts";
 import type { PlayerControls } from "./controller.ts";
@@ -28,6 +29,14 @@ function rollName(button: HTMLElement): void {
     name.style.setProperty("--roll-duration", Math.max(0.8, lines) + "s");
 }
 
+// Chromium 56 treats scrollIntoView(options) as scrollIntoView(true).
+function focusCard(button: HTMLButtonElement): void {
+    if (document.activeElement === button) return;
+    button.focus({ preventScroll: true });
+    centerInline(button.parentElement!, button);
+    rollName(button);
+}
+
 function chapterCard(index: number, controls: PlayerControls, clock: Clock, baseUrl: string, jump: (seconds: number) => void) {
     const button = el("button", "shelf-card shelf-chapter");
     button.type = "button";
@@ -42,15 +51,23 @@ function chapterCard(index: number, controls: PlayerControls, clock: Clock, base
     button.append(picture, time, title, caption);
     let item: PlayerChapter;
     let clear: (() => void) | undefined;
+    let hasPicture = true;
     button.onclick = () => jump(item.seconds);
+
+    // TVPlayerLibraryRows.swift:16-22. An image may change while browsing, but the card keeps its size.
+    function layout(): void {
+        button.classList.toggle("shelf-text", !hasPicture);
+    }
+    function pictureLoaded(loaded: boolean): void {
+        hasPicture = loaded;
+        if (!button.closest(".shelf-open")) layout();
+    }
 
     function load(): void {
         if (clear) return;
         const url = artworkUrl(item.thumbnailUrl, baseUrl);
         const preview = (): void => {
-            const renderer = createSeekTileRenderer(crop, controls, clock, 300, 169, loaded => {
-                button.classList.toggle("shelf-text", !loaded);
-            }, { source: "chapter" });
+            const renderer = createSeekTileRenderer(crop, controls, clock, 300, 169, pictureLoaded, { source: "chapter" });
             clear = renderer.clear;
             renderer.request(item.seconds);
         };
@@ -61,7 +78,7 @@ function chapterCard(index: number, controls: PlayerControls, clock: Clock, base
         image.alt = "";
         image.referrerPolicy = "no-referrer";
         image.onload = () => {
-            button.classList.remove("shelf-text");
+            pictureLoaded(true);
             crop.replaceChildren(image);
         };
         image.onerror = preview;
@@ -74,7 +91,7 @@ function chapterCard(index: number, controls: PlayerControls, clock: Clock, base
     }
 
     return {
-        button, load,
+        button, load, layout,
         update(chapter: PlayerChapter, current: boolean): void {
             if (item && (item.seconds !== chapter.seconds || item.thumbnailUrl !== chapter.thumbnailUrl || item.thumbnailThumbhash !== chapter.thumbnailThumbhash)) {
                 clear?.();
@@ -82,7 +99,11 @@ function chapterCard(index: number, controls: PlayerControls, clock: Clock, base
             }
             item = chapter;
             time.textContent = clockText(item.seconds);
-            title.firstChild!.textContent = chapterTitle(item, index);
+            const name = chapterTitle(item, index);
+            if (title.firstChild!.textContent !== name) {
+                title.firstChild!.textContent = name;
+                if (document.activeElement === button) rollName(button);
+            }
             caption.textContent = current ? translate("player.chapters.a11yNowPlaying") : "";
             button.setAttribute("aria-current", String(current));
         },
@@ -108,6 +129,7 @@ export function mountPlayerShelf(section: HTMLElement, controls: PlayerControls,
 
     function close(): void {
         section.classList.remove("shelf-open");
+        if (opener) for (const card of cards) card.layout();
         opener = undefined;
     }
 
@@ -128,9 +150,7 @@ export function mountPlayerShelf(section: HTMLElement, controls: PlayerControls,
         selected = index;
         shelf.hidden = false;
         section.classList.add("shelf-open");
-        card.button.focus();
-        card.button.scrollIntoView({ block: "nearest", inline: "center" });
-        rollName(card.button);
+        focusCard(card.button);
         // Start the visible cards and one screen around focus, even on engines without IntersectionObserver.
         for (const near of cards.slice(Math.max(0, index - 6), index + 7)) near.load();
     }
@@ -143,6 +163,7 @@ export function mountPlayerShelf(section: HTMLElement, controls: PlayerControls,
         }
         const playing = currentChapter(items, view.positionSeconds);
         if (chapters === items && current === playing) return;
+        if (!cards.length) controls.renewChapterPictures();
         current = playing;
         chapters = items;
         heading.textContent = translate("options.tabChapters");
@@ -170,11 +191,13 @@ export function mountPlayerShelf(section: HTMLElement, controls: PlayerControls,
 
     return {
         get open() { return opener !== undefined; },
-        update, reset,
+        get selectTarget() { return "chapter:" + chapters?.[selected ?? 0]?.seconds; },
+        update, reset, close,
         key(key: RemoteKey, transport: HTMLElement, pause: HTMLButtonElement): boolean {
             if (!opener) {
                 const button = document.activeElement;
                 if (key !== "down" || !cards.length || !(button instanceof HTMLButtonElement) || !transport.contains(button)) return false;
+                controls.renewChapterPictures();
                 opener = button;
                 show(selected ?? Math.max(0, current));
             } else if (key === "back" || key === "up") {

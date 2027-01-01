@@ -3153,6 +3153,9 @@
 }
 .shelf-name > span { display: block; }
 .shelf-chapter { display: flex; flex-direction: column; padding-top: 181px; box-sizing: border-box; }
+/* The older bundle resolves logical insets against the LTR strip. Mirror the card itself. */
+.player[dir="rtl"] .shelf-chapter { direction: rtl; }
+.player[dir="rtl"] .shelf-time { right: auto; left: 10px; }
 .shelf-chapter .shelf-name { flex: none; width: 100%; }
 .shelf-caption { margin-top: 3px; font-size: 21px; line-height: 26px; opacity: .74; }
 .shelf-text {
@@ -3176,6 +3179,8 @@
 }
 .shelf-text .shelf-time { left: 22px; right: auto; }
 .shelf-text .shelf-caption { right: 22px; max-width: 60%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.player[dir="rtl"] .shelf-text .shelf-time { left: auto; right: 22px; }
+.player[dir="rtl"] .shelf-text .shelf-caption { right: auto; left: 22px; }
 .shelf-card:focus .shelf-name.rolling > span {
     animation: shelf-name-roll var(--roll-duration) linear 1.5s forwards;
 }

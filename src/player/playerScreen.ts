@@ -549,6 +549,7 @@ export function mountPlayerScreen(
             if (target !== undefined) return `up-next:play-next:${target}`;
             return "up-next";
         }
+        if (shelf?.open) return shelf.selectTarget;
         // A hidden Skip offer cannot change the action of a press on a menu row.
         return [menuOpen() ? undefined : pill.offer, view.phase, companion?.isOpen, menu.open, scrub.timeline, scrub.holding, scrub.preview !== undefined, scrub.holding ? undefined : scrub.rate, controlsHidden(), pill.usable, alerts.buttons.length, alerts.target].join("|");
     };
@@ -683,6 +684,10 @@ export function mountPlayerScreen(
                 if (scrub.active) {
                     scrub.cancel();
                     bar.focus();
+                }
+                if (shelf?.open) {
+                    shelf.close();
+                    pause.focus();
                 }
                 if (playing !== undefined) controls.seekBy(key === "rewind" ? -playing.seekIntervals.backward : playing.seekIntervals.forward);
             }

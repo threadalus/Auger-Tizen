@@ -2204,11 +2204,17 @@ for (const legacy of [false, true]) test(`Always on saves the whole pair on retr
     } finally { hold.release(); await tv.page.context().close(); }
 });
 
-test("the lowered player opens Chapters below Pause and gives Back to the buttons", async () => {
+for (const rtl of [false, true]) test(`the lowered player opens Chapters below Pause and gives Back to the buttons in ${rtl ? "Arabic" : "English"}`, async () => {
     const catalog = new FakeCatalog();
     const { tv, violations } = await openPackage(ageEngine, catalog);
     try {
+        if (rtl) {
+            const settings = new FakeSettings(tv.fake);
+            settings.revision = 33;
+            settings.profile().set(APP_LANGUAGE_KEY, "ar");
+        }
         await signIn(tv);
+        if (rtl) await tv.page.locator('html[dir="rtl"]').waitFor();
         await openDetails(tv);
         catalog.watchOverrides.set("movie:m0001", { versions: [{ file_id: "42", chapters: Array.from({ length: 14 }, (_, index) => ({
             index, start_seconds: 60 * index, end_seconds: 60 * (index + 1), title: "Chapter " + (index + 1),
@@ -2220,8 +2226,12 @@ test("the lowered player opens Chapters below Pause and gives Back to the button
             const scroll = Element.prototype.scrollIntoView;
             Element.prototype.scrollIntoView = function () { scroll.call(this, true); };
         });
+        await tv.page.locator(".shelf-text").first().waitFor();
         await tv.remote(40);
         assert.equal(await tv.focused(), "shelf-chapter:0");
+        const time = (await tv.page.locator(".shelf-card:focus .shelf-time").boundingBox())!;
+        const caption = (await tv.page.locator(".shelf-card:focus .shelf-caption").boundingBox())!;
+        assert.ok(rtl ? time.x >= caption.x + caption.width : caption.x >= time.x + time.width);
         await tv.remote(39);
         assert.equal(await tv.focused(), "shelf-chapter:1");
         for (let index = 2; index < 14; index++) {

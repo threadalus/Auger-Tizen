@@ -347,6 +347,7 @@ export interface PlayerControls {
     setVideo(kind: "speed" | "aspect", value: string): void;
     toggleAutoNext(): void;
     retryChapters(): void;
+    renewChapterPictures(): void;
     subscribe(listener: (view: PlaybackView) => void): () => void;
     togglePause(): void;
     setPaused(paused: boolean): void;
@@ -684,7 +685,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         // Try Again sends the same request, but the server accepts its attempt id for one start only.
         const remoteId = request.remotePlaybackAttemptId === this.remoteAttempt?.request.remotePlaybackAttemptId ? undefined : request.remotePlaybackAttemptId;
         const playbackAttemptId = remoteId ?? this.newId();
-        const hud = new HUDState();
+        const hud = new HUDState(this.deps.clock);
         if (this.deps.channel) hud.aspect = this.deps.channel.aspect;
         const attempt: Attempt = {
             hud,
@@ -1003,8 +1004,13 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
     retryChapters(): void {
         const attempt = this.active();
         if (attempt?.plan === undefined) return;
-        attempt.hud.read(this.deps.session, attempt.request.contentId, attempt.plan.effectiveMediaFileId, attempt.signal, () => this.showPlayback(attempt), true);
+        this.readHUD(attempt, "retry");
         this.showPlayback(attempt);
+    }
+
+    renewChapterPictures(): void {
+        const attempt = this.active();
+        if (attempt && !this.deps.channel) this.readHUD(attempt, "renew");
     }
 
     toggleAutoNext(): void {
@@ -1725,9 +1731,9 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
     // --- planning ---
 
     /** The Info pane's catalog detail and the file's chapters, read once the plan shows its first frame. HUDState skips what it holds. */
-    private readHUD(attempt: Attempt): void {
+    private readHUD(attempt: Attempt, action?: "retry" | "renew"): void {
         const fileId = attempt.plan?.effectiveMediaFileId;
-        if (fileId !== undefined) attempt.hud.read(this.deps.session, attempt.request.contentId, fileId, attempt.signal, () => this.showPlayback(attempt));
+        if (fileId !== undefined) attempt.hud.read(this.deps.session, attempt.request.contentId, fileId, attempt.signal, () => this.showPlayback(attempt), action);
     }
 
     /** `epoch` and `unsettled` are Auto-play's presses and unsent local write from before the read. */

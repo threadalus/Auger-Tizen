@@ -88,6 +88,7 @@ const controls: PlayerControls = {
     setVideo: (kind, value) => commands.push(`setVideo ${kind} ${value}`),
     toggleAutoNext: () => commands.push("toggleAutoNext"),
     retryChapters: () => commands.push("retryChapters"),
+    renewChapterPictures: () => {},
     subscribe(next) {
         listener = next;
         next({ phase: "loading", title: "The Movie" });
