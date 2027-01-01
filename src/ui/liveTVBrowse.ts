@@ -768,7 +768,6 @@ export class LiveBrowse {
         if (this.visit.signal.aborted) return;
         if (kind === "favorites") return this.favorite(id, marked);
         if (this.saving) return;
-        const origin = this.panel;
         const { signal } = this.saving = new AbortController();
         this.dismissWarning();
         try {
@@ -785,7 +784,7 @@ export class LiveBrowse {
                 this.onNow.clearListing();
             }
         } catch {
-            if (signal.aborted || this.panel !== origin) return;
+            if (signal.aborted) return;
             this.warn("tv.collections.saveFailed");
         } finally {
             if (!signal.aborted) this.saving = undefined;

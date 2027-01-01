@@ -1335,10 +1335,15 @@ test("a refused collection change warns for five seconds, even after Back", asyn
     store.open({ kind: "collections", groups: [], collections: [], loading: false, failed: false });
     await settle();
     fake.script("/tv/hidden-collections/1", problem(404, "not_found", "private"));
-    await store.mark("hidden-collections", "1", true);
-    assert.equal(store.warning, "tv.collections.saveFailed");
+    const held = fake.hold("/tv/hidden-collections/1", true);
+    const saving = store.mark("hidden-collections", "1", true);
+    await settle();
     store.close();
     await settle();
+    held.release();
+    await saving;
+    await settle();
+    assert.equal(store.warning, "tv.collections.saveFailed");
     await clock.advance(4_999);
     assert.equal(store.warning, "tv.collections.saveFailed");
     await clock.advance(1);
