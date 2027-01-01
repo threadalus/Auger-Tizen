@@ -2554,9 +2554,12 @@ test("audio chosen before a paused channel reconnects waits until the TV can lis
             await visibility(tv, false);
             await finishStreamStart(tv);
             assert.equal(await transportState(tv), "PAUSED");
+            await tv.remote(415);
+            assert.equal(await transportState(tv), "PLAYING");
+            if (count === 2) break;
+            assert.deepEqual(await tv.page.evaluate(() => window.webapis.avplay.calls.filter(c => c.startsWith("setSelectTrack"))), [], "nothing to choose from yet");
+            await tv.remote(19);
         }
-        await tv.remote(415);
-        assert.equal(await transportState(tv), "PLAYING");
         assert.deepEqual(await tv.page.evaluate(() => window.webapis.avplay.calls.filter(c => c.startsWith("setSelectTrack"))), ["setSelectTrack AUDIO 2"]);
     } finally { await tv.page.context().close(); }
 });

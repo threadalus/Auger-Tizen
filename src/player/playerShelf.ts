@@ -278,7 +278,7 @@ export function mountPlayerShelf(section: HTMLElement, source: ShelfSource) {
                 if (!available.length) {
                     // A Shuffle only asks for its pick on Down. Open it on arrival unless focus moved on.
                     waiting = button;
-                    return false;
+                    return true;
                 }
                 opener = button;
                 show(available[0]);

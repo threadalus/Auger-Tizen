@@ -8363,6 +8363,33 @@ const episodeRow = {
     })),
 };
 
+test("the row names dated and two-part episodes as the episode list does", async () => {
+    const { page } = await open();
+    try {
+        const [dated, pair, other] = episodeRow.items;
+        await show(page, { ...playing(TRACKS), seasonNumber: 1, shelf: { kind: "episodes", items: [
+            { ...dated!, episodeLabels: "air_date", airDate: "2026-11-20" }, { ...pair!, episodeNumberEnd: 6 }, { ...other!, seasonNumber: 2 },
+        ] } });
+        assert.deepEqual(await page.locator(".shelf-code").allInnerTexts(), ["Nov 20, 2026", "S1·E5–E6", "S2 E6"]);
+    } finally { await page.close(); }
+});
+
+test("a row that arrives after Down opens from the button it was pressed on", async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing(TRACKS));
+        await remote(page, RIGHT);
+        const button = await focused(page);
+        assert.notEqual(button, "pause");
+        await remote(page, DOWN);
+        assert.equal(await focused(page), button);
+        await show(page, { ...playing(TRACKS), shelf: episodeRow });
+        assert.equal(await focused(page), "shelf-episode:0");
+        await remote(page, UP);
+        assert.equal(await focused(page), button);
+    } finally { await page.close(); }
+});
+
 test("Next Episodes remembers its selection separately from Chapters and never loads a hidden still", async () => {
     const { page } = await open();
     try {
