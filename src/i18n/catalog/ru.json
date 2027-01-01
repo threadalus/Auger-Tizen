@@ -1578,6 +1578,7 @@
  "tv.player.nothingPlaying.between": "Следующая передача скоро начнётся.",
  "tv.player.nothingPlaying.body": "На этом канале ничего не запланировано. Воспроизведение начнётся автоматически, когда что-то появится в эфире.",
  "tv.player.nothingPlaying.title": "Сейчас ничего не идёт",
+ "tv.player.rewindUnavailable": "Перемотка недоступна",
  "tv.player.startFailed.nextProgram": "Трансляция продолжится со следующей передачи.",
  "tv.player.startFailed.title": "Эту передачу сейчас нельзя воспроизвести",
  "tv.player.tuning": "Подключение к каналу…",

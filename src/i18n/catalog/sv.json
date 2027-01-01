@@ -1578,6 +1578,7 @@
  "tv.player.nothingPlaying.between": "Nästa program börjar snart.",
  "tv.player.nothingPlaying.body": "Inget är schemalagt på den här kanalen. Den startar av sig själv när något börjar sändas.",
  "tv.player.nothingPlaying.title": "Inget spelas just nu",
+ "tv.player.rewindUnavailable": "Det går inte att spola tillbaka",
  "tv.player.startFailed.nextProgram": "Kanalen fortsätter med nästa program.",
  "tv.player.startFailed.title": "Det här programmet kan inte spelas upp just nu",
  "tv.player.tuning": "Ställer in kanalen…",

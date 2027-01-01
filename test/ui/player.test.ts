@@ -15,7 +15,7 @@ import { suiteBrowser, readLive } from "./support/tv.ts";
 import { checkBackdrop, picture } from "./support/backdrop.ts";
 
 const ORIGIN = "https://tv.example.test";
-const CSS = ["theme.css", "app.css", "ui/browse.css", "player/player.css"].map((name) => readFileSync(new URL(`../../src/${name}`, import.meta.url), "utf8")).join("\n");
+const CSS = ["theme.css", "app.css", "ui/browse.css", "ui/liveTV.css", "player/player.css"].map((name) => readFileSync(new URL(`../../src/${name}`, import.meta.url), "utf8")).join("\n");
 const HTML = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Silo</title>
 <link rel="stylesheet" href="player.css">
 <style>#sibling { position: absolute; inset: 0; background: #000; }</style></head>
@@ -1178,7 +1178,164 @@ test("hidden Down returns to Play/Pause after Playback and Back restores the pla
     } finally { await page.close(); }
 });
 
-test("Playback opens Info and hidden Right returns to the scrubber", async () => {
+for (const [kind, key, start, first, last] of [
+    ["film", RIGHT, 754, 764, 804],
+    ["episode", LEFT, 34, 24, 0],
+    ["film", RIGHT, 7160, 7170, 7200],
+] as const) test(`five picture skips on the ${kind} from ${start}s show only the timeline and seek twice`, async () => {
+    const { page, logs } = await open();
+    try {
+        const episode = kind === "episode" ? { seriesTitle: "Harbor Lights", episodeNumber: 12 } : {};
+        await show(page, { ...playing(TRACKS), ...episode, positionSeconds: start });
+        await remote(page, BACK);
+        await remote(page, key);
+        assert.deepEqual(await commands(page), ["seekToSeconds " + first]);
+        for (let i = 0; i < 4; i++) {
+            await page.clock.runFor(100);
+            await remote(page, key);
+        }
+        const timeline = async () => {
+            assert.equal(await focused(page), "player");
+            assert.equal(await page.locator(".player-overlay-hidden").count(), 0);
+            assert.equal(await page.locator(".player-bar").isVisible(), true);
+            assert.equal(await page.locator(".player-time").isVisible(), true);
+            assert.equal(await page.locator(".player-bar").getAttribute("aria-valuenow"), String(last));
+            assert.equal((await page.locator(".player-puck").boundingBox())?.width, 22);
+            assert.equal((await page.locator(".player-bar").boundingBox())?.height, 26);
+            assert.equal(await page.locator(".player-footer:visible, .player-transport:visible, .player-thumbnail:visible").count(), 0);
+        };
+        await timeline();
+        await page.clock.runFor(349);
+        assert.deepEqual(await commands(page), ["seekToSeconds " + first]);
+        await page.clock.runFor(1);
+        assert.deepEqual(await commands(page), ["seekToSeconds " + first, "seekToSeconds " + last]);
+        await page.clock.runFor(2649);
+        await timeline();
+        await page.clock.runFor(1);
+        assert.equal(await page.locator(".player-overlay-hidden").count(), 1);
+        assert.equal(await focused(page), "player");
+        assert.deepEqual(logs, []);
+    } finally { await page.close(); }
+});
+
+for (const [name, key] of [["Select", ENTER], ["Up", UP], ["Down", DOWN]] as const) test(`${name} cancels a pending picture skip when revealing Play/Pause`, async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing(TRACKS));
+        await remote(page, BACK);
+        await remote(page, RIGHT);
+        await remote(page, RIGHT);
+        assert.equal(await page.locator(".player-bar").getAttribute("aria-valuenow"), "774");
+        await remote(page, key);
+        assert.equal(await focused(page), "pause");
+        if (key === ENTER) await remote(page, ENTER);
+        else {
+            await remote(page, BACK);
+            assert.equal(await focused(page), "player");
+            assert.equal(await page.locator(".player-overlay-hidden").count(), 1);
+        }
+        await page.clock.runFor(350);
+        assert.deepEqual(await commands(page), key === ENTER ? ["seekToSeconds 764", "togglePause"] : ["seekToSeconds 764"]);
+    } finally { await page.close(); }
+});
+
+for (const origin of ["picture", "timeline"]) test(`a ${origin} hold starts from the immediate skip still in flight`, async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing(TRACKS));
+        await remote(page, origin === "picture" ? BACK : UP);
+        await remote(page, RIGHT);
+        await holdKey(page, RIGHT);
+        await page.clock.runFor(300);
+        await keyEvent(page, "keyup", RIGHT);
+        await remote(page, ENTER);
+        assert.deepEqual(await commands(page), ["seekToSeconds 764", "seekToSeconds 766", ...(origin === "timeline" ? ["setPaused false"] : [])]);
+    } finally { await page.close(); }
+});
+
+test("loading disarms an arrow before its hold begins even if playback returns before release", async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing(TRACKS));
+        await remote(page, BACK);
+        await holdKey(page, RIGHT);
+        await page.clock.runFor(200);
+        await show(page, { phase: "loading", title: "The Movie" });
+        await show(page, playing(TRACKS));
+        await page.clock.runFor(100);
+        await keyEvent(page, "keyup", RIGHT);
+        assert.equal(await page.locator(".player-hold-seek").isVisible(), false);
+        await page.clock.runFor(350);
+        assert.deepEqual(await commands(page), []);
+    } finally { await page.close(); }
+});
+
+test("a picture hold counts unmarked repeats once and keeps running after release until Select", async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing(TRACKS));
+        await remote(page, BACK);
+        await holdKey(page, RIGHT);
+        await page.clock.runFor(200);
+        await holdKey(page, RIGHT);
+        await page.clock.runFor(99);
+        assert.equal(await page.locator(".player-hold-seek:visible").count(), 0);
+        await page.clock.runFor(1);
+        assert.equal(await page.locator(".player-hold-seek:visible").count(), 1);
+        await holdKey(page, RIGHT);
+        await keyEvent(page, "keyup", RIGHT);
+        await page.clock.runFor(200);
+        assert.deepEqual(await commands(page), []);
+        await remote(page, ENTER);
+        assert.deepEqual(await commands(page), ["seekToSeconds 760"]);
+        assert.equal(await focused(page), "position");
+    } finally { await page.close(); }
+});
+
+test("a lost Right release expires after the last repeat and blur drops a new press", async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing(TRACKS));
+        await remote(page, BACK);
+        await holdKey(page, RIGHT);
+        await page.clock.runFor(700);
+        await holdKey(page, RIGHT);
+        await page.clock.runFor(700);
+        await holdKey(page, RIGHT);
+        await page.clock.runFor(1001);
+        assert.equal(await page.locator(".player-hold-seek-rate").textContent(), "2×");
+        await remote(page, RIGHT);
+        assert.equal(await page.locator(".player-hold-seek-rate").textContent(), "4×");
+        await remote(page, BACK);
+        await holdKey(page, RIGHT);
+        await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+        await page.clock.runFor(300);
+        await keyEvent(page, "keyup", RIGHT);
+        assert.equal(await page.locator(".player-hold-seek").isVisible(), false);
+        assert.equal(await focused(page), "player");
+        assert.deepEqual(await commands(page), []);
+    } finally { await page.close(); }
+});
+
+for (const plan of ["same", "new"]) test(`a skip pressed as the previous seek lands on the ${plan} plan`, async () => {
+    const { page } = await open();
+    try {
+        await show(page, { ...playing(TRACKS), previewKey: "same" });
+        await remote(page, BACK);
+        await remote(page, RIGHT);
+        await show(page, { ...playing(TRACKS), previewKey: undefined });
+        await holdKey(page, RIGHT);
+        await show(page, { ...playing(TRACKS), positionSeconds: 764, previewKey: plan });
+        await keyEvent(page, "keyup", RIGHT);
+        await page.clock.runFor(349);
+        assert.deepEqual(await commands(page), ["seekToSeconds 764"]);
+        await page.clock.runFor(1);
+        assert.deepEqual(await commands(page), plan === "same" ? ["seekToSeconds 764", "seekToSeconds 774"] : ["seekToSeconds 764"]);
+        assert.equal(await focused(page), "player");
+    } finally { await page.close(); }
+});
+
+test("Playback opens Info and hidden Right skips with focus on the picture", async () => {
     const { page } = await open();
     try {
         await show(page, playing(TRACKS));
@@ -1200,7 +1357,8 @@ test("Playback opens Info and hidden Right returns to the scrubber", async () =>
         await show(page, playing(TRACKS));
         await page.clock.runFor(5000);
         await remote(page, RIGHT);
-        assert.equal(await focused(page), "position");
+        assert.equal(await focused(page), "player");
+        assert.deepEqual(await commands(page), ["seekToSeconds 764"]);
     } finally { await page.close(); }
 });
 
@@ -1494,11 +1652,12 @@ test("holding Left or Right with controls hidden shows HoldSeekIndicator, auto-r
         await page.clock.fastForward(5000);
         assert.equal(await page.locator(".player-overlay-hidden").count(), 1);
 
-        // Short tap with controls hidden still reveals controls and skips normally.
+        // A short tap leaves focus on the picture.
         await remote(page, RIGHT);
         assert.equal(await page.locator(".player-overlay-hidden").count(), 0);
         assert.equal(await page.locator(".player-hold-seek").isVisible(), false);
-        await page.clock.fastForward(200);
+        assert.equal(await focused(page), "player");
+        assert.deepEqual(await commands(page), ["seekToSeconds 110"]);
         await page.evaluate(() => { window.player.commands.length = 0; });
         await show(page, { ...playing(TRACKS), positionSeconds: 110, durationSeconds: 1000 });
         await page.clock.fastForward(5000);
@@ -1819,15 +1978,16 @@ for (const commit of ["debounce", "select", "timeline"] as const) test(`pending 
         await show(page, { ...playing(TRACKS), previewKey: "plan" });
         await remote(page, UP);
         if (commit === "timeline") await remote(page, ENTER);
+        else await remote(page, RIGHT);
         await remote(page, RIGHT);
-        if (commit === "debounce") await page.clock.runFor(200);
+        if (commit === "debounce") await page.clock.runFor(350);
         else await remote(page, ENTER);
         await show(page, { ...playing(TRACKS), previewKey: undefined });
         await page.clock.runFor(1000);
-        assert.equal(await page.locator(".player-time-elapsed").textContent(), "12:44");
-        assert.match(await page.locator(".player-time-remaining").textContent() ?? "", /^−1:47:16 · Ends \d{1,2}:\d{2}\s?[AP]M$/);
+        assert.equal(await page.locator(".player-time-elapsed").textContent(), commit === "timeline" ? "12:44" : "12:54");
+        assert.match(await page.locator(".player-time-remaining").textContent() ?? "", commit === "timeline" ? /^−1:47:16 · Ends \d{1,2}:\d{2}\s?[AP]M$/ : /^−1:47:06 · Ends \d{1,2}:\d{2}\s?[AP]M$/);
         await remote(page, RIGHT);
-        assert.equal(await page.getByRole("slider").getAttribute("aria-valuenow"), "774");
+        assert.equal(await page.getByRole("slider").getAttribute("aria-valuenow"), commit === "timeline" ? "774" : "784");
     } finally { await page.close(); }
 });
 
@@ -3374,18 +3534,20 @@ test("the Skip Intro timer keeps running while the options panel is open", async
 test("pills stay drawn and enabled during a seek preview, and Up reaches them while Select on the scrubber still seeks", async () => {
     const { page } = await open();
     try {
-        for (const [view, label, skipTarget] of [[inMarker(INTRO, 25), "Skip Intro", 60], [inMarker(RECAP, 5), "Skip Recap", 15], [{ ...playing(TRACKS), positionSeconds: 61, undoSkipSeconds: 20 } as PlaybackView, "Watch Intro", 20]] as const) {
-            await show(page, view);
+        for (const [view, label, skipTarget] of [[inMarker(INTRO, 25), "Skip Intro", 60], [inMarker(RECAP, 5), "Skip Recap", 15], [{ ...playing(TRACKS), positionSeconds: 61, undoSkipSeconds: 20 }, "Watch Intro", 20]] as const) {
+            await show(page, { ...view, previewKey: "ready" });
+            await page.clock.runFor(350);
             await remote(page, DOWN);
             await remote(page, UP);
             assert.equal(await focused(page), "position");
+            await remote(page, RIGHT);
             await remote(page, RIGHT);
             assert.equal(await pill(page), label, "still drawn during the preview");
             assert.equal(await page.locator(".player-skip").isDisabled(), false, "and enabled: Apple only disables them in a timeline scrub");
             await remote(page, ENTER);
             const sent = await commands(page);
-            assert.equal(sent.length, 1, "Select on the scrubber commits the preview seek");
-            assert.notEqual(sent[0], `seekToSeconds ${skipTarget}`, "and does not press the pill");
+            assert.equal(sent.length, 2, "Select commits the second skip");
+            assert.notEqual(sent[1], `seekToSeconds ${skipTarget}`, "and does not press the pill");
             await page.evaluate(() => { window.player.commands.length = 0; });
             await show(page, playing(TRACKS));
         }
@@ -3399,11 +3561,12 @@ test("Select on Skip Intro reached from a seek preview skips and drops the previ
         await remote(page, DOWN);
         await remote(page, UP);
         await remote(page, RIGHT);
+        await remote(page, RIGHT);
         await remote(page, UP);
         assert.equal(await focused(page), "skip");
         await remote(page, ENTER);
         await page.clock.runFor(5000);
-        assert.deepEqual(await commands(page), ["seekToSeconds 60"], "the debounced preview seek never lands after the skip");
+        assert.deepEqual(await commands(page), ["seekToSeconds 35", "seekToSeconds 60"], "the debounced preview seek never lands after the skip");
     } finally { await page.close(); }
 });
 
@@ -3649,14 +3812,16 @@ test("saved 15/45 drives transport labels, repeated preview, dedicated keys and 
         await remote(page, RIGHT);
         assert.equal(await position(), "130");
         await remote(page, BACK);
+        assert.equal(await position(), "85");
+        assert.deepEqual(await commands(page), ["seekToSeconds 85"]);
+        await show(page, { ...view, previewKey: "landed" });
         assert.equal(await position(), "100");
-        assert.deepEqual(await commands(page), []);
         await remote(page, RIGHT);
         assert.equal(await position(), "145");
         await remote(page, ENTER);
         await remote(page, 412);
         await remote(page, 417);
-        assert.deepEqual(await commands(page), ["seekToSeconds 145", "seekBy -15", "seekBy 45"]);
+        assert.deepEqual(await commands(page), ["seekToSeconds 85", "seekToSeconds 145", "seekBy -15", "seekBy 45"]);
         await page.getByRole("button", { name: "Back 15 seconds", exact: true }).click();
         assert.equal(await position(), "85");
         await remote(page, BACK);
@@ -3714,18 +3879,20 @@ for (const [code, command] of [[415, "setPaused false"], [19, "setPaused true"],
         await show(page, playing(TRACKS));
         await remote(page, UP);
         await remote(page, RIGHT);
+        await remote(page, RIGHT);
         assert.equal(await focused(page), "position");
         await remote(page, code);
         // Old focus was "player". Cancelling a preview stays on the scrubber.
         assert.equal(await focused(page), "position", "discarding the preview restores the playback surface");
-        assert.deepEqual(await commands(page), [command], "discarded preview never commits an absolute seek");
+        assert.deepEqual(await commands(page), ["seekToSeconds 764", command], "only the first tap seeks");
         await show(page, playing(TRACKS));
         await page.clock.fastForward(5000);
         await show(page, { ...playing(TRACKS), positionSeconds: 760 });
         assert.equal(await page.locator(".player-overlay").getAttribute("class"), "player-overlay player-overlay-hidden");
         await remote(page, RIGHT);
+        await remote(page, RIGHT);
         await remote(page, BACK);
-        // Old Up from the scrubber focused Pause. Down does that now.
+        assert.equal(await focused(page), "player");
         await remote(page, DOWN);
         await remote(page, code);
         assert.equal(await focused(page), "pause", "a media key without an active preview retains an explicitly focused control");
@@ -3745,14 +3912,15 @@ test("skip taps accumulate while the previous seek callback is pending", async (
         await show(page, { ...playing(TRACKS), previewKey: "ready" });
         await remote(page, UP);
         await press(page, RIGHT);
-        await page.clock.fastForward(200);
+        await page.clock.fastForward(349);
         await press(page, RIGHT);
-        await page.clock.fastForward(200);
+        await page.clock.fastForward(349);
+        assert.deepEqual(await commands(page), ["seekToSeconds 764"]);
+        await page.clock.fastForward(1);
         assert.deepEqual(await commands(page), ["seekToSeconds 764", "seekToSeconds 774"]);
         await show(page, { ...playing(TRACKS), positionSeconds: 774, previewKey: "ready" });
         await press(page, RIGHT);
-        await page.clock.fastForward(200);
-        assert.deepEqual((await commands(page)).slice(-1), ["seekToSeconds 784"]);
+        assert.deepEqual(await commands(page), ["seekToSeconds 764", "seekToSeconds 774", "seekToSeconds 784"]);
     } finally { await page.close(); }
 });
 
@@ -3784,11 +3952,12 @@ for (const landing of ["same-plan", "replacement-plan"] as const) test(`a deboun
         await show(page, { ...playing(TRACKS), positionSeconds: 22.5, previewKey: undefined });
         await remote(page, UP);
         await press(page, RIGHT);
-        assert.equal(await page.getByRole("slider").getAttribute("aria-valuenow"), "32.5");
+        await press(page, RIGHT);
+        assert.equal(await page.getByRole("slider").getAttribute("aria-valuenow"), "42.5");
         await show(page, { ...playing(TRACKS), positionSeconds: 22.5, previewKey: landing });
-        assert.equal(await page.getByRole("slider").getAttribute("aria-valuenow"), landing === "same-plan" ? "32.5" : "22.5");
-        await page.clock.fastForward(200);
-        assert.deepEqual(await commands(page), landing === "same-plan" ? ["seekToSeconds 32.5"] : []);
+        assert.equal(await page.getByRole("slider").getAttribute("aria-valuenow"), landing === "same-plan" ? "42.5" : "22.5");
+        await page.clock.fastForward(350);
+        assert.deepEqual(await commands(page), landing === "same-plan" ? ["seekToSeconds 32.5", "seekToSeconds 42.5"] : ["seekToSeconds 32.5"]);
     } finally { await page.close(); }
 });
 
@@ -3921,8 +4090,10 @@ test("a committed automatic hold retains its exact target while the first seek l
         assert.deepEqual(await commands(page), committed);
         assert.equal(await page.locator(".player-rate:not([hidden])").count(), 0);
         await press(page, RIGHT);
+        const skipped = [...committed, `seekToSeconds ${Number(target) + 10}`];
+        assert.deepEqual(await commands(page), skipped);
         await show(page, { ...playing(TRACKS), phase: "paused", previewKey: "landed", transportCommandCount: 2 });
-        assert.deepEqual(await commands(page), committed);
+        assert.deepEqual(await commands(page), skipped);
     } finally { await page.close(); }
 });
 
@@ -3982,8 +4153,6 @@ test("the scrubber steps, scrubs and seeks like the Apple TV remote", async () =
         await remote(page, UP);
         await press(page, RIGHT);
         assert.equal(await page.getByRole("slider", { name: "Scrubber" }).getAttribute("aria-valuenow"), "764");
-        assert.deepEqual(await commands(page), [], "the skip is visible before its 200 ms commit");
-        await page.clock.fastForward(200);
         assert.deepEqual(await commands(page), ["seekToSeconds 764"]);
         await show(page, { ...playing(TRACKS), positionSeconds: 764 });
 
@@ -4048,29 +4217,29 @@ test("the scrubber steps, scrubs and seeks like the Apple TV remote", async () =
     } finally { await page.close(); }
 });
 
-test("seeking previews source time without commands until commit and Back cancels", async () => {
+test("the first skip seeks immediately, Select commits later taps and Back cancels a preview", async () => {
     const { page, logs } = await open();
     try {
         await show(page, playing(TRACKS));
         await remote(page, UP);
         await remote(page, RIGHT);
         await remote(page, RIGHT);
-        assert.deepEqual(await commands(page), [], "preview must not send a seek");
+        assert.deepEqual(await commands(page), ["seekToSeconds 764"], "the second tap waits");
         // Old accessible name was "Playback position". Apple's scrubber label is "Scrubber".
         assert.equal(await page.getByRole("slider", { name: "Scrubber" }).getAttribute("aria-valuenow"), "774");
         await show(page, { ...playing(TRACKS), positionSeconds: 760 });
         assert.equal(await page.getByRole("slider").getAttribute("aria-valuenow"), "774", "live progress must not move the preview");
         await remote(page, ENTER);
-        assert.deepEqual(await commands(page), ["seekToSeconds 774"]);
+        assert.deepEqual(await commands(page), ["seekToSeconds 764", "seekToSeconds 774"]);
         await remote(page, LEFT);
         await remote(page, BACK);
-        assert.deepEqual(await commands(page), ["seekToSeconds 774"], "cancelling does not seek or leave playback");
+        assert.deepEqual(await commands(page), ["seekToSeconds 764", "seekToSeconds 774"], "cancelling does not seek or leave playback");
         assert.equal(await page.getByRole("slider").getAttribute("aria-valuenow"), "774", "cancelling a newer preview retains the seek already sent");
         await remote(page, BACK);
-        assert.deepEqual(await commands(page), ["seekToSeconds 774"], "with the controls up while playing, Back takes them down");
+        assert.deepEqual(await commands(page), ["seekToSeconds 764", "seekToSeconds 774"], "with the controls up while playing, Back takes them down");
         assert.equal(await page.locator(".player-overlay-hidden").count(), 1);
         await remote(page, BACK);
-        assert.deepEqual(await commands(page), ["seekToSeconds 774", "back"]);
+        assert.deepEqual(await commands(page), ["seekToSeconds 764", "seekToSeconds 774", "back"]);
         assert.deepEqual(logs, []);
     } finally { await page.close(); }
 });
@@ -4094,8 +4263,7 @@ test("visible transport controls are reachable by remote and keep focus across p
         assert.equal(await menuShown(page), true);
         await remote(page, BACK);
         await page.getByRole("button", { name: "Back 10 seconds", exact: true }).click();
-        assert.deepEqual(await commands(page), ["togglePause"], "visible seek controls preview before committing");
-        await remote(page, ENTER);
+        assert.equal(await focused(page), "position");
         assert.deepEqual(await commands(page), ["togglePause", "seekToSeconds 745"]);
         assert.deepEqual(logs, []);
     } finally { await page.close(); }
@@ -4111,12 +4279,12 @@ test("seek previews clamp to the source bounds and disappear when playback leave
         assert.equal(await page.getByRole("slider").getAttribute("aria-valuenow"), "0");
         for (let i = 0; i < 5; i++) await remote(page, RIGHT);
         assert.equal(await page.getByRole("slider").getAttribute("aria-valuenow"), "20");
-        assert.deepEqual(await commands(page), []);
+        assert.deepEqual(await commands(page), ["seekToSeconds 0"]);
         await show(page, { phase: "loading", title: "The Movie" });
         await show(page, { ...playing(TRACKS), positionSeconds: 10 });
         await remote(page, UP);
         await remote(page, ENTER);
-        assert.deepEqual(await commands(page), ["setPaused true"], "loading clears the abandoned preview");
+        assert.deepEqual(await commands(page), ["seekToSeconds 0", "setPaused true"], "loading clears the abandoned preview");
         await remote(page, DOWN);
         const bounds = await page.locator(".player-transport").evaluate(node => {
             const parent = node.getBoundingClientRect();

@@ -1578,6 +1578,7 @@
  "tv.player.nothingPlaying.between": "次の番組はまもなく始まります。",
  "tv.player.nothingPlaying.body": "このチャンネルには番組の予定がありません。番組が始まると自動的に再生されます。",
  "tv.player.nothingPlaying.title": "現在再生中の番組はありません",
+ "tv.player.rewindUnavailable": "巻き戻しはできません",
  "tv.player.startFailed.nextProgram": "チャンネルは次の番組から再開します。",
  "tv.player.startFailed.title": "この番組は現在再生できません",
  "tv.player.tuning": "チャンネルを開いています…",

@@ -204,7 +204,7 @@ test("the channel logo follows the file position through a pause, a seek and Go 
         assert.equal(await seek(), 1215);
         await controlsGone(tv);
         assert.equal(await opacity(tv), .6, "back inside the showing");
-        await tv.remote(39);
+        await tv.remote(38);
         await tv.page.locator('[data-focus="go-live"]').focus();
         await tv.page.keyboard.press("Enter");
         const live = await seek();
@@ -221,7 +221,7 @@ test("tuning in shows the channel logo once by the clock", async () => {
         await at(tv, 101);
         assert.equal(await opacity(tv), .6);
         await tv.jump(10000);
-        await tv.remote(39);
+        await tv.remote(38);
         assert.equal(await opacity(tv), 0);
         await controlsGone(tv);
         assert.equal(await opacity(tv), .6, "the showing goes on");
@@ -257,7 +257,7 @@ test("markers keep the channel logo away without prompts, automatic skips or tim
         assert.deepEqual(await seen(tv, [9, 10, 19, 20, 30, 40, 50, 60, 70, 80]), [.6, 0, 0, .6, 0, .6, 0, .6, 0, .6]);
         await at(tv, 12);
         assert.equal(await tv.page.locator(".player-skip:visible").count(), 0);
-        await tv.remote(39);
+        await tv.remote(38);
         await at(tv, 13);
         assert.equal(await tv.page.locator(".player-skip:visible").count(), 0);
         assert.equal(await tv.page.locator(".player-bar-band").count(), 0);
@@ -306,7 +306,7 @@ test("the channel logo leaves for the controls and the Channels list, moves ever
         const moved = await shift();
         assert.notEqual(moved, before);
         assert.ok(moved.match(/-?[\d.]+(?=px)/g)!.every(step => [0, 3.84].includes(Math.abs(Number(step)))), moved);
-        await tv.remote(39);
+        await tv.remote(38);
         assert.equal(await opacity(tv), 0);
         for (const key of [39, 38, 37, 40, 37]) {
             await tv.remote(key);
@@ -316,7 +316,9 @@ test("the channel logo leaves for the controls and the Channels list, moves ever
         assert.equal(await opacity(tv), 0, "the controls are still fading");
         await tv.jump(120);
         assert.equal(await opacity(tv), .6);
-        await tv.remote(37);
+        await tv.down(38);
+        await tv.jump(500);
+        await tv.up(38);
         assert.equal(await tv.page.locator(".channel-drawer").count(), 1);
         assert.equal(await tv.page.locator(".channel-logo").evaluate(logo => getComputedStyle(logo).visibility), "hidden");
         await tv.remote(10009);

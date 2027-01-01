@@ -551,6 +551,60 @@ test("HUD Video pane keeps only Sleep Timer in the Playback column during a Watc
     }
 });
 
+test("losing seek permission disarms a Watch Party arrow even if the host role returns before release", async () => {
+    const { tv, party, advance } = await setupAppWithParty({ role: "host" });
+    try {
+        party.autoCommandOnAttach = { action: "play", playbackState: "playing", positionSeconds: 0 };
+        await openWatchPartyLobby(tv, party);
+        await button(tv, "choose").click();
+        await button(tv, "movie:m0004").click();
+        await button(tv, "confirm").click();
+        await button(tv, "start").click();
+        await playRoom(tv, party, 1);
+        await pauseTvClock(tv);
+        await tv.remote(BACK);
+        await tv.down(RIGHT);
+        await advance(200);
+        for (const role of ["guest", "host"] as const) {
+            party.role = role;
+            party.snapshot();
+            await tv.eventually(async () => await tv.page.locator(".player-bar").getAttribute("aria-disabled") === String(role === "guest"), role);
+        }
+        await tv.up(RIGHT);
+        await advance(350);
+        assert.deepEqual(party.sentOf("transport_request"), []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("two Right taps on the host's picture send one Watch Party seek 350 ms after the last tap", async () => {
+    const { tv, party, advance } = await setupAppWithParty({ role: "host" });
+    try {
+        party.autoCommandOnAttach = { action: "play", playbackState: "playing", positionSeconds: 0 };
+        await openWatchPartyLobby(tv, party);
+        await button(tv, "choose").click();
+        await button(tv, "movie:m0004").click();
+        await button(tv, "confirm").click();
+        await button(tv, "start").click();
+        await playRoom(tv, party, 1);
+        await pauseTvClock(tv);
+        await tv.remote(BACK);
+        assert.equal(await tv.focused(), "player");
+
+        const start = Number(await tv.page.locator(".player-bar").getAttribute("aria-valuenow"));
+        const seeks = () => party.sentOf("transport_request").filter(frame => frame.action === "seek");
+        await tv.remote(RIGHT);
+        await advance(100);
+        await tv.remote(RIGHT);
+        await advance(349);
+        assert.equal(seeks().length, 0);
+        await advance(1);
+        await tv.eventually(async () => seeks().length > 0, "host seek");
+        assert.deepEqual(seeks().map(frame => frame.position_seconds), [start + 30 + 30]);
+    } finally {
+        await tv.page.context().close();
+    }
+});
+
 test("enforces host_only, guest_play_pause, and host transport, scrub, skip, and chapter permissions", async () => {
     {
         const { tv, party, advance } = await setupAppWithParty({ role: "guest", policy: "host_only", withChaptersAndIntro: true });

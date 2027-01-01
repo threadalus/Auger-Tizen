@@ -1578,6 +1578,7 @@
  "tv.player.nothingPlaying.between": "下一個節目即將開始。",
  "tv.player.nothingPlaying.body": "此頻道沒有排定節目。有節目播出時會自動開始播放。",
  "tv.player.nothingPlaying.title": "目前沒有節目播放",
+ "tv.player.rewindUnavailable": "無法倒轉",
  "tv.player.startFailed.nextProgram": "頻道將接著播放下一個節目。",
  "tv.player.startFailed.title": "目前無法播放此節目",
  "tv.player.tuning": "正在切換頻道⋯⋯",

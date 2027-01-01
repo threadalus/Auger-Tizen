@@ -2260,13 +2260,16 @@ appTest("saved server profile 15/45 reaches the composed controller and every re
     await tv.remote(38);
     await tv.remote(37);
     assert.equal(await position(), "85");
+    assert.equal(await tv.page.evaluate(() => window.appHarness.avplay.calls.at(-1)), "seekTo 85000");
     await tv.remote(39);
     assert.equal(await position(), "130");
     await tv.remote(10009);
+    assert.equal(await position(), "85", "Back drops only the second skip");
+    await tv.page.evaluate(() => { window.appHarness.avplay.finishSeek(); window.appHarness.avplay.tick(100000); });
+    await tv.jump(350);
     assert.equal(await position(), "100");
     await tv.remote(39);
     assert.equal(await position(), "145");
-    await tv.remote(13);
     assert.equal(await tv.page.evaluate(() => window.appHarness.avplay.calls.slice(-1)[0]), "seekTo 145000");
     await tv.page.evaluate(() => { window.appHarness.avplay.finishSeek(); window.appHarness.avplay.tick(100000); });
     await tv.remote(412);
@@ -3104,6 +3107,7 @@ appTest("the composed remote seeks and changes audio through the real playback o
     await pauseTvClock(tv);
     await tv.page.evaluate(() => window.appHarness.avplay.tick(90000));
     await tv.remote(38);
+    await tv.remote(13);
     await tv.page.keyboard.press("ArrowLeft");
     assert.equal(await tv.page.evaluate(() => window.appHarness.avplay.positionMs), 90000, "preview leaves playback untouched");
     await tv.page.keyboard.press("Enter");

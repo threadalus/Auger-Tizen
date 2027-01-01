@@ -1578,6 +1578,7 @@
  "tv.player.nothingPlaying.between": "Neste program starter snart.",
  "tv.player.nothingPlaying.body": "Denne kanalen har ingenting planlagt. Den starter av seg selv når noe begynner.",
  "tv.player.nothingPlaying.title": "Ingenting spilles av akkurat nå",
+ "tv.player.rewindUnavailable": "Tilbakespoling er ikke tilgjengelig",
  "tv.player.startFailed.nextProgram": "Kanalen fortsetter med neste program.",
  "tv.player.startFailed.title": "Dette programmet kan ikke spilles av akkurat nå",
  "tv.player.tuning": "Stiller inn …",

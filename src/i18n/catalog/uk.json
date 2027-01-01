@@ -1578,6 +1578,7 @@
  "tv.player.nothingPlaying.between": "Наступна програма скоро почнеться.",
  "tv.player.nothingPlaying.body": "На цьому каналі нічого не заплановано. Відтворення почнеться автоматично, коли щось з’явиться в ефірі.",
  "tv.player.nothingPlaying.title": "Зараз нічого не транслюється",
+ "tv.player.rewindUnavailable": "Перемотування назад недоступне",
  "tv.player.startFailed.nextProgram": "Канал продовжить із наступної програми.",
  "tv.player.startFailed.title": "Цю програму зараз не можна відтворити",
  "tv.player.tuning": "Під’єднання до каналу…",

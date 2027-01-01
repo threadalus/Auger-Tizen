@@ -3745,6 +3745,7 @@
  "tv.player.nothingPlaying.between": "The next program starts soon.",
  "tv.player.nothingPlaying.body": "This channel has nothing scheduled. It starts by itself when something comes on.",
  "tv.player.nothingPlaying.title": "Nothing playing right now",
+ "tv.player.rewindUnavailable": "Rewind isn’t available",
  "tv.player.startFailed.nextProgram": "The channel continues with the next program.",
  "tv.player.startFailed.title": "This program can’t be played right now",
  "tv.player.tuning": "Tuning…",

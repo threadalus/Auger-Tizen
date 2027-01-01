@@ -1578,6 +1578,7 @@
  "tv.player.nothingPlaying.between": "다음 프로그램이 곧 시작돼요.",
  "tv.player.nothingPlaying.body": "이 채널에 예정된 프로그램이 없어요. 프로그램이 시작되면 자동으로 재생돼요.",
  "tv.player.nothingPlaying.title": "지금 방송 중인 프로그램이 없어요",
+ "tv.player.rewindUnavailable": "되감기를 사용할 수 없어요",
  "tv.player.startFailed.nextProgram": "다음 프로그램부터 채널이 이어져요.",
  "tv.player.startFailed.title": "지금은 이 프로그램을 재생할 수 없어요",
  "tv.player.tuning": "채널 여는 중…",

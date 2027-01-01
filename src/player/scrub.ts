@@ -1,6 +1,6 @@
 // Moving through the video with the remote: a tap skips, a hold runs, and Select turns the scrubber into a timeline to preview along.
-// Nothing seeks until the preview is committed.
 import type { Clock } from "../api/clock.ts";
+import { repeatsKey } from "../ui/keys.ts";
 import type { PlayerControls } from "./controller.ts";
 import type { mountHoldSeekIndicator } from "./holdSeekIndicator.ts";
 import type { PlayingView } from "./playingView.ts";
@@ -10,8 +10,9 @@ import type { mountSeekThumbnail } from "./seekThumbnailView.ts";
 const SEEK_RATES = [-32, -16, -8, -4, -2, -1, 1, 2, 4, 8, 16, 32] as const;
 /** PressCaptureUIView holdThreshold. A shorter press is a tap. */
 const HOLD_MS = 300;
-/** PlayerViewModel skipDebounceNanos. Rapid taps become one seek. */
-const SKIP_DEBOUNCE_MS = 200;
+/** SkipBurst.window and TVPlayerMetrics.skippedTimelineStays (silo-apple 9cf66a72). */
+const SKIP_DEBOUNCE_MS = 350;
+export const SKIP_TIMELINE_MS = 3000;
 /** PlayerViewModel holdSeekTickNanos, and the tvOS timeline auto-seek tick. */
 const AUTO_SEEK_MS = 100;
 /** TVPlayerScrubber timelineAutoSeekBaseStep. Each tick moves 2s times the rate. */
@@ -19,6 +20,40 @@ const AUTO_SEEK_STEP = 2;
 /** PlayerViewModel.startHoldSeekAutoRamp: steps 1 → 2 → 4 → 8 every 1.2 s until manual input. */
 const HOLD_SEEK_RAMP_MS = 1200;
 const HOLD_SEEK_RAMP_RATES = [2, 4, 8] as const;
+
+type Arrow = "left" | "right";
+
+/** A hold owns its arrow until release, including repeats after the hold has fired. */
+export function skipPress(clock: Clock) {
+    let down: { key: Arrow; at: number; tap?: () => void; cancel: () => void } | undefined;
+    function drop(): void {
+        down?.cancel();
+        down = undefined;
+    }
+    return {
+        press(key: Arrow, event: KeyboardEvent, tap: () => void, hold: () => void) {
+            const now = clock.now();
+            if (down?.key === key && repeatsKey(event, now, down.at)) {
+                down.at = now;
+                return;
+            }
+            drop();
+            if (event.repeat) return;
+            down = { key, at: now, tap, cancel: clock.schedule(() => {
+                if (!down) return;
+                delete down.tap;
+                hold();
+            }, HOLD_MS) };
+        },
+        release(key: Arrow) {
+            if (key !== down?.key) return;
+            const tap = down.tap;
+            drop();
+            tap?.();
+        },
+        drop,
+    };
+}
 
 export interface ScrubHost {
     readonly controls: PlayerControls;
@@ -32,6 +67,7 @@ export interface ScrubHost {
     render(): void;
     /** Shows the controls and starts their hide timer over. */
     reveal(): void;
+    showTimeline(hidden: boolean, note?: "tv.player.live" | "tv.player.rewindUnavailable"): void;
     concealControls(): void;
     focusBar(): void;
 }
@@ -51,11 +87,9 @@ export interface Scrub {
     pendingTarget: number | undefined;
     cancel(returnHeldResume?: boolean): void;
     /** Left or Right went down. `hiddenOrigin`: with the controls hidden. */
-    press(direction: "left" | "right", hiddenOrigin?: boolean): void;
+    press(direction: Arrow, event: KeyboardEvent, hiddenOrigin?: boolean): void;
     /** Left or Right came up before its hold began, or while one runs. */
     release(direction: "left" | "right"): void;
-    /** Left or Right during a hidden hold changes its speed when it comes up. */
-    noteTap(direction: "left" | "right"): void;
     /** Forgets a press whose hold has not begun. */
     dropPress(): void;
     skip(direction: "backward" | "forward"): void;
@@ -78,22 +112,20 @@ export function mountScrub(host: ScrubHost): Scrub {
     let autoRate = 0;
     /** Hidden-controls hold-seek session (HoldSeekIndicator + 2×/4×/8× auto-ramp, PlayerView.swift:208-299). */
     let holdSeeking = false;
-    let pendingTap: "left" | "right" | undefined;
+    const arrow = skipPress(clock);
+    let lastSkipAt: number | undefined;
     let cancelDebounce: (() => void) | undefined;
-    let cancelHold: (() => void) | undefined;
     let cancelAuto: (() => void) | undefined;
     let cancelHoldRamp: (() => void) | undefined;
 
     const stopSeekTimers = (): void => {
         cancelDebounce?.();
         cancelDebounce = undefined;
-        cancelHold?.();
-        cancelHold = undefined;
+        arrow.drop();
         cancelAuto?.();
         cancelAuto = undefined;
         cancelHoldRamp?.();
         cancelHoldRamp = undefined;
-        pendingTap = undefined;
     };
 
     /** Drop a preview or timeline scrub without seeking. A timeline pause stays paused. */
@@ -119,33 +151,42 @@ export function mountScrub(host: ScrubHost): Scrub {
         return Math.max(0, raw);
     };
 
-    const scheduleSkipCommit = (): void => {
-        cancelDebounce?.();
-        cancelDebounce = clock.schedule(() => {
-            cancelDebounce = undefined;
-            if (timeline || seekPreview === undefined) return;
-            const target = seekPreview;
-            pendingSkipTarget = target;
-            seekPreview = undefined;
-            thumbnail.clear();
-            controls.seekToSeconds(target);
-            render();
-        }, SKIP_DEBOUNCE_MS);
-    };
-
     const showThumbnail = (seconds: number): void => {
         thumbnail.show(seconds, live()?.durationSeconds ?? 0);
     };
 
-    const stepSkip = (direction: "backward" | "forward"): void => {
+    const commitSkip = (): void => {
+        cancelDebounce?.();
+        cancelDebounce = undefined;
+        const target = seekPreview;
+        seekPreview = undefined;
+        thumbnail.clear();
+        if (target !== undefined) {
+            pendingSkipTarget = target;
+            controls.seekToSeconds(target);
+        }
+        render();
+    };
+
+    const stepSkip = (direction: "backward" | "forward", hidden = false): void => {
         const view = live();
-        if (view === undefined || !canSeek()) return;
-        const delta = view.seekIntervals[direction] * (direction === "backward" ? -1 : 1);
-        seekPreview = clampSeek((seekPreview ?? pendingSkipTarget ?? view.positionSeconds) + delta);
-        reveal();
-        host.focusBar();
-        showThumbnail(seekPreview);
-        scheduleSkipCommit();
+        if (view === undefined || !canSeek() || timeline || holdSeeking) return;
+        const base = seekPreview ?? pendingSkipTarget ?? view.positionSeconds;
+        const forward = direction === "forward";
+        // LiveChannelSeek.canSkipForward allows five seconds of natural delay at live.
+        const limit = host.livePosition && (forward ? host.livePosition() - base <= 5 : base < 1);
+        host.showTimeline(hidden, limit ? forward ? "tv.player.live" : "tv.player.rewindUnavailable" : undefined);
+        if (!hidden) host.focusBar();
+        if (limit) return render();
+
+        const now = clock.now();
+        const immediate = !isWatchParty && seekPreview === undefined && (lastSkipAt === undefined || now - lastSkipAt >= SKIP_DEBOUNCE_MS);
+        lastSkipAt = now;
+        seekPreview = clampSeek(base + view.seekIntervals[direction] * (forward ? 1 : -1));
+        if (immediate) return commitSkip();
+        if (!hidden) showThumbnail(seekPreview);
+        cancelDebounce?.();
+        cancelDebounce = clock.schedule(commitSkip, SKIP_DEBOUNCE_MS);
         render();
     };
 
@@ -179,7 +220,7 @@ export function mountScrub(host: ScrubHost): Scrub {
             }
             timeline = true;
             timelineMoved = false;
-            seekPreview = view.positionSeconds;
+            seekPreview = pendingSkipTarget ?? view.positionSeconds;
         }
         autoRate = rate;
         cancelAuto?.();
@@ -225,16 +266,12 @@ export function mountScrub(host: ScrubHost): Scrub {
         timeline = false;
         timelineMoved = false;
         autoRate = forward ? 1 : -1;
-        seekPreview = view.positionSeconds;
+        seekPreview = pendingSkipTarget ?? view.positionSeconds;
         cancelAuto?.();
         const tick = (): void => {
             const view = live();
             if (!holdSeeking || autoRate === 0 || view === undefined) return;
-            const duration = view.durationSeconds;
-            const step = AUTO_SEEK_STEP * autoRate;
-            const base = seekPreview ?? view.positionSeconds;
-            const cap = duration !== undefined && duration > 0 ? duration : base + Math.abs(step);
-            seekPreview = Math.max(0, Math.min(base + step, cap));
+            seekPreview = clampSeek((seekPreview ?? view.positionSeconds) + AUTO_SEEK_STEP * autoRate);
             render();
             cancelAuto = clock.schedule(tick, AUTO_SEEK_MS);
         };
@@ -266,17 +303,6 @@ export function mountScrub(host: ScrubHost): Scrub {
         if (!holdSeeking) return;
         cancelScrub();
         render();
-    };
-
-    const armHold = (direction: "left" | "right", hiddenOrigin = false): void => {
-        pendingTap = direction;
-        cancelHold?.();
-        cancelHold = clock.schedule(() => {
-            cancelHold = undefined;
-            pendingTap = undefined;
-            if (hiddenOrigin) startHoldSeek(direction === "right");
-            else startAutoSeek(direction === "left" ? -1 : 1);
-        }, HOLD_MS);
     };
 
     const enterTimeline = (): void => {
@@ -313,20 +339,6 @@ export function mountScrub(host: ScrubHost): Scrub {
         render();
     };
 
-    const commitSkip = (): void => {
-        cancelDebounce?.();
-        cancelDebounce = undefined;
-        const target = seekPreview;
-        seekPreview = undefined;
-        thumbnail.clear();
-        if (target !== undefined) {
-            pendingSkipTarget = target;
-            controls.seekToSeconds(target);
-        }
-        host.focusBar();
-        render();
-    };
-
     const select = (): void => {
         if (timeline) commitTimeline();
         else if (seekPreview !== undefined) commitSkip();
@@ -342,25 +354,23 @@ export function mountScrub(host: ScrubHost): Scrub {
         get pendingTarget() { return pendingSkipTarget; },
         set pendingTarget(seconds) { pendingSkipTarget = seconds; },
         cancel: cancelScrub,
-        press: armHold,
-        release(key) {
-            if (pendingTap !== key) return;
-            cancelHold?.();
-            cancelHold = undefined;
-            pendingTap = undefined;
+        press(key, event, hidden = false) {
+            if (!live() || !canSeek()) return;
             const step = key === "left" ? -1 : 1;
             const direction = key === "left" ? "backward" : "forward";
-            if (holdSeeking) adjustHoldSeekRate(step);
-            else if (autoRate !== 0) adjustAutoRate(step);
-            else if (timeline) stepTimeline(step * (live()?.seekIntervals[direction] ?? 0));
-            else stepSkip(direction);
+            arrow.press(key, event, () => {
+                if (holdSeeking) adjustHoldSeekRate(step);
+                else if (autoRate !== 0) adjustAutoRate(step);
+                else if (timeline) stepTimeline(step * (live()?.seekIntervals[direction] ?? 0));
+                else stepSkip(direction, hidden);
+            }, () => {
+                if (autoRate !== 0) return;
+                if (hidden) startHoldSeek(key === "right");
+                else startAutoSeek(step);
+            });
         },
-        noteTap(key) { pendingTap = key; },
-        dropPress() {
-            cancelHold?.();
-            cancelHold = undefined;
-            pendingTap = undefined;
-        },
+        release: arrow.release,
+        dropPress: arrow.drop,
         skip: stepSkip,
         select,
         commitHold: commitHoldSeek,

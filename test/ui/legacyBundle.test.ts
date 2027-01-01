@@ -1938,6 +1938,34 @@ test("lowered RTL gap cards keep unwatched images and descriptions out of the ra
     } finally { await tv.page.context().close(); }
 });
 
+test("the lowered Arabic player skips in physical directions without focusing the timeline", async () => {
+    const { tv, violations } = await openPackage(ageEngine);
+    try {
+        const settings = new FakeSettings(tv.fake);
+        settings.revision = 33;
+        settings.profile().set(APP_LANGUAGE_KEY, "ar");
+        await signIn(tv);
+        await tv.page.locator('html[dir="rtl"]').waitFor();
+        await openDetails(tv);
+        await play(tv);
+        await pauseTvClock(tv);
+        await tv.remote(BACK);
+        const seeks = () => tv.page.evaluate(() => window.webapis.avplay.calls.filter(call => call.startsWith("seekTo")));
+        const before = await seeks();
+        await tv.remote(RIGHT);
+        assert.deepEqual(await seeks(), [...before, "seekTo 30000"]);
+        await tv.page.evaluate(() => window.webapis.avplay.finishSeek());
+        await tv.remote(LEFT);
+        await tv.jump(350);
+        assert.deepEqual(await seeks(), [...before, "seekTo 30000", "seekTo 20000"]);
+        assert.equal(await tv.focused(), "player");
+        assert.equal(await tv.page.locator(".player-bar").evaluate(bar => getComputedStyle(bar).direction), "ltr");
+        assert.equal(await tv.page.locator(".player-transport:visible, .player-footer:visible").count(), 0);
+        assert.deepEqual(bundleReads(tv), LEGACY);
+        assert.deepEqual(violations, []);
+    } finally { await tv.page.context().close(); }
+});
+
 test("the lowered Arabic Live grid and channel controls mirror and return to the selected channel", async () => {
     const { tv, violations } = await openPackage(ageEngine);
     try {

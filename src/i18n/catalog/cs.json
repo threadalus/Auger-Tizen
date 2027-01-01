@@ -1578,6 +1578,7 @@
  "tv.player.nothingPlaying.between": "Další pořad brzy začne.",
  "tv.player.nothingPlaying.body": "Na tomto kanálu není nic naplánováno. Vysílání se spustí samo, jakmile něco začne.",
  "tv.player.nothingPlaying.title": "Právě se nic nevysílá",
+ "tv.player.rewindUnavailable": "Přetáčení zpět není k dispozici",
  "tv.player.startFailed.nextProgram": "Kanál bude pokračovat dalším pořadem.",
  "tv.player.startFailed.title": "Tento pořad teď nelze přehrát",
  "tv.player.tuning": "Ladění…",

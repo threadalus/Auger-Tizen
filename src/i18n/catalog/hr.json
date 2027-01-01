@@ -1578,6 +1578,7 @@
  "tv.player.nothingPlaying.between": "Sljedeća emisija uskoro počinje.",
  "tv.player.nothingPlaying.body": "Na ovom kanalu ništa nije zakazano. Reprodukcija će se pokrenuti sama kad nešto počne.",
  "tv.player.nothingPlaying.title": "Trenutačno se ništa ne reproducira",
+ "tv.player.rewindUnavailable": "Premotavanje nije dostupno",
  "tv.player.startFailed.nextProgram": "Kanal se nastavlja sljedećom emisijom.",
  "tv.player.startFailed.title": "Ovu emisiju trenutačno nije moguće reproducirati",
  "tv.player.tuning": "Ugađanje kanala…",

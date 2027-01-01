@@ -1578,6 +1578,7 @@
  "tv.player.nothingPlaying.between": "Le prochain programme commence bientôt.",
  "tv.player.nothingPlaying.body": "Rien n’est programmé sur cette chaîne. La lecture démarrera d’elle-même dès qu’un programme commencera.",
  "tv.player.nothingPlaying.title": "Aucune diffusion en ce moment",
+ "tv.player.rewindUnavailable": "Retour en arrière indisponible",
  "tv.player.startFailed.nextProgram": "La chaîne reprendra avec le programme suivant.",
  "tv.player.startFailed.title": "Impossible de lire ce programme pour le moment",
  "tv.player.tuning": "Ouverture de la chaîne…",

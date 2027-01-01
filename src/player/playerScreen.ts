@@ -14,7 +14,7 @@ import { localizeNumerals } from "../i18n/format.ts";
 import { onCatalogLoaded, translate } from "../i18n/translate.ts";
 import { systemClock } from "../api/clock.ts";
 import { type EpisodeSpoilerSettings } from "../ui/episodeSpoilers.ts";
-import { KEY_REPEAT_GAP_MS, physicalKey, remoteKey } from "../ui/keys.ts";
+import { physicalKey, remoteKey, repeatsKey } from "../ui/keys.ts";
 import { isFreshSelect, lateRedraw, listenSelectRelease, swallowSelect } from "../ui/selectRelease.ts";
 import { el, loadingWordmark } from "../ui/screen.ts";
 import type { WatchPartyHub } from "../ui/watchPartyHub.ts";
@@ -31,7 +31,7 @@ import { playingView } from "./playingView.ts";
 import { mountPlayerAlerts } from "./playerAlerts.ts";
 import { mountSkipPill } from "./skipPill.ts";
 import { mountWatchPartyCapsule } from "./watchPartyCapsule.ts";
-import { mountScrub } from "./scrub.ts";
+import { mountScrub, SKIP_TIMELINE_MS } from "./scrub.ts";
 import { hasAudio, hasSubtitles, mountPlayerMenu, type PlayerMenuEntry } from "./playerMenu.ts";
 import { clockText, episodeTag } from "./playerText.ts";
 import { mountPlayerCard } from "./playerCard.ts";
@@ -150,7 +150,9 @@ export function mountPlayerScreen(
     time.setAttribute("dir", "ltr");
     const elapsed = el("span", "player-time-elapsed");
     const remaining = el("span", "player-time-remaining");
-    time.append(elapsed, remaining);
+    const note = el("span", "player-time-note");
+    note.hidden = true;
+    time.append(elapsed, note, remaining);
     const row = mountTransport(() => {
         if (!canPlayPause()) return;
         controls.togglePause();
@@ -234,6 +236,12 @@ export function mountPlayerScreen(
     /** A playing or paused view means AVPlay can show a frame. Later loads must not cover it. */
     let pictureShown = false;
     let cancelHide: (() => void) | undefined;
+    let cancelTimeline: (() => void) | undefined;
+    function hideTimeline(): void {
+        cancelTimeline?.();
+        cancelTimeline = undefined;
+        note.hidden = true;
+    }
     let cancelEndTick: (() => void) | undefined;
     /** Back took the controls down over a buffering stall, which otherwise keeps them up (dismissControls); a key or the stall's end clears it. */
     let dismissed = false;
@@ -265,7 +273,20 @@ export function mountPlayerScreen(
         live: () => playingView(view),
         render: () => render(),
         reveal: () => reveal(),
+        showTimeline(hidden, limit) {
+            if (!hidden) reveal();
+            hideTimeline();
+            if (limit) {
+                note.textContent = translate(limit);
+                note.hidden = false;
+            }
+            if (hidden || limit) cancelTimeline = clock.schedule(() => {
+                hideTimeline();
+                render();
+            }, SKIP_TIMELINE_MS);
+        },
         concealControls: () => {
+            hideTimeline();
             cancelHide?.();
             cancelHide = undefined;
         },
@@ -276,12 +297,13 @@ export function mountPlayerScreen(
     let drawnBandsKey = "";
     let drawnTicksKey = "";
     let skipShown = false;
-    const controlsHidden = (): boolean => scrub.holding || (view.phase === "playing" && (!view.buffering || dismissed) && cancelHide === undefined && !menuOpen() && scrub.preview === undefined);
+    const timelineOnly = (): boolean => cancelTimeline !== undefined && cancelHide === undefined;
+    const controlsHidden = (): boolean => scrub.holding || timelineOnly() || (view.phase === "playing" && (!view.buffering || dismissed) && cancelHide === undefined && !menuOpen() && scrub.preview === undefined);
 
     const render = (): void => {
         draw();
         // PlayerView.isPictureClear (silo-apple b54178b4).
-        logo?.draw(view, controlsHidden() && !scrub.holding && !channel?.covered());
+        logo?.draw(view, controlsHidden() && !timelineOnly() && !scrub.holding && !channel?.covered());
         // A redraw that disables the held control ends the press, even if a later redraw enables it again.
         if (selectHeld !== undefined) {
             const active = document.activeElement;
@@ -297,13 +319,13 @@ export function mountPlayerScreen(
         if (active) pictureShown = true;
         backdrop.hidden = pictureShown || view.phase !== "loading";
         renderSubtitles(view);
+        if (!active || !canSeek()) scrub.cancel();
         if (channel?.covered()) { wasCovered = true; return; }
         const liveAlert = view.phase === "loading" ? view : activeView;
         const syncStatus = watchParty !== undefined && view.phase !== "error" && view.phase !== "closed" && view.phase !== "completion" && liveAlert?.bufferingPill === undefined
             ? watchParty.hub.state.playbackSyncStatus
             : undefined;
         capsule.draw(syncStatus);
-        if ((!active || !canSeek()) && scrub.active) scrub.cancel();
         pill.draw(view, canSeek(), scrub.timeline, menuOpen());
         alerts.draw(view);
         if (roomPanel === undefined && !pill.usable && document.activeElement === skip) pause.focus();
@@ -317,7 +339,9 @@ export function mountPlayerScreen(
         const upNextOpen = upNextShown();
         overlay.style.display = view.phase === "error" || upNextOpen ? "none" : "block";
         const showingInfo = menu.panel === "info";
-        transport.hidden = !active || showingInfo;
+        if (!active || upNextOpen || (view.phase === "paused" && timelineOnly())) hideTimeline();
+        const passive = timelineOnly();
+        transport.hidden = !active || showingInfo || passive;
         // Keep the visible overlay out of the menu's focus graph and clear of the skip pill.
         overlay.toggleAttribute("inert", menuOpen() || roomPanel !== undefined);
         menu.element.hidden = !menu.open;
@@ -357,8 +381,8 @@ export function mountPlayerScreen(
             if (message && !pending) cancelStatus = clock.schedule(() => { status.hidden = true; }, OVERLAY_MS);
         }
         const conceal = view.phase === "loading" || showingInfo;
-        footer.hidden = conceal;
-        footerSlot.hidden = conceal;
+        footer.hidden = conceal || passive;
+        footerSlot.hidden = conceal || passive;
         bar.hidden = conceal;
         time.hidden = conceal;
         spinnerTimer.setActive(view.phase === "loading" || (active && view.buffering));
@@ -414,7 +438,8 @@ export function mountPlayerScreen(
             bar.setAttribute("aria-valuetext", clockText(position));
             if (duration === undefined) bar.removeAttribute("aria-valuemax");
             else bar.setAttribute("aria-valuemax", String(duration));
-            bar.className = scrub.timeline ? "player-bar player-bar-preview" : "player-bar";
+            bar.classList.toggle("player-bar-preview", scrub.timeline);
+            bar.classList.toggle("player-bar-passive", passive);
             rate.hidden = scrub.rate === 0;
             if (scrub.rate === 0) {
                 delete rate.dataset.direction;
@@ -469,11 +494,11 @@ export function mountPlayerScreen(
         if (wasCovered && !hidden) reveal();
         wasCovered = false;
         if (channel) {
-            const clearance = conceal || hidden ? 0 : menu.panel === "chapters" ? 580 : scrub.preview !== undefined && overlay.querySelector(".player-thumbnail:not([hidden])") ? 700 : 440;
+            const clearance = passive ? 200 : conceal || hidden ? 0 : menu.panel === "chapters" ? 580 : scrub.preview !== undefined && overlay.querySelector(".player-thumbnail:not([hidden])") ? 700 : 440;
             section.classList.toggle("channel-raised", clearance > 0 && activeView?.captions?.appearance.position !== "top");
             section.style.setProperty("--channel-clearance", clearance + "px");
         }
-        overlay.className = ["player-overlay", hidden ? "player-overlay-hidden" : "", conceal ? "player-overlay-clear" : ""].filter(Boolean).join(" ");
+        overlay.className = ["player-overlay", hidden && !passive ? "player-overlay-hidden" : "", conceal ? "player-overlay-clear" : ""].filter(Boolean).join(" ");
         pill.style(hidden);
         // The controls hiding takes the pill out of the focus graph, as on tvOS: Select then acts on the button that held focus.
         if (hidden && alerts.holdsFocus()) {
@@ -517,6 +542,7 @@ export function mountPlayerScreen(
     };
 
     const reveal = (): void => {
+        hideTimeline();
         dismissed = false;
         cancelHide?.();
         cancelHide = clock.schedule(() => {
@@ -578,7 +604,7 @@ export function mountPlayerScreen(
             return "up-next";
         }
         // A hidden Skip offer cannot change the action of a press on a menu row.
-        return [menuOpen() ? undefined : pill.offer, view.phase, companion?.isOpen, menu.open, scrub.timeline, scrub.holding, scrub.preview !== undefined, scrub.holding ? undefined : scrub.rate, overlay.classList.contains("player-overlay-hidden"), pill.usable, alerts.buttons.length, alerts.target].join("|");
+        return [menuOpen() ? undefined : pill.offer, view.phase, companion?.isOpen, menu.open, scrub.timeline, scrub.holding, scrub.preview !== undefined, scrub.holding ? undefined : scrub.rate, controlsHidden(), pill.usable, alerts.buttons.length, alerts.target].join("|");
     };
     let openingArrow: "up" | "down" | undefined;
     let openingArrowAt = 0;
@@ -600,22 +626,25 @@ export function mountPlayerScreen(
         // The transport, the scrubber and a held seek read `key`, the remote's own Left and Right; Up Next, the buffering card and the panel read `layout`, which follows the screen's mirrored layout.
         const layout = remoteKey(event, section) ?? key;
         event.preventDefault();
-        const hiddenPrompt = overlay.classList.contains("player-overlay-hidden") && !menuOpen() && !scrub.timeline;
-        if (channel && !menuOpen() && !scrub.active && event.type === "keydown" && (key === "up" || key === "down")) {
+        if (key !== "left" && key !== "right") scrub.dropPress();
+        const hiddenPrompt = controlsHidden() && !menuOpen() && !scrub.timeline;
+        const opensControls = hiddenPrompt && view.phase === "playing" && !scrub.holding && !upNextShown()
+            && (key === "up" || key === "down"
+                || (key === "enter" && !released && isFreshSelect() && !pill.usable && !alerts.buttons.length));
+        // A channel hold takes longer than the skip debounce. Cancel on keydown, before waiting for release.
+        if (opensControls && scrub.active) scrub.cancel();
+        if (channel && !menuOpen() && (!scrub.active || timelineOnly()) && event.type === "keydown" && (key === "up" || key === "down")) {
             if (!event.repeat) channel.holdVertical(key, onKey);
             return;
         }
         if (openingArrow === key) {
-            // A TV can lose a keyup. Repeats come closer together than this, so a later press is a new one.
-            const repeated = event.repeat || clock.now() - openingArrowAt <= KEY_REPEAT_GAP_MS;
+            const repeated = repeatsKey(event, clock.now(), openingArrowAt);
             openingArrowAt = clock.now();
             if (repeated) return;
             openingArrow = undefined;
         }
         // Consume the whole press that revealed the transport, including unmarked TV repeats.
-        if (hiddenPrompt && view.phase === "playing" && !scrub.active && !upNextShown()
-            && (key === "up" || key === "down"
-                || (key === "enter" && !released && isFreshSelect() && !pill.usable && !alerts.buttons.length))) {
+        if (opensControls) {
             if (!channel && (key === "up" || key === "down")) { openingArrow = key; openingArrowAt = clock.now(); }
             selectHeld = undefined;
             reveal();
@@ -651,11 +680,11 @@ export function mountPlayerScreen(
         if (scrub.holding) {
             if (key === "back") { scrub.cancelHold(); return; }
             if (key === "enter") { scrub.commitHold(); return; }
-            if (key === "left" || key === "right") { if (!event.repeat) scrub.noteTap(key); return; }
+            if (key === "left" || key === "right") { scrub.press(key, event); return; }
             if (key === "up" || key === "down") return;
         }
         const pillButtons = alerts.buttons;
-        if (pillButtons.length > 0 && !menuOpen() && !scrub.active) {
+        if (pillButtons.length > 0 && !menuOpen() && (!scrub.active || timelineOnly())) {
             const at = pillButtons.findIndex(button => button === document.activeElement);
             const prompt = pillButtons.length > 1;
             if (key === "back" && controls.dismissBufferingPill()) {
@@ -730,24 +759,19 @@ export function mountPlayerScreen(
             render();
             return;
         }
-        if (hiddenPrompt) {
-            if (channel && key === "left") return channel.channels();
-            if (channel && key === "right") {
-                reveal();
-                pause.focus();
-                render();
-                return;
-            }
-            if (key === "left" || key === "right") {
-                // PlayerView.swift:208-216: holding Left/Right with controls hidden enters hold-seek without revealing controls; a short tap still skips.
-                if (!event.repeat) scrub.press(key, true);
-                return;
-            }
+        if (hiddenPrompt && (key === "left" || key === "right")) {
+            scrub.press(key, event, true);
+            return;
+        }
+        if (key === "back" && timelineOnly() && scrub.active) {
+            scrub.cancel();
+            hideTimeline();
+            render();
+            return;
         }
         // While playing, Back with the controls up only takes them down (PlayerView.onExitCommand, then dismissControls).
         if (key === "back" && view.phase === "playing" && !controlsHidden() && !scrub.active) {
-            // dismissControls cancels a hold seek: a skip or hold armed by a Left or Right still down must not fire behind hidden controls.
-            scrub.dropPress();
+            hideTimeline();
             cancelHide?.();
             cancelHide = undefined;
             dismissed = true;
@@ -756,7 +780,7 @@ export function mountPlayerScreen(
         }
         reveal();
         if ((key === "left" || key === "right") && scrubberOwnsArrows()) {
-            if (!event.repeat) scrub.press(key);
+            scrub.press(key, event);
             return;
         }
         const visibleTransport = transportButtons.filter(button => !button.hidden);
@@ -803,7 +827,7 @@ export function mountPlayerScreen(
     };
 
     // A lost window loses Select's release, so the next press is a fresh one.
-    const endPress = (): void => { selectHeld = undefined; openingArrow = undefined; };
+    const endPress = (): void => { selectHeld = undefined; openingArrow = undefined; scrub.dropPress(); };
     // Focus leaving the pressed control ends the press; a repaint handing focus to the same control's new node keeps it.
     const onFocusOut = (event: FocusEvent): void => {
         const held = selectHeld;
@@ -840,6 +864,7 @@ export function mountPlayerScreen(
         if (channel) return;
         if (document.hidden) {
             endPress();
+            hideTimeline();
             scrub.cancel();
             cancelHide?.();
             cancelHide = undefined;
@@ -869,16 +894,14 @@ export function mountPlayerScreen(
             scrub.cancel();
             reveal();
         }
-        // A local seek hides the preview key while busy. A same-plan landing must
-        // keep a newer timeline or a skip that is still waiting out its debounce.
-        // A replacement plan still invalidates that preview.
+        // A local seek hides the preview key while busy. Its return must keep
+        // the next arrow press, even if it lands between keydown and keyup.
         const active = playingView(view);
         const nextActive = playingView(next);
         // A load unrelated to this choice (including a no-op choice) has no focus to restore.
         if (next.phase === "loading" && active && active.tracks.change.state !== "changing") switchFocus = undefined;
         const samePlanLanding = active !== undefined && next.phase === active.phase && active.previewKey === undefined && next.previewKey !== undefined && (readyPreviewKey === undefined || next.previewKey === readyPreviewKey);
-        const heldLanding = samePlanLanding && (scrub.timeline || scrub.preview !== undefined);
-        if (!heldLanding && active !== undefined && nextActive !== undefined && nextActive.previewKey !== active.previewKey) {
+        if (!samePlanLanding && active !== undefined && nextActive !== undefined && nextActive.previewKey !== active.previewKey) {
             scrub.cancel();
         }
         view = next;
@@ -946,6 +969,7 @@ export function mountPlayerScreen(
             stopCatalog();
             late.clear();
             cancelHide?.();
+            hideTimeline();
             cancelStatus?.();
             cancelEndTick?.();
             // A Select still down when the player closes must not reach the screen underneath.
