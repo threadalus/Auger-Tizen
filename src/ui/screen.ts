@@ -97,6 +97,8 @@ export class ScreenHost {
         listenSelectRelease();
         document.addEventListener("keydown", this.onKey);
         document.addEventListener("keyup", this.onKeyUp);
+        document.addEventListener("visibilitychange", this.releaseDigit);
+        window.addEventListener("blur", this.releaseDigit);
     }
 
     get name(): string | undefined {
@@ -134,6 +136,8 @@ export class ScreenHost {
     destroy(): void {
         document.removeEventListener("keydown", this.onKey);
         document.removeEventListener("keyup", this.onKeyUp);
+        document.removeEventListener("visibilitychange", this.releaseDigit);
+        window.removeEventListener("blur", this.releaseDigit);
         this.current?.dispose?.();
         this.current = undefined;
         while (this.root.firstChild !== null) {
@@ -152,6 +156,8 @@ export class ScreenHost {
         const target = controls.find((control) => control.key === key) ?? controls[0];
         target?.element.focus();
     }
+
+    private readonly releaseDigit = (): void => { this.heldDigit = undefined; };
 
     private readonly onKeyUp = (event: KeyboardEvent): void => {
         if (digitKey(event) === this.heldDigit?.digit) this.heldDigit = undefined;
@@ -173,6 +179,7 @@ export class ScreenHost {
             this.typeDigit(screen, digit, event.repeat);
             return;
         }
+        this.releaseDigit();
         const key = remoteKey(event);
         if (screen === undefined || key === undefined) {
             return;

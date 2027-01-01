@@ -3705,6 +3705,7 @@ appTest("cold startup shows the Auger startup splash while migrating saved accou
     await tv.remote(10009);
     const exitDialog = tv.page.getByRole("dialog", { name: "Exit Auger?" });
     await exitDialog.waitFor({ state: "visible" });
+    assert.equal(await tv.down(49), true, "a number button never reaches the screen behind the dialog");
     const stacking = await tv.page.evaluate(() => {
         const dialog = document.querySelector<HTMLElement>(".app-exit")!;
         const panel = document.querySelector<HTMLElement>(".app-exit-panel")!;

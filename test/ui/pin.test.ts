@@ -375,14 +375,32 @@ tvTest("a held number button enters one digit and a lost release does not block 
     await openPin(tv);
     for (const repeat of [false, true, false, false]) assert.equal(await tv.down(53, repeat), true);
     assert.equal(await filled(tv), 1, "marked and unmarked repeats are one press");
-    await tv.up(53);
-    await tv.remote(53);
-    assert.equal(await filled(tv), 2);
-    await tv.down(53);
-    await tv.remote(10009);
     await tv.jump(1001);
     await tv.down(53);
-    assert.equal(await filled(tv), 3, "the earlier press never sent a release");
+    assert.equal(await filled(tv), 2, "a later press counts without a release");
+    await tv.up(53);
+    await tv.down(53);
+    assert.equal(await filled(tv), 3);
+    await tv.remote(10009);
+    await tv.down(53);
+    assert.equal(await filled(tv), 3, "another button ends a press whose release was lost");
+});
+
+tvTest("leaving the app ends a held number button", async (tv) => {
+    await openPin(tv);
+    for (const leave of ["blur", "visibilitychange"]) {
+        await tv.down(53);
+        await tv.page.evaluate(name => (name === "blur" ? window : document).dispatchEvent(new Event(name)), leave);
+    }
+    await tv.down(53);
+    assert.equal(await filled(tv), 3);
+});
+
+tvTest("typing with modifiers is not a number button", async (tv) => {
+    await openPin(tv);
+    await tv.remote(53);
+    await tv.remote(53);
+    await tv.remote(53);
     await tv.page.keyboard.press("Shift+Digit1");
     await tv.page.keyboard.press("Control+Digit1");
     assert.equal(await filled(tv), 3);
