@@ -1277,7 +1277,23 @@ test("favorite presses update both views immediately and a refusal restores the 
     await Promise.all([first, second]);
     assert.deepEqual(writes(), ["PUT", "DELETE"]);
     assert.deepEqual(values(), [true, true, true]);
-    assert.equal(store.favoriteFailed, true);
+    assert.equal(store.warning, "tv.favorite.saveFailed");
+    store.cover();
+});
+
+test("a refused collection change warns for five seconds, even after Back", async () => {
+    const { store, fake, clock } = await browse();
+    store.open({ kind: "collections", groups: [], collections: [], loading: false, failed: false });
+    await settle();
+    fake.script("/tv/hidden-collections/1", problem(404, "not_found", "private"));
+    await store.mark("hidden-collections", "1", true);
+    assert.equal(store.warning, "tv.collections.saveFailed");
+    store.close();
+    await settle();
+    await clock.advance(4_999);
+    assert.equal(store.warning, "tv.collections.saveFailed");
+    await clock.advance(1);
+    assert.equal(store.warning, undefined);
     store.cover();
 });
 
