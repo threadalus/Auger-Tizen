@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.36.0] - 2027-01-01
+
+### Features
+
+- **Profiles**: Type a Profile PIN with the remote's number buttons ([#1475](https://github.com/threadalus/Auger-Tizen/pull/1475), [`7863c6f5`](https://github.com/threadalus/Auger-Tizen/commit/7863c6f5))
+
 ## [1.35.2] - 2027-01-01
 
 ### Fixes
