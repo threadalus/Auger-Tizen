@@ -3162,7 +3162,9 @@ test("double Play/Pause on the Info row returns to the last channel, but not ove
     const { tv } = await watchStream({ channels: [channel("ch-104", "live"), channel("ch-105", "live")] });
     try {
         tv.fake.script(station("ch-105"), liveTune);
-        tv.fake.script(liveStart.replace("ch-104", "ch-105"), { status: 201, body: { ...ready, channel_id: "ch-105" } });
+        const moved = { ...ready, channel_id: "ch-105" };
+        tv.fake.script(liveStart.replace("ch-104", "ch-105"), { status: 201, body: moved });
+        tv.fake.scripted.set(sessionPath + "/heartbeat", Array.from({ length: 6 }, () => ({ status: 200, body: moved })));
         await tv.remote(427);
         await tv.jump(300);
         await finishStreamStart(tv);
