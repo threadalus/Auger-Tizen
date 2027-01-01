@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.32.1] - 2027-01-01
+
+### Fixes
+
+- **Details**: Open episode menus from known flags ([#1453](https://github.com/threadalus/Auger-Tizen/pull/1453), [`02f66c2f`](https://github.com/threadalus/Auger-Tizen/commit/02f66c2f))
+
 ## [1.32.0] - 2027-01-01
 
 ### Features
