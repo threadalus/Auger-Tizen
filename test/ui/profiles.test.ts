@@ -2829,3 +2829,303 @@ tvTest("Profile editor keeps Initials after pictures and while the catalog is lo
     assert.ok(order.indexOf("avatar-initials") > order.findIndex(item => item === "category:vehicles"), JSON.stringify(order));
     assert.ok(order.indexOf("avatar-initials") < order.findIndex(item => item === "create-name"), JSON.stringify(order));
 });
+
+const supportPath = "/capabilities/title-allowances";
+const available = { status: 200, body: { state: "available", allowed: true, revision: "1", server_collections: true } };
+const titlesPath = "/profiles/p-kid/allowed-titles";
+const firstPage = titlesPath + "?limit=50";
+const moreTitles = firstPage + "&cursor=cursor%2F%2B%3D";
+const allowedRow = '[data-focus="edit-allowed-titles"]';
+const titleReads = (tv: Tv) => tv.fake.paths().filter(path => path.includes("allowed-titles") || path.includes(supportPath));
+const pageOf = (names: string[], more = false) => ({ status: 200, body: {
+    items: names.map(name => ({ content_id: "movie:" + name, title: name, type: "movie", year: 1995 })),
+    page: more ? { has_more: true, next_cursor: "cursor/+=" } : { has_more: false },
+} });
+
+async function editLimited(tv: Tv, support = true): Promise<void> {
+    const items = tv.fake.profiles.items;
+    assert.ok(Array.isArray(items));
+    tv.fake.profiles.items = [items[0], { ...items[1], is_child: false, max_content_rating: "PG" }];
+    if (support) tv.fake.script(supportPath, available);
+    await manageProfiles(tv);
+    await tv.page.locator('[data-focus="profile:p-kid"]').click();
+    await screenIs(tv, "profile-create");
+    await tv.eventually(async () => titleReads(tv).length === 1 && tv.pendingReplies === 0, "one support check");
+}
+
+for (const reply of [{ status: 404 }, { status: 200, body: { state: "unsupported", allowed: false } },
+    { status: 200, body: { state: "available", allowed: false } }]) {
+    tvTest(`Allowed titles hides unsupported or unavailable access (${JSON.stringify(reply)})`, async tv => {
+        tv.fake.script(supportPath, reply);
+        await editLimited(tv, false);
+        await tv.page.keyboard.press("ArrowDown");
+        assert.equal(await tv.page.locator(allowedRow).count(), 0);
+        assert.equal(await tv.page.locator('[role="alert"]').count(), 0);
+        assert.deepEqual(titleReads(tv), ["GET " + supportPath]);
+    });
+}
+
+tvTest("Allowed titles has no requests for New Profile, Primary or an unsaved maturity limit", async tv => {
+    await picker(tv);
+    await tv.page.locator('[data-focus="add-profile"]').click();
+    await tv.page.locator('[data-focus="create-child"]').click();
+    assert.equal(await tv.page.locator(allowedRow).count(), 0);
+    await tv.remote(BACK);
+    await tv.page.locator('[data-focus="manage-profiles"]').click();
+    for (const id of ["p-owner", "p-kid"]) {
+        await tv.page.locator(`[data-focus="profile:${id}"]`).click();
+        await tv.page.locator('[data-focus="create-rating"]').click();
+        await tv.page.getByRole("radio", { name: "G / TV-G", exact: true }).click();
+        assert.equal(await tv.page.locator(allowedRow).count(), 0);
+        await tv.remote(BACK);
+    }
+    assert.deepEqual(titleReads(tv), []);
+});
+
+tvTest("Allowed titles keeps the support retry focused while busy, after failure and on success", async tv => {
+    tv.fake.script(supportPath, { status: 503 }, { status: 200, body: {} }, available);
+    await editLimited(tv, false);
+    const row = tv.page.locator(allowedRow);
+    await shows(tv, "Silo couldn’t check whether you can allow individual titles.");
+    assert.equal(await row.innerText(), "Try Again");
+    const held = tv.fake.hold(supportPath);
+    await row.click();
+    await tv.eventually(async () => tv.fake.heldReplies === 1, "support retry");
+    assert.equal(await tv.focused(), "edit-allowed-titles");
+    await tv.page.keyboard.press("Enter");
+    held.release();
+    await tv.page.locator(allowedRow + ':not([aria-busy="true"])').waitFor();
+    assert.equal(await tv.focused(), "edit-allowed-titles");
+    assert.equal(await row.innerText(), "Try Again");
+    await tv.page.keyboard.press("Enter");
+    await shows(tv, "Allowed titles");
+    assert.equal(await tv.focused(), "edit-allowed-titles");
+    await tv.page.keyboard.press("ArrowUp");
+    assert.equal(await tv.focused(), "edit-quality");
+    await tv.page.keyboard.press("ArrowDown");
+    await tv.page.keyboard.press("ArrowDown");
+    assert.equal(await tv.focused(), "edit-requests");
+    assert.deepEqual(titleReads(tv), Array(3).fill("GET " + supportPath));
+});
+
+tvTest("Allowed titles keeps the draft and scroll while loading, retrying and paging", async tv => {
+    tv.fake.script(firstPage, { status: 503 }, pageOf(["Heat"], true));
+    tv.fake.script(moreTitles, { status: 503 }, pageOf(["Heat", "Alien"]));
+    await editLimited(tv);
+    await tv.page.locator("#create-profile-name").fill("Sam");
+    await tv.page.locator("#create-profile-pin").fill("1234");
+    await tv.page.locator('[data-focus="create-rating"]').click();
+    await tv.page.getByRole("radio", { name: "Any", exact: true }).click();
+    const row = tv.page.locator(allowedRow);
+    await row.focus();
+    const scroll = () => tv.page.locator(".profile-create-controls").evaluate(node => node.scrollTop);
+    const before = await scroll();
+    assert.ok(before > 0);
+    const held = tv.fake.hold(firstPage);
+    await tv.page.keyboard.press("Enter");
+    await screenIs(tv, "profile-create:allowed-titles");
+    await tv.page.getByRole("status").waitFor();
+    assert.equal(await tv.focused(), "allowed-done");
+    held.release();
+    const retry = tv.page.getByRole("button", { name: "Retry" });
+    await retry.waitFor();
+    assert.equal(await tv.focused(), "allowed-retry");
+    await tv.page.keyboard.press("Enter");
+    const heat = tv.page.getByRole("button", { name: "Stop allowing Heat" });
+    await heat.waitFor();
+    assert.match(await heat.innerText(), /1995/);
+    assert.equal(await tv.focused(), "allowed:movie:Heat");
+    await tv.page.getByRole("button", { name: "Show more" }).click();
+    await retry.waitFor();
+    assert.equal(await heat.count(), 1);
+    assert.equal(await tv.focused(), "allowed-retry");
+    await tv.page.keyboard.press("Enter");
+    await tv.page.getByRole("button", { name: "Stop allowing Alien" }).waitFor();
+    assert.equal(await heat.count(), 1);
+    assert.equal(await tv.focused(), "allowed:movie:Alien");
+    await tv.remote(BACK);
+    assert.equal(await tv.focused(), "edit-allowed-titles");
+    assert.equal(await scroll(), before);
+    assert.equal(await tv.page.locator("#create-profile-name").inputValue(), "Sam");
+    assert.equal(await tv.page.locator("#create-profile-pin").inputValue(), "1234");
+    assert.deepEqual(titleReads(tv), [supportPath, firstPage, firstPage, moreTitles, moreTitles].map(path => "GET " + path));
+    tv.fake.script("/profiles/p-kid", { status: 200, body: profile("p-kid", "Sam") });
+    await tv.page.getByRole("button", { name: "Save", exact: true }).click();
+    await screenIs(tv, "profiles");
+    assert.deepEqual(profileWrites(tv).map(r => r.body), [{ name: "Sam", pin: "1234", max_content_rating: null }]);
+});
+
+tvTest("Allowed titles removes once, keeps confirmed changes on failed refresh and focuses next, previous then Done", async tv => {
+    tv.fake.script(firstPage, pageOf(["A", "B", "C"]), { status: 503 }, pageOf(["A", "C"]), pageOf(["A"]), pageOf([]));
+    const remove = (id: string) => titlesPath + "/movie%3A" + id;
+    for (const id of ["A", "B", "C"]) tv.fake.script(remove(id), { status: 204 });
+    await editLimited(tv);
+    await tv.page.locator(allowedRow).click();
+    const held = tv.fake.hold(remove("B"));
+    await tv.page.getByRole("button", { name: "Stop allowing B" }).click();
+    await tv.eventually(async () => tv.fake.heldReplies === 1, "one removal");
+    await tv.page.keyboard.press("Enter");
+    await tv.remote(BACK);
+    assert.equal(await tv.screen(), "profile-create:allowed-titles");
+    held.release();
+    const retry = tv.page.getByRole("button", { name: "Retry" });
+    await retry.waitFor();
+    assert.equal(await tv.page.getByRole("button", { name: "Stop allowing B" }).count(), 0);
+    assert.equal(await tv.focused(), "allowed:movie:C");
+    await retry.click();
+    await retry.waitFor({ state: "hidden" });
+    await tv.page.getByRole("button", { name: "Stop allowing C" }).click();
+    await tv.eventually(async () => await tv.focused() === "allowed:movie:A" && tv.pendingReplies === 0, "previous title");
+    await tv.page.keyboard.press("Enter");
+    await shows(tv, "No titles allowed yet.");
+    assert.equal(await tv.focused(), "allowed-done");
+    await tv.page.keyboard.press("Enter");
+    assert.equal(await tv.focused(), "edit-allowed-titles");
+    assert.deepEqual(titleReads(tv), ["GET " + supportPath, "GET " + firstPage, "DELETE " + remove("B"), "GET " + firstPage,
+        "GET " + firstPage, "DELETE " + remove("C"), "GET " + firstPage, "DELETE " + remove("A"), "GET " + firstPage]);
+    assert.deepEqual(profileWrites(tv).map(r => r.body), [undefined, undefined, undefined]);
+});
+
+tvTest("Allowed titles keeps a refused title local and checks a lost answer before allowing another removal", async tv => {
+    const path = titlesPath + "/movie%3AA";
+    tv.fake.script(firstPage, pageOf(["A"]), { status: 503 }, pageOf(["A"]));
+    tv.fake.script(path, problem(403, "forbidden", "private server text"), { status: 204 });
+    await editLimited(tv);
+    await tv.page.locator(allowedRow).click();
+    const title = tv.page.getByRole("button", { name: "Stop allowing A" });
+    await title.click();
+    const alert = tv.page.getByRole("alert");
+    await alert.waitFor();
+    assert.equal(await alert.innerText(), translate("requests.error.permission"));
+    assert.equal(await tv.page.getByText("private server text").count(), 0);
+    assert.equal(await tv.focused(), "allowed:movie:A");
+    assert.deepEqual(titleReads(tv), ["GET " + supportPath, "GET " + firstPage, "DELETE " + path]);
+    tv.fake.dropNextAnswer(path);
+    await tv.page.keyboard.press("Enter");
+    await shows(tv, translate("profiles.edit.unconfirmed"));
+    assert.equal(await title.count(), 1);
+    await tv.page.keyboard.press("Enter");
+    await tv.page.getByRole("button", { name: "Retry" }).click();
+    await alert.waitFor({ state: "hidden" });
+    assert.equal(await tv.focused(), "allowed:movie:A");
+    assert.deepEqual(titleReads(tv), ["GET " + supportPath, "GET " + firstPage, "DELETE " + path, "DELETE " + path, "GET " + firstPage, "GET " + firstPage]);
+});
+
+tvTest("Allowed titles says when a removal with a lost answer did not happen", async tv => {
+    const path = titlesPath + "/movie%3AA";
+    tv.fake.script(firstPage, pageOf(["A"]), pageOf(["A"]), pageOf([]));
+    tv.fake.script(path, { status: 204 }, { status: 204 });
+    await editLimited(tv);
+    await tv.page.locator(allowedRow).click();
+    tv.fake.dropNextAnswer(path);
+    await tv.page.getByRole("button", { name: "Stop allowing A" }).click();
+    await shows(tv, translate("shell.error.generic"));
+    assert.equal(await tv.focused(), "allowed:movie:A");
+    await tv.page.keyboard.press("Enter");
+    await shows(tv, "No titles allowed yet.");
+    assert.deepEqual(titleReads(tv).slice(2), ["DELETE " + path, "GET " + firstPage, "DELETE " + path, "GET " + firstPage]);
+});
+
+tvTest("Allowed titles ignores a stale answer after Back and cancels the editor's pending check", async tv => {
+    tv.fake.script(firstPage, pageOf(["A"]), pageOf(["A"]), pageOf([]));
+    tv.fake.script(titlesPath + "/movie%3AA", { status: 204 });
+    const stale = tv.fake.hold(firstPage, true);
+    await editLimited(tv);
+    await tv.page.locator(allowedRow).click();
+    await tv.eventually(async () => tv.fake.heldReplies === 1, "older read");
+    await tv.remote(BACK);
+    await tv.page.locator(allowedRow).click();
+    await tv.page.getByRole("button", { name: "Stop allowing A" }).click();
+    await shows(tv, "No titles allowed yet.");
+    stale.release();
+    await tv.eventually(async () => tv.pendingReplies === 0, "older reply returned");
+    await tv.page.keyboard.press("ArrowUp");
+    assert.equal(await tv.focused(), "allowed-done");
+    assert.equal(await tv.page.getByRole("button", { name: "Stop allowing A" }).count(), 0);
+    await tv.remote(BACK);
+    await tv.remote(BACK);
+    const late = tv.fake.hold(supportPath, true);
+    tv.fake.script(supportPath, available);
+    await tv.page.locator('[data-focus="profile:p-kid"]').click();
+    await tv.eventually(async () => tv.fake.heldReplies === 1, "support check");
+    await tv.remote(BACK);
+    late.release();
+    await screenIs(tv, "profiles");
+    assert.equal(await tv.focused(), "profile:p-kid");
+    assert.deepEqual(titleReads(tv), ["GET " + supportPath, "GET " + firstPage, "GET " + firstPage, "DELETE " + titlesPath + "/movie%3AA", "GET " + firstPage, "GET " + supportPath]);
+});
+
+tvTest("Allowed titles arrives without interrupting typing and follows the row when pictures arrive on the page", async tv => {
+    const picturesHeld = tv.fake.hold(avatarCatalog);
+    tv.fake.script(avatarCatalog, { status: 200, body: pictures });
+    const check = tv.fake.hold(supportPath);
+    tv.fake.script(supportPath, available);
+    tv.fake.script(firstPage, pageOf([]));
+    const items = tv.fake.profiles.items;
+    assert.ok(Array.isArray(items));
+    tv.fake.profiles.items = [items[0], { ...items[1], max_advisory_age: 9 }];
+    await manageProfiles(tv);
+    await tv.page.locator('[data-focus="profile:p-kid"]').click();
+    const name = tv.page.locator("#create-profile-name");
+    await name.fill("New name");
+    const field = await name.elementHandle();
+    check.release();
+    const row = tv.page.locator(allowedRow);
+    await tv.eventually(async () => await row.count() === 1, "Allowed titles while typing");
+    assert.equal(await field?.evaluate(node => document.activeElement === node), true);
+    await row.focus();
+    const top = () => row.evaluate(node => {
+        node.getAnimations().forEach(animation => animation.finish());
+        return node.getBoundingClientRect().top;
+    });
+    const before = await top();
+    await tv.page.keyboard.press("Enter");
+    await shows(tv, "No titles allowed yet.");
+    picturesHeld.release();
+    await tv.eventually(async () => tv.pendingReplies === 0, "pictures arrived");
+    await tv.remote(BACK);
+    await tv.page.locator(".profile-preset").first().waitFor();
+    assert.equal(await tv.focused(), "edit-allowed-titles");
+    assert.ok(Math.abs(await top() - before) < 1);
+    assert.equal(await name.inputValue(), "New name");
+    assert.deepEqual(titleReads(tv), ["GET " + supportPath, "GET " + firstPage]);
+});
+
+tvTest("Allowed titles loses access when the Primary PIN proof is revoked during removal", async tv => {
+    const items = tv.fake.profiles.items;
+    assert.ok(Array.isArray(items));
+    tv.fake.changePin("p-owner", "1357");
+    tv.fake.profiles.items = [{ ...items[0], has_pin: true }, { ...items[1], max_content_rating: "PG" }];
+    tv.fake.script(supportPath, available);
+    tv.fake.script(firstPage, pageOf(["A"]));
+    const path = titlesPath + "/movie%3AA";
+    tv.fake.script(path, problem(403, "profile_verification_required", "Private details"));
+    await manageProfiles(tv);
+    await tv.page.locator('[data-focus="profile:p-kid"]').click();
+    await screenIs(tv, "pin");
+    assert.deepEqual(titleReads(tv), []);
+    await enterPin(tv, "1357");
+    await tv.page.locator(allowedRow).click();
+    await tv.page.getByRole("button", { name: "Stop allowing A" }).click();
+    await screenIs(tv, "profiles");
+    assert.deepEqual(titleReads(tv), ["GET " + supportPath, "GET " + firstPage, "DELETE " + path]);
+    assert.equal(await tv.page.getByText("Private details").count(), 0);
+    assert.equal(await tv.page.locator(allowedRow).count(), 0);
+});
+
+tvTest("Allowed titles checks every shown page after a lost removal and keeps the next title focused", async tv => {
+    const path = titlesPath + "/movie%3AB";
+    tv.fake.script(firstPage, pageOf(["A"], true), pageOf(["A"], true));
+    tv.fake.script(moreTitles, pageOf(["B", "C"]), pageOf(["C"]));
+    tv.fake.script(path, { status: 204 });
+    tv.fake.dropNextAnswer(path);
+    await editLimited(tv);
+    await tv.page.locator(allowedRow).click();
+    await tv.page.getByRole("button", { name: "Show more" }).click();
+    const title = tv.page.getByRole("button", { name: "Stop allowing B" });
+    await title.click();
+    await title.waitFor({ state: "detached" });
+    assert.equal(await tv.focused(), "allowed:movie:C");
+    assert.deepEqual(titleReads(tv), ["GET " + supportPath, "GET " + firstPage, "GET " + moreTitles, "DELETE " + path,
+        "GET " + firstPage, "GET " + moreTitles]);
+});

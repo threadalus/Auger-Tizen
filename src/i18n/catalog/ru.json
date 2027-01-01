@@ -973,6 +973,7 @@
  "profiles.delete.confirmTitle": "Удалить профиль {name}?",
  "profiles.delete.option": "Удалить профиль",
  "profiles.edit.age": "Максимальный возрастной рейтинг",
+ "profiles.edit.allowancesError": "Silo не удалось проверить, можно ли разрешать отдельные тайтлы.",
  "profiles.edit.initials": "Использовать инициалы",
  "profiles.edit.manage": "Управлять профилями",
  "profiles.edit.pinLabel": "Новый PIN из 4 цифр (оставьте пустым, чтобы сохранить текущий)",
@@ -1891,5 +1892,10 @@
  "watchParty.whoSeen.title": "Кто уже смотрел",
  "watchParty.whoSeen.watched": "Просмотрено",
  "watchParty.whoSeen.watchlist": "{state} · В списке просмотра",
+ "web.profiles.allowedTitles.heading": "Разрешённые фильмы и сериалы",
+ "web.profiles.allowedTitles.hint": "Фильмы и сериалы, которые этот профиль может смотреть, даже если они выше его ограничения.",
+ "web.profiles.allowedTitles.none": "Разрешённых фильмов и сериалов пока нет.",
+ "web.profiles.allowedTitles.showMore": "Показать ещё",
+ "web.profiles.allowedTitles.stopAllowing": "Больше не разрешать: {title}",
  "web.player.session.endedNoProgress": "Воспроизведение остановлено, потому что оно слишком долго не продвигалось."
 }

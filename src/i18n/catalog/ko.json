@@ -973,6 +973,7 @@
  "profiles.delete.confirmTitle": "{name} 프로필을 삭제할까요?",
  "profiles.delete.option": "프로필 삭제",
  "profiles.edit.age": "최대 권장 연령",
+ "profiles.edit.allowancesError": "Silo에서 개별 콘텐츠 허용 기능을 사용할 수 있는지 확인하지 못했어요.",
  "profiles.edit.initials": "이니셜 사용",
  "profiles.edit.manage": "프로필 관리",
  "profiles.edit.pinLabel": "새 4자리 PIN (비워 두면 현재 PIN 유지)",
@@ -1891,5 +1892,10 @@
  "watchParty.whoSeen.title": "본 사람",
  "watchParty.whoSeen.watched": "시청 완료",
  "watchParty.whoSeen.watchlist": "{state} · 보고 싶은 목록",
+ "web.profiles.allowedTitles.heading": "허용된 작품",
+ "web.profiles.allowedTitles.hint": "제한을 넘더라도 이 프로필이 볼 수 있는 작품이에요.",
+ "web.profiles.allowedTitles.none": "아직 허용된 작품이 없어요.",
+ "web.profiles.allowedTitles.showMore": "더 보기",
+ "web.profiles.allowedTitles.stopAllowing": "허용 해제: {title}",
  "web.player.session.endedNoProgress": "너무 오래 멈춰 있어서 재생이 중지됐어요."
 }

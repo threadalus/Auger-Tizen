@@ -973,6 +973,7 @@
  "profiles.delete.confirmTitle": "Radera {name}?",
  "profiles.delete.option": "Radera profil",
  "profiles.edit.age": "Högsta rekommenderade ålder",
+ "profiles.edit.allowancesError": "Silo kunde inte kontrollera om du kan tillåta enskilda titlar.",
  "profiles.edit.initials": "Använd initialer",
  "profiles.edit.manage": "Hantera profiler",
  "profiles.edit.pinLabel": "Ny 4-siffrig PIN-kod (lämna tomt för att behålla nuvarande)",
@@ -1891,5 +1892,10 @@
  "watchParty.whoSeen.title": "Vilka har sett den",
  "watchParty.whoSeen.watched": "Sedd",
  "watchParty.whoSeen.watchlist": "{state} · Bevakningslista",
+ "web.profiles.allowedTitles.heading": "Tillåtna titlar",
+ "web.profiles.allowedTitles.hint": "Titlar som den här profilen kan se trots att de ligger över profilens gräns.",
+ "web.profiles.allowedTitles.none": "Inga titlar tillåtna än.",
+ "web.profiles.allowedTitles.showMore": "Visa fler",
+ "web.profiles.allowedTitles.stopAllowing": "Sluta tillåta {title}",
  "web.player.session.endedNoProgress": "Uppspelningen stoppades eftersom den hade fastnat för länge."
 }
