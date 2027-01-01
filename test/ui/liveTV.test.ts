@@ -1596,7 +1596,9 @@ test("channel visit still offers Pause at natural end and holds the next program
         await stopped(tv, "/playback/", 1);
         assert.equal(await pauseButton(tv).isVisible(), true);
         assert.equal(await pauseButton(tv).getAttribute("aria-label"), "Pause");
-        await pauseButton(tv).focus();
+        assert.equal(await tv.focused(), "shelf-info");
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), "pause");
         await tv.page.keyboard.press("Enter");
         assert.equal(await pauseButton(tv).getAttribute("aria-label"), "Play");
         await tv.jump(2400);
@@ -2002,7 +2004,7 @@ test("the scheduled player changes station from a visible channel button", async
     const tv = await watchScheduled();
     try {
         tv.fake.script(station("ch-001"), gap);
-        await tv.remote(40);
+        assert.equal(await tv.focused(), "pause");
         await tv.remote(39);
         assert.equal(await tv.focused(), "channels");
         await tv.page.keyboard.press("Enter");
@@ -2665,6 +2667,10 @@ for (const kind of ["scheduled", "live"]) test(`${kind} picture and controls dis
             await tv.remote(38);
             assert.equal(await tv.focused(), scheduled ? "position" : "pause");
             await tv.remote(40);
+            if (!scheduled) {
+                assert.equal(await tv.focused(), "shelf-info");
+                await tv.remote(10009);
+            }
             assert.equal(await tv.focused(), "pause");
             await tv.remote(10009);
         }
@@ -3208,6 +3214,78 @@ test("a live sleep timer pauses at its deadline even after the controls hide", a
         assert.deepEqual(tunes(tv), [tune]);
         assert.equal(paths(tv).filter(path => path === liveStart).length, 1);
     } finally { await tv.page.context().close(); }
+});
+
+for (const mode of ["scheduled", "live"]) test(`Info below the ${mode} controls shows the programme and returns to Pause`, async () => {
+    const tv = mode === "scheduled" ? await watchScheduled() : (await watchStream({ listed: true })).tv;
+    try {
+        if (mode === "live") {
+            tv.fake.script("/tv/programs/prog-1", { status: 200, body: {
+                ...now.program as object, channel_id: "ch-104", description: "Tonight at the observatory.",
+            } });
+            await tv.remote(40);
+        }
+        assert.equal(await tv.focused(), "pause");
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "shelf-info");
+        const summary = mode === "live" ? /Tonight at the observatory/ : /orbital weather array/;
+        await tv.eventually(async () => summary.test(await tv.page.locator(".shelf-info").innerText()), "programme overview");
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.focused(), "shelf-details");
+        assert.match(await tv.page.locator(".shelf-details").innerText(), summary);
+        assert.equal(await tv.page.locator(".player-overlay:visible, .player-shelf:visible").count(), 0);
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), "shelf-info");
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), "pause");
+        assert.equal(tunes(tv).length, 1);
+    } finally { await tv.page.context().close(); }
+});
+
+test("double Play/Pause on the Info row returns to the last channel, but not over its details", async () => {
+    const { tv } = await watchStream({ channels: [channel("ch-104", "live"), channel("ch-105", "live")] });
+    try {
+        tv.fake.script(station("ch-105"), liveTune);
+        const moved = { ...ready, channel_id: "ch-105" };
+        tv.fake.script(liveStart.replace("ch-104", "ch-105"), { status: 201, body: moved });
+        tv.fake.scripted.set(sessionPath + "/heartbeat", Array.from({ length: 6 }, () => ({ status: 200, body: moved })));
+        await tv.remote(427);
+        await tv.jump(300);
+        await finishStreamStart(tv);
+        await tv.remote(38);
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "shelf-info");
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.focused(), "shelf-details");
+        for (let i = 0; i < 2; i++) await tv.remote(10252);
+        await tv.jump(300);
+        assert.deepEqual(tunes(tv), ["ch-104", "ch-105"].map(station));
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), "shelf-info");
+        for (let i = 0; i < 2; i++) await tv.remote(10252);
+        await tv.jump(300);
+        await tv.eventually(async () => tunes(tv).length === 3, "last channel");
+        assert.deepEqual(tunes(tv), ["ch-104", "ch-105", "ch-104"].map(station));
+    } finally { await tv.page.context().close(); }
+});
+
+test("a late live Info description cannot reopen a closed player", async () => {
+    const { tv } = await watchStream({ listed: true });
+    const path = "/tv/programs/prog-1";
+    const wait = tv.fake.hold(path);
+    try {
+        tv.fake.script(path, { status: 200, body: { ...now.program as object, channel_id: "ch-104", description: "Old programme" } });
+        await tv.remote(40);
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "shelf-info");
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "pending description");
+        await tv.remote(413);
+        await tv.eventually(async () => await tv.page.locator(".channel-player").count() === 0, "player closed");
+        wait.release();
+        await tv.eventually(async () => !tv.pendingReplies, "late response");
+        assert.equal(await tv.page.getByText("Old programme").count(), 0);
+        assert.equal(paths(tv).filter(p => p === path).length, 1);
+    } finally { wait.release(); await tv.page.context().close(); }
 });
 
 test("Try again starts one fresh tune, then a final refusal leaves Guide and Channels", async () => {

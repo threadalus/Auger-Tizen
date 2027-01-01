@@ -1,3 +1,4 @@
+import { liveTV } from "../api/liveTVOperations.ts";
 import { systemClock } from "../api/clock.ts";
 import { operations } from "../api/operations.ts";
 import { liveTV } from "../api/liveTVOperations.ts";
@@ -235,6 +236,7 @@ export function mountChannelPlayer(
         const station = channel;
         return {
             station, program: state.program, schedule: request.schedule, base: request.base,
+            readProgram: (id, signal) => session.call({ ...liveTV.program(id, station.id), profileScoped: true, signal }),
             covered: () => !!drawer, controlsPinned: () => !!vertical || !!drawer,
             holdVertical, doublePlayPause, channels, returning,
             ...(state.kind === "scheduled" ? {
@@ -688,7 +690,7 @@ export function mountChannelPlayer(
         if (event.repeat && key !== "left" && key !== "right") return;
         if (!streamControls?.menuOpen && (key === "up" || key === "down")) return holdVertical(key, release => streamControls?.key(key, release));
         if (key === "play_pause") {
-            if (doublePlayPause(!!drawer || !panel.hidden || !!streamControls?.menuOpen)) return;
+            if (doublePlayPause(!!drawer || !panel.hidden || !!streamControls?.covered)) return;
             if (player) return scheduled?.togglePause();
         }
         const physical = physicalKey(event);

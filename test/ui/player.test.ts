@@ -508,7 +508,11 @@ async function open(hidden = false, videoDir?: string): Promise<{ page: Page; lo
 
 /** Use the physical transport order, skipping buttons the current item does not offer. */
 async function openTransport(page: Page, target: "audio" | "subtitles" | "playback"): Promise<void> {
-    if (await focused(page) !== "pause") await remote(page, DOWN);
+    if (await focused(page) !== "pause") {
+        if (await page.locator(".player-transport :focus").count()) await remote(page, UP);
+        await remote(page, DOWN);
+        assert.equal(await focused(page), "pause");
+    }
     const buttons = await page.locator(".player-transport button:not([hidden])").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus")));
     const steps = buttons.indexOf(target) - buttons.indexOf("pause");
     assert.ok(steps > 0, `missing ${target} in ${buttons.join(", ")}`);
@@ -8493,6 +8497,74 @@ test("Down opens a delayed pick only if the viewer stayed on its button", async 
         const onBar = await focused(page);
         await show(page, { ...playing(TRACKS), shelf: episodeRow });
         assert.equal(await focused(page), onBar);
+    } finally { await page.close(); }
+});
+
+test("Info follows Chapters and Next Episodes, pages alone over the picture and restores both selections", async () => {
+    const { page } = await open();
+    try {
+        const view = chapterView();
+        const overview = "At dawn, the harbour is deserted. A boat drifts into the shallows with its radio still playing. "
+            + "Mara recognises a voice she last heard as a child. When the tide goes out, she follows a trail of footprints past the wreck of the old ferry. "
+            + "Beyond the breakwater, a small crew waits for a signal from the lighthouse. The keeper has been missing for days. "
+            + "By the time Mara reaches the lantern room, the fog has closed over the village. She opens the logbook.\n\n"
+            + "The keeper’s journal records a strange crossing. ".repeat(25) + "The tide turns.";
+        await show(page, { ...view, title: "Arrival", seriesTitle: "The shore", seasonNumber: 1, episodeNumber: 3,
+            shelf: episodeRow, hud: { ...view.hud, stats: STATS, overview } });
+        for (const key of [DOWN, RIGHT, DOWN, RIGHT, DOWN]) await remote(page, key);
+        assert.equal(await focused(page), "shelf-info");
+        assert.equal(await text(page, ".player-shelf h2"), "Info");
+        assert.match(await text(page, ".shelf-info"), /1080p/);
+        assert.equal(await page.locator(".shelf-overview").evaluate(node => node.clientHeight < node.scrollHeight), true);
+        await capture(page, "shelf-info");
+        await remote(page, ENTER);
+        assert.equal(await focused(page), "shelf-details");
+        const details = page.locator(".shelf-details");
+        assert.match(await details.innerText(), /The shore.*S1.*E3/);
+        assert.match(await details.innerText(), /The tide turns/);
+        assert.match(await details.innerText(), /Original HTTP/);
+        assert.equal(await page.locator(".player-overlay:visible, .player-shelf:visible, .player-menu:visible").count(), 0);
+        await capture(page, "shelf-details");
+        await show(page, { ...view, title: "Arrival", seriesTitle: "The shore", seasonNumber: 1, episodeNumber: 3,
+            shelf: episodeRow, hud: { ...view.hud, stats: STATS, overview }, captions: { text: "Dialogue", appearance: DEFAULT_APPEARANCE } });
+        assert.equal(await page.locator(".player-captions").evaluate(node => getComputedStyle(node).visibility), "visible", "dialogue stays under the sheet");
+        assert.equal(await page.locator(".player-raised").count(), 0);
+        await remote(page, DOWN);
+        assert.ok(await details.evaluate(node => node.scrollTop > 0));
+        await remote(page, BACK);
+        assert.equal(await focused(page), "shelf-info");
+        await remote(page, UP);
+        assert.equal(await focused(page), "shelf-episode:1");
+        await remote(page, UP);
+        assert.equal(await focused(page), "shelf-chapter:1");
+        await remote(page, BACK);
+        assert.equal(await focused(page), "pause");
+        assert.deepEqual(await commands(page), []);
+    } finally { await page.close(); }
+});
+
+test("Info follows On Deck for a film, skips empty rows and forgets the previous title", async () => {
+    const { page } = await open();
+    try {
+        const hud = { ...chapterView().hud, chapters: [], overview: "Old story.", stats: STATS };
+        await show(page, { ...playing(TRACKS), hud, shelf: { kind: "deck", items: [episodeRow.items[0]!] } });
+        await remote(page, DOWN);
+        assert.equal(await text(page, ".player-shelf h2"), "On Deck");
+        await remote(page, DOWN);
+        assert.equal(await focused(page), "shelf-info");
+        await remote(page, ENTER);
+        await show(page, { phase: "loading", title: "Another movie" });
+        await show(page, { ...playing(TRACKS), title: "Another movie", hud: { ...hud, overview: "New story." } });
+        assert.equal(await page.locator(".shelf-details:visible").count(), 0);
+        await remote(page, DOWN);
+        assert.equal(await focused(page), "shelf-info");
+        await remote(page, ENTER);
+        assert.match(await text(page, ".shelf-details"), /New story/);
+        assert.doesNotMatch(await text(page, ".shelf-details"), /Old story/);
+        await remote(page, ENTER);
+        assert.equal(await focused(page), "shelf-info");
+        await remote(page, BACK);
+        assert.equal(await focused(page), "pause");
     } finally { await page.close(); }
 });
 

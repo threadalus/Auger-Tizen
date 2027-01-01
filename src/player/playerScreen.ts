@@ -2,7 +2,7 @@
 // errors. Opening is the Auger wordmark and spinner on black. Remote matches the Apple TV transport: Left/Right
 // on the timeline skip the Profile interval, Select scrubs or commits and Back cancels.
 // Up, Down and Select over the picture reveal Play/Pause. Select answers a visible
-// prompt first. Up from Play/Pause reaches the timeline. Info is under Playback.
+// prompt first. Up from Play/Pause reaches the timeline.
 // The channel player owns held Up and Down and double Play/Pause (1 January 2027).
 // The screen removes only its own child of the root, so a screen the parent already
 // showed (after a profile switch, say) is never erased.
@@ -159,7 +159,7 @@ export function mountPlayerScreen(
         render();
     });
     /** A panel above the timeline holds the remote. */
-    const menuOpen = (): boolean => menu.open || companion?.isOpen === true;
+    const menuOpen = (): boolean => menu.open || companion?.isOpen === true || shelf.detailsOpen;
     const episodesButton = transportButton("up-next", () => controls.showUpNext(), true);
     episodesButton.hidden = true;
     transport.append(episodesButton);
@@ -183,14 +183,15 @@ export function mountPlayerScreen(
     }, titleArt);
     if (!channel) section.append(surface);
     section.append(backdrop, spinner, capsule.element, status, overlay, chrome.paused, skip, pill.caption, alerts.element, card.element, menu.element, menu.dialog);
-    const shelf = channel ? undefined : mountPlayerShelf(section, controls, clock, baseUrl, seconds => {
-        shelf?.reset();
+    const shelf = mountPlayerShelf(section, channel ? { channel } : { controls, clock, baseUrl, canSeek, jump: jumpFromShelf });
+    function jumpFromShelf(seconds: number): void {
+        shelf.reset();
         cancelHide?.();
         cancelHide = undefined;
         dismissed = true;
         jump(seconds);
         render();
-    });
+    }
     const holdSeekIndicator = mountHoldSeekIndicator(section, controls, clock);
     /** Text drawn once: `draw` sets the rest on every view, and a language that lands later runs this again. */
     const labelStatics = (): void => {
@@ -319,8 +320,8 @@ export function mountPlayerScreen(
         const upNextOpen = upNextShown();
         if (!active && !(view.phase === "loading" && view.seekTarget !== undefined)) returns?.clear();
         returns?.draw(activeView, !active || upNextOpen || menuOpen() || pill.usable || scrub.active || alerts.buttons.length > 0, controlsHidden());
-        if (!active || upNextOpen || controlsHidden() || !canSeek()) shelf?.reset();
-        else shelf?.update(activeView);
+        if (!active || upNextOpen || controlsHidden()) shelf.reset();
+        else shelf.update(activeView);
         overlay.style.display = view.phase === "error" || upNextOpen ? "none" : "block";
         const showingInfo = menu.panel === "info";
         if ((!active && !reloadingSkip) || upNextOpen || (view.phase === "paused" && timelineOnly() && !dismissed)) hideTimeline();
@@ -453,7 +454,7 @@ export function mountPlayerScreen(
         if (wasCovered && !hidden) reveal();
         wasCovered = false;
         // TVPlayerControls.swift:803-811. Only dialogue moves. Positioned signs follow the picture.
-        const clearance = passive ? 200 : conceal || hidden ? 0 : menu.panel === "chapters" ? 580 : shelf?.open || scrub.preview !== undefined ? 570 : 310;
+        const clearance = passive ? 200 : conceal || hidden || shelf.detailsOpen ? 0 : menu.panel === "chapters" ? 580 : shelf.open || scrub.preview !== undefined ? 570 : 310;
         const placement = activeView?.captions?.appearance.position;
         section.classList.toggle("player-raised", clearance > 0 && placement !== "top" && !(passive && placement === "lower-third"));
         section.classList.toggle("player-below-header", placement === "top" && !hidden && !conceal && !menuOpen());
@@ -474,7 +475,7 @@ export function mountPlayerScreen(
             if (roomPanel === undefined && document.activeElement !== overlay) overlay.focus();
         } else if (active) {
             const focusedNode = document.activeElement;
-            const held = shelf?.open || focusedNode === returns?.time || transport.contains(focusedNode) || focusedNode === bar || (focusedNode === skip && pill.usable) || alerts.holdsFocus();
+            const held = shelf.open || focusedNode === returns?.time || transport.contains(focusedNode) || focusedNode === bar || (focusedNode === skip && pill.usable) || alerts.holdsFocus();
             if (roomPanel === undefined && !held) pause.focus();
         }
         if (roomPanel === undefined && active && !menu.open) {
@@ -503,7 +504,7 @@ export function mountPlayerScreen(
         dismissed = false;
         cancelHide?.();
         cancelHide = clock.schedule(() => {
-            if (channel?.controlsPinned() || shelf?.open) return reveal();
+            if (channel?.controlsPinned() || shelf.open) return reveal();
             cancelHide = undefined;
             render();
         }, OVERLAY_MS);
@@ -521,6 +522,7 @@ export function mountPlayerScreen(
             scrub.cancel();
             if (menu.open) menu.close();
             companion?.close();
+            shelf.reset();
             const panelHost = section.parentElement ?? section;
             const hostedInRoot = panelHost !== section;
             setPlayerBackdropInert(true, hostedInRoot);
@@ -560,7 +562,7 @@ export function mountPlayerScreen(
             if (target !== undefined) return `up-next:play-next:${target}`;
             return "up-next";
         }
-        if (shelf?.open) return shelf.selectTarget;
+        if (shelf.open) return shelf.selectTarget;
         // A hidden Skip offer cannot change the action of a press on a menu row.
         return [menuOpen() ? undefined : pill.offer, view.phase, companion?.isOpen, menu.open, scrub.timeline, scrub.holding, scrub.preview !== undefined, scrub.holding ? undefined : scrub.rate, controlsHidden(), pill.usable, returns?.offered, alerts.buttons.length, alerts.target].join("|");
     };
@@ -591,7 +593,7 @@ export function mountPlayerScreen(
                 || (key === "enter" && !released && isFreshSelect() && !pill.usable && returns?.offered === undefined && !alerts.buttons.length));
         // A channel hold takes longer than the skip debounce. Cancel on keydown, before waiting for release.
         if (opensControls && scrub.active) scrub.cancel();
-        if (channel && !menuOpen() && (!scrub.active || timelineOnly()) && event.type === "keydown" && (key === "up" || key === "down")) {
+        if (channel && !shelf.open && !menuOpen() && (!scrub.active || timelineOnly()) && event.type === "keydown" && (key === "up" || key === "down")) {
             if (!event.repeat) channel.holdVertical(key, onKey);
             return;
         }
@@ -700,8 +702,8 @@ export function mountPlayerScreen(
                     scrub.cancel();
                     bar.focus();
                 }
-                if (shelf?.open) pause.focus();
-                shelf?.close(); // Also cancel a Down press waiting for the first episode.
+                if (shelf.open) pause.focus();
+                shelf.close(); // Also cancel a Down press waiting for the first episode.
                 if (playing !== undefined) controls.seekBy(key === "rewind" ? -playing.seekIntervals.backward : playing.seekIntervals.forward);
             }
             reveal();
@@ -717,7 +719,7 @@ export function mountPlayerScreen(
             render();
             return;
         }
-        if (!scrub.active && shelf?.key(key, transport, pause)) {
+        if (!scrub.active && shelf.key(key, transport, pause)) {
             if (key !== "enter") reveal();
             render();
             return;
@@ -923,7 +925,7 @@ export function mountPlayerScreen(
     // A language file that lands while the player is up redraws its words once no Select is held: the panel, an open picker and the Up Next deck are cached by what they show, so they are drawn afresh.
     const late = lateRedraw(() => false, () => {
         // The controller's view carries track names and Up Next words built in the old language: it sends them again first, so the picker below is rebuilt from the new view.
-        shelf?.relabel();
+        shelf.relabel();
         controls.refreshView();
         labelStatics();
         applyScreenDirection(section);
@@ -948,7 +950,7 @@ export function mountPlayerScreen(
             scrub.cancel();
             thumbnail.clear();
             holdSeekIndicator.clear();
-            shelf?.reset();
+            shelf.destroy();
             returns?.clear();
             pill.destroy();
             spinnerTimer.reset();

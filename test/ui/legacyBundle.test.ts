@@ -2422,6 +2422,15 @@ test("the lowered Arabic player moves left into the following season and Back re
         assert.ok((await first.boundingBox())!.x > (await second.boundingBox())!.x);
         await tv.remote(LEFT);
         assert.equal(await tv.focused(), "shelf-episode:1");
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "shelf-info");
+        assert.equal(await tv.page.locator(".shelf-info").evaluate(node => getComputedStyle(node).direction), "rtl");
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.focused(), "shelf-details");
+        await tv.remote(BACK);
+        assert.equal(await tv.focused(), "shelf-info");
+        await tv.remote(38);
+        assert.equal(await tv.focused(), "shelf-episode:1");
         await tv.remote(BACK);
         assert.equal(await tv.focused(), "pause");
         assert.deepEqual(violations, []);

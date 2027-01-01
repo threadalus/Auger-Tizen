@@ -8,6 +8,7 @@ Run `npm run sync:translations -- <silo-translations-commit-or-tag>` to refresh 
 - The Next episode labels and Custom badge use `silo-translations` commit `7e2e802e9abc5fefd91dbd595050f817abf3d63e`. The other messages remain at `SOURCE`.
 - The Chapters row uses `player.chapters.a11yNowPlaying` from `silo-apple` at `9cf66a72c49131b972b3865ac060da0276537a8d` in all 22 languages. English already had the message.
 - The episode row and both Return to buttons use `tv.player.nextEpisodes`, `player.returnTo` and `player.returnToTitle` from the same Apple catalog at `9cf66a72c49131b972b3865ac060da0276537a8d` across all 22 languages. The arguments are `{time}` and `{title}`. `SOURCE` stays at the last full sync.
+- The Info row uses `player.hud.infoDetails`, `player.info.selectForDetails` and `tv.player.nextLabel` from the same Apple catalog at `9cf66a72` in all 22 languages.
 - The profile editor uses the profile management strings from `silo-translations` commit `b29e46d434ca0082531a7840b00fc96251c30a0f`. Use that commit or a later one for the next full sync.
 - The Find Trailers `detail.trailerFetch.nothingNew` message comes from `silo-translations` commit `ce1f74697cfd6b36141542713d99c3b39589e3f8` in all 22 languages. `SOURCE` stays at the last full sync.
 - The 45 built-in farm labels use the catalog sync at `a8f8f7ba87c16f087d58d1c5fe206f5ab60e1993`, before the audio-language copy changed. Only the new `profiles.farm.*` keys were added.

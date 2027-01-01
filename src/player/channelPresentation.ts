@@ -15,6 +15,7 @@ export interface ChannelPresentation extends ChannelActions {
     readonly schedule: OnNow;
     readonly base: string;
     readonly program: LiveTVProgram | undefined;
+    readProgram(id: string, signal: AbortSignal): Promise<LiveTVProgram>;
     readonly returning: boolean;
     covered(): boolean;
     controlsPinned(): boolean;
@@ -31,7 +32,7 @@ export function timeRange(program: LiveTVProgram, zone: ScheduleZone): string {
     return (textIsRightToLeft() ? "\u200f" : "") + translate("tv.time.range", { start, end });
 }
 
-function displayName(channel: LiveTVChannel): string {
+export function displayName(channel: LiveTVChannel): string {
     return [channel.number, channel.name].filter(Boolean).join(" ");
 }
 
