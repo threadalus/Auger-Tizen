@@ -848,6 +848,7 @@ export interface Episode {
     readonly title: string;
     readonly runtimeMinutes: number;
     readonly stillUrl: string | undefined;
+    readonly stillThumbhash?: string;
     /** True when `stillUrl` is an episode still. Absent means unknown. */
     readonly stillIsEpisodeStill?: boolean;
     readonly played: boolean;
@@ -916,6 +917,7 @@ export function decodeEpisodes(value: unknown): Episode[] {
             title: string(obj, "title", path),
             runtimeMinutes: integer(obj, "runtime", path),
             stillUrl: optionalString(obj, "still_url", path),
+            ...(typeof obj.still_thumbhash === "string" ? { stillThumbhash: obj.still_thumbhash } : {}),
             ...(obj.still_is_episode_still === undefined ? {} : { stillIsEpisodeStill: boolean(obj, "still_is_episode_still", path) }),
             played: watch?.played ?? false,
             ...(watch?.isInProgress === undefined ? {} : { isInProgress: watch.isInProgress }),

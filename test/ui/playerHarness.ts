@@ -119,6 +119,7 @@ const controls: PlayerControls = {
     retryTrackInfo: () => commands.push("retryTrackInfo"),
     retrySettings: () => commands.push("retrySettings"),
     retryCompletion: () => commands.push("retryCompletion"),
+    loadEpisodeRow() {},
     playNext: request => commands.push(request === undefined ? "playNext" : `playNext ${request.contentId} ${request.fileId}`),
     showUpNext: () => commands.push("showUpNext"),
     cancelAutoplay: () => commands.push("cancelAutoplay"),

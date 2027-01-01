@@ -10487,3 +10487,163 @@ test("the Sleep Timer running out while the next item loads keeps it paused when
     assert.equal(r.avplay.state, "PAUSED", "the load starts paused instead of playing");
     r.controller.destroy();
 });
+
+function rowView(r: Rig) {
+    const view = last(r.views);
+    assert.ok(view.phase === "playing" || view.phase === "paused");
+    return view;
+}
+
+test("a row selection saves the previous position before starting and Return plays its exact file at that second", async () => {
+    const r = await episodeRig();
+    const first = await playMovie(r, { ...EPISODE, seriesId: "series:s1", seasonNumber: 1, episodeNumber: 2 });
+    r.avplay.tick(400000);
+    await r.h.clock.advance(0);
+    const pick = rowView(r).shelf?.items[0];
+    assert.equal(pick?.contentId, "episode:s1e13");
+    const stop = r.h.fake.hold("/playback/" + first);
+    r.controller.playNext(pick);
+    await r.h.clock.advance(0);
+    assert.equal(bodies(r.h, "/start").length, 1);
+    stop.release();
+    await r.h.clock.advance(0);
+    assert.equal(bodies(r.h, "/start").length, 2);
+    r.avplay.finishPrepare();
+    await r.h.clock.advance(0);
+    const back = rowView(r).returnTitle;
+    assert.equal(back?.contentId, EPISODE.contentId);
+    assert.equal(back?.fileId, "42");
+    assert.equal(back?.startSeconds, 400);
+    assert.equal(r.h.fake.requests.find(req => req.method === "DELETE" && req.path === "/playback/" + first)?.body?.position, 400);
+    r.controller.playNext(back);
+    await r.h.clock.advance(0);
+    assert.deepEqual(bodies(r.h, "/start").map(body => body.start_position), [0, 0, 400]);
+    r.controller.destroy();
+});
+
+test("Return to the prior title expires at 30 seconds from first picture, even while paused", async () => {
+    const r = await episodeRig();
+    await playMovie(r, EPISODE);
+    r.controller.playNext(rowView(r).shelf?.items[0]);
+    await r.h.clock.advance(2000);
+    r.avplay.finishPrepare();
+    await r.h.clock.advance(0);
+    r.controller.setPaused(true);
+    const back = rowView(r).returnTitle;
+    assert.equal(back?.contentId, EPISODE.contentId);
+    await r.h.clock.advance(29999);
+    assert.equal(rowView(r).returnTitle, back);
+    await r.h.clock.advance(1);
+    assert.equal(rowView(r).returnTitle, undefined);
+    r.controller.playNext(back);
+    await r.h.clock.advance(0);
+    assert.equal(bodies(r.h, "/start").length, 2);
+    r.controller.destroy();
+});
+
+test("opening the row resumes discovery once across seasons and respects both Profile spoiler settings", async () => {
+    const r = await episodeRig(() => ({ hidesImages: true, hidesOverviews: true }));
+    r.catalog.episodeStills = true;
+    r.catalog.progress.set("episode:s1e22", 45);
+    await playMovie(r, EPISODE);
+    const reads = (id: string) => r.h.fake.requests.filter(req => req.path === "/watch/" + encodeURIComponent(id)).length;
+    assert.equal(reads("episode:s1e13"), 1);
+    assert.equal(reads("episode:s1e21"), 0);
+    r.controller.loadEpisodeRow();
+    r.controller.loadEpisodeRow();
+    await r.h.clock.advance(0);
+    const items = rowView(r).shelf?.items;
+    assert.deepEqual(items?.map(item => item.contentId), ["episode:s1e13", "episode:s1e21", "episode:s1e22", "episode:s1e23"]);
+    assert.equal(items?.[0]?.hideBackdrop, true);
+    assert.equal(items?.[0]?.overview, undefined);
+    assert.equal(items?.[2]?.hideBackdrop, undefined);
+    assert.equal(items?.[2]?.startSeconds, 45);
+    assert.equal(reads("episode:s1e13"), 1);
+    assert.equal(reads("episode:s1e21"), 1);
+    r.controller.showUpNext();
+    await r.h.clock.advance(0);
+    assert.equal(rowView(r).upNext?.next?.contentId, "episode:s1e13");
+    assert.equal(rowView(r).shelf, undefined);
+    r.controller.destroy();
+});
+
+test("a Watch Party offers no episode row and Down starts no discovery", async () => {
+    const r = await episodeRig();
+    await playMovie(r, { ...EPISODE, watchParty: true });
+    const before = r.h.fake.requests.length;
+    r.controller.loadEpisodeRow();
+    await r.h.clock.advance(0);
+    assert.equal(r.h.fake.requests.length, before);
+    assert.equal(rowView(r).shelf, undefined);
+    r.controller.destroy();
+});
+
+for (const change of ["title", "Profile", "close"]) test("late episodes cannot update playback after " + change, async () => {
+    const r = await episodeRig();
+    await playMovie(r, EPISODE);
+    const path = "/watch/" + encodeURIComponent("episode:s1e21");
+    const held = r.h.fake.hold(path, true);
+    r.controller.loadEpisodeRow();
+    await r.h.clock.advance(0);
+    assert.equal(r.h.fake.requests.filter(req => req.path === path).length, 1);
+    if (change === "title") await playMovie(r);
+    else if (change === "Profile") r.h.core.profiles.clear();
+    else r.controller.back();
+    const before = r.views.length;
+    held.release();
+    await r.h.clock.advance(0);
+    assert.equal(r.views.length, before);
+    assert.equal(r.h.fake.requests.filter(req => req.path === "/watch/" + encodeURIComponent("episode:s1e22")).length, 0);
+    r.controller.destroy();
+});
+
+test("opening Up Next in Shuffle reads one pick and Select advances it only after STOP", async () => {
+    const r = await autoplayRig(false);
+    for (let read = 0; read < 3; read++) {
+        scriptParts(r, [{ file_id: "42", duration_seconds: 7200 }]);
+        r.h.fake.script("/watch/movie-2", pickAnswer("movie-2", "Second", "43"));
+    }
+    r.h.fake.script("/shuffles/sh1", shuffleAnswer(MOVIE.contentId, "movie-2"));
+    r.h.fake.script("/shuffles/sh1/advance", shuffleAnswer("movie-2", "movie-4"));
+    r.server.items.set("movie-2", ["43"]);
+    const id = await playMovie(r, { ...MOVIE, shuffleId: "sh1", startSeconds: 0 });
+    assert.equal(shuffleReads(r), 0);
+    r.controller.loadEpisodeRow();
+    await r.h.clock.advance(0);
+    assert.equal(shuffleReads(r), 1);
+    const row = rowView(r).shelf;
+    assert.equal(row?.kind, "upNext");
+    assert.deepEqual(row.items.map(item => item.contentId), ["movie-2"]);
+    const stop = r.h.fake.hold("/playback/" + id);
+    r.controller.playNext(row.items[0]);
+    await r.h.clock.advance(0);
+    const advances = () => r.h.fake.requests.filter(request => request.path === "/shuffles/sh1/advance").map(request => request.body);
+    assert.equal(advances().length, 0);
+    stop.release();
+    await r.h.clock.advance(0);
+    assert.deepEqual(advances(), [{ from_content_id: MOVIE.contentId }]);
+    assert.equal(bodies(r.h, "/start")[1]?.file_id, "43");
+    r.avplay.finishPrepare();
+    await r.h.clock.advance(0);
+    assert.equal(rowView(r).returnTitle?.contentId, MOVIE.contentId);
+    assert.equal(rowView(r).returnTitle?.shuffleId, undefined);
+    r.controller.destroy();
+});
+
+test("closing the player drops Return to and discards an old title selection", async () => {
+    const r = await episodeRig();
+    await playMovie(r, EPISODE);
+    r.controller.playNext(rowView(r).shelf?.items[0]);
+    await r.h.clock.advance(0);
+    r.avplay.finishPrepare();
+    await r.h.clock.advance(0);
+    const back = rowView(r).returnTitle;
+    assert.ok(back);
+    r.controller.back();
+    await r.h.clock.advance(0);
+    r.controller.playNext(back);
+    await r.h.clock.advance(30000);
+    assert.equal(bodies(r.h, "/start").length, 2);
+    assert.equal(last(r.views).phase, "closed");
+    r.controller.destroy();
+});

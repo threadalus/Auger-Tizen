@@ -3170,3 +3170,72 @@
 @media (prefers-reduced-motion: reduce) {
     .shelf-card:focus .shelf-name.rolling > span { animation: none; }
 }
+
+.shelf-strip[hidden] { display: none; }
+.shelf-episode {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    box-sizing: border-box;
+    padding: 169px 16px 0;
+    background: #262626;
+    border-radius: 20px;
+    overflow: hidden;
+}
+.shelf-episode .shelf-crop { height: 160px; border-radius: 0; }
+.shelf-episode::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 1px solid rgba(255,255,255,.2);
+    border-radius: inherit;
+}
+.shelf-episode:focus { color: #000; background: #fff; }
+.shelf-episode:focus::after { border: 5px solid white; }
+.shelf-episode-info {
+    display: flex;
+    align-items: center;
+    line-height: 30px;
+    margin-bottom: 4px;
+    font-size: calc(24px * var(--silo-sf-cap-scale));
+    font-weight: 700;
+}
+.shelf-episode-info svg { width: 28px; height: 30px; flex: none; }
+.shelf-code { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shelf-runtime {
+    flex: none;
+    margin-inline-start: auto;
+    padding-inline-start: 8px;
+    opacity: .74;
+    font-size: calc(21px * var(--silo-sf-cap-scale));
+    font-weight: 500;
+}
+.player-transport [data-focus="return-title"] { min-width: 231px; }
+.player-button[data-focus="return-time"] {
+    position: absolute;
+    bottom: 138px;
+    right: 80px;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 256px;
+    height: 66px;
+    padding: 0 23px;
+    font-size: calc(25px * var(--silo-sf-cap-scale));
+    --player-symbol-size: 32px;
+    --player-symbol-gap: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    border: 1.5px solid rgba(255,255,255,.6);
+    background: rgba(0,0,0,.8);
+    color: #fff;
+    transition: none;
+}
+.player-button[data-focus="return-time"][hidden] { display: none; }
+.player-button[data-focus="return-time"]:focus,
+.player-button[data-focus="return-time"].return-lit { border: 3px solid white; }
+[data-focus="return-time"] .player-skip-fill { animation-duration: 6s; }
+[data-focus="return-time"]:focus .player-skip-fill,
+[data-focus="return-time"].return-lit .player-skip-fill { background: rgba(255,255,255,.4); }
+.player.shelf-open [data-focus="return-time"] { bottom: 395px; }

@@ -2144,3 +2144,33 @@ test("the lowered player opens Chapters below Pause and gives Back to the button
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });
+
+test("the lowered Arabic player moves left into the following season and Back restores Pause", async () => {
+    const catalog = new FakeCatalog();
+    catalog.fileIds.set("episode:s1e12", "42");
+    const { tv, playback, violations } = await openPackage(ageEngine, catalog);
+    try {
+        playback.items.set("episode:s1e12", ["42"]);
+        const settings = configureIntro(tv, "ask");
+        settings.revision = 28;
+        settings.profile().set(APP_LANGUAGE_KEY, "ar");
+        await signIn(tv);
+        await tv.page.locator('.skyline-continue[data-focus="episode:s1e12"]').focus();
+        await tv.remote(415);
+        await finishPrepare(tv);
+        const first = tv.page.locator('[data-focus="shelf-episode:0"]');
+        await first.waitFor({ state: "attached", timeout: 5000 });
+        await tv.remote(40);
+        if (await tv.focused() === "shelf-chapter:0") await tv.remote(40);
+        assert.equal(await tv.focused(), "shelf-episode:0");
+        const second = tv.page.locator('[data-focus="shelf-episode:1"]');
+        await second.waitFor({ timeout: 5000 });
+        assert.ok((await first.boundingBox())!.x > (await second.boundingBox())!.x);
+        await tv.remote(LEFT);
+        assert.equal(await tv.focused(), "shelf-episode:1");
+        await tv.remote(BACK);
+        assert.equal(await tv.focused(), "pause");
+        assert.deepEqual(violations, []);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});

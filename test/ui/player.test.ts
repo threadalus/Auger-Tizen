@@ -7963,3 +7963,152 @@ test("player rows keep media order in Arabic and respect Reduce Motion on text c
         await capture(page, "shelf-chapters-ar");
     } finally { await page.close(); }
 });
+
+const episodeRow = {
+    kind: "episodes" as const,
+    items: Array.from({ length: 5 }, (_, i) => ({
+        contentId: "episode:" + (i + 4), fileId: "file-" + i, title: ["First Light", "The crossing", "The tide turns", "Homeward", "The last watch"][i]!,
+        seriesId: "series", seasonNumber: 1, episodeNumber: i + 4, episode: true as const, runtimeMinutes: 42 + i, startSeconds: 0,
+        backdropUrl: "/private/still", hideBackdrop: true as const, backdropThumbhash: "1QcSHQRnh493V4dIh4eXh1h4kJUI",
+    })),
+};
+
+test("Next Episodes remembers its selection separately from Chapters and never loads a hidden still", async () => {
+    const { page } = await open();
+    try {
+        let requests = 0;
+        page.on("request", request => { if (request.url().includes("/private/")) requests++; });
+        await show(page, { ...chapterView(), seriesTitle: "The shore", title: "Arrival", seasonNumber: 1, episodeNumber: 3, shelf: episodeRow });
+        await remote(page, DOWN);
+        await remote(page, RIGHT);
+        await remote(page, DOWN);
+        assert.equal(await page.locator(".player-shelf h2:visible").innerText(), "Next Episodes");
+        assert.match(await page.locator(".player-shelf :focus").innerText(), /E4/);
+        assert.equal(await page.locator(".player-shelf :focus canvas").count(), 1);
+        assert.deepEqual(await page.locator(".player-shelf :focus").boundingBox(), { x: 80, y: 760, width: 300, height: 274 });
+        await capture(page, "shelf-episodes");
+        await remote(page, RIGHT);
+        await remote(page, UP);
+        assert.equal(await focused(page), "shelf-chapter:1");
+        await remote(page, DOWN);
+        assert.match(await page.locator(".player-shelf :focus").innerText(), /E5/);
+        await remote(page, ENTER);
+        assert.deepEqual(await commands(page), ["playNext episode:5 file-1"]);
+        assert.equal(requests, 0);
+    } finally { await page.close(); }
+});
+
+test("a film without chapters opens On Deck, with a title return immediately after Pause", async () => {
+    const { page } = await open();
+    try {
+        const returnTitle = { contentId: "old", fileId: "first", title: "Arrival", startSeconds: 400, episode: true as const, seriesId: "series", seasonNumber: 1, episodeNumber: 3 };
+        await show(page, { ...playing(TRACKS), shelf: { kind: "deck", items: [{ contentId: "film", fileId: "f1", title: "Harbour", startSeconds: 0, durationSeconds: 7200 }] } });
+        await remote(page, DOWN);
+        assert.equal(await page.locator(".player-shelf h2:visible").innerText(), "On Deck");
+        await capture(page, "shelf-deck");
+        await remote(page, BACK);
+        await show(page, { ...playing(TRACKS), title: "First Light", seriesId: "series", seasonNumber: 1, episodeNumber: 4, returnTitle });
+        await remote(page, RIGHT);
+        assert.equal(await focused(page), "return-title");
+        assert.match(await page.locator(":focus").innerText(), /Return to E3/);
+        await capture(page, "shelf-return-title");
+        await remote(page, ENTER);
+        assert.deepEqual(await commands(page), ["playNext old first"]);
+    } finally { await page.close(); }
+});
+
+for (const from of [370, 369, 430, 431]) test("a jump to 6:40 from " + from + " offers the old time only beyond 30 seconds for exactly 6 seconds", async () => {
+    const { page } = await open();
+    try {
+        await show(page, chapterView(from));
+        await remote(page, DOWN);
+        if (from < 400) await remote(page, RIGHT);
+        await remote(page, ENTER);
+        const button = page.locator('[data-focus="return-time"]');
+        const offered = Math.abs(from - 400) > 30;
+        assert.equal(await button.isVisible(), offered);
+        await page.clock.runFor(5999);
+        assert.equal(await button.isVisible(), offered);
+        await page.clock.runFor(1);
+        assert.equal(await button.isVisible(), false);
+        assert.deepEqual(await commands(page), ["seekToSeconds 400"]);
+    } finally { await page.close(); }
+});
+
+test("Select over the picture returns to the old time once after a chapter jump", async () => {
+    const { page } = await open();
+    try {
+        await show(page, chapterView(400));
+        await remote(page, DOWN);
+        await remote(page, LEFT);
+        await remote(page, ENTER);
+        assert.match(await page.locator('[data-focus="return-time"]').innerText(), /Return to 6:40/);
+        const fill = page.locator('[data-focus="return-time"] .player-skip-fill');
+        assert.equal(await fill.evaluate(node => getComputedStyle(node).animationDuration), "6s");
+        await page.clock.runFor(1500);
+        await capture(page, "shelf-return-time");
+        await remote(page, ENTER);
+        assert.deepEqual(await commands(page), ["seekToSeconds 0", "seekToSeconds 400"]);
+        assert.equal(await page.locator('[data-focus="return-time"]').isVisible(), false);
+    } finally { await page.close(); }
+});
+
+test("Return to time survives a seek reload, yields to Skip Intro and clears on a new title", async () => {
+    const { page } = await open();
+    try {
+        await show(page, chapterView(400));
+        await remote(page, DOWN);
+        await remote(page, LEFT);
+        await remote(page, ENTER);
+        const button = page.locator('[data-focus="return-time"]');
+        await show(page, { phase: "loading", title: "The Movie", seeking: true });
+        assert.equal(await button.isVisible(), false);
+        await show(page, { ...chapterView(20), skipMarker: INTRO });
+        assert.equal(await pill(page), "Skip Intro");
+        assert.equal(await button.isVisible(), false);
+        await show(page, chapterView(61));
+        assert.equal(await button.isVisible(), true);
+        await show(page, { phase: "loading", title: "New" });
+        await show(page, { ...playing(TRACKS), title: "New" });
+        assert.equal(await button.isVisible(), false);
+    } finally { await page.close(); }
+});
+
+test("a shuffled film uses Up Next and a long episode title rolls only on focus", async () => {
+    const { page } = await open();
+    try {
+        const movie = { contentId: "film", fileId: "f1", title: "A film", startSeconds: 0, durationSeconds: 7200 };
+        await show(page, { ...playing(TRACKS), shelf: { kind: "upNext", items: [movie] } });
+        await remote(page, DOWN);
+        assert.equal(await page.locator(".player-shelf h2").innerText(), "Up Next");
+        await remote(page, BACK);
+        const next = { ...episodeRow.items[0]!, title: "The longest episode name in this whole season ".repeat(3), seasonNumber: 2, episodeNumber: 1 };
+        await show(page, { ...playing(TRACKS), seasonNumber: 1, shelf: { kind: "episodes", items: [next, episodeRow.items[1]!] } });
+        await remote(page, DOWN);
+        assert.match(await page.locator(".player-shelf :focus").innerText(), /S2 E1/);
+        const rolling = () => page.locator(".shelf-episode .shelf-name > span").first().evaluate(node => node.getAnimations().length);
+        assert.equal(await rolling(), 1);
+        await remote(page, RIGHT);
+        assert.equal(await rolling(), 0);
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await remote(page, LEFT);
+        assert.equal(await rolling(), 0);
+    } finally { await page.close(); }
+});
+
+test("Down opens a delayed pick only if the viewer stayed on its button", async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing(TRACKS));
+        await remote(page, DOWN);
+        await show(page, { ...playing(TRACKS), shelf: episodeRow });
+        assert.equal(await focused(page), "shelf-episode:0");
+        await remote(page, BACK);
+        await show(page, playing(TRACKS));
+        await remote(page, DOWN);
+        await remote(page, UP);
+        const onBar = await focused(page);
+        await show(page, { ...playing(TRACKS), shelf: episodeRow });
+        assert.equal(await focused(page), onBar);
+    } finally { await page.close(); }
+});

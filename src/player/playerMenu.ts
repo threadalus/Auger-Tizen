@@ -217,6 +217,7 @@ function settlePage(pane: HTMLElement, reset: boolean): void {
 export interface PlayerMenuHost {
     readonly controls: PlayerControls;
     readonly fixedSpeed: boolean;
+    jump(seconds: number): void;
     live(): PlayingView | undefined;
     canSeek(): boolean;
     render(): void;
@@ -667,7 +668,7 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         ["chapter:", (value, view) => {
             const chapter = canSeek() ? view.hud?.chapters[Number(value)] : undefined;
             if (chapter === undefined) return;
-            controls.seekToSeconds(chapter.seconds);
+            host.jump(chapter.seconds);
             dismiss();
         }],
         ["secondary:", value => { dismiss("track"); controls.selectSecondarySubtitle(value); }],

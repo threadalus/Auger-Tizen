@@ -6,6 +6,7 @@ import { thumbhashCanvas } from "../ui/heroBackdrop.ts";
 import type { RemoteKey } from "../ui/keys.ts";
 import { el } from "../ui/screen.ts";
 import type { PlayerControls } from "./controller.ts";
+import { episodeCard } from "./episodeRow.ts";
 import { chapterTitle, currentChapter } from "./playerHUD.ts";
 import { clockText } from "./playerText.ts";
 import type { PlayingView } from "./playingView.ts";
@@ -95,93 +96,145 @@ function chapterCard(index: number, controls: PlayerControls, clock: Clock, base
 export function mountPlayerShelf(section: HTMLElement, controls: PlayerControls, clock: Clock, baseUrl: string, jump: (seconds: number) => void) {
     const shelf = el("div", "player-shelf");
     const heading = document.createElement("h2");
-    const strip = el("div", "shelf-strip");
-    strip.dir = "ltr";
-    shelf.append(heading, strip);
+    const chapters = el("div", "shelf-strip");
+    chapters.dir = "ltr";
+    const episodes = el("div", "shelf-strip");
+    shelf.append(heading, chapters, episodes);
     shelf.hidden = true;
     section.append(shelf);
     let opener: HTMLButtonElement | undefined;
-    let cards: ReturnType<typeof chapterCard>[] = [];
-    let selected: number | undefined;
-    let chapters: readonly PlayerChapter[] | undefined;
+    let waiting: HTMLButtonElement | undefined;
+    const chapterCards: ReturnType<typeof chapterCard>[] = [];
+    const episodeCards: ReturnType<typeof episodeCard>[] = [];
+    let chapterIndex: number | undefined;
+    let episodeIndex = 0;
+    let items: readonly PlayerChapter[] | undefined;
     let current = -1;
+    let kind: NonNullable<PlayingView["shelf"]>["kind"] | undefined;
+    let row: "chapters" | "episodes" = "chapters";
 
     function close(): void {
         shelf.hidden = true;
         section.classList.remove("shelf-open");
         opener = undefined;
+        waiting = undefined;
     }
 
-    function reset(): void {
-        if (!cards.length) return;
-        close();
-        for (const card of cards) card.destroy();
-        cards = [];
-        chapters = undefined;
-        selected = undefined;
-        strip.replaceChildren();
-    }
-
-    function show(index: number): void {
-        const card = cards[index];
-        if (!card) return;
-        selected = index;
-        shelf.hidden = false;
-        section.classList.add("shelf-open");
-        card.button.focus();
-        card.button.scrollIntoView({ block: "nearest", inline: "center" });
-        rollName(card.button);
-        // Start the visible cards and one screen around focus, even on engines without IntersectionObserver.
-        for (const near of cards.slice(Math.max(0, index - 6), index + 7)) near.load();
-    }
-
-    function update(view: PlayingView | undefined): void {
-        const items = view?.hud?.chapters;
-        if (!items?.length || view?.hud?.chapterState !== "ready") {
-            reset();
-            return;
-        }
-        const playing = currentChapter(items, view.positionSeconds);
-        if (chapters === items && current === playing) return;
-        current = playing;
-        chapters = items;
-        heading.textContent = translate("options.tabChapters");
-        while (cards.length > items.length) {
+    function trim(cards: typeof chapterCards | typeof episodeCards, length: number): void {
+        while (cards.length > length) {
             const card = cards.pop()!;
             card.destroy();
             card.button.remove();
         }
-        items.forEach((chapter, index) => {
-            if (!cards[index]) {
-                const card = chapterCard(index, controls, clock, baseUrl, jump);
-                cards.push(card);
-                strip.append(card.button);
+    }
+
+    function reset(): void {
+        close();
+        trim(chapterCards, 0);
+        trim(episodeCards, 0);
+        items = undefined;
+        kind = undefined;
+        chapterIndex = undefined;
+        episodeIndex = 0;
+    }
+
+    function show(next: typeof row, index = next === "chapters" ? chapterIndex ?? Math.max(0, current) : episodeIndex): void {
+        const cards = next === "chapters" ? chapterCards : episodeCards;
+        const card = cards[index];
+        if (!card) return;
+        row = next;
+        if (row === "chapters") chapterIndex = index;
+        else episodeIndex = index;
+        chapters.hidden = row !== "chapters";
+        episodes.hidden = row !== "episodes";
+        const label = translate(row === "chapters" ? "options.tabChapters"
+            : kind === "episodes" ? "tv.player.nextEpisodes" : kind === "deck" ? "upNext.onDeck" : "upNext.heading");
+        if (heading.textContent !== label) heading.textContent = label;
+        shelf.hidden = false;
+        section.classList.add("shelf-open");
+        if (document.activeElement !== card.button) {
+            card.button.focus();
+            card.button.scrollIntoView({ block: "nearest", inline: "center" });
+            rollName(card.button);
+        }
+        // Start the visible cards and one screen around focus, even on engines without IntersectionObserver.
+        for (const near of cards.slice(Math.max(0, index - 6), index + 7)) near.load();
+    }
+
+    function update(view: PlayingView): void {
+        const ready = view.hud?.chapterState === "ready" ? view.hud.chapters : undefined;
+        const playing = ready ? currentChapter(ready, view.positionSeconds) : -1;
+        if (items !== ready || current !== playing) {
+            current = playing;
+            items = ready;
+            trim(chapterCards, items?.length ?? 0);
+            items?.forEach((chapter, index) => {
+                if (!chapterCards[index]) {
+                    const card = chapterCard(index, controls, clock, baseUrl, jump);
+                    chapterCards.push(card);
+                    chapters.append(card.button);
+                }
+                chapterCards[index]!.update(chapter, index === current);
+            });
+            if (chapterIndex !== undefined) chapterIndex = chapterCards.length ? Math.min(chapterIndex, chapterCards.length - 1) : undefined;
+        }
+        const choices = view.shelf;
+        kind = choices?.kind;
+        trim(episodeCards, choices?.items.length ?? 0);
+        choices?.items.forEach((item, index) => {
+            if (!episodeCards[index]) {
+                const card = episodeCard(index, shelfName(), controls, baseUrl);
+                episodeCards.push(card);
+                episodes.append(card.button);
             }
-            cards[index]!.update(chapter, index === current);
+            episodeCards[index]!.update(item, kind === "deck", view.seasonNumber);
         });
-        if (selected !== undefined) selected = Math.min(selected, cards.length - 1);
-        if (opener && selected !== undefined) show(selected);
+        episodeIndex = Math.min(episodeIndex, Math.max(0, episodeCards.length - 1));
+        if (waiting && (chapterCards.length || episodeCards.length)) {
+            if (document.activeElement === waiting) {
+                opener = waiting;
+                row = chapterCards.length ? "chapters" : "episodes";
+            }
+            waiting = undefined;
+        }
+        if (!opener) return;
+        if (!chapterCards.length && !episodeCards.length) close();
+        else show(!chapterCards.length ? "episodes" : !episodeCards.length ? "chapters" : row);
     }
 
     return {
         get open() { return opener !== undefined; },
         update, reset,
         key(key: RemoteKey, transport: HTMLElement, pause: HTMLButtonElement): boolean {
+            waiting = undefined;
             if (!opener) {
                 const button = document.activeElement;
-                if (key !== "down" || !cards.length || !(button instanceof HTMLButtonElement) || !transport.contains(button)) return false;
+                if (key !== "down" || !(button instanceof HTMLButtonElement) || !transport.contains(button)) return false;
+                controls.loadEpisodeRow();
+                if (!chapterCards.length && !episodeCards.length) {
+                    // A Shuffle only asks for its pick on Down. Open it on arrival unless focus moved on.
+                    waiting = button;
+                    return false;
+                }
                 opener = button;
-                show(selected ?? Math.max(0, current));
+                show(chapterCards.length ? "chapters" : "episodes");
+            } else if (key === "down") {
+                show("episodes");
+            } else if (key === "up" && row === "episodes" && chapterCards.length) {
+                show("chapters");
             } else if (key === "back" || key === "up") {
                 (opener.hidden || !opener.isConnected ? pause : opener).focus();
                 close();
             } else if (key === "left" || key === "right") {
-                show((selected ?? 0) + (key === "left" ? -1 : 1));
+                const delta = key === "left" ? -1 : 1;
+                if (row === "chapters") show(row, (chapterIndex ?? 0) + delta);
+                else show(row, episodeIndex + (section.dir === "rtl" ? -delta : delta));
             } else if (key === "enter") {
-                cards[selected ?? 0]?.button.click();
+                const card = row === "chapters" ? chapterCards[chapterIndex ?? 0] : episodeCards[episodeIndex];
+                card?.button.click();
             }
             return true;
         },
-        relabel() { chapters = undefined; },
+        relabel() { items = undefined; },
     };
 }
