@@ -1602,6 +1602,8 @@
  "tv.player.startFailed.nextProgram": "Kanal se nastavlja sljedećom emisijom.",
  "tv.player.startFailed.only4K": "Ova emisija dostupna je samo u 4K rezoluciji i za ovaj je uređaj treba transkodirati, no transkodiranje 4K sadržaja isključeno je na ovom poslužitelju.",
  "tv.player.startFailed.title": "Ovu emisiju trenutačno nije moguće reproducirati",
+ "tv.player.subtitlesOff": "Titlovi: Isključeno",
+ "tv.player.subtitlesOn": "Titlovi: Uključeno",
  "tv.player.tuning": "Ugađanje kanala…",
  "tv.player.unreachable.body": "Pokušava se ponovno…",
  "tv.player.unreachable.title": "Nije moguće pristupiti kanalu",

@@ -1602,6 +1602,8 @@
  "tv.player.startFailed.nextProgram": "El canal continuará con el siguiente programa.",
  "tv.player.startFailed.only4K": "Este programa solo está disponible en 4K y se tiene que transcodificar para este dispositivo, pero la transcodificación 4K está desactivada en este servidor.",
  "tv.player.startFailed.title": "Este programa no se puede reproducir ahora",
+ "tv.player.subtitlesOff": "Subtítulos: Desactivado",
+ "tv.player.subtitlesOn": "Subtítulos: Activado",
  "tv.player.tuning": "Sintonizando…",
  "tv.player.unreachable.body": "Volviendo a intentarlo…",
  "tv.player.unreachable.title": "No se puede conectar con el canal",

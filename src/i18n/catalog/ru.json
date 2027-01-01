@@ -1602,6 +1602,8 @@
  "tv.player.startFailed.nextProgram": "Трансляция продолжится со следующей передачи.",
  "tv.player.startFailed.only4K": "Эта передача доступна только в 4K, и для этого устройства её нужно транскодировать, но транскодирование 4K выключено на этом сервере.",
  "tv.player.startFailed.title": "Эту передачу сейчас нельзя воспроизвести",
+ "tv.player.subtitlesOff": "Субтитры: Выкл.",
+ "tv.player.subtitlesOn": "Субтитры: Вкл.",
  "tv.player.tuning": "Подключение к каналу…",
  "tv.player.unreachable.body": "Повторная попытка…",
  "tv.player.unreachable.title": "Не удаётся подключиться к каналу",

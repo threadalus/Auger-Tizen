@@ -1160,7 +1160,7 @@ test("scheduled picture skips add up to the live edge and a held skip cannot pas
     } finally { await tv.page.context().close(); }
 });
 
-test("Channels opens from Play/Pause after a pending picture skip", async () => {
+for (const origin of ["Play/Pause", "the picture"]) test(`Channels opens from ${origin} after a pending picture skip`, async () => {
     const tv = await watchScheduled();
     try {
         await tv.remote(10009);
@@ -1168,8 +1168,8 @@ test("Channels opens from Play/Pause after a pending picture skip", async () => 
         await tv.remote(37);
         await tv.page.evaluate(() => window.webapis.avplay.finishSeek());
         await tv.remote(37);
-        await tv.remote(13);
-        assert.equal(await tv.focused(), "pause");
+        if (origin === "Play/Pause") await tv.remote(13);
+        assert.equal(await tv.focused(), origin === "Play/Pause" ? "pause" : "player");
         await holdForChannels(tv);
         assert.equal(await tv.focused(), "station:ch-000");
         assert.deepEqual(await seekCalls(tv), [...initial, "seekTo 80000"]);
@@ -1198,7 +1198,10 @@ test("scheduled skips distinguish five seconds behind live from Go to live and s
         assert.equal(await tv.page.locator(".player-bar").getAttribute("aria-valuenow"), "0.5");
         await tv.remote(38);
         assert.equal(await tv.focused(), "pause");
-        assert.equal(await tv.page.locator('[data-focus="go-live"]').isVisible(), true);
+        const goLive = tv.page.locator('[data-focus="go-live"]');
+        assert.equal(await goLive.isVisible(), true);
+        await tv.page.locator(".channel-frame .player").evaluate(node => node.setAttribute("dir", "rtl"));
+        assert.equal((await goLive.boundingBox())!.x, 80, "Go to live follows the trailing edge in Arabic");
         await tv.remote(38);
         await tv.remote(37);
         assert.equal(await tv.focused(), "position");
@@ -1754,6 +1757,7 @@ test("the physical-right Channels list keeps the picture, moves without reads, r
         await tv.page.locator('[data-focus="channels"]').focus();
         await tv.page.keyboard.press("Enter");
         assert.equal(await tv.focused(), "station:ch-000");
+        assert.equal(await tv.page.locator(".player-caption-viewport").evaluate(node => getComputedStyle(node).getPropertyValue("--player-clearance")), "86px");
         await tv.remote(40);
         await tv.page.keyboard.press("Enter");
         await tv.jump(300);
@@ -2175,12 +2179,49 @@ test("live visibility releases the stream, stops heartbeats and watch retries, t
     } finally { await tv.page.context().close(); }
 });
 
+test("invalid live programme times leave the timeline at live without a countdown", async () => {
+    const program = { ...now.program as object, channel_id: "ch-104", start_at: "2026-01-02T20:00:00Z", end_at: "2026-01-02T19:00:00Z" };
+    const { tv } = await watchStream({ program });
+    try {
+        await tv.remote(38);
+        assert.match(await tv.page.locator(".player-title").innerText(), /Glass Horizon/);
+        assert.equal(await tv.page.locator(".player-time-remaining").isVisible(), false);
+        assert.equal(await tv.page.locator(".player-bar-fill").evaluate(node => (node as HTMLElement).style.width), "100%");
+        assert.equal(await tv.page.locator(".player-puck").evaluate(node => (node as HTMLElement).style.left), "100%");
+    } finally { await tv.page.context().close(); }
+});
+
+test("paused live audio remembers the choice and switches once on resume", async () => {
+    const { tv } = await watchStream();
+    try {
+        const switches = () => tv.page.evaluate(() => window.webapis.avplay.calls.filter(c => c.startsWith("setSelectTrack")));
+        await tv.remote(19);
+        await tv.page.locator('[data-focus="audio"]').focus();
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.focused(), "audio:1");
+        await tv.remote(40);
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.focused(), "audio");
+        assert.equal(await transportState(tv), "PAUSED");
+        assert.deepEqual(await switches(), []);
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.focused(), "audio:2");
+        await tv.remote(10009);
+        await tv.remote(415);
+        await tv.jump(1000);
+        assert.deepEqual(await switches(), ["setSelectTrack AUDIO 2"]);
+    } finally { await tv.page.context().close(); }
+});
+
 test("live captions ignore interrupted AVPlay and keep the current selection", async () => {
     const { tv } = await watchStream();
     try {
         const button = tv.page.locator('[data-focus="captions"]');
         await tv.remote(38);
         await button.focus();
+        const symbol = () => button.locator("svg").innerHTML();
+        const off = await symbol();
+        assert.equal(await button.innerText(), "Subtitles: Off");
         await tv.page.evaluate(() => { window.webapis.avplay.state = "IDLE"; });
         await tv.page.keyboard.press("Enter");
         assert.equal(await button.isVisible(), true);
@@ -2188,12 +2229,39 @@ test("live captions ignore interrupted AVPlay and keep the current selection", a
         await tv.page.evaluate(() => { window.webapis.avplay.state = "PAUSED"; });
         await tv.page.keyboard.press("Enter");
         assert.equal(await button.getAttribute("aria-pressed"), "true");
+        assert.equal(await button.innerText(), "Subtitles: On");
+        assert.notEqual(await symbol(), off);
         await tv.page.evaluate(() => { window.webapis.avplay.state = "READY"; });
         await tv.page.keyboard.press("Enter");
         assert.equal(await button.getAttribute("aria-pressed"), "true");
         await tv.page.evaluate(() => { window.webapis.avplay.state = "PLAYING"; });
         await tv.page.keyboard.press("Enter");
         assert.equal(await button.getAttribute("aria-pressed"), "false");
+        assert.equal(await button.innerText(), "Subtitles: Off");
+        assert.equal(await symbol(), off);
+    } finally { await tv.page.context().close(); }
+});
+
+test("a transient live caption failure keeps the available track open to retry", async () => {
+    const { tv } = await watchStream();
+    try {
+        await tv.remote(38);
+        const button = tv.page.locator('[data-focus="captions"]');
+        await button.focus();
+        await tv.page.evaluate(() => {
+            const av = window.webapis.avplay;
+            const select = av.setSelectTrack;
+            av.setSelectTrack = () => {
+                av.setSelectTrack = select;
+                throw new DOMException("Interrupted", "InvalidStateError");
+            };
+        });
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.focused(), "captions");
+        assert.equal(await button.innerText(), "Subtitles: Off");
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await button.innerText(), "Subtitles: On");
+        assert.deepEqual(await tv.page.evaluate(() => window.webapis.avplay.calls.filter(c => c.startsWith("setSelectTrack"))), ["setSelectTrack TEXT 7"]);
     } finally { await tv.page.context().close(); }
 });
 
@@ -2710,6 +2778,22 @@ test("live Playback keeps its timer by the clock, returns from each layer and ne
         assert.deepEqual(tunes(tv), [tune]);
         await tv.remote(10009);
         await stopped(tv, sessionPath, 1);
+    } finally { await tv.page.context().close(); }
+});
+
+test("a refused switch that returns off air does not open controls on the next programme", async () => {
+    const tv = await watchScheduled(60000);
+    try {
+        tv.fake.scripted.set(tunePath, [{ ...gap, body: { ...gap.body, retry_after_seconds: 1 } }, airing("b", "43", 60000)]);
+        tv.fake.script(station("ch-001"), problem(409, "tv_stream_limit_reached", "private"));
+        await tv.remote(427);
+        await tv.jump(300);
+        await message(tv, "Nothing playing right now");
+        await tv.jump(1000);
+        await finishProgrammeStart(tv);
+        assert.deepEqual(tunes(tv), [tunePath, station("ch-001"), tunePath, tunePath]);
+        assert.equal(await tv.focused(), "player");
+        assert.equal(await tv.page.locator(".player-overlay-hidden").count(), 1);
     } finally { await tv.page.context().close(); }
 });
 

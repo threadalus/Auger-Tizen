@@ -3768,6 +3768,8 @@
  "tv.player.startFailed.nextProgram": "The channel continues with the next program.",
  "tv.player.startFailed.only4K": "This program is only available in 4K and needs to be transcoded for this device, but 4K transcoding is turned off on this server.",
  "tv.player.startFailed.title": "This program can’t be played right now",
+ "tv.player.subtitlesOff": "Subtitles: Off",
+ "tv.player.subtitlesOn": "Subtitles: On",
  "tv.player.tuning": "Tuning…",
  "tv.player.unreachable.body": "Trying again…",
  "tv.player.unreachable.title": "Can’t reach the channel",

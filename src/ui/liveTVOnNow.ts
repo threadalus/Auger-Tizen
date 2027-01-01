@@ -150,8 +150,6 @@ export class OnNow {
     private get watchedId() { return this.watched?.id; }
     hasRead(channelId: string): boolean { return this.itemReads.has(channelId); }
 
-    get complete(): boolean { return this.loaded && !this.next; }
-
     get hasRows(): boolean {
         const kind = this.browse?.listing().program_kind;
         const time = this.now;
@@ -344,6 +342,8 @@ export class OnNow {
         update();
         return stop;
     }
+
+    get complete(): boolean { return this.loaded && !this.next; }
 
     get rows(): readonly LiveTVOnNowItem[] {
         const time = this.now;

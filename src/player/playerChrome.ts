@@ -56,7 +56,8 @@ export function mountPlayerChrome(row: ReturnType<typeof mountTransport>, channe
         bar.hidden = time.hidden = mode === "clear" || mode === "identity";
         overlay.dataset.mode = mode;
         bar.classList.toggle("player-bar-passive", mode === "timeline");
-        paused.hidden = !isPaused || mode !== "hidden";
+        // TVPlayerControls:194-195 keeps the badge over a skip's timeline.
+        paused.hidden = !isPaused || mode === "controls" || mode === "clear";
         if (!paused.hidden) labelWithSymbol(paused, transportPauseIcon(), translate("player.stats.phasePaused"));
     }
 

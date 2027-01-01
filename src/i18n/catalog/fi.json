@@ -1602,6 +1602,8 @@
  "tv.player.startFailed.nextProgram": "Kanava jatkuu seuraavalla ohjelmalla.",
  "tv.player.startFailed.only4K": "Tämä ohjelma on saatavilla vain 4K-tarkkuudella, ja se on transkoodattava tätä laitetta varten, mutta 4K-transkoodaus on poistettu käytöstä tällä palvelimella.",
  "tv.player.startFailed.title": "Tätä ohjelmaa ei voi toistaa juuri nyt",
+ "tv.player.subtitlesOff": "Tekstitys: Pois",
+ "tv.player.subtitlesOn": "Tekstitys: Päällä",
  "tv.player.tuning": "Viritetään…",
  "tv.player.unreachable.body": "Yritetään uudelleen…",
  "tv.player.unreachable.title": "Kanavaan ei saada yhteyttä",

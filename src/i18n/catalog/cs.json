@@ -1602,6 +1602,8 @@
  "tv.player.startFailed.nextProgram": "Kanál bude pokračovat dalším pořadem.",
  "tv.player.startFailed.only4K": "Tento pořad je k dispozici jen ve 4K a pro přehrávání na tomto zařízení je nutné ho překódovat, ale překódování 4K je na tomto serveru vypnuté.",
  "tv.player.startFailed.title": "Tento pořad teď nelze přehrát",
+ "tv.player.subtitlesOff": "Titulky: Vypnuto",
+ "tv.player.subtitlesOn": "Titulky: Zapnuto",
  "tv.player.tuning": "Ladění…",
  "tv.player.unreachable.body": "Probíhá další pokus…",
  "tv.player.unreachable.title": "Nelze se připojit ke kanálu",

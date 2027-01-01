@@ -287,6 +287,7 @@ export function mountChannelPlayer(
             },
         });
         resize(true);
+        scheduled?.refreshView();
     }
 
     function clearNotice(): void {
@@ -466,6 +467,7 @@ export function mountChannelPlayer(
         stopMedia();
         if (state.kind === "refused" && returnAfterRefusal(state.message)) return;
         if (state.kind === "gone" && returnAfterRefusal("tv.player.channelGone.body")) return;
+        if (state.kind === "offAir") returning = false;
         if (state.kind === "refused") {
             const result = liveCard(state.message, false);
             return card(result.title, result.detail, channel.mode === "live" && result.canRetry);

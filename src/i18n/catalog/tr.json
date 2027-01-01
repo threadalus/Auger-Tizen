@@ -1602,6 +1602,8 @@
  "tv.player.startFailed.nextProgram": "Kanal sonraki programla devam ediyor.",
  "tv.player.startFailed.only4K": "Bu program yalnızca 4K olarak sunuluyor ve bu cihazda oynatılması için dönüştürülmesi gerekiyor, ancak bu sunucuda 4K dönüştürme kapalı.",
  "tv.player.startFailed.title": "Bu program şu anda oynatılamıyor",
+ "tv.player.subtitlesOff": "Altyazı: Kapalı",
+ "tv.player.subtitlesOn": "Altyazı: Açık",
  "tv.player.tuning": "Kanal açılıyor…",
  "tv.player.unreachable.body": "Tekrar deneniyor…",
  "tv.player.unreachable.title": "Kanala ulaşılamıyor",

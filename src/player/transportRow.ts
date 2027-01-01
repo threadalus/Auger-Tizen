@@ -53,7 +53,8 @@ export function mountTransport(toggle: () => void, open: (entry: PlayerMenuEntry
     function label(): void {
         if (stations) labelWithSymbol(stations, transportChannelsIcon(), translate("tv.player.channels"));
         if (goLive) labelWithSymbol(goLive, transportLiveIcon(), translate("tv.player.goLive"));
-        labelWithSymbol(menuButtons.subtitles, transportSubtitlesIcon(), translate("options.tabSubtitles"));
+        const on = menuButtons.subtitles.getAttribute("aria-pressed") === "true";
+        labelWithSymbol(menuButtons.subtitles, transportSubtitlesIcon(on), translate(!captions ? "options.tabSubtitles" : on ? "tv.player.subtitlesOn" : "tv.player.subtitlesOff"));
         labelWithSymbol(menuButtons.audio, transportAudioIcon(), translate("options.tabAudio"));
         labelWithSymbol(menuButtons.playback, transportPlaybackIcon(), translate("player.hud.playback"));
     }

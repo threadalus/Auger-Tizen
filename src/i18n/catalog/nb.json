@@ -1602,6 +1602,8 @@
  "tv.player.startFailed.nextProgram": "Kanalen fortsetter med neste program.",
  "tv.player.startFailed.only4K": "Dette programmet er bare tilgjengelig i 4K og må omkodes for denne enheten, men 4K-omkoding er slått av på denne serveren.",
  "tv.player.startFailed.title": "Dette programmet kan ikke spilles av akkurat nå",
+ "tv.player.subtitlesOff": "Undertekster: Av",
+ "tv.player.subtitlesOn": "Undertekster: På",
  "tv.player.tuning": "Stiller inn …",
  "tv.player.unreachable.body": "Prøver igjen …",
  "tv.player.unreachable.title": "Får ikke kontakt med kanalen",

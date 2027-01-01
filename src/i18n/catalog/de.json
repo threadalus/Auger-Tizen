@@ -1602,6 +1602,8 @@
  "tv.player.startFailed.nextProgram": "Der Sender wird mit der nächsten Sendung fortgesetzt.",
  "tv.player.startFailed.only4K": "Diese Sendung ist nur in 4K verfügbar und muss für dieses Gerät transkodiert werden, aber die 4K-Transkodierung ist auf diesem Server ausgeschaltet.",
  "tv.player.startFailed.title": "Diese Sendung kann gerade nicht abgespielt werden",
+ "tv.player.subtitlesOff": "Untertitel: Aus",
+ "tv.player.subtitlesOn": "Untertitel: Ein",
  "tv.player.tuning": "Sender wird geöffnet…",
  "tv.player.unreachable.body": "Wird erneut versucht…",
  "tv.player.unreachable.title": "Sender nicht erreichbar",

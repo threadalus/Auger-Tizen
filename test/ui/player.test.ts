@@ -905,6 +905,37 @@ test("Back that hides the controls disarms a pending skip or hold seek", async (
     } finally { await page.close(); }
 });
 
+test("a paused picture hides the pause badge during a hold seek and a track notice", async () => {
+    const { page } = await open();
+    try {
+        const paused = { ...playing(TRACKS), phase: "paused" as const };
+        await show(page, paused);
+        await remote(page, BACK);
+        const badge = page.locator(".player-paused");
+        assert.equal(await badge.isVisible(), true);
+        await remote(page, RIGHT);
+        assert.equal(await page.locator(".player-overlay").getAttribute("data-mode"), "timeline");
+        assert.equal(await badge.isVisible(), true);
+        await page.clock.runFor(5000);
+        await holdKey(page, RIGHT);
+        await page.clock.runFor(300);
+        assert.equal(await page.locator(".player-hold-seek").isVisible(), true);
+        assert.equal(await badge.isVisible(), false);
+        await keyEvent(page, "keyup", RIGHT);
+        await remote(page, BACK);
+        await remote(page, UP);
+        await openTransport(page, "audio");
+        await remote(page, DOWN);
+        await remote(page, ENTER);
+        await show(page, { ...paused, tracks: { ...TRACKS, change: { state: "refused", message: "Track unavailable" } } });
+        await remote(page, BACK);
+        assert.equal(await page.locator(".player-status").isVisible(), true);
+        assert.equal(await badge.isVisible(), false);
+        await page.clock.runFor(5000);
+        assert.equal(await badge.isVisible(), true);
+    } finally { await page.close(); }
+});
+
 test("Back while paused hides the controls before leaving the player", async () => {
     const { page } = await open();
     try {
@@ -1255,6 +1286,25 @@ for (const origin of ["picture", "timeline"]) test(`a ${origin} hold starts from
         await keyEvent(page, "keyup", RIGHT);
         await remote(page, ENTER);
         assert.deepEqual(await commands(page), ["seekToSeconds 764", "seekToSeconds 766", ...(origin === "timeline" ? ["setPaused false"] : [])]);
+    } finally { await page.close(); }
+});
+
+for (const origin of ["picture", "timeline"]) test(`a ${origin} hold takes over before the second tap lands`, async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing(TRACKS));
+        await remote(page, origin === "picture" ? BACK : UP);
+        await remote(page, RIGHT);
+        await remote(page, RIGHT);
+        assert.equal(await page.locator(".player-bar").getAttribute("aria-valuenow"), "774");
+        await holdKey(page, RIGHT);
+        await page.clock.runFor(300);
+        await keyEvent(page, "keyup", RIGHT);
+        await remote(page, ENTER);
+        await page.clock.runFor(350);
+        assert.deepEqual(await commands(page), origin === "picture"
+            ? ["seekToSeconds 764", "seekToSeconds 766"]
+            : ["seekToSeconds 764", "seekToSeconds 776", "setPaused false"]);
     } finally { await page.close(); }
 });
 
@@ -5882,8 +5932,11 @@ for (const [detail, position] of [["info", "top"], ["chapters", "bottom"], ["sta
             await openDetail(page, detail);
             const box = (await captionBoxes(page))[0]!;
             const panel = (await page.locator(".player-menu").boundingBox())!;
-            if (detail === "info") assert.deepEqual(box, before[0]);
-            else if (detail === "chapters") assert.ok(box.y + box.height < panel.y, JSON.stringify({ box, panel }));
+            if (detail === "info") {
+                assert.equal(before[0].y, 240);
+                assert.ok(Math.abs(box.y - 1080 * .08) < .02, "Info hides the header and restores the saved inset");
+                assert.deepEqual({ ...box, y: before[0].y }, before[0]);
+            } else if (detail === "chapters") assert.ok(box.y + box.height < panel.y, JSON.stringify({ box, panel }));
             else assert.ok(box.x + box.width < panel.x, JSON.stringify({ box, panel }));
             await remote(page, BACK);
             await remote(page, BACK);
@@ -7342,6 +7395,33 @@ test("Up and Down skip disabled formats in the secondary picker", async () => {
         await remote(page, UP);
         assert.equal(await focused(page), "secondary-off", "from the row below, Up passes it as well");
         assert.deepEqual(await commands(page), []);
+    } finally { await page.close(); }
+});
+
+test("a passive timeline never lowers lower-third captions and a hidden header releases top captions", async () => {
+    const { page } = await open();
+    try {
+        const view = (position: "lower-third" | "top") => ({
+            ...playing(TRACKS), captions: { text: "Primary", secondaryText: "Secondary", appearance: { ...DEFAULT_APPEARANCE, position } },
+            hud: { chapters: [], chapterState: "ready" as const, overview: "Film", stats: NO_STATS, speeds: [], aspects: [], speed: 1, aspect: "Fit" as const, autoNext: false, busy: false },
+        });
+        const tops = () => page.locator(".player-captions, .player-captions-secondary").evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().top));
+        await show(page, view("lower-third"));
+        await remote(page, BACK);
+        const lower = await tops();
+        await remote(page, RIGHT);
+        assert.equal(await page.locator(".player-bar-passive").isVisible(), true);
+        assert.deepEqual(await tops(), lower);
+        await page.clock.runFor(3000);
+        await show(page, view("top"));
+        const top = await tops();
+        await remote(page, UP);
+        assert.notDeepEqual(await tops(), top);
+        await openTransport(page, "playback");
+        assert.deepEqual(await tops(), top);
+        await stepTo(page, DOWN, "playback-info");
+        await remote(page, ENTER);
+        assert.deepEqual(await tops(), top);
     } finally { await page.close(); }
 });
 

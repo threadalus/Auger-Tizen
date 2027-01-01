@@ -1602,6 +1602,8 @@
  "tv.player.startFailed.nextProgram": "Het kanaal gaat verder met het volgende programma.",
  "tv.player.startFailed.only4K": "Dit programma is alleen beschikbaar in 4K en moet voor dit apparaat worden geconverteerd, maar 4K-conversie staat uit op deze server.",
  "tv.player.startFailed.title": "Dit programma kan nu niet worden afgespeeld",
+ "tv.player.subtitlesOff": "Ondertitels: Uit",
+ "tv.player.subtitlesOn": "Ondertitels: Aan",
  "tv.player.tuning": "Afstemmen…",
  "tv.player.unreachable.body": "Wordt opnieuw geprobeerd…",
  "tv.player.unreachable.title": "Kan het kanaal niet bereiken",

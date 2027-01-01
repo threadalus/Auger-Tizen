@@ -1602,6 +1602,8 @@
  "tv.player.startFailed.nextProgram": "频道将继续播放下一个节目。",
  "tv.player.startFailed.only4K": "此节目只有4K版本，需要转码后才能在此设备上播放，但此服务器已关闭4K转码。",
  "tv.player.startFailed.title": "当前无法播放此节目",
+ "tv.player.subtitlesOff": "字幕：关闭",
+ "tv.player.subtitlesOn": "字幕：开启",
  "tv.player.tuning": "正在调台……",
  "tv.player.unreachable.body": "正在重试……",
  "tv.player.unreachable.title": "无法连接到频道",

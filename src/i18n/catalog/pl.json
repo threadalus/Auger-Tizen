@@ -1602,6 +1602,8 @@
  "tv.player.startFailed.nextProgram": "Kanał wróci z następnym programem.",
  "tv.player.startFailed.only4K": "Ten program jest dostępny tylko w 4K i trzeba go transkodować na potrzeby tego urządzenia, ale transkodowanie 4K jest wyłączone na tym serwerze.",
  "tv.player.startFailed.title": "Tego programu nie można teraz odtworzyć",
+ "tv.player.subtitlesOff": "Napisy: Wył.",
+ "tv.player.subtitlesOn": "Napisy: Wł.",
  "tv.player.tuning": "Dostrajanie…",
  "tv.player.unreachable.body": "Ponawianie próby…",
  "tv.player.unreachable.title": "Nie można połączyć się z kanałem",
