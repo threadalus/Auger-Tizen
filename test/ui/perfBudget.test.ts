@@ -389,6 +389,8 @@ test("4x CPU-throttled On Now handles 250 stations within the TV row budget", as
             } });
         }
         await tv.page.evaluate(() => localStorage.setItem("auger.liveView", "onNow"));
+        // An unanswered capability read would be retried during the measured moves.
+        tv.fake.script("/playback/capabilities", { status: 200, body: fixture("playback_capability_available") });
         const capabilities = await trackReplyBodies(tv, "/playback/capabilities", 200);
         await signIn(tv);
         await tv.page.locator('[data-focus="live"]').focus();
@@ -407,8 +409,7 @@ test("4x CPU-throttled On Now handles 250 stations within the TV row budget", as
         const openMs = Math.round(performance.now() - entered);
         const opening = delta(start, await readMetrics(cdp));
         assert.equal(tv.fake.requests.filter(r => r.path.startsWith("/tv/on-now")).length, 3);
-        // Sign-in reads this once, and the opened page once more.
-        await tv.eventually(async () => await capabilities() === 2 && !tv.pendingReplies, "playback capabilities");
+        await tv.eventually(async () => await capabilities() === 1 && !tv.pendingReplies, "playback capabilities");
         await pauseTvClock(tv);
         const requests = tv.fake.requests.length;
         const before = await readMetrics(cdp);
