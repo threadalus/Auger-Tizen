@@ -11,6 +11,7 @@ import { emptyState, pageOwner, recommendedLoading, type StateSymbol } from "./l
 import type { DiscoveryState, LibrarySource } from "./libraryDiscovery.ts";
 import { el } from "./screen.ts";
 import { fitCentredLines } from "./textLayout.ts";
+import { loadingMore } from "./catalogFeed.ts";
 import { collectionHero, collectionMenu } from "./collectionHero.ts";
 import { browsePage, panelFocus, shuffleAlert } from "./libraryBrowseViews.ts";
 
@@ -132,7 +133,7 @@ function collectionCount(collections: LibraryCollections | undefined): number {
 
 export function resultsView(route: Extract<Route, { kind: "libraryResults" }>, grid: { content: HTMLElement[]; zones: Zone[] }, handlers: RouteHandlers): View {
     const page = isCollectionRoute(route) ? route.snapshot?.page : route.pages.page;
-    if (route.placement && page) {
+    if (route.placement) {
         const model = route.placement;
         const { hero, wash, controls, shuffle } = collectionHero(page, model, handlers);
         const name = `results:${route.library.id}:${route.title}`;
@@ -149,13 +150,24 @@ export function resultsView(route: Extract<Route, { kind: "libraryResults" }>, g
         grid.zones = grid.zones.map(zone => zone.id === "grid" ? { ...zone, columns: handlers.gridColumns } : zone);
         const content = [wash, hero, ...grid.content];
         const zones: Zone[] = [{ id: "controls", layout: "row", items: controls }, ...grid.zones];
-        if (!page.items.length) {
-            const back = actionButton("back", translate("common.back"), handlers.pop);
-            const empty = emptyState("square.stack", translate("collections.emptyItemsTitle"),
+        const first = grid.zones[0]?.items[0];
+        let focus = shuffle ? { zone: "controls", key: "shuffle" } : first ? { zone: "grid", key: first.key } : undefined;
+        if (!page) {
+            const spinner = loadingMore();
+            const owner = pageOwner(spinner, translate("common.loading"));
+            content.push(spinner);
+            zones.push({ id: "loading", layout: "row", items: [owner] });
+            focus ??= { zone: "loading", key: owner.key };
+        } else if (!page.items.length) {
+            const title = translate("collections.emptyItemsTitle");
+            const empty = emptyState("square.stack", title,
                 translate(model.source.personal && !route.library.id ? "collections.emptyItemsHint" : "collections.emptyItemsBody"));
-            empty.append(back.element);
+            const owner = model.source.personal && route.library.id ? pageOwner(empty, title)
+                : actionButton("back", translate("common.back"), handlers.pop);
+            if (owner.element !== empty) empty.append(owner.element);
             content.push(empty);
-            zones.push({ id: "empty", layout: "row", items: [back] });
+            zones.push({ id: "empty", layout: "row", items: [owner] });
+            focus = { zone: "empty", key: owner.key };
         }
         if (route.failure !== undefined) {
             const retry = actionButton("retry", translate("shell.errorView.tryAgain"), () => handlers.retry(route));
@@ -164,8 +176,6 @@ export function resultsView(route: Extract<Route, { kind: "libraryResults" }>, g
         }
         const alert = shuffleAlert(content, zones, handlers);
         if (alert !== undefined) return { name, ...alert, focus: { zone: "panel", key: "alert-ok" }, back: alert.back ?? handlers.pop };
-        const first = grid.zones[0]?.items[0];
-        const focus = shuffle ? { zone: "controls", key: "shuffle" } : first ? { zone: "grid", key: first.key } : { zone: "empty", key: "back" };
         const view = { name, content, zones, focus, back: handlers.pop };
         return model.menuVisible ? collectionMenu(view, model) : view;
     }

@@ -83,7 +83,7 @@ export function routeView(current: Route, handlers: RouteHandlers): View {
         case "libraryResults":
             if (isCollectionRoute(current)) {
                 const page = current.snapshot?.page;
-                if (page === undefined) break;
+                if (page === undefined) return resultsView(current, { content: [], zones: [] }, handlers);
                 const columns = handlers.gridColumns;
                 const grid = feedGrid(current, page, { ...context, seriesYears: true }, columns, handlers.busy && !!current.appending, () => handlers.moreCollection(current), columns, 220);
                 if (handlers.busy || current.failure !== undefined || handlers.shuffle?.failure !== undefined || current.placement?.menuVisible) stopFeed(current);

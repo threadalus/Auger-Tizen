@@ -1,4 +1,4 @@
-// TVCollectionPage.swift at silo-apple 19669c80.
+// TVCollectionPage.swift at silo-apple 9cf66a72.
 import type { Card, CatalogPage } from "../contracts/v2/catalog.ts";
 import { HOME_SCOPE } from "../contracts/v2/profileSections.ts";
 import { groupedCount } from "../i18n/format.ts";
@@ -47,24 +47,24 @@ function countText(page: CatalogPage): string {
         { count, count_text: groupedCount(count) });
 }
 
-export function collectionHero(page: CatalogPage, model: CollectionPlacement, handlers: RouteHandlers) {
+export function collectionHero(page: CatalogPage | undefined, model: CollectionPlacement, handlers: RouteHandlers) {
     const hero = el("div", "details-hero collection-hero");
     hero.dataset.mediaType = "collection";
     if (!model.source.personal) hero.classList.add("collection-curated");
-    const { wash, art } = backdrop(model, page.items, handlers.context.baseUrl);
+    const { wash, art } = backdrop(model, page?.items ?? [], handlers.context.baseUrl);
     const info = el("div", "details-editorial");
     const description = model.details?.description;
     if (!description && model.source.personal) info.classList.add("collection-no-description");
     const title = heroTitle(model.title);
     title.classList.add("collection-detail-title");
     const facts = el("p", "browse-meta box-set-facts");
-    if (page.items.length) facts.append(el("span", "collection-count", countText(page)));
+    if (page?.items.length) facts.append(el("span", "collection-count", countText(page)));
     if (model.home) facts.append(el("span", "", translate("collections.pin.onHome")));
     info.append(el("p", "browse-kicker", translate("collections.collection")), title, facts);
     if (description || !model.source.personal) info.append(el("p", "browse-text browse-overview", description ?? ""));
 
     const controls: FocusItem[] = [];
-    const shuffle = page.items.length ? collectionShuffleButton(handlers.shuffle) : undefined;
+    const shuffle = page?.items.length === 0 ? undefined : collectionShuffleButton(handlers.shuffle);
     if (shuffle) {
         shuffle.element.classList.add("details-action", "details-play");
         controls.push(shuffle);

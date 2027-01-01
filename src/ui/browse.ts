@@ -2577,7 +2577,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         route.placement = new CollectionPlacement(session, {
             ...source, title: route.title, personal: source.groupKind === "user_collections", libraryId: route.library.id,
         }, () => pendingHomeLibraries ?? (home.kind === "home" ? home.data?.libraries : undefined) ?? [], focus => {
-            if (top() !== route || !hasData(route)) return;
+            if (top() !== route) return;
             render(focus === "more" ? { zone: "controls", key: "more" } : focus === "menu" ? undefined : host.focused());
         }, scope => {
             if (scope?.kind !== "library") {

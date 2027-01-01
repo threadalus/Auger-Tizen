@@ -224,6 +224,38 @@ journey("cancels timed reads under More and on Back", async (tv, catalog) => {
     assert.deepEqual(cursors(tv), [undefined, "cursor-60"]);
 });
 
+journey("shows the hero while loading and gives an actionless empty Collection focus", async (tv, catalog) => {
+    await signIn(tv);
+    await tv.page.locator('[data-focus="movies"]').click();
+    await tv.page.locator('[data-view="library:12"]').waitFor();
+    catalog.failNext("/library/12/collections", { status: 200, body: fixture("get_library_collections_ok") });
+    await selectLibraryMode(tv, "Collections");
+    const opener = tv.page.locator('[data-focus="collection:u1"]');
+    const title = await opener.locator(".browse-card-title").textContent();
+    tv.fake.script("/collections/u1", { status: 200, body: { id: "u1", name: "Weekend", description: "Films to revisit" } });
+    catalog.failNext("/catalog/query", batch([]));
+    const held = tv.fake.hold("/catalog/query", true);
+    try {
+        await opener.click();
+        await tv.eventually(async () => tv.fake.heldReplies === 1 && tv.pendingReplies === 1, "titles held");
+        await afterPaint(tv);
+        assert.equal(await tv.page.locator(".collection-detail-title").textContent({ timeout: 2000 }), title);
+        assert.equal(await tv.page.locator(".collection-hero .browse-overview").innerText(), "Films to revisit");
+        assert.equal(await tv.page.locator(COUNT + ", .library-empty, " + GRID).count(), 0);
+        assert.equal(await tv.page.getByRole("status").isVisible(), true);
+    } finally { held.release(); }
+    const empty = tv.page.locator(".library-empty");
+    await empty.getByText("Collection is empty", { exact: true }).waitFor();
+    assert.equal(await tv.page.locator('.collection-hero button, .library-empty button').count(), 0);
+    assert.equal(await empty.evaluate(node => {
+        const box = node.getBoundingClientRect();
+        return node === document.activeElement && box.top >= 0 && box.bottom <= innerHeight;
+    }), true);
+    assert.deepEqual(cursors(tv), [undefined]);
+    await tv.remote(BACK);
+    assert.equal(await tv.focused(), "collection:u1");
+});
+
 journey("distinguishes empty, first-read failure, and a reply without a continuation", async (tv, catalog) => {
     await signIn(tv);
     catalog.failNext("/catalog/query", batch([]), problem(404, "not_found", "private server title"), problem(422, "validation_failed", "private server detail"),
