@@ -8,7 +8,7 @@ import { remoteKey } from "./keys.ts";
 import type { LiveBrowse, Selection } from "./liveTVBrowse.ts";
 import { destination, STEP, type GuideWindow } from "./liveTVGuide.ts";
 import { scheduleTime, type ScheduleZone } from "./liveTVTime.ts";
-import { episodeLine, facts, markedHeading, programTitle, stationLogo } from "./liveTVView.ts";
+import { episodeLine, facts, guideTint, kindLabel, kindName, markedHeading, programTitle, stationLogo } from "./liveTVView.ts";
 import { menuIcon } from "./navigationIcon.ts";
 import { reducedMotion } from "./performanceMode.ts";
 import { el } from "./screen.ts";
@@ -71,7 +71,12 @@ export function programPanel(store: LiveBrowse, selection: Selection, base: stri
     const program = slot?.program;
     copy.append(info, markedHeading("guide-title", title(cell), program?.isLive && !current(cell, now) ? { ...program, isLive: false } : program));
     const metadata = slot && facts(slot, "expanded");
-    if (metadata) copy.append(el("bdi", "guide-facts", metadata));
+    if (metadata || program?.kind) {
+        const line = el("div", "guide-metadata");
+        if (program?.kind) line.append(kindLabel(program.kind));
+        if (metadata) line.append(el("bdi", "guide-facts", metadata));
+        copy.append(line);
+    }
     if (detail && listed) copy.append(times);
     const overview = el("bdi", "guide-overview", description || slot?.summary?.overview || program?.description || "");
     if (!listed && !cell?.program && !next && channel.mode === "scheduled" && current(cell, now)) {
@@ -219,7 +224,10 @@ export function guideGrid(store: LiveBrowse, page: GuideWindow, base: string, wa
             const label = title(cell);
             const p = cell.program?.listing === "none" ? undefined : cell.program;
             const line = p && episodeLine(p.seasonNumber, p.episodeNumber, p.subtitle, "expanded");
-            item.element.setAttribute("aria-label", [channel.name, label, line, isNow && translate("tv.guide.onNow")].filter(Boolean).join(", "));
+            const tint = guideTint(store.guideColor === "type" ? p?.kind : undefined,
+                store.guideColor === "channel" && (p || cell.count) ? channel.color : undefined, isNow);
+            if (tint) item.element.style.setProperty("--guide-tint", tint);
+            item.element.setAttribute("aria-label", [channel.name, label, p?.kind && kindName(p.kind), line, isNow && translate("tv.guide.onNow")].filter(Boolean).join(", "));
             if (width >= 110) {
                 const text = el("div", "guide-label");
                 text.append(markedHeading("guide-program", label, p?.isLive && !isNow ? { ...p, isLive: false } : p));
