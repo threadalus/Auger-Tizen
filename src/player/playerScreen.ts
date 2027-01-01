@@ -343,7 +343,7 @@ export function mountPlayerScreen(
         }
         const conceal = view.phase === "loading" || showingInfo;
         const hidden = controlsHidden();
-        chrome.layout(conceal ? "clear" : passive ? "timeline" : hidden ? "hidden" : "controls", view.phase === "paused" && !view.buffering && !scrub.holding);
+        chrome.layout(conceal ? "clear" : passive ? "timeline" : hidden ? "hidden" : "controls", view.phase === "paused" && !view.buffering && !scrub.holding && !scrub.timeline);
         spinnerTimer.setActive(view.phase === "loading" || (active && view.buffering));
         spinner.hidden = !spinnerTimer.visible;
         if (view.phase === "loading") {

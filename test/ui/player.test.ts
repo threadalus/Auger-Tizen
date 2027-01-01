@@ -913,6 +913,10 @@ test("a paused picture hides the pause badge during a hold seek and a track noti
         await remote(page, BACK);
         const badge = page.locator(".player-paused");
         assert.equal(await badge.isVisible(), true);
+        await remote(page, RIGHT);
+        assert.equal(await page.locator(".player-overlay").getAttribute("data-mode"), "timeline");
+        assert.equal(await badge.isVisible(), true);
+        await page.clock.runFor(5000);
         await holdKey(page, RIGHT);
         await page.clock.runFor(300);
         assert.equal(await page.locator(".player-hold-seek").isVisible(), true);
