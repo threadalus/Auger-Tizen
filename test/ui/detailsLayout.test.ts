@@ -376,8 +376,18 @@ detailTest('loaded season hero uses cached values or omits unavailable playback 
     await tv.page.locator('[data-track-summary="version"] span:not(:empty)').waitFor();
     const original = await tv.page.locator('.details-playback-summary').textContent();
     await settledEpisodePrefetch(tv);
+    // The neighboring season has episode rows, but its first selection still needs its own list flags.
+    assert.deepEqual(tv.fake.requests.filter(r => r.path === "/catalog/items/batch").map(r => r.body), [
+        { ids: ["episode:s1e11", "episode:s1e12", "episode:s1e13"] },
+    ]);
+    const first = tv.fake.requests.length;
+    await tv.page.locator('[data-focus="season:2"]').focus(); await tv.jump(3100);
+    await settledEpisodePrefetch(tv);
+    assert.deepEqual(tv.fake.requests.slice(first).map(r => [r.method, r.path, r.body]), [
+        ["POST", "/catalog/items/batch", { ids: ["episode:s1e21", "episode:s1e22", "episode:s1e23"] }],
+    ]);
     const reads = tv.fake.requests.length;
-    for (const season of [2, 1]) {
+    for (const season of [1, 2, 1]) {
         await tv.page.locator(`[data-focus="season:${season}"]`).focus(); await tv.jump(3100);
         assert.equal(await tv.page.locator('.details-playback-summary:not([aria-hidden="true"]) span:empty').count(), 0);
     }
