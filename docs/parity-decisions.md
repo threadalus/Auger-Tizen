@@ -73,6 +73,14 @@ The reference is the `feat/watch-companion` branch of [silo-apple at ba1fe4df](h
 - **Evidence.** On 30 December 2026 the signed build on an S95C and the Apple TV simulator at `ba1fe4df` were compared with the same Server, Profile, movie, episode and stored recaps. Placement, wrapping, scrolling, focus and Show original matched. Apple draws a line beside the quoted subtitle. Keys on the TV came through its debugger, not a physical remote.
 - **Not built.** The Server contract has an Ask feature, but Apple TV has no screen for it, so Auger does not offer one.
 
+## Missing playback session before the first picture
+
+Apple TV renews a missing session at the requested position even before playback starts. It treats both HTTP 404 and `installation_changed` as a missing session. See `silo-apple` at `0b9a7c079d694136ae682b74bcda63149b8e8ec3`, `PlayerViewModel.swift:4730-4735,8817-8889` and `PlaybackSessionBridge.swift:3037-3044`.
+
+For library playback, Auger replaces a session before the first picture only when a `failure_recovery` replan returns 404. A changed installation ends the attempt because the session belongs to the previous installation.
+
+Apple TV checks whether it already tried to renew that session ID. To avoid a loop when successive sessions disappear, Auger allows one replacement before the first picture. Both sessions share the limit of three recovery replans. If the replacement also disappears, Retry starts at the same position (#1411).
+
 ## Connection speed retest
 
 The references are `silo-apple` at `37650bd7` (`BandwidthProbeScheduler.swift`) and `silo-server` at `878cd81c` (`docs/playback-api.md`). Settled in #1351.
