@@ -1922,7 +1922,7 @@ test("the physical-right Channels list keeps the picture, moves without reads, r
         assert.equal(await drawer.locator(".channel-station-row:focus .channel-schedule-link").innerText(), "Schedule");
         assert.equal(await drawer.locator(".live-tv-progress").count() > 0, true);
         assert.ok(Math.abs((await tv.page.locator(".player-caption-viewport").boundingBox())!.width - 1920 * .54) < 1);
-        assert.deepEqual(await tv.page.evaluate(() => window.webapis.avplay.displayRects.at(-1)), [0, 248, 1036, 584]);
+        assert.deepEqual(await tv.page.evaluate(() => window.webapis.avplay.displayRects.at(-1)), [0, 96, 1036, 584]);
         await tv.eventually(async () => !tv.pendingReplies && await drawer.evaluate(root => {
             const tiles = Array.from(root.querySelectorAll<HTMLElement>(".live-tv-logo"));
             return tiles.length > 0 && tiles.every(tile => {
@@ -1999,7 +1999,7 @@ test("a scheduled change under Channels keeps the picture small, the captions wi
         await finishCoveredProgramme(tv);
         assert.equal(await tv.focused(), "station:ch-001");
         assert.deepEqual(starts(tv).map(r => r.body?.file_id), ["42", "43"]);
-        assert.deepEqual(await tv.page.evaluate(() => window.webapis.avplay.displayRects.at(-1)), [0, 248, 1036, 584]);
+        assert.deepEqual(await tv.page.evaluate(() => window.webapis.avplay.displayRects.at(-1)), [0, 96, 1036, 584]);
         assert.ok(Math.abs((await tv.page.locator(".player-caption-viewport").boundingBox())!.width - 1920 * .54) < 1);
         await tv.remote(10009);
         assert.equal(await tv.focused(), "player");
@@ -3729,7 +3729,7 @@ test("Channels leaves out empty scopes, lets a viewer edit a miss and forgets th
             assert.equal(await tv.focused(), "station:ch-001");
             assert.equal(await tv.page.locator(".channel-drawer input").isVisible(), false);
             const card = (await tv.page.locator(".channel-card").boundingBox())!;
-            assert.deepEqual([card.x, card.y, Math.floor(card.width), card.height], [0, 248, 1036, 584]);
+            assert.deepEqual([card.x, card.y, Math.floor(card.width), card.height], [0, 96, 1036, 584]);
             if (!firstVisit) break;
             await tv.remote(37);
             await tv.eventually(async () => !tv.pendingReplies && paths(tv).includes("/tv/groups"), "menu");
