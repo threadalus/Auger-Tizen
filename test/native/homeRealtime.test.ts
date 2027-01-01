@@ -414,6 +414,10 @@ test("TV discovery respects Retry-After and a Server without TV stays Home-only"
     await rig.clock.advance(60000);
     assert.equal(calls, 2);
     assert.equal(rig.sockets.length, 1);
+    rig.coordinator.setSurface("playback");
+    await settle();
+    assert.equal(rig.ticketCalls.length, 1);
+    assert.equal(rig.sockets.length, 1);
     assert.equal(rig.clock.scheduled, 0);
     rig.coordinator.stop();
 });
