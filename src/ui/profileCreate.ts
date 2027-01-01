@@ -440,7 +440,8 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
                     document.addEventListener("pointercancel", endPress, true);
                     window.addEventListener("blur", endPress);
                 }, { capture: true });
-                control.element.addEventListener("click", event => {
+                // On the column, because before Chromium 89 a capture listener on the row itself ran after the one that opens the picker.
+                column.addEventListener("click", event => {
                     // Restore the pre-focus offset before the picker opens. Remote clicks have no click count.
                     if (event.detail > 0 && press && (!("pointerId" in event) || event.pointerId === press.pointerId)) column.scrollTop = press.top;
                     endPress();
