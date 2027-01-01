@@ -1360,6 +1360,31 @@ test("a menu read started during a Details change loses to its answer, then a fr
     } finally { await tv.page.context().close(); }
 });
 
+test("a card's menu keeps an accepted Details change when every later read fails", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    try {
+        const catalog = await start(tv);
+        await origin(tv).click();
+        const watchlist = tv.page.locator('.browse [data-focus="watchlist"]').first();
+        await watchlist.waitFor();
+        await tv.eventually(async () => await watchlist.getAttribute("aria-disabled") !== "true" && tv.pendingReplies === 0, "Details ready");
+        const membership = "/watchlist/movie%3Am0001/membership";
+        tv.fake.script(membership, problem(404, "not_found", "Not found"));
+        const before = tv.fake.requests.length;
+        await watchlist.click();
+        await tv.eventually(async () => tv.fake.requests.slice(before).some(r => r.path === membership) && tv.pendingReplies === 0, "the read after the write failed");
+        await tv.page.getByRole("alertdialog").waitFor();
+        await tv.remote(10009);
+        await tv.remote(10009);
+        await origin(tv).waitFor();
+        tv.fake.script("/catalog/items/movie%3Am0001?image_size=large", problem(404, "not_found", "Not found"));
+        await hold(tv);
+        await tv.eventually(async () => tv.pendingReplies === 0 && await tv.page.locator(".card-menu-loading").count() === 0, "the menu's reads settled");
+        assert.deepEqual(await rowLabels(tv), ["Mark as Watched", "Add to Favorites", "Remove from Watchlist"]);
+        assert.deepEqual(catalog.mutations, ["PUT /watchlist/movie%3Am0001"]);
+    } finally { await tv.page.context().close(); }
+});
+
 test("episode menus forget known flags and outstanding season answers when the Profile changes", async () => {
     const tv = await openTv(browser, { app: "browse" });
     try {
