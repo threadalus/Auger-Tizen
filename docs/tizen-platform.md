@@ -104,7 +104,9 @@ Earlier desktop checks covered Settings, Search, Details and simulated playback 
 
 ### Live TV buffer on the S95C (#1434)
 
-Auger leaves the Live TV buffer choice out of Playback settings. On 2 January 2027 a signed build on a QA77S95CAWXXY played live HLS with the Server stream already running. Each run called `setBufferingParam` in IDLE just before `prepareAsync`, once for `PLAYER_BUFFER_FOR_PLAY` and once for `PLAYER_BUFFER_FOR_RESUME`, with `PLAYER_BUFFER_SIZE_IN_SECOND`. Both calls returned `"success"` in every run.
+Settings › Playback › Live TV buffer saves the choice for this Profile on this TV. [Silo applies it when the next live session starts](https://github.com/Silo-Server/silo-server/blob/6df18e8a37ebd5e79bb9f5f9d55dd62e530da6b7/docs/tv-api.md#L1399-L1412). Auger checks the media playlist at the address in the master, including the `behind` query. It passes the original master URL to AVPlay and leaves the starting position to the playlist.
+
+Auger makes no extra buffering call. It would risk applying the delay twice, and the S95C did not reliably honour the requested size. On 2 January 2027 a signed build on a QA77S95CAWXXY played live HLS with the Server stream already running. Each run called `setBufferingParam` in IDLE just before `prepareAsync`, once for `PLAYER_BUFFER_FOR_PLAY` and once for `PLAYER_BUFFER_FOR_RESUME`, with `PLAYER_BUFFER_SIZE_IN_SECOND`. Both calls returned `"success"` in every run.
 
 | Requested | Select to PLAYING | Select to moving position |
 | --- | ---: | ---: |
@@ -114,7 +116,7 @@ Auger leaves the Live TV buffer choice out of Playback settings. On 2 January 20
 
 There was one run per size. At 30 seconds, the position was already moving when `GET_LIVE_DURATION` reported `0|15360`. The entire live window held only 15.4 seconds. AVPlay started before it could have filled the requested buffer. The resume buffer after a stall remains untested. Runs without the call included Server startup, so their times cannot be compared.
 
-This test covered AVPlay's local start buffer. [Silo applies its own extra delay](https://github.com/Silo-Server/silo-server/blob/6df18e8a37ebd5e79bb9f5f9d55dd62e530da6b7/docs/tv-api.md#L1405-L1412) when it creates a live session. The TV loads the supplied playlist unchanged. The test did not measure that separate delay.
+This test covered AVPlay's local start buffer. The delay Silo sets in the playlist still needs a TV check.
 
 ### 4K live channels on the S95C (#1346)
 

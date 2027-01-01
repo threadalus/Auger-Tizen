@@ -325,6 +325,29 @@ function serveLimit(tv: Tv, options: { without?: readonly string[]; resetFails?:
     return state;
 }
 
+test("clearing a learned limit returns focus to Live TV buffer when available", async () => {
+    const { tv, settings } = await setup();
+    settings.revision = 39;
+    settings.bufferingRows = true;
+    settings.liveBufferDefault = 5;
+    serveLimit(tv);
+    try {
+        tv.fake.script("/tv/capabilities", { status: 200, body: { ...fixture("tv_capabilities_available"), supported_modes: ["live"], live_buffer_default_seconds: 5 } });
+        await tv.page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+        await tv.page.locator('[data-focus="live"]').waitFor();
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="playback"]').click();
+        const limit = tv.page.locator('[data-focus="learned-limit"]');
+        await limit.waitFor();
+        await tv.page.locator('[data-focus="live-buffer"]').focus();
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "learned-limit");
+        await tv.page.keyboard.press("Enter");
+        await limit.waitFor({ state: "detached" });
+        assert.equal(await tv.focused(), "live-buffer");
+    } finally { await tv.page.context().close(); }
+});
+
 test("the learned limit sits under the buffering row and Reset clears it with focus kept", async () => {
     const { tv, settings } = await setup();
     settings.bufferingRows = true;

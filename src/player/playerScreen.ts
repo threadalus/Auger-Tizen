@@ -903,6 +903,8 @@ export function mountPlayerScreen(
             scrub.cancel();
             reveal();
         }
+        // A local seek hides the preview key while busy. Its return must keep
+        // the next arrow press, even if it lands between keydown and keyup.
         const active = playingView(view);
         const nextActive = playingView(next);
         // A load unrelated to this choice (including a no-op choice) has no focus to restore.
