@@ -517,6 +517,7 @@ export function mountPlayerScreen(
         dismissed = false;
         cancelHide?.();
         cancelHide = clock.schedule(() => {
+            if (channel?.controlsPinned()) return reveal();
             cancelHide = undefined;
             render();
         }, OVERLAY_MS);
@@ -596,10 +597,14 @@ export function mountPlayerScreen(
         const layout = remoteKey(event, section) ?? key;
         event.preventDefault();
         const hiddenPrompt = overlay.classList.contains("player-overlay-hidden") && !menuOpen() && !scrub.timeline;
+        if (channel && !menuOpen() && !scrub.active && event.type === "keydown" && (key === "up" || key === "down")) {
+            if (!event.repeat) channel.holdVertical(key, onKey);
+            return;
+        }
         if (openingArrow === key) return;
         // Consume the whole press that revealed the transport, including unmarked TV repeats.
         if (hiddenPrompt && view.phase === "playing" && !scrub.active && !upNextShown()
-            && (key === "up" || key === "down" || (channel && key === "right")
+            && (key === "up" || key === "down"
                 || (key === "enter" && !released && isFreshSelect() && !pill.usable && !alerts.buttons.length))) {
             if (!channel && (key === "up" || key === "down")) openingArrow = key;
             selectHeld = undefined;
@@ -681,6 +686,7 @@ export function mountPlayerScreen(
             }
             if (key === "play_pause" || key === "play" || key === "pause") {
                 if (!canPlayPause()) return;
+                if (key === "play_pause" && channel?.doublePlayPause(menuOpen() || scrub.active)) return;
                 if (scrub.active) {
                     scrub.cancel();
                     bar.focus();
@@ -716,6 +722,12 @@ export function mountPlayerScreen(
         }
         if (hiddenPrompt) {
             if (channel && key === "left") return channel.channels();
+            if (channel && key === "right") {
+                reveal();
+                pause.focus();
+                render();
+                return;
+            }
             if (key === "left" || key === "right") {
                 // PlayerView.swift:208-216: holding Left/Right with controls hidden enters hold-seek without revealing controls; a short tap still skips.
                 if (!event.repeat) scrub.press(key, true);
