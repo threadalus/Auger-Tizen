@@ -4,7 +4,7 @@ import { scheduleStart, scheduleTime, type ScheduleZone } from "../ui/liveTVTime
 import { shownLocale } from "../i18n/format.ts";
 import { translate } from "../i18n/translate.ts";
 import { menuIcon } from "../ui/navigationIcon.ts";
-import { kindLabel, markedHeading, programTitle, stationLogo, updateClock } from "../ui/liveTVView.ts";
+import { episodeLine, kindLabel, markedHeading, programTitle, stationLogo, updateClock } from "../ui/liveTVView.ts";
 import type { OnNow } from "../ui/liveTVOnNow.ts";
 import { el } from "../ui/screen.ts";
 import type { Clock } from "../api/clock.ts";
@@ -51,45 +51,54 @@ export function stationProgram(context: ChannelPresentation): LiveTVProgram | un
         ? schedule.item(station.id)?.now?.program : program;
 }
 
-/** TVPlayerControls.swift:681-696,744-777 and LiveTVHUD.swift:261-286. */
+/** TVPlayerChannelName: the number in bold, then the name. */
+export function stationName({ number, name }: LiveTVChannel): HTMLElement {
+    const line = el("span", "channel-name-line");
+    if (number) line.append(el("bdi", "channel-number", number));
+    line.append(el("bdi", "channel-station", name));
+    return line;
+}
+
+/** TVPlayerControls.swift:681-696,744-777 and LiveTVHUD.swift:365-389. */
 export function mountStationLine(context: ChannelPresentation, footer: HTMLElement, title: HTMLElement) {
     const { station, schedule, base } = context;
     const line = el("div", "channel-line");
-    const range = el("span", "channel-range");
+    const details = el("div", "channel-details");
+    const facts = el("bdi", "channel-facts");
     const kind = el("span", "channel-kind");
     const badge = el("span", "channel-live-badge");
-    const next = el("span", "channel-next");
     const mark = el("span", "channel-mark");
     const stream = station.mode === "live";
-    line.append(stationLogo(station, base, footer), el("bdi", "channel-station", displayName(station)), badge, range, kind, next);
+    line.append(stationLogo(station, base, footer), stationName(station), badge);
+    details.append(facts, kind);
     title.after(mark);
     footer.prepend(line);
+    footer.append(details);
     let previous: LiveTVProgram | undefined;
     let locale: string | undefined;
-    let zone: ScheduleZone;
+    let rated: string | undefined;
     return (paused: boolean, behind: boolean) => {
         const item = schedule.item(station.id);
         const time = schedule.now;
         const program = stationProgram(context);
         const listed = program && program.listing !== "none";
+        const slot = item?.now && item.now.program.id === program?.id ? item.now : undefined;
         const timed = listed && program.endAt > program.startAt;
         if (stream) {
-            const heading = item?.now && item.now.program.id === program?.id ? programTitle(item.now) : program?.title;
+            const heading = slot ? programTitle(slot) : program?.title;
             title.textContent = !listed ? translate("tv.guide.noListings") : heading === station.name ? "" : heading ?? "";
         }
-        if (previous !== program || locale !== shownLocale() || zone !== schedule.timezone) {
-            zone = schedule.timezone;
+        const rating = slot?.summary?.contentRating ?? program?.rating;
+        if (previous !== program || locale !== shownLocale() || rated !== rating) {
+            rated = rating;
             previous = program;
             locale = shownLocale();
             kind.textContent = "";
             if (listed && program.kind) kind.append(kindLabel(program.kind));
-            range.textContent = timed ? timeRange(program, schedule.timezone) : "";
+            facts.textContent = listed ? [episodeLine(program.seasonNumber, program.episodeNumber, program.subtitle, "expanded"), rating].filter(Boolean).join(" · ") : "";
         }
         const broadcast = program?.isLive && program.startAt <= time && time < program.endAt;
         mark.textContent = !program || broadcast ? "" : program.isPremiere ? translate("tv.program.premiere") : program.isNew ? translate("tv.onNow.new") : "";
-        const following = item?.next;
-        next.textContent = following && program?.listing !== "none" && following.program.id !== program?.id
-            ? translate("tv.player.next", { title: isolated(programTitle(following)) }) : "";
         badge.hidden = behind;
         badge.classList.toggle("paused", stream && paused);
         badge.textContent = stream && paused ? translate("player.stats.phasePaused") : translate("tv.player.live");

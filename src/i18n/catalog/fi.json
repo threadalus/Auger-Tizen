@@ -1609,7 +1609,6 @@
  "tv.player.holdTip": "Avaa tämä luettelo katselun aikana pitämällä ylös tai alas painettuna",
  "tv.player.live": "Suora",
  "tv.player.moreIn": "Lisää kanavia: {name}",
- "tv.player.next": "Seuraavaksi: {title}",
  "tv.player.nextEpisodes": "Seuraavat jaksot",
  "tv.player.nextLabel": "Seuraavaksi",
  "tv.player.nothingPlaying.between": "Seuraava ohjelma alkaa pian.",

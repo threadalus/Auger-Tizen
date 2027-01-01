@@ -1609,7 +1609,6 @@
  "tv.player.holdTip": "Удерживайте «Вверх» или «Вниз» во время просмотра, чтобы открыть этот список",
  "tv.player.live": "В эфире",
  "tv.player.moreIn": "Другие каналы: {name}",
- "tv.player.next": "Далее: {title}",
  "tv.player.nextEpisodes": "Следующие серии",
  "tv.player.nextLabel": "Далее",
  "tv.player.nothingPlaying.between": "Следующая передача скоро начнётся.",

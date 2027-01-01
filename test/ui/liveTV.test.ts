@@ -112,9 +112,9 @@ for (const [source, timezone, offset, start, end] of [
         await tv.page.keyboard.press("Enter");
         await finishProgrammeStart(tv);
         await tv.eventually(async () => !tv.pendingReplies, "station schedule");
-        const range = (await tv.page.locator(".channel-range").innerText()).replace(/[\u2066-\u2069]/g, "");
+        const range = (await tv.page.locator(".shelf-program-time").textContent() ?? "").replace(/[\u2066-\u2069]/g, "");
         assert.equal(range, start + " – " + end);
-        assert.equal(await tv.page.locator(".channel-line .channel-kind").innerText(), "Movie");
+        assert.equal(await tv.page.locator(".channel-details .channel-kind").innerText(), "Movie");
         await tv.remote(38);
         assert.equal(await tv.page.locator(".player-ends").innerText(), "Ends " + end.split(" ").slice(0, 2).join(" "));
         const reads = tv.fake.requests.filter(r => r.path === settings);

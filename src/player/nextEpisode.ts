@@ -110,6 +110,21 @@ export async function onDeckPlays(read: Read, contentId: string, publish?: (item
     }
 }
 
+/** PlayerViewModel.swift:5095-5124. An episode shows its own still before the series' picture. */
+async function episodeArtwork(read: Read, { id, seriesId, seasonNumber, episodeNumber }: WatchDetail): Promise<Pick<PlayRequest, "backdropUrl" | "backdropThumbhash" | "backdropIsEpisodeStill"> | undefined> {
+    if (!seriesId || seasonNumber === undefined) return;
+    try {
+        const rows = await read(operations.listSeasonEpisodes(seriesId, seasonNumber));
+        const row = rows.find(row => row.id === id || foldsEpisode(row, id) || row.episodeNumber === episodeNumber);
+        if (!row?.stillUrl) return;
+        return {
+            backdropUrl: row.stillUrl,
+            ...(row.stillThumbhash === undefined ? {} : { backdropThumbhash: row.stillThumbhash }),
+            ...(row.stillIsEpisodeStill === undefined ? {} : { backdropIsEpisodeStill: row.stillIsEpisodeStill }),
+        };
+    } catch { /* The series' picture stays. */ }
+}
+
 /** Throws when the current title or the On Deck rows cannot be read. An empty row resolves to []. */
 export async function readOnDeck(read: Read, contentId: string, publish?: (items: readonly PlayRequest[]) => void, quality?: string): Promise<PlayRequest[]> {
     let seriesId: string | undefined;
@@ -139,15 +154,18 @@ export async function readOnDeck(read: Read, contentId: string, publish?: (items
                 const seriesTitle = card.seriesTitle?.trim();
                 const episodeLabels = card.episodeLabels ?? detail.episodeLabels;
                 const airDate = card.airDate ?? detail.airDate;
+                const artwork = detail.type === "episode" && !card.backdropIsEpisodeStill && await episodeArtwork(read, detail) || {
+                    backdropUrl: card.backdropUrl,
+                    ...(card.backdropThumbhash === undefined ? {} : { backdropThumbhash: card.backdropThumbhash }),
+                    ...(card.backdropIsEpisodeStill === undefined ? {} : { backdropIsEpisodeStill: card.backdropIsEpisodeStill }),
+                };
                 result.push({
                     contentId: detail.id,
                     fileId: file.fileId,
                     title: detail.title,
                     ...(card.year === undefined ? {} : { year: card.year }),
                     overview: card.overview,
-                    backdropUrl: card.backdropUrl,
-                    ...(card.backdropThumbhash === undefined ? {} : { backdropThumbhash: card.backdropThumbhash }),
-                    ...(card.backdropIsEpisodeStill === undefined ? {} : { backdropIsEpisodeStill: card.backdropIsEpisodeStill }),
+                    ...artwork,
                     startSeconds: start ?? 0,
                     ...(thumbnailPositionSeconds === undefined ? {} : { thumbnailPositionSeconds }),
                     ...(durationSeconds === undefined ? {} : { durationSeconds }),

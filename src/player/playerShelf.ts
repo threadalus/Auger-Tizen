@@ -116,6 +116,8 @@ type ShelfSource = { channel: ChannelPresentation; dismiss(): void } | {
 export function mountPlayerShelf(section: HTMLElement, source: ShelfSource) {
     const shelf = el("div", "player-shelf");
     const heading = document.createElement("h2");
+    const peek = el("div", "shelf-peek");
+    peek.setAttribute("aria-hidden", "true");
     const chapterCards: ReturnType<typeof chapterCard>[] = [];
     const episodeCards: ReturnType<typeof episodeCard>[] = [];
     const chapters: ShelfRow = { element: el("div", "shelf-strip"), cards: chapterCards, label: "" };
@@ -125,7 +127,7 @@ export function mountPlayerShelf(section: HTMLElement, source: ShelfSource) {
     const summary: ShelfRow = { element: info.button, cards: [info], label: "" };
     const channels = "channel" in source ? mountChannelRows(section, source.channel, source.dismiss, refresh) : undefined;
     const rows = channels ? [...channels.rows, summary] : [chapters, episodes, summary];
-    shelf.append(heading, ...rows.map(row => row.element));
+    shelf.append(heading, ...rows.map(row => row.element), peek);
     shelf.hidden = true;
     section.append(shelf);
     const places = new Map<ShelfRow, { index: number; id: string | undefined }>();
@@ -177,6 +179,8 @@ export function mountPlayerShelf(section: HTMLElement, source: ShelfSource) {
         if (opener) places.set(row, { index, id: card.button.dataset.focus });
         for (const entry of rows) entry.element.hidden = entry !== row;
         if (heading.textContent !== label) heading.textContent = label;
+        const below = opener && available[available.indexOf(row) + 1]?.label || "";
+        if (peek.textContent !== below) peek.textContent = below;
         shelf.hidden = false;
         section.classList.toggle("shelf-open", !!opener);
         if (opener && !info.open && !channels?.panel.open) focusCard(card.button);

@@ -1609,7 +1609,6 @@
  "tv.player.holdTip": "視聴中に上または下ボタンを長押しすると、このリストが開きます",
  "tv.player.live": "ライブ",
  "tv.player.moreIn": "{name}の他のチャンネル",
- "tv.player.next": "次：{title}",
  "tv.player.nextEpisodes": "次のエピソード",
  "tv.player.nextLabel": "次の番組",
  "tv.player.nothingPlaying.between": "次の番組はまもなく始まります。",

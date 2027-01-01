@@ -1609,7 +1609,6 @@
  "tv.player.holdTip": "觀看時按住向上或向下鍵即可開啟此清單",
  "tv.player.live": "直播",
  "tv.player.moreIn": "{name} 的更多頻道",
- "tv.player.next": "下一個：{title}",
  "tv.player.nextEpisodes": "接下來的集數",
  "tv.player.nextLabel": "下一個節目",
  "tv.player.nothingPlaying.between": "下一個節目即將開始。",

@@ -68,7 +68,7 @@ export function episodeCard(index: number, title: HTMLElement, controls: PlayerC
             labelKey = key;
             code.textContent = mark(item, deck ? undefined : season);
             const minutes = item.runtimeMinutes ?? Math.floor((item.durationSeconds ?? 0) / 60);
-            runtime.textContent = minutes > 0 ? durationText(minutes, false) : "";
+            runtime.textContent = minutes > 0 ? durationText(minutes, true) : "";
             if (title.firstChild!.textContent === text) return false;
             title.firstChild!.textContent = text;
             return true;

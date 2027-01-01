@@ -9,7 +9,7 @@ import { episodeLine, programTitle, stationLogo } from "../ui/liveTVView.ts";
 import { menuIcon } from "../ui/navigationIcon.ts";
 import { el } from "../ui/screen.ts";
 import { lostTV } from "./channelPages.ts";
-import { displayName, timeRange, type ChannelPresentation } from "./channelPresentation.ts";
+import { stationName, timeRange, type ChannelPresentation } from "./channelPresentation.ts";
 import { closeIcon, playIcon, starFillIcon } from "./playerIcons.ts";
 import { labelWithSymbol } from "./symbolLabel.ts";
 import { transportButton } from "./transportRow.ts";
@@ -42,12 +42,12 @@ export function mountChannelPanel(section: HTMLElement, context: ChannelPresenta
         const { channel, now, next, upcoming } = item;
         const program = now?.program;
         const station = el("div", "shelf-station");
-        station.append(stationLogo(channel, base, station), el("bdi", "", displayName(channel)));
+        station.append(stationLogo(channel, base, station), stationName(channel));
         panel.setAttribute("aria-label", channel.name);
         about.replaceChildren(station, el("h2", "", channelTitle(item)));
         if (program && program.listing !== "none") {
-            const episode = episodeLine(program.seasonNumber, program.episodeNumber, program.subtitle, "compact");
-            if (episode) about.append(el("div", "", episode));
+            const episode = episodeLine(program.seasonNumber, program.episodeNumber, program.subtitle, "expanded");
+            if (episode) about.append(el("div", "shelf-airing-episode", episode));
             about.append(el("div", "shelf-airing", [timeRange(program, schedule.timezone), now?.summary?.year ?? program.year,
                 now?.summary?.contentRating ?? program.rating].filter(Boolean).join(" · ")));
             const overview = description || program.description || now?.summary?.overview;
@@ -56,11 +56,13 @@ export function mountChannelPanel(section: HTMLElement, context: ChannelPresenta
         const following = (upcoming ?? (next ? [next] : []))
             .filter(slot => slot.program.startAt > schedule.now && slot.program.listing !== "none").slice(0, 2);
         if (following.length) about.append(el("h3", "", translate("home.addRow.sectionSchedule")));
+        const list = el("div", "shelf-airings");
         for (const { program } of following) {
             const row = el("div", "shelf-airing-next");
             row.append(el("span", "", scheduleTime(program.startAt, schedule.timezone)), el("bdi", "", program.title));
-            about.append(row);
+            list.append(row);
         }
+        about.append(list);
     }
 
     async function readSchedule(listed: LiveTVOnNowItem, signal: AbortSignal): Promise<void> {
@@ -93,6 +95,7 @@ export function mountChannelPanel(section: HTMLElement, context: ChannelPresenta
         read?.abort();
         read = undefined;
         panel.hidden = true;
+        section.querySelector(".shelf-held")?.classList.remove("shelf-held");
         about.replaceChildren();
         buttons.replaceChildren();
     }
@@ -138,6 +141,7 @@ export function mountChannelPanel(section: HTMLElement, context: ChannelPresenta
             labelWithSymbol(remove, closeIcon(), translate("tv.player.removeRecent"));
             buttons.append(remove);
         }
+        document.activeElement?.classList.add("shelf-held");
         panel.hidden = false;
         buttons.querySelector("button")!.focus();
         void readSchedule(item, signal);

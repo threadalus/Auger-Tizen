@@ -758,7 +758,8 @@
     line-height: 34px;
 }
 .player-episode, .player-facts { flex: none; }
-.player-episode::after, .player-episode-line .player-facts::before { content: " · "; }
+.player-episode-line { gap: 0; }
+.player-episode::after, .player-episode-line .player-facts::before { content: " · "; white-space: pre; }
 .player-facts:empty { display: none; }
 .player-title-row:not(.player-episode-line) .player-facts { position: absolute; top: 60px; inset-inline-start: 0; }
 .player-clock, .player-paused {
@@ -1257,7 +1258,19 @@
     color: #000000;
 }
 
-.player-time[hidden] { display: none; }
+.player-time[hidden], .player-time-chapter:empty, .player-time-note:not([hidden]) + .player-time-chapter { display: none; }
+.player .player-time-chapter {
+    min-width: 0;
+    margin: 0 22px;
+    margin-inline-end: auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    unicode-bidi: plaintext;
+    font-weight: 500;
+    color: rgba(255,255,255,.76);
+}
+.player-time-remaining { flex: none; }
 
 .player-time {
     display: flex;
@@ -3078,7 +3091,8 @@
 }
 .player.shelf-open .player-shelf { height: 376px; }
 .player[data-menu] .player-shelf { display: none; }
-.player-shelf h2 {
+.shelf-peek { position: absolute; top: 350px; left: 0; right: 0; white-space: nowrap; }
+.player-shelf h2, .shelf-peek {
     margin: 0 80px 8px;
     font-size: calc(30px * var(--silo-sf-cap-scale));
     font-weight: 600;
@@ -3129,7 +3143,7 @@
     object-fit: cover;
     max-width: none;
 }
-.shelf-chapter[aria-current="true"] .shelf-picture { box-shadow: 0 0 0 3px rgba(255,255,255,.65); }
+.shelf-chapter[aria-current="true"]:not(:focus) .shelf-picture::after { content: ""; position: absolute; inset: 0; border: 3px solid rgba(255,255,255,.65); border-radius: inherit; }
 .shelf-chapter:focus .shelf-picture { box-shadow: 0 0 0 3px #141414, 0 0 0 9px white; }
 .shelf-time {
     position: absolute;
@@ -3166,7 +3180,8 @@
     border-radius: 20px;
     box-shadow: inset 0 0 0 1px rgba(255,255,255,.14);
 }
-.shelf-text:focus { background: white; color: black; }
+.shelf-channel[aria-current="true"], .shelf-text[aria-current="true"] { background: rgba(255,255,255,.2); box-shadow: inset 0 0 0 1px rgba(255,255,255,.4); }
+.shelf-text:focus { background: white; color: black; box-shadow: none; }
 .shelf-text .shelf-picture { display: none; }
 .shelf-text .shelf-name { max-height: 124px; line-height: 31px; font-size: calc(25px * var(--silo-sf-cap-scale)); }
 .shelf-text .shelf-time, .shelf-text .shelf-caption {
@@ -3219,7 +3234,7 @@
     font-size: calc(24px * var(--silo-sf-cap-scale));
     font-weight: 700;
 }
-.shelf-episode-info svg { width: 28px; height: 30px; flex: none; }
+.shelf-episode-info svg { width: 24px; height: 30px; flex: none; margin-inline: -2px 7px; }
 .shelf-code { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .shelf-runtime {
     flex: none;
@@ -3292,7 +3307,7 @@
 .shelf-fact {
     display: flex;
     justify-content: space-between;
-    line-height: 31px;
+    line-height: 29.7px;
     font-size: calc(25px * var(--silo-sf-cap-scale));
     font-variant-numeric: tabular-nums;
 }
@@ -3310,6 +3325,7 @@
     transform: translateY(-50%);
     background: rgba(12,12,12,.9);
     border-radius: 32px;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.16);
     color: white;
     outline: none;
     max-height: 700px;
@@ -3337,10 +3353,10 @@
     box-sizing: border-box;
     padding: 20px 22px;
     border-radius: 20px;
-    background: rgba(255,255,255,.13);
+    background: #262626;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.14);
 }
-.shelf-channel:focus { background: white; color: black; }
-.shelf-channel[aria-current="true"]:not(:focus) { box-shadow: inset 0 0 0 2px rgba(255,255,255,.66); }
+.shelf-channel:focus, .shelf-channel.shelf-held { background: white; color: black; box-shadow: none; }
 .shelf-station, .shelf-station-name { display: flex; align-items: center; }
 .shelf-station .live-tv-logo { width: 64px; height: 64px; margin-inline-end: 16px; font-size: calc(24px * var(--silo-sf-cap-scale)); }
 .shelf-station-label, .shelf-station-name .shelf-name { min-width: 0; }
@@ -3359,13 +3375,13 @@
 }
 .shelf-channel-number { margin-top: 3px; }
 .shelf-channel > .shelf-name { margin-top: 14px; line-height: 34px; max-height: 34px; font-size: calc(27px * var(--silo-sf-cap-scale)); }
-.shelf-channel .channel-progress { display: block; margin-top: 35px; height: 5px; }
+.shelf-channel .channel-progress { display: block; margin-top: 35px; height: 5px; background: rgba(255,255,255,.22); }
+.shelf-channel .live-tv-progress { background: #ff4245; }
 .shelf-channel .channel-progress[hidden] { visibility: hidden; }
-.shelf-channel:focus .channel-progress { background: rgba(0,0,0,.2); }
-.shelf-channel:focus .live-tv-progress { background: black; }
+.shelf-channel:focus .channel-progress, .shelf-held .channel-progress { background: rgba(0,0,0,.2); }
 .shelf-channel-time { margin-top: 8px; }
-.shelf-channel-list { font-size: calc(26px * var(--silo-sf-cap-scale)); font-weight: 600; }
-.shelf-channel-list svg { display: block; width: 48px; height: 48px; margin-bottom: 22px; }
+.shelf-channel-list { padding-top: 56px; font-size: calc(26px * var(--silo-sf-cap-scale)); font-weight: 600; }
+.shelf-channel-list svg { display: block; width: 44px; height: 44px; margin-bottom: 12px; }
 .shelf-channel-list bdi { margin-top: 6px; }
 .shelf-channel-panel:not([hidden]) {
     position: absolute;
@@ -3388,7 +3404,7 @@
     font-weight: 500;
 }
 .shelf-channel-body .live-tv-logo { width: 52px; height: 52px; margin-inline-end: 14px; }
-.shelf-about bdi, .shelf-about > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shelf-about > div:not(.shelf-airings):not(.shelf-station), .shelf-airing-next bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shelf-about h2, .shelf-about p {
     display: -webkit-box;
     -webkit-box-orient: vertical;
@@ -3396,12 +3412,33 @@
     overflow-wrap: break-word;
     unicode-bidi: plaintext;
 }
-.shelf-about h2 { margin: 16px 0 6px; font-size: calc(44px * var(--silo-sf-cap-scale)); -webkit-line-clamp: 2; }
-.shelf-airing { margin-top: 6px; font-size: calc(26px * var(--silo-sf-cap-scale)); opacity: .76; }
+.shelf-about h2 { margin: 16px 0 0; font-size: calc(44px * var(--silo-sf-cap-scale)); font-weight: 700; -webkit-line-clamp: 2; }
+.shelf-airing-episode, .shelf-airing { margin-top: 6px; }
+.shelf-airing { font-size: calc(26px * var(--silo-sf-cap-scale)); opacity: .76; }
 .shelf-about p { margin: 14px 0 0; font-weight: 400; line-height: 38px; opacity: .88; -webkit-line-clamp: 6; }
-.shelf-about h3 { margin: 24px 0 5px; font-size: calc(24px * var(--silo-sf-cap-scale)); opacity: .72; }
-.shelf-airing-next { display: flex; margin-top: 5px; font-weight: 600; font-size: calc(25px * var(--silo-sf-cap-scale)); }
-.shelf-airing-next span { min-width: 140px; margin-inline-end: 24px; opacity: .72; font-variant-numeric: tabular-nums; }
+.shelf-about h3 { margin: 24px 0 0; font-size: calc(24px * var(--silo-sf-cap-scale)); font-weight: 600; opacity: .72; }
+/* A table, because Chromium 56 has no grid and the times share one width. */
+.shelf-airings { display: table; table-layout: auto; width: 100%; font-size: calc(25px * var(--silo-sf-cap-scale)); }
+.shelf-airing-next { display: table-row; }
+.shelf-airing-next > * { display: table-cell; padding-top: 5px; }
+.shelf-airing-next span { white-space: nowrap; padding-inline-end: 24px; font-weight: 400; opacity: .72; font-variant-numeric: tabular-nums; }
+.shelf-airing-next bdi { width: 100%; max-width: 0; font-weight: 600; }
 .shelf-actions { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 34px; }
-.shelf-actions .player-button { display: flex; align-items: center; min-width: 0; padding: 12px 24px; }
-.shelf-actions .player-button-symbol { height: 32px; }
+.shelf-actions .player-button {
+    --player-symbol-size: 32px;
+    --player-symbol-gap: 12px;
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    min-width: 0;
+    height: 66px;
+    margin: 0;
+    padding: 0 23px;
+    border: 1px solid rgba(255,255,255,.2);
+    border-radius: 33px;
+    background: rgba(0,0,0,.42);
+    color: white;
+    font-size: calc(25px * var(--silo-sf-cap-scale));
+    font-weight: 600;
+}
+.shelf-actions .player-button:focus { border-color: transparent; background: white; color: black; }

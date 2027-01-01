@@ -144,6 +144,24 @@ test("a fresh candidate must match the authorized row and expose a readable perm
     }
 });
 
+// PlayerViewModel.swift:5095-5124, silo-apple 9cf66a72.
+test("an On Deck episode shows its own still, and the series' picture when the season has none or cannot be read", async () => {
+    for (const [season, expected] of [
+        [{ items: [{ ...row(NEXT, 1, 2), still_url: "/images/still.jpg", still_is_episode_still: true }] }, ["/images/still.jpg", true]],
+        [{ items: [row(NEXT, 1, 2)] }, ["/images/series.jpg", false]],
+        [new Error("down"), ["/images/series.jpg", false]],
+    ] as const) {
+        const r = rig();
+        r.data.set(watchPath(CURRENT), { ...watch(CURRENT, 1, 1), series_id: "other-series" });
+        r.data.set(seasonPath(1), season);
+        r.data.set("/home/sections", { sections: [{ id: "next_up", section_type: "next_up", title: "Next Up", items: [
+            { content_id: NEXT, type: "episode", title: "Pilot", series_id: SERIES, backdrop_url: "/images/series.jpg", backdrop_is_episode_still: false },
+        ] }] });
+        const result = await onDeckPlay(r.read, CURRENT);
+        assert.deepEqual([result?.backdropUrl, result?.backdropIsEpisodeStill], expected);
+    }
+});
+
 test("an On Deck episode keeps the card series title and the fresh season and episode numbers", async () => {
     const current = "episode:here";
     const other = "episode:there";

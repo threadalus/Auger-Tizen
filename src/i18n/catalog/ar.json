@@ -1609,7 +1609,6 @@
  "tv.player.holdTip": "اضغط مع الاستمرار على السهم لأعلى أو لأسفل أثناء المشاهدة لفتح هذه القائمة",
  "tv.player.live": "مباشر",
  "tv.player.moreIn": "المزيد في {name}",
- "tv.player.next": "التالي: {title}",
  "tv.player.nextEpisodes": "الحلقات اللاحقة",
  "tv.player.nextLabel": "التالي",
  "tv.player.nothingPlaying.between": "سيبدأ البرنامج التالي قريبًا.",

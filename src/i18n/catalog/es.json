@@ -1609,7 +1609,6 @@
  "tv.player.holdTip": "Mantén presionado Arriba o Abajo mientras ves algo para abrir esta lista",
  "tv.player.live": "En directo",
  "tv.player.moreIn": "Más en {name}",
- "tv.player.next": "Siguiente: {title}",
  "tv.player.nextEpisodes": "Próximos episodios",
  "tv.player.nextLabel": "A continuación",
  "tv.player.nothingPlaying.between": "El siguiente programa empieza pronto.",
