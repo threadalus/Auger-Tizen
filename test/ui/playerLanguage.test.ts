@@ -103,7 +103,12 @@ const remote = (page: Page, keyCode: number): Promise<void> => page.evaluate(cod
 const show = (page: Page, view: PlaybackView): Promise<void> => page.evaluate(next => window.player.show(next), view);
 /** Transport is physical left to right. */
 async function openPanel(page: Page, target: "audio" | "subtitles" | "playback" | "stats" | "info"): Promise<void> {
-    if (await focusedId(page) !== "pause") await remote(page, DOWN);
+    if (await focusedId(page) !== "pause") {
+        // From another button, Down enters the rows. Reset through the timeline.
+        if (await page.locator(".player-transport :focus").count()) await remote(page, UP);
+        await remote(page, DOWN);
+        assert.equal(await focusedId(page), "pause");
+    }
     for (const id of ["forward", "audio", "subtitles", "playback"]) {
         await remote(page, RIGHT);
         assert.equal(await focusedId(page), id);
