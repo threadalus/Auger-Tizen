@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, test } from "node:test";
 import { setAppLanguage } from "../../src/i18n/language.ts";
 import { registerCatalog } from "../../src/i18n/translate.ts";
-import { endDate, withEndTime } from "../../src/player/endTime.ts";
+import { endDate, endLabel } from "../../src/player/endTime.ts";
 import { episodeTag } from "../../src/player/playerScreen.ts";
 
 const catalog = (tag: string): Record<string, string> =>
@@ -25,24 +25,24 @@ test("endDate computes wall-clock finish at playback speed and omits when nothin
     assert.equal(endDate(now, 6446, -2)?.getTime(), now + 6446_000);
 });
 
-test("withEndTime appends localized Ends time and isolates RTL labels", () => {
+test("endLabel shows localized Ends time and isolates RTL labels", () => {
     const now = new Date(2026, 10, 22, 19, 17, 34).getTime();
-    assert.equal(withEndTime("−0:00", now, 0, 1), "−0:00");
-    assert.equal(withEndTime("−1:47:26", now, 1e13, 1), "−1:47:26");
-    assert.equal(withEndTime("−1:47:26", now, 6446, 1), "−1:47:26 · Ends 9:05 PM");
-    assert.equal(withEndTime("−1:47:26", now, 6446, 2), "−1:47:26 · Ends 8:11 PM");
+    assert.equal(endLabel(endDate(now, 0, 1)?.getTime()), "");
+    assert.equal(endLabel(endDate(now, 1e13, 1)?.getTime()), "");
+    assert.equal(endLabel(endDate(now, 6446, 1)?.getTime()), "Ends 9:05 PM");
+    assert.equal(endLabel(endDate(now, 6446, 2)?.getTime()), "Ends 8:11 PM");
 
     registerCatalog("ar", catalog("ar"));
     setAppLanguage("ar");
-    const arabic = withEndTime("−1:47:26", now, 6446, 1);
-    assert.ok(arabic.startsWith("−1:47:26 · \u2068") && arabic.endsWith("\u2069"), `expected isolated RTL label: ${arabic}`);
+    const arabic = endLabel(endDate(now, 6446, 1)?.getTime());
+    assert.ok(arabic.startsWith("\u2068") && arabic.endsWith("\u2069"), `expected isolated RTL label: ${arabic}`);
 });
 
 test("Ends follows the selected channel zone including a fixed server offset", () => {
     const now = Date.parse("2026-01-02T13:00:00Z");
-    assert.equal(withEndTime("−7:00", now, 420, 1, "Australia/Melbourne"), "−7:00 · Ends 12:07 AM");
-    assert.equal(withEndTime("−7:00", now, 420, 1, "UTC"), "−7:00 · Ends 1:07 PM");
-    assert.equal(withEndTime("−7:00", now, 420, 1, 19800), "−7:00 · Ends 6:37 PM");
+    assert.equal(endLabel(endDate(now, 420, 1)?.getTime(), "Australia/Melbourne"), "Ends 12:07 AM");
+    assert.equal(endLabel(endDate(now, 420, 1)?.getTime(), "UTC"), "Ends 1:07 PM");
+    assert.equal(endLabel(endDate(now, 420, 1)?.getTime(), 19800), "Ends 6:37 PM");
 });
 
 test("episodeTag uses catalog.episodeCaption and falls back to seasonShort or episodeShort", () => {

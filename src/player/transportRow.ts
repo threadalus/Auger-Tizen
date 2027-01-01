@@ -1,11 +1,10 @@
 import { translate } from "../i18n/translate.ts";
 import { el } from "../ui/screen.ts";
-import { transportChannelIcon, transportChannelsIcon, transportCloseIcon, transportLiveIcon, transportPauseIcon, transportPlayIcon } from "./playerIcons.ts";
+import { transportAudioIcon, transportChannelsIcon, transportLiveIcon, transportPauseIcon, transportPlaybackIcon, transportPlayIcon, transportSubtitlesIcon } from "./playerIcons.ts";
+import type { PlayerMenuEntry } from "./playerMenu.ts";
 import { labelWithSymbol } from "./symbolLabel.ts";
 
 export interface ChannelActions {
-    canStep(): boolean;
-    step(delta: number): void;
     channels(): void;
     goLive?(): void;
 }
@@ -31,45 +30,41 @@ export function transportButton(id: string, activate: () => void, labeled = fals
     return button;
 }
 
-/** TVPlayerTransportCluster and the live stream row share the same physical order. */
-export function mountTransport(toggle: () => void, dismiss: () => void, channel?: ChannelActions) {
+/** TVPlayerTransportCluster:48-70 and LiveTVHUD:161-188. Media order is physical, including in Arabic. */
+export function mountTransport(toggle: () => void, open: (entry: PlayerMenuEntry) => void, channel?: ChannelActions, captions?: () => void) {
     const element = el("div", "player-transport");
     element.dir = "ltr";
-    const primary = el("div", "player-transport-group");
-    const secondary = el("div", "player-transport-group player-transport-secondary");
-    const pause = transportButton("pause", toggle);
-    const close = transportButton("close", dismiss);
-    close.classList.add("player-close-button");
-    primary.append(pause);
-    const previous = channel && transportButton("previous-channel", () => channel.step(-1));
-    const next = channel && transportButton("next-channel", () => channel.step(1));
+    const pause = transportButton("pause", toggle, true);
     const stations = channel && transportButton("channels", channel.channels, true);
+    const menuButtons = {
+        subtitles: transportButton(captions ? "captions" : "subtitles", captions ?? (() => open("subtitles")), true),
+        audio: transportButton("audio", () => open("audio"), true),
+        playback: transportButton("playback", () => open("playback"), true),
+    };
     const goLive = channel?.goLive && transportButton("go-live", () => {
         pause.focus();
         channel.goLive?.();
     }, true);
-    if (goLive) secondary.append(goLive);
-    if (previous && next && stations) secondary.append(previous, next, stations);
-    secondary.append(close);
-    element.append(primary, secondary);
+    element.append(pause);
+    if (stations) element.append(stations);
+    element.append(...Object.values(menuButtons));
+    if (goLive) element.append(goLive);
 
     function label(): void {
-        setIcon(close, translate("player.audio.close"), transportCloseIcon());
-        if (previous) setIcon(previous, translate("tv.player.channelDown"), transportChannelIcon(true));
-        if (next) setIcon(next, translate("tv.player.channelUp"), transportChannelIcon(false));
         if (stations) labelWithSymbol(stations, transportChannelsIcon(), translate("tv.player.channels"));
         if (goLive) labelWithSymbol(goLive, transportLiveIcon(), translate("tv.player.goLive"));
+        const on = menuButtons.subtitles.getAttribute("aria-pressed") === "true";
+        labelWithSymbol(menuButtons.subtitles, transportSubtitlesIcon(on), translate(!captions ? "options.tabSubtitles" : on ? "tv.player.subtitlesOn" : "tv.player.subtitlesOff"));
+        labelWithSymbol(menuButtons.audio, transportAudioIcon(), translate("options.tabAudio"));
+        labelWithSymbol(menuButtons.playback, transportPlaybackIcon(), translate("player.hud.playback"));
     }
-    function update(paused: boolean, behind = false): void {
-        setIcon(pause, paused ? translate("player.audio.play") : translate("player.audio.pause"), paused ? transportPlayIcon() : transportPauseIcon());
-        if (previous && next && channel) {
-            const hidden = !channel.canStep();
-            if (hidden && (document.activeElement === previous || document.activeElement === next)) pause.focus();
-            previous.hidden = next.hidden = hidden;
-        }
+    function update(paused: boolean, offersLive = false): void {
+        const text = paused ? translate("player.audio.play") : translate("player.audio.pause");
+        pause.setAttribute("aria-label", text);
+        labelWithSymbol(pause, paused ? transportPlayIcon() : transportPauseIcon(), text);
         if (goLive) {
-            if (!behind && document.activeElement === goLive) pause.focus();
-            goLive.hidden = !behind;
+            if (!offersLive && document.activeElement === goLive) pause.focus();
+            goLive.hidden = !offersLive;
         }
     }
     function move(delta: number): void {
@@ -78,5 +73,5 @@ export function mountTransport(toggle: () => void, dismiss: () => void, channel?
         buttons[Math.max(0, Math.min(index + delta, buttons.length - 1))]?.focus();
     }
     label();
-    return { element, primary, close, pause, label, update, move };
+    return { element, pause, menuButtons, label, update, move };
 }

@@ -9,17 +9,6 @@ const CARD_WIDTH = 340;
 /** SwiftUI line height of SF Pro Rounded Semibold 24, the preview clock. The still is the 180pt frame in `scrubPreviewCard`. */
 const PREVIEW_TEXT_LINE = 28.265625;
 const PREVIEW_FRAME_HEIGHT = 180;
-/** SwiftUI line height of SF Pro Rounded Semibold 28, the transport clock under the scrubber. */
-const TIME_ROW_LINE = 32.9765625;
-/**
- * `scrubPreviewBottomInset` is 300 from the bottom of `TVPlayerControls`, and the handle
- * is the centre of the 56pt track. Under it: spacing 12, the clock, spacing 12, the 66pt
- * transport, and the stack's 48pt bottom padding. The card bottom is the difference above
- * the handle. The safe area shifts both, so it is not part of this gap.
- */
-const HANDLE_CENTER_FROM_CONTROLS_BOTTOM = 48 + 66 + 12 + TIME_ROW_LINE + 12 + 56 / 2;
-const ABOVE_HANDLE = 300 - HANDLE_CENTER_FROM_CONTROLS_BOTTOM;
-
 /**
  * Apple `scrubPreviewLeadingInset`: center the card on the playhead and keep it inside the
  * timeline's horizontal bounds. The inset is the live bar, which is the measured transport
@@ -36,11 +25,7 @@ function placeThumbnail(frame: HTMLElement, parent: HTMLElement, seconds: number
     const minimum = track.left;
     const maximum = Math.max(minimum, track.right - CARD_WIDTH);
     const left = Math.min(Math.max(playhead - CARD_WIDTH / 2, minimum), maximum);
-    const handleCenter = track.top + track.height / 2;
     frame.style.left = `${left - host.left}px`;
-    // The extra station line raises channelPreviewBottomInset from 300 to 380.
-    const lift = parent.closest(".channel-player") ? 80 : 0;
-    frame.style.bottom = `${host.bottom - (handleCenter - ABOVE_HANDLE) + lift}px`;
 }
 
 /** Shared sprite-sheet thumbnail renderer: one loaded sheet and at most one in-flight request. */

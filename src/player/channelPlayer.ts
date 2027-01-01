@@ -25,7 +25,7 @@ import type { PlayerPlatform } from "./startPlayback.ts";
 import type { StartupSettingsCache } from "./startupSettings.ts";
 import { mountPlayerScreen, type PlayerScreen } from "./playerScreen.ts";
 import { stationList, type ChannelPresentation } from "./channelPresentation.ts";
-import { mountStreamControls } from "./liveStreamControls.ts";
+import { mountLivePlayer } from "./livePlayer.ts";
 
 export interface ChannelUpdates {
     readonly schedule: OnNow;
@@ -102,7 +102,7 @@ export function mountChannelPlayer(
     let cancelWatch: (() => void) | undefined;
     let cancelSwitch: (() => void) | undefined;
     let player: PlayerScreen | undefined;
-    let streamControls: ReturnType<typeof mountStreamControls> | undefined;
+    let streamControls: ReturnType<typeof mountLivePlayer> | undefined;
     let drawer: ReturnType<typeof stationList> | undefined;
     let opener: HTMLElement | undefined;
     let cancelNotice: (() => void) | undefined;
@@ -119,6 +119,7 @@ export function mountChannelPlayer(
     // The two most recent pictures survive a refused switch, unlike the one-shot recovery target.
     let recent: LiveTVChannel[] = [];
     let lastPicture: LiveTVChannel | undefined;
+    let returning = false;
     let refused: { id: string; at: number } | undefined;
     const actions = el("div", "channel-actions");
     const retry = transportButton("retry", () => {
@@ -204,7 +205,7 @@ export function mountChannelPlayer(
         return {
             station, program: state.program, schedule: request.schedule, base: request.base,
             covered: () => !!drawer, controlsPinned: () => !!vertical || !!drawer,
-            holdVertical, doublePlayPause, canStep, step, channels,
+            holdVertical, doublePlayPause, channels, returning,
             ...(state.kind === "scheduled" ? {
                 livePosition: () => scheduled?.livePosition() ?? 0,
                 goLive: () => scheduled?.goLive(),
@@ -254,6 +255,7 @@ export function mountChannelPlayer(
         section.classList.add("browsing-channels");
         section.append(drawer.element);
         resize(true);
+        scheduled?.refreshView();
         drawer.move(0);
     }
 
@@ -266,12 +268,14 @@ export function mountChannelPlayer(
     // AVPlay has already released the old session. Rejoin that station at its
     // current position and count the next step from the refused station.
     function returnAfterRefusal(reason: MessageKey): boolean {
-        if (channel.mode !== "live" || !lastPicture || lastPicture.id === channel.id) return false;
+        if (!lastPicture || lastPicture.id === channel.id) return false;
         refused = { id: channel.id, at: clock.now() };
         const title = translate("tv.live.switchFailed", { channel: isolated(channel.name) });
         notice.textContent = title + "\n" + translate(reason);
         stopWatching();
         channel = lastPicture;
+        visit.audio = undefined;
+        returning = true;
         logoVisit = {};
         lastPicture = undefined;
         request.onSelect?.(channel, updates);
@@ -292,10 +296,11 @@ export function mountChannelPlayer(
     function select(target: LiveTVChannel): void {
         resume = undefined;
         if (target.id !== channel.id) {
-            visit.pause = undefined;
+            visit.pause = visit.audio = undefined;
             logoVisit = {};
         }
         refused = undefined;
+        returning = false;
         clearNotice();
         cancelSwitch?.();
         tuner.stop();
@@ -368,7 +373,10 @@ export function mountChannelPlayer(
 
     function card(title: MessageKey, body?: MessageKey, canRetry = false, explanation?: MessageKey): void {
         firstPlayPause = undefined;
-        if (title !== "tv.player.tuning") lastPicture = undefined;
+        if (title !== "tv.player.tuning") {
+            lastPicture = undefined;
+            returning = false;
+        }
         spinner.hidden = title !== "tv.player.tuning" && title !== "tv.player.unreachable.title" && live?.state.phase !== "starting";
         const slot = title === "tv.player.tuning" ? request.schedule.item(channel.id)?.now : undefined;
         const current = slot && programTitle(slot);
@@ -412,10 +420,7 @@ export function mountChannelPlayer(
         pauseDwell();
         const stream = live;
         live = undefined;
-        if (stream) {
-            stream.stop();
-            visit.releasing = Promise.all([visit.releasing, stream.released()]).then(() => {});
-        }
+        if (stream) visit.releasing = Promise.all([visit.releasing, stream.stop()]).then(() => {});
         clearScreen();
         const controller = scheduled;
         scheduled = undefined;
@@ -451,7 +456,8 @@ export function mountChannelPlayer(
                         picture();
                         if (streamControls) streamControls.update();
                         else {
-                            streamControls = mountStreamControls(section, presentation(state), stream, platform.avplay, clock, leave);
+                            streamControls = mountLivePlayer(section, presentation(state), stream, platform.avplay, clock, visit, leave);
+                            returning = false;
                             if (drawer) resize(true);
                         }
                     }
@@ -482,6 +488,7 @@ export function mountChannelPlayer(
             const reason = error.kind === "terminal" ? error.reason
                 : error.kind === "server" && error.reason && "status" in error.reason ? error.reason.problemId : undefined;
             if (reason === "stream_limit_reached" || reason === "tv_stream_limit_reached") {
+                if (returnAfterRefusal("tv.live.refused.limit.account")) return;
                 return card("tv.live.refused.limit.title", "tv.live.refused.limit.account");
             }
             const transient = error.kind === "network" || error.kind === "session_expired"
@@ -534,6 +541,7 @@ export function mountChannelPlayer(
                 if (!player) {
                     if (drawer) resize(true);
                     player = mountPlayerScreen(frame, controller, clock, request.base, undefined, presentation(state));
+                    returning = false;
                 }
             }
         });
@@ -621,9 +629,9 @@ export function mountChannelPlayer(
         event.preventDefault();
         event.stopPropagation();
         if (event.repeat && key !== "left" && key !== "right") return;
-        if (key === "up" || key === "down") return holdVertical(key, release => streamControls?.key(key, release));
+        if (!streamControls?.menuOpen && (key === "up" || key === "down")) return holdVertical(key, release => streamControls?.key(key, release));
         if (key === "play_pause") {
-            if (doublePlayPause(!!drawer || !panel.hidden)) return;
+            if (doublePlayPause(!!drawer || !panel.hidden || !!streamControls?.menuOpen)) return;
             if (player) return scheduled?.togglePause();
         }
         const physical = physicalKey(event);
@@ -645,6 +653,7 @@ export function mountChannelPlayer(
             if (live?.state.phase === "playing" && ["paused", "interrupted", "expired"].includes(live.state.mode)) visit.pause = { at: undefined };
             clearNotice();
             lastPicture = refused = undefined;
+            returning = false;
             cancelSwitch?.();
             closeDrawer();
             lineupRead?.abort();

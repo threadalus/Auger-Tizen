@@ -144,11 +144,13 @@ async function open(timelineOffset = 0, intervals?: { backward: number; forward:
         async close() { await page.evaluate(() => window.trickplay.destroy()); await context.close(); } };
 }
 
-const remote = (page: Page, keyCode: number): Promise<void> => page.evaluate((code) => {
-    const target = document.activeElement ?? document.body;
-    target.dispatchEvent(new KeyboardEvent("keydown", { keyCode: code, bubbles: true, cancelable: true }));
-    target.dispatchEvent(new KeyboardEvent("keyup", { keyCode: code, bubbles: true, cancelable: true }));
-}, keyCode);
+const remote = (page: Page, ...keys: number[]): Promise<void> => page.evaluate(codes => {
+    for (const keyCode of codes) {
+        const target = document.activeElement ?? document.body;
+        target.dispatchEvent(new KeyboardEvent("keydown", { keyCode, bubbles: true, cancelable: true }));
+        target.dispatchEvent(new KeyboardEvent("keyup", { keyCode, bubbles: true, cancelable: true }));
+    }
+}, keys);
 const focus = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute("data-focus"));
 const capture = async (page: Page, name: string): Promise<void> => { if (CAPTURE !== undefined) await page.screenshot({ path: join(CAPTURE, `${name}.png`), animations: "disabled" }); };
 
@@ -209,8 +211,9 @@ test("matched native-size seek journey: active JPEG, failure fallback and cancel
         await r.page.evaluate(() => { window.trickplay.avplay.tick(1225000); window.trickplay.avplay.tick(985000); });
         r.status(403);
         const failed = BASELINE === undefined ? r.page.waitForResponse((response) => response.url().includes("sig=synthetic-2") && response.status() === 403) : Promise.resolve();
-        if (BASELINE === undefined) await remote(r.page, 13);
-        await remote(r.page, 39);
+        // Let only the final target request the failing sheet. A response between presses could renew it twice.
+        if (BASELINE === undefined) await remote(r.page, 13, 39);
+        else await remote(r.page, 39);
         await failed.catch((error: unknown) => { throw new Error(`Synthetic failure journey: ${JSON.stringify({ sheets: r.sheets.map((sheet) => sheet.url), manifestReads: r.previews.manifestReads, watchReads: r.previews.watchReads })}: ${String(error)}`); });
         if (BASELINE === undefined) {
             await r.page.waitForFunction(() => document.querySelector(".player-thumbnail img") === null);
@@ -303,8 +306,7 @@ for (const failure of [401, 404, 503, "offline"] as const) {
             const failed = r.page.waitForResponse((response) => response.url().includes("/trickplay?file_id=42") && r.previews.manifestReads === 2);
             const predicate = (request: Request): boolean => request.url().includes(".jpg?exp=") && request.url().includes("sig=synthetic-2");
             const secondImage = failure === "offline" ? r.page.waitForEvent("requestfailed", { predicate }) : r.page.waitForEvent("requestfinished", { predicate });
-            await remote(r.page, 13);
-            await remote(r.page, 39);
+            await remote(r.page, 13, 39);
             await failed;
             await secondImage;
             // The network can finish before the image error reaches the player and starts its backoff.
@@ -394,20 +396,17 @@ test("a plain pause shows no preview card, and a paused timeline scrub keeps App
             const card = box(".player-thumbnail");
             const series = box(".player-series");
             const title = box(".player-overlay .player-title");
-            // The card is pointer-events: none, so hit testing cannot see it. Compare paint order: z-index, then DOM order.
-            const cardNode = document.querySelector(".player-thumbnail")!;
-            const footerNode = document.querySelector(".player-footer")!;
-            const level = (node: Element): number => Number(getComputedStyle(node).zIndex) || 0;
-            const footerPaintsOver = level(footerNode) > level(cardNode) || (level(footerNode) === level(cardNode) && (cardNode.compareDocumentPosition(footerNode) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
-            const painted = (node: Element): boolean => getComputedStyle(node).opacity !== "0" && getComputedStyle(node).visibility === "visible";
-            return { painted: painted(cardNode) && painted(footerNode) && painted(document.querySelector(".player-series")!), cardBottom: card.bottom, seriesTop: series.top, titleTop: title.top, footerPaintsOver };
+            return {
+                headerBottom: Math.max(series.bottom, title.bottom), cardTop: card.top, cardBottom: card.bottom,
+                painted: [".player-thumbnail", ".player-series", ".player-footer"].every(selector => {
+                    const style = getComputedStyle(document.querySelector(selector)!);
+                    return style.opacity !== "0" && style.visibility === "visible";
+                }),
+            };
         });
         await capture(r.page, "06-paused-preview-footer");
-        // titleFooter has no scrub condition and sits after TVScrubPreviewLayer in the ZStack. Its series line
-        // starts 8pt above the card's bottom edge, draws over the card, and the title row clears it.
-        assert.ok(Math.abs(layout.cardBottom - layout.seriesTop - 7.984375) < 0.01, `card bottom ${layout.cardBottom}, series top ${layout.seriesTop}`);
-        assert.ok(layout.titleTop >= layout.cardBottom, `title top ${layout.titleTop}, card bottom ${layout.cardBottom}`);
-        assert.equal(layout.footerPaintsOver, true);
+        assert.equal(layout.cardBottom, 754);
+        assert.ok(layout.headerBottom < layout.cardTop, JSON.stringify(layout));
         assert.equal(layout.painted, true);
         // The title block neither moves nor hides while the card shows.
         assert.deepEqual(await footerTops(), playingTops);

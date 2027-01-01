@@ -55,7 +55,7 @@
 [dir="rtl"] .live-tv-star, [dir="rtl"] .live-tv-play { left: 8px; right: auto; }
 
 .channel-player { outline: none; }
-.channel-notice { position: absolute; top: 72px; left: 20%; right: 20%; border-radius: 24px; padding: 20px 32px; background: rgba(24,24,28,.94); color: white; text-align: center; font-size: 28px; line-height: 1.35; white-space: pre-line; }
+.channel-notice { position: absolute; z-index: 3; top: 262px; left: 20%; right: 20%; border-radius: 24px; padding: 20px 32px; background: rgba(24,24,28,.94); color: white; text-align: center; font-size: 28px; line-height: 1.35; white-space: pre-line; }
 .channel-notice:empty { display: none; }
 .channel-card { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; background: black; text-align: center; }
 .channel-card[hidden] { display: none; }
@@ -82,54 +82,30 @@
 
 /* The channel keeps the AVPlay plane across programme changes. */
 .channel-frame { position: absolute; top: 0; left: 0; }
-.channel-frame .player-footer { top: -90px; height: 142px; }
-.channel-frame .player-title { font-size: 36px; }
-.channel-frame .player-series, .channel-frame .player-episode { font-size: 20px; }
-.channel-frame .player-episode { flex: none; }
-.channel-frame .channel-next, .channel-frame .channel-live-badge { font-size: 24px; }
-.channel-player .player-transport .player-transport-label { --player-symbol-gap: 7px; padding: 0 14px; }
-.channel-player .player-transport [data-focus="channels"] { --player-symbol-size: 34px; }
-.channel-player .player-transport [data-focus="go-live"] { --player-symbol-size: 40px; }
-.channel-line { display: flex; align-items: center; gap: 16px; margin-bottom: 6px; font-size: 20px; font-weight: 600; white-space: nowrap; text-shadow: 0 1px 4px rgba(0,0,0,.55); }
-.channel-line .live-tv-logo { width: 40px; height: 40px; margin: 0; }
+.channel-line { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; font-size: calc(27px * var(--silo-sf-cap-scale)); font-weight: 500; white-space: nowrap; text-shadow: 0 1px 4px rgba(0,0,0,.55); }
+.channel-line .live-tv-logo { width: 52px; height: 52px; margin: 0; }
 .channel-station, .channel-next, .channel-player .player-title, .channel-station-copy > * { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .channel-station, .channel-range { color: rgba(255,255,255,.8); }
 .channel-range { flex: none; font-weight: 500; font-variant-numeric: tabular-nums; }
-.channel-next { flex-shrink: 3; opacity: .75; }
+.channel-next { font-size: 22px; flex-shrink: 3; opacity: .75; }
 .channel-mark, .channel-live-badge { flex: none; padding: 6px 18px; border-radius: 23px; background: rgba(255,255,255,.14); font-weight: 600; }
-.channel-live-badge::before { content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: #ff453a; margin-inline-end: 6px; }
+.channel-live-badge { font-size: 22px; font-weight: 700; background: #c4171c; }
+.channel-live-badge::before { content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: white; margin-inline-end: 9px; }
 .channel-live-badge.paused::before { width: 5px; height: 16px; border-radius: 0; background: none; border-left: 5px solid white; border-right: 5px solid white; }
 .channel-kind:empty, .channel-range:empty, .channel-next:empty, .channel-mark:empty { display: none; }
 .channel-mark { font-size: 21px; }
-.channel-stream .live-tv-logo { width: 48px; height: 48px; }
-.channel-stream .channel-live-badge { background: transparent; text-transform: uppercase; font-size: 24px; }
-.channel-stream .channel-live-badge.paused { text-transform: none; }
-.channel-stream-footer { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
-.channel-stream-copy { flex: 1; min-width: 0; }
-.channel-stream-copy .channel-next { font-size: 24px; margin-top: 4px; }
-.channel-stream-copy .channel-line { gap: 8px; margin-bottom: 4px; }
 .channel-progress { margin-top: 12px; height: 6px; background: rgba(255,255,255,.28); border-radius: 3px; overflow: hidden; }
-.channel-stream[hidden], .channel-stream-footer[hidden], .channel-progress[hidden] { display: none; }
-.player-bar.player-bar-passive { height: 26px; margin-bottom: 8px; pointer-events: none; }
-.player-bar-passive .player-puck { display: block; width: 22px; height: 22px; margin: -11px 0 0 -11px; }
-.channel-timeline .channel-progress { height: 8px; margin: 9px 0 17px; border-radius: 4px; overflow: visible; }
-.channel-timeline .live-tv-progress { position: relative; border-radius: inherit; background: white; }
-.channel-timeline .live-tv-progress::after { content: ""; position: absolute; top: 50%; right: -11px; margin-top: -11px; width: 22px; height: 22px; background: white; border-radius: 50%; }
-.channel-frame .player[data-menu="audio"] .player-caption-viewport,
-.channel-frame .player[data-menu="subtitles"] .player-caption-viewport,
-.channel-frame .player[data-menu="playback"] .player-caption-viewport,
-.channel-frame .player[data-menu="stats"] .player-caption-viewport { margin-inline-end: calc(var(--player-menu-clearance) + 80px); }
-.channel-frame .player.channel-raised .player-caption-viewport .player-captions { bottom: var(--channel-clearance) !important; }
-.channel-frame .player.channel-raised .player-caption-viewport .player-captions-secondary { bottom: calc(var(--channel-clearance) + 97px) !important; }
+.channel-progress[hidden] { display: none; }
 /* LiveChannelLogoImage: a slow fade between showings, a quick one when the controls take the corner. */
 .channel-logo { position: absolute; opacity: 0; object-fit: contain; pointer-events: none; transition: opacity 1s ease-in-out, transform 1s ease-in-out; }
 .channel-logo.leaving { transition-duration: .2s, 1s; }
 @media (prefers-reduced-motion: reduce) { .channel-logo, .channel-logo.leaving { transition: none; } }
 .channel-player.browsing-channels .channel-logo,
 .channel-player.browsing-channels .player-overlay,
+.channel-player.browsing-channels .player-paused,
 .channel-player.browsing-channels .channel-actions { visibility: hidden; }
 .channel-player.browsing-channels .player-caption-viewport { transform: translateY(248px) scale(.54); }
-.channel-player.browsing-channels .channel-frame .player { --channel-clearance: 86px; }
+.channel-player.browsing-channels .channel-frame .player { --player-clearance: 86px; }
 .channel-player.browsing-channels .channel-card { width: 54%; }
 .channel-player.browsing-channels .player-video { width: 54%; height: 584px; top: 248px; }
 .channel-drawer { box-sizing: border-box; position: absolute; top: 0; bottom: 0; right: 0; width: 46%; background: #131313; z-index: 4; }

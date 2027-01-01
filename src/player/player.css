@@ -318,10 +318,24 @@
     transition: opacity var(--silo-fast) ease-out;
 }
 
+/* TVPlayerChrome.swift:6-39,61-97. The buttons sit 138px above the bottom edge. */
 .player-overlay {
-    /* Same-state Apple measurement at 1920x1080 takes precedence over source insets. */
-    padding: 0 160px 107px;
+    top: 0;
+    padding: 0 80px;
+    background: linear-gradient(to bottom, rgba(0,0,0,.66), transparent 280px),
+        linear-gradient(to top, rgba(0,0,0,.78) 131px, transparent 594px);
 }
+.player-overlay[data-mode="identity"] { background: linear-gradient(to bottom, rgba(0,0,0,.66), transparent 280px); }
+.player-overlay[data-mode="timeline"] { background: linear-gradient(to top, rgba(0,0,0,.75), rgba(0,0,0,.6) 162px, transparent 324px); }
+
+.player[data-menu="audio"] .player-caption-viewport,
+.player[data-menu="subtitles"] .player-caption-viewport,
+.player[data-menu="playback"] .player-caption-viewport,
+.player[data-menu="stats"] .player-caption-viewport { margin-inline-end: calc(var(--player-menu-clearance) + 80px); }
+.player-below-header .player-captions { top: 240px !important; }
+.player-below-header .player-captions-secondary { top: 337px !important; }
+.player-raised .player-caption-viewport .player-captions { bottom: var(--player-clearance) !important; }
+.player-raised .player-caption-viewport .player-captions-secondary { bottom: calc(var(--player-clearance) + 97px) !important; }
 
 .player-overlay-hidden {
     opacity: 0;
@@ -538,7 +552,6 @@
 .player[data-menu="stats"] { --player-menu-clearance: 1120px; }
 
 .player-alerts,
-.player-footer,
 .player-skip,
 .player-skip-caption {
     margin-inline-end: var(--player-menu-clearance, 0px);
@@ -554,7 +567,6 @@
 .player[data-menu="playback"] .player-alerts,
 .player[data-menu="companion"] .player-alerts,
 .player[data-menu="stats"] .player-alerts { max-width: 640px; }
-.player[data-menu="chapters"] .player-footer { visibility: hidden; }
 .player[data-menu="chapters"] .player-skip { bottom: 580px; }
 .player[data-menu="chapters"] .player-skip-caption { bottom: 662px; }
 
@@ -719,26 +731,63 @@
     text-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
 }
 
-/* The slot keeps the scrubber at y 792. The footer itself is lifted to the measured lines:
-   series 711, title 737, and the episode tag centered beside the title at 747. */
-.player-footer-slot { height: 65.59375px; }
-/* titleFooter's stack ends at a fixed height, so a title with no series line sits where an episode's title does. */
 .player-footer {
     position: absolute;
-    top: -15.40625px;
-    right: 160px;
-    left: 160px;
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
-    height: 70px;
+    top: 60px;
+    inset-inline-start: 80px;
+    width: 1080px;
+    text-shadow: 0 1px 4px rgba(0,0,0,.55);
 }
-.player-footer[hidden] { display: none; }
-.player-overlay .player-title { line-height: 44px; }
-.player-series { margin: 0 0 2px; font-size: calc(20px * var(--silo-sf-cap-scale)); font-weight: 500; line-height: 24px; color: rgba(255, 255, 255, 0.65); }
+.player[data-menu] .player-footer { visibility: hidden; }
+.player-overlay .player-title, .player-series {
+    margin: 0;
+    font-size: calc(44px * var(--silo-sf-cap-scale));
+    font-weight: 700;
+    line-height: 52px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.player-series { margin-bottom: 8px; text-align: left; }
 .player[dir="rtl"] .player-series { text-align: right; }
 .player-title-row { display: flex; align-items: center; gap: 10px; }
-.player-episode { font-size: calc(20px * var(--silo-sf-cap-scale)); line-height: 24px; color: rgba(255, 255, 255, 0.6); }
+.player-episode, .player-facts, .player-episode-line .player-title {
+    font-size: calc(27px * var(--silo-sf-cap-scale));
+    font-weight: 500;
+    color: rgba(255,255,255,.82);
+    line-height: 34px;
+}
+.player-episode, .player-facts { flex: none; }
+.player-episode::after, .player-episode-line .player-facts::before { content: " · "; }
+.player-facts:empty { display: none; }
+.player-title-row:not(.player-episode-line) .player-facts { position: absolute; top: 60px; inset-inline-start: 0; }
+.player-clock, .player-paused {
+    position: absolute;
+    top: 60px;
+    inset-inline-end: 80px;
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+    white-space: nowrap;
+}
+.player-watch-party-capsule:not([hidden]) ~ .player-overlay .player-clock,
+.player-status:not([hidden]) ~ .player-overlay .player-clock { top: 120px; }
+.player-status-shifted:not([hidden]) ~ .player-overlay .player-clock { top: 176px; }
+.player-watch-party-capsule:not([hidden]) ~ .player-paused,
+.player-status:not([hidden]) ~ .player-paused { display: none; }
+.player-now { display: block; font-size: calc(34px * var(--silo-sf-cap-scale)); font-weight: 600; }
+.player-ends { display: block; margin-top: 8px; font-size: calc(27px * var(--silo-sf-cap-scale)); font-weight: 500; opacity: .8; }
+.player-sleep, .player-paused {
+    display: inline-flex;
+    align-items: center;
+    padding: 11px 22px;
+    border-radius: 50px;
+    background: rgba(20,20,20,.72);
+    font-size: calc(25px * var(--silo-sf-cap-scale));
+    font-weight: 600;
+}
+.player-sleep { margin-top: 8px; }
+.player-paused .player-button-symbol { --player-symbol-size: 32px; margin-block: -2px; margin-inline-start: -4px; }
+.player-sleep[hidden], .player-paused[hidden] { display: none; }
 
 /* PlayerBufferingCapsule / the status column: top-trailing, off the title stack. */
 .player-status {
@@ -850,15 +899,14 @@
 
 @keyframes player-spin { to { transform: rotate(360deg); } }
 
-.player-bar {
-    position: relative;
-    height: 56px;
-    margin: 0 0 12px;
-    background: transparent;
-}
+.player-bar, .player-time, .player-transport { position: absolute; left: 80px; right: 80px; }
+.player-bar { bottom: 256px; height: 56px; }
+.player-bar.player-bar-passive { bottom: 142px; height: 26px; pointer-events: none; }
+.player-overlay[data-mode="timeline"] .player-time { bottom: 100px; }
 
 .player-thumbnail {
     position: absolute;
+    bottom: 326px; /* TVPlayerControls.swift:961-970, dockHeight + 16 */
     box-sizing: border-box;
     width: 340px;
     padding: 10px;
@@ -978,24 +1026,18 @@
 }
 
 .player-puck {
-    display: none;
     position: absolute;
     top: 50%;
-    width: 30px;
-    height: 30px;
-    margin-top: -15px;
-    margin-left: -15px;
+    width: 22px;
+    height: 22px;
+    margin: -11px 0 0 -11px;
     border-radius: 50%;
-    background: #ffffff;
-    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.48);
+    background: #fff;
+    box-shadow: 0 3px 8px rgba(0,0,0,.48);
 }
+.player-bar:focus .player-puck { width: 30px; height: 30px; margin: -15px 0 0 -15px; }
 
-.player-bar:focus .player-puck,
-.player-bar-preview .player-puck {
-    display: block;
-}
-
-.player-bar-preview .player-puck {
+.player-bar.player-bar-preview .player-puck {
     width: 42px;
     height: 42px;
     margin-top: -21px;
@@ -1003,63 +1045,33 @@
     box-shadow: 0 0 0 8px rgba(255, 255, 255, 0.55), 0 3px 8px rgba(0, 0, 0, 0.48);
 }
 
-.player-transport {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    margin: 0;
-}
-
-.player-transport-group {
-    display: flex;
-    gap: 10px;
-}
-
-.player-transport-secondary {
-    margin-left: auto;
-}
-
-.player-transport[hidden] {
-    display: none;
-}
-
+.player-transport { bottom: 138px; display: flex; align-items: center; gap: 14px; }
 .player-transport .player-button {
+    --player-symbol-size: 32px;
+    --player-symbol-gap: 12px;
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 66px;
-    height: 66px;
-    min-width: 66px;
-    margin: 0;
-    padding: 0;
-    border: 1px solid rgba(255, 255, 255, 0.22);
-    border-radius: 50%;
-    background: rgba(0, 0, 0, 0.35);
-    color: #ffffff;
-}
-
-/* The display above outranks the hidden attribute, so a hidden button (Next Up with nothing next) would still draw its capsule. */
-.player-transport .player-button[hidden] {
-    display: none;
-}
-
-/* TVPlayerTransportCluster.labeledButton (silo-apple b4da090b, :138-179). */
-.player-transport .player-transport-label {
-    --player-symbol-gap: 10px;
     flex: none;
-    width: auto;
-    padding: 0 19px;
+    min-width: 0;
+    height: 66px;
+    margin: 0;
+    padding: 0 23px;
+    border: 1px solid rgba(255,255,255,.2);
     border-radius: 33px;
-    font-size: calc(24px * var(--silo-sf-cap-scale));
+    background: rgba(0,0,0,.42);
+    color: white;
+    font-size: calc(25px * var(--silo-sf-cap-scale));
     font-weight: 600;
     white-space: nowrap;
+    transition: none;
 }
-
-/* The symbols' SF Symbol frame widths at 25pt semibold. */
-.player-transport [data-focus="audio"] { --player-symbol-size: 38px; }
-.player-transport [data-focus="subtitles"] { --player-symbol-size: 34px; }
-.player-transport [data-focus="playback"] { --player-symbol-size: 32px; }
+.player-transport [data-focus="pause"] { min-width: 161px; }
+.player-transport [data-focus="channels"] { min-width: 199px; }
+.player-transport[hidden], .player-transport .player-button[hidden] { display: none; }
 .player-transport-label .player-button-symbol { height: 44px; }
+.player-transport [data-focus="go-live"] { position: absolute; right: 0; bottom: 192px; }
+.player[dir="rtl"] .player-transport [data-focus="go-live"] { left: 0; right: auto; }
 
 .player-glyph {
     display: flex;
@@ -1236,7 +1248,7 @@
     width: auto;
 }
 .player-transport .player-button[aria-expanded="true"] {
-    background: rgba(255, 255, 255, 0.22);
+    background: rgba(255, 255, 255, 0.26);
 }
 
 .player-transport .player-button:focus {
@@ -1250,12 +1262,11 @@
 .player-time {
     display: flex;
     justify-content: space-between;
-    margin: 0 0 13px;
-    font-size: calc(28px * var(--silo-sf-cap-scale));
+    margin: 0;
+    bottom: 222px;
+    font-size: calc(27px * var(--silo-sf-cap-scale));
     font-weight: 600;
-    /* Inter's used line box at 28px semibold. The fallback face is 33px, so an
-       unlocked line would drop the scrubber by 1px until the face swaps, and a
-       thumbnail placed in that window would keep the lower bottom. */
+    /* Keep the time row steady while the bundled font loads. */
     line-height: 34px;
     color: #ffffff;
     font-variant-numeric: tabular-nums;
@@ -1435,15 +1446,9 @@
 /* TVPlayerInfoHUD.playerMenuPosition, inside the same 80 × 60 safe area as the transport. */
 .player-hud {
     position: absolute;
-    bottom: calc(60px + 256px);
-    inset-inline-end: 160px;
-    z-index: 2;
-}
-
-/* PlayerDialogCover and the playback detail covers ignore the transport safe area. */
-.player-hud-cover {
-    bottom: 256px;
+    bottom: 326px;
     inset-inline-end: 80px;
+    z-index: 2;
 }
 
 /* The Playback menu presents Info as a cover (TVPlayerInfoHUD.infoPanel). */

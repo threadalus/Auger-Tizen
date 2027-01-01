@@ -1916,6 +1916,8 @@ for (const reduced of [false, true]) {
         assert.equal(await tv.page.evaluate(() => window.appHarness.avplay.positionMs), 32000);
         assert.equal(tv.fake.requests.filter(r => r.path === "/playback/start").length, 1);
         await tv.remote(10009);
+        assert.equal(await tv.focused(), "player");
+        await tv.remote(10009);
         await tv.page.locator('[data-view="item:movie:m0001"]').waitFor();
         await tv.eventually(async () => [...playback.sessions.values()].every(s => s.receipt !== undefined), "warm session stopped on Back");
     }, true);
@@ -1960,7 +1962,7 @@ appTest("natural episode EOF offers manual Play Now and Stop returns to origin",
     await tv.remote(415);
     await prepare(tv);
     await tv.page.evaluate(() => { window.appHarness.avplay.tick(7199_000); window.appHarness.avplay.listener?.onstreamcompleted(); });
-    await tv.page.getByRole("button", { name: "Next episode", exact: true }).waitFor();
+    await tv.page.locator('[data-focus="play-next"]').and(tv.page.getByRole("button", { name: "Next episode", exact: true })).waitFor();
     assert.equal(await tv.page.locator(".player-alert-notice").isHidden(), true);
     // The heading names the episode as Apple's card does: its code, then its title (#697).
     assert.equal(await tv.page.getByRole("heading", { name: "S1:E3 · Harbor Lights chapter 1.3", exact: true }).count(), 1);
@@ -2018,7 +2020,7 @@ for (const reduced of [false, true]) {
         assert.equal(await tv.focused(), "back");
         assert.equal(tv.fake.requests.filter(r => r.path.startsWith("/watch/")).length, watchReads, "EOF must wait for STOP before reading the next episode");
         stop.release();
-        await tv.page.getByRole("button", { name: "Next episode", exact: true }).waitFor();
+        await tv.page.locator('[data-focus="play-next"]').and(tv.page.getByRole("button", { name: "Next episode", exact: true })).waitFor();
         assert.equal(await tv.page.locator('[data-focus="keep-watching"]').isHidden(), true);
         assert.equal(await tv.page.locator(".player-alert-notice").isHidden(), true);
         assert.equal(await tv.focused(), "back", "adding a next action must not move surviving focus");
@@ -2150,9 +2152,6 @@ appTest("EOF during a refused subtitle change still offers manual continuation",
     const response = tv.fake.hold(`/playback/${id}/replan`);
     await tv.remote(40);
     await tv.remote(39);
-    await tv.remote(39);
-    await tv.remote(39);
-    await tv.remote(39);
     assert.equal(await tv.focused(), "subtitles");
     await tv.remote(13);
     assert.equal(await tv.page.locator('.player-transport [data-focus="subtitles"]').getAttribute("aria-expanded"), "true");
@@ -2163,7 +2162,7 @@ appTest("EOF during a refused subtitle change still offers manual continuation",
     await tv.page.evaluate(() => window.appHarness.avplay.listener?.onstreamcompleted());
     assert.equal(tv.fake.requests.filter(r => r.method === "DELETE").length, 0);
     response.release();
-    await tv.page.getByRole("button", { name: "Next episode", exact: true }).waitFor();
+    await tv.page.locator('[data-focus="play-next"]').and(tv.page.getByRole("button", { name: "Next episode", exact: true })).waitFor();
     assert.equal(tv.fake.requests.filter(r => r.method === "DELETE").length, 1);
     assert.equal(tv.fake.requests.filter(r => r.path === "/playback/start").length, 1);
 }, true);
@@ -2178,7 +2177,7 @@ appTest("EOF read failure retries without a second STOP and Stop restores origin
     await tv.remote(37);
     assert.equal(await tv.focused(), "settings-retry");
     await tv.remote(13);
-    await tv.page.getByRole("button", { name: "Next episode", exact: true }).waitFor();
+    await tv.page.locator('[data-focus="play-next"]').and(tv.page.getByRole("button", { name: "Next episode", exact: true })).waitFor();
     assert.equal(tv.fake.requests.filter(r => r.method === "DELETE" && r.path.startsWith("/playback/")).length, 1);
     await tv.remote(413);
     await tv.page.locator('[data-view="home"]').waitFor();
@@ -2197,7 +2196,7 @@ for (const titleArt of [true, false]) {
         };
         await startEpisode(tv, playback, catalog);
         await tv.page.evaluate(() => window.appHarness.avplay.listener?.onstreamcompleted());
-        await tv.page.getByRole("button", { name: "Next episode", exact: true }).waitFor();
+        await tv.page.locator('[data-focus="play-next"]').and(tv.page.getByRole("button", { name: "Next episode", exact: true })).waitFor();
         await settleUpNextLookup(tv);
         const heading = tv.page.locator(".player-next-series");
         if (titleArt) await heading.locator(".player-next-logo").waitFor();
@@ -2300,8 +2299,8 @@ appTest("saved server profile 15/45 reaches the composed controller and every re
     // Keep the debounce from committing between remote inputs on a slow host.
     await tv.page.clock.pauseAt(await tv.page.evaluate(() => Date.now() + 1000));
     const position = () => tv.page.getByRole("slider").getAttribute("aria-valuenow");
-    assert.equal(await tv.page.getByRole("button", { name: "Back 15 seconds", exact: true }).count(), 1);
-    assert.equal(await tv.page.getByRole("button", { name: "Forward 45 seconds", exact: true }).count(), 1);
+    assert.equal(await tv.page.getByRole("button", { name: "Back 15 seconds", exact: true }).count(), 0);
+    assert.equal(await tv.page.getByRole("button", { name: "Forward 45 seconds", exact: true }).count(), 0);
     await tv.remote(38);
     await tv.remote(37);
     assert.equal(await position(), "85");
@@ -2453,7 +2452,7 @@ appTest("a Still watching prompt saved in Settings gates Auto-play after that ma
     await settleUpNextLookup(tv);
     // Unattended advance 1: the first episode ends and Auto-play counts down into the next.
     await tv.page.evaluate(() => window.appHarness.avplay.listener?.onstreamcompleted());
-    await tv.page.getByRole("button", { name: "Next episode", exact: true }).waitFor();
+    await tv.page.locator('[data-focus="play-next"]').and(tv.page.getByRole("button", { name: "Next episode", exact: true })).waitFor();
     await countdown.waitFor({ state: "visible" });
     await tv.jump(10000);
     await prepare(tv);
@@ -2463,7 +2462,7 @@ appTest("a Still watching prompt saved in Settings gates Auto-play after that ma
 
     // One unattended advance reached the saved threshold of 1: Up Next waits for the viewer.
     await tv.page.evaluate(() => window.appHarness.avplay.listener?.onstreamcompleted());
-    await tv.page.getByRole("button", { name: "Next episode", exact: true }).waitFor();
+    await tv.page.locator('[data-focus="play-next"]').and(tv.page.getByRole("button", { name: "Next episode", exact: true })).waitFor();
     await tv.eventually(async () => tv.pendingReplies === 0, "EOF reads settled");
     assert.equal(await countdown.isHidden(), true, "the saved threshold gates the countdown");
     await tv.jump(15000);
@@ -2482,6 +2481,10 @@ appTest("the composed app signs in, selects a profile, plays and returns to the 
     // Select on the timeline enters scrub, so the first Back cancels it.
     await tv.remote(10009);
     assert.equal(await tv.page.locator('[data-screen="player"]').count(), 1);
+    assert.equal(await tv.focused(), "position");
+    await tv.remote(10009);
+    assert.equal(await tv.focused(), "player");
+    assert.equal(await tv.page.locator(".player-paused").isVisible(), true);
     // Back starts STOP and the Details refresh together. The fake snapshots progress before holding a reply.
     assert.equal(playback.sessions.size, 1);
     const [sessionId] = playback.sessions.keys();
@@ -3159,7 +3162,6 @@ appTest("the composed remote seeks and changes audio through the real playback o
     await tv.page.evaluate(() => window.appHarness.avplay.finishSeek());
     assert.equal(await tv.page.evaluate(() => window.appHarness.avplay.positionMs), 80000);
     await tv.page.keyboard.press("ArrowDown");
-    await tv.page.keyboard.press("ArrowRight");
     await tv.page.keyboard.press("ArrowRight");
     await tv.page.keyboard.press("ArrowRight");
     assert.equal(await tv.focused(), "audio");

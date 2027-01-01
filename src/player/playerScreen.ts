@@ -20,29 +20,26 @@ import { el, loadingWordmark } from "../ui/screen.ts";
 import type { WatchPartyHub } from "../ui/watchPartyHub.ts";
 import { mountWatchPartyRoomPanel, type WatchPartyRoomPanel } from "../ui/watchPartyRoomPanel.ts";
 import { type PlaybackView, type PlayerControls, type RemotePlaybackPort } from "./controller.ts";
-import { backwardFillIcon, forwardFillIcon, spinnerIcon, transportAudioIcon, transportNextIcon, transportPlaybackIcon, transportSkipIcon, transportSubtitlesIcon } from "./playerIcons.ts";
+import { backwardFillIcon, forwardFillIcon, spinnerIcon, transportNextIcon } from "./playerIcons.ts";
 import { mountHoldSeekIndicator } from "./holdSeekIndicator.ts";
 import { LoadingSpinnerTimer } from "./loadingSpinner.ts";
 import { mountSeekThumbnail } from "./seekThumbnailView.ts";
 import { mountChannelLogo } from "./channelLogo.ts";
 import { mountSubtitles } from "./subtitleView.ts";
-import { withEndTime } from "./endTime.ts";
+import { mountPlayerChrome, OVERLAY_MS } from "./playerChrome.ts";
 import { playingView, type PlayingView } from "./playingView.ts";
 import { mountPlayerAlerts } from "./playerAlerts.ts";
 import { mountSkipPill } from "./skipPill.ts";
 import { mountWatchPartyCapsule } from "./watchPartyCapsule.ts";
 import { mountScrub, SKIP_TIMELINE_MS } from "./scrub.ts";
 import { hasAudio, hasSubtitles, mountPlayerMenu, type PlayerMenuEntry } from "./playerMenu.ts";
-import { clockText, episodeTag } from "./playerText.ts";
+import { clockText } from "./playerText.ts";
 import { mountPlayerCard } from "./playerCard.ts";
-import { mountStationLine, type ChannelPresentation } from "./channelPresentation.ts";
-import { mountTransport, setIcon, transportButton } from "./transportRow.ts";
+import { type ChannelPresentation } from "./channelPresentation.ts";
+import { mountTransport, transportButton } from "./transportRow.ts";
 import { labelWithSymbol } from "./symbolLabel.ts";
 import { type CompanionPanel, mountCompanionPanel } from "./companionPanel.ts";
 import { chapterTickFractions, markerBands } from "./scrubberMarkers.ts";
-
-/** While playing, the overlay hides this long after the last key. */
-const OVERLAY_MS = 5000;
 
 export { episodeTag } from "./playerText.ts";
 
@@ -84,7 +81,15 @@ export function mountPlayerScreen(
     const backdrop = el("div", "player-backdrop");
     backdrop.hidden = true;
     backdrop.appendChild(loadingWordmark("player-loading-wordmark"));
-    const overlay = el("div", "player-overlay");
+    const row = mountTransport(() => {
+        if (!canPlayPause()) return;
+        controls.togglePause();
+        reveal();
+        render();
+    }, entry => openMenu(entry), channel);
+    const { element: transport, pause, menuButtons } = row;
+    const chrome = mountPlayerChrome(row, channel);
+    const { overlay, bar, track, fill, puck, note } = chrome;
     overlay.setAttribute("data-focus", "player");
     overlay.tabIndex = -1;
     const pill = mountSkipPill(clock, () => render(), (kind, target) => {
@@ -100,15 +105,6 @@ export function mountPlayerScreen(
     const skip = pill.button;
     const alerts = mountPlayerAlerts(controls);
     const thumbnail = mountSeekThumbnail(overlay, controls, clock);
-    const title = el("h1", "player-title");
-    const footer = el("div", "player-footer");
-    const footerSlot = el("div", "player-footer-slot");
-    const series = el("p", "player-series");
-    const titleRow = el("div", "player-title-row");
-    const episode = el("span", "player-episode");
-    titleRow.append(title, episode);
-    footer.append(series, titleRow);
-    const station = channel && mountStationLine(channel, footer, title);
     const status = el("p", "player-status");
     status.setAttribute("role", "status");
     status.hidden = true;
@@ -121,50 +117,25 @@ export function mountPlayerScreen(
     spinnerMark.innerHTML = spinnerIcon();
     spinner.appendChild(spinnerMark);
     spinner.hidden = true;
-    const bar = el("div", "player-bar");
     bar.setAttribute("role", "slider");
     bar.setAttribute("aria-valuemin", "0");
     bar.setAttribute("data-focus", "position");
     bar.tabIndex = -1;
-    const track = el("div", "player-bar-track");
-    const fill = el("div", "player-bar-fill");
-    // Buffered-ahead sliver is omitted: the 21 Nov S95C AVPlay probe (#556) confirmed AVPlay exposes no buffered-end getter.
     const bands = el("div", "player-bar-bands");
     bands.setAttribute("aria-hidden", "true");
     const ticks = el("div", "player-bar-ticks");
     ticks.setAttribute("aria-hidden", "true");
-    const puck = el("div", "player-puck");
-    track.append(fill, bands);
+    track.append(bands);
     const rate = el("p", "player-rate");
     rate.hidden = true;
     const rateGlyph = el("span", "player-rate-glyph");
     rateGlyph.setAttribute("aria-hidden", "true");
     const rateValue = el("span", "player-rate-value");
     rate.append(rateGlyph, rateValue);
-    bar.append(track, ticks, puck, rate);
+    puck.before(ticks);
+    bar.append(rate);
     const edge = channel?.livePosition && el("span", "channel-edge");
     if (edge) bar.append(edge);
-    // `.mediaLayoutDirection()` (TVPlayerControls.swift lines 325, 555, 557 and 575): media timelines and transport read left to right in every language.
-    bar.setAttribute("dir", "ltr");
-    const time = el("p", "player-time");
-    time.setAttribute("dir", "ltr");
-    const elapsed = el("span", "player-time-elapsed");
-    const remaining = el("span", "player-time-remaining");
-    const note = el("span", "player-time-note");
-    note.hidden = true;
-    time.append(elapsed, note, remaining);
-    const row = mountTransport(() => {
-        if (!canPlayPause()) return;
-        controls.togglePause();
-        reveal();
-        render();
-    }, () => dismissPlayer(), channel);
-    const { element: transport, pause, close: closeButton } = row;
-    const menuButtons = {
-        audio: transportButton("audio", () => openMenu("audio"), true),
-        subtitles: transportButton("subtitles", () => openMenu("subtitles"), true),
-        playback: transportButton("playback", () => openMenu("playback"), true),
-    };
     const companion: CompanionPanel | undefined = companionSession && mountCompanionPanel(section, {
         session: companionSession,
         clock,
@@ -187,16 +158,11 @@ export function mountPlayerScreen(
     });
     /** A panel above the timeline holds the remote. */
     const menuOpen = (): boolean => menu.open || companion?.isOpen === true;
-    const episodesButton = transportButton("up-next", () => controls.showUpNext());
+    const episodesButton = transportButton("up-next", () => controls.showUpNext(), true);
     episodesButton.hidden = true;
-    const backward = transportButton("backward", () => scrub.skip("backward"));
-    const forward = transportButton("forward", () => scrub.skip("forward"));
-    row.primary.prepend(backward);
-    row.primary.append(forward);
-    closeButton.before(episodesButton, ...Object.values(menuButtons));
+    transport.append(episodesButton);
     if (companion) menuButtons.playback.before(companion.button);
     const transportButtons = Array.from(transport.querySelectorAll("button"));
-    overlay.append(footer, footerSlot, bar, time, transport);
     const menu = mountPlayerMenu({
         controls, fixedSpeed: isWatchParty || !!channel, canSeek,
         live: () => playingView(view),
@@ -212,17 +178,12 @@ export function mountPlayerScreen(
         },
     }, titleArt);
     if (!channel) section.append(surface);
-    section.append(backdrop, spinner, overlay, status, capsule.element, skip, pill.caption, alerts.element, card.element, menu.element, menu.dialog);
+    section.append(backdrop, spinner, capsule.element, status, overlay, chrome.paused, skip, pill.caption, alerts.element, card.element, menu.element, menu.dialog);
     const holdSeekIndicator = mountHoldSeekIndicator(section, controls, clock);
     /** Text drawn once: `draw` sets the rest on every view, and a language that lands later runs this again. */
     const labelStatics = (): void => {
         spinner.setAttribute("aria-label", translate("common.loading"));
         bar.setAttribute("aria-label", translate("player.controls.scrubber"));
-        // TVPlayerTransportCluster.secondaryRow (silo-apple 39fedb94).
-        setIcon(episodesButton, translate("player.controls.nextUp"), transportNextIcon());
-        labelWithSymbol(menuButtons.audio, transportAudioIcon(), translate("options.tabAudio"));
-        labelWithSymbol(menuButtons.subtitles, transportSubtitlesIcon(), translate("options.tabSubtitles"));
-        labelWithSymbol(menuButtons.playback, transportPlaybackIcon(), translate("player.hud.playback"));
         row.label();
         card.relabel();
         holdSeekIndicator.refreshLabels();
@@ -243,7 +204,7 @@ export function mountPlayerScreen(
         note.hidden = true;
     }
     let cancelEndTick: (() => void) | undefined;
-    /** Back took the controls down over a buffering stall, which otherwise keeps them up (dismissControls); a key or the stall's end clears it. */
+    /** Back hides the controls even over a paused or buffering picture, until the next interaction. */
     let dismissed = false;
     /** Watch Party playback starts in `paused` while waiting; reveal controls on the first transition to `playing`. */
     let revealedInitialPlay = false;
@@ -300,7 +261,7 @@ export function mountPlayerScreen(
     let drawnTicksKey = "";
     let skipShown = false;
     const timelineOnly = (): boolean => cancelTimeline !== undefined && cancelHide === undefined;
-    const controlsHidden = (): boolean => scrub.holding || timelineOnly() || (view.phase === "playing" && (!view.buffering || dismissed) && cancelHide === undefined && !menuOpen() && scrub.preview === undefined);
+    const controlsHidden = (): boolean => scrub.holding || timelineOnly() || (((view.phase === "playing" && !view.buffering) || dismissed) && cancelHide === undefined && !menuOpen() && scrub.preview === undefined);
 
     const render = (): void => {
         draw();
@@ -322,7 +283,12 @@ export function mountPlayerScreen(
         backdrop.hidden = pictureShown || view.phase !== "loading";
         renderSubtitles(view);
         if ((!active && !reloadingSkip) || !canSeek()) scrub.cancel();
-        if (channel?.covered()) { wasCovered = true; return; }
+        if (channel?.covered()) {
+            wasCovered = true;
+            section.classList.remove("player-raised", "player-below-header");
+            section.style.removeProperty("--player-clearance");
+            return;
+        }
         const liveAlert = view.phase === "loading" ? view : activeView;
         const syncStatus = watchParty !== undefined && view.phase !== "error" && view.phase !== "closed" && view.phase !== "completion" && liveAlert?.bufferingPill === undefined
             ? watchParty.hub.state.playbackSyncStatus
@@ -341,9 +307,8 @@ export function mountPlayerScreen(
         const upNextOpen = upNextShown();
         overlay.style.display = view.phase === "error" || upNextOpen ? "none" : "block";
         const showingInfo = menu.panel === "info";
-        if ((!active && !reloadingSkip) || upNextOpen || (view.phase === "paused" && timelineOnly())) hideTimeline();
+        if ((!active && !reloadingSkip) || upNextOpen || (view.phase === "paused" && timelineOnly() && !dismissed)) hideTimeline();
         const passive = timelineOnly();
-        transport.hidden = !active || showingInfo || passive;
         // Keep the visible overlay out of the menu's focus graph and clear of the skip pill.
         overlay.toggleAttribute("inert", menuOpen() || roomPanel !== undefined);
         menu.element.hidden = !menu.open;
@@ -363,17 +328,13 @@ export function mountPlayerScreen(
         if (menuOpen() || roomPanel || (view.phase === "loading" && (view.nextPart || view.detail))) switchFocus = undefined;
         if (covered || view.phase === "completion" || view.phase === "error" || view.phase === "closed") {
             switchFocus = undefined;
+            chrome.paused.hidden = true;
             stopEndTick();
             spinnerTimer.reset();
             spinner.hidden = true;
             status.hidden = true;
             return;
         }
-        title.textContent = view.title;
-        series.textContent = activeView?.seriesTitle ?? "";
-        series.hidden = !series.textContent;
-        episode.textContent = episodeTag(activeView?.seasonNumber, activeView?.episodeNumber, activeView?.episodeLabels, activeView?.airDate) ?? "";
-        episode.hidden = !episode.textContent;
         const { message = "", pending = false } = menu.feedback ?? {};
         if (message !== status.textContent || pending !== statusPending) {
             cancelStatus?.();
@@ -383,17 +344,12 @@ export function mountPlayerScreen(
             if (message && !pending) cancelStatus = clock.schedule(() => { status.hidden = true; }, OVERLAY_MS);
         }
         const conceal = view.phase === "loading" || showingInfo;
-        footer.hidden = conceal || passive;
-        footerSlot.hidden = conceal || passive;
-        bar.hidden = conceal;
-        time.hidden = conceal;
+        const hidden = controlsHidden();
+        chrome.layout(conceal ? "clear" : passive ? "timeline" : hidden ? "hidden" : "controls", view.phase === "paused" && !view.buffering && !scrub.holding && !scrub.timeline);
         spinnerTimer.setActive(view.phase === "loading" || (active && view.buffering));
         spinner.hidden = !spinnerTimer.visible;
         if (view.phase === "loading") {
             stopEndTick();
-            elapsed.textContent = "";
-            remaining.hidden = true;
-            remaining.textContent = "";
             episodesButton.hidden = true;
             menuButtons.audio.hidden = true;
             menuButtons.subtitles.hidden = true;
@@ -403,45 +359,32 @@ export function mountPlayerScreen(
             if (drawnBandsKey !== "") { drawnBandsKey = ""; bands.replaceChildren(); }
             if (drawnTicksKey !== "") { drawnTicksKey = ""; ticks.replaceChildren(); }
         } else {
-            const backwardSeconds = view.seekIntervals.backward;
-            const forwardSeconds = view.seekIntervals.forward;
-            setIcon(backward, translate("player.skip.back", { seconds: backwardSeconds }), transportSkipIcon("backward", backwardSeconds));
-            setIcon(forward, translate("player.skip.forward", { seconds: forwardSeconds }), transportSkipIcon("forward", forwardSeconds));
             // Some TV engines drop focus as soon as the button is hidden.
             const held = document.activeElement;
-            episodesButton.hidden = !!channel || view.episodes !== true;
+            episodesButton.hidden = !!channel || !view.nextButton;
+            if (view.nextButton) labelWithSymbol(episodesButton, transportNextIcon(), translate(view.nextButton === "shuffle" ? "upNext.pickAnother" : "settings.playback.nextEpisode"));
             menuButtons.audio.hidden = !hasAudio(view.tracks);
             menuButtons.subtitles.hidden = !hasSubtitles(view.tracks);
             menuButtons.playback.hidden = false;
-            if (!menuOpen() && transportButtons.some(button => button === held && button.hidden)) (pill.usable ? skip : pause).focus();
+            if (!menuOpen() && transportButtons.some(button => button === held && button.hidden)) pause.focus();
             const live = channel?.livePosition?.();
             const behind = live !== undefined && live - view.positionSeconds > 20;
-            row.update(view.phase === "paused", behind);
-            station?.(view.phase === "paused", behind);
             pause.setAttribute("aria-disabled", String(!canPlayPause()));
-            backward.setAttribute("aria-disabled", String(!canSeek()));
-            forward.setAttribute("aria-disabled", String(!canSeek()));
             const duration = view.durationSeconds;
             const position = scrub.preview ?? scrub.pendingTarget ?? view.positionSeconds;
-            elapsed.textContent = clockText(position);
-            if (duration === undefined || duration <= 0) {
-                remaining.hidden = true;
-                remaining.textContent = "";
-                stopEndTick();
-            } else {
-                remaining.hidden = false;
-                const left = Math.max(0, duration - position);
-                remaining.textContent = withEndTime(`−${clockText(left)}`, clock.now(), left, view.hud?.speed ?? 1, channel?.schedule.timezone);
-                if (time.hidden || controlsHidden()) stopEndTick();
-                // TimelineView(.periodic(by: 1)): the finish moves with the clock even while the position stands still.
-                else if (cancelEndTick === undefined) cancelEndTick = clock.schedule(() => { cancelEndTick = undefined; render(); }, 1000);
-            }
+            const moment = scrub.preview !== undefined && channel && live !== undefined
+                ? channel.schedule.now + (position - live) * 1000 : undefined;
+            chrome.draw(clock.now(), view.phase === "paused", view.hud?.sleepTimer, {
+                // TVPlayerControls:204-212,444-445 takes Go to live down for a menu or a scrub.
+                view, position, behind, offersLive: behind && !menuOpen() && !scrub.timeline && scrub.preview === undefined, moment,
+            });
+            if (conceal || hidden && !passive) stopEndTick();
+            else if (cancelEndTick === undefined) cancelEndTick = clock.schedule(() => { cancelEndTick = undefined; render(); }, 1000);
             bar.setAttribute("aria-valuenow", String(position));
             bar.setAttribute("aria-valuetext", clockText(position));
             if (duration === undefined) bar.removeAttribute("aria-valuemax");
             else bar.setAttribute("aria-valuemax", String(duration));
             bar.classList.toggle("player-bar-preview", scrub.timeline);
-            bar.classList.toggle("player-bar-passive", passive);
             rate.hidden = scrub.rate === 0;
             if (scrub.rate === 0) {
                 delete rate.dataset.direction;
@@ -492,15 +435,14 @@ export function mountPlayerScreen(
         } else {
             holdSeekIndicator.clear();
         }
-        const hidden = controlsHidden();
-        const opened = !hidden && overlay.classList.contains("player-overlay-hidden");
         if (wasCovered && !hidden) reveal();
         wasCovered = false;
-        if (channel) {
-            const clearance = passive ? 200 : conceal || hidden ? 0 : menu.panel === "chapters" ? 580 : scrub.preview !== undefined && overlay.querySelector(".player-thumbnail:not([hidden])") ? 700 : 440;
-            section.classList.toggle("channel-raised", clearance > 0 && activeView?.captions?.appearance.position !== "top");
-            section.style.setProperty("--channel-clearance", clearance + "px");
-        }
+        // TVPlayerControls.swift:803-811. Only dialogue moves. Positioned signs follow the picture.
+        const clearance = passive ? 200 : conceal || hidden ? 0 : menu.panel === "chapters" ? 580 : scrub.preview !== undefined ? 570 : 310;
+        const placement = activeView?.captions?.appearance.position;
+        section.classList.toggle("player-raised", clearance > 0 && placement !== "top" && !(passive && placement === "lower-third"));
+        section.classList.toggle("player-below-header", placement === "top" && !hidden && !conceal && !menuOpen());
+        section.style.setProperty("--player-clearance", clearance + "px");
         overlay.className = ["player-overlay", hidden && !passive ? "player-overlay-hidden" : "", conceal ? "player-overlay-clear" : ""].filter(Boolean).join(" ");
         pill.style(hidden);
         // The controls hiding takes the pill out of the focus graph, as on tvOS: Select then acts on the button that held focus.
@@ -518,11 +460,7 @@ export function mountPlayerScreen(
         } else if (active) {
             const focusedNode = document.activeElement;
             const held = transport.contains(focusedNode) || focusedNode === bar || (focusedNode === skip && pill.usable) || alerts.holdsFocus();
-            if (roomPanel === undefined && !held) {
-                // A prompt that was already there does not take the controls' first focus.
-                if (pill.usable && !opened) skip.focus();
-                else pause.focus();
-            }
+            if (roomPanel === undefined && !held) pause.focus();
         }
         if (roomPanel === undefined && active && !menu.open) {
             const origin = menu.takeReturn();
@@ -537,6 +475,7 @@ export function mountPlayerScreen(
             reveal();
             (companion.button.hidden ? pause : companion.button).focus();
         }
+        chrome.clearClock(menuOpen() ? section : undefined, alerts.element);
     };
 
     const scrubberOwnsArrows = (): boolean => {
@@ -631,7 +570,7 @@ export function mountPlayerScreen(
         event.preventDefault();
         if (key !== "left" && key !== "right") scrub.dropPress();
         const hiddenPrompt = controlsHidden() && !menuOpen() && !scrub.timeline;
-        const opensControls = hiddenPrompt && view.phase === "playing" && !scrub.holding && !upNextShown()
+        const opensControls = hiddenPrompt && playingView(view) && !scrub.holding && !upNextShown()
             && (key === "up" || key === "down"
                 || (key === "enter" && !released && isFreshSelect() && !pill.usable && !alerts.buttons.length));
         // A channel hold takes longer than the skip debounce. Cancel on keydown, before waiting for release.
@@ -772,8 +711,8 @@ export function mountPlayerScreen(
             render();
             return;
         }
-        // While playing, Back with the controls up only takes them down (PlayerView.onExitCommand, then dismissControls).
-        if (key === "back" && view.phase === "playing" && !controlsHidden() && !scrub.active) {
+        // Back hides the controls first, including over a paused picture.
+        if (key === "back" && playing && !controlsHidden() && !scrub.active) {
             hideTimeline();
             cancelHide?.();
             cancelHide = undefined;
@@ -920,14 +859,15 @@ export function mountPlayerScreen(
         menu.update(active?.tracks);
         if (playingView(next)?.upNext !== undefined) companion?.close();
         companion?.update();
-        if (next.phase !== "playing" || !next.buffering) dismissed = false;
+        if (active?.phase !== next.phase || (next.phase === "playing" && active.buffering !== next.buffering)) dismissed = false;
+        if (active?.phase === "paused" && next.phase === "playing" && !scrub.holding) reveal();
         if (next.phase !== "playing" && next.phase !== "paused") readyPreviewKey = undefined;
         else if (next.previewKey !== undefined) readyPreviewKey = next.previewKey;
         if (document.hidden && next.phase !== "closed" && next.phase !== "error") {
             onVisibility();
         }
         // A new channel picture starts clear. A paused programme offers Play immediately.
-        if (starting && !landingSkip && (!channel || pictureShown && cancelHide !== undefined)) {
+        if (starting && !landingSkip && (!channel || channel.returning || pictureShown && cancelHide !== undefined)) {
             reveal();
         }
         render();

@@ -340,7 +340,7 @@ test("the lowered Arabic Profile editor lists and removes Allowed titles for an 
 
 async function checkPlayerMenu(page: Page, width: number): Promise<void> {
     const rect = await page.locator(".player-menu").evaluate(node => node.getBoundingClientRect());
-    assert.deepEqual([rect.width, rect.right, rect.bottom], width === 570 ? [570, 1760, 764] : [width, 1840, 824]);
+    assert.deepEqual([rect.width, rect.right, rect.bottom], [width, 1840, 754]);
     assert.ok(rect.top >= 0 && rect.height > 0);
 }
 
@@ -786,6 +786,10 @@ for (const older of [false, true]) test(`positioned subtitles in the ${older ? "
         const dialogue = tv.page.locator(".player-captions");
         await tv.eventually(async () => (await dialogue.textContent())?.includes("Dialogue") === true, "sidecar loaded");
         assert.equal(await dialogue.textContent(), "Dialogue");
+        const raised = (await dialogue.boundingBox())!;
+        assert.equal(Math.round(raised.y + raised.height), 770);
+        await tv.remote(BACK);
+        assert.equal(await tv.focused(), "player");
         const box = (await dialogue.boundingBox())!;
         assert.equal(Math.round(box.y + box.height), 788);
         const sign = tv.page.locator(".player-caption-viewport").getByText("<img src=x>", { exact: true });
@@ -2015,6 +2019,14 @@ test("the lowered Arabic player skips in physical directions without focusing th
         assert.equal(await tv.focused(), "player");
         assert.equal(await tv.page.locator(".player-bar").evaluate(bar => getComputedStyle(bar).direction), "ltr");
         assert.equal(await tv.page.locator(".player-transport:visible, .player-footer:visible").count(), 0);
+        await tv.remote(38);
+        assert.equal(await tv.focused(), "pause");
+        const row = tv.page.locator(".player-transport");
+        assert.equal(await row.evaluate(node => getComputedStyle(node).direction), "ltr");
+        assert.deepEqual(await row.locator("button:visible").evaluateAll(nodes => nodes.map(node => node.getAttribute('data-focus'))), ["pause", "subtitles", "audio", "playback"]);
+        assert.equal(await tv.page.locator(".player-footer").evaluate(node => node.getBoundingClientRect().right), 1840);
+        assert.equal(await tv.page.locator(".player-clock").evaluate(node => node.getBoundingClientRect().left), 80);
+        if (process.env.PLAYER_CAPTURE_DIR) await tv.page.screenshot({ path: process.env.PLAYER_CAPTURE_DIR + "/arabic-legacy.png", animations: "disabled", omitBackground: true });
         assert.deepEqual(bundleReads(tv), LEGACY);
         assert.deepEqual(violations, []);
     } finally { await tv.page.context().close(); }

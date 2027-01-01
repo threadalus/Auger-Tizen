@@ -128,6 +128,18 @@ test("the prompt says Playback keeps buffering with Lower quality and Keep quali
     } finally { await page.close(); }
 });
 
+test("the prompt stays below the clock while the controls are up", async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing({ bufferingPill: PROMPT }));
+        await remote(page, UP);
+        await page.evaluate(() => Promise.all(document.getAnimations().filter(animation => animation instanceof CSSTransition).map(animation => animation.finished)));
+        const edges = () => page.evaluate(() => [".player-clock", ".player-buffering"].map(name => document.querySelector(name)!.getBoundingClientRect()).map(({ top, bottom }) => ({ top, bottom })));
+        const [clock, alert] = await edges();
+        assert.ok(clock!.bottom > clock!.top && alert!.top >= clock!.bottom, JSON.stringify([clock, alert]));
+    } finally { await page.close(); }
+});
+
 interface Legibility { label: string; text: string; background: string; ratio: number }
 
 /**
@@ -259,6 +271,7 @@ test("the pill and notice also show over the loading screen of a lowered plan", 
 test("sits at the top-trailing corner, 760px wide at most, with the countdown on its bottom edge", async () => {
     const { page } = await open();
     try {
+        await page.emulateMedia({ reducedMotion: "reduce" });
         await show(page, playing({ bufferingPill: PROMPT }));
         const box = await page.locator(".player-buffering").evaluate(node => {
             const r = node.getBoundingClientRect();
@@ -278,8 +291,8 @@ test("buffering card and notice leave room beside Playback and below Info (#777)
     try {
         await page.emulateMedia({ reducedMotion: "reduce" });
         await show(page, playing({ bufferingPill: PROMPT, bufferingNotice: LOWERED }));
-        const before = await page.locator(".player-alerts").evaluate(node => node.getBoundingClientRect().top);
-        assert.equal(before, 112);
+        const belowClock = () => page.evaluate(() => document.querySelector(".player-alerts")!.getBoundingClientRect().top - document.querySelector(".player-clock")!.getBoundingClientRect().bottom);
+        assert.ok(await belowClock() >= 11);
         await page.getByRole("button", { name: "Playback", exact: true }).click();
         assert.equal(await page.locator(".player-hud").isVisible(), true);
         const layout = await page.evaluate(() => {
@@ -300,7 +313,13 @@ test("buffering card and notice leave room beside Playback and below Info (#777)
             target.dispatchEvent(new KeyboardEvent("keydown", { keyCode: 10009, bubbles: true, cancelable: true }));
         });
         assert.equal(await page.locator(".player-hud").isVisible(), false);
-        assert.equal(await page.locator(".player-alerts").evaluate(node => node.getBoundingClientRect().top), 112);
+        assert.ok(await belowClock() >= 11);
+        const hud = { chapters: [{ title: "One", seconds: 0 }], chapterState: "ready" as const, stats: { nowPlaying: [], playback: [], stream: [], engine: [] }, speeds: [], aspects: [], speed: 1, aspect: "Fit" as const, busy: false };
+        await show(page, { ...playing({ bufferingPill: PROMPT, bufferingNotice: LOWERED }), hud });
+        await page.getByRole("button", { name: "Playback", exact: true }).click();
+        await page.locator('[data-focus="playback-chapters"]').click();
+        assert.equal(await page.locator(".player-overlay").evaluate(node => node.closest(".player")!.getAttribute("data-menu")), "chapters");
+        assert.ok(await belowClock() >= 11, "the prompt stays under the clock while Chapters is open");
     } finally { await page.close(); }
 });
 
