@@ -1,4 +1,4 @@
-import type { ChannelRequest } from "../player/channelPlayer.ts";
+import type { ChannelRequest, ChannelUpdates } from "../player/channelPlayer.ts";
 import { LiveBrowse } from "./liveTVBrowse.ts";
 import { LiveTVFeature } from "./liveTVFeature.ts";
 import type { PlayerPlatform } from "../player/startPlayback.ts";
@@ -827,8 +827,19 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         shuffleStart = undefined;
     };
     let dismissChannelQuestion: (() => void) | undefined;
-    const liveFeature = new LiveTVFeature(session, enabled => {
+    let channelUpdates: ChannelUpdates | undefined;
+    const liveFeature = new LiveTVFeature(session, (enabled, scheduledOnly) => {
         if (torn || session.authoritySignal.aborted) return;
+        if (live.scheduledOnly !== scheduledOnly) {
+            live.scheduledOnly = scheduledOnly;
+            if (scheduledOnly && (live.query || live.filter.kind === "group" || live.panel?.kind === "search" || live.panel?.kind === "filters")) {
+                live.clear();
+            }
+            if (enabled && !playing && !settingsScreen && !dismissChannelQuestion && top()?.kind === "live") {
+                render(host.focused());
+                if (!live.loaded) void live.refresh();
+            }
+        }
         const focus = host.focused();
         shell.setLiveEnabled(enabled);
         if (!enabled) {
@@ -846,6 +857,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         refreshChrome(focus);
     });
     let enterLiveAt: number | undefined;
+    let recoverChannel: (() => void) | undefined;
     const live = new LiveBrowse(session, clock, options.publicStorage, target => {
         if (torn || playing || settingsScreen || dismissChannelQuestion || top()?.kind !== "live") return;
         const focus = host.focused();
@@ -853,7 +865,10 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         enterLiveAt = target === "pending" ? inputRevision : undefined;
         render(typeof target === "object" ? target : enter ? undefined : focus);
         if (enter) host.focusDefault();
-    }, () => liveFeature.refused());
+    }, channelId => {
+        if (channelId === undefined) liveFeature.refused();
+        else void liveFeature.refresh();
+    });
     const requestsController = new AbortController();
     const notifications = new NotificationBadge(session, requestsController.signal, () => {
         if (torn) return;
@@ -1147,6 +1162,8 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             // A libraries miss is read again on the next foreground, as Apple does
             // after backgrounding (TVMainTabView scenePhase, TVMainTabView.swift:334-342).
             homeLibrariesNeedForeground = true;
+            cancelTVChange?.();
+            cancelTVChange = undefined;
             live.cover();
             return;
         }
@@ -1192,6 +1209,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         if (activeBrowse !== undefined) stopFeed(activeBrowse);
         if (activePersonal !== undefined) stopFeed(activePersonal);
         homeDetails.stop();
+        cancelTVChange?.();
         homeRealtime?.stop();
         live.cover();
         liveFeature.destroy();
@@ -1683,12 +1701,29 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         }
         homeRealtime?.notifyOverlayClosed();
     }
+    let cancelTVChange: (() => void) | undefined;
+    const refreshTV = async () => {
+        cancelTVChange = undefined;
+        const player = channelUpdates;
+        const current = await liveFeature.recheck(player?.schedule.refreshWatched);
+        if (!current || torn || document.hidden) return;
+        if (player && player === channelUpdates) player.verify();
+        else if (!player && !playing && !settingsScreen && top()?.kind === "live") live.refreshOnChange();
+    };
     homeRealtime = new HomeRealtimeCoordinator({
         session,
         clock,
         refresh: refreshHomeQuietly,
-        onReconnect: reloadDisplaySettings,
-        onTVChanged: () => { void liveFeature.recheck(); },
+        onTVSessionEnded: (id, reason) => channelUpdates?.sessionEnded(id, reason),
+        onTVChanged: () => {
+            liveFeature.invalidateRead();
+            // LiveTVStore.reloadSettle groups changes from the first event, even on a busy guide.
+            cancelTVChange ??= clock.schedule(() => void refreshTV(), 300);
+        },
+        onReconnect: () => {
+            reloadDisplaySettings();
+            recoverChannel?.();
+        },
         onCatalogChanged: (ids) => {
             if (torn) return;
             const staleSpecs: RequestSpec<unknown>[] = [
@@ -1724,7 +1759,8 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     homeRealtime.setVisible(isDocumentVisible());
     const syncHomeRealtime = (): void => {
         const current = top();
-        if (torn || !current || (playing && !liveFeature.watching)) homeRealtime?.setSurface("inactive");
+        if (torn || !current) homeRealtime?.setSurface("inactive");
+        else if (playing || current.kind === "resume") homeRealtime?.setSurface("playback");
         else homeRealtime?.setSurface(current === home ? "home" : "browse");
     };
     // Detail the rows don't carry. Continue Watching reads its saved file when the row loads, four at a time.
@@ -3243,12 +3279,24 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                     });
                 return;
             }
-            liveFeature.watch(request.channel.id);
+            const complete = live.completeLineup;
+            liveFeature.watch(request.channel.id, request.channel.mode);
             hideForOverlay(() => open({
-                ...request, access: liveFeature.accessSignal, onSelect: id => {
-                    liveFeature.watch(id);
+                ...request, access: liveFeature.accessSignal, onSelect: ({ id, mode }, updates) => {
+                    channelUpdates = updates;
+                    liveFeature.watch(id, mode);
                     live.selectChannel(id);
-                    route.focus = live.loaded ? { zone: "channels", key: "channel:" + id } : undefined;
+                    route.focus = live.loaded && !live.place.program ? { zone: "channels", key: "channel:" + id } : undefined;
+                },
+                onGuide: station => {
+                    route.focus = undefined;
+                    const outside = live.filter.kind === "favorites" ? !station.favorite
+                        : complete && !request.lineup.some(item => item.id === station.id);
+                    live.showMatch(station, request.schedule.now, outside, "player");
+                },
+                onReconnect: recover => {
+                    recoverChannel = recover;
+                    return () => { recoverChannel = undefined; };
                 },
             }));
         },
@@ -3312,6 +3360,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             route.discovery = { ...discoveryState(), mode: destinationMode };
             route.pages = newPages();
         }
+        if (route.kind === "live" && route !== current) route.live.restoreView();
         browseStack.selectRoot(
             route,
             route.focus?.zone === "nav" ? undefined : route.focus,
@@ -3508,6 +3557,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 return;
             }
             const revoked = liveFeature.watching && liveFeature.accessSignal.aborted;
+            channelUpdates = undefined;
             liveFeature.watch(undefined);
             playing = false;
             cache.invalidate();

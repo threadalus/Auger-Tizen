@@ -66,7 +66,11 @@ function clock(): { readonly locale: string; readonly options: Intl.DateTimeForm
 }
 
 /** A wall-clock time as `clock` writes it, in `timeZone` when given (a time zone the engine cannot read throws a RangeError). */
-export function shortTime(date: Date, timeZone?: string): string {
+export function shortTimeFormat(timeZone?: string): Intl.DateTimeFormat {
     const { locale, options } = clock();
-    return new Intl.DateTimeFormat(locale, timeZone === undefined ? options : { ...options, timeZone }).format(date);
+    return new Intl.DateTimeFormat(locale, timeZone === undefined ? options : { ...options, timeZone });
+}
+
+export function shortTime(date: Date, timeZone?: string): string {
+    return shortTimeFormat(timeZone).format(date);
 }

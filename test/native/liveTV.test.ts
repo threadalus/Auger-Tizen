@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { ApiError } from "../../src/api/errors.ts";
 import { LivePlayer } from "../../src/player/liveTV.ts";
+import { endReason, failure, liveCard, refusal } from "../../src/player/liveTVTrouble.ts";
 import { FakeAVPlay } from "./support/fakeAVPlay.ts";
 import { ManualClock, settle } from "./support/clock.ts";
 import { FakeSilo, fixture, problem, type Reply } from "./support/fakeSilo.ts";
@@ -105,6 +107,76 @@ test("lost starts replay one identity, poll once per second, and preflight both 
     player.stop();
     await settle();
     assert.equal(requests(read, "DELETE").length, 1);
+});
+
+test("a pushed end after a lost start stops the replayed session before it loads", async () => {
+    const { player, fake, avplay, requests, open, clock } = await rig();
+    fake.dropNextAnswer(start);
+    await open();
+    assert.equal(requests(start).length, 1);
+    player.sessionEnded("session-7", "stopped_by_admin");
+    await clock.advance(1000);
+    const starts = requests(start);
+    assert.equal(starts.length, 2);
+    assert.ok(starts[0]?.body?.attempt_id);
+    assert.deepEqual(starts[1]?.body, starts[0]?.body);
+    assert.deepEqual(player.state, { phase: "ended", message: "tv.live.ended.stoppedByAdmin" });
+    assert.deepEqual(avplay.urls, []);
+    assert.equal(requests(delivery).length, 0);
+    assert.equal(requests(read).length, 0);
+});
+
+test("a pushed end before the start reply stops the matching session before it loads", async () => {
+    const { player, fake, avplay, requests, open, clock } = await rig();
+    const held = fake.hold(start);
+    await open();
+    assert.equal(fake.heldReplies, 1);
+    player.sessionEnded("session-7", "stopped_by_admin");
+    player.sessionEnded("session-7", "expired");
+    player.sessionEnded("other", "source_changed");
+    held.release();
+    await clock.advance(30000);
+    assert.deepEqual(player.state, { phase: "ended", message: "tv.live.ended.stoppedByAdmin" });
+    assert.deepEqual(avplay.urls, []);
+    assert.equal(requests(delivery).length, 0);
+    assert.equal(requests(start).length, 1);
+    assert.equal(requests(beat).length, 0);
+    assert.equal(requests(read).length, 0);
+});
+
+test("a pushed end beats an outstanding heartbeat and cannot release or reopen the ended session", async () => {
+    const { player, play, fake, avplay, requests, clock } = await rig();
+    await play();
+    const held = fake.hold(beat, true);
+    await clock.advance(3000);
+    assert.equal(fake.heldReplies, 1);
+    player.sessionEnded("other", "stopped_by_admin");
+    assert.equal(avplay.state, "PLAYING");
+    player.sessionEnded("session-7", "stopped_by_admin");
+    player.sessionEnded("session-7", "expired");
+    assert.equal(avplay.state, "NONE");
+    held.release();
+    await clock.advance(30000);
+    assert.deepEqual(player.state, { phase: "ended", message: "tv.live.ended.stoppedByAdmin" });
+    assert.equal(requests(beat).length, 1);
+    assert.equal(requests(start).length, 1);
+    assert.equal(requests(read).length, 0);
+});
+
+test("a pushed reconnectable end replaces only the named session before its heartbeat", async () => {
+    const { player, play, fake, requests } = await rig();
+    await play();
+    fake.script(start, { status: 201, body: { ...ready, id: "session-8" } });
+    fake.script(delivery, { status: 200, text: mediaBody });
+    player.sessionEnded("session-7", "source_changed");
+    player.sessionEnded("session-7", "source_changed");
+    await settle();
+    player.sessionEnded("session-7", "stopped");
+    assert.equal(requests(start).length, 2);
+    assert.equal(requests(beat).length, 0);
+    assert.equal(requests(read).length, 0);
+    assert.equal(player.state.phase, "starting");
+    player.stop();
 });
 
 test("a paused channel stays alive, sends transitions immediately, counts only playback stalls and stops once", async () => {
@@ -943,4 +1015,128 @@ test("leaving during a selected live start releases a late grant without loading
     await settle();
     assert.equal(requests(delivery).length, 0);
     assert.equal(requests(read, "DELETE").length, 1);
+});
+
+test("Try again is independent of automatic retries for every live refusal and end reason", () => {
+    type Message = Parameters<typeof liveCard>[0];
+    const check = (actual: Message, message: Message, canRetry: boolean, title: Message = message, detail?: Message) => {
+        assert.equal(actual, message);
+        assert.deepEqual(liveCard(actual, false), { title, ...(detail && { detail }), canRetry }, message);
+        assert.equal(liveCard(actual, true).canRetry, false, message);
+    };
+    const limit = (code: string) => refusal({ type: "tv_stream_limit_reached", code }).message;
+    for (const code of ["source", "account", "server", "conversion_limit"] as const) {
+        const message = `tv.live.refused.limit.${code}` as const;
+        check(limit(code), message, true, "tv.live.refused.limit.title", message);
+    }
+    check(limit("conversion_too_slow"), "player.subtitleSync.failureUnavailable", true, "tv.live.refused.error.title", "player.subtitleSync.failureUnavailable");
+    check(limit("unknown"), "tv.live.refused.limit.title", true, "tv.live.refused.limit.title", "tv.live.refused.limit.unknown");
+    check(limit("conversion_off"), "tv.live.refused.limit.conversion_off", false, "tv.live.refused.unsupported.title", "tv.live.refused.limit.conversion_off");
+
+    const refused = (type: string) => refusal({ type }).message;
+    for (const type of ["permission_denied", "capability_unsupported", "capability_disabled", "capability_not_configured",
+        "installation_changed", "validation_failed", "profile_verification_required", "authentication_required"] as const) {
+        check(refused(type), `error.${type}`, false);
+    }
+    for (const type of ["rate_limited", "conflict", "idempotency_conflict"] as const) {
+        check(refused(type), `error.${type}`, true, "tv.live.refused.error.title", `error.${type}`);
+    }
+    check(refused("unknown"), "tv.live.refused.error.body", true, "tv.live.refused.error.title", "tv.live.refused.error.body");
+    check(refused("tv_stream_stopped"), "tv.live.ended.stoppedByAdmin", true, "tv.live.ended.title", "tv.live.ended.stoppedByAdmin");
+    check(refused("tv_source_refused"), "error.tv_source_refused", false, "tv.live.refused.unsupported.title", "error.tv_source_refused");
+    for (const message of [refused("tv_unsupported_source"), endReason("unsupported_source").message]) {
+        check(message, "error.tv_unsupported_source", false, "tv.live.refused.unsupported.title", "tv.live.refused.unsupported.body");
+    }
+    for (const message of [refused("dependency_unavailable"), endReason("ingest_ended").message, endReason("upstream_lost").message]) {
+        check(message, "tv.live.refused.unavailable.title", true, "tv.live.refused.unavailable.title", "tv.live.refused.unavailable.gaveUp");
+        assert.deepEqual(liveCard(message, true), { title: message, detail: "tv.live.refused.unavailable.body", canRetry: false });
+    }
+    for (const message of [refused("tv_session_ended"), endReason("unknown").message]) {
+        check(message, "tv.live.ended.title", true, "tv.live.ended.title", "tv.live.ended.stopped");
+    }
+    for (const [reason, message, retry] of [
+        ["stopped", "tv.live.ended.stopped", true], ["stopped_by_admin", "tv.live.ended.stoppedByAdmin", true],
+        ["replaced", "tv.live.ended.replaced", true], ["access_changed", "tv.live.ended.access", false],
+        ["profile_changed", "tv.live.ended.signedOut", false], ["signed_out", "tv.live.ended.signedOut", false],
+    ] as const) check(endReason(reason).message, message, retry, "tv.live.ended.title", message);
+    check(endReason("repeating_clip").message, "tv.live.ended.repeatingClip", true, "tv.live.refused.repeatingClip.title", "tv.live.ended.repeatingClip");
+    check(endReason("outranked").message, "tv.live.refused.limit.source", true, "tv.live.refused.limit.title", "tv.live.refused.limit.source");
+    for (const [reason, message] of [
+        ["server_stopping", "player.notice.serverRestartingTitle"], ["expired", "tv.live.reconnecting"], ["source_changed", "tv.live.reconnecting"],
+    ] as const) check(endReason(reason).message, message, true, "tv.live.refused.unreachable.title", "tv.live.refused.unreachable.gaveUp");
+
+    check("tv.live.unplayable", "tv.live.unplayable", false);
+    check("detail.trackUnsupported", "detail.trackUnsupported", false);
+    check("tv.live.refused.unreachable.title", "tv.live.refused.unreachable.title", true, "tv.live.refused.unreachable.title", "tv.live.refused.unreachable.gaveUp");
+    const http = (code: number) => failure(new ApiError({ kind: "http", status: code, retryAfterSeconds: undefined })).message;
+    check(http(403), "error.permission_denied", false);
+    for (const message of [http(404), refused("not_found")]) {
+        check(message, "tv.player.channelGone.body", false, "tv.player.channelGone.title", "tv.player.channelGone.body");
+    }
+});
+
+test("network recovery consumes one live retry and leaves no duplicate timer or load", async () => {
+    const { fake, clock, player, open, requests, avplay } = await rig();
+    fake.script(start, problem(503, "dependency_unavailable", "private"));
+    await open();
+    await clock.advance(100);
+    assert.equal(requests(start).length, 1);
+    player.recover();
+    player.recover();
+    await settle();
+    assert.equal(requests(start).length, 2);
+    assert.equal(avplay.pendingPrepares, 1);
+    await clock.advance(4900);
+    assert.equal(requests(start).length, 2);
+    assert.equal(avplay.urls.length, 1);
+    player.stop();
+    await settle();
+    assert.equal(requests(read, "DELETE").length, 1);
+});
+
+test("a timed-out live ingest waits for DELETE before reopening", async () => {
+    const { player, fake, requests, clock, open } = await rig();
+    fake.script(start, { status: 201, body: starting });
+    fake.script(read, ...Array(51).fill({ status: 200, body: starting }));
+    await open();
+    await clock.advance(50000);
+    assert.equal(requests(read, "DELETE").length, 0);
+    const lastPoll = fake.hold(read);
+    await clock.advance(1000);
+    const release = fake.hold(read);
+    lastPoll.release();
+    await settle();
+    assert.equal(requests(read, "DELETE").length, 1);
+    await clock.advance(5000);
+    assert.equal(requests(start).length, 1);
+    release.release();
+    await settle();
+    assert.equal(requests(start).length, 2);
+    player.stop();
+});
+
+test("a new live player waits for the outgoing late grant and its DELETE", async () => {
+    const { player, core, fake, clock, requests, avplay } = await rig();
+    const held = fake.hold(start);
+    const release = fake.hold(read);
+    player.start("ch-000");
+    await settle();
+    player.stop();
+    const next = new LivePlayer(core.session, { avplay, clock, randomBytes: bytes => bytes.fill(99) }, () => {});
+    next.start("ch-000", player.released());
+    await settle();
+    assert.equal(requests(start).length, 1);
+    held.release();
+    await settle();
+    assert.equal(requests(read, "DELETE").length, 1);
+    assert.equal(requests(start).length, 1);
+    assert.equal(avplay.urls.length, 0);
+    release.release();
+    await settle();
+    assert.equal(requests(start).length, 2);
+    assert.equal(avplay.pendingPrepares, 1);
+    assert.equal(avplay.urls.length, 1);
+    next.stop();
+    await next.released();
+    assert.equal(requests(read, "DELETE").length, 2);
 });
