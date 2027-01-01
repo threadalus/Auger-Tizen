@@ -189,6 +189,10 @@ export function displayVersion<T extends RankedVersion>(versions: readonly T[], 
     return current === undefined ? undefined : autoFile(current.versions, cap > 0 ? cap : undefined);
 }
 
+export function only4K(detail: WatchDetail): boolean {
+    return detail.versions.length > 0 && detail.versions.every(file => resolutionRank(file.resolution) >= 4);
+}
+
 /** DetailVersionSelection.channelVersion (silo-apple 14e9931d). Align the chosen file's end with the scheduled file's end. */
 export function channelVersion(detail: WatchDetail, scheduledId: string, quality: string) {
     const { versions, playbackVariants } = detail;

@@ -2157,8 +2157,98 @@ test("quality footer and bitrate labels follow Apple TV", async () => {
     } finally { await tv.page.context().close(); }
 });
 
+test("Live TV buffer waits with the other Playback rows when Settings fails to load", async () => {
+    const { tv, settings } = await setup(true);
+    settings.revision = 39;
+    settings.liveBufferDefault = 5;
+    settings.bufferingRows = true;
+    try {
+        tv.fake.script("/tv/capabilities", { status: 200, body: { ...fixture("tv_capabilities_available"), supported_modes: ["live"], live_buffer_default_seconds: 5 } });
+        await tv.page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+        await tv.page.locator('[data-focus="live"]').waitFor();
+        tv.fake.script("/user/libraries?include_hidden=true", problem(404, "not_found", "private"));
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="playback"]').click();
+        await tv.page.locator('.settings-pane [data-focus="retry"]').waitFor();
+        assert.equal(await tv.page.locator('[data-focus="live-buffer"]').count(), 0);
+        await tv.page.locator('.settings-pane [data-focus="retry"]').click();
+        await tv.page.locator('[data-focus="live-buffer"]').waitFor();
+    } finally { await tv.page.context().close(); }
+});
+
 const BUFFERING_MODE_KEY = "playback.buffering_quality_mode";
 const BUFFERING_SENTENCES = "Applies when quality is set to Auto.";
+
+for (const scenario of ["default", "profile", "device", "zero", "missing", "undefined key", "old", "scheduled", "no device scope"] as const) test(`Live TV buffer in Playback: ${scenario}`, async () => {
+    const { tv, settings } = await setup(true);
+    const key = "tv.live_buffer_seconds";
+    const seconds = scenario === "zero" ? 0 : 5;
+    settings.revision = scenario === "old" ? 38 : 39;
+    if (scenario !== "undefined key") settings.liveBufferDefault = seconds;
+    if (scenario === "no device scope") settings.scopes = ["profile"];
+    settings.bufferingRows = true;
+    const deviceId = tv.fake.requests.find(r => r.headers["x-silo-device-id"])?.headers["x-silo-device-id"];
+    assert.ok(deviceId);
+    const device = settings.device("p-owner", deviceId);
+    const fromProfile = scenario === "profile" || scenario === "device";
+    if (fromProfile) settings.profile().set(key, 6);
+    if (scenario === "device") device.set(key, 7);
+    try {
+        tv.fake.script("/tv/capabilities", { status: 200, body: {
+            ...fixture("tv_capabilities_available"), supported_modes: [scenario === "scheduled" ? "scheduled" : "live"],
+            ...(scenario === "missing" ? {} : { live_buffer_default_seconds: seconds }),
+        } });
+        await tv.page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+        await tv.page.locator('[data-focus="live"]').waitFor();
+        const probes = () => tv.fake.requests.filter(r => r.path === "/tv/capabilities").length;
+        const before = probes();
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="playback"]').click();
+        await tv.page.locator('[data-focus="audio"]').waitFor();
+        assert.equal(probes(), before);
+        const row = tv.page.locator('[data-focus="live-buffer"]');
+        if (["missing", "undefined key", "old", "scheduled", "no device scope"].includes(scenario)) {
+            assert.equal(await row.count(), 0);
+            return;
+        }
+        await focusSettingsRow(tv.page.locator('[data-focus="buffering-mode"]'));
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "live-buffer");
+        assert.equal(await row.locator(".settings-row-title").textContent(), "Live TV buffer");
+        assert.equal(await tv.page.locator(".settings-help-text").innerText(), "Add extra buffer so playback stalls less on unstable channels. Channels take longer to open and play further behind live.");
+        const inherited = fromProfile ? "Use Profile Setting" : seconds === 0 ? "Server default (Automatic)" : "Server default (5 seconds extra)";
+        const label = row.locator(".settings-row-value");
+        assert.equal(await label.innerText(), scenario === "profile" ? "6 seconds extra" : scenario === "device" ? "7 seconds extra" : inherited);
+        assert.equal(await row.locator(".settings-custom").count(), scenario === "device" ? 1 : 0);
+        await tv.page.keyboard.press("Enter");
+        const dialog = tv.page.getByRole("dialog", { name: "Live TV buffer" });
+        await dialog.waitFor();
+        const options = [inherited, "Automatic", "5 seconds extra", ...(scenario === "device" ? ["7 seconds extra"] : []), "10 seconds extra"];
+        assert.deepEqual(await dialog.locator(".settings-modal-options [data-focus]").allTextContents(), options);
+        assert.equal(await dialog.locator('[aria-checked="true"]').getAttribute("data-focus"), scenario === "device" ? "choice:7" : "reset-row");
+        assert.equal(device.get(key), scenario === "device" ? 7 : undefined);
+        if (scenario === "device") {
+            await dialog.locator('[data-focus="reset-row"]').click();
+        } else {
+            await dialog.locator('[data-focus="choice:10"]').click();
+            await dialog.waitFor({ state: "detached" });
+            assert.equal(await tv.focused(), "live-buffer");
+            assert.equal(device.get(key), 10);
+            assert.equal(await label.innerText(), "10 seconds extra");
+            assert.equal(await row.locator(".settings-custom").innerText(), "Custom");
+            await tv.page.locator('[data-focus="reset-playback"]').click();
+            await tv.page.locator('[data-focus="confirm-playback-reset"]').click();
+            await tv.page.getByRole("alertdialog").waitFor({ state: "detached" });
+        }
+        await row.waitFor();
+        assert.equal(device.has(key), false);
+        assert.equal(settings.profile().get(key), fromProfile ? 6 : undefined);
+        assert.equal(await label.innerText(), fromProfile ? "6 seconds extra" : inherited);
+        assert.equal(await row.locator(".settings-custom").count(), 0);
+        assert.equal(probes(), before);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
 
 test("Lower quality when buffering follows Apple's VIDEO QUALITY rows and saves for this TV only", async () => {
     const { tv, settings } = await setup(true);
@@ -3359,4 +3449,135 @@ test("Back after a refused pair leaves Behavior usable for Off", async () => {
             ["PUT", "/settings/values/playback.subtitle_mode?scope=profile", { value: "off" }],
         ]);
     } finally { await tv.page.context().close(); }
+});
+
+const fallbackRow = '[data-focus="subtitle-fallback-language"]';
+const fallbackKey = "playback.subtitle_fallback_language";
+
+async function fallbackSettings() {
+    const { tv, settings } = await setup();
+    settings.profileSubtitles = true;
+    settings.revision = 40;
+    settings.profile().set(SUBTITLE_LANGUAGE_KEY, "en");
+    return { tv, settings };
+}
+
+test("fallback subtitles follow Behavior, which ignores a second Select before 600 ms", async () => {
+    const { tv, settings } = await fallbackSettings();
+    try {
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="subtitles"]').focus();
+        await pauseTvClock(tv);
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.focused(), "subtitle-mode");
+        assert.deepEqual(await tv.page.locator(".settings-pane [data-focus]").evaluateAll(rows => rows.slice(0, 4).map(row => row.getAttribute("data-focus"))),
+            ["subtitle-mode", "subtitle-language", "subtitle-fallback-language", "subtitle-forced"]);
+        await tv.jump(599);
+        await tv.page.keyboard.press("Enter");
+        assert.deepEqual(subtitleWrites(tv), []);
+        assert.equal(await tv.page.locator(modeRow + " [aria-current]").textContent(), "Auto");
+        await tv.jump(1);
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => settings.profile().get(SUBTITLE_MODE_KEY) === "always", "Behavior responds at 600 ms");
+        assert.deepEqual(subtitleWrites(tv), [["PUT", "/settings/values/playback.subtitle_mode?scope=profile", { value: "always" }]]);
+    } finally { await tv.page.context().close(); }
+});
+
+test("fallback subtitles offer None and the Server languages, save for the Profile and reopen under a TV override", async () => {
+    const { tv, settings } = await fallbackSettings();
+    settings.subtitleLanguages = ["en", "fr", "ja"];
+    settings.overrides.set(fallbackKey, "ja");
+    try {
+        await openSubtitleMode(tv);
+        assert.equal(await tv.page.locator(fallbackRow + " .settings-row-value").textContent(), "None");
+        assert.equal(await helpFor(tv, "subtitle-fallback-language"), "Used when a title has no subtitles in your preferred language.");
+        await tv.page.getByText(/Override active/).waitFor();
+        await tv.page.keyboard.press("Enter");
+        const dialog = tv.page.getByRole("dialog", { name: "Fallback subtitle language" });
+        assert.deepEqual(await dialog.getByRole("radio").allTextContents(), ["None", "English", "French", "Japanese"]);
+        await dialog.getByRole("radio", { name: "French" }).click();
+        await dialog.waitFor({ state: "hidden" });
+        assert.equal(await tv.focused(), "subtitle-fallback-language");
+        await tv.remote(10009);
+        await tv.remote(10009);
+        await openSubtitleMode(tv);
+        assert.equal(await tv.page.locator(fallbackRow + " .settings-row-value").textContent(), "French");
+        await tv.page.locator(fallbackRow).click();
+        assert.equal(await dialog.getByRole("radio", { name: "French" }).getAttribute("aria-checked"), "true");
+        await dialog.getByRole("radio", { name: "None" }).click();
+        await dialog.waitFor({ state: "hidden" });
+        assert.equal(settings.profile().get(fallbackKey), null);
+        assert.equal(settings.overrides.get(fallbackKey), "ja");
+        assert.deepEqual(subtitleWrites(tv), ["fr", null].map(value => ["PUT", "/settings/values/playback.subtitle_fallback_language?scope=profile", { value }]));
+    } finally { await tv.page.context().close(); }
+});
+
+for (const off of [true, false]) test(`fallback subtitles stay stored and out of focus with ${off ? "Behavior Off" : "no preferred language"}`, async () => {
+    const { tv, settings } = await fallbackSettings();
+    settings.profile().set(fallbackKey, "fr").set(SUBTITLE_MODE_KEY, off ? "off" : "auto").set(SUBTITLE_LANGUAGE_KEY, off ? "en" : null);
+    try {
+        await openSubtitleMode(tv);
+        const row = tv.page.locator(fallbackRow);
+        assert.equal(await row.getAttribute("aria-disabled"), "true");
+        assert.equal(await row.locator(".settings-row-value").textContent(), "French");
+        assert.equal(await tv.page.locator(languageRow).getAttribute("aria-disabled"), off ? "true" : null);
+        await tv.remote(40);
+        if (!off) {
+            assert.equal(await tv.focused(), "subtitle-language");
+            await tv.remote(40);
+        }
+        assert.equal(await tv.focused(), "subtitle-forced");
+        await row.evaluate(node => (node as HTMLElement).click());
+        assert.equal(await tv.page.getByRole("dialog").count(), 0);
+        assert.deepEqual(subtitleWrites(tv), []);
+        assert.equal(settings.profile().get(fallbackKey), "fr");
+    } finally { await tv.page.context().close(); }
+});
+
+test("a failed fallback reload shows the last confirmed language, blocks edits and offers Retry", async () => {
+    const { tv, settings } = await fallbackSettings();
+    settings.profile().set(fallbackKey, "fr");
+    settings.supportsBatchedEffective = false;
+    try {
+        await openSubtitleMode(tv);
+        const row = tv.page.locator(fallbackRow);
+        const failure = problem(422, "validation_failed", "Unavailable");
+        tv.fake.script("/settings/values/effective?keys=playback.show_forced_subtitles", failure);
+        await tv.page.locator('[data-focus="subtitle-forced"]').click();
+        const reload = tv.page.getByRole("button", { name: "Reload settings" });
+        await reload.waitFor();
+        tv.fake.script("/settings/values/effective?keys=playback.subtitle_fallback_language", failure);
+        settings.profile().set(fallbackKey, "en");
+        await reload.click();
+        await reload.waitFor();
+        assert.equal(await row.getAttribute("aria-disabled"), "true");
+        assert.equal(await row.locator(".settings-row-value").textContent(), "French");
+        await row.evaluate(node => (node as HTMLElement).click());
+        assert.equal(await tv.page.getByRole("dialog").count(), 0);
+        await reload.click();
+        await tv.page.locator(fallbackRow + ":not([aria-disabled])").waitFor();
+        assert.equal(await row.locator(".settings-row-value").textContent(), "English");
+        assert.deepEqual(subtitleWrites(tv), []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("turning Behavior Off moves focus out of the fallback row when its save finishes", async () => {
+    const { tv, settings } = await fallbackSettings();
+    settings.profile().set(SUBTITLE_MODE_KEY, "always").set(fallbackKey, "fr");
+    const hold = tv.fake.hold("/settings/values/playback.subtitle_mode?scope=profile", true);
+    try {
+        await openSubtitleMode(tv);
+        await tv.jump(600);
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "mode save held");
+        await tv.remote(40);
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "subtitle-fallback-language");
+        hold.release();
+        await tv.page.locator(modeRow + ":not([aria-disabled])").waitFor();
+        assert.equal(await tv.focused(), "subtitle-mode");
+        assert.equal(await tv.page.locator(fallbackRow).getAttribute("aria-disabled"), "true");
+        assert.equal(settings.profile().get(fallbackKey), "fr");
+        assert.deepEqual(subtitleWrites(tv), [["PUT", "/settings/values/playback.subtitle_mode?scope=profile", { value: "off" }]]);
+    } finally { hold.release(); await tv.page.context().close(); }
 });

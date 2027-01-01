@@ -64,6 +64,7 @@ export interface ScrubHost {
     readonly livePosition?: (() => number) | undefined;
     jump(seconds: number): void;
     live(): PlayingView | undefined;
+    skipView(): PlayingView | undefined;
     canSeek(): boolean;
     render(): void;
     /** Shows the controls and starts their hide timer over. */
@@ -145,7 +146,7 @@ export function mountScrub(host: ScrubHost): Scrub {
     };
 
     const clampSeek = (raw: number): number => {
-        const duration = live()?.durationSeconds;
+        const duration = host.skipView()?.durationSeconds;
         if (host.livePosition) raw = Math.min(raw, host.livePosition());
         if (duration !== undefined && duration > 0) return Math.min(Math.max(0, raw), duration);
         return Math.max(0, raw);
@@ -169,7 +170,7 @@ export function mountScrub(host: ScrubHost): Scrub {
     };
 
     const stepSkip = (direction: "backward" | "forward", hidden = false): void => {
-        const view = live();
+        const view = host.skipView();
         if (view === undefined || !canSeek() || timeline || holdSeeking) return;
         const base = seekPreview ?? pendingSkipTarget ?? view.positionSeconds;
         const forward = direction === "forward";
@@ -183,6 +184,11 @@ export function mountScrub(host: ScrubHost): Scrub {
         const immediate = !isWatchParty && seekPreview === undefined && (lastSkipAt === undefined || now - lastSkipAt >= SKIP_DEBOUNCE_MS);
         lastSkipAt = now;
         seekPreview = clampSeek(base + view.seekIntervals[direction] * (forward ? 1 : -1));
+        // Reversing back to the first jump needs no second reload.
+        if (!isWatchParty && !immediate && seekPreview === (pendingSkipTarget ?? view.positionSeconds)) {
+            cancelScrub();
+            return render();
+        }
         if (immediate) return commitSkip();
         if (!hidden) showThumbnail(seekPreview);
         cancelDebounce?.();
@@ -356,7 +362,7 @@ export function mountScrub(host: ScrubHost): Scrub {
         set pendingTarget(seconds) { pendingSkipTarget = seconds; },
         cancel: cancelScrub,
         press(key, event, hidden = false) {
-            if (!live() || !canSeek()) return;
+            if (!host.skipView() || !canSeek()) return;
             const step = key === "left" ? -1 : 1;
             const direction = key === "left" ? "backward" : "forward";
             arrow.press(key, event, () => {

@@ -199,7 +199,7 @@ test("transport symbols draw at Apple's sizes", async () => {
     });
     try {
         // The shared transport renders every symbol in a 32 pt frame (TVPlayerChrome.swift).
-        const expected: Record<string, readonly [number, number]> = { pause: [14, 18], "up-next": [18, 15], audio: [25, 19], subtitles: [26, 25], playback: [26, 22] };
+        const expected: Record<string, readonly [number, number]> = { pause: [16, 21], "up-next": [18, 15], audio: [25, 19], subtitles: [26, 25], playback: [26, 22] };
         await show(page, { ...playing(TRACKS), nextButton: "episode", phase: "playing" });
         const drawn = await ink();
         await show(page, { ...playing(TRACKS), nextButton: "episode", phase: "paused" });
@@ -626,8 +626,10 @@ test("Catch Up sits before Playback, reads once, and opens on the text at once (
         await page.evaluate(() => { document.activeElement?.setAttribute("data-kept", ""); });
         await show(page, playing(TRACKS));
         assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute("data-kept")), true);
+        assert.equal(await page.locator(".player-clock").isVisible(), false, "the panel reaches the clock");
         await remote(page, BACK);
         assert.equal(await page.locator(".companion").count(), 0);
+        assert.equal(await page.locator(".player-clock").isVisible(), true);
         assert.equal(await focused(page), "companion");
         assert.deepEqual(await commands(page), ["pauseForCompanion", "resumeAfterCompanion"]);
         assert.deepEqual(logs, []);
@@ -913,6 +915,10 @@ test("a paused picture hides the pause badge during a hold seek and a track noti
         await remote(page, BACK);
         const badge = page.locator(".player-paused");
         assert.equal(await badge.isVisible(), true);
+        await remote(page, RIGHT);
+        assert.equal(await page.locator(".player-overlay").getAttribute("data-mode"), "timeline");
+        assert.equal(await badge.isVisible(), true);
+        await page.clock.runFor(5000);
         await holdKey(page, RIGHT);
         await page.clock.runFor(300);
         assert.equal(await page.locator(".player-hold-seek").isVisible(), true);
@@ -1440,6 +1446,9 @@ test("Next episode is the last labelled capsule and draws nothing when hidden", 
         await show(page, { ...playing(TRACKS), nextButton: "episode" });
         assert.equal(await page.getByRole("button", { name: "Next episode", exact: true }).count(), 1, "the icon keeps its spoken name");
         assert.equal(await page.getByRole("button", { name: "Playback", exact: true }).count(), 1, "the spoken name is the visible name");
+        await show(page, { ...playing(TRACKS), nextButton: "shuffle" });
+        assert.equal(await page.locator('[data-focus="up-next"]').textContent(), "Pick Another");
+        await show(page, { ...playing(TRACKS), nextButton: "episode" });
         const unfocused = { height: 66, radius: "33px", clipped: false, icon: 32, gap: 12, fill: "rgba(0, 0, 0, 0.42)", ink: "rgb(255, 255, 255)", stroke: "rgba(255, 255, 255, 0.2)" };
         const focusedLook = { ...unfocused, fill: "rgb(255, 255, 255)", ink: "rgb(0, 0, 0)", stroke: "rgba(0, 0, 0, 0)" };
         await show(page, { ...playing(TRACKS), nextButton: "episode", phase: "paused" });
@@ -8435,7 +8444,7 @@ test("Return to time survives a seek reload, yields to Skip Intro and clears on 
         await remote(page, LEFT);
         await remote(page, ENTER);
         const button = page.locator('[data-focus="return-time"]');
-        await show(page, { phase: "loading", title: "The Movie", seeking: true });
+        await show(page, { phase: "loading", title: "The Movie", seekTarget: 0 });
         assert.equal(await button.isVisible(), false);
         await show(page, { ...chapterView(20), skipMarker: INTRO });
         assert.equal(await pill(page), "Skip Intro");

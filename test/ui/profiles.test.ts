@@ -2084,8 +2084,10 @@ tvTest("Manage Profiles asks for the Primary PIN, reloads the target and only re
     await shows(tv, "Wrong PIN. Try again.");
     assert.deepEqual(profileWrites(tv), []);
     tv.fake.profiles = { items: [owner, { ...kid, name: "Fresh" }] };
-    await enterPin(tv, "1357");
+    assert.equal(await tv.page.evaluate(() => window.harness.numberKeys), 1);
+    for (const code of [49, 51, 53, 55]) await tv.remote(code);
     await screenIs(tv, "profile-create");
+    assert.equal(await tv.page.evaluate(() => window.harness.numberKeys), 0, "the form keeps its own text entry");
     assert.equal(await tv.page.locator(".profile-create-title").innerText(), "Edit Profile");
     assert.equal(await tv.page.locator("#create-profile-name").inputValue(), "Fresh");
     assert.equal(await tv.page.locator("#create-profile-pin").inputValue(), "");
@@ -2975,7 +2977,7 @@ tvTest("Allowed titles removes once, keeps confirmed changes on failed refresh a
     await retry.click();
     await retry.waitFor({ state: "hidden" });
     await tv.page.getByRole("button", { name: "Stop allowing C" }).click();
-    await tv.eventually(async () => await tv.focused() === "allowed:movie:A" && tv.pendingReplies === 0, "previous title");
+    await tv.page.locator('[data-focus="allowed:movie:A"]:focus:not([aria-disabled="true"])').waitFor();
     await tv.page.keyboard.press("Enter");
     await shows(tv, "No titles allowed yet.");
     assert.equal(await tv.focused(), "allowed-done");

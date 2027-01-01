@@ -303,6 +303,29 @@ test("TV follows visible Browse, checks one snapshot per connection and rejects 
     rig.coordinator.stop();
 });
 
+test("video playback keeps one visible subscription and replaces it on Profile change", async () => {
+    const rig = createRig({ capabilities: async () => tvCapability });
+    rig.coordinator.setVisible(true);
+    rig.coordinator.setSurface("home");
+    await settle();
+    const first = rig.lastSocket();
+    first.open();
+    first.frame({ type: "subscribed", channels: tvChannels });
+    rig.coordinator.setSurface("playback");
+    first.frame({ type: "event", channel: "user_state", event: "user_state.changed", data: { profile_id: "p-owner" } });
+    await rig.clock.advance(1500);
+    assert.equal(rig.lastSocket().closedWith, undefined);
+    assert.deepEqual(rig.refreshes, []);
+    rig.setProfile("p-kid");
+    await settle();
+    const second = rig.lastSocket();
+    assert.notEqual(second, first);
+    assert.equal(first.closedWith?.code, 1000);
+    rig.coordinator.setVisible(false);
+    assert.equal(second.closedWith?.code, 1000);
+    rig.coordinator.stop();
+});
+
 test("a late events discovery cannot enable TV under another Profile", async () => {
     let release!: (value: unknown) => void;
     const held = new Promise(resolve => { release = resolve; });
@@ -386,10 +409,19 @@ test("TV discovery respects Retry-After and a Server without TV stays Home-only"
     socket.frame({ type: "subscribed", channels: tvChannels });
     socket.frame({ type: "snapshot", channel: "tv", data: null });
     assert.deepEqual(socket.sent, [{ type: "subscribe", channels: ["user_state", "catalog"] }]);
+    rig.coordinator.setSurface("playback");
+    await settle();
+    assert.equal(rig.ticketCalls.length, 1);
+    assert.equal(rig.sockets.length, 1);
+    assert.equal(rig.lastSocket().closedWith, undefined);
     rig.coordinator.setSurface("browse");
     assert.equal(socket.closedWith?.code, 1000);
     await rig.clock.advance(60000);
     assert.equal(calls, 2);
+    assert.equal(rig.sockets.length, 1);
+    rig.coordinator.setSurface("playback");
+    await settle();
+    assert.equal(rig.ticketCalls.length, 1);
     assert.equal(rig.sockets.length, 1);
     assert.equal(rig.clock.scheduled, 0);
     rig.coordinator.stop();

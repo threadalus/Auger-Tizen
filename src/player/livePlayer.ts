@@ -43,14 +43,13 @@ export function mountLivePlayer(
     const audio = inventory.filter(track => track.type === "AUDIO");
     row.menuButtons.audio.hidden = audio.length < 2;
     let selectedAudio = current.find(track => track.type === "AUDIO")?.index ?? audio[0]?.index;
-    let pendingAudio: number | undefined;
 
     function applyAudio(): void {
-        if (pendingAudio === undefined || paused()) return;
+        if (visit.audio === undefined || paused()) return;
         try {
             if (av.getState() !== "PLAYING" || !av.setSelectTrack) return;
-            const index = pendingAudio;
-            pendingAudio = undefined;
+            const index = visit.audio;
+            visit.audio = undefined;
             av.setSelectTrack("AUDIO", index);
             selectedAudio = index;
         } catch { /* A rejected track leaves the current track playing. */ }
@@ -62,7 +61,7 @@ export function mountLivePlayer(
             ...audioRow({ language: trackLanguage(track), codec: undefined, channels: undefined, title: undefined, isDefault: false }, index),
         }));
         return {
-            audio: { state: "ready", choices }, selectedAudioId: "audio:" + (pendingAudio ?? selectedAudio),
+            audio: { state: "ready", choices }, selectedAudioId: "audio:" + (visit.audio ?? selectedAudio),
             subtitles: [], selectedSubtitleId: undefined, subtitleMode: "off", change: { state: "idle" }, notices: [],
         };
     }
@@ -91,7 +90,7 @@ export function mountLivePlayer(
             selectAudio(id) {
                 const track = audio.find(item => "audio:" + item.index === id);
                 if (!track) return;
-                pendingAudio = track.index === selectedAudio ? undefined : track.index;
+                visit.audio = track.index === selectedAudio ? undefined : track.index;
                 applyAudio();
             },
         },
@@ -146,6 +145,7 @@ export function mountLivePlayer(
             if (origin) row.menuButtons[origin.opener].focus();
             else if (!row.element.contains(document.activeElement)) row.pause.focus();
         }
+        chrome.clearClock(menu.open ? menu.element : undefined);
         cancelTick = clock.schedule(draw, 1000);
     }
 
@@ -179,6 +179,7 @@ export function mountLivePlayer(
     }
 
     let wasPaused = paused();
+    applyAudio();
     draw();
     arm();
     return {
