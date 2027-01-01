@@ -14,7 +14,7 @@ import { localizeNumerals } from "../i18n/format.ts";
 import { onCatalogLoaded, translate } from "../i18n/translate.ts";
 import { systemClock } from "../api/clock.ts";
 import { type EpisodeSpoilerSettings } from "../ui/episodeSpoilers.ts";
-import { physicalKey, remoteKey } from "../ui/keys.ts";
+import { KEY_REPEAT_GAP_MS, physicalKey, remoteKey } from "../ui/keys.ts";
 import { isFreshSelect, lateRedraw, listenSelectRelease, swallowSelect } from "../ui/selectRelease.ts";
 import { el, loadingWordmark } from "../ui/screen.ts";
 import type { WatchPartyHub } from "../ui/watchPartyHub.ts";
@@ -489,10 +489,6 @@ export function mountPlayerScreen(
                 else pause.focus();
             }
         }
-        const pillAppeared = alerts.takeAppeared();
-        if (roomPanel === undefined && pillAppeared && active && !menuOpen() && !hidden && alerts.buttons.length > 0 && !scrub.active && (document.activeElement === bar || document.activeElement === pause)) {
-            alerts.buttons[0]?.focus();
-        }
         if (roomPanel === undefined && active && !menu.open) {
             const origin = menu.takeReturn();
             if (origin !== undefined) {
@@ -578,6 +574,7 @@ export function mountPlayerScreen(
         return [menuOpen() ? undefined : pill.offer, view.phase, companion?.isOpen, menu.open, scrub.timeline, scrub.holding, scrub.preview !== undefined, scrub.holding ? undefined : scrub.rate, overlay.classList.contains("player-overlay-hidden"), pill.usable, alerts.buttons.length, alerts.target].join("|");
     };
     let openingArrow: "up" | "down" | undefined;
+    let openingArrowAt = 0;
     const onKey = (event: KeyboardEvent, released = false): void => {
         if (channel?.covered()) return;
         const key = physicalKey(event);
@@ -601,12 +598,18 @@ export function mountPlayerScreen(
             if (!event.repeat) channel.holdVertical(key, onKey);
             return;
         }
-        if (openingArrow === key) return;
+        if (openingArrow === key) {
+            // A TV can lose a keyup. Repeats come closer together than this, so a later press is a new one.
+            const repeated = event.repeat || clock.now() - openingArrowAt <= KEY_REPEAT_GAP_MS;
+            openingArrowAt = clock.now();
+            if (repeated) return;
+            openingArrow = undefined;
+        }
         // Consume the whole press that revealed the transport, including unmarked TV repeats.
         if (hiddenPrompt && view.phase === "playing" && !scrub.active && !upNextShown()
             && (key === "up" || key === "down"
                 || (key === "enter" && !released && isFreshSelect() && !pill.usable && !alerts.buttons.length))) {
-            if (!channel && (key === "up" || key === "down")) openingArrow = key;
+            if (!channel && (key === "up" || key === "down")) { openingArrow = key; openingArrowAt = clock.now(); }
             selectHeld = undefined;
             reveal();
             pause.focus();

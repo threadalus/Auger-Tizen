@@ -1124,6 +1124,22 @@ test("blur clears a lost Up release and opening over Skip leaves Play/Pause focu
     } finally { await page.close(); }
 });
 
+test("an arrow whose release the TV lost works again on its next press", async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing(TRACKS));
+        await remote(page, BACK);
+        await keyEvent(page, "keydown", UP);
+        assert.equal(await focused(page), "pause");
+        await page.clock.runFor(1000);
+        await keyEvent(page, "keydown", UP);
+        assert.equal(await focused(page), "pause", "a repeat within a second belongs to the same press");
+        await page.clock.runFor(1001);
+        await keyEvent(page, "keydown", UP);
+        assert.equal(await focused(page), "position");
+    } finally { await page.close(); }
+});
+
 test("hidden Down returns to Play/Pause after Playback and Back restores the playing picture", async () => {
     const { page } = await open();
     try {

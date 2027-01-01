@@ -23,6 +23,7 @@ const ENTER = 13;
 const LEFT = 37;
 const RIGHT = 39;
 const DOWN = 40;
+const UP = 38;
 
 const NO_TRACKS = { audio: { state: "loading" as const }, selectedAudioId: undefined, subtitles: [], selectedSubtitleId: undefined, subtitleMode: "off" as const, change: { state: "idle" as const }, notices: [] };
 const PROMPT: BufferingPillView = { kind: "prompt", remainingMs: 15_000, totalMs: 15_000, running: true, revision: 1 };
@@ -377,12 +378,16 @@ test("the undo pill's one button is Select's target, and Left and Right still sc
     } finally { await page.close(); }
 });
 
-test("a pill that appears with the controls up takes focus on its first button, Left and Right move between them and Down returns to the transport", async () => {
+test("a pill that appears with the controls up leaves focus alone, Up reaches it, Left and Right move between its buttons and Down returns to the transport", async () => {
     const { page } = await open();
     try {
         await show(page, playing());
         await show(page, playing({ bufferingPill: PROMPT }));
-        assert.equal(await focused(page), "buffering-primary", "Select would act on the pill, not the scrubber");
+        assert.equal(await focused(page), "pause", "a prompt nobody asked for never takes Select from Play/Pause");
+        await remote(page, UP);
+        assert.equal(await focused(page), "position");
+        await remote(page, UP);
+        assert.equal(await focused(page), "buffering-primary");
         await remote(page, RIGHT);
         assert.equal(await focused(page), "buffering-keep");
         await remote(page, ENTER);

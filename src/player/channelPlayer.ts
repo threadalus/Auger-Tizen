@@ -10,7 +10,7 @@ import { spinnerIcon, transportChannelIcon, transportChannelsIcon } from "./play
 import { labelWithSymbol } from "./symbolLabel.ts";
 import { setIcon, transportButton } from "./transportRow.ts";
 import { readLineup, type OnNow } from "../ui/liveTVOnNow.ts";
-import { physicalKey, remoteKey } from "../ui/keys.ts";
+import { KEY_REPEAT_GAP_MS, physicalKey, remoteKey } from "../ui/keys.ts";
 import { el } from "../ui/screen.ts";
 import { AudiobookSleepTimer } from "./audiobookSleepTimer.ts";
 import type { ChannelLogoSource } from "./channelLogo.ts";
@@ -96,6 +96,7 @@ export function mountChannelPlayer(
         cancel: () => void;
     } | undefined;
     let playPauseDown = false;
+    let lastKeyAt = 0;
     let firstPlayPause: number | undefined;
     // The two most recent pictures survive a refused switch, unlike the one-shot recovery target.
     let recent: LiveTVChannel[] = [];
@@ -462,7 +463,11 @@ export function mountChannelPlayer(
 
     function onKey(event: KeyboardEvent): void {
         const key = remoteKey(event);
-        if (vertical && key !== vertical.key) endVertical();
+        // A TV can lose a keyup. Repeats come closer together than this, so a later press is a new one.
+        const lostRelease = !event.repeat && clock.now() - lastKeyAt > KEY_REPEAT_GAP_MS;
+        lastKeyAt = clock.now();
+        if (lostRelease) playPauseDown = false;
+        if (vertical && (lostRelease || key !== vertical.key)) endVertical();
         const up = event.keyCode === 427 || event.key === "ChannelUp";
         const down = event.keyCode === 428 || event.key === "ChannelDown";
         if (!key && !up && !down) return;

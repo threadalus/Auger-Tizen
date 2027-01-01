@@ -1991,6 +1991,24 @@ for (const kind of ["scheduled", "live"]) test(`${kind} picture and controls dis
     } finally { await tv.page.context().close(); }
 });
 
+test("a channel keeps its Play/Pause and arrows after the TV loses a release", async () => {
+    const tv = await watchScheduled();
+    try {
+        await tv.down(10252);
+        assert.equal(await transportState(tv), "PAUSED");
+        await tv.jump(1001);
+        await tv.down(10252);
+        assert.equal(await transportState(tv), "PLAYING");
+        await tv.down(40);
+        await tv.jump(500);
+        assert.equal(await tv.focused(), "station:ch-000");
+        await tv.jump(1001);
+        await tv.down(40);
+        assert.equal(await tv.focused(), "station:ch-001");
+        assert.deepEqual(tunes(tv), [tunePath]);
+    } finally { await tv.page.context().close(); }
+});
+
 test("a channel arrow cancels Select even before the hold opens Channels", async () => {
     const tv = await watchScheduled();
     try {
