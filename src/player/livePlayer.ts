@@ -42,12 +42,12 @@ export function mountLivePlayer(
     row.label();
     const audio = inventory.filter(track => track.type === "AUDIO");
     row.menuButtons.audio.hidden = audio.length < 2;
-    // A reconnect can number the tracks again, so a pick holds only while it still names the same track.
-    if (visit.audio && !audio.some(track => track.index === visit.audio!.index && trackLanguage(track) === trackLanguage(visit.audio!))) visit.audio = undefined;
+    // A reconnect can number the tracks again, so a pick holds only while it still names the same track. An empty list proves nothing.
+    if (visit.audio && audio.length && !audio.some(track => track.index === visit.audio!.index && trackLanguage(track) === trackLanguage(visit.audio!))) visit.audio = undefined;
     let selectedAudio = current.find(track => track.type === "AUDIO")?.index ?? audio[0]?.index;
 
     function applyAudio(): void {
-        if (visit.audio === undefined || paused()) return;
+        if (visit.audio === undefined || !audio.length || paused()) return;
         try {
             if (av.getState() !== "PLAYING" || !av.setSelectTrack) return;
             const { index } = visit.audio;
