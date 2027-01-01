@@ -905,6 +905,33 @@ test("Back that hides the controls disarms a pending skip or hold seek", async (
     } finally { await page.close(); }
 });
 
+test("a paused picture hides the pause badge during a hold seek and a track notice", async () => {
+    const { page } = await open();
+    try {
+        const paused = { ...playing(TRACKS), phase: "paused" as const };
+        await show(page, paused);
+        await remote(page, BACK);
+        const badge = page.locator(".player-paused");
+        assert.equal(await badge.isVisible(), true);
+        await holdKey(page, RIGHT);
+        await page.clock.runFor(300);
+        assert.equal(await page.locator(".player-hold-seek").isVisible(), true);
+        assert.equal(await badge.isVisible(), false);
+        await keyEvent(page, "keyup", RIGHT);
+        await remote(page, BACK);
+        await remote(page, UP);
+        await openTransport(page, "audio");
+        await remote(page, DOWN);
+        await remote(page, ENTER);
+        await show(page, { ...paused, tracks: { ...TRACKS, change: { state: "refused", message: "Track unavailable" } } });
+        await remote(page, BACK);
+        assert.equal(await page.locator(".player-status").isVisible(), true);
+        assert.equal(await badge.isVisible(), false);
+        await page.clock.runFor(5000);
+        assert.equal(await badge.isVisible(), true);
+    } finally { await page.close(); }
+});
+
 test("Back while paused hides the controls before leaving the player", async () => {
     const { page } = await open();
     try {
@@ -7361,6 +7388,33 @@ test("Up and Down skip disabled formats in the secondary picker", async () => {
         await remote(page, UP);
         assert.equal(await focused(page), "secondary-off", "from the row below, Up passes it as well");
         assert.deepEqual(await commands(page), []);
+    } finally { await page.close(); }
+});
+
+test("a passive timeline never lowers lower-third captions and a hidden header releases top captions", async () => {
+    const { page } = await open();
+    try {
+        const view = (position: "lower-third" | "top") => ({
+            ...playing(TRACKS), captions: { text: "Primary", secondaryText: "Secondary", appearance: { ...DEFAULT_APPEARANCE, position } },
+            hud: { chapters: [], chapterState: "ready" as const, overview: "Film", stats: NO_STATS, speeds: [], aspects: [], speed: 1, aspect: "Fit" as const, autoNext: false, busy: false },
+        });
+        const tops = () => page.locator(".player-captions, .player-captions-secondary").evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().top));
+        await show(page, view("lower-third"));
+        await remote(page, BACK);
+        const lower = await tops();
+        await remote(page, RIGHT);
+        assert.equal(await page.locator(".player-bar-passive").isVisible(), true);
+        assert.deepEqual(await tops(), lower);
+        await page.clock.runFor(3000);
+        await show(page, view("top"));
+        const top = await tops();
+        await remote(page, UP);
+        assert.notDeepEqual(await tops(), top);
+        await openTransport(page, "playback");
+        assert.deepEqual(await tops(), top);
+        await stepTo(page, DOWN, "playback-info");
+        await remote(page, ENTER);
+        assert.deepEqual(await tops(), top);
     } finally { await page.close(); }
 });
 

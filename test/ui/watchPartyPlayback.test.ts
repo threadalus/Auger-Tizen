@@ -354,7 +354,7 @@ test("corner capsule delays 500 ms, shows Syncing / Reconnecting, shifts status 
                 const baseView: PlaybackView = {
                     phase: "playing", title: "Movie", positionSeconds: 10, durationSeconds: 1000, buffering: false,
                     seekIntervals: { backward: 10, forward: 10 },
-                    tracks: { audio: { state: "loading" }, selectedAudioId: undefined, subtitles: [], selectedSubtitleId: undefined, subtitleMode: "off", change: { state: "idle" }, notices: [] },
+                    tracks: { audio: { state: "ready", choices: [{ id: "a", label: "English" }, { id: "b", label: "French" }] }, selectedAudioId: "a", subtitles: [], selectedSubtitleId: undefined, subtitleMode: "off", change: { state: "idle" }, notices: [] },
                 };
                 viewListener?.(baseView);
                 (window as unknown as Record<string, unknown>).harness = {
@@ -362,6 +362,7 @@ test("corner capsule delays 500 ms, shows Syncing / Reconnecting, shifts status 
                         (hub.state as { playbackSyncStatus: typeof status }).playbackSyncStatus = status;
                         for (const fn of listeners) fn();
                     },
+                    changing: () => viewListener?.({ ...baseView, tracks: { ...baseView.tracks, change: { state: "changing" } } }),
                     setBufferingPill: (shown: boolean) => {
                         viewListener?.({
                             ...baseView,
@@ -422,6 +423,14 @@ test("corner capsule delays 500 ms, shows Syncing / Reconnecting, shifts status 
         await page.evaluate(() => (window as unknown as { harness: { setStatus(s?: string): void } }).harness.setStatus("reconnecting"));
         assert.equal(await capsule.isVisible(), true);
         assert.equal(await capsule.innerText(), "Reconnecting to the party…");
+        await page.locator('[data-focus="audio"]').focus();
+        await page.keyboard.press("Enter");
+        await page.keyboard.press("ArrowDown");
+        await page.keyboard.press("Enter");
+        await page.evaluate(() => (window as unknown as { harness: { changing(): void } }).harness.changing());
+        const notice = (await page.locator(".player-status").boundingBox())!;
+        const clock = (await page.locator(".player-clock").boundingBox())!;
+        assert.ok(clock.y >= notice.y + notice.height, "the clock clears both the sync capsule and track notice");
 
         await page.evaluate(() => (window as unknown as { harness: { setBufferingPill(v: boolean): void } }).harness.setBufferingPill(true));
         assert.equal(await capsule.isVisible(), false, "bufferingPill yields corner capsule immediately");
