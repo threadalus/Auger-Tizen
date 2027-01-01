@@ -220,7 +220,7 @@ export function mountScrub(host: ScrubHost): Scrub {
             }
             timeline = true;
             timelineMoved = false;
-            seekPreview = pendingSkipTarget ?? view.positionSeconds;
+            seekPreview ??= pendingSkipTarget ?? view.positionSeconds;
         }
         autoRate = rate;
         cancelAuto?.();
@@ -266,6 +266,7 @@ export function mountScrub(host: ScrubHost): Scrub {
         timeline = false;
         timelineMoved = false;
         autoRate = forward ? 1 : -1;
+        // A picture hold starts at the playhead, ignoring an unsent tap (PlayerViewModel.swift:9844-9853).
         seekPreview = pendingSkipTarget ?? view.positionSeconds;
         cancelAuto?.();
         const tick = (): void => {
