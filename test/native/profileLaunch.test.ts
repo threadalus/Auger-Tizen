@@ -28,6 +28,28 @@ test("timed profile selection expires only after an actual away interval", async
     }
 });
 
+test("a clock one millisecond behind the time away expires timed choices in memory and storage", async () => {
+    const h = await connected();
+    await signIn(h);
+    const profile = (await h.core.profiles.list()).find(item => !item.hasPin);
+    assert.ok(profile);
+    h.core.profiles.select(profile);
+    for (const [behavior, limit] of [["afterOneHour", 3_600_000], ["afterTwelveHours", 43_200_000], ["automatic", undefined]] as const) {
+        await h.core.profileLaunch.setBehavior(behavior);
+        h.core.profileLaunch.recordAway(1000);
+        const next = await connected({ fake: h.fake, storage: h.storage, keyManager: h.keyManager, clock: h.clock });
+        for (const launch of [h.core.profileLaunch, next.core.profileLaunch]) {
+            assert.equal(launch.behavior, behavior);
+            assert.equal(launch.requiresSelection(999), limit !== undefined, `${behavior} on return`);
+            assert.equal(launch.requiresSelectionAtLaunch(999), limit !== undefined, `${behavior} at launch`);
+            if (limit !== undefined) {
+                assert.equal(launch.requiresSelectionAtLaunch(1000 + limit - 1), false);
+                assert.equal(launch.requiresSelectionAtLaunch(1000 + limit), true);
+            }
+        }
+    }
+});
+
 test("a launch needs a choice for Every Time without a recorded time away, and never for Automatic", async () => {
     const h = await connected();
     await signIn(h);
