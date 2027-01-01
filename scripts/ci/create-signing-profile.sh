@@ -79,13 +79,23 @@ PY
 profile="auger-public"
 signing="public"
 password="$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')"
-tizen certificate -a auger-public -p "${password}" -f auger-public -- "${work_dir}"
-# The CLI's output directory varies by version; a missing search root is not an error.
-author_p12="$(find_one "${work_dir}" "${HOME}"/tizen-*data/keystore -name auger-public.p12)"
-if [[ -z "${author_p12}" ]]; then
-    echo "error: tizen certificate did not create auger-public.p12." >&2
-    exit 1
-fi
+# `tizen certificate` stamps every author certificate with an expiry of 1 January 2027 and then
+# rejects it, so issue the same certificate from the SDK's public developer CA with openssl.
+developer_ca="${sdk_root}/tools/certificate-generator/certificates/developer"
+author_p12="${work_dir}/auger-public.p12"
+CA_PASSWORD="$(sed -n 's/^PASSWD_OF_ISSUER_FOR_DEV=//p' "${developer_ca}/conf.ini" | tr -d '[:space:]')"
+export CA_PASSWORD
+openssl req -new -newkey rsa:2048 -nodes -subj /CN=author \
+    -keyout "${work_dir}/author.key" -out "${work_dir}/author.csr" 2>/dev/null
+openssl x509 -req -in "${work_dir}/author.csr" -sha512 -days 3650 -set_serial "0x$(openssl rand -hex 8)" \
+    -CA "${developer_ca}/tizen-developer-ca.cer" -CAkey "${developer_ca}/tizen-developer-ca-privatekey.pem" \
+    -passin env:CA_PASSWORD -out "${work_dir}/author.cer" \
+    -extfile <(printf '%s\n' basicConstraints=critical,CA:FALSE keyUsage=digitalSignature extendedKeyUsage=codeSigning)
+openssl verify -partial_chain -CAfile "${developer_ca}/tizen-developer-ca.cer" "${work_dir}/author.cer"
+# The CLI's Java 8 reads only the older PKCS#12 encryption.
+AUTHOR_P12_PASSWORD="${password}" openssl pkcs12 -export -name auger-public -out "${author_p12}" \
+    -inkey "${work_dir}/author.key" -in "${work_dir}/author.cer" -certfile "${developer_ca}/tizen-developer-ca.cer" \
+    -passout env:AUTHOR_P12_PASSWORD -certpbe PBE-SHA1-3DES -keypbe PBE-SHA1-3DES -macalg sha1
 # The SDK's public default distributor certificate and its documented password (no TV DUIDs).
 distributor_p12="${sdk_root}/tools/certificate-generator/certificates/distributor/tizen-distributor-signer.p12"
 if [[ ! -f "${distributor_p12}" ]]; then

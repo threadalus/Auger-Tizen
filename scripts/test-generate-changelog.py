@@ -1997,16 +1997,24 @@ class ReleaseWorkflowChangelogRangeTest(unittest.TestCase):
             dist_p12 = dist_dir / "tizen-distributor-signer.p12"
             dist_p12.write_text("public-distributor", encoding="utf-8")
 
+            # A throwaway developer CA in the SDK's layout.
+            developer_dir = sdk_root / "tools/certificate-generator/certificates/developer"
+            developer_dir.mkdir()
+            developer_ca = developer_dir / "tizen-developer-ca.cer"
+            (developer_dir / "conf.ini").write_text("PASSWD_OF_ISSUER_FOR_DEV=stub-ca\r\n", encoding="utf-8")
+            subprocess.run(
+                ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-subj", "/CN=Stub CA", "-days", "4000",
+                 "-passout", "pass:stub-ca", "-keyout", str(developer_dir / "tizen-developer-ca-privatekey.pem"),
+                 "-out", str(developer_ca)],
+                check=True, capture_output=True,
+            )
+
             tizen_log = root / "tizen.log"
             tizen_stub = cli_dir / "tizen"
             tizen_stub.write_text(
                 "#!/usr/bin/env bash\n"
                 "set -euo pipefail\n"
-                'printf "%s\\n" "$*" >> "${TIZEN_LOG}"\n'
-                'if [[ "${1:-}" == "certificate" ]]; then\n'
-                '  out_dir="${!#}"\n'
-                '  printf "author" > "${out_dir}/auger-public.p12"\n'
-                "fi\n",
+                'printf "%s\\n" "$*" >> "${TIZEN_LOG}"\n',
                 encoding="utf-8",
             )
             javac_stub = jdk_dir / "javac"
@@ -2047,6 +2055,19 @@ class ReleaseWorkflowChangelogRangeTest(unittest.TestCase):
             profiles_path = runner_temp / "tizen-signing/profiles.xml"
             profiles_xml = profiles_path.read_text(encoding="utf-8")
             self.assertIn(f'distributor="1" key="{dist_p12}"', profiles_xml)
+            author_p12 = runner_temp / "tizen-signing/auger-public.p12"
+            self.assertIn(f'distributor="0" key="{author_p12}"', profiles_xml)
+            self.assertTrue(author_p12.is_file())
+            # The SDK's own generator stamps a fixed expiry of 1 January 2027, so the script must not use it.
+            self.assertNotIn("certificate ", tizen_log.read_text(encoding="utf-8"))
+            author_cer = str(runner_temp / "tizen-signing/author.cer")
+            subprocess.run(
+                ["openssl", "x509", "-in", author_cer, "-noout", "-checkend", str(9 * 365 * 86400)],
+                check=True, capture_output=True,
+            )
+            subprocess.run(
+                ["openssl", "verify", "-CAfile", str(developer_ca), author_cer], check=True, capture_output=True
+            )
             self.assertNotIn("should-be-ignored", profiles_xml)
             self.assertIn(
                 f"cli-config profiles.path={profiles_path}",
