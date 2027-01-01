@@ -140,7 +140,7 @@ export class OnNow {
     }
 
     get refreshWatched() { return this.watched?.read; }
-    private get watchedId() { return this.watched?.id; }
+    get watchedId() { return this.watched?.id; }
     hasRead(channelId: string): boolean { return this.itemReads.has(channelId); }
 
     get complete(): boolean { return this.loaded && !this.next; }

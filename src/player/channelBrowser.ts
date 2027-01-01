@@ -47,6 +47,7 @@ interface ChannelBrowserOptions {
     history: ChannelHistory;
     tip: boolean;
     choice: ChannelChoice;
+    anchor?: string | undefined;
     select(station: LiveTVChannel): void;
     close(): void;
 }
@@ -310,7 +311,7 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
         }
     }
 
-    choose(choice, 0, current.id);
+    choose(choice, 0, options.anchor ?? current.id);
     return {
         key,
         refresh() {

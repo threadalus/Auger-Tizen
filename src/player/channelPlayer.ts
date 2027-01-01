@@ -34,6 +34,7 @@ import { mountLivePlayer } from "./livePlayer.ts";
 
 export interface ChannelUpdates {
     readonly schedule: OnNow;
+    invalidate(): void;
     verify(): void;
     sessionEnded(sessionId: string, reason: string): void;
 }
@@ -145,7 +146,7 @@ export function mountChannelPlayer(
     labelWithSymbol(guide, menuIcon("guide").outerHTML, translate("tv.guide.guide"));
     const previous = transportButton("previous-channel", () => step(-1));
     const next = transportButton("next-channel", () => step(1));
-    const channelsButton = transportButton("channels", channels, true);
+    const channelsButton = transportButton("channels", () => channels(), true);
     setIcon(previous, translate("tv.player.channelDown"), transportChannelIcon(true));
     setIcon(next, translate("tv.player.channelUp"), transportChannelIcon(false));
     labelWithSymbol(channelsButton, transportChannelsIcon(), translate("tv.player.channels"));
@@ -183,9 +184,11 @@ export function mountChannelPlayer(
         visit.pause = paused ? { at: undefined } : undefined;
     }
 
+    let guideChanged: ((ready: boolean) => void) | undefined;
     const updates: ChannelUpdates = {
         schedule: request.schedule,
-        verify: () => { tuner.verify(); drawer?.refresh(); },
+        invalidate: () => guideChanged?.(false),
+        verify: () => { tuner.verify(); drawer?.refresh(); guideChanged?.(true); },
         sessionEnded: (id, reason) => live?.sessionEnded(id, reason),
     };
 
@@ -221,9 +224,11 @@ export function mountChannelPlayer(
         const station = channel;
         return {
             station, program: state.program, schedule: request.schedule, base: request.base,
-            readProgram: (id, signal) => session.call({ ...liveTV.program(id, station.id), profileScoped: true, signal }),
+            history, session, clock, select,
+            browse(scope, anchor) { choice = scope; channels(anchor); },
+            onGuideChange(listener) { guideChanged = listener; },
             covered: () => !!drawer, controlsPinned: () => !!vertical || !!drawer,
-            holdVertical, doublePlayPause, channels, returning,
+            holdVertical, doublePlayPause, channels: () => channels(), returning,
             ...(state.kind === "scheduled" ? {
                 livePosition: () => scheduled?.livePosition() ?? 0,
                 goLive: () => scheduled?.goLive(),
@@ -262,7 +267,7 @@ export function mountChannelPlayer(
         opener = undefined;
     }
 
-    function channels(): void {
+    function channels(anchor?: string): void {
         if (drawer || closed || suspended) return;
         if (queuedStep !== undefined) queuedStep = 0;
         const origin = vertical?.origin ?? document.activeElement;
@@ -272,7 +277,7 @@ export function mountChannelPlayer(
         section.classList.add("browsing-channels");
         drawer = mountChannelBrowser(section, session, clock, {
             schedule: request.schedule, base: request.base, current: channel, complete: complete ? lineup : undefined,
-            history, tip: !vertical && history.needsTip, choice, close: closeDrawer,
+            history, tip: !vertical && history.needsTip, choice, anchor, close: closeDrawer,
             select(target) {
                 closeDrawer();
                 if (target.id !== channel.id || !panel.hidden) select(target);
@@ -564,7 +569,7 @@ export function mountChannelPlayer(
     // Defer the tap so a hold leaves the initiating control (or bare picture) intact.
     function holdVertical(key: "up" | "down", tap: (release: KeyboardEvent) => void): void {
         endVertical();
-        vertical = { key, at: clock.now(), origin: document.activeElement, tap, cancel: clock.schedule(channels, CHANNEL_HOLD_MS) };
+        vertical = { key, at: clock.now(), origin: document.activeElement, tap, cancel: clock.schedule(() => channels(), CHANNEL_HOLD_MS) };
     }
 
     function endVertical(): void {

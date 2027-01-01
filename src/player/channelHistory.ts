@@ -31,19 +31,34 @@ export class ChannelHistory {
         this.save();
     }
 
-    async list(session: NativeSession, schedule: OnNow, signal: AbortSignal): Promise<LiveTVOnNowItem[]> {
-        const items = await Promise.all(this.ids.map(async id => {
-            const cached = schedule.item(id);
-            if (cached?.now && !cached.channel.unplayable) return cached;
+    remove(id: string): void {
+        this.recent = this.recent.filter(item => item !== id);
+        this.save();
+    }
+
+    async list(session: NativeSession, schedule: OnNow, signal: AbortSignal, besides?: string): Promise<LiveTVOnNowItem[]> {
+        const authority = session.authoritySignal;
+        const stale = () => signal.aborted || authority.aborted;
+        const read = async (id: string) => {
+            // A cached guide card may predate a change to the Profile's access.
+            const current = id === schedule.watchedId && schedule.item(id);
+            if (current && current.now && !current.channel.unplayable) return current;
             try {
                 const page = await session.call({ ...liveTV.watched(id), signal, profileScoped: true });
                 return page.items.find(item => item.channel.id === id && !item.channel.unplayable);
             } catch (error) {
-                if (error instanceof ApiError && error.status === 404) return undefined;
+                if (stale() || besides !== undefined || (error instanceof ApiError && error.status === 404)) return undefined;
                 throw error;
             }
-        }));
-        return items.filter((item): item is LiveTVOnNowItem => !!item);
+        };
+        const ids = this.ids.filter(id => id !== besides);
+        const limit = besides === undefined ? ids.length : 7;
+        const result: LiveTVOnNowItem[] = [];
+        while (ids.length && result.length < limit && !stale()) {
+            const batch = await Promise.all(ids.splice(0, limit - result.length).map(read));
+            for (const item of batch) if (item) result.push(item);
+        }
+        return stale() ? [] : result;
     }
 
     held(): void {

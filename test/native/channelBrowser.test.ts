@@ -164,3 +164,38 @@ test("a page from a different revision restarts at the focused station", async (
     assert.deepEqual(paths(), [path, after, anchored]);
     pages.stop();
 });
+
+test("the shelf reads a channel group and the first matching collection in Server order", () => {
+    const station = liveTV.onNow().decode({ ...source, items: [{ ...first, channel: { ...first.channel as object, group: "Coastal" } }] });
+    assert.equal(station.items[0]?.channel.group, "Coastal");
+    const collections = liveTV.collections().decode(fixture("tv_collections_list_with_hidden"));
+    assert.deepEqual(collections.items.map(item => item.channelIds), [["ch-000", "ch-001"], ["ch-001"]]);
+});
+
+test("a late Recent read cannot display a channel under a different Profile", async () => {
+    const { core, history, schedule, fake } = await browser();
+    const profiles = await core.profiles.list();
+    history.note("ch-000");
+    const path = "/tv/on-now?channel_id=ch-000&upcoming=5";
+    const late = fake.hold(path, true);
+    fake.script(path, answer([first]));
+    const pending = history.list(core.session, schedule, new AbortController().signal, "ch-002");
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    core.profiles.select(profiles[1]!);
+    late.release();
+    assert.deepEqual(await pending, []);
+});
+
+test("Recent fills seven places in viewing order, skipping the current and revoked channels", async () => {
+    const { core, history, schedule, fake, paths } = await browser();
+    const watched = (id: string) => "/tv/on-now?channel_id=" + id + "&upcoming=5";
+    for (let i = 9; i >= 0; i--) {
+        const id = String(i);
+        history.note(id);
+        fake.script(watched(id), i === 3 ? problem(404, "not_found", "private") : answer([{ channel: { ...first.channel as object, id } }]));
+    }
+    const items = await history.list(core.session, schedule, new AbortController().signal, "0");
+    assert.deepEqual(items.map(item => item.channel.id), ["1", "2", "4", "5", "6", "7", "8"]);
+    assert.deepEqual(paths(), ["1", "2", "3", "4", "5", "6", "7", "8"].map(watched));
+});

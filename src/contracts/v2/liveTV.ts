@@ -95,6 +95,7 @@ export interface LiveTVChannel {
     readonly name: string;
     readonly mode: LiveTVMode;
     readonly listed: boolean;
+    readonly group?: string | undefined;
     readonly favorite: boolean;
     readonly callsign: string | undefined;
     readonly contentRating: string | undefined;
@@ -118,6 +119,7 @@ function decodeChannel(value: unknown): LiveTVChannel {
         name: nonEmptyString(body, "name", "channel"),
         mode: mode as LiveTVMode,
         listed: boolean(body, "listed", "channel"),
+        group: optionalString(body, "group", "channel"),
         favorite: boolean(body, "favorite", "channel"),
         callsign: optionalString(body, "callsign", "channel"),
         contentRating: optionalString(body, "content_rating", "channel"),
@@ -546,6 +548,7 @@ export function decodeCollections(value: unknown) {
             const item = object(value, "collection");
             return {
                 id: nonEmptyString(item, "id", "collection"), name: nonEmptyString(item, "name", "collection"),
+                channelIds: item.channel_ids === undefined ? [] : stringArray(item, "channel_ids", "collection"),
                 count: integer(item, "channel_count", "collection"), hidden: boolean(item, "hidden", "collection"),
             };
         }),

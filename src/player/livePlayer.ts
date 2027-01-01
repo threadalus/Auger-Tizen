@@ -88,7 +88,7 @@ export function mountLivePlayer(
         },
     });
     parent.append(overlay, chrome.paused, menu.element);
-    const shelf = mountPlayerShelf(parent, { channel });
+    const shelf = mountPlayerShelf(parent, { channel, dismiss: conceal });
 
     function canSelectText(): boolean {
         try { return ["PLAYING", "PAUSED"].includes(av.getState()); }

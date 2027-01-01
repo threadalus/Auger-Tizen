@@ -183,7 +183,14 @@ export function mountPlayerScreen(
     }, titleArt);
     if (!channel) section.append(surface);
     section.append(backdrop, spinner, overlay, chrome.paused, status, capsule.element, skip, pill.caption, alerts.element, card.element, menu.element, menu.dialog);
-    const shelf = mountPlayerShelf(section, channel ? { channel } : { controls, clock, baseUrl, jump: jumpFromShelf });
+    const shelf = mountPlayerShelf(section, channel ? { channel, dismiss: dismissControls } : { controls, clock, baseUrl, jump: jumpFromShelf });
+    function dismissControls(): void {
+        hideTimeline();
+        cancelHide?.();
+        cancelHide = undefined;
+        dismissed = true;
+        render();
+    }
     function jumpFromShelf(seconds: number): void {
         shelf.reset();
         cancelHide?.();
@@ -728,11 +735,7 @@ export function mountPlayerScreen(
         }
         // Back hides the controls first, including over a paused picture.
         if (key === "back" && playing && !controlsHidden() && !scrub.active) {
-            hideTimeline();
-            cancelHide?.();
-            cancelHide = undefined;
-            dismissed = true;
-            render();
+            dismissControls();
             return;
         }
         reveal();
