@@ -2428,9 +2428,10 @@ appTest("the composed app signs in, selects a profile, plays and returns to the 
     await startMovie(tv);
     assert.equal(await tv.page.locator(".browse").isVisible(), false);
     assert.equal(await tv.page.locator("object.player-video").count(), 1);
+    await tv.remote(38);
     await tv.page.keyboard.press("Enter");
     assert.equal(await tv.page.evaluate(() => window.appHarness.avplay.state), "PAUSED");
-    // Old path: Enter toggled pause, and one Back left playback. Select now enters timeline scrub, so the first Back cancels it.
+    // Select on the timeline enters scrub, so the first Back cancels it.
     await tv.remote(10009);
     assert.equal(await tv.page.locator('[data-screen="player"]').count(), 1);
     // Back starts STOP and the Details refresh together. The fake snapshots progress before holding a reply.
