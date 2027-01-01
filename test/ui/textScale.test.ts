@@ -1676,6 +1676,7 @@ test("Player controls, panels, dialogs, Up Next, and error view use Apple's poin
         await collect("controls");
         assert.match((await fontStyle(player, ".player-overlay .player-title")).fontFamily, /^"?Inter\b/);
 
+        await player.remote(UP);
         await player.remote(ENTER);
         await player.remote(RIGHT);
         await page.waitForFunction(() => !document.querySelector<HTMLElement>(".player-thumbnail")?.hidden);

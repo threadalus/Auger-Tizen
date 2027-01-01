@@ -135,6 +135,9 @@ async function open(timelineOffset = 0, intervals?: { backward: number; forward:
     await page.waitForFunction(() => window.trickplay.avplay.state === "PLAYING");
     // Navigation resumes the fake clock. Hold it so a skip preview stays until the test commits it.
     await page.clock.pauseAt(await page.evaluate(() => Date.now() + 2000));
+    // These journeys start on the timeline, one Up from Play/Pause.
+    if (BASELINE === undefined) await remote(page, 38);
+    assert.equal(await focus(page), "position");
     return { page, fake, playback, previews, sheets, errors,
         status(value: number) { sheetStatus = value; }, offline() { offline = true; },
         holdImage(fn: () => Promise<void>) { holdImage = fn; },
@@ -199,7 +202,8 @@ test("matched native-size seek journey: active JPEG, failure fallback and cancel
         assert.match(await r.page.locator(".player-time").innerText(), /^20:25/);
         assert.equal(await r.page.locator(".player-thumbnail:not([hidden])").count(), 0);
         await capture(r.page, "03-cancel");
-        await r.page.evaluate(() => window.trickplay.avplay.tick(985000));
+        // A stream's first reading cannot fall behind its start, so the earlier position comes second.
+        await r.page.evaluate(() => { window.trickplay.avplay.tick(1225000); window.trickplay.avplay.tick(985000); });
         r.status(403);
         const failed = BASELINE === undefined ? r.page.waitForResponse((response) => response.url().includes("sig=synthetic-2") && response.status() === 403) : Promise.resolve();
         await remote(r.page, 39);

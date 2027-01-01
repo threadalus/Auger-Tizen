@@ -11,8 +11,6 @@ export interface PlayerAlerts {
     readonly buttons: readonly HTMLButtonElement[];
     /** Which of them Select acts on while the pill is not focused. */
     target: "primary" | "secondary";
-    /** A pill has just appeared and asks for focus. Reading it clears it. */
-    takeAppeared(): boolean;
     holdsFocus(): boolean;
     draw(view: PlaybackView): void;
     /** `selectable`: Select acts on the pill though it has no focus, so the button it acts on is drawn lit. */
@@ -65,9 +63,6 @@ export function mountPlayerAlerts(controls: PlayerControls): PlayerAlerts {
     /** Which prompt button Select acts on while the controls are hidden and the pill is not focused. */
     let bufferingTarget: "primary" | "secondary" = "primary";
     let drawnBufferingRevision = -1;
-    /** The pill that last took the buffering slot, so a new one can ask for focus. */
-    let drawnBufferingKind: string | undefined;
-    let focusPillOnRender = false;
     const buttons = (): HTMLButtonElement[] => [bufferingPrimary, bufferingKeep].filter(button => !bufferingCard.hidden && !button.hidden);
 
     /** Apple's buffering pill and notices, with the countdown on the controller's own timer. */
@@ -103,11 +98,6 @@ export function mountPlayerAlerts(controls: PlayerControls): PlayerAlerts {
             noticeMark.className = "player-alert-mark";
         }
         bufferingCard.hidden = pill === undefined;
-        if (pill?.kind !== drawnBufferingKind) {
-            drawnBufferingKind = pill?.kind;
-            // Apple's controls move focus to the pill's first button when a pill appears with the controls shown.
-            focusPillOnRender = pill !== undefined;
-        }
         if (pill === undefined) {
             drawnBufferingRevision = -1;
             bufferingTarget = "primary";
@@ -141,11 +131,6 @@ export function mountPlayerAlerts(controls: PlayerControls): PlayerAlerts {
         get buttons() { return buttons(); },
         get target() { return bufferingTarget; },
         set target(which) { bufferingTarget = which; },
-        takeAppeared() {
-            const appeared = focusPillOnRender;
-            focusPillOnRender = false;
-            return appeared;
-        },
         holdsFocus: () => document.activeElement === bufferingPrimary || document.activeElement === bufferingKeep,
         draw,
         style(selectable) {

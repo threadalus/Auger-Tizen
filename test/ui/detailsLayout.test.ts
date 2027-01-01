@@ -204,7 +204,7 @@ detailTest("focused episode hero loads full versions after Apple's dwell and reu
     await tv.jump(1);
     await jumpUntil(tv, 16, async () => (await tv.page.locator('.details-editorial .details-fact').allTextContents()).includes('24m'), 'full episode duration');
     assert.deepEqual(await tv.page.locator('.details-playback-summary strong').allTextContents(), ['VERSION', 'AUDIO', 'SUBTITLES']);
-    assert.deepEqual(await tv.page.locator('.details-playback-summary span').allTextContents(), ['Auto · 1080p', 'Auto · Unknown', 'Auto · None']);
+    assert.deepEqual(await tv.page.locator('.details-playback-summary span').allTextContents(), ['Auto · 1080p', 'Auto · Unknown', 'Auto']);
     assert.equal(reads(), before + 1, 'one detail read for the settled episode');
     await settledEpisodePrefetch(tv);
     const loaded = reads();
@@ -228,7 +228,7 @@ detailTest("focused episode hero loads full versions after Apple's dwell and reu
     await tv.jump(120);
     await jumpUntil(tv, 16, async () => (await tv.page.locator('.details-editorial .details-fact').allTextContents()).includes('24m'), 'neighbour full duration');
     assert.deepEqual(await tv.page.locator('.details-playback-summary strong').allTextContents(), ['VERSION', 'AUDIO', 'SUBTITLES']);
-    assert.deepEqual(await tv.page.locator('.details-playback-summary span').allTextContents(), ['Auto · 1080p', 'Auto · Unknown', 'Auto · None']);
+    assert.deepEqual(await tv.page.locator('.details-playback-summary span').allTextContents(), ['Auto · 1080p', 'Auto · Unknown', 'Auto']);
     assert.equal(reads(), before + 2, 'one detail read for each settled episode across seasons');
 });
 
@@ -1884,7 +1884,7 @@ detailTest('Movie uses rounded runtime, rating artwork, comma genres and compact
     }, null, value => value === 116, "title retains the y116 anchor after optional-data repaint"), 116);
 });
 
-detailTest('Auto subtitle readout with no subtitle language names the default track playback starts on', async tv => {
+detailTest('Auto without a subtitle language previews forced subtitles only for matching audio', async tv => {
     const catalog = tv.fake.catalog; assert.ok(catalog instanceof FakeDetails);
     const body = catalog.route('GET', '/catalog/items/movie%3Am0001', 'p-owner')?.body as { versions: Record<string, unknown>[] };
     await tv.page.route('**/api/v2/catalog/items/movie%3Am0001?**', route => route.fulfill({ json: {
@@ -1896,6 +1896,9 @@ detailTest('Auto subtitle readout with no subtitle language names the default tr
     } }));
     await tv.page.locator('[data-section="recently_added"] [data-focus="movie:m0001"]').first().click();
     assert.match(await tv.page.locator('[data-track-summary="subtitles"] span').textContent() ?? '', /^Auto · Portuguese \(Forced\) · SRT$/);
+    await tv.page.locator('[data-focus="audio"]').click();
+    await tv.page.locator('[data-focus="audio:1"]').click();
+    assert.equal(await tv.page.locator('[data-track-summary="subtitles"] span').textContent(), 'Auto · None');
 });
 
 detailTest('Auto subtitle readout with a subtitle language the file lacks names the first forced track, as Apple TV does', async tv => {
@@ -3062,13 +3065,13 @@ detailTest('A position saved on the listed cut still offers Resume', async (tv, 
     assert.equal(await tv.page.locator('[data-focus="start-over"]').count(), 1);
 });
 
-detailTest('Auto subtitle summary uses the Apple None fallback without effective preference fields', async tv => {
+detailTest('Details shows plain Auto until effective subtitle preferences are available', async tv => {
     const catalog = tv.fake.catalog; assert.ok(catalog instanceof FakeDetails);
     const reply = catalog.route('GET', '/catalog/items/movie%3Am0001', 'p-owner');
     const body = reply?.body as Record<string, unknown>;
     await tv.page.route('**/api/v2/catalog/items/movie%3Am0001?**', route => route.fulfill({ json: { ...body, effective_subtitle_mode: undefined, effective_subtitle_track_signature: undefined } }));
     await tv.page.locator('[data-section="recently_added"] [data-focus="movie:m0001"]').first().click();
-    assert.equal(await tv.page.locator('[data-track-summary="subtitles"] span').textContent(), 'Auto · None');
+    assert.equal(await tv.page.locator('[data-track-summary="subtitles"] span').textContent(), 'Auto');
 });
 
 detailTest("subtitle choices retain their language when stream titles repeat the codec", async tv => {
