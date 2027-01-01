@@ -417,8 +417,8 @@ export function decodeEffectiveSettings(keys: readonly SettingsKey[], value: unk
             value: readSettingValue(key, row.value), source: string(row, "source", "effective_setting"),
             definitionRevision: integer(row, "definition_revision", "effective_setting"),
             constrained: row.constrained === undefined ? false : boolean(row, "constrained", "effective_setting"),
-            ...(row.requested_value === undefined ? {} : { requestedValue: decodeSettingValue(key, row.requested_value) }),
-            ...(row.stored_value === undefined ? {} : { storedValue: decodeSettingValue(key, row.stored_value) }),
+            ...(row.requested_value === undefined ? {} : { requestedValue: readSettingValue(key, row.requested_value) }),
+            ...(row.stored_value === undefined ? {} : { storedValue: readSettingValue(key, row.stored_value) }),
             ...(row.permitted_values === undefined ? {} : { permittedValues: array(row.permitted_values, "permitted_values").map(value => decodeSettingValue(key, value)) }),
             ...(row.suggested_values === undefined ? {} : { suggestedValues: array(row.suggested_values, "suggested_values").map(value => decodeSettingValue(key, value)) }),
         };
