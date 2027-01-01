@@ -3176,7 +3176,6 @@ test("double Play/Pause on the Info row returns to the last channel, but not ove
         assert.deepEqual(tunes(tv), ["ch-104", "ch-105"].map(station));
         await tv.remote(10009);
         assert.equal(await tv.focused(), "shelf-info");
-        await tv.jump(1000);
         for (let i = 0; i < 2; i++) await tv.remote(10252);
         await tv.jump(300);
         assert.deepEqual(tunes(tv), ["ch-104", "ch-105", "ch-104"].map(station));
