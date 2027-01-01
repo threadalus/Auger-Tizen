@@ -1883,5 +1883,21 @@
  "watchParty.whoSeen.title": "Kimler izledi",
  "watchParty.whoSeen.watched": "İzlendi",
  "watchParty.whoSeen.watchlist": "{state} · İzleme listesi",
- "web.player.session.endedNoProgress": "Çok uzun süre ilerlemediği için oynatma durduruldu."
+ "web.player.session.endedNoProgress": "Çok uzun süre ilerlemediği için oynatma durduruldu.",
+ "web.tv.guide.colorBy.channel": "Kanal",
+ "web.tv.guide.colorBy.label": "Renklendirme ölçütü",
+ "web.tv.guide.colorBy.none": "Yok",
+ "web.tv.guide.colorBy.type": "Tür",
+ "web.tv.kind.documentary": "Belgesel",
+ "web.tv.kind.kids": "Çocuk",
+ "web.tv.kind.movie": "Film",
+ "web.tv.kind.music": "Müzik",
+ "web.tv.kind.news": "Haberler",
+ "web.tv.kind.series": "Dizi",
+ "web.tv.kind.shopping": "Alışveriş",
+ "web.tv.kind.sports": "Spor",
+ "web.tv.typeFilter.all": "Tüm türler",
+ "web.tv.typeFilter.empty.body": "Kanallar, bu türde bir program yayınlarken burada görünür. Başka bir tür seçin veya tümünü gösterin.",
+ "web.tv.typeFilter.empty.title": "Şu anda bu türde yayın yok",
+ "web.tv.typeFilter.label": "Program türü"
 }

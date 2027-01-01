@@ -4193,5 +4193,21 @@
  "web.detail.mediaInfo.row.bitrate": "Bitrate",
  "web.detail.mediaInfo.row.frameRateLabel": "Frame Rate",
  "web.detail.mediaInfo.title": "Media Info",
- "web.player.session.endedNoProgress": "Playback stopped because it stalled for too long."
+ "web.player.session.endedNoProgress": "Playback stopped because it stalled for too long.",
+ "web.tv.guide.colorBy.channel": "Channel",
+ "web.tv.guide.colorBy.label": "Color by",
+ "web.tv.guide.colorBy.none": "None",
+ "web.tv.guide.colorBy.type": "Type",
+ "web.tv.kind.documentary": "Documentary",
+ "web.tv.kind.kids": "Kids",
+ "web.tv.kind.movie": "Movie",
+ "web.tv.kind.music": "Music",
+ "web.tv.kind.news": "News",
+ "web.tv.kind.series": "Series",
+ "web.tv.kind.shopping": "Shopping",
+ "web.tv.kind.sports": "Sports",
+ "web.tv.typeFilter.all": "All types",
+ "web.tv.typeFilter.empty.body": "Channels appear here while they show a program of this type. Choose another type or show them all.",
+ "web.tv.typeFilter.empty.title": "Nothing of this type is on now",
+ "web.tv.typeFilter.label": "Program type"
 }

@@ -1883,5 +1883,21 @@
  "watchParty.whoSeen.title": "Kdo už viděl",
  "watchParty.whoSeen.watched": "Zhlédnuto",
  "watchParty.whoSeen.watchlist": "{state} · na seznamu ke zhlédnutí",
- "web.player.session.endedNoProgress": "Přehrávání bylo zastaveno, protože se příliš dlouho nehýbalo z místa."
+ "web.player.session.endedNoProgress": "Přehrávání bylo zastaveno, protože se příliš dlouho nehýbalo z místa.",
+ "web.tv.guide.colorBy.channel": "Kanál",
+ "web.tv.guide.colorBy.label": "Barvy podle",
+ "web.tv.guide.colorBy.none": "Žádné",
+ "web.tv.guide.colorBy.type": "Typ",
+ "web.tv.kind.documentary": "Dokument",
+ "web.tv.kind.kids": "Dětské",
+ "web.tv.kind.movie": "Film",
+ "web.tv.kind.music": "Hudba",
+ "web.tv.kind.news": "Zprávy",
+ "web.tv.kind.series": "Seriál",
+ "web.tv.kind.shopping": "Teleshopping",
+ "web.tv.kind.sports": "Sport",
+ "web.tv.typeFilter.all": "Všechny typy",
+ "web.tv.typeFilter.empty.body": "Kanály se tu zobrazí, když vysílají pořad tohoto typu. Vyberte jiný typ nebo zobrazte všechny.",
+ "web.tv.typeFilter.empty.title": "Teď neběží nic tohoto typu",
+ "web.tv.typeFilter.label": "Typ pořadu"
 }

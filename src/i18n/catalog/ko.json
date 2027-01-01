@@ -1883,5 +1883,21 @@
  "watchParty.whoSeen.title": "본 사람",
  "watchParty.whoSeen.watched": "시청 완료",
  "watchParty.whoSeen.watchlist": "{state} · 보고 싶은 목록",
- "web.player.session.endedNoProgress": "너무 오래 멈춰 있어서 재생이 중지됐어요."
+ "web.player.session.endedNoProgress": "너무 오래 멈춰 있어서 재생이 중지됐어요.",
+ "web.tv.guide.colorBy.channel": "채널",
+ "web.tv.guide.colorBy.label": "색상 기준",
+ "web.tv.guide.colorBy.none": "없음",
+ "web.tv.guide.colorBy.type": "유형",
+ "web.tv.kind.documentary": "다큐멘터리",
+ "web.tv.kind.kids": "어린이",
+ "web.tv.kind.movie": "영화",
+ "web.tv.kind.music": "음악",
+ "web.tv.kind.news": "뉴스",
+ "web.tv.kind.series": "시리즈",
+ "web.tv.kind.shopping": "쇼핑",
+ "web.tv.kind.sports": "스포츠",
+ "web.tv.typeFilter.all": "모든 유형",
+ "web.tv.typeFilter.empty.body": "이 유형의 프로그램을 방송하는 동안 채널이 여기에 표시돼요. 다른 유형을 선택하거나 전체를 표시하세요.",
+ "web.tv.typeFilter.empty.title": "지금 방송 중인 이 유형의 프로그램이 없어요",
+ "web.tv.typeFilter.label": "프로그램 유형"
 }

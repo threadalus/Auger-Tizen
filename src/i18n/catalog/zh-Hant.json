@@ -1883,5 +1883,21 @@
  "watchParty.whoSeen.title": "誰看過",
  "watchParty.whoSeen.watched": "已看過",
  "watchParty.whoSeen.watchlist": "{state} · 待看清單",
- "web.player.session.endedNoProgress": "播放因停滯過久而停止。"
+ "web.player.session.endedNoProgress": "播放因停滯過久而停止。",
+ "web.tv.guide.colorBy.channel": "頻道",
+ "web.tv.guide.colorBy.label": "著色依據",
+ "web.tv.guide.colorBy.none": "無",
+ "web.tv.guide.colorBy.type": "類型",
+ "web.tv.kind.documentary": "紀錄片",
+ "web.tv.kind.kids": "兒童",
+ "web.tv.kind.movie": "電影",
+ "web.tv.kind.music": "音樂",
+ "web.tv.kind.news": "新聞",
+ "web.tv.kind.series": "影集",
+ "web.tv.kind.shopping": "購物",
+ "web.tv.kind.sports": "體育",
+ "web.tv.typeFilter.all": "所有類型",
+ "web.tv.typeFilter.empty.body": "頻道播出此類型的節目時會顯示在這裡。請選擇其他類型，或顯示全部頻道。",
+ "web.tv.typeFilter.empty.title": "目前沒有播出此類型的節目",
+ "web.tv.typeFilter.label": "節目類型"
 }

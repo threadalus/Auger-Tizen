@@ -1883,5 +1883,21 @@
  "watchParty.whoSeen.title": "Hvem har set den",
  "watchParty.whoSeen.watched": "Set",
  "watchParty.whoSeen.watchlist": "{state} · Huskeliste",
- "web.player.session.endedNoProgress": "Afspilningen stoppede, fordi den sad fast for længe."
+ "web.player.session.endedNoProgress": "Afspilningen stoppede, fordi den sad fast for længe.",
+ "web.tv.guide.colorBy.channel": "Kanal",
+ "web.tv.guide.colorBy.label": "Farv efter",
+ "web.tv.guide.colorBy.none": "Ingen",
+ "web.tv.guide.colorBy.type": "Type",
+ "web.tv.kind.documentary": "Dokumentar",
+ "web.tv.kind.kids": "Børn",
+ "web.tv.kind.movie": "Film",
+ "web.tv.kind.music": "Musik",
+ "web.tv.kind.news": "Nyheder",
+ "web.tv.kind.series": "Serie",
+ "web.tv.kind.shopping": "Shopping",
+ "web.tv.kind.sports": "Sport",
+ "web.tv.typeFilter.all": "Alle typer",
+ "web.tv.typeFilter.empty.body": "Kanaler vises her, mens de sender et program af denne type. Vælg en anden type, eller vis dem alle.",
+ "web.tv.typeFilter.empty.title": "Der sendes intet af denne type nu",
+ "web.tv.typeFilter.label": "Programtype"
 }
