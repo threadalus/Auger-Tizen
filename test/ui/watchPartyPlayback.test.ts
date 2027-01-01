@@ -551,6 +551,31 @@ test("HUD Video pane keeps only Sleep Timer in the Playback column during a Watc
     }
 });
 
+test("losing seek permission disarms a Watch Party arrow even if the host role returns before release", async () => {
+    const { tv, party, advance } = await setupAppWithParty({ role: "host" });
+    try {
+        party.autoCommandOnAttach = { action: "play", playbackState: "playing", positionSeconds: 0 };
+        await openWatchPartyLobby(tv, party);
+        await button(tv, "choose").click();
+        await button(tv, "movie:m0004").click();
+        await button(tv, "confirm").click();
+        await button(tv, "start").click();
+        await playRoom(tv, party, 1);
+        await pauseTvClock(tv);
+        await tv.remote(BACK);
+        await tv.down(RIGHT);
+        await advance(200);
+        for (const role of ["guest", "host"] as const) {
+            party.role = role;
+            party.snapshot();
+            await tv.eventually(async () => await tv.page.locator(".player-bar").getAttribute("aria-disabled") === String(role === "guest"), role);
+        }
+        await tv.up(RIGHT);
+        await advance(350);
+        assert.deepEqual(party.sentOf("transport_request"), []);
+    } finally { await tv.page.context().close(); }
+});
+
 test("two Right taps on the host's picture send one Watch Party seek 350 ms after the last tap", async () => {
     const { tv, party, advance } = await setupAppWithParty({ role: "host" });
     try {
