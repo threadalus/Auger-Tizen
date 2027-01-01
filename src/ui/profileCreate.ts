@@ -168,16 +168,20 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
         let drawLibraries: (() => void) | undefined;
         let row = 0;
         const column = el("div", "profile-create-controls");
-        // Leave the neighbouring controls in view after ScreenHost has moved focus.
-        column.addEventListener("keyup", event => {
+        // Leave the neighbouring controls in view. ScreenHost moves focus after this listener, so wait for the frame.
+        column.addEventListener("keydown", event => {
             const key = physicalKey(event);
-            if ((key !== "up" && key !== "down") || !(event.target instanceof HTMLElement)) return;
-            const bounds = column.getBoundingClientRect();
-            const rect = event.target.getBoundingClientRect();
-            const half = event.target instanceof HTMLInputElement ? 30 : event.target.offsetHeight / 2;
-            const centre = rect.top + rect.height / 2;
-            column.scrollTop += key === "up" ? Math.min(0, centre - half - bounds.top - 180)
-                : Math.max(0, centre + half - bounds.bottom + 180);
+            if (key !== "up" && key !== "down") return;
+            requestAnimationFrame(() => {
+                const target = document.activeElement;
+                if (!(target instanceof HTMLElement) || !column.contains(target)) return;
+                const bounds = column.getBoundingClientRect();
+                const rect = target.getBoundingClientRect();
+                const half = target instanceof HTMLInputElement ? 30 : target.offsetHeight / 2;
+                const centre = rect.top + rect.height / 2;
+                column.scrollTop += key === "up" ? Math.min(0, centre - half - bounds.top - 180)
+                    : Math.max(0, centre + half - bounds.bottom + 180);
+            });
         });
         const section = (title: string, content: HTMLElement, trailing?: HTMLElement): HTMLElement => {
             const block = el("section", "profile-create-section");

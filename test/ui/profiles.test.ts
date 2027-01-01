@@ -1548,6 +1548,8 @@ tvTest("remote moves past four rows of pictures leave the next Profile controls 
     await tv.page.locator('[data-focus="preset:27"]').waitFor();
     for (const key of ["preset:0", "preset:8", "preset:16", "preset:24", "avatar-initials", "create-name", "create-pin"]) {
         await tv.remote(40);
+        // Each press scrolls on the next frame.
+        await tv.page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
         assert.equal(await tv.focused(), key);
         if (key === "avatar-initials" || key === "create-pin") {
             const centre = await tv.page.locator(":focus").evaluate(node => {
@@ -2551,6 +2553,29 @@ tvTest("Profile editor Settings rows keep their title, value and switch aligned"
     assert.ok(Math.abs(deleteLayout.width - deleteLayout.parentContentWidth) < 1, JSON.stringify(deleteLayout));
     assert.equal(deleteLayout.justify, "center");
     assert.equal(deleteLayout.color, "rgb(255, 69, 58)");
+});
+
+tvTest("Profile editor keeps the next rows in view while Down and Up are held", async tv => {
+    await manageProfiles(tv);
+    await tv.page.locator('[data-focus="profile:p-kid"]').click();
+    await screenIs(tv, "profile-create");
+    const gaps = (): Promise<{ above: number; below: number; top: number; end: number }> => tv.page.evaluate(() => {
+        const column = document.querySelector<HTMLElement>(".profile-create-controls")!;
+        const view = column.getBoundingClientRect(), row = document.activeElement!.getBoundingClientRect();
+        return { above: row.top - view.top, below: view.bottom - row.bottom, top: column.scrollTop, end: column.scrollHeight - column.clientHeight - column.scrollTop };
+    });
+    // Repeated presses with no release, as a held remote button sends.
+    for (const [code, last, clear] of [[40, "delete-profile", "below"], [38, "avatar-initials", "above"]] as const) {
+        for (let i = 0; i < 24 && await tv.focused() !== last; i++) {
+            await tv.down(code, i > 0);
+            await tv.eventually(async () => {
+                const gap = await gaps();
+                return gap[clear] >= 150 || (clear === "below" ? gap.end : gap.top) < 1;
+            }, `room past ${await tv.focused()}`);
+        }
+        assert.equal(await tv.focused(), last);
+        await tv.up(code);
+    }
 });
 
 tvTest("Profile editor picker keeps the form behind it and restores scroll", async tv => {
