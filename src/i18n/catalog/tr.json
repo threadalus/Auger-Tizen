@@ -1579,6 +1579,8 @@
  "tv.player.rewindUnavailable": "Geri sarma kullanılamıyor",
  "tv.player.startFailed.nextProgram": "Kanal sonraki programla devam ediyor.",
  "tv.player.startFailed.title": "Bu program şu anda oynatılamıyor",
+ "tv.player.subtitlesOff": "Altyazı: Kapalı",
+ "tv.player.subtitlesOn": "Altyazı: Açık",
  "tv.player.tuning": "Kanal açılıyor…",
  "tv.player.unreachable.body": "Tekrar deneniyor…",
  "tv.player.unreachable.title": "Kanala ulaşılamıyor",

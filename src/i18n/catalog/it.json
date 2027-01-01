@@ -1579,6 +1579,8 @@
  "tv.player.rewindUnavailable": "Riavvolgimento non disponibile",
  "tv.player.startFailed.nextProgram": "Il canale riprenderà con il prossimo programma.",
  "tv.player.startFailed.title": "Impossibile riprodurre questo programma ora",
+ "tv.player.subtitlesOff": "Sottotitoli: Disattivato",
+ "tv.player.subtitlesOn": "Sottotitoli: Attivo",
  "tv.player.tuning": "Sintonizzazione…",
  "tv.player.unreachable.body": "Nuovo tentativo…",
  "tv.player.unreachable.title": "Impossibile raggiungere il canale",

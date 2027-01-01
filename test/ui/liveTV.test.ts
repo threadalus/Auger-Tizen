@@ -1180,7 +1180,7 @@ test("scheduled skips distinguish five seconds behind live from Go to live and s
         assert.equal(await tv.focused(), "pause");
         const goLive = tv.page.locator('[data-focus="go-live"]');
         assert.equal(await goLive.isVisible(), true);
-        await tv.page.locator(".player").evaluate(node => node.setAttribute("dir", "rtl"));
+        await tv.page.locator(".channel-frame .player").evaluate(node => node.setAttribute("dir", "rtl"));
         assert.equal((await goLive.boundingBox())!.x, 80, "Go to live follows the trailing edge in Arabic");
         await tv.remote(38);
         await tv.remote(37);

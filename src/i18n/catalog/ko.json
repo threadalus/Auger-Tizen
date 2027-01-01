@@ -1579,6 +1579,8 @@
  "tv.player.rewindUnavailable": "되감기를 사용할 수 없어요",
  "tv.player.startFailed.nextProgram": "다음 프로그램부터 채널이 이어져요.",
  "tv.player.startFailed.title": "지금은 이 프로그램을 재생할 수 없어요",
+ "tv.player.subtitlesOff": "자막: 끔",
+ "tv.player.subtitlesOn": "자막: 켬",
  "tv.player.tuning": "채널 여는 중…",
  "tv.player.unreachable.body": "다시 시도하는 중…",
  "tv.player.unreachable.title": "채널에 연결할 수 없어요",

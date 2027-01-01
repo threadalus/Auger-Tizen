@@ -57,6 +57,7 @@ export function mountStationLine(context: ChannelPresentation, footer: HTMLEleme
         const tuned = context.program;
         const program = stream && (!tuned || time >= tuned.endAt) ? item?.now?.program : tuned;
         const listed = program && program.listing !== "none";
+        const timed = listed && program.endAt > program.startAt;
         if (stream) {
             const heading = item?.now && item.now.program.id === program?.id ? programTitle(item.now) : program?.title;
             title.textContent = !listed ? translate("tv.guide.noListings") : heading === station.name ? "" : heading ?? "";
@@ -67,7 +68,7 @@ export function mountStationLine(context: ChannelPresentation, footer: HTMLEleme
             locale = shownLocale();
             kind.textContent = "";
             if (listed && program.kind) kind.append(kindLabel(program.kind));
-            range.textContent = listed ? timeRange(program, schedule.timezone) : "";
+            range.textContent = timed ? timeRange(program, schedule.timezone) : "";
         }
         const broadcast = program?.isLive && program.startAt <= time && time < program.endAt;
         mark.textContent = !program || broadcast ? "" : program.isPremiere ? translate("tv.program.premiere") : program.isNew ? translate("tv.onNow.new") : "";
@@ -77,7 +78,7 @@ export function mountStationLine(context: ChannelPresentation, footer: HTMLEleme
         badge.hidden = behind;
         badge.classList.toggle("paused", stream && paused);
         badge.textContent = stream && paused ? translate("player.stats.phasePaused") : translate("tv.player.live");
-        return listed ? program : undefined;
+        return timed ? program : undefined;
     };
 }
 

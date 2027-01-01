@@ -1579,6 +1579,8 @@
  "tv.player.rewindUnavailable": "Tilbagespoling er ikke tilgængelig",
  "tv.player.startFailed.nextProgram": "Kanalen fortsætter med det næste program.",
  "tv.player.startFailed.title": "Dette program kan ikke afspilles lige nu",
+ "tv.player.subtitlesOff": "Undertekster: Fra",
+ "tv.player.subtitlesOn": "Undertekster: Til",
  "tv.player.tuning": "Åbner kanalen…",
  "tv.player.unreachable.body": "Prøver igen…",
  "tv.player.unreachable.title": "Kanalen kan ikke nås",

@@ -1579,6 +1579,8 @@
  "tv.player.rewindUnavailable": "無法倒轉",
  "tv.player.startFailed.nextProgram": "頻道將接著播放下一個節目。",
  "tv.player.startFailed.title": "目前無法播放此節目",
+ "tv.player.subtitlesOff": "字幕：關閉",
+ "tv.player.subtitlesOn": "字幕：開啟",
  "tv.player.tuning": "正在切換頻道⋯⋯",
  "tv.player.unreachable.body": "正在重試⋯⋯",
  "tv.player.unreachable.title": "無法連線至頻道",

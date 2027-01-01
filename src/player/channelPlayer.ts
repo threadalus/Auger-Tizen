@@ -210,6 +210,7 @@ export function mountChannelPlayer(
         section.classList.add("browsing-channels");
         section.append(drawer.element);
         resize(true);
+        scheduled?.refreshView();
         drawer.move(0);
     }
 
@@ -334,6 +335,7 @@ export function mountChannelPlayer(
         stopMedia();
         if (state.kind === "refused" && returnAfterRefusal(state.message)) return;
         if (state.kind === "gone" && returnAfterRefusal("tv.player.channelGone.body")) return;
+        if (state.kind === "offAir") returning = false;
         if (state.kind === "refused") return card(state.message);
         if (state.kind === "live") {
             const stream = new LivePlayer(session, platform, () => {

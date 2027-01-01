@@ -1579,6 +1579,8 @@
  "tv.player.rewindUnavailable": "No se puede retroceder",
  "tv.player.startFailed.nextProgram": "El canal continuará con el siguiente programa.",
  "tv.player.startFailed.title": "Este programa no se puede reproducir ahora",
+ "tv.player.subtitlesOff": "Subtítulos: Desactivado",
+ "tv.player.subtitlesOn": "Subtítulos: Activado",
  "tv.player.tuning": "Sintonizando…",
  "tv.player.unreachable.body": "Volviendo a intentarlo…",
  "tv.player.unreachable.title": "No se puede conectar con el canal",

@@ -1579,6 +1579,8 @@
  "tv.player.rewindUnavailable": "Premotavanje nije dostupno",
  "tv.player.startFailed.nextProgram": "Kanal se nastavlja sljedećom emisijom.",
  "tv.player.startFailed.title": "Ovu emisiju trenutačno nije moguće reproducirati",
+ "tv.player.subtitlesOff": "Titlovi: Isključeno",
+ "tv.player.subtitlesOn": "Titlovi: Uključeno",
  "tv.player.tuning": "Ugađanje kanala…",
  "tv.player.unreachable.body": "Pokušava se ponovno…",
  "tv.player.unreachable.title": "Nije moguće pristupiti kanalu",

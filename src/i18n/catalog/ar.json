@@ -1579,6 +1579,8 @@
  "tv.player.rewindUnavailable": "الترجيع غير متاح",
  "tv.player.startFailed.nextProgram": "ستتابع القناة مع البرنامج التالي.",
  "tv.player.startFailed.title": "لا يمكن تشغيل هذا البرنامج الآن",
+ "tv.player.subtitlesOff": "الترجمة: معطّلة",
+ "tv.player.subtitlesOn": "الترجمة: مفعّلة",
  "tv.player.tuning": "جارٍ ضبط القناة…",
  "tv.player.unreachable.body": "جارٍ إعادة المحاولة…",
  "tv.player.unreachable.title": "يتعذّر الوصول إلى القناة",

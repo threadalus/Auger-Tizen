@@ -1579,6 +1579,8 @@
  "tv.player.rewindUnavailable": "巻き戻しはできません",
  "tv.player.startFailed.nextProgram": "チャンネルは次の番組から再開します。",
  "tv.player.startFailed.title": "この番組は現在再生できません",
+ "tv.player.subtitlesOff": "字幕：オフ",
+ "tv.player.subtitlesOn": "字幕：オン",
  "tv.player.tuning": "チャンネルを開いています…",
  "tv.player.unreachable.body": "再試行しています…",
  "tv.player.unreachable.title": "チャンネルに接続できません",

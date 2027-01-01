@@ -1579,6 +1579,8 @@
  "tv.player.rewindUnavailable": "Перемотування назад недоступне",
  "tv.player.startFailed.nextProgram": "Канал продовжить із наступної програми.",
  "tv.player.startFailed.title": "Цю програму зараз не можна відтворити",
+ "tv.player.subtitlesOff": "Субтитри: Вимк.",
+ "tv.player.subtitlesOn": "Субтитри: Увімк.",
  "tv.player.tuning": "Під’єднання до каналу…",
  "tv.player.unreachable.body": "Повторна спроба…",
  "tv.player.unreachable.title": "Не вдається під’єднатися до каналу",

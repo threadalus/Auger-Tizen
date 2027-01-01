@@ -1579,6 +1579,8 @@
  "tv.player.rewindUnavailable": "Não é possível retroceder",
  "tv.player.startFailed.nextProgram": "O canal continua com o próximo programa.",
  "tv.player.startFailed.title": "Não é possível reproduzir este programa agora",
+ "tv.player.subtitlesOff": "Legendas: Desativado",
+ "tv.player.subtitlesOn": "Legendas: Ativado",
  "tv.player.tuning": "Sintonizando…",
  "tv.player.unreachable.body": "Tentando novamente…",
  "tv.player.unreachable.title": "Não foi possível acessar o canal",

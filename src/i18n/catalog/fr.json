@@ -1579,6 +1579,8 @@
  "tv.player.rewindUnavailable": "Retour en arrière indisponible",
  "tv.player.startFailed.nextProgram": "La chaîne reprendra avec le programme suivant.",
  "tv.player.startFailed.title": "Impossible de lire ce programme pour le moment",
+ "tv.player.subtitlesOff": "Sous-titres : Désactivé",
+ "tv.player.subtitlesOn": "Sous-titres : Activé",
  "tv.player.tuning": "Ouverture de la chaîne…",
  "tv.player.unreachable.body": "Nouvelle tentative…",
  "tv.player.unreachable.title": "Impossible de joindre la chaîne",
