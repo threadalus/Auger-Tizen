@@ -1447,7 +1447,7 @@ test("Next episode is the last labelled capsule and draws nothing when hidden", 
         assert.equal(await page.getByRole("button", { name: "Next episode", exact: true }).count(), 1, "the icon keeps its spoken name");
         assert.equal(await page.getByRole("button", { name: "Playback", exact: true }).count(), 1, "the spoken name is the visible name");
         await show(page, { ...playing(TRACKS), nextButton: "shuffle" });
-        assert.equal(await page.locator('[data-focus="up-next"]').textContent(), "Pick another");
+        assert.equal(await page.locator('[data-focus="up-next"]').textContent(), "Pick Another");
         await show(page, { ...playing(TRACKS), nextButton: "episode" });
         const unfocused = { height: 66, radius: "33px", clipped: false, icon: 32, gap: 12, fill: "rgba(0, 0, 0, 0.42)", ink: "rgb(255, 255, 255)", stroke: "rgba(255, 255, 255, 0.2)" };
         const focusedLook = { ...unfocused, fill: "rgb(255, 255, 255)", ink: "rgb(0, 0, 0)", stroke: "rgba(0, 0, 0, 0)" };

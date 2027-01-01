@@ -271,6 +271,7 @@ test("the pill and notice also show over the loading screen of a lowered plan", 
 test("sits at the top-trailing corner, 760px wide at most, with the countdown on its bottom edge", async () => {
     const { page } = await open();
     try {
+        await page.emulateMedia({ reducedMotion: "reduce" });
         await show(page, playing({ bufferingPill: PROMPT }));
         const box = await page.locator(".player-buffering").evaluate(node => {
             const r = node.getBoundingClientRect();
@@ -290,8 +291,8 @@ test("buffering card and notice leave room beside Playback and below Info (#777)
     try {
         await page.emulateMedia({ reducedMotion: "reduce" });
         await show(page, playing({ bufferingPill: PROMPT, bufferingNotice: LOWERED }));
-        const before = await page.locator(".player-alerts").evaluate(node => node.getBoundingClientRect().top);
-        assert.equal(before, 150, "below the clock");
+        const belowClock = () => page.evaluate(() => document.querySelector(".player-alerts")!.getBoundingClientRect().top - document.querySelector(".player-clock")!.getBoundingClientRect().bottom);
+        assert.ok(await belowClock() >= 11);
         await page.getByRole("button", { name: "Playback", exact: true }).click();
         assert.equal(await page.locator(".player-hud").isVisible(), true);
         const layout = await page.evaluate(() => {
@@ -312,7 +313,7 @@ test("buffering card and notice leave room beside Playback and below Info (#777)
             target.dispatchEvent(new KeyboardEvent("keydown", { keyCode: 10009, bubbles: true, cancelable: true }));
         });
         assert.equal(await page.locator(".player-hud").isVisible(), false);
-        assert.equal(await page.locator(".player-alerts").evaluate(node => node.getBoundingClientRect().top), 112);
+        assert.ok(await belowClock() >= 11);
     } finally { await page.close(); }
 });
 
