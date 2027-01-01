@@ -88,7 +88,7 @@ test("number keys are registered only when asked, past a refused one, and releas
     const events: string[] = [];
     Object.defineProperty(globalThis, "window", { configurable: true, value: { localStorage: undefined } });
     Object.defineProperty(globalThis, "tizen", { configurable: true, value: { tvinputdevice: {
-        getSupportedKeys: () => ["0", "1", "2", "3", "4", "5", "6", "7", "8"].map(name => ({ name })),
+        getSupportedKeys: () => ["0", "1", "2", "3", "4", "5", "6", "7", "9"].map(name => ({ name })),
         registerKey: (key: string) => { events.push(key); if (key === "3") throw new Error("Key unavailable"); },
         unregisterKey: (key: string) => events.push("-" + key),
     } } });
@@ -96,9 +96,9 @@ test("number keys are registered only when asked, past a refused one, and releas
         const options = platformOptions("0.26.3");
         assert.deepEqual(events, []);
         const release = options.registerNumberKeys!();
-        assert.deepEqual(events.splice(0), ["0", "1", "2", "3", "4", "5", "6", "7", "8"]);
+        assert.deepEqual(events.splice(0), ["0", "1", "2", "3", "4", "5", "6", "7", "9"]);
         release();
-        assert.deepEqual(events, ["-0", "-1", "-2", "-4", "-5", "-6", "-7", "-8"]);
+        assert.deepEqual(events, ["-0", "-1", "-2", "-4", "-5", "-6", "-7", "-9"]);
     } finally {
         for (const { key, descriptor } of previous) {
             if (descriptor === undefined) Reflect.deleteProperty(globalThis, key);
