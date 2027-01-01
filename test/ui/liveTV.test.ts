@@ -4158,6 +4158,46 @@ test("an expired group cursor starts the groups again once, even when fewer come
     } finally { await tv.page.context().close(); }
 });
 
+test("groups that are gone after an expired cursor return to the Channels menu", async () => {
+    const tv = await watchScheduled();
+    const more = "/tv/groups?cursor=next";
+    try {
+        const names = Array.from({ length: 8 }, (_, n) => ({ name: "Group " + n, channel_count: 1 }));
+        tv.fake.script("/tv/groups", browserReply(names, { page: { has_more: true, next_cursor: "next" } }), browserReply([]));
+        tv.fake.script(more, problem(400, "invalid_cursor", "private"));
+        await holdForChannels(tv);
+        await tv.eventually(async () => await tv.page.locator(".channel-rail hr").count() === 1 && !tv.pendingReplies, "groups");
+        await chooseChannelMenu(tv, "groups");
+        for (let i = 0; i < 2; i++) await tv.remote(40);
+        await tv.eventually(async () => await tv.focused() === "browser:all" && !tv.pendingReplies, "main menu");
+        assert.equal(await tv.page.locator('[data-focus="browser:groups"]').count(), 0);
+        assert.equal(await tv.page.locator(".channel-rail hr").count(), 0);
+    } finally { await tv.page.context().close(); }
+});
+
+test("a later group page that loads allows one more restart", async () => {
+    const tv = await watchScheduled();
+    const groups = "/tv/groups", next = groups + "?cursor=next", last = groups + "?cursor=last";
+    try {
+        const names = (from: number) => Array.from({ length: 8 }, (_, n) => ({ name: "Group " + (n + from), channel_count: 1 }));
+        const start = browserReply(names(0), { page: { has_more: true, next_cursor: "next" } });
+        const expired = problem(400, "invalid_cursor", "private");
+        tv.fake.script(groups, start, start, start);
+        tv.fake.script(next, expired, browserReply(names(8), { page: { has_more: true, next_cursor: "last" } }), browserReply(names(8)));
+        tv.fake.script(last, expired);
+        await holdForChannels(tv);
+        await chooseChannelMenu(tv, "groups");
+        const read = (count: number) => tv.eventually(async () => paths(tv).filter(path => path.startsWith(groups)).length >= count && !tv.pendingReplies, count + " group reads");
+        for (let i = 0; i < 2; i++) await tv.remote(40);
+        await read(3);
+        await tv.remote(40);
+        await read(4);
+        for (let i = 0; i < 9; i++) await tv.remote(40);
+        await read(6);
+        assert.deepEqual(paths(tv).filter(path => path.startsWith(groups)).slice(0, 6), [groups, next, groups, next, last, groups]);
+    } finally { await tv.page.context().close(); }
+});
+
 for (const loaded of [false, true]) test(`a schedule that ${loaded ? "loaded" : "failed"} while the channel tuned gives way to the player's own read`, async () => {
     const { tv } = await open();
     const tuning = tv.fake.hold(tunePath);
