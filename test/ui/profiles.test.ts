@@ -250,7 +250,7 @@ after(async () => {
 
 function tvTest(name: string, body: (tv: Tv) => Promise<void>, time?: number): void {
     test(name, async () => {
-        const tv = await openTv(browser, time === undefined ? { profiles: true } : { profiles: true, time });
+        const tv = await openTv(browser, { profiles: true, styles: "application", ...(time === undefined ? {} : { time }) });
         try {
             await body(tv);
             assert.deepEqual(tv.console, [], "the page logs nothing");
@@ -1381,7 +1381,15 @@ tvTest("the Profile editor starts at the avatar choices and keeps Apple TV form 
 
     await tv.page.locator('[data-focus="create-child"]').click();
     assert.equal(await tv.focused(), "create-child", "toggling Child keeps focus on the switch");
-    assert.equal(await tv.page.locator(".profile-create-preview .profile-child").innerText(), "KIDS");
+    const badge = tv.page.locator(".profile-create-preview .profile-child");
+    assert.equal(await badge.innerText(), "KIDS");
+    // Check the painted edges. A badge inside the circular avatar can have a full box but be clipped.
+    assert.equal(await badge.evaluate(node => {
+        const { left, top, right, bottom, width, height } = node.getBoundingClientRect();
+        const x = left + width / 2, y = top + height / 2;
+        return [document.elementFromPoint(left + 1, y), document.elementFromPoint(right - 1, y),
+            document.elementFromPoint(x, top + 1), document.elementFromPoint(x, bottom - 1)].every(hit => hit === node);
+    }), true, "the entire KIDS badge is visible");
     await tv.page.locator('[data-focus="create-child"]').click();
     assert.equal(await tv.page.locator(".profile-create-preview .profile-child").count(), 0);
 });
@@ -1412,14 +1420,34 @@ tvTest("a focused profile field grows without changing its row footprint", async
     await picker(tv);
     await tv.page.locator('[data-focus="add-profile"]').click();
     await screenIs(tv, "profile-create");
-    const field = tv.page.locator('[data-focus="create-name"]').locator("xpath=..");
-    const before = await field.evaluate(node => ({ height: node.getBoundingClientRect().height, row: node.parentElement?.getBoundingClientRect().top }));
-    await tv.page.locator('[data-focus="create-name"]').focus();
-    const during = await field.evaluate(node => ({ height: node.getBoundingClientRect().height, row: node.parentElement?.getBoundingClientRect().top, transform: getComputedStyle(node).transform }));
-    assert.equal(before.height, 84, "the shared field keeps the source height");
-    assert.equal(during.height, before.height, "focus growth uses a transform instead of changing layout height");
-    assert.equal(during.row, before.row, "focus growth does not move the row below it");
-    assert.notEqual(during.transform, "none", "the focused field still grows visually");
+    for (const key of ["create-name", "create-pin"]) {
+        const input = tv.page.locator(`[data-focus="${key}"]`);
+        const field = input.locator("xpath=..");
+        const before = await field.evaluate(node => ({ height: node.getBoundingClientRect().height, row: node.parentElement?.getBoundingClientRect().top }));
+        await input.evaluate(node => (node as HTMLInputElement).focus({ preventScroll: true }));
+        const during = await field.evaluate(node => {
+            if (!(node instanceof HTMLElement)) throw new Error("Expected the field shell");
+            node.getAnimations().forEach(animation => animation.finish());
+            const box = node.getBoundingClientRect();
+            const column = node.closest(".profile-create-controls")!.getBoundingClientRect();
+            return { height: node.offsetHeight, row: node.parentElement?.getBoundingClientRect().top, transform: getComputedStyle(node).transform,
+                left: box.left - column.left, right: column.right - box.right, scale: box.width / node.offsetWidth };
+        });
+        assert.equal(before.height, 84, "the shared field keeps the source height");
+        assert.equal(during.height, before.height, "focus growth uses a transform instead of changing layout height");
+        assert.equal(during.row, before.row, "focus growth does not move the row below it");
+        assert.notEqual(during.transform, "none", "the focused field still grows visually");
+        assert.ok(during.left >= 0 && during.right >= 0, `${key} must fit the column: ${JSON.stringify(during)}`);
+        assert.ok(Math.abs(during.scale - 1.012) < 0.0001, `${key} focus scale was ${during.scale}`);
+    }
+    await tv.page.emulateMedia({ reducedMotion: "reduce" });
+    for (const field of await tv.page.locator(".marquee-field").all()) {
+        await field.locator("input").focus();
+        assert.equal(await field.evaluate(node => {
+            node.getAnimations().forEach(animation => animation.finish());
+            return getComputedStyle(node).transform;
+        }), "none");
+    }
 });
 
 tvTest("profile option lists open on the current choice and keep the draft on Back", async tv => {
@@ -2355,12 +2383,7 @@ tvTest("Profile pictures: changing Child holds the scrolled row and Delete uses 
     assert.deepEqual(profileWrites(tv), []);
 });
 
-async function addBrowseStyles(tv: Tv): Promise<void> {
-    await tv.page.addStyleTag({ path: new URL("../../src/ui/browse.css", import.meta.url).pathname });
-}
-
 tvTest("Profile editor Settings rows keep their title, value and switch aligned", async tv => {
-    await addBrowseStyles(tv);
     await manageProfiles(tv);
     await tv.page.locator('[data-focus="profile:p-kid"]').click();
     await screenIs(tv, "profile-create");
@@ -2407,7 +2430,6 @@ tvTest("Profile editor Settings rows keep their title, value and switch aligned"
 });
 
 tvTest("Profile editor picker keeps the form behind it and restores scroll", async tv => {
-    await addBrowseStyles(tv);
     await manageProfiles(tv);
     await tv.page.locator('[data-focus="profile:p-kid"]').click();
     await screenIs(tv, "profile-create");
@@ -2416,6 +2438,8 @@ tvTest("Profile editor picker keeps the form behind it and restores scroll", asy
     await tv.page.locator('[data-focus="edit-quality"]').evaluate(node => (node as HTMLElement).focus({ preventScroll: true }));
     await tv.page.keyboard.press("Enter");
     await screenIs(tv, "profile-create:picker");
+    assert.ok(before > 0, "the form was scrolled before opening the list");
+    assert.equal(await column.evaluate(node => node.scrollTop), before, "opening the list holds the form in place");
     const behind = await tv.page.locator('[data-screen="profile-create:picker"]').evaluate(node => ({
         width: node.getBoundingClientRect().width,
         paddingLeft: Number.parseFloat(getComputedStyle(node).paddingLeft),
@@ -2432,8 +2456,29 @@ tvTest("Profile editor picker keeps the form behind it and restores scroll", asy
     assert.equal(await column.evaluate(node => node.scrollTop), before);
 });
 
+for (const performanceMode of [false, true]) {
+    tvTest(`Profile editor picker uses Settings focus on current and other options (Performance Mode: ${performanceMode})`, async tv => {
+        await manageProfiles(tv);
+        await tv.page.evaluate(enabled => document.documentElement.toggleAttribute("data-performance-mode", enabled), performanceMode);
+        await tv.page.locator('[data-focus="profile:p-kid"]').click();
+        await screenIs(tv, "profile-create");
+        await tv.page.locator('[data-focus="edit-quality"]').click();
+        await screenIs(tv, "profile-create:picker");
+        const focused = tv.page.locator('[role="radio"]:focus');
+        for (const checked of ["true", "false"]) {
+            if (checked === "false") await tv.page.keyboard.press("ArrowDown");
+            assert.equal(await focused.getAttribute("aria-checked"), checked);
+            const look = await focused.evaluate(node => {
+                node.getAnimations().forEach(animation => animation.finish());
+                const style = getComputedStyle(node);
+                return [style.backgroundColor, style.color, style.boxShadow];
+            });
+            assert.deepEqual(look, ["rgb(244, 244, 247)", "rgb(6, 6, 8)", performanceMode ? "none" : "rgba(0, 0, 0, 0.55) 0px 9px 22px 0px"]);
+        }
+    });
+}
+
 tvTest("Profile editor keeps an open picker through a late language catalog", async tv => {
-    await addBrowseStyles(tv);
     await manageProfiles(tv);
     await tv.page.locator('[data-focus="profile:p-kid"]').click();
     await screenIs(tv, "profile-create");
@@ -2453,7 +2498,6 @@ tvTest("Profile editor keeps an open picker through a late language catalog", as
 });
 
 tvTest("Profile editor keeps picker focus when pictures arrive late", async tv => {
-    await addBrowseStyles(tv);
     const hold = tv.fake.hold(avatarCatalog, true);
     tv.fake.script(avatarCatalog, { status: 200, body: pictures });
     await manageProfiles(tv);
@@ -2488,7 +2532,6 @@ tvTest("Profile editor keeps picker focus when pictures arrive late", async tv =
 });
 
 tvTest("Profile editor names current limit values and preserves an unknown age", async tv => {
-    await addBrowseStyles(tv);
     const items = tv.fake.profiles.items;
     assert.ok(Array.isArray(items));
     tv.fake.profiles = { ...tv.fake.profiles, items: items.map((item, index) => index === 1 && typeof item === "object" && item !== null
@@ -2504,7 +2547,6 @@ tvTest("Profile editor names current limit values and preserves an unknown age",
 });
 
 tvTest("Profile editor keeps Initials after pictures and while the catalog is loading", async tv => {
-    await addBrowseStyles(tv);
     const hold = tv.fake.hold(avatarCatalog, true);
     tv.fake.script(avatarCatalog, { status: 200, body: pictures });
     await manageProfiles(tv);
