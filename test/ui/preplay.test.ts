@@ -1116,7 +1116,7 @@ for (const late of ["/watchlist/movie%3Am0001/membership", "/favorites/movie%3Am
 for (const [name, signature, expected, summary] of [
     ["the saved forced track", { language: "fr", forced: true, label: "Signs" }, 0, "French (Forced) · SRT"],
     ["a different forced track", { language: "fr", forced: true, label: "Other" }, 1, "Auto · Korean (SDH) · SRT"],
-    ["an unrelated saved track", { language: "it" }, 1, "Auto · Korean (SDH) · SRT"],
+    ["a track saved in a third language", { language: "it" }, 2, "Italian · SRT"],
 ] as const) preplay(`Details, start and playback agree on fallback subtitles with ${name}`, async (tv, catalog, playback) => {
     const file = playback.file("42");
     const rows = catalog.subtitleFiles.get("42");
