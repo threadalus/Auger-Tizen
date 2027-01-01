@@ -1151,6 +1151,22 @@ async function pickType(tv: Tv, kind: string) {
     await key(tv, "kind:" + kind).click();
 }
 
+test("Channels shown puts a forward chevron after each setting value", async () => {
+    const { tv } = await open(10);
+    try {
+        await select(tv);
+        await on(tv, "channel:0");
+        await key(tv, "scope").click();
+        for (const setting of ["program-kind", "guide-color"]) {
+            const row = key(tv, setting);
+            assert.equal(await row.locator("span + svg.icon-forward").count(), 1);
+            const value = await row.locator("span").boundingBox();
+            const arrow = await row.locator("svg").boundingBox();
+            assert.ok(value && arrow && arrow.x > value.x + value.width && arrow.width > 0);
+        }
+    } finally { await tv.page.context().close(); }
+});
+
 for (const view of ["guide", "onNow"]) test(view + " keeps focus and loaded rows through a held kind change, refusal, Retry and Clear", async () => {
     const { tv } = await open(10);
     const state = filteredListings(tv);
@@ -1190,20 +1206,44 @@ for (const view of ["guide", "onNow"]) test(view + " keeps focus and loaded rows
         await key(tv, "retry").click();
         await on(tv, "channel:7");
         assert.equal(await key(tv, "scope").innerText(), "Sports");
+        state.refuse = true;
+        await pickType(tv, "news");
+        await key(tv, "retry").waitFor();
+        state.refuse = false;
         state.partial = true;
-        await pickType(tv, "shopping");
+        const replacement = tv.fake.hold(path);
+        try {
+            await pickType(tv, "shopping");
+            await tv.eventually(async () => tv.fake.heldReplies === 1, "replacement type held");
+            assert.equal(await key(tv, "retry").count(), 0);
+            assert.equal(await key(tv, "scope").innerText(), "Sports");
+        } finally { replacement.release(); }
         await tv.page.locator('.browse [role="status"]').filter({ hasText: "Checking program titles" }).waitFor();
         assert.equal(await key(tv, "channel:7").count(), 1);
         state.partial = false;
         await tv.jump(1500);
-        await tv.page.locator(".browse .live-tv-state").filter({ hasText: "Nothing of this type is on now" }).waitFor();
+        const empty = tv.page.locator(".browse .live-tv-state").filter({ hasText: "Nothing of this type is on now" });
+        await empty.waitFor();
+        const layout = await empty.evaluate(node => {
+            const icon = node.querySelector("svg");
+            const heading = node.querySelector("h1, h2")!;
+            const body = node.querySelector("p")!;
+            return {
+                above: !!icon && icon.getBoundingClientRect().bottom < heading.getBoundingClientRect().top,
+                icon: icon && getComputedStyle(icon).color,
+                size: parseFloat(getComputedStyle(heading).fontSize),
+                body: getComputedStyle(body).color,
+                gap: body.getBoundingClientRect().top - heading.getBoundingClientRect().bottom,
+            };
+        });
+        assert.deepEqual(layout, { above: true, icon: "rgba(237, 237, 237, 0.35)", size: 34, body: "rgba(237, 237, 237, 0.6)", gap: 6 });
         assert.equal(await key(tv, "scope").innerText(), "Shopping");
         await on(tv, "scope");
         await tv.remote(37);
         assert.equal(await tv.focused(), "clear");
         await select(tv);
         await on(tv, original);
-        assert.deepEqual(reads(), [...(view === "guide" ? [null] : [null, null]), "movie", "sports", "sports", "shopping", "shopping", null]);
+        assert.deepEqual(reads(), [...(view === "guide" ? [null] : [null, null]), "movie", "sports", "sports", "news", "shopping", "shopping", null]);
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });

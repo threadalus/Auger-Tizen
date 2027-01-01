@@ -568,23 +568,30 @@ const kindQuery = (request: { path: string }) => params(request.path).get("progr
 
 async function kindBrowse(view: "guide" | "onNow") {
     const h = await browse();
-    const state = { answer: "complete", ids: ["a", "b"], boundary: Infinity };
+    const state = { answer: "complete", ids: ["a", "b"], boundary: Infinity, first: "matching" };
     h.store.view = view;
     h.fake.extraRoutes.unshift((_, path) => {
         if (!/^\/tv\/(guide|on-now)\?/.test(path)) return;
         const q = params(path);
         const kind = q.get("program_kind");
         if (state.answer === "refused") return problem(422, "validation_failed", "program_kind");
-        const partial = state.answer === "partial";
-        const ids = partial || state.answer === "empty" ? [] : state.ids;
+        const partial = state.answer === "partial" || state.answer === "partial rows";
+        const ids = state.answer === "partial" || state.answer === "empty" ? [] : state.ids;
         const now = h.clock.now();
-        const from = windowStart(now);
+        const from = q.has("start") ? Date.parse(q.get("start")!) : windowStart(now);
         const page = chunk(from, from + 6 * hour, ids);
-        const common = { server_time: iso(now), search_revision: kind && state.answer !== "old" ? "matches" : undefined,
+        const filtered = kind && state.answer !== "old" && state.answer !== "ignored";
+        const common = { server_time: iso(now), search_revision: filtered || q.has("q") ? "matches" : undefined,
             search_partial: partial, page: { has_more: false }, position: { offset: 0, total: ids.length } };
         const items = page.body.items.map(({ channel, cells }) => {
             const cell = cells[0]!;
-            const program = { ...cell.program, start_at: cell.start_at, end_at: cell.end_at, kind: state.answer === "ignored" ? "series" : kind ?? "movie" };
+            const first = channel.id === "a" ? state.first : "matching";
+            const program = { ...cell.program, start_at: cell.start_at, end_at: cell.end_at,
+                kind: state.answer === "ignored" ? undefined : first === "changed" ? "series" : kind ?? "movie" };
+            if (first === "gap") return path.startsWith("/tv/guide?")
+                ? { channel, cells: [{ start_at: cell.start_at, end_at: cell.end_at, status: "unavailable" }] }
+                : { channel, reason: "no_program" };
+            if (first === "block") return { channel, cells: [{ start_at: cell.start_at, end_at: cell.end_at, status: "block", block: { program_count: 3 } }] };
             if (path.startsWith("/tv/guide?")) return { channel, cells: [{ ...cell, program }] };
             if (channel.id !== "a" || state.boundary === Infinity) return { channel, now: { program } };
             const change = iso(state.boundary);
@@ -597,6 +604,69 @@ async function kindBrowse(view: "guide" | "onNow") {
 }
 
 for (const view of ["guide", "onNow"] as const) {
+    for (const first of ["changed", "gap"]) test(view + " accepts a filtered list with a " + first + " programme", async () => {
+        const { store, state, ids, requests } = await kindBrowse(view);
+        state.first = first;
+        store.choose(view, { kind: "all", programKind: "movie" });
+        await settle();
+        assert.equal(store.readFailed, false);
+        assert.equal(store.filter.programKind, "movie");
+        assert.deepEqual(ids(), view === "guide" ? ["a", "b"] : ["b"]);
+        assert.deepEqual(requests().map(kindQuery), ["movie"]);
+        store.cover();
+    });
+
+    test(view + " checks type support independently of text search", async () => {
+        const { store, state, ids, requests, clock } = await kindBrowse(view);
+        state.answer = "ignored";
+        store.choose(view, { kind: "all" }, "film");
+        await settle();
+        if (view === "guide") {
+            store.showTime(3 * hour);
+            await settle();
+            assert.equal(store.guide?.start, windowStart(clock.now()) + 3 * hour);
+        }
+        store.place = { channel: "b", index: 1 };
+        state.ids = ["c"];
+        store.choose(view, { kind: "all", programKind: "movie" });
+        await settle();
+        assert.equal(store.readFailed, true);
+        assert.equal(store.filter.programKind, undefined);
+        assert.deepEqual(store.place, { channel: "b", index: 1 });
+        assert.deepEqual(ids(), ["a", "b"]);
+        state.answer = "complete";
+        store.retry();
+        await settle();
+        assert.equal(store.readFailed, false);
+        assert.equal(store.filter.programKind, "movie");
+        assert.deepEqual(ids(), ["c"]);
+        assert.deepEqual(requests().filter(kindQuery).map(r => [params(r.path).get("q"), params(r.path).get("limit"), r.headers["x-profile-id"]]),
+            [[null, "1", "p-owner"], [null, "1", "p-owner"], ["film", view === "guide" ? "40" : "100", "p-owner"]]);
+        store.cover();
+    });
+
+    test(view + " clears a refusal while a different type loads", async () => {
+        const { store, state, ids, fake, requests } = await kindBrowse(view);
+        await store.refresh();
+        state.answer = "refused";
+        store.choose(view, { kind: "all", programKind: "movie" });
+        await settle();
+        assert.equal(store.readFailed, true);
+        state.answer = "complete";
+        state.ids = ["c"];
+        const held = fake.hold(view === "guide" ? "/tv/guide" : "/tv/on-now");
+        store.choose(view, { kind: "all", programKind: "news" });
+        await settle();
+        assert.equal(fake.heldReplies, 1);
+        assert.equal(store.readFailed, false);
+        assert.deepEqual(ids(), ["a", "b"]);
+        held.release();
+        await settle();
+        assert.deepEqual(ids(), ["c"]);
+        assert.deepEqual(requests().map(kindQuery), [null, "movie", "news"]);
+        store.cover();
+    });
+
     test(view + " sends every supported programme kind, combines channel filters and clears search first", async () => {
         const { store, requests, core } = await kindBrowse(view);
         for (const programKind of kinds) {
@@ -716,12 +786,73 @@ for (const view of ["guide", "onNow"] as const) {
     });
 }
 
+test("Guide accepts a programme block and rechecks partial rows with a changed type", async () => {
+    const { store, state, clock, requests } = await kindBrowse("guide");
+    state.first = "block";
+    store.choose("guide", { kind: "all", programKind: "movie" });
+    await settle();
+    assert.equal(store.guide?.items[0]?.cells[0]?.count, 3);
+    state.first = "changed";
+    state.answer = "partial rows";
+    await store.refresh();
+    assert.equal(store.readFailed, false);
+    assert.equal(store.checking, true);
+    assert.equal(store.guide?.items[0]?.cells[0]?.program?.kind, "series");
+    state.answer = "complete";
+    state.ids = ["b"];
+    await clock.advance(1500);
+    assert.equal(store.checking, false);
+    assert.equal(store.guide?.items[0]?.channel.id, "b");
+    assert.deepEqual(requests().map(kindQuery), ["movie", "movie", "movie"]);
+    store.cover();
+});
+
+test("hiding the active collection keeps the programme type on reload", async () => {
+    const { store, fake, requests } = await kindBrowse("guide");
+    store.choose("guide", { kind: "collection", id: "c", name: "C", programKind: "sports" });
+    await settle();
+    fake.script("/tv/hidden-collections/c", { status: 204 });
+    await store.mark("hidden-collections", "c", true);
+    assert.deepEqual(store.filter, { kind: "all", programKind: "sports" });
+    assert.deepEqual(requests().map(r => [r.method, params(r.path).get("collection_id"), kindQuery(r)]),
+        [["GET", "c", "sports"], ["PUT", null, null], ["GET", null, "sports"]]);
+    store.cover();
+});
+
+test("Guide keeps a reset to now pending through a partial empty type check", async () => {
+    const { store, state, clock, requests, ids } = await kindBrowse("guide");
+    store.choose("guide", { kind: "all", programKind: "movie" });
+    await settle();
+    store.showTime(3 * hour);
+    await settle();
+    const now = windowStart(clock.now());
+    const shifted = now + 3 * hour;
+    const place = { channel: "b", index: 1, instant: shifted };
+    store.place = place;
+    state.answer = "partial";
+    store.choose("guide");
+    await settle();
+    assert.equal(store.checking, true);
+    assert.equal(store.guide?.start, shifted);
+    assert.deepEqual(store.place, place);
+    state.answer = "complete";
+    state.ids = ["c"];
+    await clock.advance(1500);
+    assert.equal(store.checking, false);
+    assert.equal(store.guide?.start, now);
+    assert.deepEqual(store.place, { index: 0 });
+    assert.deepEqual(ids(), ["c"]);
+    assert.deepEqual(requests().map(r => params(r.path).get("start")), [now, shifted, now, now].map(iso));
+    store.cover();
+});
+
 test("a filtered Guide waits for paging, keeps the station and time and pages the applied kind during a change", async () => {
     const { store, fake, clock, requests } = await browse();
     fake.extraRoutes.unshift((_, path) => {
         if (!path.startsWith("/tv/guide?")) return;
         const q = params(path);
         const from = Date.parse(q.get("start")!);
+        if (q.get("program_kind") === "shopping") return problem(422, "validation_failed", "program_kind");
         const offset = q.has("around") ? 10 : Number(q.get("offset"));
         const page = chunk(from, from + 6 * hour, Array.from({ length: 40 }, (_, i) => String(offset + i)));
         const items = page.body.items.map(row => ({ ...row, cells: row.cells.map(cell => ({ ...cell,
@@ -743,11 +874,15 @@ test("a filtered Guide waits for paging, keeps the station and time and pages th
     await clock.advance(30000);
     assert.equal(params(requests()[2]!.path).get("around"), "30");
     assert.deepEqual(store.place, place);
+    store.choose("guide", { kind: "all", programKind: "shopping" });
+    await settle();
+    assert.equal(store.readFailed, true);
     const changing = fake.hold("/tv/guide");
     store.choose("guide", { kind: "all", programKind: "music" });
     await settle();
     await store.nearEdge(35);
-    assert.deepEqual(requests().map(kindQuery), ["kids", "kids", "kids", "music", "kids"]);
+    assert.deepEqual(requests().map(kindQuery), ["kids", "kids", "kids", "shopping", "music", "kids"]);
+    assert.equal(store.guide?.items.length, 80);
     assert.equal(store.filter.programKind, "kids");
     changing.release();
     await settle();
