@@ -46,3 +46,17 @@ test("a listing fills gaps but cannot undo a later write or cross a Profile chan
     lateWrite(true);
     assert.deepEqual(flags.known({ id: "episode" }), { id: "episode" });
 });
+
+test("a change that was not confirmed leaves the old value open to any read newer than it", () => {
+    const flags = new CardFlags();
+    flags.read({ id: "movie", played: false }, flags.stamp());
+    const fresher = flags.listing();
+    const finish = flags.changing("movie", "watched");
+    const during = flags.listing();
+    finish();
+    assert.deepEqual(flags.known({ id: "movie" }), { id: "movie", played: false });
+    fresher([{ id: "movie", played: true }]);
+    assert.deepEqual(flags.known({ id: "movie" }), { id: "movie", played: true });
+    during([{ id: "movie", played: false }]);
+    assert.deepEqual(flags.known({ id: "movie" }), { id: "movie", played: false });
+});

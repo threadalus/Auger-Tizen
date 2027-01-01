@@ -1656,6 +1656,23 @@ test("a successful item read with no actions returns focus silently", async () =
     } finally { await tv.page.context().close(); }
 });
 
+test("a season pill's menu follows Mark Series Watched in Details even when its own read fails", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    try {
+        const catalog = await start(tv, false);
+        await openSeries(tv);
+        tv.fake.script("/catalog/items/series%3As1-S1?image_size=large", problem(404, "not_found", "Season unavailable"));
+        await tv.page.locator('[data-focus="more"]').click();
+        await tv.page.getByRole("button", { name: "Mark Series Watched", exact: true }).click();
+        await tv.eventually(async () => catalog.mutations.length === 1 && tv.pendingReplies === 0, "series marked watched");
+        await afterPaint(tv);
+        await tv.page.locator('[data-focus="season:1"]').focus();
+        await tv.down(13); await tv.jump(650); await tv.up(13);
+        await menu(tv).waitFor();
+        assert.deepEqual(await rowLabels(tv), ["Mark Season Unwatched"]);
+    } finally { await tv.page.context().close(); }
+});
+
 test("a failed season pill read keeps the listed watched action", async () => {
     const tv = await openTv(browser, { app: "browse" });
     try {

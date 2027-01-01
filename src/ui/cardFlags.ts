@@ -72,14 +72,16 @@ export class CardFlags {
     changing(id: string, action: PersonalAction): (accepted?: boolean) => void {
         const field = fields[action];
         const flags = this.items.get(id) ?? {};
-        const change = { value: flags[field]?.value, order: this.stamp(), pending: true };
+        const previous = flags[field];
+        const change = { value: previous?.value, order: this.stamp(), pending: true };
         flags[field] = change;
         this.remember(id, flags);
         return accepted => {
             if (this.items.get(id) !== flags || flags[field] !== change) return;
-            const value = accepted ?? change.value;
-            if (value === undefined) delete flags[field];
-            else flags[field] = { value, order: this.stamp() };
+            if (accepted !== undefined) flags[field] = { value: accepted, order: this.stamp() };
+            // Nothing was confirmed, so the old value keeps its age and a newer read can replace it.
+            else if (previous?.value === undefined) delete flags[field];
+            else flags[field] = { value: previous.value, order: previous.order };
             if (keys.some(key => flags[key])) this.remember(id, flags);
             else this.items.delete(id);
         };

@@ -1295,7 +1295,7 @@ export class DetailsState {
                 unanswered = error instanceof ApiError && (error.failure.kind === "timeout" || error.failure.kind === "network");
                 throw error;
             }
-            finish?.(this.current(controller) ? target : undefined);
+            finish?.(target);
             if (!this.current(controller)) return;
             const actual = await this.refresh(kind, controller, target, true);
             if (actual !== target) throw new Error("Personal state was not applied");
@@ -1372,6 +1372,7 @@ export class DetailsState {
                         owner.changes.delete("watched");
                     }
                 }
+                if (order !== undefined) for (const season of this.series?.seasons ?? []) this.cardFlags?.read({ id: season.id, played: season.userData?.played }, order);
                 this.invalidateEpisodes();
                 this.focusedEpisodeId = undefined;
                 this.nextEpisode = undefined;
