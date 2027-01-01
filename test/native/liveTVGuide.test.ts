@@ -1101,3 +1101,21 @@ for (const view of ["guide", "onNow"] as const) test(view + " keeps a loaded lis
     assert.equal(requests().length, 23);
     store.cover();
 });
+
+test("Guide from a covered player uses its updated Server clock and leaves one read to Browse", async () => {
+    const { store, clock, requests } = await browse();
+    await store.refresh();
+    const station = store.guide!.items[0]!.channel;
+    store.cover();
+    const current = clock.now() + 10 * 60000;
+    store.showMatch(station, current, false);
+    await settle();
+    assert.equal(requests().length, 1);
+    assert.equal(store.now, current);
+    assert.equal(store.place.instant, current);
+    await store.refresh();
+    assert.equal(requests().length, 2);
+    assert.match(requests()[1]!.path, /around=0/);
+    assert.equal(store.place.channel, "0");
+    store.cover();
+});
