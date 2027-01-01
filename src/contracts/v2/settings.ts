@@ -12,8 +12,10 @@ export const ORIGINAL_AUDIO_LANGUAGE = "x-silo-original";
 export const QUALITY_KEY = "playback.preferred_quality";
 export const BITRATE_KEY = "playback.max_bitrate_kbps";
 export const SUBTITLE_LANGUAGE_KEY = "playback.subtitle_language" as const;
+export const SUBTITLE_FALLBACK_KEY = "playback.subtitle_fallback_language";
 export const SUBTITLE_MODE_KEY = "playback.subtitle_mode" as const;
 export const SHOW_FORCED_KEY = "playback.show_forced_subtitles" as const;
+export const SUBTITLE_PROFILE_KEYS = [SUBTITLE_LANGUAGE_KEY, SUBTITLE_FALLBACK_KEY, SUBTITLE_MODE_KEY, SHOW_FORCED_KEY] as const;
 export const SYNC_PROFILE_REVISION = 19;
 export const SUBTITLE_SYNC_KEY = "player.subtitle_sync_ms" as const;
 export const SEEK_BACK_KEY = "player.video_skip_back_seconds";
@@ -53,7 +55,7 @@ export const NEW_RELEASES_FIRST_KEY = "ui.next_up_new_releases_first";
 export const HIDE_WATCHED_KEY = "home.hide_watched_items";
 export const HOME_PREFERENCE_KEYS = [NEXT_UP_MODE_KEY, NEW_RELEASES_FIRST_KEY, HIDE_WATCHED_KEY] as const;
 export const SETTINGS_KEYS = [HIDDEN_KEY, AUDIO_KEY, QUALITY_KEY, BITRATE_KEY, ...SKIP_KEYS, ...HDR_KEYS, TITLE_ART_KEY, AUTO_NEXT_KEY, NEXT_UP_KEY, NEXT_UP_ENABLED_KEY, SUBTITLE_SYNC_KEY, ...ROW_KEYS, ...HOME_PREFERENCE_KEYS] as const;
-export type SettingsKey = (typeof SETTINGS_KEYS)[number] | typeof AUTO_NEXT_KEY | typeof SUBTITLE_LANGUAGE_KEY | typeof SUBTITLE_MODE_KEY | typeof SHOW_FORCED_KEY | typeof CARD_OVERLAYS_KEY | typeof CARD_OVERLAYS_ENABLED_KEY | typeof CARD_PRESENTATION_KEY | typeof PRIMARY_MENU_KEY | typeof SPOILER_IMAGE_KEY | typeof SPOILER_OVERVIEW_KEY | typeof THEME_MUSIC_ENABLED_KEY | typeof THEME_MUSIC_LOOP_KEY | typeof APP_LANGUAGE_KEY | typeof TV_TIMEZONE_KEY;
+export type SettingsKey = (typeof SETTINGS_KEYS)[number] | typeof AUTO_NEXT_KEY | (typeof SUBTITLE_PROFILE_KEYS)[number] | typeof CARD_OVERLAYS_KEY | typeof CARD_OVERLAYS_ENABLED_KEY | typeof CARD_PRESENTATION_KEY | typeof PRIMARY_MENU_KEY | typeof SPOILER_IMAGE_KEY | typeof SPOILER_OVERVIEW_KEY | typeof THEME_MUSIC_ENABLED_KEY | typeof THEME_MUSIC_LOOP_KEY | typeof APP_LANGUAGE_KEY | typeof TV_TIMEZONE_KEY;
 type Json = null | boolean | string | number | readonly Json[] | { readonly [member: string]: Json | undefined };
 export type SettingValue = null | boolean | string | number | readonly number[] | { readonly [member: string]: Json | undefined };
 export type SettingsScope = "profile" | "profile_device" | "profile_client";
@@ -135,7 +137,7 @@ export function decodeSettingsContract(value: unknown): SettingsContract {
     let titleArtSeen = false;
     for (const raw of array(obj.definitions, "settings_contract.definitions")) {
         const def = object(raw, "setting_definition");
-        const key = ([...SETTINGS_KEYS, AUTO_NEXT_KEY, SUBTITLE_LANGUAGE_KEY, SUBTITLE_MODE_KEY, SHOW_FORCED_KEY] as const).find(key => def.key === key);
+        const key = ([...SETTINGS_KEYS, AUTO_NEXT_KEY, ...SUBTITLE_PROFILE_KEYS] as const).find(key => def.key === key);
         if (key === undefined) continue;
         if (key === TITLE_ART_KEY) {
             if (titleArtSeen) throw new WireError("setting_definition.key", "each title-art key once");
@@ -149,7 +151,7 @@ export function decodeSettingsContract(value: unknown): SettingsContract {
         if (key === BRIGHTNESS_KEY && def.introduced_in !== 32) continue;
         const seek = isSkipKey(key);
         const titleArt = key === TITLE_ART_KEY;
-        const subtitleLanguage = key === SUBTITLE_LANGUAGE_KEY;
+        const subtitleLanguage = key === SUBTITLE_LANGUAGE_KEY || key === SUBTITLE_FALLBACK_KEY;
         const subtitleMode = key === SUBTITLE_MODE_KEY;
         const showForced = key === SHOW_FORCED_KEY;
         const subtitleSync = key === SUBTITLE_SYNC_KEY;
@@ -159,6 +161,7 @@ export function decodeSettingsContract(value: unknown): SettingsContract {
         if (seek && (def.persistence !== "remote" || schema.type !== "enum" || schema.nullable === true || def.default_value !== skipDefault(key) || def.unit !== "seconds" || def.recommended_control !== "select" || def.introduced_in !== 9)) continue;
         if ((key === QUALITY_KEY || key === BITRATE_KEY) && def.persistence !== "remote") continue;
         if (key === AUDIO_KEY && (schema.nullable !== true || schema.type !== "language_tag")) continue;
+        if (key === SUBTITLE_FALLBACK_KEY && (def.introduced_in !== 40 || def.persistence !== "remote")) continue;
         if (subtitleLanguage && (schema.nullable !== true || schema.type !== "language_tag" || def.default_value !== null || def.recommended_control !== "select" || def.unset_label !== "None" || typeof def.suggested_options !== "string")) continue;
         if (subtitleMode && (schema.type !== "enum" || schema.nullable === true || def.default_value !== "auto" || def.recommended_control !== "select")) continue;
         if (showForced && (schema.type !== "boolean" || schema.nullable === true || def.default_value !== true || def.recommended_control !== "switch")) continue;
@@ -346,7 +349,11 @@ export function decodeSettingValue(key: SettingsKey, value: unknown): SettingVal
     if (key === AUDIO_KEY && typeof value === "string" && isOriginalAudioLanguage(value)) return value;
     // Match the server's canonical tag grammar, including unregistered and private-use tags.
     const tag = /^(?:[a-z]{2,3}(?:-[a-z]{3}){0,3}(?:-[a-z]{4})?(?:-(?:[a-z]{2}|\d{3}))?(?:-(?:[a-z0-9]{5,8}|\d[a-z0-9]{3}))*(?:-[0-9a-wy-z](?:-[a-z0-9]{2,8})+)*(?:-x(?:-[a-z0-9]{1,8})+)?|x(?:-[a-z0-9]{1,8})+)$/i;
-    if (typeof value !== "string" || !tag.test(value) || duplicateSubtags(value)) throw new WireError(key === SUBTITLE_LANGUAGE_KEY ? "subtitle_language.value" : key === APP_LANGUAGE_KEY ? "app_language.value" : "audio_language.value", "a canonical BCP 47 tag or null");
+    if (typeof value !== "string" || !tag.test(value) || duplicateSubtags(value)) {
+        const field = key === SUBTITLE_FALLBACK_KEY || key === SUBTITLE_LANGUAGE_KEY ? key.slice("playback.".length)
+            : key === APP_LANGUAGE_KEY ? "app_language" : "audio_language";
+        throw new WireError(`${field}.value`, "a canonical BCP 47 tag or null");
+    }
     return value;
 }
 
@@ -397,7 +404,7 @@ export function decodeExplicitSettings(keys: readonly SettingsKey[], value: unkn
         const rows = entries.filter(entry => entry.key === key);
         const row = rows[0];
         if (rows.length !== 1 || row?.scope !== scope) throw new WireError("explicit_settings.items", "each requested scoped key once");
-        if ((key === SUBTITLE_LANGUAGE_KEY || key === SUBTITLE_MODE_KEY) && identity && row.profile_id !== identity.profileId) throw new WireError("explicit_setting.profile_id", "the requested Profile");
+        if ((key === SUBTITLE_LANGUAGE_KEY || key === SUBTITLE_FALLBACK_KEY || key === SUBTITLE_MODE_KEY) && identity && row.profile_id !== identity.profileId) throw new WireError("explicit_setting.profile_id", "the requested Profile");
         if (key === TITLE_ART_KEY) titleIdentity(row, scope, identity);
         return [key, boolean(row, "is_set", "explicit_setting") ? decodeStoredSetting(key, row, scope, identity) : { isSet: false }];
     }));

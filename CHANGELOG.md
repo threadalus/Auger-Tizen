@@ -6,6 +6,16 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.35.0] - 2027-01-01
+
+### Features
+
+- **Subtitles**: Use a second language when full subtitles are missing ([#1465](https://github.com/threadalus/Auger-Tizen/pull/1465), [`12531583`](https://github.com/threadalus/Auger-Tizen/commit/12531583))
+
+### Tests
+
+- **Details**: Wait for the screen in two flaky Details tests ([#1473](https://github.com/threadalus/Auger-Tizen/pull/1473), [`0eeac80a`](https://github.com/threadalus/Auger-Tizen/commit/0eeac80a))
+
 ## [1.34.0] - 2027-01-01
 
 ### Features

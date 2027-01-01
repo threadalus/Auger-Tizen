@@ -1579,3 +1579,115 @@ test("an empty stored language and an unavailable language read leave Behavior u
     assert.deepEqual(fake.requests.filter(r => r.method === "PUT").map(r => [r.path, r.body]), [["/settings/values/playback.subtitle_mode?scope=profile", { value: "off" }]]);
     state.stop();
 });
+
+const fallbackKey = "playback.subtitle_fallback_language";
+
+test("the fallback setting accepts nullable language tags and checks Profile identity", () => {
+    for (const value of [null, "fr", "pt-BR", "yue-Hant-HK"]) assert.equal(decodeSettingValue(fallbackKey, value), value);
+    for (const bad of ["", "en_US", "original", "de-1901-1901", false]) {
+        assert.throws(() => decodeSettingValue(fallbackKey, bad), /subtitle_fallback_language\.value/);
+    }
+    const wrongProfile = { key: fallbackKey, scope: "profile", profile_id: "p-kid", is_set: true, revision: 1, value: "it" };
+    assert.throws(() => decodeExplicitSettings([fallbackKey], { revision: 40, items: [wrongProfile] }, "profile", { profileId: "p-owner", deviceId: "tv" }), /profile_id/);
+});
+
+test("a fallback definition from another revision or kept on the device is not offered", () => {
+    const fallback = { key: fallbackKey, introduced_in: 40, persistence: "remote", allowed_scopes: ["profile"], resolution_order: ["profile", "default"],
+        value_schema: { type: "language_tag", nullable: true }, default_value: null, recommended_control: "select", suggested_options: "playback_subtitle_languages", unset_label: "None" };
+    for (const change of [{}, { introduced_in: 39 }, { persistence: "local" }]) {
+        const contract = fixture("settings_contract_ok");
+        assert.ok(Array.isArray(contract.definitions));
+        contract.definitions = [...contract.definitions.filter(def => (def as { key?: string }).key !== fallbackKey), { ...fallback, ...change }];
+        contract.option_sets = { ...contract.option_sets as object, playback_subtitle_languages: { type: "language_tag", options: [{ value: "fr", introduced_in: 1 }] } };
+        assert.equal(decodeSettingsContract(contract).definitions.some(def => def.key === fallbackKey), Object.keys(change).length === 0, JSON.stringify(change));
+    }
+});
+
+test("only a revision 40 offer adds fallback to the existing Profile and effective reads", async () => {
+    const { state, fakeSettings, fake } = await setup();
+    fakeSettings.profileSubtitles = true;
+    fakeSettings.revision = 39;
+    await state.load();
+    assert.equal(fake.requests.some(r => r.path.includes(fallbackKey)), false);
+    fakeSettings.revision = 40;
+    fakeSettings.profile().set("playback.subtitle_language", "en");
+    const start = fake.requests.length;
+    await state.load();
+    assert.deepEqual(fake.requests.slice(start).filter(r => r.path.includes(fallbackKey)).map(r => r.path.split("&keys=")[0]), [
+        "/settings/values?scope=profile", "/settings/values/effective?keys=ui.disabled_library_ids",
+    ]);
+    assert.deepEqual(state.definitions.find(def => def.key === fallbackKey)?.options.map(option => option.value), ["en", "fr"]);
+    assert.equal(state.subtitleProfileValue(fallbackKey), null);
+    await state.save(fallbackKey, "fr");
+    await state.load();
+    assert.equal(state.subtitleProfileValue(fallbackKey), "fr");
+    await state.save(fallbackKey, null);
+    assert.equal(state.subtitleProfileValue(fallbackKey), null);
+    assert.deepEqual(fake.requests.filter(r => r.method === "PUT").map(r => [r.path, r.body]), ["fr", null].map(value => [`/settings/values/${fallbackKey}?scope=profile`, { value }]));
+});
+
+test("a failed subtitle read retains the confirmed fallback until Retry or a Profile change", async () => {
+    const { state, fakeSettings, fake, core } = await setup();
+    fakeSettings.profileSubtitles = true;
+    fakeSettings.revision = 40;
+    fakeSettings.supportsBatchedEffective = false;
+    fakeSettings.profile().set("playback.subtitle_language", "en").set(fallbackKey, "fr");
+    await state.load();
+    assert.equal(state.subtitleProfileValue(fallbackKey), "fr");
+    fake.script(`/settings/values/effective?keys=${fallbackKey}`, problem(422, "validation_failed", "Unavailable"));
+    fakeSettings.profile().set(fallbackKey, "es");
+    await state.load();
+    assert.ok(state.error);
+    assert.equal(state.loaded, false);
+    assert.equal(state.subtitleProfileValue(fallbackKey), "fr");
+    await state.save(fallbackKey, null);
+    assert.equal(fake.requests.filter(r => r.method === "PUT").length, 0);
+    await state.retry();
+    assert.equal(state.error, undefined);
+    assert.equal(state.subtitleProfileValue(fallbackKey), "es");
+    const hold = fake.hold("/settings/contract", true);
+    const pending = state.load();
+    await settle();
+    assert.equal(state.subtitleProfileValue(fallbackKey), "es");
+    core.profiles.select((await core.profiles.list())[1]!);
+    hold.release();
+    await pending;
+    assert.equal(state.explicit.has(fallbackKey), false);
+    assert.equal(state.effective.has(fallbackKey), false);
+    assert.equal(state.loaded, false);
+});
+
+test("fallback Retry checks an uncertain Profile save before repeating a write", async () => {
+    const { state, fakeSettings, fake } = await setup();
+    fakeSettings.profileSubtitles = true;
+    fakeSettings.revision = 40;
+    fakeSettings.profile().set("playback.subtitle_language", "en").set(fallbackKey, "fr");
+    await state.load();
+    const path = `/settings/values/${fallbackKey}?scope=profile`;
+    const hold = fake.hold(path, true);
+    const saving = state.save(fallbackKey, null);
+    await settle();
+    fake.script(`/settings/values?scope=profile&keys=${fallbackKey}`, problem(500, "internal_error", "Unavailable"));
+    hold.release();
+    await saving;
+    assert.equal(state.canRetry, true);
+    assert.equal(state.subtitleProfileValue(fallbackKey), "fr");
+    await state.retry();
+    assert.equal(state.subtitleProfileValue(fallbackKey), null);
+    assert.deepEqual(fake.requests.filter(r => r.method === "PUT").map(r => [r.path, r.body]), [[path, { value: null }]]);
+});
+
+test("a disabled fallback is never cleared when the Profile has no language or turns subtitles off", async () => {
+    const { state, fakeSettings, fake } = await setup();
+    fakeSettings.profileSubtitles = true;
+    fakeSettings.revision = 40;
+    const profile = fakeSettings.profile().set(fallbackKey, "fr");
+    for (const [language, mode] of [[null, "auto"], ["en", "off"], ["und", "always"]] as const) {
+        profile.set("playback.subtitle_language", language).set("playback.subtitle_mode", mode);
+        await state.load();
+        await state.save(fallbackKey, null);
+        assert.equal(state.subtitleProfileValue(fallbackKey), "fr");
+        assert.equal(profile.get(fallbackKey), "fr");
+    }
+    assert.equal(fake.requests.filter(r => r.method === "PUT").length, 0);
+});

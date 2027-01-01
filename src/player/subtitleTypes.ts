@@ -1,7 +1,6 @@
 import type { MediaSwitchResult, CaptionLoadState } from "../diagnosticsIncident.ts";
 import type { Clock } from "../api/clock.ts";
 import type { FileVersionTracks, PlaybackDecision, PlaybackPlan, SelectedTracks } from "../contracts/v2/playback.ts";
-import type { CatalogSubtitleTrack, SubtitleIntent } from "../contracts/v2/preplaySubtitles.ts";
 import type { SubtitleAppearance, SubtitleRange } from "../contracts/v2/subtitles.ts";
 import type { PublicStorage } from "../session/deviceIdentity.ts";
 import type { NativeSession } from "../session/session.ts";
@@ -11,7 +10,7 @@ import type { AppearanceMember } from "./subtitleAppearance.ts";
 import type { SubtitleDisplayView } from "./subtitleDisplay.ts";
 import type { SubtitleSearchView } from "./subtitleSearch.ts";
 import type { SyncTimingView } from "./subtitleSync.ts";
-import type { NativeTextTrack } from "./subtitleTransportRules.ts";
+import type { NativeTextTrack, SubtitleStartInput } from "./subtitleTransportRules.ts";
 
 export interface TrackChoice {
     readonly id: string;
@@ -142,12 +141,9 @@ export interface SubtitleSessionDeps {
     readonly host: SubtitleHost;
 }
 
-export interface SubtitleSessionRequest {
+export interface SubtitleSessionRequest extends SubtitleStartInput {
     readonly contentId: string;
-    readonly fileId: string;
     readonly tvReceivedAt?: number;
-    readonly subtitle?: SubtitleIntent;
-    readonly subtitleTracks?: readonly CatalogSubtitleTrack[];
 }
 
 export type StreamAlignmentResult = "aligned" | "replan_unavailable_native" | "failed";
