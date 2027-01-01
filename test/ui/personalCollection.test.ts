@@ -224,6 +224,49 @@ journey("cancels timed reads under More and on Back", async (tv, catalog) => {
     assert.deepEqual(cursors(tv), [undefined, "cursor-60"]);
 });
 
+journey("shows disabled pin places and reads the refused Library before a new write", async tv => {
+    await signIn(tv);
+    const denied = problem(403, "forbidden", "private pin reason");
+    const empty = { status: 200, body: { items: [] } };
+    const settings = "/profile/sections/settings?scope=library&library_id=12";
+    const overrides = "/profile/sections?scope=library&library_id=12";
+    tv.fake.script("/profile/sections/settings?scope=home", denied);
+    tv.fake.script("/profile/sections/settings?scope=library&library_id=13", denied);
+    tv.fake.script(settings, empty, empty, empty);
+    tv.fake.script(overrides, empty, denied);
+    await tv.page.locator(OPEN).click();
+    await tv.page.locator('.collection-hero [data-focus="more"]').click();
+    const dialog = tv.page.getByRole("dialog");
+    const disabled = dialog.locator('[aria-disabled="true"]');
+    await dialog.waitFor();
+    const keys = () => disabled.evaluateAll(nodes => nodes.map(n => n.getAttribute("data-focus")));
+    assert.deepEqual(await keys(), ["home", "library:13"]);
+    assert.equal(await tv.focused(), "retry-placement");
+    const before = tv.fake.requests.length;
+    for (const button of await disabled.all()) {
+        assert.equal(await button.isDisabled(), true);
+        await button.click({ force: true });
+        assert.equal(await tv.focused(), "retry-placement");
+    }
+    await tv.remote(40);
+    assert.equal(await tv.focused(), "library:12");
+    await tv.remote(40);
+    assert.equal(await tv.focused(), "library:12");
+    assert.equal(tv.fake.requests.length, before);
+    await tv.page.keyboard.press("Enter");
+    await dialog.getByRole("alert").waitFor();
+    assert.deepEqual(await keys(), ["home", "library:12", "library:13"]);
+    assert.doesNotMatch(await dialog.innerText(), /private pin reason/);
+    assert.equal(await tv.focused(), "retry-placement");
+    const after = tv.fake.requests.length;
+    await tv.page.keyboard.press("Enter");
+    await tv.page.locator('.collection-hero [data-focus="more"][aria-busy="false"]').waitFor();
+    assert.deepEqual(tv.fake.requests.slice(after).map(r => [r.method, r.path]), [["GET", settings]]);
+    assert.deepEqual(tv.fake.requests.filter(r => r.method === "PUT" && r.path === overrides).map(r => r.path), [overrides]);
+    await tv.page.keyboard.press("Enter");
+    assert.equal(await dialog.locator('[data-focus="library:12"]').isEnabled(), true);
+});
+
 journey("shows the hero while loading and gives an actionless empty Collection focus", async (tv, catalog) => {
     await signIn(tv);
     await tv.page.locator('[data-focus="movies"]').click();
@@ -569,6 +612,8 @@ heroTest("keeps the first poster while the hero loads, then opens More without f
     await tv.eventually(async () => tv.pendingReplies === 0, "placement reads settled");
     const before = tv.fake.requests.length;
     await tv.remote(40);
+    assert.equal(await tv.focused(), "retry-placement");
+    await tv.remote(40);
     assert.equal(await tv.focused(), "library:12");
     await tv.remote(40);
     assert.equal(await tv.focused(), "share");
@@ -612,7 +657,8 @@ heroTest("uses the first available title backdrop after a failed read and leaves
     assert.equal(await tv.page.locator(".details-page-wash").count(), 1);
     assert.equal(await image.evaluate(node => new URL((node as HTMLImageElement).src).pathname), "/art/title1.svg");
     assert.equal((await tv.page.locator(".collection-hero .browse-kicker").boundingBox())?.y, 140);
-    assert.equal(await tv.page.locator('[data-focus="more"]').count(), 0);
+    await tv.page.locator('[data-focus="more"]').waitFor({ timeout: 3000 });
+    assert.equal(await tv.page.locator('[data-focus="more"]').count(), 1);
     assert.doesNotMatch(await tv.page.locator(".browse").innerText(), /private editor title/);
     await tv.remote(39);
     assert.equal(await tv.focused(), id(2));
@@ -649,7 +695,7 @@ heroTest("offers a permitted Library without letting a non-creator change sharin
     await tv.page.locator('.collection-hero [data-focus="more"]').click();
     const dialog = tv.page.getByRole("dialog");
     await dialog.waitFor();
-    assert.deepEqual(await dialog.locator("[data-focus]").evaluateAll(nodes => nodes.map(n => n.getAttribute("data-focus"))), ["library:12"]);
+    assert.deepEqual(await dialog.locator("[data-focus]").evaluateAll(nodes => nodes.map(n => n.getAttribute("data-focus"))), ["home", "retry-placement", "library:12", "library:13"]);
     assert.equal(tv.fake.requests.filter(r => r.path === "/collections/capabilities").length, 0);
     await tv.remote(BACK);
     assert.equal(await tv.focused(), "more");

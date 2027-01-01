@@ -1,4 +1,4 @@
-// silo-apple 19669c80 CollectionPlacementModel and TVCollectionPage.
+// silo-apple 9cf66a72 CollectionPlacementModel and TVCollectionPage.
 import { ApiError } from "../api/errors.ts";
 import type { RequestSpec } from "../api/http.ts";
 import { operations } from "../api/operations.ts";
@@ -20,7 +20,7 @@ export interface CollectionPageSource {
 }
 
 type Target = ProfileSectionsScope | { readonly kind: "share" };
-interface LibraryPin { readonly id: string; readonly name: string; readonly pinned: boolean }
+interface LibraryPin { readonly id: string; readonly name: string; readonly pinned: boolean | undefined }
 
 function unavailable(error: unknown): boolean {
     return error instanceof ApiError && [403, 404, 405, 501].includes(error.status ?? 0);
@@ -39,6 +39,7 @@ export class CollectionPlacement {
     private loadedLibraries = false;
     private libraryRead: AbortController | undefined;
     private writing: Target | undefined;
+    private failedPin: ProfileSectionsScope | undefined;
     private canonicalTitle: string | undefined;
     details: CollectionDetails | undefined;
     resolved = false;
@@ -63,8 +64,10 @@ export class CollectionPlacement {
     private get active(): boolean { return !this.controller.signal.aborted && !this.authority.aborted; }
     get title(): string { return this.source.title.trim() || this.canonicalTitle || translate("collections.collection"); }
     get menuVisible(): boolean { return this.phase === "opening" || this.phase === "menu"; }
-    get offersMore(): boolean {
-        return this.loaded && (this.home !== undefined || this.shared !== undefined || this.libraries.length > 0 || this.error !== undefined);
+    get canPlace(): boolean { return !this.source.personal || this.source.libraryId === ""; }
+    get offersMore(): boolean { return this.loaded && this.canPlace; }
+    get canRetry(): boolean {
+        return this.error !== undefined || this.home === undefined || this.libraries.some(lib => lib.pinned === undefined);
     }
 
     stop(): void {
@@ -139,10 +142,8 @@ export class CollectionPlacement {
     }
 
     async load(): Promise<void> {
-        const { personal, libraryId } = this.source;
-        const canPlace = !personal || libraryId === "";
-        const home = canPlace ? this.readPin(HOME_SCOPE) : undefined;
-        if (personal) await this.readDetails();
+        const home = this.canPlace ? this.readPin(HOME_SCOPE) : undefined;
+        if (this.source.personal) await this.readDetails();
         else await this.readCurated();
         if (!this.active) return;
         if (!this.resolved) {
@@ -164,7 +165,7 @@ export class CollectionPlacement {
         for (const lib of this.eligibleLibraries()) {
             const { pinned } = await this.readPin({ kind: "library", libraryId: lib.id }, signal);
             if (!this.active || signal.aborted) return;
-            if (pinned !== undefined) pins.push({ id: lib.id, name: lib.name, pinned });
+            pins.push({ id: lib.id, name: lib.name, pinned });
         }
         this.libraries = pins;
         this.loadedLibraries = true;
@@ -172,7 +173,7 @@ export class CollectionPlacement {
 
     async open(): Promise<void> {
         if (!this.active || this.phase !== "closed" || !this.offersMore) return;
-        if (!this.loadedLibraries && this.home !== undefined) {
+        if (!this.loadedLibraries) {
             const read = this.libraryRead = new AbortController();
             this.phase = "opening";
             this.changed("menu");
@@ -191,23 +192,31 @@ export class CollectionPlacement {
     }
 
     async retry(): Promise<void> {
-        if (!this.active || !this.error || this.phase === "saving") return;
+        if (!this.active || !this.canRetry || this.phase !== "menu") return;
         this.libraryRead?.abort();
         this.phase = "saving";
-        const reloadLibraries = this.loadedLibraries;
-        this.loadedLibraries = false;
         this.error = undefined;
-        this.shared = undefined;
-        this.libraries = [];
         this.changed("more");
-        await this.load();
-        if (this.active && reloadLibraries && this.home !== undefined) await this.readLibraries(this.controller.signal);
+        if (this.failedPin) {
+            const scope = this.failedPin;
+            const { pinned } = await this.readPin(scope);
+            if (!this.active) return;
+            this.setPin(scope, pinned);
+            if (pinned === undefined) this.error ??= translate("collections.error.unconfirmedChange");
+            else this.failedPin = undefined;
+        } else {
+            this.loadedLibraries = false;
+            this.shared = undefined;
+            this.libraries = [];
+            await this.load();
+            if (this.active && !this.loadedLibraries) await this.readLibraries(this.controller.signal);
+        }
         this.finishSaving();
     }
 
     private setPin(scope: ProfileSectionsScope, pinned: boolean | undefined): void {
         if (scope.kind === "home") this.home = pinned;
-        else this.libraries = this.libraries.flatMap(lib => lib.id !== scope.libraryId ? [lib] : pinned === undefined ? [] : [{ ...lib, pinned }]);
+        else this.libraries = this.libraries.map(lib => lib.id === scope.libraryId ? { ...lib, pinned } : lib);
     }
 
     private async pin(scope: ProfileSectionsScope, value: boolean): Promise<void> {
@@ -270,6 +279,7 @@ export class CollectionPlacement {
             if (!this.active) return;
             this.error = errorMessage(errorState(error));
         }
+        this.failedPin = this.error && target.kind !== "share" ? target : undefined;
         this.finishSaving();
     }
 

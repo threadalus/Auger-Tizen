@@ -90,23 +90,31 @@ function optionIcon(key: string): Element {
 
 export function collectionMenu(view: View, model: CollectionPlacement): View {
     const items: FocusItem[] = [];
-    function choice(key: string, label: string, checked: boolean, select: () => void, detail?: string): void {
+    function choice(key: string, label: string, checked: boolean | undefined, select: () => void, detail?: string): void {
         const item = actionButton(key, label, select);
-        item.element.setAttribute("role", "menuitemcheckbox");
-        item.element.setAttribute("aria-checked", String(checked));
-        if (!checked) item.element.append(optionIcon(key));
+        item.element.setAttribute("role", checked === undefined ? "menuitem" : "menuitemcheckbox");
+        if (checked === undefined) {
+            item.element.setAttribute("aria-disabled", "true");
+            item.element.setAttribute("disabled", "");
+            item.element.addEventListener("pointerdown", event => event.preventDefault());
+            item.element.append(stateIcon("exclamationmark.circle", "details-more-icon"));
+        } else {
+            item.element.setAttribute("aria-checked", String(checked));
+            if (!checked) item.element.append(optionIcon(key));
+        }
         if (detail) item.element.append(el("small", "details-option-subtext", detail));
         items.push(item);
     }
-    if (model.home !== undefined) {
-        choice("home", translate(model.home ? "collections.pin.onHome" : "collections.pin.pinToHome"), model.home,
-            () => { void model.toggle(HOME_SCOPE); });
-    }
-    if (model.error) {
+    choice("home", translate(model.home ? "collections.pin.onHome" : "collections.pin.pinToHome"), model.home,
+        () => { void model.toggle(HOME_SCOPE); });
+    if (model.canRetry) {
         const retry = actionButton("retry-placement", translate("common.retry"), () => { void model.retry(); });
-        const message = el("small", "details-option-subtext", model.error);
-        message.setAttribute("role", "alert");
-        retry.element.append(optionIcon(retry.key), message);
+        retry.element.append(optionIcon(retry.key));
+        if (model.error) {
+            const message = el("small", "details-option-subtext", model.error);
+            message.setAttribute("role", "alert");
+            retry.element.append(message);
+        }
         items.push(retry);
     }
     for (const library of model.libraries) {

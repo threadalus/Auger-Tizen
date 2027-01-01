@@ -61,7 +61,8 @@ browseTest("collection detail matches measured Apple layout and truncates long c
     assert.equal(await tv.page.locator('.collection-hero .browse-overview').textContent(), "Festival selections");
     assert.equal(await tv.page.locator('.collection-hero .skyline-backdrop').evaluate(node => new URL((node as HTMLImageElement).src).pathname), "/art/festival.svg");
     assert.equal(tv.fake.requests.filter(request => request.path === "/library/12/collections").length, 1);
-    assert.equal(await tv.page.locator('[data-focus="more"]').count(), 0, "older server has no placement");
+    await tv.page.locator('[data-focus="more"]').waitFor({ timeout: 3000 });
+    assert.equal(await tv.page.locator('[data-focus="more"]').count(), 1, "More still shows unavailable places");
     const layout = await tv.page.locator('.collection-detail-grid').evaluate(grid => {
         const rect = (selector: string) => {
             const node = document.querySelector(selector)!;

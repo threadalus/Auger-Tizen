@@ -162,9 +162,8 @@ export function resultsView(route: Extract<Route, { kind: "libraryResults" }>, g
             const title = translate("collections.emptyItemsTitle");
             const empty = emptyState("square.stack", title,
                 translate(model.source.personal && !route.library.id ? "collections.emptyItemsHint" : "collections.emptyItemsBody"));
-            const owner = model.source.personal && route.library.id ? pageOwner(empty, title)
-                : actionButton("back", translate("common.back"), handlers.pop);
-            if (owner.element !== empty) empty.append(owner.element);
+            const owner = model.canPlace ? actionButton("back", translate("common.back"), handlers.pop) : pageOwner(empty, title);
+            if (model.canPlace) empty.append(owner.element);
             content.push(empty);
             zones.push({ id: "empty", layout: "row", items: [owner] });
             focus = { zone: "empty", key: owner.key };
