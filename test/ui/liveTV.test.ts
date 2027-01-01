@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Browser } from "playwright";
+import { APP_LANGUAGE_KEY } from "../../src/contracts/v2/settings.ts";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
+import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { fixture, problem } from "../native/support/fakeSilo.ts";
 import { signIn } from "./support/accounts.ts";
 import { FakeEventsServer } from "./support/events.ts";
@@ -567,6 +569,35 @@ async function startScheduledPair(tv: Tv, playback: FakePlayback, cachedThird = 
     await tv.eventually(async () => await listed() === 1, "watched station schedule");
     return { program, third };
 }
+
+test("positioned subtitles shrink with the scheduled picture while Channels is open", async () => {
+    const { tv, playback } = await open();
+    try {
+        const settings = new FakeSettings(tv.fake);
+        settings.revision = 39;
+        settings.profile().set(APP_LANGUAGE_KEY, "ar");
+        playback.next.push({ subtitle: 1, subtitleArtifact: { url: `${tv.fake.origin}/api/v2/sign.ass?token=synthetic`, format: "ass", timing_origin_seconds: 0 } });
+        tv.fake.script("/sign.ass?token=synthetic", { status: 200, text: [
+            "[Script Info]", "PlayResX: 640", "PlayResY: 360", "[Events]", "Format: Start, End, Text",
+            "Dialogue: 0:00:00.00,2:00:00.00,{\\an7\\pos(160,36)}Station sign",
+        ].join("\n") });
+        await startScheduledPair(tv, playback);
+        const sign = tv.page.locator(".player-caption-viewport").getByText("Station sign", { exact: true });
+        assert.equal(await sign.count(), 1);
+        const full = (await sign.boundingBox())!;
+        assert.deepEqual([full.x, full.y], [480, 108]);
+        await holdForChannels(tv);
+        assert.equal(await tv.focused(), "station:ch-000");
+        const small = (await sign.boundingBox())!;
+        assert.deepEqual([Math.round(small.x), Math.round(small.y)], [259, 306]);
+        assert.ok(Math.abs(small.height / full.height - 0.54) < 0.001);
+        await tv.remote(10009);
+        assert.deepEqual(await sign.boundingBox(), full);
+        await playbackSetting(tv, "aspect");
+        assert.equal(await tv.page.locator(".channel-frame .player").getAttribute("dir"), "rtl");
+        assert.deepEqual(await sign.boundingBox(), full, "a left-hand menu keeps the same picture origin");
+    } finally { await tv.page.context().close(); }
+});
 
 test("a prepared programme keeps Channels focus and waits for tune before replacing the picture", async () => {
     const { tv, playback } = await open();
@@ -1146,13 +1177,17 @@ test("scheduled skips distinguish five seconds behind live from Go to live and s
 });
 
 test("live picture skips show the timeline and the rewind note without moving focus or seeking", async () => {
-    const { tv, tune } = await watchStream();
+    const { tv, tune } = await watchStream({ listed: true });
     try {
-        for (const key of [37, 39]) {
+        const timeline = tv.page.locator(".channel-timeline");
+        for (const [key, width] of [[37, "30.4315%"], [39, "30.4762%"]] as const) {
             await tv.remote(key);
             assert.equal(await tv.page.locator(".channel-player:focus").count(), 1);
             assert.equal(await tv.page.locator(".channel-drawer, .player-transport:visible, .player-title:visible").count(), 0);
-            assert.equal(await tv.page.locator(".channel-timeline .channel-progress").isVisible(), true);
+            assert.equal(await timeline.locator(".channel-progress").isVisible(), true);
+            assert.equal(await timeline.locator(".channel-start").innerText(), "4:30 AM");
+            assert.equal(await timeline.locator(".live-tv-progress").evaluate(node => (node as HTMLElement).style.width), width);
+            assert.equal(await timeline.locator(".channel-remaining").innerText(), "1h 18m left");
             assert.equal(await tv.page.getByText("Rewind isn’t available").isVisible(), true);
             await tv.jump(2999);
             assert.equal(await tv.page.getByText("Rewind isn’t available").isVisible(), true);
@@ -1816,8 +1851,8 @@ async function finishStreamStart(tv: Tv) {
     await tv.eventually(async () => !tv.pendingReplies && await tv.page.locator(".channel-stream").isVisible(), "stream banner");
 }
 
-async function watchStream(events?: FakeEventsServer) {
-    const { tv } = await open();
+async function watchStream({ events, listed }: { events?: FakeEventsServer; listed?: boolean } = {}) {
+    const { tv } = await open(listed ? "Australia/Melbourne" : undefined);
     if (events) {
         events.advertiseTV(tv);
         await events.attach(tv);
@@ -1826,7 +1861,9 @@ async function watchStream(events?: FakeEventsServer) {
     const watch = "/tv/on-now?channel_id=ch-104&upcoming=5";
     const stream = lineup([channel("ch-104", "live")]);
     const playlist = { status: 200, text: "#EXTM3U\n#EXTINF:5,\ns.ts" };
-    tv.fake.script(feed, livePage, livePage);
+    const stationNow = { channel: channel("ch-104", "live"), now: { program: { ...now.program as object, channel_id: "ch-104" } } };
+    const schedule = listed ? { status: 200, body: { ...page, items: [stationNow] } } : livePage;
+    tv.fake.script(feed, schedule, schedule);
     tv.fake.script(list, stream, stream);
     tv.fake.script(watch, problem(500, "unexpected", "private"), problem(500, "unexpected", "private"));
     tv.fake.script(tune, liveTune, liveTune);
@@ -1845,7 +1882,7 @@ async function watchStream(events?: FakeEventsServer) {
 
 test("TV event removes the last channel during live playback and stops AVPlay and heartbeats once", async () => {
     const events = new FakeEventsServer();
-    const { tv, tune, watch } = await watchStream(events);
+    const { tv, tune, watch } = await watchStream({ events });
     try {
         const socket = await events.acceptTV(tv);
         const beats = () => paths(tv).filter(path => path.endsWith("/heartbeat")).length;

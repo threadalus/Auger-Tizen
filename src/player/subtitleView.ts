@@ -1,10 +1,11 @@
 import { translate } from "../i18n/translate.ts";
 import { textIsRightToLeft } from "../i18n/direction.ts";
 import type { PlaybackView } from "./controller.ts";
-import { UP_NEXT_PREVIEW, upNextPreviewLeft } from "./upNextPreview.ts";
+import type { CaptionsOverlayView } from "./subtitleCaptions.ts";
+import { UP_NEXT_PREVIEW, UP_NEXT_SCREEN, upNextPreviewLeft } from "./upNextPreview.ts";
 import type { SubtitleAppearance } from "../contracts/v2/subtitles.ts";
 
-const SCREEN_WIDTH = 1920;
+const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = UP_NEXT_SCREEN;
 
 export function mountSubtitles(parent: HTMLElement): (view: PlaybackView) => void {
     const viewport = document.createElement("div");
@@ -23,6 +24,7 @@ export function mountSubtitles(parent: HTMLElement): (view: PlaybackView) => voi
     const secondaryText = document.createElement("span");
     secondaryLayer.appendChild(secondaryText);
     viewport.appendChild(secondaryLayer);
+    const renderPositioned = mountPositioned(viewport);
     // ASSSubtitleLayer.status: the failure stays over the video until the track loads or changes.
     const status = document.createElement("div");
     status.className = "player-caption-status";
@@ -30,8 +32,10 @@ export function mountSubtitles(parent: HTMLElement): (view: PlaybackView) => voi
     return view => {
         // Apple's `player.subtitles.dataLoadFailed`, read on every draw so a language that lands later shows.
         status.textContent = translate("player.subtitles.dataLoadFailed");
-        viewport.style.transform = (view.phase === "playing" || view.phase === "paused") && view.upNext !== undefined ? `translate(${upNextPreviewLeft(SCREEN_WIDTH, textIsRightToLeft())}px, ${UP_NEXT_PREVIEW.top}px) scale(${UP_NEXT_PREVIEW.width / SCREEN_WIDTH})` : "";
-        const captions = view.phase === "playing" || view.phase === "paused" ? view.captions : undefined;
+        const active = view.phase === "playing" || view.phase === "paused" ? view : undefined;
+        viewport.style.transform = active?.upNext ? `translate(${upNextPreviewLeft(SCREEN_WIDTH, textIsRightToLeft())}px, ${UP_NEXT_PREVIEW.top}px) scale(${UP_NEXT_PREVIEW.width / SCREEN_WIDTH})` : "";
+        const captions = active?.captions;
+        renderPositioned(captions, active?.hud?.aspect === "Stretch");
         text.textContent = captions?.text ?? "";
         layer.hidden = !captions?.text;
         // Read on a TV to tell an empty layer apart: suppressed, no sidecar, loading, failed, or ready with no cue at this clock reading.
@@ -44,6 +48,68 @@ export function mountSubtitles(parent: HTMLElement): (view: PlaybackView) => voi
         if (captions === undefined) return;
         applySubtitleAppearance(layer, text, captions.appearance, false, 1, captions.brightness);
         applySubtitleAppearance(secondaryLayer, secondaryText, captions.appearance, true, 1, captions.brightness);
+    };
+}
+
+function anchoredOffset(screen: number, picture: number, point: number, anchor: number, size: number): number {
+    return (screen - picture) / 2 + Math.max(0, Math.min(picture - size, point * picture - anchor * size));
+}
+
+function mountPositioned(viewport: HTMLElement) {
+    const layer = document.createElement("div");
+    // A channel menu narrows the dialogue viewport at its inline end. Keep the full picture from its inline start.
+    layer.style.position = "relative";
+    layer.style.width = SCREEN_WIDTH + "px";
+    viewport.appendChild(layer);
+    let previous: CaptionsOverlayView | undefined;
+    let previousAspect: number | undefined;
+    return (captions: CaptionsOverlayView | undefined, stretch: boolean): void => {
+        if (!captions?.positioned) {
+            if (previous) layer.replaceChildren();
+            previous = undefined;
+            return;
+        }
+        const { positioned } = captions;
+        const aspect = stretch ? undefined : captions.pictureAspect;
+        // A playback clock tick alone must not measure all the same lines again.
+        const shown = previous?.positioned;
+        if (previous && previousAspect === aspect && previous.appearance === captions.appearance && previous.brightness === captions.brightness
+            && shown?.length === positioned.length
+            && shown.every((cue, i) => cue.placement === positioned[i]?.placement && cue.text === positioned[i]?.text)) return;
+        previous = captions;
+        previousAspect = aspect;
+        const fit = aspect !== undefined && aspect > 0 && Number.isFinite(aspect);
+        const width = fit ? Math.min(SCREEN_WIDTH, SCREEN_HEIGHT * aspect) : SCREEN_WIDTH;
+        const height = fit ? width / aspect : SCREEN_HEIGHT;
+        layer.replaceChildren();
+        const lines = positioned.map(({ text, placement: { alignment, position } }) => {
+            const horizontal = ((alignment - 1) % 3) / 2;
+            const vertical = 1 - Math.floor((alignment - 1) / 3) / 2;
+            const x = position?.x ?? 0.04 + horizontal * 0.92;
+            const y = position?.y ?? 0.08 + vertical * 0.84;
+            // AetherSubtitleOverlay.authoredLineWidth: a side anchor wraps towards the opposite edge.
+            const room = horizontal === 0 ? 1 - x : horizontal === 1 ? x : 2 * Math.min(x, 1 - x);
+            const span = document.createElement("span");
+            span.textContent = text;
+            span.style.cssText = "position:absolute;left:0;top:0;z-index:1;transform-origin:0 0;box-sizing:border-box;" +
+                "padding:4px 12px;white-space:pre-line;overflow-wrap:break-word;unicode-bidi:plaintext;line-height:1.35";
+            span.style.maxWidth = width * Math.min(0.86, Math.max(0.1, room)) + "px";
+            span.style.textAlign = horizontal === 0 ? "left" : horizontal === 1 ? "right" : "center";
+            applyTextStyle(span, captions.appearance, height / SCREEN_HEIGHT, captions.brightness);
+            layer.appendChild(span);
+            return { span, x, y, horizontal, vertical };
+        });
+        // Measure before the viewport's preview transform. Even an oversized block must fit in the picture.
+        const measured = lines.map(line => {
+            const style = getComputedStyle(line.span);
+            return { ...line, w: parseFloat(style.width), h: parseFloat(style.height) };
+        });
+        for (const { span, x, y, horizontal, vertical, w, h } of measured) {
+            const scale = Math.min(1, width / w, height / h);
+            span.style.left = anchoredOffset(SCREEN_WIDTH, width, x, horizontal, w * scale) + "px";
+            span.style.top = anchoredOffset(SCREEN_HEIGHT, height, y, vertical, h * scale) + "px";
+            if (scale < 1) span.style.transform = `scale(${scale})`;
+        }
     };
 }
 
@@ -104,6 +170,10 @@ export function applySubtitleAppearance(layer: HTMLElement, text: HTMLElement, s
         // third; the second line's is 17% and 36%. Apple places the two independently, so a tall primary can reach the second line.
         layer.style.top = style.position === "top" ? (secondary ? "17%" : "8%") : "auto";
         layer.style.bottom = style.position === "top" ? "auto" : style.position === "lower-third" ? (secondary ? "36%" : "27%") : secondary ? "17%" : "8%";
+        applyTextStyle(text, style, scale, brightness);
+}
+
+function applyTextStyle(text: HTMLElement, style: SubtitleAppearance, scale: number, brightness = 100): void {
         // AetherSubtitleOverlay draws the generic families semibold and a named family at its own weight.
         const generic = style.fontFamily === "sans-serif" || style.fontFamily === "serif" || style.fontFamily === "monospace";
         text.style.fontFamily = subtitleFontFamily(style.fontFamily);
