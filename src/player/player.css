@@ -3139,7 +3139,7 @@
     line-height: 24px;
     border-radius: 7px;
     background: rgba(0, 0, 0, .76);
-    font-size: 20px;
+    font-size: calc(20px * var(--silo-sf-cap-scale));
     font-weight: 600;
 }
 .shelf-name {
@@ -3158,7 +3158,7 @@
 .player[dir="rtl"] .shelf-chapter { direction: rtl; }
 .player[dir="rtl"] .shelf-time { right: auto; left: 10px; }
 .shelf-chapter .shelf-name { flex: none; width: 100%; }
-.shelf-caption { margin-top: 3px; font-size: 21px; line-height: 26px; opacity: .74; }
+.shelf-caption { margin-top: 3px; font-size: calc(21px * var(--silo-sf-cap-scale)); line-height: 26px; opacity: .74; }
 .shelf-text {
     padding: 52px 22px 12px;
     height: 192px;
@@ -3168,14 +3168,14 @@
 }
 .shelf-text:focus { background: white; color: black; }
 .shelf-text .shelf-picture { display: none; }
-.shelf-text .shelf-name { max-height: 124px; line-height: 31px; font-size: 25px; }
+.shelf-text .shelf-name { max-height: 124px; line-height: 31px; font-size: calc(25px * var(--silo-sf-cap-scale)); }
 .shelf-text .shelf-time, .shelf-text .shelf-caption {
     position: absolute;
     top: 18px;
     padding: 0;
     margin: 0;
     background: none;
-    font-size: 20px;
+    font-size: calc(20px * var(--silo-sf-cap-scale));
     line-height: 26px;
 }
 .shelf-text .shelf-time { left: 22px; right: auto; }
@@ -3285,7 +3285,7 @@
     unicode-bidi: plaintext;
 }
 .shelf-overview:not(:empty) { margin-bottom: 14px; }
-.shelf-info-hint, .shelf-program-time { font-size: 22px; font-weight: 500; opacity: .74; }
+.shelf-info-hint, .shelf-program-time { font-size: calc(22px * var(--silo-sf-cap-scale)); font-weight: 500; opacity: .74; }
 .shelf-program-time:not(:empty) { margin-inline-end: 16px; }
 .shelf-info:not(:focus) .shelf-info-hint { visibility: hidden; }
 .shelf-facts { width: 760px; margin-inline-start: 70px; }
@@ -3328,7 +3328,7 @@
     overflow: hidden;
     unicode-bidi: plaintext;
 }
-.shelf-lines { margin-top: 10px; white-space: pre-line; font-size: 26px; line-height: 40px; opacity: .72; }
+.shelf-lines { margin-top: 10px; white-space: pre-line; font-size: calc(26px * var(--silo-sf-cap-scale)); line-height: 40px; opacity: .72; }
 .shelf-full-overview { margin: 28px 0 0; font-size: calc(28px * var(--silo-sf-cap-scale)); line-height: 42px; white-space: pre-line; unicode-bidi: plaintext; }
 
 .shelf-channel {
