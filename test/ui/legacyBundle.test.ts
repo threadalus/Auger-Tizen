@@ -2069,6 +2069,12 @@ for (const legacy of [true, false]) test(`the ${legacy ? "lowered" : "modern"} A
         await tv.remote(LEFT);
         assert.equal(await tv.focused(), "schedule:now");
         await tv.eventually(async () => !tv.pendingReplies, "Arabic programme schedule");
+        for (const selector of [".channel-preview-title", ".channel-preview-detail", ".channel-drawer > h1 span:first-of-type", ".channel-schedule h1"]) {
+            assert.deepEqual(await tv.page.locator(selector).evaluate(node => {
+                const style = getComputedStyle(node);
+                return [style.textAlign, style.unicodeBidi];
+            }), ["right", "plaintext"], selector);
+        }
         assert.equal(await tv.page.locator(".channel-schedule button").count(), 2);
         await tv.remote(RIGHT);
         assert.equal(await tv.focused(), "station:ch-000");
