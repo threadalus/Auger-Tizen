@@ -2009,3 +2009,48 @@ for (const legacy of [true, false]) for (const rtl of [true, false]) test(
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });
+
+for (const legacy of [false, true]) test(`Always on saves the whole pair on retry and restores Behavior on the ${legacy ? "lowered" : "modern"} bundle`, async () => {
+    const { tv, violations } = await openPackage(legacy ? ageEngine : undefined);
+    const settings = new FakeSettings(tv.fake);
+    settings.revision = 32;
+    settings.profileSubtitles = true;
+    settings.subtitleLanguages = ["ar", "en"];
+    settings.profile().set(APP_LANGUAGE_KEY, "ar");
+    const path = "/profiles/p-owner";
+    const hold = tv.fake.hold(path, true);
+    try {
+        await signIn(tv);
+        await openSettings(tv);
+        assert.equal(tv.packageReads.includes("js/main-legacy.js"), legacy);
+        await tv.page.locator('[data-focus="subtitles"]').click();
+        await tv.page.locator('[data-focus="subtitle-mode"]').focus();
+        const start = tv.fake.requests.length;
+        tv.fake.script(path, problem(503, "unavailable", "Unavailable"));
+        await tv.page.keyboard.press("Enter");
+        await tv.page.getByRole("dialog", { name: "اختيار لغة الترجمة" }).waitFor();
+        assert.equal(await tv.focused(), "subtitle-language:ar");
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "paired save");
+        await tv.page.keyboard.press("Enter");
+        await tv.remote(BACK);
+        assert.equal(await tv.focused(), "subtitle-language:ar");
+        hold.release();
+        await tv.page.getByRole("alert").waitFor();
+        assert.equal(settings.profile().has("playback.subtitle_mode"), false);
+        assert.equal(settings.profile().has("playback.subtitle_language"), false);
+        const read = tv.fake.hold("/settings/values?scope=profile&keys=playback.subtitle_language&keys=playback.subtitle_mode");
+        assert.equal(await tv.focused(), "retry", "the remote can retry without passing disabled languages");
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "both Profile values");
+        assert.equal(await tv.focused(), "retry");
+        read.release();
+        await tv.page.locator('[data-focus="subtitle-mode"]').waitFor();
+        assert.equal(await tv.focused(), "subtitle-mode");
+        assert.equal(await tv.page.locator('[data-focus="subtitle-mode"] [aria-current]').textContent(), translate("diagnostics.crashReports.always", undefined, "ar"));
+        assert.equal(await tv.page.locator('[data-focus="subtitle-language"] .settings-row-value').textContent(), "ar");
+        assert.deepEqual(tv.fake.requests.slice(start).filter(r => r.method !== "GET").map(r => [r.method, r.path, r.body]), Array(2).fill(["PATCH", path, { subtitle_language: "ar", subtitle_mode: "always" }]));
+        assert.deepEqual(violations, []);
+        assert.deepEqual(tv.console, []);
+    } finally { hold.release(); await tv.page.context().close(); }
+});

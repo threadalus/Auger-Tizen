@@ -379,7 +379,12 @@ export function decodeStoredSetting(key: SettingsKey, value: unknown, scope: Set
         titleIdentity(obj, scope, identity);
         if (integer(obj, "revision", "setting_value") <= previousRevision) throw new WireError("setting_value.revision", "an advancing positive row revision");
     }
-    return { isSet: true, value: decodeSettingValue(key, obj.value), revision: integer(obj, "revision", "setting_value") };
+    return { isSet: true, value: readSettingValue(key, obj.value), revision: integer(obj, "revision", "setting_value") };
+}
+
+// Older Profiles may still return the empty language sentinel. Writes require a tag or null.
+function readSettingValue(key: SettingsKey, value: unknown): SettingValue {
+    return key === SUBTITLE_LANGUAGE_KEY && value === "" ? null : decodeSettingValue(key, value);
 }
 
 export function decodeExplicitSettings(keys: readonly SettingsKey[], value: unknown, scope: SettingsScope = "profile", identity?: SettingsIdentity): Map<SettingsKey, ExplicitSetting> {
@@ -392,6 +397,7 @@ export function decodeExplicitSettings(keys: readonly SettingsKey[], value: unkn
         const rows = entries.filter(entry => entry.key === key);
         const row = rows[0];
         if (rows.length !== 1 || row?.scope !== scope) throw new WireError("explicit_settings.items", "each requested scoped key once");
+        if ((key === SUBTITLE_LANGUAGE_KEY || key === SUBTITLE_MODE_KEY) && identity && row.profile_id !== identity.profileId) throw new WireError("explicit_setting.profile_id", "the requested Profile");
         if (key === TITLE_ART_KEY) titleIdentity(row, scope, identity);
         return [key, boolean(row, "is_set", "explicit_setting") ? decodeStoredSetting(key, row, scope, identity) : { isSet: false }];
     }));
@@ -408,11 +414,11 @@ export function decodeEffectiveSettings(keys: readonly SettingsKey[], value: unk
         const row = rows[0];
         if (rows.length !== 1 || row === undefined) throw new WireError("effective_settings.items", "each requested key once");
         const result: EffectiveSetting = {
-            value: decodeSettingValue(key, row.value), source: string(row, "source", "effective_setting"),
+            value: readSettingValue(key, row.value), source: string(row, "source", "effective_setting"),
             definitionRevision: integer(row, "definition_revision", "effective_setting"),
             constrained: row.constrained === undefined ? false : boolean(row, "constrained", "effective_setting"),
-            ...(row.requested_value === undefined ? {} : { requestedValue: decodeSettingValue(key, row.requested_value) }),
-            ...(row.stored_value === undefined ? {} : { storedValue: decodeSettingValue(key, row.stored_value) }),
+            ...(row.requested_value === undefined ? {} : { requestedValue: readSettingValue(key, row.requested_value) }),
+            ...(row.stored_value === undefined ? {} : { storedValue: readSettingValue(key, row.stored_value) }),
             ...(row.permitted_values === undefined ? {} : { permittedValues: array(row.permitted_values, "permitted_values").map(value => decodeSettingValue(key, value)) }),
             ...(row.suggested_values === undefined ? {} : { suggestedValues: array(row.suggested_values, "suggested_values").map(value => decodeSettingValue(key, value)) }),
         };

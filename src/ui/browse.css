@@ -108,6 +108,7 @@ html[data-performance-mode] .browse.settings, html[data-performance-mode] .brows
 .settings-pane .settings-destructive { color: #ff453a; }
 .settings .settings-controls .settings-destructive:focus { color: #d22f3f; }
 .settings-value { margin: 0; padding: 4px 24px 0; color: var(--silo-secondary); font-size: calc(22px * var(--silo-sf-cap-scale)); font-weight: 400; line-height: 1.25; overflow-wrap: anywhere; }
+.settings-subtitle-note { line-height: 28px; }
 .settings-pane > .browse-text { margin: 0; }
 .settings-pane .settings-empty { font-size: calc(22px * var(--silo-sf-cap-scale)); font-weight: 400; }
 .settings-pane > .settings-controls:empty { display: none; }
