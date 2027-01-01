@@ -96,13 +96,13 @@ export class LiveBrowse {
             if (saved === "channel" || saved === "none") this.guideColor = saved;
         } catch { /* Use programme colours. */ }
         this.onNow = new OnNow(session, clock, () => this.finishRead(), refused, {
+            missingCollection: () => this.missingCollection(),
             listing: () => this.listing(),
             accept: (count, partial) => this.acceptRead(count, partial),
             redraw: () => this.paint(),
-            canRefresh: () => !this.retryEntry?.change && !this.checking,
+            canRefresh: () => this.canRefresh,
             scheduledOnly: () => this.scheduledOnly,
         });
-        this.onNow.missingCollection = () => this.missingCollection();
     }
 
     setGuideColor(color: GuideColor): void {
@@ -117,6 +117,7 @@ export class LiveBrowse {
     get filtered(): boolean { return this.filter.kind !== "all" || !!this.filter.programKind || !!this.query; }
 
     get checking(): boolean { return this.searchSince !== undefined; }
+    private get canRefresh(): boolean { return !this.retryEntry?.change && !this.checking; }
 
     private listing(q = this.query, everywhere = false, filter = this.filter): TVListing {
         const scope = everywhere || filter.kind === "all" ? {} : filter.kind === "group" ? { group: filter.name }
@@ -257,15 +258,21 @@ export class LiveBrowse {
     }
 
     refreshOnChange(): void {
-        if (!this.visit.signal.aborted) void this.refresh(this.entry, this.searchSince, true);
+        if (!this.visit.signal.aborted && this.canRefresh) void this.refresh(this.entry, this.searchSince, true);
     }
 
     private missingCollection(): void {
-        if (this.filter.kind !== "collection") return;
-        const { name, id, ...filter } = this.filter;
-        this.filter = { ...filter, kind: "all" };
-        this.guide = undefined;
-        this.onNow.clearListing();
+        const change = this.entry?.change;
+        const asked = change?.filter ?? this.filter;
+        if (asked.kind !== "collection") return;
+        const all: Filter = { kind: "all", programKind: asked.programKind };
+        if (change) change.filter = all;
+        else {
+            this.filter = all;
+            this.guide = undefined;
+            this.onNow.clearListing();
+        }
+        this.retryEntry = undefined;
         void this.refresh(this.entry, this.searchSince, true);
     }
 
@@ -283,6 +290,7 @@ export class LiveBrowse {
         this.searchSince = searchSince;
         const reset = entry?.reset;
         const listing = this.listing(entry?.change?.query, false, entry?.change?.filter);
+        let readingCollection = false;
         try {
             // Text search has its own revision. Before applying the first type over a search,
             // require a revision on a one-row read without the text.
@@ -291,6 +299,7 @@ export class LiveBrowse {
                 if (signal.aborted) return;
             }
             if (this.view === "onNow") return this.onNow.refresh(listing, entry?.change ? "replace" : "refresh");
+            readingCollection = !!listing.collection_id;
             const start = reset ? windowStart(this.now) : this.start ?? (event ? this.guide?.start : undefined) ?? windowStart(this.now);
             const place: LivePlace = reset || entry?.change ? { index: 0 } : this.place;
             const choice = this.onNow.readZoneChoice(signal);
@@ -325,7 +334,7 @@ export class LiveBrowse {
         } catch (error) {
             if (signal.aborted) return;
             if (error instanceof ApiError && (error.status === 403 || error.problemId === "capability_disabled")) return this.refused();
-            if (this.filter.kind === "collection" && error instanceof ApiError && error.status === 404) return this.missingCollection();
+            if (readingCollection && error instanceof ApiError && error.status === 404) return this.missingCollection();
             if (this.view === "onNow") this.onNow.failed = true;
             else if (!reset || !entry.moved || !this.hasRows) this.failed = true;
         }

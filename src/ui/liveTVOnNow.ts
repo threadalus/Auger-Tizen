@@ -75,6 +75,7 @@ interface OnNowBrowse {
     redraw(): void;
     canRefresh(): boolean;
     scheduledOnly(): boolean;
+    missingCollection(): void;
 }
 
 export class OnNow {
@@ -83,7 +84,6 @@ export class OnNow {
     private readonly clock: Clock;
     private readonly paint: () => void;
     private readonly refused: (channelId?: string) => void;
-    missingCollection: (() => void) | undefined;
     revision: string | undefined;
     private active: AbortController | undefined;
     private cancelRead: (() => void) | undefined;
@@ -349,8 +349,8 @@ export class OnNow {
         this.cancelRead?.();
         this.loading = true;
         let appended = false;
-        if (this.browse?.listing().program_kind) this.schedule();
         const order = ++this.sequence;
+        if (this.browse?.listing().program_kind) this.schedule();
         try {
             const [result, chosen] = await Promise.all([
                 this.readPages(signal, listing, target, next),
@@ -395,8 +395,8 @@ export class OnNow {
                 this.refused();
                 return;
             }
-            if (error instanceof ApiError && error.status === 404 && listing.collection_id && this.missingCollection) {
-                return this.missingCollection();
+            if (error instanceof ApiError && error.status === 404 && listing.collection_id && this.browse) {
+                return this.browse.missingCollection();
             }
             this.failed = true;
             this.moreFailed = !!next;

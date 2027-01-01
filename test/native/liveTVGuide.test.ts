@@ -712,6 +712,51 @@ async function kindBrowse(view: "guide" | "onNow") {
 }
 
 for (const view of ["guide", "onNow"] as const) {
+    test(view + " drops a deleted collection from a pending type change and keeps that type on events", async () => {
+        const { store, fake, requests, ids, state } = await kindBrowse(view);
+        await store.refresh();
+        fake.extraRoutes.unshift((_, path) => params(path).get("collection_id") === "gone"
+            ? problem(404, "not_found", "private") : undefined);
+        store.choose(view, { kind: "collection", id: "gone", name: "Gone", programKind: "sports" });
+        await settle();
+        assert.deepEqual(store.filter, { kind: "all", programKind: "sports" });
+        assert.equal(store.readFailed, false);
+        assert.deepEqual(ids(), ["a", "b"]);
+        state.ids = ["b"];
+        store.refreshOnChange();
+        await settle();
+        assert.deepEqual(ids(), ["b"]);
+        assert.deepEqual(requests().map(r => [params(r.path).get("collection_id"), kindQuery(r)]),
+            [[null, null], ["gone", "sports"], [null, "sports"], [null, "sports"]]);
+        store.cover();
+    });
+
+    test(view + " leaves Retry and partial type checks in charge when TV events arrive", async () => {
+        const { store, state, requests, clock, ids } = await kindBrowse(view);
+        await store.refresh();
+        state.answer = "refused";
+        store.choose(view, { kind: "all", programKind: "sports" });
+        await settle();
+        state.answer = "partial";
+        store.refreshOnChange();
+        await settle();
+        assert.equal(store.readFailed, true);
+        assert.deepEqual(requests().map(kindQuery), [null, "sports"]);
+        store.retry();
+        await settle();
+        assert.equal(store.checking, true);
+        state.answer = "complete";
+        state.ids = ["c"];
+        store.refreshOnChange();
+        await clock.advance(1499);
+        assert.deepEqual(ids(), ["a", "b"]);
+        assert.deepEqual(requests().map(kindQuery), [null, "sports", "sports"]);
+        await clock.advance(1);
+        assert.deepEqual(ids(), ["c"]);
+        assert.deepEqual(requests().map(kindQuery), [null, "sports", "sports", "sports"]);
+        store.cover();
+    });
+
     for (const first of ["changed", "gap"]) test(view + " accepts a filtered list across a " + (first === "changed" ? "type change" : "schedule gap"), async () => {
         const { store, state, ids, requests } = await kindBrowse(view);
         state.first = first;
