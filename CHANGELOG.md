@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.38.0] - 2027-01-01
+
+### Features
+
+- **Settings**: Let this TV choose the live channel buffer ([#1477](https://github.com/threadalus/Auger-Tizen/pull/1477), [`ff47edbf`](https://github.com/threadalus/Auger-Tizen/commit/ff47edbf))
+
 ## [1.37.0] - 2027-01-01
 
 ### Features
