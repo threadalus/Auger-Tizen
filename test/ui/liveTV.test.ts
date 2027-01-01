@@ -490,27 +490,38 @@ test("last channel counts time on the same station across a scheduled programme 
     } finally { await tv.page.context().close(); }
 });
 
-for (const early of [false, true]) test(`last channel ${early ? "starts over after an early stop" : "keeps watched time across a natural gap"}`, async () => {
+for (const [ending, slotMs, waitMs, remainingMs] of [
+    ["natural gap", 10000, 7400, 2000],
+    ["early stop", 60000, 5000, 5000],
+    ["pause on a held frame", 6000, 3400, 2000],
+] as const) test(`last channel after ${ending} needs ${remainingMs} ms more picture`, async () => {
     const { tv } = await open();
     try {
+        const early = ending === "early stop";
         new FakeSettings(tv.fake).revision = 39;
         tv.fake.script(feed, { status: 200, body: page });
         tv.fake.script(list, lineup(rows.map(row => row.channel)));
-        tv.fake.script(tunePath, airing("a", "42", early ? 60000 : 10000), airing("b", "43", 60000));
+        tv.fake.script(tunePath, airing("a", "42", slotMs), airing("b", "43", 60000));
         await enter(tv);
         await tv.eventually(async () => await tv.focused() === "channel:ch-000", "scheduled station");
         await tv.page.keyboard.press("Enter");
         await finishProgrammeStart(tv);
         await tv.jump(3000);
+        if (ending === "pause on a held frame") await tv.remote(40);
         await tv.page.evaluate(position => {
             window.webapis.avplay.tick(position);
             window.webapis.avplay.listener!.onstreamcompleted();
         }, early ? 25000 : 7200000);
         await stopped(tv, "/playback/", 1);
-        await tv.jump(early ? 5000 : 7400);
+        if (ending === "pause on a held frame") {
+            await pauseButton(tv).focus();
+            await tv.page.keyboard.press("Enter");
+            assert.equal(await pauseButton(tv).getAttribute("aria-label"), "Play");
+        }
+        await tv.jump(waitMs);
         await finishProgrammeStart(tv);
         assert.deepEqual(starts(tv).map(r => r.body?.file_id), ["42", early ? "42" : "43"]);
-        await tv.jump(early ? 4999 : 1999);
+        await tv.jump(remainingMs - 1);
         assert.equal(channelWrites(tv).length, 0);
         await tv.jump(1);
         await tv.eventually(async () => channelWrites(tv).length === 1, "five seconds of scheduled picture");
