@@ -1,14 +1,13 @@
 import type { GuideCell, GuideRow, LiveTVChannel } from "../contracts/v2/liveTV.ts";
 import { isolated, textIsRightToLeft } from "../i18n/direction.ts";
-import { shownLocale } from "../i18n/format.ts";
 import { translate } from "../i18n/translate.ts";
 import type { FocusItem, View } from "./browseFocus.ts";
 import { actionButton, artwork } from "./browseViews.ts";
 import { remoteKey } from "./keys.ts";
 import type { LiveBrowse, Selection } from "./liveTVBrowse.ts";
 import { destination, STEP, type GuideWindow } from "./liveTVGuide.ts";
-import { scheduleTime, type ScheduleZone } from "./liveTVTime.ts";
-import { episodeLine, facts, guideTint, kindLabel, kindName, markedHeading, programTitle, stationLogo } from "./liveTVView.ts";
+import { guideTimes, scheduleStart, scheduleTime, type ScheduleZone } from "./liveTVTime.ts";
+import { episodeLine, facts, guideTint, kindLabel, kindName, markedHeading, programMark, programTitle, stationInitials, stationLogo } from "./liveTVView.ts";
 import { menuIcon } from "./navigationIcon.ts";
 import { reducedMotion } from "./performanceMode.ts";
 import { el } from "./screen.ts";
@@ -22,17 +21,6 @@ function title(cell?: GuideCell): string {
     if (cell?.count) return translate("tv.guide.shortPrograms", { count: cell.count });
     if (cell?.program?.listing === "none") return translate("tv.guide.noListings");
     return cell?.program?.title ?? translate("tv.guide.nothingScheduled");
-}
-
-function day(time: number, zone: ScheduleZone): string {
-    const date = new Date(time + (typeof zone === "number" ? zone * 1000 : 0));
-    return new Intl.DateTimeFormat(shownLocale(), { weekday: "short", day: "numeric", month: "short",
-        ...(zone === undefined ? {} : { timeZone: typeof zone === "number" ? "UTC" : zone }) }).format(date);
-}
-
-function when(time: number, zone: (time: number) => ScheduleZone, now: number, suffix = true): string {
-    const date = day(time, zone(time));
-    return (date === day(now, zone(now)) ? "" : date + " · ") + scheduleTime(time, zone(time), suffix);
 }
 
 function position(node: HTMLElement, x: number): void {
@@ -58,7 +46,7 @@ export function programPanel(store: LiveBrowse, selection: Selection, base: stri
     if (listed && cell) {
         const from = slot?.program.startAt ?? cell.start, to = slot?.program.endAt ?? cell.end;
         times.append(el("span", "guide-times", translate("tv.time.range", {
-            start: isolated(when(from, zone, now, false)), end: isolated(scheduleTime(to, zone(to))),
+            start: isolated(scheduleStart(from, zone, now, false)), end: isolated(scheduleTime(to, zone(to))),
         })));
         if (detail && current(cell, now)) {
             const track = el("div", "guide-elapsed");
@@ -127,11 +115,16 @@ export function guideGrid(store: LiveBrowse, page: GuideWindow, base: string, wa
         ? Math.max(lower, Math.min(upper - 1, store.place.index - page.offset))
         : destination(page.items, store.place, page.offset);
     const now = store.now;
+    const times = guideTimes(page.start, page.end, page.zone);
     const saved = store.place.ahead && (store.place.instant ?? Infinity) <= now ? undefined : store.place.instant;
     let instant = saved !== undefined && saved >= page.start && saved < page.end ? saved : now >= page.start && now < page.end ? now : page.start;
     let program = !!store.place.program;
-    let first = Math.min(Math.max(lower, index - 2), Math.max(lower, upper - VISIBLE));
-    let left = instant - page.start < 4 * STEP ? 0 : Math.min(px(page.end - page.start) - WIDTH, px(instant - page.start - STEP));
+    const top = store.place.top === undefined ? index - 2 : store.place.top - page.offset;
+    let first = Math.max(lower, index - VISIBLE + 1, Math.min(top, index, upper - VISIBLE));
+    const x = px(instant - page.start);
+    const previous = store.place.left;
+    let left = previous !== undefined && previous <= x && x < previous + WIDTH ? previous
+        : instant - page.start < 4 * STEP ? 0 : Math.min(px(page.end - page.start) - WIDTH, px(instant - page.start - STEP));
     const hero = el("div", "guide-header");
     const ruler = el("div", "guide-ruler");
     const time = actionButton("time", "", () => store.open({ kind: "time" }));
@@ -158,12 +151,13 @@ export function guideGrid(store: LiveBrowse, page: GuideWindow, base: string, wa
     const setTime = () => {
         ticks.textContent = "";
         const start = page.start + left * STEP / 270;
-        time.element.textContent = start <= now && now < start + STEP ? translate("tv.guide.now") : when(start, page.zone, now, false);
+        time.element.textContent = start <= now && now < start + STEP ? translate("tv.guide.now") : scheduleStart(start, page.zone, now, false);
         time.element.prepend(menuIcon("clock"));
         for (let tick = page.start; tick < page.end; tick += STEP) {
             const x = px(tick - page.start) - left;
             if (x < 0 || x >= WIDTH) continue;
-            const label = el("span", "guide-tick", scheduleTime(tick, page.zone(tick), false));
+            const text = times.tick(tick, STEP);
+            const label = el("span", text.length > 16 ? "guide-tick dated" : "guide-tick", text);
             position(label, x);
             ticks.append(label);
         }
@@ -203,7 +197,7 @@ export function guideGrid(store: LiveBrowse, page: GuideWindow, base: string, wa
         };
         const station = button();
         station.element.className = "guide-station" + (channel.unplayable ? " unplayable" : "");
-        const logo = el("div", "live-tv-logo", channel.callsign || channel.name.slice(0, 2));
+        const logo = el("div", "live-tv-logo", stationInitials(channel));
         const loadLogo = () => logo.replaceWith(stationLogo(channel, base, station.element));
         const name = el("div", "guide-label");
         if (channel.number) name.append(el("bdi", "", channel.number));
@@ -227,7 +221,15 @@ export function guideGrid(store: LiveBrowse, page: GuideWindow, base: string, wa
             const tint = guideTint(store.guideColor === "type" ? p?.kind : undefined,
                 store.guideColor === "channel" && (p || cell.count) ? channel.color : undefined, isNow);
             if (tint) item.element.style.setProperty("--guide-tint", tint);
-            item.element.setAttribute("aria-label", [channel.name, label, p?.kind && kindName(p.kind), line, isNow && translate("tv.guide.onNow")].filter(Boolean).join(", "));
+            const mark = programMark(p, isNow);
+            const range = times.range(cell.program?.startAt ?? cell.start, cell.program?.endAt ?? cell.end);
+            const spoken = cell.count ? "tv.guide.spoken.cellShortPrograms" : !cell.program ? "tv.guide.spoken.cellNothingScheduled"
+                : isNow ? "tv.guide.spoken.cellOnNow" : "tv.guide.spoken.cell";
+            item.element.setAttribute("aria-label", translate(spoken, {
+                channel: isolated([channel.number, channel.name].filter(Boolean).join(" ")),
+                title: isolated([label, p?.kind && kindName(p.kind), mark && translate(mark), line].filter(Boolean).join(", ")),
+                start: isolated(range.start), end: isolated(range.end),
+            }));
             if (width >= 110) {
                 const text = el("div", "guide-label");
                 text.append(markedHeading("guide-program", label, p?.isLive && !isNow ? { ...p, isLive: false } : p));

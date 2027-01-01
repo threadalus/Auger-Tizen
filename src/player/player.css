@@ -786,6 +786,7 @@
     font-weight: 600;
 }
 .player-sleep { margin-top: 8px; }
+.player-paused .player-button-symbol { --player-symbol-size: 32px; margin-block: -2px; margin-inline-start: -4px; }
 .player-sleep[hidden], .player-paused[hidden] { display: none; }
 
 /* PlayerBufferingCapsule / the status column: top-trailing, off the title stack. */

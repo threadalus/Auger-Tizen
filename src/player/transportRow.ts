@@ -58,13 +58,13 @@ export function mountTransport(toggle: () => void, open: (entry: PlayerMenuEntry
         labelWithSymbol(menuButtons.audio, transportAudioIcon(), translate("options.tabAudio"));
         labelWithSymbol(menuButtons.playback, transportPlaybackIcon(), translate("player.hud.playback"));
     }
-    function update(paused: boolean, behind = false): void {
+    function update(paused: boolean, offersLive = false): void {
         const text = paused ? translate("player.audio.play") : translate("player.audio.pause");
         pause.setAttribute("aria-label", text);
         labelWithSymbol(pause, paused ? transportPlayIcon() : transportPauseIcon(), text);
         if (goLive) {
-            if (!behind && document.activeElement === goLive) pause.focus();
-            goLive.hidden = !behind;
+            if (!offersLive && document.activeElement === goLive) pause.focus();
+            goLive.hidden = !offersLive;
         }
     }
     function move(delta: number): void {

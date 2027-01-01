@@ -29,6 +29,44 @@ test("a new access event retires older reads even if the replacement fails", asy
     store.destroy();
 });
 
+test("only a confirmed live withdrawal stops a live visit and scheduled access survives", async () => {
+    const h = await connected();
+    await signIn(h);
+    h.core.profiles.select((await h.core.profiles.list())[0]!);
+    const store = new LiveTVFeature(h.core.session, () => {});
+    const allowed = fixture("tv_capabilities_available");
+    const scheduled = { status: 200, body: { ...allowed, supported_modes: ["scheduled"] } };
+    h.fake.script("/tv/capabilities", { status: 200, body: { ...allowed, supported_modes: ["scheduled", "live"] } },
+        problem(500, "server_error", "private"), scheduled, scheduled);
+    await store.refresh();
+    store.watch("live", "live");
+    const access = store.accessSignal;
+    await store.refresh();
+    assert.equal(access.aborted, false);
+    await store.refresh();
+    assert.equal(access.aborted, true);
+    assert.equal(store.enabled, true);
+    store.watch(undefined);
+    store.watch("scheduled", "scheduled");
+    await store.refresh();
+    assert.equal(store.accessSignal.aborted, false);
+    assert.equal(store.enabled, true);
+    store.destroy();
+});
+
+test("losing and regaining live channels tells Browse even while TV stays on", async () => {
+    const h = await connected();
+    await signIn(h);
+    h.core.profiles.select((await h.core.profiles.list())[0]!);
+    const changes: [boolean, boolean][] = [];
+    const store = new LiveTVFeature(h.core.session, (enabled, scheduledOnly) => changes.push([enabled, scheduledOnly]));
+    const modes = (...supported_modes: string[]) => ({ status: 200, body: { ...fixture("tv_capabilities_available"), supported_modes } });
+    h.fake.script("/tv/capabilities", modes("scheduled", "live"), modes("scheduled"), modes("scheduled"), modes("scheduled", "live"));
+    for (let read = 0; read < 4; read++) await store.refresh();
+    assert.deepEqual(changes, [[true, false], [true, true], [true, false]]);
+    store.destroy();
+});
+
 test("a disabled capability on the watched station revokes playback before the next probe returns", async () => {
     const h = await connected();
     await signIn(h);

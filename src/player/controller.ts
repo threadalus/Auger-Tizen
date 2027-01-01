@@ -28,7 +28,7 @@ import { abortedError } from "../api/http.ts";
 import { liveTV, type PreparedChannelFile } from "../api/liveTVOperations.ts";
 import { operations } from "../api/operations.ts";
 import { CONNECTION_SPEED_FEATURE } from "../contracts/v2/connectionSpeed.ts";
-import { channelVersion } from "../contracts/v2/versions.ts";
+import { channelVersion, only4K } from "../contracts/v2/versions.ts";
 import type { PlaybackCapabilities, PlaybackDecision, PlaybackDefaults, PlaybackMutation, PlaybackPlan, ReplanOperation, ReplanPlaybackBody, SelectedTracks, StartPlaybackBody } from "../contracts/v2/playback.ts";
 import type { PublicStorage, RandomBytes } from "../session/deviceIdentity.ts";
 import type { NativeSession } from "../session/session.ts";
@@ -165,6 +165,8 @@ export interface PlayRequest {
     readonly startSeconds: number | undefined;
     /** Device clock when a scheduled TV tune answered. TV never saves a library resume point. */
     readonly tvReceivedAt?: number;
+    /** The same airing can receive a corrected live point without a new playback start. */
+    readonly tvPosition?: { readonly seconds: number; readonly receivedAt: number };
     readonly tvWatch?: () => PreparedChannelFile | undefined;
     /** Restore a torn-down airing without moving the live point from the new tune. */
     readonly tvResume?: {
@@ -177,7 +179,8 @@ export interface PlayRequest {
 }
 
 function scheduledPosition(request: PlayRequest, now: number): number {
-    return (request.startSeconds ?? 0) + Math.max(0, now - (request.tvReceivedAt ?? now)) / 1000;
+    const point = request.tvPosition;
+    return (point?.seconds ?? request.startSeconds ?? 0) + Math.max(0, now - (point?.receivedAt ?? request.tvReceivedAt ?? now)) / 1000;
 }
 
 export type EndReason = "completed" | "ended_by_server" | "authority_changed";
@@ -187,7 +190,7 @@ export type PlaybackError =
     /** The server has no native playback for this client (not configured, not allowed, no protocol 3). */
     | { readonly kind: "unavailable" }
     /** The server decided this file cannot play here. */
-    | { readonly kind: "terminal"; readonly reason: string; readonly heading?: string; readonly message: string; readonly retryable: boolean }
+    | { readonly kind: "terminal"; readonly reason: string; readonly heading?: string; readonly message: string; readonly retryable: boolean; readonly only4K?: true }
     /** Every route the server offered failed on this TV. */
     | { readonly kind: "playback_failed" }
     /** Media or API unreachable. Reconnecting belongs to recovery (#13). */
@@ -211,7 +214,7 @@ export type ServerReason =
 export interface PlaybackExits {
     onBack(): void;
     /** A channel can also finish when Go to live passes the end of a short file. */
-    onEnd(reason: EndReason): void;
+    onEnd(reason: EndReason, early?: boolean): void;
     /** After the viewer dismissed the error the player showed. */
     onError(error: PlaybackError): void;
     /** An abandoned start never takes ownership of an earlier save. */
@@ -298,7 +301,7 @@ export type PlaybackView =
      * for a Shuffle, as Apple's does; `failure: "session"` marks a failed state that came from ending the session, before any lookup.
      */
     | { readonly phase: "completion"; readonly status: MessageKey; readonly state: "finalizing" | "resolving" | "ready" | "failed"; readonly next: PlayRequest | undefined; readonly retryable: boolean; readonly countdown?: number | undefined; readonly deck?: readonly PlayRequest[]; readonly shuffle?: true; readonly shuffleScopeLabel?: string | undefined; readonly shuffleActionError?: MessageKey | undefined; readonly failure?: "session"; readonly autoNext?: boolean; readonly offersKeepWatching?: true; readonly showConnectionLost?: boolean; /** The playing item's art, when nothing is next or the next is of the same show. */ readonly finishedBackdropUrl?: string | undefined; /** What the viewer finished: the series or the movie (silo-apple 199deab1). */ readonly finishedTitle?: string; /** The item that ended is an episode. */ readonly episode?: true }
-    | ({ readonly phase: "loading"; readonly title: string; readonly detail?: "reconnecting" | "restoring"; /** A different file of a Shuffle pick follows: the screen forgets the last file's skip decisions. */ readonly nextPart?: true } & BufferingOverlay)
+    | ({ readonly phase: "loading"; readonly title: string; readonly detail?: "reconnecting" | "restoring"; readonly seekTarget?: number; /** A different file of a Shuffle pick follows: the screen forgets the last file's skip decisions. */ readonly nextPart?: true } & BufferingOverlay)
     | ({
           readonly phase: "playing" | "paused";
           readonly seriesTitle?: string | undefined;
@@ -419,6 +422,8 @@ export interface ChannelVisit {
     releasing?: Promise<void>;
     pause: { readonly at: PlayRequest | undefined } | undefined;
     aspect: PlayerAspect;
+    /** The track index picked while paused, until the channel plays. */
+    audio?: number | undefined;
 }
 
 export interface PlaybackDeps {
@@ -519,6 +524,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
     /** The pause Watch Companion made, and what must still hold for closing it to undo it. */
     private companionPause: { readonly commandCount: number; readonly sessionId: string } | undefined;
     private attempt: Attempt | undefined;
+    private holdingPicture = false;
     private latestMovie: { contentId: string; session: PlaybackSession } | undefined;
     private cancelStartup: (() => void) | undefined;
     private releaseStartupSeek: (() => void) | undefined;
@@ -1333,12 +1339,16 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
     private seekAbsolute(seconds: number, requestedPaused?: boolean): void {
         const attempt = this.active();
         const plan = attempt?.plan;
-        if (attempt === undefined || plan === undefined || !attempt.started) {
+        if (attempt === undefined || plan === undefined || (!attempt.started && !attempt.seekReanchoring)) {
             return;
         }
         const duration = plan.durationSeconds;
         const limit = attempt.request.tvReceivedAt === undefined ? Infinity : this.livePosition();
         const target = Math.max(0, Math.min(seconds, duration ?? Infinity, limit));
+        if (attempt.seekReanchoring) {
+            if (!attempt.hidden && !attempt.restoring) attempt.queuedSeekSeconds = target === attempt.seekTarget ? undefined : target;
+            return;
+        }
         if (attempt.busy) {
             if (this.transport.seeking !== undefined && !changeHoldsBusy(attempt) && !attempt.hidden && !attempt.restoring) {
                 attempt.queuedSeekSeconds = target;
@@ -1385,7 +1395,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             // An open or partial window has no bytes there yet: the server re-anchors the timeline.
             this.closeTransport();
             attempt.started = false;
-            this.show({ phase: "loading", title: attempt.request.title });
+            this.showLoading(attempt, undefined);
             this.party.publish(attempt);
             void this.replan(attempt, plan, "seek_reanchor", target, undefined);
             return;
@@ -1568,14 +1578,15 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         const attempt = this.attempt;
         const notifyExit = this.party.synced(attempt);
         this.party.reset();
+        const early = attempt?.stoppedEarlyAt !== undefined;
         if (attempt !== undefined) {
-            this.leave(attempt, "stop");
+            this.leave(attempt, reason === "completed" && this.deps.channel && !early ? "hold" : "stop");
         }
         this.attempt = undefined;
         if (reason === "completed" && this.deps.channel) this.refreshView();
         else this.show({ phase: "closed" });
         if (notifyExit) this.watchPartyAdapter.playerDidExit();
-        if (reason === "completed") this.deps.exits.onEnd(reason);
+        if (reason === "completed") this.deps.exits.onEnd(reason, early);
         else this.deps.exits.onBack();
     }
 
@@ -1709,6 +1720,10 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
 
     /** Stops playback without an exit callback, for a parent that is tearing the screen down. */
     destroy(): void {
+        if (this.holdingPicture) {
+            this.holdingPicture = false;
+            this.closeTransport();
+        }
         this.cancelOwnedSleepTimer();
         this.party.reset();
         this.upNext.cancel();
@@ -1947,13 +1962,16 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             }
             let version: { fileId: string; offset: number } | undefined = request.tvResume;
             watch = request.tvWatch?.();
-            if (request.tvReceivedAt !== undefined && !request.tvResume && settings.qualityPreference !== undefined) {
-                if (!watch) {
-                    requestedFile = request.fileId;
-                    watch = await session.call({ ...liveTV.prepareChannelFile(request.contentId, requestedFile), profileScoped: true, signal: readSignal }).catch(() => undefined);
-                    if (!attempt.live) return;
+            if (!watch && request.tvReceivedAt !== undefined && !request.tvResume && settings.qualityPreference !== undefined) {
+                requestedFile = request.fileId;
+                watch = await session.call({ ...liveTV.prepareChannelFile(request.contentId, requestedFile), profileScoped: true, signal: readSignal }).catch(() => undefined);
+                if (!attempt.live) return;
+            }
+            if (watch?.detail) {
+                if (!watch.detail.versions.some(file => file.fileId === request.fileId)) {
+                    return this.fail(attempt, { kind: "playback_failed" }, false);
                 }
-                if (watch?.detail) version = channelVersion(watch.detail, request.fileId, settings.qualityPreference);
+                if (!request.tvResume && settings.qualityPreference !== undefined) version = channelVersion(watch.detail, request.fileId, settings.qualityPreference);
             }
             const channel = this.deps.channel;
             const load = attempt.channelLoad;
@@ -2037,7 +2055,9 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         }
         if (decision.outcome !== "playable") {
             if (attempt.live) {
-                this.fail(attempt, traceDecision(attempt.trace, decision), false);
+                const failure = traceDecision(attempt.trace, decision);
+                this.fail(attempt, failure.kind === "terminal" && failure.reason === "no_alternate_version" && watch?.detail && only4K(watch.detail)
+                    ? { ...failure, only4K: true } : failure, false);
             }
             return;
         }
@@ -2471,7 +2491,6 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             this.settlePendingRecapSkip(attempt, attempt.pendingRecapSkip, false);
         }
         attempt.busy = false;
-        attempt.seekReanchoring = false;
         if (!attempt.hidden) this.syncControlSocket(attempt);
         this.party.publish(attempt);
         if (decision.outcome === "playable") {
@@ -2560,9 +2579,18 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         else attempt.bufferingQuality.replanFailed(buffering);
     }
 
+    /** A seek's reload failed: recovery opens where the viewer's last skip was going. */
+    private dropSeekReload(attempt: Attempt): void {
+        if (!attempt.seekReanchoring) return;
+        attempt.seekReanchoring = false;
+        if (attempt.queuedSeekSeconds !== undefined) attempt.sourceSeconds = attempt.queuedSeekSeconds;
+        attempt.queuedSeekSeconds = undefined;
+    }
+
     /** A codec or route failure on this TV: the server picks the next route, a bounded number of times. */
     private routeFailed(attempt: Attempt, classification: string): void {
         this.settleRemoteReanchor(false, attempt);
+        this.dropSeekReload(attempt);
         attempt.queuedSeekSeconds = undefined;
         attempt.queuedSkips = undefined;
         attempt.pendingSkipUndo = undefined;
@@ -2707,6 +2735,8 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
     // --- transport ---
 
     private adopt(attempt: Attempt, plan: PlaybackPlan, serverFeatures: readonly string[], bufferingReplan?: ReplanRequest, checkedUrl?: string, requestedPosition = attempt.sourceSeconds): void {
+        // A programme that reached its end is over. A stream lost earlier continues on the plan the viewer just picked.
+        if (attempt.request.tvReceivedAt !== undefined && attempt.endedDuringChange && attempt.stoppedEarlyAt === undefined) return this.upNext.finish(attempt);
         reachedStage(attempt.trace, attempt.trace.stage);
         this.clearThumbnails(attempt);
         const waiting = attempt.pendingChannelAction;
@@ -2732,11 +2762,11 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         attempt.recoveryRetryAt = 0;
         attempt.change = { state: "idle" };
         attempt.busy = false;
-        attempt.seekReanchoring = false;
         if (!attempt.hidden) this.syncControlSocket(attempt);
         attempt.seekFailure = undefined;
         attempt.changeFailure = undefined;
         attempt.endedDuringChange = false;
+        attempt.stoppedEarlyAt = undefined;
         this.party.publish(attempt);
         if (attempt.tracks === undefined) {
             this.readTracks(attempt);
@@ -2903,6 +2933,12 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         if (!attempt.subtitles.subtitleSwitchOut) this.settleSwitch(attempt, "ok");
         attempt.started = true;
         attempt.presented = true;
+        // A skip can arrive while the server replans or while AVPlay opens its answer.
+        if (attempt.seekReanchoring) {
+            attempt.seekReanchoring = false;
+            attempt.queuedReanchorSeconds = attempt.queuedSeekSeconds;
+            attempt.queuedSeekSeconds = undefined;
+        }
         this.readHUD(attempt);
         attempt.resuming = false;
         this.settleRemoteReanchor(true, attempt);
@@ -3032,7 +3068,8 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
                 if (!current() || !attempt.started) return;
                 if (this.party.streamCompleted(attempt)) return;
                 const stopped = attempt.sourceSeconds;
-                attempt.stoppedEarlyAt = stopped > 0 && isBeforeNaturalEnd(stopped, attempt.plan?.durationSeconds ?? 0) ? stopped : undefined;
+                attempt.stoppedEarlyAt = (stopped > 0 || attempt.request.tvReceivedAt !== undefined) &&
+                    isBeforeNaturalEnd(stopped, attempt.plan?.durationSeconds ?? 0) ? stopped : undefined;
                 if (attempt.busy) {
                     if (attempt.subtitles.onStreamCompleted() === "deferred" || attempt.change.state === "changing") {
                         attempt.endedDuringChange = true;
@@ -3296,7 +3333,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
     }
 
     /** Leaves an attempt: no callback of it acts again. `stop` also ends its server session. */
-    private leave(attempt: Attempt, how: "stop" | "abandon"): void {
+    private leave(attempt: Attempt, how: "stop" | "abandon" | "hold"): void {
         attempt.subtitles.destroy();
         if (!attempt.live) {
             return;
@@ -3316,12 +3353,18 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             this.settleRemoteReanchor(false, attempt);
             this.controlSocket?.detach("seek_failed");
             this.clearRemoteNotice();
-            this.closeTransport();
+            if (how === "hold") {
+                // Release the session now, but keep AVPlay's last frame until the tuner replaces it.
+                this.holdingPicture = true;
+                try {
+                    if (this.deps.avplay.getState() === "PLAYING") this.deps.avplay.pause();
+                } catch { /* AVPlay may already have stopped at EOF. */ }
+            } else this.closeTransport();
         }
         const pending = attempt.replacementStart?.session;
         if (pending) attempt.replacementStart = undefined;
         if (attempt.signal.aborted) return;
-        const active = how === "stop" ? attempt.session : undefined;
+        const active = how === "abandon" ? undefined : attempt.session;
         if (this.deps.channel) {
             if (active || pending || attempt.channelLoad?.start) this.deps.channel.releasing = this.releaseChannel(attempt, active, pending);
         } else {
@@ -3464,7 +3507,8 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
     }
 
     private showLoading(attempt: Attempt, detail: "reconnecting" | "restoring" | undefined): void {
-        this.show({ phase: "loading", title: attempt.request.title, ...(detail === undefined ? {} : { detail }) });
+        this.show({ phase: "loading", title: attempt.request.title, ...(detail === undefined ? {} : { detail }),
+            ...(detail === undefined && attempt.seekReanchoring && attempt.seekTarget !== undefined ? { seekTarget: attempt.seekTarget } : {}) });
     }
 
     private recoverConnection(attempt: Attempt, failureCode = "connection_lost"): void {
@@ -3477,6 +3521,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             return;
         }
         this.capturePosition(attempt);
+        this.dropSeekReload(attempt);
         traceFailure(attempt.trace, "fallback", failureCode);
         attempt.trace.reconnects++;
         attempt.cancelTimer?.();
@@ -3528,8 +3573,9 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         if (!attempt.live) {
             return;
         }
-        // Either progress or the seek can report the missing session first. Recovery resumes at the old position.
+        // Either progress or the seek can report the missing session first. Recovery resumes at the old position, or at the newest queued skip.
         if (attempt.seekReanchoring) this.settlePendingRecapSkip(attempt, attempt.pendingRecapSkip, false);
+        this.dropSeekReload(attempt);
         const recovery = attempt.recovery;
         if (recovery?.active === true) {
             recovery.step = "start";

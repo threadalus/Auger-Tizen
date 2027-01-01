@@ -210,7 +210,7 @@ export function transportPlayIcon(): string {
 
 /** `pause.fill` at 30pt semibold. */
 export function transportPauseIcon(): string {
-    return transportSvg(`<g fill="currentColor"><rect x="12.4" y="10.4" width="7.9" height="25.2" rx="1.2"/><rect x="23.7" y="10.4" width="7.9" height="25.2" rx="1.2"/></g>`);
+    return transportSvg(`<g fill="currentColor"><rect x="11" y="9" width="8.9" height="27.6" rx="1.2"/><rect x="24.1" y="9" width="8.9" height="27.6" rx="1.2"/></g>`);
 }
 
 /** `forward.end.fill` at 25pt semibold. */

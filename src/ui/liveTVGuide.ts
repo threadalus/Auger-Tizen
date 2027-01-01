@@ -18,6 +18,7 @@ export function terms(text: string): string {
 export interface LivePlace {
     channel?: string;
     previous?: string;
+    fromPlayer?: boolean;
     index: number;
     instant?: number;
     program?: boolean;

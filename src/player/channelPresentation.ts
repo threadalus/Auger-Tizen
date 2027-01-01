@@ -55,7 +55,7 @@ export function mountStationLine(context: ChannelPresentation, footer: HTMLEleme
         const item = schedule.item(station.id);
         const time = schedule.now;
         const tuned = context.program;
-        const program = stream && (!tuned || time >= tuned.endAt) ? item?.now?.program : tuned;
+        const program = stream && (schedule.hasRead(station.id) || !tuned || time >= tuned.endAt) ? item?.now?.program : tuned;
         const listed = program && program.listing !== "none";
         const timed = listed && program.endAt > program.startAt;
         if (stream) {
