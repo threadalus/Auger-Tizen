@@ -560,6 +560,17 @@ test("a Shuffle pick entering the prompt window offers the announced pick before
     r.controller.destroy();
 });
 
+test("the Shuffle button reopens the announced pick without another request", async () => {
+    const r = await shufflePreEnd(true);
+    r.controller.keepWatching();
+    const view = last(r.views);
+    assert.ok(view.phase === "playing" && view.upNext === undefined && view.nextButton === "shuffle");
+    r.controller.showUpNext();
+    assert.equal(upNext(r).next?.contentId, "movie-2");
+    assert.equal(shuffleReads(r), 1);
+    r.controller.destroy();
+});
+
 test("Play Next Up on the pre-end Shuffle card ends the pick, advances the Shuffle once and starts the new pick from its beginning (#1026)", async () => {
     const r = await shufflePreEnd(true);
     r.controller.playNext();
@@ -6299,6 +6310,9 @@ test("a stream that ends early offers Keep Watching on the finished card, which 
 test("a Watch Party request without room sync reaches the early end card without a connection warning (#1360)", async () => {
     const r = await autoplayRig(false);
     await playMovie(r, { ...EPISODE, watchParty: true });
+    const view = last(r.views);
+    assert.ok(view.phase === "playing");
+    assert.equal(view.nextButton, undefined);
     r.avplay.tick(600000);
     r.avplay.listener?.onstreamcompleted();
     assert.equal(completion(r).showConnectionLost, undefined);

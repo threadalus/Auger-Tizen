@@ -2128,6 +2128,29 @@ test("live captions ignore interrupted AVPlay and keep the current selection", a
     } finally { await tv.page.context().close(); }
 });
 
+test("a transient live caption failure keeps the available track open to retry", async () => {
+    const { tv } = await watchStream();
+    try {
+        await tv.remote(38);
+        const button = tv.page.locator('[data-focus="captions"]');
+        await button.focus();
+        await tv.page.evaluate(() => {
+            const av = window.webapis.avplay;
+            const select = av.setSelectTrack;
+            av.setSelectTrack = () => {
+                av.setSelectTrack = select;
+                throw new DOMException("Interrupted", "InvalidStateError");
+            };
+        });
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.focused(), "captions");
+        assert.equal(await button.innerText(), "Subtitles: Off");
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await button.innerText(), "Subtitles: On");
+        assert.deepEqual(await tv.page.evaluate(() => window.webapis.avplay.calls.filter(c => c.startsWith("setSelectTrack"))), ["setSelectTrack TEXT 7"]);
+    } finally { await tv.page.context().close(); }
+});
+
 test("live captions survive a mute failure but a refused text track returns focus to Pause", async () => {
     const { tv } = await watchStream();
     try {
