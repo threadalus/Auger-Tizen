@@ -151,9 +151,18 @@ const PLAYBACK_CASES = [
         ...missingSession404, kind: "terminal", http: 410, rs: 0, rt: false,
         t: ["playing:ok", "progress:end:terminal"],
       };
-      const timeout = report({ ...terminal, code: reason, fc: reason }, "auto");
-      equal((await send(handleRequest, gh, timeout)).status, 201, "pause timeout created");
-      const [issue] = gh.created().map((call) => call.body);
+      const timeoutIncident = { ...terminal, code: reason, fc: reason };
+      const automatic = await send(handleRequest, gh, report(timeoutIncident, "auto"));
+      equal(automatic.status, 422, "pause timeout automatic report rejected");
+      equal(automatic.json.error, "not_auto_reportable", "pause timeout rejection");
+      equal(gh.outbound.length, 0, "rejected pause timeout does not write to GitHub");
+      const otherEndingGh = fakeGitHub();
+      const otherEnding = report({ ...timeoutIncident, fc: "http_404" }, "auto");
+      equal((await send(handleRequest, otherEndingGh, otherEnding)).status, 201, "pause timeout with another ending stays automatic");
+      const manualGh = fakeGitHub();
+      equal((await send(handleRequest, manualGh, report(timeoutIncident, "manual"))).status, 201, "pause timeout manual report created");
+      equal(manualGh.outbound.length, 1, "manual pause timeout writes to GitHub");
+      const [issue] = manualGh.created().map((call) => call.body);
       const explanation = "session ended because playback stayed paused too long";
       equal(issue.title, `Playback progress report failed: ${explanation} (HTTP 410)`, "pause timeout title");
       for (const row of [
@@ -168,13 +177,13 @@ const PLAYBACK_CASES = [
 
       const generic = report({ ...terminal, code: "terminal_error", fc: "terminal_error" }, "auto");
       equal((await send(handleRequest, gh, generic)).status, 201, "generic terminal failure created");
-      const [, other] = gh.created().map((call) => call.body);
+      const [other] = gh.created().map((call) => call.body);
       equal(other.title, "Playback progress report failed: server refused playback (HTTP 410)", "generic title");
       excludes(other.body, explanation, "generic body");
       const privateReason = "private_server_problem_text";
       const unlisted = report({ ...terminal, code: privateReason, fc: privateReason }, "auto");
       equal((await send(handleRequest, gh, unlisted)).status, 201, "unlisted reason created");
-      const [, , unlistedIssue] = gh.created().map((call) => call.body);
+      const [, unlistedIssue] = gh.created().map((call) => call.body);
       equal(unlistedIssue.title, "Playback progress report failed (HTTP 410)", "unlisted code title");
       includes(unlistedIssue.body, "| Final code | Unlisted code |", "unlisted code body");
       for (const text of gh.publishedText()) excludes(text, privateReason, "unlisted Server reason");
