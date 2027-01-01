@@ -13,7 +13,7 @@ import type { PlayerPlatform } from "../player/startPlayback.ts";
 
 import { type Clock, systemClock } from "../api/clock.ts";
 import { ApiError } from "../api/errors.ts";
-import type { CatalogPage, Season } from "../contracts/v2/catalog.ts";
+import type { CatalogPage, ItemFlags, Season } from "../contracts/v2/catalog.ts";
 import { NotificationBadge, NotificationsInbox } from "./notifications.ts";
 import type { MediaRequest } from "../contracts/v2/requests.ts";
 import type { ProfileSummary } from "../contracts/v2/wire.ts";
@@ -385,8 +385,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         if (current.kind === "homeSection" || current.kind === "personal") current.pendingIndex = undefined;
         menuOrigin = { route: current, focus: host.focused() };
         const seasonEpisode = current.kind === "season" && card.type === "episode";
-        const rowOrder = options.episodeRail || seasonEpisode ? 0 : rowOrders.get(current) ?? 0;
-        cardActions.open(card, { ...options, seasonEpisode, rowOrder });
+        cardActions.open(card, { ...options, seasonEpisode });
     }, watchParty: {
         offered: () => {
             if (!watchPartyOffered) return false;
@@ -564,7 +563,6 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     const notInterestedStore = new NotInterestedStore();
     /** The store's stamp when each route's latest read began; a write answered since is not undone by that read. */
     const readStamps = new WeakMap<Route, number>();
-    const rowOrders = new WeakMap<Route, number>();
     notInterestedStore.onResult = (id, marked, accepted) => {
         const current = top();
         if (!accepted) {
@@ -788,6 +786,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             kind: "search",
             search: createSearch({
                 session,
+                cardFlags: cardActions.flags,
                 clock,
                 focus: focusReader,
                 foreground,
@@ -1212,7 +1211,6 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     /** Runs one read for the top route; an answer for a route or query no longer shown is dropped. */
     const load = <T>(current: Route, read: (signal: AbortSignal) => Promise<T>, apply: (value: T) => FocusTarget | void, quiet = false, onSettled?: () => void): void => {
         readStamps.set(current, notInterestedStore.stamp());
-        const rowOrder = cardActions.flags.stamp();
         const deferredItem = current.kind === "item" && deferredDetails.delete(current);
         const entryRevision = inputRevision;
         const enterResults = !quiet && (current.kind === "personal" || (current.kind === "library" && host.focused()?.key !== "sort"));
@@ -1235,7 +1233,6 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 current.failure = undefined;
                 current.stale = false;
                 const focus = apply(value);
-                rowOrders.set(current, rowOrder);
                 if (top() === current) {
                     const enterContent = enterResults && inputRevision === entryRevision;
                     const lateCalendarContext = (current.kind === "item" && current.seriesContext !== undefined) || (current.kind === "season" && current.episodeId !== undefined);
@@ -1319,8 +1316,16 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         });
     };
 
-    const read = <T>(spec: RequestSpec<T>, signal: AbortSignal, sibling?: RequestSpec<unknown>): Promise<T> =>
-        cache.read({ ...spec, signal }, request => session.call({ ...request, profileScoped: true }), sibling);
+    // Record only network answers. A restored offline snapshot has no new information.
+    const read = <T>(spec: RequestSpec<T>, signal: AbortSignal, cards?: (value: T) => readonly ItemFlags[], sibling?: RequestSpec<unknown>): Promise<T> =>
+        cache.read({ ...spec, signal }, async request => {
+            const record = cards && cardActions.flags.listing();
+            const value = await session.call({ ...request, profileScoped: true });
+            if (cards && !signal.aborted) record?.(cards(value));
+            return value;
+        }, sibling);
+    const readPage = (spec: RequestSpec<CatalogPage>, signal: AbortSignal) => read(spec, signal, page => page.items);
+    const sectionCards = (sections: readonly HomeSection[]) => sections.flatMap(section => section.items);
     const routeOffline = (current: Route): boolean => {
         if ((current.kind === "item" || current.kind === "season" || current.kind === "audiobook") && current.data?.details?.offline === true) return true;
         const specs = current.kind === "home" ? [operations.listHomeSections(), operations.listUserLibraries(), operations.hiddenLibraries()]
@@ -1369,11 +1374,11 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         await probeHomeLimit(signal);
         const limit = homeItemLimit();
         try {
-            return await read(operations.listHomeSections(artworkQuery, limit), signal);
+            return await read(operations.listHomeSections(artworkQuery, limit), signal, sectionCards);
         } catch (error) {
             if (limit === undefined || !unsupportedHomeItemLimit(error)) throw error;
             rememberHomeLimit(null);
-            return await read(operations.listHomeSections(artworkQuery), signal);
+            return await read(operations.listHomeSections(artworkQuery), signal, sectionCards);
         }
     };
     // Library tabs are not part of the Home rows. Apple paints sections without waiting
@@ -1819,7 +1824,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
 
     /** On its own so the callback holds only its page; made where a page replaces another, it would keep the replaced one in memory. */
     const seriesEpisodes = (details: DetailsState, seasons: readonly Season[], season: number | undefined, current: Extract<Route, { kind: "item" }>): SeriesEpisodes =>
-        new SeriesEpisodes(session, details.detail.id, seasons, reason => details.warmSeriesEpisodes(reason === "load"), season, current.seriesContext?.episodeId, episodeArtworkWhenKnown, current.libraryId);
+        new SeriesEpisodes(session, details.detail.id, seasons, reason => details.warmSeriesEpisodes(reason === "load"), season, current.seriesContext?.episodeId, episodeArtworkWhenKnown, current.libraryId, cardActions.flags);
 
     const invalidateWatched = (current: Route, detail: ItemDetail): void => {
         cache.invalidate();
@@ -1837,7 +1842,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     const refreshWatched = async (current: Route, detail: ItemDetail, signal: AbortSignal): Promise<void> => {
         invalidateWatched(current, detail);
         if (current.kind === "season") {
-            const episodes = await read(operations.listSeasonEpisodes(current.seriesId, current.seasonNumber, await episodeArtworkWhenKnown()), signal);
+            const episodes = await read(operations.listSeasonEpisodes(current.seriesId, current.seasonNumber, await episodeArtworkWhenKnown()), signal, episodes => episodes);
             if (signal.aborted || top() !== current || current.data === undefined) return;
             current.data.episodes = episodes;
             readEpisodeFlags(episodes);
@@ -1847,7 +1852,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             const series = current.data.details.series;
             const season = series.seasonNumber;
             if (season !== undefined && !series.selectsUnavailableSeason) {
-                const episodes = await read(operations.listSeasonEpisodes(current.id, season, await episodeArtworkWhenKnown()), signal);
+                const episodes = await read(operations.listSeasonEpisodes(current.id, season, await episodeArtworkWhenKnown()), signal, episodes => episodes);
                 if (signal.aborted || top() !== current) return;
                 series.replace(season, episodes);
             }
@@ -1898,7 +1903,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 finishLookup = findSectionShuffle(current);
                 if (append && finishLookup !== undefined) render(host.focused());
             }
-            const page = await read(operations.queryCatalogItems({ ...query, limit, ...(cursor === undefined ? {} : { cursor }) }), signal);
+            const page = await readPage(operations.queryCatalogItems({ ...query, limit, ...(cursor === undefined ? {} : { cursor }) }), signal);
             const items = page.items.filter(card => destinationOf(card) !== undefined && (mediaType === undefined || mediaType === "video" || mediaType === card.type || (mediaType === "series" && card.type === "episode")));
             return { ...page, items, totalExact: page.totalExact && items.length === page.items.length };
         }, signal), snapshot => {
@@ -1930,7 +1935,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         const query = browseQuery(state.filter, current.library, 100);
         if (append) browseAppends.add(current); else browseAppends.delete(current);
         load(current, async signal => {
-            const snapshot = await readSectionCatalog(state.snapshot, append, async cursor => read(operations.queryCatalogItems({ ...query, ...(cursor === undefined ? {} : { cursor }) }), signal), signal);
+            const snapshot = await readSectionCatalog(state.snapshot, append, async cursor => readPage(operations.queryCatalogItems({ ...query, ...(cursor === undefined ? {} : { cursor }) }), signal), signal);
             if (snapshot.unavailable) throw new ApiError({ kind: "http", status: 404, retryAfterSeconds: undefined });
             let emptyReason: DiscoveryState["emptyReason"] = "libraryEmpty";
             if (snapshot.page.items.length === 0 && (query.groups !== undefined || query.name_prefix !== undefined)) {
@@ -1970,7 +1975,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             const snapshot = reuse ? previous : await readSectionCatalog(
                 effectivePrevious,
                 effectiveAppend,
-                async cursor => read(hideAudiobooks(readPersonalPage(current.source, activeFilter, cursor, rawItems => {
+                async cursor => readPage(hideAudiobooks(readPersonalPage(current.source, activeFilter, cursor, rawItems => {
                     if (!elsewhere && otherFilters.length > 0 && rawItems.some(card => otherFilters.some(other => matchesPersonalFilter(card, other)))) {
                         elsewhere = true;
                     }
@@ -2057,7 +2062,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 const append = current.data !== undefined && !current.stale;
                 load(current, signal => readSectionCatalog(current.data, append, async cursor => {
                     const spec = operations.listPersonalItems("not-interested", { limit: PAGE_SIZE, ...(cursor === undefined ? {} : { cursor }) });
-                    const page = await session.call({ ...spec, profileScoped: true, signal });
+                    const page = await readPage(spec, signal);
                     return { ...page, items: page.items.filter(card => card.type === "movie" || card.type === "series") };
                 }, signal).then(snapshot => {
                     if (snapshot.unavailable) throw new ApiError({ kind: "http", status: 404, retryAfterSeconds: undefined });
@@ -2088,7 +2093,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                     if (start === undefined || timezone === undefined) throw new CalendarTimezoneError("Could not read this TV’s timezone. Try again.");
                     const query = { start, end: shiftDay(start, 6), timezone, filter: state.filter };
                     const [days, libraries] = await Promise.all([
-                        read(getCalendar(query), signal),
+                        read(getCalendar(query), signal, days => days.flatMap(day => day.items.map(item => ({ id: item.contentId, played: item.watched })))),
                         calendarLibrariesStale ? Promise.all([read(operations.listUserLibraries(), signal), read(operations.hiddenLibraries(), signal)]) : undefined,
                     ]);
                     // Exercise all date/time formatting before publishing the snapshot.
@@ -2174,7 +2179,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 return;
             case "for_you":
                 presentation.ensure();
-                load(current, signal => read(operations.recommendations(homeArtworkQuery(imageCapability, window.devicePixelRatio)), signal), sections => {
+                load(current, signal => read(operations.recommendations(homeArtworkQuery(imageCapability, window.devicePixelRatio)), signal, sectionCards), sections => {
                     current.data = sections;
                     presentEnrichment(sections, true);
                 }, quiet);
@@ -2215,7 +2220,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 load(current, async signal => {
                     const state = current.discovery ?? discoveryState();
                     const artworkQuery = homeArtworkQuery(imageCapability, window.devicePixelRatio);
-                    const data = await readDiscovery(current.library, state.mode, spec => read(spec, signal), artworkQuery, videoScope(current.library));
+                    const data = await readDiscovery(current.library, state.mode, (spec, cards) => read(spec, signal, cards), artworkQuery, videoScope(current.library));
                     return { data, artworkQuery };
                 }, ({ data, artworkQuery }) => {
                     if (current.discovery !== undefined) {
@@ -2247,6 +2252,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                     const changed = (): void => { if (top() === current && !playing) render(host.focused()); };
                     if (type === "movie") {
                         const row = new BoxSetRowState(session, current.id, current.libraryId, () => titlePage.supports("boxSets"), changed);
+                        row.cards = { flags: cardActions.flags, items: detail => detail.items };
                         row.restore(previousRow);
                         row.open = found => { if (top() === current && !playing) push(newRoute({ kind: "boxSet", id: found.boxSet.id, libraryId: found.boxSet.libraryId, title: found.boxSet.title, data: undefined })); };
                         current.data.boxSet = row;
@@ -2260,6 +2266,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                         changed,
                         allowAudiobooks ? undefined : read => withoutAudiobookItemCollections(read, audiobookLibraryIds()),
                     );
+                    collections.cards = { flags: cardActions.flags, items: value => value.preview };
                     collections.restore(previousCollections);
                     collections.open = card => { if (top() === current && !playing) openCollection(card, undefined); };
                     current.data.collections = collections;
@@ -2273,8 +2280,8 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                     // Slots follow response fields: backdrop_width also sizes a still returned in backdrop_url.
                     const artwork = detailArtworkQuery(imageCapability, window.devicePixelRatio);
                     const item = operations.getCatalogItem(current.id, artwork);
-                    const detail = await read(item, signal, operations.listSeriesSeasons(current.id));
-                    const seasons = detail.type === "series" ? await read(operations.listSeriesSeasons(detail.id), signal, item) : [];
+                    const detail = await read(item, signal, detail => detail.id === current.id ? [detail] : [], operations.listSeriesSeasons(current.id));
+                    const seasons = detail.type === "series" ? await read(operations.listSeriesSeasons(detail.id), signal, rows => rows.map(row => ({ id: row.id, played: row.userData?.played })), item) : [];
                     const episodeId = current.seriesContext?.episodeId;
                     const episode = detail.type === "series" && current.seriesContext?.seasonNumber === undefined && episodeId !== undefined
                         ? await read(operations.getCatalogItem(episodeId), signal).catch((error: unknown) => { if (error instanceof ApiError && error.status === 404) return undefined; throw error; }) : undefined;
@@ -2370,7 +2377,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 const had = current.data !== undefined;
                 load(current, async signal => {
                     try {
-                        return await read(boxSetOperations.get(current.id, current.libraryId), signal);
+                        return await read(boxSetOperations.get(current.id, current.libraryId), signal, detail => detail.items);
                     } catch (error) {
                         if (signal.aborted || (error instanceof ApiError && error.aborted)) throw error;
                         const missing = error instanceof ApiError && error.status === 404;
@@ -2390,8 +2397,8 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 load(current, async (signal) => {
                     const artwork = detailArtworkQuery(imageCapability, window.devicePixelRatio);
                     const [episodes, detail] = await Promise.all([
-                        episodeArtworkWhenKnown().then(episodeArtwork => read(operations.listSeasonEpisodes(current.seriesId, current.seasonNumber, episodeArtwork), signal)),
-                        current.id === undefined ? undefined : read(operations.getCatalogItem(current.id, artwork), signal).catch((error: unknown) => {
+                        episodeArtworkWhenKnown().then(episodeArtwork => read(operations.listSeasonEpisodes(current.seriesId, current.seasonNumber, episodeArtwork), signal, rows => rows)),
+                        current.id === undefined ? undefined : read(operations.getCatalogItem(current.id, artwork), signal, detail => detail.id === current.id ? [detail] : []).catch((error: unknown) => {
                             if (error instanceof ApiError && error.status === 404) return undefined;
                             throw error;
                         }),
@@ -2450,7 +2457,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         const query = collectionQuery(route);
         const previous = route.snapshot;
         load(route, signal => readSectionCatalog(previous, append, async cursor => {
-            const page = await read(operations.queryCatalogItems(cursor === undefined ? query : { ...query, cursor }), signal);
+            const page = await readPage(operations.queryCatalogItems(cursor === undefined ? query : { ...query, cursor }), signal);
             const items = page.items.filter(card => destinationOf(card) !== undefined);
             return { ...page, items, totalExact: page.totalExact && items.length === page.items.length };
         }, signal, "collection"), snapshot => {
@@ -2483,7 +2490,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     const loadPage = (current: Route, pages: Pages, index: number, quiet = false): void => {
         if (current.kind === "homeSection") {
             current.pendingIndex = index;
-            load(current, signal => read(operations.queryCatalogItems({ source: "section", scope: "home", section_id: current.id, limit: PAGE_SIZE, ...(pages.cursors[index] === undefined ? {} : { cursor: pages.cursors[index] }) }), signal), page => {
+            load(current, signal => readPage(operations.queryCatalogItems({ source: "section", scope: "home", section_id: current.id, limit: PAGE_SIZE, ...(pages.cursors[index] === undefined ? {} : { cursor: pages.cursors[index] }) }), signal), page => {
                 recordPage(pages, index, page);
                 current.pendingIndex = undefined;
             }, quiet || pages.page !== undefined);
@@ -2494,9 +2501,9 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 const cursor = pages.cursors[index];
                 const source = current.source;
                 if (source.kind === "section") {
-                    return read(operations.queryCatalogItems({ ...librarySectionQuery(current.library.id, source.id), limit: PAGE_SIZE, ...(cursor === undefined ? {} : { cursor }) }), signal);
+                    return readPage(operations.queryCatalogItems({ ...librarySectionQuery(current.library.id, source.id), limit: PAGE_SIZE, ...(cursor === undefined ? {} : { cursor }) }), signal);
                 }
-                return read(operations.queryCatalogItems({ ...collectionQuery(current), ...(cursor === undefined ? {} : { cursor }) }), signal);
+                return readPage(operations.queryCatalogItems({ ...collectionQuery(current), ...(cursor === undefined ? {} : { cursor }) }), signal);
             }, page => {
                 recordPage(pages, index, page);
             }, quiet || pages.page !== undefined);
@@ -2721,6 +2728,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 id: destination.id,
                 title: destination.title,
                 person: createPerson({
+                    cardFlags: cardActions.flags,
                     id: destination.id,
                     title: destination.title,
                     session,

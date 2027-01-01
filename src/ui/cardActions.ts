@@ -13,7 +13,7 @@ import { translate } from "../i18n/translate.ts";
 import { centredDialog } from "./confirmationDialog.ts";
 import { remoteKey } from "./keys.ts";
 import { el } from "./screen.ts";
-import { CardFlags } from "./cardFlags.ts";
+import { CardFlags, hasMenuFlags } from "./cardFlags.ts";
 import { NotInterestedStore } from "./notInterestedStore.ts";
 import { heldSelect, listenSelectRelease, moveSelect, releasedSelect, swallowSelect } from "./selectRelease.ts";
 
@@ -36,7 +36,6 @@ export interface CardMenuOptions {
     readonly episodeRail?: boolean | undefined;
     /** The standalone season page uses the ordinary card labels. */
     readonly seasonEpisode?: boolean;
-    readonly rowOrder?: number;
     /** A wide still in a thumbnail row: Apple draws it as EpisodeThumbCard, whose menu has no Not Interested row. */
     readonly wide?: boolean | undefined;
 }
@@ -144,13 +143,12 @@ export class CardActions {
         this.shownStamp = this.notInterested.stamp();
         const anchor = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
         const source = card;
-        const complete = (item: MenuCard) => item.played !== undefined && item.favorite !== undefined && item.watchlist !== undefined;
         const mark = this.acceptedMark.get(source);
         if (mark !== undefined) card = { ...card, notInterested: mark };
-        const episode = options.episodeRail || options.seasonEpisode;
-        if (options.rowOrder) this.flags.read(card, options.rowOrder);
         const current = this.flags.known(card);
-        if (complete(card) || options.home || options.sectionRow || (episode && complete(current))) {
+        const episode = (options.episodeRail || options.seasonEpisode)
+            && (current.played !== undefined || current.favorite !== undefined || current.watchlist !== undefined);
+        if (hasMenuFlags(card) || options.home || options.sectionRow || (episode && hasMenuFlags(current))) {
             this.show(current, options, anchor, source);
             return;
         }
@@ -160,11 +158,12 @@ export class CardActions {
         }
         const controller = new AbortController();
         this.reading = controller;
+        let sink: HTMLElement | undefined;
         if (episode) this.show(current, options, anchor, source);
         else {
             // A fresh Select during the read must not activate the card underneath.
             this.capture();
-            const sink = el("div", "card-actions-scrim card-menu-loading");
+            sink = el("div", "card-actions-scrim card-menu-loading");
             sink.tabIndex = -1;
             sink.setAttribute("aria-busy", "true");
             sink.setAttribute("aria-label", card.title);
@@ -176,22 +175,25 @@ export class CardActions {
         void this.session.call({ ...operations.getCatalogItem(card.id), profileScoped: true, signal: controller.signal }).catch(() => undefined).then(detail => {
             if (this.reading !== controller) return;
             this.reading = undefined;
-            if (detail?.id === card.id && detail.type === card.type) {
+            const matched = detail?.id === card.id && detail.type === card.type;
+            if (matched) {
                 this.flags.read(detail, started);
                 if (detail.notInterested !== undefined) card = { ...card, notInterested: detail.notInterested };
             }
             if (this.shown) { this.refresh(); return; }
-            this.panel?.remove();
+            if (this.panel !== sink) return;
+            sink?.remove();
             this.panel = undefined;
-            this.show(this.flags.known(card), options, anchor, source);
+            this.show(this.flags.known(card), options, anchor, source, !matched);
         });
     }
 
-    private show(card: MenuCard, options: CardMenuOptions, anchor: HTMLElement | undefined, source: MenuCard): void {
+    private show(card: MenuCard, options: CardMenuOptions, anchor: HTMLElement | undefined, source: MenuCard, failedRead = false): void {
         const rows = this.menuRows(card, options, source);
         if (rows.length === 0) {
-            this.alert(false);
-            if (this.deferredAlert !== undefined) { this.dismiss(); this.host.closed(); }
+            this.dismiss();
+            if (failedRead) this.alert(false);
+            if (!this.active) this.host.closed();
             return;
         }
         // While the menu is shown, a Not interested write for its card being answered, from here or from the page, draws it again.

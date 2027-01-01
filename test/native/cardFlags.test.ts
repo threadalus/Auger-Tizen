@@ -18,3 +18,31 @@ test("card flags evict the oldest settled item, skip empty answers and keep pend
     assert.equal(known("pending"), true);
     assert.equal(known("new"), true);
 });
+
+test("an unconfirmed change with no earlier value leaves room for a late read", () => {
+    const flags = new CardFlags();
+    const before = flags.stamp();
+    const finish = flags.changing("episode", "watched");
+    finish();
+    flags.read({ id: "episode", played: true }, before);
+    assert.deepEqual(flags.known({ id: "episode" }), { id: "episode", played: true });
+});
+
+test("a listing fills gaps but cannot undo a later write or cross a Profile change", () => {
+    const flags = new CardFlags();
+    const first = flags.listing();
+    const finish = flags.changing("episode", "favorites");
+    const during = flags.listing();
+    finish(true);
+    during([{ id: "episode", favorite: false, played: true }]);
+    first([{ id: "episode", favorite: false, played: false, watchlist: false }]);
+    assert.deepEqual(flags.known({ id: "episode" }), { id: "episode", favorite: true, played: true, watchlist: false });
+    flags.listing()([{ id: "episode", favorite: false }]);
+    assert.deepEqual(flags.known({ id: "episode" }), { id: "episode", favorite: false, played: true, watchlist: false });
+    const oldProfile = flags.listing();
+    const lateWrite = flags.changing("episode", "watchlist");
+    flags.clear();
+    oldProfile([{ id: "episode", favorite: true }]);
+    lateWrite(true);
+    assert.deepEqual(flags.known({ id: "episode" }), { id: "episode" });
+});

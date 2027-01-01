@@ -1211,7 +1211,7 @@ async function openSeries(tv: Tv): Promise<void> {
 for (const support of [false, "absent", "unreadable"] as const) test(`episode menu reuses one focused read when items_batch is ${support}`, async () => {
     const tv = await openTv(browser, { app: "browse" });
     try {
-        const catalog = await start(tv);
+        const catalog = await start(tv, false);
         if (support === "absent") delete catalog.searchCapabilities.items_batch;
         else catalog.searchCapabilities.items_batch = support;
         const id = "episode:s1e12";
@@ -1395,7 +1395,7 @@ test("episode menus forget known flags and outstanding season answers when the P
 test("a failed focused episode read keeps the watched row without a retry or update alert", async () => {
     const tv = await openTv(browser, { app: "browse" });
     try {
-        const catalog = await start(tv);
+        const catalog = await start(tv, false);
         catalog.searchCapabilities.items_batch = false;
         await openSeries(tv);
         const id = "episode:s1e12", before = tv.fake.requests.length;
@@ -1414,7 +1414,7 @@ test("a failed focused episode read keeps the watched row without a retry or upd
 test("a standalone season opens the episode menu before the item arrives and keeps a newer watched change", async () => {
     const tv = await openTv(browser, { app: "browse" });
     try {
-        const catalog = await start(tv);
+        const catalog = await start(tv, false);
         catalog.searchCapabilities.items_batch = false;
         await openSeries(tv);
         await tv.page.locator('[data-focus="series:s1-S1"]').click();
@@ -1474,6 +1474,23 @@ test("a batch supplies the focused episode's menu while its older item read is h
         assert.deepEqual(singles(tv, before), [id]);
         assert.deepEqual(catalog.mutations, ["DELETE /watched/episode%3As1e11"]);
         assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("a standalone episode reuses Home membership without another item read", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    try {
+        const catalog = await start(tv);
+        catalog.searchCapabilities.items_batch = false;
+        await openSeries(tv);
+        await tv.page.locator('[data-focus="series:s1-S1"]').click();
+        const card = tv.page.locator('.browse-episode[data-focus="episode:s1e12"]');
+        await card.focus();
+        const before = tv.fake.requests.length;
+        await tv.down(13); await tv.jump(650); await tv.up(13);
+        assert.deepEqual(await rowLabels(tv), ["Mark as Unwatched", "Add to Favorites", "Add to Watchlist"]);
+        assert.deepEqual(singles(tv, before), []);
+        assert.deepEqual(batches(tv), []);
     } finally { await tv.page.context().close(); }
 });
 
@@ -1608,5 +1625,24 @@ test("a successful item read with no actions returns focus silently", async () =
         assert.equal(await tv.page.getByRole("alertdialog").count(), 0);
         assert.equal(await menu(tv).count(), 0);
         assert.equal(await tv.focused(), "movie:m0002");
+    } finally { await tv.page.context().close(); }
+});
+
+test("a failed season pill read keeps the listed watched action", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    try {
+        await start(tv, false);
+        await openSeries(tv);
+        const path = "/catalog/items/series%3As1-S1?image_size=large";
+        tv.fake.script(path, problem(404, "not_found", "Season unavailable"));
+        const before = tv.fake.requests.length;
+        await tv.page.locator('[data-focus="season:1"]').focus();
+        await tv.down(13); await tv.jump(650); await tv.up(13);
+        await menu(tv).waitFor();
+        assert.deepEqual(tv.fake.requests.slice(before).filter(r => r.path === path).map(r => r.method), ["GET"]);
+        assert.deepEqual(await rowLabels(tv), ["Mark Season Watched"]);
+        assert.equal(await tv.page.getByRole("alertdialog").count(), 0);
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), "season:1");
     } finally { await tv.page.context().close(); }
 });

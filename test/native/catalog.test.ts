@@ -466,7 +466,8 @@ test("catalog item batches use a replayable read and match only requested, acces
     const item = { type: "episode", content_id: "e1", user_state: { played: false, is_favorite: true } };
     assert.deepEqual(spec.decode({ items: [
         { ...item, content_id: "e3", user_state: { in_watchlist: false } },
-        { ...item, content_id: "other" }, { ...item, content_id: "e2" }, { ...item, type: "movie" }, item,
+        { ...item, content_id: "other" }, { ...item, content_id: "e2" },
+        { ...item, type: "movie", user_state: { played: true, is_favorite: false } }, item,
     ], missing_ids: ["e2"] }), [
         { id: "e3", played: undefined, watchlist: false }, { id: "e1", played: false, favorite: true },
     ]);

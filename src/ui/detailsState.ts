@@ -809,10 +809,13 @@ export class DetailsState {
 
     private item(id: string): RequestSpec<ItemDetail> { return operations.getCatalogItem(id, this.artwork); }
 
-    private async read<T>(spec: RequestSpec<T>, controller: AbortController, cachedDisplay = true): Promise<T> {
+    private async read<T>(spec: RequestSpec<T>, controller: AbortController, cachedDisplay = true, onFresh?: (value: T) => void): Promise<T> {
         try {
             const value = await this.session.call({ ...spec, profileScoped: true, signal: controller.signal });
-            if (this.current(controller)) this.responses.set(spec.path, value);
+            if (this.current(controller)) {
+                this.responses.set(spec.path, value);
+                onFresh?.(value);
+            }
             return value;
         } catch (error) {
             // A 403 or 404 refuses this response. A later transport failure must not serve it.
@@ -1000,12 +1003,14 @@ export class DetailsState {
 
     private async seasonWatchedChanged(detail: ItemDetail, signal: AbortSignal): Promise<void> {
         await this.watchedChanged(detail, signal);
+        const record = this.cardFlags?.listing();
         const [series, seasons] = await Promise.all([
             this.session.call({ ...this.item(this.detail.id), profileScoped: true, signal }),
             this.session.call({ ...operations.listSeriesSeasons(this.detail.id), profileScoped: true, signal }),
         ]);
         if (series.id !== this.detail.id || series.played === undefined) throw new Error("Series watch state missing");
         if (signal.aborted) return;
+        record?.([series, ...seasons.map(row => ({ id: row.id, played: row.userData?.played }))]);
         this.invalidateEpisodes();
         this.detail = this.mergeDiscoveredTrailers(series);
         this.values.set("watched", series.played);
@@ -1200,7 +1205,8 @@ export class DetailsState {
         if (controller === undefined) return;
         this.relatedFailed = false;
         this.changed();
-        this.read(detailOperations.similar(this.detail.id), controller).then((page) => {
+        const record = this.cardFlags?.listing();
+        this.read(detailOperations.similar(this.detail.id), controller, true, page => record?.(page.items)).then((page) => {
             if (!this.current(controller)) return;
             // TVSimilarRail.swift:158-161 asks for 12 and shows them as sent.
             this.related = page.items.slice(0, RELATED_LIMIT);

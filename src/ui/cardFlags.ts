@@ -6,11 +6,17 @@ import type { NativeSession } from "../session/session.ts";
 const fields = { watched: "played", favorites: "favorite", watchlist: "watchlist" } as const;
 type Field = typeof fields[PersonalAction];
 const keys = Object.values(fields);
+const MAX_ITEMS = 2048;
 type Flag = { value: boolean | undefined; order: number; pending?: boolean };
+type Flags = Partial<Record<Field, Flag>>;
+
+export function hasMenuFlags(item: ItemFlags): boolean {
+    return item.played !== undefined && item.favorite !== undefined && item.watchlist !== undefined;
+}
 
 /** One Browse Authority. A partial answer can fill a gap without rolling back another field. */
 export class CardFlags {
-    private readonly items = new Map<string, Partial<Record<Field, Flag>>>();
+    private readonly items = new Map<string, Flags>();
     private order = 0;
     private cleared = 0;
 
@@ -21,15 +27,34 @@ export class CardFlags {
         this.items.clear();
     }
 
+    /** Capture the order before sending a listing. Only its own cards get that order. */
+    listing(): (items: readonly ItemFlags[]) => void {
+        const started = this.stamp();
+        return items => { for (const item of items) this.read(item, started); };
+    }
+
+    private remember(id: string, flags: Flags): void {
+        this.items.delete(id);
+        this.items.set(id, flags);
+        if (this.items.size <= MAX_ITEMS) return;
+        for (const [oldest, entry] of this.items) {
+            if (keys.some(field => entry[field]?.pending)) continue;
+            this.items.delete(oldest);
+            if (this.items.size <= MAX_ITEMS) break;
+        }
+    }
+
     read(item: ItemFlags, started: number): void {
         if (started <= this.cleared) return;
         const flags = this.items.get(item.id) ?? {};
+        let updated = false;
         for (const field of keys) {
             const value = item[field], previous = flags[field];
             if (value === undefined || previous?.pending || (previous && previous.order > started)) continue;
             flags[field] = { value, order: started };
+            updated = true;
         }
-        this.items.set(item.id, flags);
+        if (updated) this.remember(item.id, flags);
     }
 
     known<T extends ItemFlags>(card: T): T {
@@ -49,16 +74,21 @@ export class CardFlags {
         const flags = this.items.get(id) ?? {};
         const change = { value: flags[field]?.value, order: this.stamp(), pending: true };
         flags[field] = change;
-        this.items.set(id, flags);
+        this.remember(id, flags);
         return accepted => {
-            if (flags[field] !== change) return;
-            flags[field] = { value: accepted ?? change.value, order: this.stamp() };
+            if (this.items.get(id) !== flags || flags[field] !== change) return;
+            const value = accepted ?? change.value;
+            if (value === undefined) delete flags[field];
+            else flags[field] = { value, order: this.stamp() };
+            if (keys.some(key => flags[key])) this.remember(id, flags);
+            else this.items.delete(id);
         };
     }
 }
 
 /** The selected season owns only the reads. Answers outlive the 16 playback owners and season changes. */
 export function episodeBatches(session: NativeSession, flags: CardFlags, supported: () => Promise<boolean>, changed: () => void) {
+    const batched = new WeakSet<readonly Episode[]>();
     let page: readonly Episode[] | undefined;
     let controller: AbortController | undefined;
 
@@ -67,20 +97,21 @@ export function episodeBatches(session: NativeSession, flags: CardFlags, support
         if (!await supported() || signal.aborted || authority.aborted) return;
         const ids = [...new Set(episodes.map(episode => episode.id.trim()).filter(Boolean))];
         for (let start = 0; start < ids.length && !signal.aborted; start += CATALOG_BATCH_LIMIT) {
-            const order = flags.stamp();
+            const record = flags.listing();
             const spec = operations.getCatalogItemsBatch(ids.slice(start, start + CATALOG_BATCH_LIMIT));
             const items = await session.call({ ...spec, profileScoped: true, signal }).catch(() => []);
             if (signal.aborted || authority.aborted) return;
-            for (const item of items) flags.read(item, order);
+            record(items);
             if (items.length) changed();
         }
+        batched.add(episodes);
     }
 
     return (episodes: readonly Episode[] | undefined): void => {
         if (episodes === page) return;
         page = episodes;
         controller?.abort();
-        if (!episodes?.length) return;
+        if (!episodes?.length || (batched.has(episodes) && episodes.every(item => hasMenuFlags(flags.known(item))))) return;
         controller = new AbortController();
         void load(episodes, controller.signal);
     };

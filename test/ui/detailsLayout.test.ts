@@ -377,6 +377,9 @@ detailTest('loaded season hero uses cached values or omits unavailable playback 
     const original = await tv.page.locator('.details-playback-summary').textContent();
     await settledEpisodePrefetch(tv);
     // The neighboring season has episode rows, but its first selection still needs its own list flags.
+    assert.deepEqual(tv.fake.requests.filter(r => r.path === "/catalog/items/batch").map(r => r.body), [
+        { ids: ["episode:s1e11", "episode:s1e12", "episode:s1e13"] },
+    ]);
     const first = tv.fake.requests.length;
     await tv.page.locator('[data-focus="season:2"]').focus(); await tv.jump(3100);
     await settledEpisodePrefetch(tv);
