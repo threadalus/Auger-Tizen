@@ -560,6 +560,36 @@ function guideWithPictures(title: string, subtitle: string) {
     };
 }
 
+test("Guide keeps its picture and station logos behind each menu without programme reads", async () => {
+    const { tv } = await open(2);
+    try {
+        const body = { ...guideWithPictures("Voyage", "Landfall"), lineup_revision: "a" };
+        tv.fake.extraRoutes.unshift((_, path) => path.startsWith("/tv/guide?") ? { status: 200, body } : undefined);
+        await select(tv);
+        await on(tv, "channel:0");
+        const pictures = () => tv.page.locator(".guide-station img, .guide-hero img").evaluateAll(images =>
+            images.map(img => (img as HTMLImageElement).naturalWidth ? (img as HTMLImageElement).src : ""));
+        await tv.jump(180);
+        await tv.eventually(async () => (await pictures()).filter(Boolean).length === 4 && !tv.pendingReplies, "preview loaded");
+        const shown = await pictures();
+        assert.equal(details(tv).length, 1);
+        for (const panel of ["filters", "time", "menu"]) {
+            if (panel === "menu") {
+                await key(tv, "channel:0").focus();
+                await holdSelect(tv);
+            } else await key(tv, panel === "filters" ? "scope" : "time").click();
+            await tv.page.locator(".live-cover." + panel).waitFor();
+            if (panel === "filters") await key(tv, "group:News").waitFor();
+            await tv.jump(500);
+            assert.equal(await tv.page.locator(".live-behind img").count(), 4, panel);
+            await tv.eventually(async () => (await pictures()).every(Boolean), "drawn menu background");
+            assert.deepEqual(await pictures(), shown);
+            assert.equal(details(tv).length, 1);
+            await tv.remote(10009);
+        }
+    } finally { await tv.page.context().close(); }
+});
+
 test("Guide keeps wide and narrow cells text-only when the focused picture and station logos load", async () => {
     const { tv } = await open(2);
     try {
@@ -711,6 +741,42 @@ test("Guide shows episode captions, expanded facts and channel progress above th
         const actions = (await tv.page.locator(".live-choices").boundingBox())!;
         assert.ok((await key(tv, "watch").boundingBox())!.y >= actions.y + 16);
     } finally { await tv.page.context().close(); }
+});
+
+for (const view of ["guide", "onNow"]) test(view + " announces a refused favorite for five seconds after Back without moving focus", async () => {
+    const { tv } = await open(5);
+    const id = view === "guide" ? "0" : "ch-000";
+    const path = "/tv/favorites/" + id;
+    const held = tv.fake.hold(path);
+    try {
+        tv.fake.script(path, problem(404, "not_found", "private"));
+        await select(tv);
+        await on(tv, "channel:0");
+        if (view === "onNow") await key(tv, view).click();
+        await on(tv, "channel:" + id);
+        await holdSelect(tv);
+        await key(tv, "favorite").click();
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "held favorite");
+        await tv.remote(10009);
+        await on(tv, "channel:" + id);
+        const reads = () => tv.fake.requests.filter(r => r.path.startsWith(view === "guide" ? "/tv/guide?" : "/tv/on-now?")).length;
+        const before = reads();
+        held.release();
+        await tv.eventually(async () => reads() === before + 1 && !tv.pendingReplies, "listing refreshed after refusal");
+        const notice = tv.page.getByRole("alert").filter({ hasText: "Couldn’t update favorites." });
+        await tv.eventually(async () => {
+            const bounds = await notice.boundingBox();
+            return !!bounds && bounds.x > 960 && bounds.y > 540;
+        }, "favorite warning visible at bottom right after Back");
+        assert.equal(await tv.focused(), "channel:" + id);
+        await tv.jump(4999);
+        assert.equal(await notice.isVisible(), true);
+        await tv.jump(1);
+        assert.equal(await notice.count(), 0);
+        assert.equal(await tv.focused(), "channel:" + id);
+        assert.equal(reads(), before + 1);
+        assert.equal(tv.fake.requests.filter(r => r.path === path).length, 1);
+    } finally { held.release(); await tv.page.context().close(); }
 });
 
 test("Guide details check library access, roll back a refused favorite, and never tune a future program", async () => {
@@ -1394,6 +1460,8 @@ for (const view of ["guide", "onNow"]) test(view + " keeps focus and loaded rows
         });
         assert.deepEqual(layout, { above: true, icon: "rgba(237, 237, 237, 0.35)", size: 36.803, body: "rgba(237, 237, 237, 0.6)", gap: 4, top: view === "guide" ? "134px" : "30px" });
         assert.equal(await key(tv, "scope").innerText(), "Shopping");
+        await on(tv, "clear");
+        await tv.remote(39);
         await on(tv, "scope");
         await tv.remote(37);
         assert.equal(await tv.focused(), "clear");
@@ -1489,7 +1557,7 @@ test("an accepted type updates the rows without taking focus back from Search", 
     } finally { await tv.page.context().close(); }
 });
 
-test("Guide from a waiting channel leaves filtered On Now for the selected station at now", async () => {
+for (const membership of ["outside", "later page", "filtered 404"]) test("Guide from a waiting channel targets the station at now with " + membership, async () => {
     const { tv } = await open(5);
     try {
         await select(tv);
@@ -1497,6 +1565,17 @@ test("Guide from a waiting channel leaves filtered On Now for the selected stati
         await key(tv, "scope").click();
         await key(tv, "group:News").click();
         await on(tv, "channel:0");
+        if (membership !== "outside") {
+            const feed = fixture("tv_on_now");
+            tv.fake.extraRoutes.unshift((_, path) => {
+                if (path.startsWith("/tv/on-now?") && path.includes("group=News")) return { status: 200, body: { ...feed,
+                    items: [...feed.items as object[], { channel: display(start, 2).channel, reason: "no_program" }],
+                    page: { has_more: true, next_cursor: "later" } } };
+                if (membership === "filtered 404" && path.startsWith("/tv/guide?") && path.includes("around=3") && path.includes("group=News")) {
+                    return problem(404, "not_found", "outside");
+                }
+            });
+        }
         await key(tv, "onNow").click();
         await on(tv, "channel:ch-000");
         const channels = fixture("tv_on_now").items as { channel: object }[];
@@ -1512,9 +1591,12 @@ test("Guide from a waiting channel leaves filtered On Now for the selected stati
         await tv.page.locator('.channel-card [data-focus="guide"]').click();
         await on(tv, "program:3:" + start);
         assert.equal(await tv.page.evaluate(() => localStorage.getItem("auger.liveView")), "guide");
-        assert.equal(guide(tv).length, before + 1);
-        assert.match(guide(tv).at(-1)!.path, /around=3/);
-        assert.doesNotMatch(guide(tv).at(-1)!.path, /group=News/);
+        const reads = guide(tv).slice(before).map(r => new URLSearchParams(r.path.split("?")[1]));
+        assert.equal(reads.length, membership === "filtered 404" ? 2 : 1);
+        assert.ok(reads.every(q => q.get("around") === "3"));
+        assert.equal(reads[0]!.get("group"), membership === "outside" ? null : "News");
+        assert.equal(reads.at(-1)!.get("group"), membership === "later page" ? "News" : null);
+        assert.equal(await key(tv, "scope").innerText(), membership === "later page" ? "News" : "All");
         assert.equal(await tv.page.locator(".channel-player").count(), 0);
         assert.equal(await tv.page.locator(".guide-now").isVisible(), true);
     } finally { await tv.page.context().close(); }
@@ -1597,6 +1679,28 @@ test("Live paging keeps the first page and focus through a failed read, retry an
     } finally { held.release(); await tv.page.context().close(); }
 });
 
+test("Later cards reserve two title lines and include the channel number", async () => {
+    const { tv } = await open(4, "UTC");
+    try {
+        const titles = ["News", "Mysteries of the Abandoned Buildings of the Old World and Their Hidden Treasures"];
+        const items = titles.map((title, i) => ({ channel: { ...display(start, i).channel, number: String(101 + i), name: "History",
+            matched: { by: "upcoming", program_start_at: iso(start + 3600000), program_title: title } }, reason: "no_program" }));
+        tv.fake.script("/tv/on-now?limit=100&q=history", { status: 200, body: { ...fixture("tv_on_now"), items } });
+        await select(tv);
+        await on(tv, "channel:0");
+        await key(tv, "search-live").click();
+        await key(tv, "live-query").fill("history");
+        await tv.jump(260);
+        await key(tv, "later:1").waitFor();
+        const layout = await tv.page.locator(".live-later").evaluateAll(cards => cards.map(card => {
+            const title = card.querySelector(".live-tv-heading")!;
+            return [card.clientWidth, card.clientHeight, title.clientHeight, title.scrollHeight > title.clientHeight,
+                getComputedStyle(title).webkitLineClamp, card.querySelector(".live-tv-name bdi")!.textContent];
+        }));
+        assert.deepEqual(layout, [[340, 182, 64, false, "2", "101 History"], [340, 182, 64, true, "2", "102 History"]]);
+    } finally { await tv.page.context().close(); }
+});
+
 test("Live search retains matches while typing and after a failed recheck, and labels tomorrow in the schedule zone", async () => {
     const { tv } = await open(6);
     const read = "/tv/on-now?limit=100&q=abc";
@@ -1636,6 +1740,33 @@ test("Live search retains matches while typing and after a failed recheck, and l
         assert.equal(await input.inputValue(), "abcc");
         assert.equal(await tv.page.getByText("private").count(), 0);
     } finally { held.release(); await tv.page.context().close(); }
+});
+
+test("Channels shown reveals the focused group when collections arrive above it", async () => {
+    const { tv } = await open(4);
+    try {
+        await select(tv);
+        await on(tv, "channel:0");
+        await key(tv, "scope").click();
+        await key(tv, "group:News").click();
+        await on(tv, "channel:0");
+        const path = "/tv/collections?include_hidden=true";
+        const items = Array.from({ length: 18 }, (_, i) => ({ id: "col-" + i, name: "List " + i, channel_count: 1, hidden: false }));
+        tv.fake.script(path, { status: 200, body: { lineup_revision: "a", items } });
+        const held = tv.fake.hold(path);
+        try {
+            await key(tv, "scope").click();
+            await on(tv, "group:News");
+            await tv.eventually(async () => tv.fake.heldReplies === 1, "collections still loading");
+        } finally { held.release(); }
+        await key(tv, "group:Sports").waitFor();
+        await key(tv, "collection:col-17").waitFor();
+        await tv.page.clock.runFor(500);
+        assert.equal(await tv.focused(), "group:News");
+        const list = (await tv.page.locator(".live-choices").boundingBox())!;
+        const row = (await key(tv, "group:News").boundingBox())!;
+        assert.ok(row.y >= list.y && row.y + row.height <= list.y + list.height, JSON.stringify({ list, row }));
+    } finally { await tv.page.context().close(); }
 });
 
 test("Live filters mark the chosen group and its count immediately, once across overlapping pages", async () => {
@@ -1744,6 +1875,28 @@ test("Guide station initials survive a held or failed logo and disappear under a
     } finally { release(); await tv.page.context().close(); }
 });
 
+test("Live search shows only the large No results title and magnifying glass on black", async () => {
+    const { tv } = await open(3);
+    try {
+        await select(tv);
+        await on(tv, "channel:0");
+        await key(tv, "search-live").click();
+        tv.fake.script("/tv/on-now?limit=100&q=missing", { status: 200, body: { ...fixture("tv_on_now"), items: [] } });
+        await key(tv, "live-query").fill("missing");
+        await tv.jump(260);
+        await tv.page.getByText("No results").waitFor();
+        const empty = tv.page.locator(".live-search .library-empty");
+        const layout = await empty.evaluate(node => ({
+            text: node.textContent,
+            size: parseFloat(getComputedStyle(node.querySelector("h2")!).fontSize),
+            width: node.querySelector("svg")!.getBoundingClientRect().width,
+            gap: node.querySelector("svg")!.getBoundingClientRect().top - document.querySelector(".live-search-header")!.getBoundingClientRect().bottom,
+            background: getComputedStyle(node.closest(".skyline-content")!).backgroundColor,
+        }));
+        assert.deepEqual(layout, { text: "No results", size: 36.803, width: 92, gap: 68, background: "rgb(0, 0, 0)" });
+    } finally { await tv.page.context().close(); }
+});
+
 test("Live empty favorites, collections and searches explain the active filter", async () => {
     const { tv } = await open(0);
     try {
@@ -1757,7 +1910,14 @@ test("Live empty favorites, collections and searches explain the active filter",
             await key(tv, "scope").click();
             await key(tv, choice).click();
             await state.filter({ hasText: title }).waitFor();
+            assert.equal(await tv.focused(), "clear");
+            assert.equal(await key(tv, "retry").count(), 0);
             assert.equal(await state.locator("svg").count(), 1);
+            assert.ok((await state.locator("svg").boundingBox())!.width >= 90);
+            if (choice === "favorites") {
+                assert.notEqual(await key(tv, "scope").locator("svg path").evaluate(path => getComputedStyle(path).fill), "none");
+                assert.equal(await key(tv, "scope").locator("svg path").getAttribute("d"), await state.locator("svg path").getAttribute("d"));
+            }
             assert.ok((await state.innerText()).includes(hint));
             await key(tv, "clear").click();
             await state.filter({ hasText: "No channels yet" }).waitFor();
@@ -1767,10 +1927,11 @@ test("Live empty favorites, collections and searches explain the active filter",
         await key(tv, "live-query").fill("missing");
         await tv.jump(260);
         await tv.page.getByText("No results").waitFor();
-        assert.match(await tv.page.locator(".live-search").innerText(), /Try a different search term/);
+        assert.equal(await tv.page.locator(".live-search .library-empty").innerText(), "No results");
         await key(tv, "apply-search").click();
         await on(tv, "clear");
         assert.match(await state.innerText(), /No results\s+All · .*missing/);
+        assert.ok((await state.locator("svg").boundingBox())!.width >= 90);
     } finally { await tv.page.context().close(); }
 });
 

@@ -1,9 +1,14 @@
 .live-tv-state { margin: 280px auto 0; text-align: center; font-size: 28px; }
 /* ContentUnavailableView (EmptyStateView.swift, 9cf66a72). */
-.live-tv-state .library-empty { gap: 4px; padding-top: 30px; }
+.live-tv-state .library-empty, .live-search .library-empty { gap: 4px; padding-top: 30px; }
 .live-tv-state.guide .library-empty { padding-top: 134px; }
-.live-tv-state .library-empty-icon { height: 76px; margin-bottom: 35px; color: rgba(237,237,237,.35); }
-.live-tv-state .library-empty-title { font-size: calc(38px * var(--silo-sf-cap-scale)); line-height: 46px; font-weight: 700; letter-spacing: .5px; }
+.live-tv-state .library-empty-icon, .live-search .library-empty-icon { height: 76px; margin-bottom: 35px; color: rgba(237,237,237,.35); }
+/* Centre each symbol's ink on the same 76px line as the TV mark. */
+.live-tv-state span.library-empty-icon, .live-search .library-empty-icon { display: flex; align-items: center; }
+.live-tv-state .library-empty-icon svg, .live-search .library-empty-icon svg { width: 92px; height: 92px; }
+.live-tv-state [data-symbol=star] svg { width: 108px; height: 108px; }
+.live-tv-state [data-symbol="square.stack.3d.up.fill"] svg { width: 112px; height: 112px; }
+.live-tv-state .library-empty-title, .live-search .library-empty-title { font-size: calc(38px * var(--silo-sf-cap-scale)); line-height: 46px; font-weight: 700; letter-spacing: .5px; }
 .live-tv-state .library-empty-body { font-size: calc(29px * var(--silo-sf-cap-scale)); line-height: 36px; letter-spacing: .3px; }
 [dir="rtl"] .live-tv-state .library-empty * { letter-spacing: 0; }
 .browse[data-view^="live:"] .skyline-content { left: 80px; width: 1760px; top: 138px; height: 850px; }
@@ -242,17 +247,25 @@
 .live-checking { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 23px; }
 .live-option span { opacity: .7; font-size: 23px; }
 .live-choices { margin-top: 14px; min-height: 0; border-top: 1px solid rgba(255,255,255,.17); }
+.player-alert.live-warning { position: fixed; z-index: 11; bottom: 80px; inset-inline-end: 80px; max-width: 760px; pointer-events: none; }
 .live-failure { color: #ffada8; }
-.browse[data-view="live:search"] .skyline-content { box-sizing: border-box; top: 0; left: 0; width: 1920px; height: 1080px; padding: 64px 108px; background: #101010; z-index: 8; }
+.browse[data-view="live:search"] .skyline-content { box-sizing: border-box; top: 0; left: 0; width: 1920px; height: 1080px; padding: 64px 108px; background: black; z-index: 8; }
 .live-search-input { display: block; box-sizing: border-box; width: 100%; height: 72px; padding: 0 28px; border: 0; border-radius: 40px; background: #2a2a2a; color: white; font-size: 28px; }
 .live-search-input:focus { background: white; color: black; outline: none; }
 .live-search-header { display: flex; align-items: center; gap: 20px; margin: 24px 0; }
 .live-search-header h1 { margin: 0; font-size: 36px; }
-.live-search-header .live-pill:last-child { margin-inline-start: auto; }
-.live-search h2 { margin: 20px 0 4px; font-size: 29px; }
+.live-search-header [data-focus=clear-query], .live-search-header [data-focus=cancel] { margin-inline-start: auto; }
+.live-search-header [data-focus=clear-query] + [data-focus=cancel] { margin-inline-start: 0; }
+.live-search .icon-forward { width: 18px; height: 18px; }
+.live-search .library-empty { padding-top: 52px; margin-bottom: 20px; }
+.live-search > h2 { margin: 20px 0 4px; font-size: 29px; }
 .live-search .live-search-row { display: flex; gap: 20px; padding: 14px; margin-bottom: 16px; overflow: hidden; }
 .live-search-card, .live-later { flex: none; width: 340px; }
 .live-search-card .live-tv-picture { height: 182px; }
 .live-later { flex-direction: column; align-items: flex-start; gap: 10px; padding: 20px; border-radius: 24px; }
 .live-later > * { max-width: 100%; }
-.live-later > span { white-space: normal; text-align: start; }
+.live-later > span, .live-later .live-tv-name { font-size: 23px; line-height: 28px; white-space: normal; }
+.live-later > span { opacity: .72; font-variant-numeric: tabular-nums; }
+.live-later .live-tv-heading { white-space: normal; line-height: 32px; height: 64px; }
+.live-later .live-tv-name { margin: 0; font-weight: 500; }
+.live-later .live-tv-name bdi { margin-inline-start: 8px; opacity: .82; }
