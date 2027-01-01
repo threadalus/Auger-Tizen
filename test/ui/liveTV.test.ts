@@ -1142,6 +1142,22 @@ test("scheduled picture skips add up to the live edge and a held skip cannot pas
     } finally { await tv.page.context().close(); }
 });
 
+test("Channels opens from Play/Pause after a pending picture skip", async () => {
+    const tv = await watchScheduled();
+    try {
+        await tv.remote(10009);
+        const initial = await seekCalls(tv);
+        await tv.remote(37);
+        await tv.page.evaluate(() => window.webapis.avplay.finishSeek());
+        await tv.remote(37);
+        await tv.remote(13);
+        assert.equal(await tv.focused(), "pause");
+        await holdForChannels(tv);
+        assert.equal(await tv.focused(), "station:ch-000");
+        assert.deepEqual(await seekCalls(tv), [...initial, "seekTo 80000"]);
+    } finally { await tv.page.context().close(); }
+});
+
 test("scheduled skips distinguish five seconds behind live from Go to live and stop in the first second", async () => {
     const tv = await watchScheduled();
     try {
@@ -1189,6 +1205,13 @@ test("live picture skips show the timeline and the rewind note without moving fo
             assert.equal(await timeline.locator(".live-tv-progress").evaluate(node => (node as HTMLElement).style.width), width);
             assert.equal(await timeline.locator(".channel-remaining").innerText(), "1h 18m left");
             assert.equal(await tv.page.getByText("Rewind isn’t available").isVisible(), true);
+            const start = await timeline.locator(".channel-start").boundingBox();
+            const note = await timeline.locator(".player-time-note").boundingBox();
+            const remaining = await timeline.locator(".channel-remaining").boundingBox();
+            assert.ok(start && note && remaining);
+            assert.ok(note.x - (start.x + start.width) >= 22);
+            assert.ok(remaining.x - (note.x + note.width) >= 22);
+            assert.equal(await timeline.locator(".channel-remaining").evaluate(node => getComputedStyle(node).opacity), "1");
             await tv.jump(2999);
             assert.equal(await tv.page.getByText("Rewind isn’t available").isVisible(), true);
         }

@@ -1217,6 +1217,58 @@ for (const [kind, key, start, first, last] of [
     } finally { await page.close(); }
 });
 
+for (const [name, key] of [["Select", ENTER], ["Up", UP], ["Down", DOWN]] as const) test(`${name} cancels a pending picture skip when revealing Play/Pause`, async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing(TRACKS));
+        await remote(page, BACK);
+        await remote(page, RIGHT);
+        await remote(page, RIGHT);
+        assert.equal(await page.locator(".player-bar").getAttribute("aria-valuenow"), "774");
+        await remote(page, key);
+        assert.equal(await focused(page), "pause");
+        if (key === ENTER) await remote(page, ENTER);
+        else {
+            await remote(page, BACK);
+            assert.equal(await focused(page), "player");
+            assert.equal(await page.locator(".player-overlay-hidden").count(), 1);
+        }
+        await page.clock.runFor(350);
+        assert.deepEqual(await commands(page), key === ENTER ? ["seekToSeconds 764", "togglePause"] : ["seekToSeconds 764"]);
+    } finally { await page.close(); }
+});
+
+for (const origin of ["picture", "timeline"]) test(`a ${origin} hold starts from the immediate skip still in flight`, async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing(TRACKS));
+        await remote(page, origin === "picture" ? BACK : UP);
+        await remote(page, RIGHT);
+        await holdKey(page, RIGHT);
+        await page.clock.runFor(300);
+        await keyEvent(page, "keyup", RIGHT);
+        await remote(page, ENTER);
+        assert.deepEqual(await commands(page), ["seekToSeconds 764", "seekToSeconds 766", ...(origin === "timeline" ? ["setPaused false"] : [])]);
+    } finally { await page.close(); }
+});
+
+test("loading disarms an arrow before its hold begins even if playback returns before release", async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing(TRACKS));
+        await remote(page, BACK);
+        await holdKey(page, RIGHT);
+        await page.clock.runFor(200);
+        await show(page, { phase: "loading", title: "The Movie" });
+        await show(page, playing(TRACKS));
+        await page.clock.runFor(100);
+        await keyEvent(page, "keyup", RIGHT);
+        assert.equal(await page.locator(".player-hold-seek").isVisible(), false);
+        await page.clock.runFor(350);
+        assert.deepEqual(await commands(page), []);
+    } finally { await page.close(); }
+});
+
 test("a picture hold counts unmarked repeats once and keeps running after release until Select", async () => {
     const { page } = await open();
     try {
