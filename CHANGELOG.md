@@ -6,6 +6,13 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.44.0] - 2027-01-01
+
+### Features
+
+- **Playback**: Show Info below the playback buttons ([#1479](https://github.com/threadalus/Auger-Tizen/pull/1479), [`c9fbc638`](https://github.com/threadalus/Auger-Tizen/commit/c9fbc638))
+- **Playback**: Show recent and nearby channels below the controls ([#1480](https://github.com/threadalus/Auger-Tizen/pull/1480), [`dafc5cde`](https://github.com/threadalus/Auger-Tizen/commit/dafc5cde))
+
 ## [1.43.0] - 2027-01-01
 
 ### Features
