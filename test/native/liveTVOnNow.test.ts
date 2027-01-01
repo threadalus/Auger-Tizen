@@ -64,6 +64,23 @@ test("On Now watches only visible programme ends and off-air starts, retaining c
     store.cover();
 });
 
+test("a failed On Now read tries again by itself after exactly 20 seconds", async () => {
+    const { store, fake, clock, paths } = await rig();
+    const missing = problem(404, "not_found", "private");
+    fake.script(path, ok([first]), missing, ok([first, slots[1]]));
+    await store.refresh();
+    await store.refresh();
+    assert.equal(store.failed, true);
+    assert.equal(store.rows.length, 1);
+    await clock.advance(19999);
+    assert.equal(paths().length, 2);
+    await clock.advance(1);
+    assert.equal(paths().length, 3);
+    assert.equal(store.failed, false);
+    assert.equal(store.rows.length, 2);
+    store.cover();
+});
+
 test("both lists restart a changed revision, deduplicate in order and reject cursor loops atomically", async () => {
     const { store, fake, core, paths } = await rig();
     const second = path + "&cursor=x%2Fy";
