@@ -221,7 +221,7 @@ export function mountScrub(host: ScrubHost): Scrub {
             }
             timeline = true;
             timelineMoved = false;
-            seekPreview = view.positionSeconds;
+            seekPreview = pendingSkipTarget ?? view.positionSeconds;
         }
         autoRate = rate;
         cancelAuto?.();
@@ -267,7 +267,7 @@ export function mountScrub(host: ScrubHost): Scrub {
         timeline = false;
         timelineMoved = false;
         autoRate = forward ? 1 : -1;
-        seekPreview = view.positionSeconds;
+        seekPreview = pendingSkipTarget ?? view.positionSeconds;
         cancelAuto?.();
         const tick = (): void => {
             const view = live();
@@ -356,6 +356,7 @@ export function mountScrub(host: ScrubHost): Scrub {
         set pendingTarget(seconds) { pendingSkipTarget = seconds; },
         cancel: cancelScrub,
         press(key, event, hidden = false) {
+            if (!live() || !canSeek()) return;
             const step = key === "left" ? -1 : 1;
             const direction = key === "left" ? "backward" : "forward";
             arrow.press(key, event, () => {

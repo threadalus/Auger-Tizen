@@ -82,7 +82,8 @@
 /* The art fills the page, sharp; the scrim keeps the text column readable. */
 .player-next-backdrop { position: fixed; inset: 0; z-index: -1; overflow: hidden; background: #000; pointer-events: none; }
 .player-next-backdrop[hidden] { display: none; }
-.player-next-backdrop-art { position: absolute; inset: 0; background-size: cover; background-position: center; }
+.player-next-backdrop-art { position: absolute; inset: 0; }
+.player-next-backdrop-art img { width: 100%; height: 100%; object-fit: cover; }
 .player-next-deck[hidden] { display: none; }
 
 /* Up Next is one page before and after the video ends, laid out from the bottom like the Apple TV app's. Only the corner video leaves. */

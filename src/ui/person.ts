@@ -5,6 +5,7 @@ import { operations } from "../api/operations.ts";
 import type { CatalogPage } from "../contracts/v2/catalog.ts";
 import type { Person } from "../contracts/v2/details.ts";
 import type { CatalogQueryRequest, MediaScope } from "../contracts/v2/discovery.ts";
+import type { CardFlags } from "./cardFlags.ts";
 import type { NativeSession } from "../session/session.ts";
 import { createForegroundRunner, idleFocusReader, type Arrival, type FocusReader, type ForegroundRunner, type ForegroundSlot, type Paint, type RouteEntry } from "./browseEnv.ts";
 import type { FocusTarget } from "./browseFocus.ts";
@@ -107,6 +108,7 @@ export interface PersonOptions {
     readonly id: string;
     readonly title: string;
     readonly session: NativeSession;
+    readonly cardFlags?: CardFlags;
     readonly clock?: Clock;
     readonly focus?: FocusReader;
     readonly foreground?: ForegroundRunner;
@@ -264,11 +266,13 @@ export function createPerson(options: PersonOptions): PersonModule {
 
             for (let position = append ? targetIndex : 0; position <= targetIndex; position++) {
                 let startsOver = false;
+                let record = options.cardFlags?.listing();
                 try {
                     fetched = await session.call({ ...operations.queryCatalogItems(personQuery(id, filter, nextCursors[position])), profileScoped: true, signal: slot.signal });
                 } catch (err) {
                     if (slot.signal.aborted || position === 0 || !(err instanceof ApiError) || err.problemId !== "invalid_cursor") throw err;
                     // Apple nextCatalogPage replaces the list with a fresh first page once.
+                    record = options.cardFlags?.listing();
                     fetched = await session.call({ ...operations.queryCatalogItems(personQuery(id, filter)), profileScoped: true, signal: slot.signal });
                     startsOver = true;
                     restarted = true;
@@ -280,6 +284,7 @@ export function createPerson(options: PersonOptions): PersonModule {
                 if (fetched.nextCursor !== undefined && nextCursors.includes(fetched.nextCursor)) {
                     throw new ApiError({ kind: "invalid_response", path: "personFilmography.page.next_cursor" });
                 }
+                record?.(fetched.items);
                 const seen = new Set(items.map(item => item.id));
                 items.push(...fetched.items.filter(item => {
                     if (seen.has(item.id)) return false;

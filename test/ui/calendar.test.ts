@@ -1156,3 +1156,17 @@ test(`Calendar air times use the app language under ${locale}`, async () => {
     } finally { await tv.page.context().close(); }
 });
 }
+
+for (const mismatch of [false, true]) calendarTest(`Calendar keeps the known watched action after a ${mismatch ? "mismatched" : "failed"} item read`, async tv => {
+    await activate(tv, "calendar"); await ready(tv, 3);
+    const path = "/catalog/items/episode%3As1e22?image_size=large";
+    tv.fake.script(path, mismatch ? { status: 200, body: fixture("get_catalog_item_ok") } : problem(404, "not_found", "Not found"));
+    const before = tv.fake.requests.length;
+    await tv.page.locator('.calendar-event[data-content-id="episode:s1e22"]').focus();
+    await tv.down(13); await tv.jump(650); await tv.up(13);
+    await tv.eventually(async () => tv.fake.requests.length > before && tv.pendingReplies === 0 && await tv.page.locator(".card-menu-loading").count() === 0, "Calendar item read settled");
+    assert.deepEqual(tv.fake.requests.slice(before).filter(r => r.path.startsWith("/catalog/items/")).map(r => r.path), [path]);
+    assert.equal(await tv.page.getByRole("alertdialog").count(), 0);
+    assert.deepEqual(await tv.page.getByRole("menuitem").allInnerTexts(), ["Mark as Watched"]);
+    assert.equal(await tv.focused(), "watched");
+});

@@ -448,3 +448,32 @@ test("watch detail versions decode presentation group key and part index, and le
     assert.equal(detail.versions[1]?.presentationGroupKey, undefined);
     assert.equal(detail.versions[1]?.presentationPartIndex, undefined);
 });
+
+test("catalog item batches use a replayable read and match only requested, accessible episode flags", () => {
+    const capability = operations.getCatalogSearchCapabilities().decode;
+    const base = { revision: "1", state: "available", allowed: true };
+    assert.equal(capability(base).itemsBatch, undefined);
+    assert.equal(capability({ ...base, items_batch: true }).itemsBatch, true);
+    assert.equal(capability({ ...base, items_batch: false }).itemsBatch, false);
+    assert.throws(() => capability({ ...base, items_batch: "true" }), WireError);
+    const ids = ["e1", "e2", "e3"];
+    const spec = operations.getCatalogItemsBatch(ids);
+    assert.equal(spec.method, "POST");
+    assert.equal(spec.path, "/catalog/items/batch");
+    assert.deepEqual(spec.body, { ids });
+    assert.equal(spec.retry, "safe");
+    assert.equal(spec.replayAfterRefresh, true);
+    const item = { type: "episode", content_id: "e1", user_state: { played: false, is_favorite: true } };
+    assert.deepEqual(spec.decode({ items: [
+        { ...item, content_id: "e3", user_state: { in_watchlist: false } },
+        { ...item, content_id: "other" }, { ...item, content_id: "e2" },
+        { ...item, type: "movie", user_state: { played: true, is_favorite: false } }, item,
+    ], missing_ids: ["e2"] }), [
+        { id: "e3", played: undefined, watchlist: false }, { id: "e1", played: false, favorite: true },
+    ]);
+    assert.throws(() => spec.decode({ items: [item], missing_ids: [3] }), WireError);
+    assert.throws(() => spec.decode({ items: [{ ...item, user_state: { played: "yes" } }], missing_ids: [] }), WireError);
+    for (const invalid of [[], ["e1", "e1"], [" "], Array.from({ length: 101 }, (_, i) => String(i))]) {
+        assert.throws(() => operations.getCatalogItemsBatch(invalid), RangeError);
+    }
+});
