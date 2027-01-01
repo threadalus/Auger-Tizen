@@ -59,7 +59,79 @@ export function decodeAppearance(value: unknown, profileId: string): SubtitleApp
     return result as SubtitleAppearance;
 }
 
-export interface SubtitleCue { readonly start: number; readonly end: number; readonly text: string }
+/** ASS keypad alignment (1 bottom left, 9 top right), optionally anchored to a fraction of the picture. */
+export interface SubtitlePlacement {
+    readonly alignment: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+    readonly position?: { readonly x: number; readonly y: number };
+}
+
+export interface SubtitleCue { readonly start: number; readonly end: number; readonly text: string; readonly placement?: SubtitlePlacement }
+
+function decimal(value: string): number {
+    return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value) ? Number(value) : NaN;
+}
+
+function fraction(value: string, scale: number): number | undefined {
+    const ratio = decimal(value) / scale;
+    return Number.isFinite(ratio) ? Math.min(1, Math.max(0, ratio)) : undefined;
+}
+
+// Apple's WebVTT placement uses the nearer edge for percentages and only the sign of a line number.
+function webVttPlacement(settings: string): SubtitlePlacement | undefined {
+    let column: 0 | 1 | 2 | undefined, row: 0 | 1 | 2 | undefined;
+    let x: number | undefined, y: number | undefined;
+    for (const setting of settings.toLowerCase().split(/\s+/)) {
+        const colon = setting.indexOf(":");
+        if (colon < 0) continue;
+        const name = setting.slice(0, colon), value = setting.slice(colon + 1);
+        if (name === "vertical" && (value === "lr" || value === "rl")) return undefined;
+        if (name === "align") {
+            if (value === "start" || value === "left") column = 0;
+            else if (value === "center" || value === "centre" || value === "middle") column = 1;
+            else if (value === "end" || value === "right") column = 2;
+        }
+        if (name !== "line" && name !== "position") continue;
+        const [amount = "", anchor] = value.split(",");
+        if (amount.endsWith("%")) {
+            const percent = fraction(amount.slice(0, -1), 100);
+            if (percent === undefined) return undefined;
+            if (name === "position") {
+                x = percent;
+                continue;
+            }
+            y = percent;
+            row = y >= 0.5 ? 0 : 2;
+        } else {
+            if (name !== "line" || !/^[+-]?\d+$/.test(amount) || !Number.isSafeInteger(Number(amount))) return undefined;
+            y = undefined;
+            row = Number(amount) < 0 ? 0 : 2;
+        }
+        if (anchor === "start") row = 2;
+        else if (anchor === "center" || anchor === "centre" || anchor === "middle") row = 1;
+        else if (anchor === "end") row = 0;
+    }
+    if (row === undefined && column === undefined && x === undefined) return undefined;
+    const alignment = ((row ?? 0) * 3 + (column ?? 1) + 1) as SubtitlePlacement["alignment"];
+    return y === undefined ? { alignment } : { alignment, position: { x: x ?? (column ?? 1) / 2, y } };
+}
+
+function assPlacement(body: string, width: number, height: number): SubtitlePlacement | undefined {
+    let alignment: SubtitlePlacement["alignment"] | undefined;
+    let position: SubtitlePlacement["position"];
+    for (const block of body.match(/\{[^{}]*\}/g) ?? []) {
+        for (const tag of block.slice(1, -1).split("\\").slice(1)) {
+            if (/^an[1-9]$/.test(tag)) alignment = Number(tag[2]) as SubtitlePlacement["alignment"];
+            if (!tag.startsWith("pos")) continue;
+            const point = /^pos\(([^,]*),([^,]*)\)$/.exec(tag);
+            const x = fraction(point?.[1]?.trim() ?? "", width);
+            const y = fraction(point?.[2]?.trim() ?? "", height);
+            if (x === undefined || y === undefined) return undefined;
+            position = { x, y };
+        }
+    }
+    if (position) return { alignment: alignment ?? 2, position };
+    return alignment === undefined ? undefined : { alignment };
+}
 
 function seconds(value: string): number {
     const parts = value.trim().replace(",", ".").split(":").map(Number);
@@ -68,8 +140,8 @@ function seconds(value: string): number {
 
 export function decodeCues(text: string, format: string, origin: number): readonly SubtitleCue[] {
     const cues: SubtitleCue[] = [];
-    const add = (start: number, end: number, text: string): void => {
-        if (Number.isFinite(start) && Number.isFinite(end) && end > start) cues.push({ start: start + origin, end: end + origin, text });
+    const add = (start: number, end: number, text: string, placement?: SubtitlePlacement): void => {
+        if (Number.isFinite(start) && Number.isFinite(end) && end > start) cues.push({ start: start + origin, end: end + origin, text, ...(placement && { placement }) });
     };
     const plain = (text: string): string => text.replace(/<[^>]*>/g, "").replace(/&(?:amp|lt|gt|nbsp|quot|apos);/g, entity => ({ "&amp;": "&", "&lt;": "<", "&gt;": ">", "&nbsp;": " ", "&quot;": '"', "&apos;": "'" })[entity] ?? entity).replace(/\n+$/, "");
     if (format === "vtt" || format === "webvtt" || format === "srt") {
@@ -78,21 +150,36 @@ export function decodeCues(text: string, format: string, origin: number): readon
             if (trimmed === "" || trimmed.startsWith("WEBVTT") || /^(?:NOTE|STYLE|REGION)(?:\s|$)/.test(trimmed)) continue;
             const lines = block.split("\n");
             const index = lines.findIndex(line => line.includes(" --> "));
-            const timing = lines[index]?.match(/^(\S+)\s+-->\s+(\S+)/);
-            if (timing !== null && timing !== undefined) add(seconds(timing[1] ?? ""), seconds(timing[2] ?? ""), plain(lines.slice(index + 1).join("\n")));
+            const timing = lines[index]?.match(/^(\S+)\s+-->\s+(\S+)(.*)/);
+            if (timing) add(seconds(timing[1] ?? ""), seconds(timing[2] ?? ""), plain(lines.slice(index + 1).join("\n")),
+                format !== "srt" && timing[3] ? webVttPlacement(timing[3]) : undefined);
         }
     } else if (format === "ass" || format === "ssa") {
-        // shortcut: ASS text only; add a full renderer when authored styles and drawings are required.
         let fields: string[] = [];
-        let events = false;
-        for (const line of text.split(/\r?\n/)) {
-            if (line.startsWith("[")) events = line.trim().toLowerCase() === "[events]";
-            if (!events) continue;
+        let section = "", width = NaN, height = NaN;
+        for (const line of text.replace(/^\uFEFF/, "").split(/\r\n?|\n/)) {
+            if (line.startsWith("[")) {
+                section = line.trim().toLowerCase();
+                // Apple's fallback canvas when either script dimension is missing or invalid.
+                if (section === "[events]" && !(width > 0 && height > 0 && Number.isFinite(width) && Number.isFinite(height))) {
+                    width = 384;
+                    height = 288;
+                }
+            }
+            if (section === "[script info]") {
+                const field = line.trim().toLowerCase();
+                if (field.startsWith("playresx:")) width = decimal(field.slice(9).trim());
+                if (field.startsWith("playresy:")) height = decimal(field.slice(9).trim());
+            }
+            if (section !== "[events]") continue;
             if (/^Format:/i.test(line)) fields = line.slice(7).split(",").map(field => field.trim().toLowerCase());
             if (!/^Dialogue:/i.test(line) || fields[fields.length - 1] !== "text") continue;
             const parts = line.slice(9).split(",");
-            if (/\\p[1-9]/.test(parts.slice(fields.length - 1).join(","))) continue;
-            add(seconds(parts[fields.indexOf("start")] ?? ""), seconds(parts[fields.indexOf("end")] ?? ""), parts.slice(fields.length - 1).join(",").replace(/\{[^}]*\}/g, "").replace(/\\[Nn]/g, "\n").replace(/\\h/g, " "));
+            const body = parts.slice(fields.length - 1).join(",");
+            if (/\\p\s*\+?0*[1-9]/.test(body)) continue;
+            add(seconds(parts[fields.indexOf("start")] ?? ""), seconds(parts[fields.indexOf("end")] ?? ""),
+                body.replace(/\{[^{}]*\}/g, "").replace(/\\[Nn]/g, "\n").replace(/\\h/g, " "),
+                assPlacement(body, width, height));
         }
     } else throw new Error("Unsupported subtitle format");
     return cues.sort((a, b) => a.start - b.start);

@@ -710,6 +710,45 @@ for (const [mode, label] of [["ask", "Skip Intro"], ["always", "Watch Intro"]] a
     });
 }
 
+for (const older of [false, true]) test(`positioned subtitles in the ${older ? "lowered" : "modern"} bundle keep the sign on the picture and dialogue at the Profile inset`, async () => {
+    const catalog = new FakeCatalog();
+    const { tv, playback, violations } = await openPackage(older ? ageEngine : undefined, catalog);
+    catalog.watchOverrides.set("movie:m0001", { effective_subtitle_track_signature: playback.file("42").inventory[1] });
+    const settings = new FakeSettings(tv.fake);
+    settings.revision = 32;
+    settings.subtitleBrightness = settings.remainingRows = true;
+    settings.profile().set("playback.subtitle_appearance", { fontFamily: "monospace", fontSize: "xxlarge", position: "lower-third", fontColor: "#ff8000", backgroundColor: "#0080ff" });
+    settings.profile().set("playback.subtitle_brightness", { sdr: 50 });
+    playback.next.push({ size: { width: 2390, height: 1000 }, subtitle: 1, subtitleArtifact: { url: `${tv.fake.origin}/api/v2/captions?token=sign`, format: "vtt", timing_origin_seconds: 0 } });
+    tv.fake.script("/captions?token=sign", { status: 200, text: [
+        "WEBVTT", "", "00:00.000 --> 02:00:00.000 line:10% position:25% align:start", "&lt;img src=x&gt;",
+        "", "00:00.000 --> 02:00:00.000", "Dialogue",
+    ].join("\n") });
+    try {
+        await signIn(tv);
+        assert.deepEqual(bundleReads(tv), older ? LEGACY : MODERN);
+        await openDetails(tv);
+        await play(tv);
+        const dialogue = tv.page.locator(".player-captions");
+        await tv.eventually(async () => (await dialogue.textContent())?.includes("Dialogue") === true, "sidecar loaded");
+        assert.equal(await dialogue.textContent(), "Dialogue");
+        const box = (await dialogue.boundingBox())!;
+        assert.equal(Math.round(box.y + box.height), 788);
+        const sign = tv.page.locator(".player-caption-viewport").getByText("<img src=x>", { exact: true });
+        assert.equal(await sign.count(), 1);
+        assert.equal(await sign.locator("img").count(), 0);
+        const rect = (await sign.boundingBox())!;
+        assert.equal(rect.x, 480);
+        assert.equal(Math.round(rect.y), 219, "10% into the 803px high picture");
+        const style = await sign.evaluate(node => {
+            const { fontFamily, fontSize, color, backgroundColor } = getComputedStyle(node);
+            return [fontFamily, Math.round(parseFloat(fontSize)), color, backgroundColor];
+        });
+        assert.deepEqual(style, ["monospace, sans-serif", 65, "rgb(128, 64, 0)", "rgba(0, 64, 128, 0.75)"]);
+        assert.deepEqual(violations, []);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
 async function openCaptionedMovie() {
     const catalog = new FakeCatalog();
     const { tv, playback, violations } = await openPackage(ageEngine, catalog);

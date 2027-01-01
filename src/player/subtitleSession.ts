@@ -383,7 +383,8 @@ export class SubtitleSession {
 
     captionsView(plan: PlaybackPlan, transportHiddenOrFrozen: boolean): CaptionsOverlayView | undefined {
         const heldByDirectSwitch = this.state.phase === "direct_embedded_switching" && this.state.localFallback.mode !== "active_native";
-        return this.captions.captionsView(this.captionInstant(plan), transportHiddenOrFrozen || heldByDirectSwitch, subtitleRange(plan));
+        const { width, height } = plan.source;
+        return this.captions.captionsView(this.captionInstant(plan), transportHiddenOrFrozen || heldByDirectSwitch, subtitleRange(plan), width && height ? width / height : undefined);
     }
 
     // --- Viewer actions ---
