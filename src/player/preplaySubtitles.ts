@@ -1,5 +1,5 @@
 import type { CatalogSubtitleTrack, SubtitleIntent, SubtitlePreferences, SubtitleSignature } from "../contracts/v2/preplaySubtitles.ts";
-import { titleIndicatesCommentary } from "./trackLabels.ts";
+import { isBitmapFormat, titleIndicatesCommentary, titleIndicatesHearingImpaired } from "./trackLabels.ts";
 import type { SubtitleTrack } from "../contracts/v2/playback.ts";
 
 const normalized = (value: string | undefined): string => value?.trim().toLowerCase() ?? "";
@@ -69,6 +69,57 @@ export function preferredCatalogSubtitle<Track extends SubtitleSignature>(tracks
         if (score > bestScore || (score === bestScore && sourceWins)) { best = track; bestScore = score; }
     }
     return best;
+}
+
+const primary = (value: string | undefined) => language(value).split("-")[0];
+
+function usableFallback(preferences: SubtitlePreferences): string | undefined {
+    if (!preferences.fallbackLanguage) return undefined;
+    const wanted = primary(preferences.language);
+    const fallback = language(preferences.fallbackLanguage);
+    if (!wanted || wanted === "original" || !fallback || fallback === "original" || primary(fallback) === wanted) return undefined;
+    return fallback;
+}
+
+/** PlaybackPrefsResolver.swift:171-181 and DetailPlaybackFormatting.swift:306-315 at 9cf66a72.
+ * A similar forced track must not become an explicit choice before the fallback can run. */
+export function savedSubtitle<Track extends SubtitleSignature>(tracks: readonly Track[], preferences: SubtitlePreferences): Track | undefined {
+    const signature = preferences.signature;
+    if (!signature) return undefined;
+    const match = preferredCatalogSubtitle(tracks, signature);
+    if (!match || !usableFallback(preferences)) return match;
+    const wanted = primary(preferences.language);
+    if (primary(match.language) !== wanted) {
+        return tracks.some(track => deliverable(track) && !track.forced && primary(track.language) === wanted)
+            && matchesSubtitle(match, signature) ? match : undefined;
+    }
+    if (!match.forced) return match;
+    if (!signature.forced) return undefined;
+    return tracks.find(track => deliverable(track) && track.forced && sameRole(track, signature)
+        && track.hearingImpaired === signature.hearingImpaired && savedFormat(track.codec) === savedFormat(signature.codec)
+        && language(track.language) === language(signature.language)
+        && (!signature.label || normalized(track.label) === normalized(signature.label) || (unnamed(track) && unnamed(signature))));
+}
+
+/** PlaybackPrefsResolver.swift:634-666. Downloads are unknown to Details, so try known sources first for SDH. */
+function fallbackSubtitle(inventory: readonly SubtitleTrack[], fallback: string, signature: SubtitleSignature | undefined): SubtitleTrack | undefined {
+    const wanted = primary(fallback);
+    let candidates = inventory.filter(track => primary(track.language) === wanted);
+    const prefer = (predicate: (track: SubtitleTrack) => boolean): void => {
+        const matches = candidates.filter(predicate);
+        if (matches.length) candidates = matches;
+    };
+    const accessible = (track: SubtitleSignature) => track.hearingImpaired || titleIndicatesHearingImpaired(track.label);
+    const sdh = signature !== undefined && accessible(signature);
+    prefer(track => !titleIndicatesCommentary(track.label));
+    prefer(track => track.delivery !== "burn_in_only" && !isBitmapFormat(track.codec));
+    prefer(track => !track.forced);
+    if (sdh) {
+        prefer(track => track.source !== "downloaded");
+        prefer(track => track.source === signature.source);
+    }
+    prefer(track => accessible(track) === sdh);
+    return preferred(candidates, fallback);
 }
 
 function preferred(tracks: readonly SubtitleTrack[], wanted: string | undefined, signature?: SubtitleSignature): SubtitleTrack | undefined {
@@ -165,8 +216,12 @@ const deliverable = (track: Pick<SubtitleTrack, "source" | "codec" | "unplayable
  * Apple's Details selector never seeds a saved choice the server cannot deliver, so the player resolves Auto instead.
  * A pick made on Details stays explicit and starts without subtitles.
  */
-export function playableIntent(intent: SubtitleIntent, tracks: readonly SubtitleTrack[]): SubtitleIntent {
+export function playableIntent(intent: SubtitleIntent, tracks: readonly SubtitleTrack[], preferences?: SubtitlePreferences): SubtitleIntent {
     if (intent.kind !== "track" || intent.saved !== true) return intent;
+    if (preferences && usableFallback(preferences)) {
+        const saved = savedSubtitle(tracks, preferences);
+        return saved ? { ...intent, signature: saved } : { kind: "auto" };
+    }
     const { forced, hearingImpaired } = intent.signature;
     const match = preferredCatalogSubtitle(tracks.filter(track => track.forced === forced && track.hearingImpaired === hearingImpaired), intent.signature);
     return match ? intent : { kind: "auto" };
@@ -189,13 +244,26 @@ export function initialSubtitle(intent: SubtitleIntent, tracks: readonly Subtitl
     const wanted = language(preferences.language);
     const signature = preferences.signature;
     if (!wanted) return preferredCatalogSubtitle(inventory, signature)?.trackId ?? forced();
-    if (preferences.mode === "always" && signature !== undefined) {
+    const fallback = usableFallback(preferences);
+    if (!fallback && preferences.mode === "always" && signature !== undefined) {
         const exact = inventory.filter(track => sameRole(track, signature) && matchesSubtitle(track, signature));
         if (exact.length === 1) return exact[0]?.trackId;
     }
     const audio = language(preferences.audioLanguage);
     if (preferences.mode === "auto" && audio && audio.split("-")[0] === wanted.split("-")[0]) return forced();
-    // Only a usable language missing from this file can leave the choice to the file or plan.
-    return preferred(inventory, wanted, signature)?.trackId
-        ?? (preferences.showForced ? inventory.find(track => track.forced)?.trackId : undefined) ?? current;
+    if (fallback) {
+        const saved = savedSubtitle(inventory, preferences);
+        if (saved) return saved.trackId;
+        const dialogue = inventory.filter(track => !track.forced);
+        const full = preferred(dialogue, wanted, signature);
+        if (full) return full.trackId;
+        const signs = preferred(inventory, wanted, signature);
+        if (preferences.mode === "auto" && primary(audio) === primary(fallback)) return signs?.trackId ?? forced();
+        const second = fallbackSubtitle(signs ? dialogue : inventory, fallback, signature);
+        if (second || signs) return second?.trackId ?? signs?.trackId;
+    } else {
+        const pick = preferred(inventory, wanted, signature);
+        if (pick) return pick.trackId;
+    }
+    return (preferences.showForced ? inventory.find(track => track.forced)?.trackId : undefined) ?? current;
 }

@@ -368,3 +368,91 @@ test("a saved commentary choice stays on commentary, and without one follows ord
     assert.equal(initialSubtitle(auto, [external, track], { ...always, signature: { ...saved("Commentary"), source: "external" } }), track.trackId, "the commentary's other traits do not rank dialogue");
     assert.equal(initialSubtitle(auto, [track, commentary], { ...always, language: "", signature: saved("Cast comments") }), commentary.trackId, "an empty language allows the saved commentary");
 });
+
+const french: SubtitleTrack = { ...track, source: "external", trackId: "fr", label: "French", language: "fra" };
+const signs = { ...french, trackId: "fr-forced", forced: true };
+const fallback = { ...prefs, fallbackLanguage: "fr-CA" };
+
+test("watch preferences read the optional fallback language and reject a malformed field", () => {
+    const body = { content_id: "movie:1", versions: [{ file_id: "42" }] };
+    const decode = (value: unknown) => decodeSubtitlePreferences({ ...body, effective_subtitle_fallback_language: value }, "movie:1", "42", undefined);
+    assert.equal(decode("fr-CA").fallbackLanguage, "fr-CA");
+    assert.throws(() => decode(42), /effective_subtitle_fallback_language/);
+});
+
+for (const mode of ["auto", "always"] as const) test(`${mode} uses full fallback subtitles only when no preferred dialogue or saved forced choice can play`, () => {
+    const settings = { ...fallback, mode };
+    for (const other of [[], [forced], [{ ...track, unplayable: true }], [{ ...track, codec: undefined }]]) {
+        for (const hearingImpaired of [true, false]) {
+            const rows = [...other, signs, { ...french, hearingImpaired }];
+            assert.equal(initialSubtitle(auto, rows, settings, "default"), french.trackId);
+        }
+    }
+    assert.equal(initialSubtitle(auto, [signs, forced], settings), forced.trackId);
+    assert.equal(initialSubtitle(auto, [signs], { ...settings, showForced: false }), signs.trackId);
+    assert.equal(initialSubtitle(auto, [forced, { ...french, unplayable: true }], settings), forced.trackId);
+    assert.equal(initialSubtitle(auto, [forced, french, sdh], settings), sdh.trackId);
+    assert.equal(initialSubtitle(auto, [forced, french, track], { ...settings, signature: forced }), forced.trackId);
+    assert.equal(initialSubtitle(auto, [forced, french], { ...settings, signature: { ...forced, codec: "ass" } }), french.trackId);
+    assert.equal(initialSubtitle(auto, [forced, french], { ...settings, signature: { ...forced, label: "Other" } }), french.trackId);
+    assert.equal(initialSubtitle(auto, [forced, french], { ...settings, signature: track }), french.trackId);
+    assert.equal(initialSubtitle(auto, [forced, french], { ...settings, signature: forced }), forced.trackId);
+    assert.equal(initialSubtitle(auto, [track, sdh, french], { ...settings, signature: sdh }), sdh.trackId);
+    const unrelated = { ...track, language: "it", label: "Italian" };
+    assert.equal(initialSubtitle(auto, [unrelated, french], { ...settings, signature: unrelated }), french.trackId);
+    assert.equal(initialSubtitle(auto, [unrelated], { ...settings, showForced: false }, "current"), "current");
+});
+
+test("Auto suppresses the default when the audio already matches the fallback, unless preferred subtitles exist", () => {
+    const matching = { ...fallback, audioLanguage: "fr-FR" };
+    assert.equal(initialSubtitle(auto, [french], matching, french.trackId), undefined);
+    assert.equal(initialSubtitle(auto, [french, signs], matching), signs.trackId);
+    assert.equal(initialSubtitle(auto, [french, signs], { ...matching, showForced: false }, french.trackId), undefined);
+    assert.equal(initialSubtitle(auto, [french, forced, signs], matching), forced.trackId);
+    assert.equal(initialSubtitle(auto, [track, french, signs], matching), track.trackId);
+    assert.equal(initialSubtitle(auto, [french, signs], { ...matching, mode: "always" }), french.trackId);
+    assert.equal(initialSubtitle(auto, [forced, french], { ...fallback, audioLanguage: "eng" }), forced.trackId);
+    assert.equal(initialSubtitle(auto, [french], { ...fallback, mode: "off" }), undefined);
+    assert.equal(initialSubtitle({ kind: "off" }, [french], fallback), undefined);
+    assert.equal(initialSubtitle({ kind: "track", signature: forced }, [forced, french], fallback), forced.trackId);
+});
+
+test("no second language applies to an unset or equivalent pair", () => {
+    for (const value of ["", "  ", " und ", "original", "x-silo-original", "en-GB", "eng", "@@@"]) {
+        assert.equal(initialSubtitle(auto, [french], { ...fallback, fallbackLanguage: value }, "current"), "current", value);
+    }
+    for (const value of [undefined, "", "und", "original", "x-silo-original"]) {
+        const base = { ...prefs, language: value };
+        assert.equal(initialSubtitle(auto, [french], { ...base, fallbackLanguage: "fr" }, "current"), initialSubtitle(auto, [french], base, "current"), value);
+    }
+});
+
+test("a saved SDH pick prefers its source, then known tracks, then downloads, ahead of burn-in and commentary", () => {
+    const external = { ...french, label: "French (CC)" };
+    const embedded = { ...sdh, language: "fr" };
+    const downloaded: SubtitleTrack = { ...embedded, trackId: "download", source: "downloaded" };
+    const last = [{ ...commentary, language: "fr" }, { ...embedded, delivery: "burn_in_only" as const }];
+    const settings = { ...fallback, signature: { ...track, label: "English SDH", source: "external" as const } };
+    assert.equal(initialSubtitle(auto, [...last, downloaded, embedded, external, french], settings), external.trackId);
+    assert.equal(initialSubtitle(auto, [...last, downloaded, embedded], settings), embedded.trackId);
+    assert.equal(initialSubtitle(auto, [...last, downloaded], settings), downloaded.trackId);
+    assert.equal(initialSubtitle(auto, last, settings), embedded.trackId);
+    assert.equal(initialSubtitle(auto, [external, embedded], { ...fallback, signature: sdh }), embedded.trackId);
+});
+
+test("fallback before start respects combined order, unknown audio, downloads and bitmap burn-in", () => {
+    const rows = decodeCatalogSubtitles({ subtitle_tracks: [
+        { language: "en" }, { language: "fr", codec: "pgs" }, { external: true, language: "fr", codec: "srt" },
+    ] }, "version");
+    assert.equal(startSubtitleTrackId("42", auto, rows, fallback), "file:42:subtitle:0");
+    assert.equal(startSubtitleTrackId("42", auto, rows, { ...fallback, audioLanguage: undefined }), undefined);
+    assert.equal(startSubtitleTrackId("42", auto, rows, { ...fallback, signature: { ...sdh, source: "downloaded" } }), undefined);
+});
+
+test("a saved forced pick lost between Details and the plan does not promote a different forced track", () => {
+    const intent = { kind: "track", signature: forced, saved: true } as const;
+    const plan = [{ ...forced, label: "Other signs" }, french];
+    const preferences = { ...fallback, signature: forced };
+    const playable = playableIntent(intent, plan, preferences);
+    assert.equal(initialSubtitle(playable, plan, preferences), french.trackId);
+});

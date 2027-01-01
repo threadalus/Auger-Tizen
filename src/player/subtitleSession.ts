@@ -154,7 +154,7 @@ export class SubtitleSession {
 
     async resolveInitialSubtitles(plan: PlaybackPlan, serverFeatures: readonly string[], file?: ChannelFile): Promise<void> {
         const implicit = this.request.subtitle === undefined;
-        const intent = playableIntent(this.request.subtitle ?? { kind: "auto" }, plan.subtitle.inventory);
+        const intent = playableIntent(this.request.subtitle ?? { kind: "auto" }, plan.subtitle.inventory, this.request.subtitlePreferences);
         try {
             if (intent.kind !== "auto") void this.readSubtitlePreferences(plan).catch(() => undefined);
             let preferences: SubtitlePreferences | undefined;

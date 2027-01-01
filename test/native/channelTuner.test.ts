@@ -350,6 +350,19 @@ test("Auto resolves preloaded Japanese subtitles against the audio selected by t
     }
 });
 
+test("a scheduled programme uses its watch fallback without another read", async () => {
+    const { tuner, clock, playback, observe, detail, watchPaths, play } = await programmes();
+    playback.automaticAudioIndex = 1;
+    const stop = observe({ status: 200, body: { ...detail, effective_subtitle_mode: "auto", effective_subtitle_language: "nl", effective_subtitle_fallback_language: "ja" } });
+    await clock.advance(10400);
+    const next = await play();
+    assert.deepEqual(watchPaths(), [watch]);
+    assert.deepEqual([...playback.sessions.values()].map(s => s.subtitle), [1]);
+    next.destroy();
+    stop();
+    tuner.stop();
+});
+
 for (const offAir of [false, true]) test(`a tune that ${offAir ? "reports a gap" : "fails with 503"} cancels the pending Watch read before retrying`, async () => {
     const failure = problem(503, "unavailable", "private");
     const gap = { status: 200, body: { ...fixture("tv_tune_unavailable"), retry_after_seconds: 2 } };
