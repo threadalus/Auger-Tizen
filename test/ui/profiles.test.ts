@@ -2506,6 +2506,10 @@ tvTest("Profile editor Settings rows keep their title, value and switch aligned"
     await manageProfiles(tv);
     await tv.page.locator('[data-focus="profile:p-kid"]').click();
     await screenIs(tv, "profile-create");
+    for (const [key, help] of [["create-child", "newProfile.childDetail"], ["edit-requests", "newProfile.requestsAllowedHelp"]] as const) {
+        const described = await tv.page.locator(`[data-focus="${key}"]`).evaluate(node => document.getElementById(node.getAttribute("aria-describedby") ?? "")?.textContent);
+        assert.equal(described, translate(help), `${key} is described by its help text`);
+    }
     assert.equal(await tv.page.locator(".profile-settings-row .profile-create-switch-detail").count(), 2);
     assert.equal(await tv.page.locator('[data-focus="avatar-initials"]').innerText(), "Use Initials");
     const rows = await tv.page.locator('[data-focus="create-rating"], [data-focus="edit-age"], [data-focus="edit-quality"], [data-focus="create-submit"]').evaluateAll(nodes =>
