@@ -908,11 +908,17 @@ test("On Now keeps its own cards across failed and empty switch reads", async ()
         await key(tv, "guide").click();
         await on(tv, "channel:0");
         const path = "/tv/on-now?limit=100";
-        tv.fake.script(path, problem(404, "not_found", "private"), { status: 200, body: { ...fixture("tv_on_now"), items: [] } });
+        const refused = problem(404, "not_found", "private");
+        tv.fake.script(path, refused, refused, { status: 200, body: { ...fixture("tv_on_now"), items: [] } });
         await key(tv, "onNow").click();
         await key(tv, "retry").waitFor();
         assert.equal(await tv.focused(), "onNow");
         assert.equal(await tv.page.locator(".browse .live-tv-card").count(), 3);
+        await key(tv, "retry").focus();
+        const failed = await trackReplyBodies(tv, "/tv/on-now", 404);
+        await tv.jump(20_000);
+        await tv.eventually(async () => await failed() === 1, "the next read by itself fails");
+        assert.equal(await tv.focused(), "retry");
         const read = await trackReplyBodies(tv, "/tv/on-now", 200);
         await key(tv, "retry").click();
         await tv.eventually(async () => await read() === 1, "empty On Now");
@@ -920,7 +926,7 @@ test("On Now keeps its own cards across failed and empty switch reads", async ()
         assert.equal(await tv.page.locator(".browse .live-tv-card").count(), 3);
         await select(tv);
         await on(tv, "channel:ch-000");
-        assert.equal(tv.fake.requests.filter(r => r.path === path).length, 4);
+        assert.equal(tv.fake.requests.filter(r => r.path === path).length, 5);
     } finally { await tv.page.context().close(); }
 });
 

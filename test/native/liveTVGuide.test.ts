@@ -475,6 +475,29 @@ for (const view of ["guide", "onNow"] as const) for (const failed of [false, tru
     });
 }
 
+test("hiding the chosen collection drops both of its listings even when the next read fails", async () => {
+    const { store, fake } = await browse();
+    let failed = false;
+    fake.extraRoutes.unshift((_method, route) => {
+        if (route === "/tv/hidden-collections/c") return { status: 204 };
+        if (failed && route.startsWith("/tv/")) return problem(404, "not_found", "private");
+        return route.startsWith("/tv/on-now?") ? { status: 200, body: fixture("tv_on_now") } : undefined;
+    });
+    store.choose("guide", { kind: "collection", id: "c", name: "C" });
+    await settle();
+    store.choose("onNow");
+    await settle();
+    assert.ok(store.guide);
+    assert.equal(store.onNow.rows.length, 3);
+    failed = true;
+    await store.mark("hidden-collections", "c", true);
+    assert.equal(store.filter.kind, "all");
+    assert.equal(store.readFailed, true);
+    assert.equal(store.guide, undefined);
+    assert.equal(store.onNow.rows.length, 0);
+    store.cover();
+});
+
 test("a delayed Guide reset cannot replace On Now or a changed filter", async () => {
     const { store, fake, paints } = await browse();
     await store.refresh();
