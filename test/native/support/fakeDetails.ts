@@ -60,7 +60,11 @@ export class FakeDetails extends FakeCatalog {
         const card = super.card(id);
         if (!this.cardUserState) return card;
         return { ...card, ...(card.position_seconds === undefined ? {} : { progress_updated_at: "2026-11-01T10:00:00.123456Z" }),
-            user_state: { played: this.playedFor(id, "p-owner"), is_favorite: this.personalMembers("p-owner", "favorites").has(id), in_watchlist: this.personalMembers("p-owner", "watchlist").has(id), ...(this.sendsNotInterested ? { not_interested: false } : {}) } };
+            user_state: { ...this.itemFlags(id, "p-owner"), ...(this.sendsNotInterested ? { not_interested: false } : {}) } };
+    }
+
+    private itemFlags(id: string, profileId: string | undefined) {
+        return { played: this.playedFor(id, profileId), is_favorite: this.personalMembers(profileId, "favorites").has(id), in_watchlist: this.personalMembers(profileId, "watchlist").has(id) };
     }
 
     private playedFor(id: string, profileId: string | undefined): boolean {
@@ -145,6 +149,15 @@ export class FakeDetails extends FakeCatalog {
                 return { ...episode, user_data: { played: this.personalMembers(profileId, "episodes").has(string(episode, "content_id", "episode")) } };
             }) } };
         }
+        if (reply?.status === 200 && url.pathname === "/catalog/items/batch") {
+            const batch = object(reply.body, "batch");
+            assert.ok(Array.isArray(batch.items));
+            return { ...reply, body: { ...batch, items: batch.items.map((value: unknown) => {
+                const card = object(value, "card");
+                const id = string(card, "content_id", "card");
+                return { ...card, user_state: this.itemFlags(id, profileId) };
+            }) } };
+        }
         if (reply?.status === 200 && url.pathname.startsWith("/catalog/items/")) {
             const body = object(reply.body, "detail");
             const id = string(body, "content_id", "detail");
@@ -156,7 +169,7 @@ export class FakeDetails extends FakeCatalog {
                     return { ...file, ...(audio === undefined ? {} : { audio_tracks: audio }) };
                 }) } : {}),
                 ...(id === "series:s1" ? { extras: this.extras, videos: this.videos } : {}),
-                user_state: { played, is_favorite: this.personalMembers(profileId, "favorites").has(id), in_watchlist: this.personalMembers(profileId, "watchlist").has(id) }, user_data: this.neverPlayed.has(id) && !played ? undefined : { ...object(body.user_data, "user_data"), played },
+                user_state: this.itemFlags(id, profileId), user_data: this.neverPlayed.has(id) && !played ? undefined : { ...object(body.user_data, "user_data"), played },
                 ...(this.rating(id, profileId) === undefined ? {} : { user_rating: this.rating(id, profileId) }) };
         }
         if (url.pathname === "/catalog/items/movie%3Am0001" && reply?.status === 200 && typeof reply.body === "object" && reply.body !== null) {

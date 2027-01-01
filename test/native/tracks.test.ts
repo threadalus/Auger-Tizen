@@ -3895,6 +3895,8 @@ const EMBEDDED_SDH_VTT = [
     "",
 ].join("\n");
 
+const EMBEDDED_SIGN = { text: "Good morning.\nfrom the east", placement: { alignment: 2, position: { x: 0.5, y: 0.9 } } };
+
 function embeddedEnglishSrts(r: Rig): void {
     const file = r.server.file("42");
     const embedded = file.inventory[1];
@@ -3938,8 +3940,8 @@ test("a direct-play sidecar at the resume seek shows its cue text before the nex
     assert.equal(r.avplay.positionMs, 857200);
     assert.equal(r.avplay.state, "PLAYING");
     if (view.phase === "playing") {
-        // Empty text is what sets .player-captions hidden.
-        assert.equal(view.captions?.text, "Good morning.\nfrom the east");
+        assert.deepEqual(view.captions?.positioned, [EMBEDDED_SIGN]);
+        assert.equal(view.captions?.text, "");
     }
     r.controller.destroy();
 });
@@ -4008,7 +4010,7 @@ test("an embedded SRT sidecar on the same direct-play URL switches without reope
     assert.equal(r.avplay.positionMs, 857200);
     let view = last(r.views);
     assert.equal(view.phase, "playing");
-    if (view.phase === "playing") assert.equal(view.captions?.text, "Good morning.\nfrom the east");
+    if (view.phase === "playing") assert.deepEqual(view.captions?.positioned, [EMBEDDED_SIGN]);
     r.controller.selectSubtitle("file:42:subtitle:6");
     await settle(r);
     assert.equal(replans(r.h).length, 2);
@@ -4017,7 +4019,10 @@ test("an embedded SRT sidecar on the same direct-play URL switches without reope
     assert.equal(r.avplay.state, "PLAYING");
     view = last(r.views);
     assert.equal(view.phase, "playing");
-    if (view.phase === "playing") assert.equal(view.captions?.text, "Hearing impaired.");
+    if (view.phase === "playing") {
+        assert.equal(view.captions?.text, "Hearing impaired.");
+        assert.equal(view.captions?.positioned, undefined);
+    }
     r.controller.selectSubtitle(undefined);
     await settle(r);
     assert.equal(replans(r.h).length, 3);
