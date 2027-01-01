@@ -107,6 +107,8 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
     let groups: Scope[] = [];
     let moreGroups: string | undefined;
     const groupCursors = new Set<string>();
+    /** One fresh start for an expired cursor, until a later page answers. */
+    let groupsRestarted = false;
     let collections: Scope[] = [];
     let scopeIndex = 0;
     let drawn: string | undefined;
@@ -138,7 +140,7 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
     input.oninput = () => {
         const text = terms(input.value);
         if (pages.choice.kind === "search" && pages.choice.text === text) return;
-        choose({ kind: "search", text, programKind: pages.choice.programKind }, 250);
+        choose({ kind: "search", text, programKind: pages.choice.programKind }, 250, text ? undefined : current.id);
     };
 
     function drawRail(): void {
@@ -290,6 +292,7 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
             if (signal.aborted) return;
             const found = new Map(groups.map(group => [group.name.toLowerCase(), group]));
             for (const group of page.items) if (group.count > 0) found.set(group.name.toLowerCase(), { ...group, kind: "group" });
+            if (cursor) groupsRestarted = false;
             const next = page.page?.nextCursor;
             if (next && !groupCursors.has(next)) {
                 groupCursors.add(next);
@@ -297,13 +300,14 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
                 moreGroups = next;
             }
             groups = [...found.values()];
-            if (pane === "groups") showMenu("groups", undefined, scopeIndex);
+            if (pane === "groups") showMenu(groups.length ? "groups" : "main", undefined, Math.min(scopeIndex, groups.length - 1));
             else redrawMenu();
         } catch (error) {
             if (signal.aborted) return;
-            if (cursor && error instanceof ApiError && error.problemId === "invalid_cursor") {
+            if (cursor && !groupsRestarted && error instanceof ApiError && error.problemId === "invalid_cursor") {
                 groups = [];
                 groupCursors.clear();
+                groupsRestarted = true;
                 return void readGroups();
             }
             moreGroups = cursor;
@@ -379,8 +383,7 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
         if (atList && (result.hidden || document.activeElement !== message)) button.focus({ preventScroll: true });
         const top = button.offsetTop;
         if (previous < 0) {
-            const watched = document.activeElement === input && choice.kind === "search" && !choice.text ? mounted.get(current.id) : undefined;
-            list.scrollTop = (watched?.button.offsetTop ?? top) - (list.clientHeight - button.offsetHeight) / 2;
+            list.scrollTop = top - (list.clientHeight - button.offsetHeight) / 2;
         }
         else if (!delta && focused >= 0) list.scrollTop += (index - previous) * ROW_PITCH;
         else if (top < list.scrollTop + 90) list.scrollTop = top - 90;
