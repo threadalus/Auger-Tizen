@@ -1023,9 +1023,6 @@ test(`a refused change to live returns to the previous picture and ${key === 427
         } finally { release.release(); }
         await tv.eventually(async () => starts(tv).length === 2, "previous programme resumed");
         assert.equal(paths(tv).filter(path => path === liveStart).length, 1);
-        await finishProgrammeStart(tv);
-        assert.equal(await tv.focused(), "pause");
-        assert.equal(await tv.page.locator(".player-overlay-hidden").count(), 0);
         assert.deepEqual(starts(tv).map(r => r.body?.file_id), ["42", "42"]);
         const notice = await tv.page.locator(".channel-notice").innerText();
         assert.match(notice, /Couldn’t switch to .*ch-104/);
@@ -1034,6 +1031,8 @@ test(`a refused change to live returns to the previous picture and ${key === 427
         await tv.jump(7000);
         assert.equal(await tv.page.locator(".channel-notice").innerText(), notice);
         await finishProgrammeStart(tv);
+        assert.equal(await tv.focused(), "pause");
+        assert.equal(await tv.page.locator(".player-overlay-hidden").count(), 0);
         await tv.jump(7999);
         assert.equal(await tv.page.locator(".channel-notice").innerText(), notice);
         await tv.jump(1);
@@ -1821,9 +1820,11 @@ test("a scheduled change under Channels keeps the picture small, the captions wi
 for (const captions of [false, true]) test(`the live controls show programme progress, pause and Channels with embedded captions ${captions}`, async () => {
     const { tv } = await open("UTC");
     try {
-        const item = { ...first, channel: channel("ch-104", "live") };
+        const item = { ...first, channel: channel("ch-104", "live"),
+            now: { ...now, program: { ...now.program as object, channel_id: "ch-104" } } };
         const body = { ...page, items: [item] };
         tv.fake.script(feed, { status: 200, body }, { status: 200, body });
+        tv.fake.script("/tv/on-now?channel_id=ch-104&upcoming=5", { status: 200, body });
         tv.fake.script(list, lineup([item.channel]));
         tv.fake.script(station("ch-104"), liveTune);
         tv.fake.script(liveStart, { status: 201, body: ready });
