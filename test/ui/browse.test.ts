@@ -2860,7 +2860,9 @@ browseTest("S-D2 aggregate watched reconciles visible episodes in both direction
     assert.equal(await tv.page.locator(".browse-episode", { hasText: "Watched" }).count(), 3);
     assert.equal(await tv.page.locator('.browse-episode .browse-card-subtitle', { hasText: 'Watched' }).count(), 0, 'watched state is a badge rather than visible caption text');
     assert.equal(await tv.page.locator('.browse-episode .browse-watched').count(), 3);
-    assert.deepEqual(await tv.page.locator('.browse-episode .browse-watched').first().evaluate(node => {
+    // Found and read in one step, because a redraw between the two leaves a detached node without styles.
+    assert.deepEqual(await tv.page.evaluate(() => {
+        const node = document.querySelector(".browse-episode .browse-watched")!;
         const { width, height, top, right, backgroundColor } = getComputedStyle(node);
         return [width, height, top, right, backgroundColor, getComputedStyle(node.querySelector("svg")!).stroke];
     }), ["25px", "25px", "9px", "9px", "rgb(0, 188, 125)", "rgb(0, 0, 0)"]);
