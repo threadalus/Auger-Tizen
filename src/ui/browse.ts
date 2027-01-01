@@ -1,5 +1,7 @@
 import type { ChannelRequest, ChannelUpdates } from "../player/channelPlayer.ts";
 import { LiveBrowse } from "./liveTVBrowse.ts";
+import { LAST_CHANNEL_KEY } from "../contracts/v2/settings.ts";
+import { lastChannelWriter } from "./lastChannel.ts";
 import { LiveTVFeature } from "./liveTVFeature.ts";
 import type { PlayerPlatform } from "../player/startPlayback.ts";
 // Native Movies and Series browsing for the active profile: Home, libraries, search and item
@@ -826,6 +828,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         shuffleStart?.abort();
         shuffleStart = undefined;
     };
+    const rememberChannel = lastChannelWriter(session, () => presentation.supportsDeviceSetting(LAST_CHANNEL_KEY));
     let dismissChannelQuestion: (() => void) | undefined;
     let channelUpdates: ChannelUpdates | undefined;
     const liveFeature = new LiveTVFeature(session, (enabled, scheduledOnly) => {
@@ -3282,7 +3285,8 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             const complete = live.completeLineup;
             liveFeature.watch(request.channel.id, request.channel.mode);
             hideForOverlay(() => open({
-                ...request, access: liveFeature.accessSignal, onSelect: ({ id, mode }, updates) => {
+                ...request, rememberChannel, capabilities: () => liveFeature.capabilities,
+                access: liveFeature.accessSignal, onSelect: ({ id, mode }, updates) => {
                     channelUpdates = updates;
                     liveFeature.watch(id, mode);
                     live.selectChannel(id);

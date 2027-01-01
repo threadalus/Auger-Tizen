@@ -29,20 +29,26 @@ export async function readSettingsCapability(read: Read): Promise<SettingsCapabi
     }
 }
 
-/**
- * The title-art answer for this profile on this TV: `"compatibility"` for a server older than the key,
- * the effective boolean otherwise, undefined without an active profile. Throws when the settings
- * cannot be read or a row is missing or malformed.
- */
-export async function readTitleArt(read: Read, session: NativeSession, capability: SettingsCapabilities | undefined): Promise<"compatibility" | boolean | undefined> {
-    if (capability === undefined) return "compatibility";
-    if (capability.apiVersion !== 1 || capability.state !== "available" || !capability.allowed) throw new Error("Title-art settings unavailable");
-    if (capability.manifestRevision < 16) return "compatibility";
+/** Browse already reads this contract for title art. Reuse it for device settings. */
+async function browseContract(read: Read, capability: SettingsCapabilities | undefined) {
+    if (capability === undefined) return;
+    if (capability.apiVersion !== 1 || capability.state !== "available" || !capability.allowed) throw new Error("Settings unavailable");
+    if (capability.manifestRevision < 16) return;
     const contract = await read(operations.settingsContract());
-    if (contract.revision < capability.manifestRevision || !profileSettings(contract, capability).some(def => def.key === TITLE_ART_KEY)) throw new Error("Incompatible title-art definition");
+    if (contract.apiVersion !== 1 || contract.revision < capability.manifestRevision) throw new Error("Incompatible settings contract");
+    const deviceKeys = capability.scopes.includes("profile_device")
+        ? contract.definitions.filter(def => def.device && def.introducedIn <= capability.manifestRevision).map(def => def.key) : [];
+    return { revision: contract.revision, deviceKeys, titleArt: profileSettings(contract, capability).some(def => def.key === TITLE_ART_KEY) };
+}
+
+type BrowseContract = Awaited<ReturnType<typeof browseContract>>;
+
+async function readTitleArt(read: Read, session: NativeSession, settings: BrowseContract): Promise<"compatibility" | boolean | undefined> {
+    if (!settings) return "compatibility";
+    if (!settings.titleArt) throw new Error("Incompatible title-art definition");
     const profile = session.activeProfile;
     if (profile === undefined) return undefined;
-    const effective = await read(operations.effectiveSettings([TITLE_ART_KEY], { profileId: profile.id, deviceId: session.http.deviceId, manifestRevision: contract.revision }));
+    const effective = await read(operations.effectiveSettings([TITLE_ART_KEY], { profileId: profile.id, deviceId: session.http.deviceId, manifestRevision: settings.revision }));
     const value = effective.get(TITLE_ART_KEY)?.value;
     if (typeof value !== "boolean") throw new Error("Missing title-art boolean");
     return value;
@@ -98,6 +104,7 @@ export class PresentationSettings {
     private images: ReadonlyMap<string, OverlayImageAsset> = new Map();
     private overlaysHydrated = false;
     private controller: AbortController | undefined;
+    private contract: Promise<BrowseContract> | undefined;
     private readonly session: NativeSession;
     private readonly changed: () => void;
     private readonly storage: PublicStorage | undefined;
@@ -116,6 +123,10 @@ export class PresentationSettings {
             const size = storage?.getItem(`${storageKey}:cards`);
             this.scale = size === "0.86" ? 0.86 : size === "1.2" ? 1.2 : 1;
         } catch { /* Optional storage cannot prevent Home from loading. */ }
+    }
+
+    async supportsDeviceSetting(key: SettingsKey): Promise<boolean> {
+        return (await this.contract)?.deviceKeys.includes(key) ?? false;
     }
 
     /** Whether a title's logo may replace its text title: on unless the last confirmed answer is off. */
@@ -147,7 +158,8 @@ export class PresentationSettings {
         const read: Read = spec => this.session.call({ ...spec, profileScoped: true, signal: controller.signal });
         const current = (): boolean => this.controller === controller && !controller.signal.aborted;
         const capability = readSettingsCapability(read);
-        const titleArt = capability.then(async found => this.applyTitleArt(await readTitleArt(read, this.session, found), current), () => undefined);
+        this.contract = capability.then(found => browseContract(read, found));
+        const titleArt = this.contract.then(async found => this.applyTitleArt(await readTitleArt(read, this.session, found), current), () => undefined);
         const posters = capability.then(async found => {
             if (found !== undefined && (found.apiVersion !== 1 || found.state !== "available" || !found.allowed)) throw new Error("Card settings unavailable");
             let scale = 1;

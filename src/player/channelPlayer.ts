@@ -1,6 +1,6 @@
 import { systemClock } from "../api/clock.ts";
 import { operations } from "../api/operations.ts";
-import type { LiveTVChannel } from "../contracts/v2/liveTV.ts";
+import type { LiveTVCapabilities, LiveTVChannel } from "../contracts/v2/liveTV.ts";
 import { CHANNEL_LOGOS_KEY } from "../contracts/v2/settingsRows.ts";
 import { applyScreenDirection, isolated } from "../i18n/direction.ts";
 import { translate, type MessageKey } from "../i18n/translate.ts";
@@ -39,6 +39,8 @@ export interface ChannelRequest {
     readonly schedule: OnNow;
     readonly lineup: readonly LiveTVChannel[];
     readonly access?: AbortSignal;
+    readonly capabilities?: () => LiveTVCapabilities | undefined;
+    readonly rememberChannel?: (channelId: string) => void;
     readonly onSelect?: (channel: LiveTVChannel, updates: ChannelUpdates) => void;
     readonly onGuide?: (station: LiveTVChannel) => void;
     readonly onReconnect?: (recover: () => void) => () => void;
@@ -54,6 +56,7 @@ const cards = {
 } as const;
 const CHANNEL_HOLD_MS = 500;
 const DOUBLE_PLAY_PAUSE_MS = 400;
+const LAST_CHANNEL_DWELL_MS = 5000;
 
 /** One AVPlay surface for the visit. Only the tuner can replace a scheduled programme. */
 export function mountChannelPlayer(
@@ -94,6 +97,8 @@ export function mountChannelPlayer(
     let channel = request.channel;
     let lineup = request.lineup;
     let lineupRead: AbortController | undefined;
+    let dwellLeft = LAST_CHANNEL_DWELL_MS;
+    let dwell: { until: number; cancel: () => void } | undefined;
     let cancelWatch: (() => void) | undefined;
     let cancelSwitch: (() => void) | undefined;
     let player: PlayerScreen | undefined;
@@ -332,7 +337,10 @@ export function mountChannelPlayer(
     function picture(): void {
         // A live stream can pause before AVPlay reports its first moving frame.
         if (!live || (live.state.phase === "playing" && live.state.mode === "playing")) {
-            if (recent[0]?.id !== channel.id) recent = [channel, ...recent.slice(0, 1)];
+            if (recent[0]?.id !== channel.id) {
+                recent = [channel, ...recent.slice(0, 1)];
+                if (live) request.rememberChannel?.(channel.id);
+            }
             if (notice.textContent && !cancelNotice) cancelNotice = clock.schedule(clearNotice, 8000);
         }
         watch();
@@ -392,7 +400,16 @@ export function mountChannelPlayer(
         }
     }
 
+    // A programme change keeps time already watched on this channel, but waiting for the next file earns none.
+    function pauseDwell(): void {
+        if (!dwell) return;
+        dwell.cancel();
+        dwellLeft = Math.max(0, dwell.until - clock.now());
+        dwell = undefined;
+    }
+
     function stopMedia(): void {
+        pauseDwell();
         const stream = live;
         live = undefined;
         if (stream) {
@@ -408,6 +425,7 @@ export function mountChannelPlayer(
 
     function update(state: TuneState): void {
         stopMedia();
+        if (state.kind !== "scheduled" && state.kind !== "between") dwellLeft = LAST_CHANNEL_DWELL_MS;
         if (state.kind === "refused" && returnAfterRefusal(state.message)) return;
         if (state.kind === "gone" && returnAfterRefusal("tv.player.channelGone.body")) return;
         if (state.kind === "refused") {
@@ -447,7 +465,7 @@ export function mountChannelPlayer(
                 }
             }, startupSettings);
             live = stream;
-            stream.start(channel.id, visit.releasing);
+            stream.start(channel.id, visit.releasing, request.capabilities);
             return;
         }
         if (state.kind !== "scheduled") {
@@ -459,6 +477,8 @@ export function mountChannelPlayer(
         const failed = (error: PlaybackError): void => {
             if (scheduled !== controller) return;
             tuner.settled();
+            pauseDwell();
+            dwellLeft = LAST_CHANNEL_DWELL_MS;
             const reason = error.kind === "terminal" ? error.reason
                 : error.kind === "server" && error.reason && "status" in error.reason ? error.reason.problemId : undefined;
             if (reason === "stream_limit_reached" || reason === "tv_stream_limit_reached") {
@@ -469,6 +489,7 @@ export function mountChannelPlayer(
             if (transient) return tuner.retryPlay(state);
             card(...cards.failed, false, error.kind === "terminal" && error.only4K ? "tv.player.startFailed.only4K" : undefined);
         };
+        let ended = false;
         const controller = new PlaybackController({
             channel: visit,
             session, clock, settingsFlusher, startupSettings, avplay: platform.avplay, randomBytes: platform.randomBytes,
@@ -477,8 +498,13 @@ export function mountChannelPlayer(
                 onBack: leave,
                 onEnd: (reason, early) => {
                     if (scheduled !== controller) return;
+                    ended = true;
+                    pauseDwell();
                     if (reason === "completed") tuner.ended(state, early);
-                    else if (reason === "ended_by_server") card(...cards.failed);
+                    else if (reason === "ended_by_server") {
+                        dwellLeft = LAST_CHANNEL_DWELL_MS;
+                        card(...cards.failed);
+                    }
                 },
                 onError: failed,
             },
@@ -500,6 +526,10 @@ export function mountChannelPlayer(
             if (view.phase === "error") failed(view.error);
             if (view.phase === "playing" || view.phase === "paused") {
                 tuner.settled();
+                if (!ended && !dwell && dwellLeft > 0) {
+                    const id = channel.id;
+                    dwell = { until: clock.now() + dwellLeft, cancel: clock.schedule(() => request.rememberChannel?.(id), dwellLeft) };
+                }
                 picture();
                 if (!player) {
                     if (drawer) resize(true);

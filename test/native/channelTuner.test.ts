@@ -608,6 +608,55 @@ test("a guide change during a tune checks again once without starting a second c
     tuner.stop();
 });
 
+test("a guide change during a failing tune checks again at once", async () => {
+    const { tuner, states, fake, reads, clock } = await rig();
+    const hold = fake.hold(path);
+    fake.script(path, problem(400, "other", "private"), onAir("a", 360000));
+    tuner.start(channel);
+    await settle();
+    tuner.verify();
+    tuner.verify();
+    assert.equal(reads().length, 1);
+    hold.release();
+    await settle();
+    assert.equal(reads().length, 2);
+    assert.deepEqual(states.map(s => s.kind), ["tuning", "scheduled"]);
+    await clock.advance(300000);
+    assert.equal(reads().length, 2);
+    tuner.stop();
+});
+
+test("a guide change during every failing tune still waits between tunes", async () => {
+    const { tuner, states, fake, reads, clock } = await rig();
+    fake.script(path, ...Array.from({ length: 4 }, () => problem(400, "other", "private")), onAir("a", 360000));
+    const fail = async () => {
+        tuner.verify();
+        hold.release();
+        hold = fake.hold(path);
+        await settle();
+    };
+    let hold = fake.hold(path);
+    tuner.start(channel);
+    await settle();
+    await fail();
+    assert.equal(reads().length, 2);
+    await fail();
+    assert.equal(reads().length, 2);
+    assert.equal(states.at(-1)?.kind, "unreachable");
+    await clock.advance(5000);
+    assert.equal(reads().length, 3);
+    await fail();
+    assert.equal(reads().length, 4);
+    await fail();
+    assert.equal(reads().length, 4);
+    await clock.advance(5000);
+    hold.release();
+    await settle();
+    assert.equal(reads().length, 5);
+    assert.equal(states.at(-1)?.kind, "scheduled");
+    tuner.stop();
+});
+
 test("a change of the TV clock in either direction rechecks the live point and the next deadline in place", async () => {
     const { tuner, states, fake, reads, clock, play } = await programmes(onAir("a", 300000, 44), 300000);
     const wall = clock.now.bind(clock);
