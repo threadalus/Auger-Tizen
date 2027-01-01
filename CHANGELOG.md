@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.43.0] - 2027-01-01
+
+### Features
+
+- **Playback**: Browse channels and schedules while watching ([#1474](https://github.com/threadalus/Auger-Tizen/pull/1474), [`5a46cfb3`](https://github.com/threadalus/Auger-Tizen/commit/5a46cfb3))
+
 ## [1.42.0] - 2027-01-01
 
 ### Features
