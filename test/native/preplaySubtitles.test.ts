@@ -412,6 +412,15 @@ for (const mode of ["auto", "always"] as const) test(`${mode} uses full fallback
     assert.equal(initialSubtitle(auto, [unrelated, french], { ...settings, signature: unrelated }), unrelated.trackId, "the viewer's own pick wins in any language");
     assert.equal(initialSubtitle(auto, [unrelated, french], settings), french.trackId);
     assert.equal(savedSubtitle([unrelated, french], { ...settings, signature: unrelated }), unrelated);
+    for (const pick of [{ ...unrelated, trackId: "it-forced", forced: true }, signs]) {
+        for (const showForced of [true, false]) {
+            const preferences = { ...settings, showForced, signature: pick };
+            assert.equal(savedSubtitle([pick, french], preferences), pick, "an exact saved forced pick wins in any language");
+            assert.equal(initialSubtitle(auto, [pick, french], preferences), pick.trackId);
+            assert.equal(initialSubtitle(auto, [pick], preferences), pick.trackId);
+        }
+        assert.equal(savedSubtitle([pick, french], { ...settings, signature: { ...pick, label: "Other" } }), undefined);
+    }
     assert.equal(initialSubtitle(auto, [unrelated], { ...settings, showForced: false }, "current"), "current");
 });
 

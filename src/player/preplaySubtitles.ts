@@ -98,13 +98,13 @@ export function savedSubtitle<Track extends SubtitleSignature>(tracks: readonly 
     if (!signature) return undefined;
     const match = preferredCatalogSubtitle(tracks, signature);
     if (!match?.forced || !usableFallback(preferences)) return match;
-    const wanted = primary(preferences.language);
-    if (primary(match.language) !== wanted) {
-        return tracks.some(track => deliverable(track) && !track.forced && primary(track.language) === wanted)
-            && matchesSubtitle(match, signature) ? match : undefined;
+    if (signature.forced) {
+        const same = sameForcedTrack(match, signature) ? match : tracks.find(track => sameForcedTrack(track, signature));
+        if (same) return same;
     }
-    if (!signature.forced) return undefined;
-    return sameForcedTrack(match, signature) ? match : tracks.find(track => sameForcedTrack(track, signature));
+    const wanted = primary(preferences.language);
+    return primary(match.language) !== wanted && matchesSubtitle(match, signature)
+        && tracks.some(track => deliverable(track) && !track.forced && primary(track.language) === wanted) ? match : undefined;
 }
 
 /** PlaybackPrefsResolver.swift:634-666. Downloads are unknown to Details, so try known sources first for SDH. */
