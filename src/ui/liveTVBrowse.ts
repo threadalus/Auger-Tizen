@@ -203,7 +203,7 @@ export class LiveBrowse {
             this.searchSince = undefined;
             if (entry?.reset || entry?.change) this.retryEntry = entry;
         }
-        if (this.checking && entry?.change) {
+        if (this.checking && (entry?.change || (entry?.reset && this.filter.programKind))) {
             this.paint();
             this.schedule();
             return;
@@ -243,10 +243,16 @@ export class LiveBrowse {
         this.searchSince = searchSince;
         const reset = entry?.reset;
         const listing = this.listing(entry?.change?.query, false, entry?.change?.filter);
-        if (this.view === "onNow") return this.onNow.refresh(listing);
-        const start = reset ? windowStart(this.now) : this.start ?? windowStart(this.now);
-        const place: LivePlace = reset || entry?.change ? { index: 0 } : this.place;
         try {
+            // Text search has its own revision. Before applying the first type over a search,
+            // require a revision on a one-row read without the text.
+            if (listing.q && listing.program_kind && !this.filter.programKind && !this.checking) {
+                await this.session.call({ ...liveTV.onNow(undefined, { program_kind: listing.program_kind }, 1), profileScoped: true, signal });
+                if (signal.aborted) return;
+            }
+            if (this.view === "onNow") return this.onNow.refresh(listing);
+            const start = reset ? windowStart(this.now) : this.start ?? windowStart(this.now);
+            const place: LivePlace = reset || entry?.change ? { index: 0 } : this.place;
             const choice = this.onNow.readZoneChoice(signal);
             const read = (around?: string, offset?: number) => loadGuide(this.session, this.clock, signal, listing, start, { limit: PAGE, around, offset });
             let page: Awaited<ReturnType<typeof read>> | undefined;
@@ -270,18 +276,19 @@ export class LiveBrowse {
             const chosen = await choice;
             if (signal.aborted) return;
             if ((reset || entry?.change) && page.offset !== 0) throw new Error("Unexpected first channel");
-            if (!this.acceptRead(page.items.length, page.searchPartial)) return;
-            this.serverOffset = page.serverTime - page.received;
-            this.guide = { ...page, zone: chosen ? guideZone(page) : () => undefined };
-            this.descriptions.clear();
-            this.failed = false;
+            if (this.acceptRead(page.items.length, page.searchPartial)) {
+                this.serverOffset = page.serverTime - page.received;
+                this.guide = { ...page, zone: chosen ? guideZone(page) : () => undefined };
+                this.descriptions.clear();
+                this.failed = false;
+            }
         } catch (error) {
             if (signal.aborted) return;
             if (error instanceof ApiError && (error.status === 403 || error.problemId === "capability_disabled")) return this.refused();
-            if (!reset || !entry.moved || !this.hasRows) this.failed = true;
-        } finally {
-            if (!signal.aborted) this.finishRead();
+            if (this.view === "onNow") this.onNow.failed = true;
+            else if (!reset || !entry.moved || !this.hasRows) this.failed = true;
         }
+        this.finishRead();
     }
 
     private schedule(): void {
@@ -428,6 +435,7 @@ export class LiveBrowse {
         }
         if (!place && !switching && (filter.programKind || previous.programKind)) {
             this.retryEntry = undefined;
+            this.failed = this.onNow.failed = false;
             void this.refresh({ key: "scope", reset: false, change: { filter, query } });
             this.paint({ zone: "views", key: "scope" });
             return;

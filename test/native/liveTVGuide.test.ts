@@ -604,7 +604,7 @@ async function kindBrowse(view: "guide" | "onNow") {
 }
 
 for (const view of ["guide", "onNow"] as const) {
-    for (const first of ["changed", "gap"]) test(view + " accepts a filtered list with a " + first + " programme", async () => {
+    for (const first of ["changed", "gap"]) test(view + " accepts a filtered list across a " + (first === "changed" ? "type change" : "schedule gap"), async () => {
         const { store, state, ids, requests } = await kindBrowse(view);
         state.first = first;
         store.choose(view, { kind: "all", programKind: "movie" });
@@ -634,14 +634,19 @@ for (const view of ["guide", "onNow"] as const) {
         assert.equal(store.filter.programKind, undefined);
         assert.deepEqual(store.place, { channel: "b", index: 1 });
         assert.deepEqual(ids(), ["a", "b"]);
-        state.answer = "complete";
+        state.answer = "partial";
         store.retry();
         await settle();
+        assert.equal(store.checking, true);
+        assert.deepEqual(ids(), ["a", "b"]);
+        state.answer = "complete";
+        await clock.advance(1500);
         assert.equal(store.readFailed, false);
         assert.equal(store.filter.programKind, "movie");
         assert.deepEqual(ids(), ["c"]);
-        assert.deepEqual(requests().filter(kindQuery).map(r => [params(r.path).get("q"), params(r.path).get("limit"), r.headers["x-profile-id"]]),
-            [[null, "1", "p-owner"], [null, "1", "p-owner"], ["film", view === "guide" ? "40" : "100", "p-owner"]]);
+        const limit = view === "guide" ? "40" : "100";
+        assert.deepEqual(requests().filter(kindQuery).map(r => [kindQuery(r), params(r.path).get("q"), params(r.path).get("limit"), r.headers["x-profile-id"]]),
+            [["movie", null, "1", "p-owner"], ["movie", null, "1", "p-owner"], ["movie", "film", limit, "p-owner"], ["movie", "film", limit, "p-owner"]]);
         store.cover();
     });
 
@@ -785,6 +790,21 @@ for (const view of ["guide", "onNow"] as const) {
         store.cover();
     });
 }
+
+test("a cancelled type check cannot start the combined search under a new Profile", async () => {
+    const { store, fake, core, requests, paints } = await kindBrowse("guide");
+    const held = fake.hold("/tv/on-now", true);
+    store.choose("guide", { kind: "all", programKind: "movie" }, "film");
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    core.profiles.clear();
+    const before = paints();
+    held.release();
+    await settle();
+    assert.equal(paints(), before);
+    assert.deepEqual(requests().map(r => r.path), ["/tv/on-now?limit=1&program_kind=movie"]);
+    assert.equal(store.loaded, false);
+});
 
 test("Guide accepts a programme block and rechecks partial rows with a changed type", async () => {
     const { store, state, clock, requests } = await kindBrowse("guide");

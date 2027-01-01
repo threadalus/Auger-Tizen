@@ -16,18 +16,10 @@ export interface TVListing {
     readonly program_kind?: ProgramKind;
 }
 
-// A kind always carries a search revision. A text search can supply one too,
-// so also check what is on air. A shifted Guide window need not contain now.
-function checkKind(page: GuidePage | LiveTVOnNowPage, kind: ProgramKind | undefined): void {
-    if (!kind || (page.searchPartial && !page.items.length)) return;
-    if (!page.searchRevision) throw new WireError("search_revision", "a filtered TV listing");
-    for (const row of page.items) {
-        if ("cells" in row) {
-            const current = row.cells.find(cell => cell.start <= page.serverTime && page.serverTime < cell.end);
-            if (!current || current.count || current.program?.kind === kind) continue;
-        } else if (row.now?.program.kind === kind) continue;
-        throw new WireError("program.kind", "the requested programme type");
-    }
+// The Server can update a programme's kind up to two minutes before the filtered list catches up.
+function checkKind<T extends GuidePage | LiveTVOnNowPage>(page: T, kind: ProgramKind | undefined): T {
+    if (kind && !page.searchRevision) throw new WireError("search_revision", "a filtered TV listing");
+    return page;
 }
 
 export interface GuidePosition {
@@ -84,11 +76,8 @@ export const liveTV = {
             start: new Date(start).toISOString(), end: new Date(end).toISOString(), limit, include: "summary", backdrop_width: 640,
             cursor, ...(!cursor && (around ? { around } : offset ? { offset } : {})), ...listing,
         });
-        return { method: "GET", path: `/tv/guide${query}`, retry: "safe", decode: value => {
-            const page = decodeGuidePage(value);
-            checkKind(page, listing.program_kind);
-            return page;
-        } };
+        return { method: "GET", path: `/tv/guide${query}`, retry: "safe",
+            decode: value => checkKind(decodeGuidePage(value), listing.program_kind) };
     },
     groups: (cursor?: string): RequestSpec<ReturnType<typeof decodeGroups>> => ({
         method: "GET", path: `/tv/groups${tvQuery({ cursor })}`, retry: "safe", decode: decodeGroups,
@@ -105,11 +94,7 @@ export const liveTV = {
     }),
     onNow: (cursor?: string, listing: TVListing = {}, limit = 100): RequestSpec<LiveTVOnNowPage> => ({
         method: "GET", path: `/tv/on-now${tvQuery({ limit, cursor, ...listing })}`,
-        retry: "safe", decode: value => {
-            const page = decodeLiveTVOnNowPage(value);
-            checkKind(page, listing.program_kind);
-            return page;
-        },
+        retry: "safe", decode: value => checkKind(decodeLiveTVOnNowPage(value), listing.program_kind),
     }),
     watched: (channelId: string): RequestSpec<LiveTVOnNowPage> => ({
         method: "GET", path: `/tv/on-now${tvQuery({ channel_id: channelId, upcoming: 5 })}`,
