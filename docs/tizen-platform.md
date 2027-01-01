@@ -102,6 +102,20 @@ Earlier desktop checks covered Settings, Search, Details and simulated playback 
 - **Channels that ended early:** two other channels played for 20 to 45 seconds, then the Server ended them with its repeating-clip reason. Their source segments overlap, so the program clock steps back about 1.8 seconds at every join. The Server allows 0.5 seconds, restarts its packager each time and then gives up. This is not an AVPlay limit. Expect it on some channels.
 - **Virtual channels** (`mode=scheduled`) were not tested. The hidden test asks for `mode=live` only.
 
+### Live TV buffer on the S95C (#1434)
+
+Auger leaves the Live TV buffer choice out of Playback settings. On 2 January 2027 a signed build on a QA77S95CAWXXY played live HLS with the Server stream already running. Each run called `setBufferingParam` in IDLE just before `prepareAsync`, once for `PLAYER_BUFFER_FOR_PLAY` and once for `PLAYER_BUFFER_FOR_RESUME`, with `PLAYER_BUFFER_SIZE_IN_SECOND`. Both calls returned `"success"` in every run.
+
+| Requested | Select to PLAYING | Select to moving position |
+| --- | ---: | ---: |
+| 5 seconds | 561 ms | 952 ms |
+| 10 seconds | 659 ms | 1,435 ms |
+| 30 seconds | 649 ms | 1,424 ms |
+
+There was one run per size. At 30 seconds, the position was already moving when `GET_LIVE_DURATION` reported `0|15360`. The entire live window held only 15.4 seconds. AVPlay started before it could have filled the requested buffer. The resume buffer after a stall remains untested. Runs without the call included Server startup, so their times cannot be compared.
+
+This test covered AVPlay's local start buffer. [Silo applies its own extra delay](https://github.com/Silo-Server/silo-server/blob/6df18e8a37ebd5e79bb9f5f9d55dd62e530da6b7/docs/tv-api.md#L1405-L1412) when it creates a live session. The TV loads the supplied playlist unchanged. The test did not measure that separate delay.
+
 ### 4K live channels on the S95C (#1346)
 
 **Passed on 30 December 2026** on `QA77S95CAWXXY` (`23_PTM_QD_T09`, Tizen 9.0). The channels were made up: 12-second test patterns with a beep, looped by a temporary Silo 0.24.0 server. No real broadcast was tested.
