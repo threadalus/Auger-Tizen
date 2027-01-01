@@ -44,11 +44,11 @@ const second = { status: 200, body: {
     ...tune, program: following, media_item_id: "episode:2", file_id: "43", server_time: at(10400),
     start_position_seconds: 0.4, slot_end_at: at(70000),
 } };
-function listing(next: object | null = following) {
+function listing(next: object | null = following, current: object = first) {
     const page = fixture("tv_on_now_channel");
     const row = (page.items as object[])[0];
-    return { status: 200, body: { ...page, server_time: at(0), items: [
-        { ...row, now: { program: first }, next: next ? { program: next } : undefined, upcoming: undefined },
+    return { status: 200, body: { ...page, server_time: at(current === first ? 0 : 10000), items: [
+        { ...row, now: { program: current }, next: next ? { program: next } : undefined, upcoming: undefined },
     ] } };
 }
 
@@ -92,7 +92,7 @@ async function programmes(nextTune: Reply = second, duration = 10000) {
     };
     const watchPaths = () => fake.requests.filter(r => r.path.startsWith(watch)).map(r => r.path);
     const observe = (reply: Reply = { status: 200, body: detail }) => {
-        fake.script(station, listing());
+        fake.script(station, listing(), listing(null, following));
         fake.script(watch, reply);
         return schedule.watch(channel.id, tuner.prepareNext);
     };
@@ -116,6 +116,7 @@ test("the next programme moves one Watch read eight seconds ahead of the boundar
     assert.equal(reads().length, 1);
     await clock.advance(1);
     assert.equal(reads().length, 2);
+    assert.equal(fake.requests.filter(r => r.path === station).length, 2);
     assert.equal(playback.sessions.size, 1);
     assert.equal(avplay.pendingPrepares, 0);
     held.release();
@@ -288,7 +289,7 @@ test("gaps, repeats, missing or unlisted programmes, other stations, live channe
         const schedule = new OnNow(core.session, clock, () => assert.fail(), () => assert.fail());
         const live = { status: 200, body: { status: "session_required", mode: "live", server_time: at(0), lineup_revision: "one" } };
         fake.script(path, next === "live" ? live : onAir("a"), second);
-        fake.script(station, listing(next === null ? null : typeof next === "string" ? following : { ...following, ...next }));
+        fake.script(station, listing(next === null ? null : typeof next === "string" ? following : { ...following, ...next }), listing(null, following));
         tuner.start(next === "live" ? { ...channel, mode: "live" } : channel);
         await settle();
         const stop = schedule.watch(channel.id, tuner.prepareNext);

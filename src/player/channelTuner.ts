@@ -132,13 +132,17 @@ export class ChannelTuner {
 
     private schedule(ms: number): void {
         this.cancel?.();
-        this.deadline = this.clock.now() + ms;
+        const start = this.clock.now();
+        const elapsedStart = this.clock.monotonic?.();
+        this.deadline = start + ms;
         const arm = (left: number): void => {
             const delay = Math.min(left, 30000);
-            const expected = this.clock.now() + delay;
             this.cancel = this.clock.schedule(() => {
                 const now = this.clock.now();
-                if (now >= this.deadline || Math.abs(now - expected) > 1000) void this.ask();
+                // A late timer advances both clocks. Only a wall-clock correction changes their difference.
+                const elapsed = this.clock.monotonic?.();
+                const shifted = elapsed !== undefined && elapsedStart !== undefined && Math.abs(now - start - (elapsed - elapsedStart)) > 1000;
+                if (now >= this.deadline || shifted) void this.ask();
                 else arm(this.deadline - now);
             }, delay);
         };

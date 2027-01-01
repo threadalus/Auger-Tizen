@@ -140,6 +140,7 @@ async function fortyStations() {
     });
     const feedPage = { status: 200, body: { ...page, items } };
     tv.fake.script(feed, feedPage, feedPage);
+    tv.fake.script("/tv/on-now?channel_id=16&upcoming=5", { status: 200, body: { ...page, items: [items[15]] } });
     tv.fake.script(list, lineup(items.map(item => item.channel)));
     await enter(tv);
     await tv.eventually(async () => await tv.focused() === "channel:1" && !tv.pendingReplies, "forty channels");
