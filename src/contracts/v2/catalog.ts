@@ -235,6 +235,26 @@ function optionalBoolean(obj: WireObject, key: string, path: string): boolean | 
     return obj[key] === undefined ? undefined : boolean(obj, key, path);
 }
 
+export type ItemFlags = Pick<Card, "id" | "played" | "favorite" | "watchlist">;
+
+/** Accessible cards and missing IDs are separate lists. Match by ID, never by position. */
+export function decodeEpisodeFlags(value: unknown, ids: readonly string[]): ItemFlags[] {
+    const path = "catalog_items_batch";
+    const obj = object(value, path);
+    const requested = new Set(ids);
+    for (const missing of stringArray(obj, "missing_ids", path)) requested.delete(missing);
+    const flags: ItemFlags[] = [];
+    for (const [index, value] of array(obj, "items", path).entries()) {
+        const at = `${path}.items[${index}]`;
+        const item = object(value, at);
+        const id = string(item, "content_id", at);
+        if (item.type !== "episode" || !requested.delete(id) || item.user_state === undefined) continue;
+        const state = object(item.user_state, `${at}.user_state`);
+        flags.push({ id, played: optionalBoolean(state, "played", at), ...listMembership(item, at) });
+    }
+    return flags;
+}
+
 function decodeCardOverlay(value: unknown, path: string): CardOverlay | undefined {
     if (value === undefined) return undefined;
     const obj = object(value, path);

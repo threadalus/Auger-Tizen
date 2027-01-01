@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { operations } from "../../src/api/operations.ts";
 import { decodeItemDetail, decodeSeasons, type Season } from "../../src/contracts/v2/catalog.ts";
+import { CardFlags } from "../../src/ui/cardFlags.ts";
 import { DetailsState } from "../../src/ui/detailsState.ts";
 import { SeriesEpisodes } from "../../src/ui/seriesEpisodes.ts";
 import { FakeDetails } from "./support/fakeDetails.ts";
@@ -286,6 +287,8 @@ test("a lost series unwatched retry refreshes loaded season rollups", async () =
     assert.equal(detail.played, true, "every episode watched makes the series watched");
     assert.equal(seasons.find(season => season.seasonNumber === 2)?.userData?.played, true);
     const state = new DetailsState({ ...detail, playContentId: undefined }, h.core.session, () => undefined, async () => undefined);
+    const flags = state.cardFlags = new CardFlags();
+    flags.listing()(seasons.map(season => ({ id: season.id, played: season.userData?.played })));
     state.series = new SeriesEpisodes(h.core.session, detail.id, seasons, () => state.warmSeriesEpisodes(), 1);
     try {
         state.start("personal");
@@ -309,6 +312,7 @@ test("a lost series unwatched retry refreshes loaded season rollups", async () =
         assert.equal(state.values.get("watched"), false);
         assert.equal(state.seasonStates.get(1)?.values.get("watched"), false, "the open season takes its refreshed rollup");
         assert.deepEqual(h.catalog.mutations, ["DELETE /watched/series%3As1"], "retry does not send the write again");
+        assert.equal(flags.known({ id: seasons[0]!.id, played: undefined }).played, false, "a season's menu takes its refreshed rollup");
         const during = h.fake.requests.slice(before);
         assert.equal(during.filter(request => /\/catalog\/series\/series%3As1\/seasons(?:\?|$)/.test(request.path)).length, 1, "loaded rollups refresh once");
         assert.equal(during.filter(request => /\/catalog\/items\/series%3As1-S/.test(request.path)).length, 0, "reconciliation does not reread every season");

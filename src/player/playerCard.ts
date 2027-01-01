@@ -7,6 +7,7 @@ import { type MessageKey, translate, translateKnown } from "../i18n/translate.ts
 import { blurEpisodeStill } from "../ui/episodeSpoilers.ts";
 import type { RemoteKey } from "../ui/keys.ts";
 import { el } from "../ui/screen.ts";
+import { backdropImage } from "../ui/backdropImage.ts";
 import { artworkUrl } from "../ui/browseModel.ts";
 import { artwork, thumbnailProgress } from "../ui/browseViews.ts";
 import { artworkSymbol, defaultArtwork } from "../ui/defaultArtwork.ts";
@@ -177,7 +178,6 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
     let awaitingAction = false;
     /** Retry plays the title again, where a settings error only reads the settings again. */
     let retriesPlayback = false;
-    let drawnBackdropStill: string | undefined;
     let drawnBackdropClip: string | undefined;
     let drawnHero: string | undefined;
     const failure = el("div", "player-error");
@@ -198,6 +198,7 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
     // The show's art fills the page.
     const nextBackdrop = el("div", "player-next-backdrop");
     const nextBackdropArt = el("div", "player-next-backdrop-art");
+    const loadBackdrop = backdropImage(nextBackdropArt);
     nextBackdrop.append(nextBackdropArt);
     nextBackdrop.hidden = true;
     const ring = countdownRing();
@@ -287,11 +288,7 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
         const still = next === undefined ? artworkUrl(model.finishedBackdropUrl, baseUrl)
             : artworkUrl(next.seriesBackdropUrl ?? model.finishedBackdropUrl, baseUrl) ?? (next.hideBackdrop === true ? undefined : artworkUrl(next.backdropUrl, baseUrl));
         nextBackdrop.hidden = false;
-        const image = still === undefined ? "none" : `url("${still}")`;
-        if (drawnBackdropStill !== image) {
-            drawnBackdropStill = image;
-            nextBackdropArt.style.backgroundImage = image;
-        }
+        loadBackdrop(still === undefined && model.working ? null : still);
         // The video plays under the page, so while it does the layer leaves the preview clear (Apple draws it above).
         const clipPath = model.overVideo ? upNextPreviewClip(upNextPreviewLeft(UP_NEXT_SCREEN.width, textIsRightToLeft())) : "none";
         if (drawnBackdropClip !== clipPath) {
@@ -408,6 +405,7 @@ export function mountPlayerCard(controls: PlayerControls, baseUrl: string, exits
             nextSpinner.hidden = true;
             drawShuffle(undefined, undefined);
             nextSeries.hidden = nextBackdrop.hidden = true;
+            loadBackdrop(undefined);
             failureTitle.classList.remove("player-next-episode-title", "player-next-working");
             failure.classList.remove("player-next-no-deck");
             drawnHero = undefined;

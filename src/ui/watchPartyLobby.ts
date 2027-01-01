@@ -7,6 +7,8 @@ import type { Room, Suggestion } from "../contracts/v2/watchTogether.ts";
 import { isolated } from "../i18n/direction.ts";
 import { translate } from "../i18n/translate.ts";
 import type { FocusItem, View, Zone } from "./browseFocus.ts";
+import { backdropImage } from "./backdropImage.ts";
+import { artworkUrl } from "./browseModel.ts";
 import { actionButton } from "./browseViews.ts";
 import { qrCode } from "./qr.ts";
 import { el } from "./screen.ts";
@@ -18,7 +20,7 @@ import { seatsRow } from "./watchPartySeats.ts";
 import { noticeText, type WatchPartyHub } from "./watchPartyHub.ts";
 import type { LobbyItem } from "./watchPartyChoice.ts";
 
-export interface LobbyContext { readonly hub: WatchPartyHub; readonly baseUrl: string }
+export interface LobbyContext { readonly hub: WatchPartyHub; readonly baseUrl: string; readonly art: ReturnType<typeof lobbyArtwork> }
 export interface LobbyPanelOptions { readonly onReturnToPlayback?: () => void; readonly playbackEnded?: boolean }
 
 /** The host's name as the server sent it, isolated inside an Arabic sentence; Apple's "The host" when no member is the host. */
@@ -224,16 +226,31 @@ function lobbyPage(context: LobbyContext, room: Room, interactive: boolean, pane
     };
 }
 
+/** The lobby and its sheets share one picture. Keep the poster blur with the picture it belongs to. */
+export function lobbyArtwork() {
+    const node = backdrop(undefined, "");
+    const art = el("div", "watch-party-backdrop-art");
+    node.prepend(art);
+    const load = backdropImage(art);
+    return (url: string | null | undefined, poster: boolean) => {
+        load(url, image => {
+            node.classList.toggle("watch-party-backdrop-poster", poster);
+            image.className = "browse-art-image is-cached";
+        });
+        return node;
+    };
+}
+
 /** The chosen title's art; in a vote room with nothing chosen, the leading suggestion's poster, else the first one's. */
-function roomBackdrop(context: LobbyContext): HTMLElement {
-    const { hub } = context;
+function roomBackdrop({ hub, baseUrl, art }: LobbyContext): HTMLElement {
     const item = hub.state.selected;
-    const reference = item?.backdropUrl ?? item?.posterUrl;
+    if (!item && hub.state.selectedLoading) return art(null, false);
+    let reference = item?.backdropUrl ?? item?.posterUrl;
     if (reference === undefined && hub.state.room?.selectionMode === "vote") {
         const poster = (hub.winner() ?? hub.state.votes.rows[0])?.posterUrl;
-        return backdrop(poster === undefined ? undefined : serverPoster(poster, context.baseUrl), context.baseUrl, true);
+        if (poster !== undefined) reference = serverPoster(poster, baseUrl);
     }
-    return backdrop(reference, context.baseUrl, item?.backdropUrl === undefined);
+    return art(artworkUrl(reference, baseUrl), item?.backdropUrl === undefined);
 }
 
 export function lobbyView(context: LobbyContext, room: Room, dismiss: () => void, panel?: LobbyPanelOptions): View {
