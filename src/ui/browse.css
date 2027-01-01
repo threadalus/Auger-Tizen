@@ -2111,7 +2111,7 @@ html[data-performance-mode] .calendar-event:focus .browse-art { box-shadow: none
 .browse .details-failure.person-filmography-failure { position: static; margin: 0; }
 
 .settings-modal-scrim { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: rgba(6,6,8,.88); }
-.settings-modal { position: relative; box-sizing: border-box; width: 760px; min-height: 390px; max-height: 760px; padding: 30px; border-radius: 30px; background: rgba(21,23,28,.98); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14), 0 22px 48px rgba(0,0,0,.58); display: flex; flex-direction: column; }
+.settings-modal { position: relative; box-sizing: border-box; width: 760px; max-height: 760px; padding: 30px; border-radius: 30px; background: rgba(21,23,28,.98); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14), 0 22px 48px rgba(0,0,0,.58); display: flex; flex-direction: column; }
 .settings-modal .browse-title { font-size: calc(42px * var(--silo-sf-cap-scale)); font-weight: 700; margin: 0 0 18px; }
 .settings-modal .browse-title.settings-picker-title { line-height: 1.26; margin-bottom: 6px; margin-inline-end: 244px; overflow-wrap: anywhere; }
 .settings-picker-subtitle { line-height: 1.25; margin: 0 0 18px; font-size: calc(19px * var(--silo-sf-cap-scale)); font-weight: 400; color: var(--silo-secondary); }
@@ -2142,7 +2142,7 @@ html[data-performance-mode] .calendar-event:focus .browse-art { box-shadow: none
 .settings-low-legibility { display: flex; align-items: flex-start; gap: 8px; margin: 14px 4px; color: #ff453a; font-size: calc(17px * var(--silo-sf-cap-scale)); font-weight: 400; line-height: 1.3; }
 .settings-low-legibility svg { width: 36px; height: 36px; flex-shrink: 0; margin: 0; }
 .settings-pane [data-focus="subtitle-device"] { margin-top: 14px; }
-.settings-modal:has(.settings-privacy-card) { width: 1152px; padding: 52px 64px; border-radius: 32px; }
+.settings-modal:has(.settings-privacy-card) { width: 1152px; min-height: 390px; padding: 52px 64px; border-radius: 32px; }
 .settings-privacy-card { display: flex; gap: 54px; align-items: center; }
 .settings-privacy-qr { background: white; padding: 22px; border-radius: 24px; }
 .settings-privacy-copy { width: 560px; }
