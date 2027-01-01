@@ -6,6 +6,16 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.28.2] - 2027-01-01
+
+### Fixes
+
+- **Diagnostics**: Skip automatic pause-timeout reports ([#1413](https://github.com/threadalus/Auger-Tizen/pull/1413), [`bbd5ce53`](https://github.com/threadalus/Auger-Tizen/commit/bbd5ce53))
+
+### Refactors & Maintenance
+
+- **Contracts**: Sync silo-server contracts to 6df18e8a37 ([#1414](https://github.com/threadalus/Auger-Tizen/pull/1414), [`c5090d0e`](https://github.com/threadalus/Auger-Tizen/commit/c5090d0e))
+
 ## [1.28.1] - 2027-01-01
 
 ### Fixes
