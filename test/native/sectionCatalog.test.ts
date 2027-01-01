@@ -134,6 +134,12 @@ test("a removed row is distinct from a valid empty row", async () => {
     assert.equal(empty.unavailable, false);
 });
 
+test("a refused list of allowed titles fails instead of reading as an empty one", async () => {
+    await assert.rejects(readSectionCatalog(undefined, false, async () => {
+        throw new ApiError({ kind: "http", status: 404, retryAfterSeconds: undefined });
+    }, signal(), "titles"), error => error instanceof ApiError && error.status === 404);
+});
+
 test("a removed row during append leaves the loaded snapshot usable", async () => {
     const before = await readSectionCatalog(undefined, false, async () => page(["a", "b", "c", "d", "e", "f"], "second"), signal());
     await assert.rejects(readSectionCatalog(before, true, async () => {

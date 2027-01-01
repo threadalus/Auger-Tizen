@@ -60,15 +60,21 @@ function at(item: LiveTVOnNowItem, instant: number): LiveTVOnNowItem {
     return { ...item, now, next: following.find(slot => slot.program.startAt > instant) };
 }
 
+interface OnNowBrowse {
+    listing(): TVListing;
+    accept(count: number, partial: boolean): boolean;
+    redraw(): void;
+    canRefresh(): boolean;
+}
+
 export class OnNow {
+    private readonly browse: OnNowBrowse | undefined;
     private readonly session: NativeSession;
     private readonly clock: Clock;
     private readonly paint: () => void;
     private readonly refused: () => void;
-    private readonly listing: () => TVListing;
-    private readonly accept: (count: number) => boolean;
+
     revision: string | undefined;
-    searchPartial = false;
     private active: AbortController | undefined;
     private cancelRead: (() => void) | undefined;
     private cancelPaint: (() => void) | undefined;
@@ -100,16 +106,19 @@ export class OnNow {
         }
     }
 
-    constructor(session: NativeSession, clock: Clock, paint: () => void, refused: () => void, listing: () => TVListing = () => ({}), accept: (count: number) => boolean = () => true) {
+    constructor(session: NativeSession, clock: Clock, paint: () => void, refused: () => void, browse?: OnNowBrowse) {
+        this.browse = browse;
         this.session = session;
         this.clock = clock;
         this.paint = paint;
         this.refused = refused;
-        this.listing = listing;
-        this.accept = accept;
     }
 
-    get hasRows(): boolean { return this.items.length > 0; }
+    get hasRows(): boolean {
+        const kind = this.browse?.listing().program_kind;
+        const time = this.now;
+        return kind ? this.items.some(item => at(item, time).now?.program.kind === kind) : this.items.length > 0;
+    }
     get now(): number { return this.clock.now() + this.offset; }
     item(channelId: string): LiveTVOnNowItem | undefined {
         const row = this.items.find(item => item.channel.id === channelId);
@@ -255,7 +264,9 @@ export class OnNow {
 
     get rows(): readonly LiveTVOnNowItem[] {
         const time = this.now;
-        return this.items.map(item => at(item, time));
+        const kind = this.browse?.listing().program_kind;
+        const rows = this.items.map(item => at(item, time));
+        return kind ? rows.filter(item => item.now?.program.kind === kind) : rows;
     }
 
     // The player can switch to stations outside the current filter. Keep its updates out of the cached cards.
@@ -272,23 +283,22 @@ export class OnNow {
         this.items = this.items.map(item => item.channel.id === id ? { ...item, channel: { ...item.channel, favorite } } : item);
     }
 
-    async refresh(): Promise<void> {
+    async refresh(listing: TVListing = this.browse?.listing() ?? {}): Promise<void> {
         this.cover();
         this.active = new AbortController();
         const signal = this.active.signal;
         this.loading = true;
+        if (this.browse?.listing().program_kind) this.schedule();
         try {
-            const listing = this.listing();
             const [result, chosen] = await Promise.all([
                 this.readPages(signal, listing),
                 this.readZoneChoice(signal),
             ]);
             if (signal.aborted) return;
             this.readAt = result.received;
-            if (!this.accept(result.items.length)) return;
+            if (this.browse && !this.browse.accept(result.items.length, result.first.searchPartial === true)) return;
             this.items = result.items;
             this.revision = result.first.lineupRevision;
-            this.searchPartial = result.first.searchPartial === true;
             this.timezone = displayZone(result.first, chosen);
             this.offset = result.first.serverTime - result.received;
             this.failed = false;
@@ -336,14 +346,15 @@ export class OnNow {
     private schedule(): void {
         this.cancelRead?.();
         this.cancelPaint?.();
-        if (!this.active || this.loading || this.shown?.size === 0) return;
+        const kind = this.browse?.listing().program_kind;
+        if (!this.active || (!kind && (this.loading || this.shown?.size === 0))) return;
         // LiveTVOnNowRefresh: short clips can change locally between two server reads.
         const time = this.now;
-        let due = Infinity;
+        let due = kind ? this.readAt + 30000 : Infinity;
         let redraw = Infinity;
         let countdown = Infinity;
         for (const item of this.items) {
-            if (this.shown && !this.shown.has(item.channel.id)) continue;
+            if (!kind && this.shown && !this.shown.has(item.channel.id)) continue;
             const boundary = item.now?.program.endAt ?? item.next?.program.startAt;
             if (boundary !== undefined) due = Math.min(due, boundary - this.offset);
             const current = at(item, time);
@@ -353,15 +364,17 @@ export class OnNow {
             if (end !== undefined && current.now?.program.listing !== "none") countdown = Math.min(countdown, ((end - time - 1) % 60000) + 1);
         }
         const next = this.failed ? this.readAt + 20000 : Number.isFinite(due) ? Math.max(this.readAt + 20000, due) : this.readAt + 300000;
-        const delay = Math.max(0, next - this.clock.now());
-        this.cancelRead = this.clock.schedule(() => { void this.refresh(); }, delay);
+        const delay = this.loading || this.browse?.canRefresh() === false ? Infinity : Math.max(0, next - this.clock.now());
+        // At a shared deadline remove expired matches before a slow read can delay the redraw.
         const repaint = Math.min(redraw, countdown);
-        if (repaint < delay) this.cancelPaint = this.clock.schedule(() => {
+        if (repaint < delay || (kind && redraw === delay && Number.isFinite(redraw))) this.cancelPaint = this.clock.schedule(() => {
             // A minute badge is a local update. Leave the grid, held Select and artwork mounted.
             if (this.tick && this.now < time + redraw) this.tick(this.now, this.shown);
+            else if (this.browse) this.browse.redraw();
             else this.paint();
             this.schedule();
         }, repaint);
+        if (Number.isFinite(delay)) this.cancelRead = this.clock.schedule(() => { void this.refresh(); }, delay);
     }
 
     clear(): void {
@@ -373,7 +386,6 @@ export class OnNow {
         this.cover();
         this.items = [];
         this.revision = undefined;
-        this.searchPartial = false;
         this.timezone = undefined;
         this.loaded = this.failed = false;
     }
