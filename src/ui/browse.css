@@ -1262,16 +1262,16 @@ svg.library-empty-icon { width: auto; }
 .library-media-shelf .browse-card-title { font-weight: 500; color: rgba(237,237,237,.45); }
 .library-media-shelf .browse-card-subtitle { font-weight: 400; color: rgba(237,237,237,.32); }
 .library-media-shelf .browse-card-title, .library-media-shelf .browse-card-subtitle { transition: color var(--silo-fast) ease-out, transform var(--silo-fast) ease-out, text-shadow var(--silo-fast) ease-out; }
-/* Watched tick on every card (Apple MediaCard/EpisodeThumbCard): 40px #EDEDED disc, check drawn in CSS. */
-.browse-watched { position: absolute; top: 12px; right: 12px; width: 40px; height: 40px; border-radius: 50%; background: #ededed; box-shadow: 0 0 4px rgba(0,0,0,.3); }
-.browse-watched::after { content: ""; position: absolute; left: 14px; top: 8px; width: 9px; height: 18px; border: solid #000; border-width: 0 4px 4px 0; transform: rotate(45deg); }
-.skyline-continue .browse-watched { top: 14px; right: 14px; }
+/* The Watch Party picker keeps its own watched check. */
+.watch-party-episode .browse-watched { position: absolute; top: 12px; right: 12px; width: 40px; height: 40px; border-radius: 50%; background: #ededed; box-shadow: 0 0 4px rgba(0,0,0,.3); }
+.watch-party-episode .browse-watched::after { content: ""; position: absolute; left: 14px; top: 8px; width: 9px; height: 18px; border: solid #000; border-width: 0 4px 4px 0; transform: rotate(45deg); }
 /* Poster badges (Apple CardOverlays); per-preset sizes and colours are set inline from the badge document. */
 /* Positions are on the artwork, which does not mirror. */
 /* CardWatchStatus.swift:31-59: a disc or capsule with a 1pt inner ring and an unscaled shadow (SwiftUI radius 1.5 is a 3px CSS blur). */
 .card-watch-status { position: absolute; box-sizing: border-box; display: flex; align-items: center; justify-content: center; border-radius: 999px; background: rgba(0,0,0,.65); box-shadow: inset 0 0 0 1px rgba(255,255,255,.2); filter: drop-shadow(0 1px 3px rgba(0,0,0,.15)); color: #fff; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap; pointer-events: none; }
 .card-watch-status-played { box-shadow: inset 0 0 0 1px rgba(255,255,255,.35); }
 .card-watch-status svg { display: block; flex: none; fill: none; stroke: #fff; stroke-width: 3.25px; stroke-linecap: round; stroke-linejoin: round; }
+.card-watch-status.browse-watched svg { stroke: #000; }
 .card-overlays { position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; direction: ltr; }
 .card-overlay-stack { position: absolute; display: flex; flex-direction: column; gap: var(--card-overlay-gap); }
 /* A side rail is centred on its edge. */
@@ -1372,6 +1372,18 @@ html[data-performance-mode] .skyline-route-outgoing { display: none; }
 :is(.browse, .player-next-deck) .browse-card:focus { transform: none; border-color: transparent; box-shadow: none; }
 :is(.browse, .player-next-deck) .browse-card .browse-art { transition: transform var(--silo-fast) ease-out, box-shadow var(--silo-fast) ease-out, outline-color var(--silo-fast) ease-out; outline: 4px solid transparent; outline-offset: -2px; }
 :is(.browse, .player-next-deck) .browse-card:is(:focus, [aria-current="true"]) .browse-art { outline-color: rgba(255,255,255,.7); }
+/* Positioned images cover the inner half of a CSS outline. Clip the still inside the frame
+   and paint TVCardFocusStyle.swift:202-213 above it, centred on the 12px corner. */
+.browse .browse-card .browse-art.home-still-frame { overflow: visible; outline-style: none; }
+.home-still-image { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
+.browse .browse-card:is(:focus, [aria-current="true"]):not(.card-menu-lifted) .home-still-frame::after {
+    content: "";
+    position: absolute;
+    inset: -2px;
+    border: 4px solid rgba(255,255,255,.7);
+    border-radius: 14px;
+    pointer-events: none;
+}
 /* Only the focused art gets its own layer; a layer on every card (150 on Home) cost a layer-tree update on each move. */
 :is(.browse, .player-next-deck) .browse-card:focus .browse-art { will-change: transform; }
 /* A resting transform lets focus change only its value, which needs no layout. */
@@ -1512,7 +1524,6 @@ html[data-performance-mode] .skyline-title { text-shadow: none; }
 .details-hero[data-media-type="movie"] .details-playback-summary { margin-bottom: 19px; }
 .details-editorial .details-play:not(:focus) { background: rgba(255,255,255,.10); border-color: transparent; }
 .details-hero .browse-meta, .details-director { color: rgba(237,237,237,.75); }
-.details-episodes .browse-watched { background: #fff; }
 :is(.details-editorial, .audiobook-actions) .details-circle:is(:focus, [aria-expanded="true"]) { background: #fff; color: #000; --icon-ink: #fff; padding: 0 28px; }
 :is(.details-editorial, .audiobook-actions) .details-circle { font-size: calc(26px * var(--silo-sf-cap-scale)); font-weight: 600; color: #fff; background: rgba(255,255,255,.10); }
 /* PlaybackButtonBackground (silo-apple e283572d): 0.23 black over the focused white pill, 0.20 white over the unfocused one. */
@@ -1700,7 +1711,6 @@ html[data-performance-mode] .skyline-title { text-shadow: none; }
 .browse .details-episodes .skyline-continue .browse-art { border-radius: 18px; }
 .details-episodes .skyline-continue:not(:focus) .browse-art { box-shadow: none; }
 .details-episode-dim { position: absolute; inset: 0; background: rgba(0,0,0,.35); pointer-events: none; }
-.details-episodes .skyline-continue .browse-watched { top: 12px; right: 12px; }
 .details-gap { --gap-color: #f59e0b; }
 .details-gap[data-gap="upcoming"] { --gap-color: var(--silo-text); }
 .details-gap .browse-art-image { filter: grayscale(1) brightness(.4); }

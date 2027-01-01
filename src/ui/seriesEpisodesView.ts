@@ -3,6 +3,7 @@ import { gapRunAired, upcomingCountdown, type GapCard } from "./episodeGaps.ts";
 import type { Episode, Season } from "../contracts/v2/catalog.ts";
 import type { FocusItem, Zone } from "./browseFocus.ts";
 import { actionButton, artwork, mediaItem, thumbnailProgress, type ViewContext, zoneNode } from "./browseViews.ts";
+import { wideWatchedCheck } from "./cardOverlays.ts";
 import { blurEpisodeStill, hidesEpisodeListStill } from "./episodeSpoilers.ts";
 import { el } from "./screen.ts";
 import type { SeriesEpisodes } from "./seriesEpisodes.ts";
@@ -248,7 +249,11 @@ function episodeCard(episode: Episode, context: ViewContext, labels: string | un
     if (position !== undefined && duration !== undefined && duration > 0 && position > 0 && position < duration) {
         element.firstElementChild?.appendChild(thumbnailProgress(position / duration));
     }
-    if (episode.played) { const badge = el("span", "browse-watched"); badge.setAttribute("aria-label", translate("detail.watched")); element.firstElementChild?.appendChild(badge); }
+    if (episode.played) {
+        const badge = wideWatchedCheck(context.posterScale?.() ?? 1);
+        badge.setAttribute("aria-label", translate("detail.watched"));
+        art.appendChild(badge);
+    }
     // Anchoring on mouse-down moves the button away before mouse-up can click it.
     element.addEventListener("mousedown", event => event.preventDefault());
     element.addEventListener("click", () => {
