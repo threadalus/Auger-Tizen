@@ -1253,6 +1253,25 @@ for (const origin of ["picture", "timeline"]) test(`a ${origin} hold starts from
     } finally { await page.close(); }
 });
 
+for (const origin of ["picture", "timeline"]) test(`a ${origin} hold takes over before the second tap lands`, async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing(TRACKS));
+        await remote(page, origin === "picture" ? BACK : UP);
+        await remote(page, RIGHT);
+        await remote(page, RIGHT);
+        assert.equal(await page.locator(".player-bar").getAttribute("aria-valuenow"), "774");
+        await holdKey(page, RIGHT);
+        await page.clock.runFor(300);
+        await keyEvent(page, "keyup", RIGHT);
+        await remote(page, ENTER);
+        await page.clock.runFor(350);
+        assert.deepEqual(await commands(page), origin === "picture"
+            ? ["seekToSeconds 764", "seekToSeconds 766"]
+            : ["seekToSeconds 764", "seekToSeconds 776", "setPaused false"]);
+    } finally { await page.close(); }
+});
+
 test("loading disarms an arrow before its hold begins even if playback returns before release", async () => {
     const { page } = await open();
     try {
