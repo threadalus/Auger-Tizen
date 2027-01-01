@@ -46,6 +46,7 @@ import {
     decodeCatalogPage,
     decodePersonalListPage,
     decodeEpisodes,
+    decodeEpisodeFlags,
     decodeHiddenLibraries,
     decodeHomeCapabilities,
     decodeHomeSections,
@@ -84,6 +85,7 @@ import { remotePlaybackOperations } from "./remotePlaybackOperations.ts";
 
 type Spec<T> = RequestSpec<T>;
 
+export const CATALOG_BATCH_LIMIT = 100;
 function allowanceSegment(id: string): string {
     if (!id.trim() || id === "." || id === "..") throw new RangeError("Invalid allowance path segment");
     return encodeURIComponent(id);
@@ -397,6 +399,16 @@ export const operations = {
         retry: "safe",
         decode: decodeCatalogPage,
     }),
+    /** getCatalogItemsBatch is a naturally idempotent read, including after token refresh. */
+    getCatalogItemsBatch: (ids: readonly string[]): Spec<ReturnType<typeof decodeEpisodeFlags>> => {
+        if (!ids.length || ids.length > CATALOG_BATCH_LIMIT || ids.some(id => !id.trim()) || new Set(ids.map(id => id.trim())).size !== ids.length) {
+            throw new RangeError("Expected 1 to 100 unique catalog item IDs");
+        }
+        return {
+            method: "POST", path: "/catalog/items/batch", body: { ids },
+            retry: "safe", replayAfterRefresh: true, decode: value => decodeEpisodeFlags(value, ids),
+        };
+    },
     /** getCatalogItem: a movie, series, season or episode page with the viewer's state. */
     getCatalogItem: (contentId: string, artwork: Readonly<Record<string, string>> = {}): Spec<ItemDetail> => ({
         method: "GET",

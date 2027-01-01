@@ -35,7 +35,7 @@ function seasonButton(entry: SeasonPickerEntry, state: SeriesEpisodes, context: 
         item = actionButton(key, title, () => state.select(season.seasonNumber));
         item.element.addEventListener("focus", () => state.focusSeason(season.seasonNumber));
         item.element.addEventListener("blur", () => state.blurSeason());
-        if (entry.kind === "library") return mediaItem(item, { id: season.id, title, type: "season", seasonPill: true }, context);
+        if (entry.kind === "library") return mediaItem(item, { id: season.id, title, type: "season", played: entry.season.userData?.played, seasonPill: true }, context);
         const upcoming = entry.season.state === "upcoming";
         const date = upcoming ? episodeAirDate(entry.season.firstAirDate) : undefined;
         if (date) item.element.append(el("span", "details-season-date", date));
