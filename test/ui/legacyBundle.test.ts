@@ -276,13 +276,16 @@ test("the lowered bundle keeps Profile editor settings rows aligned", async () =
         const layout = await tv.page.locator('[data-focus="edit-requests"]').evaluate(node => {
             const row = node.getBoundingClientRect();
             const title = node.querySelector<HTMLElement>(".settings-row-title")!.getBoundingClientRect();
+            const help = node.querySelector<HTMLElement>(".profile-create-switch-detail")!.getBoundingClientRect();
             const indicator = node.querySelector<HTMLElement>(".settings-switch")!.getBoundingClientRect();
             const style = getComputedStyle(node);
-            return { display: style.display, titleCenter: title.top + title.height / 2, switchCenter: indicator.top + indicator.height / 2, switchRight: indicator.right,
+            return { display: style.display, textCenter: (title.top + help.bottom) / 2, gap: help.top - title.bottom,
+                switchCenter: indicator.top + indicator.height / 2, switchRight: indicator.right,
                 expectedRight: row.right - Number.parseFloat(style.paddingRight) };
         });
         assert.equal(layout.display, "flex");
-        assert.ok(Math.abs(layout.titleCenter - layout.switchCenter) < 1, JSON.stringify(layout));
+        assert.equal(layout.gap, 4);
+        assert.ok(Math.abs(layout.textCenter - layout.switchCenter) < 1, JSON.stringify(layout));
         assert.ok(Math.abs(layout.switchRight - layout.expectedRight) < 1, JSON.stringify(layout));
         await tv.page.locator('[data-focus="edit-quality"]').click();
         assert.equal(await tv.focused(), "quality:1080p");
@@ -1745,6 +1748,7 @@ test("the lowered bundle requests Arabic Profile pictures once and moves left th
         await tv.page.locator(".profile-preset").first().waitFor();
         assert.deepEqual(bundleReads(tv), [...LEGACY].sort());
         assert.equal(await tv.page.locator(".profile-style-row").innerText(), "حيوانات");
+        assert.equal(await tv.focused(), "category:animals");
         await tv.page.fill("#create-profile-name", "سارة");
         await tv.page.keyboard.press("ArrowUp");
         assert.equal(await tv.focused(), "preset:0");
