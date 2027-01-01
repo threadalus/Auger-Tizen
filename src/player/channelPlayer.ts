@@ -1,6 +1,6 @@
 import { systemClock } from "../api/clock.ts";
 import { operations } from "../api/operations.ts";
-import type { LiveTVChannel } from "../contracts/v2/liveTV.ts";
+import type { LiveTVCapabilities, LiveTVChannel } from "../contracts/v2/liveTV.ts";
 import { CHANNEL_LOGOS_KEY } from "../contracts/v2/settingsRows.ts";
 import { applyScreenDirection, isolated } from "../i18n/direction.ts";
 import { translate, type MessageKey } from "../i18n/translate.ts";
@@ -30,6 +30,7 @@ export interface ChannelRequest {
     readonly schedule: OnNow;
     readonly lineup: readonly LiveTVChannel[];
     readonly access?: AbortSignal;
+    readonly capabilities?: () => LiveTVCapabilities | undefined;
     readonly rememberChannel?: (channelId: string) => void;
     readonly onSelect?: (channelId: string) => void;
 }
@@ -376,7 +377,7 @@ export function mountChannelPlayer(
                 }
             }, startupSettings);
             live = stream;
-            stream.start(channel.id, visit.releasing);
+            stream.start(channel.id, visit.releasing, request.capabilities);
             return;
         }
         if (state.kind !== "scheduled") {

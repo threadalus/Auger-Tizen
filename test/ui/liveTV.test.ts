@@ -76,8 +76,8 @@ const now = first.now as Record<string, unknown>;
 const channel = (id: string, mode = "scheduled") => ({ ...first.channel as object, id, mode, name: "Channel " + id, logo_url: undefined });
 const card = (id: string, mode = "scheduled") => ({ channel: channel(id, mode), reason: "no_program" });
 
-async function enter(tv: Tv, modes = ["scheduled"], remember = false) {
-    tv.fake.script(probe, { status: 200, body: { ...available, supported_modes: modes } });
+async function enter(tv: Tv, modes = ["scheduled"], remember = false, liveStallReports = false) {
+    tv.fake.script(probe, { status: 200, body: { ...available, supported_modes: modes, live_stall_reports: liveStallReports } });
     await signIn(tv, remember);
     await pauseTvClock(tv);
     await tv.page.locator(tab).focus();
@@ -1804,7 +1804,7 @@ async function finishStreamStart(tv: Tv) {
     await tv.eventually(async () => !tv.pendingReplies && await tv.page.locator(".channel-stream").isVisible(), "stream banner");
 }
 
-async function watchStream(events?: FakeEventsServer) {
+async function watchStream(events?: FakeEventsServer, liveStallReports = false) {
     const { tv } = await open();
     if (events) {
         events.advertiseTV(tv);
@@ -1822,7 +1822,7 @@ async function watchStream(events?: FakeEventsServer) {
     tv.fake.script(String(fixture("tv_live_session_ready").master_url).slice("/api/v2".length), playlist, playlist);
     tv.fake.script(sessionPath + "/heartbeat", { status: 200, body: ready }, { status: 200, body: ready });
     tv.fake.script(sessionPath, { status: 204 }, { status: 204 });
-    await enter(tv, ["live"], true);
+    await enter(tv, ["live"], true, liveStallReports);
     await tv.eventually(async () => await tv.focused() === "channel:ch-104", "live channel");
     await tv.page.keyboard.press("Enter");
     await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "live prepare");
@@ -1830,6 +1830,29 @@ async function watchStream(events?: FakeEventsServer) {
     await finishStreamStart(tv);
     return { tv, tune, watch };
 }
+
+for (const enabled of [false, true]) test(`the selected channel uses the existing TV probe for stall reports: ${enabled}`, async () => {
+    const events = new FakeEventsServer();
+    const { tv } = await watchStream(events, enabled);
+    try {
+        await events.acceptTV(tv);
+        await tv.page.evaluate(() => window.webapis.avplay.listener!.onbufferingstart());
+        await tv.jump(750);
+        await tv.page.evaluate(() => window.webapis.avplay.listener!.onbufferingcomplete());
+        await tv.jump(2250);
+        const beats = () => tv.fake.requests.filter(r => r.path === sessionPath + "/heartbeat");
+        await tv.eventually(async () => beats().length > 0, "first heartbeat");
+        assert.deepEqual(beats().map(r => r.body), [enabled ? { is_paused: false, stall_count: 1, stalled_ms: 750 } : { is_paused: false }]);
+        assert.equal(paths(tv).filter(p => p === probe).length, 1);
+        assert.equal(channelWrites(tv).length, 0);
+        tv.fake.script(probe, { status: 200, body: { ...available, supported_modes: ["live"], live_stall_reports: !enabled } });
+        await events.send(tv, guideChange);
+        await tv.eventually(async () => paths(tv).filter(p => p === probe).length === 2 && !tv.pendingReplies, "capabilities changed");
+        await tv.jump(3000);
+        await tv.eventually(async () => beats().length === 2, "second heartbeat");
+        assert.deepEqual(beats()[1]?.body, enabled ? { is_paused: false } : { is_paused: false, stall_count: 1, stalled_ms: 750 });
+    } finally { await tv.page.context().close(); }
+});
 
 test("TV event removes the last channel during live playback and stops AVPlay and heartbeats once", async () => {
     const events = new FakeEventsServer();
