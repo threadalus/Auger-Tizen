@@ -66,6 +66,7 @@ export class OnNow {
     private readonly paint: () => void;
     private readonly refused: () => void;
     private readonly listing: () => TVListing;
+    private readonly accept: (count: number) => boolean;
     revision: string | undefined;
     searchPartial = false;
     private active: AbortController | undefined;
@@ -79,7 +80,7 @@ export class OnNow {
     private drawerChanged: ((item: LiveTVOnNowItem) => void) | undefined;
     private offset = 0;
     private readAt = 0;
-    private loading = false;
+    loading = false;
     loaded = false;
     failed = false;
     timezone: ScheduleZone;
@@ -99,12 +100,13 @@ export class OnNow {
         }
     }
 
-    constructor(session: NativeSession, clock: Clock, paint: () => void, refused: () => void, listing: () => TVListing = () => ({})) {
+    constructor(session: NativeSession, clock: Clock, paint: () => void, refused: () => void, listing: () => TVListing = () => ({}), accept: (count: number) => boolean = () => true) {
         this.session = session;
         this.clock = clock;
         this.paint = paint;
         this.refused = refused;
         this.listing = listing;
+        this.accept = accept;
     }
 
     get hasRows(): boolean { return this.items.length > 0; }
@@ -270,7 +272,7 @@ export class OnNow {
         this.items = this.items.map(item => item.channel.id === id ? { ...item, channel: { ...item.channel, favorite } } : item);
     }
 
-    async refresh(accept?: (count: number) => boolean): Promise<void> {
+    async refresh(): Promise<void> {
         this.cover();
         this.active = new AbortController();
         const signal = this.active.signal;
@@ -283,7 +285,7 @@ export class OnNow {
             ]);
             if (signal.aborted) return;
             this.readAt = result.received;
-            if (accept && !accept(result.items.length)) return;
+            if (!this.accept(result.items.length)) return;
             this.items = result.items;
             this.revision = result.first.lineupRevision;
             this.searchPartial = result.first.searchPartial === true;

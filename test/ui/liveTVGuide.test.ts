@@ -1000,6 +1000,73 @@ test("an empty first On Now reset leaves focus on the switch and on Retry", asyn
     } finally { await tv.page.context().close(); }
 });
 
+test("moving down during a Guide reset lines up the rows and half hours", async () => {
+    const { tv } = await open(40);
+    try {
+        await select(tv);
+        await on(tv, "channel:0");
+        for (let i = 0; i < 8; i++) await tv.remote(39);
+        await moves(tv, 22);
+        await tv.remote(10009);
+        await select(tv);
+        await tv.page.clock.runFor(260);
+        await tv.remote(40);
+        const station = await tv.focused();
+        await tv.page.clock.runFor(100);
+        assert.equal(await tv.focused(), station);
+        const layout = await tv.page.evaluate(() => ({
+            rows: [...document.querySelectorAll<HTMLElement>(".guide-row")].map(row => parseFloat(row.style.top) % 84),
+            ticks: [...document.querySelectorAll<HTMLElement>(".guide-tick")].map(tick => parseFloat(tick.style.left || tick.style.right) % 270),
+        }));
+        assert.deepEqual(layout.rows, [0, 0, 0, 0, 0, 0]);
+        assert.equal(new Set(layout.ticks).size, 1);
+        assert.equal(layout.ticks[0]! % 1, 0);
+        assert.match(await key(tv, "time").innerText(), /:[03]0/);
+    } finally { await tv.page.context().close(); }
+});
+
+test("moving down during an On Now reset lands on a visible first card", async () => {
+    const { tv } = await open(5);
+    try {
+        await select(tv);
+        await on(tv, "channel:0");
+        const items = Array.from({ length: 40 }, (_, i) => ({ channel: display(start, i).channel, reason: "no_program" }));
+        tv.fake.script("/tv/on-now?limit=100", { status: 200, body: { ...fixture("tv_on_now"), items } });
+        await key(tv, "onNow").click();
+        await tv.page.locator(".live-tv-card:focus").waitFor();
+        await moves(tv, 7);
+        await tv.page.clock.runFor(400);
+        await tv.remote(10009);
+        await select(tv);
+        await tv.page.clock.runFor(250);
+        await tv.remote(40);
+        await tv.page.clock.runFor(400);
+        assert.equal(await tv.focused(), "channel:0");
+        assert.equal(await tv.page.locator(".live-tv-grid").evaluate(node => node.scrollTop), 0);
+    } finally { await tv.page.context().close(); }
+});
+
+test("a programme change after an empty Guide reset leaves focus on Retry", async () => {
+    const { tv, state } = await open(5);
+    try {
+        await select(tv);
+        await on(tv, "channel:0");
+        await tv.remote(39);
+        await key(tv, "onNow").click();
+        await on(tv, "channel:ch-000");
+        state.count = 0;
+        await key(tv, "guide").click();
+        await key(tv, "retry").waitFor({ timeout: 5000 });
+        await key(tv, "retry").focus();
+        const before = await tv.page.locator(".guide-grid").elementHandle();
+        await tv.jump(20 * 60_000);
+        await tv.page.clock.runFor(31_000);
+        assert.equal(await before!.evaluate(node => node.isConnected), false, "the programme change redrew the Guide");
+        assert.equal(await tv.focused(), "retry");
+        assert.equal(guide(tv).length, 2);
+    } finally { await tv.page.context().close(); }
+});
+
 test("moving down during a Guide reset keeps the chosen row mounted and focused", async () => {
     const { tv } = await open(40);
     try {

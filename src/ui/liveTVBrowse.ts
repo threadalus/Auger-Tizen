@@ -74,7 +74,7 @@ export class LiveBrowse {
         this.authority = session.authoritySignal;
         this.authority.addEventListener("abort", () => this.clear(), { once: true });
         try { if (storage?.getItem(VIEW) === "onNow") this.view = "onNow"; } catch { /* Use Guide. */ }
-        this.onNow = new OnNow(session, clock, () => this.finishRead(), refused, () => this.listing());
+        this.onNow = new OnNow(session, clock, () => this.finishRead(), refused, () => this.listing(), count => this.acceptRead(count));
     }
 
     get loaded(): boolean { return this.view === "guide" ? !!this.guide : this.onNow.loaded; }
@@ -182,7 +182,7 @@ export class LiveBrowse {
         this.dirty = false;
         this.entry = entry;
         const reset = entry?.reset;
-        if (this.view === "onNow") return this.onNow.refresh(count => this.acceptRead(count));
+        if (this.view === "onNow") return this.onNow.refresh();
         const start = reset ? windowStart(this.now) : this.start ?? windowStart(this.now);
         const place: LivePlace = reset ? { index: 0 } : this.place;
         try {
@@ -340,7 +340,7 @@ export class LiveBrowse {
         }
         this.view = view;
         if (!filter) {
-            const current = view === "onNow" || (this.guide?.offset === 0 && this.guide.start === windowStart(this.now));
+            const current = view === "onNow" ? !this.onNow.loading : (this.guide?.offset === 0 && this.guide.start === windowStart(this.now));
             if (!switching && current && this.hasRows && !this.readFailed && !this.retryReset && !this.entry) {
                 if (view === "guide") {
                     this.begin();

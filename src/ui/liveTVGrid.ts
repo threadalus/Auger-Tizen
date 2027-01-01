@@ -98,14 +98,15 @@ export function programPanel(store: LiveBrowse, selection: Selection, base: stri
 }
 
 // Keep the switch focused during the return. A new view or focus move cancels the claim.
-export function glideToStart(grid: HTMLElement, moving: boolean, draw: (remaining: number) => void, enter: () => void): void {
+export function glideToStart(grid: HTMLElement, moving: boolean, draw: (remaining: number) => void, enter: () => void, interrupted: () => void): void {
     if (!moving || reducedMotion()) return enter();
     const origin = document.activeElement;
     let moved = false;
     origin?.addEventListener("blur", () => { moved = true; }, { once: true });
     const start = performance.now();
     const frame = (now: number) => {
-        if (!grid.isConnected || grid.contains(document.activeElement)) return;
+        if (!grid.isConnected) return;
+        if (grid.contains(document.activeElement)) return interrupted();
         const progress = Math.max(0, Math.min(1, (now - start) / 550));
         draw(1 - progress * progress * (3 - 2 * progress));
         if (progress < 1) requestAnimationFrame(frame);
@@ -304,7 +305,14 @@ export function guideGrid(store: LiveBrowse, page: GuideWindow, base: string, wa
             first = Math.ceil(top * remaining);
             left = horizontal * remaining;
             draw(horizontal > 0, top * remaining);
-        }, () => items[0]?.element.focus({ preventScroll: true }));
+        }, () => items[0]?.element.focus({ preventScroll: true }), () => {
+            // Stop on whole rows and half hours. Moving the time rebuilds the cells, so focus the chosen one again.
+            const half = Math.round(left / 270) * 270;
+            const shifted = half !== left;
+            left = half;
+            draw(shifted);
+            if (shifted) items.find(item => item.key === target())?.element.focus({ preventScroll: true });
+        });
     };
     if (!store.panel) store.tick = () => {
         const time = store.now;

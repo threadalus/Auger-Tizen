@@ -832,7 +832,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     const live = new LiveBrowse(session, clock, options.publicStorage, target => {
         if (torn || playing || settingsScreen || top()?.kind !== "live") return;
         const focus = host.focused();
-        const enter = target === "enter" || target === "pending" || (target === undefined && (enterLiveAt === inputRevision || (focus?.key === "retry" && !live.readFailed)));
+        const enter = target === "enter" || target === "pending" || (target === undefined && (enterLiveAt === inputRevision || (focus?.key === "retry" && !live.readFailed && !live.retryReset)));
         enterLiveAt = target === "pending" ? inputRevision : undefined;
         render(typeof target === "object" ? target : enter ? undefined : focus);
         if (enter) host.focusDefault();

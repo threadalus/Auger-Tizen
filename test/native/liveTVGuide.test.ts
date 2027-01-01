@@ -498,6 +498,43 @@ test("hiding the chosen collection drops both of its listings even when the next
     store.cover();
 });
 
+test("On Now that recovers by itself withdraws Retry", async () => {
+    const { store, fake, clock } = await browse();
+    const ok = { status: 200, body: fixture("tv_on_now") };
+    fake.script("/tv/on-now?limit=100", ok, problem(404, "not_found", "private"), ok);
+    store.choose("onNow");
+    await settle();
+    store.choose("guide");
+    await settle();
+    store.choose("onNow");
+    await settle();
+    assert.equal(store.retryReset, true);
+    await clock.advance(20_000);
+    assert.equal(store.readFailed, false);
+    assert.equal(store.retryReset, false);
+    store.cover();
+});
+
+test("choosing On Now during its own refresh reads again and returns to the first card", async () => {
+    const { store, fake } = await browse();
+    const ok = { status: 200, body: fixture("tv_on_now") };
+    const path = "/tv/on-now?limit=100";
+    fake.script(path, ok, ok, ok);
+    store.choose("onNow");
+    await settle();
+    store.place = { channel: "ch-002", index: 2 };
+    const held = fake.hold("/tv/on-now", true);
+    void store.refresh();
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    store.choose("onNow");
+    held.release();
+    await settle();
+    assert.deepEqual(store.place, { index: 0 });
+    assert.equal(fake.requests.filter(r => r.path === path).length, 3);
+    store.cover();
+});
+
 test("a delayed Guide reset cannot replace On Now or a changed filter", async () => {
     const { store, fake, paints } = await browse();
     await store.refresh();
