@@ -64,6 +64,23 @@ test("On Now watches only visible programme ends and off-air starts, retaining c
     store.cover();
 });
 
+test("a failed On Now read tries again by itself after exactly 20 seconds", async () => {
+    const { store, fake, clock, paths } = await rig();
+    const missing = problem(404, "not_found", "private");
+    fake.script(path, ok([first]), missing, ok([first, slots[1]]));
+    await store.refresh();
+    await store.refresh();
+    assert.equal(store.failed, true);
+    assert.equal(store.rows.length, 1);
+    await clock.advance(19999);
+    assert.equal(paths().length, 2);
+    await clock.advance(1);
+    assert.equal(paths().length, 3);
+    assert.equal(store.failed, false);
+    assert.equal(store.rows.length, 2);
+    store.cover();
+});
+
 test("both lists restart a changed revision, deduplicate in order and reject cursor loops atomically", async () => {
     const { store, fake, core, paths } = await rig();
     const second = path + "&cursor=x%2Fy";
@@ -80,6 +97,26 @@ test("both lists restart a changed revision, deduplicate in order and reject cur
     const lineup = await readLineup(core.session, core.session.authoritySignal);
     assert.deepEqual(lineup.map(channel => channel.id), ["ch-000", "ch-001", "ch-002"]);
     assert.ok(fake.requests.filter(r => r.path.startsWith("/tv/")).every(r => r.headers["x-profile-id"] === "p-owner"));
+    store.cover();
+});
+
+for (const scheduledOnly of [false, true]) test(`On Now ${scheduledOnly ? "reads every page on a scheduled-only server" : "leaves later pages until they are needed"}`, async () => {
+    const h = await connected();
+    await signIn(h);
+    h.core.profiles.select((await h.core.profiles.list())[0]!);
+    const store = new OnNow(h.core.session, h.clock, () => {}, () => assert.fail("unexpected refusal"), {
+        listing: () => ({}), accept: () => true, redraw: () => {}, canRefresh: () => true,
+        scheduledOnly: () => scheduledOnly, missingCollection: () => {},
+    });
+    const row = (n: number) => ({ ...first, channel: { ...first.channel as object, id: `ch-${n}` } });
+    const tv = () => h.fake.requests.filter(r => r.path.startsWith("/tv/on-now")).map(r => r.path);
+    h.fake.script(path, ok([1, 2, 3, 4].map(row), "more"));
+    h.fake.script(path + "&cursor=more", ok([row(5)]));
+    await store.refresh();
+    await settle();
+    assert.deepEqual(tv(), scheduledOnly ? [path, path + "&cursor=more"] : [path]);
+    assert.equal(store.rows.length, scheduledOnly ? 5 : 4);
+    assert.equal(store.complete, scheduledOnly);
     store.cover();
 });
 
