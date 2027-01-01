@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decodeCatalogSubtitles, decodeSubtitlePreferences, type CatalogSubtitleTrack, type SubtitlePreferences } from "../../src/contracts/v2/preplaySubtitles.ts";
-import { initialSubtitle, language, playableIntent, preferredCatalogSubtitle, startSubtitleTrackId, savedSubtitle } from "../../src/player/preplaySubtitles.ts";
+import { detailsSubtitle, initialSubtitle, language, playableIntent, preferredCatalogSubtitle, startSubtitleTrackId, savedSubtitle } from "../../src/player/preplaySubtitles.ts";
 import { subtitlePillSummary, titleIndicatesCommentary } from "../../src/player/trackLabels.ts";
 import type { AudioTrackInfo, SubtitleTrack } from "../../src/contracts/v2/playback.ts";
 import { decodeItemDetail, type PlayableFile } from "../../src/contracts/v2/catalog.ts";
@@ -443,6 +443,19 @@ test("a similar forced track gives way only when full fallback dialogue will pla
             }
         }
     }
+});
+
+test("Details keeps a forced pick in the fallback language that only resembles the saved one", () => {
+    const settings = { ...fallback, mode: "always" as const, signature: { ...signs, label: "Signs", language: "fr" } };
+    const other = { ...signs, label: "Other" };
+    assert.equal(detailsSubtitle([other, french], settings), other);
+    const intent = playableIntent({ kind: "track", signature: other, saved: true }, [other, french], settings);
+    assert.deepEqual(intent, { kind: "track", signature: other, saved: true });
+    assert.equal(initialSubtitle(intent, [other, french], settings), other.trackId);
+    assert.equal(initialSubtitle(auto, [other, french], settings), french.trackId, "a start without Details uses the full track");
+    const english = { ...settings, signature: { ...forced, label: "Signs" } };
+    assert.equal(detailsSubtitle([forced, french], english), undefined);
+    assert.equal(detailsSubtitle([other], { ...settings, signature: undefined }), undefined);
 });
 
 test("Auto suppresses the default when the audio already matches the fallback, unless preferred subtitles exist", () => {

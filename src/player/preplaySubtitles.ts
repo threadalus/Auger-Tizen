@@ -112,6 +112,13 @@ export function savedSubtitle<Track extends SubtitleSignature>(tracks: readonly 
     return sameForcedTrack(match, signature) ? match : tracks.find(track => sameForcedTrack(track, signature));
 }
 
+/** DetailPlaybackFormatting.swift:309-314. Details keeps a forced pick in the fallback's own language, even one that only resembles it. */
+export function detailsSubtitle<Track extends SubtitleSignature>(tracks: readonly Track[], preferences: SubtitlePreferences): Track | undefined {
+    const fallback = primary(usableFallback(preferences));
+    return fallback && preferences.signature && primary(preferences.signature.language) === fallback
+        ? preferredCatalogSubtitle(tracks, preferences.signature) : savedSubtitle(tracks, preferences);
+}
+
 /** PlaybackPrefsResolver.swift:634-666. Downloads are unknown to Details, so try known sources first for SDH. */
 function fallbackSubtitle(inventory: readonly SubtitleTrack[], fallback: string, signature: SubtitleSignature | undefined): SubtitleTrack | undefined {
     const wanted = primary(fallback);
@@ -231,7 +238,7 @@ const deliverable = (track: Pick<SubtitleTrack, "source" | "codec" | "unplayable
 export function playableIntent(intent: SubtitleIntent, tracks: readonly SubtitleTrack[], preferences?: SubtitlePreferences): SubtitleIntent {
     if (intent.kind !== "track" || intent.saved !== true) return intent;
     if (preferences && usableFallback(preferences)) {
-        const saved = savedSubtitle(tracks, preferences);
+        const saved = detailsSubtitle(tracks, preferences);
         return saved ? { ...intent, signature: saved } : { kind: "auto" };
     }
     const { forced, hearingImpaired } = intent.signature;
