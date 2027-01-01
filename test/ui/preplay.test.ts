@@ -1112,3 +1112,33 @@ for (const late of ["/watchlist/movie%3Am0001/membership", "/favorites/movie%3Am
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });
+
+for (const [name, signature, expected, summary] of [
+    ["the saved forced track", { language: "fr", forced: true, label: "Signs" }, 0, "French (Forced) · SRT"],
+    ["a different forced track", { language: "fr", forced: true, label: "Other" }, 1, "Auto · Korean (SDH) · SRT"],
+    ["a track saved in a third language", { language: "it" }, 2, "Italian · SRT"],
+] as const) preplay(`Details, start and playback agree on fallback subtitles with ${name}`, async (tv, catalog, playback) => {
+    const file = playback.file("42");
+    const rows = catalog.subtitleFiles.get("42");
+    assert.ok(rows);
+    playback.automaticAudioIndex = 0;
+    playback.files.set("42", { ...file, inventory: rows.map((row, index) => ({
+        ...file.inventory[1], track_id: `file:42:subtitle:${index}`, combined_index: index, source: "embedded",
+        language: row.language, codec: row.codec, label: row.title, forced: row.forced === true, hearing_impaired: row.hearing_impaired === true,
+    })) });
+    assert.equal(await tv.page.locator('[data-track-summary="subtitles"] span').textContent(), summary);
+    await tv.page.locator('[data-focus="start-over"]').click();
+    await prepare(tv);
+    assert.equal(starts(tv).length, 1);
+    assert.equal(starts(tv)[0]?.body?.subtitle_track_id, `file:42:subtitle:${expected}`);
+    assert.equal(tv.fake.requests.filter(request => request.path.endsWith("/replan")).length, 0);
+    assert.equal([...playback.sessions.values()][0]?.subtitle, expected);
+}, true, false, catalog => {
+    catalog.subtitleFiles.set("42", [
+        { index: 2, language: "fr", codec: "srt", forced: true, title: "Signs" },
+        { index: 3, language: "ko", codec: "srt", hearing_impaired: true },
+        { index: 4, language: "it", codec: "srt" },
+    ]);
+    withMovie(catalog, body => ({ ...body, effective_subtitle_mode: "auto", effective_subtitle_language: "fr",
+        effective_subtitle_fallback_language: "ko", effective_subtitle_track_signature: { ...signature, source: "embedded", codec: "srt" } }));
+});

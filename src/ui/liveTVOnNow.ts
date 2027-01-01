@@ -65,6 +65,7 @@ interface OnNowBrowse {
     accept(count: number, partial: boolean): boolean;
     redraw(): void;
     canRefresh(): boolean;
+    missingCollection(): void;
 }
 
 export class OnNow {
@@ -72,8 +73,7 @@ export class OnNow {
     private readonly session: NativeSession;
     private readonly clock: Clock;
     private readonly paint: () => void;
-    private readonly refused: () => void;
-
+    private readonly refused: (channelId?: string) => void;
     revision: string | undefined;
     private active: AbortController | undefined;
     private cancelRead: (() => void) | undefined;
@@ -82,7 +82,15 @@ export class OnNow {
     private observer: IntersectionObserver | undefined;
     private shown: ReadonlySet<string> | undefined;
     private items: readonly LiveTVOnNowItem[] = [];
-    private watchedId: string | undefined;
+    private sequence = 0;
+    private clockRead = 0;
+    private itemReads = new Map<string, number>();
+    private watched: {
+        id: string;
+        read: (check?: AbortSignal) => Promise<void>;
+        schedule: (item: LiveTVOnNowItem) => void;
+    } | undefined;
+
     private drawerChanged: ((item: LiveTVOnNowItem) => void) | undefined;
     private offset = 0;
     private readAt = 0;
@@ -106,13 +114,17 @@ export class OnNow {
         }
     }
 
-    constructor(session: NativeSession, clock: Clock, paint: () => void, refused: () => void, browse?: OnNowBrowse) {
+    constructor(session: NativeSession, clock: Clock, paint: () => void, refused: (channelId?: string) => void, browse?: OnNowBrowse) {
         this.browse = browse;
         this.session = session;
         this.clock = clock;
         this.paint = paint;
         this.refused = refused;
     }
+
+    get refreshWatched() { return this.watched?.read; }
+    private get watchedId() { return this.watched?.id; }
+    hasRead(channelId: string): boolean { return this.itemReads.has(channelId); }
 
     get hasRows(): boolean {
         const kind = this.browse?.listing().program_kind;
@@ -123,6 +135,13 @@ export class OnNow {
     item(channelId: string): LiveTVOnNowItem | undefined {
         const row = this.items.find(item => item.channel.id === channelId);
         return row && at(row, this.now);
+    }
+
+    private syncClock(order: number, page: LiveTVOnNowPage, received: number, chosen = this.zoneChosen ?? this.timezone !== undefined): void {
+        if (order <= this.clockRead) return;
+        this.clockRead = order;
+        this.offset = page.serverTime - received;
+        this.timezone = displayZone(page, chosen);
     }
 
     // LiveTVStore.watchChannel keeps now/next current while the grid is covered.
@@ -136,12 +155,13 @@ export class OnNow {
             authority.removeEventListener("abort", stop);
             controller.abort();
             cancel?.();
-            if (this.watchedId === channelId) this.watchedId = undefined;
+            if (this.watched?.read === read) this.watched = undefined;
         };
         const announce = (item: LiveTVOnNowItem) => {
             changed?.(item.channel.mode === "scheduled" ? item.next?.program : undefined);
         };
         const schedule = (item: LiveTVOnNowItem) => {
+            cancel?.();
             announce(item);
             const boundary = item.now?.program.endAt ?? item.next?.program.startAt;
             cancel = this.clock.schedule(() => {
@@ -150,26 +170,42 @@ export class OnNow {
                 else void read();
             }, boundary === undefined ? 300000 : Math.max(3000, boundary - this.now));
         };
-        const read = async () => {
+        let latest = 0;
+        const read = async (check?: AbortSignal) => {
+            cancel?.();
+            const order = latest = ++this.sequence;
+            const stale = () => signal.aborted || check?.aborted || latest !== order || order < (this.itemReads.get(channelId) ?? 0);
             try {
-                const page = await this.session.call({ ...liveTV.watched(channelId), signal, profileScoped: true });
-                if (signal.aborted) return;
+                const page = await this.session.call({ ...liveTV.watched(channelId), signal: check ?? signal, profileScoped: true });
+                if (stale()) return;
                 const item = page.items[0];
                 if (!item || item.channel.id !== channelId) throw new Error("Unexpected TV station");
-                this.offset = page.serverTime - this.clock.now();
-                this.timezone = displayZone(page, this.zoneChosen ?? this.timezone !== undefined);
+                this.itemReads.set(channelId, order);
+                this.syncClock(order, page, this.clock.now());
                 this.items = this.items.some(row => row.channel.id === channelId)
                     ? this.items.map(row => row.channel.id === channelId ? item : row) : [...this.items, item];
                 schedule(item);
                 this.drawerChanged?.(item);
             } catch (error) {
-                if (signal.aborted) return;
-                if (error instanceof ApiError && (error.status === 403 || error.status === 404)) return;
+                if (stale()) return;
+                if (error instanceof ApiError && (error.status === 403 || error.status === 404 || error.problemId === "capability_disabled")) {
+                    this.itemReads.set(channelId, order);
+                    const row = this.item(channelId);
+                    if (row) {
+                        const cleared = { ...row, now: undefined, next: undefined, upcoming: undefined };
+                        this.items = this.items.map(item => item.channel.id === channelId ? cleared : item);
+                        this.drawerChanged?.(cleared);
+                    }
+                    changed?.(undefined);
+                    if (check) throw error;
+                    this.refused(error.problemId === "capability_disabled" ? undefined : channelId);
+                    return;
+                }
                 cancel = this.clock.schedule(() => { void read(); }, 20000);
             }
         };
         if (!authority.aborted) {
-            this.watchedId = channelId;
+            this.watched = { id: channelId, read, schedule };
             authority.addEventListener("abort", stop, { once: true });
             const cached = this.item(channelId);
             if (cached) announce(cached);
@@ -201,10 +237,11 @@ export class OnNow {
         let reading = false;
         const refill = async () => {
             reading = true;
+            const order = ++this.sequence;
             try {
                 const result = await this.readPages(signal, {});
                 if (signal.aborted) return;
-                this.offset = result.first.serverTime - result.received;
+                this.syncClock(order, result.first, result.received);
                 const fresh = new Map(result.items.filter(row => row.channel.listed).map(row => [row.channel.id, row]));
                 for (const station of stations) {
                     if (station.id === this.watchedId) continue;
@@ -288,6 +325,7 @@ export class OnNow {
         this.active = new AbortController();
         const signal = this.active.signal;
         this.loading = true;
+        const order = ++this.sequence;
         if (this.browse?.listing().program_kind) this.schedule();
         try {
             const [result, chosen] = await Promise.all([
@@ -297,10 +335,24 @@ export class OnNow {
             if (signal.aborted) return;
             this.readAt = result.received;
             if (this.browse && !this.browse.accept(result.items.length, result.first.searchPartial === true)) return;
-            this.items = result.items;
+            // A station read may have finished while this lineup was still paging.
+            const reads = new Map<string, number>();
+            this.items = result.items.map(row => {
+                const id = row.channel.id;
+                const previous = this.itemReads.get(id) ?? 0;
+                reads.set(id, Math.max(order, previous));
+                if (previous > order) return this.items.find(item => item.channel.id === id)
+                    ?? { ...row, now: undefined, next: undefined, upcoming: undefined };
+                return row;
+            });
+            this.itemReads = reads;
             this.revision = result.first.lineupRevision;
-            this.timezone = displayZone(result.first, chosen);
-            this.offset = result.first.serverTime - result.received;
+            this.syncClock(order, result.first, result.received, chosen);
+            if (this.watched && reads.get(this.watched.id) === order) {
+                const current = this.item(this.watched.id)!;
+                this.watched.schedule(current);
+                this.drawerChanged?.(current);
+            }
             this.failed = false;
             this.loaded = true;
         } catch (error) {
@@ -308,6 +360,9 @@ export class OnNow {
             if (error instanceof ApiError && (error.problemId === "capability_disabled" || error.status === 403)) {
                 this.refused();
                 return;
+            }
+            if (error instanceof ApiError && error.status === 404 && listing.collection_id && this.browse) {
+                return this.browse.missingCollection();
             }
             this.failed = true;
             this.readAt = this.clock.now();
@@ -385,6 +440,7 @@ export class OnNow {
     clearListing(): void {
         this.cover();
         this.items = [];
+        this.itemReads.clear();
         this.revision = undefined;
         this.timezone = undefined;
         this.loaded = this.failed = false;

@@ -3408,6 +3408,51 @@ test("an offset timeline reports source time and reanchors seeks through the ser
     assert.equal(r.avplay.calls[r.avplay.calls.length - 1], "seekTo 600000");
 });
 
+for (const [name, start, skips, targets] of [
+    ["five forward", 100, [10, 10, 10, 10, 10], [110, 150]],
+    ["reverse to the first target", 100, [10, 10, -10], [110]],
+    ["file start", 15, [-10, -10, -10], [5, 0]],
+    ["file end", 7185, [10, 10, 10], [7195, 7200]],
+] as const) test(`skips across a seek reload keep only the newest target: ${name}`, async t => {
+    const r = await rig();
+    t.after(() => r.controller.destroy());
+    const plan = (at: number) => ({ delivery: "server_remux_hls", durationSeconds: 7200,
+        timeline: { can_seek_anywhere: false, source_start_seconds: at, stream_origin_seconds: at, timeline_offset_seconds: at, player_start_seconds: 0 } });
+    r.server.next.push(plan(start), ...targets.map(plan));
+    const id = await playMovie(r);
+    const hold = r.h.fake.hold(`/playback/${id}/replan`);
+    r.controller.seekBy(skips[0]);
+    await r.h.clock.advance(0);
+    r.controller.seekBy(skips[1]);
+    hold.release();
+    await r.h.clock.advance(0);
+    for (const delta of skips.slice(2)) r.controller.seekBy(delta);
+    assert.equal(bodies(r.h, "/replan").length, 1);
+    r.avplay.finishPrepare();
+    await r.h.clock.advance(0);
+    assert.deepEqual(bodies(r.h, "/replan").map(body => body.position_seconds), targets);
+    if (targets.length === 2) r.avplay.finishPrepare();
+    await r.h.clock.advance(0);
+    const view = last(r.views);
+    assert.equal(view.phase, "playing");
+    assert.equal(view.positionSeconds, targets.at(-1));
+    assert.equal(r.avplay.urls.length, 1 + targets.length);
+});
+
+test("a failed seek reload discards the next skip", async t => {
+    const r = await rig();
+    t.after(() => r.controller.destroy());
+    r.server.next.push({ timeline: { can_seek_anywhere: false } }, { terminal: "source_unreadable" });
+    await playMovie(r);
+    r.controller.seekBy(10);
+    r.controller.seekBy(10);
+    await r.h.clock.advance(0);
+    assert.equal(last(r.views).phase, "error");
+    await playMovie(r);
+    assert.equal(only(bodies(r.h, "/replan")).position_seconds, 22.5);
+    assert.equal(r.avplay.state, "PLAYING");
+});
+
 test("an old stream completing during a held seek reanchor cannot end the replacement", async () => {
     const r = await rig();
     r.server.next.push({ timeline: { can_seek_anywhere: false } });

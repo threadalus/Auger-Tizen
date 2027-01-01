@@ -144,10 +144,13 @@ export class FakeSettings {
                 if (typeof sets === "object" && sets !== null) Object.assign(sets, { playback_subtitle_languages: { type: "language_tag", options: this.subtitleLanguages.map(value => ({ value, introduced_in: 1 })) } });
                 const scopes = ["profile", "profile_device", "profile_library", "profile_series"];
                 const order = ["profile_series", "profile_library", "profile_device", "profile", "default"];
-                contract.definitions = [...contract.definitions, {
-                    key: SUBTITLE_LANGUAGE_KEY, introduced_in: 1, persistence: "remote", allowed_scopes: scopes, resolution_order: order,
+                const language = {
+                    persistence: "remote", allowed_scopes: scopes, resolution_order: order,
                     value_schema: { type: "language_tag", nullable: true }, default_value: null, recommended_control: "select", suggested_options: "playback_subtitle_languages", unset_label: "None",
-                }, {
+                };
+                contract.definitions = [...contract.definitions,
+                    { ...language, key: SUBTITLE_LANGUAGE_KEY, introduced_in: 1 },
+                    ...(this.revision >= 40 ? [{ ...language, key: "playback.subtitle_fallback_language", introduced_in: 40 }] : []), {
                     key: SUBTITLE_MODE_KEY, introduced_in: 1, persistence: "remote", allowed_scopes: scopes, resolution_order: order,
                     value_schema: { type: "enum", nullable: false, values: [{ value: "auto", label: "Auto" }, { value: "always", label: "Always on" }, { value: "off", label: "Off" }] },
                     default_value: "auto", recommended_control: "select",
@@ -202,7 +205,7 @@ export class FakeSettings {
             return { status: 200, body: { items, revision: this.revision } };
         }
         const key = pathname.slice("/settings/values/".length) as SettingsKey;
-        if (!SETTINGS_KEYS.some(known => known === key) && key !== TITLE && key !== SPOILER_IMAGE_KEY && key !== SPOILER_OVERVIEW_KEY && key !== THEME_MUSIC_ENABLED_KEY && key !== THEME_MUSIC_LOOP_KEY && key !== APP_LANGUAGE_KEY && key !== SUBTITLE_LANGUAGE_KEY && key !== SUBTITLE_MODE_KEY && key !== SHOW_FORCED_KEY) return problem(422, "validation_failed", "Unknown setting");
+        if (!SETTINGS_KEYS.some(known => known === key) && key !== TITLE && key !== SPOILER_IMAGE_KEY && key !== SPOILER_OVERVIEW_KEY && key !== THEME_MUSIC_ENABLED_KEY && key !== THEME_MUSIC_LOOP_KEY && key !== APP_LANGUAGE_KEY && key !== SUBTITLE_LANGUAGE_KEY && key !== "playback.subtitle_fallback_language" && key !== SUBTITLE_MODE_KEY && key !== SHOW_FORCED_KEY) return problem(422, "validation_failed", "Unknown setting");
         if (scope !== "profile" && !(key === "ui.card_presentation" && scope === "profile_client") && !([TITLE, "playback.subtitle_appearance", "playback.subtitle_brightness", SUBTITLE_SYNC_KEY, "ui.card_presentation", AUDIO_KEY, QUALITY_KEY, "playback.max_bitrate_kbps", "playback.auto_play_next", "playback.next_up_prompt_seconds", "playback.next_up_enabled", "playback.intro_skip_mode", "playback.auto_skip_recap", "playback.auto_skip_credits", "tv.on_screen_logos", BUFFERING_MODE_KEY, HDR_KEY, THEME_MUSIC_ENABLED_KEY, THEME_MUSIC_LOOP_KEY, APP_LANGUAGE_KEY].includes(key) && scope === "profile_device" && device)) return problem(422, "validation_failed", "Invalid scope");
         if (method === "DELETE") {
             if (!rows.delete(key)) return problem(404, "not_found", "Unset");

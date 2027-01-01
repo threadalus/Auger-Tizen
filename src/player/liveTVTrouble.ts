@@ -65,6 +65,8 @@ export function failure(error: unknown): LiveTrouble {
         if (f.kind === "network" || f.kind === "timeout" || (f.kind === "http" && f.status >= 500 && f.status !== 501)) {
             return { message: "tv.live.refused.unreachable.title", retry: "network", wait: error.retryAfterSeconds };
         }
+        if (error.status === 403) return { message: "error.permission_denied" };
+        if (error.status === 404) return { message: "tv.player.channelGone.body" };
         if (error.status === 501) return { message: "error.capability_unsupported" };
     }
     if (error instanceof SessionError && error.reason === "unavailable") {
@@ -82,5 +84,57 @@ export function endReason(reason: string | undefined): LiveTrouble {
         case "expired":
         case "source_changed": return { message: "tv.live.reconnecting", retry: "network" };
         default: return { message: ends.get(reason ?? "") ?? "tv.live.ended.title" };
+    }
+}
+
+// LiveTVMessage.stopped at 9cf66a72. A viewer can retry a stream limit
+// even though the player must never retry that refusal on a timer.
+export function liveCard(message: MessageKey, waiting: boolean): { title: MessageKey; detail?: MessageKey; canRetry: boolean } {
+    if (waiting) {
+        return message === "tv.live.refused.unavailable.title"
+            ? { title: message, detail: "tv.live.refused.unavailable.body", canRetry: false }
+            : { title: message, canRetry: false };
+    }
+    switch (message) {
+        case "tv.live.refused.limit.conversion_off":
+        case "error.tv_source_refused":
+            return { title: "tv.live.refused.unsupported.title", detail: message, canRetry: false };
+        case "error.tv_unsupported_source":
+            return { title: "tv.live.refused.unsupported.title", detail: "tv.live.refused.unsupported.body", canRetry: false };
+        case "tv.live.refused.limit.account":
+        case "tv.live.refused.limit.server":
+        case "tv.live.refused.limit.source":
+        case "tv.live.refused.limit.conversion_limit":
+            return { title: "tv.live.refused.limit.title", detail: message, canRetry: true };
+        case "tv.live.refused.limit.title":
+            return { title: message, detail: "tv.live.refused.limit.unknown", canRetry: true };
+        case "tv.live.ended.repeatingClip":
+            return { title: "tv.live.refused.repeatingClip.title", detail: message, canRetry: true };
+        case "tv.live.refused.unavailable.title":
+            return { title: message, detail: "tv.live.refused.unavailable.gaveUp", canRetry: true };
+        case "tv.live.refused.unreachable.title":
+        case "tv.live.reconnecting":
+        case "player.notice.serverRestartingTitle":
+            return { title: "tv.live.refused.unreachable.title", detail: "tv.live.refused.unreachable.gaveUp", canRetry: true };
+        case "tv.player.channelGone.body":
+            return { title: "tv.player.channelGone.title", detail: message, canRetry: false };
+        case "tv.live.ended.access":
+        case "tv.live.ended.signedOut":
+            return { title: "tv.live.ended.title", detail: message, canRetry: false };
+        case "tv.live.ended.stopped":
+        case "tv.live.ended.stoppedByAdmin":
+        case "tv.live.ended.replaced":
+            return { title: "tv.live.ended.title", detail: message, canRetry: true };
+        case "tv.live.ended.title":
+            return { title: message, detail: "tv.live.ended.stopped", canRetry: true };
+        case "tv.live.refused.error.body":
+        case "error.conflict":
+        case "error.idempotency_conflict":
+        case "error.rate_limited":
+        case "player.subtitleSync.failureUnavailable":
+        case "player.error.couldNotStart":
+            return { title: "tv.live.refused.error.title", detail: message, canRetry: true };
+        default:
+            return { title: message, canRetry: false };
     }
 }
