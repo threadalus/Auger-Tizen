@@ -1107,6 +1107,22 @@ test("Play/Pause over an existing Skip prompt reveals the transport on Play/Paus
     } finally { await page.close(); }
 });
 
+for (const [name, reveal] of [
+    ["Fast Forward", (page: Page) => remote(page, 417)],
+    ["a pause from elsewhere", (page: Page) => show(page, { ...inMarker(INTRO, 25), phase: "paused" })],
+    ["a stall", (page: Page) => show(page, { ...inMarker(INTRO, 25), buffering: true })],
+] as const) test(`${name} over an existing Skip prompt opens the controls on Play/Pause`, async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing(TRACKS));
+        await remote(page, BACK);
+        await show(page, inMarker(INTRO, 25));
+        await reveal(page);
+        assert.equal(await page.locator(".player-overlay-hidden").count(), 0);
+        assert.equal(await focused(page), "pause");
+    } finally { await page.close(); }
+});
+
 test("blur clears a lost Up release and opening over Skip leaves Play/Pause focused", async () => {
     const { page } = await open();
     try {

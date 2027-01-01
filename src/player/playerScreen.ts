@@ -288,13 +288,15 @@ export function mountPlayerScreen(
             if (disabledControl(selectHeld.element) || disabledControl(replacement) || (card.playsOnSelect(selectHeld.element) && selectHeld.context !== selectContext())) selectHeld = undefined;
         }
     };
+    /** The channel list stood over the player at the last draw. */
+    let wasCovered = false;
     const draw = (): void => {
         const activeView = playingView(view);
         const active = activeView !== undefined;
         if (active) pictureShown = true;
         backdrop.hidden = pictureShown || view.phase !== "loading";
         renderSubtitles(view);
-        if (channel?.covered()) return;
+        if (channel?.covered()) { wasCovered = true; return; }
         const liveAlert = view.phase === "loading" ? view : activeView;
         const syncStatus = watchParty !== undefined && view.phase !== "error" && view.phase !== "closed" && view.phase !== "completion" && liveAlert?.bufferingPill === undefined
             ? watchParty.hub.state.playbackSyncStatus
@@ -462,6 +464,9 @@ export function mountPlayerScreen(
             holdSeekIndicator.clear();
         }
         const hidden = controlsHidden();
+        const opened = !hidden && overlay.classList.contains("player-overlay-hidden");
+        if (wasCovered && !hidden) reveal();
+        wasCovered = false;
         if (channel) {
             const clearance = conceal || hidden ? 0 : menu.panel === "chapters" ? 580 : scrub.preview !== undefined && overlay.querySelector(".player-thumbnail:not([hidden])") ? 700 : 440;
             section.classList.toggle("channel-raised", clearance > 0 && activeView?.captions?.appearance.position !== "top");
@@ -485,7 +490,8 @@ export function mountPlayerScreen(
             const focusedNode = document.activeElement;
             const held = transport.contains(focusedNode) || focusedNode === bar || (focusedNode === skip && pill.usable) || alerts.holdsFocus();
             if (roomPanel === undefined && !held) {
-                if (pill.usable) skip.focus();
+                // A prompt that was already there does not take the controls' first focus.
+                if (pill.usable && !opened) skip.focus();
                 else pause.focus();
             }
         }
@@ -767,7 +773,7 @@ export function mountPlayerScreen(
         if (key === "up") {
             if (transport.contains(document.activeElement)) bar.focus();
             else if (pill.usable) skip.focus();
-            else if (pillButtons.length > 0) pillButtons[0]?.focus();
+            else if (pillButtons.length > 0 && !scrub.active) pillButtons[0]?.focus();
             render();
             return;
         }

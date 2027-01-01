@@ -91,12 +91,13 @@ export function mountChannelPlayer(
     let cancelNotice: (() => void) | undefined;
     let vertical: {
         key: "up" | "down";
+        at: number;
         origin: Element | null;
         tap: (release: KeyboardEvent) => void;
         cancel: () => void;
     } | undefined;
     let playPauseDown = false;
-    let lastKeyAt = 0;
+    let playPauseAt = 0;
     let firstPlayPause: number | undefined;
     // The two most recent pictures survive a refused switch, unlike the one-shot recovery target.
     let recent: LiveTVChannel[] = [];
@@ -199,7 +200,8 @@ export function mountChannelPlayer(
     function channels(): void {
         if (drawer || closed || suspended) return;
         const origin = vertical?.origin ?? document.activeElement;
-        opener = origin instanceof HTMLElement ? origin : undefined;
+        // The bare picture is not a control: closing the list then leaves focus where the player puts it.
+        opener = origin instanceof HTMLElement && origin.dataset.focus !== "player" ? origin : undefined;
         drawer = stationList(lineup, channel, request.schedule, request.base, target => {
             closeDrawer();
             if (target.id !== channel.id || !panel.hidden) select(target);
@@ -424,7 +426,8 @@ export function mountChannelPlayer(
 
     // Defer the tap so a hold leaves the initiating control (or bare picture) intact.
     function holdVertical(key: "up" | "down", tap: (release: KeyboardEvent) => void): void {
-        vertical = { key, origin: document.activeElement, tap, cancel: clock.schedule(channels, CHANNEL_HOLD_MS) };
+        endVertical();
+        vertical = { key, at: clock.now(), origin: document.activeElement, tap, cancel: clock.schedule(channels, CHANNEL_HOLD_MS) };
     }
 
     function endVertical(): void {
@@ -463,20 +466,24 @@ export function mountChannelPlayer(
 
     function onKey(event: KeyboardEvent): void {
         const key = remoteKey(event);
-        // A TV can lose a keyup. Repeats come closer together than this, so a later press is a new one.
-        const lostRelease = !event.repeat && clock.now() - lastKeyAt > KEY_REPEAT_GAP_MS;
-        lastKeyAt = clock.now();
-        if (lostRelease) playPauseDown = false;
-        if (vertical && (lostRelease || key !== vertical.key)) endVertical();
         const up = event.keyCode === 427 || event.key === "ChannelUp";
         const down = event.keyCode === 428 || event.key === "ChannelDown";
         if (!key && !up && !down) return;
-        if (vertical || (key === "play_pause" && (playPauseDown || event.repeat))) {
+        const now = clock.now();
+        // A TV can lose a keyup. Repeats come closer together than this, so a later press is a new one.
+        const repeats = (at: number): boolean => event.repeat || now - at <= KEY_REPEAT_GAP_MS;
+        if (vertical && (key !== vertical.key || !repeats(vertical.at))) endVertical();
+        const held = !!vertical || (key === "play_pause" && (event.repeat || (playPauseDown && repeats(playPauseAt))));
+        if (vertical) vertical.at = now;
+        if (key === "play_pause") {
+            playPauseDown = true;
+            playPauseAt = now;
+        }
+        if (held) {
             event.preventDefault();
             event.stopPropagation();
             return;
         }
-        if (key === "play_pause") playPauseDown = true;
         if (drawer && key !== "play_pause") {
             if (key === "enter") return;
             event.preventDefault();

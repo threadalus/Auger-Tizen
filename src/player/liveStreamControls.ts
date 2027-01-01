@@ -95,6 +95,8 @@ export function mountStreamControls(
         restore() {
             if (row.element.hidden && !paused()) conceal();
             else reveal(paused());
+            // The control that opened the list can have gone with the lineup.
+            if (!row.element.hidden && !row.element.contains(document.activeElement)) row.pause.focus();
         },
         key(key: RemoteKey) {
             if (key === "back") {

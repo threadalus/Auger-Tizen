@@ -1991,6 +1991,63 @@ for (const kind of ["scheduled", "live"]) test(`${kind} picture and controls dis
     } finally { await tv.page.context().close(); }
 });
 
+test("closing Channels over a paused picture lands on Play/Pause, and over shown controls keeps them for five more seconds", async () => {
+    const tv = await watchScheduled();
+    try {
+        await tv.down(40);
+        await tv.jump(500);
+        await tv.up(40);
+        await tv.jump(4200);
+        await tv.remote(10009);
+        await tv.jump(4900);
+        assert.equal(await tv.page.locator(".player-overlay-hidden").count(), 0);
+        await tv.jump(200);
+        assert.equal(await tv.page.locator(".player-overlay-hidden").count(), 1);
+        await tv.remote(37);
+        assert.equal(await tv.focused(), "station:ch-000");
+        await tv.remote(10252);
+        assert.equal(await transportState(tv), "PAUSED");
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), "pause");
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await transportState(tv), "PLAYING");
+    } finally { await tv.page.context().close(); }
+});
+
+test("closing Channels on a live channel keeps the remote when its opener has gone", async () => {
+    const { tv } = await open();
+    const reading = tv.fake.hold(list);
+    try {
+        const channels = [channel("ch-104", "live"), channel("ch-105", "live")];
+        tv.fake.script(feed, { status: 200, body: { ...page, items: channels.map(channel => ({ channel })) } });
+        tv.fake.script(list, lineup([channels[0]!]));
+        tv.fake.script(station("ch-104"), liveTune);
+        tv.fake.script(liveStart, { status: 201, body: ready });
+        tv.fake.script(String(fixture("tv_live_session_ready").master_url).slice("/api/v2".length), { status: 200, text: "#EXTM3U\n#EXTINF:5,\ns.ts" });
+        tv.fake.script(sessionPath, { status: 204 });
+        tv.fake.script(sessionPath + "/heartbeat", ...Array(3).fill({ status: 200, body: ready }));
+        await enter(tv, ["live"]);
+        await tv.eventually(async () => await tv.focused() === "channel:ch-104", "live channel");
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "live prepare");
+        await tv.page.evaluate(() => { window.webapis.avplay.finishPrepare(); window.webapis.avplay.tick(0); window.webapis.avplay.tick(500); });
+        await tv.page.locator(".channel-stream").waitFor();
+        await tv.remote(38);
+        await tv.remote(39);
+        assert.equal(await tv.focused(), "previous-channel");
+        await tv.down(40);
+        await tv.jump(500);
+        await tv.up(40);
+        assert.equal(await tv.focused(), "station:ch-104");
+        reading.release();
+        await tv.eventually(async () => tv.pendingReplies === 0, "lineup read");
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), "pause");
+        await tv.remote(10252);
+        assert.equal(await transportState(tv), "PAUSED");
+    } finally { reading.release(); await tv.page.context().close(); }
+});
+
 test("double Play/Pause skips a channel that was paused before its first picture", async () => {
     const { tv } = await open();
     try {
@@ -2002,10 +2059,11 @@ test("double Play/Pause skips a channel that was paused before its first picture
         tv.fake.script(station("ch-104"), liveTune);
         tv.fake.script(station("ch-105"), liveTune);
         tv.fake.script(liveStart, { status: 201, body: ready });
-        tv.fake.script(liveStart.replace("ch-104", "ch-105"), { status: 201, body: { ...ready, channel_id: "ch-105" } });
+        const second = { ...ready, channel_id: "ch-105" };
+        tv.fake.script(liveStart.replace("ch-104", "ch-105"), { status: 201, body: second });
         tv.fake.script(String(fixture("tv_live_session_ready").master_url).slice("/api/v2".length), ...Array(2).fill({ status: 200, text: "#EXTM3U\n#EXTINF:5,\ns.ts" }));
         tv.fake.script(sessionPath, { status: 204 }, { status: 204 });
-        tv.fake.script(sessionPath + "/heartbeat", ...Array(3).fill({ status: 200, body: ready }));
+        tv.fake.script(sessionPath + "/heartbeat", { status: 200, body: ready }, { status: 200, body: second });
         await enter(tv, ["scheduled", "live"]);
         await tv.eventually(async () => await tv.focused() === "channel:ch-000", "scheduled station");
         await tv.page.keyboard.press("Enter");
@@ -2033,9 +2091,11 @@ test("a channel keeps its Play/Pause and arrows after the TV loses a release", a
     try {
         await tv.down(10252);
         assert.equal(await transportState(tv), "PAUSED");
-        await tv.jump(1001);
+        await tv.jump(600);
+        await tv.remote(39);
+        await tv.jump(600);
         await tv.down(10252);
-        assert.equal(await transportState(tv), "PLAYING");
+        assert.equal(await transportState(tv), "PLAYING", "another key in between does not extend the lost press");
         await tv.down(40);
         await tv.jump(500);
         assert.equal(await tv.focused(), "station:ch-000");
