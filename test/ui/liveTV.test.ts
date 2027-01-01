@@ -113,6 +113,7 @@ for (const [source, timezone, offset, start, end] of [
         await tv.eventually(async () => !tv.pendingReplies, "station schedule");
         const range = (await tv.page.locator(".channel-range").innerText()).replace(/[\u2066-\u2069]/g, "");
         assert.equal(range, start + " – " + end);
+        assert.equal(await tv.page.locator(".channel-line .channel-kind").innerText(), "Movie");
         await tv.remote(39);
         const finish = await tv.page.evaluate(({ explicit, offset }) => {
             const bar = document.querySelector(".player-bar")!;

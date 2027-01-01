@@ -2082,6 +2082,38 @@ for (const legacy of [true, false]) for (const rtl of [true, false]) test(
         assert.equal(await tv.focused(), "channel:abc");
         await tv.remote(BACK);
         assert.equal(await tv.focused(), "guide");
+        tv.fake.extraRoutes.unshift((_, path) => {
+            if (path === "/tv/groups") return { status: 200, body: { ...fixture("tv_groups_list"), lineup_revision: String(revision) } };
+            if (path === "/tv/collections?include_hidden=true") return { status: 200, body: { ...fixture("tv_collections_list_with_hidden"), lineup_revision: String(revision) } };
+            if (!path.startsWith("/tv/guide?") || !path.includes("program_kind=movie")) return;
+            const q = new URLSearchParams(path.split("?")[1]);
+            const start = q.get("start")!, end = q.get("end")!;
+            const channel = { id: "film", name: "Movies", mode: "live", favorite: false, listed: true };
+            const program = { ...fixture("tv_program_read"), channel_id: "film", kind: "movie", start_at: start, end_at: end };
+            return { status: 200, body: { ...fixture("tv_guide_page"), start, end, server_time: start, search_revision: "movie",
+                page: { has_more: false }, position: { offset: 0, total: 1 }, items: [
+                    { channel, cells: [{ start_at: start, end_at: end, status: "program", program }] },
+                ] } };
+        });
+        await tv.remote(forward);
+        await tv.remote(forward);
+        assert.equal(await tv.focused(), "scope");
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.focused(), "all");
+        await tv.remote(38);
+        assert.equal(await tv.focused(), "guide-color");
+        await tv.remote(38);
+        assert.equal(await tv.focused(), "program-kind");
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.focused(), "kind:all");
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "kind:movie");
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => await tv.focused() === "channel:film", "first movie");
+        const movie = rtl ? "فيلم" : "Movie";
+        assert.equal(await tv.page.locator('[data-focus="scope"] bdi').innerText(), movie);
+        assert.ok((await tv.page.locator(".browse .guide-cell").getAttribute("aria-label"))?.includes(movie));
+        assert.equal(tv.fake.requests.filter(r => r.path.includes("program_kind=")).length, 1);
         assert.deepEqual(violations, []);
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
