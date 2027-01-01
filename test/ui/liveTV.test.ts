@@ -2141,7 +2141,7 @@ async function finishStreamStart(tv: Tv) {
     await tv.eventually(async () => !tv.pendingReplies && await tv.page.locator(".channel-stream").isVisible(), "live player");
 }
 
-async function watchStream({ events, listed, program, liveStallReports = false }: { events?: FakeEventsServer; listed?: boolean; program?: object; liveStallReports?: boolean } = {}) {
+async function watchStream({ events, listed, program, liveStallReports = false, channels = [channel("ch-104", "live")] }: { events?: FakeEventsServer; listed?: boolean; program?: object; liveStallReports?: boolean; channels?: unknown[] } = {}) {
     const { tv } = await open(listed ? "Australia/Melbourne" : undefined);
     if (events) {
         events.advertiseTV(tv);
@@ -2149,7 +2149,7 @@ async function watchStream({ events, listed, program, liveStallReports = false }
     }
     const tune = station("ch-104");
     const watch = "/tv/on-now?channel_id=ch-104&upcoming=5";
-    const stream = lineup([channel("ch-104", "live")]);
+    const stream = lineup(channels);
     const playlist = { status: 200, text: "#EXTM3U\n#EXTINF:5,\ns.ts" };
     const stationNow = { channel: channel("ch-104", "live"), now: { program: { ...now.program as object, channel_id: "ch-104" } } };
     const schedule = listed ? { status: 200, body: { ...page, items: [stationNow] } } : livePage;
@@ -2447,6 +2447,28 @@ test("paused live audio remembers the choice and switches once on resume", async
         await tv.remote(415);
         await tv.jump(1000);
         assert.deepEqual(await switches(), ["setSelectTrack AUDIO 2"]);
+    } finally { await tv.page.context().close(); }
+});
+
+test("audio chosen on a paused channel is not carried to the next channel", async () => {
+    const { tv } = await watchStream({ channels: [channel("ch-104", "live"), channel("ch-105", "live")] });
+    try {
+        tv.fake.script(station("ch-105"), liveTune);
+        tv.fake.script(liveStart.replace("ch-104", "ch-105"), { status: 201, body: { ...ready, channel_id: "ch-105" } });
+        await tv.remote(19);
+        await tv.page.locator('[data-focus="audio"]').focus();
+        await tv.page.keyboard.press("Enter");
+        await tv.remote(40);
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await transportState(tv), "PAUSED");
+        await tv.remote(427);
+        await tv.jump(300);
+        await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "next channel");
+        await finishStreamStart(tv);
+        await tv.page.locator(".channel-stream").waitFor();
+        assert.equal(await tv.page.evaluate(() => window.webapis.avplay.getState()), "PLAYING");
+        assert.deepEqual(tunes(tv), ["ch-104", "ch-105"].map(station));
+        assert.deepEqual(await tv.page.evaluate(() => window.webapis.avplay.calls.filter(c => c.startsWith("setSelectTrack"))), []);
     } finally { await tv.page.context().close(); }
 });
 
