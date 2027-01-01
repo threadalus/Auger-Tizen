@@ -132,6 +132,56 @@ for (const full of [true, false]) test(`Settings inventory on a ${full ? "fully 
     } finally { await tv.page.context().close(); }
 });
 
+test("returning to Appearance updates Show Advisory Age in place and keeps the last answer on failure", async () => {
+    const { tv, settings } = await setup();
+    settings.remainingRows = true;
+    const key = "catalog.show_advisory_age";
+    const path = `/settings/values/effective?keys=${key}`;
+    const reads = () => tv.fake.requests.filter(r => r.path === path).length;
+    const foreground = async () => {
+        await tv.page.evaluate(() => {
+            for (const hidden of [true, false]) {
+                Object.defineProperty(document, "hidden", { configurable: true, value: hidden });
+                document.dispatchEvent(new Event("visibilitychange"));
+            }
+        });
+        await afterPaint(tv);
+        await tv.eventually(async () => !tv.pendingReplies, "foreground reads settled");
+        await afterPaint(tv);
+    };
+    try {
+        const settled = await trackSettingsReads(tv);
+        await openSettings(tv);
+        await settled();
+        await foreground();
+        assert.equal(reads(), 0, "General does not refresh Show Advisory Age");
+        await tv.page.locator('[data-focus="appearance"]').click();
+        const advisory = tv.page.locator('[data-focus="advisory-age"]');
+        await advisory.focus();
+        const pane = tv.page.locator(".settings-pane");
+        const top = await pane.evaluate(el => { el.scrollTop = 237; return el.scrollTop; });
+        assert.equal(top, 237);
+        const focused = await advisory.elementHandle();
+        assert.equal(await advisory.getAttribute("aria-checked"), "false");
+        settings.profile().set(key, true);
+        await foreground();
+        assert.equal(reads(), 1);
+        assert.equal(await advisory.getAttribute("aria-checked"), "true");
+        assert.equal(await focused.evaluate(el => el === document.activeElement), true);
+        assert.equal(await pane.evaluate(el => el.scrollTop), top);
+
+        tv.fake.script(path, problem(500, "internal", "Unavailable"));
+        await foreground();
+        assert.equal(reads(), 2);
+        assert.equal(await advisory.getAttribute("aria-checked"), "true");
+        assert.equal(await focused.evaluate(el => el === document.activeElement), true);
+        assert.equal(await pane.evaluate(el => el.scrollTop), top);
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => settings.profile().get(key) === false, "select toggles the refreshed value");
+        assert.equal(tv.fake.requests.filter(r => r.method === "PUT" && r.path.includes(key)).length, 1);
+    } finally { await tv.page.context().close(); }
+});
+
 test("Appearance keeps the Title Pages heading and Show Advisory Age help on a server without title art", async () => {
     const { tv, settings } = await setup(false, undefined, true, 15);
     settings.remainingRows = true;

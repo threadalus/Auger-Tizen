@@ -639,6 +639,9 @@ test("the server ending the resumed stream stops only the stale replacement STAR
     const { r, old, replacement } = await staleReplacement();
     r.h.fake.script(`/playback/${old}/progress`, problem(410, "playback_session_ended", "Ended"));
     await r.h.clock.advance(10000);
+    assert.deepEqual(r.exits, []);
+    assert.equal(r.views.at(-1)?.phase, "error");
+    r.controller.back();
     assert.deepEqual(r.exits, ["end:ended_by_server"]);
     assert.equal(stops(r.h), 1);
     assert.notEqual(r.server.session(replacement).receipt, undefined);
@@ -1453,7 +1456,12 @@ for (const [code, reason] of [[410, "playback_session_ended"], [409, "installati
         assert.equal(starts(r.h), 1);
         assert.equal(replans(r.h).length, code === 401 ? 2 : 1, "only 401 replays once after token refresh");
         const view = last(r.views);
-        if (code === 410) assert.deepEqual(r.exits, ["end:ended_by_server"]);
+        if (code === 410) {
+            assert.ok(view.phase === "error" && view.retryable === false && view.error.kind === "terminal");
+            assert.deepEqual(r.exits, []);
+            r.controller.back();
+            assert.deepEqual(r.exits, ["end:ended_by_server"]);
+        }
         else if (code === 409) assert.ok(view.phase === "error" && view.error.kind === "installation_changed");
         else assert.deepEqual(view.phase === "error" && view.error, { kind: "server", reason: { status: code, problemId: reason } });
         r.controller.destroy();
@@ -1640,6 +1648,9 @@ test("410, a changed installation and a revoked login do not start a replacement
     ended.avplay.tick(10000);
     ended.avplay.listener?.onerror("PLAYER_ERROR_CONNECTION_FAILED");
     await ended.h.clock.advance(1000);
+    assert.deepEqual(ended.exits, []);
+    assert.equal(ended.views.at(-1)?.phase, "error");
+    ended.controller.back();
     assert.deepEqual(ended.exits, ["end:ended_by_server"]);
     assert.equal(starts(ended.h), 1);
     assert.equal(stops(ended.h), 0);

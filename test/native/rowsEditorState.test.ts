@@ -561,6 +561,13 @@ test("a refused reset keeps the edits not yet sent and replays them on the layou
     const refused = run(state, { type: "resetFailed", message: "Not allowed", uncertain: false });
     assert.equal(refused.phase.kind, "loading");
     assert.equal(refused.saveError, "Not allowed");
+    const failed = run(refused, { type: "loadFailed", load: CURRENT, message: "Unavailable" }, { type: "back" }, { type: "back" });
+    assert.equal(failed.closed, false);
+    assert.equal(failed.leaving, false);
+    assert.deepEqual(failed.focus, { zone: "footer", key: "retry" });
+    const retry = run(failed, { type: "select" }, { type: "loaded", load: CURRENT, rows: [A, B, C], saved: [] });
+    assert.deepEqual(ids(nextSave(retry)!.rows), ["a", "b", "c", "row-1"]);
+    assert.equal(run(save(retry), { type: "back" }).closed, true);
     const reloaded = run(refused, { type: "loaded", load: CURRENT, rows: [B, C, H, MINE, A], saved: [] });
     assert.deepEqual(ids(reloaded.rows), ["b", "c", "(h)", "mine", "a", "row-1"]);
     assert.equal(reloaded.saveError, "Not allowed", "the error stays until seen");

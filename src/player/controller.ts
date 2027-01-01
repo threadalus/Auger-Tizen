@@ -59,7 +59,7 @@ import type { SubtitleSearchView } from "./subtitleSearch.ts";
 import type { CaptionsOverlayView } from "./subtitleCaptions.ts";
 import type { CatalogSubtitleTrack, SubtitleIntent, SubtitlePreferences } from "../contracts/v2/preplaySubtitles.ts";
 import { type AttemptTrace, beginReconnectAttempt, captionLoadFailed, enterStage, httpCode, mediaFailed, newTrace, nextChain, noteApiError, noteAvplay, reachedStage, recordReconnectError, REPLAN_STAGES, requestSwitch, traceFailure, tracePlaying, traceStep } from "./playbackTrace.ts";
-import { PlaybackRecovery, recoveryVerdict, type RecoveryStep, type RecoveryVerdict, unanswered } from "./playbackRecovery.ts";
+import { PlaybackRecovery, recoveryVerdict, type RecoveryStep, type RecoveryVerdict, sessionEndReason, type SessionEndReason, unanswered } from "./playbackRecovery.ts";
 import { audioRow, canonicalLanguageKey, isBitmapFormat, qualityMenuLabel } from "./trackLabels.ts";
 import { HUDState, type ChannelInfo } from "./hudState.ts";
 import { AudiobookSleepTimer } from "./audiobookSleepTimer.ts";
@@ -187,7 +187,7 @@ export type PlaybackError =
     /** The server has no native playback for this client (not configured, not allowed, no protocol 3). */
     | { readonly kind: "unavailable" }
     /** The server decided this file cannot play here. */
-    | { readonly kind: "terminal"; readonly reason: string; readonly message: string; readonly retryable: boolean }
+    | { readonly kind: "terminal"; readonly reason: string; readonly heading?: string; readonly message: string; readonly retryable: boolean }
     /** Every route the server offered failed on this TV. */
     | { readonly kind: "playback_failed" }
     /** Media or API unreachable. Reconnecting belongs to recovery (#13). */
@@ -1666,6 +1666,10 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         void this.replan(attempt, plan, "quality_change", attempt.sourceSeconds, undefined, selected, { qualityPreference: preference, bandwidthCapKbps: cap });
     }
 
+    get showingSessionEnd(): boolean {
+        return this.shownError?.kind === "terminal" && this.shownError.reason === "playback_session_ended";
+    }
+
     dismissError(): void {
         const error = this.shownError;
         if (error === undefined) {
@@ -1673,7 +1677,8 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         }
         this.cancelOwnedSleepTimer();
         const attempt = this.attempt;
-        const notifyExit = this.party.synced(attempt);
+        const ended = this.showingSessionEnd;
+        const notifyExit = !ended && this.party.synced(attempt);
         this.shownError = undefined;
         this.party.reset();
         if (attempt !== undefined && attempt.live) {
@@ -1681,7 +1686,8 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         }
         this.attempt = undefined;
         this.show({ phase: "closed" });
-        this.deps.exits.onError(error);
+        if (ended) this.deps.exits.onEnd("ended_by_server");
+        else this.deps.exits.onError(error);
         if (notifyExit) this.watchPartyAdapter.playerDidExit();
     }
 
@@ -3368,12 +3374,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         }
         noteApiError(attempt.trace, error);
         if (error instanceof ApiError && error.status === 410) {
-            if (error.problemId === "playback_session_paused_timeout") {
-                this.handleRemoteSessionEnded("paused_timeout");
-                return;
-            }
-            // Ended by an administrator: leave, and never start a fresh session at this position.
-            this.endedByServer(attempt, "abandon");
+            this.handleRemoteSessionEnded(sessionEndReason(error));
             return;
         }
         if (error instanceof ApiError && error.status === 404) {
@@ -3777,11 +3778,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
                 return;
             case "ended": {
                 recovery?.end(false, this.deps.clock.now());
-                if (verdict.pausedTimeout === true) {
-                    this.handleRemoteSessionEnded("paused_timeout");
-                    return;
-                }
-                this.endedByServer(attempt, "abandon");
+                this.handleRemoteSessionEnded(verdict.reason);
                 return;
             }
             case "revoked":
@@ -4427,16 +4424,20 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         this.endedByServer(attempt, isTerminate ? "abandon" : "stop");
     }
 
-    /** The server ended the session: the player closes, and a room hears its member left. */
-    private endedByServer(attempt: Attempt, how: "stop" | "abandon"): void {
+    private endedByServer(attempt: Attempt, how: "stop" | "abandon", notice?: PlaybackError): void {
         const inRoom = this.party.synced(attempt);
         this.party.reset();
         this.leave(attempt, how);
         if (this.attempt !== attempt) return;
-        this.attempt = undefined;
+        if (notice === undefined) this.attempt = undefined;
+        else this.shownError = notice;
         if (inRoom) {
             this.watchPartyAdapter.update(EMPTY_WATCH_PARTY_SNAPSHOT);
             this.watchPartyAdapter.playerDidExit();
+        }
+        if (notice !== undefined) {
+            this.show({ phase: "error", title: attempt.request.title, error: notice, retryable: false });
+            return;
         }
         this.show({ phase: "closed" });
         this.deps.exits.onEnd("ended_by_server");
@@ -4454,7 +4455,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         this.show({ phase: "closed" });
     }
 
-    private handleRemoteSessionEnded(reason: "paused_timeout", error?: ApiError): void {
+    private handleRemoteSessionEnded(reason: SessionEndReason, error?: ApiError): void {
         const attempt = this.active();
         if (attempt === undefined) return;
         if (reason === "paused_timeout") {
@@ -4465,7 +4466,18 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
                 message: translate("error.playback_session_paused_timeout"),
                 retryable: false,
             }, false);
+            return;
         }
+        if (this.deps.channel) return this.endedByServer(attempt, "abandon");
+        this.cancelOwnedSleepTimer();
+        this.endedByServer(attempt, "abandon", {
+            kind: "terminal",
+            reason: "playback_session_ended",
+            heading: translate(reason === "admin" ? "player.notice.adminStoppedTitle" : "player.notice.endedTitle"),
+            message: translate(reason === "admin" ? "player.notice.adminEnded"
+                : reason === "no_progress" ? "web.player.session.endedNoProgress" : "error.playback_session_ended"),
+            retryable: false,
+        });
     }
 
     /** RFC 4122 version 4 UUID: a valid playback_attempt_id, replan_request_id, plan_attempt_id and stop_id. */

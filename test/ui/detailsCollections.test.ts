@@ -84,6 +84,7 @@ collectionsTest("several collections show an Also in row after the box set, each
     assert.deepEqual(collectionCard, { background: boxSetCard.background, title: boxSetCard.title, count: boxSetCard.count });
     await tv.page.locator(`${ROW} [data-focus="collection:library:01J9Z8C3W4R5T6Y7U8I9O0P1Q2"]`).click();
     await tv.page.locator(".browse-title", { hasText: "Crime classics" }).waitFor();
+    await tv.page.locator(".collection-detail-grid .browse-card").first().waitFor();
     const read = tv.fake.requests.filter(request => request.path.startsWith("/catalog/query")).at(-1)?.body as Record<string, unknown>;
     assert.equal(read.collection_id, "01J9Z8C3W4R5T6Y7U8I9O0P1Q2");
     await tv.remote(BACK);

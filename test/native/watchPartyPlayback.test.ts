@@ -1061,11 +1061,15 @@ test("HTTP 410 session termination invalidates Watch Party adapter and exits par
     assert.equal(rig.controller.watchPartyAdapter.snapshot.sessionId, undefined);
     assert.equal(rig.controller.watchPartyAdapter.snapshot.isReady, false);
     assert.deepEqual(rig.leftRooms, ["left"]);
-    assert.deepEqual(rig.exits, ["end:ended_by_server"]);
+    assert.deepEqual(rig.exits, []);
+    assert.equal(rig.views.at(-1)?.phase, "error");
 
     const reportsAfter410 = rig.sentOf("state_report", socket).length;
     await rig.clock.advance(STATE_REPORT_INTERVAL_MS * 2);
     assert.equal(rig.sentOf("state_report", socket).length, reportsAfter410);
+    rig.controller.back();
+    assert.deepEqual(rig.exits, ["end:ended_by_server"]);
+    assert.deepEqual(rig.leftRooms, ["left"]);
 
     rig.controller.destroy();
     rig.hub.stop();
@@ -1498,11 +1502,15 @@ test("recovery HTTP 410 exits synchronized playback and detaches adapter cleanly
     assert.equal(rig.controller.watchPartyAdapter.snapshot.sessionId, undefined);
     assert.equal(rig.controller.watchPartyAdapter.snapshot.isReady, false);
     assert.deepEqual(rig.leftRooms, ["left"]);
-    assert.deepEqual(rig.exits, ["end:ended_by_server"]);
+    assert.deepEqual(rig.exits, []);
+    assert.equal(rig.views.at(-1)?.phase, "error");
 
     const reportsAfterExit = rig.sentOf("state_report", socket).length;
     await rig.clock.advance(STATE_REPORT_INTERVAL_MS * 2);
     assert.equal(rig.sentOf("state_report", socket).length, reportsAfterExit);
+    rig.controller.back();
+    assert.deepEqual(rig.exits, ["end:ended_by_server"]);
+    assert.deepEqual(rig.leftRooms, ["left"]);
 
     rig.controller.destroy();
     rig.hub.stop();

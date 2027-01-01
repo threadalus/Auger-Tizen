@@ -190,6 +190,7 @@
 .guide-station .live-tv-star { position: static; flex: none; width: 25px; height: 25px; background: none; }
 .guide-station:focus .live-tv-star::before { background: black; }
 .guide-cell { background: rgba(255,255,255,.10); }
+.guide-unread { width: 100%; }
 .guide-cell:empty { padding: 0; }
 .guide-cell.airing { background: rgba(255,255,255,.20); }
 .guide-cell.gap { background: rgba(255,255,255,.04); }
