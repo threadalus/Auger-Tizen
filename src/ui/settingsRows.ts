@@ -2,7 +2,7 @@ import { APPEARANCE_KEY, BRIGHTNESS_KEY, ADVISORY_KEY, BUFFERING_MODE_KEY, CHANN
 import { percentText } from "../i18n/format.ts";
 import { translate, type MessageKey } from "../i18n/translate.ts";
 import { bufferingQualityModes, bufferingQualityTitle } from "./qualitySettings.ts";
-import { CARD_PRESENTATION_KEY, type SettingValue, type SettingsKey } from "../contracts/v2/settings.ts";
+import { CARD_PRESENTATION_KEY, LIVE_BUFFER_CHOICES, LIVE_BUFFER_KEY, type SettingValue, type SettingsKey } from "../contracts/v2/settings.ts";
 import { DEFAULT_APPEARANCE } from "../contracts/v2/subtitles.ts";
 import { STYLES } from "../player/subtitleAppearance.ts";
 import type { SettingsState } from "./settingsState.ts";
@@ -12,7 +12,30 @@ export type Choice = readonly [SettingValue, string];
 export const BUFFERING_ROW_ID = "buffering-mode";
 /** Drawn in its own Live TV section, above the episode rows. */
 export const CHANNEL_LOGOS_ROW_ID = "channel-logos";
-export interface SettingsRow { readonly id: string; readonly title: string; readonly key: SettingsKey; readonly member?: string; readonly choices: readonly Choice[] }
+export interface SettingsRow {
+    readonly id: string;
+    readonly title: string;
+    readonly key: SettingsKey;
+    readonly member?: string;
+    readonly choices: readonly Choice[];
+    readonly valueLabel?: string;
+    readonly resetLabel?: string | undefined;
+}
+
+export function liveBufferRow(state: SettingsState, defaultSeconds: number | undefined): SettingsRow | undefined {
+    const effective = state.effective.get(LIVE_BUFFER_KEY);
+    if (defaultSeconds === undefined || state.scope(LIVE_BUFFER_KEY) !== "profile_device" || typeof effective?.value !== "number") return;
+    const label = (seconds: number) => seconds === 0 ? translate("settings.liveBuffer.automatic") : translate("settings.liveBuffer.extra", { seconds });
+    const choices = new Set<number>(LIVE_BUFFER_CHOICES);
+    if (effective.source === "profile_device") choices.add(effective.value);
+    const inherited = effective.source === "default" ? translate("settings.liveBuffer.serverDefault", { value: label(defaultSeconds) }) : undefined;
+    return {
+        id: "live-buffer", key: LIVE_BUFFER_KEY, title: translate("settings.liveBuffer.title"),
+        valueLabel: inherited ?? label(effective.value), resetLabel: inherited,
+        choices: [...choices].sort((a, b) => a - b).map(seconds => [seconds, label(seconds)]),
+    };
+}
+
 const onOff = (): readonly Choice[] => [[true, translate("settings.on")], [false, translate("settings.off")]];
 const colors = (): readonly Choice[] => [["#ffffff", translate("player.subtitles.color.white")], ["#facc15", translate("player.subtitles.color.yellow")], ["#22c55e", translate("player.subtitles.color.green")], ["#06b6d4", translate("player.subtitles.color.cyan")], ["#d946ef", translate("player.subtitles.color.magenta")], ["#ef4444", translate("player.subtitles.color.red")], ["#3b82f6", translate("player.subtitles.color.blue")], ["#9ca3af", translate("player.subtitles.color.gray")], ["#000000", translate("player.subtitles.color.black")]];
 const backgrounds = (): readonly Choice[] => [["#000000", translate("player.subtitles.color.black")], ["#374151", translate("player.subtitles.color.darkGrayTitleCase")], ["#1e3a5f", translate("player.subtitles.color.navy")], ["#7f1d1d", translate("player.subtitles.color.darkRedTitleCase")], ["#14532d", translate("player.subtitles.color.darkGreenTitleCase")]];

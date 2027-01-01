@@ -374,7 +374,10 @@ export function mountPlayerScreen(
             const position = scrub.preview ?? scrub.pendingTarget ?? view.positionSeconds;
             const moment = scrub.preview !== undefined && channel && live !== undefined
                 ? channel.schedule.now + (position - live) * 1000 : undefined;
-            chrome.draw(clock.now(), view.phase === "paused", view.hud?.sleepTimer, { view, position, behind, moment });
+            chrome.draw(clock.now(), view.phase === "paused", view.hud?.sleepTimer, {
+                // TVPlayerControls:204-212,444-445 takes Go to live down for a menu or a scrub.
+                view, position, behind, offersLive: behind && !menuOpen() && !scrub.timeline && scrub.preview === undefined, moment,
+            });
             if (conceal || hidden && !passive) stopEndTick();
             else if (cancelEndTick === undefined) cancelEndTick = clock.schedule(() => { cancelEndTick = undefined; render(); }, 1000);
             bar.setAttribute("aria-valuenow", String(position));
@@ -471,6 +474,7 @@ export function mountPlayerScreen(
             reveal();
             (companion.button.hidden ? pause : companion.button).focus();
         }
+        chrome.clearClock(menuOpen() ? section : undefined, alerts.element);
     };
 
     const scrubberOwnsArrows = (): boolean => {

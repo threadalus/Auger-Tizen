@@ -2157,8 +2157,98 @@ test("quality footer and bitrate labels follow Apple TV", async () => {
     } finally { await tv.page.context().close(); }
 });
 
+test("Live TV buffer waits with the other Playback rows when Settings fails to load", async () => {
+    const { tv, settings } = await setup(true);
+    settings.revision = 39;
+    settings.liveBufferDefault = 5;
+    settings.bufferingRows = true;
+    try {
+        tv.fake.script("/tv/capabilities", { status: 200, body: { ...fixture("tv_capabilities_available"), supported_modes: ["live"], live_buffer_default_seconds: 5 } });
+        await tv.page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+        await tv.page.locator('[data-focus="live"]').waitFor();
+        tv.fake.script("/user/libraries?include_hidden=true", problem(404, "not_found", "private"));
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="playback"]').click();
+        await tv.page.locator('.settings-pane [data-focus="retry"]').waitFor();
+        assert.equal(await tv.page.locator('[data-focus="live-buffer"]').count(), 0);
+        await tv.page.locator('.settings-pane [data-focus="retry"]').click();
+        await tv.page.locator('[data-focus="live-buffer"]').waitFor();
+    } finally { await tv.page.context().close(); }
+});
+
 const BUFFERING_MODE_KEY = "playback.buffering_quality_mode";
 const BUFFERING_SENTENCES = "Applies when quality is set to Auto.";
+
+for (const scenario of ["default", "profile", "device", "zero", "missing", "undefined key", "old", "scheduled", "no device scope"] as const) test(`Live TV buffer in Playback: ${scenario}`, async () => {
+    const { tv, settings } = await setup(true);
+    const key = "tv.live_buffer_seconds";
+    const seconds = scenario === "zero" ? 0 : 5;
+    settings.revision = scenario === "old" ? 38 : 39;
+    if (scenario !== "undefined key") settings.liveBufferDefault = seconds;
+    if (scenario === "no device scope") settings.scopes = ["profile"];
+    settings.bufferingRows = true;
+    const deviceId = tv.fake.requests.find(r => r.headers["x-silo-device-id"])?.headers["x-silo-device-id"];
+    assert.ok(deviceId);
+    const device = settings.device("p-owner", deviceId);
+    const fromProfile = scenario === "profile" || scenario === "device";
+    if (fromProfile) settings.profile().set(key, 6);
+    if (scenario === "device") device.set(key, 7);
+    try {
+        tv.fake.script("/tv/capabilities", { status: 200, body: {
+            ...fixture("tv_capabilities_available"), supported_modes: [scenario === "scheduled" ? "scheduled" : "live"],
+            ...(scenario === "missing" ? {} : { live_buffer_default_seconds: seconds }),
+        } });
+        await tv.page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+        await tv.page.locator('[data-focus="live"]').waitFor();
+        const probes = () => tv.fake.requests.filter(r => r.path === "/tv/capabilities").length;
+        const before = probes();
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="playback"]').click();
+        await tv.page.locator('[data-focus="audio"]').waitFor();
+        assert.equal(probes(), before);
+        const row = tv.page.locator('[data-focus="live-buffer"]');
+        if (["missing", "undefined key", "old", "scheduled", "no device scope"].includes(scenario)) {
+            assert.equal(await row.count(), 0);
+            return;
+        }
+        await focusSettingsRow(tv.page.locator('[data-focus="buffering-mode"]'));
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "live-buffer");
+        assert.equal(await row.locator(".settings-row-title").textContent(), "Live TV buffer");
+        assert.equal(await tv.page.locator(".settings-help-text").innerText(), "Add extra buffer so playback stalls less on unstable channels. Channels take longer to open and play further behind live.");
+        const inherited = fromProfile ? "Use Profile Setting" : seconds === 0 ? "Server default (Automatic)" : "Server default (5 seconds extra)";
+        const label = row.locator(".settings-row-value");
+        assert.equal(await label.innerText(), scenario === "profile" ? "6 seconds extra" : scenario === "device" ? "7 seconds extra" : inherited);
+        assert.equal(await row.locator(".settings-custom").count(), scenario === "device" ? 1 : 0);
+        await tv.page.keyboard.press("Enter");
+        const dialog = tv.page.getByRole("dialog", { name: "Live TV buffer" });
+        await dialog.waitFor();
+        const options = [inherited, "Automatic", "5 seconds extra", ...(scenario === "device" ? ["7 seconds extra"] : []), "10 seconds extra"];
+        assert.deepEqual(await dialog.locator(".settings-modal-options [data-focus]").allTextContents(), options);
+        assert.equal(await dialog.locator('[aria-checked="true"]').getAttribute("data-focus"), scenario === "device" ? "choice:7" : "reset-row");
+        assert.equal(device.get(key), scenario === "device" ? 7 : undefined);
+        if (scenario === "device") {
+            await dialog.locator('[data-focus="reset-row"]').click();
+        } else {
+            await dialog.locator('[data-focus="choice:10"]').click();
+            await dialog.waitFor({ state: "detached" });
+            assert.equal(await tv.focused(), "live-buffer");
+            assert.equal(device.get(key), 10);
+            assert.equal(await label.innerText(), "10 seconds extra");
+            assert.equal(await row.locator(".settings-custom").innerText(), "Custom");
+            await tv.page.locator('[data-focus="reset-playback"]').click();
+            await tv.page.locator('[data-focus="confirm-playback-reset"]').click();
+            await tv.page.getByRole("alertdialog").waitFor({ state: "detached" });
+        }
+        await row.waitFor();
+        assert.equal(device.has(key), false);
+        assert.equal(settings.profile().get(key), fromProfile ? 6 : undefined);
+        assert.equal(await label.innerText(), fromProfile ? "6 seconds extra" : inherited);
+        assert.equal(await row.locator(".settings-custom").count(), 0);
+        assert.equal(probes(), before);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
 
 test("Lower quality when buffering follows Apple's VIDEO QUALITY rows and saves for this TV only", async () => {
     const { tv, settings } = await setup(true);

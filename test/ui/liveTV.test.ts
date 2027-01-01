@@ -1879,10 +1879,26 @@ test("paused schedule falls behind after 20 seconds and Go to live seeks and res
         assert.deepEqual(symbols, [[32, 44, 24.4, 17.9], [32, 44, 26.4, 17.6]]);
         assert.deepEqual(await tv.page.locator('.player-transport [data-focus="channels"]').evaluate(button =>
             [getComputedStyle(button).paddingLeft, getComputedStyle(button.firstElementChild!).marginRight]), ["23px", "12px"]);
+        await tv.page.locator('[data-focus="playback"]').focus();
+        await tv.page.keyboard.press("Enter");
+        await tv.page.locator(".player-menu").waitFor();
+        assert.ok(!(await buttons(tv)).includes("go-live"), "a menu takes Go to live's place");
+        assert.equal(await tv.page.locator(".player-clock").isVisible(), true, "a short menu leaves the clock up");
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), "playback");
+        assert.ok((await buttons(tv)).includes("go-live"));
+        await tv.page.locator('[data-focus="position"]').focus();
+        await tv.down(39);
+        await tv.jump(700);
+        assert.equal(await tv.page.locator(".player-bar-preview").count(), 1);
+        assert.ok(!(await buttons(tv)).includes("go-live"), "a scrub preview takes Go to live's place");
+        await tv.up(39);
+        await tv.remote(10009);
+        assert.ok((await buttons(tv)).includes("go-live"));
         await tv.page.locator('[data-focus="go-live"]').focus();
         await tv.page.keyboard.press("Enter");
         const seek = await tv.page.evaluate(() => window.webapis.avplay.calls.filter(call => call.startsWith("seekTo")).at(-1));
-        assert.match(seek ?? "", /111000/);
+        assert.match(seek ?? "", /111700/);
         await tv.page.evaluate(() => window.webapis.avplay.finishSeek());
         await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.state === "PLAYING"), "live again");
         assert.ok(!(await buttons(tv)).includes("go-live"));
@@ -2402,6 +2418,36 @@ test("paused live audio remembers the choice and switches once on resume", async
         await tv.remote(10009);
         await tv.remote(415);
         await tv.jump(1000);
+        assert.deepEqual(await switches(), ["setSelectTrack AUDIO 2"]);
+    } finally { await tv.page.context().close(); }
+});
+
+test("audio chosen while a channel is paused before its first picture applies once it plays", async () => {
+    const { tv } = await open();
+    try {
+        const switches = () => tv.page.evaluate(() => window.webapis.avplay.calls.filter(c => c.startsWith("setSelectTrack")));
+        tv.fake.script(feed, livePage);
+        tv.fake.script(list, lineup([channel("ch-104", "live")]));
+        tv.fake.script(station("ch-104"), liveTune);
+        tv.fake.script(liveStart, { status: 201, body: ready });
+        tv.fake.script(String(fixture("tv_live_session_ready").master_url).slice("/api/v2".length), { status: 200, text: "#EXTM3U\n#EXTINF:5,\ns.ts" });
+        tv.fake.script(sessionPath + "/heartbeat", ...Array(3).fill({ status: 200, body: ready }));
+        tv.fake.script(sessionPath, { status: 204 });
+        await enter(tv, ["live"]);
+        await tv.eventually(async () => await tv.focused() === "channel:ch-104", "live channel");
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "live prepare");
+        await tv.page.evaluate(() => { window.webapis.avplay.finishPrepare(); window.webapis.avplay.tick(0); });
+        await tv.remote(10252);
+        await tv.eventually(async () => await transportState(tv) === "PAUSED", "paused before a picture");
+        await tv.page.locator('[data-focus="audio"]').focus();
+        await tv.page.keyboard.press("Enter");
+        await tv.remote(40);
+        await tv.page.keyboard.press("Enter");
+        assert.deepEqual(await switches(), []);
+        await tv.remote(10252);
+        await tv.page.evaluate(() => window.webapis.avplay.tick(500));
+        await tv.page.locator(".channel-stream").waitFor();
         assert.deepEqual(await switches(), ["setSelectTrack AUDIO 2"]);
     } finally { await tv.page.context().close(); }
 });
