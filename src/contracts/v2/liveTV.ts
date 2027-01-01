@@ -505,7 +505,7 @@ export function decodeGuidePage(value: unknown) {
         searchPartial: body.search_partial === true,
         page: pageInfo(body.page),
         offset: position && integer(position, "offset", "position"),
-        total: position && integer(position, "total", "position"),
+        total: position && optionalInteger(position, "total", "position"),
         serverTime: instant(body, "server_time", "guide"),
         timezone: nonEmptyString(body, "timezone", "guide"),
         offsets: offsets.map(entry => {

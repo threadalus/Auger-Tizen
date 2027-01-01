@@ -42,10 +42,10 @@ export interface Pages {
     inexact?: boolean;
 }
 
-type PersonalCollectionSource = Extract<LibrarySource, { groupKind: "user_collections" }>;
+type CollectionSource = Extract<LibrarySource, { kind: "collection" }>;
 type LibraryResults = { readonly kind: "libraryResults"; readonly library: UserLibrary; readonly title: string; placement?: CollectionPlacement } & (
-    | { readonly source: PersonalCollectionSource; snapshot: SectionSnapshot | undefined }
-    | { readonly source: Exclude<LibrarySource, PersonalCollectionSource>; pages: Pages }
+    | { readonly source: CollectionSource; appending?: boolean; retryAttempt?: number; snapshot: SectionSnapshot | undefined }
+    | { readonly source: Exclude<LibrarySource, CollectionSource>; pages: Pages }
 );
 
 export type RouteData =
@@ -88,14 +88,14 @@ export function newPages(): Pages {
     return { page: undefined, index: 0, cursors: [undefined], counts: [], inexact: false };
 }
 
-export type PersonalCollectionRoute = Extract<Route, { kind: "libraryResults"; source: PersonalCollectionSource }>;
+export type CollectionRoute = Extract<Route, { kind: "libraryResults"; source: CollectionSource }>;
 
-export function isPersonalCollection(route: Route): route is PersonalCollectionRoute {
+export function isCollectionRoute(route: Route): route is CollectionRoute {
     return route.kind === "libraryResults" && "snapshot" in route;
 }
 
 export function libraryResults(library: UserLibrary, title: string, source: LibrarySource): Route {
-    return source.kind === "collection" && source.groupKind === "user_collections"
+    return source.kind === "collection"
         ? newRoute({ kind: "libraryResults", library, title, source, snapshot: undefined })
         : newRoute({ kind: "libraryResults", library, title, source, pages: newPages() });
 }
@@ -117,7 +117,7 @@ export interface RouteHandlers {
     readonly audiobookPicker: (route: Extract<Route, { kind: "audiobook" }>, open: boolean) => void;
     readonly audiobookDescription: (route: Extract<Route, { kind: "audiobook" }>, open: boolean) => void;
     readonly morePersonal: (route: Extract<Route, { kind: "personal" }>) => void;
-    readonly moreCollection: (route: PersonalCollectionRoute) => void;
+    readonly moreCollection: (route: CollectionRoute) => void;
     readonly signIn: (() => void) | undefined;
     readonly context: ViewContext;
     readonly focusDefault: () => void;

@@ -34,6 +34,10 @@ export class ApiError extends Error {
         return this.failure.kind === "problem" ? this.failure.problem.id : undefined;
     }
 
+    get problemReason(): string | undefined {
+        return this.failure.kind === "problem" ? this.failure.problem.reason : undefined;
+    }
+
     get retryAfterSeconds(): number | undefined {
         const failure = this.failure;
         return failure.kind === "problem" || failure.kind === "http" ? failure.retryAfterSeconds : undefined;

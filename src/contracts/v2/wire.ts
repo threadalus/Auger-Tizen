@@ -98,6 +98,7 @@ export interface Problem {
     readonly title: string;
     /** The server documents this as safe to show. */
     readonly detail?: string;
+    readonly reason?: string;
     readonly instance: string;
     readonly errors: readonly ProblemFieldError[];
 }
@@ -126,6 +127,7 @@ export function decodeProblem(value: unknown): Problem {
         status: integer(obj, "status", "problem"),
         title: string(obj, "title", "problem"),
         ...(typeof obj.detail === "string" ? { detail: obj.detail } : {}),
+        ...(typeof obj.reason === "string" ? { reason: obj.reason } : {}),
         instance: optionalString(obj, "instance", "problem") ?? "",
         errors,
     };
