@@ -107,6 +107,23 @@ test("lost starts replay one identity, poll once per second, and preflight both 
     assert.equal(requests(read, "DELETE").length, 1);
 });
 
+test("a pushed end after a lost start stops the replayed session before it loads", async () => {
+    const { player, fake, avplay, requests, open, clock } = await rig();
+    fake.dropNextAnswer(start);
+    await open();
+    assert.equal(requests(start).length, 1);
+    player.sessionEnded("session-7", "stopped_by_admin");
+    await clock.advance(1000);
+    const starts = requests(start);
+    assert.equal(starts.length, 2);
+    assert.ok(starts[0]?.body?.attempt_id);
+    assert.deepEqual(starts[1]?.body, starts[0]?.body);
+    assert.deepEqual(player.state, { phase: "ended", message: "tv.live.ended.stoppedByAdmin" });
+    assert.deepEqual(avplay.urls, []);
+    assert.equal(requests(delivery).length, 0);
+    assert.equal(requests(read).length, 0);
+});
+
 test("a pushed end before the start reply stops the matching session before it loads", async () => {
     const { player, fake, avplay, requests, open, clock } = await rig();
     const held = fake.hold(start);
