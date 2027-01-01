@@ -33,8 +33,8 @@ function display(from: number, index: number) {
     return { channel, cells };
 }
 
-async function open(count = 320, timezone = "Future/City", source = "profile", events?: FakeEventsServer) {
-    const tv = await openTv(browser, { packaged: true, time: start + 10 * 60000, async prepare(page) {
+async function open(count = 320, timezone = "Future/City", source = "profile", events?: FakeEventsServer, at = start, modes = ["live", "scheduled"]) {
+    const tv = await openTv(browser, { packaged: true, time: at + 10 * 60000, async prepare(page) {
         if (timezone === "UTC") await (await page.context().newCDPSession(page)).send("Emulation.setTimezoneOverride", { timezoneId: "Australia/Melbourne" });
     } });
     tv.fake.catalog = new FakeCatalog();
@@ -43,7 +43,7 @@ async function open(count = 320, timezone = "Future/City", source = "profile", e
     } });
     const state = { revision: "a", removed: -1, fail: false, count, position: "total" };
     tv.fake.extraRoutes.push((method, path) => {
-        if (path === "/tv/capabilities") return { status: 200, body: { ...fixture("tv_capabilities_available"), supported_modes: ["live", "scheduled"] } };
+        if (path === "/tv/capabilities") return { status: 200, body: { ...fixture("tv_capabilities_available"), supported_modes: modes } };
         if (path.startsWith("/tv/guide?")) {
             if (state.fail) return problem(404, "not_found", "private");
             const query = new URLSearchParams(path.split("?")[1]);
@@ -53,7 +53,7 @@ async function open(count = 320, timezone = "Future/City", source = "profile", e
             const offset = query.has("around") ? Math.max(0, ids.indexOf(Number(query.get("around"))) - 20) : Number(query.get("offset"));
             const limit = Number(query.get("limit"));
             const items = query.get("q") === "missing" ? [] : ids.slice(offset, offset + limit).map(id => display(from, id));
-            return { status: 200, body: { ...base, items, start: iso(from), end: iso(from + 21600000), server_time: iso(start + 600000),
+            return { status: 200, body: { ...base, items, start: iso(from), end: iso(from + 21600000), server_time: iso(at + 600000),
                 lineup_revision: state.revision, timezone, utc_offsets: [{ from: iso(from), utc_offset_seconds: timezone === "UTC" ? 0 : 19800 }],
                 page: { has_more: items.length > 0 && offset + items.length < ids.length, next_cursor: "more" }, position: state.position === "none" ? undefined : { offset, total: state.position === "total" ? ids.length : undefined } } };
         }
@@ -1527,5 +1527,303 @@ test("Guide releases the live grant exactly once, including a connection retry w
         assert.equal(tv.fake.requests.filter(r => r.path === tune).length, 1);
         assert.equal(await tv.page.evaluate(() => window.webapis.avplay.state), "NONE");
         assert.equal(guide(tv).length, 2);
+    } finally { await tv.page.context().close(); }
+});
+
+test("Live paging keeps the first page and focus through a failed read, retry and revision change", async () => {
+    const { tv } = await open(20);
+    const feed = "/tv/on-now?limit=100";
+    const next = feed + "&cursor=two";
+    const held = tv.fake.hold(next);
+    try {
+        const part = (from: number, count: number, revision: string, cursor?: string) => ({
+            status: 200, body: { ...fixture("tv_on_now"), lineup_revision: revision,
+                items: Array.from({ length: count }, (_, i) => ({ channel: display(start, from + i).channel, reason: "no_program" })),
+                page: { has_more: !!cursor, next_cursor: cursor } },
+        });
+        const reads = () => tv.fake.requests.filter(r => r.path.startsWith(feed)).map(r => r.path);
+        tv.fake.script(feed, part(0, 20, "a", "two"), part(100, 20, "b", "two"));
+        tv.fake.script(next, problem(404, "not_found", "private"), part(20, 8, "b"), part(120, 8, "b"));
+        await select(tv);
+        await on(tv, "channel:0");
+        await key(tv, "onNow").click();
+        await tv.eventually(async () => await tv.focused() === "channel:0" || !!tv.fake.heldReplies, "page one");
+        assert.deepEqual(reads(), [feed]);
+        assert.equal(await tv.focused(), "channel:0");
+        const cards = tv.page.locator(".live-tv-card");
+        assert.equal(await cards.count(), 20);
+        for (let i = 0; i < 4; i++) await tv.remote(40);
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "page two");
+        assert.equal(await tv.focused(), "channel:16");
+        assert.equal(await cards.count(), 20);
+        held.release();
+        await key(tv, "retry").waitFor();
+        assert.equal(await tv.focused(), "channel:16");
+        assert.equal(await cards.count(), 20);
+        assert.deepEqual(reads(), [feed, next]);
+        await tv.remote(10009);
+        await tv.remote(39);
+        await tv.remote(39);
+        await tv.remote(39);
+        await on(tv, "retry");
+        await select(tv);
+        await on(tv, "channel:116");
+        assert.deepEqual(await cards.evaluateAll(nodes => nodes.map(node => node.dataset.channel)), Array.from({ length: 28 }, (_, i) => String(100 + i)));
+        assert.deepEqual(reads(), [feed, next, next, feed, next]);
+    } finally { held.release(); await tv.page.context().close(); }
+});
+
+test("Live search retains matches while typing and after a failed recheck, and labels tomorrow in the schedule zone", async () => {
+    const { tv } = await open(6);
+    const read = "/tv/on-now?limit=100&q=abc";
+    const held = tv.fake.hold(read + "c");
+    try {
+        const page = { ...fixture("tv_on_now"), search_partial: true, items: [
+            { channel: { ...display(start, 0).channel, name: "ABC TV", matched: { by: "channel" } }, reason: "no_program" },
+            { channel: { ...display(start, 1).channel, matched: { by: "program", program_title: "ABC News" } }, reason: "no_program" },
+            { channel: { ...display(start, 3).channel, matched: { by: "upcoming", program_start_at: iso(start + 3600000), program_title: "Abbott Elementary" } }, reason: "no_program" },
+        ] };
+        tv.fake.script(read, { status: 200, body: page }, problem(404, "not_found", "private"));
+        tv.fake.script(read + "c", problem(404, "not_found", "private"));
+        await select(tv);
+        await on(tv, "channel:0");
+        await key(tv, "search-live").click();
+        const input = key(tv, "live-query");
+        await input.fill("abc");
+        await tv.jump(260);
+        await key(tv, "later:3").waitFor();
+        const later = await key(tv, "later:3").innerText();
+        await tv.jump(1500);
+        await tv.eventually(async () => tv.fake.requests.filter(r => r.path === read).length === 2 && !tv.pendingReplies, "recheck");
+        assert.equal(await key(tv, "channel:0").count(), 1);
+        assert.match(later, /Sat.*(3 Jan|Jan 3).*12:30 AM/);
+        await input.fill("abcc");
+        await tv.jump(260);
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "new search");
+        assert.match(await key(tv, "channel:0").innerText(), /ABC TV/);
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "live-query");
+        held.release();
+        await key(tv, "retry-search").waitFor();
+        assert.equal(await key(tv, "channel:0").count(), 0);
+        assert.equal(await tv.focused(), "live-query");
+        assert.equal(await input.inputValue(), "abcc");
+        assert.equal(await tv.page.getByText("private").count(), 0);
+    } finally { held.release(); await tv.page.context().close(); }
+});
+
+test("Live filters mark the chosen group and its count immediately, once across overlapping pages", async () => {
+    const { tv } = await open(4);
+    try {
+        const groups = (names: string[], more: boolean) => ({ status: 200, body: { lineup_revision: "a",
+            items: names.map(name => ({ name, channel_count: 4 })), page: { has_more: more, next_cursor: more ? "two" : undefined } } });
+        const first = groups(["News"], true), second = groups(["News", "Melbourne"], false);
+        tv.fake.script("/tv/groups", first, first);
+        tv.fake.script("/tv/groups?cursor=two", second, second);
+        await select(tv);
+        await on(tv, "channel:0");
+        await key(tv, "scope").click();
+        await key(tv, "more").click();
+        await key(tv, "group:Melbourne").click();
+        await on(tv, "channel:0");
+        await key(tv, "scope").click();
+        await key(tv, "more").waitFor();
+        const chosen = key(tv, "group:Melbourne");
+        assert.equal(await chosen.count(), 1);
+        assert.equal(await chosen.getAttribute("aria-current"), "true");
+        assert.match(await chosen.innerText(), /Melbourne\s*4/);
+        assert.equal(await tv.focused(), "group:Melbourne");
+        await key(tv, "more").click();
+        await key(tv, "more").waitFor({ state: "detached" });
+        assert.equal(await key(tv, "group:News").count(), 1);
+        assert.equal(await chosen.count(), 1);
+        assert.equal(await tv.page.locator(".live-option[aria-current]").count(), 1);
+    } finally { await tv.page.context().close(); }
+});
+
+test("Guide midnight, programme marks and spoken times use the schedule clock", async () => {
+    const { tv } = await open(2);
+    try {
+        const body = guideWithPictures("The Long Voyage", "Landfall");
+        const items = body.items.map(row => ({ ...row, cells: row.cells.map(cell => "program" in cell && cell.program?.id === "1-0"
+            ? { ...cell, program: { ...cell.program, is_new: true } } : cell) }));
+        tv.fake.extraRoutes.unshift((_, path) => path.startsWith("/tv/guide?") ? { status: 200, body: {
+            ...body, items, timezone: "Future/City", utc_offsets: [{ from: iso(start), utc_offset_seconds: 19800 }],
+        } } : undefined);
+        await select(tv);
+        await on(tv, "channel:0");
+        const ticks = await tv.page.locator(".guide-tick").allInnerTexts();
+        assert.equal(ticks[0], "11:30 PM");
+        assert.match(ticks[1]!, /Sat.*(3 Jan|Jan 3).*12:00 AM/);
+        assert.equal(ticks[2], "12:30 AM");
+        const speech = async (id: number, minute: number) =>
+            (await key(tv, "program:" + id + ":" + (start + minute * 60000)).getAttribute("aria-label"))!.replace(/[\u2066-\u2069]/g, "");
+        assert.match(await speech(0, 0), /Station 0.*The Long Voyage.*Series.*Live.*Landfall.*on now.*11:30 PM.*12:30 AM GMT\+05:30/i);
+        assert.match(await speech(0, 60), /Premiere.*12:30 AM.*1:00 AM/);
+        assert.match(await speech(0, 90), /8 short programs.*1:00 AM.*1:30 AM/i);
+        assert.match(await speech(0, 120), /nothing scheduled.*1:30 AM.*2:00 AM/i);
+        assert.match(await speech(1, 0), /New.*11:30 PM.*5:30 AM/);
+    } finally { await tv.page.context().close(); }
+});
+
+for (const zone of ["Australia/Melbourne", "Future/City"]) for (const fall of [true, false]) {
+    test(`Guide daylight saving ${fall ? "ends" : "starts"} in ${zone}`, async () => {
+        const at = Date.parse(fall ? "2026-04-04T15:00:00Z" : "2026-10-03T15:00:00Z");
+        const { tv } = await open(2, zone, "profile", undefined, at);
+        try {
+            tv.fake.extraRoutes.unshift((_, path) => path.startsWith("/tv/guide?") ? { status: 200, body: {
+                ...base, items: [display(at, 0), display(at, 1)], start: iso(at), end: iso(at + 21600000), server_time: iso(at),
+                timezone: zone, page: { has_more: false }, utc_offsets: [
+                    { from: iso(at), utc_offset_seconds: fall ? 39600 : 36000 },
+                    { from: iso(at + 3600000), utc_offset_seconds: fall ? 36000 : 39600 },
+                ],
+            } } : undefined);
+            await select(tv);
+            await on(tv, "channel:0");
+            const ticks = await tv.page.locator(".guide-tick").allInnerTexts();
+            assert.match(ticks[0]!, fall ? /^2:00 AM (GMT\+11|AEDT)/ : /^1:00 AM (GMT\+10|AEST)/);
+            assert.match(ticks[2]!, fall ? /^2:00 AM (GMT\+10|AEST)/ : /^3:00 AM (GMT\+11|AEDT)/);
+            assert.notEqual(ticks[0], ticks[2]);
+            const spoken = await key(tv, "program:1:" + at).getAttribute("aria-label");
+            assert.match(spoken!, fall ? /(GMT\+11|AEDT).*(GMT\+10|AEST)/ : /(GMT\+10|AEST).*(GMT\+11|AEDT)/);
+        } finally { await tv.page.context().close(); }
+    });
+}
+
+test("Guide station initials survive a held or failed logo and disappear under a drawn logo", async () => {
+    const { tv } = await open(2);
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    try {
+        const body = guideWithPictures("The Long Voyage", "Landfall");
+        body.items[0]!.channel.name = "Seven";
+        body.items[1]!.channel.name = "ABC-TV";
+        tv.fake.extraRoutes.unshift((_, path) => path.startsWith("/tv/guide?") ? { status: 200, body } : undefined);
+        await tv.page.route("**/art/station-*", async route => {
+            await held;
+            if (route.request().url().endsWith("-1")) await route.abort();
+            else await route.fallback();
+        });
+        await select(tv);
+        await on(tv, "channel:0");
+        const logos = tv.page.locator(".guide-station .live-tv-logo");
+        assert.deepEqual(await logos.allInnerTexts(), ["SE", "AT"]);
+        await tv.jump(180);
+        await tv.eventually(async () => await logos.locator("img").count() === 2, "both logos requested");
+        assert.deepEqual(await logos.allInnerTexts(), ["SE", "AT"]);
+        release();
+        await logos.first().locator("img.is-loaded").waitFor();
+        await logos.last().locator("img").waitFor({ state: "detached" });
+        assert.deepEqual(await logos.allInnerTexts(), ["", "AT"]);
+    } finally { release(); await tv.page.context().close(); }
+});
+
+test("Live empty favorites, collections and searches explain the active filter", async () => {
+    const { tv } = await open(0);
+    try {
+        await select(tv);
+        const state = tv.page.locator(".live-tv-state");
+        await state.filter({ hasText: "No channels yet" }).waitFor();
+        for (const [choice, title, hint] of [
+            ["favorites", "No favorite channels", "Add a channel to your favorites from a program’s details and it shows here."],
+            ["collection:col-1", "No channels in this collection", "Pick another collection, or All."],
+        ] as const) {
+            await key(tv, "scope").click();
+            await key(tv, choice).click();
+            await state.filter({ hasText: title }).waitFor();
+            assert.equal(await state.locator("svg").count(), 1);
+            assert.ok((await state.innerText()).includes(hint));
+            await key(tv, "clear").click();
+            await state.filter({ hasText: "No channels yet" }).waitFor();
+        }
+        await key(tv, "search-live").click();
+        tv.fake.script("/tv/on-now?limit=100&q=missing", { status: 200, body: { ...fixture("tv_on_now"), items: [] } });
+        await key(tv, "live-query").fill("missing");
+        await tv.jump(260);
+        await tv.page.getByText("No results").waitFor();
+        assert.match(await tv.page.locator(".live-search").innerText(), /Try a different search term/);
+        await key(tv, "apply-search").click();
+        await on(tv, "clear");
+        assert.match(await state.innerText(), /No results\s+All · .*missing/);
+    } finally { await tv.page.context().close(); }
+});
+
+test("Live scheduled-only controls stay reachable by remote without live groups or search", async () => {
+    const { tv } = await open(5, "UTC", "profile", undefined, start, ["scheduled"]);
+    try {
+        await select(tv);
+        await on(tv, "channel:0");
+        assert.equal(await key(tv, "search-live").count(), 0);
+        await tv.remote(10009);
+        await on(tv, "guide");
+        for (const name of ["onNow", "all", "favorites", "scope"]) {
+            await tv.remote(39);
+            assert.equal(await tv.focused(), name);
+        }
+        await select(tv);
+        await key(tv, "collection:col-1").waitFor();
+        assert.equal(await tv.page.locator('[data-focus^="group:"]').count(), 0);
+        assert.equal(tv.fake.requests.filter(r => r.path.startsWith("/tv/groups")).length, 0);
+        const options = await tv.page.locator(".live-option").evaluateAll(nodes => nodes.map(node => node.dataset.focus));
+        assert.ok(options.includes("program-kind") && options.includes("guide-color") && options.includes("collections"));
+        for (let i = 0; i < options.length; i++) await tv.remote(38);
+        for (const name of options) {
+            assert.equal(await tv.focused(), name);
+            await tv.remote(40);
+        }
+        await tv.remote(10009);
+        await on(tv, "channel:0");
+    } finally { await tv.page.context().close(); }
+});
+
+test("Live Select shows a star before saving and sends a second press after the first", async () => {
+    const { tv } = await open(5);
+    const held = tv.fake.hold("/tv/favorites/0");
+    try {
+        await select(tv);
+        await on(tv, "channel:0");
+        await holdSelect(tv);
+        await key(tv, "favorite").focus();
+        await select(tv);
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "first favorite held");
+        assert.equal(await key(tv, "channel:0").locator(".live-tv-star").count(), 1);
+        assert.match(await key(tv, "favorite").innerText(), /Remove/);
+        await select(tv);
+        assert.equal(await key(tv, "channel:0").locator(".live-tv-star").count(), 0);
+        const writes = () => tv.fake.requests.filter(r => r.path === "/tv/favorites/0").map(r => r.method);
+        assert.deepEqual(writes(), ["PUT"]);
+        held.release();
+        await tv.eventually(async () => writes().length === 2 && !tv.pendingReplies, "second favorite saved");
+        assert.deepEqual(writes(), ["PUT", "DELETE"]);
+        assert.match(await key(tv, "favorite").innerText(), /Add/);
+    } finally { held.release(); await tv.page.context().close(); }
+});
+
+test("Guide Back after two other stations restores the launch programme and its time", async () => {
+    const { tv } = await open(6);
+    try {
+        const ids = [0, 1, 2];
+        tv.fake.script("/tv/channels", { status: 200, body: { ...fixture("tv_channels_list"), items: ids.map(id => display(start, id).channel) } });
+        const answer = { status: 200, body: { ...fixture("tv_tune_unavailable"), mode: "live" } };
+        for (const id of ids) tv.fake.script("/tv/channels/" + id + "/tune", answer, answer);
+        await select(tv);
+        await on(tv, "channel:0");
+        await moves(tv, 5, 39);
+        const launch = "program:0:" + (start + 7200000);
+        await on(tv, launch);
+        const left = await key(tv, launch).evaluate(node => node.getBoundingClientRect().left);
+        const tunes = () => tv.fake.requests.filter(r => r.path.endsWith("/tune")).map(r => r.path);
+        await tv.remote(10252);
+        await tv.eventually(async () => tunes().length === 1 && !tv.pendingReplies, "launch tune");
+        for (let step = 1; step <= 3; step++) {
+            await tv.remote(427);
+            await tv.jump(300);
+            await tv.eventually(async () => tunes().length === step + 1 && !tv.pendingReplies, "changed station");
+        }
+        assert.deepEqual(tunes(), [0, 1, 2, 0].map(id => "/tv/channels/" + id + "/tune"));
+        await tv.remote(10009);
+        await tv.eventually(async () => guide(tv).length === 2 && !tv.pendingReplies, "Guide resumed");
+        assert.equal(await tv.focused(), launch);
+        assert.equal(await key(tv, launch).evaluate(node => node.getBoundingClientRect().left), left);
     } finally { await tv.page.context().close(); }
 });

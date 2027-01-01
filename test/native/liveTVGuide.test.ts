@@ -1119,3 +1119,72 @@ test("Guide from a covered player uses its updated Server clock and leaves one r
     assert.equal(store.place.channel, "0");
     store.cover();
 });
+
+test("favorite presses update both views immediately and a refusal restores the last confirmation", async () => {
+    const { store, fake, requests } = await browse();
+    const page = fixture("tv_on_now");
+    fake.script("/tv/on-now?limit=100", { status: 200, body: { ...page, items: [
+        { channel: { id: "0", name: "Seven", mode: "live", listed: true, favorite: false }, reason: "no_program" },
+    ] } });
+    store.choose("onNow");
+    await settle();
+    store.choose("guide");
+    await settle();
+    const selection = store.selection(store.guide!.items[0]!);
+    store.open({ kind: "menu", selection });
+    const values = () => [selection.channel.favorite, store.guide?.items[0]?.channel.favorite, store.onNow.rows[0]?.channel.favorite];
+    const path = "/tv/favorites/0";
+    const writes = () => requests().filter(r => r.path === path).map(r => r.method);
+    fake.script(path, { status: 204 }, problem(404, "not_found", "private"));
+    const held = fake.hold(path, true);
+    const first = store.mark("favorites", "0", true);
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    assert.deepEqual(values(), [true, true, true]);
+    store.refreshOnChange();
+    await settle();
+    assert.deepEqual(values(), [true, true, true]);
+    const second = store.mark("favorites", "0", false);
+    assert.deepEqual(values(), [false, false, false]);
+    assert.deepEqual(writes(), ["PUT"]);
+    held.release();
+    await Promise.all([first, second]);
+    assert.deepEqual(writes(), ["PUT", "DELETE"]);
+    assert.deepEqual(values(), [true, true, true]);
+    assert.equal(store.writeFailed, true);
+    store.cover();
+});
+
+test("return to the launch station after several tunes restores the original Guide window and programme", async () => {
+    const { store } = await browse();
+    await store.refresh();
+    const origin = { channel: "7", index: 7, instant: store.now + hour, program: true, ahead: true, left: 270, top: 5 };
+    store.place = { ...origin };
+    store.scheduleForPlayer();
+    store.cover();
+    store.selectChannel("7");
+    store.selectChannel("101");
+    assert.equal(store.place.channel, "101");
+    assert.equal(store.place.instant, undefined);
+    store.selectChannel("21");
+    store.selectChannel("7");
+    assert.deepEqual(store.place, origin);
+    store.selectChannel("21");
+    assert.deepEqual(store.place, { channel: "21", previous: "7", index: 7 });
+});
+
+test("a Later match uses Guide for this visit and an explicit Guide choice saves the view", async () => {
+    const { store, storage, fake } = await browse();
+    fake.script("/tv/on-now?limit=100", { status: 200, body: fixture("tv_on_now") });
+    await store.refresh();
+    const station = store.guide!.items[0]!.channel;
+    store.choose("onNow");
+    await settle();
+    store.showMatch(station, store.now + hour, false);
+    await settle();
+    assert.equal(store.view, "guide");
+    assert.equal(storage.get("auger.liveView"), "onNow");
+    store.choose("guide");
+    assert.equal(storage.get("auger.liveView"), "guide");
+    store.cover();
+});
