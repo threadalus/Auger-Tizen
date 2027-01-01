@@ -7,6 +7,7 @@ import { afterPaint, jumpUntil, suiteBrowser, openTv, pauseTvClock, type Tv } fr
 import { button, menuTitles, openHub, start } from "./support/watchParty.ts";
 import { focusSettingsRow, holdSettingsRow } from "./support/settingsRowPress.ts";
 import { assertPressedLook } from "./support/pressed.ts";
+import { checkBackdrop } from "./support/backdrop.ts";
 
 const browser = suiteBrowser();
 after(async () => { await browser.close(); });
@@ -1098,5 +1099,31 @@ test("the lobby keeps unchanged controls through a room change, and a focused op
         assert.deepEqual(fake.roomChanges.filter(change => change.call === "PATCH /selection-mode").map(change => change.body?.selection_mode), ["vote", "host_pick"], "Who chooses sends the opposite of what it shows");
         assert.deepEqual(fake.roomChanges.filter(change => change.call === "PATCH /policy").map(change => change.body?.guest_control_policy), ["guest_play_pause", "host_only"], "Playback controls sends the opposite of what it shows");
         assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
+for (const invite of [false, true]) test(`the ${invite ? "invitation" : "lobby"} keeps its backdrop until the latest selection loads`, async () => {
+    const { tv, fake } = await inLobby("guest");
+    try {
+        if (invite) {
+            await button(tv, "lobby-code").click();
+            await view(tv, "watchParty:invite").waitFor();
+        }
+        const choose = async (id: string) => {
+            const contentId = "movie:party-" + id;
+            fake.add({ id: contentId, type: "movie", title: id, libraryId: "12", poster: null,
+                ...id !== "missing" && { backdrop: "/art/party-" + id + ".svg" } });
+            fake.selectedContentId = contentId;
+            fake.selectionRevision++;
+            fake.snapshot();
+        };
+        const shown = () => tv.page.locator(".watch-party-backdrop").evaluate(node => {
+            const image = node.querySelector("img");
+            if (image?.naturalWidth && getComputedStyle(image).opacity === "1") return /party-(\w+)\.svg/.exec(image.src)?.[1];
+            return undefined;
+        });
+        await checkBackdrop(tv.page, choose, shown);
+        assert.equal(tv.fake.requests.filter(request => request.path.startsWith("/catalog/items/movie%3Aparty-")).length, 7, "one read for each choice");
+        assert.equal(await tv.focused(), invite ? "done" : "ready");
     } finally { await tv.page.context().close(); }
 });
