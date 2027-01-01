@@ -1,9 +1,12 @@
 import { operations } from "../api/operations.ts";
 import { ApiError } from "../api/errors.ts";
+import { abortedError, type RequestSpec } from "../api/http.ts";
+import type { CatalogPage } from "../contracts/v2/catalog.ts";
 import type { ProfileCreateBody, ProfileSummary } from "../contracts/v2/wire.ts";
 import type { ConnectedServer } from "./core.ts";
 import type { PinResult } from "./profiles.ts";
 import { ProfileDraft } from "./profileDraft.ts";
+import { linkSignals } from "./session.ts";
 
 type SaveResult = "unchanged" | "saved" | "unconfirmed";
 type ManagementServer = Pick<ConnectedServer, "session" | "profiles" | "profileLaunch">;
@@ -25,6 +28,8 @@ export class ProfileManagement {
     private renewing = false;
     private closed = false;
     private draft: ProfileDraft | undefined;
+    private readonly lifetime = new AbortController();
+    private allowancesFor: ProfileDraft | undefined;
 
     constructor(server: ManagementServer) {
         this.server = server;
@@ -98,6 +103,57 @@ export class ProfileManagement {
         return this.draft;
     }
 
+    async checkTitleAllowances(signal: AbortSignal): Promise<boolean> {
+        const edit = this.draft?.initial;
+        this.allowancesFor = undefined;
+        if (!edit || edit.profile.isPrimary || (!edit.rating && edit.age == null)) return false;
+        try {
+            const available = await this.allowanceCall(operations.titleAllowanceCapability(), signal);
+            if (available) this.allowancesFor = this.draft;
+            return available;
+        } catch (error) {
+            if (error instanceof ApiError && error.status === 404) return false;
+            throw error;
+        }
+    }
+
+    async allowedTitles(cursor: string | undefined, signal: AbortSignal): Promise<CatalogPage> {
+        return this.allowanceCall(operations.allowedTitles(this.allowanceProfileId(), cursor), signal);
+    }
+
+    async removeAllowedTitle(id: string, signal: AbortSignal): Promise<"removed" | "unconfirmed"> {
+        const spec = operations.disallowTitle(this.allowanceProfileId(), id);
+        try {
+            await this.allowanceCall(spec, signal);
+            return "removed";
+        } catch (error) {
+            if (!(error instanceof ApiError) || error.aborted) throw error;
+            const code = error.status;
+            if (code !== undefined && code >= 400 && code < 500 && code !== 408) throw error;
+            return "unconfirmed";
+        }
+    }
+
+    private allowanceProfileId(): string {
+        const edit = this.draft?.initial;
+        if (!edit || this.draft !== this.allowancesFor) throw abortedError();
+        return edit.profile.id;
+    }
+
+    private async allowanceCall<T>(spec: RequestSpec<T>, signal: AbortSignal): Promise<T> {
+        const context = this.context;
+        const draft = this.draft;
+        if (!context?.profileId || !this.owns(context) || signal.aborted) throw abortedError();
+        const linked = linkSignals(this.lifetime.signal, signal);
+        try {
+            const result = await this.server.session.call({ ...spec, profileScoped: true, signal: linked.signal });
+            if (linked.signal.aborted || !this.owns(context) || this.draft !== draft) throw abortedError();
+            return result;
+        } finally {
+            linked.dispose();
+        }
+    }
+
     save(signal: AbortSignal): Promise<SaveResult> { return this.write("save", signal); }
     delete(signal: AbortSignal): Promise<SaveResult> { return this.write("delete", signal); }
 
@@ -135,6 +191,7 @@ export class ProfileManagement {
 
     close(): void {
         this.closed = true;
+        this.lifetime.abort();
         this.release();
     }
 
