@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decodeCatalogSubtitles, decodeSubtitlePreferences, type CatalogSubtitleTrack, type SubtitlePreferences } from "../../src/contracts/v2/preplaySubtitles.ts";
-import { initialSubtitle, playableIntent, preferredCatalogSubtitle, startSubtitleTrackId } from "../../src/player/preplaySubtitles.ts";
+import { initialSubtitle, language, playableIntent, preferredCatalogSubtitle, startSubtitleTrackId } from "../../src/player/preplaySubtitles.ts";
 import { subtitlePillSummary, titleIndicatesCommentary } from "../../src/player/trackLabels.ts";
 import type { AudioTrackInfo, SubtitleTrack } from "../../src/contracts/v2/playback.ts";
 import type { PlayableFile } from "../../src/contracts/v2/catalog.ts";
@@ -196,6 +196,16 @@ test("a saved choice stays while any matching track can play, and becomes Auto o
     assert.deepEqual(playableIntent(saved, [{ ...track, unplayable: true }, second]), saved);
     assert.deepEqual(playableIntent(saved, [forced]), auto);
     assert.deepEqual(playableIntent(saved, [{ ...track, unplayable: true }]), auto);
+});
+
+test("an undetermined language counts as none, also where Intl.Locale leaves it out", t => {
+    assert.deepEqual([" UND ", "und", "en_US"].map(language), ["", "", "en-us"]);
+    const read = Object.getOwnPropertyDescriptor(Intl.Locale.prototype, "language")!.get!;
+    t.mock.getter(Intl.Locale.prototype, "language", function (this: Intl.Locale) {
+        const value = read.call(this);
+        return value === "und" ? undefined : value;
+    });
+    assert.deepEqual([" UND ", "und", "en_US"].map(language), ["", "", "en-us"]);
 });
 
 test("a saved regional track wins over another region listed first", () => {

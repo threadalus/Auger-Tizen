@@ -4,7 +4,7 @@ import type { SubtitleTrack } from "../contracts/v2/playback.ts";
 
 const normalized = (value: string | undefined): string => value?.trim().toLowerCase() ?? "";
 export function language(value: string | undefined): string {
-    try { const locale = new Intl.Locale((value ?? "").trim().replace(/_/g, "-")); return locale.language === "und" ? "" : locale.toString().toLowerCase(); }
+    try { const locale = new Intl.Locale((value ?? "").trim().replace(/_/g, "-")); return (locale.language ?? "und") === "und" ? "" : locale.toString().toLowerCase(); }
     catch { return ""; }
 }
 
