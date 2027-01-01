@@ -1991,6 +1991,43 @@ for (const kind of ["scheduled", "live"]) test(`${kind} picture and controls dis
     } finally { await tv.page.context().close(); }
 });
 
+test("double Play/Pause skips a channel that was paused before its first picture", async () => {
+    const { tv } = await open();
+    try {
+        const channels = [channel("ch-000"), channel("ch-104", "live"), channel("ch-105", "live")];
+        tv.fake.script(feed, { status: 200, body: { ...page, items: channels.map(channel => ({ channel })) } });
+        tv.fake.script(list, lineup(channels));
+        const movie = airing("a", "42", 60000);
+        tv.fake.script(tunePath, movie, movie);
+        tv.fake.script(station("ch-104"), liveTune);
+        tv.fake.script(station("ch-105"), liveTune);
+        tv.fake.script(liveStart, { status: 201, body: ready });
+        tv.fake.script(liveStart.replace("ch-104", "ch-105"), { status: 201, body: { ...ready, channel_id: "ch-105" } });
+        tv.fake.script(String(fixture("tv_live_session_ready").master_url).slice("/api/v2".length), ...Array(2).fill({ status: 200, text: "#EXTM3U\n#EXTINF:5,\ns.ts" }));
+        tv.fake.script(sessionPath, { status: 204 }, { status: 204 });
+        tv.fake.script(sessionPath + "/heartbeat", ...Array(3).fill({ status: 200, body: ready }));
+        await enter(tv, ["scheduled", "live"]);
+        await tv.eventually(async () => await tv.focused() === "channel:ch-000", "scheduled station");
+        await tv.page.keyboard.press("Enter");
+        await finishProgrammeStart(tv);
+        await tv.remote(427);
+        await tv.jump(300);
+        await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "live prepare");
+        await tv.page.evaluate(() => { window.webapis.avplay.finishPrepare(); window.webapis.avplay.tick(0); });
+        await tv.remote(10252);
+        await tv.eventually(async () => await transportState(tv) === "PAUSED", "paused before a picture");
+        await tv.remote(427);
+        await tv.jump(300);
+        await finishStreamStart(tv);
+        await tv.jump(401);
+        await tv.remote(10252);
+        await tv.remote(10252);
+        await tv.jump(300);
+        await finishProgrammeStart(tv);
+        assert.deepEqual(tunes(tv), [tunePath, station("ch-104"), station("ch-105"), tunePath]);
+    } finally { await tv.page.context().close(); }
+});
+
 test("a channel keeps its Play/Pause and arrows after the TV loses a release", async () => {
     const tv = await watchScheduled();
     try {
