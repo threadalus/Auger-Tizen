@@ -4022,7 +4022,7 @@ test("Channels retries an earlier page only at the top and can still load the la
         await tv.remote(38);
         await tv.page.locator('[data-focus="browser:retry"]').waitFor();
         await tv.remote(40);
-        await tv.eventually(async () => !tv.pendingReplies, "edge movement");
+        await tv.page.locator('[data-focus="station:ch-002"]').waitFor();
         assert.deepEqual(paths(tv).filter(p => p.includes("cursor=")), [earlier, later]);
         await tv.remote(40);
         assert.equal(await tv.focused(), "station:ch-002");
