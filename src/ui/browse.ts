@@ -1125,6 +1125,11 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         return found;
     }, () => undefined);
     void probeImages();
+    const reloadDisplaySettings = (): void => {
+        presentation.reload();
+        void navigation.reload();
+        void episodeSpoilers?.refresh();
+    };
     const requestsVisibility = (): void => {
         homeRealtime?.setVisible(isDocumentVisible());
         syncCollectionRetry(top());
@@ -1135,6 +1140,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             live.cover();
             return;
         }
+        reloadDisplaySettings();
         void liveFeature.refresh();
         if (!playing && !settingsScreen && top()?.kind === "live") void live.refresh();
         void requests.probe();
@@ -1662,6 +1668,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         session,
         clock,
         refresh: refreshHomeQuietly,
+        onReconnect: reloadDisplaySettings,
         onTVChanged: () => { void liveFeature.recheck(); },
         onCatalogChanged: (ids) => {
             if (torn) return;
@@ -3427,7 +3434,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         render(host.focused());
         shell.repaint();
     });
-    episodeSpoilers.start();
+    void episodeSpoilers.refresh();
     const enrichedScene = (): boolean => { const current = top(); return current?.kind === "home" || current?.kind === "for_you" || (current?.kind === "library" && current.discovery?.mode === "Recommended"); };
     shell.details = (card, continuing) => !enrichedScene() ? { line: undefined, badges: undefined } : { line: homeDetails.detailLine(card.id), badges: continuing ? homeDetails.savedFile(card)?.badges : undefined };
     shell.filled = card => enrichedScene() ? homeDetails.filled(card) : card;
