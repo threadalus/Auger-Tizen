@@ -1,3 +1,4 @@
+import { FakeEventsServer } from "./support/events.ts";
 import { selectLibraryMode } from "./support/library.ts";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
@@ -1473,5 +1474,139 @@ test("a batch supplies the focused episode's menu while its older item read is h
         assert.deepEqual(singles(tv, before), [id]);
         assert.deepEqual(catalog.mutations, ["DELETE /watched/episode%3As1e11"]);
         assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("a standalone season refresh replaces the episode menu's watched flag without items_batch", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    try {
+        const catalog = await start(tv, false);
+        catalog.searchCapabilities.items_batch = false;
+        catalog.watchedEpisodes.clear();
+        await openSeries(tv);
+        await tv.page.locator('[data-focus="series:s1-S1"]').click();
+        const card = tv.page.locator('.browse-episode[data-focus="episode:s1e12"]');
+        await card.click({ button: "right" });
+        await row(tv, "Add to Watchlist").waitFor();
+        assert.equal(await row(tv, "Mark as Watched").count(), 1);
+        await tv.remote(10009);
+        await tv.page.locator('[data-focus="more"]').click();
+        await tv.page.getByRole("button", { name: "Mark Season Watched", exact: true }).click();
+        await card.locator(".browse-watched").waitFor();
+        const before = tv.fake.requests.length;
+        await card.focus(); await tv.down(13); await tv.jump(650); await tv.up(13);
+        assert.deepEqual(await rowLabels(tv), ["Mark as Unwatched", "Add to Favorites", "Add to Watchlist"]);
+        assert.deepEqual(singles(tv, before), []);
+        assert.deepEqual(batches(tv), []);
+    } finally { await tv.page.context().close(); }
+});
+
+for (const surface of ["Search", "Person", "live Home"] as const) test(`a fresh ${surface} listing replaces older menu flags`, async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    try {
+        const events = new FakeEventsServer();
+        if (surface === "live Home") await events.attach(tv);
+        const catalog = await start(tv);
+        await hold(tv);
+        assert.deepEqual(await rowLabels(tv), ["Mark as Watched", "Add to Favorites", "Add to Watchlist"]);
+        await tv.remote(10009);
+        if (surface === "live Home") {
+            await addToWatchlistInDetails(tv, catalog);
+            await origin(tv).waitFor();
+        }
+        catalog.favorite = true;
+        catalog.watched = true;
+        catalog.watchlist = surface !== "live Home";
+        if (surface === "Search") {
+            await tv.page.locator('[data-focus="search"]').click();
+            await tv.page.fill("#browse-search", "Movie 0001");
+            await tv.jump(350);
+        } else if (surface === "Person") {
+            catalog.personReplies.push({ status: 200, body: {
+                window_cursor: "window", total: 1, total_exact: true, effective_sort: { field: "year", order: "desc" },
+                items: [{ content_id: "movie:m0001", type: "movie", title: "Movie 0001", user_state: { played: true, is_favorite: true, in_watchlist: true } }],
+                page: { has_more: false },
+            } });
+            await origin(tv, false, "series:s1").click();
+            await tv.page.locator('.details-people [data-focus^="credit:7:"]').first().click();
+        } else {
+            const before = homeReads(tv);
+            await events.acceptSubscribe(tv);
+            await tv.jump(1200);
+            await tv.eventually(async () => homeReads(tv) === before + 1 && tv.pendingReplies === 0, "Home catch-up answered");
+            await afterPaint(tv);
+        }
+        const card = surface === "live Home" ? origin(tv) : tv.page.locator('.browse-grid [data-focus="movie:m0001"]');
+        await card.focus();
+        const before = tv.fake.requests.length;
+        await tv.down(13); await tv.jump(650); await tv.up(13);
+        assert.deepEqual(await rowLabels(tv), ["Mark as Unwatched", "Remove from Favorites", surface === "live Home" ? "Add to Watchlist" : "Remove from Watchlist"]);
+        assert.equal(tv.fake.requests.slice(before).filter(r => r.path.startsWith("/catalog/items/movie%3Am0001")).length, 0);
+    } finally { await tv.page.context().close(); }
+});
+
+async function addToWatchlistInDetails(tv: Tv, catalog: FakeDetails, card = origin(tv)): Promise<void> {
+    await card.click();
+    const watchlist = tv.page.locator('.browse [data-focus="watchlist"]').first();
+    await watchlist.waitFor();
+    await tv.eventually(async () => await watchlist.getAttribute("aria-disabled") !== "true" && tv.pendingReplies === tv.fake.heldReplies, "Details ready");
+    await watchlist.click();
+    await tv.eventually(async () => catalog.watchlist && tv.fake.requests.filter(r => r.path === "/watchlist/movie%3Am0001/membership").length >= 2 && tv.pendingReplies === tv.fake.heldReplies, "Watchlist updated");
+    await tv.remote(10009);
+}
+
+for (const change of ["an artwork upgrade", "a page append"] as const) test(`${change} keeps the Watchlist change made in Details`, async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    try {
+        const probe = change === "an artwork upgrade" ? tv.fake.hold("/images/capabilities", true) : undefined;
+        if (probe) tv.fake.script("/images/capabilities", { status: 200, body: {
+            state: "available", param: "image_size", sizes: ["small", "medium", "large"],
+            slot_width_params: { poster: "poster_width", backdrop: "backdrop_width", logo: "logo_width" },
+        } });
+        const catalog = await start(tv);
+        const grid = tv.page.locator(".section-catalog-grid .browse-card");
+        if (!probe) {
+            for (let i = 61; i <= 75; i++) catalog.add({ id: `movie:m00${i}`, title: `Movie 00${i}`, type: "movie", libraryId: "12" });
+            await tv.page.locator('[data-focus="movies"]').click();
+            await tv.page.locator('[data-focus="expand:library-picks"]').click();
+            await tv.eventually(async () => await grid.count() === 60, "first page loaded");
+        }
+        const card = probe ? origin(tv) : grid.first();
+        assert.equal(await card.getAttribute("data-focus"), "movie:m0001");
+        await addToWatchlistInDetails(tv, catalog, card);
+        await card.waitFor();
+        if (probe) {
+            const before = homeReads(tv);
+            probe.release();
+            await tv.eventually(async () => homeReads(tv) === before + 1 && tv.pendingReplies === 0, "artwork upgraded");
+        } else {
+            await grid.last().focus();
+            await tv.eventually(async () => await grid.count() === 75, "second page appended");
+        }
+        await afterPaint(tv);
+        await card.focus(); await tv.down(13); await tv.jump(650); await tv.up(13);
+        assert.deepEqual(await rowLabels(tv), ["Mark as Watched", "Add to Favorites", "Remove from Watchlist"]);
+    } finally { await tv.page.context().close(); }
+});
+
+test("a successful item read with no actions returns focus silently", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    try {
+        const catalog = await start(tv, false);
+        await tv.page.locator('[data-focus="movies"]').click();
+        await selectLibraryMode(tv, "Browse");
+        const card = tv.page.locator('.browse-grid [data-focus="movie:m0002"]');
+        await card.focus();
+        const path = "/catalog/items/movie%3Am0002";
+        const answer = catalog.route("GET", path, "p-owner");
+        assert.ok(answer && typeof answer.body === "object");
+        tv.fake.script(path + "?image_size=large", { status: 200, body: { ...answer.body, user_state: undefined, user_data: undefined } });
+        const before = tv.fake.requests.length;
+        await card.click({ button: "right" });
+        await tv.eventually(async () => tv.fake.requests.slice(before).some(r => r.path.startsWith(path)) && tv.pendingReplies === 0, "item answered");
+        await afterPaint(tv);
+        assert.equal(await tv.page.getByRole("alertdialog").count(), 0);
+        assert.equal(await menu(tv).count(), 0);
+        assert.equal(await tv.focused(), "movie:m0002");
     } finally { await tv.page.context().close(); }
 });
