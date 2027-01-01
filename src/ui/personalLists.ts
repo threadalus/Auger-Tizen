@@ -201,8 +201,8 @@ function savedListView(route: PersonalRoute, handlers: RouteHandlers): View {
         zones.push({ id: "status", layout: "row", items: [status] });
     } else if (wholeEmpty) {
         const copy = route.source === "watchlist"
-            ? { title: translate("personal.watchlist.empty"), subtitle: translate("personal.watchlist.emptyTapHint"), icon: "watchlist" }
-            : { title: translate("personal.favorites.empty"), subtitle: translate("personal.favorites.emptyTapHint"), icon: "favorites" };
+            ? { title: translate("personal.watchlist.empty"), subtitle: translate("personal.watchlist.emptyBody"), icon: "watchlist" }
+            : { title: translate("personal.favorites.empty"), subtitle: translate("personal.favorites.emptyBody"), icon: "favorites" };
         const status = emptyOwner(copy.title, copy.subtitle, copy.icon);
         content.push(status.element);
         zones.push({ id: "status", layout: "row", items: [status] });

@@ -176,7 +176,7 @@ preplay("a confirmed series preference refresh clears other episodes' stale trac
     await tv.eventually(async () => await tv.page.locator('[data-focus="next-episode"]').getAttribute('aria-disabled') === 'false', 'Auto saved');
     await tv.page.locator('[data-focus="episode:s1e12"]').focus();
     await tv.page.getByRole('button', { name: /Play S1:E2|Resume S1:E2/ }).waitFor();
-    assert.equal(await tv.page.locator('[data-track-summary="subtitles"] span').textContent(), 'Auto · None');
+    assert.equal(await tv.page.locator('[data-track-summary="subtitles"] span').textContent(), 'Auto', 'the refreshed episode has no effective subtitle fields');
     await tv.page.locator('[data-focus="version"]').click();
     assert.equal(await tv.page.locator('[data-focus="version:42"]').getAttribute('aria-checked'), 'true');
 });
@@ -802,6 +802,69 @@ preplay("Details subtitles resolve a catalog stream choice through the server in
     { external: true, language: "eng", codec: "srt", title: "English", file_name: "English.srt" },
 ]));
 
+preplay("resetting a saved subtitle shows plain Auto until the refreshed policy arrives", async (tv, catalog) => {
+    const summary = tv.page.locator('[data-track-summary="subtitles"] span');
+    assert.equal(await summary.textContent(), "Korean · SRT");
+    withMovie(catalog, body => ({ ...body, effective_subtitle_track_signature: undefined }));
+    const refresh = tv.fake.hold("/catalog/items/movie%3Am0001", true);
+    await tv.page.locator('[data-focus="subtitles"]').click();
+    await tv.page.locator('[data-focus="subtitle:auto"]').click();
+    await tv.eventually(async () => tv.fake.heldReplies === 1, "waiting for the new subtitle policy");
+    assert.equal(await summary.textContent(), "Auto");
+    assert.equal(await tv.focused(), "subtitles");
+    assert.equal(starts(tv).length, 0);
+    refresh.release();
+    await savedSubtitle(tv);
+    assert.equal(await summary.textContent(), "Auto · None");
+}, true, false, catalog => {
+    catalog.subtitleFiles.set("42", [{ index: 1, language: "ko", codec: "srt", default: true }]);
+    withMovie(catalog, body => ({ ...body, effective_subtitle_mode: "always", effective_subtitle_track_signature: { source: "embedded", language: "ko", codec: "srt" } }));
+});
+
+for (const [name, signature, pickAudio, expected, preview] of [
+    ["no saved choice", undefined, false, undefined, "Auto · None"],
+    ["a change to Japanese audio", undefined, true, 1, "Auto · Japanese (Forced) · SRT"],
+    ["two identical saved matches", { source: "embedded", language: "ko", codec: "srt" }, false, 0, "Auto · Korean · SRT"],
+    ["an unnamed saved track", { source: "embedded", codec: "srt" }, false, 3, "Unknown language · SRT"],
+] as const) preplay(`Details, start and playback agree without a subtitle language for ${name}`, async (tv, catalog, playback) => {
+    const file = playback.file("42");
+    const rows = catalog.subtitleFiles.get("42");
+    assert.ok(rows);
+    playback.automaticAudioIndex = 0;
+    playback.files.set("42", { ...file, inventory: rows.map((row, index) => ({
+        ...file.inventory[1], track_id: `file:42:subtitle:${index}`, combined_index: index, source: "embedded",
+        language: row.language, codec: row.codec, label: row.title, forced: row.forced === true, hearing_impaired: false,
+    })) });
+    if (pickAudio) {
+        await tv.page.locator('[data-focus="audio"]').click();
+        await tv.page.locator('[data-focus="audio:1"]').click();
+        await savedAudio(tv);
+    }
+    assert.equal(await tv.page.locator('[data-track-summary="subtitles"] span').textContent(), preview);
+    await tv.page.locator('[data-focus="start-over"]').click();
+    await prepare(tv);
+    assert.equal(starts(tv).length, 1);
+    assert.equal(starts(tv)[0]?.body?.subtitle_track_id, expected === undefined ? undefined : `file:42:subtitle:${expected}`);
+    assert.equal(tv.fake.requests.filter(request => request.path.endsWith("/replan")).length, 0);
+    assert.equal([...playback.sessions.values()][0]?.subtitle, expected);
+}, true, false, catalog => {
+    catalog.subtitleFiles.set("42", [
+        { index: 2, language: "ko", codec: "srt" },
+        { index: 3, language: "ja", codec: "srt", forced: true },
+        { index: 4, language: "ko", codec: "srt", default: true },
+        { index: 5, codec: "srt" },
+    ]);
+    withMovie(catalog, body => ({ ...body, effective_subtitle_mode: "auto", effective_show_forced_subtitles: true, effective_subtitle_track_signature: signature }));
+});
+
+for (const [mode, language, preview] of [["auto", undefined, "Auto"], ["always", "en", "Auto"], ["auto", "fr", "Auto · French · SRT"]] as const) preplay(`Details names only the track it can know for a saved download (${mode}, ${language ?? "no language"})`, async tv => {
+    assert.equal(await tv.page.locator('[data-track-summary="subtitles"] span').textContent(), preview);
+}, true, false, catalog => {
+    catalog.subtitleFiles.set("42", [{ index: 2, language: "en", codec: "srt", forced: true }, { index: 3, language: "fr", codec: "srt" }]);
+    withMovie(catalog, body => ({ ...body, effective_subtitle_mode: mode, effective_subtitle_language: language, effective_show_forced_subtitles: true,
+        effective_subtitle_track_signature: { source: "downloaded", language: "es", codec: "srt", label: "Spanish" } }));
+});
+
 preplay("Auto names SDH, not the commentary, on Details and starts on that track", async (tv, catalog, playback) => {
     const file = playback.files.get("42");
     assert.ok(file);
@@ -837,6 +900,8 @@ preplay("a delayed movie refresh moves focus from cached Play to Resume and Sele
     assert.equal(await tv.focused(), "movie:m0001");
 
     catalog.progress.set("movie:m0001", 1500);
+    // Keep the original resume timeline. A forced track would request a second plan.
+    withMovie(catalog, body => ({ ...body, effective_show_forced_subtitles: false }));
     const movieReads = () => detailReads(tv).filter(id => id === "movie:m0001").length;
     const before = movieReads();
     const refresh = tv.fake.hold("/catalog/items/movie%3Am0001");
@@ -855,6 +920,7 @@ preplay("a delayed movie refresh moves focus from cached Play to Resume and Sele
     await tv.page.keyboard.press("Enter");
     await prepare(tv);
     assert.deepEqual(starts(tv).map(request => request.body?.start_position), [1500]);
+    assert.equal(tv.fake.requests.filter(request => request.path.endsWith("/replan")).length, 0);
     assert.equal(await tv.page.evaluate(() => window.appHarness.avplay.positionMs), 1_500_000);
 }, true, false, catalog => catalog.progress.delete("movie:m0001"), '[data-focus="watchlist"][aria-pressed]');
 

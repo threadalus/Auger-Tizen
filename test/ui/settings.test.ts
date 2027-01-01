@@ -7,6 +7,7 @@ import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { AUDIO_KEY, AUDIOBOOK_SEEK_BACK_KEY, HDR_KEY, HIDDEN_KEY, QUALITY_KEY, BITRATE_KEY, SEEK_BACK_KEY, SUBTITLE_LANGUAGE_KEY, SUBTITLE_MODE_KEY, SHOW_FORCED_KEY, SUBTITLE_SYNC_KEY } from "../../src/contracts/v2/settings.ts";
 import { fixture, problem } from "../native/support/fakeSilo.ts";
+import { assertPickerFits } from "./support/settingsPicker.ts";
 import { assertSignOutDialog } from "./support/signOutDialog.ts";
 import { assertDisabledRowsFullBrightness } from "./support/disabledRows.ts";
 import { focusSettingsRow, holdSettingsRow } from "./support/settingsRowPress.ts";
@@ -1396,6 +1397,21 @@ test("Subtitles warns on low legibility below the preview and previews Font Fami
     } finally { await tv.page.context().close(); }
 });
 
+for (const count of [2, 3]) test(`Settings fits a short list of ${count} quality options`, async () => {
+    const { tv, settings } = await setup();
+    try {
+        const contract = fixture("settings_contract_ok");
+        const definitions = contract.definitions as { key: string; value_schema: { values: unknown[] } }[];
+        const quality = definitions.find(def => def.key === QUALITY_KEY)!;
+        quality.value_schema.values.length = count - 1; // The first row is Use Profile Setting.
+        tv.fake.script("/settings/contract", { status: 200, body: { ...contract, revision: settings.revision } });
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="playback"]').click();
+        await tv.page.locator('[data-focus="quality"]').click();
+        await assertPickerFits(tv, count);
+    } finally { await tv.page.context().close(); }
+});
+
 test("Settings color pickers have text-only options and use the same focus bounds as size and opacity", async () => {
     const { tv, settings } = await setup();
     settings.remainingRows = true;
@@ -1418,7 +1434,8 @@ test("Settings color pickers have text-only options and use the same focus bound
             if (key === "fontColor") assert.ok(Math.abs(box.y - 319) <= 1, JSON.stringify(box));
             if (key === "textOpacity") assert.ok(Math.abs(box.y - 813) <= 1, JSON.stringify(box));
             if (key === "fontSize") {
-                assert.equal(Math.round((await dialog.boundingBox())!.height), 518);
+                await assertPickerFits(tv, 5);
+                assert.equal(Math.round((await dialog.boundingBox())!.height), 566);
                 assert.ok(Math.abs(box.y - 566) <= 1, JSON.stringify(box));
             }
             await tv.remote(10009);
@@ -1455,6 +1472,7 @@ test("measured Settings pickers centre the selected choice and privacy handoff",
         await tv.page.locator('[data-focus="supportAbout"]').click();
         await tv.page.locator('[data-focus="privacy"]').click();
         assert.equal(await tv.page.getByRole("dialog").count(), 1);
+        assert.deepEqual(await tv.page.getByRole("dialog").evaluate(node => [node.clientWidth, node.clientHeight]), [1152, 468]);
         assert.equal(await tv.focused(), "back", "Privacy Done keeps initial focus inside the text column");
         assert.equal(await tv.page.locator('.settings-privacy-copy [data-focus="back"]').count(), 1);
         const hand = await tv.page.locator('.settings-privacy-copy > svg path').evaluate(node => {
@@ -1476,6 +1494,7 @@ test("measured Settings pickers centre the selected choice and privacy handoff",
             return bounds.top >= viewport.top && bounds.bottom <= viewport.bottom;
         });
         await tv.jump(250);
+        assert.equal((await tv.page.getByRole("dialog").boundingBox())!.height, 760);
         assert.equal(await inList(), true, "selected option opens inside its scroll viewport");
         for (let index = 0; index < 19; index++) await tv.remote(38);
         for (let index = 0; index < 19; index++) await tv.remote(40);
@@ -2865,6 +2884,7 @@ test("Diagnostics sends a redacted report to the relay and offers the QR helper 
         await tv.page.locator('[data-focus="share-diagnostics"]').click();
         const card = tv.page.locator(".settings-privacy-card");
         await card.waitFor();
+        assert.deepEqual(await tv.page.getByRole("dialog").evaluate(node => [node.clientWidth, node.clientHeight]), [1152, 508]);
         const reportUrl = await card.getAttribute("data-report-url") ?? "";
         assert.ok(reportUrl.startsWith(`${DIAGNOSTICS_REPORT_URL}#d=`));
         assert.ok(reportUrl.length <= 960);
