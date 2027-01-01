@@ -169,6 +169,19 @@ test("in Arabic Add Profile is mirrored: its form leads on the right and its lab
             return { left: indicator.left, expected: row.left + Number.parseFloat(style.paddingLeft), right: indicator.right, rowLeft: row.left };
         });
         assert.ok(Math.abs(switchLayout.left - switchLayout.expected) < 1, `the Arabic switch leads the row: ${JSON.stringify(switchLayout)}`);
+        await tv.page.locator('[data-focus="create-rating"]').click();
+        const picker = tv.page.locator('[data-screen="profile-create:picker"]');
+        assert.equal(await picker.getAttribute("dir"), "rtl");
+        assert.equal(await picker.getByRole("dialog").getAttribute("aria-label"), text("newProfile.rating", "ar"));
+        assert.equal(await tv.focused(), "rating:PG");
+        const current = picker.getByRole("radio", { checked: true });
+        assert.equal(await current.innerText(), text("newProfile.rating.pg", "ar"));
+        assert.equal(await current.evaluate(node => {
+            const check = node.querySelector(".settings-checkmark")!.getBoundingClientRect();
+            return check.right < node.getBoundingClientRect().left + node.getBoundingClientRect().width / 2;
+        }), true, "the current option has its checkmark on the left");
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), "create-rating");
     });
 });
 

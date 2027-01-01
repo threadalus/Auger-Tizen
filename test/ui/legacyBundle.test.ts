@@ -284,6 +284,14 @@ test("the lowered bundle keeps Profile editor settings rows aligned", async () =
         assert.equal(layout.display, "flex");
         assert.ok(Math.abs(layout.titleCenter - layout.switchCenter) < 1, JSON.stringify(layout));
         assert.ok(Math.abs(layout.switchRight - layout.expectedRight) < 1, JSON.stringify(layout));
+        await tv.page.locator('[data-focus="edit-quality"]').click();
+        assert.equal(await tv.focused(), "quality:1080p");
+        await tv.page.keyboard.press("ArrowDown");
+        const other = tv.page.locator('[role="radio"][aria-checked="false"]:focus');
+        assert.deepEqual(await other.evaluate(node => [getComputedStyle(node).backgroundColor, getComputedStyle(node).color]),
+            ["rgb(244, 244, 247)", "rgb(6, 6, 8)"]);
+        await tv.remote(BACK);
+        assert.equal(await tv.focused(), "edit-quality");
         assert.deepEqual(violations, []);
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }

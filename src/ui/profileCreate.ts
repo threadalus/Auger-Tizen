@@ -357,6 +357,8 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
                 back: () => { render(returnFocus, formScrollTop); restoreFormScroll(formScrollTop); },
                 translated: true,
             });
+            // Moving the form into the picker screen resets its scroll position.
+            column.scrollTop = formScrollTop;
             pickerOpen = true;
         };
         const setting = (key: string, label: MessageKey, value: string | boolean, change: () => void, detail?: MessageKey,
@@ -562,8 +564,10 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
             const previewName = draft.name === "" ? translate("newProfile.previewName") : draft.name;
             const avatar = profileAvatar({ id: profile?.id ?? "new-profile", name: previewName, hasPin: draft.pin !== "", isPrimary: false, isChild: child,
                 avatarUrl: draft.avatarUrl, avatar: draft.avatar }, options.server.server.http.base.baseUrl);
-            if (child) avatar.appendChild(el("span", "profile-child", translate("profiles.kids")));
-            tilePreview.replaceChildren(avatar, el("h2", "profile-name", previewName));
+            const face = el("span", "profile-face");
+            face.appendChild(avatar);
+            if (child) face.appendChild(el("span", "profile-child", translate("profiles.kids")));
+            tilePreview.replaceChildren(face, el("h2", "profile-name", previewName));
             previewHint.hidden = draft.name.trim() !== "";
         };
         nameInput.addEventListener("focus", () => {

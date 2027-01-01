@@ -493,7 +493,7 @@
     border-color: transparent;
     background: #ededed;
     color: rgba(0, 0, 0, 0.45);
-    transform: scale(1.04);
+    transform: scale(var(--marquee-field-focus-scale, 1.04));
     box-shadow: 0 14px 24px rgba(0, 0, 0, 0.5);
 }
 
@@ -1077,7 +1077,7 @@
 .profile-editor :is([data-focus="create-header-cancel"], [data-focus="shuffle-avatars"], [data-focus="libraries-retry"]) { background: rgba(255,255,255,.08); color: rgba(255,255,255,.75); border: 1px solid rgba(255,255,255,.22); transition: transform var(--silo-fast) ease-out, background-color var(--silo-fast) ease-out, color var(--silo-fast) ease-out, border-color var(--silo-fast) ease-out; }
 .profile-editor :is([data-focus="create-header-cancel"], [data-focus="shuffle-avatars"], [data-focus="libraries-retry"]):focus { transform: scale(1.04); background: #fff; color: #000; border-color: transparent; }
 .profile-editor :is([data-focus="create-header-cancel"], [data-focus="shuffle-avatars"], [data-focus="libraries-retry"]):is(:active, [data-pressed]) { opacity: .75; }
-.profile-editor .marquee-field { width: 100%; box-sizing: border-box; margin-top: 0; }
+.profile-editor .marquee-field { --marquee-field-focus-scale: 1.012; width: 100%; box-sizing: border-box; margin-top: 0; }
 .profile-editor .marquee-input { font-size: calc(30px * var(--silo-sf-cap-scale)); }
 .profile-editor .profile-settings-row {
     box-sizing: border-box; display: flex; align-items: center; gap: 14px; width: 100%; min-height: 72px; margin: 10px 0;

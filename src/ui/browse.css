@@ -97,7 +97,8 @@ html[data-performance-mode] .browse.settings, html[data-performance-mode] .brows
 }
 .settings-pane .browse-button, .settings-info-row { flex-shrink: 0; display: flex; align-items: center; gap: 14px; overflow-wrap: anywhere; }
 .settings .settings-pane .browse-button[data-pressed] { transform: scale(.985); }
-.settings .settings-controls .browse-button:focus { background: #f4f4f7; color: #060608; border-color: transparent; box-shadow: 0 9px 22px rgba(0,0,0,.55); }
+.settings .settings-controls .browse-button:focus,
+.profile-editor .settings-controls .browse-button:focus { background: #f4f4f7; color: #060608; border-color: transparent; box-shadow: 0 9px 22px rgba(0,0,0,.55); }
 .settings-row-title { font: inherit; }
 .settings-row-value { margin-inline-start: auto; font-size: calc(23px * var(--silo-sf-cap-scale)); font-weight: 400; opacity: .68; text-align: end; }
 .settings-info-row { background: rgba(255,255,255,.03); box-shadow: inset 0 0 0 1px rgba(255,255,255,.065); gap: 16px; }
@@ -2121,7 +2122,6 @@ html[data-performance-mode] .calendar-event:focus .browse-art { box-shadow: none
 .settings-modal-options .browse-button:focus { transform: scale(1.012); }
 .settings-modal-options .browse-button + .browse-button { margin-top: 10px; }
 .settings-modal-options [aria-checked="true"] { font-weight: 600; background: rgba(255,255,255,.095); box-shadow: inset 0 0 0 1px rgba(255,255,255,.16); }
-.settings-modal-options .browse-button[aria-checked="true"]:focus { background: #f4f4f7; color: #060608; border-color: transparent; box-shadow: 0 9px 22px rgba(0,0,0,.55); }
 .settings-option-detail { display: block; margin-top: 3px; font-size: calc(20px * var(--silo-sf-cap-scale)); line-height: 1.25; font-weight: 400; opacity: .72; }
 .settings-option-label { display: block; }
 .settings-font-sample { display: block; margin-top: 4px; font-size: calc(22px * var(--silo-sf-cap-scale)); line-height: 1.25; opacity: .72; }
@@ -2802,6 +2802,7 @@ html[data-performance-mode] .browse :is(
 html[data-performance-mode] :is(.audiobook-chapter[data-current="true"]:focus, .rows-editor .rows-editor-add-card:focus),
 html[data-performance-mode] .settings .settings-categories .browse-button:focus,
 html[data-performance-mode] .settings .settings-controls .browse-button:focus,
+html[data-performance-mode] .profile-editor .settings-controls .browse-button:focus,
 html[data-performance-mode] .card-menu-row:focus::before { box-shadow: none; }
 html[data-performance-mode] .rows-editor .rows-editor-row:focus { box-shadow: inset 0 0 0 2px #fff; }
 html[data-performance-mode] :is(.browse.requests-scene .requests-failure, .personal-failure) .browse-button:focus { box-shadow: inset 0 0 0 2px #fff, 0 0 0 2px #fff; }
