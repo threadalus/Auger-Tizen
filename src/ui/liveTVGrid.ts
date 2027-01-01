@@ -118,8 +118,12 @@ export function guideGrid(store: LiveBrowse, page: GuideWindow, base: string, wa
     const saved = store.place.ahead && (store.place.instant ?? Infinity) <= now ? undefined : store.place.instant;
     let instant = saved !== undefined && saved >= page.start && saved < page.end ? saved : now >= page.start && now < page.end ? now : page.start;
     let program = !!store.place.program;
-    let first = Math.min(Math.max(lower, index - 2), Math.max(lower, upper - VISIBLE));
-    let left = instant - page.start < 4 * STEP ? 0 : Math.min(px(page.end - page.start) - WIDTH, px(instant - page.start - STEP));
+    const top = store.place.top === undefined ? index - 2 : store.place.top - page.offset;
+    let first = Math.max(lower, index - VISIBLE + 1, Math.min(top, index, upper - VISIBLE));
+    const x = px(instant - page.start);
+    const previous = store.place.left;
+    let left = previous !== undefined && previous <= x && x < previous + WIDTH ? previous
+        : instant - page.start < 4 * STEP ? 0 : Math.min(px(page.end - page.start) - WIDTH, px(instant - page.start - STEP));
     const hero = el("div", "guide-header");
     const ruler = el("div", "guide-ruler");
     const time = actionButton("time", "", () => store.open({ kind: "time" }));
