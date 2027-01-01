@@ -114,7 +114,6 @@ export function mountPlayerShelf(section: HTMLElement, controls: PlayerControls,
     let row: "chapters" | "episodes" = "chapters";
 
     function close(): void {
-        shelf.hidden = true;
         section.classList.remove("shelf-open");
         opener = undefined;
         waiting = undefined;
@@ -130,6 +129,7 @@ export function mountPlayerShelf(section: HTMLElement, controls: PlayerControls,
 
     function reset(): void {
         close();
+        shelf.hidden = true;
         trim(chapterCards, 0);
         trim(episodeCards, 0);
         items = undefined;
@@ -143,16 +143,18 @@ export function mountPlayerShelf(section: HTMLElement, controls: PlayerControls,
         const card = cards[index];
         if (!card) return;
         row = next;
-        if (row === "chapters") chapterIndex = index;
-        else episodeIndex = index;
+        if (opener) {
+            if (row === "chapters") chapterIndex = index;
+            else episodeIndex = index;
+        }
         chapters.hidden = row !== "chapters";
         episodes.hidden = row !== "episodes";
         const label = translate(row === "chapters" ? "options.tabChapters"
             : kind === "episodes" ? "tv.player.nextEpisodes" : kind === "deck" ? "upNext.onDeck" : "upNext.heading");
         if (heading.textContent !== label) heading.textContent = label;
         shelf.hidden = false;
-        section.classList.add("shelf-open");
-        if (document.activeElement !== card.button) {
+        section.classList.toggle("shelf-open", !!opener);
+        if (opener && document.activeElement !== card.button) {
             card.button.focus();
             card.button.scrollIntoView({ block: "nearest", inline: "center" });
             rollName(card.button);
@@ -197,9 +199,14 @@ export function mountPlayerShelf(section: HTMLElement, controls: PlayerControls,
             }
             waiting = undefined;
         }
-        if (!opener) return;
-        if (!chapterCards.length && !episodeCards.length) close();
-        else show(!chapterCards.length ? "episodes" : !episodeCards.length ? "chapters" : row);
+        if (!chapterCards.length && !episodeCards.length) {
+            if (opener) close();
+            shelf.hidden = true;
+            return;
+        }
+        // TVPlayerChrome.swift:6-22,78-92. Show the top of the first row below the buttons.
+        if (!opener || !chapterCards.length || !episodeCards.length) row = chapterCards.length ? "chapters" : "episodes";
+        show(row);
     }
 
     return {
@@ -223,7 +230,7 @@ export function mountPlayerShelf(section: HTMLElement, controls: PlayerControls,
             } else if (key === "up" && row === "episodes" && chapterCards.length) {
                 show("chapters");
             } else if (key === "back" || key === "up") {
-                (opener.hidden || !opener.isConnected ? pause : opener).focus();
+                (key === "back" || opener.hidden || !opener.isConnected ? pause : opener).focus();
                 close();
             } else if (key === "left" || key === "right") {
                 const delta = key === "left" ? -1 : 1;

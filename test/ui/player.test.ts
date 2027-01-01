@@ -160,12 +160,12 @@ test("in an Info pane that fits, Down reaches Retry and one Up returns to Info (
     } finally { await page.close(); }
 });
 
-test("a title with no series line sits where an episode's title does", async () => {
+test("a movie and a series start at the same top inset", async () => {
     const { page } = await open();
     try {
         const top = async (series: boolean): Promise<number | undefined> => {
             await show(page, { ...playing(TRACKS), ...(series ? { title: "Pilot", seriesTitle: "Series", episodeTag: "S1 · E1" } : { title: "Movie" }) } as PlaybackView);
-            return (await page.locator(".player-overlay .player-title").boundingBox())?.y;
+            return (await page.locator(series ? ".player-series" : ".player-overlay .player-title").boundingBox())?.y;
         };
         assert.equal(await top(false), await top(true));
     } finally { await page.close(); }
@@ -198,13 +198,13 @@ test("transport symbols draw at Apple's sizes", async () => {
         return sizes;
     });
     try {
-        // Symbol sizes in the tvOS 27.2 capture at silo-apple 39fedb94; pause.fill is measured from SF Symbols at 30pt semibold.
-        const expected: Record<string, readonly [number, number]> = { backward: [26, 28], pause: [19, 25], forward: [26, 28], "up-next": [25, 21], audio: [30, 23], subtitles: [28, 27], playback: [26, 22], close: [20, 20] };
-        await show(page, { ...playing(TRACKS), episodes: true, phase: "playing" });
+        // The shared transport renders every symbol in a 32 pt frame (TVPlayerChrome.swift).
+        const expected: Record<string, readonly [number, number]> = { pause: [14, 18], "up-next": [18, 15], audio: [25, 19], subtitles: [26, 25], playback: [26, 22] };
+        await show(page, { ...playing(TRACKS), nextButton: "episode", phase: "playing" });
         const drawn = await ink();
-        await show(page, { ...playing(TRACKS), episodes: true, phase: "paused" });
+        await show(page, { ...playing(TRACKS), nextButton: "episode", phase: "paused" });
         drawn.play = (await ink()).pause!;
-        for (const [id, size] of Object.entries({ ...expected, play: [23, 26] as const })) {
+        for (const [id, size] of Object.entries({ ...expected, play: [17, 19] as const })) {
             assert.ok(drawn[id]?.every((value, axis) => Math.abs(value - size[axis]!) <= 1), `${id}: ${drawn[id]}, expected ${size}`);
         }
     } finally { await page.close(); }
@@ -551,10 +551,10 @@ test("measured Apple playback geometry", async () => {
             });
         }, undefined, () => true, "settled playback geometry");
         assert.deepEqual(geometry, [
-            { x: 160, right: 1760, center: 820 },
-            { x: 160, right: geometry[1]!.right, center: 877 },
-            { x: geometry[2]!.x, right: 1760, center: 877 },
-            { x: 160, right: 1760, center: 940 },
+            { x: 80, right: 1840, center: 796 },
+            { x: 80, right: geometry[1]!.right, center: 841 },
+            { x: geometry[2]!.x, right: 1840, center: 841 },
+            { x: 80, right: 1840, center: 909 },
         ]);
     } finally { await page.close(); }
 });
@@ -609,7 +609,7 @@ test("Catch Up sits before Playback, reads once, and opens on the text at once (
         await companion(page, { ...COMPANION, playback: { isPaused: true } });
         await page.locator('[data-focus="companion"]').waitFor({ state: "visible" });
         const row = await page.locator(".player-transport button:not([hidden])").evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus")));
-        assert.deepEqual(row.slice(-3), ["companion", "playback", "close"]);
+        assert.deepEqual(row.slice(-2), ["companion", "playback"]);
         assert.equal(await page.locator('[data-focus="companion"]').textContent(), "Catch Up");
         await page.locator('[data-focus="companion"]').focus();
         for (let tick = 0; tick < 5; tick++) await show(page, playing(TRACKS));
@@ -621,7 +621,7 @@ test("Catch Up sits before Playback, reads once, and opens on the text at once (
         assert.equal(await page.locator(".companion-scope").textContent(), "This episode · Up to 5:00");
         assert.equal(await page.locator(".companion-footnote").textContent(), "AI summary of subtitles. Select a line to check it.");
         const box = await page.locator(".companion").boundingBox();
-        assert.deepEqual([box?.x, box?.y, box?.width, box?.height], [1920 - 160 - 1040, 1080 - 316 - 676, 1040, 676]);
+        assert.deepEqual([box?.x, box?.y, box?.width, box?.height], [1920 - 80 - 1040, 1080 - 326 - 676, 1040, 676]);
         // A tick must not rebuild the rows the viewer is on.
         await page.evaluate(() => { document.activeElement?.setAttribute("data-kept", ""); });
         await show(page, playing(TRACKS));
@@ -905,10 +905,14 @@ test("Back that hides the controls disarms a pending skip or hold seek", async (
     } finally { await page.close(); }
 });
 
-test("Back while paused leaves the player at once", async () => {
+test("Back while paused hides the controls before leaving the player", async () => {
     const { page } = await open();
     try {
         await show(page, { ...playing(TRACKS), phase: "paused" });
+        await remote(page, BACK);
+        assert.deepEqual(await commands(page), []);
+        assert.equal(await focused(page), "player");
+        assert.equal(await page.locator(".player-paused").innerText(), "Paused");
         await remote(page, BACK);
         assert.deepEqual(await commands(page), ["back"]);
     } finally { await page.close(); }
@@ -1205,6 +1209,7 @@ for (const [kind, key, start, first, last] of [
             assert.equal(await page.locator(".player-footer:visible, .player-transport:visible, .player-thumbnail:visible").count(), 0);
         };
         await timeline();
+        if (start === 754) await capture(page, "skip-timeline");
         await page.clock.runFor(349);
         assert.deepEqual(await commands(page), ["seekToSeconds " + first]);
         await page.clock.runFor(1);
@@ -1362,8 +1367,8 @@ test("Playback opens Info and hidden Right skips with focus on the picture", asy
     } finally { await page.close(); }
 });
 
-// TVPlayerTransportCluster.swift:147-162,176-178 (silo-apple 39fedb9).
-test("Up Next is a labelled disc beside the menu capsules and draws nothing when hidden", async () => {
+// TVPlayerTransportCluster.swift:48-70,96-103 (silo-apple 9cf66a72).
+test("Next episode is the last labelled capsule and draws nothing when hidden", async () => {
     const { page } = await open();
     try {
         await page.emulateMedia({ reducedMotion: "reduce" });
@@ -1386,44 +1391,30 @@ test("Up Next is a labelled disc beside the menu capsules and draws nothing when
                 };
             });
         const width = (key: string): Promise<number> => page.locator(`[data-focus="${key}"]`).evaluate(node => node.getBoundingClientRect().width);
-        const menuInset = (): Promise<number> => page.locator('[data-focus="audio"]').evaluate(node => node.getBoundingClientRect().left - (node.parentElement as HTMLElement).getBoundingClientRect().left);
-        await show(page, { ...playing(TRACKS), episodes: true });
-        assert.equal(await page.getByRole("button", { name: "Next Up", exact: true }).count(), 1, "the icon keeps its spoken name");
+        await show(page, { ...playing(TRACKS), nextButton: "episode" });
+        assert.equal(await page.getByRole("button", { name: "Next episode", exact: true }).count(), 1, "the icon keeps its spoken name");
         assert.equal(await page.getByRole("button", { name: "Playback", exact: true }).count(), 1, "the spoken name is the visible name");
-        const unfocused = { height: 66, radius: "33px", clipped: false, icon: 32, gap: 10, fill: "rgba(0, 0, 0, 0.35)", ink: "rgb(255, 255, 255)", stroke: "rgba(255, 255, 255, 0.22)" };
-        const symbolWidth: Record<string, number> = { Audio: 38, Subtitles: 34, Playback: 32 };
-        const disc = { ...unfocused, text: "", radius: "50%", icon: 44, gap: 0 };
-        assert.deepEqual(await capsule("up-next"), disc);
-        for (const key of ["backward", "forward", "pause"]) {
-            assert.equal(await width(key), 66);
-            assert.equal((await capsule(key)).icon, 44, key);
-        }
-        await show(page, { ...playing(TRACKS), episodes: true, phase: "paused" });
-        assert.equal((await capsule("pause")).icon, 44, "Play");
-        await show(page, { ...playing(TRACKS), episodes: true });
-        for (const name of ["Audio", "Subtitles", "Playback"]) {
-            assert.deepEqual(await capsule(name.toLowerCase()), { ...unfocused, icon: symbolWidth[name], text: name });
-        }
-        assert.equal(await width("up-next"), 66);
-        assert.ok(await width("playback") > 66);
-        assert.ok(await menuInset() > 66, "Next Up comes before Playback");
+        const unfocused = { height: 66, radius: "33px", clipped: false, icon: 32, gap: 12, fill: "rgba(0, 0, 0, 0.42)", ink: "rgb(255, 255, 255)", stroke: "rgba(255, 255, 255, 0.2)" };
+        const focusedLook = { ...unfocused, fill: "rgb(255, 255, 255)", ink: "rgb(0, 0, 0)", stroke: "rgba(0, 0, 0, 0)" };
+        await show(page, { ...playing(TRACKS), nextButton: "episode", phase: "paused" });
+        assert.deepEqual(await capsule("pause"), { ...focusedLook, text: "Play" });
+        await show(page, { ...playing(TRACKS), nextButton: "episode" });
         await remote(page, DOWN);
         await remote(page, LEFT);
-        const order = [await focused(page)];
-        for (let step = 0; step < 7; step += 1) { await remote(page, RIGHT); order.push(await focused(page)); }
-        assert.deepEqual(order, ["backward", "pause", "forward", "up-next", "audio", "subtitles", "playback", "close"]);
-        await remote(page, LEFT);
-        const focusedLook = { fill: "rgb(255, 255, 255)", ink: "rgb(0, 0, 0)", stroke: "rgba(0, 0, 0, 0)" };
-        assert.deepEqual(await capsule("playback"), { ...unfocused, ...focusedLook, text: "Playback" });
-        await remote(page, LEFT);
-        assert.deepEqual(await capsule("subtitles"), { ...unfocused, ...focusedLook, icon: 34, text: "Subtitles" });
-        await remote(page, LEFT);
-        assert.deepEqual(await capsule("audio"), { ...unfocused, ...focusedLook, icon: 38, text: "Audio" });
-        await remote(page, LEFT);
-        assert.deepEqual(await capsule("up-next"), { ...disc, ...focusedLook });
-        await show(page, { ...playing(TRACKS), episodes: false });
+        assert.equal(await focused(page), "pause");
+        assert.deepEqual(await capsule("pause"), { ...focusedLook, text: "Pause" });
+        for (const [id, text] of [["subtitles", "Subtitles"], ["audio", "Audio"], ["playback", "Playback"], ["up-next", "Next episode"]] as const) {
+            assert.ok(await width(id) > 66);
+            assert.deepEqual(await capsule(id), { ...unfocused, text });
+            await remote(page, RIGHT);
+            assert.equal(await focused(page), id);
+            assert.deepEqual(await capsule(id), { ...focusedLook, text });
+        }
+        await remote(page, RIGHT);
+        assert.equal(await focused(page), "up-next");
+        await show(page, { ...playing(TRACKS) });
         assert.deepEqual(await page.locator('[data-focus="up-next"]').evaluate(node => ({ display: getComputedStyle(node).display, width: node.getBoundingClientRect().width })), { display: "none", width: 0 }, "hidden: no empty capsule");
-        assert.equal(await menuInset(), 0, "hidden: Audio starts the group");
+        assert.equal(await focused(page), "pause");
     } finally { await page.close(); }
 });
 
@@ -1431,18 +1422,17 @@ test("Next Up is in the transport and its panel names the next episode", async (
     const { page } = await open();
     try {
         const view = playing(TRACKS);
-        await show(page, { ...view, episodes: true });
+        await show(page, { ...view, nextButton: "episode" });
         await remote(page, DOWN);
-        await remote(page, RIGHT);
-        await remote(page, RIGHT);
+        for (let i = 0; i < 4; i++) await remote(page, RIGHT);
         assert.equal(await focused(page), "up-next");
-        assert.equal(await page.getByRole("button", { name: "Next Up", exact: true }).count(), 1);
+        assert.equal(await page.getByRole("button", { name: "Next episode", exact: true }).count(), 1);
         await remote(page, ENTER);
         assert.deepEqual(await commands(page), ["showUpNext"]);
-        await show(page, { ...view, episodes: true, upNext: { next: undefined, deck: [], countdown: undefined, status: "Up Next", loading: true } });
+        await show(page, { ...view, nextButton: "episode", upNext: { next: undefined, deck: [], countdown: undefined, status: "Up Next", loading: true } });
         assert.equal(await page.locator(".player-next-up .player-title").innerText(), "Finding the next episode");
         assert.equal(await page.getByText("Loading Up Next").count(), 0);
-        await show(page, { ...view, episodes: true, upNext: { next: { contentId: "episode:s1e13", fileId: "43", title: "Harbor Lights chapter 1.3", startSeconds: 0 }, deck: [], countdown: undefined, status: "Up Next" } });
+        await show(page, { ...view, nextButton: "episode", upNext: { next: { contentId: "episode:s1e13", fileId: "43", title: "Harbor Lights chapter 1.3", startSeconds: 0 }, deck: [], countdown: undefined, status: "Up Next" } });
         assert.equal(await page.locator(".player-next-up .player-title").innerText(), "Harbor Lights chapter 1.3");
         assert.equal(await page.getByText("Nothing to watch next").count(), 0);
         assert.equal(await page.getByText("Loading Up Next").count(), 0);
@@ -1450,11 +1440,10 @@ test("Next Up is in the transport and its panel names the next episode", async (
 });
 
 const reachUpNext = async (page: Page): Promise<void> => {
-    await show(page, { ...playing(TRACKS), episodes: true });
+    await show(page, { ...playing(TRACKS), nextButton: "episode" });
     // With the controls shown, as a viewer reaches the button.
     await remote(page, DOWN);
-    await remote(page, RIGHT);
-    await remote(page, RIGHT);
+    for (let i = 0; i < 4; i++) await remote(page, RIGHT);
     assert.equal(await focused(page), "up-next");
 };
 
@@ -1473,20 +1462,20 @@ test("a focused Show Up Next that hides during playback hands focus to Play/Paus
                 window.player.show(next);
                 return document.activeElement?.getAttribute("data-focus") ?? null;
             } finally { delete (document as unknown as Record<string, unknown>).activeElement; }
-        }, { ...playing(TRACKS), episodes: false });
+        }, { ...playing(TRACKS) });
         assert.equal(active, "pause", "the screen moved focus to Play/Pause, though the engine still reported the hidden button");
         const drawn = await page.locator('[data-focus="up-next"]').evaluate(node => { const box = node.getBoundingClientRect(); return { width: box.width, height: box.height }; });
         assert.deepEqual(drawn, { width: 0, height: 0 }, "and the CSS leaves no empty ring where it was");
     } finally { await page.close(); }
 });
 
-test("a focused Show Up Next that hides while Skip Credits is usable hands focus to the pill (#698)", async () => {
+test("a focused Show Up Next that hides while Skip Credits is usable hands focus to Play/Pause (#698)", async () => {
     const { page } = await open();
     try {
         await reachUpNext(page);
-        await show(page, { ...playing(TRACKS), episodes: false, skipMarker: { kind: "credits", startSeconds: 7000, endSeconds: 7200 }, positionSeconds: 7010 });
+        await show(page, { ...playing(TRACKS), skipMarker: { kind: "credits", startSeconds: 7000, endSeconds: 7200 }, positionSeconds: 7010 });
         assert.equal(await page.locator(".player-skip").isVisible(), true, "the pill is up");
-        assert.equal(await focused(page), await page.locator(".player-skip").getAttribute("data-focus"), "focus lands on the pill, not the scrubber");
+        assert.equal(await focused(page), "pause", "the new pill leaves Play/Pause in control");
     } finally { await page.close(); }
 });
 
@@ -1500,13 +1489,13 @@ test("guard: a load that hides a focused Show Up Next focuses the overlay", asyn
     } finally { await page.close(); }
 });
 
-test("Select reveals hidden controls without pausing, scrubbing or activating the former Close target", async () => {
+test("Select reveals hidden controls without pausing, scrubbing or activating the last menu button", async () => {
     const { page } = await open();
     try {
         await show(page, playing(TRACKS));
         await remote(page, DOWN);
         for (let i = 0; i < 5; i++) await remote(page, RIGHT);
-        assert.equal(await focused(page), "close");
+        assert.equal(await focused(page), "playback");
         await page.clock.runFor(5000);
         assert.equal(await page.locator(".player-overlay-hidden").count(), 1);
         await remote(page, ENTER);
@@ -1546,18 +1535,16 @@ test("the playback clock keeps one line height before and after the app font loa
     const { page } = await open();
     try {
         await show(page, playing(TRACKS));
-        // The clock row sets where the scrubber sits. A face swap that changes its height moves the
-        // scrubber after placeThumbnail has stored a pixel bottom for the preview card.
+        // A font swap must keep the time labels between the timeline and the buttons.
         assert.equal(await page.locator(".player-time").evaluate(node => getComputedStyle(node).lineHeight), "34px");
     } finally { await page.close(); }
 });
 
-test("scrub thumbnail follows the playhead and sits 101.0234375px above the handle", async () => {
+test("scrub thumbnail follows the playhead and stays 326px above the bottom edge", async () => {
     const { page } = await open();
     try {
-        // TVScrubPreviewLayer at silo-apple 2ef3a171: card bottom is scrubPreviewBottomInset (300)
-        // above the controls' bottom, and the handle centre is 198.9765625 above that same edge.
-        const aboveHandle = 101.0234375;
+        // TVPlayerControls.swift:961-970 at 9cf66a72 places the card at dockHeight + 16.
+        const cardBottom = 1080 - (310 + 16);
         // padding 10 + image 180 + spacing 8 + 24pt rounded semibold line 28.265625 + padding 10.
         const cardHeight = 236.265625;
         const measure = async (seconds: number): Promise<{ x: number; bottom: number; height: number; width: number; barX: number; barRight: number; handle: number; puck: number }> => {
@@ -1577,16 +1564,17 @@ test("scrub thumbnail follows the playhead and sits 101.0234375px above the hand
             });
         };
         const start = await measure(0);
-        assert.ok(Math.abs(start.bottom - (start.handle - aboveHandle)) < 0.01, `thumbnail bottom ${start.bottom}, handle ${start.handle}`);
+        assert.deepEqual([start.bottom, start.handle], [cardBottom, 796]);
         assert.ok(Math.abs(start.height - cardHeight) < 0.01, `thumbnail height ${start.height}`);
         assert.ok(Math.abs(start.x - start.barX) < 1, `thumbnail x ${start.x}, track ${start.barX}`);
         await remote(page, BACK);
         const middle = await measure(3600);
         assert.ok(Math.abs(middle.x + middle.width / 2 - middle.puck) < 1, `thumbnail center ${middle.x + middle.width / 2}, puck ${middle.puck}`);
-        assert.ok(Math.abs(middle.bottom - (middle.handle - aboveHandle)) < 0.01, `middle bottom ${middle.bottom}, handle ${middle.handle}`);
+        assert.deepEqual([middle.bottom, middle.handle], [cardBottom, 796]);
         assert.ok(Math.abs(middle.height - cardHeight) < 0.01, `middle height ${middle.height}`);
         await remote(page, BACK);
         const end = await measure(7200);
+        assert.deepEqual([end.bottom, end.handle], [cardBottom, 796]);
         assert.ok(Math.abs(end.x + end.width - end.barRight) < 1, `thumbnail right ${end.x + end.width}, track ${end.barRight}`);
     } finally { await page.close(); }
 });
@@ -1620,10 +1608,10 @@ test("episode footer shows series, title and episode tag without an empty status
             return { series: box(".player-series").y, title: box(".player-overlay .player-title").y, episode: box(".player-episode").y, episodeX: box(".player-episode").x };
         });
         const playingTops = await tops();
-        assert.ok(Math.abs(playingTops.series - 711) < 0.5, `series y ${playingTops.series}`);
-        assert.ok(Math.abs(playingTops.title - 737) < 0.5, `title y ${playingTops.title}`);
-        assert.ok(Math.abs(playingTops.episode - 747) < 0.5, `episode y ${playingTops.episode}`);
-        assert.equal(await page.locator(".player-series").evaluate((node) => node.getBoundingClientRect().x), 160);
+        assert.ok(Math.abs(playingTops.series - 60) < 0.5, `series y ${playingTops.series}`);
+        assert.ok(Math.abs(playingTops.title - 120) < 0.5, `title y ${playingTops.title}`);
+        assert.ok(Math.abs(playingTops.episode - 120) < 0.5, `episode y ${playingTops.episode}`);
+        assert.equal(await page.locator(".player-series").evaluate((node) => node.getBoundingClientRect().x), 80);
         await show(page, { ...playing(TRACKS), phase: "paused", title: "Going Green", seriesTitle: "The Series", seasonNumber: 1, episodeNumber: 25 });
         assert.equal(await page.locator(".player-status").isVisible(), false);
         assert.deepEqual(await tops(), playingTops);
@@ -1730,15 +1718,18 @@ test("remaining time shows Ends clock at playback speed and ticks forward while 
         }, [remainingSeconds, speed] as const);
         await show(page, { ...playing(TRACKS), phase: "paused", positionSeconds: 754, durationSeconds: 7200, hud: { chapters: [], chapterState: "ready", stats: NO_STATS, speeds: [1, 2], aspects: [], speed: 1, aspect: "Fit", autoNext: false, busy: false } });
         const at1x = await formatEnd(6446, 1);
-        assert.equal(await page.locator(".player-time-remaining").textContent(), `−1:47:26 · Ends ${at1x}`);
+        assert.equal(await page.locator(".player-time-remaining").textContent(), "−1:47:26");
+        assert.equal(await page.locator(".player-ends").textContent(), `Ends ${at1x}`);
         await show(page, { ...playing(TRACKS), phase: "paused", positionSeconds: 754, durationSeconds: 7200, hud: { chapters: [], chapterState: "ready", stats: NO_STATS, speeds: [1, 2], aspects: [], speed: 2, aspect: "Fit", autoNext: false, busy: false } });
         const at2x = await formatEnd(6446, 2);
-        assert.equal(await page.locator(".player-time-remaining").textContent(), `−1:47:26 · Ends ${at2x}`);
+        assert.equal(await page.locator(".player-time-remaining").textContent(), "−1:47:26");
+        assert.equal(await page.locator(".player-ends").textContent(), `Ends ${at2x}`);
         assert.notEqual(at2x, at1x);
         await page.clock.runFor(60_000);
         const ticked = await formatEnd(6446, 2);
         assert.notEqual(ticked, at2x);
-        assert.equal(await page.locator(".player-time-remaining").textContent(), `−1:47:26 · Ends ${ticked}`);
+        assert.equal(await page.locator(".player-time-remaining").textContent(), "−1:47:26");
+        assert.equal(await page.locator(".player-ends").textContent(), `Ends ${ticked}`);
     } finally { await page.close(); }
 });
 
@@ -1985,7 +1976,8 @@ for (const commit of ["debounce", "select", "timeline"] as const) test(`pending 
         await show(page, { ...playing(TRACKS), previewKey: undefined });
         await page.clock.runFor(1000);
         assert.equal(await page.locator(".player-time-elapsed").textContent(), commit === "timeline" ? "12:44" : "12:54");
-        assert.match(await page.locator(".player-time-remaining").textContent() ?? "", commit === "timeline" ? /^−1:47:16 · Ends \d{1,2}:\d{2}\s?[AP]M$/ : /^−1:47:06 · Ends \d{1,2}:\d{2}\s?[AP]M$/);
+        assert.equal(await page.locator(".player-time-remaining").textContent(), commit === "timeline" ? "−1:47:16" : "−1:47:06");
+        assert.match(await page.locator(".player-ends").textContent() ?? "", /^Ends \d{1,2}:\d{2}\s?[AP]M$/);
         await remote(page, RIGHT);
         assert.equal(await page.getByRole("slider").getAttribute("aria-valuenow"), commit === "timeline" ? "774" : "784");
     } finally { await page.close(); }
@@ -2728,7 +2720,7 @@ test("Subtitles stays hidden without tracks or actionable sources like Apple TV"
     const { page } = await open();
     try {
         await show(page, playing(NO_TRACKS));
-        assert.deepEqual(await page.locator(".player-transport-label:not([hidden])").allTextContents(), ["Playback"]);
+        assert.deepEqual(await page.locator(".player-transport-label:not([hidden])").allTextContents(), ["Pause", "Playback"]);
         await openTransport(page, "playback");
         assert.deepEqual(await page.locator(".player-menu-playback-details .player-setting-label").allTextContents(), ["Info"]);
     } finally { await page.close(); }
@@ -2834,6 +2826,7 @@ test("captions apply profile styles, stay safe text and clear during recovery", 
         // Apple's XX-Large, 88 pt, times the cap scale for the bundled sans-serif (#789).
         assert.equal(await layer.locator("span").evaluate(element => getComputedStyle(element).fontSize), "85.228px");
         assert.equal(await layer.locator("span").evaluate(element => getComputedStyle(element).color), "rgb(0, 255, 0)");
+        assert.ok(await layer.evaluate(node => node.getBoundingClientRect().top > document.querySelector(".player-footer")!.getBoundingClientRect().bottom));
         await show(page, { phase: "loading", title: "Movie", detail: "reconnecting" });
         assert.equal(await layer.isVisible(), false);
     } finally { await page.close(); }
@@ -2889,8 +2882,9 @@ test("captions paint above the overlay gradient but below its controls and the m
         });
         const order = await stack();
         const at = (names: readonly string[], name: string): number => names.findIndex(className => className.split(" ").includes(name));
-        // Old overlap was the transport row on the full-height overlay. The clock row is the control over the default caption now.
-        assert.ok(at(order, "player-transport") !== -1 && at(order, "player-transport") < at(order, "player-captions"), order.join(" > "));
+        assert.equal(at(order, "player-transport"), -1);
+        assert.ok(await page.locator(".player-captions").evaluate(node =>
+            node.getBoundingClientRect().bottom < document.querySelector(".player-bar-track")!.getBoundingClientRect().top));
         assert.ok(at(order, "player-overlay") !== -1 && at(order, "player-captions") < at(order, "player-overlay"), order.join(" > "));
         await openDetail(page, "info");
         const menu = await page.evaluate(() => {
@@ -3168,6 +3162,10 @@ test("a Select pressed on a disabled Skip stays inert once it enables, and a cha
     const { page } = await open();
     try {
         await show(page, inMarker(INTRO, 25));
+        assert.equal(await focused(page), "pause");
+        await remote(page, UP);
+        assert.equal(await focused(page), "position");
+        await remote(page, UP);
         assert.equal(await focused(page), "skip");
         await page.evaluate(() => document.activeElement?.setAttribute("aria-disabled", "true"));
         await keyEvent(page, "keydown", ENTER);
@@ -3264,6 +3262,10 @@ test("Select on Skip Intro seeks to the end of the intro and the intro is not of
     const { page } = await open();
     try {
         await show(page, inMarker(INTRO, 25));
+        assert.equal(await focused(page), "pause");
+        await remote(page, UP);
+        assert.equal(await focused(page), "position");
+        await remote(page, UP);
         assert.equal(await focused(page), "skip");
         await remote(page, ENTER);
         assert.deepEqual(await commands(page), ["seekToSeconds 60"]);
@@ -3303,6 +3305,11 @@ test("after an automatic skip the pill reads Intro skipped over Watch Intro and 
         assert.equal(await pill(page), "Watch Intro");
         assert.equal(await text(page, ".player-skip-caption"), "Intro skipped");
         assert.equal(await page.locator(".player-skip").getAttribute("aria-label"), "Intro skipped. Watch Intro");
+        assert.equal(await focused(page), "pause");
+        await remote(page, UP);
+        assert.equal(await focused(page), "position");
+        await remote(page, UP);
+        assert.equal(await focused(page), "skip");
         await remote(page, ENTER);
         assert.deepEqual(await commands(page), ["seekToSeconds 20"]);
         await show(page, { ...playing(TRACKS), positionSeconds: 21 });
@@ -3777,10 +3784,14 @@ test("Select activates a late Skip prompt while controls are hidden", async () =
     } finally { await page.close(); }
 });
 
-test("Skip Intro takes first focus, Down hands focus to the transport and Up returns to the pill", async () => {
+test("Skip Intro leaves first focus on Pause, Down hands focus to the transport and Up returns to the pill", async () => {
     const { page, logs } = await open();
     try {
         await show(page, inMarker(INTRO, 25));
+        assert.equal(await focused(page), "pause");
+        await remote(page, UP);
+        assert.equal(await focused(page), "position");
+        await remote(page, UP);
         assert.equal(await focused(page), "skip");
         await remote(page, UP);
         assert.equal(await focused(page), "skip");
@@ -3798,14 +3809,14 @@ test("Skip Intro takes first focus, Down hands focus to the transport and Up ret
     } finally { await page.close(); }
 });
 
-test("saved 15/45 drives transport labels, repeated preview, dedicated keys and clamping", async () => {
+test("saved 15/45 drives repeated preview, dedicated keys and clamping", async () => {
     const { page, logs } = await open();
     const view = { ...playing(TRACKS), positionSeconds: 100, durationSeconds: 200, seekIntervals: { backward: 15, forward: 45 } };
     try {
         await show(page, view);
         await remote(page, UP);
-        assert.equal(await page.getByRole("button", { name: "Back 15 seconds", exact: true }).count(), 1);
-        assert.equal(await page.getByRole("button", { name: "Forward 45 seconds", exact: true }).count(), 1);
+        assert.equal(await page.getByRole("button", { name: "Back 15 seconds", exact: true }).count(), 0);
+        assert.equal(await page.getByRole("button", { name: "Forward 45 seconds", exact: true }).count(), 0);
         const position = () => page.getByRole("slider").getAttribute("aria-valuenow");
         await remote(page, LEFT);
         assert.equal(await position(), "85");
@@ -3822,10 +3833,11 @@ test("saved 15/45 drives transport labels, repeated preview, dedicated keys and 
         await remote(page, 412);
         await remote(page, 417);
         assert.deepEqual(await commands(page), ["seekToSeconds 85", "seekToSeconds 145", "seekBy -15", "seekBy 45"]);
-        await page.getByRole("button", { name: "Back 15 seconds", exact: true }).click();
+        await remote(page, UP);
+        await remote(page, LEFT);
         assert.equal(await position(), "85");
         await remote(page, BACK);
-        await page.getByRole("button", { name: "Forward 45 seconds", exact: true }).click();
+        await remote(page, RIGHT);
         assert.equal(await position(), "145");
         await remote(page, BACK);
         await show(page, { ...view, positionSeconds: 5 });
@@ -4106,7 +4118,11 @@ for (const ending of ["back", "loading", "destroy"] as const) test(`a committed 
         await show(page, { ...playing(TRACKS), phase: "paused", resumePending: false, transportCommandCount: 2 });
         await press(page, RIGHT);
         await press(page, ENTER);
-        if (ending === "back") await press(page, BACK);
+        if (ending === "back") {
+            await press(page, BACK);
+            assert.equal(await focused(page), "player");
+            await press(page, BACK);
+        }
         else if (ending === "loading") await show(page, { phase: "loading", title: "Replacement" });
         else await page.evaluate(() => window.player.destroy());
         await show(page, { ...playing(TRACKS), phase: "paused", previewKey: "landed", transportCommandCount: 2 });
@@ -4131,18 +4147,14 @@ test("one Right in scrub mode steps the profile forward interval once", async ()
     } finally { await page.close(); }
 });
 
-test("skip digits match the 25pt semibold symbol", async () => {
+test("the remote still steps 30 seconds without a skip button", async () => {
     const { page } = await open();
     try {
         await show(page, { ...playing(TRACKS), seekIntervals: { backward: 30, forward: 30 } });
-        await page.evaluate(() => document.fonts.ready);
-        // goforward.30's digits are 10px tall in the tvOS capture, which Inter's 0.727 cap height reaches at 13.8px.
-        const height = await page.locator("[data-focus='forward'] text").evaluate((node) => {
-            if (!(node instanceof SVGGraphicsElement) || node.ownerSVGElement === null) return 0;
-            const fontSize = Number(node.getAttribute("font-size"));
-            return fontSize * node.ownerSVGElement.getBoundingClientRect().height / node.ownerSVGElement.viewBox.baseVal.height;
-        });
-        assert.ok(Math.abs(height - 13.8) < 0.15, `digit height ${height}`);
+        assert.equal(await page.locator("[data-focus='forward'], [data-focus='backward']").count(), 0);
+        await remote(page, UP);
+        await remote(page, RIGHT);
+        assert.equal(await page.getByRole("slider").getAttribute("aria-valuenow"), "784");
     } finally { await page.close(); }
 });
 
@@ -4192,10 +4204,9 @@ test("the scrubber steps, scrubs and seeks like the Apple TV remote", async () =
         assert.equal(await focused(page), "position");
         await press(page, DOWN);
         await press(page, RIGHT);
+        assert.equal(await focused(page), "subtitles");
         await press(page, RIGHT);
         assert.equal(await focused(page), "audio");
-        await press(page, RIGHT);
-        assert.equal(await focused(page), "subtitles");
         await press(page, RIGHT);
         assert.equal(await focused(page), "playback");
         assert.equal(await page.getByRole("button", { name: "Playback", exact: true }).count(), 1);
@@ -4209,10 +4220,10 @@ test("the scrubber steps, scrubs and seeks like the Apple TV remote", async () =
         await press(page, BACK);
         assert.equal(await focused(page), "playback");
         await press(page, RIGHT);
-        assert.equal(await focused(page), "close");
-        assert.equal(await page.getByRole("button", { name: "Close player", exact: true }).count(), 1);
-        assert.equal(await page.locator(".player-glyph").first().locator("svg").count(), 1);
-        assert.equal(await page.locator("[data-focus='pause']").innerText(), "");
+        assert.equal(await focused(page), "playback");
+        assert.equal(await page.getByRole("button", { name: "Close player", exact: true }).count(), 0);
+        assert.equal(await page.locator(".player-button-symbol").first().locator("svg").count(), 1);
+        assert.equal(await page.locator("[data-focus='pause']").innerText(), "Pause");
         assert.deepEqual(logs, []);
     } finally { await page.close(); }
 });
@@ -4256,13 +4267,14 @@ test("visible transport controls are reachable by remote and keep focus across p
         await remote(page, ENTER);
         assert.deepEqual(await commands(page), ["togglePause"]);
         await remote(page, RIGHT);
-        assert.equal(await focused(page), "forward");
+        assert.equal(await focused(page), "subtitles");
         await remote(page, RIGHT);
         assert.equal(await focused(page), "audio");
         await remote(page, ENTER);
         assert.equal(await menuShown(page), true);
         await remote(page, BACK);
-        await page.getByRole("button", { name: "Back 10 seconds", exact: true }).click();
+        await remote(page, UP);
+        await remote(page, LEFT);
         assert.equal(await focused(page), "position");
         assert.deepEqual(await commands(page), ["togglePause", "seekToSeconds 745"]);
         assert.deepEqual(logs, []);
@@ -4288,7 +4300,7 @@ test("seek previews clamp to the source bounds and disappear when playback leave
         await remote(page, DOWN);
         const bounds = await page.locator(".player-transport").evaluate(node => {
             const parent = node.getBoundingClientRect();
-            return Array.from(node.children).every(child => { const r = child.getBoundingClientRect(); return r.top >= parent.top && r.bottom <= 1080 && r.left >= 0 && r.right <= 1920; });
+            return Array.from(node.querySelectorAll("button:not([hidden])")).every(child => { const r = child.getBoundingClientRect(); return r.top >= parent.top && r.bottom <= 1080 && r.left >= 0 && r.right <= 1920; });
         });
         assert.equal(bounds, true);
         assert.deepEqual(logs, []);
@@ -4421,7 +4433,8 @@ test("loading, playing and paused are readable; the remote cancels a seek previe
         await show(page, { phase: "playing", title: "The Movie", positionSeconds: 754, durationSeconds: 7200, buffering: false, seekIntervals: { backward: 10, forward: 10 }, tracks: NO_TRACKS });
         // Old value was "12:34 / 2:00:00" (elapsed slash duration). Apple's time row is elapsed and a minus remaining.
         assert.equal(await page.locator(".player-time-elapsed").innerText(), "12:34");
-        assert.match(await page.locator(".player-time-remaining").innerText(), /^−1:47:26 · Ends \d{1,2}:\d{2}\s?[AP]M$/);
+        assert.equal(await page.locator(".player-time-remaining").innerText(), "−1:47:26");
+        assert.match(await page.locator(".player-ends").innerText(), /^Ends \d{1,2}:\d{2}\s?[AP]M$/);
         assert.equal(await page.locator(".player-overlay").getAttribute("class"), "player-overlay", "shown when playback starts");
         await page.clock.fastForward(5000);
         await show(page, { phase: "playing", title: "The Movie", positionSeconds: 759, durationSeconds: 7200, buffering: false, seekIntervals: { backward: 10, forward: 10 }, tracks: NO_TRACKS });
@@ -4439,10 +4452,11 @@ test("loading, playing and paused are readable; the remote cancels a seek previe
         assert.equal(await text(page, ".player-time"), "12:39");
         await capture(page, "player-paused");
         await remote(page, BACK);
+        assert.equal(await focused(page), "position");
+        await remote(page, BACK);
+        assert.equal(await focused(page), "player");
         await remote(page, BACK);
         assert.deepEqual(await commands(page), ["setPaused true", "back"]);
-        // Cancelling the scrub returns focus to the timeline.
-        assert.equal(await focused(page), "position");
         assert.deepEqual(logs, []);
     } finally {
         await page.close();
@@ -4732,8 +4746,8 @@ test("transport offers direct Audio, Subtitles and Playback buttons, keeps the t
     try {
         await page.emulateMedia({ reducedMotion: "reduce" });
         await show(page, { ...playing(TRACKS), hud });
-        const buttons = page.locator(".player-transport-secondary .player-transport-label:not([hidden])");
-        assert.deepEqual(await buttons.allTextContents(), ["Audio", "Subtitles", "Playback"]);
+        const buttons = page.locator(".player-transport .player-transport-label:not([hidden])");
+        assert.deepEqual(await buttons.allTextContents(), ["Pause", "Subtitles", "Audio", "Playback"]);
         assert.equal(await page.getByRole("button", { name: "Playback Menu", exact: true }).count(), 0);
 
         await page.getByRole("button", { name: "Audio", exact: true }).click();
@@ -4743,7 +4757,7 @@ test("transport offers direct Audio, Subtitles and Playback buttons, keeps the t
         assert.equal(await page.locator(".player-transport").isVisible(), true);
         const audio = page.locator('.player-transport [data-focus="audio"]');
         assert.equal(await audio.getAttribute("aria-expanded"), "true");
-        assert.equal(await audio.evaluate(button => getComputedStyle(button).backgroundColor), "rgba(255, 255, 255, 0.22)");
+        assert.equal(await audio.evaluate(button => getComputedStyle(button).backgroundColor), "rgba(255, 255, 255, 0.26)");
         await page.locator('[data-focus="pause"]').focus();
         assert.equal(await focused(page), "file:42:audio:0");
         await remote(page, BACK);
@@ -4785,7 +4799,6 @@ test("a changing audio list keeps the focused track or falls back to the selecti
         assert.equal(await focused(page), "pause");
         await remote(page, DOWN);
         await remote(page, RIGHT);
-        await remote(page, RIGHT);
         assert.equal(await focused(page), "subtitles");
         await show(page, playing(NO_TRACKS));
         assert.equal(await focused(page), "pause", "a focused transport button can disappear too");
@@ -4803,7 +4816,7 @@ test("a trackless AI menu remains available until its last source disappears", a
         await show(page, playing(NO_TRACKS));
         assert.equal(await menuShown(page), false);
         assert.equal(await focused(page), "pause");
-        assert.deepEqual(await page.locator(".player-transport-label:not([hidden])").allTextContents(), ["Playback"]);
+        assert.deepEqual(await page.locator(".player-transport-label:not([hidden])").allTextContents(), ["Pause", "Playback"]);
     } finally { await page.close(); }
 });
 
@@ -4829,7 +4842,8 @@ test("Info sizes to its content at 1100 wide and the clock is elapsed and remain
         const elapsed = page.locator(".player-time-elapsed");
         const remaining = page.locator(".player-time-remaining");
         assert.equal(await elapsed.innerText(), "12:34");
-        assert.match(await remaining.innerText(), /^−1:47:26 · Ends \d{1,2}:\d{2}\s?[AP]M$/);
+        assert.equal(await remaining.innerText(), "−1:47:26");
+        assert.match(await page.locator(".player-ends").innerText(), /^Ends \d{1,2}:\d{2}\s?[AP]M$/);
         await page.locator(".player-bar").focus();
         const puck = await page.locator(".player-puck").evaluate((node) => {
             const style = getComputedStyle(node);
@@ -4973,7 +4987,7 @@ test("Audio and subtitle pickers focus the current track and close on a choice",
         await remote(page, ENTER);
         assert.equal(await menuShown(page), false);
         assert.equal(await focused(page), "audio");
-        await remote(page, RIGHT);
+        await remote(page, LEFT);
         await remote(page, ENTER);
         assert.equal(await focused(page), "subtitle-primary");
         await remote(page, ENTER);
@@ -4994,7 +5008,7 @@ test("Audio and subtitle pickers focus the current track and close on a choice",
         await remote(page, ENTER);
         assert.equal(await menuShown(page), false);
         assert.equal(await focused(page), "subtitles");
-        await remote(page, LEFT);
+        await remote(page, RIGHT);
         await remote(page, ENTER);
         assert.equal(await focused(page), "file:42:audio:0");
         await remote(page, BACK);
@@ -5097,7 +5111,7 @@ test("the transport skips Audio while its choices are loading (#780)", async () 
         assert.equal(await focused(page), "subtitle-primary");
         await remote(page, BACK);
         await remote(page, LEFT);
-        assert.equal(await focused(page), "forward");
+        assert.equal(await focused(page), "pause");
         await remote(page, RIGHT);
         assert.equal(await focused(page), "subtitles");
         await remote(page, RIGHT);
@@ -5114,17 +5128,17 @@ test("the menu hides Audio until tracks exist and shows track changes, refusals 
         await show(page, playing({ ...TRACKS, audio: { state: "loading" } }));
         await openTransport(page, "playback");
         const controls = () => page.locator(".player-transport-label:not([hidden])").allTextContents();
-        assert.deepEqual(await controls(), ["Subtitles", "Playback"], "Audio is hidden while loading");
+        assert.deepEqual(await controls(), ["Pause", "Subtitles", "Playback"], "Audio is hidden while loading");
         assert.equal(await focused(page), "playback-info");
 
         await show(page, playing({ ...TRACKS, audio: { state: "failed" } }));
-        assert.deepEqual(await controls(), ["Subtitles", "Playback"], "Audio stays hidden on load failure");
+        assert.deepEqual(await controls(), ["Pause", "Subtitles", "Playback"], "Audio stays hidden on load failure");
         await remote(page, BACK);
         await openTransport(page, "playback");
         assert.deepEqual(await commands(page), ["retryTrackInfo"], "reopening Playback retries a failed inventory read");
 
         await show(page, playing(TRACKS));
-        assert.deepEqual(await controls(), ["Audio", "Subtitles", "Playback"]);
+        assert.deepEqual(await controls(), ["Pause", "Subtitles", "Audio", "Playback"]);
         assert.equal(await focused(page), "playback-info");
 
         await show(page, playing({ ...TRACKS, change: { state: "changing" } }));
@@ -5426,7 +5440,7 @@ test("an empty audio list does not trap remote movement between Info and Subtitl
         assert.equal(await focused(page), "subtitle-primary");
         await remote(page, BACK);
         await remote(page, LEFT);
-        assert.equal(await focused(page), "forward");
+        assert.equal(await focused(page), "pause");
         await remote(page, RIGHT);
         await remote(page, RIGHT);
         assert.equal(await focused(page), "playback");
@@ -5789,10 +5803,9 @@ async function checkMenu(page: Page, name: string, width: number, maxHeight: num
         assert.deepEqual([panel.left, panel.top], [410, 60]);
         assert.deepEqual([timeline.height, transport.height], [0, 0]);
     } else {
-        const root = ["audio", "subtitles", "playback"].includes(name);
-        assert.deepEqual([panel.right, panel.bottom], root ? [1760, 764] : [1840, 824], name);
+        assert.deepEqual([panel.right, panel.bottom], [1840, 754], name);
         assert.ok(transport.height > 0 && panel.bottom < transport.top, JSON.stringify({ panel, transport }));
-        assert.ok(timeline.height > 0 && (root ? panel.bottom < timeline.top : panel.bottom < timeline.bottom), JSON.stringify({ panel, timeline }));
+        assert.ok(timeline.height > 0 && panel.bottom < timeline.top, JSON.stringify({ panel, timeline }));
     }
     if (name === "info" || name === "stats") {
         const inset = await page.locator(`.player-${name}`).evaluate(node => getComputedStyle(node).paddingInlineEnd);
@@ -5824,7 +5837,7 @@ const captionBoxes = (page: Page) => page.locator(".player-captions, .player-cap
     return { x, y, width, height };
 }));
 
-test("menu clearance moves the spinner and long title but leaves both captions centered at full width", async () => {
+test("menu clearance keeps the spinner and both captions beside the menu", async () => {
     const { page } = await open();
     try {
         await page.emulateMedia({ reducedMotion: "reduce" });
@@ -5839,19 +5852,26 @@ test("menu clearance moves the spinner and long title but leaves both captions c
             const boxes = await page.evaluate(() => {
                 const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
                 const spinner = rect(".player-spinner-mark");
-                const others = [".player-footer", ".player-spinner-mark"];
+                const others = [".player-captions", ".player-captions-secondary", ".player-spinner-mark"];
                 return { center: spinner.x + spinner.width / 2, left: rect(".player-menu").left, right: Math.max(...others.map(s => rect(s).right)) };
             });
             assert.equal(boxes.center, (1920 - clearance) / 2);
             assert.ok(boxes.right < boxes.left, JSON.stringify(boxes));
-            assert.deepEqual(await captionBoxes(page), before, name);
+            const beside = await captionBoxes(page);
+            assert.equal(beside.length, 2);
+            assert.equal(await page.locator(".player-footer").isVisible(), false);
+            for (const [i, box] of beside.entries()) {
+                assert.equal(box.y, before[i]!.y, name);
+                assert.equal(box.height, before[i]!.height, name);
+                assert.ok(Math.abs(box.x + box.width / 2 - (1920 - clearance - 80) / 2) < 1);
+            }
             await remote(page, BACK);
         }
     } finally { await page.close(); }
 });
 
 for (const [detail, position] of [["info", "top"], ["chapters", "bottom"], ["stats", "bottom"]] as const) {
-    test(`captions at the ${position} keep their placement under ${detail}`, async () => {
+    test(`captions at the ${position} stay clear of ${detail}`, async () => {
         const { page } = await open();
         try {
             await page.emulateMedia({ reducedMotion: "reduce" });
@@ -5860,6 +5880,13 @@ for (const [detail, position] of [["info", "top"], ["chapters", "bottom"], ["sta
             const before = await captionBoxes(page);
             assert.ok(before[0] && before[0].height > 0);
             await openDetail(page, detail);
+            const box = (await captionBoxes(page))[0]!;
+            const panel = (await page.locator(".player-menu").boundingBox())!;
+            if (detail === "info") assert.deepEqual(box, before[0]);
+            else if (detail === "chapters") assert.ok(box.y + box.height < panel.y, JSON.stringify({ box, panel }));
+            else assert.ok(box.x + box.width < panel.x, JSON.stringify({ box, panel }));
+            await remote(page, BACK);
+            await remote(page, BACK);
             assert.deepEqual(await captionBoxes(page), before);
         } finally { await page.close(); }
     });
@@ -5874,7 +5901,7 @@ test("compact player menus and their covers use Apple TV insets at 1920x1080", a
     const hud = { chapters, chapterState: "ready" as const, stats: STATS, speeds: [1, 2], aspects: ["Fit", "Stretch"] as const, speed: 1, aspect: "Fit" as const, autoNext: true, busy: false };
     try {
         await page.emulateMedia({ reducedMotion: "reduce" });
-        await show(page, { ...playing(tracks), hud, episodes: true });
+        await show(page, { ...playing(tracks), hud, nextButton: "episode" });
         await page.evaluate(() => document.fonts.ready);
         await openTransport(page, "audio");
         await checkMenu(page, "audio", 570, 180);
@@ -6113,7 +6140,7 @@ for (const reason of ["viewer moved", "viewer moved before loading", "one track"
             await remote(page, ENTER);
             await show(page, playing({ ...TRACKS, change: { state: "changing" } }));
             if (reason === "viewer moved before loading") {
-                await remote(page, RIGHT);
+                await remote(page, LEFT);
                 assert.equal(await focused(page), "subtitles");
             }
             await show(page, { phase: "loading", title: "The Movie", ...(reason === "next part" ? { nextPart: true } : {}) });
@@ -7331,7 +7358,9 @@ test("the second line draws under the primary at Apple's offsets for each positi
         await show(page, view("lower-third"));
         // AetherSubtitleOverlay.swift:414-423 (silo-apple 449ba47): the lower third's primary sits 27% up, not 25%.
         assert.deepEqual(await offsets(), [["auto", "27%"], ["auto", "36%"]]);
-        // Rendered, not just styled: each caption's bottom edge sits that share of the caption viewport's height above its bottom.
+        // The picture without controls respects the saved offset. With controls the caption clears the timeline.
+        assert.equal(await page.locator(".player-captions").evaluate(node => getComputedStyle(node).bottom), "310px");
+        await remote(page, BACK);
         const insets = await page.evaluate(() => {
             const viewport = document.querySelector(".player-captions")!.parentElement!.getBoundingClientRect();
             return [".player-captions", ".player-captions-secondary"].map(selector => (viewport.bottom - document.querySelector(selector)!.getBoundingClientRect().bottom) / viewport.height);
@@ -7971,6 +8000,43 @@ test("remote control notices render on the player alert card without stealing fo
     } finally { await page.close(); }
 });
 
+for (const episodes of [false, true]) test(`shared controls on a ${episodes ? "series episode" : "film"} keep Pause on entry and hide over a paused picture`, async () => {
+    const { page } = await open();
+    try {
+        const item = { ...playing({ ...TRACKS, audio: { state: "ready", choices: [{ id: "one", label: "English" }] } }), ...(episodes ? { nextButton: "episode" as const, title: "Pilot", seriesTitle: "Series", seasonNumber: 1, episodeNumber: 1 } : {}) };
+        await show(page, item);
+        const row = page.locator(".player-transport button:visible");
+        assert.deepEqual(await row.allTextContents(), ["Pause", "Subtitles", "Playback", ...(episodes ? ["Next episode"] : [])]);
+        assert.equal(await focused(page), "pause");
+        await capture(page, episodes ? "episode" : "film");
+        await page.clock.runFor(4999);
+        assert.equal(await focused(page), "pause");
+        await page.clock.runFor(1);
+        assert.equal(await focused(page), "player");
+        await show(page, { ...item, skipMarker: { kind: "recap", startSeconds: 720, endSeconds: 800 } });
+        await remote(page, DOWN);
+        assert.equal(await focused(page), "pause");
+        await remote(page, ENTER);
+        assert.deepEqual(await commands(page), ["togglePause"]);
+        await show(page, { ...item, phase: "paused" });
+        await page.clock.runFor(5001);
+        assert.equal(await focused(page), "pause");
+        if (episodes) await capture(page, "paused-episode");
+        await remote(page, BACK);
+        await show(page, { ...item, phase: "paused" });
+        assert.equal(await focused(page), "player");
+        assert.equal(await page.locator(".player-overlay-hidden").count(), 1);
+        assert.equal(await page.locator(".player-paused").innerText(), "Paused");
+        if (episodes) await capture(page, "paused-picture");
+        assert.deepEqual(await commands(page), ["togglePause"]);
+        await remote(page, UP);
+        assert.equal(await focused(page), "pause");
+        await remote(page, BACK);
+        await remote(page, BACK);
+        assert.deepEqual(await commands(page), ["togglePause", "back"]);
+    } finally { await page.close(); }
+});
+
 const chapterView = (positionSeconds = 0) => ({
     ...playing(TRACKS), positionSeconds, previewKey: "film-42", hud: {
         chapters: [
@@ -7989,12 +8055,20 @@ test("player rows keep the current chapter, fall back to a preview then text, an
             url: "https://media.test/stills/two", index: 0, sheet: 0, x: 0, y: 0, width: 300, height: 169, sheetWidth: 300, sheetHeight: 169,
         } : undefined));
         await show(page, chapterView());
+        const peek = await page.locator(".player-shelf").boundingBox();
+        assert.deepEqual(peek, { x: 0, y: 962, width: 1920, height: 118 });
+        assert.equal(await focused(page), "pause");
+        await capture(page, "shelf-peek");
         await remote(page, DOWN);
         assert.equal(await focused(page), "shelf-chapter:0");
         await page.locator(".player-shelf img[src$='/two']").waitFor();
         assert.equal(await page.locator(".player-shelf img[src$='/one']").count(), 1);
         assert.match(await page.locator(".player-shelf :focus").innerText(), /Now playing/);
         assert.equal(await page.locator(".player-shelf :focus .shelf-picture").boundingBox().then(box => box?.y), 760);
+        assert.deepEqual(await page.locator('[data-focus="pause"]').boundingBox(), { x: 80, y: 619, width: 161, height: 66 });
+        const bar = await page.locator(".player-bar").boundingBox();
+        assert.ok(bar);
+        assert.equal(bar.y + bar.height / 2, 539);
         await capture(page, "shelf-chapters");
         await remote(page, RIGHT);
         await page.clock.runFor(6000);

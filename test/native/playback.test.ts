@@ -552,6 +552,8 @@ test("a Shuffle pick entering the prompt window offers the announced pick before
     assert.equal(card.next?.contentId, "movie-2");
     assert.equal(card.shuffle, true);
     assert.equal(card.status, "Up Next at Random");
+    const view = last(r.views);
+    assert.ok(view.phase === "playing" && view.nextButton === "shuffle");
     assert.equal(card.countdown, 20, "Auto-play counts down to the end, as for a next episode");
     assert.equal(shuffleReads(r), 1);
     assert.equal(ops(r.h).includes("DELETE /playback/S1"), false, "the pick keeps playing");
@@ -4931,6 +4933,7 @@ test("Show Next Up Off suppresses the automatic panel but leaves manual Play Nex
     await r.h.clock.advance(0);
     const view = last(r.views);
     assert.ok(view.phase === "playing" && view.episodes);
+    assert.equal(view.nextButton, "episode");
     assert.equal(view.upNext, undefined);
     assert.equal(view.hud?.autoNext, undefined);
     r.controller.showUpNext();
@@ -5285,9 +5288,8 @@ test("a delayed prompt cannot appear after seeking out of its window, and an ope
     r.controller.destroy();
 });
 
-// PlayerViewModel.canShowNextUpScreen (silo-apple main f70e16a, :1598-1603) shows Show Up Next for On Deck items, and Apple reads them
-// once the item loads (:6604-6607). A movie mid-playback with On Deck items therefore offers the button from the start (#698).
-test("a movie with On Deck items offers Show Up Next from the start, without opening Up Next", async () => {
+// TVPlayerTransportCluster.swift:96-103 at 9cf66a72 keeps On Deck separate from the Next episode button.
+test("a movie with On Deck items keeps On Deck without offering Next episode", async () => {
     const r = await autoplayRig(false);
     r.catalog.fileIds.set("movie:m0001", "42");
     r.server.items.set("movie:m0001", ["42"]);
@@ -5296,6 +5298,7 @@ test("a movie with On Deck items offers Show Up Next from the start, without ope
     const view = last(r.views);
     assert.ok(view.phase === "playing");
     assert.equal(view.episodes, true, "the On Deck read ran at the first frame and found items");
+    assert.equal(view.nextButton, undefined, "a film has no next episode");
     assert.equal("upNext" in view, false, "far from the end nothing opens by itself");
     assert.ok(r.h.fake.requests.some(q => q.path.startsWith("/home/sections")), "the On Deck read went out without Up Next being opened");
     r.controller.showUpNext();

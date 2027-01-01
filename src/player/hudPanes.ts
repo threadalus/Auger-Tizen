@@ -120,13 +120,16 @@ function unavailableRow(button: HTMLButtonElement): HTMLButtonElement {
  * PLAYBACK shows Speed, Auto-play next and Sleep Timer (silo-apple 8b41df2e); unsupported controls stay rendered as disabled rows
  * instead of replacing the pane with a note.
  */
-export function fillVideoPane(list: HTMLElement, hud: PlayerHUD | undefined, tracks: TrackView, fixedSpeed = false, qualityError?: string): void {
-    const details = el("div", "player-menu-playback-details");
-    if ((hud?.chapters.length ?? 0) > 0) details.appendChild(settingRow("playback-chapters", translate("options.tabChapters"), "", { icon: menuChaptersIcon() }));
-    details.appendChild(settingRow("playback-info", translate("options.tabInfo"), "", { icon: menuInfoIcon() }));
-    list.appendChild(details);
-    const picture = paneColumn(heading("player.hud.picture"), "player-menu-column-picture");
+export function fillVideoPane(list: HTMLElement, hud: PlayerHUD | undefined, tracks: TrackView, fixedSpeed = false, qualityError?: string, stream = false): void {
+    if (!stream) {
+        const details = el("div", "player-menu-playback-details");
+        if ((hud?.chapters.length ?? 0) > 0) details.appendChild(settingRow("playback-chapters", translate("options.tabChapters"), "", { icon: menuChaptersIcon() }));
+        details.appendChild(settingRow("playback-info", translate("options.tabInfo"), "", { icon: menuInfoIcon() }));
+        list.appendChild(details);
+    }
     const playback = paneColumn(heading("player.hud.playback"), "player-menu-column-playback");
+    // LiveTVHUD.swift:427-455 groups picture size and sleep under a single Playback heading.
+    const picture = stream ? playback : paneColumn(heading("player.hud.picture"), "player-menu-column-picture");
     if ((tracks.quality?.choices.length ?? 0) > 1) {
         const quality = settingRow("video-quality", translate("options.quality"), qualityValue(tracks));
         picture.rows.append(quality);
@@ -148,6 +151,7 @@ export function fillVideoPane(list: HTMLElement, hud: PlayerHUD | undefined, tra
     }
     // SleepTimerRow: the time left while it runs, else Off.
     playback.rows.append(settingRow("video-sleep", translate("player.sleepTimer.pickerTitle"), hud?.sleepTimer === undefined ? translate("player.sleepTimer.off") : sleepCountdown(hud.sleepTimer), { icon: menuSleepIcon() }));
-    playback.rows.append(settingRow("playback-stats", translate("options.tabStats"), "", { icon: menuStatsIcon() }));
-    list.append(picture.column, playback.column);
+    if (!stream) playback.rows.append(settingRow("playback-stats", translate("options.tabStats"), "", { icon: menuStatsIcon() }));
+    if (!stream) list.append(picture.column);
+    list.append(playback.column);
 }

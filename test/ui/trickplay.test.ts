@@ -391,20 +391,17 @@ test("a plain pause shows no preview card, and a paused timeline scrub keeps App
             const card = box(".player-thumbnail");
             const series = box(".player-series");
             const title = box(".player-overlay .player-title");
-            // The card is pointer-events: none, so hit testing cannot see it. Compare paint order: z-index, then DOM order.
-            const cardNode = document.querySelector(".player-thumbnail")!;
-            const footerNode = document.querySelector(".player-footer")!;
-            const level = (node: Element): number => Number(getComputedStyle(node).zIndex) || 0;
-            const footerPaintsOver = level(footerNode) > level(cardNode) || (level(footerNode) === level(cardNode) && (cardNode.compareDocumentPosition(footerNode) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
-            const painted = (node: Element): boolean => getComputedStyle(node).opacity !== "0" && getComputedStyle(node).visibility === "visible";
-            return { painted: painted(cardNode) && painted(footerNode) && painted(document.querySelector(".player-series")!), cardBottom: card.bottom, seriesTop: series.top, titleTop: title.top, footerPaintsOver };
+            return {
+                headerBottom: Math.max(series.bottom, title.bottom), cardTop: card.top, cardBottom: card.bottom,
+                painted: [".player-thumbnail", ".player-series", ".player-footer"].every(selector => {
+                    const style = getComputedStyle(document.querySelector(selector)!);
+                    return style.opacity !== "0" && style.visibility === "visible";
+                }),
+            };
         });
         await capture(r.page, "06-paused-preview-footer");
-        // titleFooter has no scrub condition and sits after TVScrubPreviewLayer in the ZStack. Its series line
-        // starts 8pt above the card's bottom edge, draws over the card, and the title row clears it.
-        assert.ok(Math.abs(layout.cardBottom - layout.seriesTop - 7.984375) < 0.01, `card bottom ${layout.cardBottom}, series top ${layout.seriesTop}`);
-        assert.ok(layout.titleTop >= layout.cardBottom, `title top ${layout.titleTop}, card bottom ${layout.cardBottom}`);
-        assert.equal(layout.footerPaintsOver, true);
+        assert.equal(layout.cardBottom, 754);
+        assert.ok(layout.headerBottom < layout.cardTop, JSON.stringify(layout));
         assert.equal(layout.painted, true);
         // The title block neither moves nor hides while the card shows.
         assert.deepEqual(await footerTops(), playingTops);

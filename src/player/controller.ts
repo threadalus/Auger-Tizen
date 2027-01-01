@@ -313,11 +313,12 @@ export type PlaybackView =
           readonly positionSeconds: number;
           readonly durationSeconds: number | undefined;
           readonly buffering: boolean;
-          /** Apple's episodes icon: a next episode, On Deck row, in-flight read, or a failed read that can be tried again. */
+          /** Up Next may still offer On Deck or a retry without a transport button. */
           readonly episodes?: boolean;
           readonly seriesId?: string | undefined;
           readonly returnTitle?: PlayRequest;
           readonly shelf?: { readonly kind: "episodes" | "upNext" | "deck"; readonly items: readonly PlayRequest[] };
+          readonly nextButton?: "episode" | "shuffle";
           readonly upNext?: { readonly next: PlayRequest | undefined; readonly deck: readonly PlayRequest[]; readonly countdown: number | undefined; /** The countdown's full length, for the ring (Apple's `nextUpCountdownTotalSeconds`). */ readonly countdownTotal?: number; readonly status: string; readonly loading?: boolean; readonly failed?: boolean; readonly shuffle?: true; readonly shuffleScopeLabel?: string; readonly shuffleActionError?: MessageKey; /** The playing item's art, when nothing is next or the next is of the same show. */ readonly finishedBackdropUrl?: string | undefined; readonly finishedTitle?: string; readonly episode?: true };
           readonly resumePending?: boolean;
           readonly joinLiveOnPlay?: true;
