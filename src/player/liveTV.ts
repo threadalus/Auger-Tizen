@@ -362,6 +362,11 @@ export class LivePlayer {
         });
     }
 
+    sessionEnded(id: string, reason: string): void {
+        const grant = this.grant;
+        if (grant?.value.id === id) this.follow(grant, { ...grant.value, state: "ended", endReason: reason });
+    }
+
     private ended(grant: Grant, trouble: LiveTrouble): void {
         const state = this.state;
         const played = state.phase === "playing";

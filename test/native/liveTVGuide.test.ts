@@ -207,6 +207,88 @@ const chosenZone = { status: 200, body: {
     revision: 30, items: [{ key: "tv.timezone", source: "profile", value: "Europe/Berlin", definition_revision: 26 }],
 } };
 
+for (const view of ["guide", "onNow"] as const) for (const code of [404, 500, "network"] as const) {
+    test(`${view} resets only a confirmed missing collection and keeps the search after ${code}`, async () => {
+        const { store, fake, requests, clock } = await browse();
+        store.view = view;
+        store.filter = { kind: "collection", id: "gone", name: "Gone" };
+        store.query = "news";
+        const from = windowStart(clock.now());
+        const list = (scope: { collection_id?: string }) => view === "guide"
+            ? liveTV.guide(from, from + 6 * hour, { ...scope, q: "news" }, { limit: 40 }).path
+            : liveTV.onNow(undefined, { ...scope, q: "news" }).path;
+        const scoped = list({ collection_id: "gone" });
+        if (code === "network") {
+            fake.dropNextAnswer(scoped);
+            fake.dropNextAnswer(scoped);
+        } else fake.script(scoped, problem(code, code === 404 ? "not_found" : "server_error", "private"));
+        if (view === "onNow") fake.script(list({}), { status: 200, body: fixture("tv_on_now") });
+        const reading = store.refresh();
+        await clock.advance(5000);
+        await reading;
+        assert.equal(store.query, "news");
+        assert.equal(store.filter.kind, code === 404 ? "all" : "collection");
+        assert.equal(store.readFailed, code !== 404);
+        assert.equal(store.hasRows, code === 404);
+        assert.deepEqual(requests().map(r => r.path), code === 404 ? [scoped, list({})] : code === "network" ? [scoped, scoped] : [scoped]);
+        store.cover();
+    });
+}
+
+test("a panel loading the old revision stays open while the Guide changes underneath it", async () => {
+    const { store, fake, change, requests } = await browse();
+    await store.refresh();
+    const held = fake.hold("/tv/groups");
+    fake.script("/tv/groups", { status: 200, body: { ...fixture("tv_groups_list"), lineup_revision: "a" } });
+    fake.script("/tv/collections?include_hidden=true", { status: 200, body: { ...fixture("tv_collections_list_with_hidden"), lineup_revision: "a" } });
+    store.open({ kind: "filters", groups: [], collections: [], loading: false, failed: false });
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    change();
+    store.refreshOnChange();
+    await settle();
+    held.release();
+    await settle();
+    assert.equal(store.panel?.kind, "filters");
+    assert.equal(store.guide?.lineupRevision, "b");
+    assert.equal(requests().filter(r => r.path.startsWith("/tv/guide?")).length, 2);
+    store.cover();
+});
+
+test("closing Search after an On Now event reuses the fresh rows and resumes schedule checks", async () => {
+    const { store, fake, requests, clock } = await browse();
+    store.view = "onNow";
+    const path = liveTV.onNow().path;
+    const reply = { status: 200, body: fixture("tv_on_now") };
+    fake.script(path, reply, reply, reply);
+    await store.refresh();
+    store.open({ kind: "search", text: "", everywhere: false });
+    store.refreshOnChange();
+    await settle();
+    assert.equal(store.panel?.kind, "search");
+    store.close();
+    await settle();
+    const reads = () => requests().filter(r => r.path === path).length;
+    assert.equal(reads(), 2);
+    const boundary = store.onNow.rows[0]!.now!.program.endAt;
+    await clock.advance(boundary - store.now);
+    assert.equal(reads(), 3);
+    store.cover();
+});
+
+test("a missing channel around the Guide position does not clear an existing collection", async () => {
+    const { store, fake, requests } = await browse();
+    store.filter = { kind: "collection", id: "sports", name: "Sports" };
+    store.place = { channel: "gone", index: 4 };
+    fake.extraRoutes.unshift((_, path) => path.includes("around=gone") ? problem(404, "not_found", "private") : undefined);
+    await store.refresh();
+    assert.equal(store.filter.kind, "collection");
+    assert.equal(store.hasRows, true);
+    assert.equal(requests().length, 2);
+    assert.ok(requests().every(r => r.path.includes("collection_id=sports")));
+    store.cover();
+});
+
 test("Guide retries a failed zone read on refresh, then shares the Profile choice with On Now", async () => {
     const { store, fake } = await browse();
     const reads = () => fake.requests.filter(r => r.path === zoneSettings);

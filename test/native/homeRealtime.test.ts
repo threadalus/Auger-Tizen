@@ -303,6 +303,29 @@ test("TV follows visible Browse, checks one snapshot per connection and rejects 
     rig.coordinator.stop();
 });
 
+test("video playback keeps one visible subscription and replaces it on Profile change", async () => {
+    const rig = createRig({ capabilities: async () => tvCapability });
+    rig.coordinator.setVisible(true);
+    rig.coordinator.setSurface("home");
+    await settle();
+    const first = rig.lastSocket();
+    first.open();
+    first.frame({ type: "subscribed", channels: tvChannels });
+    rig.coordinator.setSurface("playback");
+    first.frame({ type: "event", channel: "user_state", event: "user_state.changed", data: { profile_id: "p-owner" } });
+    await rig.clock.advance(1500);
+    assert.equal(rig.lastSocket().closedWith, undefined);
+    assert.deepEqual(rig.refreshes, []);
+    rig.setProfile("p-kid");
+    await settle();
+    const second = rig.lastSocket();
+    assert.notEqual(second, first);
+    assert.equal(first.closedWith?.code, 1000);
+    rig.coordinator.setVisible(false);
+    assert.equal(second.closedWith?.code, 1000);
+    rig.coordinator.stop();
+});
+
 test("a late events discovery cannot enable TV under another Profile", async () => {
     let release!: (value: unknown) => void;
     const held = new Promise(resolve => { release = resolve; });
