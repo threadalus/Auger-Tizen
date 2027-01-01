@@ -2530,6 +2530,37 @@ for (const same of [true, false]) test(`audio chosen before a paused channel rec
     } finally { await tv.page.context().close(); }
 });
 
+test("audio chosen before a paused channel reconnects waits until the TV can list its tracks again", async () => {
+    const { tv, tune } = await watchStream();
+    try {
+        // A second reconnect needs one more of every reply.
+        tv.fake.script(tune, liveTune, liveTune);
+        tv.fake.script(liveStart, ...Array(2).fill({ status: 201, body: ready }));
+        tv.fake.script(String(fixture("tv_live_session_ready").master_url).slice("/api/v2".length), ...Array(2).fill({ status: 200, text: "#EXTM3U\n#EXTINF:5,\ns.ts" }));
+        tv.fake.script(sessionPath, { status: 204 }, { status: 204 });
+        tv.fake.script(probe, ...Array(2).fill({ status: 200, body: { ...available, supported_modes: ["live"] } }));
+        tv.fake.scripted.set(sessionPath + "/heartbeat", Array(15).fill({ status: 200, body: ready }));
+        await tv.remote(19);
+        await tv.page.locator('[data-focus="audio"]').focus();
+        await tv.page.keyboard.press("Enter");
+        await tv.remote(40);
+        await tv.page.keyboard.press("Enter");
+        const listed = await tv.page.evaluate(() => window.webapis.avplay.audioTracks);
+        for (const [count, tracks] of [[1, []], [2, listed]] as const) {
+            await tv.page.evaluate(() => window.webapis.avplay.listener?.onerror("PLAYER_ERROR_CONNECTION_FAILED"));
+            await tv.page.evaluate(tracks => { window.webapis.avplay.audioTracks = [...tracks]; }, tracks);
+            await visibility(tv, true);
+            await stopped(tv, sessionPath, count);
+            await visibility(tv, false);
+            await finishStreamStart(tv);
+            assert.equal(await transportState(tv), "PAUSED");
+        }
+        await tv.remote(415);
+        assert.equal(await transportState(tv), "PLAYING");
+        assert.deepEqual(await tv.page.evaluate(() => window.webapis.avplay.calls.filter(c => c.startsWith("setSelectTrack"))), ["setSelectTrack AUDIO 2"]);
+    } finally { await tv.page.context().close(); }
+});
+
 test("live captions ignore interrupted AVPlay and keep the current selection", async () => {
     const { tv } = await watchStream();
     try {
@@ -3885,6 +3916,22 @@ test("a failed favorite read can be retried and an empty answer returns to All c
     } finally { await tv.page.context().close(); }
 });
 
+test("a deleted collection returns the rail and the list to All channels", async () => {
+    const tv = await watchScheduled();
+    try {
+        tv.fake.script("/tv/collections?include_hidden=true", browserReply([{ id: "gone", name: "Gone", channel_count: 2, hidden: false }]));
+        tv.fake.script(browserPage + "&collection_id=gone", problem(404, "not_found", "private"));
+        tv.fake.script(browserPage, browserReply(rows.slice(0, 2)));
+        await holdForChannels(tv);
+        await tv.eventually(async () => await tv.page.locator(".channel-rail hr").count() === 1 && !tv.pendingReplies, "collections");
+        const all = await tv.page.locator(".channel-rail").innerHTML();
+        await chooseChannelMenu(tv, "collection:gone");
+        await tv.eventually(async () => !!(await tv.focused())?.startsWith("station:") && !tv.pendingReplies, "all channels");
+        assert.equal(await tv.page.locator(".channel-scope-name").innerText(), "All channels");
+        assert.equal(await tv.page.locator(".channel-rail").innerHTML(), all);
+    } finally { await tv.page.context().close(); }
+});
+
 test("a refused channel browser read releases the picture and exits playback", async () => {
     const tv = await watchScheduled();
     try {
@@ -4111,13 +4158,14 @@ test("an expired group cursor starts the groups again once, even when fewer come
     } finally { await tv.page.context().close(); }
 });
 
-test("a schedule that failed while the channel tuned drops its Retry once the player reads it", async () => {
+for (const loaded of [false, true]) test(`a schedule that ${loaded ? "loaded" : "failed"} while the channel tuned gives way to the player's own read`, async () => {
     const { tv } = await open();
     const tuning = tv.fake.hold(tunePath);
     try {
         tv.fake.script(feed, { status: 200, body: page }, { status: 200, body: page });
         tv.fake.script(list, lineup(rows.map(row => row.channel)));
-        tv.fake.script(watchedStation, problem(500, "unexpected", "private"), { status: 200, body: fixture("tv_on_now_channel") });
+        const early = browserReply([{ ...first, upcoming: [{ program: { ...now.program as object, id: "early", title: "Early read", start_at: scheduleAt(3600000), end_at: scheduleAt(7200000) } }] }]);
+        tv.fake.script(watchedStation, loaded ? early : problem(500, "unexpected", "private"), { status: 200, body: fixture("tv_on_now_channel") });
         tv.fake.script(tunePath, airing("a", "42", 60000));
         await enter(tv);
         await tv.eventually(async () => await tv.focused() === "channel:ch-000", "scheduled station");
@@ -4127,10 +4175,11 @@ test("a schedule that failed while the channel tuned drops its Retry once the pl
         await tv.eventually(async () => await tv.focused() === "station:ch-000", "Channels over the tune");
         await tv.remote(39);
         const retry = tv.page.locator('[data-focus="schedule:retry"]');
-        await retry.waitFor();
+        await (loaded ? tv.page.getByText("Early read").first() : retry).waitFor();
         tuning.release();
         await finishProgrammePrepare(tv);
         await tv.eventually(async () => !tv.pendingReplies && await retry.count() === 0, "the player's schedule");
+        assert.equal(await tv.page.getByText("Early read").count(), 0);
         assert.equal(await tv.focused(), "schedule:now");
     } finally { tuning.release(); await tv.page.context().close(); }
 });
