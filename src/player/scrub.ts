@@ -263,7 +263,7 @@ export function mountScrub(host: ScrubHost): Scrub {
     };
 
     const startHoldSeek = (forward: boolean): void => {
-        const view = live();
+        const view = host.skipView();
         if (view === undefined || !canSeek()) return;
         if (holdSeeking) return;
         cancelDebounce?.();
@@ -277,7 +277,7 @@ export function mountScrub(host: ScrubHost): Scrub {
         seekPreview = pendingSkipTarget ?? view.positionSeconds;
         cancelAuto?.();
         const tick = (): void => {
-            const view = live();
+            const view = host.skipView();
             if (!holdSeeking || autoRate === 0 || view === undefined) return;
             seekPreview = clampSeek((seekPreview ?? view.positionSeconds) + AUTO_SEEK_STEP * autoRate);
             render();

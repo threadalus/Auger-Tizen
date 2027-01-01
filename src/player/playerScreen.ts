@@ -486,8 +486,9 @@ export function mountPlayerScreen(
                 }));
             }
         }
-        if (scrub.holding && activeView !== undefined && scrub.preview !== undefined) {
-            holdSeekIndicator.show(scrub.rate, scrub.preview, activeView.durationSeconds ?? 0, clockText);
+        const holdView = reloadingSkip ?? activeView;
+        if (scrub.holding && holdView !== undefined && scrub.preview !== undefined) {
+            holdSeekIndicator.show(scrub.rate, scrub.preview, holdView.durationSeconds ?? 0, clockText);
         } else {
             holdSeekIndicator.clear();
         }
@@ -716,7 +717,7 @@ export function mountPlayerScreen(
             return;
         }
         if (key === "play_pause" || key === "play" || key === "pause" || key === "stop" || key === "rewind" || key === "fast_forward") {
-            scrub.pendingTarget = undefined;
+            if (!reloadingSkip) scrub.pendingTarget = undefined;
             if (key === "stop") {
                 if (scrub.active) {
                     scrub.cancel();

@@ -1272,6 +1272,37 @@ for (const origin of ["picture", "timeline"]) test(`a ${origin} hold takes over 
     } finally { await page.close(); }
 });
 
+test("Play during a skip reload keeps the next tap based on the in-flight jump", async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing(TRACKS));
+        await remote(page, BACK);
+        await remote(page, RIGHT);
+        await show(page, { phase: "loading", title: "The Movie", seekTarget: 764 });
+        await remote(page, 415);
+        await remote(page, RIGHT);
+        await page.clock.runFor(350);
+        assert.deepEqual(await commands(page), ["seekToSeconds 764", "setPaused false", "seekToSeconds 774"]);
+    } finally { await page.close(); }
+});
+
+test("a picture hold begun during a skip reload scans from its target until Select", async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing(TRACKS));
+        await remote(page, BACK);
+        await remote(page, RIGHT);
+        await show(page, { phase: "loading", title: "The Movie", seekTarget: 764 });
+        await holdKey(page, RIGHT);
+        await page.clock.runFor(300);
+        await keyEvent(page, "keyup", RIGHT);
+        assert.equal(await page.locator(".player-hold-seek").isVisible(), true);
+        await page.clock.runFor(100);
+        await remote(page, ENTER);
+        assert.deepEqual(await commands(page), ["seekToSeconds 764", "seekToSeconds 768"]);
+    } finally { await page.close(); }
+});
+
 test("loading disarms an arrow before its hold begins even if playback returns before release", async () => {
     const { page } = await open();
     try {

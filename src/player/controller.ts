@@ -3606,8 +3606,11 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         if (!attempt.live) {
             return;
         }
-        // Either progress or the seek can report the missing session first. Recovery resumes at the old position.
-        if (attempt.seekReanchoring) this.settlePendingRecapSkip(attempt, attempt.pendingRecapSkip, false);
+        // Either progress or the seek can report the missing session first.
+        if (attempt.seekReanchoring) {
+            this.settlePendingRecapSkip(attempt, attempt.pendingRecapSkip, false);
+            this.dropSeekReload(attempt);
+        }
         const recovery = attempt.recovery;
         if (recovery?.active === true) {
             recovery.step = "start";
