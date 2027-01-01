@@ -5,6 +5,7 @@ import { WireError } from "../../src/contracts/v2/wire.ts";
 import { setAppLanguage } from "../../src/i18n/language.ts";
 import { LiveBrowse } from "../../src/ui/liveTVBrowse.ts";
 import { loadGuide, gridCells, guideZone, destination, terms, windowStart } from "../../src/ui/liveTVGuide.ts";
+import { guideTimes } from "../../src/ui/liveTVTime.ts";
 import { facts } from "../../src/ui/liveTVView.ts";
 import { registerSourceCatalogs } from "./support/catalogs.ts";
 import { connected, signIn } from "./support/harness.ts";
@@ -129,6 +130,19 @@ test("cancelling an uncooperative guide response never follows its cursor", asyn
     held.release();
     await assert.rejects(result);
     assert.deepEqual(fake.requests.filter(r => r.path.startsWith("/tv/guide")).map(r => r.path), [path(start)]);
+});
+
+test("Guide reuses clock, date and zone formatters across different programme times", t => {
+    const format = t.mock.method(Intl, "DateTimeFormat");
+    const times = guideTimes(start, start + 6 * hour, () => "Europe/Berlin");
+    assert.equal(times.tick(start, hour), "7:00 PM");
+    const setup = format.mock.callCount();
+    for (let i = 1; i <= 30; i++) {
+        const time = start + i * 60000;
+        assert.equal(times.range(time, time + hour).start, "7:" + String(i).padStart(2, "0") + " PM");
+        times.tick(time, hour);
+    }
+    assert.equal(format.mock.callCount(), setup);
 });
 
 test("the guide uses each UTC offset on an unknown zone and combines only adjacent broadcasts under five minutes", () => {
@@ -456,6 +470,24 @@ test("Back before a favorite reply reconciles the committed change on the open g
     assert.equal(store.guide?.lineupRevision, "b");
     assert.deepEqual(requests().map(r => r.method), ["GET", "PUT", "GET"]);
     store.cover();
+});
+
+for (const leave of ["cover", "profile"] as const) test("queued favorite presses after " + leave, async () => {
+    const { store, hold, pending, core, requests, paints, clock } = await closeDuringFavorite();
+    const second = store.mark("favorites", "0", false);
+    store.cover();
+    if (leave === "profile") core.profiles.clear();
+    const before = paints();
+    hold.release();
+    await Promise.all([pending, second]);
+    await clock.advance(60000);
+    assert.equal(paints(), before);
+    assert.deepEqual(requests().map(r => r.method), leave === "cover" ? ["GET", "PUT", "DELETE"] : ["GET", "PUT"]);
+    if (leave === "cover") {
+        await store.refresh();
+        assert.equal(store.guide?.items[0]?.channel.favorite, false);
+        store.cover();
+    }
 });
 
 test("Back before the active collection is hidden restores the unfiltered guide", async () => {
@@ -1133,6 +1165,29 @@ test("On Now removes a non-match even when its boundary coincides with a held 30
     assert.deepEqual(requests().map(kindQuery), ["movie", "movie"]);
     store.cover();
 });
+
+for (const filter of [{ kind: "favorites" }, { kind: "group", name: "News" },
+    { kind: "collection", id: "sports", name: "Sports" }, { kind: "all" }] as const) {
+    const query = filter.kind === "all" ? "missing" : "";
+    test("empty " + (query ? "search" : filter.kind) + " stays empty without Retry across Live views", async () => {
+        const { store, state, requests } = await kindBrowse("guide");
+        state.answer = "empty";
+        store.choose("guide", filter, query);
+        await settle();
+        for (const view of ["onNow", "guide"] as const) {
+            store.choose(view);
+            await settle();
+            assert.equal(store.loaded, true);
+            assert.equal(store.hasRows, false);
+            assert.equal(store.readFailed, false);
+            assert.equal(store.retryReset, false);
+            assert.deepEqual(store.filter, filter);
+            assert.equal(store.query, query);
+        }
+        assert.equal(requests().length, 3);
+        store.cover();
+    });
+}
 
 test("a shared empty type stays empty when switching views, without offering Retry", async () => {
     const { store, state, requests } = await kindBrowse("guide");
