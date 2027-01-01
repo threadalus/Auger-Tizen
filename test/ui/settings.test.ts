@@ -2176,6 +2176,61 @@ test("Live TV buffer waits with the other Playback rows when Settings fails to l
     } finally { await tv.page.context().close(); }
 });
 
+test("opening Settings reads the live buffer default again and keeps focus, the picker and the last known value", async () => {
+    const { tv, settings } = await setup(true);
+    settings.revision = 39;
+    settings.liveBufferDefault = 5;
+    settings.bufferingRows = true;
+    const answer = (seconds: number) => ({ status: 200, body: { ...fixture("tv_capabilities_available"), supported_modes: ["live"], live_buffer_default_seconds: seconds } });
+    try {
+        tv.fake.script("/tv/capabilities", answer(5));
+        await tv.page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+        await tv.page.locator('[data-focus="live"]').waitFor();
+        const playback = tv.page.locator('[data-focus="playback"]');
+        const label = tv.page.locator('[data-focus="live-buffer"] .settings-row-value');
+        const open = async (): Promise<void> => {
+            await openSettings(tv);
+            await playback.focus();
+        };
+        const reopen = async (): Promise<void> => {
+            await tv.page.keyboard.press("Escape");
+            await tv.page.locator('[data-focus="profiles"]').waitFor();
+            await open();
+        };
+        tv.fake.script("/tv/capabilities", answer(10));
+        await open();
+        await tv.page.getByText("Server default (10 seconds extra)").waitFor();
+        assert.equal(await tv.focused(), "playback");
+
+        tv.fake.script("/tv/capabilities", problem(503, "dependency_unavailable", "private"));
+        const failed = tv.page.waitForResponse(response => response.url().includes("/tv/capabilities"));
+        await reopen();
+        await failed;
+        await label.waitFor();
+        assert.equal(await label.innerText(), "Server default (10 seconds extra)");
+
+        let release = (): void => {};
+        const held = new Promise<void>(resolve => { release = resolve; });
+        const slow = answer(0);
+        await tv.page.route("**/tv/capabilities", async route => { await held; await route.fulfill({ status: 200, json: slow.body }); });
+        await reopen();
+        await tv.page.locator('[data-focus="live-buffer"]').click();
+        const dialog = tv.page.getByRole("dialog", { name: "Live TV buffer" });
+        await dialog.waitFor();
+        await dialog.locator('[data-focus="choice:5"]').focus();
+        const late = tv.page.waitForResponse(response => response.url().includes("/tv/capabilities"));
+        release();
+        await (await late).finished();
+        await tv.page.evaluate(() => new Promise(resolve => setTimeout(resolve, 0)));
+        assert.equal(await tv.focused(), "choice:5");
+        await tv.page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "detached" });
+        assert.equal(await label.innerText(), "Server default (Automatic)");
+        assert.equal(await tv.focused(), "live-buffer");
+        assert.deepEqual(tv.console.filter(line => !line.includes("503")), []);
+    } finally { await tv.page.context().close(); }
+});
+
 const BUFFERING_MODE_KEY = "playback.buffering_quality_mode";
 const BUFFERING_SENTENCES = "Applies when quality is set to Auto.";
 
@@ -2205,7 +2260,7 @@ for (const scenario of ["default", "profile", "device", "zero", "missing", "unde
         await openSettings(tv);
         await tv.page.locator('[data-focus="playback"]').click();
         await tv.page.locator('[data-focus="audio"]').waitFor();
-        assert.equal(probes(), before);
+        assert.equal(probes(), before + 1, "opening Settings asks once");
         const row = tv.page.locator('[data-focus="live-buffer"]');
         if (["missing", "undefined key", "old", "scheduled", "no device scope"].includes(scenario)) {
             assert.equal(await row.count(), 0);
@@ -2226,6 +2281,8 @@ for (const scenario of ["default", "profile", "device", "zero", "missing", "unde
         const options = [inherited, "Automatic", "5 seconds extra", ...(scenario === "device" ? ["7 seconds extra"] : []), "10 seconds extra"];
         assert.deepEqual(await dialog.locator(".settings-modal-options [data-focus]").allTextContents(), options);
         assert.equal(await dialog.locator('[aria-checked="true"]').getAttribute("data-focus"), scenario === "device" ? "choice:7" : "reset-row");
+        assert.equal(await dialog.getByRole("radio").count(), options.length);
+        assert.equal(await dialog.getByRole("radio", { checked: true }).count(), 1);
         assert.equal(device.get(key), scenario === "device" ? 7 : undefined);
         if (scenario === "device") {
             await dialog.locator('[data-focus="reset-row"]').click();
@@ -2245,7 +2302,7 @@ for (const scenario of ["default", "profile", "device", "zero", "missing", "unde
         assert.equal(settings.profile().get(key), fromProfile ? 6 : undefined);
         assert.equal(await label.innerText(), fromProfile ? "6 seconds extra" : inherited);
         assert.equal(await row.locator(".settings-custom").count(), 0);
-        assert.equal(probes(), before);
+        assert.equal(probes(), before + 1);
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });

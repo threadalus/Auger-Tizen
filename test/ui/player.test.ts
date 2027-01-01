@@ -3995,6 +3995,57 @@ test("skip taps accumulate while the previous seek callback is pending", async (
     } finally { await page.close(); }
 });
 
+for (const held of [100, 300] as const) test(`an arrow down for ${held} ms as an earlier skip is sent ${held < 300 ? "adds one skip" : "starts one scan"}`, async () => {
+    const { page } = await open();
+    try {
+        await show(page, { ...playing(TRACKS), previewKey: "ready" });
+        await remote(page, UP);
+        await press(page, RIGHT);
+        await press(page, RIGHT);
+        await page.clock.runFor(340);
+        await holdKey(page, RIGHT);
+        await page.clock.runFor(10);
+        assert.deepEqual(await commands(page), ["seekToSeconds 764", "seekToSeconds 774"]);
+        await show(page, { ...playing(TRACKS), previewKey: undefined });
+        await page.clock.runFor(held - 10);
+        await keyEvent(page, "keyup", RIGHT);
+        await page.clock.runFor(400);
+        assert.deepEqual((await commands(page)).slice(2), held < 300 ? ["seekToSeconds 784"] : []);
+        assert.equal(await page.locator(".player-rate").isVisible(), held >= 300);
+    } finally { await page.close(); }
+});
+
+for (const change of ["title", "stream", "blur", "back"] as const) test(`an arrow down through a ${change} does not skip on release`, async () => {
+    const { page } = await open();
+    try {
+        await show(page, { ...playing(TRACKS), previewKey: "ready" });
+        await remote(page, UP);
+        await holdKey(page, RIGHT);
+        await page.clock.runFor(100);
+        if (change === "title") await show(page, { ...playing(TRACKS), title: "Another Movie", previewKey: "other" });
+        else if (change === "stream") await show(page, { ...playing(TRACKS), previewKey: undefined });
+        else if (change === "blur") await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+        else await remote(page, BACK);
+        await keyEvent(page, "keyup", RIGHT);
+        await page.clock.runFor(400);
+        assert.deepEqual(await commands(page), []);
+    } finally { await page.close(); }
+});
+
+test("a stream change after a sent skip drops the next skip still being chosen", async () => {
+    const { page } = await open();
+    try {
+        await show(page, { ...playing(TRACKS), previewKey: "ready" });
+        await remote(page, UP);
+        await press(page, RIGHT);
+        await press(page, RIGHT);
+        assert.equal(await page.getByRole("slider").getAttribute("aria-valuenow"), "774");
+        await show(page, { ...playing(TRACKS), previewKey: undefined });
+        await page.clock.runFor(400);
+        assert.deepEqual(await commands(page), ["seekToSeconds 764"]);
+    } finally { await page.close(); }
+});
+
 for (const landing of ["same-plan", "replacement-plan"] as const) test(`a scrub opened during a skip survives only a ${landing} landing`, async () => {
     const { page } = await open();
     try {

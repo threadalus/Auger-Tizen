@@ -28,6 +28,8 @@ type State =
 interface Grant {
     value: LiveSession;
     stalls: LiveStalls;
+    /** An open wait started here. A reconnect of this session keeps it until the picture moves again. */
+    stalledSince?: number | undefined;
     release: () => Promise<void>;
     since: number;
     /** Samsung's player has been given this stream. Only a new load may open it again. */
@@ -95,17 +97,20 @@ export class LivePlayer {
         return { format: this.format, playedMs: this.playedMs + current, buffering: this.buffering };
     }
 
-    // A heartbeat samples the open stall. Only leaving buffering commits it to this session.
+    // A heartbeat samples the open stall. Only a returned picture or the viewer's pause commits it to this session.
     private stallTotals(grant: Grant): LiveStalls {
         const totals = grant.stalls;
-        if (this.state.phase !== "playing" || this.state.mode !== "buffering") return totals;
-        const ms = this.clock.now() - this.state.since;
+        if (grant.stalledSince === undefined) return totals;
+        const ms = this.clock.now() - grant.stalledSince;
         if (ms < 250) return totals;
         return { stall_count: Math.min(100000, totals.stall_count + 1), stalled_ms: Math.min(86400000, totals.stalled_ms + Math.round(ms)) };
     }
 
     private set(state: State): void {
-        if (this.grant) this.grant.stalls = this.stallTotals(this.grant);
+        if (this.grant && state.phase === "playing" && (state.mode === "playing" || state.mode === "paused")) {
+            this.grant.stalls = this.stallTotals(this.grant);
+            this.grant.stalledSince = undefined;
+        }
         this.playedMs = this.stats.playedMs;
         this.state = state;
         this.changed();
@@ -321,6 +326,7 @@ export class LivePlayer {
             onbufferingstart: () => {
                 if (this.grant !== grant || this.state.phase !== "playing" || this.state.mode !== "playing") return;
                 this.buffering++;
+                grant.stalledSince = this.clock.now();
                 this.step(interrupted, 8000);
                 this.set({ phase: "playing", mode: "buffering", since: this.clock.now() });
             },
