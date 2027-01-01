@@ -458,19 +458,19 @@ for (const view of ["guide", "onNow"] as const) for (const failed of [false, tru
         const { store, fake } = await browse();
         const path = view === "guide" ? "/tv/guide" : "/tv/on-now";
         store.view = view === "guide" ? "onNow" : "guide";
-        store.place = { index: 170, channel: "170" };
         if (view === "onNow") fake.script("/tv/on-now?limit=100", failed ? problem(404, "not_found", "private") : { status: 200, body: fixture("tv_on_now") });
         else if (failed) fake.extraRoutes.unshift((_method, route) => route.startsWith("/tv/guide?") ? problem(404, "not_found", "private") : undefined);
         const held = fake.hold(path, true);
         store.choose(view);
         await settle();
         assert.equal(fake.heldReplies, 1);
+        store.place = { index: 170, channel: "170" };
         store.focusMoved("scope");
         held.release();
         await settle();
         assert.equal(store.readFailed, failed);
         assert.equal(store.hasRows, !failed);
-        assert.equal(store.place.index, 0);
+        assert.equal(store.place.index, failed ? 170 : 0);
         store.cover();
     });
 }
