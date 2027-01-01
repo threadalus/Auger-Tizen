@@ -1048,6 +1048,7 @@
  "profiles.signedInAs": "Logget på som {name}",
  "profiles.tile.appleTvUser": "Apple TV-bruker",
  "profiles.tile.pairedAppleTvUser": "Sammenkoblet med denne Apple TV-brukeren",
+ "remote.devices.failed": "Kunne ikke endre avspillingen. Prøv igjen.",
  "requests.action.cancel": "Avbryt forespørsel",
  "requests.action.notify": "Varsle meg",
  "requests.action.openInLibrary": "Åpne i biblioteket",

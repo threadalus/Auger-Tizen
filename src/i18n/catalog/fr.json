@@ -1048,6 +1048,7 @@
  "profiles.signedInAs": "Compte connecté : {name}",
  "profiles.tile.appleTvUser": "Utilisateur Apple TV",
  "profiles.tile.pairedAppleTvUser": "Associé à cet utilisateur Apple TV",
+ "remote.devices.failed": "Impossible de modifier la lecture. Réessayez.",
  "requests.action.cancel": "Annuler la demande",
  "requests.action.notify": "M’avertir",
  "requests.action.openInLibrary": "Ouvrir dans la bibliothèque",

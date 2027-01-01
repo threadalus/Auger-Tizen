@@ -1048,6 +1048,7 @@
  "profiles.signedInAs": "Ви ввійшли як {name}",
  "profiles.tile.appleTvUser": "Користувач Apple TV",
  "profiles.tile.pairedAppleTvUser": "Пов’язано з цим користувачем Apple TV",
+ "remote.devices.failed": "Не вдалося змінити відтворення. Спробуйте ще раз.",
  "requests.action.cancel": "Скасувати запит",
  "requests.action.notify": "Сповістити мене",
  "requests.action.openInLibrary": "Відкрити в бібліотеці",

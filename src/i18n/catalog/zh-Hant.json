@@ -1048,6 +1048,7 @@
  "profiles.signedInAs": "以 {name} 身分登入",
  "profiles.tile.appleTvUser": "Apple TV 使用者",
  "profiles.tile.pairedAppleTvUser": "已與這位 Apple TV 使用者配對",
+ "remote.devices.failed": "無法變更播放。請再試一次。",
  "requests.action.cancel": "取消請求",
  "requests.action.notify": "通知我",
  "requests.action.openInLibrary": "在媒體庫中開啟",

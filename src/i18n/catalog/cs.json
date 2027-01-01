@@ -1048,6 +1048,7 @@
  "profiles.signedInAs": "Přihlášeno jako {name}",
  "profiles.tile.appleTvUser": "Uživatel Apple TV",
  "profiles.tile.pairedAppleTvUser": "Spárováno s tímto uživatelem Apple TV",
+ "remote.devices.failed": "Přehrávání se nepodařilo změnit. Zkuste to znovu.",
  "requests.action.cancel": "Zrušit žádost",
  "requests.action.notify": "Upozornit mě",
  "requests.action.openInLibrary": "Otevřít v knihovně",

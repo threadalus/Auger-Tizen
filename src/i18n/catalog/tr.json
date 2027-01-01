@@ -1048,6 +1048,7 @@
  "profiles.signedInAs": "Oturum açan: {name}",
  "profiles.tile.appleTvUser": "Apple TV kullanıcısı",
  "profiles.tile.pairedAppleTvUser": "Bu Apple TV kullanıcısıyla eşlendi",
+ "remote.devices.failed": "Oynatma değiştirilemedi. Tekrar deneyin.",
  "requests.action.cancel": "İsteği iptal et",
  "requests.action.notify": "Bana bildir",
  "requests.action.openInLibrary": "Kitaplıkta aç",

@@ -1,8 +1,21 @@
-import { decodeRemoteSnapshot, type RemoteResponseRequest, type RemoteSyncRequest, type RemoteSnapshot } from "../contracts/v2/remotePlayback.ts";
+import { decodeRemoteSnapshot, type RemoteResponseRequest, type RemoteSyncRequest, type RemoteSnapshot, type RemoteTransportRequest } from "../contracts/v2/remotePlayback.ts";
 import type { JsonBody, RequestSpec } from "./http.ts";
+import { WireError } from "../contracts/v2/wire.ts";
 
 /** Remote mutations are replay-safe only when their identical domain body is reused. */
 export const remotePlaybackOperations = {
+    operate: (body: RemoteTransportRequest): RequestSpec<RemoteSnapshot> => ({
+        method: "POST",
+        path: "/playback/remote/operations",
+        retry: "never",
+        replayAfterRefresh: true,
+        body,
+        decode: value => {
+            const snapshot = decodeRemoteSnapshot(value);
+            if (!snapshot.operations.some(operation => operation.id === body.id)) throw new WireError("remote_snapshot.operations", "the requested operation");
+            return snapshot;
+        },
+    }),
     sync: (body: RemoteSyncRequest): RequestSpec<RemoteSnapshot> => ({
         method: "POST",
         path: "/playback/remote/sync",

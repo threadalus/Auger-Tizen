@@ -1048,6 +1048,7 @@
  "profiles.signedInAs": "{name}としてサインイン中",
  "profiles.tile.appleTvUser": "Apple TVユーザー",
  "profiles.tile.pairedAppleTvUser": "このApple TVユーザーとペアリング済み",
+ "remote.devices.failed": "再生を変更できませんでした。もう一度お試しください。",
  "requests.action.cancel": "リクエストをキャンセル",
  "requests.action.notify": "通知を受け取る",
  "requests.action.openInLibrary": "ライブラリで開く",

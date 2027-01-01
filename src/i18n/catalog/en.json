@@ -2418,6 +2418,7 @@
  "remote.chooseTv": "Choose TV",
  "remote.controlMode": "TV control mode",
  "remote.controlModeActive": "Active",
+ "remote.devices.failed": "Couldn’t change playback. Try again.",
  "remote.error.chooseTvFirst": "Choose a TV from Home before playing.",
  "remote.error.identityChanged": "Your server or profile changed. Try playing again.",
  "remote.error.pairingRefused": "The TV didn't accept this iPhone's pairing. On the TV, open Connect a Phone in Silo and scan its code again.",

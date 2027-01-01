@@ -1048,6 +1048,7 @@
  "profiles.signedInAs": "{name} 계정으로 로그인됨",
  "profiles.tile.appleTvUser": "Apple TV 사용자",
  "profiles.tile.pairedAppleTvUser": "이 Apple TV 사용자와 페어링됨",
+ "remote.devices.failed": "재생을 변경할 수 없어요. 다시 시도해 주세요.",
  "requests.action.cancel": "요청 취소",
  "requests.action.notify": "알림 받기",
  "requests.action.openInLibrary": "라이브러리에서 열기",

@@ -371,6 +371,7 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         const view = live();
         const name = detail ?? root;
         if (name === undefined) return;
+        if (videoPicker?.field === "speed" && view?.hud?.speeds.length === 0) restoreSubtitlePicker();
         // A job that finishes while its menu is open returns to the tracks, where the result is; the finished job is dismissed so the menu reopens on its languages.
         if (aiDialog && aiPhase === "busy" && tracks.ai?.phase === "completed") {
             aiDialog = undefined;

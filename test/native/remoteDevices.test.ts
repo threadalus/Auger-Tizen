@@ -25,7 +25,7 @@ const capabilities: PlaybackCapabilities = {
 };
 
 function snapshot(commands: readonly RemoteCommand[] = [], revision = 1, serverMs = 1_000): RemoteSnapshot {
-    return { selfId: "tv", devices: [], revision, serverMs, commands };
+    return { selfId: "tv", devices: [], revision, serverMs, commands, operations: [] };
 }
 
 function command(action: RemoteCommand["action"], operationAction: RemoteCommand["operationAction"], id = "command-1"): RemoteCommand {
@@ -52,6 +52,7 @@ function command(action: RemoteCommand["action"], operationAction: RemoteCommand
 }
 
 class FakePlayer implements RemotePlaybackPort {
+    setGroupTransport(): void {}
     state: RemotePlaybackState | undefined;
     readonly controls: { name: RemoteControlName; position: number | undefined }[] = [];
     stopResult: RemoteStopOutcome = { accepted: true, sessionId: "session-1", positionSeconds: 12 };

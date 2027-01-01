@@ -1048,6 +1048,7 @@
  "profiles.signedInAs": "Prijavljeni ste kao {name}",
  "profiles.tile.appleTvUser": "Korisnik uređaja Apple TV",
  "profiles.tile.pairedAppleTvUser": "Uparen s ovim korisnikom uređaja Apple TV",
+ "remote.devices.failed": "Promjena reprodukcije nije uspjela. Pokušajte ponovno.",
  "requests.action.cancel": "Otkaži zahtjev",
  "requests.action.notify": "Obavijesti me",
  "requests.action.openInLibrary": "Otvori u medijateci",

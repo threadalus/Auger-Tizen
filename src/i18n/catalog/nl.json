@@ -1048,6 +1048,7 @@
  "profiles.signedInAs": "Ingelogd als {name}",
  "profiles.tile.appleTvUser": "Apple TV-gebruiker",
  "profiles.tile.pairedAppleTvUser": "Gekoppeld aan deze Apple TV-gebruiker",
+ "remote.devices.failed": "Kan het afspelen niet wijzigen. Probeer het opnieuw.",
  "requests.action.cancel": "Aanvraag annuleren",
  "requests.action.notify": "Mij informeren",
  "requests.action.openInLibrary": "Openen in bibliotheek",

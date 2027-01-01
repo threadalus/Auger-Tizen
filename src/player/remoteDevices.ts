@@ -13,6 +13,7 @@ import {
 } from "../contracts/v2/remotePlayback.ts";
 import type { PlaybackCapabilities } from "../contracts/v2/playback.ts";
 import type { RemoteControlName, RemotePlaybackPort, RemotePlaybackState } from "./controller.ts";
+import { GroupTransport } from "./groupTransport.ts";
 
 export interface RemoteDevicesSession extends Pick<NativeSession, "call" | "activeProfile" | "authoritySignal" | "onAuthorityChange"> {}
 
@@ -115,6 +116,7 @@ export class RemoteDevices {
     private capabilityGeneration = -1;
     private disabledGeneration = -1;
     private snapshot: RemoteSnapshot | undefined;
+    private group: GroupTransport | undefined;
     private serverOffsetMs = 0;
     private pollAbort: AbortController | undefined;
     private pollWaits = false;
@@ -151,6 +153,7 @@ export class RemoteDevices {
         if (this.player === player) return;
         this.stopPlayerSubscription?.();
         this.stopPlayerSubscription = undefined;
+        this.clearGroup();
         this.player = player;
         if (player !== undefined) this.stopPlayerSubscription = player.subscribeRemote(() => this.playerChanged());
         this.playerChanged();
@@ -160,6 +163,7 @@ export class RemoteDevices {
         if (this.destroyed || this.visible === visible) return;
         this.visible = visible;
         if (!visible) {
+            this.clearGroup();
             this.abortCommands();
             // Only what has not begun runs again when the TV returns.
             for (const [id, state] of this.commands) if (state.phase === "seen" && state.response === undefined) this.commands.delete(id);
@@ -180,6 +184,7 @@ export class RemoteDevices {
         if (this.destroyed) return;
         this.destroyed = true;
         this.visible = false;
+        this.clearGroup();
         this.lifetime.abort();
         this.commandAbort.abort();
         this.stopFollowing();
@@ -198,6 +203,7 @@ export class RemoteDevices {
         this.capabilityGeneration = -1;
         this.disabledGeneration = -1;
         this.snapshot = undefined;
+        this.clearGroup();
         this.serverOffsetMs = 0;
         this.commands.clear();
         this.reported = undefined;
@@ -218,8 +224,10 @@ export class RemoteDevices {
 
     private playerChanged(): void {
         for (const listener of [...this.playerListeners]) listener();
+        const state = this.reportableState();
+        if (this.group && this.group.source.sessionId !== state?.sessionId) this.clearGroup();
         // The player redraws several times a second. Interrupt the wait only for what the server cannot work out itself.
-        if (this.isNews(this.reportableState())) this.wakePoll();
+        if (this.isNews(state)) this.wakePoll();
     }
 
     private isNews(state: RemotePlaybackState | undefined): boolean {
@@ -281,7 +289,7 @@ export class RemoteDevices {
                 try {
                     const result = await this.session.call({ ...remotePlaybackOperations.sync(request), profileScoped: true, signal: abort.signal });
                     if (generation !== this.authorityGeneration || this.destroyed || !this.visible) return;
-                    this.accept(result);
+                    this.accept(result, request.revision);
                     this.backoffMs = INITIAL_BACKOFF_MS;
                     unchanged = result.revision <= (request.revision ?? 0) && this.clock.now() - sentAt < REPOLL_MS;
                 } finally {
@@ -297,10 +305,12 @@ export class RemoteDevices {
                 if (requestAbort?.signal.aborted === true) continue;
                 if (isRefused(error)) {
                     this.disabledGeneration = generation;
+                    this.clearGroup();
                     return;
                 }
                 if (statusOf(error) === 409 && sessionId !== undefined && sessionId !== this.refusedSession) {
                     this.refusedSession = sessionId;
+                    this.clearGroup();
                     continue;
                 }
                 const delay = retryAfterMs(error) || this.backoffMs;
@@ -368,12 +378,42 @@ export class RemoteDevices {
         return state;
     }
 
-    private accept(snapshot: RemoteSnapshot): void {
+    private clearGroup(): void {
+        if (!this.group) return;
+        this.group.destroy();
+        this.group = undefined;
+        this.player?.setGroupTransport(undefined);
+    }
+
+    private syncGroup(snapshot: RemoteSnapshot): void {
+        const self = snapshot.devices.find(device => device.id === snapshot.selfId);
+        const { id, groupId, sessionId } = self ?? {};
+        if (!id || !groupId || !sessionId || sessionId !== this.reportableState()?.sessionId || !this.capability?.features.includes("playback_group_v1")) {
+            return this.clearGroup();
+        }
+        const source = this.group?.source;
+        if (source?.id !== id || source.groupId !== groupId || source.sessionId !== sessionId) {
+            this.group?.destroy();
+            this.group = new GroupTransport({ id, groupId, sessionId }, {
+                session: this.session,
+                clock: this.clock,
+                accept: result => this.accept(result),
+                refresh: () => this.wakePoll(),
+                changed: failed => this.player?.setGroupTransport(this.group, failed),
+            });
+            this.player?.setGroupTransport(this.group);
+        }
+        this.group?.accept(snapshot);
+    }
+
+    private accept(snapshot: RemoteSnapshot, pollRevision?: number): void {
         const current = this.snapshot;
-        // One poll is out at a time, so a lower revision means that the server was restored, perhaps with its clock.
+        // Only a poll of the latest revision can detect a server restore. Older replies can race an operation.
+        if (current && snapshot.revision < current.revision && pollRevision !== current.revision) return;
         if (current !== undefined && snapshot.revision === current.revision && snapshot.serverMs < current.serverMs) return;
         this.snapshot = snapshot;
         this.serverOffsetMs = snapshot.serverMs - this.clock.now();
+        this.syncGroup(snapshot);
         for (const [id, state] of this.commands) {
             if (snapshot.commands.some(command => command.id === id)) continue;
             // The server took it back. A start that has not played yet must not.
@@ -416,7 +456,7 @@ export class RemoteDevices {
         const following: NonNullable<RemoteDevices["following"]> = this.following !== undefined && this.following.sessionId === state.sessionId ? this.following : { sessionId: state.sessionId!, seeks: 0 };
         this.following = following;
         // Two versions of a title can have different timelines, and a control under way moves both screens.
-        if (leader.contentId !== state.contentId || leader.fileId !== state.fileId || leader.paused || state.paused || snapshot.commands.length > 0) return;
+        if (leader.contentId !== state.contentId || leader.fileId !== state.fileId || leader.paused || state.paused || snapshot.commands.length > 0 || this.group?.pending) return;
         if (!state.busy) {
             const target = leader.position + (this.clock.now() + this.serverOffsetMs - snapshot.serverMs) / 1000;
             const gap = target - state.positionSeconds;
@@ -639,6 +679,7 @@ export class RemoteDevices {
         state.phase = "acting";
         const outcome = await player.remoteControl(name, command.position);
         if (outcome.status !== "completed") return this.respond(state, "failed");
+        if (command.action === "seek") this.group?.seekApplied(command.operationId);
         const after = this.player?.remoteState();
         state.phase = "settled";
         this.respond(state, "applied", after?.positionSeconds ?? command.position, after?.sessionId ?? command.sessionId);
@@ -700,6 +741,7 @@ export class RemoteDevices {
             if (signal.aborted || this.destroyed) return;
             if (isRefused(error)) {
                 this.disabledGeneration = this.authorityGeneration;
+                this.clearGroup();
                 this.abortPoll();
                 return;
             }

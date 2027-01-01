@@ -3799,3 +3799,53 @@ appTest("remembered-profile cold launch shows the Auger startup splash during of
     }
     assert.equal(await tv.page.locator(".auger-startup-splash").count(), 0);
 });
+
+appTest("a TV joining a group closes the open speed picker and shares its remote presses (#1407)", async (tv, playback) => {
+    tv.fake.remoteDevicesEnabled = true;
+    let grouped = false;
+    let revision = 1;
+    const operations: Record<string, unknown>[] = [];
+    tv.fake.extraRoutes.unshift((method, path, _headers, body) => {
+        if (method !== "POST" || !path.startsWith("/playback/remote/")) return undefined;
+        if (path === "/playback/remote/operations" && body) operations.push(body);
+        const session = [...playback.sessions.keys()][0];
+        const devices = grouped ? [
+            { id: "tv", group_id: "group", session_id: session, position: 100, leader: true },
+            { id: "phone", group_id: "group", session_id: "phone-session", position: 100 },
+        ] : [];
+        return { status: 200, body: { self_id: "tv", revision, server_ms: 10_000 + revision, devices, commands: [],
+            operations: operations.map(op => ({ id: op.id, action: op.action, status: "failed" })) } };
+    });
+    await signIn(tv);
+    await tv.page.evaluate(() => {
+        const avplay = window.appHarness.avplay;
+        Object.assign(avplay, { setSpeed: (speed: number) => (avplay.calls as string[]).push("setSpeed " + speed) });
+    });
+    await startMovie(tv);
+    await tv.page.evaluate(() => window.appHarness.avplay.tick(100_000));
+    await tv.remote(40);
+    await tv.page.locator('[data-screen="player"] [data-focus="playback"]').click();
+    const speed = tv.page.locator('[data-focus="video-speed"]');
+    await speed.click();
+    await tv.remote(40);
+    assert.equal(await tv.focused(), "subtitle-picker:2");
+    grouped = true;
+    revision++;
+    await tv.eventually(async () => await tv.page.locator(".player-menu-picker").count() === 0, "the group closed the picker");
+    assert.equal(await tv.focused(), "video-speed");
+    assert.equal(await speed.getAttribute("aria-disabled"), "true");
+    await tv.remote(10009);
+    await tv.remote(19);
+    await tv.eventually(async () => operations.length === 1, "the group received Pause");
+    assert.equal(await tv.page.evaluate(() => window.appHarness.avplay.state), "PLAYING");
+    await tv.remote(417);
+    await tv.eventually(async () => operations.length === 2, "the group received the timed skip");
+    assert.deepEqual(operations.map(op => [op.action, op.position]), [["pause", undefined], ["seek", 110]]);
+    grouped = false;
+    revision++;
+    await tv.remote(40);
+    await tv.page.locator('[data-screen="player"] [data-focus="playback"]').click();
+    await tv.eventually(async () => await speed.getAttribute("aria-disabled") === "false", "the speed choices came back");
+    await speed.click();
+    assert.deepEqual(await tv.page.locator(".player-menu-picker-options [data-focus]").allInnerTexts(), ["1×", "2×"]);
+});

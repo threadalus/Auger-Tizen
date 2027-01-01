@@ -1048,6 +1048,7 @@
  "profiles.signedInAs": "Kirjautuneena: {name}",
  "profiles.tile.appleTvUser": "Apple TV -käyttäjä",
  "profiles.tile.pairedAppleTvUser": "Yhdistetty tähän Apple TV -käyttäjään",
+ "remote.devices.failed": "Toiston muuttaminen epäonnistui. Yritä uudelleen.",
  "requests.action.cancel": "Peruuta pyyntö",
  "requests.action.notify": "Ilmoita minulle",
  "requests.action.openInLibrary": "Avaa kirjastossa",
