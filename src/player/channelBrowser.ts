@@ -300,9 +300,10 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
                 moreGroups = next;
             }
             groups = [...found.values()];
-            if (!groups.length) drawRail();
-            if (pane === "groups") showMenu(groups.length ? "groups" : "main", undefined, Math.min(scopeIndex, groups.length - 1));
-            else redrawMenu();
+            if (pane === "groups") {
+                drawRail();
+                showMenu(groups.length ? "groups" : "main", undefined, Math.min(scopeIndex, groups.length - 1));
+            } else redrawMenu();
         } catch (error) {
             if (signal.aborted) return;
             if (cursor && !groupsRestarted && error instanceof ApiError && error.problemId === "invalid_cursor") {
