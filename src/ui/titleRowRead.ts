@@ -4,12 +4,14 @@
 import { ApiError } from "../api/errors.ts";
 import type { RequestSpec } from "../api/http.ts";
 import type { CatalogSearchCapabilities } from "../contracts/v2/discovery.ts";
+import type { ItemFlags } from "../contracts/v2/catalog.ts";
+import type { CardFlags } from "./cardFlags.ts";
 import type { NativeSession } from "../session/session.ts";
 
 export type RowSupport = "on" | "off" | "unknown";
 
 export function titlePageCapabilities(read: () => Promise<CatalogSearchCapabilities>): {
-    readonly supports: (feature: "boxSets" | "itemCollections") => Promise<RowSupport>;
+    readonly supports: (feature: "boxSets" | "itemCollections" | "itemsBatch") => Promise<RowSupport>;
     readonly seed: (capability: CatalogSearchCapabilities) => void;
 } {
     let answer: Promise<CatalogSearchCapabilities | undefined> | undefined;
@@ -40,6 +42,7 @@ export function titlePageCapabilities(read: () => Promise<CatalogSearchCapabilit
 /** A failed reread keeps the row; the server answering 404 removes it. */
 export class TitleRowRead<T> {
     value: T | undefined;
+    cards?: { flags: CardFlags; items(value: T): readonly ItemFlags[] };
     private readonly session: NativeSession;
     private readonly request: () => RequestSpec<T | undefined>;
     private readonly supported: () => Promise<RowSupport>;
@@ -83,8 +86,10 @@ export class TitleRowRead<T> {
                 this.changed();
             }
             if (support !== "on") return;
+            const record = this.cards?.flags.listing();
             const fresh = await this.session.call({ ...this.request(), profileScoped: true, signal: controller.signal });
             if (!current()) return;
+            if (this.cards && fresh !== undefined) record?.(this.cards.items(fresh));
             this.value = fresh;
             this.changed();
         } catch (error) {
