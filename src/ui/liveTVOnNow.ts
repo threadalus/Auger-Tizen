@@ -312,6 +312,8 @@ export class OnNow {
         return stop;
     }
 
+    get complete(): boolean { return this.loaded && !this.next; }
+
     get rows(): readonly LiveTVOnNowItem[] {
         const time = this.now;
         const kind = this.browse?.listing().program_kind;

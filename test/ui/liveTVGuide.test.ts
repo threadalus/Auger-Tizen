@@ -759,18 +759,22 @@ for (const view of ["guide", "onNow"]) test(view + " announces a refused favorit
         await tv.eventually(async () => tv.fake.heldReplies === 1, "held favorite");
         await tv.remote(10009);
         await on(tv, "channel:" + id);
+        const reads = () => tv.fake.requests.filter(r => r.path.startsWith(view === "guide" ? "/tv/guide?" : "/tv/on-now?")).length;
+        const before = reads();
         held.release();
-        await tv.eventually(async () => !tv.pendingReplies, "favorite refused");
+        await tv.eventually(async () => reads() === before + 1 && !tv.pendingReplies, "listing refreshed after refusal");
         const notice = tv.page.getByRole("alert").filter({ hasText: "Couldn’t update favorites." });
-        await tv.eventually(() => notice.isVisible(), "favorite warning after Back");
-        const bounds = (await notice.boundingBox())!;
-        assert.ok(bounds.x > 960 && bounds.y > 540);
+        await tv.eventually(async () => {
+            const bounds = await notice.boundingBox();
+            return !!bounds && bounds.x > 960 && bounds.y > 540;
+        }, "favorite warning visible at bottom right after Back");
         assert.equal(await tv.focused(), "channel:" + id);
         await tv.jump(4999);
         assert.equal(await notice.isVisible(), true);
         await tv.jump(1);
         assert.equal(await notice.count(), 0);
         assert.equal(await tv.focused(), "channel:" + id);
+        assert.equal(reads(), before + 1);
         assert.equal(tv.fake.requests.filter(r => r.path === path).length, 1);
     } finally { held.release(); await tv.page.context().close(); }
 });
@@ -1910,7 +1914,10 @@ test("Live empty favorites, collections and searches explain the active filter",
             assert.equal(await key(tv, "retry").count(), 0);
             assert.equal(await state.locator("svg").count(), 1);
             assert.ok((await state.locator("svg").boundingBox())!.width >= 90);
-            if (choice === "favorites") assert.notEqual(await key(tv, "scope").locator("svg").evaluate(icon => getComputedStyle(icon).fill), "none");
+            if (choice === "favorites") {
+                assert.notEqual(await key(tv, "scope").locator("svg path").evaluate(path => getComputedStyle(path).fill), "none");
+                assert.equal(await key(tv, "scope").locator("svg path").getAttribute("d"), await state.locator("svg path").getAttribute("d"));
+            }
             assert.ok((await state.innerText()).includes(hint));
             await key(tv, "clear").click();
             await state.filter({ hasText: "No channels yet" }).waitFor();

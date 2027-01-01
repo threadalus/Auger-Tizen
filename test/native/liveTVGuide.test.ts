@@ -1277,7 +1277,7 @@ test("favorite presses update both views immediately and a refusal restores the 
     await Promise.all([first, second]);
     assert.deepEqual(writes(), ["PUT", "DELETE"]);
     assert.deepEqual(values(), [true, true, true]);
-    assert.equal(store.writeFailed, true);
+    assert.equal(store.favoriteFailed, true);
     store.cover();
 });
 
