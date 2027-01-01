@@ -1259,6 +1259,8 @@
  "settings.general.showAdvisoryAgeFooter": "Anbefalt alder for seere. Begrenser ikke avspilling.",
  "settings.general.syncSourceHeaderTv": "SYNKRONISERINGSKILDE",
  "settings.general.useSyncedTvSettings": "Bruk synkroniserte TV-innstillinger",
+ "settings.general.watchPartyOffGuestMessage": "Du forlater Watch Party-en og slår av Watch Party på denne enheten. Den fortsetter for alle andre.",
+ "settings.general.watchPartyOffHostMessage": "Du er vert. Du forlater Watch Party-en og slår av Watch Party på denne enheten. Watch Party-en avsluttes for alle om to minutter med mindre du slår på Watch Party og blir med igjen.",
  "settings.general.watchPartySubtitle": "Se sammen, synkronisert.",
  "settings.general.watchPartyTitle": "Watch Party",
  "settings.heldChange.discard": "Forkast ventende endring",

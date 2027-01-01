@@ -1259,6 +1259,8 @@
  "settings.general.showAdvisoryAgeFooter": "建议的观看年龄。不会限制播放。",
  "settings.general.syncSourceHeaderTv": "同步来源",
  "settings.general.useSyncedTvSettings": "使用同步的电视设置",
+ "settings.general.watchPartyOffGuestMessage": "你将离开此Watch Party，并在此设备上关闭Watch Party。其他人的Watch Party将继续进行。",
+ "settings.general.watchPartyOffHostMessage": "你是主持人。你将离开此Watch Party，并在此设备上关闭Watch Party。除非你在2分钟内开启Watch Party并重新加入，否则此Watch Party将为所有人结束。",
  "settings.general.watchPartySubtitle": "同步一起看。",
  "settings.general.watchPartyTitle": "Watch Party",
  "settings.heldChange.discard": "放弃未保存的更改",

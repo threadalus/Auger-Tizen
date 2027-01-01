@@ -1259,6 +1259,8 @@
  "settings.general.showAdvisoryAgeFooter": "Suositellut katsojaiät. Ei rajoita toistoa.",
  "settings.general.syncSourceHeaderTv": "SYNKRONOINTILÄHDE",
  "settings.general.useSyncedTvSettings": "Käytä synkronoituja tv-asetuksia",
+ "settings.general.watchPartyOffGuestMessage": "Poistut Watch Partysta, ja Watch Party poistetaan käytöstä tässä laitteessa. Watch Party jatkuu kaikille muille.",
+ "settings.general.watchPartyOffHostMessage": "Olet järjestäjä. Poistut Watch Partysta, ja Watch Party poistetaan käytöstä tässä laitteessa. Watch Party päättyy kaikilta kahden minuutin kuluttua, ellet ota Watch Partya käyttöön ja liity uudelleen.",
  "settings.general.watchPartySubtitle": "Katso yhdessä samaan tahtiin.",
  "settings.general.watchPartyTitle": "Watch Party",
  "settings.heldChange.discard": "Hylkää tallentamaton muutos",

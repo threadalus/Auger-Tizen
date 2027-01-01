@@ -1259,6 +1259,8 @@
  "settings.general.showAdvisoryAgeFooter": "Preporučena dob gledatelja. Ne ograničava reprodukciju.",
  "settings.general.syncSourceHeaderTv": "IZVOR SINKRONIZACIJE",
  "settings.general.useSyncedTvSettings": "Koristi sinkronizirane TV postavke",
+ "settings.general.watchPartyOffGuestMessage": "Napustit ćete party i isključiti Watch Party na ovom uređaju. Party se nastavlja za sve ostale.",
+ "settings.general.watchPartyOffHostMessage": "Vi ste domaćin. Napustit ćete party i isključiti Watch Party na ovom uređaju. Party će za sve završiti za dvije minute osim ako ne uključite Watch Party i ponovno se pridružite.",
  "settings.general.watchPartySubtitle": "Gledajte zajedno, sinkronizirano.",
  "settings.general.watchPartyTitle": "Watch Party",
  "settings.heldChange.discard": "Odbaci nespremljenu promjenu",

@@ -1259,6 +1259,8 @@
  "settings.general.showAdvisoryAgeFooter": "Рекомендуемый возраст зрителей. Не ограничивает воспроизведение.",
  "settings.general.syncSourceHeaderTv": "ИСТОЧНИК СИНХРОНИЗАЦИИ",
  "settings.general.useSyncedTvSettings": "Использовать синхронизированные настройки ТВ",
+ "settings.general.watchPartyOffGuestMessage": "Вы покинете Watch Party, и функция Watch Party будет выключена на этом устройстве. Для остальных участников Watch Party продолжится.",
+ "settings.general.watchPartyOffHostMessage": "Вы организатор. Вы покинете Watch Party, и функция Watch Party будет выключена на этом устройстве. Через две минуты Watch Party завершится для всех, если вы не включите Watch Party и не вернётесь.",
  "settings.general.watchPartySubtitle": "Смотрите вместе синхронно.",
  "settings.general.watchPartyTitle": "Watch Party",
  "settings.heldChange.discard": "Отменить несохранённое изменение",

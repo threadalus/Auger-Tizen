@@ -1259,6 +1259,8 @@
  "settings.general.showAdvisoryAgeFooter": "Doporučený věk diváků. Neomezuje přehrávání.",
  "settings.general.syncSourceHeaderTv": "ZDROJ SYNCHRONIZACE",
  "settings.general.useSyncedTvSettings": "Použít synchronizované nastavení TV",
+ "settings.general.watchPartyOffGuestMessage": "Opustíte Watch Party a vypnete Watch Party v tomto zařízení. Pro ostatní bude Watch Party pokračovat.",
+ "settings.general.watchPartyOffHostMessage": "Jste hostitel. Opustíte Watch Party a vypnete Watch Party v tomto zařízení. Pokud Watch Party znovu nezapnete a nepřipojíte se, skončí pro všechny za dvě minuty.",
  "settings.general.watchPartySubtitle": "Synchronizované společné sledování.",
  "settings.general.watchPartyTitle": "Watch Party",
  "settings.heldChange.discard": "Zahodit neuloženou změnu",

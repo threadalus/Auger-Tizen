@@ -978,7 +978,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     };
     const probeWatchParty = (): void => {
         if (!experimental.isEnabled("watchParty")) {
-            watchPartyHub?.leave();
+            if (watchPartyHub?.state.room !== undefined) watchPartyHub.leave();
             watchPartyHub?.stop();
             watchPartyHub = undefined;
             setWatchPartyOffered(false);
@@ -3300,6 +3300,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 if (spoilersBeforeSettings?.hidesImages !== spoilersAfterSettings?.hidesImages || spoilersBeforeSettings?.hidesOverviews !== spoilersAfterSettings?.hidesOverviews) shell.repaint();
                 probeWatchParty();
             }, server.profileLaunch, {
+                watchParty: watchPartyHub,
                 livePlatform: options.livePlatform,
                 liveTV: () => liveFeature.enabled,
                 openNotInterested: () => {

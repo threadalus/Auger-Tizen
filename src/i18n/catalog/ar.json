@@ -1259,6 +1259,8 @@
  "settings.general.showAdvisoryAgeFooter": "الأعمار المقترحة للمشاهدين. لا يقيّد التشغيل.",
  "settings.general.syncSourceHeaderTv": "مصدر المزامنة",
  "settings.general.useSyncedTvSettings": "استخدام إعدادات التلفزيون المتزامنة",
+ "settings.general.watchPartyOffGuestMessage": "ستغادر Watch Party وسيتم تعطيل Watch Party على هذا الجهاز. تستمر Watch Party لبقية المشاركين.",
+ "settings.general.watchPartyOffHostMessage": "أنت المضيف. ستغادر Watch Party وسيتم تعطيل Watch Party على هذا الجهاز. ستنتهي Watch Party للجميع خلال دقيقتين ما لم تفعّل Watch Party وتنضم مجددًا.",
  "settings.general.watchPartySubtitle": "المشاهدة الجماعية بشكل متزامن.",
  "settings.general.watchPartyTitle": "Watch Party",
  "settings.heldChange.discard": "تجاهل التغيير المعلّق",

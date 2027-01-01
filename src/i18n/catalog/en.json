@@ -2816,6 +2816,8 @@
  "settings.general.topMenuFooterTv": "Adds an Audiobooks tab when an audiobook library is available.",
  "settings.general.topMenuHeaderTv": "TOP MENU",
  "settings.general.useSyncedTvSettings": "Use Synced TV Settings",
+ "settings.general.watchPartyOffGuestMessage": "You'll leave the party and turn off Watch Party on this device. The party continues for everyone else.",
+ "settings.general.watchPartyOffHostMessage": "You're the host. You'll leave the party and turn off Watch Party on this device. The party ends for everyone in two minutes unless you turn on Watch Party and rejoin.",
  "settings.general.watchPartySubtitle": "Watch together in sync.",
  "settings.general.watchPartyTitle": "Watch Party",
  "settings.heldChange.body": "A change couldn’t be saved to the server. It stays on this device until you try again or discard it.",

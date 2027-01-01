@@ -1259,6 +1259,8 @@
  "settings.general.showAdvisoryAgeFooter": "推奨視聴年齢です。再生は制限されません。",
  "settings.general.syncSourceHeaderTv": "同期元",
  "settings.general.useSyncedTvSettings": "同期されたテレビの設定を使用",
+ "settings.general.watchPartyOffGuestMessage": "Watch Partyから退出し、このデバイスのWatch Partyをオフにします。ほかの参加者はそのままWatch Partyを続けられます。",
+ "settings.general.watchPartyOffHostMessage": "ホストとして参加中です。Watch Partyから退出し、このデバイスのWatch Partyをオフにします。Watch Partyをオンにして再参加しない限り、2分後に全員のWatch Partyが終了します。",
  "settings.general.watchPartySubtitle": "同期して一緒に見ることができます。",
  "settings.general.watchPartyTitle": "Watch Party",
  "settings.heldChange.discard": "保留中の変更を破棄",

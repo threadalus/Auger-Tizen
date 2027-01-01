@@ -1259,6 +1259,8 @@
  "settings.general.showAdvisoryAgeFooter": "Aanbevolen kijkleeftijden. Beperkt het afspelen niet.",
  "settings.general.syncSourceHeaderTv": "SYNCHRONISATIEBRON",
  "settings.general.useSyncedTvSettings": "Gesynchroniseerde tv-instellingen gebruiken",
+ "settings.general.watchPartyOffGuestMessage": "Je verlaat de Watch Party en zet Watch Party uit op dit apparaat. De Watch Party gaat voor alle anderen gewoon door.",
+ "settings.general.watchPartyOffHostMessage": "Jij bent de host. Je verlaat de Watch Party en zet Watch Party uit op dit apparaat. De Watch Party eindigt over twee minuten voor iedereen, tenzij je Watch Party weer aanzet en opnieuw deelneemt.",
  "settings.general.watchPartySubtitle": "Samen synchroon kijken.",
  "settings.general.watchPartyTitle": "Watch Party",
  "settings.heldChange.discard": "Wachtende wijziging verwerpen",

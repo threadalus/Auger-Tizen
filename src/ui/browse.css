@@ -478,8 +478,8 @@ html[data-performance-mode] .browse.settings, html[data-performance-mode] .brows
 }
 
 /* TVSettingsWarningFooter is .siloError; the rest of the app uses the ink. */
-.settings .confirm-dialog[aria-labelledby^="settings-reset-"] button { height: auto; min-height: 66px; white-space: normal; overflow-wrap: anywhere; }
-.settings .confirm-dialog[aria-labelledby^="settings-reset-"] button.skyline-destructive:not(:focus) { color: #ff453a; }
+.settings .confirm-dialog:is([aria-labelledby^="settings-reset-"], [aria-labelledby="settings-leave-watch-party-title"]) button { height: auto; min-height: 66px; white-space: normal; overflow-wrap: anywhere; }
+.settings .confirm-dialog:is([aria-labelledby^="settings-reset-"], [aria-labelledby="settings-leave-watch-party-title"]) button.skyline-destructive:not(:focus) { color: #ff453a; }
 .settings .confirm-dialog .skyline-confirm-message.signin-error { color: #ff6961; }
 .browse-error.settings-warning {
     color: var(--silo-error);

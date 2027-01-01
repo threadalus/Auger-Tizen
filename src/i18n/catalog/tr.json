@@ -1259,6 +1259,8 @@
  "settings.general.showAdvisoryAgeFooter": "Önerilen izleyici yaşları. Oynatmayı kısıtlamaz.",
  "settings.general.syncSourceHeaderTv": "EŞİTLEME KAYNAĞI",
  "settings.general.useSyncedTvSettings": "Eşitlenmiş TV ayarlarını kullan",
+ "settings.general.watchPartyOffGuestMessage": "Watch Party’den ayrılacak ve bu cihazda Watch Party özelliğini kapatacaksınız. Watch Party diğer herkes için devam eder.",
+ "settings.general.watchPartyOffHostMessage": "Ev sahibi sizsiniz. Watch Party’den ayrılacak ve bu cihazda Watch Party özelliğini kapatacaksınız. Watch Party özelliğini açıp yeniden katılmazsanız Watch Party iki dakika içinde herkes için sona erer.",
  "settings.general.watchPartySubtitle": "Eşzamanlı olarak birlikte izleyin.",
  "settings.general.watchPartyTitle": "Watch Party",
  "settings.heldChange.discard": "Bekleyen değişikliği at",

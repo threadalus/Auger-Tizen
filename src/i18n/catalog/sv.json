@@ -1259,6 +1259,8 @@
  "settings.general.showAdvisoryAgeFooter": "Rekommenderade åldrar för tittare. Begränsar inte uppspelning.",
  "settings.general.syncSourceHeaderTv": "SYNKRONISERINGSKÄLLA",
  "settings.general.useSyncedTvSettings": "Använd synkroniserade tv-inställningar",
+ "settings.general.watchPartyOffGuestMessage": "Du lämnar Watch Partyn och stänger av Watch Party på den här enheten. Watch Partyn fortsätter för alla andra.",
+ "settings.general.watchPartyOffHostMessage": "Du är värd. Du lämnar Watch Partyn och stänger av Watch Party på den här enheten. Watch Partyn avslutas för alla om två minuter om du inte slår på Watch Party och ansluter igen.",
  "settings.general.watchPartySubtitle": "Titta tillsammans i synk.",
  "settings.general.watchPartyTitle": "Watch Party",
  "settings.heldChange.discard": "Släng osparad ändring",
