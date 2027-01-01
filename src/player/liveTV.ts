@@ -60,6 +60,9 @@ export class LivePlayer {
     private readonly playerId: string;
     private grant: Grant | undefined;
     private cancelStep: (() => void) | undefined;
+    private retryNow: (() => void) | undefined;
+    private opening: Promise<void> | undefined;
+    private releasing: Promise<void> | undefined;
     private cancelBeat: (() => void) | undefined;
     private sessionOperation = 0;
     private retrySince: number | undefined;
@@ -149,9 +152,9 @@ export class LivePlayer {
     private open(attempt = randomHex(this.platform.randomBytes, 16)): void {
         if (this.abort.signal.aborted) return;
         const spec = liveTV.start(this.channel, this.installation, this.playerId, attempt, this.hevc);
-        void this.session.acquire({ ...spec, profileScoped: true, signal: this.abort.signal },
+        this.opening = this.session.acquire({ ...spec, profileScoped: true, signal: this.abort.signal },
             value => value.state === "ended" ? undefined : liveTV.stop(value.id)).then(grant => {
-            if (this.abort.signal.aborted) { void grant.release().catch(() => {}); return; }
+            if (this.abort.signal.aborted) return grant.release().catch(() => {});
             this.grant = { ...grant, since: this.clock.now() };
             this.follow(this.grant, grant.value);
         }, error => {
@@ -168,7 +171,12 @@ export class LivePlayer {
     /** One step waits at a time. Two answers can arrive together, and each may ask for the next one. */
     private step(run: () => void, ms: number): void {
         this.cancelStep?.();
+        this.retryNow = undefined;
         this.cancelStep = this.clock.schedule(run, ms);
+    }
+
+    recover(): void {
+        this.retryNow?.();
     }
 
     private retry(trouble: LiveTrouble, next: () => void): void {
@@ -179,11 +187,16 @@ export class LivePlayer {
         if (!trouble.retry || left <= 0) return this.finish("refused", trouble.message);
         const delays = trouble.retry === "source" && this.playedMs === 0 ? SOURCE_DELAYS : NETWORK_DELAYS;
         const delay = 1000 * Math.max(trouble.wait ?? 0, delays[Math.min(this.tries++, delays.length - 1)]!);
-        this.set({ phase: "starting", message: trouble.message });
-        this.step(() => {
+        const run = () => {
+            this.cancelStep?.();
+            this.retryNow = undefined;
             if (this.clock.now() - now >= left) this.finish("refused", trouble.message);
             else next();
-        }, Math.min(delay, left));
+        };
+        this.step(run, Math.min(delay, left));
+        this.retryNow = run;
+        // Publishing this wait may switch back to the last station and cancel it.
+        this.set({ phase: "starting", message: trouble.message });
     }
 
     private isCurrent(grant: Grant, operation: number): boolean {
@@ -213,8 +226,8 @@ export class LivePlayer {
         if (heartbeat || grant.loaded || this.state.phase === "playing") return this.scheduleBeat(grant);
         if (value.state !== "ready") {
             if (this.clock.now() - grant.since > 50000) {
-                void this.drop();
-                return this.retry(endReason("ingest_ended"), () => this.open());
+                const releasing = this.drop();
+                return this.retry(endReason("ingest_ended"), () => void releasing.then(() => this.open()));
             }
             this.step(() => this.read(grant), 1000);
             return;
@@ -383,12 +396,22 @@ export class LivePlayer {
         this.grant = undefined;
         this.cancelBeat?.();
         this.cancelStep?.();
+        this.retryNow = undefined;
         if (!grant) return;
         this.transport.close();
-        if (release) await grant.release().catch(() => {});
+        if (release) {
+            this.releasing = grant.release().catch(() => {});
+            await this.releasing;
+        }
     }
 
     stop(): void { this.finish("ended", "tv.live.ended.stopped"); }
+
+    /** A late live START still owns its slot until the orphan has been released. */
+    async released(): Promise<void> {
+        await this.opening;
+        await this.releasing;
+    }
 
     private finish(phase: "ended" | "refused", message: MessageKey): void {
         if (this.abort.signal.aborted) return;
