@@ -52,12 +52,13 @@ interface ChannelBrowserOptions {
 }
 
 export function mountChannelBrowser(root: HTMLElement, session: NativeSession, clock: Clock, options: ChannelBrowserOptions) {
-    const { schedule, base, current, complete, history, tip, choice, select, close } = options;
+    const { schedule, base, current, history, tip, choice, select, close } = options;
+    let { complete } = options;
     const drawer = el("div", "channel-drawer");
     drawer.setAttribute("role", "dialog");
     drawer.setAttribute("aria-label", translate("tv.player.channels"));
     const head = el("h1", "");
-    const label = el("span", "");
+    const label = el("span", "channel-scope-name");
     const input = el("input", "live-search-input");
     input.placeholder = translate("search.title");
     input.setAttribute("aria-label", input.placeholder);
@@ -78,8 +79,7 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
     drawer.append(head, list, explanation, message, menu, preview.column);
     root.append(drawer, preview.preview, hint);
     const pages = new ChannelPages(session, clock, schedule, history, paint);
-    const visit = new AbortController();
-    const { signal } = visit;
+    let menuRead = new AbortController();
     const mounted = new Map<string, ReturnType<typeof stationRow>>();
     let index = -1;
     let pane: Menu | undefined;
@@ -89,7 +89,8 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
     let collections: Scope[] = [];
     let scopeIndex = 0;
     let favorites = !!complete?.some(item => item.favorite);
-    let asked = false;
+    let recent = !!complete?.some(item => !item.unplayable && history.ids.includes(item.id));
+    const asked = new Set<string>();
 
     function choose(next: ChannelChoice, delay = 0, around?: string): void {
         pane = undefined;
@@ -98,13 +99,16 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
         const search = next.kind === "search";
         input.hidden = !search;
         label.hidden = search;
-        label.textContent = scopeName(next);
         type.textContent = next.programKind ? kindName(next.programKind) : "";
         if (search && document.activeElement !== input) input.value = next.text;
         pages.choose(next, around, complete, delay);
     }
 
-    input.oninput = () => choose({ kind: "search", text: terms(input.value), programKind: pages.choice.programKind }, 250);
+    input.oninput = () => {
+        const text = terms(input.value);
+        if (pages.choice.kind === "search" && pages.choice.text === text) return;
+        choose({ kind: "search", text, programKind: pages.choice.programKind }, 250);
+    };
 
     function showMenu(open: Menu, focus?: string, position?: number): void {
         pane = open;
@@ -139,7 +143,7 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
                 choose({ kind: "search", text: active.kind === "search" ? active.text : "", programKind });
                 input.focus();
             }, "search");
-            if (history.ids.some(id => !complete || complete.some(item => item.id === id && !item.unplayable))) {
+            if (recent) {
                 add("recent", translate("setup.recent"), () => choose({ kind: "recent", programKind }), "clock");
             }
             if (favorites) add("favorites", translate("tv.guide.favorites"), () => choose({ kind: "favorites", programKind }), "star");
@@ -153,7 +157,6 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
                 returnToList();
             });
             focus ??= active.kind === "group" ? "groups" : active.kind === "collection" ? "collections" : active.kind;
-            if (!asked) readMenu();
         }
         const buttons = Array.from(menu.querySelectorAll("button"));
         const target = buttons.find(button => button.dataset.focus === "browser:" + focus) ?? buttons[0];
@@ -162,29 +165,43 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
     }
 
     function redrawMenu(): void {
-        if (pane === "main" && !signal.aborted) showMenu("main", (document.activeElement as HTMLElement).dataset.focus?.slice(8));
-    }
-
-    function menuFailure(error: unknown): void {
-        if (!signal.aborted && lostTV(error)) schedule.refused();
+        if (pane === "main") showMenu("main", (document.activeElement as HTMLElement | null)?.dataset.focus?.slice(8));
     }
 
     function readMenu(): void {
-        asked = true;
-        if (!complete && !favorites) {
-            void session.call({ ...liveTV.onNow(undefined, { favorites_only: true }, 1), signal, profileScoped: true }).then(page => {
-                favorites = page.items.length > 0;
+        const { signal } = menuRead;
+        function request<T>(key: string, load: () => Promise<T>, apply: (value: T) => void): void {
+            if (asked.has(key)) return;
+            asked.add(key);
+            void load().then(value => {
+                if (signal.aborted) return;
+                apply(value);
                 redrawMenu();
-            }, menuFailure);
+            }, error => {
+                if (signal.aborted) return;
+                asked.delete(key);
+                if (lostTV(error)) schedule.refused();
+            });
         }
-        void session.call({ ...liveTV.collections(), signal, profileScoped: true }).then(page => {
+        if (!recent && history.ids.length) {
+            request("recent", () => history.list(session, schedule, signal), items => {
+                recent = items.length > 0;
+                if (!recent) asked.delete("recent");
+            });
+        }
+        if (!complete) {
+            request("favorites", () => session.call({ ...liveTV.onNow(undefined, { favorites_only: true }, 1), signal, profileScoped: true }),
+                page => { favorites = page.items.length > 0; });
+        }
+        request("collections", () => session.call({ ...liveTV.collections(), signal, profileScoped: true }), page => {
             collections = page.items.filter(item => !item.hidden && item.count > 0).map(item => ({ ...item, kind: "collection" }));
-            redrawMenu();
-        }, menuFailure);
-        void readGroups();
+        });
+        if (!asked.has("groups")) void readGroups(moreGroups);
     }
 
     async function readGroups(cursor?: string): Promise<void> {
+        const { signal } = menuRead;
+        asked.add("groups");
         moreGroups = undefined;
         try {
             const page = await session.call({ ...liveTV.groups(cursor), signal, profileScoped: true });
@@ -192,22 +209,26 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
             const found = new Map(groups.map(group => [group.name.toLowerCase(), group]));
             for (const group of page.items) if (group.count > 0) found.set(group.name.toLowerCase(), { ...group, kind: "group" });
             const next = page.page?.nextCursor;
-            if (next && !groupCursors.has(next) && found.size > groups.length) {
+            if (next && !groupCursors.has(next)) {
                 groupCursors.add(next);
+                if (found.size === groups.length) return void readGroups(next);
                 moreGroups = next;
             }
             groups = [...found.values()];
             if (pane === "groups") showMenu("groups", undefined, scopeIndex);
             else redrawMenu();
         } catch (error) {
+            if (signal.aborted) return;
             moreGroups = cursor;
-            menuFailure(error);
+            if (!groups.length) asked.delete("groups");
+            if (lostTV(error)) schedule.refused();
         }
     }
 
     // Keep a screen of rows on each side. A prepend changes the row's offset and scroll by the same amount.
     function paint(delta = 0): void {
         const { stations, state, choice } = pages;
+        label.textContent = scopeName(choice);
         const previous = index;
         const focused = stations.findIndex(station => station.id === pages.anchor);
         index = stations.length ? Math.max(0, focused) : -1;
@@ -289,8 +310,10 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
             if (key === "left" || key === "back") returnToList();
             else if (delta) vertical(preview.column, delta);
         } else if (key === "back" || key === "ime_cancel") close();
-        else if (key === "left") showMenu("main");
-        else if (document.activeElement === input) {
+        else if (key === "left") {
+            showMenu("main");
+            readMenu();
+        } else if (document.activeElement === input) {
             if (key === "down" || key === "ime_done" || key === "enter") {
                 input.blur();
                 paint();
@@ -304,7 +327,7 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
                 pages.anchor = next.id;
                 paint(delta);
                 pages.near(index, delta);
-            } else if (pages.state.phase === "failed") message.focus();
+            } else if (pages.state.phase === "failed" && pages.state.read.edge === (delta < 0 ? "before" : "after")) message.focus();
             else if (delta < 0 && !input.hidden) input.focus();
             else pages.near(index, delta);
         }
@@ -314,12 +337,28 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
     return {
         key,
         refresh() {
-            preview.refresh();
-            pages.refresh();
+            complete = undefined;
+            menuRead.abort();
+            menuRead = new AbortController();
+            asked.clear();
+            groups = [];
+            groupCursors.clear();
+            moreGroups = undefined;
+            collections = [];
+            recent = favorites = false;
+            if (pane) {
+                showMenu("main");
+                readMenu();
+            }
+            if (pages.choice.kind === "recent") pages.choose(pages.choice, pages.anchor);
+            else {
+                preview.refresh();
+                pages.refresh();
+            }
         },
         get choice() { return pages.choice; },
         destroy() {
-            visit.abort();
+            menuRead.abort();
             pages.stop();
             preview.stop();
             drawer.remove();

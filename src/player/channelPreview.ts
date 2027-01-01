@@ -22,6 +22,30 @@ export function channelPreview(session: NativeSession, clock: Clock, schedule: O
     let cancel: (() => void) | undefined;
     let pending: AbortController | undefined;
     let failed = false;
+    let description: { id: string; text?: string | undefined; stop(): void } | undefined;
+
+    function describe(slot?: LiveTVOnNowProgram): string | undefined {
+        const program = slot?.program;
+        const text = program?.description || slot?.summary?.overview;
+        const missing = station?.mode === "live" && program && program.listing !== "none" && !text;
+        if (missing && description?.id === program.id) return description.text;
+        description?.stop();
+        description = undefined;
+        if (!missing) return text;
+        const controller = new AbortController();
+        const { signal } = controller;
+        const cancelRead = clock.schedule(() => {
+            void session.call({ ...liveTV.program(program.id, program.channelId), signal, profileScoped: true }).then(full => {
+                if (signal.aborted || !description) return;
+                description.text = full.description;
+                draw();
+            }, error => {
+                if (!signal.aborted && lostTV(error)) schedule.refused();
+            });
+        }, 400);
+        description = { id: program.id, stop() { cancelRead(); controller.abort(); } };
+        return undefined;
+    }
 
     function show(slot?: LiveTVOnNowProgram): void {
         preview.replaceChildren();
@@ -34,8 +58,8 @@ export function channelPreview(session: NativeSession, clock: Clock, schedule: O
             if (program.kind) heading.append(kindLabel(program.kind));
         }
         preview.append(heading, el("bdi", "channel-preview-title", title(slot)));
-        const description = program?.description || slot?.summary?.overview;
-        if (program?.listing !== "none" && description) preview.append(el("bdi", "channel-preview-detail", description));
+        const text = describe(slot);
+        if (program?.listing !== "none" && text) preview.append(el("bdi", "channel-preview-detail", text));
     }
 
     function title(slot?: LiveTVOnNowProgram): string {
@@ -51,7 +75,7 @@ export function channelPreview(session: NativeSession, clock: Clock, schedule: O
         const channel = station;
         const later = (item?.upcoming ?? (item?.next ? [item.next] : []))
             .filter(slot => slot.program.startAt > time && slot.program.listing !== "none").slice(0, 5);
-        column.replaceChildren(el("h1", "", channel.name));
+        column.replaceChildren(el("h1", "channel-schedule-name", channel.name));
         for (const [index, slot] of [item?.now, ...later].entries()) {
             const button = el("button", "live-option");
             button.dataset.focus = index && slot ? "schedule:" + slot.program.id : "schedule:now";
@@ -61,10 +85,14 @@ export function channelPreview(session: NativeSession, clock: Clock, schedule: O
             if (!index) button.onclick = () => select(channel);
             column.append(button);
         }
-        if (failed) {
+        if (failed || channel.id === current.id && schedule.watchFailed) {
             const retry = el("button", "live-option", translate("common.retry"));
             retry.dataset.focus = "schedule:retry";
-            retry.onclick = () => void read(channel.id);
+            retry.onclick = () => {
+                if (channel.id === current.id && schedule.refreshWatched) {
+                    if (schedule.watchFailed) void schedule.refreshWatched();
+                } else void read(channel.id);
+            };
             column.append(retry);
         }
         const buttons = Array.from(column.querySelectorAll("button"));
@@ -94,6 +122,8 @@ export function channelPreview(session: NativeSession, clock: Clock, schedule: O
     }
 
     function stop(): void {
+        description?.stop();
+        description = undefined;
         cancel?.();
         pending?.abort();
         pending = undefined;
@@ -105,6 +135,8 @@ export function channelPreview(session: NativeSession, clock: Clock, schedule: O
     return {
         preview, column, stop,
         refresh() {
+            description?.stop();
+            description = undefined;
             if (station && station.id !== current.id && (pending || !column.hidden)) void read(station.id);
         },
         rest(next: LiveTVChannel | undefined, item: LiveTVOnNowItem | undefined) {
@@ -121,7 +153,9 @@ export function channelPreview(session: NativeSession, clock: Clock, schedule: O
         open() {
             if (!station) return;
             column.hidden = false;
-            if (!pending && !row?.upcoming && (station.id !== current.id || !schedule.refreshWatched)) void read(station.id);
+            if (station.id === current.id && schedule.refreshWatched) {
+                if (schedule.watchFailed) void schedule.refreshWatched();
+            } else if (!pending && !row?.upcoming) void read(station.id);
             draw();
         },
     };

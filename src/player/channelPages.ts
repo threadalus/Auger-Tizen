@@ -50,7 +50,7 @@ export class ChannelPages {
         this.page = undefined;
         this.stations = [];
         this.rows = new Map();
-        if (complete?.length && choice.kind === "all" && !choice.programKind) {
+        if (complete?.length && !choice.programKind && (choice.kind === "all" || choice.kind === "search" && !choice.text)) {
             this.state = { phase: "ready" };
             this.watch(complete);
         } else if (delay) {
@@ -69,11 +69,13 @@ export class ChannelPages {
     }
 
     near(index: number, delta: number): void {
-        if (!this.page || this.state.phase !== "ready") return;
+        if (!this.page || this.state.phase === "loading") return;
         const before = delta < 0;
+        const edge = before ? "before" : "after";
+        if (this.state.phase === "failed" && (!this.state.read.edge || this.state.read.edge === edge)) return;
         if ((before ? index : this.stations.length - index - 1) >= 6) return;
         const cursor = before ? this.page.previousCursor : this.page.page?.nextCursor;
-        if (cursor) void this.load({ edge: before ? "before" : "after", cursor });
+        if (cursor) void this.load({ edge, cursor });
     }
 
     private watch(stations: readonly LiveTVChannel[], items?: readonly LiveTVOnNowItem[]): void {
@@ -89,6 +91,13 @@ export class ChannelPages {
     private async load(read: Read, checkingSince?: number): Promise<void> {
         this.pending?.abort();
         this.cancelCheck?.();
+        if (!read.edge) {
+            this.stopClock?.();
+            this.stopClock = undefined;
+            this.page = undefined;
+        }
+        const otherFailure = read.edge && this.state.phase === "failed" && this.state.read.edge !== read.edge
+            ? this.state : undefined;
         this.pending = new AbortController();
         const signal = this.pending.signal;
         this.state = { phase: "loading", read };
@@ -122,15 +131,19 @@ export class ChannelPages {
                 if (!page.items.length) return;
             }
             this.page = read.edge && this.page ? join(this.page, page, read.edge) : page;
-            this.state = { phase: "ready" };
+            this.state = otherFailure ?? { phase: "ready" };
             this.watch(this.page.items.map(item => item.channel), this.page.items);
         } catch (error) {
             if (signal.aborted) return;
             if (lostTV(error)) return this.schedule.refused();
             if (error instanceof ApiError) {
                 if (read.edge && error.problemId === "invalid_cursor") return this.refresh();
-                if (!read.edge && read.around && error.status === 404 && (choice.kind !== "all" || choice.programKind)) return void this.load({});
+                if (error.status === 404 && error.problemId === "not_found") {
+                    if (!read.edge && read.around) return void this.load({});
+                    if (choice.kind === "collection") return this.choose({ kind: "all", programKind: choice.programKind });
+                }
             }
+            if (!read.edge) this.stations = [];
             this.state = { phase: "failed", read };
             this.paint();
         }

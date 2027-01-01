@@ -39,7 +39,7 @@ Auger stays a web app; a native `.tpk` client is [out of scope](../.out-of-scope
   5. `featured-card`: 150 ms dwell on Home/For You cards enriches marquee metadata.
   6. `marquee-rest`: 1500 ms dwell triggers opt-in description translation.
   7. `guide`: after 180 ms on one channel or programme, Guide loads the picture and any missing live programme description. The grid requests adjacent pages within 12 rows of an edge.
-  8. In the player’s Channels list, a 400 ms pause on a station without current programme data loads its schedule. Moving away cancels the read. Moving within six rows of either edge requests the adjacent page.
+  8. In the player’s Channels list, a 400 ms pause loads a missing schedule or a live programme’s missing description. Moving away cancels the read. Moving within six rows of either edge requests the adjacent page.
 - **`.browse-row` scroll-key contract:** `FocusHost` saves and restores horizontal scroll offsets by `[data-section]` when present and otherwise by `.browse-row` DOM index (`src/ui/browseFocus.ts`). Reserve `.browse-row` exclusively for horizontally scrollable rails — giving a conditional control strip (such as `.details-episode-parts`) `.browse-row` shifts every downstream rail index and snaps scrolled rails back to `0`.
 - **Chromium 108 gaps:**
   - Lacks logical gradients/masks (use `:root[dir="rtl"]` overrides; register RTL server text in the `unicode-bidi: plaintext` list at the top of `src/ui/browse.css`). `color-mix()`, `float: inline-end`, and `text-wrap: pretty` are banned in `src/**/*.css` by `repoInvariants`.

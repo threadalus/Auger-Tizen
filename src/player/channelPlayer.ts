@@ -108,8 +108,8 @@ export function mountChannelPlayer(
     const history = new ChannelHistory(request.storage, session.server.serverId, session.activeProfile?.id);
     let choice: ChannelChoice = { kind: "all" };
     let drawer: ReturnType<typeof mountChannelBrowser> | undefined;
-    let partial: LiveTVChannelPage | undefined;
-    let complete = false;
+    let partial: LiveTVChannelPage | "stale" | undefined;
+    let complete = !!request.lineupComplete && lineup.length <= 100;
     let queuedStep: number | undefined;
     let opener: HTMLElement | undefined;
     let cancelNotice: (() => void) | undefined;
@@ -185,7 +185,17 @@ export function mountChannelPlayer(
 
     const updates: ChannelUpdates = {
         schedule: request.schedule,
-        verify: () => { tuner.verify(); drawer?.refresh(); },
+        verify() {
+            // Reopen around the current channel. Only the dedicated keys need the entire new lineup.
+            lineupRead?.abort();
+            lineupRead = new AbortController();
+            partial = "stale";
+            complete = false;
+            queuedStep = undefined;
+            history.invalidate();
+            tuner.verify();
+            drawer?.refresh();
+        },
         sessionEnded: (id, reason) => live?.sessionEnded(id, reason),
     };
 
@@ -193,7 +203,6 @@ export function mountChannelPlayer(
         lineupRead?.abort();
         lineupRead = new AbortController();
         const signal = lineupRead.signal;
-        complete = lineup === request.lineup && !!request.lineupComplete && lineup.length <= 100;
         partial = undefined;
         queuedStep = undefined;
         void session.call({ ...liveTV.channelList(), profileScoped: true, signal }).then(page => {
@@ -313,10 +322,10 @@ export function mountChannelPlayer(
             }
             queuedStep = delta;
             const signal = lineupRead!.signal;
-            void readLineup(session, signal, partial).then(items => {
+            void readLineup(session, signal, partial === "stale" ? undefined : partial).then(items => {
                 if (signal.aborted) return;
                 partial = undefined;
-                if (items.length) lineup = items;
+                lineup = items;
                 const change = queuedStep;
                 queuedStep = undefined;
                 if (change) step(change);
@@ -673,6 +682,8 @@ export function mountChannelPlayer(
             stopMedia();
         } else {
             visit.sleepTimer.reconcile();
+            history.invalidate();
+            complete = false;
             readChannels();
             tuner.start(channel);
         }

@@ -104,11 +104,12 @@ export class OnNow {
     private itemReads = new Map<string, number>();
     private watched: {
         id: string;
+        state: "loading" | "failed" | { revision: string };
         read: (check?: AbortSignal) => Promise<void>;
         schedule: (item: LiveTVOnNowItem) => void;
     } | undefined;
 
-    private drawerChanged: ((item: LiveTVOnNowItem) => void) | undefined;
+    private drawerChanged: ((item?: LiveTVOnNowItem) => void) | undefined;
     private offset = 0;
     private readAt = 0;
     loading = false;
@@ -140,6 +141,12 @@ export class OnNow {
     }
 
     get refreshWatched() { return this.watched?.read; }
+    get watchFailed(): boolean { return this.watched?.state === "failed"; }
+    watchedItem(id: string): LiveTVOnNowItem | undefined {
+        const watched = this.watched;
+        return watched?.id === id && typeof watched.state === "object" && watched.state.revision === this.revision
+            ? this.item(id) : undefined;
+    }
     private get watchedId() { return this.watched?.id; }
     hasRead(channelId: string): boolean { return this.itemReads.has(channelId); }
 
@@ -159,6 +166,7 @@ export class OnNow {
     private syncClock(order: number, page: LiveTVOnNowPage, received: number, chosen = this.zoneChosen ?? this.timezone !== undefined): void {
         if (order <= this.clockRead) return;
         this.clockRead = order;
+        this.revision = page.lineupRevision;
         this.offset = page.serverTime - received;
         this.timezone = displayZone(page, chosen);
     }
@@ -192,6 +200,7 @@ export class OnNow {
         let latest = 0;
         const read = async (check?: AbortSignal) => {
             cancel?.();
+            if (this.watched) this.watched.state = "loading";
             const order = latest = ++this.sequence;
             const stale = () => signal.aborted || check?.aborted || latest !== order || order < (this.itemReads.get(channelId) ?? 0);
             try {
@@ -199,6 +208,7 @@ export class OnNow {
                 if (stale()) return;
                 const item = page.items[0];
                 if (!item || item.channel.id !== channelId) throw new Error("Unexpected TV station");
+                if (this.watched) this.watched.state = { revision: page.lineupRevision };
                 this.itemReads.set(channelId, order);
                 this.syncClock(order, page, this.clock.now());
                 this.items = this.items.some(row => row.channel.id === channelId)
@@ -220,11 +230,13 @@ export class OnNow {
                     this.refused(error.problemId === "capability_disabled" ? undefined : channelId);
                     return;
                 }
+                if (this.watched) this.watched.state = "failed";
+                this.drawerChanged?.();
                 cancel = this.clock.schedule(() => { void read(); }, 20000);
             }
         };
         if (!authority.aborted) {
-            this.watched = { id: channelId, read, schedule };
+            this.watched = { id: channelId, state: "loading", read, schedule };
             authority.addEventListener("abort", stop, { once: true });
             const cached = this.item(channelId);
             if (cached) announce(cached);
@@ -268,7 +280,7 @@ export class OnNow {
             reading = true;
             const order = ++this.sequence;
             try {
-                const result = await this.readPages(signal, {}, 1);
+                const result = await this.readPages(signal, {}, stations.length);
                 if (signal.aborted) return;
                 this.syncClock(order, result.first, result.received);
                 const fresh = new Map(result.items.filter(row => row.channel.listed).map(row => [row.channel.id, row]));
@@ -292,6 +304,7 @@ export class OnNow {
             update();
         };
         const update = (watched?: LiveTVOnNowItem) => {
+            if (signal.aborted) return;
             cancel?.();
             if (watched) listings.set(watched.channel.id, watched);
             const time = this.now;
@@ -313,6 +326,7 @@ export class OnNow {
                 if (nextRead <= this.clock.now() && window) {
                     reading = true;
                     window.refresh();
+                    return;
                 } else if (nextRead <= this.clock.now()) void refill();
                 else delay = Math.min(delay, nextRead - this.clock.now());
             }
@@ -391,7 +405,6 @@ export class OnNow {
                 return row;
             });
             this.itemReads = reads;
-            this.revision = result.first.lineupRevision;
             this.syncClock(order, result.first, result.received, chosen);
             if (this.watched && reads.get(this.watched.id) === order) {
                 const current = this.item(this.watched.id)!;
