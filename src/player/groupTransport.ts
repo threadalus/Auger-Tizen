@@ -32,6 +32,7 @@ export class GroupTransport {
     readonly source: GroupSource;
     private readonly host: GroupHost;
     private current: PendingTransport | undefined;
+    private completed: string | undefined;
     private leader = false;
     private queued: RemoteTransportRequest[] = [];
     private readonly lifetime = new AbortController();
@@ -55,6 +56,7 @@ export class GroupTransport {
     }
 
     seekState(id: string): "pending" | "applied" | undefined {
+        if (this.completed === id) return "applied";
         if (this.current?.request.id === id) return this.current.applied ? "applied" : "pending";
         return this.queued.some(request => request.id === id) ? "pending" : undefined;
     }
@@ -91,6 +93,8 @@ export class GroupTransport {
         }
         // A poll sent before the operation cannot know about it. Once seen, a vanished operation was cancelled.
         if (!result && !current.acknowledged) return;
+        // The server can finish a seek before AVPlay answers it here.
+        if (result?.status === "completed") this.completed = current.request.id;
         this.current = undefined;
         this.drain();
         this.host.changed(result?.status === "failed" && result.reason !== "cancelled");

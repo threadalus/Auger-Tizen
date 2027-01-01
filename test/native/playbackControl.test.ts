@@ -1174,7 +1174,7 @@ test("out-of-window remote seek waits for reanchor playback start and rejects wh
 
 const GROUP_OPERATIONS = "/playback/remote/operations";
 
-async function groupRig(leads: boolean, marker?: "intro" | "recap" | "credits" | "end credits" | "manual end credits", nextUp = true) {
+async function groupRig(leads: boolean, marker?: "intro" | "recap" | "credits" | "end credits" | "manual end credits", nextUp = true, second?: Record<string, unknown>) {
     const rig = await controlRig();
     const { h, controller, avplay, views } = rig;
     const speeds: number[] = [];
@@ -1192,6 +1192,7 @@ async function groupRig(leads: boolean, marker?: "intro" | "recap" | "credits" |
         const toEnd = marker === "end credits" || marker === "manual end credits";
         h.fake.script("/markers/files/42", { status: 200, body: { file_id: "42", marker_segments: [
             { kind: toEnd ? "credits" : marker, start_seconds: 20, end_seconds: toEnd ? 120 : 45 },
+            ...(second ? [second] : []),
         ] } });
     }
     const socket = await startMovie(rig);
@@ -1374,6 +1375,54 @@ test("a failed group intro skip cannot give a newer seek a Watch Intro action", 
     await r.deliver("seek", 75);
     assert.equal(r.view().positionSeconds, 75);
     assert.equal(r.view().undoSkipSeconds, undefined);
+});
+
+test("a group intro skip the server finishes before this TV keeps Watch Intro", async t => {
+    const r = await groupRig(true, "intro");
+    t.after(r.close);
+    await r.join();
+    r.avplay.tick(20_000);
+    await r.h.clock.advance(0);
+    await r.finish();
+    assert.equal(r.view().undoSkipSeconds, 20);
+    r.avplay.tick(21_000);
+    await r.h.clock.advance(0);
+    assert.equal(r.requests().length, 1, "the finished skip is not asked for again");
+});
+
+test("a second marker waits for a pending group skip and is then claimed once", async t => {
+    const r = await groupRig(true, "intro", true, { kind: "recap", start_seconds: 21, end_seconds: 60 });
+    t.after(r.close);
+    await r.join();
+    r.avplay.tick(20_000);
+    await r.h.clock.advance(0);
+    r.avplay.tick(50_000);
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.requests().map(request => request.body?.position), [45]);
+    assert.equal(r.view().undoSkipSeconds, 20);
+    await r.deliver("seek", 45);
+    await r.finish();
+    r.avplay.tick(46_000);
+    r.avplay.tick(47_000);
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.requests().map(request => request.body?.position), [45, 60]);
+});
+
+test("a group intro skip queued behind a manual seek keeps Watch Intro", async t => {
+    const r = await groupRig(true, "intro");
+    t.after(r.close);
+    await r.join();
+    r.controller.seekToSeconds(19);
+    r.avplay.tick(20_000);
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.requests().map(request => request.body?.position), [19]);
+    assert.equal(r.view().undoSkipSeconds, 20);
+    await r.deliver("seek", 19);
+    await r.finish();
+    assert.deepEqual(r.requests().map(request => request.body?.position), [19, 45]);
+    await r.deliver("seek", 45);
+    await r.finish();
+    assert.equal(r.view().undoSkipSeconds, 20);
 });
 
 test("leaving a group during an unrelated seek releases the pending intro for local playback", async t => {
