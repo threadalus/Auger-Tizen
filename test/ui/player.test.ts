@@ -8230,6 +8230,20 @@ test("player rows keep the current chapter, fall back to a preview then text, an
     } finally { await page.close(); }
 });
 
+test("the time line names the chapter being played", async () => {
+    const { page } = await open();
+    try {
+        const name = page.locator(".player-time-chapter");
+        await show(page, chapterView(20));
+        await remote(page, UP);
+        assert.equal(await name.innerText(), "Part 01");
+        await show(page, chapterView(420));
+        assert.equal(await name.innerText(), "Part 02");
+        await show(page, { ...chapterView(420), hud: { ...chapterView().hud, chapters: [] } });
+        assert.equal(await name.textContent(), "");
+    } finally { await page.close(); }
+});
+
 test("player rows keep media order in Arabic and respect Reduce Motion on text chapters", async () => {
     const { page } = await open();
     try {

@@ -64,6 +64,7 @@ export function mountChannelRows(section: HTMLElement, context: ChannelPresentat
         },
         revoke(id) {
             panel.close();
+            history.forget(id);
             saved = saved.filter(item => item.channel.id !== id);
             if (nearby) nearby.items = nearby.items.filter(item => item.channel.id !== id);
             draw();

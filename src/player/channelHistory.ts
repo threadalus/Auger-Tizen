@@ -13,6 +13,8 @@ export class ChannelHistory {
     private holds = 0;
     private recent: string[] = [];
     private known = new Map<string, LiveTVOnNowItem>();
+    private marks = new Map<string, { favorite: boolean; turn: number }>();
+    private turn = 0;
     private revision: string | undefined;
 
     constructor(storage: PublicStorage | undefined, server: string, profile: string | undefined) {
@@ -43,8 +45,14 @@ export class ChannelHistory {
         this.save();
     }
 
-    /** A mark the viewer just changed outlives the answer kept from before it. */
+    /** The Profile cannot watch this channel now, so the next read asks again. */
+    forget(id: string): void {
+        this.known.delete(id);
+    }
+
+    /** A mark the viewer just changed outlives every answer asked for before it. */
     mark(id: string, favorite: boolean): void {
+        this.marks.set(id, { favorite, turn: ++this.turn });
         const item = this.known.get(id);
         if (item) this.known.set(id, { ...item, channel: { ...item.channel, favorite } });
     }
@@ -70,8 +78,11 @@ export class ChannelHistory {
                 if (program.startAt <= schedule.now && schedule.now < program.endAt) return cached;
             }
             try {
+                const turn = this.turn;
                 const page = await session.call({ ...liveTV.watched(id), signal, profileScoped: true });
-                const item = page.items.find(item => item.channel.id === id && !item.channel.unplayable);
+                let item = page.items.find(item => item.channel.id === id && !item.channel.unplayable);
+                const mark = this.marks.get(id);
+                if (item && mark && mark.turn > turn) item = { ...item, channel: { ...item.channel, favorite: mark.favorite } };
                 if (!signal.aborted && item?.now && (!schedule.revision || schedule.revision === page.lineupRevision)) known.set(id, item);
                 return item;
             } catch (error) {

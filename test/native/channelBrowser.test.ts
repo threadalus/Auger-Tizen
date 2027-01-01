@@ -60,8 +60,34 @@ async function browser() {
     const schedule = new OnNow(session, h.clock, () => {}, refused);
     const pages = new ChannelPages(session, h.clock, schedule, history, () => {});
     const paths = () => h.fake.requests.filter(r => r.path.startsWith("/tv/")).map(r => r.path);
-    return { ...h, pages, history, schedule, paths };
+    return { ...h, pages, history, schedule, session, paths };
 }
+
+test("a favorite set while Recent is being read outlives that answer, here and in the kept copy", async () => {
+    const { history, schedule, fake, session, paths } = await browser();
+    const player = schedule.forPlayer([], Date.parse(String(source.server_time)));
+    history.note("ch-000");
+    fake.script(watched("ch-000"), answer([{ ...first, channel: { ...first.channel as object, favorite: false } }]));
+    const held = fake.hold(watched("ch-000"), true);
+    const read = history.list(session, player, session.authoritySignal);
+    await settle();
+    history.mark("ch-000", true);
+    held.release();
+    assert.deepEqual((await read).map(item => item.channel.favorite), [true]);
+    assert.deepEqual((await history.list(session, player, session.authoritySignal)).map(item => item.channel.favorite), [true]);
+    assert.equal(paths().length, 1, "the second list used the kept copy");
+    history.forget("ch-000");
+    fake.script(watched("ch-000"), problem(404, "not_found", "private"));
+    assert.deepEqual(await history.list(session, player, session.authoritySignal), []);
+    assert.equal(paths().length, 2, "a forgotten channel is asked for again");
+});
+
+test("a collection without listed channels names none, so it cannot place a neighbour", () => {
+    const page = fixture("tv_collections_list_with_hidden");
+    const [listed, other] = page.items as Record<string, unknown>[];
+    const { channel_ids: _, ...unlisted } = listed!;
+    assert.deepEqual(liveTV.collections().decode({ ...page, items: [unlisted, other] }).items[0]?.channelIds, []);
+});
 
 test("Recent rechecks missing stations, keeps viewing order and omits inaccessible and unplayable channels", async () => {
     const { history, pages, fake, paths } = await browser();
