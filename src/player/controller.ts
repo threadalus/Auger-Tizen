@@ -772,7 +772,8 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         const subtitleTrackId = plan === undefined ? undefined : attempt.subtitles.shownSubtitleId(plan);
         return {
             sessionId: session?.id,
-            playbackAttemptId: session?.playbackAttemptId ?? attempt.request.remotePlaybackAttemptId,
+            // The other device knows its start by this id, which a replacement session does not keep.
+            playbackAttemptId: (this.remoteAttempt === attempt ? undefined : session?.playbackAttemptId) ?? attempt.request.remotePlaybackAttemptId,
             contentId: attempt.request.contentId,
             fileId: plan?.effectiveMediaFileId ?? attempt.request.fileId,
             positionSeconds: attempt.started ? this.positionNow(attempt) : attempt.sourceSeconds,
@@ -3721,6 +3722,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             const verdict = recoveryVerdict(error, "start");
             if (!attempt.presented && (verdict.kind === "retry" || verdict.kind === "give_up")) {
                 noteApiError(attempt.trace, error);
+                if (mayHoldStream(error)) this.awaitRelease(attempt, Promise.reject(error));
                 this.fail(attempt, startFailure(error), false);
                 return;
             }

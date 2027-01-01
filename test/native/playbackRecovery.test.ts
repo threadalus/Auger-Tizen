@@ -1497,6 +1497,31 @@ for (const code of [400, 503]) test(`a replacement start answered ${code} shows 
     r.controller.destroy();
 });
 
+test("a start from another device keeps its attempt id through a replacement before the first picture (#1411)", async () => {
+    const r = await rig();
+    const id = await prepareResume(r, { allowAlternateVersions: false, remotePlaybackAttemptId: "remote-1" });
+    await loseResumeSession(r, id);
+    const replaced = r.controller.remoteState();
+    assert.ok(replaced?.sessionId !== undefined && replaced.sessionId !== id);
+    assert.equal(replaced.playbackAttemptId, "remote-1");
+    r.avplay.finishPrepare();
+    r.avplay.finishSeek();
+    await r.h.clock.advance(0);
+    r.avplay.tick(1_062_000);
+    assert.equal(r.controller.remoteState()?.presented, true);
+    assert.equal(r.controller.remoteState()?.playbackAttemptId, "remote-1");
+    r.controller.destroy();
+});
+
+for (const [code, released] of [[400, true], [503, false]] as const) test(`another device's start is ${released ? "" : "not "}reported as released after its replacement is answered ${code} (#1411)`, async () => {
+    const r = await rig();
+    const id = await prepareResume(r, { allowAlternateVersions: false, remotePlaybackAttemptId: "remote-1" });
+    r.h.fake.script("/playback/start", { status: code });
+    await loseResumeSession(r, id);
+    assert.equal(await r.controller.remoteAbandon("remote-1"), released);
+    r.controller.destroy();
+});
+
 test("a refused replacement start shows the refusal once (#1411)", async () => {
     const r = await rig();
     const id = await prepareResume(r);
