@@ -4032,6 +4032,20 @@ for (const change of ["title", "stream", "blur", "back"] as const) test(`an arro
     } finally { await page.close(); }
 });
 
+test("a stream change after a sent skip drops the next skip still being chosen", async () => {
+    const { page } = await open();
+    try {
+        await show(page, { ...playing(TRACKS), previewKey: "ready" });
+        await remote(page, UP);
+        await press(page, RIGHT);
+        await press(page, RIGHT);
+        assert.equal(await page.getByRole("slider").getAttribute("aria-valuenow"), "774");
+        await show(page, { ...playing(TRACKS), previewKey: undefined });
+        await page.clock.runFor(400);
+        assert.deepEqual(await commands(page), ["seekToSeconds 764"]);
+    } finally { await page.close(); }
+});
+
 for (const landing of ["same-plan", "replacement-plan"] as const) test(`a scrub opened during a skip survives only a ${landing} landing`, async () => {
     const { page } = await open();
     try {
