@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decodeCatalogSubtitles, decodeSubtitlePreferences, type CatalogSubtitleTrack, type SubtitlePreferences } from "../../src/contracts/v2/preplaySubtitles.ts";
-import { initialSubtitle, language, playableIntent, preferredCatalogSubtitle, startSubtitleTrackId } from "../../src/player/preplaySubtitles.ts";
+import { initialSubtitle, language, playableIntent, preferredCatalogSubtitle, startSubtitleTrackId, savedSubtitle } from "../../src/player/preplaySubtitles.ts";
 import { subtitlePillSummary, titleIndicatesCommentary } from "../../src/player/trackLabels.ts";
 import type { AudioTrackInfo, SubtitleTrack } from "../../src/contracts/v2/playback.ts";
 import { decodeItemDetail, type PlayableFile } from "../../src/contracts/v2/catalog.ts";
@@ -409,7 +409,9 @@ for (const mode of ["auto", "always"] as const) test(`${mode} uses full fallback
     assert.equal(initialSubtitle(auto, [forced, french], { ...settings, signature: forced }), forced.trackId);
     assert.equal(initialSubtitle(auto, [track, sdh, french], { ...settings, signature: sdh }), sdh.trackId);
     const unrelated = { ...track, language: "it", label: "Italian" };
-    assert.equal(initialSubtitle(auto, [unrelated, french], { ...settings, signature: unrelated }), french.trackId);
+    assert.equal(initialSubtitle(auto, [unrelated, french], { ...settings, signature: unrelated }), unrelated.trackId, "the viewer's own pick wins in any language");
+    assert.equal(initialSubtitle(auto, [unrelated, french], settings), french.trackId);
+    assert.equal(savedSubtitle([unrelated, french], { ...settings, signature: unrelated }), unrelated);
     assert.equal(initialSubtitle(auto, [unrelated], { ...settings, showForced: false }, "current"), "current");
 });
 

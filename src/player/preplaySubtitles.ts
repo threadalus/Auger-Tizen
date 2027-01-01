@@ -97,13 +97,12 @@ export function savedSubtitle<Track extends SubtitleSignature>(tracks: readonly 
     const signature = preferences.signature;
     if (!signature) return undefined;
     const match = preferredCatalogSubtitle(tracks, signature);
-    if (!match || !usableFallback(preferences)) return match;
+    if (!match?.forced || !usableFallback(preferences)) return match;
     const wanted = primary(preferences.language);
     if (primary(match.language) !== wanted) {
         return tracks.some(track => deliverable(track) && !track.forced && primary(track.language) === wanted)
             && matchesSubtitle(match, signature) ? match : undefined;
     }
-    if (!match.forced) return match;
     if (!signature.forced) return undefined;
     return sameForcedTrack(match, signature) ? match : tracks.find(track => sameForcedTrack(track, signature));
 }
