@@ -674,7 +674,8 @@ export function mountChannelPlayer(
         }
         if (drawer && key !== "play_pause") {
             if (key === "enter" && event.target instanceof HTMLButtonElement) return;
-            if (event.target instanceof HTMLInputElement && (key === "left" || key === "right")) return;
+            // Select reopens the TV's keyboard.
+            if (event.target instanceof HTMLInputElement && (key === "left" || key === "right" || key === "enter")) return;
             event.preventDefault();
             event.stopPropagation();
             if (key === "stop") leave();

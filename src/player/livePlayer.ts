@@ -43,6 +43,8 @@ export function mountLivePlayer(
     row.label();
     const audio = inventory.filter(track => track.type === "AUDIO");
     row.menuButtons.audio.hidden = audio.length < 2;
+    // A reconnect can number the tracks again, so a pick holds only while it still names the same track.
+    if (visit.audio && !audio.some(track => track.index === visit.audio!.index && trackLanguage(track) === trackLanguage(visit.audio!))) visit.audio = undefined;
     let selectedAudio = current.find(track => track.type === "AUDIO")?.index ?? audio[0]?.index;
     const audioLabel = (track: AVPlayTrackInfo, index: number) => audioRow({ language: trackLanguage(track), codec: undefined, channels: undefined, title: undefined, isDefault: false }, index);
 
@@ -50,7 +52,7 @@ export function mountLivePlayer(
         if (visit.audio === undefined || paused()) return;
         try {
             if (av.getState() !== "PLAYING" || !av.setSelectTrack) return;
-            const index = visit.audio;
+            const { index } = visit.audio;
             visit.audio = undefined;
             av.setSelectTrack("AUDIO", index);
             selectedAudio = index;
@@ -63,7 +65,7 @@ export function mountLivePlayer(
             ...audioLabel(track, index),
         }));
         return {
-            audio: { state: "ready", choices }, selectedAudioId: "audio:" + (visit.audio ?? selectedAudio),
+            audio: { state: "ready", choices }, selectedAudioId: "audio:" + (visit.audio?.index ?? selectedAudio),
             subtitles: [], selectedSubtitleId: undefined, subtitleMode: "off", change: { state: "idle" }, notices: [],
         };
     }
@@ -92,7 +94,7 @@ export function mountLivePlayer(
             selectAudio(id) {
                 const track = audio.find(item => "audio:" + item.index === id);
                 if (!track) return;
-                visit.audio = track.index === selectedAudio ? undefined : track.index;
+                visit.audio = track.index === selectedAudio ? undefined : track;
                 applyAudio();
             },
         },

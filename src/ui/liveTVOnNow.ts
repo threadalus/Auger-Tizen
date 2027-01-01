@@ -252,7 +252,8 @@ export class OnNow {
     async channelPage(listing: TVListing, signal: AbortSignal, cursor?: string, around?: string): Promise<LiveTVOnNowPage> {
         const order = ++this.sequence;
         const page = await this.session.call({ ...liveTV.onNow(cursor, listing, 40, around), signal, profileScoped: true });
-        if (!signal.aborted) this.syncClock(order, page, this.clock.now());
+        // Every page of one read carries its first page's time, so only the first one sets the clock.
+        if (!signal.aborted && !cursor) this.syncClock(order, page, this.clock.now());
         return page;
     }
 

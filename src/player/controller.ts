@@ -33,7 +33,7 @@ import type { PlaybackCapabilities, PlaybackDecision, PlaybackDefaults, Playback
 import type { PublicStorage, RandomBytes } from "../session/deviceIdentity.ts";
 import type { NativeSession } from "../session/session.ts";
 import { type Attempt, changeHoldsBusy, PlaybackSession, restorePending } from "./attempt.ts";
-import type { AVPlay, AVPlayListener } from "./avplay.ts";
+import type { AVPlay, AVPlayListener, AVPlayTrackInfo } from "./avplay.ts";
 import { episodeSeriesId, sameEpisodeTrack, waitForEpisodeTrackSaves, saveEpisodeTrack, selectedAudio } from "./episodeTracks.ts";
 import { UpNext } from "./upNext.ts";
 import { refused } from "./upNextItem.ts";
@@ -427,8 +427,8 @@ export interface ChannelVisit {
     releasing?: Promise<void>;
     pause: { readonly at: PlayRequest | undefined } | undefined;
     aspect: PlayerAspect;
-    /** The track index picked while paused, until the channel plays. */
-    audio?: number | undefined;
+    /** The track picked while paused, until the channel plays. */
+    audio?: AVPlayTrackInfo | undefined;
 }
 
 export interface PlaybackDeps {

@@ -162,6 +162,13 @@ export function channelPreview(session: NativeSession, clock: Clock, schedule: O
             }
             station = next;
             row = item;
+            // The player's own read takes over once the channel plays.
+            if (next?.id === current.id && schedule.refreshWatched && (detail || failed || pending)) {
+                cancel?.();
+                pending?.abort();
+                pending = detail = undefined;
+                failed = false;
+            }
             draw();
         },
         open() {
