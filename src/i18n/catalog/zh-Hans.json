@@ -1575,6 +1575,7 @@
  "tv.player.nothingPlaying.between": "下一个节目即将开始。",
  "tv.player.nothingPlaying.body": "此频道没有节目安排。有节目开始时会自动播放。",
  "tv.player.nothingPlaying.title": "当前没有播放内容",
+ "tv.player.rewindUnavailable": "无法回退",
  "tv.player.startFailed.nextProgram": "频道将继续播放下一个节目。",
  "tv.player.startFailed.title": "当前无法播放此节目",
  "tv.player.tuning": "正在调台……",

@@ -1575,6 +1575,7 @@
  "tv.player.nothingPlaying.between": "Sonraki program birazdan başlıyor.",
  "tv.player.nothingPlaying.body": "Bu kanalda planlanmış program yok. Bir program başladığında kendiliğinden oynatılır.",
  "tv.player.nothingPlaying.title": "Şu anda oynatılan bir şey yok",
+ "tv.player.rewindUnavailable": "Geri sarma kullanılamıyor",
  "tv.player.startFailed.nextProgram": "Kanal sonraki programla devam ediyor.",
  "tv.player.startFailed.title": "Bu program şu anda oynatılamıyor",
  "tv.player.tuning": "Kanal açılıyor…",

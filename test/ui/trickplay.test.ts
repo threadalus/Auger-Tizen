@@ -133,7 +133,7 @@ async function open(timelineOffset = 0, intervals?: { backward: number; forward:
     await page.waitForFunction(() => window.trickplay.avplay.calls.some((call) => call.startsWith("seekTo")));
     await page.evaluate(() => window.trickplay.avplay.finishSeek());
     await page.waitForFunction(() => window.trickplay.avplay.state === "PLAYING");
-    // Navigation resumes the fake clock. Hold it so a skip preview stays until the test commits it.
+    // Navigation resumes the fake clock. Hold it for the timeline preview checks.
     await page.clock.pauseAt(await page.evaluate(() => Date.now() + 2000));
     // These journeys start on the timeline, one Up from Play/Pause.
     if (BASELINE === undefined) await remote(page, 38);
@@ -152,9 +152,11 @@ const remote = (page: Page, keyCode: number): Promise<void> => page.evaluate((co
 const focus = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute("data-focus"));
 const capture = async (page: Page, name: string): Promise<void> => { if (CAPTURE !== undefined) await page.screenshot({ path: join(CAPTURE, `${name}.png`), animations: "disabled" }); };
 
+// A tap now seeks immediately. Select on the timeline opens a preview that Back can still cancel.
 test("15/45 previews select thumbnails by resulting source time, independently of ten-second sprite cadence", async () => {
     const r = await open(0, { backward: 15, forward: 45 });
     try {
+        if (BASELINE === undefined) await remote(r.page, 13);
         await remote(r.page, 37);
         assert.match(await r.page.locator(".player-time").innerText(), /^20:10/);
         await r.page.locator(".player-thumbnail:not([hidden]) img").waitFor();
@@ -174,6 +176,7 @@ test("matched native-size seek journey: active JPEG, failure fallback and cancel
     const r = await open();
     try {
         await capture(r.page, "01-playing");
+        if (BASELINE === undefined) await remote(r.page, 13);
         await remote(r.page, 39);
         assert.equal(await focus(r.page), "position");
         assert.match(await r.page.locator(".player-time").innerText(), /^20:35/);
@@ -206,6 +209,7 @@ test("matched native-size seek journey: active JPEG, failure fallback and cancel
         await r.page.evaluate(() => { window.trickplay.avplay.tick(1225000); window.trickplay.avplay.tick(985000); });
         r.status(403);
         const failed = BASELINE === undefined ? r.page.waitForResponse((response) => response.url().includes("sig=synthetic-2") && response.status() === 403) : Promise.resolve();
+        if (BASELINE === undefined) await remote(r.page, 13);
         await remote(r.page, 39);
         await failed.catch((error: unknown) => { throw new Error(`Synthetic failure journey: ${JSON.stringify({ sheets: r.sheets.map((sheet) => sheet.url), manifestReads: r.previews.manifestReads, watchReads: r.previews.watchReads })}: ${String(error)}`); });
         if (BASELINE === undefined) {
@@ -242,6 +246,9 @@ test("focus navigation never requests previews; one sheet is reused and carries 
         const opaque = "https://storage.example.test:8443/1.9913.jpg?exp=1&sig=a%2Fb%2B%3D";
         raw.sheets[1] = { index: 1, url: opaque };
         r.previews.manifests.push({ status: 200, body: raw });
+        await remote(r.page, 38);
+        await remote(r.page, 38);
+        await remote(r.page, 13);
         await remote(r.page, 39);
         await r.page.locator(".player-thumbnail:not([hidden])").waitFor();
         await remote(r.page, 39);
@@ -266,6 +273,7 @@ for (const end of ["back", "commit", "profile", "background", "file", "quality",
         try {
             r.holdImage(() => held);
             const requested = r.page.waitForRequest((request) => request.url().includes(".jpg"));
+            await remote(r.page, 13);
             await remote(r.page, 39);
             await requested;
             if (end === "back") await remote(r.page, 10009);
@@ -295,12 +303,14 @@ for (const failure of [401, 404, 503, "offline"] as const) {
             const failed = r.page.waitForResponse((response) => response.url().includes("/trickplay?file_id=42") && r.previews.manifestReads === 2);
             const predicate = (request: Request): boolean => request.url().includes(".jpg?exp=") && request.url().includes("sig=synthetic-2");
             const secondImage = failure === "offline" ? r.page.waitForEvent("requestfailed", { predicate }) : r.page.waitForEvent("requestfinished", { predicate });
+            await remote(r.page, 13);
             await remote(r.page, 39);
             await failed;
             await secondImage;
             await remote(r.page, 10009);
             // Old focus was "player". Cancelling a preview stays on the scrubber.
             assert.equal(await focus(r.page), "position");
+            await remote(r.page, 13);
             await remote(r.page, 39);
             assert.match(await r.page.locator(".player-time").innerText(), /^20:35/);
             assert.equal(await focus(r.page), "position");
@@ -321,6 +331,7 @@ test("an older held sheet cannot paint the crop for the latest target", { skip: 
     try {
         r.holdImage(() => held);
         const requested = r.page.waitForRequest((request) => request.url().includes(".jpg"));
+        await remote(r.page, 13);
         await remote(r.page, 39);
         await requested;
         await remote(r.page, 39);
@@ -336,6 +347,7 @@ test("an older held sheet cannot paint the crop for the latest target", { skip: 
 test("offset streams preview and cancel in source time, then commit through the controller's player-time mapping", { skip: BASELINE !== undefined }, async () => {
     const r = await open(1222.5);
     try {
+        await remote(r.page, 13);
         await remote(r.page, 39);
         await r.page.locator(".player-thumbnail:not([hidden])").waitFor();
         assert.match(await r.page.locator(".player-time").innerText(), /^20:35/);
@@ -343,6 +355,7 @@ test("offset streams preview and cancel in source time, then commit through the 
         await remote(r.page, 10009);
         assert.match(await r.page.locator(".player-time").innerText(), /^20:25/);
         assert.equal(await r.page.evaluate(() => window.trickplay.avplay.calls.filter((call) => call.startsWith("seekTo")).length), 1);
+        await remote(r.page, 13);
         await remote(r.page, 39);
         await remote(r.page, 13);
         assert.equal(await r.page.evaluate(() => window.trickplay.avplay.calls.filter((call) => call === "seekTo 12500").length), 1);

@@ -376,7 +376,8 @@ test("the undo pill's one button is Select's target, and Left and Right still sc
         await remote(page, ENTER);
         assert.deepEqual(await commands(page), ["selectBufferingPrimary"]);
         await remote(page, RIGHT);
-        assert.equal(await focused(page), "position");
+        assert.equal(await focused(page), "player");
+        assert.deepEqual(await commands(page), ["selectBufferingPrimary", "seekToSeconds 764"]);
     } finally { await page.close(); }
 });
 
@@ -414,6 +415,8 @@ test("Up during a seek preview leaves the timeline focused when the prompt is up
         await remote(page, UP);
         assert.equal(await focused(page), "position");
         await remote(page, RIGHT);
+        await remote(page, RIGHT);
+        assert.deepEqual(await commands(page), ["seekToSeconds 764"]);
         await remote(page, UP);
         assert.equal(await focused(page), "position");
     } finally { await page.close(); }

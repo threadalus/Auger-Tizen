@@ -1575,6 +1575,7 @@
  "tv.player.nothingPlaying.between": "Il prossimo programma inizia a breve.",
  "tv.player.nothingPlaying.body": "Nessun programma previsto su questo canale. La riproduzione partirà da sola quando ci sarà qualcosa in onda.",
  "tv.player.nothingPlaying.title": "Niente in riproduzione ora",
+ "tv.player.rewindUnavailable": "Riavvolgimento non disponibile",
  "tv.player.startFailed.nextProgram": "Il canale riprenderà con il prossimo programma.",
  "tv.player.startFailed.title": "Impossibile riprodurre questo programma ora",
  "tv.player.tuning": "Sintonizzazione…",

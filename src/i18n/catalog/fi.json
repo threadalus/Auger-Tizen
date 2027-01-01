@@ -1575,6 +1575,7 @@
  "tv.player.nothingPlaying.between": "Seuraava ohjelma alkaa pian.",
  "tv.player.nothingPlaying.body": "Tällä kanavalla ei ole ohjelmaa. Toisto alkaa itsestään, kun jotain alkaa.",
  "tv.player.nothingPlaying.title": "Mitään ei toisteta juuri nyt",
+ "tv.player.rewindUnavailable": "Kelaus taaksepäin ei ole käytettävissä",
  "tv.player.startFailed.nextProgram": "Kanava jatkuu seuraavalla ohjelmalla.",
  "tv.player.startFailed.title": "Tätä ohjelmaa ei voi toistaa juuri nyt",
  "tv.player.tuning": "Viritetään…",

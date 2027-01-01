@@ -1575,6 +1575,7 @@
  "tv.player.nothingPlaying.between": "Die nächste Sendung beginnt bald.",
  "tv.player.nothingPlaying.body": "Auf diesem Sender ist nichts geplant. Die Wiedergabe startet von selbst, sobald etwas läuft.",
  "tv.player.nothingPlaying.title": "Gerade läuft nichts",
+ "tv.player.rewindUnavailable": "Zurückspulen ist nicht verfügbar",
  "tv.player.startFailed.nextProgram": "Der Sender wird mit der nächsten Sendung fortgesetzt.",
  "tv.player.startFailed.title": "Diese Sendung kann gerade nicht abgespielt werden",
  "tv.player.tuning": "Sender wird geöffnet…",

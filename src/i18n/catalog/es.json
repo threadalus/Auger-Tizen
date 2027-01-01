@@ -1575,6 +1575,7 @@
  "tv.player.nothingPlaying.between": "El siguiente programa empieza pronto.",
  "tv.player.nothingPlaying.body": "Este canal no tiene nada programado. Empezará solo cuando haya algo en emisión.",
  "tv.player.nothingPlaying.title": "No se reproduce nada ahora",
+ "tv.player.rewindUnavailable": "No se puede retroceder",
  "tv.player.startFailed.nextProgram": "El canal continuará con el siguiente programa.",
  "tv.player.startFailed.title": "Este programa no se puede reproducir ahora",
  "tv.player.tuning": "Sintonizando…",

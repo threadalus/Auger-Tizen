@@ -1575,6 +1575,7 @@
  "tv.player.nothingPlaying.between": "Następny program zacznie się wkrótce.",
  "tv.player.nothingPlaying.body": "Na tym kanale nic nie zaplanowano. Odtwarzanie zacznie się samo, gdy coś się pojawi.",
  "tv.player.nothingPlaying.title": "Teraz nic nie jest odtwarzane",
+ "tv.player.rewindUnavailable": "Przewijanie niedostępne",
  "tv.player.startFailed.nextProgram": "Kanał wróci z następnym programem.",
  "tv.player.startFailed.title": "Tego programu nie można teraz odtworzyć",
  "tv.player.tuning": "Dostrajanie…",

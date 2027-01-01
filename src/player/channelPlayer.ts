@@ -10,7 +10,7 @@ import { spinnerIcon, transportChannelIcon, transportChannelsIcon } from "./play
 import { labelWithSymbol } from "./symbolLabel.ts";
 import { setIcon, transportButton } from "./transportRow.ts";
 import { readLineup, type OnNow } from "../ui/liveTVOnNow.ts";
-import { KEY_REPEAT_GAP_MS, physicalKey, remoteKey } from "../ui/keys.ts";
+import { physicalKey, remoteKey, repeatsKey } from "../ui/keys.ts";
 import { el } from "../ui/screen.ts";
 import { AudiobookSleepTimer } from "./audiobookSleepTimer.ts";
 import type { ChannelLogoSource } from "./channelLogo.ts";
@@ -437,12 +437,14 @@ export function mountChannelPlayer(
 
     function resetPresses(): void {
         endVertical();
+        streamControls?.arrow.drop();
         playPauseDown = false;
         firstPlayPause = undefined;
     }
 
     function onKeyUp(event: KeyboardEvent): void {
         const key = physicalKey(event);
+        if (key === "left" || key === "right") streamControls?.arrow.release(key);
         if (key === "play_pause") playPauseDown = false;
         if (!vertical || vertical.key !== key) return;
         const { origin, tap } = vertical;
@@ -470,10 +472,9 @@ export function mountChannelPlayer(
         const down = event.keyCode === 428 || event.key === "ChannelDown";
         if (!key && !up && !down) return;
         const now = clock.now();
-        // A TV can lose a keyup. Repeats come closer together than this, so a later press is a new one.
-        const repeats = (at: number): boolean => event.repeat || now - at <= KEY_REPEAT_GAP_MS;
-        if (vertical && (key !== vertical.key || !repeats(vertical.at))) endVertical();
-        const held = !!vertical || (key === "play_pause" && (event.repeat || (playPauseDown && repeats(playPauseAt))));
+        if (key !== "left" && key !== "right") streamControls?.arrow.drop();
+        if (vertical && (key !== vertical.key || !repeatsKey(event, now, vertical.at))) endVertical();
+        const held = !!vertical || (key === "play_pause" && (event.repeat || (playPauseDown && repeatsKey(event, now, playPauseAt))));
         if (vertical) vertical.at = now;
         if (key === "play_pause") {
             playPauseDown = true;
@@ -504,13 +505,13 @@ export function mountChannelPlayer(
         event.preventDefault();
         event.stopPropagation();
         if (event.repeat && key !== "left" && key !== "right") return;
-        if (key === "up" || key === "down") return holdVertical(key, () => streamControls?.key(key));
+        if (key === "up" || key === "down") return holdVertical(key, release => streamControls?.key(key, release));
         if (key === "play_pause") {
             if (doublePlayPause(!!drawer || !panel.hidden)) return;
             if (player) return scheduled?.togglePause();
         }
         const physical = physicalKey(event);
-        if (streamControls && physical) return streamControls.key(physical);
+        if (streamControls && physical) return streamControls.key(physical, event);
         if (key === "left" || key === "right") move(key === "left" ? -1 : 1);
         else if (key === "back" || key === "stop") leave();
         else if (key === "play_pause" && live?.state.phase === "playing"

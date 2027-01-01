@@ -1575,6 +1575,7 @@
  "tv.player.nothingPlaying.between": "Het volgende programma begint zo.",
  "tv.player.nothingPlaying.body": "Op dit kanaal staat niets gepland. Het begint vanzelf zodra er iets op is.",
  "tv.player.nothingPlaying.title": "Er speelt nu niets",
+ "tv.player.rewindUnavailable": "Terugspoelen is niet beschikbaar",
  "tv.player.startFailed.nextProgram": "Het kanaal gaat verder met het volgende programma.",
  "tv.player.startFailed.title": "Dit programma kan nu niet worden afgespeeld",
  "tv.player.tuning": "Afstemmen…",
