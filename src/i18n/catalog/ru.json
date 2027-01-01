@@ -1890,11 +1890,6 @@
  "watchParty.whoSeen.title": "Кто уже смотрел",
  "watchParty.whoSeen.watched": "Просмотрено",
  "watchParty.whoSeen.watchlist": "{state} · В списке просмотра",
- "web.profiles.allowedTitles.heading": "Разрешённые фильмы и сериалы",
- "web.profiles.allowedTitles.hint": "Фильмы и сериалы, которые этот профиль может смотреть, даже если они выше его ограничения.",
- "web.profiles.allowedTitles.none": "Разрешённых фильмов и сериалов пока нет.",
- "web.profiles.allowedTitles.showMore": "Показать ещё",
- "web.profiles.allowedTitles.stopAllowing": "Больше не разрешать: {title}",
  "web.player.session.endedNoProgress": "Воспроизведение остановлено, потому что оно слишком долго не продвигалось.",
  "web.tv.guide.colorBy.channel": "Канал",
  "web.tv.guide.colorBy.label": "Выделение цветом",
@@ -1911,5 +1906,10 @@
  "web.tv.typeFilter.all": "Все типы",
  "web.tv.typeFilter.empty.body": "Каналы появляются здесь, пока на них идёт передача этого типа. Выберите другой тип или «Все типы».",
  "web.tv.typeFilter.empty.title": "Сейчас нет передач этого типа",
- "web.tv.typeFilter.label": "Тип передачи"
+ "web.tv.typeFilter.label": "Тип передачи",
+ "web.profiles.allowedTitles.heading": "Разрешённые фильмы и сериалы",
+ "web.profiles.allowedTitles.hint": "Фильмы и сериалы, которые этот профиль может смотреть, даже если они выше его ограничения.",
+ "web.profiles.allowedTitles.none": "Разрешённых фильмов и сериалов пока нет.",
+ "web.profiles.allowedTitles.showMore": "Показать ещё",
+ "web.profiles.allowedTitles.stopAllowing": "Больше не разрешать: {title}"
 }

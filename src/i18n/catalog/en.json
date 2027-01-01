@@ -4200,11 +4200,6 @@
  "web.detail.mediaInfo.row.bitrate": "Bitrate",
  "web.detail.mediaInfo.row.frameRateLabel": "Frame Rate",
  "web.detail.mediaInfo.title": "Media Info",
- "web.profiles.allowedTitles.heading": "Allowed titles",
- "web.profiles.allowedTitles.hint": "Titles this profile can watch even though they're above its limit.",
- "web.profiles.allowedTitles.none": "No titles allowed yet.",
- "web.profiles.allowedTitles.showMore": "Show more",
- "web.profiles.allowedTitles.stopAllowing": "Stop allowing {title}",
  "web.player.session.endedNoProgress": "Playback stopped because it stalled for too long.",
  "web.tv.guide.colorBy.channel": "Channel",
  "web.tv.guide.colorBy.label": "Color by",
@@ -4221,5 +4216,10 @@
  "web.tv.typeFilter.all": "All types",
  "web.tv.typeFilter.empty.body": "Channels appear here while they show a program of this type. Choose another type or show them all.",
  "web.tv.typeFilter.empty.title": "Nothing of this type is on now",
- "web.tv.typeFilter.label": "Program type"
+ "web.tv.typeFilter.label": "Program type",
+ "web.profiles.allowedTitles.heading": "Allowed titles",
+ "web.profiles.allowedTitles.hint": "Titles this profile can watch even though they're above its limit.",
+ "web.profiles.allowedTitles.none": "No titles allowed yet.",
+ "web.profiles.allowedTitles.showMore": "Show more",
+ "web.profiles.allowedTitles.stopAllowing": "Stop allowing {title}"
 }

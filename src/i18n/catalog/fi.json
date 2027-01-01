@@ -1890,11 +1890,6 @@
  "watchParty.whoSeen.title": "Kuka on nähnyt",
  "watchParty.whoSeen.watched": "Katsottu",
  "watchParty.whoSeen.watchlist": "{state} · Katselulistalla",
- "web.profiles.allowedTitles.heading": "Sallitut nimikkeet",
- "web.profiles.allowedTitles.hint": "Nimikkeet, joita tämä profiili voi katsoa, vaikka ne ylittävät sen rajan.",
- "web.profiles.allowedTitles.none": "Sallittuja nimikkeitä ei vielä ole.",
- "web.profiles.allowedTitles.showMore": "Näytä lisää",
- "web.profiles.allowedTitles.stopAllowing": "Lopeta kohteen {title} salliminen",
  "web.player.session.endedNoProgress": "Toisto pysäytettiin, koska se oli jumissa liian kauan.",
  "web.tv.guide.colorBy.channel": "Kanava",
  "web.tv.guide.colorBy.label": "Väritysperuste",
@@ -1911,5 +1906,10 @@
  "web.tv.typeFilter.all": "Kaikki tyypit",
  "web.tv.typeFilter.empty.body": "Kanavat näkyvät täällä, kun niillä on menossa tämäntyyppinen ohjelma. Valitse toinen tyyppi tai näytä kaikki.",
  "web.tv.typeFilter.empty.title": "Tämäntyyppistä ohjelmaa ei ole nyt menossa",
- "web.tv.typeFilter.label": "Ohjelmatyyppi"
+ "web.tv.typeFilter.label": "Ohjelmatyyppi",
+ "web.profiles.allowedTitles.heading": "Sallitut nimikkeet",
+ "web.profiles.allowedTitles.hint": "Nimikkeet, joita tämä profiili voi katsoa, vaikka ne ylittävät sen rajan.",
+ "web.profiles.allowedTitles.none": "Sallittuja nimikkeitä ei vielä ole.",
+ "web.profiles.allowedTitles.showMore": "Näytä lisää",
+ "web.profiles.allowedTitles.stopAllowing": "Lopeta kohteen {title} salliminen"
 }

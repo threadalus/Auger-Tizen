@@ -1890,11 +1890,6 @@
  "watchParty.whoSeen.title": "Kdo už viděl",
  "watchParty.whoSeen.watched": "Zhlédnuto",
  "watchParty.whoSeen.watchlist": "{state} · na seznamu ke zhlédnutí",
- "web.profiles.allowedTitles.heading": "Povolené tituly",
- "web.profiles.allowedTitles.hint": "Tituly, které tento profil může sledovat, i když přesahují jeho limit.",
- "web.profiles.allowedTitles.none": "Zatím nejsou povoleny žádné tituly.",
- "web.profiles.allowedTitles.showMore": "Zobrazit další",
- "web.profiles.allowedTitles.stopAllowing": "Zrušit povolení: {title}",
  "web.player.session.endedNoProgress": "Přehrávání bylo zastaveno, protože se příliš dlouho nehýbalo z místa.",
  "web.tv.guide.colorBy.channel": "Kanál",
  "web.tv.guide.colorBy.label": "Barvy podle",
@@ -1911,5 +1906,10 @@
  "web.tv.typeFilter.all": "Všechny typy",
  "web.tv.typeFilter.empty.body": "Kanály se tu zobrazí, když vysílají pořad tohoto typu. Vyberte jiný typ nebo zobrazte všechny.",
  "web.tv.typeFilter.empty.title": "Teď neběží nic tohoto typu",
- "web.tv.typeFilter.label": "Typ pořadu"
+ "web.tv.typeFilter.label": "Typ pořadu",
+ "web.profiles.allowedTitles.heading": "Povolené tituly",
+ "web.profiles.allowedTitles.hint": "Tituly, které tento profil může sledovat, i když přesahují jeho limit.",
+ "web.profiles.allowedTitles.none": "Zatím nejsou povoleny žádné tituly.",
+ "web.profiles.allowedTitles.showMore": "Zobrazit další",
+ "web.profiles.allowedTitles.stopAllowing": "Zrušit povolení: {title}"
 }

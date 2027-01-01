@@ -1890,11 +1890,6 @@
  "watchParty.whoSeen.title": "Kimler izledi",
  "watchParty.whoSeen.watched": "İzlendi",
  "watchParty.whoSeen.watchlist": "{state} · İzleme listesi",
- "web.profiles.allowedTitles.heading": "İzin verilen içerikler",
- "web.profiles.allowedTitles.hint": "Bu profilin, sınırının üzerinde olsalar da izleyebileceği içerikler.",
- "web.profiles.allowedTitles.none": "Henüz izin verilen içerik yok.",
- "web.profiles.allowedTitles.showMore": "Daha fazla göster",
- "web.profiles.allowedTitles.stopAllowing": "İzni kaldır: {title}",
  "web.player.session.endedNoProgress": "Çok uzun süre ilerlemediği için oynatma durduruldu.",
  "web.tv.guide.colorBy.channel": "Kanal",
  "web.tv.guide.colorBy.label": "Renklendirme ölçütü",
@@ -1911,5 +1906,10 @@
  "web.tv.typeFilter.all": "Tüm türler",
  "web.tv.typeFilter.empty.body": "Kanallar, bu türde bir program yayınlarken burada görünür. Başka bir tür seçin veya tümünü gösterin.",
  "web.tv.typeFilter.empty.title": "Şu anda bu türde yayın yok",
- "web.tv.typeFilter.label": "Program türü"
+ "web.tv.typeFilter.label": "Program türü",
+ "web.profiles.allowedTitles.heading": "İzin verilen içerikler",
+ "web.profiles.allowedTitles.hint": "Bu profilin, sınırının üzerinde olsalar da izleyebileceği içerikler.",
+ "web.profiles.allowedTitles.none": "Henüz izin verilen içerik yok.",
+ "web.profiles.allowedTitles.showMore": "Daha fazla göster",
+ "web.profiles.allowedTitles.stopAllowing": "İzni kaldır: {title}"
 }

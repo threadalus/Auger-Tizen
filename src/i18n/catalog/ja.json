@@ -1890,11 +1890,6 @@
  "watchParty.whoSeen.title": "視聴済みのメンバー",
  "watchParty.whoSeen.watched": "視聴済み",
  "watchParty.whoSeen.watchlist": "{state} · ウォッチリスト",
- "web.profiles.allowedTitles.heading": "許可済みのタイトル",
- "web.profiles.allowedTitles.hint": "制限を超えていても、このプロフィールで視聴できるタイトルです。",
- "web.profiles.allowedTitles.none": "許可済みのタイトルはまだありません。",
- "web.profiles.allowedTitles.showMore": "さらに表示",
- "web.profiles.allowedTitles.stopAllowing": "{title}の許可を取り消す",
  "web.player.session.endedNoProgress": "再生が長時間停止したままだったため、再生を停止しました。",
  "web.tv.guide.colorBy.channel": "チャンネル",
  "web.tv.guide.colorBy.label": "色分け",
@@ -1911,5 +1906,10 @@
  "web.tv.typeFilter.all": "すべての種類",
  "web.tv.typeFilter.empty.body": "この種類の番組を放送中のチャンネルがここに表示されます。別の種類を選ぶか、すべて表示してください。",
  "web.tv.typeFilter.empty.title": "この種類の番組は現在放送されていません",
- "web.tv.typeFilter.label": "番組の種類"
+ "web.tv.typeFilter.label": "番組の種類",
+ "web.profiles.allowedTitles.heading": "許可済みのタイトル",
+ "web.profiles.allowedTitles.hint": "制限を超えていても、このプロフィールで視聴できるタイトルです。",
+ "web.profiles.allowedTitles.none": "許可済みのタイトルはまだありません。",
+ "web.profiles.allowedTitles.showMore": "さらに表示",
+ "web.profiles.allowedTitles.stopAllowing": "{title}の許可を取り消す"
 }

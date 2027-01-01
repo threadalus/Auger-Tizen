@@ -1890,11 +1890,6 @@
  "watchParty.whoSeen.title": "Quem já assistiu",
  "watchParty.whoSeen.watched": "Assistido",
  "watchParty.whoSeen.watchlist": "{state} · Lista para assistir",
- "web.profiles.allowedTitles.heading": "Títulos permitidos",
- "web.profiles.allowedTitles.hint": "Títulos que este perfil pode assistir mesmo estando acima do limite dele.",
- "web.profiles.allowedTitles.none": "Nenhum título permitido ainda.",
- "web.profiles.allowedTitles.showMore": "Mostrar mais",
- "web.profiles.allowedTitles.stopAllowing": "Deixar de permitir {title}",
  "web.player.session.endedNoProgress": "A reprodução foi interrompida porque ficou travada por tempo demais.",
  "web.tv.guide.colorBy.channel": "Canal",
  "web.tv.guide.colorBy.label": "Colorir por",
@@ -1911,5 +1906,10 @@
  "web.tv.typeFilter.all": "Todos os tipos",
  "web.tv.typeFilter.empty.body": "Os canais aparecem aqui enquanto exibem um programa deste tipo. Escolha outro tipo ou mostre todos.",
  "web.tv.typeFilter.empty.title": "Nada deste tipo está passando agora",
- "web.tv.typeFilter.label": "Tipo de programa"
+ "web.tv.typeFilter.label": "Tipo de programa",
+ "web.profiles.allowedTitles.heading": "Títulos permitidos",
+ "web.profiles.allowedTitles.hint": "Títulos que este perfil pode assistir mesmo estando acima do limite dele.",
+ "web.profiles.allowedTitles.none": "Nenhum título permitido ainda.",
+ "web.profiles.allowedTitles.showMore": "Mostrar mais",
+ "web.profiles.allowedTitles.stopAllowing": "Deixar de permitir {title}"
 }

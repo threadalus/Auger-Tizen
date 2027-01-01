@@ -1890,11 +1890,6 @@
  "watchParty.whoSeen.title": "谁看过",
  "watchParty.whoSeen.watched": "已观看",
  "watchParty.whoSeen.watchlist": "{state} · 待看清单",
- "web.profiles.allowedTitles.heading": "允许的作品",
- "web.profiles.allowedTitles.hint": "即使超出限制，此个人资料也能观看的作品。",
- "web.profiles.allowedTitles.none": "尚未允许任何作品。",
- "web.profiles.allowedTitles.showMore": "显示更多",
- "web.profiles.allowedTitles.stopAllowing": "停止允许{title}",
  "web.player.session.endedNoProgress": "卡顿时间过长，播放已停止。",
  "web.tv.guide.colorBy.channel": "频道",
  "web.tv.guide.colorBy.label": "着色依据",
@@ -1911,5 +1906,10 @@
  "web.tv.typeFilter.all": "所有类型",
  "web.tv.typeFilter.empty.body": "频道播出此类型的节目时会显示在这里。请选择其他类型，或显示全部频道。",
  "web.tv.typeFilter.empty.title": "当前没有此类型的节目",
- "web.tv.typeFilter.label": "节目类型"
+ "web.tv.typeFilter.label": "节目类型",
+ "web.profiles.allowedTitles.heading": "允许的作品",
+ "web.profiles.allowedTitles.hint": "即使超出限制，此个人资料也能观看的作品。",
+ "web.profiles.allowedTitles.none": "尚未允许任何作品。",
+ "web.profiles.allowedTitles.showMore": "显示更多",
+ "web.profiles.allowedTitles.stopAllowing": "停止允许{title}"
 }

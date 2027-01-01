@@ -1890,11 +1890,6 @@
  "watchParty.whoSeen.title": "Qui l’a vu",
  "watchParty.whoSeen.watched": "Vu",
  "watchParty.whoSeen.watchlist": "{state} · Dans la liste à voir",
- "web.profiles.allowedTitles.heading": "Titres autorisés",
- "web.profiles.allowedTitles.hint": "Titres que ce profil peut regarder même s’ils dépassent sa limite.",
- "web.profiles.allowedTitles.none": "Aucun titre autorisé pour l’instant.",
- "web.profiles.allowedTitles.showMore": "Afficher plus",
- "web.profiles.allowedTitles.stopAllowing": "Ne plus autoriser {title}",
  "web.player.session.endedNoProgress": "La lecture s’est arrêtée, car elle est restée bloquée trop longtemps.",
  "web.tv.guide.colorBy.channel": "Chaîne",
  "web.tv.guide.colorBy.label": "Colorer par",
@@ -1911,5 +1906,10 @@
  "web.tv.typeFilter.all": "Tous les types",
  "web.tv.typeFilter.empty.body": "Les chaînes apparaissent ici lorsqu’elles diffusent un programme de ce type. Choisissez un autre type ou affichez-les toutes.",
  "web.tv.typeFilter.empty.title": "Aucun programme de ce type en ce moment",
- "web.tv.typeFilter.label": "Type de programme"
+ "web.tv.typeFilter.label": "Type de programme",
+ "web.profiles.allowedTitles.heading": "Titres autorisés",
+ "web.profiles.allowedTitles.hint": "Titres que ce profil peut regarder même s’ils dépassent sa limite.",
+ "web.profiles.allowedTitles.none": "Aucun titre autorisé pour l’instant.",
+ "web.profiles.allowedTitles.showMore": "Afficher plus",
+ "web.profiles.allowedTitles.stopAllowing": "Ne plus autoriser {title}"
 }
