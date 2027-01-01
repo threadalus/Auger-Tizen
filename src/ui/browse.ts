@@ -44,7 +44,7 @@ import { Skyline, type SkylineNowPlaying } from "./skyline.ts";
 import { decodeImageCapabilities, detailArtworkQuery, episodeArtworkQuery, type ImageCapabilities, homeArtworkQuery, watchPartyArtworkQuery } from "../contracts/v2/images.ts";
 import { FocusHost, type FocusTarget, type Zone } from "./browseFocus.ts";
 import { type Destination, type PlayRequest, applySeriesLine, artworkUrl, destinationOf, seriesLineFor, playChoices, visibleLibraries, withStartAudioLanguage } from "./browseModel.ts";
-import { isPersonalCollection, libraryResults, newPages, newRoute, PAGE_SIZE, type BrowseRoute, type Pages, type PersonalCollectionRoute, type Route } from "./browseRoutes.ts";
+import { isCollectionRoute, libraryResults, newPages, newRoute, PAGE_SIZE, type BrowseRoute, type Pages, type CollectionRoute, type Route } from "./browseRoutes.ts";
 import { errorState, failureBody, failureState, failureText } from "./errorState.ts";
 import { routeView } from "./browseRouteView.ts";
 import { browsableRows, shownRows } from "./recommendationsView.ts";
@@ -523,7 +523,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                     route.placement.stop();
                     delete route.placement;
                 }
-                if (isPersonalCollection(route)) stopFeed(route);
+                if (isCollectionRoute(route)) stopFeed(route);
                 stopDetails();
             },
             retire: route => retireRoute(route),
@@ -2217,7 +2217,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 }, quiet);
                 return;
             case "libraryResults":
-                if (isPersonalCollection(current)) loadCollection(current, false);
+                if (isCollectionRoute(current)) loadCollection(current, false);
                 else loadPage(current, current.pages, current.pages.index, quiet);
                 return;
             case "search":
@@ -2421,16 +2421,16 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         }
     };
 
-    const collectionQuery = (route: Extract<Route, { kind: "libraryResults" }>): CatalogQueryRequest => {
+    const collectionQuery = (route: CollectionRoute): CatalogQueryRequest => {
         void probeShuffles();
         const narrowed = serverLibrary(route.library.id)?.type === "mixed" && route.library.type !== "mixed";
         return {
-            source: isPersonalCollection(route) ? "user_collection" : "library_collection",
+            source: route.source.groupKind === "user_collections" ? "user_collection" : "library_collection",
             collection_id: route.source.id, limit: 60, match: "all",
             ...(narrowed ? libraryScope(route.library) : {}),
         };
     };
-    const loadCollection = (route: PersonalCollectionRoute, append: boolean): void => {
+    const loadCollection = (route: CollectionRoute, append: boolean): void => {
         const query = collectionQuery(route);
         const previous = route.snapshot;
         load(route, signal => readSectionCatalog(previous, append, async cursor => {
@@ -2448,7 +2448,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             render(focus?.zone === "retry" && last !== undefined ? { zone: "grid", key: last.id } : focus);
         }
     };
-    const moreCollection = (route: PersonalCollectionRoute): void => {
+    const moreCollection = (route: CollectionRoute): void => {
         if (torn || playing || top() !== route || foreground.busy() || cardActions.active || settingsScreen !== undefined || shuffleFailure?.route === route || route.placement?.menuVisible || route.failure !== undefined || route.snapshot?.page.nextCursor === undefined) return;
         loadCollection(route, true);
     };
@@ -2476,11 +2476,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         if (current.kind === "libraryResults") {
             load(current, async signal => {
                 const cursor = pages.cursors[index];
-                const source = current.source;
-                if (source.kind === "section") {
-                    return read(operations.queryCatalogItems({ ...librarySectionQuery(current.library.id, source.id), limit: PAGE_SIZE, ...(cursor === undefined ? {} : { cursor }) }), signal);
-                }
-                return read(operations.queryCatalogItems({ ...collectionQuery(current), ...(cursor === undefined ? {} : { cursor }) }), signal);
+                return read(operations.queryCatalogItems({ ...librarySectionQuery(current.library.id, current.source.id), limit: PAGE_SIZE, ...(cursor === undefined ? {} : { cursor }) }), signal);
             }, page => {
                 recordPage(pages, index, page);
             }, quiet || pages.page !== undefined);
@@ -2544,7 +2540,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         if (source.kind !== "collection" || (route.placement && !route.stale)) return;
         route.placement?.stop();
         route.placement = new CollectionPlacement(session, {
-            ...source, title: route.title, personal: isPersonalCollection(route), libraryId: route.library.id,
+            ...source, title: route.title, personal: source.groupKind === "user_collections", libraryId: route.library.id,
         }, () => pendingHomeLibraries ?? (home.kind === "home" ? home.data?.libraries : undefined) ?? [], focus => {
             if (top() !== route || !hasData(route)) return;
             render(focus === "more" ? { zone: "controls", key: "more" } : focus === "menu" ? undefined : host.focused());
@@ -2653,7 +2649,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             detailWork = current.data.details;
             detailWork.start(current.kind === "audiobook" ? "personal" : "full");
         }
-        if (!hasData(current) || current.stale || (current.failure !== undefined && !isPersonalCollection(current))) {
+        if (!hasData(current) || current.stale || (current.failure !== undefined && !isCollectionRoute(current))) {
             loadRoute(current, hasData(current));
             if (current.kind === "calendar") render(focus);
         } else if (isSectionRoute(current) && sectionCatalog(current).shuffleLookup?.signal.aborted) {
@@ -2754,7 +2750,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             return;
         }
         current.focus = focus ?? host.focused();
-        if (isPersonalCollection(current)) { stopFeed(current); foreground.abort(); }
+        if (isCollectionRoute(current)) { stopFeed(current); foreground.abort(); }
         stopDetails();
         playing = true;
         syncHomeRealtime();
@@ -2869,7 +2865,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 : undefined,
         };
         container.classList.toggle("section-catalog", isSectionRoute(current));
-        container.classList.toggle("personal-collection", isPersonalCollection(current));
+        container.classList.toggle("personal-collection", isCollectionRoute(current));
         const browsing = current.kind === "library" && current.discovery?.mode === "Browse";
         container.classList.toggle("library-browse", browsing);
         container.classList.toggle("personal-lists", current.kind === "personal" && current.source !== "history");
@@ -2887,7 +2883,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         container.classList.toggle("details-series-scene", current.kind === "item" && current.data?.detail.type === "series");
         container.classList.toggle("requests-hub", current.kind === "requests" && current.page.root);
         if (browsing) activeBrowse = current.pages;
-        const feedOwner = isPersonalCollection(current) ? current : current.kind === "personal" ? current.pages : current.kind === "person" ? current.person.snapshot().feedKey : current.kind === "search" ? current.search.snapshot().feedKey : undefined;
+        const feedOwner = isCollectionRoute(current) ? current : current.kind === "personal" ? current.pages : current.kind === "person" ? current.person.snapshot().feedKey : current.kind === "search" ? current.search.snapshot().feedKey : undefined;
         if (feedOwner !== undefined) {
             if (activePersonal !== undefined && activePersonal !== feedOwner) stopFeed(activePersonal);
             activePersonal = feedOwner;
@@ -2977,7 +2973,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             const removedEpisodeRetry = host.focused()?.key === "retry-episodes" && !view.zones.some(zone => zone.items.some(item => item.key === "retry-episodes"));
             host.holdVisit();
             shell.hide();
-            if (current.kind === "item" || current.kind === "audiobook" || isPersonalCollection(current)) {
+            if (current.kind === "item" || current.kind === "audiobook" || isCollectionRoute(current)) {
                 let visitKey = detailVisits.get(current);
                 if (visitKey === undefined) {
                     visitKey = `details-visit:${++detailVisitSequence}`;
@@ -3004,7 +3000,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         }
         current.failure = undefined;
         current.error = undefined;
-        if (isPersonalCollection(current) && current.snapshot !== undefined) {
+        if (isCollectionRoute(current) && current.snapshot !== undefined) {
             loadCollection(current, !current.stale && current.snapshot.page.nextCursor !== undefined);
             return;
         }

@@ -263,6 +263,61 @@ journey("preserves a mixed library's Movies scope on every Collections tab read"
     assert.equal(await tv.focused(), "collection:u1");
 });
 
+journey("appends a curated Collection in a mixed Library and restores its later poster", async (tv, catalog) => {
+    const movies = catalog.households.get("p-owner")!.libraries.find(library => library.id === "12")!;
+    movies.type = "mixed";
+    await signIn(tv);
+    await tv.page.locator('[data-focus="movies"]').click();
+    await tv.page.locator('[data-view="library:12"]').waitFor();
+    await selectLibraryMode(tv, "Collections");
+    await tv.page.locator('[data-focus="collection:highlights"]').click();
+    const cards = tv.page.locator(GRID);
+    await cards.nth(59).waitFor();
+    assert.equal(await tv.page.locator('[data-focus="previous"], [data-focus="next"], .browse-page-status').count(), 0);
+    await cards.nth(55).focus();
+    await cards.nth(119).waitFor({ timeout: 5000 });
+    assert.equal(await cards.count(), 120);
+    assert.equal(await tv.focused(), id(56));
+    const query = { source: "library_collection", collection_id: "highlights", match: "all", limit: 60, type: "movie", library_id: "12" };
+    const reads = () => tv.fake.requests.filter(r => r.body?.source === "library_collection").map(r => r.body);
+    assert.deepEqual(reads(), [query, { ...query, cursor: "cursor-60" }]);
+    await cards.nth(77).focus();
+    await afterPaint(tv);
+    const y = await scroll(tv);
+    assert.ok(y > 0);
+    await tv.page.keyboard.press("Enter");
+    await tv.page.locator('[data-view="item:movie:m0078"]').waitFor();
+    await tv.remote(BACK);
+    await cards.nth(119).waitFor();
+    await afterPaint(tv);
+    assert.equal(await tv.focused(), id(78));
+    assert.equal(await scroll(tv), y);
+    await tv.remote(BACK);
+    assert.equal(await tv.focused(), "collection:highlights");
+});
+
+for (const personal of [true, false]) journey(`only restarts a rejected ${personal ? "personal" : "curated"} cursor once`, async (tv, catalog) => {
+    await signIn(tv);
+    if (!personal) {
+        await tv.page.locator('[data-focus="movies"]').click();
+        await tv.page.locator('[data-view="library:12"]').waitFor();
+        await selectLibraryMode(tv, "Collections");
+    }
+    await tv.page.locator(personal ? OPEN : '[data-focus="collection:highlights"]').click();
+    const cards = tv.page.locator(GRID);
+    await cards.nth(59).waitFor();
+    const rejected = problem(400, "invalid_cursor", "private cursor");
+    catalog.failNext("/catalog/query", rejected, batch([2], "fresh"), rejected);
+    await cards.last().focus();
+    await tv.page.locator('[data-focus="retry"]').waitFor({ timeout: 5000 });
+    await afterPaint(tv);
+    assert.equal(await cards.count(), 60);
+    assert.equal(await tv.focused(), id(60));
+    assert.deepEqual(tv.fake.requests.filter(r => r.body?.source === (personal ? "user_collection" : "library_collection")).map(r => r.body?.cursor),
+        [undefined, "cursor-60", undefined, "fresh"]);
+    assert.doesNotMatch(await tv.page.locator(".browse").innerText(), /private cursor/);
+});
+
 journey("mirrors a resized grid and restores Shuffle and protected artwork in Performance Mode", async (tv, catalog) => {
     const settings = new FakeSettings(tv.fake);
     settings.revision = 28;

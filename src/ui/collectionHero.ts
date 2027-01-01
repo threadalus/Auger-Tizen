@@ -6,7 +6,7 @@ import { translate } from "../i18n/translate.ts";
 import { heroTitle } from "./browseDetails.ts";
 import type { FocusItem, View } from "./browseFocus.ts";
 import { artworkUrl } from "./browseModel.ts";
-import type { Route, RouteHandlers } from "./browseRoutes.ts";
+import type { RouteHandlers } from "./browseRoutes.ts";
 import { actionButton, zoneNode } from "./browseViews.ts";
 import type { CollectionPlacement } from "./collectionPlacement.ts";
 import { detailAction, detailPanel } from "./detailsActions.ts";
@@ -16,7 +16,6 @@ import { stateIcon } from "./libraryStates.ts";
 import { navigationIcon } from "./navigationIcon.ts";
 import { el } from "./screen.ts";
 
-type CollectionRoute = Extract<Route, { kind: "libraryResults" }>;
 const tints = new Map<string, Tints>();
 const backdrops = new WeakMap<CollectionPlacement, { url: string; art: HTMLElement; wash: HTMLElement }>();
 
@@ -41,16 +40,14 @@ function backdrop(model: CollectionPlacement, items: readonly Card[], baseUrl: s
     return result;
 }
 
-function countText(route: CollectionRoute, page: CatalogPage): string {
-    const pages = "pages" in route ? route.pages : undefined;
-    const prior = pages?.counts?.slice(0, pages.index).reduce((sum, n) => sum + n, 0) ?? 0;
+function countText(page: CatalogPage): string {
     const exact = page.totalExact && page.total !== undefined;
-    const count = exact ? page.total : prior + page.items.length;
+    const count = exact ? page.total : page.items.length;
     return translate(!exact && page.nextCursor !== undefined ? "collections.itemCountMore" : "collections.itemCount",
         { count, count_text: groupedCount(count) });
 }
 
-export function collectionHero(route: CollectionRoute, page: CatalogPage, model: CollectionPlacement, handlers: RouteHandlers) {
+export function collectionHero(page: CatalogPage, model: CollectionPlacement, handlers: RouteHandlers) {
     const hero = el("div", "details-hero collection-hero");
     hero.dataset.mediaType = "collection";
     if (!model.source.personal) hero.classList.add("collection-curated");
@@ -61,7 +58,7 @@ export function collectionHero(route: CollectionRoute, page: CatalogPage, model:
     const title = heroTitle(model.title);
     title.classList.add("collection-detail-title");
     const facts = el("p", "browse-meta box-set-facts");
-    if (page.items.length) facts.append(el("span", "collection-count", countText(route, page)));
+    if (page.items.length) facts.append(el("span", "collection-count", countText(page)));
     if (model.home) facts.append(el("span", "", translate("collections.pin.onHome")));
     info.append(el("p", "browse-kicker", translate("collections.collection")), title, facts);
     if (description || !model.source.personal) info.append(el("p", "browse-text browse-overview", description ?? ""));

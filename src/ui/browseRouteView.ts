@@ -20,7 +20,7 @@ import { el, loadingSpinner, loadingWordmark } from "./screen.ts";
 import { translate } from "../i18n/translate.ts";
 import { hasData } from "./browseNavigation.ts";
 import {
-    isPersonalCollection,
+    isCollectionRoute,
     newPages,
     newRoute,
     pageLoadingView,
@@ -81,7 +81,7 @@ export function routeView(current: Route, handlers: RouteHandlers): View {
         case "resume":
             break;
         case "libraryResults":
-            if (isPersonalCollection(current)) {
+            if (isCollectionRoute(current)) {
                 const page = current.snapshot?.page;
                 if (page === undefined) break;
                 const columns = handlers.gridColumns;
@@ -153,14 +153,12 @@ function grid(current: Route, pages: Pages, page: CatalogPage, handlers: RouteHa
         {
             page,
             index: pages.index,
-            pageSize: current.kind === "libraryResults" && current.source.kind === "collection" ? 60 : PAGE_SIZE,
+            pageSize: PAGE_SIZE,
             loading: handlers.busy,
             previous: () => handlers.turn(current, pages, -1),
             next: () => handlers.turn(current, pages, 1),
         },
-        current.kind === "libraryResults" && current.source.kind === "collection"
-            ? { ...handlers.context, seriesYears: true, overlays: handlers.context.cardOverlays?.(), posterWidth: 220 * (handlers.context.posterScale?.() ?? 1) }
-            : { ...handlers.context, seriesYears: true },
+        { ...handlers.context, seriesYears: true },
     );
 }
 

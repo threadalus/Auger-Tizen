@@ -130,15 +130,13 @@ browseTest("collection detail preserves server member order across pages without
     const titles = ["Resident Evil", "Fall 2", "Verity"];
     const items = titles.map((title, i) => ({ content_id: `movie:order-${i}`, type: "movie", title }));
     catalog.failNext("/catalog/query", { status: 200, body: { window_cursor: "order-window", items, total: 4, total_exact: true, page: { has_more: true, next_cursor: "order-next" } } });
-    await tv.page.locator('[data-focus="collection:highlights"]').click();
-    await tv.page.locator('.collection-detail-grid .browse-card').first().waitFor();
-    assert.deepEqual(await tv.page.locator('.collection-detail-grid .browse-card-title').allTextContents(), titles);
-    const query = { source: "library_collection", collection_id: "highlights", limit: 60, match: "all" };
-    assert.deepEqual(tv.fake.requests.filter(request => request.body?.source === "library_collection").at(-1)?.body, query);
     catalog.failNext("/catalog/query", { status: 200, body: { window_cursor: "order-window", items: [{ content_id: "movie:order-3", type: "movie", title: "Animals" }], total: 4, total_exact: true, page: { has_more: false } } });
-    await tv.page.locator('[data-focus="next"]').click();
-    await tv.page.locator('[data-focus="movie:order-3"]').waitFor();
-    assert.deepEqual(tv.fake.requests.filter(request => request.body?.source === "library_collection").at(-1)?.body, { ...query, cursor: "order-next" });
+    await tv.page.locator('[data-focus="collection:highlights"]').click();
+    await tv.page.locator('[data-focus="movie:order-3"]').waitFor({ timeout: 5000 });
+    assert.deepEqual(await tv.page.locator('.collection-detail-grid .browse-card-title').allTextContents(), [...titles, "Animals"]);
+    const query = { source: "library_collection", collection_id: "highlights", limit: 60, match: "all" };
+    assert.deepEqual(tv.fake.requests.filter(request => request.body?.source === "library_collection").map(request => request.body),
+        [query, { ...query, cursor: "order-next" }]);
 });
 
 for (const check of ["icon", "title", "badges", "focus"] as const) browseTest(`collection native regression ${check}`, async (tv, catalog) => {

@@ -3,7 +3,7 @@ import type { CollectionSummary, LibraryCollections } from "../contracts/v2/disc
 import { groupedCount } from "../i18n/format.ts";
 import { translate } from "../i18n/translate.ts";
 import type { View, Zone } from "./browseFocus.ts";
-import { isPersonalCollection, libraryResults, newPages, newRoute, type Route, type RouteHandlers } from "./browseRoutes.ts";
+import { isCollectionRoute, libraryResults, newPages, newRoute, type Route, type RouteHandlers } from "./browseRoutes.ts";
 import { actionButton, errorView, failureError, homeView, homeRows, lines, zoneNode } from "./browseViews.ts";
 import { collectionArt, collectionPreview, collectionRowCards, collectionSpoken, countLine } from "./collectionCards.ts";
 import { browseMediaType } from "./libraryBrowse.ts";
@@ -131,22 +131,18 @@ function collectionCount(collections: LibraryCollections | undefined): number {
 }
 
 export function resultsView(route: Extract<Route, { kind: "libraryResults" }>, grid: { content: HTMLElement[]; zones: Zone[] }, handlers: RouteHandlers): View {
-    const personal = isPersonalCollection(route);
-    const page = personal ? route.snapshot?.page : route.pages.page;
+    const page = isCollectionRoute(route) ? route.snapshot?.page : route.pages.page;
     if (route.placement && page) {
         const model = route.placement;
-        const { hero, wash, controls, shuffle } = collectionHero(route, page, model, handlers);
+        const { hero, wash, controls, shuffle } = collectionHero(page, model, handlers);
         const name = `results:${route.library.id}:${route.title}`;
         wash.inert = false;
         wash.removeAttribute("aria-hidden");
         for (const node of grid.content) if (node.classList.contains("browse-grid")) {
-            if (personal) {
-                // The retained grid uses the Collection layout and survives a Shuffle alert.
-                node.classList.remove("catalog-grid");
-                node.style.removeProperty("width");
-                node.inert = false;
-                node.removeAttribute("aria-hidden");
-            }
+            node.classList.remove("catalog-grid");
+            node.style.removeProperty("width");
+            node.inert = false;
+            node.removeAttribute("aria-hidden");
             node.classList.add("collection-detail-grid");
             node.style.setProperty("--collection-detail-columns", String(handlers.gridColumns));
         }
@@ -156,7 +152,7 @@ export function resultsView(route: Extract<Route, { kind: "libraryResults" }>, g
         if (!page.items.length) {
             const back = actionButton("back", translate("common.back"), handlers.pop);
             const empty = emptyState("square.stack", translate("collections.emptyItemsTitle"),
-                translate(personal && !route.library.id ? "collections.emptyItemsHint" : "collections.emptyItemsBody"));
+                translate(model.source.personal && !route.library.id ? "collections.emptyItemsHint" : "collections.emptyItemsBody"));
             empty.append(back.element);
             content.push(empty);
             zones.push({ id: "empty", layout: "row", items: [back] });
