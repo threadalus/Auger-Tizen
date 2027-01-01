@@ -199,5 +199,9 @@ export function startPlayback(
     if (watchParty !== undefined && request.watchPartyContext !== undefined) {
         unbindWatchParty = watchParty.hub.bindPlayback(controller.watchPartyAdapter);
     }
-    return { destroy: finish, remote: controller };
+    return {
+        destroy: finish,
+        remote: controller,
+        get showingSessionEnd() { return controller.showingSessionEnd; },
+    };
 }

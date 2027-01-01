@@ -3494,6 +3494,45 @@ appTest("a new profile cannot send an incident recorded before the switch", asyn
     assert.equal(reports[1]?.play?.e, undefined);
 });
 
+for (const [reason, title, message] of [
+    ["admin", "Playback stopped by admin", "An administrator ended this playback session."],
+    ["no_progress", "Playback stopped", "Playback stopped because it stalled for too long."],
+    [undefined, "Playback stopped", "This playback session ended. Start playing again."],
+] as const) appTest(`a server end (${reason ?? "unspecified"}) offers only Go Back and sends no automatic report`, async (tv, playback) => {
+    const reports: string[] = [];
+    await tv.page.route(DIAGNOSTICS_RELAY_URL, async route => {
+        reports.push(route.request().postData() ?? "");
+        await route.fulfill({ json: { ok: true, status: "created", issueNumber: 902, reportId: "AUG-902" } });
+    });
+    await signIn(tv);
+    await tv.page.locator('[data-focus="profiles"]').click();
+    await tv.page.locator('[data-focus="settings"]').click();
+    await tv.page.locator('[data-focus="supportAbout"]').click();
+    const automatic = tv.page.locator('[data-focus="auto-diagnostics"]');
+    await automatic.click();
+    assert.equal(await automatic.getAttribute("aria-checked"), "true");
+    await tv.remote(10009);
+    await tv.remote(10009);
+    await startMovie(tv);
+    await pauseTvClock(tv);
+    const [id] = playback.sessions.keys();
+    assert.ok(id);
+    const refusal = problem(410, "playback_session_ended", "Private title");
+    tv.fake.script(`/playback/${id}/progress`, { ...refusal, body: { ...refusal.body as object, reason, detail: "Private detail" } });
+    await tv.jump(10000);
+    const card = tv.page.locator(".player-error-wall");
+    await card.waitFor();
+    assert.equal(await card.locator(".player-title").innerText(), title);
+    assert.equal(await card.locator(".player-error-text").innerText(), message);
+    assert.doesNotMatch(await tv.page.locator("body").innerText(), /Private/);
+    await tv.jump(60000);
+    assert.equal(await card.getByRole("button").count(), 1);
+    assert.equal(await tv.focused(), "back");
+    await tv.remote(13);
+    await tv.page.locator('[data-view="item:movie:m0001"]').waitFor();
+    assert.deepEqual(reports, []);
+});
+
 appTest("playback stats and structured playback errors flow into Support & About without leaking server text (#847)", async (tv, playback) => {
     const autoPayloads: string[] = [];
     await tv.page.route(DIAGNOSTICS_RELAY_URL, async route => {

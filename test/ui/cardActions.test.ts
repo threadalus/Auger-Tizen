@@ -16,9 +16,10 @@ registerSourceCatalogs();
 const browser = suiteBrowser();
 after(async () => { await browser.close(); });
 /** Signs in and mounts Home; `rows` gives the cards their server `user_state`, as Apple's menu reads it. */
-async function start(tv: Tv, rows = true): Promise<FakeDetails> {
+async function start(tv: Tv, rows = true, titleRows = false): Promise<FakeDetails> {
     const catalog = new FakeDetails();
     catalog.cardUserState = rows;
+    if (titleRows) catalog.searchCapabilities = { ...catalog.searchCapabilities, box_sets: true, item_collections: true };
     tv.fake.catalog = catalog;
     await tv.page.evaluate(() => window.browseHarness.connect());
     await tv.eventually(async () => tv.fake.devices.size > 0, "device code");
@@ -1571,6 +1572,33 @@ async function addToWatchlistInDetails(tv: Tv, catalog: FakeDetails, card = orig
     await tv.eventually(async () => catalog.watchlist && tv.fake.requests.filter(r => r.path === "/watchlist/movie%3Am0001/membership").length >= 2 && tv.pendingReplies === tv.fake.heldReplies, "Watchlist updated");
     await tv.remote(10009);
 }
+
+for (const surface of ["related", "box set", "collections"] as const) test(`a ${surface} card's menu shows what its own row listed over an older answer`, async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    try {
+        const card = { content_id: "movie:m0002", type: "movie", title: "Movie 0002", user_state: { played: true, is_favorite: true, in_watchlist: true } };
+        await tv.page.route("**/api/v2/recommendations/similar/**", route => route.fulfill({ json: { items: surface === "related" ? [card] : [], page: { has_more: false } } }));
+        await tv.page.route("**/api/v2/catalog/items/*/box-set?**", route => route.fulfill({ json: surface === "box set" ? { box_set: { id: "1241", library_id: "12", title: "Box", movie_count: 1, played_count: 1, items: [card] } } : {} }));
+        await tv.page.route("**/api/v2/catalog/items/*/collections?**", route => route.fulfill({ json: surface === "collections"
+            ? { items: [{ id: "c1", source: "library", title: "Crime classics", item_count: 1, library_id: "1" }], preview_items: [card] } : { items: [] } }));
+        await start(tv, true, true);
+        await hold(tv, false, "movie:m0002");
+        assert.deepEqual(await rowLabels(tv), ["Mark as Watched", "Add to Favorites", "Add to Watchlist"]);
+        await tv.remote(10009);
+        await origin(tv).click();
+        const shelf = surface === "related" ? '[data-detail-section="related"]' : surface === "box set" ? ".box-set-row:not(.item-collections-row)" : ".item-collections-row";
+        const listed = tv.page.locator(`${shelf} [data-focus="movie:m0002"]`);
+        await listed.waitFor();
+        tv.fake.script("/catalog/items/movie%3Am0002?image_size=large", problem(404, "not_found", "Not found"));
+        await listed.focus();
+        const before = tv.fake.requests.length;
+        await tv.down(13); await tv.jump(650); await tv.up(13);
+        await tv.eventually(async () => tv.pendingReplies === 0 && await tv.page.locator(".card-menu-loading").count() === 0, "the menu's reads settled");
+        assert.deepEqual(await rowLabels(tv), ["Mark as Unwatched", "Remove from Favorites", "Remove from Watchlist"]);
+        assert.equal(tv.fake.requests.slice(before).filter(r => r.path.startsWith("/catalog/items/movie%3Am0002")).length, surface === "related" ? 1 : 0, "a Related card reads its item, and a failed read leaves the listed rows");
+        assert.equal(await tv.page.getByRole("alertdialog").count(), 0);
+    } finally { await tv.page.context().close(); }
+});
 
 for (const change of ["an artwork upgrade", "a page append"] as const) test(`${change} keeps the Watchlist change made in Details`, async () => {
     const tv = await openTv(browser, { app: "browse" });

@@ -66,6 +66,7 @@ export class OnNow {
     private readonly paint: () => void;
     private readonly refused: () => void;
     private readonly listing: () => TVListing;
+    private readonly accept: (count: number) => boolean;
     revision: string | undefined;
     searchPartial = false;
     private active: AbortController | undefined;
@@ -79,7 +80,7 @@ export class OnNow {
     private drawerChanged: ((item: LiveTVOnNowItem) => void) | undefined;
     private offset = 0;
     private readAt = 0;
-    private loading = false;
+    loading = false;
     loaded = false;
     failed = false;
     timezone: ScheduleZone;
@@ -99,14 +100,16 @@ export class OnNow {
         }
     }
 
-    constructor(session: NativeSession, clock: Clock, paint: () => void, refused: () => void, listing: () => TVListing = () => ({})) {
+    constructor(session: NativeSession, clock: Clock, paint: () => void, refused: () => void, listing: () => TVListing = () => ({}), accept: (count: number) => boolean = () => true) {
         this.session = session;
         this.clock = clock;
         this.paint = paint;
         this.refused = refused;
         this.listing = listing;
+        this.accept = accept;
     }
 
+    get hasRows(): boolean { return this.items.length > 0; }
     get now(): number { return this.clock.now() + this.offset; }
     item(channelId: string): LiveTVOnNowItem | undefined {
         const row = this.items.find(item => item.channel.id === channelId);
@@ -255,11 +258,14 @@ export class OnNow {
         return this.items.map(item => at(item, time));
     }
 
-    // The same player watches a station opened from either listing, even outside the current filter.
-    seed(items: readonly LiveTVOnNowItem[], now: number, zone: ScheduleZone): void {
-        this.items = items;
-        this.offset = now - this.clock.now();
-        this.timezone = zone;
+    // The player can switch to stations outside the current filter. Keep its updates out of the cached cards.
+    forPlayer(items = this.items, now = this.now, zone = this.timezone): OnNow {
+        const schedule = new OnNow(this.session, this.clock, () => {}, this.refused);
+        schedule.items = items;
+        schedule.offset = now - this.clock.now();
+        schedule.timezone = zone;
+        schedule.zoneChosen = this.zoneChosen;
+        return schedule;
     }
 
     favorite(id: string, favorite: boolean): void {
@@ -278,12 +284,13 @@ export class OnNow {
                 this.readZoneChoice(signal),
             ]);
             if (signal.aborted) return;
+            this.readAt = result.received;
+            if (!this.accept(result.items.length)) return;
             this.items = result.items;
             this.revision = result.first.lineupRevision;
             this.searchPartial = result.first.searchPartial === true;
             this.timezone = displayZone(result.first, chosen);
             this.offset = result.first.serverTime - result.received;
-            this.readAt = result.received;
             this.failed = false;
             this.loaded = true;
         } catch (error) {
@@ -294,10 +301,13 @@ export class OnNow {
             }
             this.failed = true;
             this.readAt = this.clock.now();
+        } finally {
+            if (!signal.aborted) {
+                this.loading = false;
+                this.paint();
+                this.schedule();
+            }
         }
-        this.loading = false;
-        this.paint();
-        this.schedule();
     }
 
     observe(cards: readonly HTMLElement[], tick: (time: number, shown: ReadonlySet<string> | undefined) => void): void {
@@ -370,6 +380,7 @@ export class OnNow {
 
     cover(): void {
         this.active?.abort();
+        this.loading = false;
         this.active = undefined;
         this.observer?.disconnect();
         this.observer = undefined;

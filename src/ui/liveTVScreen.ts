@@ -7,7 +7,7 @@ import { actionButton } from "./browseViews.ts";
 import { remoteKey } from "./keys.ts";
 import type { LiveBrowse, Selection } from "./liveTVBrowse.ts";
 import { destination, STEP, terms } from "./liveTVGuide.ts";
-import { guideGrid, programPanel } from "./liveTVGrid.ts";
+import { glideToStart, guideGrid, programPanel } from "./liveTVGrid.ts";
 import { scheduleTime } from "./liveTVTime.ts";
 import { stationLogo, tile } from "./liveTVView.ts";
 import { menuIcon } from "./navigationIcon.ts";
@@ -42,21 +42,32 @@ function onNowView(store: LiveBrowse, rows: readonly LiveTVOnNowItem[], base: st
             return { channel: row.channel, cell: program && { start: program.startAt, end: program.endAt, program },
                 slot: program?.listing === "none" ? undefined : slot.now, next: slot.next, zone: () => schedule.timezone };
         };
-        return { ...item, play: () => store.open({ kind: "details", selection: selection() }),
-            quickAction: () => store.open({ kind: "menu", selection: selection() }) };
+        return { ...item, quickAction: () => store.open({ kind: "menu", selection: selection() }) };
     });
     const cards = items.map(item => item.element);
     grid.append(...cards);
+    grid.addEventListener("focusout", event => {
+        if (!grid.contains(event.relatedTarget as Node | null)) store.place.top = grid.scrollTop;
+    });
+    store.glide = from => {
+        const top = Math.min(from.top ?? 0, cards[20]?.offsetTop ?? grid.scrollHeight);
+        glideToStart(grid, top > 0, remaining => { grid.scrollTop = top * remaining; }, () => cards[0]?.focus({ preventScroll: true }),
+            // Down during the return enters the first card, which is still above the picture.
+            () => { if (document.activeElement === cards[0]) grid.scrollTop = 0; });
+    };
     const entry = items[destination(rows, store.place, 0)]!.key;
     return {
         name: "live:onNow", content: [grid],
         zones: [{ id: "channels", layout: "grid", columns: 4, items }],
         focus: { zone: "channels", key: entry }, back: undefined,
-        afterPlace: () => schedule.observe(cards, (instant, shown) => {
-            items.forEach((item, index) => {
-                if (!shown || shown.has(rows[index]!.channel.id)) item.tick?.(instant);
+        afterPlace: () => {
+            grid.scrollTop = store.place.top ?? 0;
+            schedule.observe(cards, (instant, shown) => {
+                items.forEach((item, index) => {
+                    if (!shown || shown.has(rows[index]!.channel.id)) item.tick?.(instant);
+                });
             });
-        }),
+        },
     };
 }
 
@@ -67,8 +78,8 @@ function listing(store: LiveBrowse, base: string, watch: Watch): View {
     const empty = el("div", "live-tv-state");
     empty.setAttribute("role", "status");
     const guide = store.view === "guide";
-    const failed = guide ? store.failed : store.onNow.failed;
-    const retry = failed ? actionButton("retry", translate("common.retry"), () => { void store.refresh(); }) : undefined;
+    const failed = store.readFailed;
+    const retry = failed || store.retryReset ? actionButton("retry", translate("common.retry"), () => store.retry()) : undefined;
     const message = failed ? guide ? "tv.guide.loadFailed" : "tv.onNow.loadFailed"
         : !store.loaded ? guide ? "tv.guide.loading" : "tv.onNow.loading"
         : store.checking ? "tv.search.checkingPrograms"
@@ -238,10 +249,10 @@ function dialog(store: LiveBrowse, handlers: RouteHandlers, watch: Watch): View 
         if (panel.kind === "details") {
             body.append(programPanel(store, selection, base, { detail: true, description: panel.description }));
         }
-        if (airing || panel.kind === "menu") add("watch", translate("tv.menu.watch"), () => {
-            if (panel.kind === "menu" || (cell && cell.start <= store.now && store.now < cell.end)) watch(channel);
+        if (airing && panel.kind === "details") add("watch", translate("tv.menu.watch"), () => {
+            if (cell.start <= store.now && store.now < cell.end) watch(channel);
         }, false, "play");
-        if (panel.kind === "menu" && cell) add("details", translate("tv.menu.details"), () => store.open({ kind: "details", selection }));
+        if (panel.kind === "menu" && selection.slot) add("details", translate("tv.menu.details"), () => store.open({ kind: "details", selection }));
         add("favorite", translate(channel.favorite ? "tv.menu.removeFavorite" : "tv.menu.addFavorite"),
             () => void store.mark("favorites", channel.id, !channel.favorite), false, "star");
         if (panel.library) {
@@ -262,7 +273,7 @@ function dialog(store: LiveBrowse, handlers: RouteHandlers, watch: Watch): View 
 
 export function liveTVView(store: LiveBrowse, handlers: RouteHandlers): View {
     const base = handlers.context.baseUrl;
-    const watch = (channel: LiveTVChannel) => handlers.playChannel?.({ channel, schedule: store.onNow, base, lineup: store.scheduleForPlayer() });
+    const watch = (channel: LiveTVChannel) => handlers.playChannel?.({ channel, base, ...store.scheduleForPlayer() });
     if (store.panel && !["filters", "time", "menu"].includes(store.panel.kind)) return dialog(store, handlers, watch);
     const view = listing(store, base, watch);
     const bar = el("div", "live-tv-title");
@@ -277,7 +288,7 @@ export function liveTVView(store: LiveBrowse, handlers: RouteHandlers): View {
     if (store.filtered) controls.push(pill("clear", translate(store.query ? "settings.search.clear" : "filters.clear"), () => store.clearFilter(), false, "xmark-circle"));
     controls.push(pill("scope", scopeName(store), () => store.open({ kind: "filters", groups: [], collections: [], loading: false, failed: false }), store.filter.kind !== "all", "filter"),
         pill("search-live", store.query || translate("search.title"), () => store.open({ kind: "search", text: store.query, everywhere: false }), !!store.query, "search"));
-    if (store.failed && store.guide?.items.length && store.view === "guide") controls.push(pill("retry", translate("common.retry"), () => void store.refresh()));
+    if ((store.readFailed || store.retryReset) && store.hasRows) controls.push(pill("retry", translate("common.retry"), () => store.retry()));
     bar.append(...controls.slice(2).map(item => item.element));
     if (store.panel) {
         const cover = dialog(store, handlers, watch);
