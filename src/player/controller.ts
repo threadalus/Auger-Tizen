@@ -298,7 +298,7 @@ export type PlaybackView =
      * for a Shuffle, as Apple's does; `failure: "session"` marks a failed state that came from ending the session, before any lookup.
      */
     | { readonly phase: "completion"; readonly status: MessageKey; readonly state: "finalizing" | "resolving" | "ready" | "failed"; readonly next: PlayRequest | undefined; readonly retryable: boolean; readonly countdown?: number | undefined; readonly deck?: readonly PlayRequest[]; readonly shuffle?: true; readonly shuffleScopeLabel?: string | undefined; readonly shuffleActionError?: MessageKey | undefined; readonly failure?: "session"; readonly autoNext?: boolean; readonly offersKeepWatching?: true; readonly showConnectionLost?: boolean; /** The playing item's art, when nothing is next or the next is of the same show. */ readonly finishedBackdropUrl?: string | undefined; /** What the viewer finished: the series or the movie (silo-apple 199deab1). */ readonly finishedTitle?: string; /** The item that ended is an episode. */ readonly episode?: true }
-    | ({ readonly phase: "loading"; readonly title: string; readonly detail?: "reconnecting" | "restoring"; /** A different file of a Shuffle pick follows: the screen forgets the last file's skip decisions. */ readonly nextPart?: true } & BufferingOverlay)
+    | ({ readonly phase: "loading"; readonly title: string; readonly detail?: "reconnecting" | "restoring"; readonly seekTarget?: number; /** A different file of a Shuffle pick follows: the screen forgets the last file's skip decisions. */ readonly nextPart?: true } & BufferingOverlay)
     | ({
           readonly phase: "playing" | "paused";
           readonly seriesTitle?: string | undefined;
@@ -1317,12 +1317,16 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
     private seekAbsolute(seconds: number, requestedPaused?: boolean): void {
         const attempt = this.active();
         const plan = attempt?.plan;
-        if (attempt === undefined || plan === undefined || !attempt.started) {
+        if (attempt === undefined || plan === undefined || (!attempt.started && !attempt.seekReanchoring)) {
             return;
         }
         const duration = plan.durationSeconds;
         const limit = attempt.request.tvReceivedAt === undefined ? Infinity : this.livePosition();
         const target = Math.max(0, Math.min(seconds, duration ?? Infinity, limit));
+        if (attempt.seekReanchoring) {
+            if (!attempt.hidden && !attempt.restoring) attempt.queuedSeekSeconds = target === attempt.seekTarget ? undefined : target;
+            return;
+        }
         if (attempt.busy) {
             if (this.transport.seeking !== undefined && !changeHoldsBusy(attempt) && !attempt.hidden && !attempt.restoring) {
                 attempt.queuedSeekSeconds = target;
@@ -1369,7 +1373,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             // An open or partial window has no bytes there yet: the server re-anchors the timeline.
             this.closeTransport();
             attempt.started = false;
-            this.show({ phase: "loading", title: attempt.request.title });
+            this.showLoading(attempt, undefined);
             this.party.publish(attempt);
             void this.replan(attempt, plan, "seek_reanchor", target, undefined);
             return;
@@ -2455,7 +2459,6 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             this.settlePendingRecapSkip(attempt, attempt.pendingRecapSkip, false);
         }
         attempt.busy = false;
-        attempt.seekReanchoring = false;
         if (!attempt.hidden) this.syncControlSocket(attempt);
         this.party.publish(attempt);
         if (decision.outcome === "playable") {
@@ -2547,6 +2550,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
     /** A codec or route failure on this TV: the server picks the next route, a bounded number of times. */
     private routeFailed(attempt: Attempt, classification: string): void {
         this.settleRemoteReanchor(false, attempt);
+        attempt.seekReanchoring = false;
         attempt.queuedSeekSeconds = undefined;
         attempt.queuedSkips = undefined;
         attempt.pendingSkipUndo = undefined;
@@ -2716,7 +2720,6 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         attempt.recoveryRetryAt = 0;
         attempt.change = { state: "idle" };
         attempt.busy = false;
-        attempt.seekReanchoring = false;
         if (!attempt.hidden) this.syncControlSocket(attempt);
         attempt.seekFailure = undefined;
         attempt.changeFailure = undefined;
@@ -2887,6 +2890,12 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         if (!attempt.subtitles.subtitleSwitchOut) this.settleSwitch(attempt, "ok");
         attempt.started = true;
         attempt.presented = true;
+        // A skip can arrive while the server replans or while AVPlay opens its answer.
+        if (attempt.seekReanchoring) {
+            attempt.seekReanchoring = false;
+            attempt.queuedReanchorSeconds = attempt.queuedSeekSeconds;
+            attempt.queuedSeekSeconds = undefined;
+        }
         this.readHUD(attempt);
         attempt.resuming = false;
         this.settleRemoteReanchor(true, attempt);
@@ -3448,7 +3457,12 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
     }
 
     private showLoading(attempt: Attempt, detail: "reconnecting" | "restoring" | undefined): void {
-        this.show({ phase: "loading", title: attempt.request.title, ...(detail === undefined ? {} : { detail }) });
+        if (detail === "reconnecting" && attempt.seekReanchoring) {
+            attempt.seekReanchoring = false;
+            attempt.queuedSeekSeconds = undefined;
+        }
+        this.show({ phase: "loading", title: attempt.request.title, ...(detail === undefined ? {} : { detail }),
+            ...(detail === undefined && attempt.seekReanchoring && attempt.seekTarget !== undefined ? { seekTarget: attempt.seekTarget } : {}) });
     }
 
     private recoverConnection(attempt: Attempt, failureCode = "connection_lost"): void {
