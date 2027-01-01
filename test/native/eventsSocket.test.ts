@@ -246,6 +246,22 @@ test("only TV snapshots and lineup changes with a revision or null invalidate ac
     ]) assert.deepEqual(decode(bad), { type: "ignored" });
 });
 
+test("TV session ends need a session and a reason on the TV channel", () => {
+    const decode = (data: unknown, channel = "tv", profile_id?: string) =>
+        decodeEventsServerFrame(JSON.stringify({ type: "event", channel, event: "tv.session_ended", profile_id, data }));
+    const body = { session_id: "s1", reason: "source_changed" };
+    const end = { type: "tv_session_ended", sessionId: "s1", reason: "source_changed" };
+    assert.deepEqual(decode(body), end);
+    assert.deepEqual(decode({ ...body, profile_id: "p-owner" }), { ...end, profileId: "p-owner" });
+    assert.deepEqual(decode(body, "tv", "p-owner"), { ...end, profileId: "p-owner" });
+    assert.deepEqual(decode({ ...body, profile_id: "p-other" }, "tv", "p-owner"), { type: "ignored" });
+    assert.deepEqual(decode(body, "catalog"), { type: "ignored" });
+    for (const data of [null, [], {}, { reason: "expired" }, { session_id: "s1" }, { ...body, reason: 3 },
+        { ...body, session_id: " " }, { ...body, reason: "" }, { ...body, profile_id: null }]) {
+        assert.deepEqual(decode(data), { type: "ignored" });
+    }
+});
+
 test("eventsSocketTicket operation targets POST /events/ws-ticket with no transport retry", () => {
     const spec = eventsOperations.eventsSocketTicket();
     assert.equal(spec.method, "POST");

@@ -300,6 +300,44 @@ test("the lowered bundle keeps Profile editor settings rows aligned", async () =
     } finally { await tv.page.context().close(); }
 });
 
+test("the lowered Arabic Profile editor lists and removes Allowed titles for an age limit", async () => {
+    const tv = await openTv(browser, { packaged: true, locale: "ar", prepare: ageEngine });
+    try {
+        const items = tv.fake.profiles.items;
+        assert.ok(Array.isArray(items));
+        tv.fake.profiles.items = [items[0], { ...items[1], max_advisory_age: 10 }];
+        const path = "/profiles/p-kid/allowed-titles";
+        tv.fake.script("/capabilities/title-allowances", { status: 200, body: { state: "available", allowed: true } });
+        tv.fake.script(path + "?limit=50", { status: 200, body: {
+            items: [{ content_id: "series:s1", type: "series", title: "Silo" }], page: { has_more: false },
+        } }, { status: 200, body: { items: [], page: { has_more: false } } });
+        tv.fake.script(path + "/series%3As1", { status: 204 });
+        await tv.page.fill("#signin-address", "silo.example.test");
+        await tv.page.locator('[data-focus="connect"]').click();
+        await approveCode(tv);
+        if (await tv.screen() === "notice") await tv.page.locator('[data-focus="continue"]').click();
+        await tv.page.locator('[data-focus="manage-profiles"]').click();
+        await tv.page.locator('[data-focus="profile:p-kid"]').click();
+        await tv.page.getByRole("button", { name: translate("web.profiles.allowedTitles.heading", {}, "ar") }).click();
+        assert.deepEqual(bundleReads(tv), LEGACY);
+        const title = tv.page.locator('[data-focus="allowed:series:s1"]');
+        assert.deepEqual(await title.evaluate(row => [
+            getComputedStyle(row).direction,
+            row.querySelector(".settings-row-title")!.getBoundingClientRect().left > row.querySelector('[aria-hidden="true"]')!.getBoundingClientRect().right,
+        ]), ["rtl", true]);
+        assert.equal(await tv.focused(), "allowed:series:s1");
+        await tv.page.keyboard.press("Enter");
+        await tv.page.getByText(translate("web.profiles.allowedTitles.none", {}, "ar")).waitFor();
+        assert.equal(await tv.focused(), "allowed-done");
+        await tv.remote(BACK);
+        assert.equal(await tv.focused(), "edit-allowed-titles");
+        assert.deepEqual(tv.fake.paths().filter(p => p.includes("allowed-titles")), [
+            "GET " + path + "?limit=50", "DELETE " + path + "/series%3As1", "GET " + path + "?limit=50",
+        ]);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
 async function checkPlayerMenu(page: Page, width: number): Promise<void> {
     const rect = await page.locator(".player-menu").evaluate(node => node.getBoundingClientRect());
     assert.deepEqual([rect.width, rect.right, rect.bottom], [width, 1840, 754]);
@@ -1978,8 +2016,8 @@ test("the lowered Arabic player skips in physical directions without focusing th
     } finally { await tv.page.context().close(); }
 });
 
-test("the lowered Arabic Live grid and channel controls mirror and return to the selected channel", async () => {
-    const { tv, violations } = await openPackage(ageEngine);
+for (const legacy of [true, false]) test(`the ${legacy ? "lowered" : "modern"} Arabic Live grid and channel controls mirror and return to the selected channel`, async () => {
+    const { tv, violations } = await openPackage(legacy ? ageEngine : undefined);
     try {
         const settings = new FakeSettings(tv.fake);
         settings.revision = 33;
@@ -2003,8 +2041,12 @@ test("the lowered Arabic Live grid and channel controls mirror and return to the
         await tv.remote(LEFT);
         assert.equal(await tv.focused(), "channel:ch-001");
         await tv.page.keyboard.press("Enter");
-        await tv.eventually(async () => await tv.focused() === "channels" && !tv.pendingReplies, "channel row");
+        await tv.eventually(async () => await tv.focused() === "guide" && !tv.pendingReplies, "long wait on channel row");
         await pauseTvClock(tv);
+        await tv.remote(LEFT);
+        assert.equal(await tv.focused(), "channels");
+        await tv.remote(RIGHT);
+        assert.equal(await tv.focused(), "guide");
         await tv.remote(RIGHT);
         assert.equal(await tv.focused(), "next-channel");
         await tv.down(40);
@@ -2015,11 +2057,26 @@ test("the lowered Arabic Live grid and channel controls mirror and return to the
         await tv.up(40);
         await tv.remote(38);
         assert.equal(await tv.focused(), "station:ch-000");
+        const drawer = tv.page.locator(".channel-drawer");
+        assert.equal(await drawer.evaluate(node => getComputedStyle(node).direction), "rtl");
+        assert.equal(await drawer.evaluate(node => node.getBoundingClientRect().right), 1920);
+        await tv.remote(RIGHT);
+        assert.equal(await tv.focused(), "browser:all");
+        assert.equal(await tv.page.locator(".channel-menu").evaluate(node => node.getBoundingClientRect().right), 1920);
+        await tv.remote(LEFT);
+        assert.equal(await tv.focused(), "station:ch-000");
+        tv.fake.script("/tv/on-now?channel_id=ch-000&upcoming=5", { status: 200, body: fixture("tv_on_now_channel") });
+        await tv.remote(LEFT);
+        assert.equal(await tv.focused(), "schedule:now");
+        await tv.eventually(async () => !tv.pendingReplies, "Arabic programme schedule");
+        assert.equal(await tv.page.locator(".channel-schedule button").count(), 2);
+        await tv.remote(RIGHT);
+        assert.equal(await tv.focused(), "station:ch-000");
         await tv.remote(BACK);
         assert.equal(await tv.focused(), "next-channel");
         await tv.remote(BACK);
         await tv.eventually(async () => await tv.focused() === "channel:ch-001", "selected channel");
-        assert.deepEqual(bundleReads(tv), LEGACY);
+        assert.deepEqual(bundleReads(tv), legacy ? LEGACY : MODERN);
         assert.deepEqual(violations, []);
     } finally { await tv.page.context().close(); }
 });
@@ -2034,7 +2091,7 @@ for (const legacy of [true, false]) for (const rtl of [true, false]) test(
         const forward = rtl ? LEFT : RIGHT, back = rtl ? RIGHT : LEFT;
         let revision = 1;
         tv.fake.extraRoutes.push((_method, path) => {
-            if (path === "/tv/capabilities") return { status: 200, body: fixture("tv_capabilities_available") };
+            if (path === "/tv/capabilities") return { status: 200, body: { ...fixture("tv_capabilities_available"), supported_modes: ["live"] } };
             if (!path.startsWith("/tv/guide?")) return undefined;
             const query = new URLSearchParams(path.split("?")[1]);
             const start = query.get("start")!, end = query.get("end")!;
@@ -2084,8 +2141,70 @@ for (const legacy of [true, false]) for (const rtl of [true, false]) test(
         assert.equal(await tv.focused(), "channel:abc");
         await tv.remote(BACK);
         assert.equal(await tv.focused(), "guide");
+        tv.fake.extraRoutes.unshift((_, path) => {
+            if (path === "/tv/groups") return { status: 200, body: { ...fixture("tv_groups_list"), lineup_revision: String(revision) } };
+            if (path === "/tv/collections?include_hidden=true") return { status: 200, body: { ...fixture("tv_collections_list_with_hidden"), lineup_revision: String(revision) } };
+            if (!path.startsWith("/tv/guide?") || !path.includes("program_kind=movie")) return;
+            const q = new URLSearchParams(path.split("?")[1]);
+            const start = q.get("start")!, end = q.get("end")!;
+            const channel = { id: "film", name: "Movies", mode: "live", favorite: false, listed: true };
+            const program = { ...fixture("tv_program_read"), channel_id: "film", kind: "movie", start_at: start, end_at: end };
+            return { status: 200, body: { ...fixture("tv_guide_page"), start, end, server_time: start, search_revision: "movie",
+                page: { has_more: false }, position: { offset: 0, total: 1 }, items: [
+                    { channel, cells: [{ start_at: start, end_at: end, status: "program", program }] },
+                ] } };
+        });
+        await tv.remote(forward);
+        await tv.remote(forward);
+        assert.equal(await tv.focused(), "scope");
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.focused(), "all");
+        await tv.remote(38);
+        assert.equal(await tv.focused(), "guide-color");
+        await tv.remote(38);
+        assert.equal(await tv.focused(), "program-kind");
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.focused(), "kind:all");
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "kind:movie");
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => await tv.focused() === "channel:film", "first movie");
+        const movie = rtl ? "فيلم" : "Movie";
+        assert.equal(await tv.page.locator('[data-focus="scope"] bdi').innerText(), movie);
+        assert.ok((await tv.page.locator(".browse .guide-cell").getAttribute("aria-label"))?.includes(movie));
+        assert.equal(tv.fake.requests.filter(r => r.path.includes("program_kind=")).length, 1);
         assert.deepEqual(violations, []);
         assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("the lowered Arabic channel failure card reaches every action with mirrored arrows", async () => {
+    const { tv } = await openPackage(ageEngine);
+    try {
+        const settings = new FakeSettings(tv.fake);
+        settings.revision = 33;
+        settings.profile().set(APP_LANGUAGE_KEY, "ar");
+        tv.fake.script("/tv/capabilities", { status: 200, body: { ...fixture("tv_capabilities_available"), supported_modes: ["live"] } });
+        const items = ["a", "b"].map(id => ({ id, name: id, mode: "live", listed: true, favorite: false }));
+        tv.fake.script("/tv/on-now?limit=100", { status: 200, body: { ...fixture("tv_on_now"), items: items.map(channel => ({ channel })) } });
+        tv.fake.script("/tv/channels", { status: 200, body: { ...fixture("tv_channels_list"), items } });
+        tv.fake.script("/tv/channels/a/tune", problem(409, "tv_stream_limit_reached", "private"));
+        await tv.page.evaluate(() => localStorage.setItem("auger.liveView", "onNow"));
+        await signIn(tv);
+        await tv.page.locator('[data-focus="live"]').click();
+        await tv.page.locator('[data-focus="channel:a"]').click();
+        await tv.eventually(async () => await tv.focused() === "retry", "Try again");
+        assert.deepEqual(bundleReads(tv), LEGACY);
+        assert.equal(await tv.page.locator(".channel-player").getAttribute("dir"), "rtl");
+        for (const target of ["previous-channel", "next-channel", "guide", "channels"]) {
+            await tv.remote(LEFT);
+            assert.equal(await tv.focused(), target);
+        }
+        for (const target of ["guide", "next-channel", "previous-channel", "retry"]) {
+            await tv.remote(RIGHT);
+            assert.equal(await tv.focused(), target);
+        }
+        assert.equal(tv.fake.requests.filter(r => r.path.endsWith("/tune")).length, 1);
     } finally { await tv.page.context().close(); }
 });
 

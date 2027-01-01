@@ -1,15 +1,17 @@
-import type { LiveTVChannel, LiveTVOnNowItem } from "../contracts/v2/liveTV.ts";
+import { PROGRAM_KINDS, type ProgramKind, type LiveTVChannel, type LiveTVOnNowItem } from "../contracts/v2/liveTV.ts";
+import { isolated } from "../i18n/direction.ts";
 import { integerText } from "../i18n/numbers.ts";
 import { translate } from "../i18n/translate.ts";
 import type { FocusItem, View, Zone } from "./browseFocus.ts";
 import type { RouteHandlers } from "./browseRoutes.ts";
 import { actionButton } from "./browseViews.ts";
 import { remoteKey } from "./keys.ts";
+import { emptyState } from "./libraryStates.ts";
 import type { LiveBrowse, Selection } from "./liveTVBrowse.ts";
 import { destination, STEP, terms } from "./liveTVGuide.ts";
 import { glideToStart, guideGrid, programPanel } from "./liveTVGrid.ts";
-import { scheduleTime } from "./liveTVTime.ts";
-import { stationLogo, tile } from "./liveTVView.ts";
+import { scheduleStart } from "./liveTVTime.ts";
+import { kindLabel, kindName, stationLogo, tile } from "./liveTVView.ts";
 import { menuIcon } from "./navigationIcon.ts";
 import { el } from "./screen.ts";
 
@@ -17,7 +19,9 @@ type Watch = (channel: LiveTVChannel) => void;
 
 function scopeName(store: LiveBrowse): string {
     const filter = store.filter;
-    return "name" in filter ? filter.name : translate(filter.kind === "all" ? "tv.guide.all" : "tv.guide.favorites");
+    const name = "name" in filter ? filter.name : translate(filter.kind === "all" ? "tv.guide.all" : "tv.guide.favorites");
+    if (!filter.programKind) return name;
+    return kindName(filter.programKind) + (filter.kind === "all" ? "" : " · " + name);
 }
 
 function pill(key: string, text: string, run: () => void, selected = false, icon?: string): FocusItem {
@@ -32,10 +36,13 @@ function pill(key: string, text: string, run: () => void, selected = false, icon
 function onNowView(store: LiveBrowse, rows: readonly LiveTVOnNowItem[], base: string, watch: Watch): View {
     const schedule = store.onNow;
     const grid = el("div", "live-tv-grid");
-    const time = schedule.now;
-    const items = rows.map((row, index) => {
-        const item = tile(row, time, schedule.timezone, base, () => watch(row.channel));
-        item.element.addEventListener("focus", () => { store.place = { channel: row.channel.id, index }; });
+    grid.dataset.scrollKey = "live-on-now";
+    const card = (row: LiveTVOnNowItem, index: number) => {
+        const item = tile(row, schedule.now, schedule.timezone, base, () => watch(row.channel));
+        item.element.addEventListener("focus", () => {
+            store.place = { channel: row.channel.id, index };
+            if (index > 0 && index >= items.length - 8) schedule.more();
+        });
         const selection = (): Selection => {
             const slot = schedule.item(row.channel.id) ?? row;
             const program = slot.now?.program;
@@ -43,7 +50,8 @@ function onNowView(store: LiveBrowse, rows: readonly LiveTVOnNowItem[], base: st
                 slot: program?.listing === "none" ? undefined : slot.now, next: slot.next, zone: () => schedule.timezone };
         };
         return { ...item, quickAction: () => store.open({ kind: "menu", selection: selection() }) };
-    });
+    };
+    const items = rows.map(card);
     const cards = items.map(item => item.element);
     grid.append(...cards);
     grid.addEventListener("focusout", event => {
@@ -51,9 +59,13 @@ function onNowView(store: LiveBrowse, rows: readonly LiveTVOnNowItem[], base: st
     });
     store.glide = from => {
         const top = Math.min(from.top ?? 0, cards[20]?.offsetTop ?? grid.scrollHeight);
-        glideToStart(grid, top > 0, remaining => { grid.scrollTop = top * remaining; }, () => cards[0]?.focus({ preventScroll: true }),
+        glideToStart(grid, top > 0, remaining => { grid.scrollTop = top * remaining; }, () => {
+            grid.scrollTop = 0;
+            cards[0]?.focus({ preventScroll: true });
+        }, () => {
             // Down during the return enters the first card, which is still above the picture.
-            () => { if (document.activeElement === cards[0]) grid.scrollTop = 0; });
+            if (document.activeElement === cards[0]) grid.scrollTop = 0;
+        });
     };
     const entry = items[destination(rows, store.place, 0)]!.key;
     return {
@@ -63,9 +75,16 @@ function onNowView(store: LiveBrowse, rows: readonly LiveTVOnNowItem[], base: st
         afterPlace: () => {
             grid.scrollTop = store.place.top ?? 0;
             schedule.observe(cards, (instant, shown) => {
-                items.forEach((item, index) => {
-                    if (!shown || shown.has(rows[index]!.channel.id)) item.tick?.(instant);
-                });
+                for (const item of items) {
+                    if (!shown || shown.has(item.element.dataset.channel!)) item.tick?.(instant);
+                }
+            }, additions => {
+                const more = additions.map((row, i) => card(row, items.length + i));
+                items.push(...more);
+                const elements = more.map(item => item.element);
+                cards.push(...elements);
+                grid.append(...elements);
+                return elements;
             });
         },
     };
@@ -75,18 +94,28 @@ function listing(store: LiveBrowse, base: string, watch: Watch): View {
     if (store.view === "guide" && store.guide?.items.length) return guideGrid(store, store.guide, base, watch);
     const cards = store.view === "onNow" ? store.onNow.rows : [];
     if (cards.length) return onNowView(store, cards, base, watch);
-    const empty = el("div", "live-tv-state");
-    empty.setAttribute("role", "status");
     const guide = store.view === "guide";
+    const empty = el("div", guide ? "live-tv-state guide" : "live-tv-state");
+    empty.setAttribute("role", "status");
     const failed = store.readFailed;
     const retry = failed || store.retryReset ? actionButton("retry", translate("common.retry"), () => store.retry()) : undefined;
     const message = failed ? guide ? "tv.guide.loadFailed" : "tv.onNow.loadFailed"
-        : !store.loaded ? guide ? "tv.guide.loading" : "tv.onNow.loading"
         : store.checking ? "tv.search.checkingPrograms"
+        : !store.loaded ? guide ? "tv.guide.loading" : "tv.onNow.loading"
+        : store.filter.programKind && !store.query ? "web.tv.typeFilter.empty.title"
         : store.query || store.filter.kind === "group" ? "search.empty"
         : store.filter.kind === "favorites" ? "tv.guide.emptyFavorites.title"
         : store.filter.kind === "collection" ? "tv.guide.emptyCollection.title" : "tv.guide.empty.title";
-    empty.append(el("h1", "", translate(message)));
+    if (message === "web.tv.typeFilter.empty.title") {
+        empty.append(emptyState("tv", translate(message), translate("web.tv.typeFilter.empty.body")));
+    } else if (message === "tv.guide.emptyFavorites.title") {
+        empty.append(emptyState("star", translate(message), translate("tv.guide.emptyFavorites.hint")));
+    } else if (message === "tv.guide.emptyCollection.title") {
+        empty.append(emptyState("square.stack.3d.up.fill", translate(message), translate("tv.guide.emptyCollection.body")));
+    } else if (message === "search.empty") {
+        const text = scopeName(store) + (store.query ? " · " + isolated(store.query) : "");
+        empty.append(emptyState("magnifyingglass", translate(message), text));
+    } else empty.append(el("h1", "", translate(message)));
     if (retry) empty.append(retry.element);
     else if (store.loaded && !store.filtered) empty.append(el("p", "", translate("tv.guide.empty.body")));
     return { name: "live:state", content: [empty], back: undefined,
@@ -105,13 +134,15 @@ function search(store: LiveBrowse, base: string, watch: Watch): View {
     input.dataset.focus = "live-query";
     input.oninput = () => {
         panel.text = input.value;
-        panel.items = undefined;
         store.search(panel);
         store.paint();
     };
     input.onkeydown = event => {
         const key = remoteKey(event);
-        if (key === "ime_cancel") close();
+        if (panel.pending && terms(panel.text) && key === "down") {
+            event.preventDefault();
+            event.stopPropagation();
+        } else if (key === "ime_cancel") close();
         else if (key === "ime_done") event.preventDefault();
     };
     const results = el("div", "live-search");
@@ -120,11 +151,10 @@ function search(store: LiveBrowse, base: string, watch: Watch): View {
     const controls: FocusItem[] = [];
     const update = (everywhere: boolean) => {
         panel.everywhere = everywhere;
-        panel.items = undefined;
         store.search(panel);
         store.paint();
     };
-    if (store.filter.kind !== "all") controls.push(
+    if (store.filter.kind !== "all" || store.filter.programKind) controls.push(
         pill("within", scopeName(store), () => update(false), !panel.everywhere),
         pill("everywhere", translate("tv.guide.all"), () => update(true), panel.everywhere));
     if (panel.text) controls.push(pill("clear-query", translate("settings.search.clear"), () => {
@@ -137,6 +167,7 @@ function search(store: LiveBrowse, base: string, watch: Watch): View {
     results.append(header);
     const zones: Zone[] = [{ id: "query", layout: "row", items: [{ key: "live-query", element: input }] },
         { id: "search-controls", layout: "row", items: controls }];
+    const zone = store.guide?.zone ?? (() => store.onNow.timezone);
     const matches = { channels: [] as LiveTVOnNowItem[], now: [] as LiveTVOnNowItem[], later: [] as LiveTVOnNowItem[] };
     for (const item of panel.items ?? []) {
         const match = item.channel.matched;
@@ -156,29 +187,35 @@ function search(store: LiveBrowse, base: string, watch: Watch): View {
                 found.element.className = "live-later";
                 const name = el("div", "live-tv-name");
                 name.append(stationLogo(channel, base, found.element), el("bdi", "", channel.name));
-                found.element.append(el("span", "", scheduleTime(time, store.guide?.zone(time) ?? store.onNow.timezone)),
+                found.element.append(el("span", "", scheduleStart(time, zone, store.now)),
                     el("bdi", "live-tv-heading", later.title), name);
                 return found;
             }
-            const card = tile(item, store.now, store.guide?.zone(store.now) ?? store.onNow.timezone, base, () => watch(channel));
+            const card = tile(item, store.now, zone(store.now), base, () => watch(channel));
             card.element.classList.add("live-search-card");
             return card;
         });
+        if (panel.pending) for (const item of items) item.element.setAttribute("disabled", "");
         row.append(...items.map(item => item.element));
         results.append(el("h2", "", translate(id === "channels" ? "tv.player.channels" : id === "now" ? "tv.guide.onNow" : "tv.guide.later")), row);
-        zones.push({ id: "results-" + id, layout: "row", items });
+        if (!panel.pending) zones.push({ id: "results-" + id, layout: "row", items });
     }
     if (panel.failed) {
-        const retry = pill("retry-search", translate("common.retry"), () => store.search(panel));
+        const retry = pill("retry-search", translate("common.retry"), () => { store.search(panel); store.paint("enter"); });
         results.append(retry.element);
         zones.push({ id: "retry-search", layout: "row", items: [retry] });
-    } else if (!panel.items?.length) results.append(el("h2", "", translate(!panel.items ? "tv.onNow.loading" : panel.partial ? "tv.search.checkingPrograms" : "search.empty")));
+    } else if (!panel.items?.length) {
+        if (panel.pending || panel.partial) results.append(el("h2", "", translate(panel.pending ? "tv.onNow.loading" : "tv.search.checkingPrograms")));
+        else results.append(emptyState("magnifyingglass", translate("search.empty"), translate("search.emptyBody")));
+    }
     const apply = pill("apply-search", translate(store.view === "guide" ? "tv.guide.guide" : "tv.view.onNow"),
         () => store.choose(store.view, panel.everywhere ? { kind: "all" } : store.filter, terms(panel.text)));
     results.append(apply.element);
     zones.push({ id: "apply", layout: "row", items: [apply] });
     return { name: "live:search", content: [input, results], zones, focus: { zone: "query", key: "live-query" }, back: close };
 }
+
+const colorNames = { type: "web.tv.guide.colorBy.type", channel: "web.tv.guide.colorBy.channel", none: "web.tv.guide.colorBy.none" } as const;
 
 function dialog(store: LiveBrowse, handlers: RouteHandlers, watch: Watch): View {
     const panel = store.panel!;
@@ -189,19 +226,25 @@ function dialog(store: LiveBrowse, handlers: RouteHandlers, watch: Watch): View 
     overlay.setAttribute("aria-modal", "true");
     const body = el("div", "live-panel");
     const list = el("div", "browse-panel-list live-choices");
-    list.dataset.scrollKey = panel.kind;
+    list.dataset.scrollKey = panel.kind === "filters" && panel.picker ? panel.picker : panel.kind;
     const items: FocusItem[] = [];
     const close = () => {
         if (panel.kind === "time") store.close({ zone: "time", key: "time" });
-        else if (panel.kind === "filters" || panel.kind === "collections") store.close({ zone: "views", key: "scope" });
+        else if (panel.kind === "filters" && panel.picker) {
+            const key = panel.picker;
+            delete panel.picker;
+            store.paint({ zone: "live-panel", key });
+        } else if (panel.kind === "collections" || (panel.kind === "filters" && !store.hasRows)) store.close({ zone: "views", key: "scope" });
         else store.close();
     };
     let selected: string | undefined;
-    const add = (key: string, label: string, action: () => void, active = false, icon?: string) => {
+    const add = (key: string, label: string | HTMLElement, action: () => void, active = false, icon?: string) => {
         const item = actionButton(key, "", action);
         item.element.className = "live-option";
         if (icon) item.element.append(menuIcon(icon));
-        item.element.append(el("bdi", "", label));
+        const name = el("bdi", "");
+        name.append(label);
+        item.element.append(name);
         if (active) {
             selected = key;
             item.element.setAttribute("aria-current", "true");
@@ -217,18 +260,49 @@ function dialog(store: LiveBrowse, handlers: RouteHandlers, watch: Watch): View 
         if (store.shift(-6 * STEP) < store.guide!.start) add("earlier", translate("tv.guide.earlier"), () => store.showTime(-6 * STEP));
         if (store.shift(6 * STEP) > store.guide!.start) add("later", translate("tv.guide.later"), () => store.showTime(6 * STEP));
         add("cancel", translate("common.cancel"), close);
+    } else if (panel.kind === "filters" && panel.picker === "program-kind") {
+        body.append(el("h2", "", translate("web.tv.typeFilter.label")));
+        const choose = (programKind?: ProgramKind) => {
+            if (programKind === store.filter.programKind) close();
+            else store.choose(store.view, { ...store.filter, programKind });
+        };
+        add("kind:all", translate("web.tv.typeFilter.all"), () => choose(), !store.filter.programKind);
+        for (const kind of PROGRAM_KINDS) add("kind:" + kind, kindLabel(kind), () => choose(kind), kind === store.filter.programKind);
+    } else if (panel.kind === "filters" && panel.picker === "guide-color") {
+        body.append(el("h2", "", translate("web.tv.guide.colorBy.label")));
+        for (const color of ["type", "channel", "none"] as const) {
+            add("color:" + color, translate(colorNames[color]), () => { store.setGuideColor(color); close(); }, color === store.guideColor);
+        }
     } else if (panel.kind === "filters") {
         body.append(el("h2", "", translate("tv.guide.filterLabel")));
         const filter = store.filter;
-        add("all", translate("tv.guide.all"), () => store.choose(store.view, { kind: "all" }), filter.kind === "all", "Browse");
-        add("favorites", translate("tv.guide.favorites"), () => store.choose(store.view, { kind: "favorites" }), filter.kind === "favorites", "star");
+        const { programKind } = filter;
+        const pick = (picker: "program-kind" | "guide-color") => {
+            panel.picker = picker;
+            store.paint("enter");
+        };
+        add("program-kind", translate("web.tv.typeFilter.label"), () => pick("program-kind"))
+            .append(programKind ? kindLabel(programKind) : el("span", "", translate("web.tv.typeFilter.all")), menuIcon("chevron-right"));
+        add("guide-color", translate("web.tv.guide.colorBy.label"), () => pick("guide-color"))
+            .append(el("span", "", translate(colorNames[store.guideColor])), menuIcon("chevron-right"));
+        if (!store.scheduledOnly) {
+            add("all", translate("tv.guide.all"), () => store.choose(store.view, { kind: "all", programKind }), filter.kind === "all", "Browse");
+            add("favorites", translate("tv.guide.favorites"), () => store.choose(store.view, { kind: "favorites", programKind }), filter.kind === "favorites", "star");
+        }
         for (const { name, id, hidden } of panel.collections) {
-            if (!hidden) add("collection:" + id, name, () => store.choose(store.view, { kind: "collection", id, name }), filter.kind === "collection" && filter.id === id, "Collections");
+            if (!hidden) add("collection:" + id, name, () => store.choose(store.view, { kind: "collection", id, name, programKind }), filter.kind === "collection" && filter.id === id, "Collections");
         }
-        for (const { name, count } of panel.groups) {
-            add("group:" + name, name, () => store.choose(store.view, { kind: "group", name }), filter.kind === "group" && filter.name === name, "monitor")
-                .append(el("span", "", integerText(count)));
+        const group = (name: string, count: number | undefined, active: boolean) => {
+            const option = add("group:" + name, name, () => store.choose(store.view, { kind: "group", name, programKind,
+                ...(count === undefined ? {} : { count }) }), active, "monitor");
+            if (count !== undefined) option.append(el("span", "", integerText(count)));
+        };
+        const chosen = filter.kind === "group" ? filter.name.toLowerCase() : undefined;
+        if (filter.kind === "group") {
+            const current = panel.groups.find(item => item.name.toLowerCase() === chosen);
+            group(filter.name, current?.count ?? filter.count, true);
         }
+        for (const { name, count } of panel.groups) if (name.toLowerCase() !== chosen) group(name, count, false);
         if (panel.failed || panel.cursor) add("more", translate(panel.failed ? "common.retry" : "detail.more"), () => void store.filters());
         if (!panel.failed && !panel.loading) add("collections", translate("tv.collections.title"), () => store.open({ ...panel, kind: "collections" }), false, "Collections");
     } else if (panel.kind === "collections") {
@@ -267,7 +341,7 @@ function dialog(store: LiveBrowse, handlers: RouteHandlers, watch: Watch): View 
     }
     body.append(list);
     overlay.append(body);
-    return { name: "live:" + panel.kind, content: [overlay], zones: [{ id: "live-panel", layout: "column", items }],
+    return { name: "live:" + list.dataset.scrollKey, content: [overlay], zones: [{ id: "live-panel", layout: "column", items }],
         focus: { zone: "live-panel", key: selected ?? items[0]!.key }, back: close };
 }
 
@@ -286,10 +360,24 @@ export function liveTVView(store: LiveBrowse, handlers: RouteHandlers): View {
     choices.append(...controls.map(item => item.element));
     bar.append(choices);
     if (store.filtered) controls.push(pill("clear", translate(store.query ? "settings.search.clear" : "filters.clear"), () => store.clearFilter(), false, "xmark-circle"));
-    controls.push(pill("scope", scopeName(store), () => store.open({ kind: "filters", groups: [], collections: [], loading: false, failed: false }), store.filter.kind !== "all", "filter"),
-        pill("search-live", store.query || translate("search.title"), () => store.open({ kind: "search", text: store.query, everywhere: false }), !!store.query, "search"));
+    const filter = store.filter;
+    if (store.scheduledOnly) {
+        controls.push(pill("all", translate("tv.guide.all"), () => store.choose(store.view, { kind: "all" }), !store.filtered),
+            pill("favorites", translate("tv.guide.favorites"), () => store.choose(store.view, { kind: "favorites", programKind: filter.programKind }), filter.kind === "favorites", "star"));
+    }
+    const scope = store.scheduledOnly && filter.kind !== "collection"
+        ? filter.programKind ? kindName(filter.programKind) : translate("web.tv.typeFilter.label") : scopeName(store);
+    controls.push(pill("scope", scope, () => store.open({ kind: "filters", groups: [], collections: [], loading: false, failed: false }),
+        !!filter.programKind || filter.kind === "collection" || (!store.scheduledOnly && filter.kind !== "all"), "filter"));
+    if (!store.scheduledOnly) controls.push(pill("search-live", store.query || translate("search.title"),
+        () => store.open({ kind: "search", text: store.query, everywhere: false }), !!store.query, "search"));
     if ((store.readFailed || store.retryReset) && store.hasRows) controls.push(pill("retry", translate("common.retry"), () => store.retry()));
     bar.append(...controls.slice(2).map(item => item.element));
+    if (store.checking && store.hasRows) {
+        const checking = el("span", "live-checking", translate("tv.search.checkingPrograms"));
+        checking.setAttribute("role", "status");
+        bar.append(checking);
+    }
     if (store.panel) {
         const cover = dialog(store, handlers, watch);
         const behind = el("div", "live-behind");

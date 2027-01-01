@@ -1,0 +1,153 @@
+import type { Clock } from "../api/clock.ts";
+import { ApiError } from "../api/errors.ts";
+import type { LiveTVChannel, LiveTVOnNowItem, LiveTVOnNowPage, ProgramKind } from "../contracts/v2/liveTV.ts";
+import type { NativeSession } from "../session/session.ts";
+import { CHECK_PROGRAMS_LIMIT_MS, CHECK_PROGRAMS_MS, checkTypeSearch, tvListing, type Filter } from "../ui/liveTVBrowse.ts";
+import type { OnNow } from "../ui/liveTVOnNow.ts";
+import type { ChannelHistory } from "./channelHistory.ts";
+
+export type ChannelChoice = Filter | { kind: "recent"; programKind?: ProgramKind | undefined }
+    | { kind: "search"; text: string; programKind?: ProgramKind | undefined };
+
+type Edge = "before" | "after";
+type Read = { edge: Edge; cursor: string } | { edge?: undefined; around?: string | undefined };
+type State = { phase: "ready" } | { phase: "loading" | "failed"; read: Read };
+
+export function lostTV(error: unknown): boolean {
+    return error instanceof ApiError && (error.status === 403 || error.problemId === "capability_disabled");
+}
+
+// One open browser owns its reads. The player retains just the choice between openings.
+export class ChannelPages {
+    private readonly session: NativeSession;
+    private readonly clock: Clock;
+    private readonly schedule: OnNow;
+    private readonly history: ChannelHistory;
+    private readonly paint: () => void;
+    private page: LiveTVOnNowPage | undefined;
+    private pending: AbortController | undefined;
+    private stopClock: (() => void) | undefined;
+    private cancelCheck: (() => void) | undefined;
+    private checkedKind = false;
+    state: State = { phase: "ready" };
+    choice: ChannelChoice = { kind: "all" };
+    anchor: string | undefined;
+    stations: readonly LiveTVChannel[] = [];
+    rows: ReadonlyMap<string, LiveTVOnNowItem> = new Map();
+
+    constructor(session: NativeSession, clock: Clock, schedule: OnNow, history: ChannelHistory, paint: () => void) {
+        this.session = session;
+        this.clock = clock;
+        this.schedule = schedule;
+        this.history = history;
+        this.paint = paint;
+    }
+
+    choose(choice: ChannelChoice, around?: string, complete?: readonly LiveTVChannel[], delay = 0): void {
+        this.stop();
+        this.choice = choice;
+        this.anchor = around;
+        this.page = undefined;
+        this.stations = [];
+        this.rows = new Map();
+        if (complete?.length && choice.kind === "all" && !choice.programKind) {
+            this.state = { phase: "ready" };
+            this.watch(complete);
+        } else if (delay) {
+            this.state = { phase: "loading", read: {} };
+            this.paint();
+            this.cancelCheck = this.clock.schedule(() => void this.load({}), delay);
+        } else void this.load({ around });
+    }
+
+    refresh(): void {
+        void this.load({ around: this.anchor });
+    }
+
+    retry(): void {
+        if (this.state.phase === "failed") void this.load(this.state.read);
+    }
+
+    near(index: number, delta: number): void {
+        if (!this.page || this.state.phase !== "ready") return;
+        const before = delta < 0;
+        if ((before ? index : this.stations.length - index - 1) >= 6) return;
+        const cursor = before ? this.page.previousCursor : this.page.page?.nextCursor;
+        if (cursor) void this.load({ edge: before ? "before" : "after", cursor });
+    }
+
+    private watch(stations: readonly LiveTVChannel[], items?: readonly LiveTVOnNowItem[]): void {
+        this.stopClock?.();
+        const kind = this.choice.programKind;
+        this.stopClock = this.schedule.watchDrawer(stations, rows => {
+            this.rows = rows;
+            this.stations = kind ? stations.filter(station => rows.get(station.id)?.now?.program.kind === kind) : stations;
+            this.paint();
+        }, items && { items, filteredByType: !!kind, refresh: () => this.refresh() });
+    }
+
+    private async load(read: Read, checkingSince?: number): Promise<void> {
+        this.pending?.abort();
+        this.cancelCheck?.();
+        this.pending = new AbortController();
+        const signal = this.pending.signal;
+        this.state = { phase: "loading", read };
+        this.paint();
+        const choice = this.choice;
+        try {
+            if (choice.kind === "recent") {
+                const items = await this.history.list(this.session, this.schedule, signal);
+                if (signal.aborted) return;
+                this.state = { phase: "ready" };
+                this.watch(items.map(item => item.channel), items);
+                return;
+            }
+            const listing = choice.kind === "search"
+                ? tvListing({ kind: "all", programKind: choice.programKind }, choice.text) : tvListing(choice, "");
+            const probe = !this.checkedKind && checkTypeSearch(this.session, listing, signal);
+            if (probe) {
+                await probe;
+                if (signal.aborted) return;
+                this.checkedKind = true;
+            }
+            const page = await this.schedule.channelPage(listing, signal, read.edge ? read.cursor : undefined, read.edge ? undefined : read.around);
+            if (signal.aborted) return;
+            if (listing.program_kind) this.checkedKind = true;
+            if (read.edge && this.page && (page.lineupRevision !== this.page.lineupRevision
+                || page.searchRevision !== this.page.searchRevision || page.total !== this.page.total)) return this.refresh();
+            if (page.searchPartial) {
+                const since = checkingSince ?? this.clock.now();
+                if (this.clock.now() - since >= CHECK_PROGRAMS_LIMIT_MS) throw new Error("Incomplete TV listing");
+                this.cancelCheck = this.clock.schedule(() => void this.load({ around: this.anchor }, since), CHECK_PROGRAMS_MS);
+                if (!page.items.length) return;
+            }
+            this.page = read.edge && this.page ? join(this.page, page, read.edge) : page;
+            this.state = { phase: "ready" };
+            this.watch(this.page.items.map(item => item.channel), this.page.items);
+        } catch (error) {
+            if (signal.aborted) return;
+            if (lostTV(error)) return this.schedule.refused();
+            if (error instanceof ApiError) {
+                if (read.edge && error.problemId === "invalid_cursor") return this.refresh();
+                if (!read.edge && read.around && error.status === 404 && (choice.kind !== "all" || choice.programKind)) return void this.load({});
+            }
+            this.state = { phase: "failed", read };
+            this.paint();
+        }
+    }
+
+    stop(): void {
+        this.pending?.abort();
+        this.cancelCheck?.();
+        this.stopClock?.();
+    }
+}
+
+function join(loaded: LiveTVOnNowPage, next: LiveTVOnNowPage, edge: Edge): LiveTVOnNowPage {
+    const [first, last] = edge === "before" ? [next, loaded] : [loaded, next];
+    const ids = new Set(loaded.items.map(item => item.channel.id));
+    if (!next.items.length || first.offset + first.items.length !== last.offset || next.items.some(item => ids.has(item.channel.id))) {
+        throw new Error("Discontinuous channel list");
+    }
+    return { ...first, page: last.page, items: [...first.items, ...last.items] };
+}

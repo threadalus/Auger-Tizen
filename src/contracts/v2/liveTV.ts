@@ -164,7 +164,11 @@ export function decodeLiveTVChannelPage(value: unknown): LiveTVChannelPage {
     };
 }
 
+export const PROGRAM_KINDS = ["movie", "series", "sports", "news", "kids", "music", "documentary", "shopping"] as const;
+export type ProgramKind = typeof PROGRAM_KINDS[number];
+
 export interface LiveTVProgram {
+    readonly kind?: ProgramKind | undefined;
     readonly id: string;
     readonly channelId: string;
     readonly startAt: number;
@@ -210,6 +214,7 @@ export function decodeProgram(value: unknown, id?: string, channel?: string): Li
         episodeNumber: optionalInteger(body, "episode_number", "program"),
         year: optionalInteger(body, "year", "program"),
         rating: optionalString(body, "rating", "program"),
+        kind: PROGRAM_KINDS.find(kind => kind === body.kind),
         categories: stringArray(body, "categories", "program"),
         mediaItemId: optionalString(body, "media_item_id", "program"),
         listing: optionalString(body, "listing", "program"),
@@ -286,6 +291,7 @@ function decodeOnNowItem(value: unknown): LiveTVOnNowItem {
 }
 
 export interface LiveTVOnNowPage {
+    readonly previousCursor?: string | undefined;
     readonly searchRevision?: string | undefined;
     readonly searchPartial?: boolean;
     readonly items: readonly LiveTVOnNowItem[];
@@ -304,6 +310,7 @@ export function decodeLiveTVOnNowPage(value: unknown): LiveTVOnNowPage {
     const position = body.position === undefined ? undefined : object(body.position, "position");
     return {
         items: body.items.map(decodeOnNowItem),
+        previousCursor: position && optionalString(position, "previous_cursor", "position"),
         searchRevision: optionalString(body, "search_revision", "on_now"),
         searchPartial: body.search_partial === true,
         lineupRevision: nonEmptyString(body, "lineup_revision", "on_now"),
