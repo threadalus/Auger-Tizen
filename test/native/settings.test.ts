@@ -12,6 +12,7 @@ import { FakeAVPlay } from "./support/fakeAVPlay.ts";
 import { SettingsState } from "../../src/ui/settingsState.ts";
 import { rowValue, settingsRows } from "../../src/ui/settingsRows.ts";
 import { connected, signIn } from "./support/harness.ts";
+import { settle } from "./support/clock.ts";
 import { FakeCatalog } from "./support/fakeCatalog.ts";
 import { FakeSettings } from "./support/fakeSettings.ts";
 import { fixture, problem } from "./support/fakeSilo.ts";
@@ -943,6 +944,56 @@ async function setup(deviceScope = false, hdrRows = false) {
     await state.load();
     return { ...harness, fakeSettings: fake, state };
 }
+
+test("Show Advisory Age refresh respects support, newer reads, saves and Profile authority", async () => {
+    const { state, fake, fakeSettings, core } = await setup();
+    const path = `/settings/values/effective?keys=${ADVISORY_KEY}`;
+    const value = () => state.effective.get(ADVISORY_KEY)?.value;
+    const before = fake.requests.length;
+    await state.refreshAdvisoryAge();
+    assert.equal(fake.requests.length, before, "unsupported switch");
+    fakeSettings.remainingRows = true;
+    await state.load();
+    const profile = fakeSettings.profile();
+    const old = fake.hold(path);
+    const first = state.refreshAdvisoryAge();
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    assert.equal(state.busy, false);
+    profile.set(ADVISORY_KEY, true);
+    const start = fake.requests.length;
+    await state.refreshAdvisoryAge();
+    assert.deepEqual(fake.requests.slice(start).map(r => [r.path, r.headers["x-profile-id"]]), [[path, "p-owner"]]);
+    old.release();
+    await first;
+    assert.equal(value(), true);
+
+    const stale = fake.hold(path);
+    const read = state.refreshAdvisoryAge();
+    await settle();
+    const put = fake.hold(`/settings/values/${ADVISORY_KEY}`);
+    const save = state.save(ADVISORY_KEY, false);
+    await settle();
+    assert.equal(fake.heldReplies, 2);
+    const during = fake.requests.length;
+    await state.refreshAdvisoryAge();
+    assert.equal(fake.requests.length, during, "a pending save owns the switch");
+    put.release();
+    await save;
+    assert.equal(value(), false);
+    stale.release();
+    await read;
+    assert.equal(value(), false, "the completed save wins");
+
+    const late = fake.hold(path, true);
+    const last = state.refreshAdvisoryAge();
+    await settle();
+    assert.equal(fake.heldReplies, 1);
+    core.profiles.clear();
+    late.release();
+    await last;
+    assert.equal(value(), undefined);
+});
 
 test("Show Advisory Age failures name the switch in the active language and never show server text", async () => {
     const { state, fake, fakeSettings } = await setup();
