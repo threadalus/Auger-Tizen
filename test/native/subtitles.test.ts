@@ -70,6 +70,8 @@ test("ASS and SSA use inline overrides and script coordinates, never a style's a
         assert.deepEqual(decode(tags), [cue], tags.slice(0, 40));
     }
     assert.deepEqual(decode("\\an7\\pos(1,2)\\p1"), []);
+    for (const tag of ["\\p 1", "\\p+1", "\\p01", "\\p 01"]) assert.deepEqual(decode(tag), [], tag);
+    assert.deepEqual(decode("\\p0"), [cue]);
 });
 
 test("isLowLegibilitySubtitleAppearance matches tvOS contrast and opacity gates", () => {
