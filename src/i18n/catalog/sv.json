@@ -783,6 +783,7 @@
  "player.aspect.stretch": "Sträck ut",
  "player.audio.pause": "Pausa",
  "player.audio.play": "Spela upp",
+ "player.chapters.a11yNowPlaying": "Spelas nu",
  "player.controls.scrubber": "Tidslinje",
  "player.error.cantPlayTitle": "Det går inte att spela upp den här titeln",
  "player.error.connectionLost": "Anslutningen bröts\nAuger kunde inte återansluta till servern. Kontrollera anslutningen och försök sedan igen för att fortsätta där du slutade.",

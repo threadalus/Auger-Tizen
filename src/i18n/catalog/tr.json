@@ -783,6 +783,7 @@
  "player.aspect.stretch": "Uzat",
  "player.audio.pause": "Duraklat",
  "player.audio.play": "Oynat",
+ "player.chapters.a11yNowPlaying": "Şu an oynatılıyor",
  "player.controls.scrubber": "Zaman çubuğu",
  "player.error.cantPlayTitle": "Bu içerik oynatılamıyor",
  "player.error.connectionLost": "Bağlantı kesildi\nAuger sunucuya yeniden bağlanamadı. Bağlantınızı kontrol edin, ardından kaldığınız yerden devam etmek için tekrar deneyin.",

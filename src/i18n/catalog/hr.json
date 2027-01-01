@@ -783,6 +783,7 @@
  "player.aspect.stretch": "Rastegni",
  "player.audio.pause": "Pauza",
  "player.audio.play": "Reproduciraj",
+ "player.chapters.a11yNowPlaying": "Trenutačno se reproducira",
  "player.controls.scrubber": "Vremenska traka",
  "player.error.cantPlayTitle": "Nije moguće reproducirati ovaj naslov",
  "player.error.connectionLost": "Veza je prekinuta\nAuger se nije uspio ponovno povezati s poslužiteljem. Provjerite vezu i pokušajte ponovno kako biste nastavili ondje gdje ste stali.",

@@ -7,6 +7,13 @@ export function readsInlineRightToLeft(element: Element): boolean {
     return getComputedStyle(element).direction === "rtl";
 }
 
+/** Centre a card inside its row. Positive deltas scroll right in either layout, including the older TV bundle. */
+export function centerInline(row: HTMLElement, card: HTMLElement): void {
+    const bounds = row.getBoundingClientRect();
+    const item = card.getBoundingClientRect();
+    row.scrollLeft += item.left + item.width / 2 - bounds.left - bounds.width / 2;
+}
+
 /** True when `rect` starts at or after `position` along the inline axis: at or to the right of it left to right, at or to the left of it right to left. */
 export function startsAtOrPast(rect: { readonly left: number; readonly right: number }, position: number, rightToLeft: boolean): boolean {
     return rightToLeft ? rect.right <= position + 0.5 : rect.left >= position - 0.5;

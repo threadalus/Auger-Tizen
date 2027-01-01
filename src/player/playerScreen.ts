@@ -34,6 +34,7 @@ import { mountWatchPartyCapsule } from "./watchPartyCapsule.ts";
 import { mountScrub, SKIP_TIMELINE_MS } from "./scrub.ts";
 import { hasAudio, hasSubtitles, mountPlayerMenu, type PlayerMenuEntry } from "./playerMenu.ts";
 import { clockText } from "./playerText.ts";
+import { mountPlayerShelf } from "./playerShelf.ts";
 import { mountPlayerCard } from "./playerCard.ts";
 import { type ChannelPresentation } from "./channelPresentation.ts";
 import { mountTransport, transportButton } from "./transportRow.ts";
@@ -179,6 +180,14 @@ export function mountPlayerScreen(
     }, titleArt);
     if (!channel) section.append(surface);
     section.append(backdrop, spinner, capsule.element, status, overlay, chrome.paused, skip, pill.caption, alerts.element, card.element, menu.element, menu.dialog);
+    const shelf = channel ? undefined : mountPlayerShelf(section, controls, clock, baseUrl, seconds => {
+        shelf?.reset();
+        cancelHide?.();
+        cancelHide = undefined;
+        dismissed = true;
+        controls.seekToSeconds(seconds);
+        render();
+    });
     const holdSeekIndicator = mountHoldSeekIndicator(section, controls, clock);
     /** Text drawn once: `draw` sets the rest on every view, and a language that lands later runs this again. */
     const labelStatics = (): void => {
@@ -305,6 +314,8 @@ export function mountPlayerScreen(
         if (scrub.preview === undefined) thumbnail.clear();
         bar.setAttribute("aria-disabled", String(!active || !canSeek()));
         const upNextOpen = upNextShown();
+        if (!active || upNextOpen || controlsHidden() || !canSeek()) shelf?.reset();
+        else shelf?.update(activeView);
         overlay.style.display = view.phase === "error" || upNextOpen ? "none" : "block";
         const showingInfo = menu.panel === "info";
         if ((!active && !reloadingSkip) || upNextOpen || (view.phase === "paused" && timelineOnly() && !dismissed)) hideTimeline();
@@ -438,7 +449,7 @@ export function mountPlayerScreen(
         if (wasCovered && !hidden) reveal();
         wasCovered = false;
         // TVPlayerControls.swift:803-811. Only dialogue moves. Positioned signs follow the picture.
-        const clearance = passive ? 200 : conceal || hidden ? 0 : menu.panel === "chapters" ? 580 : scrub.preview !== undefined ? 570 : 310;
+        const clearance = passive ? 200 : conceal || hidden ? 0 : menu.panel === "chapters" ? 580 : shelf?.open || scrub.preview !== undefined ? 570 : 310;
         const placement = activeView?.captions?.appearance.position;
         section.classList.toggle("player-raised", clearance > 0 && placement !== "top" && !(passive && placement === "lower-third"));
         section.classList.toggle("player-below-header", placement === "top" && !hidden && !conceal && !menuOpen());
@@ -459,7 +470,7 @@ export function mountPlayerScreen(
             if (roomPanel === undefined && document.activeElement !== overlay) overlay.focus();
         } else if (active) {
             const focusedNode = document.activeElement;
-            const held = transport.contains(focusedNode) || focusedNode === bar || (focusedNode === skip && pill.usable) || alerts.holdsFocus();
+            const held = shelf?.open || transport.contains(focusedNode) || focusedNode === bar || (focusedNode === skip && pill.usable) || alerts.holdsFocus();
             if (roomPanel === undefined && !held) pause.focus();
         }
         if (roomPanel === undefined && active && !menu.open) {
@@ -488,7 +499,7 @@ export function mountPlayerScreen(
         dismissed = false;
         cancelHide?.();
         cancelHide = clock.schedule(() => {
-            if (channel?.controlsPinned()) return reveal();
+            if (channel?.controlsPinned() || shelf?.open) return reveal();
             cancelHide = undefined;
             render();
         }, OVERLAY_MS);
@@ -545,6 +556,7 @@ export function mountPlayerScreen(
             if (target !== undefined) return `up-next:play-next:${target}`;
             return "up-next";
         }
+        if (shelf?.open) return shelf.selectTarget;
         // A hidden Skip offer cannot change the action of a press on a menu row.
         return [menuOpen() ? undefined : pill.offer, view.phase, companion?.isOpen, menu.open, scrub.timeline, scrub.holding, scrub.preview !== undefined, scrub.holding ? undefined : scrub.rate, controlsHidden(), pill.usable, alerts.buttons.length, alerts.target].join("|");
     };
@@ -680,6 +692,10 @@ export function mountPlayerScreen(
                     scrub.cancel();
                     bar.focus();
                 }
+                if (shelf?.open) {
+                    shelf.close();
+                    pause.focus();
+                }
                 if (playing !== undefined) controls.seekBy(key === "rewind" ? -playing.seekIntervals.backward : playing.seekIntervals.forward);
             }
             reveal();
@@ -692,6 +708,11 @@ export function mountPlayerScreen(
         }
         if (menu.open) {
             menu.key(menu.panel === "chapters" ? key : layout);
+            render();
+            return;
+        }
+        if (!scrub.active && shelf?.key(key, transport, pause)) {
+            if (key !== "enter") reveal();
             render();
             return;
         }
@@ -890,6 +911,7 @@ export function mountPlayerScreen(
     // A language file that lands while the player is up redraws its words once no Select is held: the panel, an open picker and the Up Next deck are cached by what they show, so they are drawn afresh.
     const late = lateRedraw(() => false, () => {
         // The controller's view carries track names and Up Next words built in the old language: it sends them again first, so the picker below is rebuilt from the new view.
+        shelf?.relabel();
         controls.refreshView();
         labelStatics();
         applyScreenDirection(section);
@@ -914,6 +936,7 @@ export function mountPlayerScreen(
             scrub.cancel();
             thumbnail.clear();
             holdSeekIndicator.clear();
+            shelf?.reset();
             pill.destroy();
             spinnerTimer.reset();
             unsubscribe();

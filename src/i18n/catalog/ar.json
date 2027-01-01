@@ -783,6 +783,7 @@
  "player.aspect.stretch": "تمديد",
  "player.audio.pause": "إيقاف مؤقت",
  "player.audio.play": "تشغيل",
+ "player.chapters.a11yNowPlaying": "قيد التشغيل الآن",
  "player.controls.scrubber": "شريط التقدّم",
  "player.error.cantPlayTitle": "تعذّر تشغيل هذا العنوان",
  "player.error.connectionLost": "انقطع الاتصال\nتعذّر على Auger إعادة الاتصال بالخادم. تحقق من اتصالك، ثم حاول مرة أخرى لمتابعة المشاهدة من حيث توقفت.",

@@ -320,7 +320,7 @@ test("corner capsule delays 500 ms, shows Syncing / Reconnecting, shifts status 
                 const noop = () => undefined;
                 let viewListener: ((view: PlaybackView) => void) | undefined;
                 const controls: PlayerControls = {
-                    setVideo: noop, toggleAutoNext: noop, retryChapters: noop,
+                    setVideo: noop, toggleAutoNext: noop, retryChapters: noop, renewChapterPictures: noop,
                     subscribe: (next) => { viewListener = next; return () => { viewListener = undefined; }; },
                     togglePause: noop, setPaused: noop, companionPlayback: () => undefined, reportCompanionProgress: async () => undefined, pauseForCompanion: noop, resumeAfterCompanion: noop, seekBy: noop, seekToSeconds: noop, skipCredits: noop,
                     back: noop, background: noop, suspend: noop, restore: noop, dismissError: noop,

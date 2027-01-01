@@ -783,6 +783,7 @@
  "player.aspect.stretch": "Strecken",
  "player.audio.pause": "Pause",
  "player.audio.play": "Wiedergeben",
+ "player.chapters.a11yNowPlaying": "Wird gerade abgespielt",
  "player.controls.scrubber": "Zeitleiste",
  "player.error.cantPlayTitle": "Dieser Titel kann nicht abgespielt werden",
  "player.error.connectionLost": "Verbindung verloren\nAuger konnte keine neue Verbindung zum Server herstellen. Prüfe deine Verbindung und versuche es dann erneut, um dort weiterzuschauen, wo du aufgehört hast.",

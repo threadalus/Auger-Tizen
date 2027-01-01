@@ -21,6 +21,8 @@ export class SeekThumbnails {
     private available: boolean | undefined;
     private failedUntil = 0;
     private closed = false;
+    private chapterSheets?: SeekThumbnails;
+    private pending: Promise<unknown> = Promise.resolve();
 
     constructor(session: NativeSession, clock: Clock, contentId: string, fileId: string) {
         this.session = session;
@@ -30,7 +32,16 @@ export class SeekThumbnails {
         this.authority = session.authoritySignal;
     }
 
+    /** Serialize chapter crops independently. Only a viewer's seek can supersede another seek. */
+    chapter(seconds: number, signal: AbortSignal, loadSheet: ThumbnailSheetLoader): Promise<SeekThumbnail | undefined> {
+        const sheets = this.chapterSheets ??= new SeekThumbnails(this.session, this.clock, this.contentId, this.fileId);
+        const next = this.pending.then(() => sheets.load(seconds, signal, loadSheet));
+        this.pending = next;
+        return next;
+    }
+
     destroy(): void {
+        this.chapterSheets?.destroy();
         this.closed = true;
         this.active?.abort();
         this.active = undefined;

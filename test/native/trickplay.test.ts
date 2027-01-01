@@ -328,3 +328,18 @@ for (const end of ["cancel", "file", "profile", "background", "exit", "quality",
         await r.h.clock.advance(0);
     });
 }
+
+test("chapter frames share their manifest and cannot cancel a viewer's pending seek preview", async () => {
+    const r = await rig();
+    r.previews.files.set("42", true);
+    await play(r);
+    let finish!: () => void;
+    const viewer = r.controller.seekThumbnail(80, liveSignal(), () => new Promise<void>(resolve => { finish = resolve; }));
+    await r.h.clock.advance(0);
+    const chapters = await Promise.all([0, 20].map(seconds => r.controller.seekThumbnail(seconds, liveSignal(), NO_IMAGE, "chapter")));
+    assert.deepEqual(chapters.map(tile => tile?.index), [0, 2]);
+    finish();
+    assert.equal((await viewer)?.index, 8);
+    assert.equal(r.previews.manifestReads, 2);
+    r.controller.destroy();
+});
