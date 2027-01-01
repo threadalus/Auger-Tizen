@@ -1,7 +1,11 @@
 .live-tv-state { margin: 280px auto 0; text-align: center; font-size: 28px; }
-.live-tv-state .library-empty { gap: 6px; }
-.live-tv-state .library-empty-icon { margin-bottom: 6px; color: rgba(237,237,237,.35); }
-.live-tv-state .library-empty-title { font-size: 34px; line-height: 41px; }
+/* ContentUnavailableView (EmptyStateView.swift, 9cf66a72). */
+.live-tv-state .library-empty { gap: 4px; padding-top: 30px; }
+.live-tv-state.guide .library-empty { padding-top: 134px; }
+.live-tv-state .library-empty-icon { height: 76px; margin-bottom: 35px; color: rgba(237,237,237,.35); }
+.live-tv-state .library-empty-title { font-size: calc(38px * var(--silo-sf-cap-scale)); line-height: 46px; font-weight: 700; letter-spacing: .5px; }
+.live-tv-state .library-empty-body { font-size: calc(29px * var(--silo-sf-cap-scale)); line-height: 36px; letter-spacing: .3px; }
+[dir="rtl"] .live-tv-state .library-empty * { letter-spacing: 0; }
 .browse[data-view^="live:"] .skyline-content { left: 80px; width: 1760px; top: 138px; height: 850px; }
 .live-tv-title { margin: 0 12px; height: 70px; display: flex; align-items: center; gap: 18px; }
 .live-tv-grid { display: grid; position: relative; overflow: hidden; box-sizing: border-box; height: 780px; align-content: start; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-gap: 12px 22px; padding: 12px 12px 50px; }
