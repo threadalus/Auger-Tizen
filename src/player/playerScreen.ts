@@ -894,15 +894,16 @@ export function mountPlayerScreen(
             scrub.cancel();
             reveal();
         }
-        // A local seek hides the preview key while busy. Its return must keep
-        // the next arrow press, even if it lands between keydown and keyup.
         const active = playingView(view);
         const nextActive = playingView(next);
         // A load unrelated to this choice (including a no-op choice) has no focus to restore.
         if (next.phase === "loading" && active && active.tracks.change.state !== "changing") switchFocus = undefined;
-        const samePlanLanding = active !== undefined && next.phase === active.phase && active.previewKey === undefined && next.previewKey !== undefined && (readyPreviewKey === undefined || next.previewKey === readyPreviewKey);
-        if (!samePlanLanding && active !== undefined && nextActive !== undefined && nextActive.previewKey !== active.previewKey) {
-            scrub.cancel();
+        if (active && nextActive) {
+            // A scheduled group seek hides the key until it lands. Only a different plan replaces the viewer's preview.
+            const samePhase = active.phase === nextActive.phase;
+            const samePlanLanding = samePhase && active.previewKey === undefined && (readyPreviewKey === undefined || nextActive.previewKey === readyPreviewKey);
+            const groupSeek = samePhase && active.groupId !== undefined && nextActive.previewKey === undefined;
+            if (active.groupId !== nextActive.groupId || (nextActive.previewKey !== active.previewKey && !samePlanLanding && !groupSeek)) scrub.cancel();
         }
         view = next;
         menu.update(active?.tracks);

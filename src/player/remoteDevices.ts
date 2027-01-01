@@ -303,11 +303,7 @@ export class RemoteDevices {
                 if (this.destroyed || generation !== this.authorityGeneration || !this.visible || signal.aborted) return;
                 // The wait was interrupted to send news.
                 if (requestAbort?.signal.aborted === true) continue;
-                if (isRefused(error)) {
-                    this.disabledGeneration = generation;
-                    this.clearGroup();
-                    return;
-                }
+                if (this.disableIfRefused(error)) return;
                 if (statusOf(error) === 409 && sessionId !== undefined && sessionId !== this.refusedSession) {
                     this.refusedSession = sessionId;
                     this.clearGroup();
@@ -378,11 +374,21 @@ export class RemoteDevices {
         return state;
     }
 
-    private clearGroup(): void {
+    private disableIfRefused(error: unknown): boolean {
+        if (!isRefused(error)) return false;
+        this.disabledGeneration = this.authorityGeneration;
+        this.clearGroup(this.group?.pending);
+        this.stopFollowing();
+        this.abortPoll();
+        this.cancelPause?.();
+        return true;
+    }
+
+    private clearGroup(failed = false): void {
         if (!this.group) return;
         this.group.destroy();
         this.group = undefined;
-        this.player?.setGroupTransport(undefined);
+        this.player?.setGroupTransport(undefined, failed);
     }
 
     private syncGroup(snapshot: RemoteSnapshot): void {
@@ -400,10 +406,11 @@ export class RemoteDevices {
                 accept: result => this.accept(result),
                 refresh: () => this.wakePoll(),
                 changed: failed => this.player?.setGroupTransport(this.group, failed),
+                disableIfRefused: error => this.disableIfRefused(error),
             });
             this.player?.setGroupTransport(this.group);
         }
-        this.group?.accept(snapshot);
+        this.group?.accept(snapshot, self?.leader === true);
     }
 
     private accept(snapshot: RemoteSnapshot, pollRevision?: number): void {
@@ -739,12 +746,7 @@ export class RemoteDevices {
             this.wakePoll();
         } catch (error) {
             if (signal.aborted || this.destroyed) return;
-            if (isRefused(error)) {
-                this.disabledGeneration = this.authorityGeneration;
-                this.clearGroup();
-                this.abortPoll();
-                return;
-            }
+            if (this.disableIfRefused(error)) return;
             // The server no longer waits for this answer, or never will take it. The next snapshot says what to do.
             const status = statusOf(error);
             if (status >= 400 && status < 500 && status !== 408 && status !== 429) {

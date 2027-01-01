@@ -84,8 +84,9 @@ export class HUDState {
     }
 
     restore(avplay: AVPlay, plan: PlaybackPlan, restoreSpeed = true): void {
-        if (restoreSpeed) {
-            const speed = this.speed !== undefined && videoOptions(true, false, plan.streamProtocol).speeds.includes(this.speed) ? this.speed : 1;
+        // A warm AVPlay restore can retain the 2x rate chosen before joining the group.
+        if (restoreSpeed || this.speed === 2) {
+            const speed = restoreSpeed && this.speed !== undefined && videoOptions(true, false, plan.streamProtocol).speeds.includes(this.speed) ? this.speed : 1;
             try {
                 avplay.setSpeed?.(speed);
                 this.speed = speed;

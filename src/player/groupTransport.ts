@@ -22,13 +22,17 @@ interface GroupHost {
     readonly accept: (snapshot: RemoteSnapshot) => void;
     readonly refresh: () => void;
     readonly changed: (failed: boolean) => void;
+    readonly disableIfRefused: (error: unknown) => boolean;
 }
+
+const COMMAND_LIFETIME_MS = 15_000;
 
 /** One queue for the current roster entry. AVPlay only acts on the server's commands. */
 export class GroupTransport {
     readonly source: GroupSource;
     private readonly host: GroupHost;
     private current: PendingTransport | undefined;
+    private leader = false;
     private queued: RemoteTransportRequest[] = [];
     private readonly lifetime = new AbortController();
 
@@ -38,6 +42,7 @@ export class GroupTransport {
     }
 
     get pending(): boolean { return this.current !== undefined; }
+    get follows(): boolean { return !this.leader; }
 
     get pendingSeek(): number | undefined {
         const seek = this.queued.find(request => request.action === "seek") ?? (this.current?.applied ? undefined : this.current?.request);
@@ -70,7 +75,8 @@ export class GroupTransport {
         }
     }
 
-    accept(snapshot: RemoteSnapshot): void {
+    accept(snapshot: RemoteSnapshot, leader: boolean): void {
+        this.leader = leader;
         const current = this.current;
         if (!current) return;
         const result = snapshot.operations.find(op => op.id === current.request.id);
@@ -103,28 +109,31 @@ export class GroupTransport {
 
     private async submit(current: PendingTransport): Promise<void> {
         const signal = this.lifetime.signal;
+        const deadline = this.host.clock.now() + COMMAND_LIFETIME_MS;
         const spec = { ...remotePlaybackOperations.operate(current.request), profileScoped: true, signal };
-        for (let attempt = 0; this.current === current && !current.acknowledged; attempt++) {
+        for (let attempt = 0; this.host.clock.now() < deadline; attempt++) {
+            if (this.current !== current || current.acknowledged) return;
             let snapshot: RemoteSnapshot;
             try {
                 snapshot = await this.host.session.call(spec);
             } catch (error) {
-                if (this.current !== current || current.acknowledged) return;
-                if (attempt < 2 && error instanceof ApiError && (error.failure.kind === "network" || error.failure.kind === "timeout" || (error.status ?? 0) >= 500)) {
-                    const delay = Math.max(250 << attempt, (error.retryAfterSeconds ?? 0) * 1000);
-                    await sleep(this.host.clock, delay, signal, () => error).catch(() => undefined);
-                    continue;
-                }
-                this.current = undefined;
-                this.queued = [];
-                this.host.changed(true);
-                this.host.refresh();
-                return;
+                if (this.current !== current || this.host.disableIfRefused(error) || current.acknowledged) return;
+                if (attempt >= 2 || !(error instanceof ApiError)) break;
+                if (error.failure.kind !== "network" && error.failure.kind !== "timeout" && (error.status ?? 0) < 500) break;
+                const delay = Math.max(250 << attempt, (error.retryAfterSeconds ?? 0) * 1000);
+                if (this.host.clock.now() + delay >= deadline) break;
+                await sleep(this.host.clock, delay, signal, () => error).catch(() => undefined);
+                continue;
             }
             if (this.current !== current) return;
             this.host.accept(snapshot);
             this.host.refresh();
             return;
         }
+        if (this.current !== current || current.acknowledged) return;
+        this.current = undefined;
+        this.queued = [];
+        this.host.changed(true);
+        this.host.refresh();
     }
 }

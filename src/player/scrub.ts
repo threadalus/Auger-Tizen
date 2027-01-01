@@ -180,7 +180,7 @@ export function mountScrub(host: ScrubHost): Scrub {
         if (limit) return render();
 
         const now = clock.now();
-        const immediate = !isWatchParty && seekPreview === undefined && (lastSkipAt === undefined || now - lastSkipAt >= SKIP_DEBOUNCE_MS);
+        const immediate = !isWatchParty && view.groupId === undefined && seekPreview === undefined && (lastSkipAt === undefined || now - lastSkipAt >= SKIP_DEBOUNCE_MS);
         lastSkipAt = now;
         seekPreview = clampSeek(base + view.seekIntervals[direction] * (forward ? 1 : -1));
         if (immediate) return commitSkip();
@@ -211,8 +211,8 @@ export function mountScrub(host: ScrubHost): Scrub {
         cancelDebounce?.();
         cancelDebounce = undefined;
         if (!timeline) {
-            const pendingResume = view.resumePending === true && !isWatchParty;
-            resumeAfterTimeline = view.phase === "playing" || pendingResume;
+            const pendingResume = view.resumePending === true && !isWatchParty && view.groupId === undefined;
+            resumeAfterTimeline = view.groupId === undefined && (view.phase === "playing" || pendingResume);
             if (pendingResume) {
                 const command = view.transportCommandCount ?? 0;
                 controls.setPaused(true);

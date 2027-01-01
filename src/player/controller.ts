@@ -324,6 +324,7 @@ export type PlaybackView =
           readonly hud?: PlayerHUD;
           readonly seekIntervals: { readonly backward: number; readonly forward: number };
           readonly previewKey?: string | undefined;
+          readonly groupId?: string | undefined;
           /** `status`, `cueCount` and `instant` expose why the layer is empty: no sidecar, still loading, failed, or ready at this clock reading. */
           readonly captions?: CaptionsOverlayView | undefined;
           readonly skipMarker?: SkipMarker | undefined;
@@ -767,9 +768,12 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
     private remoteAttempt: Attempt | undefined;
 
     setGroupTransport(group: GroupTransport | undefined, failed = false): void {
+        const previous = this.group;
         this.group = group;
         const attempt = this.active();
         if (!attempt) return;
+        // A refused or withdrawn automatic skip has no AVPlay callback to retire its undo.
+        if (previous && !attempt.busy && group?.pendingSeek === undefined) attempt.pendingSkipUndo = undefined;
         this.showPlayback(attempt);
         if (failed) this.showRemoteNotice({ title: translate("remote.devices.failed"), message: "", tone: "warning" }, 6_000);
     }
@@ -1065,11 +1069,11 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         return receipt?.outcome === "applied" || receipt?.outcome === "replayed" ? position : undefined;
     }
 
-    /** PlayerViewModel.pauseForCompanion (silo-apple ba1fe4df): reading pauses the film, but never a Watch Party, and a pause already owed is not its own. */
+    /** PlayerViewModel.pauseForCompanion (silo-apple ba1fe4df): reading pauses only solo playback. */
     pauseForCompanion(): void {
         this.companionPause = undefined;
         const attempt = this.active();
-        if (attempt?.session === undefined || this.party.synced(attempt) || attempt.sleepPauseAfterChange || (attempt.pauseAfterSeek ?? attempt.paused)) return;
+        if (attempt?.session === undefined || this.group || this.party.synced(attempt) || attempt.sleepPauseAfterChange || (attempt.pauseAfterSeek ?? attempt.paused)) return;
         if (!this.applyPaused(attempt, true)) attempt.sleepPauseAfterChange = true;
         this.companionPause = { commandCount: attempt.transportCommandCount, sessionId: attempt.session.id };
     }
@@ -1079,7 +1083,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         const pause = this.companionPause;
         this.companionPause = undefined;
         const attempt = this.active();
-        if (pause === undefined || attempt === undefined || attempt.session?.id !== pause.sessionId || attempt.transportCommandCount !== pause.commandCount) return;
+        if (pause === undefined || attempt === undefined || this.group || this.party.synced(attempt) || attempt.session?.id !== pause.sessionId || attempt.transportCommandCount !== pause.commandCount) return;
         this.applyPaused(attempt, false);
     }
 
@@ -1312,8 +1316,12 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         if (this.party.requestSeek(attempt, seconds)) return true;
         if (!this.group) return false;
         this.stillWatching.recordViewerAction();
-        this.group.requestSeek(this.newId(), Math.max(0, Math.min(seconds, attempt.plan?.durationSeconds ?? Infinity)));
+        this.requestGroupSeek(this.group, attempt, seconds);
         return true;
+    }
+
+    private requestGroupSeek(group: GroupTransport, attempt: Attempt, seconds: number): void {
+        group.requestSeek(this.newId(), Math.max(0, Math.min(seconds, attempt.plan?.durationSeconds ?? Infinity)));
     }
 
     seekToSeconds(seconds: number): void {
@@ -4061,12 +4069,14 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
     /** Claim the marker before seeking, since AVPlay can report another time synchronously. */
     private autoSkipMarker(attempt: Attempt, marker: SkipMarker): boolean {
         if (!attempt.started || attempt.busy || attempt.hidden || attempt.paused || attempt.suspended || attempt.suspendedReady || restorePending(attempt) || attempt.request.tvReceivedAt !== undefined || this.party.synced(attempt)) return false;
+        const endCredits = marker.kind === "credits" && this.upNext.creditsEndTime(attempt, marker.endSeconds) !== undefined;
+        if (this.group?.follows && !endCredits) return false;
         if (marker.kind === "recap") {
             if (!attempt.skipRecap || !attempt.markers || attempt.queuedReanchorSeconds !== undefined) return false;
             const key = `${attempt.markers.fileId}:${marker.startSeconds}:${marker.endSeconds}`;
             if (attempt.skippedRecaps.has(key)) return false;
             attempt.skippedRecaps.add(key);
-            attempt.pendingRecapSkip = key;
+            if (!this.group) attempt.pendingRecapSkip = key;
         } else {
             if (marker.kind === "intro" ? attempt.introMode !== "always" : !attempt.skipCredits) return false;
             if (attempt.skippedMarkers.has(marker)) return false;
@@ -4074,8 +4084,10 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         }
         attempt.undoSkip = undefined;
         attempt.pendingSkipUndo = marker.kind === "intro" ? marker.startSeconds : undefined;
-        if (marker.kind === "credits") {
-            this.upNext.performCreditsSkip(attempt, marker.endSeconds);
+        if (this.group && !endCredits) {
+            this.requestGroupSeek(this.group, attempt, marker.endSeconds);
+        } else if (marker.kind === "credits") {
+            this.upNext.performCreditsSkip(attempt, marker.endSeconds, !!this.group);
         } else {
             this.seekAbsolute(marker.endSeconds);
             // Apple arms Watch Intro's five seconds as it issues the skip, so the seek counts against them.
@@ -4197,6 +4209,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             },
             seekIntervals: attempt.seekIntervals,
             previewKey: frozen ? undefined : attempt.previewKey,
+            groupId: this.group?.source.groupId,
             captions: attempt.subtitles.captionsView(plan, attempt.hidden || attempt.restoring || frozen),
             skipMarker,
             markers: attempt.markers?.segments,
