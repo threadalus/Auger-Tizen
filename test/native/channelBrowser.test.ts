@@ -164,6 +164,25 @@ test("a page from a different revision restarts at the focused station", async (
     pages.stop();
 });
 
+test("an expired later page restarts at the focused station with the same filter", async () => {
+    const { pages, fake, paths } = await browser();
+    const news = "/tv/on-now?limit=40";
+    const after = news + "&cursor=more&group=News";
+    const anchored = news + "&around=ch-000&group=News";
+    fake.script(news + "&group=News", answer([first], { page: { has_more: true, next_cursor: "more" } }));
+    fake.script(after, problem(400, "invalid_cursor", "expired"));
+    fake.script(anchored, answer([first, rows[1]]));
+    pages.choose({ kind: "group", name: "News" });
+    await settle();
+    pages.anchor = "ch-000";
+    pages.near(0, 1);
+    await settle();
+    assert.equal(pages.state.phase, "ready");
+    assert.deepEqual(pages.stations.map(item => item.id), ["ch-000", "ch-001"]);
+    assert.deepEqual(paths(), [news + "&group=News", after, anchored]);
+    pages.stop();
+});
+
 test("a later page that no longer joins on restarts at the focused station instead of failing for good", async () => {
     const { pages, fake, paths } = await browser();
     const path = "/tv/on-now?limit=40";

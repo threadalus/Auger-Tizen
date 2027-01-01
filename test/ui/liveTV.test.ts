@@ -908,6 +908,34 @@ for (const action of ["switch", "exit", "suspend"] as const) test(`a scheduled $
     } finally { held.release(); await tv.page.context().close(); }
 });
 
+test("channel keys pressed before a long lineup finishes loading move once to the right station", async () => {
+    const { tv } = await open();
+    const more = list + "?cursor=more";
+    const rest = tv.fake.hold(more);
+    try {
+        tv.fake.script(feed, { status: 200, body: { ...page, items: [card("b")] } });
+        tv.fake.script(list, { status: 200, body: { ...fixture("tv_channels_list"), items: [channel("a"), channel("b")], page: { has_more: true, next_cursor: "more" } } });
+        tv.fake.script(more, lineup([channel("c"), channel("d"), channel("e")]));
+        for (const id of ["b", "d"]) tv.fake.script(station(id), gap);
+        await enter(tv, ["scheduled", "live"]);
+        await tv.eventually(async () => await tv.focused() === "channel:b", "first card");
+        await tv.page.keyboard.press("Enter");
+        await message(tv, "Nothing playing right now");
+        await tv.remote(427);
+        await tv.remote(427);
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "rest of the lineup");
+        await tv.jump(1000);
+        assert.deepEqual(tunes(tv), [station("b")]);
+        rest.release();
+        await tv.eventually(async () => !tv.pendingReplies, "complete lineup");
+        await tv.jump(300);
+        await tv.eventually(async () => tunes(tv).length === 2, "one tune");
+        await tv.jump(1000);
+        assert.deepEqual(tunes(tv), ["b", "d"].map(station));
+        assert.deepEqual(paths(tv).filter(p => p.startsWith(list + "?")), [more]);
+    } finally { rest.release(); await tv.page.context().close(); }
+});
+
 test("surfing follows server order, wraps, coalesces presses, cancels stale tuning and restores the final card", async () => {
     const { tv } = await open();
     try {
