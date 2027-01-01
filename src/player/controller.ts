@@ -794,7 +794,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             subtitleTrackId,
             subtitlesOff: plan === undefined ? attempt.request.subtitle?.kind === "off" : subtitleTrackId === undefined,
             presented: attempt.presented,
-            busy: !attempt.presented || attempt.busy || attempt.restoring || attempt.suspended || attempt.suspendedReady,
+            busy: !attempt.started || attempt.busy || attempt.restoring || attempt.suspended || attempt.suspendedReady,
             hidden: attempt.hidden,
             watchParty: attempt.request.watchParty === true || this.party.synced(attempt),
             live: attempt.request.tvReceivedAt !== undefined || this.deps.channel !== undefined,
@@ -1231,10 +1231,11 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         const attempt = this.active();
         if (attempt === undefined) return;
         if (this.party.requestSkip(attempt, seconds)) return;
-        this.stillWatching.recordViewerAction();
+        const target = (this.group?.pendingSeek ?? this.newestPosition(attempt)) + seconds;
+        if (this.requestSharedSeek(attempt, target)) return;
         const inFlight = attempt.busy && this.transport.seeking !== undefined;
         const skips = attempt.queuedSeekSeconds === undefined ? [] : attempt.queuedSkips;
-        this.seekToSeconds((this.group?.pendingSeek ?? this.newestPosition(attempt)) + seconds);
+        this.applySeek(attempt, target);
         if (inFlight && attempt.queuedSeekSeconds !== undefined && skips !== undefined) attempt.queuedSkips = [...skips, seconds];
     }
 
