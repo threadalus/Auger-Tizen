@@ -2650,6 +2650,22 @@ tvTest("Profile editor keeps the offset of a completed limit press even when foc
     assert.deepEqual(profileWrites(tv), []);
 });
 
+tvTest("Profile editor keeps the current offset when the remote opens a limit during a held press", async tv => {
+    await manageProfiles(tv);
+    await tv.page.locator('[data-focus="profile:p-kid"]').click();
+    await screenIs(tv, "profile-create");
+    const column = tv.page.locator(".profile-create-controls");
+    await tv.page.locator('[data-focus="edit-age"]').hover();
+    await tv.page.mouse.down();
+    assert.equal(await tv.focused(), "edit-age");
+    const before = await column.evaluate(node => node.scrollTop += 12);
+    // Older TVs send a remote click as a MouseEvent, without a pointerId to tell it from the press.
+    await tv.page.locator('[data-focus="edit-age"]').evaluate(node => node.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })));
+    await screenIs(tv, "profile-create:picker");
+    assert.equal(await column.evaluate(node => node.scrollTop), before);
+    await tv.page.mouse.up();
+});
+
 tvTest("Profile editor picker keeps the form behind it and restores scroll", async tv => {
     await manageProfiles(tv);
     await tv.page.locator('[data-focus="profile:p-kid"]').click();
