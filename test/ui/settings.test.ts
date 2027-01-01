@@ -3360,3 +3360,134 @@ test("Back after a refused pair leaves Behavior usable for Off", async () => {
         ]);
     } finally { await tv.page.context().close(); }
 });
+
+const fallbackRow = '[data-focus="subtitle-fallback-language"]';
+const fallbackKey = "playback.subtitle_fallback_language";
+
+async function fallbackSettings() {
+    const { tv, settings } = await setup();
+    settings.profileSubtitles = true;
+    settings.revision = 40;
+    settings.profile().set(SUBTITLE_LANGUAGE_KEY, "en");
+    return { tv, settings };
+}
+
+test("fallback subtitles follow Behavior, which ignores a second Select before 600 ms", async () => {
+    const { tv, settings } = await fallbackSettings();
+    try {
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="subtitles"]').focus();
+        await pauseTvClock(tv);
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.focused(), "subtitle-mode");
+        assert.deepEqual(await tv.page.locator(".settings-pane [data-focus]").evaluateAll(rows => rows.slice(0, 4).map(row => row.getAttribute("data-focus"))),
+            ["subtitle-mode", "subtitle-language", "subtitle-fallback-language", "subtitle-forced"]);
+        await tv.jump(599);
+        await tv.page.keyboard.press("Enter");
+        assert.deepEqual(subtitleWrites(tv), []);
+        assert.equal(await tv.page.locator(modeRow + " [aria-current]").textContent(), "Auto");
+        await tv.jump(1);
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => settings.profile().get(SUBTITLE_MODE_KEY) === "always", "Behavior responds at 600 ms");
+        assert.deepEqual(subtitleWrites(tv), [["PUT", "/settings/values/playback.subtitle_mode?scope=profile", { value: "always" }]]);
+    } finally { await tv.page.context().close(); }
+});
+
+test("fallback subtitles offer None and the Server languages, save for the Profile and reopen under a TV override", async () => {
+    const { tv, settings } = await fallbackSettings();
+    settings.subtitleLanguages = ["en", "fr", "ja"];
+    settings.overrides.set(fallbackKey, "ja");
+    try {
+        await openSubtitleMode(tv);
+        assert.equal(await tv.page.locator(fallbackRow + " .settings-row-value").textContent(), "None");
+        assert.equal(await helpFor(tv, "subtitle-fallback-language"), "Used when a title has no subtitles in your preferred language.");
+        await tv.page.getByText(/Override active/).waitFor();
+        await tv.page.keyboard.press("Enter");
+        const dialog = tv.page.getByRole("dialog", { name: "Fallback subtitle language" });
+        assert.deepEqual(await dialog.getByRole("radio").allTextContents(), ["None", "English", "French", "Japanese"]);
+        await dialog.getByRole("radio", { name: "French" }).click();
+        await dialog.waitFor({ state: "hidden" });
+        assert.equal(await tv.focused(), "subtitle-fallback-language");
+        await tv.remote(10009);
+        await tv.remote(10009);
+        await openSubtitleMode(tv);
+        assert.equal(await tv.page.locator(fallbackRow + " .settings-row-value").textContent(), "French");
+        await tv.page.locator(fallbackRow).click();
+        assert.equal(await dialog.getByRole("radio", { name: "French" }).getAttribute("aria-checked"), "true");
+        await dialog.getByRole("radio", { name: "None" }).click();
+        await dialog.waitFor({ state: "hidden" });
+        assert.equal(settings.profile().get(fallbackKey), null);
+        assert.equal(settings.overrides.get(fallbackKey), "ja");
+        assert.deepEqual(subtitleWrites(tv), ["fr", null].map(value => ["PUT", "/settings/values/playback.subtitle_fallback_language?scope=profile", { value }]));
+    } finally { await tv.page.context().close(); }
+});
+
+for (const off of [true, false]) test(`fallback subtitles stay stored and out of focus with ${off ? "Behavior Off" : "no preferred language"}`, async () => {
+    const { tv, settings } = await fallbackSettings();
+    settings.profile().set(fallbackKey, "fr").set(SUBTITLE_MODE_KEY, off ? "off" : "auto").set(SUBTITLE_LANGUAGE_KEY, off ? "en" : null);
+    try {
+        await openSubtitleMode(tv);
+        const row = tv.page.locator(fallbackRow);
+        assert.equal(await row.getAttribute("aria-disabled"), "true");
+        assert.equal(await row.locator(".settings-row-value").textContent(), "French");
+        assert.equal(await tv.page.locator(languageRow).getAttribute("aria-disabled"), off ? "true" : null);
+        await tv.remote(40);
+        if (!off) {
+            assert.equal(await tv.focused(), "subtitle-language");
+            await tv.remote(40);
+        }
+        assert.equal(await tv.focused(), "subtitle-forced");
+        await row.evaluate(node => (node as HTMLElement).click());
+        assert.equal(await tv.page.getByRole("dialog").count(), 0);
+        assert.deepEqual(subtitleWrites(tv), []);
+        assert.equal(settings.profile().get(fallbackKey), "fr");
+    } finally { await tv.page.context().close(); }
+});
+
+test("a failed fallback reload shows the last confirmed language, blocks edits and offers Retry", async () => {
+    const { tv, settings } = await fallbackSettings();
+    settings.profile().set(fallbackKey, "fr");
+    settings.supportsBatchedEffective = false;
+    try {
+        await openSubtitleMode(tv);
+        const row = tv.page.locator(fallbackRow);
+        const failure = problem(422, "validation_failed", "Unavailable");
+        tv.fake.script("/settings/values/effective?keys=playback.show_forced_subtitles", failure);
+        await tv.page.locator('[data-focus="subtitle-forced"]').click();
+        const reload = tv.page.getByRole("button", { name: "Reload settings" });
+        await reload.waitFor();
+        tv.fake.script("/settings/values/effective?keys=playback.subtitle_fallback_language", failure);
+        settings.profile().set(fallbackKey, "en");
+        await reload.click();
+        await reload.waitFor();
+        assert.equal(await row.getAttribute("aria-disabled"), "true");
+        assert.equal(await row.locator(".settings-row-value").textContent(), "French");
+        await row.evaluate(node => (node as HTMLElement).click());
+        assert.equal(await tv.page.getByRole("dialog").count(), 0);
+        await reload.click();
+        await tv.page.locator(fallbackRow + ":not([aria-disabled])").waitFor();
+        assert.equal(await row.locator(".settings-row-value").textContent(), "English");
+        assert.deepEqual(subtitleWrites(tv), []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("turning Behavior Off moves focus out of the fallback row when its save finishes", async () => {
+    const { tv, settings } = await fallbackSettings();
+    settings.profile().set(SUBTITLE_MODE_KEY, "always").set(fallbackKey, "fr");
+    const hold = tv.fake.hold("/settings/values/playback.subtitle_mode?scope=profile", true);
+    try {
+        await openSubtitleMode(tv);
+        await tv.jump(600);
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "mode save held");
+        await tv.remote(40);
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "subtitle-fallback-language");
+        hold.release();
+        await tv.page.locator(modeRow + ":not([aria-disabled])").waitFor();
+        assert.equal(await tv.focused(), "subtitle-mode");
+        assert.equal(await tv.page.locator(fallbackRow).getAttribute("aria-disabled"), "true");
+        assert.equal(settings.profile().get(fallbackKey), "fr");
+        assert.deepEqual(subtitleWrites(tv), [["PUT", "/settings/values/playback.subtitle_mode?scope=profile", { value: "off" }]]);
+    } finally { hold.release(); await tv.page.context().close(); }
+});
