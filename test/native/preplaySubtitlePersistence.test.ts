@@ -222,14 +222,16 @@ test("Details seeds an unnamed saved subtitle and leaves downloaded choices for 
     const versions = [{ file_id: "f", duration: 100, subtitle_tracks: [
         { index: 2, language: "en", codec: "srt" }, { index: 3, codec: "srt" },
     ] }];
-    const intent = (signature: Record<string, string>) => {
-        const detail = decodeItemDetail({ ...fixture("get_catalog_item_ok"), versions, effective_subtitle_mode: "auto", effective_subtitle_track_signature: signature });
+    const intent = (signature: Record<string, string>, language?: string) => {
+        const detail = decodeItemDetail({ ...fixture("get_catalog_item_ok"), versions, effective_subtitle_mode: "auto", effective_subtitle_language: language, effective_subtitle_track_signature: signature });
         return new DetailsState(detail, r.session, () => undefined, async () => undefined).subtitleIntent();
     };
     const seeded = intent({ source: "embedded", codec: "srt" });
     assert.equal(seeded.kind, "track");
     assert.ok(seeded.kind === "track" && seeded.saved && seeded.signature.language === undefined);
-    assert.deepEqual(intent({ source: "downloaded", language: "en", codec: "srt" }), { kind: "auto" });
+    const downloaded = { source: "downloaded", language: "en", codec: "srt" };
+    assert.deepEqual(intent(downloaded), { kind: "auto" });
+    assert.equal(intent(downloaded, "en").kind, "track", "with a chosen language the file's own track still stands in");
     assert.equal(r.calls.length, 0);
     r.owner.stop();
 });

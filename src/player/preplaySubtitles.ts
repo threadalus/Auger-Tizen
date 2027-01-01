@@ -3,7 +3,7 @@ import { titleIndicatesCommentary } from "./trackLabels.ts";
 import type { SubtitleTrack } from "../contracts/v2/playback.ts";
 
 const normalized = (value: string | undefined): string => value?.trim().toLowerCase() ?? "";
-function language(value: string | undefined): string {
+export function language(value: string | undefined): string {
     try { const locale = new Intl.Locale((value ?? "").trim().replace(/_/g, "-")); return locale.language === "und" ? "" : locale.toString().toLowerCase(); }
     catch { return ""; }
 }
