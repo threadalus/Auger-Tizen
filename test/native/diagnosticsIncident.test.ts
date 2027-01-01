@@ -59,6 +59,64 @@ test("a start refused with session_expired and a missing session with an observe
     assert.equal(playbackIncident(trace(), { kind: "session_expired" })?.code, "session_missing", "no status is invented without an answer");
 });
 
+test("a pure pause timeout stays manual, while a pause timeout after another failure remains automatic", () => {
+    for (const stage of ["progress", "avplay_play"] as const) {
+        const pure = playbackIncident(trace({
+            stage,
+            done: "playing",
+            http: 410,
+            opened: true,
+            shown: true,
+            first: { stage, code: "playback_session_paused_timeout", buffering: false },
+        }), { kind: "terminal", reason: "playback_session_paused_timeout", message: "paused too long", retryable: false });
+        assert.ok(pure !== undefined);
+        assert.equal(pure.code, "playback_session_paused_timeout");
+        assert.equal(pure.fc, "playback_session_paused_timeout");
+        assert.equal(incidentAutoEligible(pure), false);
+    }
+
+    const laterFailure = playbackIncident(trace({
+        stage: "reconnect",
+        done: "playing",
+        http: 410,
+        opened: true,
+        shown: true,
+        reconnects: 1,
+        first: { stage: "progress", code: "http_404", buffering: false },
+    }), { kind: "terminal", reason: "playback_session_paused_timeout", message: "paused too long", retryable: false });
+    assert.ok(laterFailure !== undefined);
+    assert.equal(laterFailure.code, "http_404");
+    assert.equal(laterFailure.fc, "playback_session_paused_timeout");
+    assert.equal(incidentAutoEligible(laterFailure), true);
+    assert.equal(incidentAutoEligible({ ...laterFailure, code: "playback_session_paused_timeout", fc: "http_404" }), true);
+});
+
+test("claiming a pure pause timeout leaves automatic reporting available for the next failure", () => {
+    const diagnostics = collector();
+    diagnostics.setAutoReportEnabled(true);
+    const scope = diagnostics.beginPlaybackSession();
+    const paused = diagnostics.recordPlaybackIncident(scope, trace({
+        stage: "progress",
+        done: "playing",
+        http: 410,
+        opened: true,
+        shown: true,
+        first: { stage: "progress", code: "playback_session_paused_timeout", buffering: false },
+    }), { kind: "terminal", reason: "playback_session_paused_timeout", message: "paused too long", retryable: false });
+    assert.ok(paused !== undefined);
+    assert.equal(diagnostics.claimAutoReport(paused), undefined);
+
+    const nextFailure = diagnostics.recordPlaybackIncident(scope, trace({
+        seq: 2,
+        stage: "avplay_prepare",
+        opened: true,
+        first: { stage: "avplay_prepare", code: "prepareAsync:UnknownError", buffering: false },
+        lastAvplay: "prepareAsync:UnknownError",
+    }), { kind: "playback_failed" });
+    assert.ok(nextFailure !== undefined);
+    assert.ok(diagnostics.claimAutoReport(nextFailure) !== undefined);
+});
+
 test("every fixed Server terminal reason is retained, published with a phrase, and grouped separately", () => {
     assert.deepEqual(APP_TERMINAL_REASONS, SERVER_TERMINAL_REASONS, "a reason added to the app must also be checked against the relay");
     const records = SERVER_TERMINAL_REASONS.map(reason => {

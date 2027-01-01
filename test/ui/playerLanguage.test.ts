@@ -638,6 +638,8 @@ for (const language of [undefined, "ar"]) {
             const primary = await center(page, '[data-focus="buffering-primary"]');
             const keep = await center(page, '[data-focus="buffering-keep"]');
             assert.equal(primary < keep, language === undefined, "Lower quality leads");
+            await remote(page, UP);
+            await remote(page, UP);
             assert.equal(await focusedId(page), "buffering-primary");
             await remote(page, toEnd(page));
             assert.equal(await focusedId(page), "buffering-keep", "toward the end of the row");
@@ -848,6 +850,7 @@ test("scrubber end time, episode tag in footer and Info, and rate chip digits lo
         assert.equal(await ar.locator(".player-episode").textContent(), "م1 · ح25");
         const remainingText = await ar.locator(".player-time-remaining").textContent() ?? "";
         assert.ok(remainingText.includes("\u2068") && remainingText.includes("\u2069"), `Arabic end time is isolated: ${remainingText}`);
+        await remote(ar, UP);
         await ar.evaluate(() => {
             const target = document.activeElement ?? document.body;
             target.dispatchEvent(new KeyboardEvent("keydown", { keyCode: 39, bubbles: true, cancelable: true }));

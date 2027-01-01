@@ -7,6 +7,7 @@ import type { Browser, Locator } from "playwright";
 import type { ProfileSummary } from "../../src/contracts/v2/wire.ts";
 import { translate } from "../../src/i18n/translate.ts";
 import { fixture, problem } from "../native/support/fakeSilo.ts";
+import { assertPickerFits } from "./support/settingsPicker.ts";
 import { pressPin } from "./support/pin.ts";
 import { assertSelectLook } from "./support/pressed.ts";
 import { ACCOUNT_LIST_KEY, DEVICE_ID_KEY, assertNoKeptProfilePin, savedLastUsedAt } from "./support/profilePinStorage.ts";
@@ -2582,6 +2583,90 @@ tvTest("Profile editor keeps the next rows in view while Down and Up are held", 
     }
 });
 
+for (const [row, close] of [["edit-quality", "Back"], ["edit-quality", "Select"], ["create-rating", "Back"]] as const) {
+    tvTest(`Profile editor ignores a cancelled rating press before opening ${row} with the remote (${close})`, async tv => {
+        tv.fake.script(avatarCatalog, { status: 200, body: fixture("get_avatar_catalog_ok") });
+        await manageProfiles(tv);
+        await tv.page.locator('[data-focus="profile:p-kid"]').click();
+        await tv.page.locator(".profile-preset").first().waitFor();
+        const column = tv.page.locator(".profile-create-controls");
+        const scroll = () => column.evaluate(node => node.scrollTop);
+        const rating = tv.page.locator('[data-focus="create-rating"]');
+        await rating.focus();
+        await rating.hover();
+        const pressed = await scroll();
+        await tv.page.mouse.down();
+        await tv.page.locator(".profile-create-preview").hover();
+        await tv.page.mouse.up();
+        await screenIs(tv, "profile-create");
+        await column.hover();
+        await tv.page.mouse.wheel(0, 140);
+        await tv.eventually(async () => await scroll() === pressed + 140, "the form scrolled after release");
+        if (row === "edit-quality") {
+            await tv.page.keyboard.press("ArrowDown");
+            await tv.page.keyboard.press("ArrowDown");
+            await tv.page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+        }
+        assert.equal(await tv.focused(), row);
+        const before = await scroll();
+        assert.notEqual(before, pressed);
+        await tv.page.keyboard.press("Enter");
+        await screenIs(tv, "profile-create:picker");
+        assert.equal(await scroll(), before, "opening the list keeps the current offset");
+        if (close === "Back") await tv.remote(BACK);
+        else {
+            await tv.page.keyboard.press("ArrowUp");
+            assert.equal(await tv.focused(), "quality:");
+            await tv.page.keyboard.press("Enter");
+        }
+        await screenIs(tv, "profile-create");
+        assert.equal(await tv.focused(), row);
+        assert.equal(await scroll(), before);
+        assert.deepEqual(profileWrites(tv), []);
+    });
+}
+
+tvTest("Profile editor keeps the offset of a completed limit press even when focus scrolls the form", async tv => {
+    await manageProfiles(tv);
+    await tv.page.locator('[data-focus="profile:p-kid"]').click();
+    await screenIs(tv, "profile-create");
+    const age = tv.page.locator('[data-focus="edit-age"]');
+    await age.hover();
+    const column = tv.page.locator(".profile-create-controls");
+    const before = await column.evaluate(node => node.scrollTop);
+    await age.evaluate(node => node.addEventListener("focus", () => {
+        requestAnimationFrame(() => { node.closest(".profile-create-controls")!.scrollTop += 12; });
+    }, { once: true }));
+    await tv.page.mouse.down();
+    assert.equal(await tv.focused(), "edit-age");
+    await tv.eventually(async () => await column.evaluate(node => node.scrollTop) === before + 12, "focus moved the form during the press");
+    await tv.page.locator(".profile-create-preview").hover();
+    await age.hover();
+    await tv.page.mouse.up();
+    await screenIs(tv, "profile-create:picker");
+    assert.equal(await column.evaluate(node => node.scrollTop), before);
+    await tv.remote(BACK);
+    assert.equal(await tv.focused(), "edit-age");
+    assert.equal(await column.evaluate(node => node.scrollTop), before);
+    assert.deepEqual(profileWrites(tv), []);
+});
+
+tvTest("Profile editor keeps the current offset when the remote opens a limit during a held press", async tv => {
+    await manageProfiles(tv);
+    await tv.page.locator('[data-focus="profile:p-kid"]').click();
+    await screenIs(tv, "profile-create");
+    const column = tv.page.locator(".profile-create-controls");
+    await tv.page.locator('[data-focus="edit-age"]').hover();
+    await tv.page.mouse.down();
+    assert.equal(await tv.focused(), "edit-age");
+    const before = await column.evaluate(node => node.scrollTop += 12);
+    // Older TVs send a remote click as a MouseEvent, without a pointerId to tell it from the press.
+    await tv.page.locator('[data-focus="edit-age"]').evaluate(node => node.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })));
+    await screenIs(tv, "profile-create:picker");
+    assert.equal(await column.evaluate(node => node.scrollTop), before);
+    await tv.page.mouse.up();
+});
+
 tvTest("Profile editor picker keeps the form behind it and restores scroll", async tv => {
     await manageProfiles(tv);
     await tv.page.locator('[data-focus="profile:p-kid"]').click();
@@ -2591,6 +2676,7 @@ tvTest("Profile editor picker keeps the form behind it and restores scroll", asy
     await tv.page.locator('[data-focus="edit-quality"]').evaluate(node => (node as HTMLElement).focus({ preventScroll: true }));
     await tv.page.keyboard.press("Enter");
     await screenIs(tv, "profile-create:picker");
+    await assertPickerFits(tv, 3);
     assert.ok(before > 0, "the form was scrolled before opening the list");
     assert.equal(await column.evaluate(node => node.scrollTop), before, "opening the list holds the form in place");
     const behind = await tv.page.locator('[data-screen="profile-create:picker"]').evaluate(node => ({

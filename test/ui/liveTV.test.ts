@@ -745,7 +745,7 @@ test("surfing follows server order, wraps, coalesces presses, cancels stale tuni
         await tv.remote(428);
         await tv.jump(300);
         await tv.eventually(async () => tunes(tv).length === 3, "pending scheduled tune");
-        await tv.remote(38);
+        await tv.remote(428);
         held.release();
         await tv.jump(300);
         await message(tv, "Nothing playing right now");
@@ -785,7 +785,7 @@ test("a repeating clip ends with a local message, channel changes still work and
         await tv.jump(3000);
         await message(tv, "repeating clip");
         assert.doesNotMatch(await tv.page.locator(".channel-player").innerText(), /private|master\.m3u8/);
-        await tv.remote(40);
+        await tv.remote(427);
         await tv.jump(300);
         await tv.eventually(async () => starts(tv).length === 1, "schedule after live");
         await tv.remote(427);
@@ -1574,7 +1574,7 @@ test("the scheduled player cancels a held Select on station change", async () =>
         await tv.page.keyboard.up("Enter");
         await tv.jump(299);
         assert.deepEqual(tunes(tv), [tunePath]);
-        await tv.remote(38);
+        await tv.remote(428);
         await tv.jump(300);
         await message(tv, "Nothing playing right now");
         assert.deepEqual(tunes(tv), [tunePath, station("ch-001")]);
@@ -1919,5 +1919,391 @@ test("Select on the timeline joins a programme that came up paused", async () =>
         assert.equal((await seekCalls(tv)).at(-1), "seekTo 14500");
         await tv.page.evaluate(() => window.webapis.avplay.finishSeek());
         assert.equal(await transportState(tv), "PLAYING");
+    } finally { await tv.page.context().close(); }
+});
+
+for (const kind of ["scheduled", "live"]) test(`${kind} picture and controls distinguish taps, 500 ms holds and lost releases`, async () => {
+    const scheduled = kind === "scheduled";
+    const tv = scheduled ? await watchScheduled() : (await watchStream()).tv;
+    try {
+        const current = scheduled ? "ch-000" : "ch-104";
+        const drawer = tv.page.locator(".channel-drawer");
+        const hidden = () => tv.page.locator(".player-overlay-hidden, .channel-stream .player-transport[hidden]").count();
+        if (scheduled) await tv.remote(10009);
+        else tv.fake.script(sessionPath + "/heartbeat", ...Array(6).fill({ status: 200, body: ready }));
+        for (const key of [38, 40]) {
+            await tv.down(key);
+            await tv.jump(499);
+            await tv.down(key, true);
+            await tv.down(key);
+            assert.equal(await drawer.count(), 0);
+            assert.equal(await hidden(), 1);
+            await tv.up(key);
+            assert.equal(await tv.focused(), "pause");
+            await tv.remote(38);
+            assert.equal(await tv.focused(), scheduled ? "position" : "pause");
+            await tv.remote(40);
+            assert.equal(await tv.focused(), "pause");
+            await tv.remote(10009);
+        }
+        await tv.down(40);
+        await tv.jump(200);
+        await tv.down(40);
+        await tv.jump(300);
+        assert.equal(await tv.focused(), "station:" + current);
+        await tv.down(40);
+        await tv.down(40, true);
+        assert.equal(await tv.focused(), "station:" + current);
+        await tv.page.evaluate(() => { window.dispatchEvent(new Event("blur")); });
+        await tv.remote(40);
+        assert.equal(await tv.focused(), scheduled ? "station:ch-001" : "station:ch-104");
+        await tv.remote(10009);
+        assert.equal(await hidden(), 1);
+        if (!scheduled) assert.equal(await tv.page.locator(".channel-stream").isVisible(), false);
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.focused(), "pause");
+        assert.equal(await transportState(tv), "PLAYING");
+        await tv.remote(39);
+        const opener = scheduled ? "forward" : "channels";
+        assert.equal(await tv.focused(), opener);
+        await tv.jump(scheduled ? 4800 : 3800);
+        await tv.down(38);
+        await tv.jump(500);
+        assert.equal(await tv.focused(), "station:" + current);
+        await tv.up(38);
+        await tv.jump(5100);
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), opener);
+        assert.equal(await hidden(), 0);
+        await tv.remote(37);
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await transportState(tv), "PAUSED");
+        await tv.remote(10252);
+        assert.equal(await transportState(tv), "PLAYING");
+        await tv.remote(10009);
+        await tv.remote(10252);
+        assert.equal(await transportState(tv), "PAUSED");
+        await tv.remote(10252);
+        assert.equal(await transportState(tv), "PLAYING");
+        await tv.jump(300);
+        assert.equal(await transportState(tv), "PLAYING");
+        assert.deepEqual(tunes(tv), [station(current)]);
+    } finally { await tv.page.context().close(); }
+});
+
+test("closing Channels over a paused picture lands on Play/Pause, and over shown controls keeps them for five more seconds", async () => {
+    const tv = await watchScheduled();
+    try {
+        await tv.down(40);
+        await tv.jump(500);
+        await tv.up(40);
+        await tv.jump(4200);
+        await tv.remote(10009);
+        await tv.jump(4900);
+        assert.equal(await tv.page.locator(".player-overlay-hidden").count(), 0);
+        await tv.jump(200);
+        assert.equal(await tv.page.locator(".player-overlay-hidden").count(), 1);
+        await tv.remote(37);
+        assert.equal(await tv.focused(), "station:ch-000");
+        await tv.remote(10252);
+        assert.equal(await transportState(tv), "PAUSED");
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), "pause");
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await transportState(tv), "PLAYING");
+    } finally { await tv.page.context().close(); }
+});
+
+test("closing Channels on a live channel keeps the remote when its opener has gone", async () => {
+    const { tv } = await open();
+    const reading = tv.fake.hold(list);
+    try {
+        const channels = [channel("ch-104", "live"), channel("ch-105", "live")];
+        tv.fake.script(feed, { status: 200, body: { ...page, items: channels.map(channel => ({ channel })) } });
+        tv.fake.script(list, lineup([channels[0]!]));
+        tv.fake.script(station("ch-104"), liveTune);
+        tv.fake.script(liveStart, { status: 201, body: ready });
+        tv.fake.script(String(fixture("tv_live_session_ready").master_url).slice("/api/v2".length), { status: 200, text: "#EXTM3U\n#EXTINF:5,\ns.ts" });
+        tv.fake.script(sessionPath, { status: 204 });
+        tv.fake.script(sessionPath + "/heartbeat", ...Array(3).fill({ status: 200, body: ready }));
+        await enter(tv, ["live"]);
+        await tv.eventually(async () => await tv.focused() === "channel:ch-104", "live channel");
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "live prepare");
+        await tv.page.evaluate(() => { window.webapis.avplay.finishPrepare(); window.webapis.avplay.tick(0); window.webapis.avplay.tick(500); });
+        await tv.page.locator(".channel-stream").waitFor();
+        await tv.remote(38);
+        await tv.remote(39);
+        assert.equal(await tv.focused(), "previous-channel");
+        await tv.down(40);
+        await tv.jump(500);
+        await tv.up(40);
+        assert.equal(await tv.focused(), "station:ch-104");
+        reading.release();
+        await tv.eventually(async () => tv.pendingReplies === 0, "lineup read");
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), "pause");
+        await tv.remote(10252);
+        assert.equal(await transportState(tv), "PAUSED");
+    } finally { reading.release(); await tv.page.context().close(); }
+});
+
+test("double Play/Pause skips a channel that was paused before its first picture", async () => {
+    const { tv } = await open();
+    try {
+        const channels = [channel("ch-000"), channel("ch-104", "live"), channel("ch-105", "live")];
+        tv.fake.script(feed, { status: 200, body: { ...page, items: channels.map(channel => ({ channel })) } });
+        tv.fake.script(list, lineup(channels));
+        const movie = airing("a", "42", 60000);
+        tv.fake.script(tunePath, movie, movie);
+        tv.fake.script(station("ch-104"), liveTune);
+        tv.fake.script(station("ch-105"), liveTune);
+        tv.fake.script(liveStart, { status: 201, body: ready });
+        const second = { ...ready, channel_id: "ch-105" };
+        tv.fake.script(liveStart.replace("ch-104", "ch-105"), { status: 201, body: second });
+        tv.fake.script(String(fixture("tv_live_session_ready").master_url).slice("/api/v2".length), ...Array(2).fill({ status: 200, text: "#EXTM3U\n#EXTINF:5,\ns.ts" }));
+        tv.fake.script(sessionPath, { status: 204 }, { status: 204 });
+        tv.fake.script(sessionPath + "/heartbeat", { status: 200, body: ready }, { status: 200, body: second });
+        await enter(tv, ["scheduled", "live"]);
+        await tv.eventually(async () => await tv.focused() === "channel:ch-000", "scheduled station");
+        await tv.page.keyboard.press("Enter");
+        await finishProgrammeStart(tv);
+        await tv.remote(427);
+        await tv.jump(300);
+        await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "live prepare");
+        await tv.page.evaluate(() => { window.webapis.avplay.finishPrepare(); window.webapis.avplay.tick(0); });
+        await tv.remote(10252);
+        await tv.eventually(async () => await transportState(tv) === "PAUSED", "paused before a picture");
+        await tv.remote(427);
+        await tv.jump(300);
+        await finishStreamStart(tv);
+        await tv.jump(401);
+        await tv.remote(10252);
+        await tv.remote(10252);
+        await tv.jump(300);
+        await finishProgrammeStart(tv);
+        assert.deepEqual(tunes(tv), [tunePath, station("ch-104"), station("ch-105"), tunePath]);
+    } finally { await tv.page.context().close(); }
+});
+
+test("a channel keeps its Play/Pause and arrows after the TV loses a release", async () => {
+    const tv = await watchScheduled();
+    try {
+        await tv.down(10252);
+        assert.equal(await transportState(tv), "PAUSED");
+        await tv.jump(600);
+        await tv.remote(39);
+        await tv.jump(600);
+        await tv.down(10252);
+        assert.equal(await transportState(tv), "PLAYING", "another key in between does not extend the lost press");
+        await tv.down(40);
+        await tv.jump(500);
+        assert.equal(await tv.focused(), "station:ch-000");
+        await tv.jump(1001);
+        await tv.down(40);
+        assert.equal(await tv.focused(), "station:ch-001");
+        assert.deepEqual(tunes(tv), [tunePath]);
+    } finally { await tv.page.context().close(); }
+});
+
+test("a long hold stays one press on a channel, however long it lasts and whether or not the TV marks its repeats", async () => {
+    const tv = await watchScheduled();
+    const hold = async (key: number): Promise<void> => {
+        for (let repeat = 0; repeat < 3; repeat++) {
+            await tv.jump(600);
+            await tv.down(key);
+        }
+        await tv.jump(1100);
+        await tv.down(key, true);
+    };
+    try {
+        await tv.down(10252, true);
+        assert.equal(await transportState(tv), "PLAYING", "a key already held when the channel opened is not a press");
+        await tv.up(10252);
+        await tv.down(10252);
+        assert.equal(await transportState(tv), "PAUSED");
+        await hold(10252);
+        assert.equal(await transportState(tv), "PAUSED");
+        await tv.up(10252);
+        await tv.down(40);
+        await tv.jump(500);
+        assert.equal(await tv.focused(), "station:ch-000");
+        await tv.down(40);
+        await hold(40);
+        assert.equal(await tv.focused(), "station:ch-000");
+        await tv.up(40);
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "station:ch-001");
+        assert.deepEqual(tunes(tv), [tunePath]);
+    } finally { await tv.page.context().close(); }
+});
+
+test("a channel arrow cancels Select even before the hold opens Channels", async () => {
+    const tv = await watchScheduled();
+    try {
+        await tv.page.keyboard.down("Enter");
+        await tv.down(38);
+        await tv.page.keyboard.up("Enter");
+        assert.equal(await transportState(tv), "PLAYING");
+        await tv.jump(500);
+        assert.equal(await tv.focused(), "station:ch-000");
+        await tv.up(38);
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), "pause");
+        assert.deepEqual(tunes(tv), [tunePath]);
+    } finally { await tv.page.context().close(); }
+});
+
+test("a channel hold survives a programme change and cancelled holds never open Channels", async () => {
+    const tv = await watchScheduled(6000);
+    try {
+        await tv.down(38);
+        await tv.page.evaluate(() => { window.dispatchEvent(new Event("blur")); });
+        await tv.jump(500);
+        assert.equal(await tv.focused(), "pause");
+        await tv.down(40);
+        await tv.remote(39);
+        await tv.up(40);
+        await tv.jump(500);
+        assert.equal(await tv.focused(), "forward");
+        await tv.jump(5100);
+        await tv.down(40);
+        await tv.jump(300);
+        await finishProgrammeStart(tv);
+        assert.deepEqual(starts(tv).map(r => r.body?.file_id), ["42", "43"]);
+        await tv.jump(200);
+        assert.equal(await tv.focused(), "station:ch-000");
+        await tv.down(40);
+        assert.equal(await tv.focused(), "station:ch-000");
+        await tv.up(40);
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "station:ch-001");
+        await tv.remote(10009);
+        assert.equal(await tv.focused(), "player");
+        await tv.down(38);
+        await visibility(tv, true);
+        await tv.jump(500);
+        assert.equal(await tv.page.locator(".channel-drawer").count(), 0);
+    } finally { await tv.page.context().close(); }
+});
+
+test("tuning, failed and waiting cards ignore taps and offer Channels on a hold", async () => {
+    const { tv } = await open();
+    const pending = tv.fake.hold(tunePath);
+    try {
+        tv.fake.script(feed, { status: 200, body: page });
+        tv.fake.script(list, lineup(rows.map(row => row.channel)));
+        tv.fake.script(tunePath, airing("a", "42", 60000));
+        tv.fake.script("/playback/start", problem(404, "not_found", "private"));
+        tv.fake.script(station("ch-001"), gap);
+        await enter(tv);
+        await tv.eventually(async () => await tv.focused() === "channel:ch-000", "first station");
+        await tv.page.keyboard.press("Enter");
+        await tv.eventually(async () => tv.fake.heldReplies === 1 && tv.pendingReplies === 1, "tune pending");
+        for (const phase of ["tuning", "failed", "waiting"]) {
+            if (phase === "failed") {
+                pending.release();
+                await message(tv, "This program can’t be played right now");
+            } else if (phase === "waiting") {
+                await tv.remote(427);
+                await tv.jump(300);
+                await message(tv, "Nothing playing right now");
+            }
+            await tv.remote(37);
+            assert.equal(await tv.focused(), "next-channel");
+            await tv.remote(38);
+            await tv.remote(40);
+            await tv.down(38);
+            await tv.jump(499);
+            assert.equal(await tv.focused(), "next-channel");
+            await tv.jump(1);
+            assert.equal(await tv.focused(), phase === "waiting" ? "station:ch-001" : "station:ch-000");
+            await tv.up(38);
+            await tv.remote(10009);
+            assert.equal(await tv.focused(), "next-channel");
+            await tv.remote(39);
+        }
+        assert.deepEqual(tunes(tv), [tunePath, station("ch-001")]);
+        assert.equal(starts(tv).length, 1);
+    } finally { pending.release(); await tv.page.context().close(); }
+});
+
+test("double Play/Pause uses the last other picture at 400 ms, ignores repeats and skips a refusal", async () => {
+    const { tv } = await open();
+    try {
+        const channels = [channel("ch-000"), channel("ch-104", "live"), channel("refused", "live")];
+        tv.fake.script(feed, { status: 200, body: { ...page, items: channels.map(channel => ({ channel })) } });
+        tv.fake.script(list, lineup(channels));
+        const movie = airing("a", "42", 60000);
+        tv.fake.script(tunePath, movie, movie);
+        const stream = station("ch-104");
+        tv.fake.script(stream, liveTune, liveTune, liveTune);
+        tv.fake.script(liveStart, ...Array(3).fill({ status: 201, body: ready }));
+        tv.fake.script(String(fixture("tv_live_session_ready").master_url).slice("/api/v2".length), ...Array(3).fill({ status: 200, text: "#EXTM3U\n#EXTINF:5,\ns.ts" }));
+        tv.fake.script(sessionPath, { status: 204 }, { status: 204 });
+        tv.fake.script(sessionPath + "/heartbeat", { status: 200, body: ready }, { status: 200, body: ready });
+        tv.fake.script(station("refused"), liveTune);
+        tv.fake.script("/tv/channels/refused/session", problem(409, "tv_stream_limit_reached", "private"));
+        await enter(tv, ["scheduled", "live"]);
+        await tv.eventually(async () => await tv.focused() === "channel:ch-000", "scheduled station");
+        await tv.page.keyboard.press("Enter");
+        await finishProgrammeStart(tv);
+        await tv.remote(427);
+        await tv.jump(300);
+        await finishStreamStart(tv);
+        await tv.remote(427);
+        await tv.remote(10252);
+        await tv.remote(10252);
+        assert.equal(await tv.focused(), "channels");
+        await tv.jump(300);
+        await finishStreamStart(tv);
+        assert.match(await tv.page.locator(".channel-notice").innerText(), /Couldn’t switch to .*refused/);
+        await tv.down(10252);
+        assert.equal(await transportState(tv), "PAUSED");
+        await tv.down(10252, true);
+        await tv.down(10252);
+        assert.equal(await transportState(tv), "PAUSED");
+        assert.equal(paths(tv).filter(path => path === sessionPath + "/heartbeat").length, 1);
+        await tv.up(10252);
+        await tv.jump(401);
+        await tv.remote(10252);
+        assert.equal(await transportState(tv), "PLAYING");
+        await tv.jump(400);
+        await tv.remote(10252);
+        await tv.jump(300);
+        await finishProgrammeStart(tv);
+        assert.equal(await transportState(tv), "PLAYING");
+        assert.deepEqual(tunes(tv), [tunePath, stream, station("refused"), stream, tunePath]);
+
+        await tv.remote(37);
+        await tv.remote(10252);
+        assert.equal(await transportState(tv), "PAUSED");
+        assert.equal(await tv.focused(), "station:ch-000");
+        await tv.remote(10009);
+        await tv.remote(10252);
+        assert.equal(await transportState(tv), "PLAYING");
+        await playbackSetting(tv, "aspect");
+        await tv.remote(10252);
+        assert.equal(await transportState(tv), "PAUSED");
+        assert.equal(await tv.focused(), "video-aspect");
+        await tv.remote(10009);
+        await tv.remote(10252);
+        assert.equal(await transportState(tv), "PLAYING");
+        await tv.remote(38);
+        await tv.page.keyboard.press("Enter");
+        assert.equal(await tv.page.locator(".player-bar-preview").count(), 1);
+        await tv.remote(10252);
+        assert.equal(await tv.page.locator(".player-bar-preview").count(), 0);
+        assert.equal(await transportState(tv), "PLAYING");
+        await tv.down(10252);
+        await tv.down(10252);
+        await tv.up(10252);
+        assert.equal(await transportState(tv), "PAUSED");
+        await tv.jump(400);
+        await tv.remote(10252);
+        await tv.jump(300);
+        await finishStreamStart(tv);
+        assert.equal(await transportState(tv), "PLAYING");
+        assert.deepEqual(tunes(tv), [tunePath, stream, station("refused"), stream, tunePath, stream]);
     } finally { await tv.page.context().close(); }
 });

@@ -6,6 +6,28 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.29.1] - 2027-01-01
+
+### Fixes
+
+- **Profiles**: Keep your place after a cancelled limit press ([#1446](https://github.com/threadalus/Auger-Tizen/pull/1446), [`e9ca717b`](https://github.com/threadalus/Auger-Tizen/commit/e9ca717b))
+
+## [1.29.0] - 2027-01-01
+
+### Features
+
+- **Playback**: Use Apple TV's Up, Down, Select and Play/Pause keys ([#1444](https://github.com/threadalus/Auger-Tizen/pull/1444), [`c0203a43`](https://github.com/threadalus/Auger-Tizen/commit/c0203a43))
+
+## [1.28.2] - 2027-01-01
+
+### Fixes
+
+- **Diagnostics**: Skip automatic pause-timeout reports ([#1413](https://github.com/threadalus/Auger-Tizen/pull/1413), [`bbd5ce53`](https://github.com/threadalus/Auger-Tizen/commit/bbd5ce53))
+
+### Refactors & Maintenance
+
+- **Contracts**: Sync silo-server contracts to 6df18e8a37 ([#1414](https://github.com/threadalus/Auger-Tizen/pull/1414), [`c5090d0e`](https://github.com/threadalus/Auger-Tizen/commit/c5090d0e))
+
 ## [1.28.1] - 2027-01-01
 
 ### Fixes

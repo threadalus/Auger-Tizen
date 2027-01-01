@@ -285,6 +285,7 @@ export function playbackOutcome(error: PlaybackError | undefined): IncidentOutco
  * Exhausted network reconnects auto-file only when an HTTP error was observed; pure connectivity drops and timeouts stay manual.
  */
 export function incidentAutoEligible(incident: DiagnosticsIncidentPayload): boolean {
+    if (incident.code === "playback_session_paused_timeout" && incident.fc === "playback_session_paused_timeout") return false;
     return incident.out === "failed" && (incident.kind !== "network" || (incident.rec.r === "exhausted" && incident.http !== undefined));
 }
 
