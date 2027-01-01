@@ -249,6 +249,21 @@ test("leaving while opening cancels a pending read and rejects a stale AVPlay pr
     }
 });
 
+test("live HLS keeps the master's behind query and leaves the playlist start position to AVPlay", async () => {
+    const { fake, player, avplay, requests, play } = await rig();
+    const media = variant + "?behind=8";
+    fake.scripted.set(delivery, [{ status: 200, text: masterBody + "?behind=8" }]);
+    fake.script(media, { status: 200, text: "#EXTM3U\n#EXT-X-START:TIME-OFFSET=-8.000\n#EXTINF:4,\nsegment.ts" });
+    fake.script(start, { status: 201, body: { ...ready, live_offset_seconds: 8 } });
+    await play();
+    assert.equal(requests(media).length, 1);
+    assert.equal(requests(variant).length, 0);
+    assert.deepEqual(avplay.urls, [fake.origin + master]);
+    assert.equal(avplay.state, "PLAYING");
+    assert.deepEqual(avplay.calls.filter(call => call.startsWith("seekTo")), []);
+    player.stop();
+});
+
 test("known unsafe, malformed and unverified HLS never reach AVPlay", async () => {
     for (const [path, answer] of [[variant, { status: 200, text: "#EXTM3U\n#EXT-X-DEFINE:NAME=x" }],
         [delivery, { status: 200, text: "#EXTM3U\nsegment-{$x}" }], [variant, { status: 403 }],

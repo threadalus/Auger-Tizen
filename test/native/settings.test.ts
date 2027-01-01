@@ -69,6 +69,49 @@ test("Auto-skip recaps follows the Profile until overridden on this TV and reset
     state.stop();
 });
 
+test("Live TV buffer uses the revision 39 device override and preserves an inherited value outside the picker", async () => {
+    const { state, profile, device, fakeSettings, fake, writes } = await episodeSettings(38);
+    const key = "tv.live_buffer_seconds";
+    fakeSettings.liveBufferDefault = 5;
+    profile.set(key, 7);
+    await state.load();
+    assert.equal(fake.requests.some(r => r.path.includes(key)), false);
+    fakeSettings.revision = 39;
+    await state.load();
+    assert.equal(state.scope(key), "profile_device");
+    assert.equal(state.effective.get(key)?.value, 7);
+    await state.save(key, 0);
+    assert.equal(device.get(key), 0);
+    assert.deepEqual(state.playbackOverrides, [key]);
+    await state.reset(key);
+    assert.deepEqual(writes(), [
+        ["PUT", "/settings/values/tv.live_buffer_seconds?scope=profile_device", { value: 0 }],
+        ["DELETE", "/settings/values/tv.live_buffer_seconds?scope=profile_device", undefined],
+    ]);
+    assert.equal(profile.get(key), 7);
+    assert.equal(state.effective.get(key)?.value, 7);
+    assert.deepEqual(state.playbackOverrides, []);
+    state.stop();
+});
+
+test("Live TV buffer accepts nonnegative whole seconds and requires the device-first enum", () => {
+    const key = "tv.live_buffer_seconds";
+    for (const seconds of [0, 5, 7, 10]) assert.equal(decodeSettingValue(key, seconds), seconds);
+    for (const bad of [-1, 1.5, null, "5", true, Number.MAX_SAFE_INTEGER + 1]) assert.throws(() => decodeSettingValue(key, bad), WireError);
+    const schema = { type: "enum", values: [0, 5, 10, 15].map(value => ({ value })) };
+    const decode = (change = {}) => decodeSettingsContract({ api_version: 1, revision: 40, option_sets: {}, definitions: [{
+        key, introduced_in: 39, persistence: "remote", allowed_scopes: ["profile", "profile_device"],
+        resolution_order: ["profile_device", "profile", "default"], value_schema: schema,
+        default_value: 0, admin_default: true, recommended_control: "select", ...change,
+    }] }).definitions.map(def => def.key);
+    assert.deepEqual(decode(), [key]);
+    for (const change of [
+        { introduced_in: 38 }, { allowed_scopes: ["profile"] }, { resolution_order: ["profile", "profile_device", "default"] },
+        { persistence: "local" }, { default_value: 5 }, { value_schema: { ...schema, nullable: true } },
+        { value_schema: { ...schema, values: [{ value: 0 }, { value: "5" }, { value: 10 }] } },
+    ]) assert.deepEqual(decode(change), []);
+});
+
 test("Channel logos save for the Profile and clear this TV's own value, which would hide it", async () => {
     const { state, profile, device, fakeSettings, fake, writes } = await episodeSettings(39);
     const key = "tv.on_screen_logos";
