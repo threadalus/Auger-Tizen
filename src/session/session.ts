@@ -584,7 +584,7 @@ export async function revokeIssuedTokens(
     }
 }
 
-function linkSignals(authority: AbortSignal, caller: AbortSignal | undefined): { signal: AbortSignal; dispose: () => void } {
+export function linkSignals(authority: AbortSignal, caller: AbortSignal | undefined): { signal: AbortSignal; dispose: () => void } {
     const controller = new AbortController();
     const abort = (): void => controller.abort();
     if (authority.aborted || caller?.aborted) {

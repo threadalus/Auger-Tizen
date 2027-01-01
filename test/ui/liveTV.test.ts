@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { Browser } from "playwright";
+import { APP_LANGUAGE_KEY } from "../../src/contracts/v2/settings.ts";
 import { FakeCatalog } from "../native/support/fakeCatalog.ts";
 import { FakePlayback } from "../native/support/fakePlayback.ts";
+import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { fixture, problem } from "../native/support/fakeSilo.ts";
 import { signIn } from "./support/accounts.ts";
 import { FakeEventsServer } from "./support/events.ts";
@@ -111,6 +113,7 @@ for (const [source, timezone, offset, start, end] of [
         await tv.eventually(async () => !tv.pendingReplies, "station schedule");
         const range = (await tv.page.locator(".channel-range").innerText()).replace(/[\u2066-\u2069]/g, "");
         assert.equal(range, start + " – " + end);
+        assert.equal(await tv.page.locator(".channel-line .channel-kind").innerText(), "Movie");
         await tv.remote(39);
         const finish = await tv.page.evaluate(({ explicit, offset }) => {
             const bar = document.querySelector(".player-bar")!;
@@ -567,6 +570,35 @@ async function startScheduledPair(tv: Tv, playback: FakePlayback, cachedThird = 
     await tv.eventually(async () => await listed() === 1, "watched station schedule");
     return { program, third };
 }
+
+test("positioned subtitles shrink with the scheduled picture while Channels is open", async () => {
+    const { tv, playback } = await open();
+    try {
+        const settings = new FakeSettings(tv.fake);
+        settings.revision = 39;
+        settings.profile().set(APP_LANGUAGE_KEY, "ar");
+        playback.next.push({ subtitle: 1, subtitleArtifact: { url: `${tv.fake.origin}/api/v2/sign.ass?token=synthetic`, format: "ass", timing_origin_seconds: 0 } });
+        tv.fake.script("/sign.ass?token=synthetic", { status: 200, text: [
+            "[Script Info]", "PlayResX: 640", "PlayResY: 360", "[Events]", "Format: Start, End, Text",
+            "Dialogue: 0:00:00.00,2:00:00.00,{\\an7\\pos(160,36)}Station sign",
+        ].join("\n") });
+        await startScheduledPair(tv, playback);
+        const sign = tv.page.locator(".player-caption-viewport").getByText("Station sign", { exact: true });
+        assert.equal(await sign.count(), 1);
+        const full = (await sign.boundingBox())!;
+        assert.deepEqual([full.x, full.y], [480, 108]);
+        await tv.remote(37);
+        assert.equal(await tv.focused(), "station:ch-000");
+        const small = (await sign.boundingBox())!;
+        assert.deepEqual([Math.round(small.x), Math.round(small.y)], [259, 306]);
+        assert.ok(Math.abs(small.height / full.height - 0.54) < 0.001);
+        await tv.remote(10009);
+        assert.deepEqual(await sign.boundingBox(), full);
+        await playbackSetting(tv, "aspect");
+        assert.equal(await tv.page.locator(".channel-frame .player").getAttribute("dir"), "rtl");
+        assert.deepEqual(await sign.boundingBox(), full, "a left-hand menu keeps the same picture origin");
+    } finally { await tv.page.context().close(); }
+});
 
 test("a prepared programme keeps Channels focus and waits for tune before replacing the picture", async () => {
     const { tv, playback } = await open();
