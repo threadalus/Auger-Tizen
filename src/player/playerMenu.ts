@@ -1,4 +1,4 @@
-// The transport menus, Quick Info, and the pickers and dialogs they present.
+// The transport menus and the pickers and dialogs they present.
 import { translate } from "../i18n/translate.ts";
 import { el } from "../ui/screen.ts";
 import { type PlayerControls, type SubtitleToolAction, type TrackView, unsupportedFormat } from "./controller.ts";
@@ -12,7 +12,7 @@ import { heading } from "./headings.ts";
 import type { PlayingView } from "./playingView.ts";
 import { clockText, episodeTag, runtimeText } from "./playerText.ts";
 
-export type PlayerMenuEntry = "info" | "audio" | "subtitles" | "playback";
+export type PlayerMenuEntry = "audio" | "subtitles" | "playback";
 type PlaybackDetail = "chapters" | "info" | "stats";
 type MenuSelection = "track" | "quality" | "video" | "delay" | "ai";
 type MenuReturn = { readonly opener: PlayerMenuEntry; readonly switching: boolean };
@@ -401,7 +401,7 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
             if (!menu.classList.contains("player-menu-dialog")) menuScroll = list.scrollTop;
             const dialogOpen = openPicker() !== undefined || subtitlePane.kind === "appearance" || subtitlePane.kind === "brightness";
             const trackPicker = subtitlePane.kind === "primary" || subtitlePane.kind === "secondary" ? subtitlePane.kind : undefined;
-            hud.classList.toggle("player-hud-cover", dialogOpen || trackPicker !== undefined || name === "chapters" || name === "stats" || (name === "info" && root !== "info"));
+            hud.classList.toggle("player-hud-cover", dialogOpen || trackPicker !== undefined || name === "chapters" || name === "stats" || name === "info");
             menu.classList.toggle("player-menu-dialog", dialogOpen);
             list.textContent = "";
             list.className = `player-menu-list player-menu-${name === "playback" ? "quality" : name}`;
@@ -534,7 +534,7 @@ export function mountPlayerMenu(host: PlayerMenuHost): PlayerMenu {
         const switching = picked === "track" || picked === "quality";
         if (switching) oldOutcome = settled(live()?.tracks);
         if (opener) returnTo = { opener, switching };
-        if (opener !== "info") reveal();
+        reveal();
     };
 
     const restoreSearchLanguage = (): void => {

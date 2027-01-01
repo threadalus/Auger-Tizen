@@ -97,19 +97,20 @@ to Watchlist** or **Mark Watched**.
 
 ### Movies and episodes
 
+- **Show controls.** Press **Up**, **Down** or **Select** to start on
+  **Play/Pause**. If a skip or buffering prompt is showing, **Select** answers
+  it. Press **Up** from **Play/Pause** to reach the timeline.
 - **Play or pause.** Press **Play/Pause**, or use separate **Play** and
-  **Pause** buttons if your remote has them. With controls hidden, press
-  **Select** or **Up** to show the controls, or **Down** to open Quick Info.
+  **Pause** buttons if your remote has them.
 - **Skip or seek.** Use **Rewind** or **Fast Forward**, or tap **Left** or
   **Right** with controls hidden to skip by your Profile's seek interval.
   Hold either arrow to start continuous seeking. After releasing the arrow,
   press **Select** to jump to the preview or **Back** to cancel. To scrub with
   the controls visible, press **Select** on the timeline, move left or right,
   and press **Select** again.
-- **Change tracks.** From the timeline, press **Down** and move right to
-  **Audio** or **Subtitles**.
-- **Open playback options.** Choose **Playback** on the same row for **Stats**
-  and **Sleep Timer**. Depending on the stream, you can also change
+- **Change tracks.** From **Play/Pause**, move right to **Audio** or **Subtitles**.
+- **Open playback options.** Choose **Playback** on the same row for **Info**,
+  **Stats** and **Sleep Timer**. Depending on the stream, you can also change
   **Quality** or **Speed**, or jump to a chapter.
 - **Stop watching.** While the video is playing, **Back** closes menus and hides
   controls before leaving the player. **Stop** exits directly.
@@ -121,14 +122,15 @@ Now** or a current program in **Guide** to watch. Select a future program to
 read its details.
 
 - **Change channels.** Press **Channel Up** for the next channel or **Channel
-  Down** for the previous one. With controls hidden, the **Down** arrow goes to
-  the next channel and **Up** goes to the previous one.
-- **Choose a channel.** With controls hidden, press **Left** to open the
-  **Channels** drawer. Move up or down and press **Select** to tune in.
-- **Show controls.** Press **Right** or **Select** with controls hidden. Live
-  channel streams can pause and resume, use simpler controls, and do not expose
-  **Playback → Stats**. Scheduled videos from a Library use the full player,
-  including **Playback → Stats** and a timeline for seeking.
+  Down** for the previous one. Double-press **Play/Pause** to return to the
+  last channel you watched.
+- **Choose a channel.** Hold **Up** or **Down** for half a second to open
+  **Channels**, even while tuning. With controls hidden, **Left** also opens
+  the list. Move up or down and press **Select** to tune in.
+- **Show controls.** Tap **Up**, **Down**, **Right** or **Select** with
+  controls hidden to start on **Play/Pause**. Live streams can pause and resume.
+  Scheduled videos from a Library also have **Playback → Stats** and a
+  timeline for seeking.
 
 ## Find something to watch
 
@@ -200,10 +202,9 @@ timing.
 
 ### Send a report
 
-For movie, episode, or scheduled program playback problems, press **Select** to
-show the controls, then press **Down** to reach the buttons and open
-**Playback → Stats**. Note the playback method, audio format, subtitle mode,
-and warnings.
+For movie, episode, or scheduled program playback problems, tap **Up** to
+show the controls, then move right to open **Playback → Stats**. Note the
+playback method, audio format, subtitle mode, and warnings.
 
 Exit playback and open **Profile → Settings → Support & About** before starting
 another title. You can find the app and Server versions and send a report there.

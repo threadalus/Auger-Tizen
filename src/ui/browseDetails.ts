@@ -14,6 +14,7 @@ import { trailerCards, type TrailerCard } from "./trailerRail.ts";
 import { actionButton, artwork, cardItem, heading, lines, mediaItem, type ViewContext, zoneNode } from "./browseViews.ts";
 import { boxSetMovieRow, type BoxSetRowState } from "./boxSetRow.ts";
 import { itemCollectionsRow, type ItemCollectionsRowState } from "./itemCollectionsRow.ts";
+import { wideWatchedCheck } from "./cardOverlays.ts";
 import { blurEpisodeStill, hidesEpisodeListStill } from "./episodeSpoilers.ts";
 import { personMetadataBadges, personPortrait } from "./personHero.ts";
 import { el, onDecoded } from "./screen.ts";
@@ -1265,9 +1266,9 @@ export function seasonView(name: string, title: string, episodes: readonly Episo
         const runtime = episode.runtimeMinutes > 0 ? `${episode.runtimeMinutes} min` : "";
         info.appendChild(el("span", "browse-card-subtitle", runtime));
         if (episode.played) {
-            const badge = el("span", "browse-watched");
+            const badge = wideWatchedCheck(context.posterScale?.() ?? 1);
             badge.appendChild(el("span", "silo-sr-only", translate("detail.watched")));
-            element.firstElementChild?.appendChild(badge);
+            art.appendChild(badge);
         }
         element.appendChild(info);
         element.addEventListener("click", () => context.playEpisode === undefined ? context.open({ kind: "item", id: episode.id, title: episode.title }) : context.playEpisode(episode.id, episode.title));

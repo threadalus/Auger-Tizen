@@ -485,7 +485,7 @@ test("Back/Close opens WatchPartyRoomPanel over live player, isolates keys, show
 
         await button(tv, "resume").click();
         await tv.page.locator('[data-screen="watch-party-panel"]').waitFor({ state: "detached" });
-        assert.equal(await tv.focused(), "position", "focus returns to player scrubber");
+        assert.equal(await tv.focused(), "pause", "focus returns to Play/Pause");
 
         await tv.page.evaluate(() => { window.appHarness.avplay.tick(7195000); window.appHarness.avplay.listener?.onstreamcompleted(); });
         await tv.eventually(() => tv.page.evaluate(() => window.appHarness.avplay.state === "PAUSED"), "paused at EOF");
