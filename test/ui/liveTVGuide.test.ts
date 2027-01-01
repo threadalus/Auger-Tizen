@@ -930,6 +930,26 @@ test("a later search result lands on the requested broadcast and cancels a pendi
     } finally { await tv.page.context().close(); }
 });
 
+test("returning to Live after opening a Later match restores the chosen On Now view", async () => {
+    const { tv } = await open(5);
+    try {
+        await select(tv);
+        await on(tv, "channel:0");
+        await key(tv, "onNow").click();
+        await on(tv, "channel:ch-000");
+        await key(tv, "search-live").click();
+        await key(tv, "live-query").fill("night");
+        await tv.jump(260);
+        await key(tv, "later:3").click();
+        await on(tv, "program:3:" + (start + 3600000));
+        assert.equal(await tv.page.evaluate(() => localStorage.getItem("auger.liveView")), "onNow");
+        await key(tv, "home").click();
+        await key(tv, "live").click();
+        assert.equal(await key(tv, "onNow").getAttribute("aria-pressed"), "true");
+        await on(tv, "channel:ch-000");
+    } finally { await tv.page.context().close(); }
+});
+
 test("details follow airtime, the channel player returns to the program and Open in library uses the verified item", async () => {
     const { tv } = await open(5);
     try {
@@ -1489,6 +1509,7 @@ test("Guide from a waiting channel leaves filtered On Now for the selected stati
         const before = guide(tv).length;
         await tv.page.locator('.channel-card [data-focus="guide"]').click();
         await on(tv, "program:3:" + start);
+        assert.equal(await tv.page.evaluate(() => localStorage.getItem("auger.liveView")), "guide");
         assert.equal(guide(tv).length, before + 1);
         assert.match(guide(tv).at(-1)!.path, /around=3/);
         assert.doesNotMatch(guide(tv).at(-1)!.path, /group=News/);

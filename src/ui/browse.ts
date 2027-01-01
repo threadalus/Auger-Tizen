@@ -3274,7 +3274,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                 },
                 onGuide: station => {
                     route.focus = undefined;
-                    live.showMatch(station, request.schedule.now, !request.lineup.some(item => item.id === station.id));
+                    live.showMatch(station, request.schedule.now, !request.lineup.some(item => item.id === station.id), "player");
                 },
                 onReconnect: recover => {
                     recoverChannel = recover;
@@ -3342,6 +3342,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             route.discovery = { ...discoveryState(), mode: destinationMode };
             route.pages = newPages();
         }
+        if (route.kind === "live" && route !== current) route.live.restoreView();
         browseStack.selectRoot(
             route,
             route.focus?.zone === "nav" ? undefined : route.focus,

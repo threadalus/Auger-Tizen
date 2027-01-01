@@ -71,6 +71,7 @@ export class LiveBrowse {
     filter: Filter = { kind: "all" };
     query = "";
     view: "guide" | "onNow" = "guide";
+    private preferredView: "guide" | "onNow";
     private launch: LivePlace | undefined;
     private places: Record<"guide" | "onNow", LivePlace> = { guide: { index: 0 }, onNow: { index: 0 } };
     get place(): LivePlace { return this.places[this.view]; }
@@ -88,6 +89,7 @@ export class LiveBrowse {
         this.authority = session.authoritySignal;
         this.authority.addEventListener("abort", () => this.clear(), { once: true });
         try { if (storage?.getItem(VIEW) === "onNow") this.view = "onNow"; } catch { /* Use Guide. */ }
+        this.preferredView = this.view;
         this.colorKey = "auger.guideColor." + JSON.stringify([session.server.serverId, session.activeProfile?.id]);
         try {
             const saved = storage?.getItem(this.colorKey);
@@ -446,11 +448,20 @@ export class LiveBrowse {
         if (!signal.aborted) this.paint();
     }
 
+    // LiveTVStore.swift:209-225,310-348. Search can open Guide for just one visit.
+    restoreView(): void {
+        if (this.view !== this.preferredView) this.retryEntry = undefined;
+        this.view = this.preferredView;
+    }
+
+    private remember(view: "guide" | "onNow"): void {
+        this.preferredView = view;
+        try { this.storage?.setItem(VIEW, view); } catch { /* Keep the choice for this session. */ }
+    }
+
     choose(view: "guide" | "onNow", filter?: Filter, query = this.query, place?: LivePlace): void {
         const switching = view !== this.view;
-        if (!filter) {
-            try { this.storage?.setItem(VIEW, view); } catch { /* Keep the choice for this visit. */ }
-        }
+        if (!filter) this.remember(view);
         this.view = view;
         if (!filter) {
             const current = view === "onNow" ? !this.onNow.loading : (this.guide?.offset === 0 && this.guide.start === windowStart(this.now));
@@ -784,7 +795,8 @@ export class LiveBrowse {
         this.cancelPreview = this.clock.schedule(() => void read(), q ? 260 : 0);
     }
 
-    showMatch(channel: LiveTVChannel, time: number, everywhere: boolean): void {
+    showMatch(channel: LiveTVChannel, time: number, everywhere: boolean, source: "search" | "player" = "search"): void {
+        if (source === "player") this.remember("guide");
         const current = windowStart(this.now);
         this.start = time < current + WINDOW - STEP ? undefined : windowStart(time);
         this.choose("guide", everywhere ? { kind: "all" } : this.filter, "", { channel: channel.id, instant: time, index: 0, program: true, ahead: true });
