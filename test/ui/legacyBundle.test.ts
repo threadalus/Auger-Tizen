@@ -2001,8 +2001,12 @@ test("the lowered Arabic Live grid and channel controls mirror and return to the
         await tv.remote(LEFT);
         assert.equal(await tv.focused(), "channel:ch-001");
         await tv.page.keyboard.press("Enter");
-        await tv.eventually(async () => await tv.focused() === "channels" && !tv.pendingReplies, "channel row");
+        await tv.eventually(async () => await tv.focused() === "guide" && !tv.pendingReplies, "long wait on channel row");
         await pauseTvClock(tv);
+        await tv.remote(LEFT);
+        assert.equal(await tv.focused(), "channels");
+        await tv.remote(RIGHT);
+        assert.equal(await tv.focused(), "guide");
         await tv.remote(RIGHT);
         assert.equal(await tv.focused(), "next-channel");
         await tv.down(40);
@@ -2116,6 +2120,36 @@ for (const legacy of [true, false]) for (const rtl of [true, false]) test(
         assert.equal(tv.fake.requests.filter(r => r.path.includes("program_kind=")).length, 1);
         assert.deepEqual(violations, []);
         assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});
+
+test("the lowered Arabic channel failure card reaches every action with mirrored arrows", async () => {
+    const { tv } = await openPackage(ageEngine);
+    try {
+        const settings = new FakeSettings(tv.fake);
+        settings.revision = 33;
+        settings.profile().set(APP_LANGUAGE_KEY, "ar");
+        tv.fake.script("/tv/capabilities", { status: 200, body: { ...fixture("tv_capabilities_available"), supported_modes: ["live"] } });
+        const items = ["a", "b"].map(id => ({ id, name: id, mode: "live", listed: true, favorite: false }));
+        tv.fake.script("/tv/on-now?limit=100", { status: 200, body: { ...fixture("tv_on_now"), items: items.map(channel => ({ channel })) } });
+        tv.fake.script("/tv/channels", { status: 200, body: { ...fixture("tv_channels_list"), items } });
+        tv.fake.script("/tv/channels/a/tune", problem(409, "tv_stream_limit_reached", "private"));
+        await tv.page.evaluate(() => localStorage.setItem("auger.liveView", "onNow"));
+        await signIn(tv);
+        await tv.page.locator('[data-focus="live"]').click();
+        await tv.page.locator('[data-focus="channel:a"]').click();
+        await tv.eventually(async () => await tv.focused() === "retry", "Try again");
+        assert.deepEqual(bundleReads(tv), LEGACY);
+        assert.equal(await tv.page.locator(".channel-player").getAttribute("dir"), "rtl");
+        for (const target of ["previous-channel", "next-channel", "guide", "channels"]) {
+            await tv.remote(LEFT);
+            assert.equal(await tv.focused(), target);
+        }
+        for (const target of ["guide", "next-channel", "previous-channel", "retry"]) {
+            await tv.remote(RIGHT);
+            assert.equal(await tv.focused(), target);
+        }
+        assert.equal(tv.fake.requests.filter(r => r.path.endsWith("/tune")).length, 1);
     } finally { await tv.page.context().close(); }
 });
 

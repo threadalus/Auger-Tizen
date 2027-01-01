@@ -847,6 +847,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         refreshChrome(focus);
     });
     let enterLiveAt: number | undefined;
+    let recoverChannel: (() => void) | undefined;
     const live = new LiveBrowse(session, clock, options.publicStorage, target => {
         if (torn || playing || settingsScreen || dismissChannelQuestion || top()?.kind !== "live") return;
         const focus = host.focused();
@@ -1709,7 +1710,10 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             // LiveTVStore.reloadSettle groups changes from the first event, even on a busy guide.
             cancelTVChange ??= clock.schedule(() => void refreshTV(), 300);
         },
-        onReconnect: reloadDisplaySettings,
+        onReconnect: () => {
+            reloadDisplaySettings();
+            recoverChannel?.();
+        },
         onCatalogChanged: (ids) => {
             if (torn) return;
             const staleSpecs: RequestSpec<unknown>[] = [
@@ -3272,6 +3276,14 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
                     liveFeature.watch(id, mode);
                     live.selectChannel(id);
                     route.focus = live.loaded ? { zone: "channels", key: "channel:" + id } : undefined;
+                },
+                onGuide: station => {
+                    route.focus = undefined;
+                    live.showMatch(station, request.schedule.now, !request.lineup.some(item => item.id === station.id));
+                },
+                onReconnect: recover => {
+                    recoverChannel = recover;
+                    return () => { recoverChannel = undefined; };
                 },
             }));
         },

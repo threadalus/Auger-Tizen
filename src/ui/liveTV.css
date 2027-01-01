@@ -60,6 +60,8 @@
 .channel-card .channel-heading, .channel-programme { font-size: 36px; line-height: 44px; font-weight: 600; }
 .channel-programme:not(:empty) { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .channel-card .channel-detail, .channel-programme:not(:empty) + .channel-heading { font-size: 26px; line-height: 32px; font-weight: 400; opacity: .75; }
+.channel-upcoming { font-size: 26px; line-height: 32px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.channel-upcoming:empty { display: none; }
 .channel-card .channel-actions { display: flex; justify-content: center; margin-top: 36px; }
 .channel-action { display: flex; align-items: center; justify-content: center; height: 66px; padding: 0 24px; border: 0; border-radius: 42px; background: rgba(46,46,50,.92); color: white; font-size: 26px; font-weight: 600; }
 .channel-action + .channel-action { margin-inline-start: 28px; }

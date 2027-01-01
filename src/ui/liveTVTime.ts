@@ -34,3 +34,14 @@ export function scheduleTime(ms: number, zone: ScheduleZone, suffix = true): str
     const label = parts.find(part => part.type === "timeZoneName")?.value;
     return time + " " + (label === "GMT" ? "UTC" : label || zone);
 }
+
+function day(time: number, zone: ScheduleZone): string {
+    const date = new Date(time + (typeof zone === "number" ? zone * 1000 : 0));
+    return new Intl.DateTimeFormat(shownLocale(), { weekday: "short", day: "numeric", month: "short",
+        ...(zone === undefined ? {} : { timeZone: typeof zone === "number" ? "UTC" : zone }) }).format(date);
+}
+
+export function scheduleStart(time: number, zone: (time: number) => ScheduleZone, now: number, suffix = true): string {
+    const date = day(time, zone(time));
+    return (date === day(now, zone(now)) ? "" : date + " · ") + scheduleTime(time, zone(time), suffix);
+}
