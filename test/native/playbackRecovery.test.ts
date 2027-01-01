@@ -637,6 +637,9 @@ test("the server ending the resumed stream stops only the stale replacement STAR
     const { r, old, replacement } = await staleReplacement();
     r.h.fake.script(`/playback/${old}/progress`, problem(410, "playback_session_ended", "Ended"));
     await r.h.clock.advance(10000);
+    assert.deepEqual(r.exits, []);
+    assert.equal(r.views.at(-1)?.phase, "error");
+    r.controller.back();
     assert.deepEqual(r.exits, ["end:ended_by_server"]);
     assert.equal(stops(r.h), 1);
     assert.notEqual(r.server.session(replacement).receipt, undefined);
@@ -1363,6 +1366,9 @@ test("410, a changed installation and a revoked login do not start a replacement
     ended.avplay.tick(10000);
     ended.avplay.listener?.onerror("PLAYER_ERROR_CONNECTION_FAILED");
     await ended.h.clock.advance(1000);
+    assert.deepEqual(ended.exits, []);
+    assert.equal(ended.views.at(-1)?.phase, "error");
+    ended.controller.back();
     assert.deepEqual(ended.exits, ["end:ended_by_server"]);
     assert.equal(starts(ended.h), 1);
     assert.equal(stops(ended.h), 0);
