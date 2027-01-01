@@ -1,13 +1,12 @@
 import type { GuideCell, GuideRow, LiveTVChannel } from "../contracts/v2/liveTV.ts";
 import { isolated, textIsRightToLeft } from "../i18n/direction.ts";
-import { shownLocale } from "../i18n/format.ts";
 import { translate } from "../i18n/translate.ts";
 import type { FocusItem, View } from "./browseFocus.ts";
 import { actionButton, artwork } from "./browseViews.ts";
 import { remoteKey } from "./keys.ts";
 import type { LiveBrowse, Selection } from "./liveTVBrowse.ts";
 import { destination, STEP, type GuideWindow } from "./liveTVGuide.ts";
-import { scheduleTime, type ScheduleZone } from "./liveTVTime.ts";
+import { scheduleStart, scheduleTime, type ScheduleZone } from "./liveTVTime.ts";
 import { episodeLine, facts, guideTint, kindLabel, kindName, markedHeading, programTitle, stationLogo } from "./liveTVView.ts";
 import { menuIcon } from "./navigationIcon.ts";
 import { reducedMotion } from "./performanceMode.ts";
@@ -22,17 +21,6 @@ function title(cell?: GuideCell): string {
     if (cell?.count) return translate("tv.guide.shortPrograms", { count: cell.count });
     if (cell?.program?.listing === "none") return translate("tv.guide.noListings");
     return cell?.program?.title ?? translate("tv.guide.nothingScheduled");
-}
-
-function day(time: number, zone: ScheduleZone): string {
-    const date = new Date(time + (typeof zone === "number" ? zone * 1000 : 0));
-    return new Intl.DateTimeFormat(shownLocale(), { weekday: "short", day: "numeric", month: "short",
-        ...(zone === undefined ? {} : { timeZone: typeof zone === "number" ? "UTC" : zone }) }).format(date);
-}
-
-function when(time: number, zone: (time: number) => ScheduleZone, now: number, suffix = true): string {
-    const date = day(time, zone(time));
-    return (date === day(now, zone(now)) ? "" : date + " · ") + scheduleTime(time, zone(time), suffix);
 }
 
 function position(node: HTMLElement, x: number): void {
@@ -58,7 +46,7 @@ export function programPanel(store: LiveBrowse, selection: Selection, base: stri
     if (listed && cell) {
         const from = slot?.program.startAt ?? cell.start, to = slot?.program.endAt ?? cell.end;
         times.append(el("span", "guide-times", translate("tv.time.range", {
-            start: isolated(when(from, zone, now, false)), end: isolated(scheduleTime(to, zone(to))),
+            start: isolated(scheduleStart(from, zone, now, false)), end: isolated(scheduleTime(to, zone(to))),
         })));
         if (detail && current(cell, now)) {
             const track = el("div", "guide-elapsed");
@@ -158,7 +146,7 @@ export function guideGrid(store: LiveBrowse, page: GuideWindow, base: string, wa
     const setTime = () => {
         ticks.textContent = "";
         const start = page.start + left * STEP / 270;
-        time.element.textContent = start <= now && now < start + STEP ? translate("tv.guide.now") : when(start, page.zone, now, false);
+        time.element.textContent = start <= now && now < start + STEP ? translate("tv.guide.now") : scheduleStart(start, page.zone, now, false);
         time.element.prepend(menuIcon("clock"));
         for (let tick = page.start; tick < page.end; tick += STEP) {
             const x = px(tick - page.start) - left;

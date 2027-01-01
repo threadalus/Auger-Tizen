@@ -4209,6 +4209,24 @@ test("a saved subtitle preference naming an unplayable track falls back to the n
     }
 });
 
+test("a saved subtitle that cannot play still starts when the preferences cannot be read", async () => {
+    const plan = decodePlaybackDecision(fixture("playback_start_opaque_ids"));
+    assert.ok(plan.outcome === "playable");
+    const track = plan.plan.subtitle.inventory[1];
+    assert.ok(track);
+    const r = await rig();
+    withUnplayable(r, 1);
+    r.h.fake.script("/watch/movie-1?file_id=42", problem(404, "not_found", "Unavailable"));
+    const signature = { source: track.source, language: track.language, codec: track.codec, label: track.label, forced: track.forced, hearingImpaired: track.hearingImpaired };
+    try {
+        r.controller.play({ ...MOVIE, subtitle: { kind: "track", signature, saved: true } });
+        await settle(r);
+        assert.notEqual(last(r.views).phase, "error", JSON.stringify(last(r.views)));
+        assert.equal(r.avplay.urls.length, 1);
+        assert.equal(replans(r.h).some(body => "subtitle" in (body.selected_tracks as object)), false);
+    } finally { r.controller.destroy(); }
+});
+
 test("a downloaded subtitle the plan flags unplayable is reported as saved but not turned on", async () => {
     for (const listedUpFront of [false, true]) {
         const r = await rig();

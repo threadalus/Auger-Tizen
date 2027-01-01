@@ -17,6 +17,7 @@ type Scheduled = {
 type Preload = { readonly program: LiveTVProgram; readonly read: AbortController; detail?: PreparedChannelFile };
 export type TuneState = Scheduled | { readonly kind: "live"; readonly program: LiveTVProgram | undefined } | { readonly kind: "refused"; readonly message: MessageKey } | { readonly kind: "tuning" | "between" | "offAir" | "gone" | "unreachable" };
 const retries = [2, 5, 15, 30, 60];
+const playRetries = [5, 15, 30, 60];
 
 function sameAiring(target: LiveTVProgram, program: LiveTVProgram, mediaItemId = program.mediaItemId, endAt = program.endAt): boolean {
     return program.listing !== "none" && target.channelId === program.channelId && target.id === program.id &&
@@ -50,6 +51,9 @@ export class ChannelTuner {
     private asking = false;
     private deadline = 0;
     private errors = 0;
+    private playFailures = 0;
+    private retry: { run: () => void; cancel: () => void } | undefined;
+    private cancelRejoin: (() => void) | undefined;
 
     constructor(session: NativeSession, clock: Clock, show: (state: TuneState) => void) {
         this.session = session;
@@ -74,12 +78,14 @@ export class ChannelTuner {
         this.active?.abort();
         this.active = undefined;
         this.cancel?.();
+        this.clearRetry();
+        this.settled();
         this.cancelPreload();
         this.next = undefined;
         this.channel = undefined;
         this.current = undefined;
         this.finished = this.asking = false;
-        this.errors = 0;
+        this.errors = this.playFailures = 0;
     };
 
     // LiveChannelSession.schedulePreload at a346f571. The 400 ms tune slack
@@ -114,13 +120,61 @@ export class ChannelTuner {
         this.preload = undefined;
     }
 
-    ended(play: Scheduled): void {
+    ended(play: Scheduled, early = false): void {
         if (play !== this.current || this.finished) return;
+        if (early) return this.retryPlay(play);
+        this.settled();
         this.finished = true;
         if (this.asking) return;
-        const remaining = this.deadline - this.clock.now();
-        if (remaining <= 0) void this.ask();
-        else if (remaining > 3000) this.show({ kind: "between" });
+        if (this.clock.now() >= this.deadline) void this.ask();
+        else if (play.endsOnDevice - this.clock.now() > 5000) this.show({ kind: "between" });
+    }
+
+    // A lost source needs a new play of this airing, not a new slot. Its
+    // original tune clock still gives the live position at the next START.
+    retryPlay(play: Scheduled): void {
+        if (play !== this.current || this.finished) return;
+        this.settled();
+        this.current = undefined;
+        this.show({ kind: "unreachable" });
+        // A pending boundary tune owns the next start, even if it confirms the same file.
+        if (this.asking || this.retry) return;
+        const delay = 1000 * playRetries[Math.min(this.playFailures++, playRetries.length - 1)]!;
+        this.wait(delay, () => {
+            const remaining = play.endsOnDevice - this.clock.now();
+            if (remaining <= 0) return;
+            // A START can still be waiting for a release, its answer or AVPlay
+            // when the slot expires. Tear it down before the retune's 400 ms slack.
+            this.cancelRejoin = this.clock.schedule(() => {
+                this.current = undefined;
+                this.show({ kind: "tuning" });
+            }, remaining);
+            this.current = { ...play, request: { ...play.request } };
+            this.show(this.current);
+        });
+    }
+
+    /** The rejoin has shown a picture or failed. Only the normal slot timer remains. */
+    settled(): void {
+        this.cancelRejoin?.();
+        this.cancelRejoin = undefined;
+    }
+
+    recover(): void {
+        this.retry?.run();
+    }
+
+    private clearRetry(): void {
+        this.retry?.cancel();
+        this.retry = undefined;
+    }
+
+    private wait(ms: number, action: () => void): void {
+        const run = () => {
+            this.clearRetry();
+            action();
+        };
+        this.retry = { run, cancel: this.clock.schedule(run, ms) };
     }
 
     private schedule(ms: number): void {
@@ -140,6 +194,7 @@ export class ChannelTuner {
         if (!signal || !channel || this.asking) return;
         this.asking = true;
         this.cancel?.();
+        this.clearRetry();
         let answer: LiveTVTune;
         try {
             answer = await this.session.call({ ...liveTV.tune(channel.id), profileScoped: true, signal });
@@ -147,9 +202,11 @@ export class ChannelTuner {
             if (signal.aborted) return;
             this.cancelPreload();
             this.asking = false;
-            if (error instanceof ApiError && error.problemId === "tv_stream_limit_reached") {
+            const trouble = failure(error);
+            if (error instanceof ApiError && (error.problemId === "tv_stream_limit_reached" ||
+                (channel.mode === "live" && !trouble.retry && (error.problemId || error.status === 501)))) {
                 this.current = undefined;
-                this.show({ kind: "refused", message: failure(error).message });
+                this.show({ kind: "refused", message: trouble.message });
                 return;
             }
             if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
@@ -158,7 +215,7 @@ export class ChannelTuner {
                 return;
             }
             if (!this.current || this.finished) this.show({ kind: "unreachable" });
-            this.schedule(1000 * retries[Math.min(this.errors++, retries.length - 1)]!);
+            this.wait(1000 * retries[Math.min(this.errors++, retries.length - 1)]!, () => void this.ask());
             return;
         }
         if (signal.aborted) return;
@@ -178,7 +235,7 @@ export class ChannelTuner {
         if (answer.status === "unavailable") {
             this.current = undefined;
             this.show({ kind: "offAir" });
-            this.schedule(1000 * Math.min(300, Math.max(1, answer.retryAfterSeconds ?? 300)));
+            this.wait(1000 * Math.min(300, Math.max(1, answer.retryAfterSeconds ?? 300)), () => void this.ask());
             return;
         }
         this.schedule(Math.max(1000, answer.slotEndAt - answer.serverTime + 400));
@@ -187,6 +244,7 @@ export class ChannelTuner {
             return;
         }
         this.finished = false;
+        this.playFailures = 0;
         const received = this.clock.now();
         const tvWatch = confirmedWatch(preload, answer, signal);
         this.current = {

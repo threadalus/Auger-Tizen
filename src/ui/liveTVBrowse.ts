@@ -449,6 +449,11 @@ export class LiveBrowse {
         this.guide = undefined;
         this.onNow.clearListing();
         this.failed = false;
+        // A player card can choose Guide while Browse is covered. Resume owns that read.
+        if (this.visit.signal.aborted && place?.instant !== undefined) {
+            this.serverOffset = place.instant - this.clock.now();
+            return;
+        }
         void this.refresh(scope ? { key: "scope", reset: false } : undefined);
         this.paint(scope ? { zone: "views", key: "scope" } : "pending");
     }
