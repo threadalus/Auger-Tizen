@@ -20,7 +20,7 @@ import { el, onDecoded } from "./screen.ts";
 import { reducedMotion } from "./performanceMode.ts";
 import { detailAction, detailPanel, ratingAction, ratingHint, ratingStar, shadeResume } from "./detailsActions.ts";
 import { starsText } from "./ratingEditor.ts";
-import { catalogSubtitle, matchesSubtitle } from "../player/preplaySubtitles.ts";
+import { catalogSubtitle, language as subtitleLanguage, matchesSubtitle } from "../player/preplaySubtitles.ts";
 import { audioTitle as trackAudioTitle, languageName, orderSubtitles, subtitlePillSummary, titleIndicatesHearingImpaired } from "../player/trackLabels.ts";
 import type { SubtitleSignature } from "../contracts/v2/preplaySubtitles.ts";
 import { gapArtwork, seasonName, seasonRequestLabel, seriesEpisodesView } from "./seriesEpisodesView.ts";
@@ -636,7 +636,10 @@ export function itemView(detail: ItemDetail, seasons: readonly Season[], context
     const subtitleLabel = (track: SubtitleSignature): string => subtitlePillSummary(track, "Unknown language");
     const selectedSubtitleLabel = subtitle?.kind === "track" ? subtitleLabel(subtitle.signature) : subtitle?.kind === "off" ? translate("detail.off") : autoLabel;
     let subtitleSummary = selectedSubtitleLabel;
-    if (subtitle?.kind !== "track" && subtitle?.kind !== "off" && file?.effectiveSubtitle !== undefined
+    const saved = file?.effectiveSubtitle;
+    // Only the plan lists downloads, so Details cannot name the one that will start.
+    const savedDownload = saved?.signature?.source === "downloaded" && (saved.mode === "always" || (saved.mode === "auto" && !subtitleLanguage(saved.language)));
+    if (subtitle?.kind !== "track" && subtitle?.kind !== "off" && file?.effectiveSubtitle !== undefined && !savedDownload
         && !preferences?.subtitlePreference.pending && !preferences?.subtitlePreference.failed) {
         const pick = catalogSubtitle(file.fileId, { kind: "auto" }, file.subtitles ?? [], { ...file.effectiveSubtitle, audioLanguage: resolvedAudioTrack?.language });
         subtitleSummary = translate("detail.autoValue", { value: pick === undefined ? translate("detail.none") : subtitleLabel(pick.track) });

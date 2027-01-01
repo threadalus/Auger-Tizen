@@ -167,8 +167,9 @@ const deliverable = (track: Pick<SubtitleTrack, "source" | "codec" | "unplayable
  */
 export function playableIntent(intent: SubtitleIntent, tracks: readonly SubtitleTrack[]): SubtitleIntent {
     if (intent.kind !== "track" || intent.saved !== true) return intent;
-    const available = tracks.some(track => deliverable(track) && sameRole(track, intent.signature) && matchesSubtitle(track, intent.signature));
-    return available ? intent : { kind: "auto" };
+    const { forced, hearingImpaired } = intent.signature;
+    const match = preferredCatalogSubtitle(tracks.filter(track => track.forced === forced && track.hearingImpaired === hearingImpaired), intent.signature);
+    return match ? intent : { kind: "auto" };
 }
 
 /** Only a requested language missing from the file can fall back to `current`: the file default or the plan's selection. */

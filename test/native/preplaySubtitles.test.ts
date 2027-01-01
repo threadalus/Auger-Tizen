@@ -194,6 +194,9 @@ test("a saved choice stays while any matching track can play, and becomes Auto o
     const second = { ...track, trackId: "second" };
     assert.deepEqual(playableIntent(saved, [track, second]), saved);
     assert.deepEqual(playableIntent(saved, [{ ...track, unplayable: true }, second]), saved);
+    const sidecar = { ...track, source: "external", codec: "srt", label: "Film.en.srt" } as const;
+    const planned: SubtitleTrack = { ...track, source: "external", codec: "subrip", label: "English" };
+    assert.equal(playableIntent({ kind: "track", signature: sidecar, saved: true }, [planned]).kind, "track", "the plan can name the same track differently");
     assert.deepEqual(playableIntent(saved, [forced]), auto);
     assert.deepEqual(playableIntent(saved, [{ ...track, unplayable: true }]), auto);
 });
