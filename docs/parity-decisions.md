@@ -10,6 +10,7 @@ Deliberate divergences from `silo-apple`, owner layout decisions, and backend/se
 - **Non-atomic settings writes:** the settings contract has no cross-device batch transaction or conditional DELETE (e.g., Title Art "Apply to All Devices" is last-write-wins).
 - **Collection and personal list endpoints:**
   - Collections query `POST /catalog/query` (`library_collection` / `user_collection`) because the membership endpoint omits `user_state.played`.
+  - Apple TV shows only a spinner while it retries a personal Collection’s next page (`CollectionDetailView.swift:136-149` at `9cf66a72`). Samsung TV keeps Try Again available so viewers can retry immediately. It cancels the timer and returns focus to the last poster before the grid grows.
   - Watchlist and Favorites read `GET /watchlist` and `GET /favorites` directly to preserve tiebreaking by item ID descending; list absence never proves non-membership.
   - `GET /history` has an incompatible shape and is unused; History uses `POST /catalog/query` with `episode` in the query-only type.
   - Section media filtering stays client-side because the server rejects query overlays on section sources; mixed-library Movies/Series slices hide Shuffle because server library scope includes other media.
