@@ -7,6 +7,10 @@ import { menuIcon } from "../ui/navigationIcon.ts";
 import { kindLabel, markedHeading, programTitle, stationLogo, updateClock } from "../ui/liveTVView.ts";
 import type { OnNow } from "../ui/liveTVOnNow.ts";
 import { el } from "../ui/screen.ts";
+import type { Clock } from "../api/clock.ts";
+import type { NativeSession } from "../session/session.ts";
+import type { ChannelHistory } from "./channelHistory.ts";
+import type { ChannelChoice } from "./channelPages.ts";
 import type { ChannelLogoSource } from "./channelLogo.ts";
 import type { ChannelActions } from "./transportRow.ts";
 
@@ -15,7 +19,12 @@ export interface ChannelPresentation extends ChannelActions {
     readonly schedule: OnNow;
     readonly base: string;
     readonly program: LiveTVProgram | undefined;
-    readProgram(id: string, signal: AbortSignal): Promise<LiveTVProgram>;
+    readonly history: ChannelHistory;
+    readonly session: NativeSession;
+    readonly clock: Clock;
+    select(target: LiveTVChannel): void;
+    browse(scope: ChannelChoice, anchor: string): void;
+    onGuideChange(listener: ((ready: boolean) => void) | undefined): void;
     readonly returning: boolean;
     covered(): boolean;
     controlsPinned(): boolean;
@@ -34,6 +43,12 @@ export function timeRange(program: LiveTVProgram, zone: ScheduleZone): string {
 
 export function displayName(channel: LiveTVChannel): string {
     return [channel.number, channel.name].filter(Boolean).join(" ");
+}
+
+export function stationProgram(context: ChannelPresentation): LiveTVProgram | undefined {
+    const { schedule, station, program } = context;
+    return station.mode === "live" && (schedule.hasRead(station.id) || !program || schedule.now >= program.endAt)
+        ? schedule.item(station.id)?.now?.program : program;
 }
 
 /** TVPlayerControls.swift:681-696,744-777 and LiveTVHUD.swift:261-286. */
@@ -55,8 +70,7 @@ export function mountStationLine(context: ChannelPresentation, footer: HTMLEleme
     return (paused: boolean, behind: boolean) => {
         const item = schedule.item(station.id);
         const time = schedule.now;
-        const tuned = context.program;
-        const program = stream && (schedule.hasRead(station.id) || !tuned || time >= tuned.endAt) ? item?.now?.program : tuned;
+        const program = stationProgram(context);
         const listed = program && program.listing !== "none";
         const timed = listed && program.endAt > program.startAt;
         if (stream) {

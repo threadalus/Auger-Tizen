@@ -98,7 +98,7 @@ export function mountLivePlayer(
         },
     });
     parent.append(overlay, chrome.paused, menu.element);
-    const shelf = mountPlayerShelf(parent, { channel });
+    const shelf = mountPlayerShelf(parent, { channel, dismiss: conceal });
 
     function canSelectText(): boolean {
         try { return ["PLAYING", "PAUSED"].includes(av.getState()); }
@@ -130,9 +130,11 @@ export function mountLivePlayer(
         row.label();
     }
 
+    let destroyed = false;
     function draw(): void {
         cancelTick?.();
-        if (channel.covered()) return;
+        // Choosing another channel removes this player inside the key press that draws it.
+        if (destroyed || channel.covered()) return;
         chrome.layout(mode, paused());
         overlay.hidden = mode === "hidden";
         if (mode === "controls") {
@@ -162,7 +164,7 @@ export function mountLivePlayer(
 
     function arm(): void {
         cancelHide?.();
-        if (menu.open || mode === "hidden" || (mode === "controls" && paused())) return;
+        if (destroyed || menu.open || mode === "hidden" || (mode === "controls" && paused())) return;
         cancelHide = clock.schedule(() => {
             if (channel.controlsPinned() || shelf.open || menu.open) return arm();
             conceal();
@@ -231,6 +233,7 @@ export function mountLivePlayer(
             arm();
         },
         destroy() {
+            destroyed = true;
             shelf.destroy();
             arrow.drop();
             cancelTick?.();

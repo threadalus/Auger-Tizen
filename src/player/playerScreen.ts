@@ -183,7 +183,14 @@ export function mountPlayerScreen(
     }, titleArt);
     if (!channel) section.append(surface);
     section.append(backdrop, spinner, capsule.element, status, overlay, chrome.paused, skip, pill.caption, alerts.element, card.element, menu.element, menu.dialog);
-    const shelf = mountPlayerShelf(section, channel ? { channel } : { controls, clock, baseUrl, canSeek, jump: jumpFromShelf });
+    const shelf = mountPlayerShelf(section, channel ? { channel, dismiss: dismissControls } : { controls, clock, baseUrl, canSeek, jump: jumpFromShelf });
+    function dismissControls(): void {
+        hideTimeline();
+        cancelHide?.();
+        cancelHide = undefined;
+        dismissed = true;
+        render();
+    }
     function jumpFromShelf(seconds: number): void {
         shelf.reset();
         cancelHide?.();
@@ -276,7 +283,10 @@ export function mountPlayerScreen(
     const timelineOnly = (): boolean => cancelTimeline !== undefined && cancelHide === undefined;
     const controlsHidden = (): boolean => scrub.holding || timelineOnly() || (((view.phase === "playing" && !view.buffering) || dismissed) && cancelHide === undefined && !menuOpen() && scrub.preview === undefined);
 
+    let destroyed = false;
     const render = (): void => {
+        // Choosing another channel removes this screen inside the key press that draws it.
+        if (destroyed) return;
         draw();
         // PlayerView.isPictureClear (silo-apple b54178b4).
         logo?.draw(view, controlsHidden() && !timelineOnly() && !scrub.holding && !channel?.covered());
@@ -742,11 +752,7 @@ export function mountPlayerScreen(
         }
         // Back hides the controls first, including over a paused picture.
         if (key === "back" && playing && !controlsHidden() && !scrub.active) {
-            hideTimeline();
-            cancelHide?.();
-            cancelHide = undefined;
-            dismissed = true;
-            render();
+            dismissControls();
             return;
         }
         reveal();
@@ -939,6 +945,7 @@ export function mountPlayerScreen(
 
     return {
         destroy() {
+            destroyed = true;
             roomPanel?.destroy();
             roomPanel = undefined;
             stopCompanionAuthority?.();

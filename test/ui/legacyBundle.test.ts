@@ -2437,3 +2437,47 @@ test("the lowered Arabic player moves left into the following season and Back re
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });
+
+test("lowered Arabic channel cards mirror around the playing channel and a hold returns to its card", async () => {
+    const { tv, violations } = await openPackage(ageEngine);
+    try {
+        const settings = new FakeSettings(tv.fake);
+        settings.revision = 33;
+        settings.profile().set(APP_LANGUAGE_KEY, "ar");
+        const onNow = { status: 200, body: fixture("tv_on_now") };
+        tv.fake.script("/tv/capabilities", { status: 200, body: fixture("tv_capabilities_available") });
+        tv.fake.script("/tv/on-now?limit=100", onNow);
+        tv.fake.script("/tv/channels", { status: 200, body: fixture("tv_channels_list") });
+        tv.fake.script("/tv/channels/ch-000/tune", { status: 200, body: { ...fixture("tv_tune_on_air"),
+            file_id: "42", media_item_id: "movie:m0001", start_position_seconds: 0 } });
+        tv.fake.script("/tv/on-now?channel_id=ch-000&upcoming=5", { status: 200, body: fixture("tv_on_now_channel") });
+        tv.fake.script("/tv/collections", { status: 200, body: fixture("tv_collections_list_with_hidden") });
+        tv.fake.script("/tv/on-now?limit=40&around=ch-000&collection_id=col-1", onNow);
+        tv.fake.script("/tv/on-now?channel_id=ch-001&upcoming=5", onNow);
+        await tv.page.evaluate(() => localStorage.setItem("auger.liveView", "onNow"));
+        await signIn(tv);
+        await pauseTvClock(tv);
+        await tv.page.locator('[data-focus="live"]').focus();
+        await tv.page.keyboard.press("Enter");
+        await tv.page.locator('[data-focus="channel:ch-000"]').click();
+        await finishPrepare(tv);
+        await tv.remote(40);
+        const first = tv.page.locator('[data-focus="more:ch-000"]');
+        await first.waitFor({ timeout: 5000 });
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "more:ch-000");
+        await tv.remote(LEFT);
+        assert.equal(await tv.focused(), "more:ch-001");
+        assert.ok((await first.boundingBox())!.x > (await tv.page.locator(".shelf-channel:focus").boundingBox())!.x);
+        await tv.page.keyboard.down("Enter");
+        await tv.jump(500);
+        await tv.page.keyboard.up("Enter");
+        assert.equal(await tv.focused(), "channel-panel:watch");
+        await tv.remote(LEFT);
+        assert.equal(await tv.focused(), "channel-panel:favorite");
+        await tv.remote(BACK);
+        assert.equal(await tv.focused(), "more:ch-001");
+        assert.deepEqual(violations, []);
+        assert.deepEqual(bundleReads(tv), LEGACY);
+    } finally { await tv.page.context().close(); }
+});

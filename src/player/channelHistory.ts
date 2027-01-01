@@ -38,15 +38,32 @@ export class ChannelHistory {
         this.save();
     }
 
+    remove(id: string): void {
+        this.recent = this.recent.filter(item => item !== id);
+        this.save();
+    }
+
+    /** A mark the viewer just changed outlives the answer kept from before it. */
+    mark(id: string, favorite: boolean): void {
+        const item = this.known.get(id);
+        if (item) this.known.set(id, { ...item, channel: { ...item.channel, favorite } });
+    }
+
     invalidate(): void {
         this.known = new Map();
     }
 
     async list(session: NativeSession, schedule: OnNow, signal: AbortSignal): Promise<LiveTVOnNowItem[]> {
+        return (await this.read(session, schedule, signal)).items;
+    }
+
+    /** LiveTVStore+PlayerRows.swift:8-61. Not whole when a read failed. A channel the Profile cannot watch now is left out. */
+    async read(session: NativeSession, schedule: OnNow, signal: AbortSignal, besides?: string, limit = 20): Promise<{ items: LiveTVOnNowItem[]; whole: boolean }> {
         if (this.revision !== schedule.revision) this.invalidate();
         this.revision = schedule.revision;
         const known = this.known;
-        const items = await Promise.all(this.ids.map(async id => {
+        let whole = true;
+        const readItem = async (id: string) => {
             const cached = schedule.watchedItem(id) ?? known.get(id);
             if (cached?.now && !cached.channel.unplayable) {
                 const program = cached.now.program;
@@ -59,10 +76,16 @@ export class ChannelHistory {
                 return item;
             } catch (error) {
                 if (signal.aborted || lostTV(error) || error instanceof ApiError && error.status === 401) throw error;
+                if (!(error instanceof ApiError && error.status === 404)) whole = false;
                 return undefined;
             }
-        }));
-        return items.filter((item): item is LiveTVOnNowItem => !!item);
+        };
+        const ids = this.ids.filter(id => id !== besides);
+        const items: LiveTVOnNowItem[] = [];
+        while (ids.length && items.length < limit) {
+            for (const item of await Promise.all(ids.splice(0, limit - items.length).map(readItem))) if (item) items.push(item);
+        }
+        return { items, whole };
     }
 
     held(): void {
