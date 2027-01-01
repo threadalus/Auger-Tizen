@@ -411,7 +411,11 @@ for (const mode of ["auto", "always"] as const) test(`${mode} uses full fallback
     const unrelated = { ...track, language: "it", label: "Italian" };
     assert.equal(initialSubtitle(auto, [unrelated, french], { ...settings, signature: unrelated }), unrelated.trackId, "the viewer's own pick wins in any language");
     assert.equal(initialSubtitle(auto, [unrelated, french], settings), french.trackId);
-    assert.equal(savedSubtitle([unrelated, french], { ...settings, signature: unrelated }), unrelated);
+    for (const pick of [track, unrelated]) {
+        const preferences = { ...settings, signature: { ...pick, label: "Renamed" } };
+        assert.equal(savedSubtitle([pick, french], preferences), pick);
+        assert.deepEqual(playableIntent({ kind: "track", signature: pick, saved: true }, [pick, french], preferences), { kind: "track", signature: pick, saved: true });
+    }
     for (const pick of [{ ...unrelated, trackId: "it-forced", forced: true }, signs]) {
         for (const showForced of [true, false]) {
             const preferences = { ...settings, showForced, signature: pick };
