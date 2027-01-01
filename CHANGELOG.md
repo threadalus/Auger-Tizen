@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.44.1] - 2027-01-01
+
+### Fixes
+
+- **Playback**: Offer Retry for a lost session and fix four small player and Live TV faults ([#1482](https://github.com/threadalus/Auger-Tizen/pull/1482), [`17382720`](https://github.com/threadalus/Auger-Tizen/commit/17382720))
+
 ## [1.44.0] - 2027-01-01
 
 ### Features
