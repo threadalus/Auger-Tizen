@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.33.0] - 2027-01-01
+
+### Features
+
+- **Profiles**: List and remove allowed titles in Edit Profile ([#1458](https://github.com/threadalus/Auger-Tizen/pull/1458), [`083eca94`](https://github.com/threadalus/Auger-Tizen/commit/083eca94))
+
 ## [1.32.2] - 2027-01-01
 
 ### Fixes
