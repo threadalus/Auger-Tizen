@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decodeCatalogSubtitles, decodeSubtitlePreferences, type CatalogSubtitleTrack, type SubtitlePreferences } from "../../src/contracts/v2/preplaySubtitles.ts";
-import { initialSubtitle, preferredCatalogSubtitle, startSubtitleTrackId } from "../../src/player/preplaySubtitles.ts";
+import { initialSubtitle, playableIntent, preferredCatalogSubtitle, startSubtitleTrackId } from "../../src/player/preplaySubtitles.ts";
 import { subtitlePillSummary, titleIndicatesCommentary } from "../../src/player/trackLabels.ts";
 import type { AudioTrackInfo, SubtitleTrack } from "../../src/contracts/v2/playback.ts";
 import type { PlayableFile } from "../../src/contracts/v2/catalog.ts";
@@ -187,6 +187,15 @@ test("a saved match prefers its source on equal scores, then the first track in 
     assert.equal(initialSubtitle(auto, [track, better], { ...anyLanguage, signature }), better.trackId, "a stronger label match beats source");
     assert.equal(initialSubtitle({ kind: "track", signature: track, saved: true }, [track, second]), track.trackId, "a saved tie never becomes an ambiguous manual pick");
     assert.throws(() => initialSubtitle({ kind: "track", signature: track }, [track, second]));
+});
+
+test("a saved choice stays while any matching track can play, and becomes Auto once none can", () => {
+    const saved = { kind: "track", signature: track, saved: true } as const;
+    const second = { ...track, trackId: "second" };
+    assert.deepEqual(playableIntent(saved, [track, second]), saved);
+    assert.deepEqual(playableIntent(saved, [{ ...track, unplayable: true }, second]), saved);
+    assert.deepEqual(playableIntent(saved, [forced]), auto);
+    assert.deepEqual(playableIntent(saved, [{ ...track, unplayable: true }]), auto);
 });
 
 test("a saved regional track wins over another region listed first", () => {
