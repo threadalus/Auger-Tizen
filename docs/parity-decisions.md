@@ -20,6 +20,10 @@ Deliberate divergences from `silo-apple`, owner layout decisions, and backend/se
   - Held-request blocking covers every AI job for that file until answered or discarded (stricter than Apple's identical-request hold) to prevent duplicate billable jobs; `listStoredSubtitles` can omit unrecognized provider languages, so never map list indices to playback ordinals (`sync_key=stored-{id}` only).
   - Subtitle Sync uses 3 s polling (5 min cap) without realtime events, floating video card, tab-open re-arming, or legacy fallback; retimed non-shown tracks rely on server `Cache-Control: private, no-cache`. Secondary sidecars decode on their own per-track timing origin (`timingOriginSeconds ?? 0`, matching `silo-server/internal/api/handlers/playback_v3.go:4960` and Apple TV `AetherPlaybackController.swift:940-952`) rather than inheriting the primary artifact's origin (#1077); AVPlay-rendered primary support remains gated off by default pending S95C clock/position verification.
 
+## Allowed titles in Edit Profile
+
+At `silo-apple` `9cf66a72`, `ProfileEditorView.swift:350-364,409-420,1146-1156` and `ProfileAllowances.swift:21-49,120-149,188-212,232-286` use the saved maturity limits and remove a title without confirmation. Auger lists and removes individual titles only. With no search or Collection controls, focus falls back to Done when the last title leaves. A missing capability route or an explicit denial hides the row. Retry resumes the failed page. After an uncertain removal, Auger checks the list before another removal can be sent.
+
 ## Samsung TV Settings
 
 The reference for #1212 is `silo-apple` at `39fedb946d5af37801246083ca9bd50092b3d8b1`.

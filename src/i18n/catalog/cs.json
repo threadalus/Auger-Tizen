@@ -973,6 +973,7 @@
  "profiles.delete.confirmTitle": "Smazat profil {name}?",
  "profiles.delete.option": "Smazat profil",
  "profiles.edit.age": "Nejvyšší doporučený věk",
+ "profiles.edit.allowancesError": "Aplikaci Silo se nepodařilo ověřit, zda můžete povolit jednotlivé tituly.",
  "profiles.edit.initials": "Použít iniciály",
  "profiles.edit.manage": "Spravovat profily",
  "profiles.edit.pinLabel": "Nový 4místný PIN (nevyplňujte, chcete-li zachovat stávající)",
@@ -1890,5 +1891,10 @@
  "watchParty.whoSeen.title": "Kdo už viděl",
  "watchParty.whoSeen.watched": "Zhlédnuto",
  "watchParty.whoSeen.watchlist": "{state} · na seznamu ke zhlédnutí",
+ "web.profiles.allowedTitles.heading": "Povolené tituly",
+ "web.profiles.allowedTitles.hint": "Tituly, které tento profil může sledovat, i když přesahují jeho limit.",
+ "web.profiles.allowedTitles.none": "Zatím nejsou povoleny žádné tituly.",
+ "web.profiles.allowedTitles.showMore": "Zobrazit další",
+ "web.profiles.allowedTitles.stopAllowing": "Zrušit povolení: {title}",
  "web.player.session.endedNoProgress": "Přehrávání bylo zastaveno, protože se příliš dlouho nehýbalo z místa."
 }

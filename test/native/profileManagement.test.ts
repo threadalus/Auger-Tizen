@@ -535,3 +535,129 @@ test("turning Child off does not silently drop existing rating, request or libra
     assert.equal(await management.save(signal), "saved");
     assert.deepEqual(writes(h)[0]?.body, { is_child: false });
 });
+
+const allowanceCheck = "/capabilities/title-allowances";
+const advertised = { status: 200, body: { state: "available", allowed: true, server_collections: false, revision: "1" } };
+const titlePage = "/profiles/p-kid/allowed-titles?limit=50";
+const removeTitle = "/profiles/p-kid/allowed-titles/movie%3Aa";
+
+async function limitedEditor() {
+    const { h, profiles, primary } = await household();
+    const items = h.fake.profiles.items;
+    assert.ok(Array.isArray(items));
+    h.fake.profiles.items = [items[0], { ...items[1], max_advisory_age: 0, is_child: false }];
+    h.core.profiles.select(primary);
+    const management = new ProfileManagement(h.core);
+    assert.equal(management.begin(profiles), "ready");
+    const signal = new AbortController().signal;
+    const draft = await management.openEditor("p-kid", signal);
+    h.fake.script(allowanceCheck, advertised);
+    assert.equal(await management.checkTitleAllowances(signal), true);
+    return { h, management, draft, signal, primary };
+}
+
+test("Allowed titles requires the verified Primary, saved maturity limits and a successful support check", async () => {
+    const { h, primary } = await household();
+    const items = h.fake.profiles.items;
+    assert.ok(Array.isArray(items));
+    const id = "p/kid?1";
+    h.fake.changePin(primary.id, "1357");
+    h.fake.profiles.items = [{ ...items[0], has_pin: true, max_content_rating: "PG" }, { ...items[1], id, max_content_rating: "PG" }];
+    const management = new ProfileManagement(h.core);
+    const signal = new AbortController().signal;
+    const read = () => management.allowedTitles(undefined, signal);
+    const remove = () => management.removeAllowedTitle("movie:a/b?c", signal);
+    assert.equal(management.begin(await h.core.profiles.list()), "pin_required");
+    assert.equal((await management.verifyPin("0000", signal)).status, "wrong_pin");
+    await assert.rejects(read());
+    await assert.rejects(remove());
+    assert.equal((await management.verifyPin("1357", signal)).status, "verified");
+    const token = h.core.session.activeProfile?.token;
+    assert.ok(token);
+    await management.openEditor(primary.id, signal);
+    assert.equal(await management.checkTitleAllowances(signal), false);
+    await assert.rejects(read());
+    const draft = await management.openEditor(id, signal);
+    draft.access.rating = "";
+    await assert.rejects(read());
+    await assert.rejects(remove());
+    const path = "/profiles/p%2Fkid%3F1/allowed-titles";
+    h.fake.script(allowanceCheck, advertised);
+    assert.equal(await management.checkTitleAllowances(signal), true);
+    const page = path + "?limit=50&cursor=next%2F%2B%3D";
+    h.fake.script(page, { status: 200, body: { items: [{ content_id: "movie:a/b?c", title: "Heat", type: "movie", year: 1995 }],
+        page: { has_more: true, next_cursor: "opaque" } } });
+    const result = await management.allowedTitles("next/+=", signal);
+    assert.deepEqual(result.items.map(({ id, title, year }) => [id, title, year]), [["movie:a/b?c", "Heat", 1995]]);
+    assert.equal(result.nextCursor, "opaque");
+    h.fake.script(path + "/movie%3Aa%2Fb%3Fc", { status: 204 });
+    assert.equal(await remove(), "removed");
+    assert.deepEqual(draft.patch(), { max_content_rating: null });
+    const requests = h.fake.requests.filter(r => r.path.includes("allowed-titles") || r.path === allowanceCheck);
+    assert.deepEqual(requests.map(r => [r.method, r.path, r.body]), [
+        ["GET", allowanceCheck, undefined], ["GET", page, undefined], ["DELETE", path + "/movie%3Aa%2Fb%3Fc", undefined],
+    ]);
+    for (const r of requests) {
+        assert.equal(r.headers["x-profile-id"], primary.id);
+        assert.equal(r.headers["x-profile-token"], token);
+    }
+});
+
+test("Allowed titles ignores unsaved limits, quality, Child and Library restrictions", async () => {
+    const { management, h, draft, signal } = await editingKid();
+    draft.access.rating = "PG";
+    draft.access.age = 8;
+    draft.access.restricted = true;
+    assert.equal(await management.checkTitleAllowances(signal), false);
+    await assert.rejects(management.allowedTitles(undefined, signal));
+    await assert.rejects(management.removeAllowedTitle("movie:a", signal));
+    assert.deepEqual(h.fake.paths().filter(path => /allowance|allowed-titles/.test(path)), []);
+});
+
+test("Allowed titles rejects broken pages and never replays a removal after refresh or an ambiguous answer", async () => {
+    const { h, management, signal } = await limitedEditor();
+    h.fake.script(titlePage, { status: 200, body: { items: [], page: { has_more: true } } });
+    await assert.rejects(management.allowedTitles(undefined, signal), ApiError);
+    h.fake.expireAccessTokens();
+    await assert.rejects(management.removeAllowedTitle("movie:a", signal), /401/);
+    assert.equal(h.fake.paths().filter(path => path === "POST /auth/refresh").length, 1);
+    assert.deepEqual(h.fake.paths().filter(path => path.includes("allowed-titles")), ["GET " + titlePage, "DELETE " + removeTitle]);
+    for (const reply of [{ status: 200 }, { status: 408 }, { status: 503 }]) {
+        const next = await limitedEditor();
+        next.h.fake.script(removeTitle, reply);
+        assert.equal(await next.management.removeAllowedTitle("movie:a", next.signal), "unconfirmed");
+        assert.deepEqual(next.h.fake.paths().filter(path => path.startsWith("DELETE ")), ["DELETE " + removeTitle]);
+    }
+});
+
+for (const exit of ["close", "replace", "late"]) {
+    test(`Allowed titles cancels reads and removals on ${exit} and cannot borrow a successor's Authority`, async () => {
+        for (const path of [titlePage, removeTitle]) {
+            const { h, management, signal, primary } = await limitedEditor();
+            const hold = h.fake.hold(path, exit === "late");
+            h.fake.script(path, path === titlePage ? { status: 200, body: { items: [], page: { has_more: false } } } : { status: 204 });
+            const result = path === titlePage ? management.allowedTitles(undefined, signal) : management.removeAllowedTitle("movie:a", signal);
+            const failed = assert.rejects(result);
+            await settle();
+            assert.equal(h.fake.heldReplies, 1);
+            if (exit === "replace") {
+                h.core.profiles.clear();
+                h.core.profiles.select(primary);
+            } else management.close();
+            await settle();
+            assert.equal(h.fake.heldReplies, exit === "late" ? 1 : 0);
+            hold.release();
+            await failed;
+            assert.equal(activeId(h), primary.id);
+            await assert.rejects(management.allowedTitles(undefined, signal));
+            await assert.rejects(management.removeAllowedTitle("movie:a", signal));
+            assert.deepEqual(h.fake.paths().filter(p => p.includes("allowed-titles")), [(path === titlePage ? "GET " : "DELETE ") + path]);
+        }
+    });
+}
+
+test("Allowed titles rejects empty and relative path components without sending a removal", async () => {
+    const { h, management, signal } = await limitedEditor();
+    for (const id of ["", ".", ".."]) await assert.rejects(management.removeAllowedTitle(id, signal));
+    assert.deepEqual(h.fake.paths().filter(path => path.startsWith("DELETE ")), []);
+});

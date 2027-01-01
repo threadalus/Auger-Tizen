@@ -14,9 +14,10 @@ import { onCatalogLoaded, translate, type MessageKey } from "../i18n/translate.t
 import { centredDialog } from "./confirmationDialog.ts";
 import { physicalKey } from "./keys.ts";
 import { pinProblem, pinScreen } from "./pinScreen.ts";
+import { showAllowedTitles } from "./profileAllowances.ts";
 import { profileAvatar } from "./profilePicker.ts";
 import { builtInAvatars, PROFILE_STYLES, profilePresets } from "./profilePresets.ts";
-import { actions, button, el, type Control, type Screen } from "./screen.ts";
+import { actions, button, el, loadingSpinner, type Control, type Screen } from "./screen.ts";
 import { field, textInput } from "./marquee.ts";
 import { navigationIcon } from "./navigationIcon.ts";
 import { lateRedraw } from "./selectRelease.ts";
@@ -128,6 +129,25 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
                 updateLibraries();
             }
         });
+    };
+
+    let allowances: "hidden" | "failed" | "retrying" | "available" = "hidden";
+    let updateAllowanceRow: (() => void) | undefined;
+    const checkAllowances = async (): Promise<void> => {
+        const authority = options.server.session.authoritySignal;
+        if (allowances === "failed") {
+            allowances = "retrying";
+            updateAllowanceRow?.();
+        }
+        try {
+            const available = await management.checkTitleAllowances(controller.signal);
+            if (ended || authority.aborted) return;
+            allowances = available ? "available" : "hidden";
+        } catch {
+            if (ended || authority.aborted) return;
+            allowances = "failed";
+        }
+        updateAllowanceRow?.();
     };
 
     const submitEdit = async (action: "save" | "delete"): Promise<void> => {
@@ -339,7 +359,7 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
         pinBlock.append(field(pinInput, "lock"), pinHint);
         if (!draft.removePin) column.appendChild(section(translate(profile?.hasPin ? "profiles.edit.pinLabel" : "newProfile.pin"), pinBlock));
         const pickerOption = (value: string | number | null, label: string): readonly [string | number | null, string] => [value, label];
-        const showPicker = (key: string, returnFocus: string, title: string, choices: readonly (readonly [string | number | null, string])[], current: string | number | null, select: (value: string | number | null) => void): void => {
+        const returnToRow = (returnFocus: string) => {
             const formScrollTop = column.scrollTop;
             const rowSelector = `[data-focus="${returnFocus}"]`;
             const rowTop = column.querySelector<HTMLElement>(rowSelector)?.offsetTop ?? 0;
@@ -350,6 +370,10 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
                 const row = form?.querySelector<HTMLElement>(rowSelector);
                 if (form && row) form.scrollTop = formScrollTop + row.offsetTop - rowTop;
             };
+            return { close, formScrollTop };
+        };
+        const showPicker = (key: string, returnFocus: string, title: string, choices: readonly (readonly [string | number | null, string])[], current: string | number | null, select: (value: string | number | null) => void): void => {
+            const { close, formScrollTop } = returnToRow(returnFocus);
             const selected = choices.some(([value]) => value === current) ? current : choices[0]?.[0];
             const pickerControls: Control[] = [];
             const list = el("div", "settings-modal-options");
@@ -392,6 +416,74 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
             column.scrollTop = formScrollTop;
             pickerOpen = true;
         };
+        const pageLink = (control: Control): void => {
+            let press: { pointerId: number; top: number } | undefined;
+            const endPress = (event?: Event): void => {
+                if (event && "pointerId" in event && event.pointerId !== press?.pointerId) return;
+                document.removeEventListener("pointerup", endPress, true);
+                document.removeEventListener("pointercancel", endPress, true);
+                window.removeEventListener("blur", endPress);
+                if (event?.type === "pointerup" && event.target instanceof Node && control.element.contains(event.target)) return;
+                press = undefined;
+            };
+            control.element.addEventListener("pointerdown", event => {
+                if (event.button !== 0) return;
+                press = { pointerId: event.pointerId, top: column.scrollTop };
+                document.addEventListener("pointerup", endPress, true);
+                document.addEventListener("pointercancel", endPress, true);
+                window.addEventListener("blur", endPress);
+            }, { capture: true });
+            // On the column, because before Chromium 89 a capture listener on the row itself ran after the one that opens the picker.
+            column.addEventListener("click", event => {
+                // Restore the pre-focus offset before the picker opens. Remote clicks have no click count.
+                if (event.detail > 0 && press && (!("pointerId" in event) || event.pointerId === press.pointerId)) column.scrollTop = press.top;
+                endPress();
+            }, { capture: true });
+            const chevron = navigationIcon("chevron-right");
+            chevron.classList.add("settings-chevron");
+            chevron.setAttribute("aria-hidden", "true");
+            control.element.appendChild(chevron);
+        };
+        const allowedTitlesRow = (): void => {
+            const quality = controls[controls.length - 1]!;
+            const link = rowButton("edit-allowed-titles", "", () => {
+                if (allowances === "failed") void checkAllowances();
+                if (allowances !== "available") return;
+                const { close } = returnToRow(link.key);
+                pickerOpen = true;
+                updateLibraries = () => undefined;
+                redrawer = showAllowedTitles(management, options.server.session.authoritySignal, options.show, close);
+            }, row++);
+            link.element.className = "browse-button profile-settings-row";
+            const error = el("p", "signin-text signin-error", translate("profiles.edit.allowancesError"));
+            error.setAttribute("role", "alert");
+            // A late answer must not remount the name or PIN field, or replace the focused retry button.
+            updateAllowanceRow = () => {
+                const index = controls.indexOf(link);
+                if (allowances === "hidden") {
+                    if (document.activeElement === link.element) quality.element.focus();
+                    if (index >= 0) controls.splice(index, 1);
+                    link.element.remove();
+                    error.remove();
+                    return;
+                }
+                if (index < 0) controls.splice(controls.indexOf(quality) + 1, 0, link);
+                if (!link.element.parentNode) quality.element.after(link.element);
+                const available = allowances === "available";
+                const label = translate(available ? "web.profiles.allowedTitles.heading" : "profiles.access.retry");
+                link.element.replaceChildren(el("span", "settings-row-title", label));
+                link.element.setAttribute("aria-busy", String(allowances === "retrying"));
+                link.element.setAttribute("aria-disabled", String(allowances === "retrying"));
+                if (available) {
+                    error.remove();
+                    pageLink(link);
+                } else {
+                    link.element.before(error);
+                    if (allowances === "retrying") link.element.appendChild(loadingSpinner());
+                }
+            };
+            updateAllowanceRow();
+        };
         const setting = (key: string, label: MessageKey, value: string | boolean, change: () => void, detail?: MessageKey,
             choices?: readonly (readonly [string | number | null, string])[], select?: (value: string | number | null) => void,
             pickerValue: string | number | null = typeof value === "string" ? value : null): void => {
@@ -423,34 +515,7 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
             } else {
                 control.element.appendChild(el("span", "settings-row-value", display));
             }
-            if (choices !== undefined) {
-                let press: { pointerId: number; top: number } | undefined;
-                const endPress = (event?: Event): void => {
-                    if (event && "pointerId" in event && event.pointerId !== press?.pointerId) return;
-                    document.removeEventListener("pointerup", endPress, true);
-                    document.removeEventListener("pointercancel", endPress, true);
-                    window.removeEventListener("blur", endPress);
-                    if (event?.type === "pointerup" && event.target instanceof Node && control.element.contains(event.target)) return;
-                    press = undefined;
-                };
-                control.element.addEventListener("pointerdown", event => {
-                    if (event.button !== 0) return;
-                    press = { pointerId: event.pointerId, top: column.scrollTop };
-                    document.addEventListener("pointerup", endPress, true);
-                    document.addEventListener("pointercancel", endPress, true);
-                    window.addEventListener("blur", endPress);
-                }, { capture: true });
-                // On the column, because before Chromium 89 a capture listener on the row itself ran after the one that opens the picker.
-                column.addEventListener("click", event => {
-                    // Restore the pre-focus offset before the picker opens. Remote clicks have no click count.
-                    if (event.detail > 0 && press && (!("pointerId" in event) || event.pointerId === press.pointerId)) column.scrollTop = press.top;
-                    endPress();
-                }, { capture: true });
-                const chevron = navigationIcon("chevron-right");
-                chevron.classList.add("settings-chevron");
-                chevron.setAttribute("aria-hidden", "true");
-                control.element.appendChild(chevron);
-            }
+            if (choices !== undefined) pageLink(control);
             row++;
             column.appendChild(control.element);
         };
@@ -482,6 +547,7 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
                     const quality = [pickerOption("", noLimit), pickerOption("1080p", "1080p"), pickerOption("2160p", "4K (2160p)")];
                     if (access.quality !== "" && !quality.some(([value]) => value === access.quality)) quality.push(pickerOption(access.quality, access.quality));
                     setting("edit-quality", "profiles.edit.quality", quality.find(([value]) => value === access.quality)?.[1] ?? access.quality, () => undefined, undefined, quality, value => { access.quality = String(value ?? ""); }, access.quality);
+                    allowedTitlesRow();
                 }
                 if (requestsSupported) setting("edit-requests", "newProfile.requestsAllowed", access.requests === true,
                     () => { draft.setRequestsAllowed(!access.requests); }, "newProfile.requestsAllowedHelp");
@@ -722,6 +788,7 @@ export function createProfileFlow(options: Options): ProfileCreateFlow {
             if (ended) return;
             draft = fresh;
             openForm();
+            void checkAllowances();
         }, failure => { if (!ended) showProblem(errorMessage(errorState(failure))); });
     };
     const begin = management.begin(options.household.items);

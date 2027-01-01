@@ -973,6 +973,7 @@
  "profiles.delete.confirmTitle": "{name}を削除しますか？",
  "profiles.delete.option": "プロフィールを削除",
  "profiles.edit.age": "推奨年齢の上限",
+ "profiles.edit.allowancesError": "Siloは作品ごとの許可を設定できるかどうかを確認できませんでした。",
  "profiles.edit.initials": "イニシャルを使用",
  "profiles.edit.manage": "プロフィールを管理",
  "profiles.edit.pinLabel": "新しい4桁のPIN（空欄にすると現在のPINを維持）",
@@ -1890,5 +1891,10 @@
  "watchParty.whoSeen.title": "視聴済みのメンバー",
  "watchParty.whoSeen.watched": "視聴済み",
  "watchParty.whoSeen.watchlist": "{state} · ウォッチリスト",
+ "web.profiles.allowedTitles.heading": "許可済みのタイトル",
+ "web.profiles.allowedTitles.hint": "制限を超えていても、このプロフィールで視聴できるタイトルです。",
+ "web.profiles.allowedTitles.none": "許可済みのタイトルはまだありません。",
+ "web.profiles.allowedTitles.showMore": "さらに表示",
+ "web.profiles.allowedTitles.stopAllowing": "{title}の許可を取り消す",
  "web.player.session.endedNoProgress": "再生が長時間停止したままだったため、再生を停止しました。"
 }
