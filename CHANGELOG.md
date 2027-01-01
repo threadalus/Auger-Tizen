@@ -6,6 +6,18 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.31.0] - 2027-01-01
+
+### Features
+
+- **Settings**: Ask for a subtitle language before Always on ([#1456](https://github.com/threadalus/Auger-Tizen/pull/1456), [`0808c750`](https://github.com/threadalus/Auger-Tizen/commit/0808c750))
+
+## [1.30.3] - 2027-01-01
+
+### Fixes
+
+- **Home**: Keep your place, edits and display settings after reconnecting ([#1451](https://github.com/threadalus/Auger-Tizen/pull/1451), [`2172048d`](https://github.com/threadalus/Auger-Tizen/commit/2172048d))
+
 ## [1.30.2] - 2027-01-01
 
 ### Fixes
