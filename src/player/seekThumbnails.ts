@@ -19,6 +19,10 @@ export class SeekThumbnails {
     private active: AbortController | undefined;
     private manifest: TrickplayManifest | undefined;
     private available: boolean | undefined;
+    /** Shared by every target, so a newer press never restarts a read the last one began (ServerTrickplay.swift keeps its fetches too). */
+    private checking: Promise<boolean> | undefined;
+    private renewing: Promise<TrickplayManifest> | undefined;
+    private readonly lifetime = new AbortController();
     private failedUntil = 0;
     private closed = false;
     private chapterSheets?: SeekThumbnails;
@@ -43,6 +47,7 @@ export class SeekThumbnails {
     destroy(): void {
         this.chapterSheets?.destroy();
         this.closed = true;
+        this.lifetime.abort();
         this.active?.abort();
         this.active = undefined;
         this.manifest = undefined;
@@ -60,17 +65,13 @@ export class SeekThumbnails {
             if (request.signal.aborted || this.closed || this.active !== request) throw abortedError();
         };
         try {
-            if (this.available === undefined) {
-                const files = await this.session.call({ ...operations.watchTrickplayFiles(this.contentId, this.fileId), profileScoped: true, signal: request.signal });
-                current();
-                this.available = files.includes(this.fileId);
-            }
-            if (!this.available) return undefined;
+            const available = this.available ?? await this.check();
+            current();
+            if (!available) return undefined;
             let manifest = this.manifest;
             if (manifest === undefined || manifest.expiresAt <= this.clock.now() + RENEWAL_MARGIN_MS) {
-                manifest = await this.renew(request.signal);
+                manifest = await this.renew();
                 current();
-                this.manifest = manifest;
             }
             for (let attempt = 0; attempt < 2; attempt++) {
                 const tile = thumbnailAt(manifest, seconds);
@@ -83,9 +84,8 @@ export class SeekThumbnails {
                     current();
                     // DOM image errors do not expose HTTP status: renew once for any failed sheet.
                     if (attempt !== 0) throw error;
-                    manifest = await this.renew(request.signal);
+                    manifest = await this.renew();
                     current();
-                    this.manifest = manifest;
                 }
             }
         } catch {
@@ -101,11 +101,18 @@ export class SeekThumbnails {
         return undefined;
     }
 
-    private async renew(signal: AbortSignal): Promise<TrickplayManifest> {
-        const manifest = await this.session.call({
-            ...operations.watchTrickplay(this.contentId, this.fileId, this.session.http.base.origin), profileScoped: true, signal,
-        });
-        if (manifest.expiresAt <= this.clock.now()) throw new Error("Expired seek thumbnails");
-        return manifest;
+    private check(): Promise<boolean> {
+        return this.checking ??= this.session.call({ ...operations.watchTrickplayFiles(this.contentId, this.fileId), profileScoped: true, signal: this.lifetime.signal })
+            .then(files => this.available = files.includes(this.fileId))
+            .finally(() => { this.checking = undefined; });
+    }
+
+    private renew(): Promise<TrickplayManifest> {
+        return this.renewing ??= this.session.call({
+            ...operations.watchTrickplay(this.contentId, this.fileId, this.session.http.base.origin), profileScoped: true, signal: this.lifetime.signal,
+        }).then(manifest => {
+            if (manifest.expiresAt <= this.clock.now()) throw new Error("Expired seek thumbnails");
+            return this.manifest = manifest;
+        }).finally(() => { this.renewing = undefined; });
     }
 }

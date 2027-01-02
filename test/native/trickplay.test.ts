@@ -295,6 +295,37 @@ test("late old target and explicit cancellation cannot publish or poison the nex
     r.controller.destroy();
 });
 
+for (const path of ["/watch/movie-1", "/watch/movie-1/trickplay"]) {
+    test(`quick presses share one read of ${path}`, async () => {
+        const r = await rig();
+        const hold = r.h.fake.hold(path);
+        const first = r.provider.load(0, liveSignal(), NO_IMAGE);
+        await r.h.clock.advance(0);
+        const second = r.provider.load(10, liveSignal(), NO_IMAGE);
+        await r.h.clock.advance(0);
+        hold.release();
+        assert.equal(await first, undefined, "only the newest target shows");
+        assert.equal((await second)?.index, 1);
+        assert.equal(r.previews.watchReads, 1);
+        assert.equal(r.previews.manifestReads, 1);
+        r.provider.destroy();
+        r.controller.destroy();
+    });
+}
+
+test("leaving the player cancels a preview list still on its way", async () => {
+    const r = await rig();
+    const hold = r.h.fake.hold("/watch/movie-1/trickplay");
+    const pending = r.provider.load(0, liveSignal(), NO_IMAGE);
+    await r.h.clock.advance(0);
+    assert.equal(r.h.fake.heldReplies, 1);
+    r.provider.destroy();
+    assert.equal(await pending, undefined);
+    assert.equal(r.h.fake.heldReplies, 0);
+    hold.release();
+    r.controller.destroy();
+});
+
 for (const end of ["cancel", "file", "profile", "background", "exit", "quality", "physical-seek"] as const) {
     test(`${end} invalidates a late thumbnail without any preview seek`, async () => {
         const r = await rig();
