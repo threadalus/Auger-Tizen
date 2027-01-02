@@ -8,6 +8,10 @@ On a push to `main`, `Tizen Builds` reuses a UI shard only if that shard passed 
 
 Any other tracked change, including a nested changelog or another Markdown file, runs the tests. The tests also run if the hash or lookup fails, or if the earlier step is missing, skipped or failed. Each job keeps its required name. Start `Tizen Builds` by hand to run every shard regardless.
 
+## Apple TV parity
+
+`Apple TV parity` runs `scripts/ci/check-parity.py` on every pull request. It proves that approvals, tests, source lines and pictures are referenced, not that they are genuine or that every state is listed. It isn't a required context in the ruleset, but `scripts/pr-gate.py` stops on any failing check.
+
 ## Documentation-only pull requests
 
 When a pull request changes only `docs/`, `.kody/`, `.out-of-scope/` or Markdown files in the repository root, the `Tizen Builds` UI shards report success without running the UI tests (`scripts/ci/only-docs-changed.sh`). Type checks, the build, native tests and packaging still run. The push to `main` then runs the UI tests, because no pull request run did.
