@@ -2245,6 +2245,66 @@ journey("Continue network failure never sends playback and Retry resolves only o
     await tv.eventually(async () => await tv.page.evaluate(() => window.browseHarness.plays.length) === 1, "explicit network retry");
 });
 
+for (const id of ["movie:m0001", "episode:s1e12"]) for (const position of [420, 0, undefined]) {
+    journey(`Continue Watching menu for ${id} at ${position ?? "no position"} on Home and Explore All`, async tv => {
+        const menu = tv.page.getByRole("menu");
+        const plays = () => tv.page.evaluate(() => window.browseHarness.plays.map(p => [p.contentId, p.startSeconds]));
+        const expected: [string, number][] = [];
+        for (const expanded of [false, true]) {
+            if (expanded) await tv.page.locator('[data-focus="expand:resume/opaque"]').click();
+            const section = expanded ? '[data-view="homeSection:resume/opaque"]' : '[data-section="resume/opaque"]';
+            const card = tv.page.locator(`${section} [data-focus="${id}"]`);
+            await card.focus();
+            await tv.down(13);
+            await tv.jump(650);
+            await tv.up(13);
+            await menu.waitFor();
+            assert.equal(await tv.focused(), "watched");
+            assert.equal(await menu.getByRole("menuitem", { name: /^(Play|Resume)$/ }).count(), 0);
+            if (expanded) assert.equal(await menu.locator('[data-focus="remove"]').count(), 0);
+            await tv.remote(10009);
+            assert.equal(await menu.count(), 0);
+            assert.ok(await card.evaluate(node => node === document.activeElement));
+            assert.deepEqual(await plays(), expected);
+            if (!position) continue;
+            await tv.remote(10252);
+            expected.push([id, position]);
+            await tv.eventually(async () => (await plays()).length === expected.length, "Play/Pause starts once");
+            assert.deepEqual(await plays(), expected);
+            await tv.page.evaluate(() => window.browseHarness.resume());
+            await card.waitFor();
+        }
+    }, catalog => {
+        if (position === undefined) catalog.progress.delete(id);
+        else catalog.progress.set(id, position);
+    });
+}
+
+for (const failed of [false, true]) journey(`Explore All returns to Continue Watching when the item read ${failed ? "fails" : "has no actions"}`, async (tv, catalog) => {
+    await tv.page.locator('[data-focus="expand:resume/opaque"]').click();
+    const card = tv.page.locator('[data-view="homeSection:resume/opaque"] [data-focus="episode:s1e12"]');
+    await card.focus();
+    const path = "/catalog/items/episode%3As1e12?image_size=large";
+    const detail = catalog.route("GET", path, "p-owner")?.body;
+    assert.ok(detail && typeof detail === "object");
+    tv.fake.script(path, failed ? problem(404, "not_found", "Unavailable") : { status: 200, body: { ...detail, user_state: undefined, user_data: undefined } });
+    const before = tv.fake.requests.length;
+    await tv.down(13);
+    await tv.jump(650);
+    await tv.up(13);
+    await tv.eventually(async () => tv.fake.requests.slice(before).some(r => r.path === path) && tv.pendingReplies === 0, "item answered");
+    const alert = tv.page.getByRole("alertdialog");
+    if (failed) {
+        await alert.waitFor();
+        assert.equal(await alert.locator("h2").innerText(), "Couldn't Update Item");
+        await tv.remote(10009);
+    }
+    await tv.eventually(() => card.evaluate(node => node === document.activeElement), "focus returns to the card");
+    assert.equal(await alert.count(), 0);
+    assert.equal(await tv.page.getByRole("menu").count(), 0);
+    assert.deepEqual(await tv.page.evaluate(() => window.browseHarness.plays), []);
+});
+
 journey("expanded Continue keeps episode cards and resumes while ordinary rows still open Details", async tv => {
     await tv.page.locator('[data-focus="expand:resume/opaque"]').click();
     await tv.page.locator('[data-view="homeSection:resume/opaque"] [data-focus="episode:s1e12"]').click();
@@ -2253,9 +2313,10 @@ journey("expanded Continue keeps episode cards and resumes while ordinary rows s
     await tv.remote(10009);
     assert.equal(await tv.focused(), "episode:s1e12");
     await tv.page.locator('[data-view="homeSection:resume/opaque"] [data-focus="episode:s1e12"]').click({ button: "right" });
-    await tv.page.locator('[data-focus="card-play"]').waitFor();
+    await tv.page.getByRole("menu").locator('[data-focus="watched"]').waitFor();
+    assert.equal(await tv.page.getByRole("menuitem", { name: /^(Play|Resume)$/ }).count(), 0);
     await tv.remote(10009);
-    await tv.page.locator('[data-view="homeSection:resume/opaque"] [data-focus="episode:s1e12"]').focus();
+    assert.equal(await tv.focused(), "episode:s1e12");
     await tv.remote(415);
     await tv.eventually(async () => await tv.page.evaluate(() => window.browseHarness.plays.length) === 1, "expanded episode handoff");
     await tv.page.evaluate(() => window.browseHarness.resume());

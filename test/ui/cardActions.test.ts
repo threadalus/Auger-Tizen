@@ -54,20 +54,20 @@ test("a Home card menu opens at once from the row, in Apple's order, with no tit
         const before = tv.fake.requests.length;
         await hold(tv, true);
         await menu(tv).waitFor();
-        assert.deepEqual(await rowLabels(tv), ["Resume", "Mark as Watched", "Add to Favorites", "Add to Watchlist", "Remove from Continue Watching"]);
+        assert.deepEqual(await rowLabels(tv), ["Mark as Watched", "Add to Favorites", "Add to Watchlist", "Remove from Continue Watching"]);
         assert.equal(tv.fake.requests.length, before, "the menu reads nothing; the row already holds its state");
         assert.equal(await menu(tv).locator("h1, h2").count(), 0, "a tvOS context menu has no title");
-        assert.equal(await menu(tv).locator(".card-menu-icon svg").count(), 5, "every row carries its symbol");
+        assert.equal(await menu(tv).locator(".card-menu-icon svg").count(), 4, "every row carries its symbol");
         assert.equal(await menu(tv).locator(".card-menu-destructive").innerText(), "Remove from Continue Watching");
-        assert.equal(await tv.focused(), "card-play");
+        assert.equal(await tv.focused(), "watched");
         await tv.remote(10009);
         assert.equal(await menu(tv).count(), 0);
         assert.equal(await tv.focused(), "movie:m0001");
         await hold(tv, false);
-        assert.deepEqual(await rowLabels(tv), ["Mark as Watched", "Add to Favorites", "Add to Watchlist"], "only Continue Watching offers Play and Remove");
+        assert.deepEqual(await rowLabels(tv), ["Mark as Watched", "Add to Favorites", "Add to Watchlist"], "this row has no Remove action");
         await tv.remote(10009);
         await hold(tv, true, "episode:s1e12");
-        assert.deepEqual(await rowLabels(tv), ["Play", "Mark as Unwatched", "Add to Favorites", "Add to Watchlist", "Remove from Next Up"], "an episode without a progress time is a Next Up dismissal");
+        assert.deepEqual(await rowLabels(tv), ["Mark as Unwatched", "Add to Favorites", "Add to Watchlist", "Remove from Next Up"], "an episode without a progress time is a Next Up dismissal");
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });
@@ -87,11 +87,11 @@ test("the open menu lifts its card's art as Apple's preview and places the platt
         await menu(tv).waitFor();
         await tv.page.waitForTimeout(400);
         assert.equal(await lifted(tv, true), true);
-        // Live tvOS capture: lifted art (86, 663) 396 x 220; platter left ~509, top ~597.
+        // The four-row menu keeps the same centre as the five-row menu after losing one 66 px row.
         assert.deepEqual(await rect(tv, art), [86, 663, 396, 220]);
         const platter = await rect(tv, ".card-menu");
         assert.equal(platter[0], 509);
-        assert.ok(Math.abs((platter[1] ?? 0) - 597) <= 2, `platter top ${platter[1]}`);
+        assert.ok(Math.abs((platter[1] ?? 0) - 630) <= 2, `platter top ${platter[1]}`);
         assert.equal(await tv.page.locator(art).evaluate(node => getComputedStyle(node).outlineColor), "rgba(0, 0, 0, 0)", "no focus outline on the preview");
         const caption = await rect(tv, '[data-section="continue_watching"] [data-focus="movie:m0001"] .browse-card-title');
         assert.equal(caption[0], 80, "the caption does not move");
@@ -232,13 +232,13 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) for (const can
     });
 }
 
-for (const reducedMotion of ["no-preference", "reduce"] as const) for (const repeat of [false, true]) {
-    test(`opening hold repeats ${repeat} cannot activate the new menu in ${reducedMotion}`, async () => {
+for (const reducedMotion of ["no-preference", "reduce"] as const) for (const repeat of [false, true]) for (const continuing of [false, true]) {
+    test(`opening hold repeats ${repeat} cannot activate the ${continuing ? "Continue Watching" : "Recently Added"} menu in ${reducedMotion}`, async () => {
         const tv = await openTv(browser, { app: "browse" });
         try {
             await tv.page.emulateMedia({ reducedMotion });
             const catalog = await start(tv);
-            await origin(tv).focus();
+            await origin(tv, continuing).focus();
             await tv.page.keyboard.down("Enter");
             await tv.jump(650);
             await row(tv, "Mark as Watched").waitFor();
@@ -248,10 +248,13 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) for (const rep
             assert.deepEqual(catalog.mutations, []);
             await tv.page.keyboard.up("Enter");
             assert.equal(await menu(tv).count(), 1, "the opening release cannot choose a row");
+            assert.deepEqual(catalog.mutations, []);
+            assert.deepEqual(await tv.page.evaluate(() => window.browseHarness.plays), []);
             await tv.page.keyboard.press("Enter");
             assert.equal(await menu(tv).count(), 0, "a fresh Select chooses the row and closes the menu");
             await tv.eventually(async () => catalog.mutations.length === 1, "watched sent");
             assert.deepEqual(catalog.mutations, ["POST /watched/movie%3Am0001"]);
+            assert.deepEqual(await tv.page.evaluate(() => window.browseHarness.plays), []);
             assert.deepEqual(tv.console, []);
         } finally { await tv.page.context().close(); }
     });
@@ -309,7 +312,7 @@ test("a menu reopened while its card's change is pending updates and re-enables 
     } finally { await tv.page.context().close(); }
 });
 
-test("a Select held on Resume while a pending change redraws the menu plays on release", async () => {
+test("a Select held on the disabled Continue Watching action stays inert through a menu redraw", async () => {
     const tv = await openTv(browser, { app: "browse" });
     try {
         const catalog = await start(tv);
@@ -318,18 +321,24 @@ test("a Select held on Resume while a pending change redraws the menu plays on r
         await row(tv, "Add to Favorites").click();
         await tv.eventually(async () => catalog.mutations.length === 1, "favorite sent");
         await hold(tv, true);
-        const resume = menu(tv).locator('[data-focus="card-play"]');
-        await resume.focus();
-        const before = await resume.elementHandle();
+        const watched = row(tv, "Mark as Watched");
+        assert.equal(await watched.getAttribute("aria-disabled"), "true");
+        assert.equal(await tv.focused(), "watched");
+        const before = await watched.elementHandle();
         assert.ok(before);
         await tv.down(13);
         answer.release();
         await row(tv, "Remove from Favorites").waitFor();
         assert.equal(await before.evaluate(node => node.isConnected), false, "the landed change redrew the menu");
-        assert.equal(await tv.focused(), "card-play");
+        assert.equal(await tv.focused(), "watched");
         await tv.up(13);
-        assert.equal(await menu(tv).count(), 0, "release chose the redrawn Resume");
-        await tv.eventually(async () => (await tv.page.evaluate(() => window.browseHarness.plays)).length === 1, "Resume plays");
+        assert.equal(await menu(tv).count(), 1, "release cannot choose a row that was disabled at keydown");
+        assert.deepEqual(catalog.mutations, ["PUT /favorites/movie%3Am0001"]);
+        await tv.remote(13);
+        await tv.eventually(async () => catalog.mutations.length === 2, "fresh Select chooses the redrawn row");
+        assert.equal(await menu(tv).count(), 0);
+        assert.deepEqual(catalog.mutations, ["PUT /favorites/movie%3Am0001", "POST /watched/movie%3Am0001"]);
+        assert.deepEqual(await tv.page.evaluate(() => window.browseHarness.plays), []);
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }
 });

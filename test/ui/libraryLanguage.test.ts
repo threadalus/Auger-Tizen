@@ -1,6 +1,6 @@
 // Card menus, For You and the library Browse page in the language the profile chose (silo-apple Components/MediaCard.swift,
 // Screens/Home/HomeView.swift, Screens/Recommendations/RecommendationsView.swift and tvOS/Screens/Libraries/*). German is
-// the shown language. Apple builds the card menu's Play, Mark as and Add to rows as plain strings, so they stay English.
+// the shown language. Apple builds the card menu's Mark as and Add to rows as plain strings, so they stay English.
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { Browser } from "playwright";
@@ -120,7 +120,7 @@ test("a Continue Watching card's menu names Remove in German, keeps Apple's plai
         await tv.up(13);
         const menu = tv.page.getByRole("menu");
         await menu.waitFor();
-        assert.deepEqual(await menu.locator(".card-menu-label").allInnerTexts(), ["Resume", "Mark as Watched", "Add to Favorites", "Add to Watchlist", de("cardMenu.removeContinueWatching")]);
+        assert.deepEqual(await menu.locator(".card-menu-label").allInnerTexts(), ["Mark as Watched", "Add to Favorites", "Add to Watchlist", de("cardMenu.removeContinueWatching")]);
         catalog.mutationFailure = problem(400, "validation_failed", "Not applied");
         await menu.getByRole("menuitem", { name: "Add to Favorites", exact: true }).click();
         const alert = tv.page.getByRole("alertdialog", { name: de("home.updateFailed.title") });
