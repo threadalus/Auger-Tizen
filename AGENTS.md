@@ -11,6 +11,7 @@ Auger is a third-party Samsung TV client for Silo. It targets Tizen 8.0+ (Chromi
 - **Syncing translations:** read [src/i18n/catalog/README.md](src/i18n/catalog/README.md).
 - **Writing or debugging Playwright UI tests (fake clock, jitter, captures):** read [test/README.md](test/README.md).
 - **Samsung simulator captures and Apple TV comparisons:** read [docs/evidence/simulator-evidence.md](docs/evidence/simulator-evidence.md).
+- **Publishing a release, urgent fixes, or what happens after a merge:** read [docs/releasing.md](docs/releasing.md#when-releases-go-out). Merging never publishes by itself.
 - **Renaming GitHub checks or ruleset contexts:** read [docs/ci-checks.md](docs/ci-checks.md).
 - **Deploying the Cloudflare diagnostics relay:** read [workers/diagnostics-relay/README.md](workers/diagnostics-relay/README.md).
 

@@ -1498,6 +1498,279 @@ def extract_step_run(job_block: str, step_name: str) -> str:
     return textwrap.dedent("\n".join(body))
 
 
+class ReleaseDecisionTest(unittest.TestCase):
+    """Runs the steps of release.yml that decide whether to publish, with GitHub answers from files."""
+
+    REQUIRED = ("All build and test checks", "Gitleaks secret scan", "Hygiene")
+    REPO = "repos/threadalus/Auger-Tizen"
+
+    def setUp(self):
+        self.workflow = (SCRIPT_DIR.parent / ".github/workflows/release.yml").read_text(
+            encoding="utf-8"
+        )
+        self.prepare = extract_job_block(self.workflow, "prepare")
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        self.work, self.answers = root / "work", root / "answers"
+        for folder in (self.work / "scripts", self.answers, root / "bin"):
+            folder.mkdir(parents=True)
+        # Answers only `gh api PATH --jq EXPR`, so a step that tried to write would fail.
+        stub = root / "bin/gh"
+        stub.write_text(
+            "#!/usr/bin/env bash\n"
+            "set -euo pipefail\n"
+            '[[ "$1" == "api" ]]\n'
+            'for arg in "${@:2}"; do [[ "${arg}" == "--paginate" ]] || args+=("${arg}"); done\n'
+            'set -- "${args[@]}"\n'
+            '[[ $# -eq 3 && "$2" == "--jq" ]]\n'
+            'path="${1%%[?]*}"\n'
+            # Like gh, prints the error body to stdout too.
+            'if [[ "${path}" == */pulls/404 ]]; then\n'
+            """  echo '{"message":"Not Found"}'; echo "gh: Not Found (HTTP 404)" >&2; exit 1\n"""
+            "fi\n"
+            'exec jq -r "$3" "${ANSWERS}/$(tr / _ <<< "${path}")"\n',
+            encoding="utf-8",
+        )
+        stub.chmod(0o755)
+        self.env = {
+            **os.environ,
+            "PATH": f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_AUTHOR_NAME": "Test",
+            "GIT_AUTHOR_EMAIL": "test@example.com",
+            "GIT_COMMITTER_NAME": "Test",
+            "GIT_COMMITTER_EMAIL": "test@example.com",
+            "ANSWERS": str(self.answers),
+            "RUNNER_TEMP": str(root),
+            "GITHUB_REPOSITORY": "threadalus/Auger-Tizen",
+            "GITHUB_REF": "refs/heads/main",
+        }
+        self.answer(
+            "rules/branches/main",
+            [
+                {"type": "deletion"},
+                {
+                    "type": "required_status_checks",
+                    "parameters": {
+                        "required_status_checks": [
+                            {"context": name} for name in self.REQUIRED
+                        ]
+                    },
+                },
+            ],
+        )
+        self.published: list[str] = []
+        self.git("init", "--quiet", "--initial-branch=main")
+        for name in ("generate-changelog.py", "release-version.py"):
+            shutil.copy2(SCRIPT_DIR / name, self.work / "scripts" / name)
+        self.git("add", "scripts")
+        self.publish(self.commit("feat: start"), "v1.0.0")
+
+    def git(self, *args: str) -> str:
+        return subprocess.run(
+            ["git", *args],
+            cwd=self.work,
+            env=self.env,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+
+    def answer(self, path: str, data: object) -> None:
+        name = f"{self.REPO}/{path}".replace("/", "_")
+        (self.answers / name).write_text(json.dumps(data), encoding="utf-8")
+
+    def commit(self, subject: str, **checks: str) -> str:
+        self.git("commit", "--quiet", "--allow-empty", "-m", subject)
+        sha = self.git("rev-parse", "HEAD")
+        self.check(sha, **checks)
+        return sha
+
+    def check(
+        self,
+        sha: str,
+        build: str = "success",
+        gitleaks: str = "success",
+        hygiene: str = "skipped",
+    ) -> None:
+        states = zip(self.REQUIRED, (build, gitleaks, hygiene))
+        self.answer(
+            f"commits/{sha}/check-runs",
+            {
+                "check_runs": [
+                    {
+                        "name": name,
+                        "status": "in_progress" if state == "running" else "completed",
+                        "conclusion": None if state == "running" else state,
+                        "started_at": "2027-01-02T00:00:00Z",
+                    }
+                    for name, state in states
+                    if state != "missing"
+                ]
+            },
+        )
+
+    def merge(self, number: int, subject: str, notes: str, **checks: str) -> str:
+        self.answer(
+            f"pulls/{number}",
+            {"number": number, "body": f"## Release Notes\n\n{notes}\n"},
+        )
+        return self.commit(f"{subject} (#{number})", **checks)
+
+    def record_changelog(self) -> str:
+        with (self.work / "CHANGELOG.md").open("a", encoding="utf-8") as file:
+            file.write("- Entry.\n")
+        self.git("add", "CHANGELOG.md")
+        sha = self.commit("docs(changelog): record release notes")
+        self.answer(f"commits/{sha}/check-runs", {"check_runs": []})
+        return sha
+
+    def publish(self, sha: str, tag: str) -> None:
+        self.git("tag", tag, sha)
+        self.published.append(tag)
+        self.answer(
+            "releases", [{"draft": False, "tag_name": name} for name in self.published]
+        )
+
+    def decide(self, bump: str = "auto", **env: str) -> dict[str, str]:
+        """The prepare job's outputs, or its error under "error"."""
+        output = self.answers / "github-output"
+        output.write_text("", encoding="utf-8")
+        values: dict[str, str] = {}
+        for name in (
+            "Find the commit to release",
+            "Choose the version",
+        ):
+            run = subprocess.run(
+                [
+                    "bash",
+                    "-euo",
+                    "pipefail",
+                    "-c",
+                    extract_step_run(self.prepare, name),
+                ],
+                cwd=self.work,
+                env={
+                    **self.env,
+                    "GITHUB_OUTPUT": str(output),
+                    "BUMP": bump,
+                    "VERSION": "",
+                    "TARGET_SHA": values.get("target_sha", ""),
+                    **env,
+                },
+                capture_output=True,
+                text=True,
+            )
+            if run.returncode != 0:
+                return {"error": run.stdout + run.stderr}
+            values = dict(
+                line.split("=", 1)
+                for line in output.read_text(encoding="utf-8").splitlines()
+            )
+        return values
+
+    def assert_releases(self, tag: str, sha: str, decision: dict[str, str]) -> None:
+        self.assertEqual(
+            ("true", tag, sha),
+            tuple(decision.get(key) for key in ("should_release", "tag", "target_sha")),
+            decision,
+        )
+
+    def test_nothing_waiting(self):
+        self.assertEqual("false", self.decide()["should_release"])
+        self.record_changelog()
+        self.assertEqual("false", self.decide()["should_release"])
+        self.assertEqual("false", self.decide("patch")["should_release"])
+
+    def test_internal_changes_wait_for_a_user_facing_one(self):
+        self.merge(1, "ci: faster checks", "None")
+        self.merge(2, "fix(test): steady a test", "None")
+        self.assertEqual("false", self.decide()["should_release"])
+        sha = self.merge(3, "fix: stop a crash", "### Fixed\n\n- No more crash.")
+        self.assert_releases("v1.0.1", sha, self.decide())
+
+    def test_several_changes_make_one_release(self):
+        self.merge(1, "fix: stop a crash", "### Fixed\n\n- No more crash.")
+        self.merge(2, "feat: add chapters", "### New\n\n- Chapters.")
+        sha = self.merge(3, "fix: sharper text", "### Fixed\n\n- Sharper text.")
+        decision = self.decide()
+        self.assert_releases("v1.1.0", sha, decision)
+        self.assertEqual("v1.0.0", decision["previous_tag"])
+
+    def test_repeated_and_late_runs_publish_nothing_new(self):
+        sha = self.merge(1, "fix: stop a crash", "### Fixed\n\n- No more crash.")
+        self.assert_releases("v1.0.1", sha, self.decide())
+        self.publish(sha, "v1.0.1")
+        self.assertEqual("false", self.decide()["should_release"])
+        # A change merged while v1.0.1 was publishing sits below its changelog commit.
+        later = self.merge(2, "fix: sharper text", "### Fixed\n\n- Sharper text.")
+        self.record_changelog()
+        decision = self.decide()
+        self.assert_releases("v1.0.2", later, decision)
+        self.assertEqual("v1.0.1", decision["previous_tag"])
+        # A rerun of the older run starts from its own commit.
+        self.git("checkout", "--quiet", sha)
+        self.assertEqual("false", self.decide()["should_release"])
+
+    def test_an_interrupted_release_is_finished(self):
+        sha = self.merge(1, "fix: stop a crash", "### Fixed\n\n- No more crash.")
+        self.git("tag", "v1.0.1", sha)
+        decision = self.decide()
+        self.assert_releases("v1.0.1", sha, decision)
+        self.assertEqual("recover", decision["bump"])
+
+    def test_every_required_check_must_pass_on_the_commit(self):
+        sha = self.merge(1, "fix: stop a crash", "### Fixed\n\n- No more crash.")
+        for state in ("failure", "cancelled", "running", "missing"):
+            for check in ("build", "gitleaks", "hygiene"):
+                with self.subTest(state=state, check=check):
+                    self.check(sha, **{check: state})
+                    self.assertIn("has not passed", self.decide()["error"])
+                    self.assertIn("has not passed", self.decide("patch")["error"])
+        self.check(sha)
+        self.assert_releases("v1.0.1", sha, self.decide())
+        # A failed changelog commit is not skipped for the green commit below it.
+        tip = self.record_changelog()
+        self.check(tip, build="failure")
+        self.assertIn("has not passed", self.decide()["error"])
+
+    def test_an_issue_number_in_a_subject_does_not_block_a_release(self):
+        sha = self.commit("fix: stop a crash (#404)")
+        self.assert_releases("v1.0.1", sha, self.decide())
+
+    def test_unreadable_answers_publish_nothing(self):
+        self.merge(1, "fix: stop a crash", "### Fixed\n\n- No more crash.")
+        (self.answers / f"{self.REPO}/pulls/1".replace("/", "_")).unlink()
+        self.assertIn("error", self.decide())
+        self.answer("rules/branches/main", [])
+        self.assertIn("no required checks", self.decide()["error"])
+
+    def test_urgent_run_takes_everything_waiting_from_main_only(self):
+        self.merge(1, "feat: add chapters", "### New\n\n- Chapters.")
+        sha = self.merge(2, "fix: stop a crash", "### Fixed\n\n- No more crash.")
+        self.assert_releases("v1.1.0", sha, self.decide())
+        self.assertIn("error", self.decide(GITHUB_REF="refs/heads/fix/crash"))
+
+    def test_only_the_schedule_or_a_person_starts_it_and_the_switch_holds_it(self):
+        triggers = self.workflow.split("\non:\n")[1].split("\nconcurrency:")[0]
+        self.assertEqual(
+            ["schedule", "workflow_dispatch"],
+            re.findall(r"(?m)^  (\w+):", triggers),
+        )
+        self.assertIn(
+            "\nconcurrency:\n  group: release\n  cancel-in-progress: false\n",
+            self.workflow,
+        )
+        # Held unless the variable is exactly "on". Publish checks again, for reruns and runs under way.
+        self.assertIn("\n    if: vars.PUBLISH_RELEASES == 'on'\n", self.prepare)
+        self.assertIn(
+            "\n    if: vars.PUBLISH_RELEASES == 'on' && needs.prepare.outputs.should_release == 'true'\n",
+            extract_job_block(self.workflow, "publish"),
+        )
+
+
 class ReleaseWorkflowChangelogRangeTest(unittest.TestCase):
     """Runs the release.yml notes and changelog steps against a real temp repo."""
 
@@ -1891,58 +2164,6 @@ class ReleaseWorkflowChangelogRangeTest(unittest.TestCase):
             )
             self.assertEqual(
                 competing_sha, git(origin, "rev-parse", "refs/heads/main^")
-            )
-
-            # Manual dispatch guard walks back past CHANGELOG.md-only commits to the passing code commit.
-            prepare_block = extract_job_block(workflow_text, "prepare")
-            build_guard_script = extract_step_run(
-                prepare_block, "Require Tizen Builds to have passed on this commit"
-            )
-            tip_sha = git(origin, "rev-parse", "refs/heads/main")
-            git(work, "fetch", "--quiet", "origin", "main")
-            git(work, "checkout", "--quiet", "--detach", tip_sha)
-            gh_stub.write_text(
-                "#!/usr/bin/env bash\n"
-                "set -euo pipefail\n"
-                'if [[ "${1:-}" == "run" && "${2:-}" == "list" ]]; then\n'
-                '  commit=""\n'
-                "  while [[ $# -gt 0 ]]; do\n"
-                '    if [[ "$1" == "--commit" ]]; then commit="$2"; shift 2; else shift; fi\n'
-                "  done\n"
-                f'  if [[ "${{commit}}" == "{competing_sha}" ]]; then echo "success"; else echo "${{TIP_RUN_STATE:-missing}}"; fi\n'
-                "  exit 0\n"
-                "fi\n"
-                "exit 1\n",
-                encoding="utf-8",
-            )
-            guard_ok = subprocess.run(
-                ["bash", "-euo", "pipefail", "-c", build_guard_script],
-                cwd=work,
-                env={
-                    **base_env,
-                    "GITHUB_REPOSITORY": "threadalus/Auger-Tizen",
-                    "TARGET_SHA": tip_sha,
-                },
-                capture_output=True,
-                text=True,
-            )
-            self.assertEqual(0, guard_ok.returncode, guard_ok.stderr)
-            guard_failed_tip = subprocess.run(
-                ["bash", "-euo", "pipefail", "-c", build_guard_script],
-                cwd=work,
-                env={
-                    **base_env,
-                    "GITHUB_REPOSITORY": "threadalus/Auger-Tizen",
-                    "TARGET_SHA": tip_sha,
-                    "TIP_RUN_STATE": "failure",
-                },
-                capture_output=True,
-                text=True,
-            )
-            self.assertNotEqual(
-                0,
-                guard_failed_tip.returncode,
-                "a failed run on a CHANGELOG.md tip must never fall back to a green parent",
             )
 
     def test_release_signing_guard_requires_public_profile_without_personal_secrets(

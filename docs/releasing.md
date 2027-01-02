@@ -1,11 +1,50 @@
 # Releasing
 
-Every user-facing change that lands on `main` becomes a GitHub Release with a signed `Auger.wgt`.
+User-facing changes that land on `main` go out together, up to four times a day, as one GitHub Release with a signed `Auger.wgt`.
 Auger ships through [Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung) and by sideloading.
 
-## Automatic releases and tags
+## When releases go out
 
-The **Release** workflow (`.github/workflows/release.yml`) runs after **Tizen Builds** succeeds on a `main` push.
+Merging to `main` never publishes by itself.
+The **Release** workflow (`.github/workflows/release.yml`) runs at **5:17 am, 11:17 am, 5:17 pm and 11:17 pm Melbourne time**, all year, through daylight saving.
+GitHub can start a scheduled run late or drop one. The next run then takes everything that was waiting.
+To change the times, edit the one `cron` line in that file.
+
+Each run publishes one release with everything merged since the last one, only when all of these hold:
+
+- [Publishing is on](#holding-releases).
+- Every check the `main` ruleset requires passed on the exact commit being released. If one failed or is still running, nothing publishes, the run fails, and the next run tries again.
+- At least one waiting change is user-facing: a `feat`, `fix`, `perf`, `revert` or breaking commit whose pull request does not say `None` under `## Release Notes`. Internal changes go out with the next release.
+
+Runs never overlap, and a commit that is already released never releases again, so repeated runs are safe.
+
+### Urgent fixes
+
+An urgent fix is a crash, sign-in or playback not working, data loss, or a security problem. Everything else waits for the next scheduled run.
+
+1. Merge the fix and wait for the required checks to pass on `main`.
+2. Run `gh workflow run release.yml --ref main`, or open **Actions > Release > Run workflow** and leave the defaults.
+
+The release also includes everything else waiting on `main`.
+
+### Holding releases
+
+The `PUBLISH_RELEASES` repository variable is the switch for every scheduled, urgent and retried run. Only the repository owner changes it.
+
+- Publish: `gh variable set PUBLISH_RELEASES --body on`
+- Hold: `gh variable set PUBLISH_RELEASES --body off`
+
+Anything except `on`, including no variable, holds. A held run shows as skipped, and its changes wait.
+A run that is already building checks the switch again before it publishes. A release that is publishing at that moment still finishes.
+
+### Agents and automatic issue builds
+
+Merge as usual and stop there: a merged change is done without a release, so do not wait for one.
+Start a release only for an urgent fix as defined above, and say so in the pull request.
+Never change `PUBLISH_RELEASES`, force a bump or set a version unless the owner asks.
+
+## Versions and tags
+
 `scripts/release-version.py` reads the Conventional Commit messages since the latest published release (or tester tag) and picks the bump:
 
 | Commits since the latest release | Bump |
@@ -32,9 +71,9 @@ Build metadata (`+...`) is ignored when comparing version precedence.
 ### Running a release by hand
 
 Open **Actions**, select **Release**, and run it on `main`.
-The commit must have passed **Tizen Builds**.
+The same switch and required checks apply.
 
-- `bump: auto` releases only when the commits call for it, as above.
+- `bump: auto` releases only when a user-facing change is waiting, as above.
 - `bump: patch`, `minor` or `major` forces that bump from the latest tag (use `bump: major` or `version: 1.0.0` to graduate from `0.x` to `1.0.0`).
 - `version: X.Y.Z` releases exactly that version, which must be newer than the latest tag (or match an unpublished `vX.Y.Z` tag already on the target commit to recover it).
 
@@ -91,7 +130,7 @@ A release with no commits in range reads `General maintenance and stability impr
 
 The Release workflow uses the user-facing notes as the GitHub Release body.
 After publishing, a separate **Update CHANGELOG.md on main** job inserts `## [X.Y.Z] - YYYY-MM-DD` in descending version order below `<!-- changelog:releases -->` in `CHANGELOG.md` and pushes the `docs(changelog): record vX.Y.Z release notes` commit directly to `main` (retrying on concurrent pushes).
-It pushes with the `CHANGELOG_DEPLOY_KEY` write deploy key, a secret of the `changelog` environment that only `main` can deploy to, the only actor besides repository admins that bypasses the `main` ruleset, and marks the commit `[skip ci]` so it never starts Tizen Builds or another release.
+It pushes with the `CHANGELOG_DEPLOY_KEY` write deploy key, a secret of the `changelog` environment that only `main` can deploy to, the only actor besides repository admins that bypasses the `main` ruleset, and marks the commit `[skip ci]` so it never starts Tizen Builds.
 A changelog that already has the version stays unchanged.
 If the changelog job fails after the release is published, use **Re-run failed jobs** to retry only the changelog update, or add the section locally with:
 
