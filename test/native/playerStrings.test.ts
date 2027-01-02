@@ -46,10 +46,12 @@ const ENGLISH: readonly (readonly [MessageKey, string])[] = [
     ["bufferingQuality.prompt.title", "Playback keeps buffering"], ["buffering.promptMessage", "Try a lower quality to keep watching"], ["bufferingQuality.prompt.lower", "Lower quality"], ["bufferingQuality.prompt.keep", "Keep quality"],
     ["buffering.undoCaption", "Quality lowered to stop buffering"], ["bufferingQuality.restore", "Restore quality"], ["bufferingQuality.lowered", "Quality lowered to stop buffering"], ["bufferingQuality.cantLower", "Can't lower quality for this video"],
     ["detail.trackForced", "Forced"], ["detail.trackSdh", "SDH"], ["detail.trackExternal", "External"], ["detail.trackDefault", "Default"], ["detail.mono", "Mono"], ["detail.stereo", "Stereo"],
+    ["tv.player.notAired", "Not aired yet"],
 ];
 
 test("every key the player reads says what the player said before in English", () => {
     for (const [key, english] of ENGLISH) assert.equal(translate(key, undefined, "en"), english, key);
+    assert.equal(translate("tv.live.atPosition", { duration: "0:25" }, "en"), "0:25 behind live");
     assert.equal(translate("player.skip.back", { seconds: 1 }, "en"), "Back 1 second");
     assert.equal(translate("player.skip.forward", { seconds: 10 }, "en"), "Forward 10 seconds");
     assert.equal(translate("detail.channels", { count: "7" }, "en"), "7ch");

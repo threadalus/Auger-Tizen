@@ -126,9 +126,10 @@
 .channel-details { display: flex; align-items: center; gap: 18px; margin-top: 8px; font-size: calc(27px * var(--silo-sf-cap-scale)); line-height: 34px; font-weight: 500; color: rgba(255,255,255,.82); white-space: nowrap; }
 .channel-details .program-kind, .channel-details .channel-facts { font-weight: 500; }
 .channel-mark, .channel-live-badge { flex: none; padding: 6px 18px; border-radius: 23px; background: rgba(255,255,255,.14); font-weight: 600; }
-.channel-line .channel-live-badge { padding: 5px 16px; font-size: calc(22px * var(--silo-sf-cap-scale)); font-weight: 700; background: #c4171c; }
+.channel-line .channel-live-badge { padding: 5px 16px; font-size: calc(22px * var(--silo-sf-cap-scale)); font-weight: 700; font-variant-numeric: tabular-nums; background: #c4171c; }
+.channel-line .channel-live-badge.behind { background: rgba(74, 74, 74, 0.92); }
 .channel-live-badge::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: white; margin-inline-end: 9px; }
-.channel-live-badge.paused::before { width: 5px; height: 16px; border-radius: 0; background: none; border-left: 5px solid white; border-right: 5px solid white; }
+.channel-live-badge.behind::before { display: none; }
 .channel-kind:empty, .channel-facts:empty, .channel-mark:empty { display: none; }
 .channel-mark { font-size: 21px; }
 .channel-progress { margin-top: 12px; height: 6px; background: rgba(255,255,255,.28); border-radius: 3px; overflow: hidden; }

@@ -1031,7 +1031,19 @@
 .player-transport [data-focus="channels"] { min-width: 199px; }
 .player-transport[hidden], .player-transport .player-button[hidden] { display: none; }
 .player-transport-label .player-button-symbol { height: 44px; }
-.player-transport [data-focus="go-live"] { position: absolute; right: 0; bottom: 192px; }
+.player-transport [data-focus="go-live"] {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    border: 1.5px solid rgba(255, 255, 255, 0.6);
+    background: rgba(0, 0, 0, 0.8);
+    color: #ffffff;
+}
+.player-transport [data-focus="go-live"]:focus {
+    border-color: transparent;
+    background: #ffffff;
+    color: #000000;
+}
 .player[dir="rtl"] .player-transport [data-focus="go-live"] { left: 0; right: auto; }
 
 .player-glyph {
@@ -2319,6 +2331,49 @@
     font-size: calc(48px * var(--silo-sf-cap-scale));
     font-weight: 700;
     color: #ffffff;
+}
+
+.player-chapter-later .player-chapter-digit {
+    opacity: 0.45;
+}
+
+/* TVPlayerHUDChaptersPane.swift:139-153: unaired chapter capsule at top-leading of the 256x144 tile (11+8 top, 14+8 left). */
+.player-chapter-later-badge {
+    position: absolute;
+    top: 19px;
+    left: 22px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 240px;
+    padding: 5px 10px;
+    border-radius: 16px;
+    background: rgba(0, 0, 0, 0.75);
+    font-size: calc(18px * var(--silo-sf-cap-scale));
+    font-weight: 600;
+    line-height: 22px;
+    color: #ffffff;
+    white-space: nowrap;
+    overflow: hidden;
+}
+
+.player-chapter-later-icon {
+    display: inline-flex;
+    flex: none;
+    width: calc(18px * var(--silo-sf-cap-scale));
+    height: calc(18px * var(--silo-sf-cap-scale));
+}
+
+.player-chapter-later-icon svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.player-chapter-later-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    unicode-bidi: plaintext;
 }
 
 .player-chapter-time {

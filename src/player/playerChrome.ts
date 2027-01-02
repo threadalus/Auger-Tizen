@@ -65,21 +65,32 @@ export function mountPlayerChrome(row: ReturnType<typeof mountTransport>, channe
 
     // TVPlayerControls:371-380,681-708,888-924. Channel times follow the schedule even with the picture paused.
     function draw(at: number, isPaused: boolean, timer: number | undefined, file?: {
-        view: PlayingView; position: number; behind: boolean; offersLive: boolean; moment: number | undefined;
+        view: PlayingView; position: number; behindSeconds: number | undefined; offersLive: boolean; moment: number | undefined;
     }): void {
         row.update(isPaused, file?.offersLive);
         if (file) {
             const { view } = file;
-            title.textContent = view.title;
-            series.textContent = view.seriesTitle ?? "";
-            series.hidden = !series.textContent;
-            titleRow.classList.toggle("player-episode-line", !series.hidden);
-            episode.textContent = episodeTag(view.seasonNumber, view.episodeNumber, view.episodeLabels, view.airDate) ?? "";
-            episode.hidden = !episode.textContent;
-            const year = !view.seriesTitle && view.hud?.metadata?.year;
-            facts.textContent = channel ? "" : [year && localizeNumerals(String(year)), runtimeText(view.durationSeconds)].filter(Boolean).join(" · ");
+            if (channel) {
+                // TVPlayerControls.swift:681-717: scheduled channels render TVPlayerChannelHeader (3 lines only, 44pt bold title + details row).
+                title.textContent = view.title || channel.station.name;
+                series.textContent = "";
+                series.hidden = true;
+                titleRow.classList.remove("player-episode-line");
+                episode.textContent = "";
+                episode.hidden = true;
+                facts.textContent = "";
+            } else {
+                title.textContent = view.title;
+                series.textContent = view.seriesTitle ?? "";
+                series.hidden = !series.textContent;
+                titleRow.classList.toggle("player-episode-line", !series.hidden);
+                episode.textContent = episodeTag(view.seasonNumber, view.episodeNumber, view.episodeLabels, view.airDate) ?? "";
+                episode.hidden = !episode.textContent;
+                const year = !view.seriesTitle && view.hud?.metadata?.year;
+                facts.textContent = [year && localizeNumerals(String(year)), runtimeText(view.durationSeconds)].filter(Boolean).join(" · ");
+            }
         }
-        const program = station?.(isPaused, file?.behind ?? false);
+        const program = station?.(file?.behindSeconds ?? "live");
         const zone = channel?.schedule.timezone;
         let end = program?.endAt;
         if (channel) {

@@ -28,6 +28,11 @@ export function sunIcon(): string {
     return svg(`<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="5"/><path d="M12 1v2.5M12 20.5V23M1 12h2.5M20.5 12H23M4.2 4.2 6 6m12 12 1.8 1.8M4.2 19.8 6 18M18 6l1.8-1.8"/></g>`);
 }
 
+/** `clock`: the unaired chapter pill's symbol (`TVPlayerHUDChaptersPane.swift:145`). */
+export function clockIcon(): string {
+    return svg(`<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></g>`);
+}
+
 /** `arrow.down.circle.fill`: the undo pill's and the lowered notice's symbol. */
 export function arrowDownCircleIcon(): string {
     return svg(`<circle cx="12" cy="12" r="10" fill="currentColor"/><path fill="none" stroke="#000" stroke-opacity="0.85" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 7v9m-4-4 4 4 4-4"/>`);

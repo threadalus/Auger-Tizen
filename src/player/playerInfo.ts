@@ -75,7 +75,7 @@ export function mountPlayerInfo(section: HTMLElement, channel?: ChannelPresentat
         const heading = file?.title ?? (current && programTitle(current)) ?? program?.title ?? name ?? "";
         if (title.textContent !== heading) title.textContent = heading;
         const byline = file ? [metadata?.seriesTitle ?? file.seriesTitle, tag].filter(Boolean).join(" · ")
-            : program && episodeLine(program.seasonNumber, program.episodeNumber, program.subtitle, "compact");
+            : program && episodeLine(program.seasonNumber, program.episodeNumber, program.subtitle, "expanded");
         const labels = [byline, [metadata?.year, runtimeText(file?.durationSeconds)].filter(Boolean).join(" · "),
             [name, range].filter(Boolean).join(" · ")].filter(Boolean).join("\n");
         if (lastLines !== labels) lines.textContent = lastLines = labels;
@@ -87,7 +87,7 @@ export function mountPlayerInfo(section: HTMLElement, channel?: ChannelPresentat
         const rows = (file?.hud?.stats.nowPlaying ?? live).map(row => [statLabel(row.label), row.value] as const);
         const next = item?.next;
         if (channel && next && next.program.id !== program?.id && next.program.listing !== "none") {
-            rows.push([translate("tv.player.nextLabel"), programTitle(next) + ", " + scheduleTime(next.program.startAt, channel.schedule.timezone)]);
+            rows.push([translate("tv.player.nextLabel"), programTitle(next) + ", " + scheduleTime(next.program.startAt, channel.schedule.timezone, false)]);
         }
         const key = JSON.stringify(rows);
         if (lastFacts !== key) {

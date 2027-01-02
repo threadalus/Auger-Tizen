@@ -177,7 +177,7 @@ export function mountPlayerScreen(
     const jump = returns?.jump ?? ((seconds: number) => controls.seekToSeconds(seconds));
     const transportButtons = Array.from(transport.querySelectorAll("button"));
     const menu = mountPlayerMenu({
-        controls, fixedSpeed: isWatchParty || !!channel, canSeek,
+        controls, fixedSpeed: isWatchParty || !!channel, livePosition: channel?.livePosition, canSeek,
         jump, live: () => playingView(view),
         render: () => render(),
         reveal: () => reveal(),
@@ -430,7 +430,7 @@ export function mountPlayerScreen(
                 ? channel.schedule.now + (position - live) * 1000 : undefined;
             chrome.draw(clock.now(), view.phase === "paused", view.hud?.sleepTimer, {
                 // TVPlayerControls:204-212,444-445 takes Go to live down for a menu or a scrub.
-                view, position, behind, offersLive: behind && !menuOpen() && !scrub.timeline && scrub.preview === undefined, moment,
+                view, position, behindSeconds: behind && live !== undefined ? Math.max(0, live - view.positionSeconds) : undefined, offersLive: behind && !menuOpen() && !scrub.timeline && scrub.preview === undefined, moment,
             });
             if (conceal || hidden && !passive) stopEndTick();
             else if (cancelEndTick === undefined) cancelEndTick = clock.schedule(() => { cancelEndTick = undefined; render(); }, 1000);
@@ -944,7 +944,7 @@ export function mountPlayerScreen(
             onVisibility();
         }
         // A new channel picture starts clear. A paused programme offers Play immediately.
-        if (starting && !landingSkip && (!channel || channel.returning || pictureShown && cancelHide !== undefined)) {
+        if (starting && !landingSkip && (!channel || pictureShown && cancelHide !== undefined)) {
             reveal();
         }
         render();
