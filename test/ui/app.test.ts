@@ -2636,10 +2636,11 @@ delayedStopTest("a late Stop recovers after both Details attempts receive 503", 
     assert.equal(movieReads(tv).length, before + 2);
     await tv.jump(15000);
     await tv.page.clock.runFor(50);
-    assert.equal(movieReads(tv).length, before + 3);
+    await tv.eventually(async () => movieReads(tv).length === before + 3, "one recovery read");
     await tv.page.locator('[data-focus="play"]').waitFor();
     assert.equal(await tv.focused(), "more");
     assert.equal(await tv.page.locator(".browse-error").count(), 0);
+    assert.equal(movieReads(tv).length, before + 3);
 });
 
 delayedStopTest("a late Stop stops retrying after a second unavailable Details read", async (tv, catalog, _playback, finishStop) => {

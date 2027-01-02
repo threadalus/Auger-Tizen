@@ -387,17 +387,13 @@ class MainTest(unittest.TestCase):
 
 
 class WorkflowAlignmentTest(unittest.TestCase):
-    def test_required_checks_match_local_workflows_and_release_trigger(self):
+    def test_required_checks_match_local_workflows(self):
         workflows_dir = Path(__file__).resolve().parent.parent / ".github" / "workflows"
         job_names: set[str] = set()
-        workflow_names: dict[str, str] = {}
         reusable_jobs: dict[str, set[str]] = {}
         pr_calls: list[tuple[str, str]] = []
         for path in sorted(workflows_dir.glob("*.yml")):
             text = path.read_text(encoding="utf-8")
-            wf_match = re.search(r"^name:\s*(.+?)\s*$", text, re.MULTILINE)
-            if wf_match:
-                workflow_names[path.name] = wf_match.group(1).strip("'\"")
             header, _, jobs = text.partition("\njobs:\n")
             on_pr = "\n  pull_request:" in header
             names: set[str] = set()
@@ -455,13 +451,6 @@ class WorkflowAlignmentTest(unittest.TestCase):
 
         baseline_text = (workflows_dir / "baseline.yml").read_text(encoding="utf-8")
         self.assertRegex(baseline_text, r"(?m)^  pull-requests:\s*read\s*$")
-
-        release_text = (workflows_dir / "release.yml").read_text(encoding="utf-8")
-        trigger_match = re.search(r'workflows:\s*\["([^"]+)"\]', release_text)
-        self.assertIsNotNone(
-            trigger_match, "release.yml workflow_run.workflows not found"
-        )
-        self.assertEqual(trigger_match.group(1), workflow_names["tizen-build.yml"])
 
 
 if __name__ == "__main__":

@@ -240,7 +240,7 @@ test("a rejected Theme Music change stays visible above the German help bar with
         await pane.locator('[data-focus="title-art-all"]').focus();
         await tv.remote(40);
         assert.equal(await tv.focused(), "theme-music");
-        await tv.page.keyboard.press("Enter");
+        await tv.remote(39);
         const alert = pane.getByRole("alert");
         await alert.waitFor();
         assert.equal(await alert.textContent(), translate("settings.themeMusic.saveRejected", undefined, "de"));
@@ -296,7 +296,8 @@ test("Arabic Appearance warnings keep the failed control and retry together in r
             tv.fake.script(path, problem(503, "internal", "Private server reason"));
             const enabled = pane.locator(`[data-focus="${row}"]:not([aria-disabled="true"])`);
             await enabled.focus();
-            await tv.page.keyboard.press("Enter");
+            if (row === "theme-music") await tv.remote(37);
+            else await tv.page.keyboard.press("Enter");
             await alert.waitFor();
             assert.equal(await alert.textContent(), message);
             assert.equal(await tv.focused(), row);

@@ -1144,7 +1144,8 @@ test("On Now keeps its own cards across failed and empty switch reads", async ()
         assert.equal(await tv.page.locator(".browse .live-tv-card").count(), 3);
         await key(tv, "retry").focus();
         const failed = await trackReplyBodies(tv, "/tv/on-now", 404);
-        await jumpUntil(tv, 20_000, async () => await failed() === 1, "the next read by itself fails");
+        // Small steps: a whole 20 seconds more, before the page has read this answer, would start the read after it.
+        await jumpUntil(tv, 1_000, async () => await failed() === 1, "the next read by itself fails");
         assert.equal(await tv.focused(), "retry");
         const read = await trackReplyBodies(tv, "/tv/on-now", 200);
         await key(tv, "retry").click();

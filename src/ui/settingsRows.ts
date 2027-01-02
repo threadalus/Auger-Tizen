@@ -18,6 +18,7 @@ export interface SettingsRow {
     readonly key: SettingsKey;
     readonly member?: string;
     readonly choices: readonly Choice[];
+    readonly stepValue?: SettingValue;
     readonly valueLabel?: string;
     readonly resetLabel?: string | undefined;
 }
@@ -31,6 +32,7 @@ export function liveBufferRow(state: SettingsState, defaultSeconds: number | und
     const inherited = effective.source === "default" ? translate("settings.liveBuffer.serverDefault", { value: label(defaultSeconds) }) : undefined;
     return {
         id: "live-buffer", key: LIVE_BUFFER_KEY, title: translate("settings.liveBuffer.title"),
+        stepValue: effective.source === "default" ? defaultSeconds : effective.value,
         valueLabel: inherited ?? label(effective.value), resetLabel: inherited,
         choices: [...choices].sort((a, b) => a - b).map(seconds => [seconds, label(seconds)]),
     };
@@ -41,7 +43,7 @@ const colors = (): readonly Choice[] => [["#ffffff", translate("player.subtitles
 const backgrounds = (): readonly Choice[] => [["#000000", translate("player.subtitles.color.black")], ["#374151", translate("player.subtitles.color.darkGrayTitleCase")], ["#1e3a5f", translate("player.subtitles.color.navy")], ["#7f1d1d", translate("player.subtitles.color.darkRedTitleCase")], ["#14532d", translate("player.subtitles.color.darkGreenTitleCase")]];
 const appearance = (member: string, title: MessageKey, values: readonly Choice[]): SettingsRow => ({ id: `appearance-${member}`, title: translate(title), key: APPEARANCE_KEY, member, choices: values });
 
-export function settingsRows(category: string, state: SettingsState): readonly SettingsRow[] {
+export function settingsRows(category: string, state: SettingsState, customColors?: ReadonlyMap<string, string>): readonly SettingsRow[] {
     const rows: readonly SettingsRow[] = category === "general" ? [
         { id: "metadata-language", title: translate("settings.control.metadataLanguage"), key: METADATA_KEY, choices: [[null, translate("settingsManifest.catalog.metadata_language.unsetLabel")], ...state.definitions.find(def => def.key === METADATA_KEY)?.options.map(option => [option.value, option.label] as const) ?? []] },
     ] : category === "appearance" ? [
@@ -73,13 +75,21 @@ export function settingsRows(category: string, state: SettingsState): readonly S
     return rows.filter(row => state.definitions.some(def => def.key === row.key)
         && (row.member !== "textOutlineColor" || rowValue({ ...row, member: "textOutline" }, state) === true)).map(row => {
         const current = rowValue(row, state);
-        if (row.member?.endsWith("Color") && typeof current === "string") {
-            const match = row.choices.find(([hex]) => hex === current.toLowerCase());
-            // A custom color is a real picker choice, including when it isn't in the palette.
-            if (!match) return { ...row, choices: [[current, current.toUpperCase()] as const, ...row.choices] };
-            if (match[0] !== current) return { ...row, choices: row.choices.map(choice => choice === match ? [current, match[1]] as const : choice) };
+        if (row.member?.endsWith("Color")) {
+            const hex = typeof current === "string" ? current : undefined;
+            const kept = customColors?.get(row.id);
+            const match = hex === undefined ? undefined : row.choices.find(([value]) => value === hex.toLowerCase());
+            if (hex !== undefined && !match) return { ...row, choices: [[hex, hex.toUpperCase()] as const, ...row.choices] };
+            const choices = match !== undefined && hex !== undefined && match[0] !== hex
+                ? row.choices.map(choice => choice === match ? [hex, match[1]] as const : choice)
+                : row.choices;
+            // TVSettingsSwatchRow (silo-apple b4e4855e, TVSettingsComponents.swift:692-712): keep a saved custom color reachable while trying presets.
+            if (kept !== undefined && !choices.some(([value]) => String(value).toLowerCase() === kept.toLowerCase())) {
+                return { ...row, choices: [[kept, kept.toUpperCase()] as const, ...choices] };
+            }
+            return choices === row.choices ? row : { ...row, choices };
         }
-        return (row.key === BRIGHTNESS_KEY || row.member?.endsWith("Opacity")) && typeof current === "number" && !row.choices.some(([value]) => value === current) ? { ...row, choices: [...row.choices, [current, percentText(Number(current))] as const].sort(([a], [b]) => Number(a) - Number(b)) } : row;
+        return row;
     });
 }
 

@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 <!-- changelog:releases -->
 
+## [1.44.2] - 2027-01-02
+
+### Fixes
+
+- **Live TV**: Match Apple TV's tuning screen and Channels list ([#1487](https://github.com/threadalus/Auger-Tizen/pull/1487), [`3b8f88aa`](https://github.com/threadalus/Auger-Tizen/commit/3b8f88aa))
+
 ## [1.44.1] - 2027-01-01
 
 ### Fixes
