@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import type { PublicStorage } from "../../src/session/deviceIdentity.ts";
 import { test } from "node:test";
 import { ApiError } from "../../src/api/errors.ts";
 import { operations } from "../../src/api/operations.ts";
@@ -93,7 +94,7 @@ interface ControlRig {
     ticketCount: number;
 }
 
-async function controlRig(options: { available?: boolean; allowed?: boolean; watchParty?: boolean } = {}): Promise<ControlRig> {
+async function controlRig(options: { publicStorage?: PublicStorage; available?: boolean; allowed?: boolean; watchParty?: boolean } = {}): Promise<ControlRig> {
     const clock = new ManualClock();
     const h = await connected({ clock, fake: new FakeSilo(clock) });
     await signIn(h);
@@ -153,6 +154,7 @@ async function controlRig(options: { available?: boolean; allowed?: boolean; wat
         session: h.core.session,
         avplay,
         clock: h.clock,
+        ...(options.publicStorage === undefined ? {} : { publicStorage: options.publicStorage }),
         randomBytes: (bytes) => bytes.fill(++serial),
         device: { model: "QN55Q60AAFXZA", appVersion: "0.27.0" },
         exits: {
@@ -596,6 +598,25 @@ test("a screen held for others stands on its frame without being paused, and sta
     assert.ok(Math.abs(screen.lead - 0.08 - 0.4) < 0.025, `${screen.lead}`);
     assert.ok(Math.abs(screen.position - 600 - (rig.h.clock.now() - due) / 1000 - 0.15) < 0.025, `${screen.position}`);
     rig.controller.destroy();
+});
+
+test("what a Play takes here is kept for the next launch, and forgotten once a start is half a second off", async () => {
+    const stored = new Map<string, string>();
+    const publicStorage = { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => { stored.set(key, value); }, removeItem: (key: string) => { stored.delete(key); } };
+    for (const [delay, before, after] of [[700, 0.55, 1], [0, 1, 0.55], [100, 0.55, 0.4]] as const) {
+        const rig = await controlRig({ publicStorage });
+        await startMovie(rig);
+        const pass = run(rig, delay);
+        await pass(1_000 + delay);
+        rig.controller.holdRemote();
+        await pass(400);
+        assert.ok(Math.abs(rig.controller.remoteScreen()!.lead - 0.08 - before) < 0.03, `${delay}: ${rig.controller.remoteScreen()!.lead}`);
+        rig.controller.startRemote(1.1);
+        for (let turn = 0; turn < 10; turn++) { rig.controller.keepHold(); await pass(200); }
+        assert.ok(Math.abs(rig.controller.remoteScreen()!.lead - 0.08 - after) < 0.03, `${delay}: ${rig.controller.remoteScreen()!.lead}`);
+        rig.controller.destroy();
+    }
+    assert.ok(Math.abs(Number(stored.get("auger.remote.playDelay")) - 0.4) < 0.03);
 });
 
 test("a hold that nobody renews plays on after a second, also in the middle of its seek", async () => {

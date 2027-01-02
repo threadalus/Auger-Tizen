@@ -902,11 +902,11 @@ export class RemoteDevices {
                 // A little further along, to be waiting for the leader.
                 const target = command.position! + GROUP_MARGIN, duration = current.durationSeconds;
                 this.following.parked(this.serverNow);
-                player.parkRemote(duration === undefined ? target : Math.min(target, Math.max(command.position!, duration - 1)));
+                player.parkRemote(duration ? Math.min(target, Math.max(command.position!, duration - 1)) : target);
                 this.group?.seekApplied(command.operationId);
                 state.phase = "settled";
                 // It is still on its way there.
-                return this.respond(state, "applied", duration === undefined ? command.position : Math.min(command.position!, duration), command.sessionId);
+                return this.respond(state, "applied", duration ? Math.min(command.position!, duration) : command.position, command.sessionId);
             }
         }
         const outcome = await player.remoteControl(name, command.position);

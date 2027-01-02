@@ -1201,6 +1201,26 @@ test("a group's Play starts the same frame as the others at the moment it names,
     }
 });
 
+test("a group's Play with less notice than this TV needs still ends in step", async () => {
+    let commands: readonly RemoteCommand[] = [], playsFrom: number | undefined;
+    const h: Rig = rig({ roundTripMs: 40, answerAtOnce: together(() => h, { paused: () => playsFrom === undefined, position: now => playsFrom === undefined ? 200 : 200 + Math.max(0, now - playsFrom), commands: () => h.responses.length > 0 ? [] : commands }) });
+    const player = new PacedPlayer(h.clock, 200, false);
+    player.lead = 0.63;
+    player.state = { ...PLAYING, paused: true };
+    h.remote.attachPlayer(player);
+    h.remote.setVisible(true);
+    await h.clock.advance(2_000);
+    playsFrom = h.clock.now() / 1000 + 0.5;
+    commands = [{ ...command("play", "play", "go"), sessionId: "session-1", position: 200, executeAtMs: playsFrom * 1000 }];
+    player.state = { ...player.state, subtitleTrackId: "file:1:subtitle:1" };
+    player.emit();
+    await h.clock.advance(4_000);
+    assert.equal(player.parks.length, 1, "it waits a little further along");
+    within(player.position, 200 + player.seconds - playsFrom, 0.002);
+    assert.deepEqual(h.responses.map(response => response.result), ["applied"]);
+    h.destroy();
+});
+
 test("a TV does not seek for a leader it cannot or need not match", async () => {
     for (const [label, value, state] of [
         ["it leads", grouped(100, 1_000, { leads: true }), PLAYING],
@@ -1293,6 +1313,23 @@ test("a leading TV that stalls keeps reporting, and a TV on its own does not", a
         h.destroy();
         assert.equal(h.clock.scheduled, 0);
     }
+});
+
+test("a group seek in a title of unknown length waits ahead like any other", async () => {
+    let commands: readonly RemoteCommand[] = [];
+    const h: Rig = rig({ roundTripMs: 40, answerAtOnce: together(() => h, { position: now => now + 99, commands: () => h.responses.length > 0 ? [] : commands }) });
+    const player = new PacedPlayer(h.clock, 100);
+    player.state = { ...PLAYING, durationSeconds: 0 };
+    h.remote.attachPlayer(player);
+    h.remote.setVisible(true);
+    await h.clock.advance(6_000);
+    commands = [{ ...command("seek", "seek", "jump"), sessionId: "session-1", position: 600, executeAtMs: h.clock.now() + 500 }];
+    player.state = { ...player.state, subtitleTrackId: "file:1:subtitle:1" };
+    player.emit();
+    await h.clock.advance(700);
+    assert.deepEqual(player.parks, [601.5]);
+    assert.equal(h.responses[0]?.position, 600);
+    h.destroy();
 });
 
 test("a TV does not stop for the last two seconds of a title", async () => {

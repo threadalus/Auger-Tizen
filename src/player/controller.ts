@@ -526,6 +526,8 @@ function awaitWithAbort(promise: Promise<unknown>, signal: AbortSignal): Promise
 const OUTPUT_DELAY_SECONDS = 0.3;
 /** A seek ends before its frame is there. AetherPlaybackController+Sync.swift:175. */
 const STILL_MS = 350;
+/** Apple's first guess (AetherPlaybackController.swift:140) on a clock that runs ahead of the picture. */
+const FIRST_PLAY_DELAY_SECONDS = 0.25 + OUTPUT_DELAY_SECONDS;
 const PLAY_DELAY_KEY = "auger.remote.playDelay";
 
 /** Only a refusal proves that a sent start left no stream. A lost or unreadable answer does not. */
@@ -815,11 +817,8 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
     }
 
     private remoteAttempt: Attempt | undefined;
-    /**
-     * From Play to a frame the viewer sees move: Apple's first guess (AetherPlaybackController.swift:140) on a clock that runs ahead
-     * of the picture. Each start together teaches it, and the next launch goes on from there.
-     */
-    private playDelaySeconds = 0.25 + OUTPUT_DELAY_SECONDS;
+    /** From Play to a frame the viewer sees move. Each start together teaches it, and the next launch goes on from there. */
+    private playDelaySeconds = FIRST_PLAY_DELAY_SECONDS;
 
     setGroupTransport(group: GroupTransport | undefined, failed = false): void {
         const previous = this.group;
@@ -955,7 +954,12 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
                 if (this.active() !== attempt || this.remoteScreen()?.isRolling !== true) return;
                 // What Play was early by is delay it did not need.
                 const early = this.positionNow(attempt) - seconds() - (position - when);
-                if (Math.abs(early) >= 0.5) return;
+                if (Math.abs(early) >= 0.5) {
+                    // Too far off to learn from. A value that caused it must not stay.
+                    this.playDelaySeconds = FIRST_PLAY_DELAY_SECONDS;
+                    this.deps.publicStorage?.removeItem(PLAY_DELAY_KEY);
+                    return;
+                }
                 this.playDelaySeconds = Math.min(1, Math.max(0, delay - early));
                 this.deps.publicStorage?.setItem(PLAY_DELAY_KEY, String(this.playDelaySeconds));
             }, (when - seconds() + 0.35) * 1000);
