@@ -1237,8 +1237,8 @@ test(`a refused change to live returns to the previous picture and ${key === 427
         await tv.jump(7000);
         await finishProgrammeStart(tv);
         assert.equal(await tv.page.locator(".channel-notice").isVisible(), true);
-        assert.equal(await tv.focused(), "pause");
-        assert.equal(await tv.page.locator(".player-overlay-hidden").count(), 0);
+        assert.equal(await tv.focused(), "player");
+        assert.equal(await tv.page.locator(".player-transport:visible").count(), 0);
         await tv.jump(7999);
         assert.equal(await tv.page.locator(".channel-notice").textContent(), notice);
         await tv.jump(1);
@@ -2360,7 +2360,7 @@ for (const how of ["dropped", "expired"] as const) test(`a paused live station w
             const ended = { status: 200, body: { ...ready, state: "ended", master_url: "", end_reason: "expired", timeshift_window_seconds: 2 } };
             tv.fake.scripted.set(heartbeat, [ended]);
             await tv.jump(31000);
-            await message(tv, "You were paused for longer than this channel keeps. Playing live again.");
+            await tv.eventually(async () => paths(tv).filter(path => path === heartbeat).length > 1 && !tv.pendingReplies, "ended heartbeat");
             tv.fake.scripted.set(heartbeat, [{ status: 200, body: ready }]);
         }
         await visibility(tv, true);
@@ -2371,7 +2371,7 @@ for (const how of ["dropped", "expired"] as const) test(`a paused live station w
     } finally { await tv.page.context().close(); }
 });
 
-test("Play/Pause restarts an expired live stream from its card", async () => {
+test("a live channel paused for too long stays paused, and Play goes back to live and says why", async () => {
     const { tv } = await watchStream();
     try {
         const heartbeat = sessionPath + "/heartbeat";
@@ -2385,12 +2385,28 @@ test("Play/Pause restarts an expired live stream from its card", async () => {
             ...ready, state: "ended", master_url: "", end_reason: "expired", timeshift_window_seconds: 2,
         } }]);
         await tv.jump(31000);
-        await message(tv, "You were paused for longer than this channel keeps. Playing live again.");
+        await tv.eventually(async () => !tv.pendingReplies && paths(tv).filter(path => path === heartbeat).length > 1, "ended heartbeat");
+        // The picture, the controls and the word Paused stay. Nothing opens for a viewer who paused.
+        assert.equal(await transportState(tv), "PAUSED");
+        assert.equal(await tv.page.locator(".channel-card").isVisible(), false);
+        assert.equal(await tv.focused(), "pause");
+        assert.equal(await tv.page.locator('.channel-stream [data-focus="pause"]').getAttribute("aria-label"), "Play");
+        assert.equal(await tv.page.locator(".channel-live-badge").innerText(), "Paused");
+        assert.equal(paths(tv).filter(path => path === liveStart).length, 1);
         tv.fake.scripted.set(heartbeat, [{ status: 200, body: ready }]);
         await tv.remote(10252);
+        await message(tv, "Reconnecting");
+        const notice = tv.page.locator(".channel-notice");
+        assert.equal(await notice.isVisible(), false);
         await tv.eventually(async () => await tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "restarted live prepare");
         await tv.page.evaluate(() => { window.webapis.avplay.finishPrepare(); window.webapis.avplay.tick(0); window.webapis.avplay.tick(500); });
         await tv.eventually(async () => await transportState(tv) === "PLAYING", "restarted live playback");
+        assert.equal(await notice.innerText(), "You were paused for longer than this channel keeps. Playing live again.");
+        assert.equal(await tv.page.locator(".channel-card").isVisible(), false);
+        await tv.jump(7999);
+        assert.equal(await notice.isVisible(), true);
+        await tv.jump(1);
+        assert.equal(await notice.isVisible(), false);
         await tv.remote(10009);
         await tv.eventually(async () => await tv.page.locator(".channel-player").count() === 0, "closed live player");
         await stopped(tv, sessionPath, 1);
@@ -3014,8 +3030,8 @@ test("double Play/Pause uses the last other picture at 400 ms, ignores repeats a
             assert.equal(await tv.page.evaluate(() => window.webapis.avplay.pendingPrepares), 0);
         } finally { release.release(); }
         await finishStreamStart(tv);
-        assert.equal(await tv.focused(), "pause");
-        assert.equal(await tv.page.locator(".player-sleep").innerText(), "5:00");
+        assert.equal(await tv.page.locator(".channel-player:focus").count(), 1);
+        assert.equal(await tv.page.locator(".player-sleep").textContent(), "5:00");
         assert.equal(paths(tv).filter(path => path === liveStart).length, 2);
         assert.equal(paths(tv).filter(path => path === "/tv/channels/refused/session").length, 1);
         assert.match(await tv.page.locator(".channel-notice").innerText(), /Couldn’t switch to .*refused/);
@@ -3160,7 +3176,30 @@ test("a refused switch that returns off air does not open controls on the next p
     } finally { await tv.page.context().close(); }
 });
 
-test("a refused scheduled start returns to the previous channel with controls and a single load", async () => {
+for (const opened of [false, true]) test(`a live channel that refuses a change returns to the last one ${opened ? "with the controls the viewer opened meanwhile" : "with its name and the reason only"}`, async () => {
+    const { tv } = await watchStream({ channels: [channel("ch-104", "live"), channel("refused", "live")] });
+    const refused = tv.fake.hold("/tv/channels/refused/session");
+    try {
+        tv.fake.script(station("refused"), liveTune);
+        tv.fake.script("/tv/channels/refused/session", problem(409, "tv_stream_limit_reached", "private"));
+        await tv.remote(427);
+        await tv.jump(300);
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "refused start pending");
+        if (opened) await tv.remote(40);
+        assert.equal(await tv.focused(), opened ? "channels" : null);
+        refused.release();
+        await finishStreamStart(tv);
+        assert.match(await tv.page.locator(".channel-notice").innerText(), /Couldn’t switch to .*refused\s+No stream is free/);
+        assert.match(await tv.page.locator(".channel-stream .player-footer").innerText(), /Channel ch-104/);
+        assert.equal(await tv.focused(), opened ? "channels" : null);
+        assert.equal(await tv.page.locator(".player-transport:visible").count(), opened ? 1 : 0);
+        if (process.env.PLAYER_CAPTURE_DIR) await tv.page.screenshot({ path: process.env.PLAYER_CAPTURE_DIR + `/refused-${opened}.png`, animations: "disabled", omitBackground: true });
+        await tv.jump(5000);
+        assert.equal(await tv.page.locator(livePicture).isVisible(), false);
+    } finally { refused.release(); await tv.page.context().close(); }
+});
+
+test("a refused scheduled start returns to the previous channel without controls and with a single load", async () => {
     const tv = await watchScheduled(60000);
     try {
         tv.fake.scripted.set(tunePath, [airing("a", "42", 60000)]);
@@ -3171,8 +3210,8 @@ test("a refused scheduled start returns to the previous channel with controls an
         await finishProgrammeStart(tv);
         assert.deepEqual(tunes(tv), [tunePath, station("ch-001"), tunePath]);
         assert.deepEqual(starts(tv).map(request => request.body?.file_id), ["42", "43", "42"]);
-        assert.equal(await tv.focused(), "pause");
-        assert.equal(await tv.page.locator(".player-transport:visible").count(), 1);
+        assert.equal(await tv.focused(), "player");
+        assert.equal(await tv.page.locator(".player-transport:visible").count(), 0);
         assert.equal(await tv.page.locator("object.player-video").count(), 1);
         assert.match(await tv.page.locator(".channel-notice").innerText(), /Couldn’t switch to Comedy/);
         if (process.env.PLAYER_CAPTURE_DIR) await tv.page.screenshot({ path: process.env.PLAYER_CAPTURE_DIR + "/refusal.png", animations: "disabled", omitBackground: true });
