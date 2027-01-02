@@ -95,6 +95,7 @@ export class UpNext {
     /** The successor chosen, until it starts; a failed start plays it again. */
     private nextStart: PlayRequest | undefined;
     private nextStartUnattended = false;
+    private controlsVisible = false;
 
     constructor(player: UpNextPlayer, deps: UpNextDeps) {
         this.player = player;
@@ -671,10 +672,28 @@ export class UpNext {
         };
     }
 
+    /** PlayerViewModel.swift:5642-5652: Return to <title> stays alive while controls are open and clears once they hide after 30 s. */
+    setControlsVisible(visible: boolean): void {
+        if (this.controlsVisible === visible) return;
+        this.controlsVisible = visible;
+        if (visible) return;
+        const attempt = this.liveAttempt();
+        if (attempt?.offer.returnExpired && attempt.offer.returnTitle !== undefined) {
+            delete attempt.offer.returnTitle;
+            delete attempt.offer.returnExpired;
+            if (!attempt.signal.aborted) this.player.draw(attempt);
+        }
+    }
+
     startReturnTimer(attempt: Attempt): void {
         const offer = attempt.offer;
         if (!offer.returnTitle || offer.cancelReturn) return;
         offer.cancelReturn = this.clock.schedule(() => {
+            delete offer.cancelReturn;
+            if (this.controlsVisible) {
+                offer.returnExpired = true;
+                return;
+            }
             delete offer.returnTitle;
             if (this.liveAttempt() === attempt && !attempt.signal.aborted) this.player.draw(attempt);
         }, 30000);

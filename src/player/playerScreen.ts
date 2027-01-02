@@ -29,7 +29,7 @@ import { mountSubtitles } from "./subtitleView.ts";
 import { mountPlayerChrome, OVERLAY_MS } from "./playerChrome.ts";
 import { playingView, type PlayingView } from "./playingView.ts";
 import { mountPlayerAlerts } from "./playerAlerts.ts";
-import { mountSkipPill } from "./skipPill.ts";
+import { mountSkipPill, type SkipSegment } from "./skipPill.ts";
 import { mountWatchPartyCapsule } from "./watchPartyCapsule.ts";
 import { mountScrub, SKIP_TIMELINE_MS } from "./scrub.ts";
 import { hasAudio, hasSubtitles, mountPlayerMenu, type PlayerMenuEntry } from "./playerMenu.ts";
@@ -100,8 +100,17 @@ export function mountPlayerScreen(
         scrub.pendingTarget = target;
         if (kind === "credits") controls.skipCredits(target);
         else controls.seekToSeconds(target);
-        overlay.focus();
-        reveal();
+        // PlayerViewModel.swift:1312-1316,9777,10268: intro/undo reveal controls; recap/credits keep hidden controls hidden.
+        const reveals = kind === "intro" || kind === "undo";
+        if (reveals) {
+            overlay.focus();
+            reveal();
+        } else if (!controlsHidden()) {
+            if (document.activeElement === skip) pause.focus();
+            reveal();
+        } else {
+            overlay.focus();
+        }
         render();
     });
     const skip = pill.button;
@@ -280,6 +289,8 @@ export function mountPlayerScreen(
     let drawnBandsKey = "";
     let drawnTicksKey = "";
     let skipShown = false;
+    let controlsShown = false;
+    let lastTimedSkip: SkipSegment | undefined;
     const timelineOnly = (): boolean => cancelTimeline !== undefined && cancelHide === undefined;
     const controlsHidden = (): boolean => scrub.holding || timelineOnly() || (((view.phase === "playing" && !view.buffering) || dismissed) && cancelHide === undefined && !menuOpen() && scrub.preview === undefined);
 
@@ -317,24 +328,41 @@ export function mountPlayerScreen(
             ? watchParty.hub.state.playbackSyncStatus
             : undefined;
         capsule.draw(syncStatus);
-        pill.draw(view, canSeek(), scrub.timeline, menuOpen());
+        const upNextOpen = upNextShown();
+        if (upNextOpen) scrub.cancel();
+        if ((!active && !reloadingSkip) || upNextOpen || (view.phase === "paused" && timelineOnly() && !dismissed)) hideTimeline();
+        const controlsVisible = active && !controlsHidden() && !menuOpen() && !upNextOpen;
+        pill.draw(view, canSeek(), scrub.timeline, menuOpen(), controlsVisible, upNextOpen);
         alerts.draw(view);
+        const timedSkip = pill.timedSegment;
+        const timedChanged = timedSkip !== lastTimedSkip;
+        lastTimedSkip = timedSkip;
         if (roomPanel === undefined && !pill.usable && document.activeElement === skip) pause.focus();
+        if (roomPanel === undefined && timedChanged && timedSkip === undefined && document.activeElement === skip && controlsVisible) {
+            (scrub.timeline || scrub.active ? bar : pause).focus();
+        }
+        if (roomPanel === undefined && timedChanged && timedSkip !== undefined && pill.usable && controlsVisible && !scrub.timeline && scrub.preview === undefined && selectHeld === undefined) {
+            // TVPlayerControls.swift:256-265: a newly arriving timed skip pill takes focus over open controls.
+            if (shelf.open) shelf.close();
+            skip.focus();
+        }
         if (roomPanel === undefined && alerts.buttons.length === 0 && alerts.holdsFocus()) pause.focus();
         if (skipShown !== pill.usable) {
             skipShown = pill.usable;
             controls.setSkipPillShown(skipShown);
         }
+        if (controlsShown !== controlsVisible) {
+            controlsShown = controlsVisible;
+            controls.setControlsVisible(controlsVisible);
+        }
         if (scrub.preview === undefined) thumbnail.clear();
         bar.setAttribute("aria-disabled", String(!active || !canSeek()));
-        const upNextOpen = upNextShown();
         if (!active && !(view.phase === "loading" && view.seekTarget !== undefined)) returns?.clear();
         returns?.draw(activeView, !active || upNextOpen || menuOpen() || pill.usable || scrub.active || alerts.buttons.length > 0, controlsHidden());
         if (!active || upNextOpen || controlsHidden()) shelf.reset();
         else shelf.update(activeView);
         overlay.style.display = view.phase === "error" || upNextOpen ? "none" : "block";
         const showingInfo = menu.panel === "info";
-        if ((!active && !reloadingSkip) || upNextOpen || (view.phase === "paused" && timelineOnly() && !dismissed)) hideTimeline();
         const passive = timelineOnly();
         // Keep the visible overlay out of the menu's focus graph and clear of the skip pill.
         overlay.toggleAttribute("inert", menuOpen() || roomPanel !== undefined);
@@ -348,7 +376,6 @@ export function mountPlayerScreen(
             cancelEndTick = undefined;
         };
         if (upNextOpen) {
-            scrub.cancel();
             pill.cover();
         }
         const covered = card.draw(view, roomPanel === undefined) !== undefined;
@@ -631,15 +658,16 @@ export function mountPlayerScreen(
             return;
         }
         const playing = playingView(view);
-        if (playing?.upNext !== undefined) {
-            if (key === "play_pause") { if (canPlayPause()) controls.togglePause(); return; }
-            if (key === "play" || key === "pause") { if (canPlayPause()) controls.setPaused(key === "pause"); return; }
-            if (key === "rewind" || key === "fast_forward") {
-                if (canSeek()) controls.seekBy(key === "rewind" ? -playing.seekIntervals.backward : playing.seekIntervals.forward);
-                return;
-            }
-        }
         if (upNextShown()) {
+            // PlayerView.swift:507: physical Play/Pause while Up Next is on screen plays the next item immediately.
+            if (key === "play_pause") { controls.playNext(); return; }
+            if (playing?.upNext !== undefined) {
+                if (key === "play" || key === "pause") { if (canPlayPause()) controls.setPaused(key === "pause"); return; }
+                if (key === "rewind" || key === "fast_forward") {
+                    if (canSeek()) controls.seekBy(key === "rewind" ? -playing.seekIntervals.backward : playing.seekIntervals.forward);
+                    return;
+                }
+            }
             card.upNextKey(key, layout);
             return;
         }
@@ -679,7 +707,7 @@ export function mountPlayerScreen(
                 return;
             }
         }
-        if (pill.usable && (document.activeElement === skip || hiddenPrompt) && (key === "enter" || key === "play")) {
+        if (pill.usable && (document.activeElement === skip || hiddenPrompt) && key === "enter") {
             skip.click();
             return;
         }
@@ -736,9 +764,8 @@ export function mountPlayerScreen(
             render();
             return;
         }
-        if (key === "back" && pill.transient && pill.usable && !scrub.active) {
-            // Apple's most transient pill: Back takes it down and the press ends there, so it neither hides the controls nor exits.
-            pill.decide();
+        if (key === "back" && pill.transient && pill.usable && !scrub.active && pill.dismiss()) {
+            // Apple's most transient pill: Back takes a timed pill down and the press ends there, so it neither hides the controls nor exits.
             render();
             return;
         }
@@ -759,18 +786,23 @@ export function mountPlayerScreen(
         }
         reveal();
         if ((key === "left" || key === "right") && scrubberOwnsArrows()) {
-            scrub.press(key, event);
+            // TVPlayerControls.swift:481-503: Left/Right while a skip pill holds focus skips on tap and launches HoldSeekIndicator on hold.
+            scrub.press(key, event, false, document.activeElement === skip);
             return;
         }
         const visibleTransport = transportButtons.filter(button => !button.hidden);
         const at = visibleTransport.findIndex(button => button === document.activeElement);
-        if (returns?.offered !== undefined && key === "right" && at === visibleTransport.length - 1) {
-            returns.time.focus();
+        const rtl = section.dir === "rtl";
+        const cornerTarget = returns?.offered !== undefined ? returns.time : pill.usable ? skip : undefined;
+        if (cornerTarget !== undefined && (rtl ? key === "left" && at === 0 : key === "right" && at === visibleTransport.length - 1)) {
+            cornerTarget.focus();
+            render();
             return;
         }
         if (returns && document.activeElement === returns.time && (key === "left" || key === "right" || key === "up")) {
-            if (key === "left") visibleTransport.at(-1)?.focus();
+            if (rtl ? key === "right" : key === "left") (rtl ? visibleTransport[0] : visibleTransport.at(-1))?.focus();
             if (key === "up") bar.focus();
+            render();
             return;
         }
         if (document.activeElement === skip && key === "down") {
@@ -964,6 +996,10 @@ export function mountPlayerScreen(
             shelf.destroy();
             returns?.clear();
             pill.destroy();
+            if (controlsShown) {
+                controlsShown = false;
+                controls.setControlsVisible(false);
+            }
             spinnerTimer.reset();
             unsubscribe();
             unsubscribeWatchParty?.();

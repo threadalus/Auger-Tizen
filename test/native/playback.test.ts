@@ -32,6 +32,7 @@ import { PlayerSettingsFlusher, sessionPlayerSettingsTransport } from "../../src
 import { StartupSettingsCache } from "../../src/player/startupSettings.ts";
 import { endCreditsStart } from "../../src/player/controller.ts";
 import { UpNext, type UpNextPlayer } from "../../src/player/upNext.ts";
+import { SKIP_PROMPT_MS, SkipPrompt } from "../../src/player/skipPrompt.ts";
 
 const MOVIE: PlayRequest = { contentId: "movie-1", fileId: "42", title: "Movie", startSeconds: 12.5 };
 
@@ -10712,6 +10713,86 @@ test("Return to the prior title expires at 30 seconds from first picture, even w
     r.controller.playNext(back);
     await r.h.clock.advance(0);
     assert.equal(bodies(r.h, "/start").length, 2);
+    r.controller.destroy();
+});
+
+test("Return to the prior title stays alive past 30 seconds while controls are open and clears when they hide", async () => {
+    const r = await episodeRig();
+    await playMovie(r, EPISODE);
+    r.controller.playNext(rowView(r).shelf?.items[0]);
+    await r.h.clock.advance(2000);
+    r.controller.setControlsVisible(true);
+    r.avplay.finishPrepare();
+    await r.h.clock.advance(0);
+    const back = rowView(r).returnTitle;
+    assert.equal(back?.contentId, EPISODE.contentId);
+    await r.h.clock.advance(45000);
+    assert.equal(rowView(r).returnTitle, back, "controls keep Return to alive past 30s");
+    r.controller.setControlsVisible(false);
+    await r.h.clock.advance(0);
+    assert.equal(rowView(r).returnTitle, undefined, "clears as soon as controls hide after 30s elapsed");
+    r.controller.destroy();
+});
+
+test("SkipPrompt runs a 10s timer, returns untimed when controls open, and only dismisses timed pills", async () => {
+    assert.equal(SKIP_PROMPT_MS, 10000);
+    const clock = new ManualClock();
+    let expired = 0;
+    const prompt = new SkipPrompt(clock, () => { expired++; });
+    prompt.update("ep|20", "playing", "skip", false);
+    assert.equal(prompt.visible, true);
+    assert.equal(prompt.timed, true);
+    await clock.advance(9999);
+    assert.equal(prompt.visible, true);
+    assert.equal(prompt.timed, true);
+    await clock.advance(1);
+    assert.equal(expired, 1);
+    assert.equal(prompt.visible, false);
+    // Opening controls brings back the timed-out ask offer untimed.
+    prompt.update("ep|20", "playing", "skip", true);
+    assert.equal(prompt.visible, true);
+    assert.equal(prompt.timed, false);
+    assert.equal(prompt.dismiss(), false, "Back does not dismiss an untimed pill");
+    assert.equal(prompt.visible, true);
+    // Closing controls hides the untimed pill again.
+    prompt.update("ep|20", "playing", "skip", false);
+    assert.equal(prompt.visible, false);
+    // Leaving the range clears expiredKey so re-entering gets a full 10s timer.
+    prompt.update(undefined, "playing", "skip", false);
+    prompt.update("ep|20", "playing", "skip", true);
+    assert.equal(prompt.visible, true);
+    assert.equal(prompt.timed, true);
+    // Expiring while controls are open transitions straight to untimed.
+    await clock.advance(10000);
+    assert.equal(prompt.visible, true);
+    assert.equal(prompt.timed, false);
+    assert.equal(prompt.resolve(), true, "Select resolves an untimed pill for good");
+    assert.equal(prompt.visible, false);
+    prompt.update("ep|20", "playing", "skip", true);
+    assert.equal(prompt.visible, false);
+    // Undo never returns untimed after expiry.
+    prompt.update("ep|undo|20", "playing", "undo", true);
+    assert.equal(prompt.visible, true);
+    assert.equal(prompt.timed, true);
+    await clock.advance(10000);
+    assert.equal(prompt.visible, false);
+    prompt.update("ep|undo|20", "playing", "undo", true);
+    assert.equal(prompt.visible, false);
+});
+
+test("overlapping intro and recap markers prioritize intro in skipMarkers", async () => {
+    const r = await rig();
+    r.h.fake.scripted.set("/markers/files/42", [{ status: 200, body: { file_id: "42", marker_segments: [
+        { kind: "recap", start_seconds: 10, end_seconds: 40 },
+        { kind: "intro", start_seconds: 20, end_seconds: 60 },
+    ] } }]);
+    await playMovie(r);
+    r.avplay.tick(25000);
+    await r.h.clock.advance(0);
+    const view = last(r.views);
+    assert.equal(view.phase, "playing");
+    assert.equal(view.skipMarker?.kind, "intro");
+    assert.deepEqual(view.skipMarkers?.map(m => m.kind), ["intro", "recap"]);
     r.controller.destroy();
 });
 

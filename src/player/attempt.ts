@@ -72,6 +72,7 @@ export interface Attempt {
         later?: AsyncGenerator<PlayRequest, void>;
         following?: PlayRequest[];
         returnTitle?: PlayRequest;
+        returnExpired?: true;
         cancelReturn?: () => void;
         episodeLoading: boolean;
         deckLoading: boolean;

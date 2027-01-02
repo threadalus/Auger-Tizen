@@ -127,11 +127,13 @@ function upNextModel(view: PlaybackView): UpNextModel | undefined {
         // A next item the prompt already showed stays up while it is confirmed.
         const working = (state === "finalizing" || state === "resolving") && next === undefined && view.deck === undefined;
         const ready = state !== "failed" && next !== undefined;
-        // This card has no On Deck row for a failed lookup, so it takes Apple's lookupFailedAlone; a failure while the session ended
-        // says the progress was not recorded (Apple's playback.invalidSample), since nothing was looked up.
+        const hasDeck = deck.length > 0;
+        // PlayerNextUpScreen.swift:704-738: pick On Deck-aware finished and failed lines; a failed session STOP says progress was not recorded.
         const message = working || ready ? ""
-            : state === "failed" ? translate(view.failure === "session" ? "errors.apple.playback.invalidSample" : "upNext.lookupFailedAlone")
-                : (shuffle ? translate("upNext.shuffleDone") : view.episode === true ? translate("upNext.noNext") : "");
+            : state === "failed" ? translate(view.failure === "session" ? "errors.apple.playback.invalidSample" : hasDeck ? "upNext.lookupFailed" : "upNext.lookupFailedAlone")
+                : shuffle ? translate("upNext.shuffleDone")
+                    : view.episode === true ? translate(hasDeck ? "upNext.noNextOnDeck" : "upNext.noNext")
+                        : hasDeck ? translate("upNext.pickFromOnDeck") : "";
         return {
             overVideo: false, next, deck, finishedBackdropUrl: view.finishedBackdropUrl, working, ready, retryable: state === "failed" && view.retryable,
             keepWatching: view.offersKeepWatching === true, shuffle, scopeLabel: view.shuffleScopeLabel ?? next?.shuffleScopeLabel, actionError: view.shuffleActionError,
@@ -142,7 +144,12 @@ function upNextModel(view: PlaybackView): UpNextModel | undefined {
     if ((view.phase !== "playing" && view.phase !== "paused") || view.upNext === undefined) return undefined;
     const { next, deck, loading: working = false, failed = false, shuffle = false } = view.upNext;
     const ready = !working && !failed && next !== undefined;
-    const message = working ? "" : failed ? translate("upNext.lookupFailed") : next !== undefined ? "" : shuffle || view.upNext.episode === true ? translate("upNext.noNext") : "";
+    const hasDeck = deck.length > 0;
+    const message = working || ready ? ""
+        : failed ? translate(hasDeck ? "upNext.lookupFailed" : "upNext.lookupFailedAlone")
+            : shuffle ? translate("upNext.shuffleDone")
+                : view.upNext.episode === true ? translate(hasDeck ? "upNext.noNextOnDeck" : "upNext.noNext")
+                    : hasDeck ? translate("upNext.pickFromOnDeck") : "";
     return {
         overVideo: true, next, deck, finishedBackdropUrl: view.upNext.finishedBackdropUrl, working, ready, retryable: false, keepWatching: true, shuffle,
         scopeLabel: view.upNext.shuffleScopeLabel, actionError: view.upNext.shuffleActionError,

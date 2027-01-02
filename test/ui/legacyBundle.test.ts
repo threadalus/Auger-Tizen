@@ -723,7 +723,7 @@ for (const older of [false, true]) test(`number buttons open a PIN Profile on th
 });
 
 for (const [mode, label] of [["ask", "Skip Intro"], ["always", "Watch Intro"]] as const) {
-    test(`the lowered player clips the five-second ${label} fill to the rounded track`, async () => {
+    test(`the lowered player clips the ten-second ${label} fill to the rounded track`, async () => {
         const { tv } = await openPackage(ageEngine);
         try {
             configureIntro(tv, mode);
@@ -740,7 +740,7 @@ for (const [mode, label] of [["ask", "Skip Intro"], ["always", "Watch Intro"]] a
                 const fill = track.querySelector(".player-skip-fill")!;
                 const animation = fill.getAnimations()[0]!;
                 animation.pause();
-                animation.currentTime = 2500;
+                animation.currentTime = 5000;
                 const { overflow, borderRadius, transform } = getComputedStyle(track);
                 const box = track.getBoundingClientRect();
                 const progress = fill.getBoundingClientRect();
@@ -750,7 +750,7 @@ for (const [mode, label] of [["ask", "Skip Intro"], ["always", "Watch Intro"]] a
                     overflow, borderRadius, transform,
                 };
             });
-            assert.equal(clip.duration, 5000);
+            assert.equal(clip.duration, 10000);
             assert.equal(clip.start, 0);
             assert.ok(Math.abs(clip.fraction - 0.5) < 0.001);
             assert.equal(clip.overflow, "hidden");
