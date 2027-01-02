@@ -118,16 +118,17 @@ test("the For You, library and profile menus read in German", async () => {
         assert.deepEqual(await panel.locator(".skyline-menu-label").allInnerTexts(), [de("menu.watchlist"), de("menu.favorites"), de("forYou.recommendations")]);
         await tv.remote(BACK);
 
-        // Two Movies libraries are listed by type; Shows has one, so its menu lists the library's sections.
+        // Two Movies libraries are listed by type; Shows has one, so its menu lists the library's sections (neither shows a visible header).
         await tv.page.locator('[data-focus="movies"]').focus();
         await tv.remote(40);
         assert.equal(await panel.getAttribute("aria-label"), de("menu.libraries.moviesSpoken"));
-        assert.equal(await panel.locator(".skyline-menu-header").innerText(), de("menu.libraries.movies"));
+        assert.equal(await panel.locator(".skyline-menu-header").count(), 0);
         await tv.remote(BACK);
 
         await tv.page.locator('[data-focus="series"]').focus();
         await tv.remote(40);
         assert.equal(await panel.getAttribute("aria-label"), de("menu.cascade.sectionsSpoken", { library: "Shows" }));
+        assert.equal(await panel.locator(".skyline-menu-header").count(), 0);
         assert.deepEqual(await panel.locator(".skyline-menu-label").allInnerTexts(), [de("library.recommended"), de("library.browse"), de("library.collections")]);
         await tv.remote(BACK);
 

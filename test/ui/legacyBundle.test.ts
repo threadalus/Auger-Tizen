@@ -2501,13 +2501,48 @@ test("the lowered bundle exits multi-library and single-library pickers downward
         const selector = tv.page.locator(".skyline-selector:not(.skyline-flyout)");
         const flyout = tv.page.locator(".skyline-flyout");
 
-        // Multi-library Series: Down past the last library exits cleanly.
+        // Multi-library Series: verify Apple TV picker look + flyout alignment, then Down past last library exits cleanly.
         await tv.page.locator('[data-focus="series"]').focus();
         await tv.jump(250);
         await tv.page.keyboard.press("ArrowDown");
         assert.equal(await tv.focused(), "library:13");
+        await tv.jump(160);
         await tv.page.keyboard.press("ArrowDown");
         assert.equal(await tv.focused(), "library:14");
+        await tv.jump(160);
+        const legacyLook = await tv.page.evaluate(() => {
+            const panel = document.querySelector<HTMLElement>(".skyline-selector:not(.skyline-flyout)")!;
+            // Finish the wall-clock open scale(0.96 -> 1) transition so settled geometry is verified even when the flyout opened mid-animation.
+            for (const animation of panel.getAnimations()) animation.finish();
+            const fl = document.querySelector<HTMLElement>(".skyline-flyout")!;
+            const row0 = panel.querySelector<HTMLElement>('[data-focus="library:13"]')!;
+            const row1 = panel.querySelector<HTMLElement>('[data-focus="library:14"]')!;
+            const firstSec = fl.querySelector<HTMLElement>('[data-focus="section:Recommended"]')!;
+            const t0 = row0.querySelector<SVGElement>(".skyline-menu-trailing");
+            const t1 = row1.querySelector<SVGElement>(".skyline-menu-trailing");
+            const r1 = row1.getBoundingClientRect();
+            const s0 = firstSec.getBoundingClientRect();
+            return {
+                headers: panel.querySelectorAll(".skyline-menu-header").length,
+                row0Bg: getComputedStyle(row0).backgroundColor,
+                row1Shadow: getComputedStyle(row1).boxShadow,
+                t0Icon: t0?.getAttribute("data-icon"),
+                t0Opacity: t0 ? getComputedStyle(t0).opacity : null,
+                t1Icon: t1?.getAttribute("data-icon"),
+                t1Opacity: t1 ? getComputedStyle(t1).opacity : null,
+                flPadding: getComputedStyle(fl).padding,
+                centerDelta: Math.abs((r1.top + r1.height / 2) - (s0.top + s0.height / 2)),
+            };
+        });
+        assert.equal(legacyLook.headers, 0, "lowered bundle omits library picker heading");
+        assert.equal(legacyLook.row0Bg, "rgba(0, 0, 0, 0)", "lowered bundle drops grey shading on unfocused active row");
+        assert.equal(legacyLook.row1Shadow, "none", "lowered bundle removes outer focus glow");
+        assert.equal(legacyLook.t0Icon, "checkmark");
+        assert.equal(legacyLook.t0Opacity, "0.5");
+        assert.equal(legacyLook.t1Icon, "chevron");
+        assert.equal(legacyLook.t1Opacity, "1");
+        assert.equal(legacyLook.flPadding, "10px");
+        assert.ok(legacyLook.centerDelta <= 1.5, `lowered bundle flyout center delta ${legacyLook.centerDelta}px`);
         await tv.page.keyboard.press("ArrowDown");
         assert.equal(await tv.focused(), "movie:m0001");
         assert.equal(await selector.isVisible(), false);
@@ -2527,10 +2562,12 @@ test("the lowered bundle exits multi-library and single-library pickers downward
         assert.equal(await selector.isVisible(), false);
         assert.equal(await flyout.isVisible(), false);
 
-        // Single-library Movies: Down past Collections exits cleanly.
+        // Single-library Movies: no header, flat focus, and Down past Collections exits cleanly.
         await tv.page.locator('[data-focus="movies"]').focus();
         await tv.jump(250);
         await tv.page.keyboard.press("ArrowDown");
+        assert.equal(await selector.locator(".skyline-menu-header").count(), 0);
+        assert.equal(await selector.locator('[data-focus="section:Recommended"]').evaluate(n => getComputedStyle(n).boxShadow), "none");
         await tv.page.keyboard.press("ArrowDown");
         await tv.page.keyboard.press("ArrowDown");
         assert.equal(await tv.focused(), "section:Collections");

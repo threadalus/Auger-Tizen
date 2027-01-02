@@ -12,7 +12,7 @@ import { MARQUEE_REST_MILLISECONDS, type EnrichedHeroArtwork, type HeroEnrichmen
 import { profileMenuAvatar } from "./navigationAvatar.ts";
 import { navigationRoots, type NavigationRoot } from "./navigation.ts";
 import type { PrimaryMenu } from "../contracts/v2/navigation.ts";
-import { menuIcon } from "./navigationIcon.ts";
+import { menuIcon, trailingIcon } from "./navigationIcon.ts";
 import { remoteKey } from "./keys.ts";
 import { heldSelect, moveSelect } from "./selectRelease.ts";
 import { HeroWash, heroBackdrop, heroCover, resolveHeroArtwork, type CoverAspect, type HeroArtwork, type Tints, type WashSink } from "./heroBackdrop.ts";
@@ -34,8 +34,7 @@ export interface SkylineNowPlaying {
 
 type VideoTab = "movies" | "series" | "music" | "audiobooks";
 
-/** TVTopMenuBar.swift: the header and the spoken name of a libraries panel, by library type. */
-const LIBRARIES_HEADER = { movies: "menu.libraries.movies", series: "menu.libraries.series", music: "menu.libraries.music", audiobooks: "menu.libraries.audiobooks" } as const satisfies Record<VideoTab, MessageKey>;
+/** TVTopMenuBar.swift: the spoken name of a libraries panel, by library type. */
 const LIBRARIES_SPOKEN = { movies: "menu.libraries.moviesSpoken", series: "menu.libraries.seriesSpoken", music: "menu.libraries.musicSpoken", audiobooks: "menu.libraries.audiobooksSpoken" } as const satisfies Record<VideoTab, MessageKey>;
 /** The menu rows that open a personal list (TVTopMenuBar.swift:1212-1214, :1391). */
 const PERSONAL_MENU_TITLES = { watchlist: "menu.watchlist", favorites: "menu.favorites", history: "menu.history" } as const satisfies Record<PersonalSource, MessageKey>;
@@ -1018,6 +1017,8 @@ export class Skyline {
         this.selector.setAttribute("role", "menu");
         this.selector.style.top = "";
         this.selector.style.transformOrigin = "";
+        this.flyout.style.top = "";
+        this.flyout.style.left = "";
         this.profileOpen = false;
         this.selector.hidden = true;
         this.scrim.hidden = true;
@@ -1123,15 +1124,19 @@ export class Skyline {
     }
 
     private renderPanel(): void {
-        const header = el("div", "skyline-menu-header", this.panelTitle);
-        // The For You header is hidden from VoiceOver; the panel is spoken as "For You menu" (TVTopMenuBar.swift:1045, :1050).
-        if (this.panelAnchor === "for_you") header.setAttribute("aria-hidden", "true");
         const rows = this.panel.map(item => item.element);
-        if (rows.length <= LIBRARY_LIST_MAX_ROWS || rows[0]?.getAttribute("role") !== "menuitemradio") { replaceNodes(this.selector, [header, ...rows]); return; }
+        // TVCascadeSelector.swift:225-236, :285-296 (silo-apple b4e4855e): library pickers omit any visible header;
+        // the spoken name stays on aria-label. For You keeps its hidden-from-VoiceOver header.
+        const header = this.panelAnchor === "for_you" ? el("div", "skyline-menu-header", this.panelTitle) : undefined;
+        if (header !== undefined) header.setAttribute("aria-hidden", "true");
+        if (rows.length <= LIBRARY_LIST_MAX_ROWS || rows[0]?.getAttribute("role") !== "menuitemradio") {
+            replaceNodes(this.selector, header === undefined ? rows : [header, ...rows]);
+            return;
+        }
         const list = el("div", "skyline-menu-list");
         list.setAttribute("role", "group");
         list.append(...rows);
-        replaceNodes(this.selector, [header, list]);
+        replaceNodes(this.selector, header === undefined ? [list] : [header, list]);
     }
 
     /** TVCascadeSelector.scrollFocusedLibrary: a scrolling list keeps the focused row in the middle. */
@@ -1164,13 +1169,17 @@ export class Skyline {
             this.panelLibrary = shortcut;
             const libraries = this.forType(type);
             const single = shortcut ?? (libraries.length === 1 ? libraries[0] : undefined);
-            this.panelTitle = single === undefined ? translate(LIBRARIES_HEADER[type]) : single.name.toUpperCase();
+            this.panelTitle = "";
             // TVCascadeSelector: a library list is spoken by its type, a single library's section list by the library.
             spoken = single === undefined ? translate(LIBRARIES_SPOKEN[type]) : translate("menu.cascade.sectionsSpoken", { library: single.name });
             this.panel = single === undefined ? libraries.map(library => {
-                const row = this.menuItem(`library:${library.id}`, library.name, () => this.commit({ ...library, type }), type);
+                // TVCascadeSelector.swift:262-270 (silo-apple b4e4855e): mixed libraries use the stacked-layers glyph;
+                // active scope shows a trailing checkmark, other libraries show a trailing chevron.
+                const current = library.id === this.scope(type)?.id;
+                const row = this.menuItem(`library:${library.id}`, library.name, () => this.commit({ ...library, type }), library.type === "mixed" ? "mixed" : type);
+                row.element.appendChild(trailingIcon(current));
                 row.element.setAttribute("role", "menuitemradio");
-                row.element.setAttribute("aria-checked", String(library.id === this.scope(type)?.id));
+                row.element.setAttribute("aria-checked", String(current));
                 return row;
             }) : this.modeItems(single, type);
         }
@@ -1184,11 +1193,16 @@ export class Skyline {
 
     private positionRootPanel(item: FocusItem): void {
         const anchor = item.element.getBoundingClientRect();
-        const leftPx = Math.round(Math.max(88, Math.min(1372, anchor.left + anchor.width / 2 - 230)));
+        // TVMainTabView.swift:800-806, :868-878 (silo-apple b4e4855e): multi-library cascades reserve
+        // 460 + 18 + 300 = 778 px inside the 88 px safe area so the flyout never clips or overlaps level 1.
+        const multiLibrary = this.panel[0]?.element.getAttribute("role") === "menuitemradio";
+        const rtl = documentIsRightToLeft();
+        const minLeft = multiLibrary && rtl ? 88 + 300 + 18 : 88;
+        const maxLeft = multiLibrary && !rtl ? 1920 - 88 - (460 + 18 + 300) : 1920 - 88 - 460;
+        const leftPx = Math.round(Math.max(minLeft, Math.min(maxLeft, anchor.left + anchor.width / 2 - 230)));
         this.selector.style.left = `${leftPx}px`;
         this.selector.style.right = "auto";
-        // `.skyline-selector` has width 460px + 14px padding (488px) except `for_you` which sets `box-sizing: border-box` (460px).
-        this.anchorOrigin(anchor, leftPx, item.key === "for_you" ? 460 : 488);
+        this.anchorOrigin(anchor, leftPx, 460);
         if (!this.flyout.hidden) this.positionFlyout();
     }
 
@@ -1447,15 +1461,36 @@ export class Skyline {
         this.flyoutItems = this.modeItems(library, this.panelTab);
         this.flyoutItem = this.flyoutItems[0];
         replaceNodes(this.flyout, this.flyoutItems.map(item => item.element));
-        this.flyout.style.top = `${Math.min(900, row.element.getBoundingClientRect().top)}px`;
         this.flyout.hidden = false;
         this.positionFlyout();
         this.refresh();
     }
 
     private positionFlyout(): void {
+        // Use untransformed offset geometry so the 120 ms open scale(0.96) animation never skews flyout placement.
         // The sections open beside the library on its trailing side: the left, when the layout is mirrored.
-        const panel = this.selector.getBoundingClientRect();
-        this.flyout.style.left = `${documentIsRightToLeft() ? Math.max(88, panel.left - 18 - this.flyout.offsetWidth) : Math.min(1532, panel.right + 18)}px`;
+        const panelLeft = this.selector.offsetLeft;
+        const panelTop = this.selector.offsetTop;
+        const panelRight = panelLeft + this.selector.offsetWidth;
+        const flyoutWidth = this.flyout.offsetWidth;
+        this.flyout.style.left = `${documentIsRightToLeft() ? Math.max(88, Math.round(panelLeft - 18 - flyoutWidth)) : Math.min(1920 - 88 - flyoutWidth, Math.round(panelRight + 18))}px`;
+        const row = this.libraryRow;
+        if (row === undefined) return;
+        // TVCascadeSelector.swift:153-220 (silo-apple b4e4855e): align the first section row's vertical center
+        // with the anchored library row's vertical center (clamped to the level-1 panel top and viewport bottom).
+        const list = row.element.closest<HTMLElement>(".skyline-menu-list");
+        let rowCenter: number;
+        if (list !== null) {
+            const maxScroll = Math.max(0, list.scrollHeight - list.clientHeight);
+            const centred = Math.min(maxScroll, Math.max(0, row.element.offsetTop - (list.clientHeight - row.element.offsetHeight) / 2));
+            rowCenter = panelTop + list.offsetTop + (row.element.offsetTop - centred) + row.element.offsetHeight / 2;
+        } else {
+            rowCenter = panelTop + row.element.offsetTop + row.element.offsetHeight / 2;
+        }
+        const first = this.flyoutItems[0]?.element;
+        const firstCenter = first === undefined ? 0 : first.offsetTop + first.offsetHeight / 2;
+        const maxTop = Math.max(panelTop, 1080 - this.flyout.offsetHeight - 20);
+        const top = Math.min(maxTop, Math.max(panelTop, Math.round(rowCenter - firstCenter)));
+        this.flyout.style.top = `${top}px`;
     }
 }

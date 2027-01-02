@@ -249,8 +249,47 @@ for (const [language, enter, leave] of [["ar", LEFT, RIGHT], ["en", RIGHT, LEFT]
             await tv.remote(enter);
             const flyout = await box(tv, ".skyline-flyout");
             const menu = await box(tv, ".skyline-selector:not(.skyline-flyout)");
-            if (language === "ar") assert.ok(flyout.right <= menu.left, `flyout ${flyout.left}..${flyout.right} beside menu ${menu.left}..${menu.right}`);
-            else assert.ok(flyout.left >= menu.right, `flyout ${flyout.left}..${flyout.right} beside menu ${menu.left}..${menu.right}`);
+            if (language === "ar") {
+                assert.ok(flyout.right <= menu.left, `flyout ${flyout.left}..${flyout.right} beside menu ${menu.left}..${menu.right}`);
+                assert.ok(Math.abs(menu.left - flyout.right - 18) <= 1, `RTL flyout gap ${menu.left - flyout.right}`);
+                assert.ok(flyout.left >= 88, `RTL flyout inside left safe area (${flyout.left})`);
+            } else {
+                assert.ok(flyout.left >= menu.right, `flyout ${flyout.left}..${flyout.right} beside menu ${menu.left}..${menu.right}`);
+                assert.ok(Math.abs(flyout.left - menu.right - 18) <= 1, `LTR flyout gap ${flyout.left - menu.right}`);
+            }
+            const look = await tv.page.evaluate(() => {
+                const selector = document.querySelector<HTMLElement>(".skyline-selector:not(.skyline-flyout)")!;
+                const fl = document.querySelector<HTMLElement>(".skyline-flyout")!;
+                const radioRows = [...selector.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
+                const activeRow = radioRows[0]!;
+                const otherRow = radioRows[1]!;
+                const activeLead = activeRow.querySelector<SVGElement>(".skyline-menu-icon")!.getBoundingClientRect();
+                const activeTrail = activeRow.querySelector<SVGElement>(".skyline-menu-trailing");
+                const otherTrail = otherRow.querySelector<SVGElement>(".skyline-menu-trailing");
+                const firstSec = fl.querySelector<HTMLElement>('[data-focus="section:Recommended"]')!;
+                const r0 = activeRow.getBoundingClientRect();
+                const s0 = firstSec.getBoundingClientRect();
+                return {
+                    headers: selector.querySelectorAll(".skyline-menu-header").length,
+                    activeBg: getComputedStyle(activeRow).backgroundColor,
+                    activeTrailIcon: activeTrail?.getAttribute("data-icon"),
+                    activeTrailTransform: activeTrail ? getComputedStyle(activeTrail).transform : null,
+                    activeTrailOnPhysicalLeft: activeTrail ? activeTrail.getBoundingClientRect().right < activeLead.left : false,
+                    otherTrailIcon: otherTrail?.getAttribute("data-icon"),
+                    otherTrailTransform: otherTrail ? getComputedStyle(otherTrail).transform : null,
+                    flPadding: getComputedStyle(fl).padding,
+                    centerDelta: Math.abs((r0.top + r0.height / 2) - (s0.top + s0.height / 2)),
+                };
+            });
+            assert.equal(look.headers, 0, `${language}: library picker omits visible header`);
+            assert.equal(look.activeBg, "rgba(0, 0, 0, 0)", `${language}: unfocused active row has no grey shading`);
+            assert.equal(look.activeTrailIcon, "checkmark", `${language}: active library shows trailing checkmark`);
+            assert.equal(look.activeTrailTransform, "none", `${language}: checkmark never flips in RTL`);
+            assert.equal(look.activeTrailOnPhysicalLeft, language === "ar", `${language}: trailing glyph sits on trailing edge`);
+            assert.equal(look.otherTrailIcon, "chevron", `${language}: inactive library shows trailing chevron`);
+            assert.equal(look.otherTrailTransform, language === "ar" ? "matrix(-1, 0, 0, 1, 0, 0)" : "none", `${language}: chevron mirrors only in RTL`);
+            assert.equal(look.flPadding, "10px", `${language}: flyout padding is 10px`);
+            assert.ok(look.centerDelta <= 1.5, `${language}: flyout first section aligns with anchored row (${look.centerDelta}px)`);
             assert.equal(await tv.page.evaluate(() => document.activeElement?.closest(".skyline-flyout") !== null), true, "focus is in the sections");
             await tv.remote(leave);
             assert.equal(await tv.focused(), library, "the opposite key returns to the library");
