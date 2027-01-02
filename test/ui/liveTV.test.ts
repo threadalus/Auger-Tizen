@@ -4573,8 +4573,11 @@ test("Channels retries unavailable menu data on reopening and follows empty grou
         tv.fake.script(collections, problem(500, "unexpected", "private"), browserReply([{ id: "x", name: "Local", channel_count: 2, hidden: false }]));
         tv.fake.script(groups, browserReply([{ name: "Empty", channel_count: 0 }], { page: { has_more: true, next_cursor: "next" } }));
         tv.fake.script(next, browserReply([{ name: "News", channel_count: 1 }]));
+        // Left also retries a failed read, so the failure lands after it and only reopening retries.
+        const failure = tv.fake.hold(collections);
         await holdForChannels(tv);
         await tv.remote(37);
+        failure.release();
         await tv.eventually(async () => paths(tv).includes(next) && !tv.pendingReplies, "menu loaded");
         await tv.remote(39);
         await tv.remote(37);
