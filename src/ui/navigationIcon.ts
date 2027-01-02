@@ -31,6 +31,7 @@ const PATHS = {
     Browse: "M3 3H9V9H3ZM15 3H21V9H15ZM3 15H9V21H3ZM15 15H21V21H15Z",
     movies: "M3 5H21V20H3ZM3 10H21M7 5 10 10M14 5 17 10",
     series: "M3 7H21V20H3ZM7 2 12 7 17 2",
+    mixed: "M2 8 12 3 22 8 12 13ZM2 13 12 18 22 13M2 18 12 23 22 18",
     watchlist: "M6 3H18V22L12 18 6 22Z",
     favorites: "M12 21 3 12C-2 4 8 0 12 7 16 0 26 4 21 12Z",
     notifications: "M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M10 20a2 2 0 0 0 4 0",
@@ -124,6 +125,17 @@ export function menuIcon(name: string): SVGSVGElement {
 
 /** Apple's `chevron.forward` and `...arrow.forward` symbols point the other way in a right-to-left language; the CSS flips these. */
 const FORWARD_ICONS: ReadonlySet<string> = new Set(["chevron-right", "signout"]);
+
+/** TVCascadeLibraryRowLabel (silo-apple b4e4855e TVCascadeSelector.swift:268, :579-581): trailing ✓ on the active library, › on others. */
+export function trailingIcon(current: boolean): SVGSVGElement {
+    const icon = navigationIcon(current ? "checkmark" : "chevron-right");
+    icon.setAttribute("class", current ? "skyline-menu-trailing" : "skyline-menu-trailing icon-forward");
+    icon.setAttribute("data-icon", current ? "checkmark" : "chevron");
+    icon.setAttribute("stroke-width", "2.3");
+    icon.setAttribute("stroke-linecap", "round");
+    icon.setAttribute("stroke-linejoin", "round");
+    return icon;
+}
 
 /** Original line drawings substitute for platform-owned SF Symbols. */
 export function navigationIcon(name: string): SVGSVGElement {

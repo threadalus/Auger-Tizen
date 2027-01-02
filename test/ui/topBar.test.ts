@@ -758,11 +758,10 @@ test("fifty libraries: the Movies menu shows six rows at a time as Apple does, s
         assert.equal(await tv.page.locator(rows).count(), household.libraries.filter(library => library.type === "movies").length, "every library is a menu row");
         await noFurtherReads(tv);
         const reads = tv.fake.requests.length;
-        const geometry = (): Promise<{ bottom: number; visible: number; focusInside: boolean; offCentre: number; scrollTop: number; maximum: number; headerTop: number }> => tv.page.evaluate((selector) => {
+        const geometry = (): Promise<{ bottom: number; visible: number; focusInside: boolean; offCentre: number; scrollTop: number; maximum: number; headerCount: number }> => tv.page.evaluate((selector) => {
             const panel = document.querySelector<HTMLElement>(".skyline-selector:not(.skyline-flyout)");
             const list = panel?.querySelector<HTMLElement>(".skyline-menu-list");
-            const header = panel?.querySelector(".skyline-menu-header");
-            if (panel === null || panel === undefined || list === null || list === undefined || header === null || header === undefined) throw new Error("Missing menu list");
+            if (panel === null || panel === undefined || list === null || list === undefined) throw new Error("Missing menu list");
             const bounds = list.getBoundingClientRect();
             const inside = (box: DOMRect): boolean => box.top >= bounds.top - 1 && box.bottom <= bounds.bottom + 1;
             const focused = document.activeElement?.getBoundingClientRect();
@@ -773,10 +772,11 @@ test("fifty libraries: the Movies menu shows six rows at a time as Apple does, s
                 offCentre: focused === undefined ? Infinity : Math.abs(focused.top + focused.height / 2 - (bounds.top + bounds.height / 2)),
                 scrollTop: list.scrollTop,
                 maximum: list.scrollHeight - list.clientHeight,
-                headerTop: header.getBoundingClientRect().top - panel.getBoundingClientRect().top,
+                headerCount: panel.querySelectorAll(".skyline-menu-header").length,
             };
         }, rows);
         const first = await geometry();
+        assert.equal(first.headerCount, 0, "scrolling library picker omits uppercase panel heading (TVCascadeSelector.swift:225-236)");
         assert.ok(first.bottom <= 1080, "the menu ends inside 1080");
         assert.ok(first.visible <= 6, `Apple shows at most six library rows (cascadeMaxVisibleRows), not ${first.visible}`);
         await tv.remote(40);
@@ -784,7 +784,7 @@ test("fifty libraries: the Movies menu shows six rows at a time as Apple does, s
         for (let step = 0; step < COUNT; step++) {
             const now = await geometry();
             assert.ok(now.focusInside, `row ${step} is focused inside the list`);
-            assert.equal(now.headerTop, first.headerTop, "the header stays put while the rows scroll");
+            assert.equal(now.headerCount, 0, "no uppercase header appears while scrolling");
             // Apple scrolls the focused library to the centre (scrollFocusedLibrary); the first and last rows stop at the list's ends.
             if (now.scrollTop > 0 && now.scrollTop < now.maximum) { centred++; assert.ok(now.offCentre <= 1, `row ${step} is centred, ${now.offCentre}px off`); }
             await tv.remote(40);
@@ -1334,5 +1334,319 @@ test("Down past Collections in a single-library picker closes the menu and enter
             assert.equal(await tabEl.getAttribute("aria-expanded"), "false");
         }
         assert.equal(tv.fake.requests.length, reads, "single-library picker navigation fetches nothing");
+    } finally { await tv.page.context().close(); }
+});
+
+test("open library pickers match Apple TV: no heading, trailing tick and chevron, flat focus, mixed icon, and aligned flyout", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    try {
+        await tv.page.emulateMedia({ reducedMotion: "reduce" });
+        const catalog = new RecommendationsCatalog();
+        const owner = catalog.households.get("p-owner");
+        assert.ok(owner);
+        owner.hidden = [];
+        owner.libraries.splice(
+            0,
+            owner.libraries.length,
+            { id: "12", name: "Movies", type: "movies", sort_order: 1 },
+            { id: "15", name: "Archive", type: "movies", sort_order: 2 },
+            { id: "13", name: "TV Shows", type: "series", sort_order: 3 },
+            { id: "16", name: "Anime", type: "series", sort_order: 4 },
+            { id: "17", name: "Home Videos", type: "mixed", sort_order: 5 },
+            { id: "18", name: "Audiobooks", type: "audiobooks", sort_order: 6 },
+            { id: "19", name: "Short Stories", type: "audiobooks", sort_order: 7 },
+        );
+        tv.fake.catalog = catalog;
+        const settings = new FakeSettings(tv.fake);
+        settings.profile().set(PRIMARY_MENU_KEY, null);
+        settings.profile().set(HIDDEN_KEY, []);
+        await tv.page.evaluate(() => window.browseHarness.connect());
+        await tv.eventually(async () => tv.fake.devices.size > 0, "device code");
+        tv.fake.approve([...tv.fake.devices.keys()][0] ?? "");
+        await tv.jump(5000);
+        await tv.eventually(() => tv.page.evaluate(() => window.browseHarness.loginPhase === "signed_in"), "signed in");
+        await tv.page.evaluate(() => window.browseHarness.selectProfile("p-owner"));
+        await tv.page.evaluate(() => { window.browseHarness.allowAudiobooks = true; window.browseHarness.mount(true); });
+        await tv.page.locator('.browse[data-view="home"] .browse-card').first().waitFor();
+        await homeDetailsRead(tv);
+        await tv.page.locator('[data-focus="profiles"]').click();
+        await tv.page.locator('[data-focus="settings"]').click();
+        const showBooks = tv.page.locator('[data-focus="show-audiobooks"]');
+        await showBooks.waitFor();
+        if (await showBooks.getAttribute("aria-checked") !== "true") await showBooks.click();
+        for (let i = 0; i < 3 && !(await tv.page.locator('[data-view="home"]').isVisible()); i++) await tv.remote(10009);
+        await tv.page.locator('[data-view="home"]').waitFor();
+        await tv.page.locator('[data-focus="audiobooks"]').waitFor();
+
+        const selector = tv.page.locator(".skyline-selector:not(.skyline-flyout)");
+        const flyout = tv.page.locator(".skyline-flyout");
+
+        // Multi-library Movies, Series (including Mixed), and Audiobooks pickers.
+        for (const [tab, spoken, rows] of [
+            ["movies", "Movies libraries", ["library:12", "library:15", "library:17"]],
+            ["series", "Series libraries", ["library:13", "library:16", "library:17"]],
+            ["audiobooks", "Audiobooks libraries", ["library:18", "library:19"]],
+        ] as const) {
+            await tv.page.locator(`[data-focus="${tab}"]`).focus();
+            await tv.jump(250);
+            assert.equal(await selector.locator(".skyline-menu-header").count(), 0, `${tab}: no visible uppercase heading`);
+            assert.equal(await selector.getAttribute("aria-label"), spoken, `${tab}: keeps spoken label`);
+            await tv.page.keyboard.press("ArrowDown");
+            await tv.jump(160);
+            assert.equal(await tv.focused(), rows[0]);
+
+            // Row 0 (active, focused) vs Row 1 (inactive, unfocused) + flyout center alignment.
+            const state0 = await tv.page.evaluate(([firstKey, secondKey, mixedKey]) => {
+                const panel = document.querySelector<HTMLElement>(".skyline-selector:not(.skyline-flyout)")!;
+                const fl = document.querySelector<HTMLElement>(".skyline-flyout")!;
+                const row0 = panel.querySelector<HTMLElement>(`[data-focus="${firstKey}"]`)!;
+                const row1 = panel.querySelector<HTMLElement>(`[data-focus="${secondKey}"]`)!;
+                const mixed = mixedKey ? panel.querySelector<HTMLElement>(`[data-focus="${mixedKey}"]`) : null;
+                const firstSec = fl.querySelector<HTMLElement>('[data-focus="section:Recommended"]')!;
+                const trailing0 = row0.querySelector<SVGElement>(".skyline-menu-trailing");
+                const trailing1 = row1.querySelector<SVGElement>(".skyline-menu-trailing");
+                const lead0 = row0.querySelector<SVGElement>(".skyline-menu-icon");
+                const leadMixed = mixed?.querySelector<SVGElement>(".skyline-menu-icon");
+                const pBox = panel.getBoundingClientRect();
+                const fBox = fl.getBoundingClientRect();
+                const r0Box = row0.getBoundingClientRect();
+                const s0Box = firstSec.getBoundingClientRect();
+                const sRow0 = getComputedStyle(row0);
+                const sRow1 = getComputedStyle(row1);
+                const sFl = getComputedStyle(fl);
+                return {
+                    row0Bg: sRow0.backgroundColor,
+                    row0Color: sRow0.color,
+                    row0Shadow: sRow0.boxShadow,
+                    row1Bg: sRow1.backgroundColor,
+                    trailing0Icon: trailing0?.getAttribute("data-icon"),
+                    trailing0Forward: trailing0?.classList.contains("icon-forward"),
+                    trailing0Opacity: trailing0 ? getComputedStyle(trailing0).opacity : null,
+                    trailing1Icon: trailing1?.getAttribute("data-icon"),
+                    trailing1Forward: trailing1?.classList.contains("icon-forward"),
+                    trailing1Opacity: trailing1 ? getComputedStyle(trailing1).opacity : null,
+                    lead0Path: lead0?.querySelector("path")?.getAttribute("d"),
+                    leadMixedPath: leadMixed?.querySelector("path")?.getAttribute("d") ?? null,
+                    flPadding: sFl.padding,
+                    flWidth: Math.round(fBox.width),
+                    flGap: Math.round(fBox.left - pBox.right),
+                    flRight: Math.round(fBox.right),
+                    flTop: fBox.top,
+                    panelTop: pBox.top,
+                    centerDelta0: Math.abs((r0Box.top + r0Box.height / 2) - (s0Box.top + s0Box.height / 2)),
+                };
+            }, [rows[0], rows[1], rows[2] ?? ""]);
+
+            assert.equal(state0.row0Bg, "rgb(255, 255, 255)", `${tab}: focused library pill is white`);
+            assert.equal(state0.row0Color, "rgb(0, 0, 0)", `${tab}: focused library text is black`);
+            assert.equal(state0.row0Shadow, "none", `${tab}: focused library pill has no outer focus glow`);
+            assert.equal(state0.row1Bg, "rgba(0, 0, 0, 0)", `${tab}: unfocused inactive library is transparent`);
+            assert.equal(state0.trailing0Icon, "checkmark", `${tab}: active library shows trailing checkmark`);
+            assert.equal(state0.trailing0Forward, false, `${tab}: checkmark does not mirror in RTL`);
+            assert.equal(state0.trailing0Opacity, "1", `${tab}: focused trailing checkmark has full opacity`);
+            assert.equal(state0.trailing1Icon, "chevron", `${tab}: inactive library shows trailing chevron`);
+            assert.equal(state0.trailing1Forward, true, `${tab}: chevron carries icon-forward for RTL mirroring`);
+            assert.equal(state0.trailing1Opacity, "0.5", `${tab}: unfocused trailing chevron is 0.5 opacity`);
+            if (rows[2] !== undefined) {
+                assert.notEqual(state0.leadMixedPath, state0.lead0Path, `${tab}: mixed library uses distinct stacked-layers glyph`);
+            }
+            assert.equal(state0.flPadding, "10px", `${tab}: flyout padding matches Apple flyoutPadding (10px)`);
+            assert.equal(state0.flWidth, 300, `${tab}: flyout width is 300px`);
+            assert.equal(state0.flGap, 18, `${tab}: flyout gap is 18px`);
+            assert.ok(state0.flRight <= 1832, `${tab}: cascade stays inside right safe area (${state0.flRight})`);
+            assert.ok(state0.flTop >= state0.panelTop - 0.5, `${tab}: flyout top never rises above level-1 panel`);
+            assert.ok(state0.centerDelta0 <= 1.5, `${tab}: Recommended center aligns with row 0 (${state0.centerDelta0}px)`);
+
+            // Move Down to Row 1 (inactive, focused): active Row 0 must have NO grey shading and 0.5 opacity checkmark; flyout tracks Row 1 center.
+            await tv.page.keyboard.press("ArrowDown");
+            await tv.jump(160);
+            assert.equal(await tv.focused(), rows[1]);
+            const state1 = await tv.page.evaluate(([firstKey, secondKey]) => {
+                const panel = document.querySelector<HTMLElement>(".skyline-selector:not(.skyline-flyout)")!;
+                const fl = document.querySelector<HTMLElement>(".skyline-flyout")!;
+                const row0 = panel.querySelector<HTMLElement>(`[data-focus="${firstKey}"]`)!;
+                const row1 = panel.querySelector<HTMLElement>(`[data-focus="${secondKey}"]`)!;
+                const firstSec = fl.querySelector<HTMLElement>('[data-focus="section:Recommended"]')!;
+                const trailing0 = row0.querySelector<SVGElement>(".skyline-menu-trailing")!;
+                const trailing1 = row1.querySelector<SVGElement>(".skyline-menu-trailing")!;
+                const r1Box = row1.getBoundingClientRect();
+                const s0Box = firstSec.getBoundingClientRect();
+                return {
+                    row0Bg: getComputedStyle(row0).backgroundColor,
+                    trailing0Opacity: getComputedStyle(trailing0).opacity,
+                    row1Shadow: getComputedStyle(row1).boxShadow,
+                    trailing1Opacity: getComputedStyle(trailing1).opacity,
+                    centerDelta1: Math.abs((r1Box.top + r1Box.height / 2) - (s0Box.top + s0Box.height / 2)),
+                    flTop: fl.getBoundingClientRect().top,
+                    row1Top: r1Box.top,
+                };
+            }, [rows[0], rows[1]]);
+            assert.equal(state1.row0Bg, "rgba(0, 0, 0, 0)", `${tab}: unfocused active library has no grey shading`);
+            assert.equal(state1.trailing0Opacity, "0.5", `${tab}: unfocused active checkmark drops to 0.5 opacity`);
+            assert.equal(state1.row1Shadow, "none", `${tab}: focused inactive row has no focus glow`);
+            assert.equal(state1.trailing1Opacity, "1", `${tab}: focused inactive chevron rises to full opacity`);
+            assert.ok(state1.centerDelta1 <= 1.5, `${tab}: Recommended center aligns with row 1 (${state1.centerDelta1}px)`);
+            assert.ok(state1.flTop < state1.row1Top, `${tab}: flyout top sits above row 1 top so padding does not offset Recommended`);
+
+            // Enter flyout and check flat focus style (no box-shadow) and no trailing icons on section rows.
+            await tv.page.keyboard.press("ArrowRight");
+            assert.equal(await tv.focused(), "section:Recommended");
+            const secState = await tv.page.evaluate(() => {
+                const sec = document.querySelector<HTMLElement>('.skyline-flyout [data-focus="section:Recommended"]')!;
+                return {
+                    shadow: getComputedStyle(sec).boxShadow,
+                    bg: getComputedStyle(sec).backgroundColor,
+                    trailing: sec.querySelectorAll(".skyline-menu-trailing").length,
+                };
+            });
+            assert.equal(secState.bg, "rgb(255, 255, 255)");
+            assert.equal(secState.shadow, "none", `${tab}: focused flyout section has no focus glow`);
+            assert.equal(secState.trailing, 0, `${tab}: flyout sections have no trailing icon`);
+            await tv.remote(10009);
+        }
+
+        // Committing the second Movies library moves the trailing checkmark on reopen.
+        await tv.page.locator('[data-focus="movies"]').focus();
+        await tv.remote(40);
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "library:15");
+        await tv.page.keyboard.press("Enter");
+        await tv.page.locator('[data-view="library:15"]').waitFor();
+        await tv.page.locator('[data-focus="movies"]').focus();
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "library:15", "reopening focuses newly active library");
+        const afterCommit = await tv.page.evaluate(() => ({
+            lib12: document.querySelector('.skyline-selector [data-focus="library:12"] .skyline-menu-trailing')?.getAttribute("data-icon"),
+            lib15: document.querySelector('.skyline-selector [data-focus="library:15"] .skyline-menu-trailing')?.getAttribute("data-icon"),
+        }));
+        assert.deepEqual(afterCommit, { lib12: "chevron", lib15: "checkmark" });
+        await tv.remote(10009);
+
+        // Single-library picker: no heading, no trailing icons, flat focus style.
+        owner.libraries.splice(0, owner.libraries.length, { id: "12", name: "Movies", type: "movies", sort_order: 1 });
+        await tv.page.locator('[data-focus="home"]').click();
+        await tv.page.locator('[data-view="home"]').waitFor();
+        await tv.page.locator('[data-focus="for_you"]').focus();
+        await tv.remote(40);
+        assert.equal(await selector.locator(".skyline-menu-header").count(), 1, "For You keeps its header untouched");
+        await tv.remote(10009);
+    } finally { await tv.page.context().close(); }
+});
+
+test("single-library picker, scrolling long lists, and scaled picker text match Apple TV geometry", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    try {
+        await tv.page.emulateMedia({ reducedMotion: "reduce" });
+        const catalog = new RecommendationsCatalog();
+        const owner = catalog.households.get("p-owner");
+        assert.ok(owner);
+        owner.hidden = [];
+        owner.libraries.splice(
+            0,
+            owner.libraries.length,
+            { id: "13", name: "TV Shows", type: "series", sort_order: 0 },
+            ...Array.from({ length: 15 }, (_, index) => ({
+                id: String(200 + index),
+                name: index === 9 ? "An extraordinarily long movie library title that must ellipsize cleanly before the chevron" : `Movie Library ${index + 1}`,
+                type: "movies" as const,
+                sort_order: index + 1,
+            })),
+        );
+        await start(tv, null, catalog);
+        const selector = tv.page.locator(".skyline-selector:not(.skyline-flyout)");
+
+        // Single-library Series picker: no uppercase header, flat white focus with no glow, no trailing glyph.
+        await tv.page.locator('[data-focus="series"]').focus();
+        await tv.remote(40);
+        assert.equal(await tv.focused(), "section:Recommended");
+        const single = await tv.page.evaluate(() => {
+            const panel = document.querySelector<HTMLElement>(".skyline-selector:not(.skyline-flyout)")!;
+            const row = panel.querySelector<HTMLElement>('[data-focus="section:Recommended"]')!;
+            return {
+                headers: panel.querySelectorAll(".skyline-menu-header").length,
+                label: panel.getAttribute("aria-label"),
+                shadow: getComputedStyle(row).boxShadow,
+                trailing: row.querySelectorAll(".skyline-menu-trailing").length,
+            };
+        });
+        assert.deepEqual(single, { headers: 0, label: "TV Shows sections", shadow: "none", trailing: 0 });
+        await tv.remote(10009);
+
+        // Long scrolling Movies list (15 libraries): scroll to row 9 and verify flyout center aligns with scrolled row 9.
+        await tv.page.locator('[data-focus="movies"]').focus();
+        await tv.remote(40);
+        for (let step = 0; step < 9; step++) await tv.remote(40);
+        assert.equal(await tv.focused(), "library:209");
+        await tv.jump(160);
+        const scrolled = await tv.page.evaluate(() => {
+            const panel = document.querySelector<HTMLElement>(".skyline-selector:not(.skyline-flyout)")!;
+            const list = panel.querySelector<HTMLElement>(".skyline-menu-list")!;
+            const fl = document.querySelector<HTMLElement>(".skyline-flyout")!;
+            const row = panel.querySelector<HTMLElement>('[data-focus="library:209"]')!;
+            const firstSec = fl.querySelector<HTMLElement>('[data-focus="section:Recommended"]')!;
+            const lbl = row.querySelector<HTMLElement>(".skyline-menu-label")!;
+            const tr = row.querySelector<SVGElement>(".skyline-menu-trailing")!;
+            const rBox = row.getBoundingClientRect();
+            const sBox = firstSec.getBoundingClientRect();
+            const pBox = panel.getBoundingClientRect();
+            const fBox = fl.getBoundingClientRect();
+            return {
+                headers: panel.querySelectorAll(".skyline-menu-header").length,
+                scrollTop: list.scrollTop,
+                centerDelta: Math.abs((rBox.top + rBox.height / 2) - (sBox.top + sBox.height / 2)),
+                flTop: fBox.top,
+                panelTop: pBox.top,
+                labelClearsTrailing: lbl.getBoundingClientRect().right <= tr.getBoundingClientRect().left + 0.5,
+                truncated: lbl.scrollWidth > lbl.clientWidth,
+            };
+        });
+        assert.equal(scrolled.headers, 0);
+        assert.ok(scrolled.scrollTop > 0, "15-library list scrolled");
+        assert.ok(scrolled.flTop >= scrolled.panelTop - 0.5);
+        assert.ok(scrolled.centerDelta <= 1.5, `scrolled flyout center delta ${scrolled.centerDelta}px`);
+        assert.equal(scrolled.labelClearsTrailing, true, "long title clears trailing chevron");
+        assert.equal(scrolled.truncated, true, "long title truncates with ellipsis");
+
+        // Text scaling (1.5x): rows expand without clipping, labels keep clearing trailing icons, and flyout stays center-aligned inside 1080p.
+        await tv.page.addStyleTag({
+            content: `
+                .skyline-selector[data-menu-kind="library"] .browse-button[role="menuitemradio"] { font-size: 33px !important; }
+                .skyline-selector[data-menu-kind="library"] .browse-button[role="menuitem"],
+                .skyline-flyout .browse-button.skyline-menu-item { font-size: 30px !important; }
+            `,
+        });
+        await tv.remote(38);
+        await tv.remote(40);
+        await tv.jump(160);
+        const scaled = await tv.page.evaluate(() => {
+            const panel = document.querySelector<HTMLElement>(".skyline-selector:not(.skyline-flyout)")!;
+            const fl = document.querySelector<HTMLElement>(".skyline-flyout")!;
+            const row = panel.querySelector<HTMLElement>('[data-focus="library:209"]')!;
+            const firstSec = fl.querySelector<HTMLElement>('[data-focus="section:Recommended"]')!;
+            const lbl = row.querySelector<HTMLElement>(".skyline-menu-label")!;
+            const lead = row.querySelector<SVGElement>(".skyline-menu-icon")!;
+            const tr = row.querySelector<SVGElement>(".skyline-menu-trailing")!;
+            const rBox = row.getBoundingClientRect();
+            const sBox = firstSec.getBoundingClientRect();
+            const fBox = fl.getBoundingClientRect();
+            return {
+                rowUnclipped: row.scrollHeight <= row.clientHeight + 1,
+                secUnclipped: firstSec.scrollHeight <= firstSec.clientHeight + 1,
+                rowHeight: rBox.height,
+                secHeight: sBox.height,
+                clearsLead: lead.getBoundingClientRect().right <= lbl.getBoundingClientRect().left + 0.5,
+                clearsTrail: lbl.getBoundingClientRect().right <= tr.getBoundingClientRect().left + 0.5,
+                centerDelta: Math.abs((rBox.top + rBox.height / 2) - (sBox.top + sBox.height / 2)),
+                withinViewport: fBox.bottom <= 1080,
+            };
+        });
+        assert.equal(scaled.rowUnclipped, true, "scaled library row does not clip text");
+        assert.equal(scaled.secUnclipped, true, "scaled flyout row does not clip text");
+        assert.ok(scaled.rowHeight > 65, `scaled library row grew (${scaled.rowHeight}px)`);
+        assert.ok(scaled.secHeight > 56, `scaled flyout row grew (${scaled.secHeight}px)`);
+        assert.equal(scaled.clearsLead, true, "scaled label clears leading icon");
+        assert.equal(scaled.clearsTrail, true, "scaled label clears trailing icon");
+        assert.ok(scaled.centerDelta <= 1.5, `scaled flyout center delta ${scaled.centerDelta}px`);
+        assert.equal(scaled.withinViewport, true, "scaled flyout stays inside 1080p");
     } finally { await tv.page.context().close(); }
 });

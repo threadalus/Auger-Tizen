@@ -1017,7 +1017,8 @@ html[data-performance-mode] .browse.settings, html[data-performance-mode] .brows
 .skyline-menu-icon { width: 30px; height: 24px; flex-shrink: 0; }
 /* navigationIcon.ts menuIcon: a filled glyph keeps the line icon's box but may overrun it, as SF Symbols overrun their frame. */
 .skyline-menu-icon-filled { overflow: visible; }
-.skyline-menu-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skyline-menu-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skyline-menu-trailing { width: 17px; height: 17px; flex-shrink: 0; opacity: .5; }
 .skyline-profile-header { display: flex; align-items: center; gap: 14px; padding: 8px 16px; margin-bottom: 10px; }
 /* The menu header's 44 pt avatar sits on white 16% with a white initial (TVTopMenuBar.swift:1226-1233). */
 .skyline-profile-header .navigation-avatar { background: rgba(255,255,255,.16); color: #fff; }
@@ -1051,7 +1052,7 @@ html[data-performance-mode] .browse.settings, html[data-performance-mode] .brows
 @keyframes skyline-panel-leave { to { opacity: 0; transform: scale(.96); } }
 /* The top bar's sign-out confirmation and its scrim fade in over easeOut(0.2) (AccountRemovalConfirmation.swift:31,34). */
 .skyline-root > .skyline-selector.skyline-panel[data-confirmation], .skyline-root > .skyline-dropdown-scrim[data-confirmation] { animation-duration: 200ms; }
-:is(.skyline-flyout, .skyline-flyout-leaving) { width: 300px; border-radius: 18px; }
+:is(.skyline-flyout, .skyline-flyout-leaving) { width: 300px; padding: 10px; border-radius: 18px; }
 :is(.skyline-selector, .skyline-selector-leaving) .browse-button[aria-checked="true"]:not(:focus) { background: rgba(255,255,255,.14); }
 :is(.skyline-selector, .skyline-selector-leaving) .browse-button { display: block; width: 100%; margin: 0; padding: 16px 18px; font-size: 22px; border: 0; background: transparent; color: #ededed; white-space: normal; overflow-wrap: break-word; text-align: start; }
 :is(.skyline-selector, .skyline-selector-leaving) .browse-button.skyline-menu-item { display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 14px 16px; line-height: 26px; font-weight: 600; }
@@ -1064,10 +1065,14 @@ html[data-performance-mode] .browse.settings, html[data-performance-mode] .brows
 /* TVProfileDropdown.actionButton (TVTopMenuBar.swift:1264-1285 at silo-apple 5780c84): 22 pt semibold SF Pro draws a 27 pt line, so with 14 pt padding a row is 55 tall and the 10 pt stack spacing makes a 65 px pitch. */
 :is(.skyline-selector, .skyline-selector-leaving)[data-menu-kind="profile"] .skyline-menu-item { min-height: 55px; line-height: 27px; }
 :is(.skyline-selector, .skyline-selector-leaving)[data-menu-kind="profile"] .skyline-menu-divider { flex-shrink: 0; margin: 0 12px; }
-:is(.skyline-selector, .skyline-selector-leaving)[data-menu-kind="library"] .browse-button[role="menuitem"], :is(.skyline-selector, .skyline-selector-leaving):is(.skyline-flyout, .skyline-flyout-leaving) .browse-button.skyline-menu-item { font-size: 20px; line-height: 24px; min-height: 50px; padding: 13px 16px; border-radius: 12px; gap: 12px; color: rgba(255,255,255,.86); }
+:is(.skyline-selector, .skyline-selector-leaving)[data-menu-kind="library"] .browse-button[role="menuitem"], :is(.skyline-selector, .skyline-selector-leaving):is(.skyline-flyout, .skyline-flyout-leaving) .browse-button.skyline-menu-item { font-size: 20px; line-height: 1.2; min-height: 50px; padding: 13px 16px; border-radius: 12px; gap: 12px; color: rgba(255,255,255,.86); }
 :is(.skyline-selector, .skyline-selector-leaving)[data-menu-kind="library"] [role="menuitem"] .skyline-menu-icon, :is(.skyline-flyout, .skyline-flyout-leaving) .skyline-menu-icon { width: 26px; height: 18px; }
-:is(.skyline-selector, .skyline-selector-leaving)[data-menu-kind="library"] .browse-button[role="menuitemradio"] { padding: 16px 18px; min-height: 58px; border-radius: 14px; color: rgba(255,255,255,.9); }
-/* TVCascadeSelector.libraryRows: six rows of (22 + 16 x 2 + 6) pt, then the list scrolls under a fixed header. */
+:is(.skyline-selector, .skyline-selector-leaving)[data-menu-kind="library"] [role="menuitemradio"] .skyline-menu-icon { width: 30px; height: 22px; }
+:is(.skyline-selector, .skyline-selector-leaving)[data-menu-kind="library"] .browse-button[role="menuitemradio"] { padding: 16px 18px; min-height: 59px; line-height: 1.2273; border-radius: 14px; color: rgba(255,255,255,.9); }
+/* TVCascadeLibraryRowLabel (silo-apple b4e4855e TVCascadeSelector.swift:567-598): active library shows a trailing tick instead of shading; focused rows are a flat white pill. */
+:is(.skyline-selector, .skyline-selector-leaving)[data-menu-kind="library"] .browse-button[aria-checked="true"]:not(:focus) { background: transparent; }
+:is(.skyline-selector, .skyline-selector-leaving)[data-menu-kind="library"] .browse-button:focus .skyline-menu-trailing { opacity: 1; }
+/* TVCascadeSelector.libraryRows: six rows of (22 + 16 x 2 + 6) pt, then the list scrolls internally. */
 .skyline-menu-list { position: relative; max-height: 360px; overflow-y: auto; scrollbar-width: none; }
 .skyline-menu-list::-webkit-scrollbar { display: none; }
 /* TVProfileMenuButtonBody: 22 pt semibold label; a press drops to 0.75 opacity, easeOut(0.12) (TVTopMenuBar.swift:1066, :1323, :1327; SiloTheme.swift:164, :217). */
@@ -1077,7 +1082,7 @@ html[data-performance-mode] .browse.settings, html[data-performance-mode] .brows
 :is(.skyline-selector, .skyline-selector-leaving)[data-menu-kind="for_you"] .skyline-menu-icon, :is(.skyline-selector, .skyline-selector-leaving)[data-menu-kind="profile"] .skyline-menu-icon { height: 20px; }
 :is(.skyline-selector, .skyline-selector-leaving) .browse-button:focus { background: #fff; color: #000; }
 :is(.skyline-selector, .skyline-selector-leaving) .browse-button.skyline-destructive { color: rgba(255,69,58,.9); }
-:is(.skyline-selector, .skyline-selector-leaving)[data-menu-kind] .browse-button:focus, :is(.skyline-selector, .skyline-selector-leaving).skyline-flyout .browse-button:focus { background: #fff; color: #000; }
+:is(.skyline-selector, .skyline-selector-leaving)[data-menu-kind] .browse-button:focus, :is(.skyline-selector, .skyline-selector-leaving).skyline-flyout .browse-button:focus { background: #fff; color: #000; box-shadow: none; }
 :is(.skyline-selector, .skyline-selector-leaving) .browse-button.skyline-destructive:focus { background: #fff; color: #000; }
 .skyline-marquee { position: fixed; top: 218px; inset-inline-start: 88px; width: 880px; height: 280px; pointer-events: none; }
 /* The text layer swaps with no animation; the backdrop layer under it crossfades easeInOut(0.24)
