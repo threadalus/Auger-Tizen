@@ -103,8 +103,8 @@ import { EMPTY_WATCH_PARTY_SNAPSHOT, isBeforeNaturalEnd, type WatchPartyPlayback
 export { AUTOPLAY_COUNTDOWN_SECONDS, endCreditsStart } from "./upNextItem.ts";
 export { orderedInventory, unsupportedFormat, type SubtitleToolAction, type TrackChange, type TrackChoice };
 
-/** LiveTVChannelsLayout puts the picture 96 from the top. The list leaves it 54% of the width here. */
-export const CHANNEL_LIST_RECT = [0, 96, 1036, 584] as const;
+/** LiveTVChannelsLayout puts the picture 96 from the top. The list stands 780 wide on its left. */
+export const CHANNEL_LIST_RECT = [780, 96, 1140, 641] as const;
 
 /** What browse hands over: one file of one catalog item. */
 export interface PlayRequest {

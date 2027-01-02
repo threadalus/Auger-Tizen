@@ -14,39 +14,60 @@ import { trackLanguage } from "./subtitleTransportRules.ts";
 import { audioRow } from "./trackLabels.ts";
 import { mountTransport } from "./transportRow.ts";
 
-/** LiveTVStreamView:418-509,1133-1155. A channel change shows only the identity until the viewer opens controls. */
+/**
+ * LiveTVStreamView:418-509,1044-1155. A channel change shows only the identity until the viewer opens controls.
+ * The controls stand from the first tune to the last picture, so a wait or a reconnect keeps what the viewer opened.
+ */
 export function mountLivePlayer(
-    parent: HTMLElement, channel: ChannelPresentation, live: LivePlayer, av: AVPlay, clock: Clock, visit: ChannelVisit, close: () => void,
+    parent: HTMLElement, channel: ChannelPresentation, stream: () => LivePlayer | undefined, pause: (paused: boolean) => void,
+    av: AVPlay, clock: Clock, visit: ChannelVisit, close: () => void,
 ) {
-    const paused = () => live.state.phase === "playing" && (live.state.mode === "paused" || live.state.mode === "interrupted");
+    const paused = () => {
+        const state = stream()?.state;
+        return state?.phase === "playing" && (state.mode === "paused" || state.mode === "interrupted");
+    };
+    const pictured = () => {
+        const state = stream()?.state;
+        return state?.phase === "playing" && state.mode !== "expired" && !(state.mode === "waiting" && state.load === "new");
+    };
+    let ready = false;
     const arrow = skipPress(clock);
-    const row = mountTransport(() => live.pause(!paused()), entry => menu.openAt(entry), channel, toggleCaptions);
+    const row = mountTransport(() => { if (ready) pause(!paused()); }, entry => menu.openAt(entry), channel, toggleCaptions);
     const chrome = mountPlayerChrome(row, channel);
     const { overlay, note } = chrome;
     overlay.classList.add("channel-stream");
-    let mode: "identity" | "controls" | "timeline" | "hidden" = paused() || channel.returning ? "controls" : "identity";
+    let mode: "identity" | "controls" | "timeline" | "hidden" = "identity";
+    let { returning } = channel;
     let cancelTick: (() => void) | undefined;
     let cancelHide: (() => void) | undefined;
     let cancelNote: (() => void) | undefined;
     const timer = () => visit.sleepTimer.active ? visit.sleepTimer.remainingSeconds : undefined;
     const text = row.menuButtons.subtitles;
     let captions: number | undefined;
-    let inventory: readonly AVPlayTrackInfo[] = [];
-    let current: readonly AVPlayTrackInfo[] = [];
-    try {
-        if (av.setSelectTrack) inventory = av.getTotalTrackInfo?.() ?? [];
-        current = av.getCurrentStreamInfo?.() ?? [];
-    } catch { /* Track discovery can be unavailable during a reconnect. */ }
-    if (av.setSilentSubtitle) captions = inventory.find(track => track.type === "TEXT")?.index;
-    text.hidden = captions === undefined;
-    text.setAttribute("aria-pressed", String(current.some(track => track.type === "TEXT")));
-    row.label();
-    const audio = inventory.filter(track => track.type === "AUDIO");
-    row.menuButtons.audio.hidden = audio.length < 2;
-    // A reconnect can number the tracks again, so a pick holds only while it still names the same track. An empty list proves nothing.
-    if (visit.audio && audio.length && !audio.some(track => track.index === visit.audio!.index && trackLanguage(track) === trackLanguage(visit.audio!))) visit.audio = undefined;
-    let selectedAudio = current.find(track => track.type === "AUDIO")?.index ?? audio[0]?.index;
+    let audio: readonly AVPlayTrackInfo[] = [];
+    let selectedAudio: number | undefined;
+    text.hidden = row.menuButtons.audio.hidden = true;
     const audioLabel = (track: AVPlayTrackInfo, index: number) => audioRow({ language: trackLanguage(track), codec: undefined, channels: undefined, title: undefined, isDefault: false }, index);
+
+    // Every load brings its own tracks.
+    function readTracks(): void {
+        let inventory: readonly AVPlayTrackInfo[] = [];
+        let current: readonly AVPlayTrackInfo[] = [];
+        try {
+            if (av.setSelectTrack) inventory = av.getTotalTrackInfo?.() ?? [];
+            current = av.getCurrentStreamInfo?.() ?? [];
+        } catch { /* Track discovery can be unavailable during a reconnect. */ }
+        captions = av.setSilentSubtitle ? inventory.find(track => track.type === "TEXT")?.index : undefined;
+        audio = inventory.filter(track => track.type === "AUDIO");
+        text.hidden = captions === undefined;
+        text.setAttribute("aria-pressed", String(current.some(track => track.type === "TEXT")));
+        row.label();
+        row.menuButtons.audio.hidden = audio.length < 2;
+        if (audio.length < 2 && menu.root === "audio") menu.close();
+        // A reconnect can number the tracks again, so a pick holds only while it still names the same track. An empty list proves nothing.
+        if (visit.audio && audio.length && !audio.some(track => track.index === visit.audio!.index && trackLanguage(track) === trackLanguage(visit.audio!))) visit.audio = undefined;
+        selectedAudio = current.find(track => track.type === "AUDIO")?.index ?? audio[0]?.index;
+    }
 
     function applyAudio(): void {
         if (visit.audio === undefined || !audio.length || paused()) return;
@@ -139,6 +160,7 @@ export function mountLivePlayer(
         if (destroyed || channel.covered()) return;
         chrome.layout(mode, paused());
         overlay.hidden = mode === "hidden";
+        overlay.classList.toggle("channel-waiting", !ready);
         if (mode === "controls") {
             const index = audio.findIndex(track => track.index === selectedAudio);
             const selected = audio[index];
@@ -158,7 +180,7 @@ export function mountLivePlayer(
         else if (mode === "controls") {
             const origin = menu.takeReturn();
             if (origin) row.menuButtons[origin.opener].focus();
-            else if (!shelf.open && !row.element.contains(document.activeElement)) row.pause.focus();
+            else if (!shelf.open && !row.element.querySelector("button:not([hidden]):focus")) (ready ? row.pause : row.stations ?? row.pause).focus();
         }
         chrome.clearClock(menu.open ? menu.element : undefined);
         cancelTick = clock.schedule(draw, 1000);
@@ -166,7 +188,8 @@ export function mountLivePlayer(
 
     function arm(): void {
         cancelHide?.();
-        if (destroyed || menu.open || mode === "hidden" || (mode === "controls" && paused())) return;
+        // Nothing hides while the channel opens or comes back.
+        if (destroyed || !ready || menu.open || mode === "hidden" || (mode === "controls" && paused())) return;
         cancelHide = clock.schedule(() => {
             if (channel.controlsPinned() || shelf.open || menu.open) return arm();
             conceal();
@@ -193,38 +216,48 @@ export function mountLivePlayer(
         arm();
     }
 
-    let wasPaused = paused();
-    applyAudio();
-    draw();
-    arm();
+    let wasPaused = false;
+    function update(): void {
+        const opened = pictured() && !ready;
+        ready = pictured();
+        if (opened) {
+            readTracks();
+            if (returning) mode = "controls";
+            returning = false;
+        }
+        if (!wasPaused && paused()) mode = "controls";
+        applyAudio();
+        const changed = opened || wasPaused !== paused();
+        wasPaused = paused();
+        draw();
+        if (changed || !ready) arm();
+    }
+    update();
     return {
         arrow,
         get menuOpen() { return menu.open || shelf.open; },
         get covered() { return menu.open || shelf.detailsOpen; },
-        update() {
-            if (!wasPaused && paused()) mode = "controls";
-            applyAudio();
-            const changed = wasPaused !== paused();
-            wasPaused = paused();
-            draw();
-            if (changed) arm();
-        },
+        update,
         restore() {
-            if (mode !== "controls") return conceal();
+            if (mode !== "controls") {
+                if (ready) return conceal();
+                parent.focus();
+            }
             draw();
             arm();
         },
         key(key: RemoteKey, event: KeyboardEvent) {
             if (key === "stop") return close();
             if (key === "play_pause" || key === "play" || key === "pause") {
-                live.pause(key === "play_pause" ? !paused() : key === "pause");
-                return;
+                // Before the picture this only says how the channel comes up.
+                const held = ready ? paused() : !!visit.pause;
+                return pause(key === "play_pause" ? !held : key === "pause");
             }
             if (menu.open) menu.key(key);
-            else if (mode === "controls" && shelf.key(key, row.element, row.pause)) {
+            else if (mode === "controls" && shelf.key(key, row.element, ready ? row.pause : row.stations ?? row.pause)) {
                 draw();
                 return arm();
-            } else if (key === "back") return mode === "controls" ? conceal() : close();
+            } else if (key === "back") return mode === "controls" && ready ? conceal() : close();
             else if (mode !== "controls") {
                 if (key === "left" || key === "right") return arrow.press(key, event, limit, limit);
                 note.hidden = true;

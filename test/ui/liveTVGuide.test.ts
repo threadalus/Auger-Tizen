@@ -1591,7 +1591,7 @@ for (const membership of ["outside", "favorite", "later page", "filtered 404"]) 
         await tv.eventually(async () => await tv.page.locator(".channel-action:visible").count() === 4, "waiting");
         await tv.remote(427);
         await tv.jump(300);
-        await tv.eventually(async () => await tv.page.locator(".channel-action:visible").count() === 4, "live waiting");
+        await tv.eventually(async () => await tv.page.locator(".channel-action:visible").count() === 5, "live waiting");
         const before = guide(tv).length;
         await tv.page.locator('.channel-card [data-focus="guide"]').click();
         await on(tv, "program:3:" + start);

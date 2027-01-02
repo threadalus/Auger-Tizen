@@ -55,22 +55,51 @@
 [dir="rtl"] .live-tv-star, [dir="rtl"] .live-tv-play { left: 8px; right: auto; }
 
 .channel-player { outline: none; }
-.channel-notice { position: absolute; z-index: 3; top: 262px; left: 20%; right: 20%; border-radius: 24px; padding: 20px 32px; background: rgba(24,24,28,.94); color: white; text-align: center; font-size: 28px; line-height: 1.35; white-space: pre-line; }
-.channel-notice:empty { display: none; }
-.channel-card { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; background: black; text-align: center; }
+.channel-card { position: absolute; top: 0; left: 0; width: 100%; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; background: black; text-align: center; }
 .channel-card[hidden] { display: none; }
-.channel-card > * { max-width: 1450px; flex: none; }
-.channel-card > * + * { margin: 28px 0 0; }
-.channel-card .player-spinner-mark, .channel-card .player-spinner-mark svg { width: 40px; height: 40px; }
-.channel-card .player-spinner-mark[hidden], .channel-card .channel-detail:empty, .channel-programme:empty { display: none; }
-.channel-card .channel-name { display: flex; align-items: center; font-size: 22px; color: rgba(255,255,255,.7); }
-.channel-card .live-tv-logo { width: 52px; height: 52px; margin-inline-end: 16px; font-size: 20px; }
-.channel-card .channel-heading, .channel-programme { font-size: 36px; line-height: 44px; font-weight: 600; }
-.channel-programme:not(:empty) { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.channel-card .channel-detail, .channel-programme:not(:empty) + .channel-heading { font-size: 26px; line-height: 32px; font-weight: 400; opacity: .75; }
+/* LiveTVMessageCard, LiveTVStreamView.swift:129-152 at silo-apple b4e4855e. */
+.channel-message { box-sizing: border-box; flex: none; display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 640px; padding: 16px; border-radius: 18px; background: rgba(0,0,0,.76); color: white; text-align: center; }
+.channel-message .player-spinner-mark, .channel-message .player-spinner-mark svg { width: 40px; height: 40px; }
+.channel-message .player-spinner-mark[hidden], .channel-message .channel-detail:empty { display: none; }
+.channel-message .channel-heading { margin: 0; font-size: calc(38px * var(--silo-sf-cap-scale)); line-height: 46px; font-weight: 500; }
+.channel-message .channel-detail { margin: 0; font-size: calc(29px * var(--silo-sf-cap-scale)); line-height: 36px; font-weight: 500; opacity: .8; }
+.channel-card:not([data-layout="card"]) .channel-name, .channel-card:not([data-layout="card"]) .channel-upcoming { display: none; }
+.channel-notice { position: absolute; z-index: 3; top: 50%; left: 50%; width: max-content; transform: translate(-50%, -50%); }
+.channel-notice:empty, .channel-card:not([hidden]) ~ .channel-notice { display: none; }
+/* LiveChannelCard: a scheduled channel with nothing to show. */
+.channel-card[data-layout="card"] .channel-message { display: block; max-width: 100%; padding: 0; background: none; }
+.channel-card[data-layout="card"] .channel-message > * { max-width: 1450px; margin: 0 auto; }
+.channel-card[data-layout="card"] .channel-message > * + * { margin-top: 28px; }
+.channel-card[data-layout="card"] .channel-name { display: flex; align-items: center; justify-content: center; font-size: 22px; color: rgba(255,255,255,.7); }
+.channel-card[data-layout="card"] .live-tv-logo { width: 52px; height: 52px; margin-inline-end: 16px; font-size: 20px; }
+.channel-card[data-layout="card"] .channel-heading { font-size: 36px; line-height: 44px; font-weight: 600; }
+.channel-card[data-layout="card"] .channel-detail { font-size: 26px; line-height: 32px; font-weight: 400; opacity: .75; }
 .channel-upcoming { font-size: 26px; line-height: 32px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .channel-upcoming:empty { display: none; }
-.channel-card .channel-actions { display: flex; justify-content: center; margin-top: 36px; }
+.channel-actions { display: flex; align-items: center; justify-content: center; margin-top: 36px; }
+/* LiveTVStreamView.swift:1182-1219,1268-1403: what was on and the buttons under it, along the bottom. */
+.channel-strip { position: absolute; left: 0; right: 0; bottom: 0; padding: 64px 102px 70px; text-align: start; background: linear-gradient(transparent, rgba(0,0,0,.76) 18%, rgba(0,0,0,.92)); }
+.channel-banner { display: flex; align-items: center; gap: 12px; padding-inline-end: 12px; white-space: nowrap; }
+.channel-banner .live-tv-logo { width: 48px; height: 48px; font-size: 18px; }
+.channel-banner-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; font-size: calc(25px * var(--silo-sf-cap-scale)); line-height: 30px; font-weight: 500; color: rgba(255,255,255,.84); }
+.channel-banner-copy > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.channel-banner-line { display: flex; gap: 8px; }
+.channel-banner-line .channel-station, .channel-banner-facts { font-weight: 600; }
+.channel-banner-range { flex: none; font-variant-numeric: tabular-nums; }
+.channel-banner-title { font-size: calc(38px * var(--silo-sf-cap-scale)); line-height: 46px; font-weight: 500; color: white; }
+.channel-banner-title.unlisted { opacity: .7; }
+.channel-banner-facts { display: flex; align-items: center; gap: 10px; }
+.channel-banner-mark { padding: 2px 6px; border-radius: 5px; background: rgba(255,255,255,.16); }
+.channel-banner-copy .channel-progress { width: 100%; height: 3px; margin-top: 3px; }
+.channel-strip .channel-actions { justify-content: flex-end; gap: 18px; height: 74px; margin-top: 14px; }
+.channel-strip .channel-action { margin: 0; }
+.channel-strip [data-focus="retry"] { margin-inline-end: auto; }
+.channel-strip [data-focus$="-channel"] { width: 94px; padding: 0; }
+.channel-strip [data-focus="channels"], .channel-strip [data-focus="close"] { height: 74px; }
+.channel-strip [data-focus="close"] { width: 104px; padding: 0; }
+.channel-waiting .channel-live-badge { display: none; }
+.channel-waiting [data-focus="pause"] { opacity: .5; }
+.player.shelf-open .channel-card { padding-bottom: 570px; }
 .channel-action { display: flex; align-items: center; justify-content: center; height: 66px; padding: 0 24px; border: 0; border-radius: 42px; background: rgba(46,46,50,.92); color: white; font-size: 26px; font-weight: 600; }
 .channel-action + .channel-action { margin-inline-start: 28px; }
 .channel-action[hidden] { display: none; }
@@ -104,16 +133,19 @@
 .channel-player.browsing-channels .channel-logo,
 .channel-player.browsing-channels .player-overlay,
 .channel-player.browsing-channels .player-paused,
-.channel-player.browsing-channels .channel-actions { visibility: hidden; }
+.channel-player.browsing-channels .channel-notice,
+.channel-player.browsing-channels .channel-actions,
+.channel-player.browsing-channels .channel-strip { visibility: hidden; }
+.channel-player.browsing-channels .channel-card .player-overlay { visibility: visible; }
 /* Keep the AVPlay plane transparent between the tip and programme preview. */
-.channel-player.browsing-channels { background: linear-gradient(black 96px, transparent 96px, transparent 680px, black 680px); }
-.channel-player.browsing-channels .player-caption-viewport { transform: translateY(96px) scale(.54); }
+.channel-player.browsing-channels { background: linear-gradient(black 96px, transparent 96px, transparent 737px, black 737px); }
+.channel-player.browsing-channels .player-caption-viewport { transform: translate(780px, 96px) scale(.59375); }
 .channel-player.browsing-channels .channel-frame .player { --player-clearance: 86px; }
-.channel-player.browsing-channels .channel-card { width: 54%; height: 584px; top: 96px; }
-.channel-player.browsing-channels .player-video { width: 54%; height: 584px; top: 96px; }
-/* Keep the 112 + 668 pt Apple TV columns inside the physical-right 46% drawer. */
+.channel-player.browsing-channels .channel-card,
+.channel-player.browsing-channels .player-video { top: 96px; left: 780px; width: 1140px; height: 641px; }
+/* LiveTVChannelsLayout, TVLiveTVChannelBrowser.swift:1209-1300: the list is on the physical left in every language. */
 .channel-drawer {
-    box-sizing: border-box; position: absolute; top: 0; bottom: 0; right: 0; width: 46%; padding-inline-start: 112px;
+    box-sizing: border-box; position: absolute; top: 0; bottom: 0; left: 0; width: 780px; padding-inline-start: 112px;
     display: flex; flex-direction: column; overflow: hidden; color: white; background: #141519; z-index: 4;
 }
 .channel-drawer h1 {
@@ -176,9 +208,9 @@
 .channel-state .channel-result:focus { background: #e2e3e8; color: black; outline: none; box-shadow: 0 8px 20px rgba(0,0,0,.55); }
 .channel-state.channel-retry-edge { position: absolute; bottom: 12px; padding: 0; }
 
-.channel-tip, .channel-preview { position: absolute; left: 30px; width: 946px; color: white; font-size: 24px; z-index: 3; }
+.channel-tip, .channel-preview { box-sizing: border-box; position: absolute; left: 780px; width: 1140px; padding-inline-start: 30px; padding-inline-end: 60px; color: white; font-size: 24px; z-index: 3; }
 .channel-player .channel-tip { top: 0; line-height: 96px; font-weight: 500; opacity: .6; }
-.channel-preview { top: 706px; line-height: 29px; }
+.channel-preview { top: 763px; line-height: 29px; }
 .channel-preview .channel-preview-title { font-size: 32px; line-height: 38px; font-weight: 600; }
 .channel-preview .channel-preview-name { margin-top: 5px; font-weight: 500; opacity: .72; }
 .channel-preview-name bdi { display: inline; }
