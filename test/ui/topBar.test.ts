@@ -1261,6 +1261,14 @@ test("Down past the last row of a multi-library picker or its flyout closes both
             assert.equal(await tv.focused(), "section:browse");
             await tv.page.keyboard.press("ArrowDown");
             assert.equal(await tv.focused(), "section:Collections");
+            await tv.page.keyboard.press("ArrowUp");
+            assert.equal(await tv.focused(), "section:browse", `${tab}: Up inside flyout returns to previous section`);
+            await tv.page.keyboard.press("ArrowUp");
+            assert.equal(await tv.focused(), "section:Recommended", `${tab}: Up inside flyout returns to first section`);
+            await tv.page.keyboard.press("ArrowDown");
+            assert.equal(await tv.focused(), "section:browse");
+            await tv.page.keyboard.press("ArrowDown");
+            assert.equal(await tv.focused(), "section:Collections");
             await tv.page.keyboard.press("ArrowDown");
             assert.equal(await tv.focused(), "movie:m0001", `${tab}: Down past flyout Collections exits to Home content`);
             assert.equal(await selector.isVisible(), false, `${tab}: level-1 picker closes on flyout exit`);
