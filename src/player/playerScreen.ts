@@ -912,7 +912,7 @@ export function mountPlayerScreen(
             onVisibility();
         }
         // A new channel picture starts clear. A paused programme offers Play immediately.
-        if (starting && !landingSkip && (!channel || channel.returning || pictureShown && cancelHide !== undefined)) {
+        if (starting && !landingSkip && (!channel || pictureShown && cancelHide !== undefined)) {
             reveal();
         }
         render();
