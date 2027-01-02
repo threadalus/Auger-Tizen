@@ -129,6 +129,8 @@ export class DetailsState {
     moreFocusKey: string | undefined;
     /** TVAddToCollectionMenu model for movies and series. */
     addToCollection: AddToCollectionModel | undefined;
+    private addToCollectionEmptyHint = false;
+    private addToCollectionAlertShown = false;
     /** Called when Add to Collection mutates membership so the Details collections row refreshes. */
     onCollectionChanged: (() => void) | undefined;
     episodeWatchedPending = false;
@@ -632,6 +634,8 @@ export class DetailsState {
         this.stopAuthority = undefined;
         this.addToCollection?.stop();
         this.addToCollection = undefined;
+        this.addToCollectionEmptyHint = false;
+        this.addToCollectionAlertShown = false;
         this.panel = undefined;
         this.moreSubmenu = undefined;
         this.moreFocusKey = undefined;
@@ -748,11 +752,25 @@ export class DetailsState {
             const targetId = this.detail.type === "series" ? (this.detail.seriesId ?? this.detail.id) : this.detail.id;
             if (this.addToCollection === undefined || this.addToCollection.contentId !== targetId) {
                 this.addToCollection?.stop();
-                this.addToCollection = new AddToCollectionModel(this.session, targetId, () => this.changed(), () => this.onCollectionChanged?.());
+                this.addToCollectionEmptyHint = false;
+                this.addToCollectionAlertShown = false;
+                this.addToCollection = new AddToCollectionModel(this.session, targetId, () => this.onAddToCollectionChanged(), () => this.onCollectionChanged?.());
             }
             this.addToCollection.open();
         }
         this.changed();
+    }
+
+    private onAddToCollectionChanged(): void {
+        const model = this.addToCollection;
+        const emptyHint = model !== undefined && model.hasLoaded && model.entries.length === 0;
+        const alertShown = model?.hasMutationError === true && model.errorMessage !== undefined;
+        const visibleChange = emptyHint !== this.addToCollectionEmptyHint || alertShown !== this.addToCollectionAlertShown;
+        this.addToCollectionEmptyHint = emptyHint;
+        this.addToCollectionAlertShown = alertShown;
+        if (this.moreSubmenu === "add-to-collection" || visibleChange) {
+            this.changed();
+        }
     }
 
     openMoreSubmenu(submenu: "watched" | "add-to-collection"): void {
