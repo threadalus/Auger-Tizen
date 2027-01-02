@@ -29,6 +29,8 @@ Configured in GitHub (`Settings > Rules > Rulesets > main`, outside Git). Requir
 
 `scripts/pr-gate.py` additionally requires each individual build/UI shard job and `Kody Code Review`, plus zero unresolved review threads.
 
+The Release workflow reads this list from GitHub and publishes only a commit that passed all of it. After adding a context, releases wait until a commit on `main` reports it.
+
 ### Kody provider outages
 
 When Kody's model provider is out of quota or unreachable, `Kody Code Review` fails without reviewing. `python3 scripts/pr-gate.py --allow-kody-outage <number>` then prints `READY <head> (kody-outage-bypass)` only when all of these hold:
