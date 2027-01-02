@@ -3216,6 +3216,32 @@ for (const opened of [false, true]) test(`a live channel that refuses a change r
     } finally { refused.release(); await tv.page.context().close(); }
 });
 
+for (const answer of ["refuses", "does not answer"] as const) test(`a pause while the next live channel tunes stops on it when it ${answer}`, async () => {
+    const { tv } = await watchStream({ channels: [channel("ch-104", "live"), channel("refused", "live")] });
+    const session = "/tv/channels/refused/session";
+    const held = tv.fake.hold(session);
+    try {
+        tv.fake.script(station("refused"), liveTune, liveTune);
+        tv.fake.script(session, answer === "refuses" ? problem(409, "tv_stream_limit_reached", "private") : problem(503, "dependency_unavailable", "private"));
+        await tv.remote(427);
+        await tv.jump(300);
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "start pending");
+        await tv.remote(19);
+        held.release();
+        await message(tv, answer === "refuses" ? "No stream is free" : "It has not answered");
+        assert.equal(await tv.focused(), "retry");
+        assert.match(await tv.page.locator(".channel-banner").innerText(), /Channel refused/);
+        assert.equal(await tv.page.locator(".channel-notice").isVisible(), false);
+        await tv.jump(30000);
+        assert.equal(paths(tv).filter(path => path === session).length, 1);
+        tv.fake.script(session, { status: 201, body: { ...ready, channel_id: "refused" } });
+        tv.fake.script(String(fixture("tv_live_session_ready").master_url).slice("/api/v2".length), { status: 200, text: "#EXTM3U\n#EXTINF:5,\ns.ts" });
+        await tv.page.keyboard.press("Enter");
+        await finishStreamStart(tv);
+        assert.equal(await transportState(tv), "PLAYING", "Try again does not keep the old pause");
+    } finally { held.release(); await tv.page.context().close(); }
+});
+
 test("a message that replaces another keeps its own eight seconds", async () => {
     const { tv } = await watchStream({ channels: [channel("ch-104", "live"), channel("refused", "live")] });
     try {

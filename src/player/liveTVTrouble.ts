@@ -81,6 +81,8 @@ export function endReason(reason: string | undefined): LiveTrouble {
         case "ingest_ended":
         case "upstream_lost": return { message: "tv.live.refused.unavailable.title", retry: "source" };
         case "server_stopping": return { message: "player.notice.serverRestartingTitle", retry: "network" };
+        // A Server that gives no reason has only lost the session (LiveTVStreamController.ended).
+        case undefined:
         case "expired":
         case "source_changed": return { message: "tv.live.reconnecting", retry: "network" };
         default: return { message: ends.get(reason ?? "") ?? "tv.live.ended.title" };

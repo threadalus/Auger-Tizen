@@ -94,6 +94,13 @@ export class LivePlayer {
         this.startupSettings = startupSettings;
     }
 
+    /** LiveTVStreamPlayer.open: a picture that failed in the pause is found out by Play, which counts the whole pause. */
+    get pausedTooLong(): boolean {
+        const { state, grant } = this;
+        return state.phase === "playing" && (state.mode === "expired"
+            || (state.mode === "interrupted" && !!grant && this.clock.now() - state.since >= grant.value.pauseLimitMs));
+    }
+
     get stats() {
         const current = this.state.phase === "playing" && this.state.mode === "playing" ? this.clock.now() - this.state.since : 0;
         return { format: this.format, playedMs: this.playedMs + current, buffering: this.buffering };

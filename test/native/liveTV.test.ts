@@ -752,6 +752,36 @@ test("an Account sign-out during playback stops the transport and ends the openi
     assert.ok(requests(read, "DELETE")[0]!.headers.authorization === requests(start)[0]!.headers.authorization);
 });
 
+test("a session that ended without a reason stays paused, and restarts for a viewer who is watching", async () => {
+    for (const paused of [true, false]) {
+        const { fake, player, play, clock, avplay, requests } = await rig();
+        fake.script(beat, { status: 200, body: { ...ready, state: "ended", master_url: "" } });
+        await play();
+        fake.script(delivery, { status: 200, text: mediaBody });
+        if (paused) player.pause(true);
+        else await clock.advance(3000);
+        await settle();
+        assert.equal(player.state.phase, paused ? "playing" : "starting");
+        assert.equal(avplay.state, paused ? "PAUSED" : "NONE");
+        assert.equal(requests(start).length, paused ? 1 : 2);
+        player.stop();
+    }
+});
+
+test("a picture that fails in a pause counts the pause against what the channel keeps", async () => {
+    for (const seconds of [1, 2]) {
+        const { fake, player, play, clock, avplay } = await rig();
+        fake.script(beat, { status: 200, body: { ...ready, timeshift_window_seconds: 2 } });
+        await play();
+        player.pause(true);
+        await settle();
+        avplay.listener?.onerror("PLAYER_ERROR_CONNECTION_FAILED");
+        await clock.advance(seconds * 1000);
+        assert.equal(player.pausedTooLong, seconds === 2);
+        player.stop();
+    }
+});
+
 for (const gone of [404, 410]) test(`a session the Server no longer knows (${gone}) in a long pause counts as paused too long`, async () => {
     const { fake, player, play, clock, avplay } = await rig();
     fake.script(beat, { status: 200, body: { ...ready, timeshift_window_seconds: 2 } }, { status: 410 });
