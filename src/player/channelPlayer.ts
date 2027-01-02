@@ -314,6 +314,7 @@ export function mountChannelPlayer(
     }
 
     function say(title: string, reason?: string): void {
+        clearNotice();
         notice.replaceChildren(el("p", "channel-heading", title), el("p", "channel-detail", reason ?? ""));
     }
 
