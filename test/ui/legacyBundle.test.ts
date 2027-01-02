@@ -2481,3 +2481,64 @@ test("lowered Arabic channel cards mirror around the playing channel and a hold 
         assert.deepEqual(bundleReads(tv), LEGACY);
     } finally { await tv.page.context().close(); }
 });
+
+test("the lowered bundle exits multi-library and single-library pickers downward from both columns", async () => {
+    const catalog = new FakeCatalog();
+    const owner = catalog.households.get("p-owner");
+    assert.ok(owner);
+    owner.hidden = [];
+    owner.libraries.splice(
+        0,
+        owner.libraries.length,
+        { id: "12", name: "Movies", type: "movies", sort_order: 1 },
+        { id: "13", name: "TV Shows", type: "series", sort_order: 2 },
+        { id: "14", name: "Anime", type: "series", sort_order: 3 },
+    );
+    const { tv, violations } = await openPackage(ageEngine, catalog);
+    try {
+        await signIn(tv);
+        assert.deepEqual(bundleReads(tv), LEGACY);
+        const selector = tv.page.locator(".skyline-selector:not(.skyline-flyout)");
+        const flyout = tv.page.locator(".skyline-flyout");
+
+        // Multi-library Series: Down past the last library exits cleanly.
+        await tv.page.locator('[data-focus="series"]').focus();
+        await tv.jump(250);
+        await tv.page.keyboard.press("ArrowDown");
+        assert.equal(await tv.focused(), "library:13");
+        await tv.page.keyboard.press("ArrowDown");
+        assert.equal(await tv.focused(), "library:14");
+        await tv.page.keyboard.press("ArrowDown");
+        assert.equal(await tv.focused(), "movie:m0001");
+        assert.equal(await selector.isVisible(), false);
+        assert.equal(await flyout.isVisible(), false);
+
+        // Multi-library Series: Right into flyout then Down past Collections closes both panels.
+        await tv.page.locator('[data-focus="series"]').focus();
+        await tv.jump(250);
+        await tv.page.keyboard.press("ArrowDown");
+        await tv.page.keyboard.press("ArrowRight");
+        assert.equal(await tv.focused(), "section:Recommended");
+        await tv.page.keyboard.press("ArrowDown");
+        await tv.page.keyboard.press("ArrowDown");
+        assert.equal(await tv.focused(), "section:Collections");
+        await tv.page.keyboard.press("ArrowDown");
+        assert.equal(await tv.focused(), "movie:m0001");
+        assert.equal(await selector.isVisible(), false);
+        assert.equal(await flyout.isVisible(), false);
+
+        // Single-library Movies: Down past Collections exits cleanly.
+        await tv.page.locator('[data-focus="movies"]').focus();
+        await tv.jump(250);
+        await tv.page.keyboard.press("ArrowDown");
+        await tv.page.keyboard.press("ArrowDown");
+        await tv.page.keyboard.press("ArrowDown");
+        assert.equal(await tv.focused(), "section:Collections");
+        await tv.page.keyboard.press("ArrowDown");
+        assert.equal(await tv.focused(), "movie:m0001");
+        assert.equal(await selector.isVisible(), false);
+
+        assert.deepEqual(violations, []);
+        assert.deepEqual(tv.console, []);
+    } finally { await tv.page.context().close(); }
+});

@@ -1177,3 +1177,154 @@ test("a background top-bar update while content holds focus preserves aria-expan
         assert.equal(focusinCount, 0, "no focusin event can reset aria-expanded during the rebuild");
     } finally { held.release(); await tv.page.context().close(); }
 });
+
+// silo-apple b4e4855e TVCascadeSelector.swift:495-545, TVMainTabView.swift:921-936,1307-1315:
+// Down past the last row of a library picker or its section flyout closes the menu and hands focus
+// to page content; Up past the first flyout section returns to the top-bar tab.
+test("Down past the last row of a multi-library picker or its flyout closes both panels and enters content", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    try {
+        const catalog = new RecommendationsCatalog();
+        const owner = catalog.households.get("p-owner");
+        assert.ok(owner);
+        owner.hidden = [];
+        owner.libraries.splice(
+            0,
+            owner.libraries.length,
+            { id: "12", name: "Movies", type: "movies", sort_order: 1 },
+            { id: "20", name: "4K Movies", type: "movies", sort_order: 2 },
+            { id: "13", name: "TV Shows", type: "series", sort_order: 3 },
+            { id: "14", name: "Anime", type: "series", sort_order: 4 },
+            { id: "30", name: "Mixed Vault", type: "mixed", sort_order: 5 },
+            { id: "40", name: "Audiobooks", type: "audiobooks", sort_order: 6 },
+            { id: "41", name: "Podcasts & Books", type: "audiobooks", sort_order: 7 },
+        );
+        tv.fake.catalog = catalog;
+        const settings = new FakeSettings(tv.fake);
+        settings.profile().set(PRIMARY_MENU_KEY, null);
+        settings.profile().set(HIDDEN_KEY, []);
+        await tv.page.evaluate(() => window.browseHarness.connect());
+        await tv.eventually(async () => tv.fake.devices.size > 0, "device code");
+        tv.fake.approve([...tv.fake.devices.keys()][0] ?? "");
+        await tv.jump(5000);
+        await tv.eventually(() => tv.page.evaluate(() => window.browseHarness.loginPhase === "signed_in"), "signed in");
+        await tv.page.evaluate(() => window.browseHarness.selectProfile("p-owner"));
+        await tv.page.evaluate(() => { window.browseHarness.allowAudiobooks = true; window.browseHarness.mount(true); });
+        await tv.page.locator('.browse[data-view="home"] .browse-card').first().waitFor();
+        await homeDetailsRead(tv);
+        await tv.page.locator('[data-focus="profiles"]').click();
+        await tv.page.locator('[data-focus="settings"]').click();
+        const showBooks = tv.page.locator('[data-focus="show-audiobooks"]');
+        await showBooks.waitFor();
+        if (await showBooks.getAttribute("aria-checked") !== "true") await showBooks.click();
+        for (let i = 0; i < 3 && !(await tv.page.locator('[data-view="home"]').isVisible()); i++) await tv.remote(10009);
+        await tv.page.locator('[data-view="home"]').waitFor();
+        await noFurtherReads(tv);
+        const reads = tv.fake.requests.length;
+
+        const selector = tv.page.locator(".skyline-selector:not(.skyline-flyout)");
+        const flyout = tv.page.locator(".skyline-flyout");
+
+        for (const [tab, expectedRows] of [
+            ["series", ["library:13", "library:14", "library:30"]],
+            ["movies", ["library:12", "library:20", "library:30"]],
+            ["audiobooks", ["library:40", "library:41"]],
+        ] as const) {
+            const tabEl = tv.page.locator(`[data-focus="${tab}"]`);
+            await tabEl.focus();
+            await tv.jump(250);
+            assert.equal(await tabEl.getAttribute("aria-expanded"), "true", `${tab}: dwell opens picker`);
+            for (const row of expectedRows) {
+                await tv.page.keyboard.press("ArrowDown");
+                assert.equal(await tv.focused(), row, `${tab}: steps through ${row}`);
+            }
+            // Wait long enough for the row flyout to open, then press Down past the last library row.
+            await tv.jump(150);
+            assert.equal(await flyout.isVisible(), true, `${tab}: flyout opened beside last row`);
+            await tv.page.keyboard.press("ArrowDown");
+            assert.equal(await tv.focused(), "movie:m0001", `${tab}: Down past last library exits to Home content`);
+            assert.equal(await selector.isVisible(), false, `${tab}: level-1 picker closes`);
+            assert.equal(await flyout.isVisible(), false, `${tab}: level-2 flyout closes`);
+            assert.equal(await tabEl.getAttribute("aria-expanded"), "false", `${tab}: tab collapses`);
+            await tv.jump(200);
+            assert.equal(await flyout.isVisible(), false, `${tab}: cancelled flyout timer never reopens`);
+
+            // Enter picker -> Right into flyout -> Down past Collections closes both panels and enters content.
+            await tabEl.focus();
+            await tv.jump(250);
+            await tv.page.keyboard.press("ArrowDown");
+            assert.equal(await tv.focused(), expectedRows[0]);
+            await tv.page.keyboard.press("ArrowRight");
+            assert.equal(await tv.focused(), "section:Recommended");
+            assert.equal(await flyout.isVisible(), true);
+            await tv.page.keyboard.press("ArrowDown");
+            assert.equal(await tv.focused(), "section:browse");
+            await tv.page.keyboard.press("ArrowDown");
+            assert.equal(await tv.focused(), "section:Collections");
+            await tv.page.keyboard.press("ArrowDown");
+            assert.equal(await tv.focused(), "movie:m0001", `${tab}: Down past flyout Collections exits to Home content`);
+            assert.equal(await selector.isVisible(), false, `${tab}: level-1 picker closes on flyout exit`);
+            assert.equal(await flyout.isVisible(), false, `${tab}: level-2 flyout closes on flyout exit`);
+            assert.equal(await tabEl.getAttribute("aria-expanded"), "false");
+
+            // Enter picker -> Right into flyout -> Up from Recommended closes both panels and returns to the tab.
+            await tabEl.focus();
+            await tv.jump(250);
+            await tv.page.keyboard.press("ArrowDown");
+            await tv.page.keyboard.press("ArrowRight");
+            assert.equal(await tv.focused(), "section:Recommended");
+            await tv.page.keyboard.press("ArrowUp");
+            assert.equal(await tv.focused(), tab, `${tab}: Up from flyout Recommended returns to the tab`);
+            assert.equal(await selector.isVisible(), false);
+            assert.equal(await flyout.isVisible(), false);
+        }
+
+        // Control: TVProfileDropdown keeps focus on Sign Out when pressing Down past its last row.
+        await tv.page.locator('[data-focus="profiles"]').focus();
+        await tv.jump(250);
+        const profileRows = await selector.locator("[data-focus]").count();
+        for (let step = 0; step < profileRows + 2; step++) await tv.page.keyboard.press("ArrowDown");
+        assert.equal(await tv.focused(), "signout", "Down past Sign Out stays inside the profile menu");
+        assert.equal(await selector.isVisible(), true);
+        assert.equal(tv.fake.requests.length, reads, "picker navigation fetches nothing");
+
+        // Exiting downward while on a library Browse page lands on the page's controls (Sort).
+        await tv.page.locator('[data-focus="movies"]').focus();
+        await tv.page.keyboard.press("ArrowDown");
+        await tv.page.keyboard.press("ArrowRight");
+        await tv.page.keyboard.press("ArrowDown");
+        assert.equal(await tv.focused(), "section:browse");
+        await tv.page.keyboard.press("Enter");
+        await tv.page.locator(".browse.library-browse [data-focus='sort']").waitFor();
+        await tv.page.locator('[data-focus="series"]').focus();
+        await tv.jump(250);
+        for (let step = 0; step < 4; step++) await tv.page.keyboard.press("ArrowDown");
+        assert.equal(await tv.focused(), "sort", "Down past Series libraries on Library Browse exits to Sort");
+        assert.equal(await selector.isVisible(), false);
+        assert.equal(await flyout.isVisible(), false);
+    } finally { await tv.page.context().close(); }
+});
+
+test("Down past Collections in a single-library picker closes the menu and enters content", async () => {
+    const tv = await openTv(browser, { app: "browse" });
+    try {
+        await start(tv);
+        await noFurtherReads(tv);
+        const reads = tv.fake.requests.length;
+        const selector = tv.page.locator(".skyline-selector:not(.skyline-flyout)");
+        for (const tab of ["movies", "series"] as const) {
+            const tabEl = tv.page.locator(`[data-focus="${tab}"]`);
+            await tabEl.focus();
+            await tv.jump(250);
+            for (const row of ["section:Recommended", "section:browse", "section:Collections"] as const) {
+                await tv.page.keyboard.press("ArrowDown");
+                assert.equal(await tv.focused(), row, `${tab}: steps through ${row}`);
+            }
+            await tv.page.keyboard.press("ArrowDown");
+            assert.equal(await tv.focused(), "movie:m0001", `${tab}: Down past Collections exits to Home content`);
+            assert.equal(await selector.isVisible(), false, `${tab}: single-library picker closes`);
+            assert.equal(await tabEl.getAttribute("aria-expanded"), "false");
+        }
+        assert.equal(tv.fake.requests.length, reads, "single-library picker navigation fetches nothing");
+    } finally { await tv.page.context().close(); }
+});

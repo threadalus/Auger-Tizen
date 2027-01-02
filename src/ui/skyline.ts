@@ -1003,6 +1003,9 @@ export class Skyline {
         this.cancelDwell();
         this.cancelFlyout();
         this.flyout.hidden = true;
+        this.flyoutItems = [];
+        this.flyoutItem = undefined;
+        this.libraryRow = undefined;
         this.panelTab = undefined;
         this.panelLibrary = undefined;
         this.panelAnchor = undefined;
@@ -1021,6 +1024,12 @@ export class Skyline {
         this.panel = [];
         this.updateChrome();
         this.update(this.libraries);
+    }
+
+    /** TVMainTabView.exitPanelToContent (silo-apple b4e4855e TVMainTabView.swift:1307-1315): close the menu and hand focus to page content. */
+    private exitPanelToContent(): void {
+        this.close();
+        this.refresh();
     }
 
     private back(): boolean {
@@ -1204,14 +1213,29 @@ export class Skyline {
             return;
         }
         if (this.confirmation && (key === "up" || key === "down")) { event.preventDefault(); return; }
-        if (this.flyout.contains(document.activeElement) && key === "left") {
-            event.preventDefault();
-            this.libraryRow?.element.focus({ preventScroll: true });
-            return;
-        }
-        if (this.flyout.contains(document.activeElement) && key === "right") {
-            event.preventDefault();
-            return;
+        const flyoutIndex = this.flyoutItems.findIndex((row) => row.element === document.activeElement);
+        if (flyoutIndex >= 0) {
+            if (key === "left") {
+                event.preventDefault();
+                this.libraryRow?.element.focus({ preventScroll: true });
+                return;
+            }
+            if (key === "right") {
+                event.preventDefault();
+                return;
+            }
+            if (key === "up") {
+                event.preventDefault();
+                if (flyoutIndex === 0) this.back();
+                else this.flyoutItems[flyoutIndex - 1]?.element.focus({ preventScroll: true });
+                return;
+            }
+            if (key === "down") {
+                event.preventDefault();
+                if (flyoutIndex === this.flyoutItems.length - 1) this.exitPanelToContent();
+                else this.flyoutItems[flyoutIndex + 1]?.element.focus({ preventScroll: true });
+                return;
+            }
         }
         const index = this.panel.findIndex((row) => row.element === document.activeElement);
         if (index === 0 && key === "up" && !this.confirmation) {
@@ -1219,10 +1243,11 @@ export class Skyline {
             this.back();
             return;
         }
-        if (index === this.panel.length - 1 && index >= 0 && key === "down" && this.panelAnchor === "for_you") {
+        // TVCascadeSelector.swift:515-541 & TVTopMenuBar.swift:1091-1094 (silo-apple b4e4855e):
+        // Down past the last row of a library cascade or For You exits to content; TVProfileDropdown stays in the menu.
+        if (index === this.panel.length - 1 && index >= 0 && key === "down" && !this.profileOpen && !this.confirmation) {
             event.preventDefault();
-            this.close();
-            this.refresh();
+            this.exitPanelToContent();
             return;
         }
         if (index >= 0 && (key === "down" || key === "up")) {
@@ -1418,6 +1443,7 @@ export class Skyline {
         if (this.selector.hidden || this.panelTab === undefined) return;
         const library = this.libraries.find((candidate) => `library:${candidate.id}` === row.key);
         if (library === undefined) return;
+        this.libraryRow = row;
         this.flyoutItems = this.modeItems(library, this.panelTab);
         this.flyoutItem = this.flyoutItems[0];
         replaceNodes(this.flyout, this.flyoutItems.map(item => item.element));
