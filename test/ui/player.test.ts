@@ -8191,9 +8191,9 @@ test("player rows keep the current chapter, fall back to a preview then text, an
     const { page } = await open();
     try {
         await page.route("**/stills/*", route => route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="169"><rect width="300" height="169" fill="#355a70"/><path d="M0,130L90,53L190,112L300,40V169H0Z" fill="#162e3e"/></svg>' }));
-        await page.route("**/stills/two", route => route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"><rect width="320" height="240" fill="#355a70"/></svg>' }));
+        await page.route("**/stills/two", route => route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"><rect width="320" height="240" fill="#355a70"/><path d="M160,120h160v15h-160z" fill="#f00"/><path d="M160,135h160v2h-160z" fill="#0f0"/></svg>' }));
         await page.evaluate(() => window.player.setThumbnail(async (seconds, source) => seconds === 400 && source === "chapter" ? {
-            url: "https://media.test/stills/two", index: 0, sheet: 0, x: 160, y: 120, width: 160, height: 120, sheetWidth: 320, sheetHeight: 240,
+            url: "https://tv.example.test/stills/two", index: 0, sheet: 0, x: 160, y: 120, width: 160, height: 120, sheetWidth: 320, sheetHeight: 240,
         } : undefined));
         await show(page, chapterView());
         const peek = await page.locator(".player-shelf").boundingBox();
@@ -8202,9 +8202,15 @@ test("player rows keep the current chapter, fall back to a preview then text, an
         await capture(page, "shelf-peek");
         await remote(page, DOWN);
         assert.equal(await focused(page), "shelf-chapter:0");
-        await page.locator(".player-shelf img[src$='/two']").waitFor();
+        await page.locator(".player-shelf canvas").waitFor();
         // A 4:3 tile covers the 300 by 169 frame, cropped evenly above and below.
-        assert.deepEqual(await page.locator(".player-shelf img[src$='/two']").evaluate(node => [node.style.width, node.style.height, node.style.left, node.style.top]), ["600px", "450px", "-300px", "-253px"]);
+        // Of its 120 rows the middle 90 show, so the red band above is cut off.
+        assert.deepEqual(await page.locator(".player-shelf canvas").evaluate(node => {
+            const box = node.getBoundingClientRect();
+            const canvas = node as HTMLCanvasElement;
+            const pixel = [...canvas.getContext("2d")!.getImageData(150, 1, 1, 1).data];
+            return [box.width, box.height, pixel[1]! > 200 && pixel[0]! < 60];
+        }), [300, 169, true]);
         assert.equal(await page.locator(".player-shelf img[src$='/one']").count(), 1);
         assert.match(await page.locator(".player-shelf :focus").innerText(), /Now playing/);
         assert.equal(await page.locator(".player-shelf :focus .shelf-picture").boundingBox().then(box => box?.y), 760);

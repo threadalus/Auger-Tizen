@@ -1,5 +1,4 @@
 // HoldSeekIndicator.swift (silo-apple main 3289bedb): floating preview, rate capsule, 520px progress line, and hint row.
-import type { Clock } from "../api/clock.ts";
 import { localizeNumerals } from "../i18n/format.ts";
 import { translate } from "../i18n/translate.ts";
 import { el } from "../ui/screen.ts";
@@ -26,7 +25,7 @@ function hintItem(icon: string): { readonly item: HTMLElement; readonly label: H
     return { item, label };
 }
 
-export function mountHoldSeekIndicator(parent: HTMLElement, controls: PlayerControls, clock: Clock): HoldSeekIndicatorView {
+export function mountHoldSeekIndicator(parent: HTMLElement, controls: PlayerControls): HoldSeekIndicatorView {
     const root = el("div", "player-hold-seek");
     root.setAttribute("aria-hidden", "true");
     root.hidden = true;
@@ -56,7 +55,7 @@ export function mountHoldSeekIndicator(parent: HTMLElement, controls: PlayerCont
     root.append(preview, chip, progress, hint);
     parent.appendChild(root);
 
-    const renderer = createSeekTileRenderer(preview, controls, clock, PREVIEW_WIDTH, PREVIEW_HEIGHT, (loaded) => {
+    const renderer = createSeekTileRenderer(preview, controls, PREVIEW_WIDTH, PREVIEW_HEIGHT, (loaded) => {
         preview.hidden = !loaded;
     }, { coalesce: true });
 

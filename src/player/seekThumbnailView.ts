@@ -1,7 +1,5 @@
-import type { Clock } from "../api/clock.ts";
-import { abortedError } from "../api/http.ts";
-import type { SeekThumbnail } from "../contracts/v2/trickplay.ts";
 import type { PlayerControls } from "./controller.ts";
+import type { SeekPicture } from "./seekThumbnails.ts";
 import { el } from "../ui/screen.ts";
 
 /** `TVPlayerControls.scrubPreviewCardWidth` at silo-apple 2ef3a171. */
@@ -28,11 +26,43 @@ function placeThumbnail(frame: HTMLElement, parent: HTMLElement, seconds: number
     frame.style.left = `${left - host.left}px`;
 }
 
-/** Shared sprite-sheet thumbnail renderer: one loaded sheet and at most one in-flight request. */
+type DecodedSheet = { readonly image: HTMLImageElement; readonly bitmap: ImageBitmap };
+
+/**
+ * Chapter cards take turns with one decoded sheet, as Apple's actor does (ServerTrickplay.swift:65-67,148-161), and the last one closes it.
+ * A row draws up to 13 cards at once; a sheet each took 172 MB in desktop Chromium, a shared one 4 MB.
+ */
+let chapterTurn: Promise<unknown> = Promise.resolve();
+let chapterSheet: DecodedSheet | undefined;
+let chaptersWaiting = 0;
+/** Each sheet's drawn cards, kept as long as the player holds the sheet. The row is rebuilt whenever the controls come back, and decoding blocks the page. */
+const chapterPictures = new WeakMap<HTMLImageElement, Map<number, HTMLCanvasElement>>();
+function drawChapter(image: HTMLImageElement, signal: AbortSignal, draw: (bitmap: ImageBitmap) => void): Promise<void> {
+    chaptersWaiting++;
+    const drawn = chapterTurn.then(async () => {
+        try {
+            if (signal.aborted) return;
+            if (chapterSheet?.image !== image) {
+                chapterSheet?.bitmap.close();
+                chapterSheet = undefined;
+                chapterSheet = { image, bitmap: await createImageBitmap(image) };
+            }
+            if (!signal.aborted) draw(chapterSheet.bitmap);
+        } finally {
+            if (--chaptersWaiting === 0) {
+                chapterSheet?.bitmap.close();
+                chapterSheet = undefined;
+            }
+        }
+    });
+    chapterTurn = drawn.catch(() => undefined);
+    return drawn;
+}
+
+/** Cuts previews from the sheets the player holds, so a picture never asks the network for anything. At most one request in flight. */
 export function createSeekTileRenderer(
     crop: HTMLElement,
     controls: PlayerControls,
-    clock: Clock,
     frameWidth: number,
     frameHeight: number,
     onLoaded: (loaded: boolean) => void,
@@ -41,75 +71,64 @@ export function createSeekTileRenderer(
     const coalesce = options?.coalesce === true;
     let active: AbortController | undefined;
     let pendingSeconds: number | undefined;
-    let sheet: HTMLImageElement | undefined;
+    const canvas = el("canvas", "player-preview-picture");
+    canvas.width = frameWidth;
+    canvas.height = frameHeight;
 
-    const loadSheet = (tile: SeekThumbnail, signal: AbortSignal): Promise<void> => {
-        if (sheet?.getAttribute("src") === tile.url && sheet.naturalWidth === tile.sheetWidth && sheet.naturalHeight === tile.sheetHeight) return Promise.resolve();
-        return new Promise<void>((resolve, reject) => {
-            const image = new Image();
-            image.alt = "";
-            image.referrerPolicy = "no-referrer";
-            const finish = (error?: Error): void => {
-                cancelTimeout();
-                image.onload = null;
-                image.onerror = null;
-                signal.removeEventListener("abort", abort);
-                if (error !== undefined) {
-                    image.removeAttribute("src");
-                    reject(error);
-                } else {
-                    sheet?.removeAttribute("src");
-                    sheet = image;
-                    resolve();
-                }
-            };
-            const abort = (): void => finish(abortedError());
-            const cancelTimeout = clock.schedule(() => finish(new Error("Seek image timed out")), 15000);
-            image.onload = () => finish(image.naturalWidth === tile.sheetWidth && image.naturalHeight === tile.sheetHeight ? undefined : new Error("Seek image geometry mismatch"));
-            image.onerror = () => finish(new Error("Seek image unavailable"));
-            signal.addEventListener("abort", abort, { once: true });
-            if (signal.aborted) abort();
-            else image.src = tile.url;
-        });
+    /** Only the newest sheet stays decoded, about 16 MB (ServerTrickplay.swift:65-67). Drawn from its image, Chromium would keep every sheet decoded. */
+    let decoded: DecodedSheet | undefined;
+    const release = (): void => {
+        decoded?.bitmap.close();
+        decoded = undefined;
+    };
+
+    /** `.aspectRatio(contentMode: .fill)` in a fixed frame: fills it and keeps the middle (TVPlayerControls.swift:981-985). */
+    const draw = (tile: SeekPicture, bitmap: ImageBitmap): void => {
+        const scale = Math.max(frameWidth / tile.width, frameHeight / tile.height);
+        const width = frameWidth / scale;
+        const height = frameHeight / scale;
+        canvas.getContext("2d")?.drawImage(bitmap, tile.x + (tile.width - width) / 2, tile.y + (tile.height - height) / 2, width, height, 0, 0, frameWidth, frameHeight);
+        if (canvas.parentNode !== crop) crop.replaceChildren(canvas);
     };
 
     const start = (seconds: number): void => {
         const target = new AbortController();
         active = target;
-        const drain = (): void => {
+        const finish = (tile?: SeekPicture): void => {
             if (active !== target) return;
             active = undefined;
+            if (!tile) crop.textContent = "";
+            else if (decoded) draw(tile, decoded.bitmap);
+            onLoaded(tile !== undefined);
             if (pendingSeconds !== undefined) {
                 const next = pendingSeconds;
                 pendingSeconds = undefined;
                 start(next);
             }
         };
-        void controls.seekThumbnail(seconds, target.signal, loadSheet, options?.source).then((tile) => {
-            if (target.signal.aborted || active !== target) return;
-            if (tile === undefined || sheet === undefined) {
-                crop.textContent = "";
-                onLoaded(false);
-                drain();
-                return;
+        void controls.seekThumbnail(seconds, target.signal, options?.source).then(async (tile) => {
+            if (tile === undefined || tile.image === decoded?.image) return tile;
+            if (options?.source === "chapter") {
+                const pictures = chapterPictures.get(tile.image) ?? new Map<number, HTMLCanvasElement>();
+                chapterPictures.set(tile.image, pictures);
+                const picture = pictures.get(tile.index);
+                if (picture) {
+                    canvas.getContext("2d")?.drawImage(picture, 0, 0);
+                    if (active === target) crop.replaceChildren(canvas);
+                } else {
+                    await drawChapter(tile.image, target.signal, bitmap => {
+                        draw(tile, bitmap);
+                        pictures.set(tile.index, canvas);
+                    });
+                }
+                return tile;
             }
-            const scale = options?.source === "chapter" ? Math.max(frameWidth / tile.width, frameHeight / tile.height) : frameWidth / tile.width;
-            crop.style.width = `${frameWidth}px`;
-            crop.style.height = `${frameHeight}px`;
-            sheet.style.width = `${tile.sheetWidth * scale}px`;
-            sheet.style.height = `${tile.sheetHeight * scale}px`;
-            sheet.style.left = `${-tile.x * scale - (tile.width * scale - frameWidth) / 2}px`;
-            sheet.style.top = `${-tile.y * scale - (options?.source === "chapter" ? (tile.height * scale - frameHeight) / 2 : 0)}px`;
-            crop.textContent = "";
-            crop.appendChild(sheet);
-            onLoaded(true);
-            drain();
-        }, () => {
-            if (active === target) {
-                onLoaded(false);
-                drain();
-            }
-        });
+            const bitmap = await createImageBitmap(tile.image);
+            if (active !== target) return bitmap.close();
+            release();
+            decoded = { image: tile.image, bitmap };
+            return tile;
+        }).then((tile) => finish(tile ?? undefined), () => finish());
     };
 
     return {
@@ -126,16 +145,15 @@ export function createSeekTileRenderer(
             pendingSeconds = undefined;
             active?.abort();
             active = undefined;
-            sheet?.removeAttribute("src");
-            sheet = undefined;
+            release();
             crop.textContent = "";
             onLoaded(false);
         },
     };
 }
 
-/** One loaded sheet and at most one replacement; image requests carry only signed authorization. */
-export function mountSeekThumbnail(parent: HTMLElement, controls: PlayerControls, clock: Clock): { show(seconds: number, duration: number): void; clear(): void } {
+/** The last picture stays until the next target has its own (AetherScrubPreviewProvider.swift:98-101). Image requests carry only signed authorization. */
+export function mountSeekThumbnail(parent: HTMLElement, controls: PlayerControls): { show(seconds: number, duration: number): void; clear(): void } {
     const frame = el("div", "player-thumbnail");
     const crop = el("div", "player-thumbnail-frame");
     const time = el("p", "player-thumbnail-time");
@@ -145,14 +163,13 @@ export function mountSeekThumbnail(parent: HTMLElement, controls: PlayerControls
     frame.setAttribute("aria-hidden", "true");
     frame.hidden = true;
     parent.appendChild(frame);
-    const renderer = createSeekTileRenderer(crop, controls, clock, 320, PREVIEW_FRAME_HEIGHT, (loaded) => {
+    const renderer = createSeekTileRenderer(crop, controls, 320, PREVIEW_FRAME_HEIGHT, (loaded) => {
         frame.hidden = !loaded;
     });
 
     return {
         show(seconds, duration) {
             placeThumbnail(frame, parent, seconds, duration);
-            frame.hidden = true;
             time.textContent = previewClock(seconds);
             renderer.request(seconds);
         },

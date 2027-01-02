@@ -44,7 +44,7 @@ async function rig(): Promise<Rig> {
     const avplay = new FakeAVPlay();
     const exits: string[] = [];
     let serial = 0;
-    const controller = new PlaybackController({
+    const controller = new PlaybackController({ loadSheet: async () => ({}) as HTMLImageElement,
         session: h.core.session,
         avplay,
         clock: h.clock,
@@ -2371,13 +2371,10 @@ test("the scrub preview tile loads while a subtitle switch is out (#757)", async
         r.controller.selectSubtitle("file:42:subtitle:5");
         await settle(r);
         assert.equal(tracks(r).change.state, "changing");
-        const loaded: string[] = [];
-        const tile = await r.controller.seekThumbnail(1235, new AbortController().signal, async sheet => { loaded.push(sheet.url); });
+        const tile = await r.controller.seekThumbnail(1235, new AbortController().signal);
         assert.equal(tile?.index, 123, "the same file's preview is shown during the switch");
         assert.equal(tracks(r).change.state, "changing", "while the replan is still pending");
-        assert.equal(loaded.length, 1, "one sheet is loaded");
-        assert.equal(loaded[0], tile?.url, "the tile's own sheet");
-        assert.match(loaded[0] ?? "", new RegExp(`/trickplay/42/9913/${tile?.sheet}\\.9913\\.jpg`), "file 42's sheet for that tile");
+        assert.match(tile?.url ?? "", /\/trickplay\/42\/9913\/1\.9913\.jpg/, "file 42's sheet for that tile");
         held.release();
         await settle(r);
     } finally { r.controller.destroy(); }
@@ -2386,7 +2383,7 @@ test("the scrub preview tile loads while a subtitle switch is out (#757)", async
 test("a subtitle switch that moves to another file previews that file, not the old one (#757)", async () => {
     const { r } = await trickplaySwitchRig();
     try {
-        assert.ok(await r.controller.seekThumbnail(1235, new AbortController().signal, async () => undefined), "file 42's previews load first");
+        assert.ok(await r.controller.seekThumbnail(1235, new AbortController().signal), "file 42's previews load first");
         r.server.next.push({ effectiveFileId: "43", delivery: "original_http", subtitle: 5, subtitleArtifact: { url: `${r.h.fake.origin}/api/v2/captions?token=french`, format: "vtt", timing_origin_seconds: 0 } });
         r.h.fake.script("/captions?token=french", { status: 200, text: "WEBVTT\n\n00:00.000 --> 00:30.000\nBonjour" });
         r.controller.selectSubtitle("file:42:subtitle:5");
@@ -2394,10 +2391,8 @@ test("a subtitle switch that moves to another file previews that file, not the o
         await settle(r);
         if (r.avplay.calls.at(-1) === "prepareAsync") await playReplacement(r);
         const manifests = (): string[] => r.h.fake.requests.filter(request => request.path.includes("/trickplay?")).map(request => request.path);
-        const before = manifests().length;
-        assert.ok(await r.controller.seekThumbnail(1235, new AbortController().signal, async () => undefined));
-        assert.equal(manifests().length, before + 1, "a new manifest is read");
-        assert.match(manifests().at(-1) ?? "", /file_id=43$/, "for the file now playing");
+        assert.match((await r.controller.seekThumbnail(1235, new AbortController().signal))?.url ?? "", /\/trickplay\/43\//);
+        assert.deepEqual(manifests().map(path => path.slice(-2)), ["42", "43"], "one list for each file that played");
     } finally { r.controller.destroy(); }
 });
 
@@ -2409,22 +2404,18 @@ test("a preview built while a switch is held is replaced when the answer moves t
         const held = r.h.fake.hold(`/playback/${id}/replan`, true);
         r.controller.selectSubtitle("file:42:subtitle:5");
         await settle(r);
-        const before: string[] = [];
-        assert.ok(await r.controller.seekThumbnail(1235, new AbortController().signal, async sheet => { before.push(sheet.url); }), "file 42's preview loads during the switch");
-        assert.match(before[0] ?? "", /\/trickplay\/42\//);
+        assert.match((await r.controller.seekThumbnail(1235, new AbortController().signal))?.url ?? "", /\/trickplay\/42\//, "file 42's preview shows during the switch");
         held.release();
         await settle(r);
         await settle(r);
         if (r.avplay.calls.at(-1) === "prepareAsync") await playReplacement(r);
-        const after: string[] = [];
-        assert.ok(await r.controller.seekThumbnail(1235, new AbortController().signal, async sheet => { after.push(sheet.url); }));
-        assert.match(after[0] ?? "", /\/trickplay\/43\//, "the next preview is file 43's");
+        assert.match((await r.controller.seekThumbnail(1235, new AbortController().signal))?.url ?? "", /\/trickplay\/43\//, "the next preview is file 43's");
     } finally { r.controller.destroy(); }
 });
 
-// #794 review: adopt() already drops the provider, so this leaves one for the old file in place on purpose, to test seekThumbnail's own
-// file key (Apple's contentId#fileId cache) apart from every adoption path.
-test("a preview provider left over from another file is rebuilt for the file now playing (#757)", async () => {
+// #794 review: the first picture already replaces the provider, so this leaves one for the old file in place on purpose, to test
+// seekThumbnail's own file key (Apple's contentId#fileId) apart from every adoption path.
+test("a preview provider left over from another file never draws over the file now playing (#757)", async () => {
     const { r } = await trickplaySwitchRig();
     try {
         r.server.next.push({ effectiveFileId: "43", delivery: "original_http", subtitle: 5, subtitleArtifact: { url: `${r.h.fake.origin}/api/v2/captions?token=french`, format: "vtt", timing_origin_seconds: 0 } });
@@ -2435,10 +2426,10 @@ test("a preview provider left over from another file is rebuilt for the file now
         if (r.avplay.calls.at(-1) === "prepareAsync") await playReplacement(r);
         const internals = r.controller as unknown as { attempt?: { thumbnails?: SeekThumbnails } };
         assert.ok(internals.attempt !== undefined, "an attempt is playing");
-        internals.attempt.thumbnails = new SeekThumbnails(r.h.core.session, r.h.clock, MOVIE.contentId, "42");
-        const loaded: string[] = [];
-        assert.ok(await r.controller.seekThumbnail(1235, new AbortController().signal, async sheet => { loaded.push(sheet.url); }));
-        assert.match(loaded[0] ?? "", /\/trickplay\/43\//, "file 43's sheet, not the stale provider's file 42");
+        const stale = internals.attempt.thumbnails = new SeekThumbnails(r.h.core.session, r.h.clock, MOVIE.contentId, "42", async () => ({}) as HTMLImageElement);
+        await stale.start();
+        assert.ok(await stale.load(1235, new AbortController().signal));
+        assert.equal(await r.controller.seekThumbnail(1235, new AbortController().signal), undefined);
     } finally { r.controller.destroy(); }
 });
 

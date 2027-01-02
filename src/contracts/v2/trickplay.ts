@@ -1,4 +1,4 @@
-import { boolean, nonEmptyString, object, WireError } from "./wire.ts";
+import { nonEmptyString, object, WireError } from "./wire.ts";
 import { isPermittedUrl } from "../../api/serverUrl.ts";
 
 export interface TrickplayManifest {
@@ -82,15 +82,10 @@ export function decodeTrickplay(value: unknown, fileId: string, origin: string):
     return { fileId, intervalMs, width, height, columns, rows, count, sheets: sheets.map((sheet) => sheet.url), expiresAt };
 }
 
-/** Catalog versions do not carry this watch-state availability flag. */
-export function decodeTrickplayFiles(value: unknown): readonly string[] {
-    const obj = object(value, "watch");
-    if (!Array.isArray(obj.versions)) throw new WireError("watch.versions", "an array");
-    return obj.versions.flatMap((entry: unknown) => {
-        const version = object(entry, "watch.version");
-        const fileId = nonEmptyString(version, "file_id", "watch.version");
-        return version.trickplay_available !== undefined && boolean(version, "trickplay_available", "watch.version") ? [fileId] : [];
-    });
+/** Whether the server made previews for this file. Catalog versions do not carry this watch-state flag. */
+export function hasTrickplay(value: unknown, fileId: string): boolean {
+    const { versions } = object(value, "watch");
+    return Array.isArray(versions) && versions.some(version => version?.file_id === fileId && version.trickplay_available === true);
 }
 
 export function thumbnailAt(manifest: TrickplayManifest, seconds: number): SeekThumbnail | undefined {

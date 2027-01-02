@@ -1,4 +1,3 @@
-import type { Clock } from "../api/clock.ts";
 import type { PlayerChapter } from "../contracts/v2/chapters.ts";
 import { translate } from "../i18n/translate.ts";
 import { artworkUrl } from "../ui/browseModel.ts";
@@ -26,7 +25,7 @@ function focusCard(button: HTMLButtonElement): void {
     rollName(button);
 }
 
-function chapterCard(index: number, controls: PlayerControls, clock: Clock, baseUrl: string, jump: (seconds: number) => void) {
+function chapterCard(index: number, controls: PlayerControls, baseUrl: string, jump: (seconds: number) => void) {
     const button = el("button", "shelf-card shelf-chapter");
     button.type = "button";
     button.tabIndex = -1;
@@ -56,7 +55,7 @@ function chapterCard(index: number, controls: PlayerControls, clock: Clock, base
         if (clear) return;
         const url = artworkUrl(item.thumbnailUrl, baseUrl);
         const preview = (): void => {
-            const renderer = createSeekTileRenderer(crop, controls, clock, 300, 169, pictureLoaded, { source: "chapter" });
+            const renderer = createSeekTileRenderer(crop, controls, 300, 169, pictureLoaded, { source: "chapter" });
             clear = renderer.clear;
             renderer.request(item.seconds);
         };
@@ -108,7 +107,7 @@ export interface ShelfRow {
 }
 
 type ShelfSource = { channel: ChannelPresentation; dismiss(): void } | {
-    controls: PlayerControls; clock: Clock; baseUrl: string; canSeek(): boolean; jump(seconds: number): void;
+    controls: PlayerControls; baseUrl: string; canSeek(): boolean; jump(seconds: number): void;
 };
 
 // TVPlayerShelf.swift:28-41,108-121 and TVPlayerCollection.swift:122-135,263-282.
@@ -137,6 +136,7 @@ export function mountPlayerShelf(section: HTMLElement, source: ShelfSource) {
     let waiting: HTMLButtonElement | undefined;
     let items: readonly PlayerChapter[] | undefined;
     let current = -1;
+    let centered: HTMLElement | undefined;
 
     function close(): void {
         section.classList.remove("shelf-open");
@@ -160,7 +160,7 @@ export function mountPlayerShelf(section: HTMLElement, source: ShelfSource) {
         shelf.hidden = true;
         trim(chapterCards, 0);
         trim(episodeCards, 0);
-        items = row = undefined;
+        items = row = centered = undefined;
         available = [];
         places.clear();
     }
@@ -183,14 +183,21 @@ export function mountPlayerShelf(section: HTMLElement, source: ShelfSource) {
         if (peek.textContent !== below) peek.textContent = below;
         shelf.hidden = false;
         section.classList.toggle("shelf-open", !!opener);
-        if (opener && !info.open && !channels?.panel.open) focusCard(card.button);
+        if (opener) {
+            if (!info.open && !channels?.panel.open) focusCard(card.button);
+            centered = undefined;
+        } else if (row === chapters && centered !== card.button && row.element.clientWidth > 0) {
+            // Before the row is entered, the chapter it opens at is already in the middle (TVPlayerCollection.swift:241-252). A menu hides the row, so it waits.
+            centerInline(row.element, card.button);
+            centered = card.button;
+        }
         // Start the visible cards and one screen around focus, even on engines without IntersectionObserver.
         for (const near of cards.slice(Math.max(0, index - 6), index + 7)) near.load?.();
     }
 
     function updateLibrary(view: PlayingView): void {
         if ("channel" in source) return;
-        const { controls, clock, baseUrl, jump } = source;
+        const { controls, baseUrl, jump } = source;
         // A Watch Party guest who cannot seek still reads Info (TVPlayerControls.swift:588-590).
         const ready = source.canSeek() && view.hud?.chapterState === "ready" ? view.hud.chapters : undefined;
         const playing = ready ? currentChapter(ready, view.positionSeconds) : -1;
@@ -201,7 +208,7 @@ export function mountPlayerShelf(section: HTMLElement, source: ShelfSource) {
             trim(chapterCards, items?.length ?? 0);
             items?.forEach((chapter, index) => {
                 if (!chapterCards[index]) {
-                    const card = chapterCard(index, controls, clock, baseUrl, jump);
+                    const card = chapterCard(index, controls, baseUrl, jump);
                     chapterCards.push(card);
                     chapters.element.append(card.button);
                 }

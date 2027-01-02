@@ -44,9 +44,8 @@ import { BufferingBridge, type BufferingNoticeView, type BufferingPillView } fro
 import { storedSpeed, type BufferingEvidenceTrace, type SpeedEvidence } from "./bufferingEvidence.ts";
 import { AUTO_QUALITY, DEFAULT_BUFFERING_QUALITY_MODE, type BufferingQualityMode, type ReplanRequest } from "./bufferingQuality.ts";
 import type { BufferingSnapshot } from "./bufferingSignals.ts";
-import { SeekThumbnails, type ThumbnailSheetLoader } from "./seekThumbnails.ts";
+import { SeekThumbnails, type SeekPicture, type SheetLoader } from "./seekThumbnails.ts";
 import { AUTO_NEXT_KEY, type SettingValue } from "../contracts/v2/settings.ts";
-import type { SeekThumbnail } from "../contracts/v2/trickplay.ts";
 import { markerAt, type SkipMarker, type TimelineMarker } from "../contracts/v2/markers.ts";
 import { currentNetwork } from "../ui/connectionSpeed.ts";
 import { type EpisodeSpoilerSettings } from "../ui/episodeSpoilers.ts";
@@ -408,7 +407,7 @@ export interface PlayerControls {
     resetSubtitleTiming(key: string): void;
     /** SECONDARY: undefined turns the second line off. */
     selectSecondarySubtitle(trackId: string | undefined): void;
-    seekThumbnail(seconds: number, signal: AbortSignal, loadSheet: ThumbnailSheetLoader, source?: "chapter"): Promise<SeekThumbnail | undefined>;
+    seekThumbnail(seconds: number, signal: AbortSignal, source?: "chapter"): Promise<SeekPicture | undefined>;
     /** Select on the buffering pill: Lower quality on the prompt, Restore quality on the undo. */
     selectBufferingPrimary(): void;
     /** Keep quality on the buffering prompt. */
@@ -457,6 +456,8 @@ export interface PlaybackDeps {
     readonly stillWatchingThreshold?: () => number;
     /** Outbound `silo.playback-control.v2` WebSocket factory; enabled by `startPlayback` and remote-control tests. */
     readonly controlSocket?: RoomSocketFactory;
+    /** Downloads a sheet of seek previews. Absent loads it as an image. */
+    readonly loadSheet?: SheetLoader;
 }
 
 const PROGRESS_INTERVAL_MS = 10000;
@@ -1255,19 +1256,24 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         if (this.shownError?.kind === "settings" && attempt !== undefined && !attempt.signal.aborted && attempt.signal === this.deps.session.authoritySignal) this.play(attempt.request);
     }
 
-    async seekThumbnail(seconds: number, signal: AbortSignal, loadSheet: ThumbnailSheetLoader, source?: "chapter"): Promise<SeekThumbnail | undefined> {
-        // Apple keeps a file's previews through a replan of that file (PlayerViewModel.swift:349-366), so a subtitle switch,
+    async seekThumbnail(seconds: number, signal: AbortSignal, source?: "chapter"): Promise<SeekPicture | undefined> {
+        // Apple keeps a file's previews through a replan of that file (PlayerViewModel.swift:437-449), so a subtitle switch,
         // which holds nothing, still previews (#757). A seek or quality change in flight is still a barrier.
-        const active = this.active();
-        const attempt = active !== undefined && active.started && !active.busy ? active : undefined;
-        const fileId = attempt?.plan?.effectiveMediaFileId;
-        if (attempt === undefined || fileId === undefined || !attempt.trickplayEnabled) return undefined;
-        // Keyed by file, as Apple's contentId#fileId cache: a provider for another file is never reused, whichever path adopted the plan.
-        if (attempt.thumbnails !== undefined && attempt.thumbnails.fileId !== fileId) this.clearThumbnails(attempt);
-        const provider = attempt.thumbnails ?? new SeekThumbnails(this.deps.session, this.deps.clock, attempt.request.contentId, fileId);
-        attempt.thumbnails = provider;
-        const tile = source === "chapter" ? await provider.chapter(seconds, signal, loadSheet) : await provider.load(seconds, signal, loadSheet);
+        const attempt = this.active();
+        const provider = attempt?.thumbnails;
+        if (attempt === undefined || provider === undefined || !attempt.started || attempt.busy || provider.fileId !== attempt.plan?.effectiveMediaFileId) return undefined;
+        const tile = await provider.load(seconds, signal, source);
         return attempt.live && attempt.thumbnails === provider && !attempt.busy && !signal.aborted ? tile : undefined;
+    }
+
+    /** Waits for the first picture, so previews never compete with the stream's first segments (PlayerViewModel.swift:3372-3374). */
+    private loadThumbnails(attempt: Attempt): void {
+        const fileId = attempt.plan?.effectiveMediaFileId;
+        if (!attempt.live || !attempt.started || !attempt.trickplayEnabled || fileId === undefined) return;
+        if (attempt.thumbnails?.fileId !== fileId) this.clearThumbnails(attempt);
+        if (!attempt.hud.trickplay) return;
+        attempt.thumbnails ??= new SeekThumbnails(this.deps.session, this.deps.clock, attempt.request.contentId, fileId, this.deps.loadSheet);
+        void attempt.thumbnails.start();
     }
 
     private clearThumbnails(attempt: Attempt): void {
@@ -1382,7 +1388,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         attempt.queuedReanchorSeconds = undefined;
         attempt.pauseAfterSeek = requestedPaused;
         attempt.busy = true;
-        this.clearThumbnails(attempt);
+        attempt.thumbnails?.cancel();
         // The buffering controller must see the seek begin: the buffering that follows belongs to it.
         this.suppressBufferingPlayback = true;
         try {
@@ -1687,7 +1693,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         attempt.recoveries = 0;
         attempt.busy = true;
         attempt.subtitles.onTransportChangeStarted();
-        this.clearThumbnails(attempt);
+        attempt.thumbnails?.cancel();
         attempt.change = { state: "changing", kind: "quality" };
         this.showPlayback(attempt);
         const selected = attempt.subtitles.chosenTracks(plan);
@@ -1753,7 +1759,12 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
     /** The Info pane's catalog detail and the file's chapters, read once the plan shows its first frame. HUDState skips what it holds. */
     private readHUD(attempt: Attempt, action?: "retry" | "renew"): void {
         const fileId = attempt.plan?.effectiveMediaFileId;
-        if (fileId !== undefined) attempt.hud.read(this.deps.session, attempt.request.contentId, fileId, attempt.signal, () => this.showPlayback(attempt), action);
+        if (fileId === undefined) return;
+        attempt.hud.read(this.deps.session, attempt.request.contentId, fileId, attempt.signal, () => {
+            this.loadThumbnails(attempt);
+            this.showPlayback(attempt);
+        }, action);
+        this.loadThumbnails(attempt);
     }
 
     /** `epoch` and `unsettled` are Auto-play's presses and unsent local write from before the read. */
@@ -1830,7 +1841,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         attempt.attemptedKeys.length = 0;
         attempt.recoveries = 0;
         attempt.busy = true;
-        this.clearThumbnails(attempt);
+        attempt.thumbnails?.cancel();
         attempt.change = { state: "changing", kind: "quality" };
         this.showPlayback(attempt);
         attempt.subtitles.onTransportChangeStarted();
@@ -2214,7 +2225,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
                 const attempt = currentAttempt();
                 if (attempt === undefined) return;
                 attempt.change = { state: "idle" };
-                if (mode !== "reporting") this.clearThumbnails(attempt);
+                if (mode !== "reporting") attempt.thumbnails?.cancel();
                 if (mode !== "non_blocking") attempt.busy = true;
                 this.showPlayback(attempt);
             },
@@ -2639,7 +2650,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         attempt.busy = true;
         this.show({ phase: "loading", title: attempt.request.title });
         this.party.publish(attempt);
-        this.clearThumbnails(attempt);
+        attempt.thumbnails?.cancel();
         void this.replan(attempt, plan, "failure_recovery", attempt.sourceSeconds, classification);
     }
 
@@ -2676,7 +2687,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
     }
 
     private changeTracks(attempt: Attempt, plan: PlaybackPlan, selected: SelectedTracks): void {
-        this.clearThumbnails(attempt);
+        attempt.thumbnails?.cancel();
         attempt.subtitles.onTransportChangeStarted();
         attempt.busy = true;
         attempt.change = { state: "changing" };
@@ -2743,7 +2754,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         // A programme that reached its end is over. A stream lost earlier continues on the plan the viewer just picked.
         if (attempt.request.tvReceivedAt !== undefined && attempt.endedDuringChange && attempt.stoppedEarlyAt === undefined) return this.upNext.finish(attempt);
         reachedStage(attempt.trace, attempt.trace.stage);
-        this.clearThumbnails(attempt);
+        attempt.thumbnails?.cancel();
         const waiting = attempt.pendingChannelAction;
         if (attempt.channelTime && attempt.channelTime.fileId !== plan.effectiveMediaFileId) {
             const delta = plan.timeline.sourceStartSeconds - requestedPosition;

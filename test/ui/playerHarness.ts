@@ -6,6 +6,8 @@ import { decodeWatchCompanion, decodeWatchCompanionCapability, decodeWatchCompan
 import { setAppLanguage } from "../../src/i18n/language.ts";
 import { registerCatalog } from "../../src/i18n/translate.ts";
 import type { PlaybackView, PlayerControls } from "../../src/player/controller.ts";
+import { loadSheetImage } from "../../src/player/seekThumbnails.ts";
+import { systemClock } from "../../src/api/clock.ts";
 import type { WatchCompanionPlayback } from "../../src/player/watchCompanion.ts";
 import type { AuthorizedSpec, NativeSession } from "../../src/session/session.ts";
 import { mountPlayerScreen, type PlayerScreen } from "../../src/player/playerScreen.ts";
@@ -134,10 +136,9 @@ const controls: PlayerControls = {
     resetSubtitleTiming: key => commands.push(`resetSubtitleTiming ${key}`),
     selectSecondarySubtitle: id => commands.push(`selectSecondarySubtitle ${id ?? "off"}`),
     subtitleTool: action => commands.push(`subtitleTool ${JSON.stringify(action)}`),
-    seekThumbnail: async (seconds, signal, load, source) => {
+    seekThumbnail: async (seconds, signal, source) => {
         const tile = await thumbnailProvider?.(seconds, source);
-        if (tile !== undefined) await load(tile, signal);
-        return tile;
+        return tile && { ...tile, image: await loadSheetImage(tile, systemClock, signal) };
     },
     selectBufferingPrimary: () => commands.push("selectBufferingPrimary"),
     selectBufferingKeep: () => commands.push("selectBufferingKeep"),

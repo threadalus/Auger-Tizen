@@ -933,9 +933,8 @@
     outline: none;
 }
 
-.player-thumbnail img {
-    position: absolute;
-    max-width: none;
+.player-preview-picture {
+    display: block;
 }
 
 .player-thumbnail-time {
@@ -1138,11 +1137,6 @@
 
 .player-hold-seek-preview[hidden] {
     display: none;
-}
-
-.player-hold-seek-preview img {
-    position: absolute;
-    max-width: none;
 }
 
 .player-hold-seek-chip {
