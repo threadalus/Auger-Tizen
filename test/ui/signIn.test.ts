@@ -771,11 +771,10 @@ tvTest("a failing start retries with backoff and says the server can't be reache
 tvTest("a rate-limited start keeps trying, honouring Retry-After, and says so after a minute", async (tv) => {
     await holdClock(tv);
     const rateLimitedStart = async (send: () => Promise<void>): Promise<void> => {
-        const answer = tv.page.waitForResponse(response => new URL(response.url()).pathname === "/api/v2/auth/device/start");
+        // The retry timer starts once the page has read the answer.
+        const reads = await trackReplyBodies(tv, "/auth/device/start", 429);
         await send();
-        const response = await answer;
-        assert.equal(response.status(), 429);
-        assert.equal(await response.finished(), null);
+        await tv.eventually(async () => await reads() === 1, "the 429 read");
         await tv.page.clock.runFor(0);
     };
     tv.fake.script("/auth/device/start", rateLimited(30), rateLimited(30), rateLimited(30));
@@ -800,11 +799,10 @@ tvTest("rate limits slow polling without ending sign-in, and say so only after a
     await codeScreen(tv);
     tv.fake.script("/auth/device/poll", rateLimited(20), rateLimited(20), rateLimited(20), rateLimited(20));
     const pollAfter = async (ms: number, status: number): Promise<void> => {
-        const next = tv.page.waitForResponse(reply => new URL(reply.url()).pathname.endsWith("/auth/device/poll"));
+        // The next poll's timer starts once the page has read this answer.
+        const reads = await trackReplyBodies(tv, "/auth/device/poll", status);
         await tv.jump(ms);
-        const response = await next;
-        assert.equal(response.status(), status);
-        await response.finished();
+        await tv.eventually(async () => await reads() === 1, `a poll answered ${status}`);
         await tv.page.clock.runFor(0);
     };
     await pollAfter(5000, 429);
@@ -1237,11 +1235,12 @@ for (const sessionOnly of [false, true]) {
         tvTest(`${action} after phone approval keeps the pending ${sessionOnly ? "session-only" : "persistent"} handoff`, async tv => {
             await holdClock(tv);
             const code = await openPassword(tv);
+            const approvals = await trackReplyBodies(tv, "/auth/device/poll", 200);
             tv.fake.approve(code);
             await tv.jump(5000);
             await tv.eventually(async () => tv.fake.devices.get(code)?.status === "consumed", "the phone approval");
             // Back or the phone button pressed before the poll's answer reaches the page finds the code screen. The clock must not move: the pause is timed from that answer.
-            await tv.eventually(async () => tv.pendingReplies === 0, "the approval answer delivered");
+            await tv.eventually(async () => await approvals() === 1, "the approval answer read");
             const starts = tv.fake.paths().filter(path => path === "POST /auth/device/start").length;
             if (action === "Back") {
                 await tv.remote(BACK);
@@ -1275,16 +1274,12 @@ for (const lateReply of ["superseded", "failed"] as const) {
         await tv.page.fill("#signin-password", FAKE_PASSWORD);
         await tv.page.getByRole("button", { name: "Sign in", exact: true }).click();
         await shows(tv, "Signing in…");
-        const approval = tv.page.waitForResponse(async reply => {
-            if (!new URL(reply.url()).pathname.endsWith("/auth/device/poll")) return false;
-            const body: unknown = await reply.json();
-            return typeof body === "object" && body !== null && "status" in body && body.status === "approved";
-        });
+        const approvals = await trackReplyBodies(tv, "/auth/device/poll", 200);
         tv.fake.approve(code);
         await tv.jump(5000);
         await tv.eventually(async () => tv.fake.devices.get(code)?.status === "consumed", "the phone approval");
-        // The fake consumes the code before its response reaches the client.
-        assert.equal(await (await approval).finished(), null);
+        // The fake consumes the code before the page has read its answer, which starts the one-second pause.
+        await tv.eventually(async () => await approvals() === 1, "the approval answer read");
         await tv.page.clock.runFor(0);
         await tv.jump(1000);
         await tv.page.getByRole("button", { name: "Continue", exact: true }).waitFor();

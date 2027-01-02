@@ -399,11 +399,10 @@ for (const leave of [false, true]) test(leave ? "leaving a featured card at 1499
         await signIn(tv);
         await tv.page.evaluate(() => window.browseHarness.mount());
         await tv.page.locator('[data-view="home"] .skyline-marquee h1').waitFor();
-        const capability = tv.page.waitForResponse(response => response.url().includes('/capabilities/metadata-ai'));
+        const capabilityReads = await trackReplyBodies(tv, "/capabilities/metadata-ai", 200);
         held.release();
-        await (await capability).finished();
         // The dwell starts when the capability answer is applied; settle it before the timed interval so 1499 + 1 ms measure the dwell itself.
-        await tv.eventually(async () => tv.pendingReplies <= tv.fake.heldReplies, "capability answer delivered");
+        await tv.eventually(async () => await capabilityReads() === 1, "capability answer read");
         await tv.jump(0);
         assert.equal(translation.posts().length, 0);
         await tv.jump(1499);
