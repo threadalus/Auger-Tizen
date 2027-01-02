@@ -437,3 +437,21 @@ test("chapter pictures use the same sheets and cannot replace a viewer's pending
     assert.equal(r.sheets.urls.length, 11);
     await r.end();
 });
+
+test("a picture asked for while the list is on its way is drawn once it arrives", async () => {
+    const r = await rig();
+    const hold = r.h.fake.hold("/watch/movie-1/trickplay");
+    await play(r);
+    assert.equal(r.h.fake.heldReplies, 1);
+    // The Chapters row asks once, in the same view that starts the list.
+    const chapters = [0, 20, 1000].map(seconds => r.controller.seekThumbnail(seconds, liveSignal(), "chapter"));
+    const press = r.controller.seekThumbnail(1235, liveSignal());
+    await r.h.clock.advance(0);
+    hold.release();
+    await r.h.clock.advance(0);
+    assert.deepEqual((await Promise.all(chapters)).map(tile => tile?.index), [0, 2, 100]);
+    assert.equal((await press)?.index, 123);
+    assert.equal(r.previews.manifestReads, 1);
+    assert.equal(r.sheets.urls.length, 11);
+    await r.end();
+});

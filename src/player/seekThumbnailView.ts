@@ -26,6 +26,37 @@ function placeThumbnail(frame: HTMLElement, parent: HTMLElement, seconds: number
     frame.style.left = `${left - host.left}px`;
 }
 
+type DecodedSheet = { readonly image: HTMLImageElement; readonly bitmap: ImageBitmap };
+
+/**
+ * Chapter cards take turns with one decoded sheet, as Apple's actor does (ServerTrickplay.swift:65-67,148-161), and the last one closes it.
+ * A row draws up to 13 cards at once; a sheet each took 172 MB in desktop Chromium, a shared one 4 MB.
+ */
+let chapterTurn: Promise<unknown> = Promise.resolve();
+let chapterSheet: DecodedSheet | undefined;
+let chaptersWaiting = 0;
+function drawChapter(image: HTMLImageElement, signal: AbortSignal, draw: (bitmap: ImageBitmap) => void): Promise<void> {
+    chaptersWaiting++;
+    const drawn = chapterTurn.then(async () => {
+        try {
+            if (signal.aborted) return;
+            if (chapterSheet?.image !== image) {
+                chapterSheet?.bitmap.close();
+                chapterSheet = undefined;
+                chapterSheet = { image, bitmap: await createImageBitmap(image) };
+            }
+            if (!signal.aborted) draw(chapterSheet.bitmap);
+        } finally {
+            if (--chaptersWaiting === 0) {
+                chapterSheet?.bitmap.close();
+                chapterSheet = undefined;
+            }
+        }
+    });
+    chapterTurn = drawn.catch(() => undefined);
+    return drawn;
+}
+
 /** Cuts previews from the sheets the player holds, so a picture never asks the network for anything. At most one request in flight. */
 export function createSeekTileRenderer(
     crop: HTMLElement,
@@ -43,7 +74,7 @@ export function createSeekTileRenderer(
     canvas.height = frameHeight;
 
     /** Only the newest sheet stays decoded, about 16 MB (ServerTrickplay.swift:65-67). Drawn from its image, Chromium would keep every sheet decoded. */
-    let decoded: { readonly image: HTMLImageElement; readonly bitmap: ImageBitmap } | undefined;
+    let decoded: DecodedSheet | undefined;
     const release = (): void => {
         decoded?.bitmap.close();
         decoded = undefined;
@@ -64,11 +95,9 @@ export function createSeekTileRenderer(
         const finish = (tile?: SeekPicture): void => {
             if (active !== target) return;
             active = undefined;
-            if (tile && decoded) draw(tile, decoded.bitmap);
-            else crop.textContent = "";
+            if (!tile) crop.textContent = "";
+            else if (decoded) draw(tile, decoded.bitmap);
             onLoaded(tile !== undefined);
-            // A chapter's picture is drawn once.
-            if (options?.source === "chapter") release();
             if (pendingSeconds !== undefined) {
                 const next = pendingSeconds;
                 pendingSeconds = undefined;
@@ -77,6 +106,10 @@ export function createSeekTileRenderer(
         };
         void controls.seekThumbnail(seconds, target.signal, options?.source).then(async (tile) => {
             if (tile === undefined || tile.image === decoded?.image) return tile;
+            if (options?.source === "chapter") {
+                await drawChapter(tile.image, target.signal, bitmap => draw(tile, bitmap));
+                return tile;
+            }
             const bitmap = await createImageBitmap(tile.image);
             if (active !== target) return bitmap.close();
             release();

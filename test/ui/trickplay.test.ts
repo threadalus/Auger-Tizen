@@ -12,6 +12,8 @@ import { FakeSettings } from "../native/support/fakeSettings.ts";
 import { SEEK_BACK_KEY, SEEK_FORWARD_KEY } from "../../src/contracts/v2/settings.ts";
 import { suiteBrowser } from "./support/tv.ts";
 
+declare global { interface Window { bitmaps: { made: number; open: number; most: number } } }
+
 const ORIGIN = "https://silo.example.test";
 const CAPTURE = process.env.TRICKPLAY_CAPTURE_DIR;
 const BASELINE = process.env.TRICKPLAY_BASELINE_ROOT;
@@ -113,6 +115,18 @@ async function open(timelineOffset = 0, intervals?: { backward: number; forward:
         const data = request.postData();
         const response = await fake.fetch(request.url(), { method: request.method(), headers: await request.allHeaders(), ...(data === null ? {} : { body: data }) });
         await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers.entries()), body: await response.text() }).catch(() => undefined);
+    });
+    await page.addInitScript(() => {
+        const counts = window.bitmaps = { made: 0, open: 0, most: 0 };
+        const create = window.createImageBitmap.bind(window);
+        window.createImageBitmap = async (source: ImageBitmapSource) => {
+            counts.made++;
+            counts.most = Math.max(counts.most, ++counts.open);
+            const bitmap = await create(source);
+            const close = bitmap.close.bind(bitmap);
+            bitmap.close = () => { counts.open--; close(); };
+            return bitmap;
+        };
     });
     await page.clock.install({ time: clock.now() });
     await page.goto(`${ORIGIN}/tv/index.html`);
@@ -260,6 +274,30 @@ test("every sheet loads once the picture is up, carries only opaque signed autho
         assert.equal(new URL(request.url).searchParams.has("token"), false);
         assert.equal(await focus(r.page), "position");
         assert.equal(await r.page.locator(".player-thumbnail").getAttribute("aria-hidden"), "true");
+        assert.deepEqual(r.errors, []);
+    } finally { await r.close(); }
+});
+
+test("chapters without their own pictures show previews, though the row appears before the list does", { skip: BASELINE !== undefined }, async () => {
+    const r = await open(0, undefined, false, { prepare(previews) { previews.chapters = [0, 1000, 1220, 1500]; } });
+    try {
+        await r.page.waitForFunction(() => document.querySelectorAll(".shelf-chapter canvas").length === 4);
+        assert.equal(await r.page.locator(".shelf-text").count(), 0);
+        // Cards on one sheet decode it once between them, and the last one closes it.
+        assert.deepEqual(await r.page.evaluate(() => window.bitmaps), { made: 2, open: 0, most: 1 });
+        // Chapter 1220 shows frame 122, cut from the middle of its picture.
+        const pixel = await r.page.locator(".shelf-chapter canvas").nth(2).evaluate(node => [...(node as HTMLCanvasElement).getContext("2d")!.getImageData(280, 160, 1, 1).data.slice(0, 3)]);
+        const hue = 122 * 29 % 360;
+        const expected = await r.page.evaluate(hue => {
+            const context = document.createElement("canvas").getContext("2d")!;
+            context.fillStyle = `hsl(${hue},45%,24%)`;
+            context.fillRect(0, 0, 1, 1);
+            return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+        }, hue);
+        assert.ok(pixel.every((value, channel) => Math.abs(value - expected[channel]!) < 8), `${pixel} is not frame 122, ${expected}`);
+        assert.equal(r.previews.manifestReads, 1);
+        await until(() => r.sheets.length === 11, "every sheet");
+        assert.equal(new Set(r.order()).size, 11, "chapters share the sheets already loading");
         assert.deepEqual(r.errors, []);
     } finally { await r.close(); }
 });

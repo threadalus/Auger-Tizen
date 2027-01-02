@@ -51,7 +51,7 @@ export class SeekThumbnails {
     private readonly authority: AbortSignal;
     private readonly lifetime = new AbortController();
     private manifest: TrickplayManifest | undefined;
-    private listing = false;
+    private listing: Promise<void> | undefined;
     /** Replaced when a renewed list lays the pictures out again, so work for the old layout is dropped. */
     private held = new Map<number, Pick<SeekPicture, "url" | "image">>();
     private fetches = new Map<number, Promise<void>>();
@@ -72,10 +72,12 @@ export class SeekThumbnails {
 
     /** `loadServerTrickplay`, PlayerViewModel.swift:440-470. A list that failed is read again when this file next starts playing. */
     async start(): Promise<void> {
-        if (this.manifest !== undefined || this.listing || this.lifetime.signal.aborted) return;
-        this.listing = true;
-        this.manifest = await this.read();
-        this.listing = false;
+        if (this.manifest !== undefined || this.listing !== undefined || this.lifetime.signal.aborted) return;
+        this.listing = this.read().then(manifest => {
+            this.manifest = manifest;
+            this.listing = undefined;
+        });
+        await this.listing;
         await this.prefetch();
     }
 
@@ -95,6 +97,8 @@ export class SeekThumbnails {
     /** Only the newest seek target shows. Chapter pictures neither replace it nor each other. */
     async load(seconds: number, signal: AbortSignal, source?: "chapter"): Promise<SeekPicture | undefined> {
         const target = source === "chapter" ? undefined : ++this.target;
+        // The Chapters row asks once, before the list is in.
+        if (this.listing !== undefined) await this.listing;
         const tile = this.manifest && thumbnailAt(this.manifest, seconds);
         if (tile === undefined) return undefined;
         const held = this.held;
