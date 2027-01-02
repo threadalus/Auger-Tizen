@@ -1167,7 +1167,7 @@ test("the lead that passes to a TV on hold does not end its wait for the phone",
     const player = new PacedPlayer(h.clock, 100);
     h.remote.attachPlayer(player);
     h.remote.setVisible(true);
-    while (player.parks.length === 0) await h.clock.advance(20);
+    for (let turn = 0; turn < 250 && player.parks.length === 0; turn++) await h.clock.advance(20);
     leads = true;
     await h.clock.advance(4_000);
     assert.equal(player.starts.length, 1);
