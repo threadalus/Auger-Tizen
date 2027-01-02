@@ -15,6 +15,7 @@ export class HUDState {
     chapters: readonly PlayerChapter[] = [];
     chapterState: "loading" | "ready" | "failed" = "loading";
     speed: number | undefined = 1;
+    private soloSpeed: number | undefined;
     aspect: PlayerAspect | undefined = "Fit";
     message = "";
     autoBusy = false;
@@ -104,7 +105,20 @@ export class HUDState {
         } catch { this.message = "This video setting is unavailable for this stream. Try another option."; }
     }
 
-    restore(avplay: AVPlay, plan: PlaybackPlan, restoreSpeed = true): void {
+    /** PlayerViewModel.effectivePlaybackSpeed: a group plays at 1x, and the viewer's own speed is back once the TV plays alone. */
+    followGroup(avplay: AVPlay, plan: PlaybackPlan, grouped: boolean): void {
+        if (grouped && this.speed === 2) {
+            this.soloSpeed = 2;
+            this.setVideo(avplay, plan, "speed", "1");
+        } else if (!grouped && this.soloSpeed !== undefined) {
+            const speed = String(this.soloSpeed);
+            this.soloSpeed = undefined;
+            this.setVideo(avplay, plan, "speed", speed);
+        }
+    }
+
+    restore(avplay: AVPlay, plan: PlaybackPlan, restoreSpeed = true, grouped = false): void {
+        if (grouped && this.speed === 2) this.soloSpeed = 2;
         // A warm AVPlay restore can retain the 2x rate chosen before joining the group.
         if (restoreSpeed || this.speed === 2) {
             const speed = restoreSpeed && this.speed !== undefined && videoOptions(true, false, plan.streamProtocol).speeds.includes(this.speed) ? this.speed : 1;

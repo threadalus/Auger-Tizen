@@ -1571,6 +1571,10 @@ test("joining during warm restore tells AVPlay to return to normal speed", async
     assert.equal(r.view().hud?.speed, 1);
     assert.deepEqual(r.view().hud?.speeds, []);
     assert.deepEqual(r.speeds.slice(before), [1]);
+    r.room.grouped = false;
+    await r.refresh();
+    assert.equal(r.view().hud?.speed, 2);
+    assert.deepEqual(r.speeds.slice(before), [1, 2]);
 });
 
 test("rapid TV skips add up from the last request and toggles use pending group intent", async t => {
@@ -1883,7 +1887,7 @@ test("group corrections and socket seeks stay local, and a group for another ses
     assert.equal(r.requests().length, 0);
 });
 
-test("joining forces normal speed through a reload, leaving restores solo controls", async t => {
+test("joining forces normal speed through a reload, leaving brings back the earlier speed and the choices", async t => {
     const r = await groupRig(true);
     t.after(r.close);
     r.controller.setVideo("speed", "2");
@@ -1904,7 +1908,7 @@ test("joining forces normal speed through a reload, leaving restores solo contro
     r.room.grouped = false;
     await r.refresh();
     assert.deepEqual(r.view().hud?.speeds, [1, 2]);
-    r.controller.setVideo("speed", "2");
+    assert.equal(r.view().hud?.speed, 2);
     assert.equal(r.speeds.at(-1), 2);
     r.controller.setPaused(true);
     r.controller.seekToSeconds(17.5);

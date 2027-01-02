@@ -2968,7 +2968,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         try {
             this.deps.avplay.play();
             audioSelected = this.selectPlanAudio(plan);
-            attempt.hud.restore(this.deps.avplay, plan, !this.group && attempt.request.watchParty !== true);
+            attempt.hud.restore(this.deps.avplay, plan, !this.group && attempt.request.watchParty !== true, this.group !== undefined);
             if (attempt.paused) this.deps.avplay.pause();
             if (!resumed && attempt.rectPending) {
                 this.setDisplayRect(attempt);
@@ -4095,7 +4095,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
                 this.readHUD(attempt);
                 attempt.resuming = false;
                 try {
-                    attempt.hud.restore(this.deps.avplay, plan, !this.group && attempt.request.watchParty !== true);
+                    attempt.hud.restore(this.deps.avplay, plan, !this.group && attempt.request.watchParty !== true, this.group !== undefined);
                     if (attempt.sleepPauseAfterChange) {
                         attempt.sleepPauseAfterChange = false;
                         attempt.paused = true;
@@ -4248,9 +4248,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         const party = this.party.view(attempt);
         const watchParty = party !== undefined;
         const fixedSpeed = watchParty || this.group !== undefined;
-        if (this.group && !attempt.busy && !attempt.hidden && attempt.hud.speed === 2) {
-            attempt.hud.setVideo(this.deps.avplay, plan, "speed", "1");
-        }
+        if (!attempt.busy && !attempt.hidden) attempt.hud.followGroup(this.deps.avplay, plan, this.group !== undefined);
         const video = videoOptions(this.deps.avplay.setSpeed !== undefined, this.deps.avplay.setDisplayMethod !== undefined, plan.streamProtocol);
         const skipMarker = frozen || party?.canSeek === false
             ? undefined
