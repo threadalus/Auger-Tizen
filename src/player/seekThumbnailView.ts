@@ -35,6 +35,8 @@ type DecodedSheet = { readonly image: HTMLImageElement; readonly bitmap: ImageBi
 let chapterTurn: Promise<unknown> = Promise.resolve();
 let chapterSheet: DecodedSheet | undefined;
 let chaptersWaiting = 0;
+/** Each sheet's drawn cards, kept as long as the player holds the sheet. The row is rebuilt whenever the controls come back, and decoding blocks the page. */
+const chapterPictures = new WeakMap<HTMLImageElement, Map<number, HTMLCanvasElement>>();
 function drawChapter(image: HTMLImageElement, signal: AbortSignal, draw: (bitmap: ImageBitmap) => void): Promise<void> {
     chaptersWaiting++;
     const drawn = chapterTurn.then(async () => {
@@ -107,7 +109,18 @@ export function createSeekTileRenderer(
         void controls.seekThumbnail(seconds, target.signal, options?.source).then(async (tile) => {
             if (tile === undefined || tile.image === decoded?.image) return tile;
             if (options?.source === "chapter") {
-                await drawChapter(tile.image, target.signal, bitmap => draw(tile, bitmap));
+                const pictures = chapterPictures.get(tile.image) ?? new Map<number, HTMLCanvasElement>();
+                chapterPictures.set(tile.image, pictures);
+                const picture = pictures.get(tile.index);
+                if (picture) {
+                    canvas.getContext("2d")?.drawImage(picture, 0, 0);
+                    if (active === target) crop.replaceChildren(canvas);
+                } else {
+                    await drawChapter(tile.image, target.signal, bitmap => {
+                        draw(tile, bitmap);
+                        pictures.set(tile.index, canvas);
+                    });
+                }
                 return tile;
             }
             const bitmap = await createImageBitmap(tile.image);

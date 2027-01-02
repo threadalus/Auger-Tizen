@@ -136,6 +136,7 @@ export function mountPlayerShelf(section: HTMLElement, source: ShelfSource) {
     let waiting: HTMLButtonElement | undefined;
     let items: readonly PlayerChapter[] | undefined;
     let current = -1;
+    let centered: HTMLElement | undefined;
 
     function close(): void {
         section.classList.remove("shelf-open");
@@ -159,7 +160,7 @@ export function mountPlayerShelf(section: HTMLElement, source: ShelfSource) {
         shelf.hidden = true;
         trim(chapterCards, 0);
         trim(episodeCards, 0);
-        items = row = undefined;
+        items = row = centered = undefined;
         available = [];
         places.clear();
     }
@@ -182,7 +183,14 @@ export function mountPlayerShelf(section: HTMLElement, source: ShelfSource) {
         if (peek.textContent !== below) peek.textContent = below;
         shelf.hidden = false;
         section.classList.toggle("shelf-open", !!opener);
-        if (opener && !info.open && !channels?.panel.open) focusCard(card.button);
+        if (opener) {
+            if (!info.open && !channels?.panel.open) focusCard(card.button);
+            centered = undefined;
+        } else if (row === chapters && centered !== card.button && row.element.clientWidth > 0) {
+            // Before the row is entered, the chapter it opens at is already in the middle (TVPlayerCollection.swift:241-252). A menu hides the row, so it waits.
+            centerInline(row.element, card.button);
+            centered = card.button;
+        }
         // Start the visible cards and one screen around focus, even on engines without IntersectionObserver.
         for (const near of cards.slice(Math.max(0, index - 6), index + 7)) near.load?.();
     }

@@ -278,26 +278,45 @@ test("every sheet loads once the picture is up, carries only opaque signed autho
     } finally { await r.close(); }
 });
 
-test("chapters without their own pictures show previews, though the row appears before the list does", { skip: BASELINE !== undefined }, async () => {
-    const r = await open(0, undefined, false, { prepare(previews) { previews.chapters = [0, 1000, 1220, 1500]; } });
+test("chapters without their own pictures rest at the one playing and show previews, though the row appears before the list does", { skip: BASELINE !== undefined }, async () => {
+    const r = await open(0, undefined, false, { prepare(previews) { previews.chapters = Array.from({ length: 12 }, (_, index) => index * 150); } });
     try {
-        await r.page.waitForFunction(() => document.querySelectorAll(".shelf-chapter canvas").length === 4);
+        // 20:25 plays chapter 8. Before any press it rests in the middle, as TVPlayerCollection.swift:241-252 places it.
+        const current = r.page.locator('.shelf-chapter[aria-current="true"]');
+        await current.locator("canvas").waitFor();
+        assert.equal(await current.getAttribute("data-focus"), "shelf-chapter:8");
+        const box = await current.boundingBox();
+        assert.deepEqual([box?.x, box?.width], [810, 300]);
+        await r.page.waitForFunction(() => [...document.querySelectorAll(".shelf-chapter")].every(card => {
+            const { left, right } = card.getBoundingClientRect();
+            return right <= 0 || left >= innerWidth || card.querySelector("canvas") !== null;
+        }));
+        await capture(r.page, "chapters-at-rest");
         assert.equal(await r.page.locator(".shelf-text").count(), 0);
         // Cards on one sheet decode it once between them, and the last one closes it.
         assert.deepEqual(await r.page.evaluate(() => window.bitmaps), { made: 2, open: 0, most: 1 });
-        // Chapter 1220 shows frame 122, cut from the middle of its picture.
-        const pixel = await r.page.locator(".shelf-chapter canvas").nth(2).evaluate(node => [...(node as HTMLCanvasElement).getContext("2d")!.getImageData(280, 160, 1, 1).data.slice(0, 3)]);
-        const hue = 122 * 29 % 360;
+        // It starts at 1200, so it shows frame 120, cut from the middle of its picture.
+        const pixelOf = () => current.locator("canvas").evaluate(node => [...(node as HTMLCanvasElement).getContext("2d")!.getImageData(280, 160, 1, 1).data.slice(0, 3)]);
+        const pixel = await pixelOf();
+        const hue = 120 * 29 % 360;
         const expected = await r.page.evaluate(hue => {
             const context = document.createElement("canvas").getContext("2d")!;
             context.fillStyle = `hsl(${hue},45%,24%)`;
             context.fillRect(0, 0, 1, 1);
             return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
         }, hue);
-        assert.ok(pixel.every((value, channel) => Math.abs(value - expected[channel]!) < 8), `${pixel} is not frame 122, ${expected}`);
+        assert.ok(pixel.every((value, channel) => Math.abs(value - expected[channel]!) < 8), `${pixel} is not frame 120, ${expected}`);
         assert.equal(r.previews.manifestReads, 1);
         await until(() => r.sheets.length === 11, "every sheet");
         assert.equal(new Set(r.order()).size, 11, "chapters share the sheets already loading");
+        // Decoding blocks the page, so controls that come back reuse what they drew.
+        const before = await pixelOf();
+        await r.page.clock.runFor(8000);
+        assert.equal(await r.page.locator(".shelf-chapter").count(), 0);
+        await remote(r.page, 38);
+        await current.locator("canvas").waitFor();
+        assert.deepEqual(await pixelOf(), before);
+        assert.deepEqual(await r.page.evaluate(() => window.bitmaps), { made: 2, open: 0, most: 1 });
         assert.deepEqual(r.errors, []);
     } finally { await r.close(); }
 });
