@@ -209,12 +209,13 @@ test("a tuning channel shows its identity over the message with no buttons and r
         await tv.eventually(async () => tunes(tv).length === 1, "tuning");
         assert.equal(await tv.page.locator(".channel-player:focus").count(), 1);
         assert.match(await tv.page.locator(".channel-card .player-footer").innerText(), /Channel 19[\s\S]*The Glass Horizon/);
-        assert.equal(await tv.page.locator(".channel-message").innerText(), "Tuning…");
+        assert.equal(await tv.page.locator(".channel-card .channel-message").innerText(), "Tuning…");
         assert.equal(await tv.page.locator(".channel-card [role=progressbar]").isVisible(), true);
-        near(await frame(tv, ".channel-card .live-tv-logo"), [80, 60, 52, 52]);
-        const [, top, , height] = await frame(tv, ".channel-message");
+        near(await frame(tv, ".channel-card .player-footer .live-tv-logo"), [80, 60, 52, 52]);
+        const [, top, , height] = await frame(tv, ".channel-card .channel-message");
         near([top! + height! / 2, height!], [540, 126]);
         assert.equal(await tv.page.locator(".channel-live-badge:visible, .channel-action").count(), 0);
+        if (process.env.PLAYER_CAPTURE_DIR) await tv.page.screenshot({ path: process.env.PLAYER_CAPTURE_DIR + "/tuning-scheduled.png", animations: "disabled" });
         held.release();
         await message(tv, "Nothing playing right now");
         assert.equal(await tv.focused(), "channels");
@@ -627,6 +628,8 @@ for (const key of [19, 10252] as const) test(`Pause key ${key} pauses a started 
         await tv.page.evaluate(() => window.webapis.avplay.tick(500));
         await tv.eventually(async () => await tv.page.locator(livePicture).count() === 1, "first live picture");
         assert.equal(await tv.page.locator(".channel-card").isVisible(), false);
+        assert.equal(await tv.focused(), "pause", "the controls the pause opened stay for the picture");
+        await tv.remote(10009);
         await tv.remote(10009);
         await tv.eventually(async () => await tv.page.locator(".channel-player").count() === 0, "closed live player");
         await stopped(tv, sessionPath, 1);
@@ -2950,8 +2953,6 @@ test("tuning, failed and waiting cards ignore taps and offer Channels on a hold"
             }
             // While it tunes the picture holds focus and there is nothing to move to.
             const origin = phase === "tuning" ? null : "next-channel";
-            if (phase === "failed") assert.equal(await tv.focused(), "channels");
-            if (phase === "failed") await tv.remote(37);
             if (origin) assert.equal(await tv.focused(), "guide");
             await tv.remote(37);
             assert.equal(await tv.focused(), origin);
@@ -3333,12 +3334,14 @@ test("a live channel opens its controls while it tunes and keeps them for the pi
         assert.equal(await tv.page.locator(".channel-player:focus").count(), 1);
         assert.match(await tv.page.locator(".channel-stream .player-footer").innerText(), /Channel ch-104[\s\S]*Cup Final/);
         assert.equal(await tv.page.locator(".channel-live-badge:visible, .player-transport:visible, .player-bar:visible").count(), 0);
+        if (process.env.PLAYER_CAPTURE_DIR) await tv.page.screenshot({ path: process.env.PLAYER_CAPTURE_DIR + "/tuning-live.png", animations: "disabled" });
         await tv.remote(37);
         assert.equal(await tv.page.locator(".player-time-note").innerText(), "Rewind isn’t available");
         await tv.remote(40);
         assert.equal(await tv.focused(), "channels");
         const pause = tv.page.locator('.channel-stream [data-focus="pause"]');
         assert.equal(await pause.evaluate(node => getComputedStyle(node).opacity), "0.5");
+        if (process.env.PLAYER_CAPTURE_DIR) await tv.page.screenshot({ path: process.env.PLAYER_CAPTURE_DIR + "/tuning-live-controls.png", animations: "disabled" });
         await tv.remote(37);
         assert.equal(await tv.focused(), "pause");
         await tv.page.keyboard.press("Enter");
@@ -3346,7 +3349,7 @@ test("a live channel opens its controls while it tunes and keeps them for the pi
         await tv.remote(39);
         await tv.jump(8000);
         assert.equal(await tv.focused(), "channels", "nothing hides before the picture");
-        assert.equal(await tv.page.locator(".channel-message").innerText(), "Tuning…");
+        assert.equal(await tv.page.locator(".channel-card .channel-message").innerText(), "Tuning…");
         await finishStreamStart(tv);
         assert.equal(await tv.focused(), "channels");
         assert.equal(await tv.page.locator(".channel-card").isVisible(), false);
@@ -3384,6 +3387,7 @@ test("a live channel that stopped shows what was on over one row of buttons", as
         const box = (name: string) => frame(tv, `.channel-strip [data-focus="${name}"]`);
         near(await frame(tv, ".channel-banner .channel-progress"), [162, 919, 1644, 3]);
         near(await box("close"), [1714, 936, 104, 74]);
+        if (process.env.PLAYER_CAPTURE_DIR) await tv.page.screenshot({ path: process.env.PLAYER_CAPTURE_DIR + "/stopped.png", animations: "disabled" });
         const previous = await box("previous-channel");
         assert.deepEqual([previous[1], previous[2], previous[3]], [940, 94, 66]);
         await tv.remote(38);

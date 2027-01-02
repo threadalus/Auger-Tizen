@@ -8,8 +8,7 @@ import { translate, type MessageKey } from "../i18n/translate.ts";
 import type { NativeSession } from "../session/session.ts";
 import { programTitle, stationLogo } from "../ui/liveTVView.ts";
 import { scheduleStart } from "../ui/liveTVTime.ts";
-import { menuIcon } from "../ui/navigationIcon.ts";
-import { closeIcon, spinnerIcon, transportChannelIcon, transportChannelsIcon } from "./playerIcons.ts";
+import { closeIcon, spinnerIcon, transportChannelIcon, transportChannelsIcon, transportGuideIcon } from "./playerIcons.ts";
 import { labelWithSymbol } from "./symbolLabel.ts";
 import { setIcon, transportButton } from "./transportRow.ts";
 import { readLineup, type OnNow } from "../ui/liveTVOnNow.ts";
@@ -149,7 +148,7 @@ export function mountChannelPlayer(
         request.onGuide?.(channel);
         back();
     }, true);
-    labelWithSymbol(guide, menuIcon("guide").outerHTML, translate("tv.guide.guide"));
+    labelWithSymbol(guide, transportGuideIcon(), translate("tv.guide.guide"));
     const previous = transportButton("previous-channel", () => step(-1));
     const next = transportButton("next-channel", () => step(1));
     const channelsButton = transportButton("channels", () => channels(), true);
