@@ -1584,6 +1584,7 @@
  "tv.live.refused.unreachable.title": "يتعذّر الوصول إلى الخادم",
  "tv.live.refused.unsupported.body": "بثها بتنسيق لا يستطيع هذا الخادم تشغيله. يمكن للمسؤول الاطلاع على التفاصيل في «المصادر».",
  "tv.live.refused.unsupported.title": "لا يمكن تشغيل هذه القناة",
+ "tv.live.restarted": "أُعيد تشغيل بث القناة، لذا يُستأنف التشغيل من البث المباشر.",
  "tv.live.switchFailed": "تعذّر التبديل إلى {channel}",
  "tv.live.unplayable": "يتعذّر التشغيل",
  "tv.menu.addFavorite": "إضافة إلى المفضلة",

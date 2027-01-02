@@ -1584,6 +1584,7 @@
  "tv.live.refused.unreachable.title": "サーバーに接続できません",
  "tv.live.refused.unsupported.body": "このチャンネルのストリームは、このサーバーで再生できない形式です。管理者は「ソース」で詳細を確認できます。",
  "tv.live.refused.unsupported.title": "このチャンネルは再生できません",
+ "tv.live.restarted": "チャンネルのストリームが再開されたため、ライブから再生します。",
  "tv.live.switchFailed": "{channel}に切り替えられませんでした",
  "tv.live.unplayable": "再生不可",
  "tv.menu.addFavorite": "お気に入りに追加",

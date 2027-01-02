@@ -1584,6 +1584,7 @@
  "tv.live.refused.unreachable.title": "Sunucuya ulaşılamıyor",
  "tv.live.refused.unsupported.body": "Kanalın akışı, bu sunucunun oynatamadığı bir biçimde. Bir yönetici ayrıntıları “Kaynaklar” sayfasında görebilir.",
  "tv.live.refused.unsupported.title": "Bu kanal oynatılamıyor",
+ "tv.live.restarted": "Kanalın akışı yeniden başladı, bu yüzden canlı yayından devam ediyor.",
  "tv.live.switchFailed": "{channel} kanalına geçilemedi",
  "tv.live.unplayable": "Oynatılamıyor",
  "tv.menu.addFavorite": "Favorilere ekle",

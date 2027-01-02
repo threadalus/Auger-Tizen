@@ -1584,6 +1584,7 @@
  "tv.live.refused.unreachable.title": "Impossibile raggiungere il server",
  "tv.live.refused.unsupported.body": "Il suo stream è in un formato che questo server non può riprodurre. Chi amministra il server può vedere i dettagli in Sorgenti.",
  "tv.live.refused.unsupported.title": "Impossibile riprodurre questo canale",
+ "tv.live.restarted": "Lo stream del canale si è riavviato, quindi la riproduzione riprende in diretta.",
  "tv.live.switchFailed": "Impossibile passare a {channel}",
  "tv.live.unplayable": "Non riproducibile",
  "tv.menu.addFavorite": "Aggiungi ai preferiti",

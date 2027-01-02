@@ -1584,6 +1584,7 @@
  "tv.live.refused.unreachable.title": "Palvelimeen ei saada yhteyttä",
  "tv.live.refused.unsupported.body": "Kanavan suoratoisto on muodossa, jota tämä palvelin ei voi toistaa. Ylläpitäjä näkee tiedot kohdassa Lähteet.",
  "tv.live.refused.unsupported.title": "Tätä kanavaa ei voi toistaa",
+ "tv.live.restarted": "Kanavan suoratoisto käynnistyi uudelleen, joten toisto jatkuu suorasta lähetyksestä.",
  "tv.live.switchFailed": "Vaihtaminen kanavalle {channel} epäonnistui",
  "tv.live.unplayable": "Ei toistettavissa",
  "tv.menu.addFavorite": "Lisää suosikkeihin",

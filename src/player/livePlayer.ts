@@ -20,15 +20,15 @@ import { mountTransport } from "./transportRow.ts";
  */
 export function mountLivePlayer(
     parent: HTMLElement, channel: ChannelPresentation, stream: () => LivePlayer | undefined, pause: (paused: boolean) => void,
-    av: AVPlay, clock: Clock, visit: ChannelVisit, close: () => void,
+    av: AVPlay, clock: Clock, visit: ChannelVisit, close: () => void, opened = false,
 ) {
     const paused = () => {
         const state = stream()?.state;
-        return state?.phase === "playing" && (state.mode === "paused" || state.mode === "interrupted");
+        return state?.phase === "playing" && ["paused", "interrupted", "expired"].includes(state.mode);
     };
     const pictured = () => {
         const state = stream()?.state;
-        return state?.phase === "playing" && state.mode !== "expired" && !(state.mode === "waiting" && state.load === "new");
+        return state?.phase === "playing" && !(state.mode === "waiting" && state.load === "new");
     };
     let ready = false;
     const arrow = skipPress(clock);
@@ -36,8 +36,7 @@ export function mountLivePlayer(
     const chrome = mountPlayerChrome(row, channel);
     const { overlay, note } = chrome;
     overlay.classList.add("channel-stream");
-    let mode: "identity" | "controls" | "timeline" | "hidden" = "identity";
-    let { returning } = channel;
+    let mode: "identity" | "controls" | "timeline" | "hidden" = opened ? "controls" : "identity";
     let cancelTick: (() => void) | undefined;
     let cancelHide: (() => void) | undefined;
     let cancelNote: (() => void) | undefined;
@@ -227,8 +226,6 @@ export function mountLivePlayer(
         if (opened) {
             readTracks();
             if (visit.aspect !== "Fit") setAspect(visit.aspect);
-            if (returning) mode = "controls";
-            returning = false;
         }
         if (!wasPaused && paused()) mode = "controls";
         applyAudio();
@@ -240,6 +237,7 @@ export function mountLivePlayer(
     update();
     return {
         arrow,
+        get open() { return mode === "controls"; },
         get menuOpen() { return menu.open || shelf.open; },
         get covered() { return menu.open || shelf.detailsOpen; },
         update,

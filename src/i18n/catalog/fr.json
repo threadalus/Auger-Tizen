@@ -1584,6 +1584,7 @@
  "tv.live.refused.unreachable.title": "Impossible de joindre le serveur",
  "tv.live.refused.unsupported.body": "Son flux est dans un format que ce serveur ne peut pas lire. Un administrateur peut consulter les détails dans Sources.",
  "tv.live.refused.unsupported.title": "Impossible de lire cette chaîne",
+ "tv.live.restarted": "Le flux de la chaîne a redémarré, la lecture reprend donc en direct.",
  "tv.live.switchFailed": "Impossible de passer à {channel}",
  "tv.live.unplayable": "Lecture impossible",
  "tv.menu.addFavorite": "Ajouter aux favoris",

@@ -1584,6 +1584,7 @@
  "tv.live.refused.unreachable.title": "Nie można połączyć się z serwerem",
  "tv.live.refused.unsupported.body": "Strumień tego kanału ma format, którego ten serwer nie może odtworzyć. Osoba administrująca może zobaczyć szczegóły na stronie Źródła.",
  "tv.live.refused.unsupported.title": "Tego kanału nie można odtworzyć",
+ "tv.live.restarted": "Strumień kanału został uruchomiony ponownie, więc odtwarzanie wraca na żywo.",
  "tv.live.switchFailed": "Nie udało się przełączyć na kanał {channel}",
  "tv.live.unplayable": "Nie można odtworzyć",
  "tv.menu.addFavorite": "Dodaj do ulubionych",

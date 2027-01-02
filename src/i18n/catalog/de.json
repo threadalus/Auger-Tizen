@@ -1584,6 +1584,7 @@
  "tv.live.refused.unreachable.title": "Der Server ist nicht erreichbar",
  "tv.live.refused.unsupported.body": "Sein Stream hat ein Format, das dieser Server nicht abspielen kann. Die Administration findet die Details unter Quellen.",
  "tv.live.refused.unsupported.title": "Dieser Sender kann nicht abgespielt werden",
+ "tv.live.restarted": "Der Stream des Senders wurde neu gestartet, daher geht es live weiter.",
  "tv.live.switchFailed": "Fehler beim Wechseln zu {channel}",
  "tv.live.unplayable": "Nicht abspielbar",
  "tv.menu.addFavorite": "Zu Favoriten hinzufügen",

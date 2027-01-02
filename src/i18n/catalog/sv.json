@@ -1584,6 +1584,7 @@
  "tv.live.refused.unreachable.title": "Det går inte att nå servern",
  "tv.live.refused.unsupported.body": "Kanalens stream har ett format som den här servern inte kan spela upp. En administratör kan se detaljerna under Källor.",
  "tv.live.refused.unsupported.title": "Den här kanalen kan inte spelas upp",
+ "tv.live.restarted": "Kanalens stream startades om, så uppspelningen fortsätter live.",
  "tv.live.switchFailed": "Det gick inte att byta till {channel}",
  "tv.live.unplayable": "Kan inte spelas upp",
  "tv.menu.addFavorite": "Lägg till i favoriter",

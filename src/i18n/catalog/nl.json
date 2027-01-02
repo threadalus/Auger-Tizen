@@ -1584,6 +1584,7 @@
  "tv.live.refused.unreachable.title": "De server is niet bereikbaar",
  "tv.live.refused.unsupported.body": "De stream heeft een formaat dat deze server niet kan afspelen. Een beheerder kan de details bekijken onder Bronnen.",
  "tv.live.refused.unsupported.title": "Dit kanaal kan niet worden afgespeeld",
+ "tv.live.restarted": "De stream van het kanaal is opnieuw gestart, dus het gaat verder bij live.",
  "tv.live.switchFailed": "Kan niet overschakelen naar {channel}",
  "tv.live.unplayable": "Niet af te spelen",
  "tv.menu.addFavorite": "Toevoegen aan favorieten",

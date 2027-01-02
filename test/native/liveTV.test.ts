@@ -370,17 +370,19 @@ for (const source of ["heartbeat", "session read"]) {
         assert.equal(requests(beat).length, 1);
         await clock.advance(1);
         assert.equal(requests(beat).length, 2);
-        assert.equal(avplay.state, "NONE");
+        // The paused picture stays until Play.
+        assert.equal(avplay.state, "PAUSED");
         await clock.advance(30000);
         assert.equal(requests(beat).length, 2);
         assert.equal(requests(read, "GET").length, source === "heartbeat" ? 0 : 1);
         assert.equal(requests(start).length, 1);
-        assert.equal(avplay.state, "NONE");
+        assert.equal(avplay.state, "PAUSED");
+        assert.deepEqual(player.state.phase === "playing" && player.state.mode, source === "heartbeat" ? "interrupted" : "expired");
         assert.equal(avplay.urls.length, 1);
         fake.script(delivery, { status: 200, text: mediaBody });
         player.pause(false);
-        const message = source === "heartbeat" ? "tv.live.reconnecting" : "tv.live.pausedTooLong";
-        assert.deepEqual(player.state, { phase: "starting", message });
+        assert.deepEqual(player.state, { phase: "starting", message: "tv.live.reconnecting" });
+        assert.equal(avplay.state, "NONE");
         await settle();
         assert.equal(requests(start).length, 2);
         assert.notEqual(requests(start)[0]?.body?.attempt_id, requests(start)[1]?.body?.attempt_id);
@@ -750,17 +752,33 @@ test("an Account sign-out during playback stops the transport and ends the openi
     assert.ok(requests(read, "DELETE")[0]!.headers.authorization === requests(start)[0]!.headers.authorization);
 });
 
+for (const gone of [404, 410]) test(`a session the Server no longer knows (${gone}) in a long pause counts as paused too long`, async () => {
+    const { fake, player, play, clock, avplay } = await rig();
+    fake.script(beat, { status: 200, body: { ...ready, timeshift_window_seconds: 2 } }, { status: 410 });
+    fake.script(read, { status: gone });
+    await play();
+    player.pause(true);
+    await clock.advance(3000);
+    await settle();
+    assert.equal(player.state.phase === "playing" && player.state.mode, "expired");
+    assert.equal(avplay.state, "PAUSED");
+    player.stop();
+});
+
 test("Play after expiry distinguishes the Server's pause window from a shorter interruption", async () => {
     for (const seconds of [2, 0]) {
-        const { fake, player, play, clock } = await rig();
+        const { fake, player, play, clock, avplay } = await rig();
         fake.script(beat, { status: 200, body: ready }, { status: 200, body: {
             ...ready, state: "ended", master_url: "", end_reason: "expired", timeshift_window_seconds: seconds,
         } });
         await play();
         player.pause(true);
         await clock.advance(3000);
-        player.pause(false);
-        assert.deepEqual(player.state, { phase: "starting", message: seconds ? "tv.live.pausedTooLong" : "tv.live.reconnecting" });
+        assert.equal(player.state.phase === "playing" && player.state.mode, seconds ? "expired" : "interrupted");
+        assert.equal(avplay.state, "PAUSED");
+        if (seconds) player.pause(false);
+        else player.stop();
+        assert.equal(avplay.state, "NONE", "Play and leaving both let the picture go");
         player.stop();
         await settle();
     }

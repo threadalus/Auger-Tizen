@@ -1584,6 +1584,7 @@
  "tv.live.refused.unreachable.title": "Poslužitelj nije dostupan",
  "tv.live.refused.unsupported.body": "Njegov je stream u formatu koji ovaj poslužitelj ne može reproducirati. Administrator može vidjeti pojedinosti u odjeljku „Izvori“.",
  "tv.live.refused.unsupported.title": "Ovaj kanal nije moguće reproducirati",
+ "tv.live.restarted": "Stream kanala ponovno se pokrenuo, pa se reprodukcija nastavlja uživo.",
  "tv.live.switchFailed": "Nije moguće prebaciti na kanal {channel}",
  "tv.live.unplayable": "Ne može se reproducirati",
  "tv.menu.addFavorite": "Dodaj u favorite",
