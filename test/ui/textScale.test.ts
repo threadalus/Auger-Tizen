@@ -487,9 +487,10 @@ const REQUESTS_ROLES: readonly Role[] = [
     [".requests-card .browse-art-fallback", 22, "600", "Screens/Requests/Components/RequestMediaCard.swift:142-143; Theme/Typography.swift:31"],
     [".requests-scene > .browse-text", 22, "400", "Theme/Typography.swift:31 (Tizen detail recovery notice matches siloCaption)"],
     [".requests-scene > .browse-actions .browse-button", 28, "600", "Theme/Typography.swift:17 (Tizen detail recovery button matches siloSubheadline)"],
-    [".card-actions-panel .browse-section-title", 28, "600", "Theme/Typography.swift:17 (RequestRecordMenu title matches siloSubheadline)"],
-    [".card-actions-panel .browse-text", 22, "400", "Theme/Typography.swift:31 (RequestRecordMenu confirmation copy matches siloCaption)"],
-    [".card-actions-buttons .browse-button", 28, "600", "Theme/Typography.swift:17 (RequestRecordMenu action button matches siloSubheadline)"],
+    [".action-popover.card-menu .action-popover-row", 22, "600", "tvOS/Screens/Detail/TVActionPopoverMenu.swift:319 (RequestRecordMenu uses TVActionPopoverMenu)"],
+    [".card-alert-scrim .signin-alert-title", 38, "700", "tvOS system alert title (RequestRecordMenu remove confirmation)"],
+    [".card-alert-scrim .signin-alert-text", 26, "400", "tvOS system alert message (RequestRecordMenu remove confirmation)"],
+    [".card-alert-scrim .signin-actions .browse-button", 30, "600", "tvOS system alert action button (RequestRecordMenu remove confirmation)"],
 ];
 
 test("Requests loading, hub, preview, detail, empty and failure states use Apple's points times the cap scale", async () => {
@@ -639,15 +640,16 @@ test("Requests loading, hub, preview, detail, empty and failure states use Apple
         await tv.eventually(async () => tv.pendingReplies === 0, "failed hub item settled");
         await tv.page.locator('[data-focus="failed-a"]').focus();
         await tv.down(13);
-        await tv.jump(650);
+        await tv.jump(500);
         await tv.up(13);
         await tv.page.locator('[data-focus="remove-request"]').waitFor();
+        await collect("hub-remove-menu");
         await tv.page.locator('[data-focus="remove-request"]').click();
-        await tv.page.locator(".card-actions-panel .browse-text").waitFor();
+        await tv.page.locator(".card-alert-scrim .signin-alert-text").waitFor();
         await tv.eventually(async () => tv.pendingReplies === 0, "remove confirmation settled");
         await collect("hub-remove-confirm");
         await tv.page.locator('[data-focus="keep-request"]').click();
-        await tv.eventually(async () => await tv.page.locator(".card-actions-panel").count() === 0, "remove confirmation dismissed");
+        await tv.eventually(async () => await tv.page.locator(".card-alert-scrim").count() === 0, "remove confirmation dismissed");
 
         await returnHome();
         fake.requestsEmpty = true;

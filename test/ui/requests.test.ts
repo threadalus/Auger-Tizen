@@ -1766,7 +1766,7 @@ function minePage(items: Record<string, unknown>[]): { status: number; body: { i
 async function holdCard(tv: Tv, key: string): Promise<void> {
     await button(tv, key).focus();
     await tv.down(13);
-    await tv.jump(650);
+    await tv.jump(500);
     await tv.up(13);
 }
 const removals = (tv: Tv) => tv.fake.requests.filter(request => request.method === "DELETE" && /^\/requests\/[^/]+$/.test(request.path));
@@ -1791,10 +1791,15 @@ test("Remove Request confirms with Apple's copy, deletes once, and focuses the n
         await button(tv, "failed-a").waitFor();
         await holdCard(tv, "failed-a");
         await button(tv, "remove-request").waitFor();
+        assert.equal(await tv.page.locator(".action-popover.card-menu").count(), 1, "Request hold menu uses TVActionPopoverMenu");
+        assert.equal(await button(tv, "failed-a").evaluate(node => node.classList.contains("card-menu-open")), true);
+        assert.equal(await button(tv, "remove-request").locator('svg[data-symbol="trash"]').count(), 1);
         assert.equal(await button(tv, "cancel-request").count(), 0);
         await button(tv, "remove-request").click();
-        assert.equal(await tv.page.locator(".card-actions-panel h1").textContent(), "Remove this request?");
-        assert.equal(await tv.page.locator("#request-record-menu-copy").textContent(), REMOVAL_COPY);
+        assert.equal(await tv.page.locator(".signin-alert .signin-alert-title").textContent(), "Remove this request?");
+        assert.equal(await tv.page.locator("#request-record-remove-message").textContent(), REMOVAL_COPY);
+        assert.equal(await button(tv, "confirm-remove").evaluate(node => node.classList.contains("skyline-destructive")), true);
+        assert.equal(await button(tv, "failed-a").evaluate(node => node.classList.contains("card-menu-open")), false);
         assert.equal(await tv.focused(), "keep-request");
         await button(tv, "keep-request").click();
         assert.equal(await tv.focused(), "failed-a");
@@ -1838,7 +1843,7 @@ test("a held Select on Remove Request cannot dismiss the confirmation", async ()
         await tv.down(13, true);
         assert.equal(await tv.focused(), "remove-request", "a held Remove Request waits for release");
         await tv.up(13);
-        assert.equal(await tv.page.locator(".card-actions-panel h1").textContent(), "Remove this request?");
+        assert.equal(await tv.page.locator(".signin-alert .signin-alert-title").textContent(), "Remove this request?");
         assert.equal(await tv.focused(), "keep-request");
         assert.equal(await tv.page.locator(".card-actions-scrim").count(), 1, "the release that opened the confirmation must not activate Keep request");
         await tv.down(13);

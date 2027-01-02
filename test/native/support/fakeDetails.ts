@@ -21,7 +21,7 @@ export class FakeDetails extends FakeCatalog {
     set watched(value: boolean) { this.setMember("p-owner", "watched", "movie:m0001", value); }
     capability = true;
     /** Home and catalog cards carry `user_state` and, while in progress, `progress_updated_at`, as the server sends them. */
-    cardUserState = false;
+    override cardUserState = false;
     /** Cards carry `user_state.not_interested`, as a server that has the mark sends it; off, they read as an older server's, so a card menu offers no Not Interested row. */
     sendsNotInterested = false;
     empty = false;

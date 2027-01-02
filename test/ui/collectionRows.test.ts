@@ -46,6 +46,7 @@ const GRID = ".section-catalog-grid .browse-card";
 
 function collectionHome(): FakeHome {
     const catalog = new FakeHome();
+    catalog.cardUserState = true;
     const row = catalog.households.get("p-owner")?.sections.find(section => section.id === "recent/12");
     assert.ok(row);
     row.sectionType = "collection";

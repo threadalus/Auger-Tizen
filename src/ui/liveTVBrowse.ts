@@ -41,7 +41,7 @@ type GuideColor = "type" | "channel" | "none";
 type Panel =
     | { kind: "time" }
     | { kind: "filters" | "collections"; picker?: "program-kind" | "guide-color"; groups: ReturnType<typeof decodeGroups>["items"]; collections: ReturnType<typeof decodeCollections>["items"]; loading: boolean; failed: boolean; cursor?: string | undefined }
-    | { kind: "details" | "menu"; selection: Selection; description?: string | undefined; library?: string }
+    | { kind: "details" | "menu"; selection: Selection; description?: string | undefined; library?: string; anchorKey?: string | undefined }
     | { kind: "search"; text: string; everywhere: boolean; items?: readonly LiveTVOnNowItem[] | undefined; failed?: boolean; partial?: boolean; pending?: boolean; input?: HTMLInputElement };
 
 type Entry = {
@@ -644,6 +644,9 @@ export class LiveBrowse {
     }
 
     open(panel: Panel): void {
+        if (panel.kind === "menu" && panel.anchorKey === undefined && typeof document !== "undefined") {
+            panel.anchorKey = document.activeElement?.getAttribute("data-focus") ?? undefined;
+        }
         const signal = this.begin();
         this.panel = panel;
         if (panel.kind === "filters") void this.filters();

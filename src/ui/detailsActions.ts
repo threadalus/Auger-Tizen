@@ -3,11 +3,9 @@ import type { FocusItem, View } from "./browseFocus.ts";
 import { zoneNode } from "./browseViews.ts";
 import { el } from "./screen.ts";
 import { remoteKey } from "./keys.ts";
-import { icon as libraryIcon } from "./libraryBrowseViews.ts";
-import { shownLanguage } from "../i18n/language.ts";
 import { translate } from "../i18n/translate.ts";
-import { transportSparklesIcon } from "../player/playerIcons.ts";
 import { RATING_MAX, RATING_STARS, starFill, starsText } from "./ratingEditor.ts";
+import { placePopover, popoverDivider, popoverIcon, popoverSpacerIcon, popoverSubmenuHeader, type PopoverSymbol } from "./actionPopover.ts";
 
 const ICONS: Readonly<Record<string, string>> = {
     play: "M8 4 21 12 8 20Z",
@@ -22,8 +20,12 @@ const ICONS: Readonly<Record<string, string>> = {
     more: "M4 12H5M11 12H12M18 12H19",
 };
 
-/** TVActionPopoverMenu.maxRows. */
-const POPOVER_MAX_ROWS = 7;
+export interface DetailPanelOptions {
+    readonly submenuTitle?: string | undefined;
+    readonly onSubmenuEnter?: ((key: string) => void) | undefined;
+    readonly onSubmenuExit?: (() => void) | undefined;
+    readonly focusKey?: string | undefined;
+}
 
 export function detailAction(item: FocusItem): FocusItem {
     const startOver = item.key === "start-over" || item.key === "start-over-episode" || item.key === "play" && item.element.textContent === translate("detail.startOver");
@@ -31,7 +33,7 @@ export function detailAction(item: FocusItem): FocusItem {
     if (path === undefined) return item;
     const button = item.element;
     const accessibleLabel = startOver ? translate("detail.startOver") : button.textContent ?? "";
-    // TVPlaybackSelectorRow (silo-apple 71a3beb9, :112, :147) titles these detail.version and detail.audio.
+    // TVPlaybackSelectorRow (silo-apple b4e4855e, :96-175) titles these detail.version, detail.audio, detail.subtitles.
     const label = item.key === "version" ? translate("detail.version")
         : item.key === "audio" ? translate("detail.audio")
         : item.key === "subtitles" ? translate("detail.subtitles")
@@ -100,138 +102,166 @@ export function shadeResume(item: FocusItem, fraction: number | undefined): Focu
     return item;
 }
 
-export function detailPanel(view: View, state: DetailsState | { panel: "more"; closePanel(): void }, title: string, items: FocusItem[], notes: HTMLElement[] = []): View {
+function moreItemSymbol(key: string, state: DetailsState): PopoverSymbol | undefined {
+    if (key === "catch-me-up") return "sparkles";
+    if (key === "favorites") return state.values.get("favorites") === true ? "heart.fill" : "heart";
+    if (key === "watched") return state.values.get("watched") === true ? "checkmark.circle.fill" : "checkmark.circle";
+    if (key === "season-watched") {
+        const selected = state.series?.seasonNumber !== undefined && state.seasonStates.get(state.series.seasonNumber)?.values.get("watched") === true;
+        return selected ? "checkmark.circle.fill" : "checkmark.circle";
+    }
+    if (key === "series-overview") return "info.circle";
+    if (key === "watch-party") return "person.3";
+    if (key === "shuffle-series" || key === "shuffle-season") return "shuffle";
+    if (key === "find-trailers") return "film.stack";
+    if (key === "translate-description") return "translate";
+    return undefined;
+}
+
+function leadingPopoverSlot(
+    element: HTMLElement,
+    key: string,
+    name: string,
+    state: DetailsState | { panel: string; closePanel(): void },
+    existingIcon: Element | null,
+): HTMLElement {
+    if (element.getAttribute("aria-checked") === "true") {
+        return popoverIcon("checkmark", "details-option-check");
+    }
+    if (existingIcon !== null) {
+        if (existingIcon.tagName.toLowerCase() === "svg") {
+            existingIcon.classList.remove("details-more-icon");
+            const wrap = el("span", "action-popover-icon details-more-icon");
+            wrap.setAttribute("aria-hidden", "true");
+            wrap.append(existingIcon);
+            return wrap;
+        }
+        existingIcon.classList.add("action-popover-icon");
+        return existingIcon as HTMLElement;
+    }
+    const declared = element.dataset.icon as PopoverSymbol | undefined;
+    if (declared !== undefined) return popoverIcon(declared, "details-more-icon");
+    if (key === "catch-me-up") return popoverIcon("sparkles", "details-more-icon details-more-sparkles");
+    if (name === "more" && "values" in state) {
+        const symbol = moreItemSymbol(key, state);
+        if (symbol !== undefined) return popoverIcon(symbol, "details-more-icon");
+    }
+    return popoverSpacerIcon("details-option-check");
+}
+
+function extractTitleText(element: HTMLElement): string {
+    const existing = element.querySelector<HTMLElement>(".details-option-title");
+    if (existing !== null) return existing.textContent ?? "";
+    let text = "";
+    for (const node of Array.from(element.childNodes)) {
+        if (node.nodeType === Node.TEXT_NODE) text += node.textContent ?? "";
+    }
+    return text;
+}
+
+export function detailPanel(
+    view: View,
+    state: DetailsState | { panel: "more" | "audio" | "subtitles" | "version"; closePanel(): void },
+    title: string,
+    items: FocusItem[],
+    notes: HTMLElement[] = [],
+    panelOptions: DetailPanelOptions = {},
+): View {
     const underlying = view.content.filter(node => !notes.includes(node));
     const name = state.panel ?? "more";
-    const panel = el("div", "skyline-selector details-audio-picker");
+    const popover = ["audio", "subtitles", "version", "more"].includes(name);
+    const panel = el("div", popover ? "skyline-selector details-audio-picker details-track-popover action-popover" : "skyline-selector details-audio-picker");
+    if (popover && name === "more") panel.classList.add("details-more-popover");
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-modal", "true");
-    panel.setAttribute("aria-label", title);
-    const popover = ["audio", "subtitles", "version", "more"].includes(name);
-    const options = zoneNode("details-audio-options", items);
-    panel.append(el("h2", "browse-section-title", popover ? title.toLocaleUpperCase(shownLanguage()) : title), ...notes, options);
+    panel.setAttribute("aria-label", panelOptions.submenuTitle ?? title);
+    const options = zoneNode(popover ? "details-audio-options action-popover-list" : "details-audio-options", items);
+    // TVActionPopoverMenu.swift:89-101: root menus have no visible title header; only submenus show chevron.left + title.
+    if (popover) {
+        if (panelOptions.submenuTitle !== undefined) panel.append(popoverSubmenuHeader(panelOptions.submenuTitle));
+        panel.append(...notes, options);
+    } else {
+        panel.append(el("h2", "browse-section-title", title), ...notes, options);
+    }
     // TVActionPopoverMenu.initialOptionId: the selected row when it is enabled, otherwise the first enabled row.
     // A disabled row stays drawn but is left out of the zone, so it never takes focus.
     // A popover whose rows are all disabled (every personal row busy) keeps them focusable so focus is never lost.
     const live = items.filter(item => item.element.getAttribute("aria-disabled") !== "true");
     const enabled = live.length > 0 ? live : items;
+    const preferred = panelOptions.focusKey === undefined ? undefined : enabled.find(item => item.key === panelOptions.focusKey);
     const initial = popover
-        ? enabled.find(item => item.element.getAttribute("aria-checked") === "true") ?? enabled[0]
+        ? preferred ?? enabled.find(item => item.element.getAttribute("aria-checked") === "true") ?? enabled[0]
         : items.find(item => item.element.getAttribute("aria-checked") === "true") ?? items[0];
     if (popover) {
-        panel.classList.add("details-track-popover");
-        if (name === "more") panel.classList.add("details-more-popover");
-        // More than maxRows (7) rows scroll inside a 7 × 72 cap, opened with the initial row in the centre.
-        if (items.length > POPOVER_MAX_ROWS) options.classList.add("details-popover-scroll");
-        for (const item of items) {
-            const title = item.element.firstChild;
-            if (title?.nodeType === Node.TEXT_NODE) title.replaceWith(el("span", "details-option-title", title.textContent ?? ""));
-            if (item.element.getAttribute("aria-checked") === "true") item.element.prepend(checkmark());
-            if (item.key === "catch-me-up") {
-                const icon = el("span", "details-more-icon details-more-sparkles");
-                icon.setAttribute("aria-hidden", "true");
-                icon.innerHTML = transportSparklesIcon();
-                item.element.prepend(icon);
-            }
-            if (name === "more" && "values" in state && ["shuffle-season", "shuffle-series", "favorites", "watched", "season-watched", "series-overview", "find-trailers", "translate-description", "watch-party"].includes(item.key)) {
-                const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-                icon.setAttribute("viewBox", "0 0 24 24");
-                icon.setAttribute("aria-hidden", "true");
-                icon.setAttribute("fill", "none");
-                icon.setAttribute("stroke", "currentColor");
-                icon.setAttribute("stroke-width", "2");
-                const path = document.createElementNS(icon.namespaceURI, "path");
-                path.setAttribute("d", item.key === "favorites" ? "M12 21 3 12C-3 3 8-1 12 6 16-1 27 3 21 12Z" : item.key === "series-overview" ? "M12 11V17M12 7V8M22 12A10 10 0 1 1 2 12 10 10 0 0 1 22 12" : "M7 12 10 15 17 8M22 12A10 10 0 1 1 2 12 10 10 0 0 1 22 12");
-                const selected = item.key === "favorites" ? state.values.get("favorites") === true : item.key === "season-watched" ? state.series?.seasonNumber !== undefined && state.seasonStates.get(state.series.seasonNumber)?.values.get("watched") === true : state.values.get("watched") === true;
-                icon.dataset.symbol = item.key === "favorites" ? selected ? "heart.fill" : "heart" : item.key === "series-overview" ? "info.circle" : selected ? "checkmark.circle.fill" : "checkmark.circle";
-                if (item.key === "favorites" && selected) path.setAttribute("fill", "currentColor");
-                if (["watched", "season-watched"].includes(item.key) && selected) {
-                    const circle = document.createElementNS(icon.namespaceURI, "circle");
-                    circle.setAttribute("cx", "12"); circle.setAttribute("cy", "12"); circle.setAttribute("r", "10"); circle.setAttribute("fill", "currentColor");
-                    icon.append(circle);
-                    path.setAttribute("d", "M7 12 10 15 17 8");
-                    path.setAttribute("stroke", "var(--icon-ink, #000)");
-                }
-                if (item.key === "watch-party") {
-                    icon.dataset.symbol = "person.3";
-                    path.setAttribute("d", "M12 4A3 3 0 1 1 12 10 3 3 0 0 1 12 4ZM5 7A2.3 2.3 0 1 1 5 11.6 2.3 2.3 0 0 1 5 7ZM19 7A2.3 2.3 0 1 1 19 11.6 2.3 2.3 0 0 1 19 7ZM6.5 19C6.5 15 9 13 12 13S17.5 15 17.5 19ZM1 18C1 15.5 2.5 14 4.5 14M23 18C23 15.5 21.5 14 19.5 14");
-                }
-                if (item.key === "shuffle-series" || item.key === "shuffle-season") {
-                    icon.dataset.symbol = "shuffle";
-                    icon.replaceChildren(...Array.from(libraryIcon("shuffle").querySelector("svg")?.childNodes ?? []));
-                }
-                if (item.key === "find-trailers") {
-                    icon.dataset.symbol = "film.stack";
-                    path.setAttribute("d", "M3 6H21V21H3ZM6 3H18M3 11H21M3 16H21M7 6V21M17 6V21");
-                }
-                if (item.key === "translate-description") {
-                    icon.dataset.symbol = "translate";
-                    path.setAttribute("d", "M2 5H14M8 2V5M5 5C5 11 10 14 14 15M12 5C12 11 7 14 3 15M13 22 18 10 23 22M15 18H21");
-                }
-                if (item.key !== "shuffle-series" && item.key !== "shuffle-season") icon.append(path);
-                item.element.prepend(icon);
-                icon.classList.add("details-more-icon");
-            }
-        }
-        const anchor = document.querySelector<HTMLElement>(`.details-editorial [data-focus="${name}"]`)?.getBoundingClientRect();
-        if (anchor !== undefined) {
-            const screenInset = 48;
-            const anchorGap = 14;
-            panel.style.left = `${Math.max(screenInset, Math.min(anchor.left, 1920 - screenInset - 560))}px`;
-            panel.style.top = `${anchor.bottom + 14}px`;
-            panel.style.boxSizing = "border-box";
-            panel.style.maxHeight = `${1080 - screenInset * 2}px`;
-            // Measure after FocusHost attaches the panel, before the first paint.
-            queueMicrotask(() => {
-                if (!panel.isConnected) return;
-                const height = panel.offsetHeight;
-                const below = anchor.bottom + anchorGap;
-                const above = anchor.top - anchorGap - height;
-                const opensUpward = below + height > 1080 - screenInset && above >= screenInset;
-                const top = below + height <= 1080 - screenInset ? below : opensUpward ? above : Math.max(screenInset, 1080 - screenInset - height);
-                panel.style.top = `${top}px`;
-                // The open scale is anchored at the edge nearest the trigger.
-                panel.style.transformOrigin = opensUpward ? "bottom" : "top";
-            });
-        }
         const auto = items[0];
-        if (auto !== undefined && name !== "more") auto.element.append(el("small", "details-option-subtext", translate(name === "audio" ? "detail.autoAudio" : name === "subtitles" ? "detail.autoSubtitles" : "detail.autoVersion")));
+        if (auto !== undefined && (name === "audio" || name === "subtitles" || name === "version")) {
+            auto.element.append(el("small", "details-option-subtext", translate(name === "audio" ? "detail.autoAudio" : name === "subtitles" ? "detail.autoSubtitles" : "detail.autoVersion")));
+        }
+        items.forEach((item, index) => {
+            if (index > 0 && (item.element.classList.contains("collection-choice-group") || item.element.dataset.startsSection === "true")) {
+                options.insertBefore(popoverDivider(), item.element);
+            }
+            const existingIcon = item.element.querySelector(".details-more-icon");
+            const existingDetail = item.element.querySelector<HTMLElement>(".details-option-subtext");
+            const titleText = extractTitleText(item.element);
+            const leading = leadingPopoverSlot(item.element, item.key, name, state, existingIcon);
+            const copy = el("span", "action-popover-copy");
+            copy.append(el("span", "details-option-title action-popover-title", titleText));
+            if (existingDetail !== null) {
+                existingDetail.classList.add("action-popover-detail");
+                copy.append(existingDetail);
+            }
+            item.element.classList.add("action-popover-row");
+            if (item.element.dataset.destructive === "true") item.element.classList.add("action-popover-destructive");
+            item.element.replaceChildren(leading, copy);
+            if (item.element.dataset.submenu === "true") {
+                item.element.append(popoverIcon("chevron.right", "action-popover-chevron"));
+            }
+        });
+        // TVActionPopoverMenu.onMoveCommand (TVActionPopoverMenu.swift:115-128):
+        // Left pops a submenu (ignored at root); Right enters a submenu row (ignored otherwise).
+        panel.addEventListener("keydown", event => {
+            const key = remoteKey(event);
+            if (key === "left") {
+                event.preventDefault();
+                event.stopPropagation();
+                panelOptions.onSubmenuExit?.();
+            } else if (key === "right") {
+                event.preventDefault();
+                event.stopPropagation();
+                const current = items.find(item => item.element === document.activeElement);
+                if (current !== undefined && current.element.dataset.submenu === "true" && current.element.getAttribute("aria-disabled") !== "true") {
+                    panelOptions.onSubmenuEnter?.(current.key);
+                }
+            }
+        });
     }
     const scrim = el("div", "skyline-dropdown-scrim");
     scrim.addEventListener("click", () => state.closePanel());
-    // TVActionPopoverMenu.onMoveCommand: Left or Right closes any popover and focus returns to its trigger.
-    if (popover) panel.addEventListener("keydown", event => {
-        if (remoteKey(event) === "left" || remoteKey(event) === "right") {
-            event.preventDefault(); event.stopPropagation(); state.closePanel();
-        }
-    });
+    const findTrigger = (): HTMLElement | undefined =>
+        underlying.flatMap(node => Array.from(node.querySelectorAll<HTMLElement>(`[data-focus="${name}"]`)))[0];
     const prepare = (): void => {
         view.prepare?.();
-        if (popover) {
-            const trigger = underlying.flatMap(node => Array.from(node.querySelectorAll<HTMLElement>(`[data-focus="${name}"]`)))[0];
-            trigger?.setAttribute("aria-expanded", "true");
-        }
+        if (popover) findTrigger()?.setAttribute("aria-expanded", "true");
         for (const node of underlying) { node.inert = true; node.setAttribute("aria-hidden", "true"); }
     };
-    return { name: `${view.name}:${name}`, content: [...underlying, ...popover ? [] : [scrim], panel], zones: [{ id: name, layout: "column", items: popover ? enabled : items }], focus: initial === undefined ? undefined : { zone: name, key: initial.key }, back: () => state.closePanel(), prepare };
-}
-
-/** SF Symbol checkmark at 20pt bold, in the row's 26pt leading slot. */
-function checkmark(): SVGSVGElement {
-    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    icon.setAttribute("viewBox", "0 0 26 20");
-    icon.setAttribute("aria-hidden", "true");
-    icon.dataset.symbol = "checkmark";
-    icon.classList.add("details-option-check");
-    const path = document.createElementNS(icon.namespaceURI, "path");
-    path.setAttribute("d", "M4 10.5 10 16.5 22 3.5");
-    path.setAttribute("fill", "none");
-    path.setAttribute("stroke", "currentColor");
-    path.setAttribute("stroke-width", "3");
-    path.setAttribute("stroke-linecap", "round");
-    path.setAttribute("stroke-linejoin", "round");
-    icon.append(path);
-    return icon;
+    const afterPlace = (): void => {
+        view.afterPlace?.();
+        if (popover) placePopover(panel, findTrigger(), options, items.length);
+    };
+    const back = (): void => {
+        if (panelOptions.onSubmenuExit !== undefined) panelOptions.onSubmenuExit();
+        else state.closePanel();
+    };
+    return {
+        name: `${view.name}:${name}`,
+        content: [...underlying, ...popover ? [] : [scrim], panel],
+        zones: [{ id: name, layout: "column", items: popover ? enabled : items }],
+        focus: initial === undefined ? undefined : { zone: name, key: initial.key },
+        back,
+        prepare,
+        afterPlace,
+    };
 }
 
 /** RatingStarShape: the design's ten-point star in a 24-unit box. */

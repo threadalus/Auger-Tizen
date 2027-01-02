@@ -79,7 +79,7 @@ const rows = (tv: Tv) => menu(tv).getByRole("menuitem").evaluateAll(nodes => nod
 async function hold(tv: Tv, section: string, id: string): Promise<void> {
     await card(tv, section, id).focus();
     await tv.down(13);
-    await tv.jump(650);
+    await tv.jump(500);
     await tv.up(13);
     await menu(tv).waitFor();
 }
@@ -127,7 +127,8 @@ test("Home card menu opens beside its card, moves only vertically, and Back retu
         const panel = await menu(tv).boundingBox();
         assert.ok(origin !== null && panel !== null);
         assert.ok(panel.x >= origin.x + origin.width, "the menu sits to the right of the card");
-        assert.ok(panel.width < 600, "a compact menu, not a centred panel");
+        assert.equal(Math.round(panel.width), 560, "560px TVActionPopoverMenu panel");
+        assert.equal(await card(tv, "recently_added", "movie:m0002").evaluate(node => node.classList.contains("card-menu-open")), true);
         assert.equal(await tv.focused(), "watched");
         await tv.remote(40);
         assert.equal(await tv.focused(), "favorites");

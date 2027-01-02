@@ -530,18 +530,24 @@ test("opening a movie track popover keeps the retained title mounted until prepa
         const after = await tv.page.evaluate(() => {
             const panel = document.querySelector<HTMLElement>(".details-track-popover");
             const trigger = document.querySelector<HTMLElement>('.details-editorial [data-focus="audio"]');
-            return panel === null || trigger === null ? null : {
+            if (panel === null || trigger === null) return null;
+            const rect = trigger.getBoundingClientRect();
+            return {
+                panelLeft: parseFloat(panel.style.left),
                 panelTop: parseFloat(panel.style.top),
                 origin: panel.style.transformOrigin,
-                afterBottom: trigger.getBoundingClientRect().bottom,
+                afterTop: rect.top,
+                afterRight: rect.right,
+                afterBottom: rect.bottom,
                 hasTitle: document.querySelector(".details-hero .requests-detail-title") !== null,
             };
         });
         assert.ok(after !== null);
         assert.equal(after.hasTitle, true);
-        assert.equal(after.origin, "center top");
+        assert.equal(after.origin, "left top");
         assert.ok(Math.abs(after.afterBottom - beforeBottom) < 1, `expected trigger bottom unchanged (${beforeBottom} vs ${after.afterBottom})`);
-        assert.ok(Math.abs(after.panelTop - (after.afterBottom + 14)) < 2, `expected popover top (${after.panelTop}) aligned under trigger (${after.afterBottom + 14})`);
+        assert.ok(Math.abs(after.panelTop - after.afterTop) < 2, `expected popover top (${after.panelTop}) aligned with trigger top (${after.afterTop})`);
+        assert.ok(after.panelLeft >= Math.round(after.afterRight) + 15, `expected popover left (${after.panelLeft}) beside trigger right (${after.afterRight})`);
         assert.deepEqual(tv.console, []);
     } finally {
         await tv.page.context().close();

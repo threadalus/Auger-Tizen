@@ -1,6 +1,8 @@
 import { translate } from "../i18n/translate.ts";
-import { actionButton, zoneNode } from "./browseViews.ts";
+import { MENU_OPEN_CLASS, placePopover, popoverRowButton } from "./actionPopover.ts";
+import { actionButton } from "./browseViews.ts";
 import type { FocusItem } from "./browseFocus.ts";
+import { centredDialog } from "./confirmationDialog.ts";
 import { remoteKey } from "./keys.ts";
 import { el } from "./screen.ts";
 import { listenSelectRelease, releasedSelect, swallowSelect } from "./selectRelease.ts";
@@ -8,17 +10,19 @@ import { listenSelectRelease, releasedSelect, swallowSelect } from "./selectRele
 export interface RequestRecordMenuOptions {
     readonly container: HTMLElement;
     readonly title: string;
-    /** Apple's context-menu Cancel Request. Omitted when canCancel is false. */
+    /** Apple's TVCardMenu Cancel Request. Omitted when canCancel is false. */
     readonly cancel?: () => void;
-    /** Apple's context-menu Remove Request. Omitted when canRemove is false. */
+    /** Apple's TVCardMenu Remove Request. Omitted when canRemove is false. */
     readonly remove?: () => void;
     /** Menu or confirmation dismissed without a write. Focus returns to the card. */
     readonly onClose: () => void;
 }
 
-/** Apple's tvOS context menu and the remove confirmation on a request card. */
+/** Apple's TVCardMenu popover and system remove alert on a request card (TVRequestsPage.swift:128-181). */
 export class RequestRecordMenu {
     private panel: HTMLElement | undefined;
+    private anchor: HTMLElement | undefined;
+    private mode: "menu" | "alert" = "menu";
     private items: FocusItem[] = [];
     private options: RequestRecordMenuOptions | undefined;
     private readonly onKey = (event: KeyboardEvent): void => {
@@ -27,8 +31,9 @@ export class RequestRecordMenu {
         if (key === undefined && event.key !== "Tab") return;
         event.preventDefault();
         event.stopImmediatePropagation();
-        if (key === "back") this.close();
-        else if (key === "up" || key === "down" || key === "left" || key === "right" || event.key === "Tab") {
+        if (key === "back") { this.close(); return; }
+        const horizontal = this.mode === "alert" && (key === "left" || key === "right");
+        if (key === "up" || key === "down" || horizontal || event.key === "Tab") {
             const index = this.items.findIndex(item => item.element === document.activeElement);
             const step = key === "up" || key === "left" || event.shiftKey ? -1 : 1;
             this.items[Math.max(0, Math.min(this.items.length - 1, index + step))]?.element.focus({ preventScroll: true });
@@ -49,9 +54,17 @@ export class RequestRecordMenu {
     open(options: RequestRecordMenuOptions): void {
         if (this.active) return;
         this.options = options;
+        this.anchor = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
         listenSelectRelease();
-        this.panel = el("div", "card-actions-scrim");
-        options.container.appendChild(this.panel);
+        const scrim = el("div", "card-actions-scrim card-menu-scrim");
+        for (const type of ["click", "contextmenu"]) scrim.addEventListener(type, event => {
+            if (this.mode !== "menu" || event.target !== scrim) return;
+            event.preventDefault();
+            event.stopPropagation();
+            this.close();
+        });
+        this.panel = scrim;
+        options.container.appendChild(scrim);
         document.addEventListener("keydown", this.onKey, true);
         document.addEventListener("keyup", this.onRelease, true);
         this.showActions();
@@ -69,20 +82,75 @@ export class RequestRecordMenu {
 
     private showActions(): void {
         const options = this.options;
-        if (options === undefined) return;
-        const items: FocusItem[] = [];
-        if (options.cancel !== undefined) items.push(actionButton("cancel-request", translate("requests.action.cancel"), () => this.choose(options.cancel)));
-        if (options.remove !== undefined) items.push(actionButton("remove-request", translate("requests.row.removeRequest"), () => this.showConfirmation()));
-        this.present(options.title, undefined, items, items[0]?.key);
+        const panel = this.panel;
+        if (options === undefined || panel === undefined) return;
+        this.mode = "menu";
+        const buttons: HTMLButtonElement[] = [];
+        if (options.cancel !== undefined) {
+            buttons.push(popoverRowButton({
+                key: "cancel-request",
+                title: translate("requests.action.cancel"),
+                icon: "xmark.circle",
+                destructive: true,
+                role: "menuitem",
+                rowClass: "card-menu-row",
+                labelClass: "card-menu-label",
+                iconClass: "card-menu-icon",
+                destructiveClass: "card-menu-destructive",
+                onSelect: () => this.choose(options.cancel),
+            }));
+        }
+        if (options.remove !== undefined) {
+            buttons.push(popoverRowButton({
+                key: "remove-request",
+                title: translate("requests.row.removeRequest"),
+                icon: "trash",
+                destructive: true,
+                role: "menuitem",
+                rowClass: "card-menu-row",
+                labelClass: "card-menu-label",
+                iconClass: "card-menu-icon",
+                destructiveClass: "card-menu-destructive",
+                onSelect: () => this.showConfirmation(),
+            }));
+        }
+        if (buttons.length === 0) { this.close(); return; }
+        this.items = buttons.map(element => ({ key: element.getAttribute("data-focus") ?? "", element }));
+        const menu = el("div", "action-popover card-menu");
+        menu.setAttribute("role", "menu");
+        menu.setAttribute("aria-label", options.title);
+        const list = el("div", "action-popover-list");
+        list.append(...buttons);
+        menu.append(list);
+        panel.className = "card-actions-scrim card-menu-scrim";
+        panel.replaceChildren(menu);
+        if (this.anchor !== undefined && this.anchor.isConnected) this.anchor.classList.add(MENU_OPEN_CLASS);
+        placePopover(menu, this.anchor, list, buttons.length);
+        buttons[0]?.focus({ preventScroll: true });
     }
 
-    /** Apple requestRemoveConfirmation: the title is named, and Keep request is the cancel role. */
+    /** Apple requestRemoveConfirmation: system alert naming the title, destructive Remove and Keep as cancel. */
     private showConfirmation(): void {
         const options = this.options;
-        if (options === undefined) return;
+        const panel = this.panel;
+        if (options === undefined || panel === undefined) return;
+        this.mode = "alert";
+        this.anchor?.classList.remove(MENU_OPEN_CLASS);
         const remove = actionButton("confirm-remove", translate("requests.remove.confirm"), () => this.choose(options.remove));
         const keep = actionButton("keep-request", translate("requests.remove.keep"), () => this.close());
-        this.present(translate("requests.remove.title"), translate("requests.remove.body", { title: options.title }), [remove, keep], "keep-request");
+        const nodes = centredDialog({
+            style: "alert",
+            id: "request-record-remove",
+            title: translate("requests.remove.title"),
+            message: translate("requests.remove.body", { title: options.title }),
+            buttons: [remove.element, keep.element],
+            destructive: remove.element,
+            behind: [],
+        });
+        this.items = [remove, keep];
+        panel.className = "card-actions-scrim card-alert-scrim";
+        panel.replaceChildren(...nodes);
+        keep.element.focus({ preventScroll: true });
     }
 
     private choose(action: (() => void) | undefined): void {
@@ -90,32 +158,11 @@ export class RequestRecordMenu {
         action?.();
     }
 
-    private present(title: string, message: string | undefined, items: FocusItem[], focus: string | undefined): void {
-        const panel = this.panel;
-        if (panel === undefined) return;
-        this.items = items;
-        const content = el("div", "card-actions-panel");
-        content.setAttribute("role", "alertdialog");
-        content.setAttribute("aria-modal", "true");
-        const heading = el("h1", "browse-section-title", title);
-        heading.id = "request-record-menu-title";
-        content.setAttribute("aria-labelledby", heading.id);
-        content.appendChild(heading);
-        if (message !== undefined) {
-            const copy = el("p", "browse-text", message);
-            copy.id = "request-record-menu-copy";
-            content.setAttribute("aria-describedby", copy.id);
-            content.appendChild(copy);
-        }
-        content.appendChild(zoneNode("card-actions-buttons", items));
-        while (panel.firstChild !== null) panel.removeChild(panel.firstChild);
-        panel.appendChild(content);
-        (items.find(item => item.key === focus) ?? items[0])?.element.focus({ preventScroll: true });
-    }
-
     private dismiss(): void {
         // Select may still be down; the rest of that press must not reach the card underneath.
         if (this.panel !== undefined) swallowSelect();
+        this.anchor?.classList.remove(MENU_OPEN_CLASS);
+        this.anchor = undefined;
         this.panel?.remove();
         this.panel = undefined;
         this.items = [];

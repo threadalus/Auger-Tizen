@@ -1964,12 +1964,12 @@ browseTest("Changing an appended card's state keeps every loaded Search page and
     const firstPages = (): number => browseReads(tv, "/catalog").filter(request => new URL(request.path, "https://fake.invalid").searchParams.get("cursor") === null).length;
     const before = firstPages();
     await tv.page.locator('.browse-grid [data-focus="movie:m0100"]').focus();
-    await tv.down(13); await tv.jump(650); await tv.up(13);
+    await tv.down(13); await tv.jump(500); await tv.up(13);
     await tv.page.locator('[data-focus="watched"]').click();
     await tv.eventually(async () => firstPages() === before + 1, "the refresh after the change");
     await tv.eventually(async () => await tv.page.locator(".search-scene > .browse-grid .browse-card").count() >= 120 && !(await tv.page.locator(".search-scene .section-catalog-loading").count()), "the refresh reads every loaded page");
     assert.equal(await tv.focused(), "movie:m0100", "focus stays on the changed card");
-}, { catalog: new SearchCatalog(120) });
+}, { catalog: (() => { const c = new SearchCatalog(120); c.cardUserState = true; return c; })() });
 
 browseTest("A card change refresh keeps the fresh first page when a later cursor is rejected", async tv => {
     await tv.page.locator('[data-focus="search"]').click();
@@ -1984,14 +1984,14 @@ browseTest("A card change refresh keeps the fresh first page when a later cursor
     let rejected = 0;
     tv.page.on("response", response => { if (response.status() === 400 && new URL(response.url()).searchParams.has("cursor")) rejected++; });
     await tv.page.locator('.browse-grid [data-focus="movie:m0001"]').focus();
-    await tv.down(13); await tv.jump(650); await tv.up(13);
+    await tv.down(13); await tv.jump(500); await tv.up(13);
     await tv.page.locator('[data-focus="watched"]').click();
     await tv.eventually(async () => rejected >= 1, "the refresh's rejected continuation");
     await tv.jump(500);
     assert.equal(await tv.page.locator(".search-failure").count(), 0, "a rejected continuation does not replace the results with an error");
     assert.ok(await tv.page.locator(".search-scene > .browse-grid .browse-card").count() >= 60, "the fresh first page stays");
     assert.equal(await tv.focused(), "movie:m0001");
-}, { catalog: new SearchCatalog(120) });
+}, { catalog: (() => { const c = new SearchCatalog(120); c.cardUserState = true; return c; })() });
 
 browseTest("Search stops restarting when a later page's cursor keeps being rejected after a good page", async tv => {
     // Page 2 answers; the cursor for page 3 is always rejected.

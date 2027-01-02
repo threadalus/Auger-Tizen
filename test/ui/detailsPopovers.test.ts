@@ -70,39 +70,37 @@ async function dismissAlert(tv: Tv, title: string, message: string): Promise<voi
     await alert.waitFor({ state: "detached" });
 }
 
-detailTest("Track popovers share More's glass surface, mono header and padded rows", async (tv, details) => {
+detailTest("Track popovers share More's glass surface, headerless root and padded rows", async (tv, details) => {
     await movieTracks(tv, details, { audio: [{ default: true, language: "en", codec: "eac3", channels: 6 }] });
     await openMovie(tv);
     await tv.page.locator('[data-focus="audio"]').click();
     await settled(tv);
     const metrics = await tv.page.evaluate(() => {
         const panel = document.querySelector<HTMLElement>(".details-track-popover")!;
-        const header = panel.querySelector<HTMLElement>(".browse-section-title")!;
         const auto = panel.querySelector<HTMLElement>('[data-focus="audio:auto"]')!;
         const title = auto.querySelector<HTMLElement>(".details-option-title")!;
         const detail = auto.querySelector<HTMLElement>(".details-option-subtext")!;
-        const p = getComputedStyle(panel), h = getComputedStyle(header), r = getComputedStyle(auto), t = getComputedStyle(title), d = getComputedStyle(detail);
+        const p = getComputedStyle(panel), r = getComputedStyle(auto), t = getComputedStyle(title), d = getComputedStyle(detail);
         const rowBox = auto.getBoundingClientRect();
         return {
+            headers: panel.querySelectorAll("h1, h2, .action-popover-header").length,
             panel: { width: panel.getBoundingClientRect().width, padding: p.padding, radius: p.borderTopLeftRadius, background: p.backgroundColor, shadow: p.boxShadow, origin: p.transformOrigin.split(" ")[1] === "0px" ? "top" : p.transformOrigin },
-            header: { family: h.fontFamily, size: h.fontSize, weight: h.fontWeight, tracking: h.letterSpacing, color: h.color, padding: h.padding, text: header.textContent },
-            row: { radius: r.borderTopLeftRadius, padding: r.padding, width: rowBox.width, height: rowBox.height, textLeft: title.getBoundingClientRect().left - rowBox.left },
+            row: { radius: r.borderTopLeftRadius, padding: r.padding, width: rowBox.width, height: rowBox.height, textLeft: Math.round(title.getBoundingClientRect().left - rowBox.left) },
             title: { size: t.fontSize, weight: t.fontWeight, color: t.color },
             detail: { size: d.fontSize, weight: d.fontWeight, opacity: d.opacity },
         };
     });
+    assert.equal(metrics.headers, 0, "root TVActionPopoverMenu draws no header");
     assert.deepEqual(metrics.panel, { width: 560, padding: "14px", radius: "22px", background: "rgba(0, 0, 0, 0.45)", shadow: "rgba(255, 255, 255, 0.1) 0px 0px 0px 1px inset, rgba(0, 0, 0, 0.45) 0px 18px 32px 0px", origin: "top" });
-    assert.match(metrics.header.family, /monospace/);
-    assert.deepEqual({ ...metrics.header, family: undefined }, { family: undefined, size: "14px", weight: "400", tracking: "3.64px", color: "rgba(255, 255, 255, 0.38)", padding: "8px 16px 10px", text: "AUDIO" });
     // A 13pt-padded row with a detail line is 76 tall; its text starts at 18 + 26 + 14.
-    assert.deepEqual(metrics.row, { radius: "14px", padding: "13px 18px 13px 58px", width: 532, height: 76, textLeft: 58 });
+    assert.deepEqual(metrics.row, { radius: "14px", padding: "13px 18px", width: 532, height: 76, textLeft: 58 });
     assert.deepEqual(metrics.title, { size: scaled(22), weight: "600", color: "rgb(0, 0, 0)" });
     assert.deepEqual(metrics.detail, { size: scaled(17), weight: "500", opacity: "0.7" });
     const resting = await tv.page.locator('[data-focus="audio:0"]').evaluate(node => getComputedStyle(node).color);
     assert.equal(resting, "rgba(255, 255, 255, 0.9)");
 });
 
-detailTest("A popover reopens on the selected row, and Left or Right closes it back to its trigger", async (tv, details) => {
+detailTest("A popover reopens on the selected row, Left and Right stay open at root, and Back returns to its trigger", async (tv, details) => {
     await movieTracks(tv, details, { audio: [{ default: true, language: "en", codec: "eac3", channels: 6 }, { default: false, language: "ja", codec: "aac", channels: 2 }] });
     await openMovie(tv);
     await tv.page.locator('[data-focus="audio"]').click();
@@ -110,10 +108,14 @@ detailTest("A popover reopens on the selected row, and Left or Right closes it b
     await tv.page.locator('[data-focus="audio:1"]').click();
     await tv.page.locator('[data-focus="audio"]').click();
     assert.equal(await tv.focused(), "audio:1", "the selected track, not Auto");
-    for (const [trigger, key] of [["audio", LEFT], ["version", RIGHT], ["subtitles", LEFT]] as const) {
+    for (const [trigger, key] of [["audio", LEFT], ["version", RIGHT], ["subtitles", LEFT], ["more", RIGHT]] as const) {
         if (await tv.page.locator(".details-track-popover").count() === 0) await tv.page.locator(`[data-focus="${trigger}"]`).click();
         await tv.page.locator(".details-track-popover").waitFor();
+        const before = await tv.focused();
         await tv.remote(key);
+        assert.equal(await tv.page.locator(".details-track-popover").count(), 1, `${trigger} root stays open on Left/Right`);
+        assert.equal(await tv.focused(), before, `${trigger} focus stays on the current row`);
+        await tv.remote(10009);
         await tv.page.locator(".details-track-popover").waitFor({ state: "detached" });
         assert.equal(await tv.focused(), trigger);
     }
@@ -208,7 +210,7 @@ detailTest("Audio rows lead with the language and move the track's own title to 
     assert.equal(await tv.page.locator('[data-focus="audio:1"] .details-option-title').textContent(), "Japanese");
 });
 
-detailTest("More than seven tracks scroll inside Apple's 504pt cap, opened with the selection centred", async (tv, details) => {
+detailTest("More than eight tracks scroll inside Apple's 576pt cap, opened with the selection centred", async (tv, details) => {
     const audio = Array.from({ length: 12 }, (_value, index) => ({ default: index === 0, language: ["en", "ja", "fr", "de", "es", "it", "ko", "pt", "ru", "sv", "pl", "nl"][index], codec: "aac", channels: 2 }));
     await movieTracks(tv, details, { audio });
     await openMovie(tv);
@@ -223,9 +225,9 @@ detailTest("More than seven tracks scroll inside Apple's 504pt cap, opened with 
         const box = list.getBoundingClientRect(), r = row.getBoundingClientRect();
         return { maxHeight: getComputedStyle(list).maxHeight, height: box.height, overflow: getComputedStyle(list).overflowY, centre: Math.round((r.top + r.height / 2) - (box.top + box.height / 2)) };
     });
-    assert.deepEqual(list, { maxHeight: "504px", height: 504, overflow: "auto", centre: 0 });
-    const heights = await tv.page.locator(".details-track-popover").evaluate(node => ({ panel: node.getBoundingClientRect().height, header: node.querySelector(".browse-section-title")!.getBoundingClientRect().height }));
-    assert.equal(heights.panel, 14 + heights.header + 504 + 14, "the header stays fixed; only the list scrolls");
+    assert.deepEqual(list, { maxHeight: "576px", height: 576, overflow: "auto", centre: 0 });
+    const heights = await tv.page.locator(".details-track-popover").evaluate(node => ({ panel: node.getBoundingClientRect().height, headers: node.querySelectorAll("h1, h2, .action-popover-header").length }));
+    assert.deepEqual(heights, { panel: 14 + 576 + 14, headers: 0 }, "headerless popover wraps the 576px scroll window");
 });
 
 // #542: Apple's tvOS list keeps the focused row in the middle of the 504pt window once it moves (Aladdin, 31 tracks,
@@ -292,7 +294,7 @@ detailTest("A failed favourite is Apple's Couldn't Update Item alert, and More k
     const panel = tv.page.getByRole("dialog", { name: "More", exact: true });
     await panel.getByRole("button", { name: "Add to Favorites", exact: true }).waitFor();
     assert.equal(await panel.getByRole("alert").count(), 0);
-    await tv.remote(LEFT);
+    await tv.remote(10009);
     assert.equal(await tv.focused(), "more");
 });
 

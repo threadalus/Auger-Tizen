@@ -447,6 +447,7 @@ test("a failed Browse refresh after a card change shows Apple's error page, not 
     const tv = await openTv(browser, { app: "browse" });
     try {
         const catalog = new FakeDetails();
+        catalog.cardUserState = true;
         await start(tv, catalog);
         await openBrowse(tv);
         await tv.page.locator(".catalog-grid .browse-card").first().waitFor();
