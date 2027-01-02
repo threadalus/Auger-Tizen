@@ -3191,7 +3191,7 @@ for (const opened of [false, true]) test(`a live channel that refuses a change r
         assert.equal(await tv.focused(), opened ? "channels" : null);
         refused.release();
         await finishStreamStart(tv);
-        assert.match(await tv.page.locator(".channel-notice").innerText(), /Couldn’t switch to .*refused\s+No stream is free/);
+        assert.match(await tv.page.locator(".channel-notice").innerText(), /Couldn’t switch to .*1 Channel refused.*\s+No stream is free/);
         assert.match(await tv.page.locator(".channel-stream .player-footer").innerText(), /Channel ch-104/);
         assert.equal(await tv.focused(), opened ? "channels" : null);
         assert.equal(await tv.page.locator(".player-transport:visible").count(), opened ? 1 : 0);
@@ -3215,7 +3215,7 @@ test("a refused scheduled start returns to the previous channel without controls
         assert.equal(await tv.focused(), "player");
         assert.equal(await tv.page.locator(".player-overlay-hidden").count(), 1);
         assert.equal(await tv.page.locator("object.player-video").count(), 1);
-        assert.match(await tv.page.locator(".channel-notice").innerText(), /Couldn’t switch to Comedy/);
+        assert.match(await tv.page.locator(".channel-notice").innerText(), /Couldn’t switch to .*2 Comedy/);
         if (process.env.PLAYER_CAPTURE_DIR) await tv.page.screenshot({ path: process.env.PLAYER_CAPTURE_DIR + "/refusal.png", animations: "disabled", omitBackground: true });
     } finally { await tv.page.context().close(); }
 });

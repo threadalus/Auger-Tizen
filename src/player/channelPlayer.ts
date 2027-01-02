@@ -28,7 +28,7 @@ import { mountChannelBrowser } from "./channelBrowser.ts";
 import { ChannelHistory } from "./channelHistory.ts";
 import type { ChannelChoice } from "./channelPages.ts";
 import type { PublicStorage } from "../session/deviceIdentity.ts";
-import { mountStationBanner, mountStationLine, type ChannelPresentation } from "./channelPresentation.ts";
+import { displayName, mountStationBanner, mountStationLine, type ChannelPresentation } from "./channelPresentation.ts";
 import { mountLivePlayer } from "./livePlayer.ts";
 
 export interface ChannelUpdates {
@@ -327,7 +327,7 @@ export function mountChannelPlayer(
     function returnAfterRefusal(reason: MessageKey): boolean {
         if (!lastPicture || lastPicture.id === channel.id) return false;
         refused = { id: channel.id, at: clock.now() };
-        say(translate("tv.live.switchFailed", { channel: isolated(channel.name) }), translate(reason));
+        say(translate("tv.live.switchFailed", { channel: isolated(displayName(channel)) }), translate(reason));
         stopWatching();
         // Controls the viewer opened meanwhile stay, as the live player is the same one on Apple TV.
         keepsControls = lastPicture.mode === "live" && !!streamControls?.open;
