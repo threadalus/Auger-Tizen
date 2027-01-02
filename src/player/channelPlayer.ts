@@ -170,7 +170,7 @@ export function mountChannelPlayer(
     let currentProgramId: string | undefined;
     let tuned: LiveTVProgram | undefined;
     // What stands beside the message: the identity of a scheduled channel on its way, or the strip of a live one that stopped.
-    let beside: { key: string; element: HTMLElement; draw: () => void } | undefined;
+    let beside: { kind: "identity" | "strip"; station: string; element: HTMLElement } | undefined;
     let cancelBeside: (() => void) | undefined;
     let moved = false;
     let initialSchedule = true;
@@ -429,7 +429,7 @@ export function mountChannelPlayer(
         if (actions.contains(document.activeElement)) section.focus();
         panel.hidden = true;
         moved = false;
-        stand(undefined);
+        stand();
         actions.remove();
         if (drawer) resize(true);
     }
@@ -448,22 +448,24 @@ export function mountChannelPlayer(
         streamControls = undefined;
     }
 
-    function stand(next: typeof beside): void {
-        if (next && next.key === beside?.key) return;
+    function stand(kind?: "identity" | "strip"): void {
+        if (kind && kind === beside?.kind && channel.id === beside.station) return;
         cancelBeside?.();
         beside?.element.remove();
-        beside = next;
-        if (!next) return;
-        panel.append(next.element);
+        beside = undefined;
+        if (!kind) return;
+        const { element, draw } = kind === "strip" ? strip() : identity();
+        beside = { kind, station: channel.id, element };
+        panel.append(element);
         const tick = (): void => {
-            next.draw();
+            draw();
             cancelBeside = clock.schedule(tick, 1000);
         };
         tick();
     }
 
     // TVChannelTuningView: a scheduled file brings its own title and controls with the picture.
-    function identity(): typeof beside {
+    function identity() {
         const element = el("div", "player-overlay");
         element.dataset.mode = "identity";
         const header = el("div", "player-footer");
@@ -473,14 +475,14 @@ export function mountChannelPlayer(
         header.append(titleRow);
         element.append(header);
         const draw = mountStationLine(presentation(), header, title, true);
-        return { key: "identity:" + channel.id, element, draw: () => { draw(false, true); } };
+        return { element, draw: () => { draw(false, true); } };
     }
 
-    function strip(): typeof beside {
+    function strip() {
         const element = el("div", "channel-strip");
         const banner = mountStationBanner(channel, request.schedule, request.base);
         element.append(banner.element, actions);
-        return { key: "strip:" + channel.id, element, draw: banner.update };
+        return { element, draw: banner.update };
     }
 
     function card(
@@ -512,7 +514,7 @@ export function mountChannelPlayer(
         if (layout === "waiting") {
             initialSchedule = true;
             actions.remove();
-            stand(onAir ? undefined : identity());
+            stand(onAir ? undefined : "identity");
             if (title !== "tv.player.tuning") watch();
             if (streamControls) streamControls.update();
             else if (onAir) {
@@ -526,7 +528,7 @@ export function mountChannelPlayer(
         previous.hidden = next.hidden = !canStep();
         retry.hidden = !canRetry;
         closeButton.hidden = !onAir;
-        stand(onAir ? strip() : undefined);
+        stand(onAir ? "strip" : undefined);
         if (!actions.isConnected) panel.append(actions);
         if (!drawer && (canRetry && !moved || !controls.some(button => !button.hidden && button === document.activeElement))) landOnActions();
         if (!onAir) showNext();
@@ -818,7 +820,7 @@ export function mountChannelPlayer(
         stopWatching();
         stopMedia();
         clearStream();
-        stand(undefined);
+        stand();
         visit.sleepTimer.cancel();
         section.remove();
     }
