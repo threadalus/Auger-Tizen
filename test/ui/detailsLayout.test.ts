@@ -273,9 +273,8 @@ for (const media of ['movie:m0001', 'series:s1']) detailTest(`${media} hero Up r
     await answersPainted(tv);
     const primary = media.startsWith('movie') ? 'resume' : 'next-episode';
     const below = media.startsWith('movie') ? '.details-people [data-focus]' : '[data-focus="season:1"]';
-    // The episode has one version, so its Versions is disabled and takes no focus (#720); the movie's two versions keep it.
-    if (media.startsWith('series')) assert.equal(await tv.page.locator('[data-focus="version"]').getAttribute('aria-disabled'), 'true');
-    const keys = [primary, ...(media.startsWith('movie') ? ['start-over', 'version'] : []), 'audio', 'subtitles', 'watchlist', 'more'];
+    // Single-version episodes keep Version enabled (B15, TVPlaybackSelectorRow.swift:78).
+    const keys = [primary, ...(media.startsWith('movie') ? ['start-over'] : []), 'version', 'audio', 'subtitles', 'watchlist', 'more'];
     for (const key of keys) {
         await tv.page.locator(`.browse-actions [data-focus="${key}"]`).focus();
         if (key === 'more') {
@@ -570,8 +569,8 @@ for (const media of ['movie:m0001', 'series:s1']) detailTest(`${media} reveals s
     const end = await sample('.details-facts');
     assert.equal(end.scroll, end.maximum);
     assert.ok(Math.abs(end.bottom - 940) <= 1, '140px total bottom padding');
-    // Fake facts differ from the captured title: residuals +4.61 Movie / +5.41 Series.
-    assert.ok(Math.abs(end.heading - (series ? 457.41 : 528.61)) <= 3, JSON.stringify(end));
+    // Fake facts differ from the captured title; Series Details also holds the permanent series overview (B05).
+    assert.ok(Math.abs(end.heading - (series ? 318.61 : 528.61)) <= 3, JSON.stringify(end));
     console.log(`${media} Details heading ${end.heading}, residual ${end.heading - (series ? 452 : 524)}, page height ${end.height}`);
     await check('[data-detail-section="related"]', series ? 111 : related, 38);
     await check('.details-extras', 111, 38);
@@ -775,12 +774,13 @@ for (const id of ['movie:m0001', 'series:s1']) detailTest(`${id} Details omits c
     if (id === 'series:s1') await tv.page.locator('[data-focus="episode:s1e11"]').waitFor();
     assert.equal(await tv.page.locator('[data-focus="synopsis"]').count(), 0, "a short description stays plain text");
     assert.equal(await tv.page.getByRole('button', { name: /Rate title|Season .* details/ }).count(), 0);
-    const lastKey = id === 'movie:m0001' ? 'fact:0' : 'series:s1-S1';
+    // B05: Series Details renders the permanent series overview in Details (`fact:0`), matching TVDetailFactsSection.
+    const lastKey = 'fact:0';
     await tv.page.locator(`[data-focus="${lastKey}"]`).focus();
     await tv.remote(40);
     assert.equal(await tv.focused(), lastKey);
     await tv.remote(38);
-    assert.ok(await tv.page.locator(id === 'movie:m0001' ? '[data-detail-section="related"] :focus' : '.details-people :focus').count(), `Up focused ${await tv.focused()}`);
+    assert.ok(await tv.page.locator('[data-detail-section="related"] :focus').count(), `Up focused ${await tv.focused()}`);
     await tv.remote(40);
     assert.equal(await tv.focused(), lastKey);
     assert.equal(tv.fake.requests.filter(request => request.path.startsWith('/ratings/')).length, 0);
@@ -800,10 +800,12 @@ detailTest('275 More glass obscures the page with blur and pinned Swift tint str
     await tv.page.locator('[data-section="recently_added"] [data-focus="series:s1"]').first().click();
     await tv.page.locator('[data-focus="watchlist"][aria-pressed]').waitFor();
     await tv.page.locator('[data-focus="more"]').click();
-    const glass = await tv.page.locator('.details-more-popover').evaluate(node => {
+    const glass = await readLive(tv, () => {
+        const node = document.querySelector('.details-more-popover');
+        if (!(node instanceof HTMLElement) || !node.isConnected) return null;
         const style = getComputedStyle(node);
         return { blur: style.backdropFilter, tint: style.backgroundColor, border: style.borderTopColor, width: style.borderTopWidth, shadow: style.boxShadow };
-    });
+    }, null, value => value.blur !== '', 'More glass styles');
     assert.equal(glass.blur, 'blur(30px)');
     assert.equal(glass.tint, 'rgba(0, 0, 0, 0.45)');
     // strokeBorder is an overlay that takes no layout: an inset 1px ring, not a CSS border.
@@ -817,19 +819,19 @@ detailTest('More is an anchored popover with Apple ordering and immediate Back f
     await tv.page.locator('[data-focus="more"]').click();
     const panel = tv.page.getByRole('dialog', { name: 'More', exact: true });
     assert.equal(await panel.evaluate(node => node.classList.contains('details-track-popover')), true);
-    assert.deepEqual(await panel.locator('button').allTextContents(), ['Add to Favorites', 'Mark as Watched', 'Find Trailers']);
-    assert.equal(await tv.focused(), 'favorites');
+    assert.deepEqual(await panel.locator('.action-popover-title').allTextContents(), ['Mark as Watched', 'Add to Favorites', 'Add to Collection', 'Find Trailers']);
+    assert.equal(await tv.focused(), 'watched');
     const panelBox = await readLive(tv, () => {
         const dialog = document.querySelector(".details-more-popover");
         if (!(dialog instanceof HTMLElement) || !dialog.isConnected) return null;
         const buttons = [...dialog.querySelectorAll("button")].map(button => button instanceof HTMLElement ? button.offsetHeight : 0);
         return { width: dialog.offsetWidth, buttons };
-    }, null, box => box.width === 560 && box.buttons.length === 3 && box.buttons.every(height => height === 54), "More panel geometry");
+    }, null, box => box.width === 560 && box.buttons.length === 4 && box.buttons.every(height => height === 54), "More panel geometry");
     assert.equal(panelBox.width, 560);
-    assert.deepEqual(panelBox.buttons, [54, 54, 54]);
+    assert.deepEqual(panelBox.buttons, [54, 54, 54, 54]);
     await tv.remote(39);
     assert.equal(await panel.count(), 1, 'Right does not close a root popover (TVActionPopoverMenu.swift:115)');
-    assert.equal(await tv.focused(), 'favorites');
+    assert.equal(await tv.focused(), 'watched');
     await tv.remote(10009);
     assert.equal(await panel.count(), 0);
     assert.equal(await tv.focused(), 'more');
@@ -920,7 +922,7 @@ detailTest('Shuffle Series leads More, reports failure, and reuses shuffle playb
     await tv.page.locator('[data-focus="more"]').click();
     const shuffle = tv.page.getByRole('button', { name: 'Shuffle Series', exact: true });
     await shuffle.waitFor();
-    assert.equal(await tv.focused(), 'shuffle-series');
+    assert.equal(await tv.focused(), 'episode-watched');
     await shuffle.click();
     // ShuffleLauncher: More closes at once and focus returns to it; the failure is the Couldn't Shuffle alert.
     assert.equal(await tv.page.getByRole('dialog', { name: 'More', exact: true }).count(), 0);
@@ -1003,12 +1005,10 @@ detailTest('Series hero uses the selected season suggestion instead of play_cont
     await tv.page.locator('[data-focus="episode:s1e11"]').waitFor();
     await tv.eventually(async () => (await tv.page.locator('[data-focus="next-episode"]').textContent())?.includes('S1:E2') === true, 'hero follows suggested episode in selected season');
     await tv.page.locator('[data-focus="more"]').click();
+    assert.equal(await tv.page.locator('[data-focus="watched-submenu"]').count(), 0, 'unknown season watch state cannot enable a season write');
     assert.equal(await tv.page.locator('[data-focus="season-watched"]').count(), 0, 'unknown season watch state cannot enable a write');
+    assert.equal(await tv.page.locator('[data-focus="series-overview"]').count(), 0, 'B05: Show Series Info is removed; series overview lives in Details');
     await tv.remote(10009);
-    await tv.page.locator('[data-focus="episode:s1e11"]').focus();
-    await tv.page.locator('[data-focus="more"]').click();
-    await tv.page.getByRole('button', { name: 'Show Series Info', exact: true }).click();
-    await tv.eventually(async () => (await tv.page.locator('[data-focus="next-episode"]').textContent())?.includes('S1:E2') === true, 'overview suggestion is independent of rail focus memory');
     await tv.remote(10009);
     await tv.page.route("**/api/v2/**", route => route.abort("connectionrefused"));
     await tv.page.locator('[data-section="recently_added"] [data-focus="series:s1"]').first().click();
@@ -1031,30 +1031,36 @@ detailTest('Series More keeps series and season watched writes separate and reco
     await tv.page.locator('[data-focus="watchlist"][aria-pressed]').waitFor();
     await tv.page.locator('[data-focus="more"]').click();
     const panel = tv.page.getByRole('dialog', { name: 'More', exact: true });
-    assert.deepEqual(await panel.locator('button').allTextContents(), ['Add to Favorites', 'Mark Series Watched', 'Mark Season Watched', 'Find Trailers']);
+    assert.deepEqual(await panel.locator('.action-popover-title').allTextContents(), ['Mark Episode Watched', 'Watched', 'Add to Favorites', 'Add to Collection', 'Find Trailers']);
     catalog.mutationFailure = problem(422, 'validation_failed', 'Unavailable action');
-    await panel.locator('[data-focus="season-watched"]').click();
-    assert.equal(await panel.count(), 0);
+    await panel.locator('[data-focus="watched-submenu"]').click();
+    await tv.page.locator('[data-focus="season-watched"]').click();
+    assert.equal(await tv.page.locator('.details-more-popover').count(), 0);
     await dismissAlert(tv, "Couldn't Update Watched Status", 'Please check your connection and try again.');
     assert.equal(await tv.focused(), 'more');
     await tv.page.locator('[data-focus="more"]').click();
+    await tv.page.locator('[data-focus="watched-submenu"]').click();
     // Apple keeps the toggle's own label after a failure; the next press reconciles before it writes.
-    await panel.getByRole('button', { name: 'Mark Season Watched', exact: true }).waitFor();
-    assert.equal(await panel.getByRole('alert').count(), 0);
+    await tv.page.locator('[data-focus="season-watched"] .action-popover-title', { hasText: 'Mark Season 1 Watched' }).waitFor();
+    assert.equal(await tv.page.locator('.details-more-popover').getByRole('alert').count(), 0);
+    await tv.remote(10009);
     await tv.remote(10009);
     await tv.page.locator('.details-people [data-focus^="credit:7:"]').first().click();
     await tv.page.locator('[data-view="person:7"]').waitFor();
     await tv.remote(10009);
     await answersPainted(tv);
     await tv.page.locator('[data-focus="more"]').click();
-    await panel.getByRole('button', { name: 'Mark Season Watched', exact: true }).click();
+    await tv.page.locator('[data-focus="watched-submenu"]').click();
+    await tv.page.locator('[data-focus="season-watched"]').click();
     await tv.eventually(async () => catalog.mutations.length === 2 && tv.pendingReplies === 0, 'season write answered');
     await answersPainted(tv);
     await tv.page.locator('[data-focus="more"]').click();
-    await panel.getByRole('button', { name: 'Mark Season Unwatched', exact: true }).waitFor();
-    await panel.getByRole('button', { name: 'Mark Series Unwatched', exact: true }).waitFor();
+    await tv.page.locator('[data-focus="watched-submenu"]').click();
+    await tv.page.locator('[data-focus="season-watched"] .action-popover-title', { hasText: 'Mark Season 1 Unwatched' }).waitFor();
+    await tv.page.locator('[data-focus="watched"] .action-popover-title', { hasText: 'Mark Series Unwatched' }).waitFor();
     assert.deepEqual(catalog.mutations, ['POST /watched/series%3As1-S1', 'POST /watched/series%3As1-S1']);
     assert.equal(catalog.watchedEpisodes.has('episode:s1e12'), true);
+    await tv.remote(10009);
     await tv.remote(10009);
     await tv.eventually(async () => await tv.page.locator('[data-focus="start-over-episode"]').count() === 0, 'season reconciliation clears stale resume controls');
     await tv.eventually(async () => (await tv.page.locator('[data-focus="next-episode"]').textContent())?.includes('S1:E1') === true, 'fully watched season recomputes its first episode suggestion');
@@ -1068,7 +1074,9 @@ detailTest('Series More restores fresh season watch state after changing it on t
     await tv.page.locator('[data-section="recently_added"] [data-focus="series:s1"]').first().click();
     await answersPainted(tv);
     await tv.page.locator('[data-focus="more"]').click();
-    await tv.page.getByRole('button', { name: 'Mark Season Watched', exact: true }).waitFor();
+    await tv.page.locator('[data-focus="watched-submenu"]').click();
+    await tv.page.locator('[data-focus="season-watched"] .action-popover-title', { hasText: 'Mark Season 1 Watched' }).waitFor();
+    await tv.remote(10009);
     await tv.remote(10009);
     await tv.page.locator('[data-focus="series:s1-S1"]').click();
     await tv.page.locator('[data-view="season:series:s1:1"]').waitFor();
@@ -1080,7 +1088,8 @@ detailTest('Series More restores fresh season watch state after changing it on t
     await tv.page.locator('[data-view="item:series:s1"]').waitFor();
     await answersPainted(tv);
     await tv.page.locator('[data-focus="more"]').click();
-    await tv.page.getByRole('button', { name: 'Mark Season Unwatched', exact: true }).waitFor();
+    await tv.page.locator('[data-focus="watched-submenu"]').click();
+    await tv.page.locator('[data-focus="season-watched"] .action-popover-title', { hasText: 'Mark Season 1 Unwatched' }).waitFor();
 });
 
 detailTest('Series watched confirmation reaches seasons first visited after the write', async tv => {
@@ -1088,14 +1097,18 @@ detailTest('Series watched confirmation reaches seasons first visited after the 
     catalog.watchedEpisodes.clear();
     await tv.page.locator('[data-section="recently_added"] [data-focus="series:s1"]').first().click();
     await tv.page.locator('[data-focus="more"]').click();
-    await tv.page.getByRole('button', { name: 'Mark Series Watched', exact: true }).click();
+    await tv.page.locator('[data-focus="watched-submenu"]').click();
+    await tv.page.locator('[data-focus="watched"]').click();
     await tv.page.locator('[data-focus="more"]').click();
-    await tv.page.getByRole('button', { name: 'Mark Series Unwatched', exact: true }).waitFor();
+    await tv.page.locator('[data-focus="watched-submenu"]').click();
+    await tv.page.locator('[data-focus="watched"] .action-popover-title', { hasText: 'Mark Series Unwatched' }).waitFor();
+    await tv.remote(10009);
     await tv.remote(10009);
     await tv.page.locator('[data-focus="season:2"]').click();
     await tv.page.locator('[data-focus="episode:s1e21"]').waitFor();
     await tv.page.locator('[data-focus="more"]').click();
-    await tv.page.getByRole('button', { name: 'Mark Season Unwatched', exact: true }).waitFor();
+    await tv.page.locator('[data-focus="watched-submenu"]').click();
+    await tv.page.locator('[data-focus="season-watched"] .action-popover-title', { hasText: 'Mark Season 2 Unwatched' }).waitFor();
     assert.deepEqual(catalog.mutations, ['POST /watched/series%3As1']);
 });
 
@@ -1104,6 +1117,7 @@ detailTest('Failed season episode reconciliation keeps the existing playback own
     await tv.eventually(async () => await tv.page.locator('[data-focus="next-episode"]').getAttribute('aria-disabled') === 'false', 'episode playback prepared');
     await tv.page.route('**/api/v2/catalog/series/series%3As1/seasons/1/episodes?**', route => route.fulfill({ status: 400, json: problem(400, 'unavailable', 'Unavailable').body }));
     await tv.page.locator('[data-focus="more"]').click();
+    await tv.page.locator('[data-focus="watched-submenu"]').click();
     await tv.page.locator('[data-focus="season-watched"]').click();
     await dismissAlert(tv, "Couldn't Update Watched Status");
     await tv.page.locator('[data-focus="next-episode"]').click();
@@ -1500,7 +1514,9 @@ detailTest('Hero uses measured series colours and genres only at rest', async tv
     // The page's one Play claim runs until the viewer moves by key, so a script `.focus()` can lose to a late repaint; Right is what a viewer presses.
     await tv.eventually(async () => await tv.focused() === "next-episode", "Play focused");
     await tv.remote(39);
-    // The episode's single version leaves Versions disabled (#720), and its file lists no audio tracks, so Right passes both.
+    // Single-version episode keeps Version enabled (B15), while missing audio tracks disable Audio.
+    await tv.eventually(async () => await tv.focused() === "version", "Version focused by remote");
+    await tv.remote(39);
     await tv.eventually(async () => await tv.focused() === "subtitles", "Subtitles focused by remote");
     assert.equal(await readLive(tv, () => {
         const node = document.querySelector(".details-play");
@@ -2532,12 +2548,23 @@ for (const media of ['movie:m0001', 'series:s1']) {
         await tv.page.locator('[data-focus="more"]').click();
         await tv.page.locator('[data-focus="translate-description"]').waitFor();
         const symbols = await tv.page.locator('.details-more-popover [data-focus]').evaluateAll(nodes => nodes.map(node => [node.getAttribute('data-focus'), node.querySelector('svg')?.getAttribute('data-symbol')]));
-        assert.deepEqual(symbols, [
-            ...(media.startsWith('series') ? [['shuffle-series', 'shuffle'], ['series-overview', 'info.circle']] : []),
-            ['favorites', 'heart'], ['watched', 'checkmark.circle'],
-            ...(media.startsWith('series') ? [['season-watched', 'checkmark.circle.fill']] : []),
-            ['find-trailers', 'film.stack'], ['translate-description', 'translate'],
-        ]);
+        assert.deepEqual(symbols, media.startsWith('series')
+            ? [
+                ['episode-watched', 'checkmark.circle.fill'],
+                ['watched-submenu', 'checklist'],
+                ['shuffle-series', 'shuffle'],
+                ['favorites', 'heart'],
+                ['add-to-collection-submenu', 'folder.badge.plus'],
+                ['find-trailers', 'film.stack'],
+                ['translate-description', 'translate'],
+            ]
+            : [
+                ['watched', 'checkmark.circle'],
+                ['favorites', 'heart'],
+                ['add-to-collection-submenu', 'folder.badge.plus'],
+                ['find-trailers', 'film.stack'],
+                ['translate-description', 'translate'],
+            ]);
     });
 
     detailTest(`275 signed More headerless root and focus shape on ${media}`, async tv => {
@@ -3033,7 +3060,11 @@ detailTest('Details opens on the server\'s recommended cut, not the sharpest fil
     await tv.page.locator('[data-focus="version"]').click();
     const picker = tv.page.getByRole('dialog', { name: 'Version', exact: true });
     await picker.locator('[data-focus="version:auto"]').waitFor();
-    assert.deepEqual(await picker.locator('[role="radio"] .details-option-title').allTextContents(), ['Auto', '2160p · HDR', '1080p', '720p'], 'the picker keeps every version in server order');
+    assert.deepEqual(await picker.locator('[role="radio"] .details-option-title').allTextContents(), ['Auto', '1080p', '720p'], 'B03: Version scopes to the active Standard edition');
+    await tv.remote(10009);
+    await tv.page.locator('[data-focus="edition"]').click();
+    const editionsPicker = tv.page.getByRole('dialog', { name: 'Edition', exact: true });
+    assert.deepEqual(await editionsPicker.locator('[role="radio"] .details-option-title').allTextContents(), ['Original', 'Theatrical']);
 });
 
 detailTest('Details keeps the cut last played when its file is gone, even under a Resolution cap', async (tv, { details }) => {
@@ -3058,7 +3089,10 @@ detailTest('A position saved on another library\'s cut offers Play, not Resume, 
     await tv.page.locator('[data-focus="play"]').waitFor();
     assert.equal(await tv.page.locator('[data-focus="resume"]').count(), 0, 'the 15-minute position belongs to the Theatrical cut');
     assert.match(await tv.page.locator('[data-focus="play"]').textContent() ?? '', /Play/);
-    assert.equal(await tv.page.locator('[data-focus="version"]').getAttribute('aria-disabled'), 'true', 'the one listed version is all Details offers');
+    assert.equal(await tv.page.locator('[data-focus="version"]').getAttribute('aria-disabled'), 'false', 'B15: single listed version stays enabled and inspectable');
+    await tv.page.locator('[data-focus="version"]').click();
+    assert.deepEqual(await tv.page.locator('.details-track-popover [data-focus]').evaluateAll(nodes => nodes.map(n => n.getAttribute('data-focus'))), ['version:auto', 'version:28'], 'the one listed version is all Details offers');
+    await tv.remote(10009);
     assert.equal(tv.fake.requests.filter(request => request.path.startsWith('/watch/')).length, 0, 'no /watch read replaces the catalog\'s version list');
 });
 
@@ -3111,10 +3145,10 @@ detailTest("More lists Favorites with no loading text while personal state loads
     await tv.page.locator('[data-section="recently_added"] [data-focus="movie:m0001"]').first().click();
     await tv.page.locator('[data-focus="more"]').click();
     const panel = tv.page.getByRole("dialog", { name: "More", exact: true });
-    // TVMovieDetailView.swift:213-236: Apple's More lists Favorite then Watched at once, with no loading text.
+    // TVMovieDetailView.swift:241-260: Apple's More lists Watched then Favorite at once, with no loading text.
     await panel.locator('[data-focus="watched"]').waitFor();
     assert.equal(await panel.getByRole("button", { name: "Add to Favorites", exact: true }).count(), 1);
-    assert.deepEqual(await panel.locator('[data-focus="favorites"], [data-focus="watched"]').evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus"))), ["favorites", "watched"]);
+    assert.deepEqual(await panel.locator('[data-focus="favorites"], [data-focus="watched"]').evaluateAll(nodes => nodes.map(node => node.getAttribute("data-focus"))), ["watched", "favorites"]);
     assert.equal(await panel.getByText("Loading personal actions.", { exact: true }).count(), 0);
     // Like Watchlist, the press waits for membership: nothing is sent and More stays open.
     const writes = tv.fake.requests.length;

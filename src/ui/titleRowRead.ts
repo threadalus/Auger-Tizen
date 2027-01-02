@@ -76,6 +76,11 @@ export class TitleRowRead<T> {
         this.controller = undefined;
     }
 
+    refresh(): void {
+        this.stop();
+        this.start();
+    }
+
     private async load(controller: AbortController, generation: number): Promise<void> {
         const current = (): boolean => !controller.signal.aborted && generation === this.generation;
         try {

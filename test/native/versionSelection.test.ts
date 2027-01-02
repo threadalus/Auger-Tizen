@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decodeItemDetail, decodeResumePosition } from "../../src/contracts/v2/catalog.ts";
-import { compactVersionLabel, displayVersion, editions, savedPositionIsInEdition, startVersion, versionLabel, type PlaybackVariant, type RankedVersion } from "../../src/contracts/v2/versions.ts";
+import { compactVersionLabel, currentEdition, displayVersion, editions, savedPositionIsInEdition, STANDARD_EDITION_LABEL, startVersion, versionLabel, versionSelectorVersions, type PlaybackVariant, type RankedVersion } from "../../src/contracts/v2/versions.ts";
 import { playChoices } from "../../src/ui/browseModel.ts";
 import { DetailsState } from "../../src/ui/detailsState.ts";
 import { ResolutionCap } from "../../src/ui/resolutionCap.ts";
@@ -530,4 +530,34 @@ test("decodeResumePosition drops another cut's saved position and decodePlayback
         { editionKey: "theatrical", fileIds: [] },
         { editionKey: undefined, fileIds: [] },
     ]);
+});
+
+test("editions preserve editionRaw labels with Standard fallback and explicit editionId overrides lastFileId (B03)", () => {
+    const detail = decodeItemDetail({
+        ...base,
+        versions: [
+            { file_id: "10", duration: 7200, resolution: "2160p", edition_key: "directors_cut", edition_raw: "Director's Cut" },
+            { file_id: "11", duration: 7200, resolution: "1080p", edition_key: "directors_cut", edition_raw: "Director's Cut" },
+            { file_id: "20", duration: 6800, resolution: "2160p" },
+        ],
+        playback_variants: [
+            { variant_id: "v0", edition_key: "", parts: [{ part_index: 1, versions: [{ file_id: "20" }] }] },
+            { variant_id: "v1", edition_key: "directors_cut", edition_raw: "Director's Cut", parts: [{ part_index: 1, versions: [{ file_id: "10" }, { file_id: "11" }] }] },
+        ],
+        user_data: { played: false, position_seconds: 600, last_file_id: "20", last_edition_key: "" },
+    });
+    const cuts = editions(detail.versions, detail.playbackVariants);
+    assert.deepEqual(cuts.map(c => ({ id: c.id, label: c.label, files: c.versions.map(v => v.fileId) })), [
+        { id: "", label: STANDARD_EDITION_LABEL, files: ["20"] },
+        { id: "directors_cut", label: "Director's Cut", files: ["10", "11"] },
+    ]);
+    // Explicit editionId switches Auto to that cut even though lastFileId is on Standard.
+    const chosen = displayVersion(detail.versions, undefined, "20", "1080p", { editionId: "directors_cut", lastEditionKey: "", variants: detail.playbackVariants });
+    assert.equal(chosen?.fileId, "11");
+    assert.equal(currentEdition(detail.versions, chosen, detail.playbackVariants)?.id, "directors_cut");
+    assert.deepEqual(versionSelectorVersions(detail.versions, chosen, detail.playbackVariants).map(v => v.fileId), ["10", "11"]);
+    // playChoices drops Resume when switching to a different cut than last_file_id.
+    const choices = playChoices(detail, undefined, "1080p", "directors_cut");
+    assert.equal(choices?.fromStart.fileId, "11");
+    assert.equal(choices?.resume, undefined, "saved position on Standard does not apply to Director's Cut");
 });

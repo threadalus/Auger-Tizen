@@ -549,6 +549,8 @@ export interface PlayableFile {
     readonly resolution?: string;
     /** The cut (`edition_key`); absent names the unnamed one. */
     readonly editionKey?: string;
+    /** Display label of the cut (`edition_raw`). */
+    readonly editionRaw?: string;
     readonly presentationPartIndex?: number;
     readonly fileId: string;
     /** Seconds; 0 when the server does not know. */
@@ -685,8 +687,10 @@ function decodePlaybackVariants(obj: WireObject, path: string): { playbackVarian
             const rawVersions = partObj.versions === undefined ? [] : array(partObj, "versions", partPath);
             return { index: integer(partObj, "part_index", partPath), fileIds: rawVersions.map((file, fileIndex) => string(object(file, `${partPath}.versions[${fileIndex}]`), "file_id", `${partPath}.versions[${fileIndex}]`)) };
         });
+        const editionRaw = optionalString(variant, "edition_raw", variantPath);
         return {
             editionKey: optionalString(variant, "edition_key", variantPath),
+            ...(editionRaw === undefined ? {} : { editionRaw }),
             fileIds: parts.sort((a, b) => a.index - b.index).flatMap(part => part.fileIds),
             ...(path === "watch_detail" && (parts.length > 1 || (optionalInteger(variant, "part_count", variantPath) ?? 1) > 1) ? { multipart: true } : {}),
         };
@@ -748,8 +752,9 @@ export function decodeItemDetail(value: unknown): ItemDetail {
             const label = versionLabel(format);
             const compactLabel = compactVersionLabel(format);
             const editionKey = optionalString(version, "edition_key", versionPath);
+            const editionRaw = optionalString(version, "edition_raw", versionPath);
             const presentationPartIndex = optionalInteger(version, "presentation_part_index", versionPath);
-            return { ...(editionKey === undefined ? {} : { editionKey }), ...(presentationPartIndex === undefined ? {} : { presentationPartIndex }), detailLabel, ...([obj.effective_subtitle_mode, obj.effective_subtitle_language, obj.effective_subtitle_fallback_language, obj.effective_show_forced_subtitles, obj.effective_subtitle_track_signature].every(field => field === undefined) ? {} : { effectiveSubtitle: decodeSubtitlePreferences(obj, string(obj, "content_id", path), string(version, "file_id", versionPath), undefined) }), fileId: string(version, "file_id", versionPath), effectiveAudioTrackIndex: optionalInteger(version, "effective_audio_track_index", versionPath), durationSeconds: integer(version, "duration", versionPath), audio: decodeAudioTracks(version, versionPath), ...(version.subtitle_tracks === undefined ? {} : { subtitles: decodeCatalogSubtitles(version, versionPath) }), ...(version.audio_tracks === undefined ? {} : { audioMetadata: JSON.stringify(version.audio_tracks) }), ...(label === "" ? {} : { label }), ...(compactLabel === "" ? {} : { compactLabel }), ...(format.resolution === undefined ? {} : { resolution: format.resolution }) };
+            return { ...(editionKey === undefined ? {} : { editionKey }), ...(editionRaw === undefined ? {} : { editionRaw }), ...(presentationPartIndex === undefined ? {} : { presentationPartIndex }), detailLabel, ...([obj.effective_subtitle_mode, obj.effective_subtitle_language, obj.effective_subtitle_fallback_language, obj.effective_show_forced_subtitles, obj.effective_subtitle_track_signature].every(field => field === undefined) ? {} : { effectiveSubtitle: decodeSubtitlePreferences(obj, string(obj, "content_id", path), string(version, "file_id", versionPath), undefined) }), fileId: string(version, "file_id", versionPath), effectiveAudioTrackIndex: optionalInteger(version, "effective_audio_track_index", versionPath), durationSeconds: integer(version, "duration", versionPath), audio: decodeAudioTracks(version, versionPath), ...(version.subtitle_tracks === undefined ? {} : { subtitles: decodeCatalogSubtitles(version, versionPath) }), ...(version.audio_tracks === undefined ? {} : { audioMetadata: JSON.stringify(version.audio_tracks) }), ...(label === "" ? {} : { label }), ...(compactLabel === "" ? {} : { compactLabel }), ...(format.resolution === undefined ? {} : { resolution: format.resolution }) };
         }),
         ...decodePlaybackVariants(obj, path),
         watch,

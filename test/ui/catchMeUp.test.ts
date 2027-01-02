@@ -119,7 +119,7 @@ catchTest("A movie's More menu offers Catch Me Up, and only opening it asks for 
     await openMovie(tv);
     await offered(tv, companion);
     assert.deepEqual(companion.reads, ["/watch/movie%3Am0001/companion?file_id=42&title_page=true&app_language=en"]);
-    assert.deepEqual(await menuRows(tv), ["favorites", "watched", "catch-me-up", "find-trailers"]);
+    assert.deepEqual(await menuRows(tv), ["watched", "favorites", "add-to-collection-submenu", "catch-me-up", "find-trailers"]);
     const icon = await tv.page.locator(`${ROW} .details-more-icon svg g`).boundingBox();
     assert.ok(icon!.height > 17 && icon!.height <= 24, `the sparkles are as tall as the other rows' symbols, not ${icon!.height}`);
     assert.deepEqual(companion.posts, []);
@@ -177,7 +177,7 @@ catchTest("Another version is another question, and a late answer for the first 
     await tv.page.locator('[data-focus="more"]').focus();
     await tv.page.keyboard.press("Enter");
     await tv.page.locator(".details-more-popover").waitFor();
-    assert.deepEqual(await menuRows(tv), ["favorites", "watched", "find-trailers"]);
+    assert.deepEqual(await menuRows(tv), ["watched", "favorites", "add-to-collection-submenu", "find-trailers"]);
     assert.deepEqual(companion.posts, []);
 });
 
@@ -191,7 +191,7 @@ for (const [name, change] of [
     await tv.page.locator('[data-focus="more"]').focus();
     await tv.page.keyboard.press("Enter");
     await tv.page.locator(".details-more-popover").waitFor();
-    assert.deepEqual(await menuRows(tv), ["favorites", "watched", "find-trailers"]);
+    assert.deepEqual(await menuRows(tv), ["watched", "favorites", "add-to-collection-submenu", "find-trailers"]);
     assert.deepEqual(companion.posts, []);
 });
 

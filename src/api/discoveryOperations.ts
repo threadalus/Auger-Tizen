@@ -1,8 +1,8 @@
 import { decodeCollectionItemsPage, decodeHomeSections, decodePersonalListPage } from "../contracts/v2/catalog.ts";
 import {
     type CatalogFiltersRequest, type CatalogQueryRequest,
-    decodeCatalogFilters, decodeCatalogQueryPage, decodeNotInterestedCapability,
-    decodeCatalogSearchCapabilities, decodeCollectionSharing, decodeLibraryCollections, decodeLibrarySection,
+    decodeAddToCollections, decodeCatalogFilters, decodeCatalogQueryPage, decodeNotInterestedCapability,
+    decodeCatalogSearchCapabilities, decodeCollectionCapabilities, decodeCollectionSharing, decodeLibraryCollections, decodeLibrarySection,
     decodePersonalCollection, decodePersonalCollections, type PersonalCollectionDetails,
 } from "../contracts/v2/discovery.ts";
 import type { RequestSpec } from "./http.ts";
@@ -35,7 +35,27 @@ export const discoveryOperations = {
     getLibraryCollections: (libraryId: string) =>
         read(`/library/${encodeURIComponent(libraryId)}/collections`, decodeLibraryCollections),
     listCollections: () => read("/collections", decodePersonalCollections),
+    listAddToCollections: (containsItem?: string) =>
+        read(`/collections${params({ contains_item: containsItem })}`, decodeAddToCollections),
     getCollectionCapabilities: () => read("/collections/capabilities", decodeCollectionSharing),
+    collectionCapabilities: () => read("/collections/capabilities", decodeCollectionCapabilities),
+    addItemToCollection: (collectionId: string, itemId: string): RequestSpec<undefined> => ({
+        method: "PUT",
+        path: `/collections/${encodeURIComponent(collectionId)}/items/${encodeURIComponent(itemId)}`,
+        body: { position: 0 },
+        successStatus: 204,
+        retry: "never",
+        replayAfterRefresh: false,
+        decode: () => undefined,
+    }),
+    removeItemFromCollection: (collectionId: string, itemId: string): RequestSpec<undefined> => ({
+        method: "DELETE",
+        path: `/collections/${encodeURIComponent(collectionId)}/items/${encodeURIComponent(itemId)}`,
+        successStatus: 204,
+        retry: "never",
+        replayAfterRefresh: false,
+        decode: () => undefined,
+    }),
     getCollection: (id: string, onEtag: (etag: string | undefined) => void): RequestSpec<PersonalCollectionDetails> => ({
         ...read(`/collections/${encodeURIComponent(id)}`, value => decodePersonalCollection(value, id)), onEtag,
     }),

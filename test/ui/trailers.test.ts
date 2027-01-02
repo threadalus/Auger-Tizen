@@ -81,6 +81,9 @@ trailerTest("discovered trailers survive a late watched season readback", async 
     await tv.page.locator(".details-trailer-status").waitFor();
     holdEpisodes = true;
     await tv.page.locator('[data-focus="more"]').click();
+    if (await tv.page.locator('[data-focus="watched-submenu"]').count() > 0) {
+        await tv.page.locator('[data-focus="watched-submenu"]').click();
+    }
     await tv.page.locator('[data-focus="watched"]').click();
     await tv.eventually(async () => heldEpisodes, "watched readback awaits season episodes");
     found = true;

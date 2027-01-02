@@ -1675,7 +1675,8 @@ test("a season pill's menu opens synchronously from its listed watched flag with
         await tv.remote(10009);
         assert.equal(await tv.focused(), "season:1");
         await tv.page.locator('[data-focus="more"]').click();
-        await tv.page.getByRole("button", { name: "Mark Series Watched", exact: true }).click();
+        await tv.page.locator('[data-focus="watched-submenu"]').click();
+        await tv.page.locator('[data-focus="watched"]').click();
         await tv.eventually(async () => catalog.mutations.length === 1 && tv.pendingReplies === 0, "series marked watched");
         await afterPaint(tv);
         await tv.page.locator('[data-focus="season:1"]').focus();

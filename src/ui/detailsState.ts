@@ -26,7 +26,8 @@ import { NotInterestedStore } from "./notInterestedStore.ts";
 import { ratingOperations } from "../api/ratingOperations.ts";
 import { RatingEditor, type RatingStep } from "./ratingEditor.ts";
 import { type EpisodeCodeStyle, episodeText, rowFor } from "./episodeLabel.ts";
-import { savedPositionIsInEdition } from "../contracts/v2/versions.ts";
+import { currentEdition, editions, savedPositionIsInEdition } from "../contracts/v2/versions.ts";
+import { AddToCollectionModel } from "./addToCollection.ts";
 
 /** A failure Apple TV presents as a system alert with one OK button. */
 export interface DetailsAlert {
@@ -119,7 +120,20 @@ export class DetailsState {
     series: SeriesEpisodes | undefined;
     detail: ItemDetail;
     selectedFileId: string | undefined;
-    panel: "audio" | "version" | "subtitles" | "more" | "synopsis" | "catch-me-up" | undefined;
+    /** Explicit Edition pick (`DetailPlaybackSelection.editionId`, silo-apple b4e4855e). */
+    selectedEditionId: string | undefined;
+    panel: "edition" | "audio" | "version" | "subtitles" | "more" | "synopsis" | "catch-me-up" | undefined;
+    /** Active submenu inside More (`watched` or `add-to-collection`). */
+    moreSubmenu: "watched" | "add-to-collection" | undefined;
+    /** Row to focus on returning from a More submenu. */
+    moreFocusKey: string | undefined;
+    /** TVAddToCollectionMenu model for movies and series. */
+    addToCollection: AddToCollectionModel | undefined;
+    private addToCollectionEmptyHint = false;
+    private addToCollectionAlertShown = false;
+    /** Called when Add to Collection settles a toggle so affected collection pages and the Details collections row refresh. */
+    onCollectionChanged: ((collectionId: string) => void) | undefined;
+    episodeWatchedPending = false;
     get audioOpen(): boolean { return this.panel === "audio"; }
     preparingPlay = false;
     failedPlay: PlayRequest | undefined;
@@ -139,7 +153,7 @@ export class DetailsState {
     private episodeFocusOwner: string | undefined;
     private episodeEpoch = 0;
     private episodeController: AbortController | undefined;
-    private pendingEpisodePanel: { id: string; panel: "audio" | "subtitles" | "version" } | undefined;
+    private pendingEpisodePanel: { id: string; panel: "edition" | "audio" | "subtitles" | "version" } | undefined;
     private episodePreferenceDirty = false;
     private episodePreferenceSource: string | undefined;
     get unsettledEpisode(): DetailsState | undefined {
@@ -152,7 +166,7 @@ export class DetailsState {
      */
     get playTarget(): PlayChoices | undefined {
         const owner = this.nextEpisodeState ?? this;
-        return playChoices(owner.detail, owner.selectedFileId, owner.preferredQuality);
+        return playChoices(owner.detail, owner.selectedFileId, owner.preferredQuality, owner.selectedEditionId);
     }
     /** Offers a recap before Play. Only a title page has one. */
     catchMeUp: CatchMeUp | undefined;
@@ -336,7 +350,7 @@ export class DetailsState {
         this.userRating = this.confirmedRating = detail.userRating;
     }
 
-    get pending(): boolean { return [...this.changes.values()].some(change => change.pending) || [...this.seasonStates.values()].some(state => state.pending) || this.ratingSync.kind === "writing" || this.ratingSync.kind === "reloading"; }
+    get pending(): boolean { return this.episodeWatchedPending || [...this.changes.values()].some(change => change.pending) || [...this.seasonStates.values()].some(state => state.pending) || this.ratingSync.kind === "writing" || this.ratingSync.kind === "reloading"; }
 
     /** ItemDetailViewModel.canRate: a live movie or series page. On a series it rates the series, never the episode the hero shows. */
     get canRate(): boolean { return this.controller !== undefined && (this.detail.type === "movie" || this.detail.type === "series"); }
@@ -498,6 +512,7 @@ export class DetailsState {
         this.detail = detail;
         this.seedRating(detail.userRating);
         if (!detail.versions.some(file => file.fileId === this.selectedFileId)) this.selectedFileId = undefined;
+        if (this.selectedEditionId !== undefined && !editions(detail.versions, detail.playbackVariants).some(cut => cut.id === this.selectedEditionId)) this.selectedEditionId = undefined;
         this.invalidateEpisodes();
         if (changedTarget) {
             this.nextEpisode = undefined;
@@ -617,7 +632,14 @@ export class DetailsState {
         this.controller = undefined;
         this.stopAuthority?.();
         this.stopAuthority = undefined;
+        this.addToCollection?.stop();
+        this.addToCollection = undefined;
+        this.addToCollectionEmptyHint = false;
+        this.addToCollectionAlertShown = false;
         this.panel = undefined;
+        this.moreSubmenu = undefined;
+        this.moreFocusKey = undefined;
+        this.episodeWatchedPending = false;
         this.preparingPlay = false;
         this.nextEpisodeLoading = false;
     }
@@ -630,8 +652,31 @@ export class DetailsState {
 
     select(fileId: string | undefined): void {
         if (fileId !== undefined && !this.detail.versions.some((file) => file.fileId === fileId)) return;
-        if (fileId !== playChoices(this.detail, this.selectedFileId, this.preferredQuality)?.fromStart.fileId) this.audioPick = undefined;
+        const previousFileId = playChoices(this.detail, this.selectedFileId, this.preferredQuality, this.selectedEditionId)?.fromStart.fileId;
+        if (fileId !== undefined) {
+            const picked = this.detail.versions.find(file => file.fileId === fileId);
+            this.selectedEditionId = currentEdition(this.detail.versions, picked, this.detail.playbackVariants)?.id;
+        }
         this.selectedFileId = fileId;
+        const nextFileId = playChoices(this.detail, this.selectedFileId, this.preferredQuality, this.selectedEditionId)?.fromStart.fileId;
+        if (nextFileId !== previousFileId) {
+            this.audioPick = undefined;
+            if (this.subtitlePick?.intent.kind !== "off") this.subtitlePick = undefined;
+        }
+        this.changed();
+    }
+
+    /** DetailPlaybackSelection.selectEdition (silo-apple b4e4855e): return Version to Auto within the chosen cut. */
+    selectEdition(id: string): void {
+        if (!editions(this.detail.versions, this.detail.playbackVariants).some(cut => cut.id === id)) return;
+        const previousFileId = playChoices(this.detail, this.selectedFileId, this.preferredQuality, this.selectedEditionId)?.fromStart.fileId;
+        this.selectedEditionId = id;
+        this.selectedFileId = undefined;
+        const nextFileId = playChoices(this.detail, this.selectedFileId, this.preferredQuality, this.selectedEditionId)?.fromStart.fileId;
+        if (nextFileId !== previousFileId) {
+            this.audioPick = undefined;
+            if (this.subtitlePick?.intent.kind !== "off") this.subtitlePick = undefined;
+        }
         this.changed();
     }
 
@@ -663,6 +708,9 @@ export class DetailsState {
         this.audioPreference.restore(previous.audioPreference);
         this.subtitlePreference.restore(previous.subtitlePreference);
         if (this.detail.versions.some(file => file.fileId === previous.selectedFileId)) this.selectedFileId = previous.selectedFileId;
+        if (previous.selectedEditionId !== undefined && editions(this.detail.versions, this.detail.playbackVariants).some(cut => cut.id === previous.selectedEditionId)) {
+            this.selectedEditionId = previous.selectedEditionId;
+        }
         this.audioPick = previous.audioPick;
         this.audioAuto = previous.audioAuto;
         this.subtitlePick = previous.subtitlePick;
@@ -672,7 +720,7 @@ export class DetailsState {
     }
 
     audioTrackId(explicitOnly = false): string | undefined {
-        const fileId = playChoices(this.detail, this.selectedFileId, this.preferredQuality)?.fromStart.fileId;
+        const fileId = playChoices(this.detail, this.selectedFileId, this.preferredQuality, this.selectedEditionId)?.fromStart.fileId;
         const file = this.detail.versions.find(file => file.fileId === fileId);
         const pick = this.audioPick;
         if (pick === undefined) {
@@ -689,7 +737,7 @@ export class DetailsState {
 
     showPanel(panel: NonNullable<DetailsState["panel"]>): void {
         const needsEpisode = panel !== "more" && panel !== "synopsis" && panel !== "catch-me-up" && this.detail.type === "series";
-        if (needsEpisode && (this.nextEpisodeFailed || this.episodePreferencesBlocked || this.nextEpisode !== undefined && playChoices(this.nextEpisode, this.nextEpisodeState?.selectedFileId, this.nextEpisodeState?.preferredQuality) === undefined)) return;
+        if (needsEpisode && (this.nextEpisodeFailed || this.episodePreferencesBlocked || this.nextEpisode !== undefined && playChoices(this.nextEpisode, this.nextEpisodeState?.selectedFileId, this.nextEpisodeState?.preferredQuality, this.nextEpisodeState?.selectedEditionId) === undefined)) return;
         this.pendingEpisodePanel = undefined;
         const id = this.playbackTargetId;
         if (needsEpisode && this.nextEpisode === undefined && id !== undefined) {
@@ -697,12 +745,57 @@ export class DetailsState {
             this.loadNextEpisode();
             return;
         }
-        this.panel = panel; this.changed();
+        this.panel = panel;
+        this.moreSubmenu = undefined;
+        this.moreFocusKey = undefined;
+        if (panel === "more" && (this.detail.type === "movie" || this.detail.type === "series")) {
+            const targetId = this.detail.type === "series" ? (this.detail.seriesId ?? this.detail.id) : this.detail.id;
+            if (this.addToCollection === undefined || this.addToCollection.contentId !== targetId) {
+                this.addToCollection?.stop();
+                this.addToCollectionEmptyHint = false;
+                this.addToCollectionAlertShown = false;
+                this.addToCollection = new AddToCollectionModel(this.session, targetId, () => this.onAddToCollectionChanged(), collectionId => this.onCollectionChanged?.(collectionId));
+            }
+            this.addToCollection.open();
+        }
+        this.changed();
     }
+
+    private onAddToCollectionChanged(): void {
+        const model = this.addToCollection;
+        const emptyHint = model !== undefined && model.hasLoaded && model.entries.length === 0;
+        const alertShown = model?.hasMutationError === true && model.errorMessage !== undefined;
+        const visibleChange = emptyHint !== this.addToCollectionEmptyHint || alertShown !== this.addToCollectionAlertShown;
+        this.addToCollectionEmptyHint = emptyHint;
+        this.addToCollectionAlertShown = alertShown;
+        if (this.moreSubmenu === "add-to-collection" || visibleChange) {
+            this.changed();
+        }
+    }
+
+    openMoreSubmenu(submenu: "watched" | "add-to-collection"): void {
+        if (this.panel !== "more") return;
+        this.moreSubmenu = submenu;
+        this.moreFocusKey = undefined;
+        this.changed();
+    }
+
+    closeMoreSubmenu(): void {
+        if (this.panel !== "more" || this.moreSubmenu === undefined) {
+            this.closePanel();
+            return;
+        }
+        this.moreFocusKey = this.moreSubmenu === "watched" ? "watched-submenu" : "add-to-collection-submenu";
+        this.moreSubmenu = undefined;
+        this.changed();
+    }
+
     closePanel(): void {
         this.pendingEpisodePanel = undefined;
         const panel = this.panel;
         this.panel = undefined;
+        this.moreSubmenu = undefined;
+        this.moreFocusKey = undefined;
         if (panel === "catch-me-up") {
             this.catchMeUp?.close();
             // More opened it. Without its row there, focus goes to Play.
@@ -717,7 +810,7 @@ export class DetailsState {
 
     selectAudio(ordinal: number | undefined): void {
         if (this.preparingPlay) { this.closeAudio(); return; }
-        const fileId = playChoices(this.detail, this.selectedFileId, this.preferredQuality)?.fromStart.fileId;
+        const fileId = playChoices(this.detail, this.selectedFileId, this.preferredQuality, this.selectedEditionId)?.fromStart.fileId;
         const file = this.detail.versions.find(file => file.fileId === fileId);
         if (file === undefined || (ordinal !== undefined && file.audio?.[ordinal] === undefined)) return;
         this.audioPick = ordinal === undefined ? undefined : { fileId: file.fileId, ordinal, inventory: JSON.stringify([file.audio, file.audioMetadata]) };
@@ -730,7 +823,7 @@ export class DetailsState {
     subtitleIntent(): SubtitleIntent {
         const pick = this.subtitlePick;
         if (pick?.intent.kind === "off") return pick.intent;
-        const fileId = playChoices(this.detail, this.selectedFileId, this.preferredQuality)?.fromStart.fileId;
+        const fileId = playChoices(this.detail, this.selectedFileId, this.preferredQuality, this.selectedEditionId)?.fromStart.fileId;
         const file = this.detail.versions.find(file => file.fileId === fileId);
         if (pick === undefined || pick.fileId !== fileId || pick.inventory !== JSON.stringify(file?.subtitles)) {
             this.subtitlePick = undefined;
@@ -749,7 +842,7 @@ export class DetailsState {
 
     selectSubtitle(choice: number | "off" | undefined): void {
         if (this.preparingPlay) { this.closePanel(); return; }
-        const fileId = playChoices(this.detail, this.selectedFileId, this.preferredQuality)?.fromStart.fileId;
+        const fileId = playChoices(this.detail, this.selectedFileId, this.preferredQuality, this.selectedEditionId)?.fromStart.fileId;
         const file = this.detail.versions.find(file => file.fileId === fileId);
         if (file === undefined) return;
         let intent: SubtitleIntent;
@@ -1019,7 +1112,48 @@ export class DetailsState {
         this.watchedRevision++;
         this.aggregateWatched = undefined;
         if (this.series !== undefined) this.series.seasons = seasons;
+        for (const [number, owner] of this.seasonStates) {
+            const played = seasons.find(season => season.seasonNumber === number)?.userData?.played;
+            if (played === undefined) continue;
+            owner.values.set("watched", played);
+            owner.detail = { ...owner.detail, played };
+            owner.changes.delete("watched");
+        }
         this.warmSeriesEpisodes();
+    }
+
+    /** TVSeriesDetailView.toggleDisplayedEpisodeWatched (silo-apple b4e4855e:899-907). */
+    toggleEpisodeWatched(episodeId: string, played: boolean): void {
+        const controller = this.controller;
+        if (controller === undefined || this.busy || this.detail.type !== "series") return;
+        this.episodeWatchedPending = true;
+        this.changed();
+        const finish = this.cardFlags?.changing(episodeId, "watched");
+        const episodeDetail: ItemDetail = {
+            ...this.detail,
+            id: episodeId,
+            type: "episode",
+            seriesId: this.detail.id,
+            seasonNumber: this.series?.seasonNumber,
+            played,
+        };
+        void (async () => {
+            try {
+                await this.session.call({ ...detailOperations.setPersonal("watched", episodeId, played), profileScoped: true, replayAfterRefresh: false, signal: controller.signal });
+                finish?.(played);
+                if (!this.current(controller)) return;
+                await this.seasonWatchedChanged(episodeDetail, controller.signal);
+            } catch {
+                finish?.();
+                if (!this.current(controller)) return;
+                if (this.presentsAlerts) this.alert = seasonWatchedFailed();
+            } finally {
+                if (this.current(controller)) {
+                    this.episodeWatchedPending = false;
+                    this.changed();
+                }
+            }
+        })();
     }
 
     cachedEpisode(id: string): DetailsState | undefined { return this.episodeStates.get(id); }
