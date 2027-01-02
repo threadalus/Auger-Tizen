@@ -762,7 +762,7 @@ test("a session that ended without a reason stays paused, and restarts for a vie
         else await clock.advance(3000);
         await settle();
         assert.equal(player.state.phase, paused ? "playing" : "starting");
-        assert.equal(avplay.state, paused ? "PAUSED" : "NONE");
+        assert.equal(avplay.state, paused ? "PAUSED" : "IDLE");
         assert.equal(requests(start).length, paused ? 1 : 2);
         player.stop();
     }
