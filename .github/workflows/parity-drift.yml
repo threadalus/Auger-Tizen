@@ -3,7 +3,8 @@ name: Parity drift
 # FEATURES.md tracks parity with the Apple TV and Android TV apps. Each week,
 # compare those repositories with docs/parity/upstream-snapshot.json and keep
 # one open "Parity drift" issue listing what changed upstream, or close it when
-# nothing has. See scripts/parity-drift.py.
+# nothing has. It also lists Apple TV changes that have no issue and no note in
+# docs/parity/apple-changes.json. See scripts/parity-drift.py.
 
 on:
   schedule:
