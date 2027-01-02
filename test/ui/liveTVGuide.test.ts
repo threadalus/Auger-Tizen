@@ -1591,7 +1591,7 @@ for (const membership of ["outside", "favorite", "later page", "filtered 404"]) 
         await tv.eventually(async () => await tv.page.locator(".channel-action:visible").count() === 4, "waiting");
         await tv.remote(427);
         await tv.jump(300);
-        await tv.eventually(async () => await tv.page.locator(".channel-action:visible").count() === 4, "live waiting");
+        await tv.eventually(async () => await tv.page.locator(".channel-action:visible").count() === 5, "live waiting");
         const before = guide(tv).length;
         await tv.page.locator('.channel-card [data-focus="guide"]').click();
         await on(tv, "program:3:" + start);
@@ -1608,7 +1608,7 @@ for (const membership of ["outside", "favorite", "later page", "filtered 404"]) 
     } finally { await tv.page.context().close(); }
 });
 
-test("Guide releases the live grant exactly once, including a connection retry with a session", async () => {
+test("Back releases the live grant exactly once, including a connection retry with a session", async () => {
     const { tv } = await open(5);
     try {
         new FakePlayback(tv.fake);
@@ -1635,8 +1635,9 @@ test("Guide releases the live grant exactly once, including a connection retry w
         });
         await tv.jump(1000);
         await tv.eventually(() => tv.page.evaluate(() => window.webapis.avplay.pendingPrepares === 1), "the same session loads again");
-        await tv.page.locator('.channel-card [data-focus="guide"]').click();
-        await on(tv, "program:0:" + start);
+        assert.equal(await tv.page.locator(".channel-action").count(), 0);
+        await tv.remote(10009);
+        await on(tv, "channel:0");
         await tv.jump(5000);
         assert.deepEqual(tv.fake.requests.filter(r => r.path === path).map(r => r.method), ["GET", "DELETE"]);
         assert.equal(tv.fake.requests.filter(r => r.path === tune).length, 1);

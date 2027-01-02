@@ -2155,10 +2155,10 @@ for (const legacy of [true, false]) test(`the ${legacy ? "lowered" : "modern"} A
         assert.equal(await tv.focused(), "station:ch-000");
         const drawer = tv.page.locator(".channel-drawer");
         assert.equal(await drawer.evaluate(node => getComputedStyle(node).direction), "rtl");
-        assert.equal(await drawer.evaluate(node => node.getBoundingClientRect().right), 1920);
+        assert.equal(await drawer.evaluate(node => node.getBoundingClientRect().right), 780);
         await tv.remote(RIGHT);
         assert.equal(await tv.focused(), "browser:all");
-        assert.equal(await tv.page.locator(".channel-menu").evaluate(node => node.getBoundingClientRect().right), 1920);
+        assert.equal(await tv.page.locator(".channel-menu").evaluate(node => node.getBoundingClientRect().right), 780);
         await tv.remote(LEFT);
         assert.equal(await tv.focused(), "station:ch-000");
         tv.fake.script("/tv/on-now?channel_id=ch-000&upcoming=5", { status: 200, body: fixture("tv_on_now_channel") });

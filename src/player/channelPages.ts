@@ -13,6 +13,11 @@ type Edge = "before" | "after";
 type Read = { edge: Edge; cursor: string } | { edge?: undefined; around?: string | undefined };
 type State = { phase: "ready" } | { phase: "loading" | "failed"; read: Read };
 
+/** LiveTVStore pages of the channel list: 40 with the channel near the middle, then 36 earlier or 40 later. */
+const FIRST_PAGE = 40;
+const AROUND = 20;
+const EARLIER_PAGE = 36;
+
 export function lostTV(error: unknown): boolean {
     return error instanceof ApiError && (error.status === 403 || error.problemId === "capability_disabled");
 }
@@ -23,29 +28,34 @@ export class ChannelPages {
     private readonly clock: Clock;
     private readonly schedule: OnNow;
     private readonly history: ChannelHistory;
+    private readonly paged: boolean;
     private readonly paint: () => void;
     private page: LiveTVOnNowPage | undefined;
     private pending: AbortController | undefined;
     private stopClock: (() => void) | undefined;
     private cancelCheck: (() => void) | undefined;
     private checkedKind = false;
+    /** The rows Apple TV would have read of a lineup this player already holds whole. */
+    private reached: { first: number; end: number } | undefined;
     state: State = { phase: "ready" };
     choice: ChannelChoice = { kind: "all" };
     anchor: string | undefined;
     stations: readonly LiveTVChannel[] = [];
     rows: ReadonlyMap<string, LiveTVOnNowItem> = new Map();
 
-    constructor(session: NativeSession, clock: Clock, schedule: OnNow, history: ChannelHistory, paint: () => void) {
+    constructor(session: NativeSession, clock: Clock, schedule: OnNow, history: ChannelHistory, paged: boolean, paint: () => void) {
         this.session = session;
         this.clock = clock;
         this.schedule = schedule;
         this.history = history;
+        this.paged = paged;
         this.paint = paint;
     }
 
     get count(): number | undefined {
         if (this.choice.kind === "group" && !this.choice.programKind && this.choice.count !== undefined) return this.choice.count;
         if (this.page && (this.page.offset || this.page.page?.hasMore || this.page.searchPartial)) return undefined;
+        if (this.reached && (this.reached.first > 0 || this.reached.end < this.stations.length)) return undefined;
         return this.state.phase === "ready" ? this.stations.length : undefined;
     }
 
@@ -53,11 +63,15 @@ export class ChannelPages {
         this.stop();
         this.choice = choice;
         this.anchor = around;
-        this.page = undefined;
+        this.page = this.reached = undefined;
         this.stations = [];
         this.rows = new Map();
         if (complete?.length && !choice.programKind && (choice.kind === "all" || choice.kind === "search" && !choice.text)) {
             this.state = { phase: "ready" };
+            if (this.paged) {
+                const first = Math.max(0, complete.findIndex(station => station.id === around) - AROUND);
+                this.reached = { first, end: first + FIRST_PAGE };
+            }
             this.watch(complete);
         } else if (delay) {
             this.state = { phase: "loading", read: { around } };
@@ -75,6 +89,13 @@ export class ChannelPages {
     }
 
     near(index: number, delta: number): void {
+        if (this.reached) {
+            const { first, end } = this.reached;
+            if (delta < 0 && index - first < 12) this.reached.first -= EARLIER_PAGE;
+            else if (delta > 0 && end - index <= 6) this.reached.end += FIRST_PAGE;
+            else return;
+            return this.paint();
+        }
         if (!this.page || this.state.phase === "loading") return;
         const before = delta < 0;
         const edge = before ? "before" : "after";
@@ -97,6 +118,7 @@ export class ChannelPages {
     private async load(read: Read, checkingSince?: number): Promise<void> {
         this.pending?.abort();
         this.cancelCheck?.();
+        this.reached = undefined;
         if (!read.edge) {
             this.stopClock?.();
             this.stopClock = undefined;

@@ -59,6 +59,8 @@ interface ChannelBrowserOptions {
     current: LiveTVChannel;
     complete: readonly LiveTVChannel[] | undefined;
     history: ChannelHistory;
+    /** A Server with live channels: Apple TV reads its list in pages. */
+    paged: boolean;
     tip: boolean;
     choice: ChannelChoice;
     anchor?: string | undefined;
@@ -100,7 +102,7 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
     const preview = channelPreview(session, clock, schedule, current, base, select);
     drawer.append(rail, head, type, list, result, menu, preview.column);
     root.append(drawer, preview.preview, hint);
-    const pages = new ChannelPages(session, clock, schedule, history, paint);
+    const pages = new ChannelPages(session, clock, schedule, history, options.paged, paint);
     let menuRead = new AbortController();
     const mounted = new Map<string, ReturnType<typeof stationRow> & { station: LiveTVChannel }>();
     let index = -1;
@@ -113,7 +115,6 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
     let collections: Scope[] = [];
     let scopeIndex = 0;
     let drawn: string | undefined;
-    let favorites = current.favorite || !!complete?.some(item => item.favorite);
     let recent = history.ids.includes(current.id) && !current.unplayable || !!complete?.some(item => !item.unplayable && history.ids.includes(item.id));
     const asked = new Set<string>();
 
@@ -156,7 +157,7 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
         }
         icon("search", choice.kind === "search");
         if (recent) icon("recent", choice.kind === "recent");
-        if (favorites) icon("favorites", choice.kind === "favorites");
+        icon("favorites", choice.kind === "favorites");
         icon("all", choice.kind === "all");
         icon("type", !!choice.programKind);
         if (collections.length) {
@@ -225,7 +226,7 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
                 choose({ kind: "search", text: active.kind === "search" ? active.text : "", programKind }, 0, current.id);
             }, "search");
             if (recent) add("recent", translate("setup.recent"), () => choose({ kind: "recent", programKind }), "recent");
-            if (favorites) add("favorites", translate("tv.guide.favorites"), () => choose({ kind: "favorites", programKind }), "favorites");
+            add("favorites", translate("tv.guide.favorites"), () => choose({ kind: "favorites", programKind }), "favorites");
             add("all", translate("tv.player.allChannels"), () => clearFilter({ kind: "all", programKind }), "all");
             const kinds = add("type", translate("web.tv.typeFilter.label"), () => showMenu("type"), "type");
             if (programKind) kinds.append(el("span", "", kindName(programKind)));
@@ -273,10 +274,6 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
                 recent = items.length > 0;
                 if (!recent) asked.delete("recent");
             });
-        }
-        if (pane === "main" && !complete) {
-            request("favorites", () => session.call({ ...liveTV.onNow(undefined, { favorites_only: true }, 1), signal, profileScoped: true }),
-                page => { favorites = page.items.length > 0; });
         }
         request("collections", () => session.call({ ...liveTV.collections(), signal, profileScoped: true }), page => {
             collections = page.items.filter(item => !item.hidden && item.count > 0).map(item => ({ ...item, kind: "collection" }));
@@ -459,7 +456,6 @@ export function mountChannelBrowser(root: HTMLElement, session: NativeSession, c
             groupsRestarted = false;
             moreGroups = undefined;
             collections = [];
-            favorites = false;
             recent = history.ids.includes(current.id) && !current.unplayable;
             drawRail();
             if (pane) showMenu("main");
