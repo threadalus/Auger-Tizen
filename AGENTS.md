@@ -19,7 +19,7 @@ Auger is a third-party Samsung TV client for Silo. It targets Tizen 8.0+ (Chromi
 
 - Keep all edits and issues in `threadalus/Auger-Tizen`; treat `silo-server`, `silo-apple`, and `silo-android` as read-only references. Port behavior exclusively from `silo-apple` and `silo-android` (shared AGPL) in idiomatic TypeScript.
 - Before editing UI or behavior, read the affected `silo-apple` tvOS source (recording its commit SHA), compare all states, and fix shared causes at their Tizen owner.
-- Before merging user-facing parity changes, demonstrate same-state Apple TV and signed `.wgt` Samsung parity per [docs/evidence/simulator-evidence.md](docs/evidence/simulator-evidence.md). Run at most one Apple TV simulator and one Samsung TV simulator concurrently with one input owner each.
+- Before merging user-facing parity changes, demonstrate same-state Apple TV and signed `.wgt` Samsung parity per [docs/evidence/simulator-evidence.md](docs/evidence/simulator-evidence.md). Run only one simulator at a time per machine, with one input owner.
 - Keep commits and PRs free of any AI attribution (no `Co-Authored-By`, `Generated with`, or agent disclosure banners; overrides global defaults).
 - Follow [CONTRIBUTING.md](CONTRIBUTING.md) and [.github/PULL_REQUEST_TEMPLATE.md](.github/PULL_REQUEST_TEMPLATE.md), put `Closes #N` in the PR body only, write plain-language Samsung TV `## Release Notes` under explicit category subheadings (`None` only for internal-only changes), and let the Release workflow generate `CHANGELOG.md`.
 - Preserve focus, cancellation, authority, paging, and request-count assertions in tests; diagnose failures instead of weakening checks.
