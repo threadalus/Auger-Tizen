@@ -301,6 +301,24 @@ for (const [language, enter, leave] of [["ar", LEFT, RIGHT], ["en", RIGHT, LEFT]
             assert.equal(await tv.focused(), firstCard, "Down past the flyout exits to content");
             assert.equal(await panel.isVisible(), false);
             assert.equal(await tv.page.locator(".skyline-flyout").isVisible(), false);
+            // Batch 04 RTL parity: 120 ms dwell previews flyout immediately on trailing side, Up from row 0 keeps preview open,
+            // sideways switches to headerless For You at 0 ms, and Profile header shows 52 px avatar with normal-case server line.
+            await tv.page.locator('[data-focus="movies"]').focus();
+            await tv.jump(120);
+            assert.equal(await panel.isVisible(), true, `${language}: 120ms dwell opens Movies preview`);
+            assert.equal(await tv.page.locator(".skyline-flyout").isVisible(), true, `${language}: flyout opens with preview`);
+            await tv.remote(DOWN);
+            await tv.remote(38);
+            assert.equal(await tv.focused(), "movies", `${language}: Up past row 0 returns to Movies tab`);
+            assert.equal(await panel.isVisible(), true, `${language}: Movies preview stays open after Up`);
+            await tv.page.locator('[data-focus="for_you"]').focus();
+            assert.equal(await panel.isVisible(), true, `${language}: sideways focus switches to For You at 0ms`);
+            assert.equal(await panel.locator(".skyline-menu-header").count(), 0, `${language}: For You has no visible header`);
+            await tv.page.locator('[data-focus="profiles"]').focus();
+            assert.equal(await panel.isVisible(), true, `${language}: sideways focus switches to Profile at 0ms`);
+            const avatarW = await panel.locator(".skyline-profile-header .navigation-avatar").evaluate(n => Math.round(n.getBoundingClientRect().width));
+            assert.equal(avatarW, 52, `${language}: Profile header avatar is 52px`);
+            await tv.remote(10009);
         });
     });
 }

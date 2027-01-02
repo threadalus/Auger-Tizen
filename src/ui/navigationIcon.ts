@@ -29,7 +29,7 @@ const PATHS = {
     Recommended: "M10 5 12 11 18 13 12 15 10 21 8 15 2 13 8 11ZM19 2 20 5 23 6 20 7 19 10 18 7 15 6 18 5Z",
     Collections: "M2 8 12 3 22 8 12 13ZM2 13 12 18 22 13M2 18 12 23 22 18",
     Browse: "M3 3H9V9H3ZM15 3H21V9H15ZM3 15H9V21H3ZM15 15H21V21H15Z",
-    movies: "M3 5H21V20H3ZM3 10H21M7 5 10 10M14 5 17 10",
+    movies: "M7 3H17M5 6H19M3 9H21V21H3ZM7 9V21M17 9V21M3 13H7M3 17H7M17 13H21M17 17H21M7 15H17",
     series: "M3 7H21V20H3ZM7 2 12 7 17 2",
     mixed: "M2 8 12 3 22 8 12 13ZM2 13 12 18 22 13M2 18 12 23 22 18",
     watchlist: "M6 3H18V22L12 18 6 22Z",
@@ -68,6 +68,12 @@ const FILLED: Readonly<Record<string, { readonly fill: string; readonly stroke?:
     volume: { fill: "M3 9H7L12 4Q13 3 13 5V19Q13 21 12 20L7 15H3Q2 15 2 14V10Q2 9 3 9Z", stroke: "M16 8A6 6 0 0 1 16 16M19 5A10 10 0 0 1 19 19", strokeWidth: 2.5 },
     // person.2.fill
     "switch-profile": { fill: "M4.2 2.1A4.3 4.3 0 1 1 4.2 10.7 4.3 4.3 0 0 1 4.2 2.1ZM18.5 .8A5.3 5.3 0 1 1 18.5 11.4 5.3 5.3 0 0 1 18.5 .8ZM-3.7 20.2C-3.7 16.3 0 13.2 4.2 13.2C6.2 13.2 8 13.8 9.4 14.9C7.8 16.6 6.9 18.4 6.9 20.2V22.2H-1.7Q-3.7 22.2 -3.7 20.2ZM8.3 20.2C8.3 16 13 12.7 18 12.7S27.7 16 27.7 20.2Q27.7 22.2 25.7 22.2H10.3Q8.3 22.2 8.3 20.2Z" },
+    // person.fill.badge.plus (silo-apple b4e4855e Components/ProfileMenuRow.swift:52)
+    "add-profile": {
+        fill: "M14.2 1.2A4.9 4.9 0 1 1 14.2 11 4.9 4.9 0 0 1 14.2 1.2ZM5.2 20.1C5.2 15.8 9.2 12.8 14.2 12.8S23.2 15.8 23.2 20.1Q23.2 22.2 21.1 22.2H7.3Q5.2 22.2 5.2 20.1Z",
+        stroke: "M2.1 5.6V13.4M-1.8 9.5H6",
+        strokeWidth: 2.5,
+    },
     // clock.fill
     history: { fill: "M12 0A12 12 0 1 1 12 24 12 12 0 0 1 12 0ZM12 4.4A.95 .95 0 0 0 11.05 5.35V11.05H7.4A.95 .95 0 0 0 7.4 12.95H12A.95 .95 0 0 0 12.95 12V5.35A.95 .95 0 0 0 12 4.4Z" },
     // paperplane.fill

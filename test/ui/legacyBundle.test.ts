@@ -2575,6 +2575,35 @@ test("the lowered bundle exits multi-library and single-library pickers downward
         assert.equal(await tv.focused(), "movie:m0001");
         assert.equal(await selector.isVisible(), false);
 
+        // Batch 04 lowered-bundle checks: 120 ms dwell + immediate flyout preview, Up past row 0 preview return,
+        // 0 ms sideways switch to headerless For You and 52 px Profile header, and Back on non-Home keeping Home tab focus.
+        await tv.page.locator('[data-focus="series"]').focus();
+        await tv.jump(120);
+        assert.equal(await selector.isVisible(), true, "lowered bundle opens dwell at 120ms");
+        assert.equal(await flyout.isVisible(), true, "lowered bundle previews flyout immediately");
+        await tv.page.keyboard.press("ArrowDown");
+        await tv.page.keyboard.press("ArrowUp");
+        assert.equal(await tv.focused(), "series", "lowered bundle Up past row 0 returns to tab");
+        assert.equal(await selector.isVisible(), true, "lowered bundle keeps preview open after Up");
+        await tv.page.locator('[data-focus="for_you"]').focus();
+        assert.equal(await selector.isVisible(), true, "lowered bundle switches sideways to For You at 0ms");
+        assert.equal(await selector.locator(".skyline-menu-header").count(), 0, "lowered bundle For You has no visible header");
+        await tv.page.locator('[data-focus="profiles"]').focus();
+        assert.equal(await selector.isVisible(), true, "lowered bundle switches sideways to Profile at 0ms");
+        await tv.page.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished.catch(() => undefined))));
+        const legacyProfile = await selector.locator(".skyline-profile-header").evaluate(node => ({
+            avatar: Math.round(node.querySelector<HTMLElement>(".navigation-avatar")!.getBoundingClientRect().width),
+            serverColor: getComputedStyle(node.querySelector<HTMLElement>(".skyline-profile-server")!).color,
+        }));
+        assert.deepEqual(legacyProfile, { avatar: 52, serverColor: "rgba(255, 255, 255, 0.75)" });
+        await tv.remote(BACK);
+        await tv.page.locator('[data-focus="movies"]').click();
+        await tv.page.locator('.browse[data-view="library:12"]').waitFor();
+        await tv.page.locator('[data-focus="movies"]').focus();
+        await tv.remote(BACK);
+        await tv.page.locator('.browse[data-view="home"]').waitFor();
+        assert.equal(await tv.focused(), "home", "lowered bundle Back on non-Home tab focuses Home tab");
+
         assert.deepEqual(violations, []);
         assert.deepEqual(tv.console, []);
     } finally { await tv.page.context().close(); }

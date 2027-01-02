@@ -49,6 +49,10 @@ const MARQUEE_BACKDROP_HOLD_CAP_MILLISECONDS = 320;
 const PANEL_LEAVE_MILLISECONDS = 200;
 /** SiloTheme.Skyline.cascadeMaxVisibleRows: a longer library list scrolls inside the panel. */
 const LIBRARY_LIST_MAX_ROWS = 6;
+/** SiloTheme.Skyline.cascadeDwellMilliseconds (silo-apple b4e4855e Theme/SiloTheme.swift:164). */
+const DWELL_MILLISECONDS = 120;
+/** SiloTheme.Skyline.flyoutFollowDebounceMilliseconds (silo-apple b4e4855e Theme/SiloTheme.swift:193). */
+const FLYOUT_FOLLOW_MILLISECONDS = 150;
 
 interface ProfileMenu {
     readonly notifications?: () => void;
@@ -65,6 +69,8 @@ interface ProfileMenu {
     readonly signOut?: () => void;
     readonly switchServer?: () => void;
     readonly serverName?: () => string | undefined;
+    readonly multiAccountOnServer?: () => boolean;
+    readonly onOpen?: () => void;
     readonly accountName?: string;
     readonly lastAccount?: boolean;
 }
@@ -151,7 +157,6 @@ export class Skyline {
     private panelAnchor: string | undefined;
     private shortcutSelection: string | undefined;
     private panelLibrary: UserLibrary | undefined;
-    private panelTitle = "";
     private confirmation = false;
 
     /** True while the Sign Out confirmation dialog is open over Skyline. */
@@ -210,7 +215,7 @@ export class Skyline {
     private immediatePreview = true;
     private readonly container: HTMLElement;
     private readonly clock: Clock;
-    private readonly activate: (target: RootTarget, mode?: LibraryMode) => void;
+    private readonly activate: (target: RootTarget, mode?: LibraryMode, keepBarFocus?: boolean) => void;
     private readonly profiles: ProfileMenu;
     private readonly refresh: (focus?: FocusTarget) => void;
     private readonly storage: PublicStorage | undefined;
@@ -237,7 +242,7 @@ export class Skyline {
     constructor(
         container: HTMLElement,
         clock: Clock,
-        activate: (target: RootTarget, mode?: LibraryMode) => void,
+        activate: (target: RootTarget, mode?: LibraryMode, keepBarFocus?: boolean) => void,
         profiles: ProfileMenu,
         refresh: (focus?: FocusTarget) => void,
         storage: PublicStorage | undefined,
@@ -273,8 +278,37 @@ export class Skyline {
         this.marquee.setAttribute("aria-atomic", "true");
         container.addEventListener("focusin", this.onFocus);
         document.addEventListener(PERFORMANCE_MODE_CHANGE, this.onPerformanceMode);
+        window.addEventListener("resize", this.onResize);
         container.addEventListener("keydown", this.onKey, true);
         this.body.addEventListener(SCROLL_START_EVENT, this.onRowScrollStart);
+    }
+
+    private readonly onResize = (): void => {
+        if (this.visible) this.syncTabLayout();
+    };
+
+    /**
+     * TVTopMenuBar.tabCluster / centeredTabCluster(compact:) (silo-apple b4e4855e TVTopMenuBar.swift:488-526, :568-573):
+     * when Live TV is present, widen the centered lane to clear wordmark + gap on each side and try compact spacing
+     * (4 px gap, 24 pt font, 18 pt horizontal padding) before falling back to horizontal scrolling.
+     */
+    private syncTabLayout(): void {
+        this.tabs.classList.remove("skyline-tabs-wide", "skyline-tabs-compact");
+        if (!this.liveEnabled || !this.tabs.isConnected) return;
+        if (this.rootItems.length > 0 && this.rootItems[0]!.element.offsetWidth === 0) return;
+        const available = (this.nav.clientWidth || 1744) - 208;
+        const measure = (gap: number): number => {
+            const searchWidth = this.searchItem?.element.offsetWidth || 58;
+            const rootWidths = this.rootItems.reduce((sum, item) => sum + item.element.offsetWidth, 0);
+            const rootsGap = Math.max(0, this.rootItems.length - 1) * gap;
+            return searchWidth + gap + rootWidths + rootsGap + gap + 58;
+        };
+        if (measure(8) <= available) {
+            this.tabs.classList.add("skyline-tabs-wide");
+            return;
+        }
+        this.tabs.classList.add("skyline-tabs-compact");
+        if (measure(4) > available) this.tabs.classList.remove("skyline-tabs-compact");
     }
 
     private avatarState: { readonly name: string; readonly reference: string | undefined; readonly baseUrl: string; readonly text?: string | undefined } | undefined;
@@ -378,6 +412,7 @@ export class Skyline {
             } else this.rootItems.pop()?.element.remove();
             this.syncItems();
             this.syncSelection(this.selected, false);
+            this.syncTabLayout();
             const anchor = this.rootItems.find(item => item.key === this.panelAnchor);
             if (anchor) this.positionRootPanel(anchor);
             return;
@@ -407,6 +442,7 @@ export class Skyline {
         // Removing the focused tab moves focus to the next control, the first title. Put the same
         // tab back when it is still in the strip, before that move can be recorded as content focus.
         if (focusedKey !== undefined) this.items.find((item) => item.key === focusedKey)?.element.focus({ preventScroll: true });
+        this.syncTabLayout();
         this.updateChrome();
     }
 
@@ -444,7 +480,7 @@ export class Skyline {
     }
 
 
-    private commit(target: RootTarget, mode?: LibraryMode): void {
+    private commit(target: RootTarget, mode?: LibraryMode, keepBarFocus = false): void {
         if (!this.visible) return;
         const anchor = this.panelAnchor;
         this.shortcutSelection = typeof target !== "string" && this.panelAnchor?.startsWith("library:") ? this.panelAnchor : undefined;
@@ -457,7 +493,7 @@ export class Skyline {
         // Loading can briefly restore the tab before content takes focus.
         this.dismissedAnchor = anchor;
         this.cancelDwell();
-        this.activate(target, mode);
+        this.activate(target, mode, keepBarFocus);
     }
 
     setAvatar(name: string, reference: string | undefined, baseUrl: string, text?: string): void {
@@ -550,6 +586,7 @@ export class Skyline {
                 if (existing !== node) this.body.insertBefore(node, existing ?? null);
             });
             while (this.body.children.length > view.content.length) this.body.lastElementChild?.remove();
+            this.syncTabLayout();
         };
         this.syncSurfaceState();
         if (preview && !this.translationArmed) this.armTranslation();
@@ -1033,6 +1070,17 @@ export class Skyline {
         this.refresh();
     }
 
+    /** TVMainTabView.leavePanelForAnchor(closing: false) (silo-apple b4e4855e TVMainTabView.swift:1192-1225):
+     *  Up past row 0 returns focus to the top-bar anchor while keeping the dropdown (and flyout) open as preview. */
+    private leavePanelForPreview(): void {
+        const anchorKey = this.panelAnchor;
+        if (anchorKey === undefined || this.selector.hidden) { this.back(); return; }
+        this.cancelDwell();
+        this.cancelFlyout();
+        this.items.find(item => item.key === anchorKey)?.element.focus({ preventScroll: true });
+        this.updateChrome();
+    }
+
     private back(): boolean {
         if (!this.selector.hidden) {
             const type = this.panelAnchor;
@@ -1041,7 +1089,7 @@ export class Skyline {
             this.refresh({ zone: "nav", key: type ?? this.selected });
         } else if (!this.nav.contains(document.activeElement)) {
             this.items.find((item) => item.key === this.selected)?.element.focus({ preventScroll: true });
-        } else if (this.selected !== "home") this.commit("home");
+        } else if (this.selected !== "home") this.commit("home", undefined, true);
         // handleExitPress (TVTopMenuBar.swift:643-656): on Home, Back from any other bar element returns to the Home tab first.
         else if (document.activeElement !== this.items.find(item => item.key === "home")?.element) this.items.find(item => item.key === "home")?.element.focus({ preventScroll: true });
         else return false;
@@ -1065,9 +1113,12 @@ export class Skyline {
         const row = this.panel.find((candidate) => candidate.element === event.target);
         if (row !== undefined) {
             if (this.profileOpen || !row.key.startsWith("library:")) return;
-            this.libraryRow = row;
             this.cancelFlyout();
-            this.cancelFlyout = this.clock.schedule(() => this.showFlyout(row), 150);
+            if (this.libraryRow === row && !this.flyout.hidden) {
+                this.positionFlyout();
+                return;
+            }
+            this.cancelFlyout = this.clock.schedule(() => this.showFlyout(row), FLYOUT_FOLLOW_MILLISECONDS);
             return;
         }
         const item = this.items.find((candidate) => candidate.element === event.target);
@@ -1088,31 +1139,44 @@ export class Skyline {
         for (const tab of this.items) {
             if (tab.element.hasAttribute("data-selection-motion")) tab.element.removeAttribute("data-selection-motion");
         }
-        const dismissed = !this.selector.hidden;
-        this.close();
-        if (dismissed) {
+        const wasOpen = !this.selector.hidden && !this.confirmation;
+        // TVMainTabView.handleFocusReturnedFromPanel (silo-apple b4e4855e TVMainTabView.swift:1214-1225):
+        // returning to this open panel's own anchor keeps it showing as a passive preview.
+        if (wasOpen && item.key === this.panelAnchor) {
+            this.cancelDwell();
+            this.cancelFlyout();
+            this.updateChrome();
+            return;
+        }
+        if (this.roots.contains(item.element)) {
+            const rowRect = this.roots.getBoundingClientRect();
+            const rect = item.element.getBoundingClientRect();
+            const delta = rect.left < rowRect.left ? rect.left - rowRect.left : rect.right > rowRect.right ? rect.right - rowRect.right : 0;
+            if (delta !== 0) this.scroll.move(this.roots, this.roots.scrollLeft + delta, 0);
+        }
+        if (wasOpen) {
+            // TVTopMenuBar.scheduleDwell (silo-apple b4e4855e TVTopMenuBar.swift:776-786): while a panel is open,
+            // moving sideways to another panel-bearing item replaces it immediately (0 ms); otherwise close it now.
+            this.dismissedAnchor = undefined;
+            if (item.key === "profiles") { this.openProfile(); return; }
+            if (item.element.hasAttribute("aria-haspopup")) { this.openRootPanel(item); return; }
+            this.close();
             this.refresh({ zone: "nav", key: item.key });
-            if (!item.element.isConnected) return;
+            return;
         }
         if (this.dismissedAnchor === item.key) return;
         this.dismissedAnchor = undefined;
-        if (this.roots.contains(item.element)) {
-            const row = this.roots.getBoundingClientRect();
-            const rect = item.element.getBoundingClientRect();
-            const delta = rect.left < row.left ? rect.left - row.left : rect.right > row.right ? rect.right - row.right : 0;
-            if (delta !== 0) this.scroll.move(this.roots, this.roots.scrollLeft + delta, 0);
-        }
         if (item.key === "profiles") {
             this.cancelDwell = this.clock.schedule(() => {
                 if (document.activeElement === item.element && this.visible) this.openProfile();
-            }, 250);
+            }, DWELL_MILLISECONDS);
             return;
         }
         if (!item.element.hasAttribute("aria-haspopup")) return;
         this.cancelDwell = this.clock.schedule(() => {
             if (document.activeElement !== item.element || !this.visible) return;
             this.openRootPanel(item);
-        }, 250);
+        }, DWELL_MILLISECONDS);
     };
 
     private menuItem(key: string, title: string, action: () => void, icon = key): FocusItem {
@@ -1125,18 +1189,16 @@ export class Skyline {
 
     private renderPanel(): void {
         const rows = this.panel.map(item => item.element);
-        // TVCascadeSelector.swift:225-236, :285-296 (silo-apple b4e4855e): library pickers omit any visible header;
-        // the spoken name stays on aria-label. For You keeps its hidden-from-VoiceOver header.
-        const header = this.panelAnchor === "for_you" ? el("div", "skyline-menu-header", this.panelTitle) : undefined;
-        if (header !== undefined) header.setAttribute("aria-hidden", "true");
+        // TVCascadeSelector.swift:225-236, :285-296 & TVTopMenuBar.swift:1066-1096 (silo-apple b4e4855e):
+        // library pickers and For You omit any visible header; spoken names stay on aria-label.
         if (rows.length <= LIBRARY_LIST_MAX_ROWS || rows[0]?.getAttribute("role") !== "menuitemradio") {
-            replaceNodes(this.selector, header === undefined ? rows : [header, ...rows]);
+            replaceNodes(this.selector, rows);
             return;
         }
         const list = el("div", "skyline-menu-list");
         list.setAttribute("role", "group");
         list.append(...rows);
-        replaceNodes(this.selector, header === undefined ? [list] : [header, list]);
+        replaceNodes(this.selector, [list]);
     }
 
     /** TVCascadeSelector.scrollFocusedLibrary: a scrolling list keeps the focused row in the middle. */
@@ -1151,43 +1213,50 @@ export class Skyline {
 
     private openRootPanel(item: FocusItem): void {
         this.close();
-        this.panelAnchor = item.key;
-        this.selector.setAttribute("data-menu-kind", item.key === "for_you" ? "for_you" : "library");
+        const live = this.items.find(candidate => candidate.key === item.key) ?? item;
+        this.panelAnchor = live.key;
+        this.selector.setAttribute("data-menu-kind", live.key === "for_you" ? "for_you" : "library");
         let spoken: string;
-        if (item.key === "for_you") {
+        if (live.key === "for_you") {
             spoken = translate("menu.forYou.spoken");
-            this.panelTitle = translate("menu.forYou.header");
             const personal = this.profiles.personal;
             this.panel = personal === undefined ? [] : (["watchlist", "favorites"] as const).map(source => this.menuItem(source, translate(PERSONAL_MENU_TITLES[source]), () => { this.close(); personal(source); }));
             this.panel.push(this.menuItem("recommendations", translate("forYou.recommendations"), () => this.commit("for_you"), "Recommended"));
             // bookmark.fill, heart.fill and sparkles are solid glyphs (TVTopMenuBar.swift:1034-1037).
             for (const row of this.panel) row.element.querySelector("svg")?.setAttribute("fill", "currentColor");
         } else {
-            const shortcut = this.libraries.find(library => item.key === `library:${library.id}`);
-            const type = item.key === "music" ? "music" : item.key === "audiobooks" || shortcut?.type === "audiobooks" ? "audiobooks" : item.key === "series" || shortcut?.type === "series" ? "series" : "movies";
+            const shortcut = this.libraries.find(library => live.key === `library:${library.id}`);
+            const type = live.key === "music" ? "music" : live.key === "audiobooks" || shortcut?.type === "audiobooks" ? "audiobooks" : live.key === "series" || shortcut?.type === "series" ? "series" : "movies";
             this.panelTab = type;
             this.panelLibrary = shortcut;
             const libraries = this.forType(type);
             const single = shortcut ?? (libraries.length === 1 ? libraries[0] : undefined);
-            this.panelTitle = "";
             // TVCascadeSelector: a library list is spoken by its type, a single library's section list by the library.
             spoken = single === undefined ? translate(LIBRARIES_SPOKEN[type]) : translate("menu.cascade.sectionsSpoken", { library: single.name });
             this.panel = single === undefined ? libraries.map(library => {
-                // TVCascadeSelector.swift:262-270 (silo-apple b4e4855e): mixed libraries use the stacked-layers glyph;
-                // active scope shows a trailing checkmark, other libraries show a trailing chevron.
+                // TVCascadeSelector.swift:262-270, :525 & TVMainTabView.swift:925, :1337 (silo-apple b4e4855e):
+                // selecting a library row commits that scope and resets its pill to Recommended.
                 const current = library.id === this.scope(type)?.id;
-                const row = this.menuItem(`library:${library.id}`, library.name, () => this.commit({ ...library, type }), library.type === "mixed" ? "mixed" : type);
+                const row = this.menuItem(`library:${library.id}`, library.name, () => this.commit({ ...library, type }, "Recommended"), library.type === "mixed" ? "mixed" : type);
                 row.element.appendChild(trailingIcon(current));
                 row.element.setAttribute("role", "menuitemradio");
                 row.element.setAttribute("aria-checked", String(current));
                 return row;
             }) : this.modeItems(single, type);
         }
-        this.positionRootPanel(item);
+        this.positionRootPanel(live);
         this.renderPanel();
         this.selector.setAttribute("aria-label", spoken);
         this.selector.hidden = false;
         this.updateChrome();
+        // TVCascadeSelector.swift:126, :142, :165-170 (silo-apple b4e4855e): show the sections flyout immediately
+        // alongside multi-library pickers (even in preview), anchored to the active or first library.
+        const multiLibrary = this.panel[0]?.element.getAttribute("role") === "menuitemradio";
+        if (multiLibrary) {
+            const current = this.panelTab === undefined ? undefined : this.scope(this.panelTab);
+            const anchorRow = this.panel.find(row => row.key === `library:${current?.id}`) ?? this.panel[0];
+            if (anchorRow !== undefined) { this.showFlyout(anchorRow); return; }
+        }
         this.refresh();
     }
 
@@ -1211,12 +1280,11 @@ export class Skyline {
         const key = remoteKey(event);
         const anchor = this.items.find(item => item.element === document.activeElement);
         if (key === "down" && anchor?.element.hasAttribute("aria-haspopup")) {
-            // Down enters the avatar menu unless Back has closed it. A press before the
-            // dwell finishes still opens the menu. After Back, the page's first card is
-            // the candidate, so that Down is left for the content focus host.
-            if (anchor.key === "profiles" && !this.profileOpen && this.dismissedAnchor === "profiles") return;
+            // TVTopMenuBar.swift:296, :723 & TVMainTabView.swift:1067-1080 (silo-apple b4e4855e):
+            // Down on any menu-bearing bar element (including the avatar after Back) always opens and enters its menu.
             event.preventDefault();
             this.cancelDwell();
+            this.dismissedAnchor = undefined;
             // enterOpenPanel (TVMainTabView.swift:845-853): a panel the dwell already opened is entered, not reopened.
             if (this.selector.hidden || this.panelAnchor !== anchor.key) {
                 if (anchor.key === "profiles") this.openProfile();
@@ -1240,7 +1308,7 @@ export class Skyline {
             }
             if (key === "up") {
                 event.preventDefault();
-                if (flyoutIndex === 0) this.back();
+                if (flyoutIndex === 0) this.leavePanelForPreview();
                 else this.flyoutItems[flyoutIndex - 1]?.element.focus({ preventScroll: true });
                 return;
             }
@@ -1254,7 +1322,7 @@ export class Skyline {
         const index = this.panel.findIndex((row) => row.element === document.activeElement);
         if (index === 0 && key === "up" && !this.confirmation) {
             event.preventDefault();
-            this.back();
+            this.leavePanelForPreview();
             return;
         }
         // TVCascadeSelector.swift:515-541 & TVTopMenuBar.swift:1091-1094 (silo-apple b4e4855e):
@@ -1299,6 +1367,7 @@ export class Skyline {
         this.scroll.stop();
         this.container.removeEventListener("focusin", this.onFocus);
         document.removeEventListener(PERFORMANCE_MODE_CHANGE, this.onPerformanceMode);
+        window.removeEventListener("resize", this.onResize);
         this.container.removeEventListener("keydown", this.onKey, true);
         this.scopes.clear();
     }
@@ -1327,6 +1396,18 @@ export class Skyline {
         return this.visible && this.marqueeShown && this.marquee.isConnected;
     }
 
+    /** Rebuilds the open profile menu if the profile row changed after an open-time refresh (TVMainTabView.swift:1001-1010). */
+    refreshProfileMenu(): void {
+        if (!this.profileOpen || this.selector.hidden || this.confirmation) return;
+        const singleProfile = this.profiles.profileCount?.() === 1;
+        const profileLimit = this.profiles.profileLimit?.();
+        const expectedKey = singleProfile && profileLimit !== undefined && profileLimit <= 1
+            ? undefined
+            : this.profiles.addProfile !== undefined && singleProfile ? "add-profile" : "switch-profile";
+        const currentKey = this.panel.find(item => item.key === "add-profile" || item.key === "switch-profile")?.key;
+        if (expectedKey !== currentKey) this.rebuildProfile();
+    }
+
     /** A row appearing or going while the menu is open replaces every row, so focus returns to the row it was on. */
     private rebuildProfile(): void {
         const focusedKey = this.panel.find(item => item.element === document.activeElement)?.key;
@@ -1339,10 +1420,12 @@ export class Skyline {
      */
     private openProfile(enter = false, fade = true, preserveKey?: string): void {
         if (!this.visible) return;
-        if (fade && this.profileOpen && !this.selector.hidden) {
+        const alreadyOpen = this.profileOpen && !this.selector.hidden;
+        if (fade && alreadyOpen) {
             if (enter) this.panel[0]?.element.focus({ preventScroll: true });
             return;
         }
+        const openingFresh = preserveKey === undefined && !alreadyOpen;
         const held = preserveKey !== undefined && heldSelect()?.element === document.activeElement ? heldSelect() : undefined;
         this.close(fade);
         this.profileOpen = true;
@@ -1370,14 +1453,13 @@ export class Skyline {
         const below: FocusItem[] = [];
         const settings = this.profiles.settings;
         if (settings !== undefined) below.push(this.menuItem("settings", translate("menu.settings"), () => { this.close(); settings(); }));
-        // ProfileMenuRow.row (Components/ProfileMenuRow.swift:22-28): one cached profile leaves nothing to switch to.
+        // ProfileMenuRow.row (silo-apple b4e4855e Components/ProfileMenuRow.swift:22-53): one cached profile offers Add Profile with person.fill.badge.plus.
         const addProfile = this.profiles.addProfile;
         const singleProfile = this.profiles.profileCount?.() === 1;
         const profileLimit = this.profiles.profileLimit?.();
-        // shortcut: Add Profile borrows Switch Profile's glyph, until the icon set draws person.fill.badge.plus.
         if (!singleProfile || profileLimit === undefined || profileLimit > 1) {
             below.push(addProfile !== undefined && singleProfile
-                ? this.menuItem("add-profile", translate("menu.addProfile"), addProfile, "switch-profile")
+                ? this.menuItem("add-profile", translate("menu.addProfile"), addProfile, "add-profile")
                 : this.menuItem("switch-profile", translate("menu.switchProfile"), this.profiles.switchProfile));
         }
         const switchServer = this.profiles.switchServer;
@@ -1391,8 +1473,14 @@ export class Skyline {
         for (const item of this.panel) item.element.setAttribute("role", "menuitem");
         const header = el("div", "skyline-profile-header");
         const labels = el("div", "skyline-profile-labels");
-        labels.append(el("div", "skyline-profile-title", this.profiles.name), el("div", "skyline-profile-server", (this.profiles.serverName?.() ?? new URL(this.baseUrl).host).toUpperCase()));
-        header.append(profileMenuAvatar(this.profiles.name, this.avatarReference, this.avatarText, this.baseUrl, 44), labels);
+        // TVTopMenuBar.swift:1325-1350 & TVMainTabView.swift:1023-1030 (silo-apple b4e4855e):
+        // 52 pt avatar, normal-case server line ("<server> · <username>" when >1 account exists on this server).
+        const serverDisplay = this.profiles.serverName?.() ?? new URL(this.baseUrl).host;
+        const serverLine = this.profiles.multiAccountOnServer?.() && this.profiles.accountName
+            ? `${serverDisplay} · ${this.profiles.accountName}`
+            : serverDisplay;
+        labels.append(el("div", "skyline-profile-title", this.profiles.name), el("div", "skyline-profile-server", serverLine));
+        header.append(profileMenuAvatar(this.profiles.name, this.avatarReference, this.avatarText, this.baseUrl, 52), labels);
         replaceNodes(this.selector, [header, ...above.map(item => item.element), el("div", "skyline-menu-divider"), ...below.map(item => item.element)]);
         // Read avatar bounds before showing the panel so `anchorOrigin` avoids a forced layout read.
         const profileAnchor = this.items.find(item => item.key === "profiles")?.element;
@@ -1412,6 +1500,7 @@ export class Skyline {
             if (replacement !== undefined && replacement === document.activeElement) moveSelect(held, replacement);
         }
         if (enter) this.panel[0]?.element.focus({ preventScroll: true });
+        if (openingFresh) this.profiles.onOpen?.();
     }
 
     private confirmSignOut(): void {
@@ -1460,6 +1549,7 @@ export class Skyline {
         this.libraryRow = row;
         this.flyoutItems = this.modeItems(library, this.panelTab);
         this.flyoutItem = this.flyoutItems[0];
+        this.flyout.dataset.library = library.id;
         replaceNodes(this.flyout, this.flyoutItems.map(item => item.element));
         this.flyout.hidden = false;
         this.positionFlyout();

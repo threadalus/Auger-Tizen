@@ -1187,7 +1187,10 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
     };
     document.addEventListener(PERFORMANCE_MODE_CHANGE, refreshRequestHero);
 
+    let profileMenuRefresh: AbortController | undefined;
     const teardown = (): void => {
+        profileMenuRefresh?.abort();
+        profileMenuRefresh = undefined;
         cancelOfflineRefresh();
         if (torn) {
             return;
@@ -3083,8 +3086,12 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
             const modal = current.kind === "live" ? !!current.live.panel : current.kind === "personal" ? current.watchlist?.panel !== undefined : browsing && (current.discovery?.panel !== undefined || shuffleFailure?.route === current);
             lastRoot = modal ? undefined : { route: current, viewName: view.name, baseZones: view.zones };
             const decorated = shell.decorate(view, selected, preview, current.kind === "live" ? view.back : modal ? () => { view.back?.(); } : current.kind === "personal" || isRequestsHub(current) ? () => {
-                if (host.focused()?.zone === "nav") pop();
-                else render(tabFocus(current));
+                // TVTopMenuBar.swift:747-753 & TVMainTabView.swift:380-381 (silo-apple b4e4855e):
+                // on a personal root over Home, Back from another top-bar item returns to the Home tab first.
+                if (host.focused()?.zone === "nav") {
+                    if (selected === "home" && host.focused()?.key !== "home") render({ zone: "nav", key: "home" });
+                    else pop();
+                } else render(tabFocus(current));
             } : current.kind === "library" && browseStack.entries().at(-2)?.kind === "notifications" ? pop : undefined, current.kind === "library" ? `library:${current.library.id}:${current.library.type}:${current.discovery?.mode ?? "Recommended"}` : undefined);
             // A bar-focused return does not focus a card to restore this page's hero.
             if (preview && host.name !== view.name) previews.get(current)?.();
@@ -3332,7 +3339,7 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         const homeRoute = browseStack.root("home");
         if (homeRoute?.kind === "home") readHomeLibraries(homeRoute);
     };
-    const shell = new Skyline(container, clock, (target, destinationMode) => {
+    const shell = new Skyline(container, clock, (target, destinationMode, keepBarFocus) => {
         cancelShuffle();
         const current = top();
         if (current !== undefined) current.focus = host.focused();
@@ -3362,14 +3369,16 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         }
         if (route.kind === "library" && destinationMode !== undefined) {
             if (route === current && route.discovery?.mode === destinationMode && hasData(route)) { render(); host.focusDefault(); return; }
-            route.discovery = { ...discoveryState(), mode: destinationMode };
-            route.pages = newPages();
+            if (route.discovery?.mode !== destinationMode) {
+                route.discovery = { ...discoveryState(), mode: destinationMode };
+                route.pages = newPages();
+            }
         }
         if (route.kind === "live" && route !== current) route.live.restoreView();
         browseStack.selectRoot(
             route,
-            route.focus?.zone === "nav" ? undefined : route.focus,
-            route.focus === undefined || route.focus.zone === "nav",
+            keepBarFocus ? { zone: "nav", key } : route.focus?.zone === "nav" ? undefined : route.focus,
+            !keepBarFocus && (route.focus === undefined || route.focus.zone === "nav"),
         );
     }, {
         notifications: () => {
@@ -3507,6 +3516,19 @@ export function mountBrowse(root: HTMLElement, options: BrowseOptions): Browse {
         },
         ...(options.onSwitchServer === undefined ? {} : { switchServer: () => coverBrowse(back => options.onSwitchServer?.(back)) }),
         ...(options.onSignOut === undefined ? {} : { signOut: options.onSignOut }),
+        multiAccountOnServer: () => {
+            try { return server.accounts.directory.list().filter(row => row.baseUrl === context.baseUrl).length > 1; }
+            catch { return false; }
+        },
+        onOpen: () => {
+            profileMenuRefresh?.abort();
+            const controller = new AbortController();
+            profileMenuRefresh = controller;
+            void server.profiles.listCollection(controller.signal).then(() => {
+                if (!torn && !controller.signal.aborted) shell.refreshProfileMenu();
+            }, () => undefined);
+            if (experimental.isEnabled("watchParty") && !watchPartyOffered) probeWatchParty();
+        },
         ...(session.account ? { accountName: session.account.username } : {}),
         lastAccount: signOutRemovesServer(() => server.accounts.directory.list(), context.baseUrl),
     }, focus => refreshChrome(focus), options.publicStorage, `silo.skyline.scope:${JSON.stringify([server.server.serverId, session.activeProfile.id])}`, context.baseUrl);

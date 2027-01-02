@@ -4488,7 +4488,7 @@ browseTest("many libraries stay bounded; dwell and Back never commit; scope surv
     await tv.page.evaluate(() => { window.retainedNavigation = document.querySelector(".browse-nav"); });
     const reads = tv.fake.requests.length;
     await press(tv, "ArrowUp", "ArrowRight");
-    await tv.jump(249);
+    await tv.jump(119);
     assert.equal(await tv.page.locator(".skyline-selector").first().isVisible(), false);
     await tv.jump(1);
     assert.equal(await tv.page.locator(".skyline-selector").first().isVisible(), true);
@@ -4501,7 +4501,7 @@ browseTest("many libraries stay bounded; dwell and Back never commit; scope surv
     await tv.jump(500);
     assert.equal(await tv.page.locator(".skyline-selector").first().isVisible(), false, "Back keeps the menu dismissed until focus leaves its anchor");
     await press(tv, "ArrowLeft", "ArrowRight");
-    await tv.jump(250);
+    await tv.jump(120);
     // The clock is paused here, so no frame runs; only the answers can be awaited.
     await tv.eventually(async () => tv.pendingReplies <= tv.fake.heldReplies, "answers delivered");
     await press(tv, "ArrowDown", "ArrowDown", "Enter");
@@ -4574,9 +4574,14 @@ browseTest("Home lists visible video libraries and supported rows, and every row
     await press(tv, "ArrowDown", "ArrowRight", "ArrowLeft", "ArrowDown", "ArrowRight", "ArrowRight", "ArrowUp", "ArrowUp");
     assert.equal(tv.fake.requests.length, before, "moving focus fetches nothing");
 
-    assert.notEqual(await tv.focused(), "home");
+    assert.equal(await tv.focused(), "movies");
+    assert.equal(await tv.page.locator(".skyline-selector").first().isVisible(), true, "Up past row 0 leaves the picker open as a preview");
     await tv.remote(BACK);
-    // handleExitPress (TVTopMenuBar.swift:643-656): Back from another bar element on Home first returns to the Home tab.
+    // handleExitPress (TVTopMenuBar.swift:804-817): Back closes an open preview first, then returns to Home.
+    assert.equal(await tv.page.locator(".skyline-selector").first().isVisible(), false);
+    assert.equal(await tv.focused(), "movies");
+    assert.equal(await tv.page.evaluate(() => window.browseHarness.lastKeyPrevented), true);
+    await tv.remote(BACK);
     assert.equal(await tv.focused(), "home");
     assert.equal(await tv.page.evaluate(() => window.browseHarness.lastKeyPrevented), true);
     await tv.remote(BACK);

@@ -31,6 +31,8 @@ export interface BrowseHarness {
     coverBack: (() => void) | undefined;
     /** Offers Switch Server in the profile menu on the next mount. */
     offerSwitchServer: boolean;
+    /** Offers Add Profile in the profile menu on the next mount. */
+    offerAddProfile: boolean;
     /** Offers audiobook playback on the next mount (defaults to true). */
     offerAudiobookPlayback: boolean;
     /** Mounts with `allowAudiobooks`, as only tests of the hidden audiobook code do (defaults to false, as the app). */
@@ -48,6 +50,10 @@ export interface BrowseHarness {
     seedAppLanguage(choice: string): void;
     /** Keeps a branding answer naming this server, as an earlier launch's branding read left it. */
     seedServerName(name: string): void;
+    /** Adds a second saved account on the active server in the directory, as multi-account sign-in does. */
+    seedAdditionalAccount(username: string): void;
+    /** Overrides the cached profile count/limit on the active saved account before opening the profile menu. */
+    setCachedProfileCount(count: number, maxProfiles?: number): void;
     /** Seeds a playback snapshot and event into the shared Diagnostics collector. */
     seedDiagnostics(): void;
     /** Enqueues a player device setting write through browse's shared PlayerSettingsFlusher (#810). */
@@ -127,6 +133,7 @@ const harness: BrowseHarness = {
     signOutCalls: 0,
     coverBack: undefined,
     offerSwitchServer: false,
+    offerAddProfile: false,
     offerAudiobookPlayback: true,
     allowAudiobooks: false,
     lastKeyPrevented: undefined,
@@ -199,6 +206,7 @@ const harness: BrowseHarness = {
             },
             ...(offerSignOut ? { onSignOut: () => { harness.signOutCalls++; } } : {}),
             ...(harness.offerSwitchServer ? { onSwitchServer: (back: () => void) => { harness.coverBack = back; } } : {}),
+            ...(harness.offerAddProfile ? { onAddProfile: (back: () => void) => { harness.coverBack = back; } } : {}),
         });
         stopPlayerSettingsWatch?.();
         playerSettingsNotifications = 0;
@@ -223,6 +231,15 @@ const harness: BrowseHarness = {
     },
     seedServerName(name) {
         storeBranding(publicStorage, connected().session.http.base.baseUrl, { serverName: name, markUrl: undefined, accentColor: undefined });
+    },
+    seedAdditionalAccount(username) {
+        const current = connected();
+        current.accounts.directory.add(current.server.http.base.baseUrl, current.server.serverId, `extra-${username}`, username);
+    },
+    setCachedProfileCount(count, maxProfiles) {
+        const current = connected();
+        const id = current.accounts.localAccountId;
+        if (id !== undefined) current.accounts.directory.update(id, { profileCount: count, maxProfiles });
     },
     seedDiagnostics() {
         diagnostics ??= new DiagnosticsCollector({ appVersion: APP_VERSION, tvModel: "Samsung TV" });

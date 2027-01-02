@@ -114,7 +114,7 @@ test("the For You, library and profile menus read in German", async () => {
         await tv.page.locator('[data-focus="for_you"]').focus();
         await tv.remote(40);
         assert.equal(await panel.getAttribute("aria-label"), de("menu.forYou.spoken"));
-        assert.equal(await panel.locator(".skyline-menu-header").innerText(), de("menu.forYou.header"));
+        assert.equal(await panel.locator(".skyline-menu-header").count(), 0);
         assert.deepEqual(await panel.locator(".skyline-menu-label").allInnerTexts(), [de("menu.watchlist"), de("menu.favorites"), de("forYou.recommendations")]);
         await tv.remote(BACK);
 
