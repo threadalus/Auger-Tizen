@@ -1584,6 +1584,7 @@
  "tv.live.refused.unreachable.title": "无法连接到服务器",
  "tv.live.refused.unsupported.body": "此频道的串流格式无法由此服务器播放。管理员可以在来源中查看详细信息。",
  "tv.live.refused.unsupported.title": "无法播放此频道",
+ "tv.live.restarted": "频道的串流已重新开始，因此将从直播位置继续播放。",
  "tv.live.switchFailed": "无法切换到{channel}",
  "tv.live.unplayable": "无法播放",
  "tv.menu.addFavorite": "添加到收藏",

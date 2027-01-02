@@ -1584,6 +1584,7 @@
  "tv.live.refused.unreachable.title": "K serveru se nelze připojit",
  "tv.live.refused.unsupported.body": "Stream kanálu je ve formátu, který tento server neumí přehrát. Podrobnosti najde správce v části Zdroje.",
  "tv.live.refused.unsupported.title": "Tento kanál nelze přehrát",
+ "tv.live.restarted": "Stream kanálu se restartoval, proto přehrávání pokračuje živým vysíláním.",
  "tv.live.switchFailed": "Nepodařilo se přepnout na kanál {channel}",
  "tv.live.unplayable": "Nelze přehrát",
  "tv.menu.addFavorite": "Přidat do oblíbených",

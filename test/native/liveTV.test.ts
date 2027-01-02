@@ -752,6 +752,19 @@ test("an Account sign-out during playback stops the transport and ends the openi
     assert.ok(requests(read, "DELETE")[0]!.headers.authorization === requests(start)[0]!.headers.authorization);
 });
 
+for (const gone of [404, 410]) test(`a session the Server no longer knows (${gone}) in a long pause counts as paused too long`, async () => {
+    const { fake, player, play, clock, avplay } = await rig();
+    fake.script(beat, { status: 200, body: { ...ready, timeshift_window_seconds: 2 } }, { status: 410 });
+    fake.script(read, { status: gone });
+    await play();
+    player.pause(true);
+    await clock.advance(3000);
+    await settle();
+    assert.equal(player.state.phase === "playing" && player.state.mode, "expired");
+    assert.equal(avplay.state, "PAUSED");
+    player.stop();
+});
+
 test("Play after expiry distinguishes the Server's pause window from a shorter interruption", async () => {
     for (const seconds of [2, 0]) {
         const { fake, player, play, clock, avplay } = await rig();

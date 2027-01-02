@@ -244,7 +244,7 @@ export class LivePlayer {
             value => { if (this.isCurrent(grant, operation)) this.follow(grant, value); },
             error => {
                 if (!this.isCurrent(grant, operation)) return;
-                if (error instanceof ApiError && error.status === 404) return this.ended(grant, endReason("expired"));
+                if (error instanceof ApiError && (error.status === 404 || error.status === 410)) return this.ended(grant, endReason("expired"));
                 const trouble = failure(error);
                 // The stream still opens or plays. The next heartbeat asks again.
                 if (trouble.retry && (grant.loaded || this.state.phase === "playing")) return this.scheduleBeat(grant);
@@ -427,7 +427,7 @@ export class LivePlayer {
         void this.drop(false, !!trouble.retry && played && state.mode === "paused");
         if (!trouble.retry) return this.finish(grant.value.refusal ? "refused" : "ended", trouble.message);
         if (played && (state.mode === "paused" || state.mode === "interrupted")) {
-            const expired = grant.value.endReason === "expired" && this.clock.now() - state.since >= grant.value.pauseLimitMs;
+            const expired = (grant.value.endReason ?? "expired") === "expired" && this.clock.now() - state.since >= grant.value.pauseLimitMs;
             return this.set({ phase: "playing", mode: expired ? "expired" : "interrupted", since: this.clock.now() });
         }
         if (played && this.retrySince === undefined && trouble.wait === undefined) {

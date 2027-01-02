@@ -192,7 +192,8 @@ export function mountChannelPlayer(
     function setPaused(paused: boolean): void {
         if (scheduled) return scheduled.setPaused(paused);
         if (live?.state.phase === "playing") {
-            if (!paused && live.state.mode === "expired") say(translate("tv.live.pausedTooLong"));
+            const { mode } = live.state;
+            if (!paused && (mode === "expired" || mode === "interrupted")) say(translate(mode === "expired" ? "tv.live.pausedTooLong" : "tv.live.restarted"));
             return live.pause(paused);
         }
         visit.pause = paused ? { at: undefined } : undefined;
@@ -327,7 +328,10 @@ export function mountChannelPlayer(
     function returnAfterRefusal(reason: MessageKey): boolean {
         if (!lastPicture || lastPicture.id === channel.id) return false;
         refused = { id: channel.id, at: clock.now() };
-        say(translate("tv.live.switchFailed", { channel: isolated(displayName(channel)) }), translate(reason));
+        // LiveTVMessage.refusedChange: trouble that passes by itself speaks of tries that are not made here.
+        const stopped = liveCard(reason, false);
+        say(translate("tv.live.switchFailed", { channel: isolated(displayName(channel)) }),
+            translate(reason === "tv.live.refused.unavailable.title" ? stopped.title : stopped.detail ?? stopped.title));
         stopWatching();
         // Controls the viewer opened meanwhile stay, as the live player is the same one on Apple TV.
         keepsControls = lastPicture.mode === "live" && !!streamControls?.open;

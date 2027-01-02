@@ -3747,6 +3747,7 @@
  "tv.live.refused.unreachable.title": "The server cannot be reached",
  "tv.live.refused.unsupported.body": "Its stream is in a format this server cannot play. An administrator can see the details under Sources.",
  "tv.live.refused.unsupported.title": "This channel cannot be played",
+ "tv.live.restarted": "The channel’s stream restarted, so it picks up at live.",
  "tv.live.switchFailed": "Couldn’t switch to {channel}",
  "tv.live.unplayable": "Can’t be played",
  "tv.menu.addFavorite": "Add to favorites",

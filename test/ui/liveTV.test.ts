@@ -1232,7 +1232,7 @@ test(`a refused change to live returns to the previous picture and ${key === 427
         const notice = await tv.page.locator(".channel-notice").textContent();
         assert.ok(notice);
         assert.match(notice, /Couldn’t switch to .*ch-104/);
-        assert.match(notice, reason === "limit" ? /No stream is free/ : /The channel is not answering/);
+        assert.match(notice, reason === "limit" ? /Try again when someone stops watching\./ : /The channel is not answering/);
         assert.doesNotMatch(notice, /private/);
         await tv.jump(7000);
         await finishProgrammeStart(tv);
@@ -2371,6 +2371,21 @@ for (const how of ["dropped", "expired"] as const) test(`a paused live station w
     } finally { await tv.page.context().close(); }
 });
 
+test("a live channel whose stream ended in a short pause says that it restarted", async () => {
+    const { tv } = await watchStream();
+    try {
+        const heartbeat = sessionPath + "/heartbeat";
+        tv.fake.scripted.set(heartbeat, [{ status: 200, body: { ...ready, state: "ended", master_url: "", end_reason: "upstream_lost" } }]);
+        await tv.remote(19);
+        await tv.eventually(async () => paths(tv).includes(heartbeat) && !tv.pendingReplies, "ended heartbeat");
+        assert.equal(await transportState(tv), "PAUSED");
+        tv.fake.scripted.set(heartbeat, [{ status: 200, body: ready }]);
+        await tv.remote(10252);
+        await finishStreamStart(tv);
+        assert.equal(await tv.page.locator(".channel-notice").innerText(), "The channel’s stream restarted, so it picks up at live.");
+    } finally { await tv.page.context().close(); }
+});
+
 test("a live channel paused for too long stays paused, and Play goes back to live and says why", async () => {
     const { tv } = await watchStream();
     try {
@@ -3191,7 +3206,7 @@ for (const opened of [false, true]) test(`a live channel that refuses a change r
         assert.equal(await tv.focused(), opened ? "channels" : null);
         refused.release();
         await finishStreamStart(tv);
-        assert.match(await tv.page.locator(".channel-notice").innerText(), /Couldn’t switch to .*1 Channel refused.*\s+No stream is free/);
+        assert.match(await tv.page.locator(".channel-notice").innerText(), /Couldn’t switch to .*1 Channel refused.*\s+Try again when someone stops watching\./);
         assert.match(await tv.page.locator(".channel-stream .player-footer").innerText(), /Channel ch-104/);
         assert.equal(await tv.focused(), opened ? "channels" : null);
         assert.equal(await tv.page.locator(".player-transport:visible").count(), opened ? 1 : 0);
