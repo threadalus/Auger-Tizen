@@ -2,6 +2,8 @@
 
 import importlib.util
 import json
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -118,6 +120,115 @@ class ReportTest(unittest.TestCase):
         report = drift.drift_report({}, self.old)
         self.assertIn("- Added: Playback / Gone (✅)", report)
         self.assertIn("- Added: `a/tvOS/Old.swift`", report)
+
+
+SHA = "0b9a7c079d694136ae682b74bcda63149b8e8ec3"
+OTHER = "44089dd782abb70c095cdbf9829b22f78afbcb70"
+COMMITS = [
+    (SHA, "fix(tvos): remove Play from the card menu (#1707)"),
+    (OTHER, "fix(tvos): stop cutting off the Play button (#1710)"),
+]
+
+
+def changes(reviewed=None):
+    return {
+        "since": "b4e4855e6ea2922f8ccc0172a2d4a54c439d2669",
+        "reviewed": reviewed or {},
+    }
+
+
+def issue(body, title="fix(ui): menu"):
+    return {"number": 1483, "title": title, "body": body}
+
+
+class AppleChangesTest(unittest.TestCase):
+    def test_every_unhandled_change_is_listed_without_links(self):
+        report = drift.apple_report(changes(), COMMITS, [])
+        self.assertIn(
+            "- `0b9a7c07` fix(tvos): remove Play from the card menu\n", report
+        )
+        self.assertIn(
+            "- `44089dd7` fix(tvos): stop cutting off the Play button\n", report
+        )
+        # The daily watcher skips a change once any issue has its /commit/ link.
+        self.assertNotIn("/commit/", report)
+        self.assertNotIn("#17", report)
+
+    def test_a_note_or_an_issue_clears_a_change(self):
+        noted = changes({"0b9a7c07": "No effect: Auger has no such row"})
+        fixed = issue(f"- [silo-apple](https://github.com/x/silo-apple/commit/{OTHER})")
+        self.assertNotIn("0b9a7c07", drift.apple_report(noted, COMMITS, []))
+        self.assertNotIn("44089dd7", drift.apple_report(changes(), COMMITS, [fixed]))
+        self.assertEqual("", drift.apple_report(noted, COMMITS, [fixed]))
+
+    def test_mentions_that_track_nothing_do_not_clear_a_change(self):
+        for other in (
+            issue(f"Compared at silo-apple {OTHER[:8]}"),
+            issue(f"https://github.com/x/silo-apple/commit/{OTHER}", drift.ISSUE_TITLE),
+            issue(f"https://github.com/x/silo-server/commit/{OTHER}"),
+            issue(None),
+        ):
+            with self.subTest(other):
+                report = drift.apple_report(changes(), COMMITS, [other])
+                self.assertIn("44089dd7", report)
+
+    def test_notes_need_a_reason_or_a_pull_request(self):
+        for note in ("No effect: iPhone only", "Fixed: #1501"):
+            self.assertEqual([], drift.bad_notes(changes({"0b9a7c07": note})))
+        for key, note in (
+            ("0b9a7c07", "No effect"),
+            ("0b9a7c07", "No effect: "),
+            ("0b9a7c07", "Separate work"),
+            ("0b9a7c07", "Fixed: later"),
+            ("0b9a", "No effect: iPhone only"),
+        ):
+            with self.subTest(note):
+                self.assertEqual([key], drift.bad_notes(changes({key: note})))
+
+    def test_the_recorded_notes_and_workflow_title_are_valid(self):
+        recorded = json.loads(drift.APPLE_CHANGES.read_text(encoding="utf-8"))
+        self.assertRegex(recorded["since"], r"^[0-9a-f]{40}$")
+        self.assertEqual([], drift.bad_notes(recorded))
+        workflow = drift.ROOT / ".github" / "workflows" / "parity-drift.yml"
+        self.assertIn(f'TITLE: "{drift.ISSUE_TITLE}"', workflow.read_text())
+
+    def test_reads_only_commits_that_can_reach_apple_tv(self):
+        with tempfile.TemporaryDirectory() as tmp:
+
+            def git(*args):
+                return subprocess.run(
+                    ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", tmp]
+                    + [*args],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                ).stdout.strip()
+
+            git("init", "-q")
+            shas = {}
+            for path in (
+                "README.md",
+                "iosApp/iosApp/tvOS/A.swift",
+                "iosApp/iosApp/Screens/Player/IntroSkipPrompt.swift",
+                "iosApp/iosApp/Screens/Player/iOS/B.swift",
+                "iosApp/iosApp/macOS/C.swift",
+                "iosApp/iosApp/Screens/Detail/Phone/D.swift",
+                "iosApp/Tests/E.swift",
+            ):
+                file = Path(tmp) / path
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text("x")
+                git("add", "-A")
+                git("commit", "-q", "-m", path)
+                shas[path] = git("rev-parse", "HEAD")
+            found = drift.apple_commits(shas["README.md"], tmp)
+            expected = [
+                "iosApp/iosApp/tvOS/A.swift",
+                "iosApp/iosApp/Screens/Player/IntroSkipPrompt.swift",
+            ]
+            self.assertEqual([(shas[path], path) for path in expected], found)
+            with self.assertRaises(drift.DriftError):
+                drift.apple_commits("0" * 40, tmp)
 
 
 if __name__ == "__main__":
