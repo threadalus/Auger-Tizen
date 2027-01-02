@@ -1054,6 +1054,7 @@
  "profiles.signedInAs": "Вы вошли как {name}",
  "profiles.tile.appleTvUser": "Пользователь Apple TV",
  "profiles.tile.pairedAppleTvUser": "Привязан к этому пользователю Apple TV",
+ "remote.devices.failed": "Не удалось изменить воспроизведение. Повторите попытку.",
  "requests.action.cancel": "Отменить запрос",
  "requests.action.notify": "Уведомить меня",
  "requests.action.openInLibrary": "Открыть в медиатеке",

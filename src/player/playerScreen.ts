@@ -456,8 +456,9 @@ export function mountPlayerScreen(
                 }));
             }
         }
-        if (scrub.holding && activeView !== undefined && scrub.preview !== undefined) {
-            holdSeekIndicator.show(scrub.rate, scrub.preview, activeView.durationSeconds ?? 0, clockText);
+        const holdView = reloadingSkip ?? activeView;
+        if (scrub.holding && holdView !== undefined && scrub.preview !== undefined) {
+            holdSeekIndicator.show(scrub.rate, scrub.preview, holdView.durationSeconds ?? 0, clockText);
         } else {
             holdSeekIndicator.clear();
         }
@@ -688,7 +689,7 @@ export function mountPlayerScreen(
             return;
         }
         if (key === "play_pause" || key === "play" || key === "pause" || key === "stop" || key === "rewind" || key === "fast_forward") {
-            scrub.pendingTarget = undefined;
+            if (!reloadingSkip) scrub.pendingTarget = undefined;
             if (key === "stop") {
                 if (scrub.active) {
                     scrub.cancel();
@@ -894,11 +895,14 @@ export function mountPlayerScreen(
         const nextActive = playingView(next);
         // A load unrelated to this choice (including a no-op choice) has no focus to restore.
         if (next.phase === "loading" && active && active.tracks.change.state !== "changing") switchFocus = undefined;
-        const samePlanLanding = active !== undefined && next.phase === active.phase && active.previewKey === undefined && next.previewKey !== undefined && (readyPreviewKey === undefined || next.previewKey === readyPreviewKey);
-        // Our own skip hides the key too. An arrow that went down just before it was sent is the next skip.
-        const sendingSkip = nextActive !== undefined && nextActive.previewKey === undefined && next.phase === active?.phase && scrub.pendingTarget !== undefined && !scrub.active;
-        if (!samePlanLanding && !sendingSkip && active !== undefined && nextActive !== undefined && nextActive.previewKey !== active.previewKey) {
-            scrub.cancel();
+        if (active && nextActive) {
+            // A scheduled group seek hides the key until it lands. Only a different plan replaces the viewer's preview.
+            const samePhase = active.phase === nextActive.phase;
+            const samePlanLanding = samePhase && active.previewKey === undefined && (readyPreviewKey === undefined || nextActive.previewKey === readyPreviewKey);
+            const groupSeek = samePhase && active.groupId !== undefined && nextActive.previewKey === undefined;
+            // Our own skip hides the key too. An arrow that went down just before it was sent is the next skip.
+            const sendingSkip = samePhase && nextActive.previewKey === undefined && scrub.pendingTarget !== undefined && !scrub.active;
+            if (active.groupId !== nextActive.groupId || (nextActive.previewKey !== active.previewKey && !samePlanLanding && !groupSeek && !sendingSkip)) scrub.cancel();
         }
         view = next;
         menu.update(active?.tracks);

@@ -181,11 +181,12 @@ export function mountScrub(host: ScrubHost): Scrub {
         if (limit) return render();
 
         const now = clock.now();
-        const immediate = !isWatchParty && seekPreview === undefined && (lastSkipAt === undefined || now - lastSkipAt >= SKIP_DEBOUNCE_MS);
+        const solo = !isWatchParty && view.groupId === undefined;
+        const immediate = solo && seekPreview === undefined && (lastSkipAt === undefined || now - lastSkipAt >= SKIP_DEBOUNCE_MS);
         lastSkipAt = now;
         seekPreview = clampSeek(base + view.seekIntervals[direction] * (forward ? 1 : -1));
         // Reversing back to the first jump needs no second reload.
-        if (!isWatchParty && !immediate && seekPreview === (pendingSkipTarget ?? view.positionSeconds)) {
+        if (solo && !immediate && seekPreview === (pendingSkipTarget ?? view.positionSeconds)) {
             cancelScrub();
             return render();
         }
@@ -217,8 +218,8 @@ export function mountScrub(host: ScrubHost): Scrub {
         cancelDebounce?.();
         cancelDebounce = undefined;
         if (!timeline) {
-            const pendingResume = view.resumePending === true && !isWatchParty;
-            resumeAfterTimeline = view.phase === "playing" || pendingResume;
+            const pendingResume = view.resumePending === true && !isWatchParty && view.groupId === undefined;
+            resumeAfterTimeline = view.groupId === undefined && (view.phase === "playing" || pendingResume);
             if (pendingResume) {
                 const command = view.transportCommandCount ?? 0;
                 controls.setPaused(true);
@@ -262,7 +263,7 @@ export function mountScrub(host: ScrubHost): Scrub {
     };
 
     const startHoldSeek = (forward: boolean): void => {
-        const view = live();
+        const view = host.skipView();
         if (view === undefined || !canSeek()) return;
         if (holdSeeking) return;
         cancelDebounce?.();
@@ -276,7 +277,7 @@ export function mountScrub(host: ScrubHost): Scrub {
         seekPreview = pendingSkipTarget ?? view.positionSeconds;
         cancelAuto?.();
         const tick = (): void => {
-            const view = live();
+            const view = host.skipView();
             if (!holdSeeking || autoRate === 0 || view === undefined) return;
             seekPreview = clampSeek((seekPreview ?? view.positionSeconds) + AUTO_SEEK_STEP * autoRate);
             render();

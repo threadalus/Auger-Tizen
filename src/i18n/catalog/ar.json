@@ -1054,6 +1054,7 @@
  "profiles.signedInAs": "تم تسجيل الدخول باسم {name}",
  "profiles.tile.appleTvUser": "مستخدم Apple TV",
  "profiles.tile.pairedAppleTvUser": "مقترن بمستخدم Apple TV هذا",
+ "remote.devices.failed": "تعذّر تغيير التشغيل. حاول مرة أخرى.",
  "requests.action.cancel": "إلغاء الطلب",
  "requests.action.notify": "إعلامي",
  "requests.action.openInLibrary": "فتح في المكتبة",

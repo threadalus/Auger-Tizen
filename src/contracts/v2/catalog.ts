@@ -553,6 +553,7 @@ export interface PlayableFile {
     readonly fileId: string;
     /** Seconds; 0 when the server does not know. */
     readonly durationSeconds: number;
+    readonly bitrateKbps?: number;
 }
 
 export interface WatchState {
@@ -749,7 +750,7 @@ export function decodeItemDetail(value: unknown): ItemDetail {
             const compactLabel = compactVersionLabel(format);
             const editionKey = optionalString(version, "edition_key", versionPath);
             const presentationPartIndex = optionalInteger(version, "presentation_part_index", versionPath);
-            return { ...(editionKey === undefined ? {} : { editionKey }), ...(presentationPartIndex === undefined ? {} : { presentationPartIndex }), detailLabel, ...([obj.effective_subtitle_mode, obj.effective_subtitle_language, obj.effective_subtitle_fallback_language, obj.effective_show_forced_subtitles, obj.effective_subtitle_track_signature].every(field => field === undefined) ? {} : { effectiveSubtitle: decodeSubtitlePreferences(obj, string(obj, "content_id", path), string(version, "file_id", versionPath), undefined) }), fileId: string(version, "file_id", versionPath), effectiveAudioTrackIndex: optionalInteger(version, "effective_audio_track_index", versionPath), durationSeconds: integer(version, "duration", versionPath), audio: decodeAudioTracks(version, versionPath), ...(version.subtitle_tracks === undefined ? {} : { subtitles: decodeCatalogSubtitles(version, versionPath) }), ...(version.audio_tracks === undefined ? {} : { audioMetadata: JSON.stringify(version.audio_tracks) }), ...(label === "" ? {} : { label }), ...(compactLabel === "" ? {} : { compactLabel }), ...(format.resolution === undefined ? {} : { resolution: format.resolution }) };
+            return { ...(editionKey === undefined ? {} : { editionKey }), ...(presentationPartIndex === undefined ? {} : { presentationPartIndex }), detailLabel, ...([obj.effective_subtitle_mode, obj.effective_subtitle_language, obj.effective_subtitle_fallback_language, obj.effective_show_forced_subtitles, obj.effective_subtitle_track_signature].every(field => field === undefined) ? {} : { effectiveSubtitle: decodeSubtitlePreferences(obj, string(obj, "content_id", path), string(version, "file_id", versionPath), undefined) }), fileId: string(version, "file_id", versionPath), effectiveAudioTrackIndex: optionalInteger(version, "effective_audio_track_index", versionPath), durationSeconds: integer(version, "duration", versionPath), ...(typeof version.bitrate === "number" && version.bitrate > 0 ? { bitrateKbps: version.bitrate } : {}), audio: decodeAudioTracks(version, versionPath), ...(version.subtitle_tracks === undefined ? {} : { subtitles: decodeCatalogSubtitles(version, versionPath) }), ...(version.audio_tracks === undefined ? {} : { audioMetadata: JSON.stringify(version.audio_tracks) }), ...(label === "" ? {} : { label }), ...(compactLabel === "" ? {} : { compactLabel }), ...(format.resolution === undefined ? {} : { resolution: format.resolution }) };
         }),
         ...decodePlaybackVariants(obj, path),
         watch,

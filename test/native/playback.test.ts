@@ -3490,6 +3490,44 @@ for (const [name, start, skips, targets] of [
     assert.equal(r.avplay.urls.length, 1 + targets.length);
 });
 
+test("suspending a seek reload drops queued taps and ignores hidden and restoring taps", async t => {
+    const r = await rig();
+    t.after(() => r.controller.destroy());
+    r.server.next.push({ timeline: { can_seek_anywhere: false } }, { timeline: { can_seek_anywhere: false, source_start_seconds: 22.5, player_start_seconds: 0, timeline_offset_seconds: 22.5 } });
+    const id = await playMovie(r);
+    const hold = r.h.fake.hold(`/playback/${id}/replan`);
+    r.controller.seekBy(10);
+    await r.h.clock.advance(0);
+    r.controller.seekBy(10);
+    r.controller.suspend();
+    r.controller.seekBy(10);
+    hold.release();
+    await r.h.clock.advance(0);
+    r.controller.restore();
+    r.controller.seekBy(10);
+    await r.h.clock.advance(0);
+    await finishReplacement(r);
+    assert.equal(only(bodies(r.h, "/replan")).position_seconds, 22.5);
+    const view = last(r.views);
+    assert.equal(view.phase, "playing");
+    assert.equal(view.positionSeconds, 22.5);
+});
+
+test("a missing session opens its replacement at the newest skip without a second jump", async t => {
+    const r = await rig();
+    t.after(() => r.controller.destroy());
+    r.server.next.push({ timeline: { can_seek_anywhere: false } });
+    const id = await playMovie(r);
+    r.server.sessions.delete(id);
+    r.controller.seekBy(10);
+    r.controller.seekBy(10);
+    await r.h.clock.advance(0);
+    assert.deepEqual(bodies(r.h, "/start").map(body => body.start_position), [12.5, 32.5]);
+    await finishReplacement(r);
+    assert.equal(only(bodies(r.h, "/replan")).position_seconds, 22.5);
+    assert.deepEqual(r.avplay.calls.filter(call => call.startsWith("seekTo")), ["seekTo 12500", "seekTo 32500"]);
+});
+
 test("a failed seek reload discards the next skip", async t => {
     const r = await rig();
     t.after(() => r.controller.destroy());

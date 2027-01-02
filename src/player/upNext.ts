@@ -781,11 +781,21 @@ export class UpNext {
         if (offer.deckFailed && !offer.deckLoading && !offer.deckManualRetried) { offer.deckManualRetried = true; this.retryDeck(attempt); }
     }
 
-    /** PlayerViewModel.performCreditsSkip (silo-apple d315ef9c): credits running to EOF open Up Next over playing credits. */
-    performCreditsSkip(attempt: Attempt, targetSeconds: number): void {
+    creditsEndTime(attempt: Attempt, targetSeconds: number): number | undefined {
         const duration = attempt.plan?.durationSeconds;
-        if (duration !== undefined && Number.isFinite(duration) && duration > 0 && targetSeconds >= duration - 0.5) {
+        return duration !== undefined && Number.isFinite(duration) && duration > 0 && targetSeconds >= duration - 0.5 ? duration : undefined;
+    }
+
+    /** PlayerViewModel.performCreditsSkip (silo-apple 9cf66a72): credits running to EOF open Up Next over playing credits. */
+    performCreditsSkip(attempt: Attempt, targetSeconds: number, grouped = false): void {
+        const end = this.creditsEndTime(attempt, targetSeconds);
+        if (end !== undefined) {
             if (this.presentNextUpOverCredits(attempt)) return;
+            if (grouped) {
+                attempt.sourceSeconds = end;
+                this.finish(attempt);
+                return;
+            }
         }
         this.player.seek(targetSeconds);
         this.player.draw(attempt);

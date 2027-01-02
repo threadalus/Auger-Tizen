@@ -63,7 +63,9 @@ import { PlaybackRecovery, recoveryVerdict, type RecoveryStep, type RecoveryVerd
 import { audioRow, canonicalLanguageKey, isBitmapFormat, qualityMenuLabel } from "./trackLabels.ts";
 import { HUDState, type ChannelInfo } from "./hudState.ts";
 import { AudiobookSleepTimer } from "./audiobookSleepTimer.ts";
+import { RemoteAim, RemoteHold, type RemoteScreen } from "./remoteTiming.ts";
 import { speedRetest } from "./speedRetest.ts";
+import type { GroupTransport } from "./groupTransport.ts";
 import { readStartupSettings, type StartupSettings, type StartupSettingsCache } from "./startupSettings.ts";
 import { seekableAt, streamUrl, withMediaToken } from "./streamUrl.ts";
 import { sameDirectTransport } from "./subtitleTransportRules.ts";
@@ -156,6 +158,8 @@ export interface PlayRequest {
     readonly remotePlaybackAttemptId?: string;
     /** Remote start can present the first frame paused. */
     readonly remoteStartPaused?: boolean;
+    /** This start joins others. It opens where they will be (`line` is their position minus this TV's clock) and holds its first frame for them. */
+    readonly remoteAim?: { readonly line: number; readonly setup: number; readonly bitrateKbps: number | undefined };
     /** Synchronized Watch Party playback keeps normal seek/EOF behavior for Skip Credits (#795). */
     readonly watchParty?: true;
     readonly watchPartyContext?: WatchPartyPlaybackContext | undefined;
@@ -234,6 +238,8 @@ export interface RemotePlaybackState {
     readonly positionSeconds: number;
     readonly durationSeconds: number | undefined;
     readonly paused: boolean;
+    /** It stands on a frame until the group's leader gets there. */
+    readonly held?: true;
     readonly audioTrackId: string | undefined;
     readonly subtitleTrackId: string | undefined;
     readonly subtitlesOff: boolean;
@@ -252,11 +258,28 @@ export interface RemoteStopOutcome {
     readonly sessionId: string | undefined;
     readonly positionSeconds: number | undefined;
 }
+/** What a start that joined others took, in seconds. */
+export interface RemoteAimed {
+    readonly loadTime: number;
+    /** Apart from loading the film. Undefined when nobody can tell. */
+    readonly setup: number | undefined;
+}
 export interface RemotePlaybackPort {
+    setGroupTransport(group: GroupTransport | undefined, failed?: boolean): void;
     remoteState(): RemotePlaybackState | undefined;
     subscribeRemote(listener: (state: RemotePlaybackState | undefined) => void): () => void;
     remoteControl(name: RemoteControlName, position?: number): Promise<RemoteControlOutcome>;
     remoteStop(): Promise<RemoteStopOutcome>;
+    /** Where this screen is this instant, and whether a start would be on time. Undefined while nobody can tell. */
+    remoteScreen(): RemoteScreen | undefined;
+    remoteAimed(): RemoteAimed | undefined;
+    /** Stands on its frame until `startRemote`. Without `keepHold` it plays on after a second. */
+    holdRemote(): void;
+    keepHold(): void;
+    /** Holds, on another frame. */
+    parkRemote(position: number): void;
+    /** Starts the frame it stands on in so many seconds. */
+    startRemote(delaySeconds: number): void;
     /** Closes the player a remote start opened. Resolves true once the server is known to hold no stream for it. */
     remoteAbandon(playbackAttemptId: string): Promise<boolean>;
 }
@@ -330,6 +353,7 @@ export type PlaybackView =
           readonly hud?: PlayerHUD;
           readonly seekIntervals: { readonly backward: number; readonly forward: number };
           readonly previewKey?: string | undefined;
+          readonly groupId?: string | undefined;
           /** `status`, `cueCount` and `instant` expose why the layer is empty: no sidecar, still loading, failed, or ready at this clock reading. */
           readonly captions?: CaptionsOverlayView | undefined;
           readonly skipMarker?: SkipMarker | undefined;
@@ -500,6 +524,11 @@ function awaitWithAbort(promise: Promise<unknown>, signal: AbortSignal): Promise
  * shortcut: set by eye and ear on one S95C with a soundbar beside a phone, make it a setting if other TVs echo.
  */
 const OUTPUT_DELAY_SECONDS = 0.3;
+/** A seek ends before its frame is there. AetherPlaybackController+Sync.swift:175. */
+const STILL_MS = 350;
+/** AVPlay's clock moves as soon as Play is called (within 70 ms on an S95C, 2 January 2027), and only the picture comes later. */
+const FIRST_PLAY_DELAY_SECONDS = OUTPUT_DELAY_SECONDS;
+const PLAY_DELAY_KEY = "auger.remote.playDelay";
 
 /** Only a refusal proves that a sent start left no stream. A lost or unreadable answer does not. */
 function mayHoldStream(error: unknown): boolean {
@@ -526,6 +555,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
     private readonly readStillWatchingThreshold: () => number;
     private readonly stopFlusherCommit: () => void;
     private readonly transport: AVPlayTransport;
+    private group: GroupTransport | undefined;
     /** The pause Watch Companion made, and what must still hold for closing it to undo it. */
     private companionPause: { readonly commandCount: number; readonly sessionId: string } | undefined;
     private attempt: Attempt | undefined;
@@ -557,6 +587,8 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
 
     constructor(deps: PlaybackDeps) {
         this.deps = deps;
+        const delay = Number(deps.publicStorage?.getItem(PLAY_DELAY_KEY));
+        if (delay > 0 && delay <= 1) this.playDelaySeconds = delay;
         this.ownsFlusher = deps.settingsFlusher === undefined;
         this.readStillWatchingThreshold = deps.stillWatchingThreshold ?? (() => DEFAULT_STILL_WATCHING_THRESHOLD);
         this.sleepTimer = deps.channel?.sleepTimer ?? new AudiobookSleepTimer(deps.clock, () => this.sleepTimerDidExpire(), () => {
@@ -709,6 +741,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             transportCommandCount: 0,
             autoNext: false, settingsEpoch: 0,
             introMode: "ask", skipRecap: false, skipCredits: false, skippedMarkers: new Set(), skippedRecaps: new Set(), pendingRecapSkip: undefined, undoSkip: undefined, pendingSkipUndo: undefined,
+            groupSkip: undefined, refusedGroupSkip: undefined,
             subtitles,
             request,
             signal,
@@ -784,6 +817,33 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
     }
 
     private remoteAttempt: Attempt | undefined;
+    /** From Play to a frame the viewer sees move. Each start together teaches it, and the next launch goes on from there. */
+    private playDelaySeconds = FIRST_PLAY_DELAY_SECONDS;
+
+    setGroupTransport(group: GroupTransport | undefined, failed = false): void {
+        const previous = this.group;
+        this.group = group;
+        const attempt = this.active();
+        if (!attempt) return;
+        if (previous !== group) attempt.refusedGroupSkip = undefined;
+        // No leader is left to wait for.
+        if (previous && !group) this.releaseHold(attempt);
+        const skip = attempt.groupSkip;
+        if (skip) {
+            // Only this operation can earn the skip. An unrelated AVPlay seek may land first.
+            const state = group?.seekState(skip.id);
+            if (state !== "pending") attempt.groupSkip = undefined;
+            if (state === undefined) {
+                attempt.undoSkip = undefined;
+                if (skip.recapKey !== undefined) attempt.skippedRecaps.delete(skip.recapKey);
+                else attempt.skippedMarkers.delete(skip.marker);
+                // Don't submit on every tick. Retry on re-entry or when the group changes.
+                if (previous === group) attempt.refusedGroupSkip = skip.marker;
+            }
+        }
+        this.showPlayback(attempt);
+        if (failed) this.showRemoteNotice({ title: translate("remote.devices.failed"), message: "", tone: "warning" }, 6_000);
+    }
 
     remoteState(): RemotePlaybackState | undefined {
         const attempt = this.active();
@@ -805,12 +865,131 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             subtitleTrackId,
             subtitlesOff: plan === undefined ? attempt.request.subtitle?.kind === "off" : subtitleTrackId === undefined,
             presented: attempt.presented,
-            busy: !attempt.presented || attempt.busy || attempt.restoring || attempt.suspended || attempt.suspendedReady,
+            busy: !attempt.started || attempt.busy || attempt.restoring || attempt.suspended || attempt.suspendedReady,
             hidden: attempt.hidden,
+            ...(attempt.hold === undefined ? {} : { held: true as const }),
             watchParty: attempt.request.watchParty === true || this.party.synced(attempt),
             live: attempt.request.tvReceivedAt !== undefined || this.deps.channel !== undefined,
             extra: attempt.request.extra === true,
         };
+    }
+
+    // PlayerViewModel.swift:559-683 and AetherPlaybackController+Sync.swift:155-260 (silo-apple b4e4855e): a player that can only
+    // start the frame it is parked on.
+
+    remoteScreen(): RemoteScreen | undefined {
+        const attempt = this.active();
+        if (attempt?.plan === undefined || !attempt.presented || attempt.hidden || this.party.synced(attempt) || this.upNext.finishing || attempt.endedDuringChange) return undefined;
+        const free = attempt.started && !attempt.busy && !attempt.buffering && !attempt.suspended && !attempt.suspendedReady && !restorePending(attempt) && attempt.recovery?.active !== true;
+        const isRolling = free && !attempt.paused && attempt.hold === undefined;
+        const position = free && !isRolling ? this.playerClock(attempt) ?? attempt.sourceSeconds : this.positionNow(attempt);
+        const now = this.deps.clock.now();
+        if (!free || isRolling) attempt.still = undefined;
+        else if (attempt.still?.seconds !== position) attempt.still = { seconds: position, since: now };
+        return { position, isRolling, isReady: free && (attempt.still === undefined || now - attempt.still.since >= STILL_MS), lead: this.playDelaySeconds + 0.08 };
+    }
+
+    remoteAimed(): RemoteAimed | undefined {
+        const attempt = this.active(), aimed = attempt?.remoteAim, plan = attempt?.plan;
+        if (attempt === undefined || aimed === undefined || plan === undefined) return undefined;
+        const bitrate = plan.recipe?.bitrateKbps ?? plan.sourceBitrateKbps ?? aimed.bitrateKbps;
+        const frame = this.playerClock(attempt) ?? attempt.sourceSeconds;
+        // The server takes time of its own to convert a film, and near the end the start is not where the aim put it.
+        const tells = plan.delivery === "original_http" && frame < (plan.durationSeconds ?? 0) - 6;
+        return { loadTime: aimed.aim.loadTime(bitrate), setup: tells ? aimed.aim.setupUntil(frame, bitrate, this.deps.clock.now() / 1000) : undefined };
+    }
+
+    holdRemote(): void {
+        const attempt = this.active();
+        if (attempt === undefined || !attempt.started || attempt.hidden || restorePending(attempt)) return;
+        this.beginHold(attempt);
+        // A seek under way already stands still.
+        if (this.transport.seeking === undefined) {
+            try {
+                if (this.deps.avplay.getState() === "PLAYING") this.deps.avplay.pause();
+            } catch {
+                return this.dropHold(attempt);
+            }
+        }
+        if (attempt.paused) {
+            attempt.paused = false;
+            this.showPlayback(attempt);
+        }
+    }
+
+    private beginHold(attempt: Attempt): void {
+        this.dropHold(attempt);
+        const limit = new RemoteHold(this.deps.clock.now() / 1000);
+        const hold: NonNullable<Attempt["hold"]> = { limit, cancel: () => undefined };
+        let looked = this.deps.clock.now();
+        const watch = (): void => {
+            hold.cancel = this.deps.clock.schedule(() => {
+                if (attempt.hold !== hold) return;
+                const now = this.deps.clock.now();
+                // AVPlay's own seek can freeze the page for seconds (S95C), when nobody could renew it.
+                if (now - looked > 500) limit.renew(now / 1000, true);
+                looked = now;
+                if (limit.isOver(now / 1000)) this.releaseHold(attempt);
+                else watch();
+            }, 100);
+        };
+        attempt.hold = hold;
+        watch();
+    }
+
+    keepHold(): void {
+        this.active()?.hold?.limit.renew(this.deps.clock.now() / 1000, this.remoteScreen()?.isReady === false);
+    }
+
+    parkRemote(position: number): void {
+        this.holdRemote();
+        if (this.active()?.hold) this.seekAbsolute(position);
+    }
+
+    startRemote(delaySeconds: number): void {
+        this.holdRemote();
+        const attempt = this.active(), hold = attempt?.hold, position = this.remoteScreen()?.position;
+        if (attempt === undefined || hold === undefined || position === undefined) return;
+        const seconds = (): number => this.deps.clock.now() / 1000;
+        const when = seconds() + delaySeconds, delay = this.playDelaySeconds;
+        hold.cancelStart = this.deps.clock.schedule(() => {
+            if (attempt.hold !== hold) return;
+            this.releaseHold(attempt);
+            this.deps.clock.schedule(() => {
+                if (this.active() !== attempt || this.remoteScreen()?.isRolling !== true) return;
+                // What Play was early by is delay it did not need.
+                const early = this.positionNow(attempt) - seconds() - (position - when);
+                if (Math.abs(early) >= 0.5) {
+                    // Too far off to learn from. A value that caused it must not stay.
+                    this.playDelaySeconds = FIRST_PLAY_DELAY_SECONDS;
+                    this.deps.publicStorage?.removeItem(PLAY_DELAY_KEY);
+                    return;
+                }
+                this.playDelaySeconds = Math.min(1, Math.max(0, delay - early));
+                this.deps.publicStorage?.setItem(PLAY_DELAY_KEY, String(this.playDelaySeconds));
+            }, (when - seconds() + 0.35) * 1000);
+        }, Math.max(0, delaySeconds - delay) * 1000);
+    }
+
+    private dropHold(attempt: Attempt): void {
+        attempt.hold?.cancel();
+        attempt.hold?.cancelStart?.();
+        attempt.hold = undefined;
+    }
+
+    /** Whatever took the leader away, playback goes on from this frame. */
+    private releaseHold(attempt: Attempt): void {
+        if (attempt.hold === undefined) return;
+        this.dropHold(attempt);
+        // A seek under way plays on as it lands, and a new stream as it opens.
+        if (this.active() !== attempt || !attempt.started || attempt.paused || attempt.hidden || this.transport.seeking !== undefined) return;
+        try {
+            this.deps.avplay.play();
+        } catch {
+            // The next Play tries again.
+            attempt.paused = true;
+        }
+        this.showPlayback(attempt);
     }
 
     subscribeRemote(listener: (state: RemotePlaybackState | undefined) => void): () => void {
@@ -1005,7 +1184,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
     setVideo(kind: "speed" | "aspect", value: string): void {
         const attempt = this.active();
         if (attempt?.plan === undefined || attempt.busy || attempt.hidden || attempt.restoring) return;
-        if (this.party.synced(attempt) && kind === "speed") return;
+        if (kind === "speed" && (this.group || this.party.synced(attempt))) return;
         this.stillWatching.recordViewerAction();
         attempt.hud.setVideo(this.deps.avplay, attempt.plan, kind, value);
         if (this.deps.channel && kind === "aspect" && attempt.hud.aspect === value) this.deps.channel.aspect = value;
@@ -1081,11 +1260,11 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         return receipt?.outcome === "applied" || receipt?.outcome === "replayed" ? position : undefined;
     }
 
-    /** PlayerViewModel.pauseForCompanion (silo-apple ba1fe4df): reading pauses the film, but never a Watch Party, and a pause already owed is not its own. */
+    /** PlayerViewModel.pauseForCompanion (silo-apple ba1fe4df): reading pauses only solo playback. */
     pauseForCompanion(): void {
         this.companionPause = undefined;
         const attempt = this.active();
-        if (attempt?.session === undefined || this.party.synced(attempt) || attempt.sleepPauseAfterChange || (attempt.pauseAfterSeek ?? attempt.paused)) return;
+        if (attempt?.session === undefined || this.group || this.party.synced(attempt) || attempt.sleepPauseAfterChange || (attempt.pauseAfterSeek ?? attempt.paused)) return;
         if (!this.applyPaused(attempt, true)) attempt.sleepPauseAfterChange = true;
         this.companionPause = { commandCount: attempt.transportCommandCount, sessionId: attempt.session.id };
     }
@@ -1095,13 +1274,13 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         const pause = this.companionPause;
         this.companionPause = undefined;
         const attempt = this.active();
-        if (pause === undefined || attempt === undefined || attempt.session?.id !== pause.sessionId || attempt.transportCommandCount !== pause.commandCount) return;
+        if (pause === undefined || attempt === undefined || this.group || this.party.synced(attempt) || attempt.session?.id !== pause.sessionId || attempt.transportCommandCount !== pause.commandCount) return;
         this.applyPaused(attempt, false);
     }
 
     togglePause(): void {
         const attempt = this.active();
-        if (attempt !== undefined) this.setPaused(!(attempt.pauseAfterSeek ?? attempt.paused));
+        if (attempt !== undefined) this.setPaused(!(this.group?.pendingPaused ?? attempt.pauseAfterSeek ?? attempt.paused));
         else if (this.deps.channel) this.setPaused(!this.deps.channel.pause);
     }
 
@@ -1126,6 +1305,10 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         }
         if (attempt === undefined) return;
         if (this.party.requestPause(attempt, paused)) return;
+        if (this.group) {
+            this.stillWatching.recordViewerAction();
+            return this.group.requestPause(this.newId(), paused);
+        }
         if (this.applyPaused(attempt, paused)) {
             if (!paused) delete attempt.offer.sleepHeld;
         } else if (paused && attempt.request.tvReceivedAt !== undefined && changeHoldsBusy(attempt)) {
@@ -1187,6 +1370,8 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         if (!paused) attempt.sleepPauseAfterChange = false;
         this.stillWatching.recordViewerAction();
         attempt.transportCommandCount++;
+        // The start that was to follow must not undo a pause.
+        if (paused) this.dropHold(attempt);
         // A seek reanchor replaces the transport; preparation must use the latest intent.
         if (!attempt.started) {
             if (attempt.presented || this.deps.channel) {
@@ -1243,10 +1428,11 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         const attempt = this.active();
         if (attempt === undefined) return;
         if (this.party.requestSkip(attempt, seconds)) return;
-        this.stillWatching.recordViewerAction();
+        const target = (this.group?.pendingSeek ?? this.newestPosition(attempt)) + seconds;
+        if (this.requestSharedSeek(attempt, target)) return;
         const inFlight = attempt.busy && this.transport.seeking !== undefined;
         const skips = attempt.queuedSeekSeconds === undefined ? [] : attempt.queuedSkips;
-        this.seekToSeconds(this.newestPosition(attempt) + seconds);
+        this.applySeek(attempt, target);
         if (inFlight && attempt.queuedSeekSeconds !== undefined && skips !== undefined) attempt.queuedSkips = [...skips, seconds];
     }
 
@@ -1319,9 +1505,25 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         this.seekAbsolute(seconds, paused);
     }
 
+    private requestSharedSeek(attempt: Attempt, seconds: number): boolean {
+        if (this.party.requestSeek(attempt, seconds)) return true;
+        if (!this.group) return false;
+        this.stillWatching.recordViewerAction();
+        this.requestGroupSeek(this.group, attempt, seconds);
+        return true;
+    }
+
+    private requestGroupSeek(group: GroupTransport, attempt: Attempt, seconds: number, id = this.newId()): void {
+        group.requestSeek(id, Math.max(0, Math.min(seconds, attempt.plan?.durationSeconds ?? Infinity)));
+    }
+
     seekToSeconds(seconds: number): void {
         const attempt = this.active();
-        if (attempt !== undefined && this.party.requestSeek(attempt, seconds)) return;
+        if (attempt !== undefined && this.requestSharedSeek(attempt, seconds)) return;
+        this.applySeek(attempt, seconds);
+    }
+
+    private applySeek(attempt: Attempt | undefined, seconds: number): void {
         this.stillWatching.recordViewerAction();
         if (attempt?.request.tvReceivedAt !== undefined) {
             // The viewer's last Play, Pause or Go to live still counts while the track change holds AVPlay. Only replace the seek target.
@@ -1338,7 +1540,8 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         if (attempt === undefined || !attempt.started || attempt.busy) return;
         if (this.party.requestSeek(attempt, seconds)) return;
         this.stillWatching.recordViewerAction();
-        this.upNext.performCreditsSkip(attempt, seconds);
+        if (this.group && this.upNext.creditsEndTime(attempt, seconds) === undefined) return this.requestGroupSeek(this.group, attempt, seconds);
+        this.upNext.performCreditsSkip(attempt, seconds, !!this.group);
     }
 
     private seekAbsolute(seconds: number, requestedPaused?: boolean): void {
@@ -1461,6 +1664,10 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
                     }
                 }
             }
+            // A hold that ended during this seek.
+            if (!attempt.paused && attempt.hold === undefined && !attempt.hidden && !attempt.restoring && this.deps.avplay.getState() === "PAUSED") {
+                try { this.deps.avplay.play(); } catch { attempt.paused = true; }
+            }
             if (moved) {
                 this.upNext.moved(attempt);
             }
@@ -1509,6 +1716,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         attempt.resumeGeneration += 1;
         attempt.restoring = false;
         attempt.hidden = true;
+        this.dropHold(attempt);
         this.controlSocket?.setVisible(false);
         if (this.party.synced(attempt)) attempt.paused = true;
         attempt.queuedSeekSeconds = undefined;
@@ -1990,6 +2198,17 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
             attempt.bufferingQuality.evidence.startRead(stored.speed, estimateKbps);
             // The Server maps the position sent with this start. The programme clock keeps running while we wait.
             let scheduledAtStart = request.tvReceivedAt === undefined ? undefined : scheduledPosition(request, this.deps.clock.now());
+            const aimed = playbackAttemptId === request.remotePlaybackAttemptId ? request.remoteAim : undefined;
+            if (aimed) {
+                // PlaybackSessionBridge.startPosition (silo-apple b4e4855e): on Auto the server converts what takes more than 80% of the line.
+                const limit = Math.min(attempt.bandwidthCapKbps ?? Infinity, attempt.qualityPreference === "auto" && estimateKbps !== undefined ? estimateKbps * 0.8 : Infinity);
+                const bitrateKbps = aimed.bitrateKbps === undefined ? undefined : Math.min(aimed.bitrateKbps, limit);
+                const aim = new RemoteAim(aimed.line, aimed.setup, estimateKbps);
+                attempt.remoteAim = { aim, bitrateKbps };
+                const position = aim.position(bitrateKbps, this.deps.clock.now() / 1000);
+                // It has to have something left to start.
+                attempt.sourceSeconds = Math.max(0, request.durationSeconds ? Math.min(position, request.durationSeconds - 5) : position);
+            }
             const body: StartPlaybackBody = {
                 installation_id: installationId,
                 protocol_version: 3,
@@ -2005,7 +2224,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
                 ...(scheduledAtStart !== undefined ? {
                     origin: "tv", progress_persistence: "client",
                     start_position: Math.max(0, Math.min(request.tvResume?.position ?? Infinity, scheduledAtStart + (version?.offset ?? 0))),
-                } : request.startSeconds === undefined ? {} : { start_position: request.startSeconds }),
+                } : aimed ? { start_position: attempt.sourceSeconds } : request.startSeconds === undefined ? {} : { start_position: request.startSeconds }),
                 ...(request.audioTrackId === undefined ? {} : { audio_track_id: request.audioTrackId }),
                 ...(request.tvResume?.subtitle ? { subtitle_track_id: request.tvResume.subtitle } : request.subtitleTrackId ? { subtitle_track_id: request.subtitleTrackId } : subtitleStart(request)),
                 ...(request.allowAlternateVersions === undefined ? {} : { allow_alternate_versions: request.allowAlternateVersions }),
@@ -2918,8 +3137,9 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         try {
             this.deps.avplay.play();
             audioSelected = this.selectPlanAudio(plan);
-            attempt.hud.restore(this.deps.avplay, plan, attempt.request.watchParty !== true);
-            if (attempt.paused) this.deps.avplay.pause();
+            attempt.hud.restore(this.deps.avplay, plan, !this.group && attempt.request.watchParty !== true, this.group !== undefined);
+            if (attempt.remoteAim && !attempt.presented && !attempt.paused) this.beginHold(attempt);
+            if (attempt.paused || attempt.hold) this.deps.avplay.pause();
             if (!resumed && attempt.rectPending) {
                 this.setDisplayRect(attempt);
                 attempt.rectPending = false;
@@ -3064,6 +3284,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
                         }
                     }
                     const marker = markerAt(attempt.markers?.segments ?? [], attempt.sourceSeconds);
+                    if (marker !== attempt.refusedGroupSkip) attempt.refusedGroupSkip = undefined;
                     if (marker && this.autoSkipMarker(attempt, marker)) return;
                     this.upNext.updatePrompt(attempt);
                     this.showPlayback(attempt);
@@ -4044,7 +4265,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
                 this.readHUD(attempt);
                 attempt.resuming = false;
                 try {
-                    attempt.hud.restore(this.deps.avplay, plan, attempt.request.watchParty !== true);
+                    attempt.hud.restore(this.deps.avplay, plan, !this.group && attempt.request.watchParty !== true, this.group !== undefined);
                     if (attempt.sleepPauseAfterChange) {
                         attempt.sleepPauseAfterChange = false;
                         attempt.paused = true;
@@ -4104,22 +4325,33 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
 
     /** Claim the marker before seeking, since AVPlay can report another time synchronously. */
     private autoSkipMarker(attempt: Attempt, marker: SkipMarker): boolean {
-        if (!attempt.started || attempt.busy || attempt.hidden || attempt.paused || attempt.suspended || attempt.suspendedReady || restorePending(attempt) || attempt.request.tvReceivedAt !== undefined || this.party.synced(attempt)) return false;
+        if (!attempt.started || attempt.busy || attempt.hidden || attempt.paused || attempt.hold || attempt.suspended || attempt.suspendedReady || restorePending(attempt) || attempt.request.tvReceivedAt !== undefined || this.party.synced(attempt)) return false;
+        const endCredits = marker.kind === "credits" && this.upNext.creditsEndTime(attempt, marker.endSeconds) !== undefined;
+        if (!endCredits && (this.group?.follows || attempt.groupSkip || attempt.refusedGroupSkip === marker)) return false;
+        let recapKey: string | undefined;
         if (marker.kind === "recap") {
             if (!attempt.skipRecap || !attempt.markers || attempt.queuedReanchorSeconds !== undefined) return false;
-            const key = `${attempt.markers.fileId}:${marker.startSeconds}:${marker.endSeconds}`;
-            if (attempt.skippedRecaps.has(key)) return false;
-            attempt.skippedRecaps.add(key);
-            attempt.pendingRecapSkip = key;
+            recapKey = `${attempt.markers.fileId}:${marker.startSeconds}:${marker.endSeconds}`;
+            if (attempt.skippedRecaps.has(recapKey)) return false;
+            attempt.skippedRecaps.add(recapKey);
+            if (!this.group) attempt.pendingRecapSkip = recapKey;
         } else {
             if (marker.kind === "intro" ? attempt.introMode !== "always" : !attempt.skipCredits) return false;
             if (attempt.skippedMarkers.has(marker)) return false;
             attempt.skippedMarkers.add(marker);
         }
+        const undo = marker.kind === "intro" ? marker.startSeconds : undefined;
+        if (this.group && !endCredits) {
+            const id = this.newId();
+            attempt.groupSkip = { id, marker, recapKey };
+            attempt.undoSkip = undo;
+            this.requestGroupSeek(this.group, attempt, marker.endSeconds, id);
+            return true;
+        }
         attempt.undoSkip = undefined;
-        attempt.pendingSkipUndo = marker.kind === "intro" ? marker.startSeconds : undefined;
+        attempt.pendingSkipUndo = undo;
         if (marker.kind === "credits") {
-            this.upNext.performCreditsSkip(attempt, marker.endSeconds);
+            this.upNext.performCreditsSkip(attempt, marker.endSeconds, !!this.group);
         } else {
             this.seekAbsolute(marker.endSeconds);
             // Apple arms Watch Intro's five seconds as it issues the skip, so the seek counts against them.
@@ -4185,6 +4417,8 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         const frozen = attempt.busy && !attempt.subtitles.isReporting;
         const party = this.party.view(attempt);
         const watchParty = party !== undefined;
+        const fixedSpeed = watchParty || this.group !== undefined;
+        if (!attempt.busy && !attempt.hidden) attempt.hud.followGroup(this.deps.avplay, plan, fixedSpeed);
         const video = videoOptions(this.deps.avplay.setSpeed !== undefined, this.deps.avplay.setDisplayMethod !== undefined, plan.streamProtocol);
         const skipMarker = frozen || party?.canSeek === false
             ? undefined
@@ -4202,7 +4436,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
         this.show({
             phase: attempt.paused ? "paused" : "playing",
             title: labels.title,
-            positionSeconds: this.party.position(attempt),
+            positionSeconds: this.group?.pendingSeek ?? this.party.position(attempt),
             seriesTitle: labels.seriesTitle,
             seriesId: attempt.request.seriesId ?? attempt.hud.metadata?.seriesId,
             seasonNumber: labels.seasonNumber,
@@ -4230,14 +4464,15 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
                     stalled: attempt.bufferingQuality.stalled,
                     rebuffering: attempt.buffering,
                 }), attempt.started && !attempt.hidden && !attempt.restoring && !attempt.suspended && this.transport.seeking === undefined ? currentBandwidthBps(this.deps.avplay) : undefined)),
-                ...(watchParty ? { ...video, speeds: [] } : video),
-                speed: watchParty ? 1 : attempt.hud.speed, aspect: attempt.hud.aspect,
+                ...(fixedSpeed ? { ...video, speeds: [] } : video),
+                speed: fixedSpeed ? 1 : attempt.hud.speed, aspect: attempt.hud.aspect,
                 autoNext: !watchParty && attempt.autoNextSupported ? attempt.autoNext : undefined,
                 busy: attempt.hud.autoBusy || attempt.busy,
                 message: attempt.hud.message,
             },
             seekIntervals: attempt.seekIntervals,
             previewKey: frozen ? undefined : attempt.previewKey,
+            groupId: this.group?.source.groupId,
             captions: attempt.subtitles.captionsView(plan, attempt.hidden || attempt.restoring || frozen),
             skipMarker,
             markers: attempt.markers?.segments,
@@ -4256,14 +4491,23 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
 
     /** AVPlay's callback comes twice a second, too coarse for a phone that plays in step. Its clock was good to 10 ms on an S95C. */
     private positionNow(attempt: Attempt): number {
-        const reported = this.reportPosition(attempt);
+        // Up Next can mark a title finished while the group still follows the playing credits.
+        const reported = this.group ? attempt.sourceSeconds : this.reportPosition(attempt);
         if (attempt.plan === undefined || attempt.paused || attempt.busy || attempt.buffering || attempt.hidden || this.transport.seeking !== undefined || reported !== attempt.sourceSeconds) return reported;
+        const seconds = this.playerClock(attempt);
+        // Parked, it shows the frame its clock names.
+        return seconds === undefined ? reported : Math.max(0, seconds - (attempt.hold ? 0 : OUTPUT_DELAY_SECONDS));
+    }
+
+    private playerClock(attempt: Attempt): number | undefined {
+        if (attempt.plan === undefined) return undefined;
         try {
             const seconds = this.deps.avplay.getCurrentTime() / 1000 + attempt.plan.timeline.timelineOffsetSeconds;
             // Anything further off than a missed callback or two is a load or a seek, whose own position counts.
-            return Math.abs(seconds - reported) < 2 ? Math.max(0, seconds - OUTPUT_DELAY_SECONDS) : reported;
+            // A parked screen has waited for its frame, so its clock counts also where the seek landed elsewhere.
+            return Math.abs(seconds - attempt.sourceSeconds) < (attempt.hold && this.transport.seeking === undefined ? 15 : 2) ? seconds : undefined;
         } catch {
-            return reported;
+            return undefined;
         }
     }
 
@@ -4419,7 +4663,7 @@ export class PlaybackController implements PlayerControls, RemotePlaybackPort {
                     return { status: "rejected", error: "seek_unavailable" };
                 }
                 const previousSeek = this.transport.seeking;
-                this.seekToSeconds(position);
+                this.applySeek(attempt, position);
                 const seekPromise = this.transport.seeking;
                 if (seekPromise !== undefined && seekPromise !== previousSeek) {
                     await seekPromise;

@@ -1054,6 +1054,7 @@
  "profiles.signedInAs": "Conectado como {name}",
  "profiles.tile.appleTvUser": "Usuário da Apple TV",
  "profiles.tile.pairedAppleTvUser": "Pareado com este usuário da Apple TV",
+ "remote.devices.failed": "Não foi possível alterar a reprodução. Tente novamente.",
  "requests.action.cancel": "Cancelar solicitação",
  "requests.action.notify": "Me avisar",
  "requests.action.openInLibrary": "Abrir na biblioteca",

@@ -1054,6 +1054,7 @@
  "profiles.signedInAs": "Inloggad som {name}",
  "profiles.tile.appleTvUser": "Apple TV-användare",
  "profiles.tile.pairedAppleTvUser": "Parkopplad med den här Apple TV-användaren",
+ "remote.devices.failed": "Det gick inte att ändra uppspelningen. Försök igen.",
  "requests.action.cancel": "Avbryt förfrågan",
  "requests.action.notify": "Meddela mig",
  "requests.action.openInLibrary": "Öppna i biblioteket",

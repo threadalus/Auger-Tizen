@@ -33,7 +33,7 @@ import { lateRedraw } from "./ui/selectRelease.ts";
 import { operations as apiOperations } from "./api/operations.ts";
 import { applySeriesLine, playChoices, withStartAudioLanguage } from "./ui/browseModel.ts";
 import type { RemoteCommand } from "./contracts/v2/remotePlayback.ts";
-import { RemoteDevices, remoteDeviceName } from "./player/remoteDevices.ts";
+import { RemoteDevices, remoteDeviceName, type RemoteStartAim } from "./player/remoteDevices.ts";
 
 export interface AppOptions {
     readonly core: SessionCoreDeps;
@@ -392,7 +392,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
         const avatar = avatarReference(active.profile);
         const text = avatarText(active.profile);
         const remoteBusy = (): boolean => appOverlayActive() || audiobookHost?.isActive === true || (browse?.remoteBusy() ?? false);
-        const openRemote = async (command: RemoteCommand, signal: AbortSignal): Promise<void> => {
+        const openRemote = async (command: RemoteCommand, signal: AbortSignal, aim?: RemoteStartAim): Promise<void> => {
             if (command.contentId === undefined || command.fileId === undefined || command.playbackAttemptId === undefined || command.position === undefined || command.paused === undefined) throw new Error("remote_start_invalid");
             const detail = await server.session.call({ ...apiOperations.getCatalogItem(command.contentId), profileScoped: true, signal });
             if (detail.id !== command.contentId || (detail.type !== "movie" && detail.type !== "episode")) throw new Error("remote_start_unavailable");
@@ -407,6 +407,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
                 ...(command.subtitlesOff === true || command.subtitleTrackId === undefined ? {} : { subtitleTrackId: command.subtitleTrackId }),
                 remotePlaybackAttemptId: command.playbackAttemptId,
                 remoteStartPaused: command.paused,
+                ...(aim === undefined ? {} : { remoteAim: { ...aim, bitrateKbps: file.bitrateKbps } }),
                 overview: detail.overview,
                 runtimeMinutes: detail.runtimeMinutes,
                 year: detail.year,
@@ -531,6 +532,7 @@ export function mountApp(root: HTMLElement, options: AppOptions): SiloApp {
             name: remoteDeviceName(options.core.deviceName),
             ...(options.core.clock === undefined ? {} : { clock: options.core.clock }),
             isBusy: remoteBusy,
+            ...(options.core.publicStorage === undefined ? {} : { storage: options.core.publicStorage }),
             open: openRemote,
         });
         remoteDevices.attachPlayer(player?.remote);

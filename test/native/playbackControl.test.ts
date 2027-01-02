@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import type { PublicStorage } from "../../src/session/deviceIdentity.ts";
 import { test } from "node:test";
 import { ApiError } from "../../src/api/errors.ts";
 import { operations } from "../../src/api/operations.ts";
@@ -24,12 +25,14 @@ import { WireError } from "../../src/contracts/v2/wire.ts";
 import { playbackIncident } from "../../src/diagnosticsIncident.ts";
 import { PlaybackController, type PlaybackError, type PlaybackView, type PlayRequest } from "../../src/player/controller.ts";
 import { PlaybackControlSocket } from "../../src/player/playbackControlSocket.ts";
+import { RemoteDevices } from "../../src/player/remoteDevices.ts";
 import type { RoomWebSocket } from "../../src/ui/watchPartySocket.ts";
 import { ManualClock } from "./support/clock.ts";
 import { registerSourceCatalogs } from "./support/catalogs.ts";
 import { setAppLanguage } from "../../src/i18n/language.ts";
 import { FakeAVPlay } from "./support/fakeAVPlay.ts";
 import { FakePlayback } from "./support/fakePlayback.ts";
+import { FakeSettings } from "./support/fakeSettings.ts";
 import { FakeSilo, problem } from "./support/fakeSilo.ts";
 import { connected, type Harness, signIn } from "./support/harness.ts";
 
@@ -91,7 +94,7 @@ interface ControlRig {
     ticketCount: number;
 }
 
-async function controlRig(options: { available?: boolean; allowed?: boolean; watchParty?: boolean } = {}): Promise<ControlRig> {
+async function controlRig(options: { publicStorage?: PublicStorage; available?: boolean; allowed?: boolean; watchParty?: boolean } = {}): Promise<ControlRig> {
     const clock = new ManualClock();
     const h = await connected({ clock, fake: new FakeSilo(clock) });
     await signIn(h);
@@ -151,6 +154,7 @@ async function controlRig(options: { available?: boolean; allowed?: boolean; wat
         session: h.core.session,
         avplay,
         clock: h.clock,
+        ...(options.publicStorage === undefined ? {} : { publicStorage: options.publicStorage }),
         randomBytes: (bytes) => bytes.fill(++serial),
         device: { model: "QN55Q60AAFXZA", appVersion: "0.27.0" },
         exits: {
@@ -540,6 +544,171 @@ test("other screens get what the viewer sees now, not the last callback", async 
     rig.avplay.positionMs = 42_480;
     assert.equal((await rig.controller.remoteControl("pause")).status, "completed");
     assert.ok(Math.abs((rig.controller.remoteState()?.positionSeconds ?? 0) - base) < 0.001);
+    rig.controller.destroy();
+});
+
+/** AVPlay's own clock, which moves `delay` ms after Play. */
+function run(rig: Awaited<ReturnType<typeof controlRig>>, delay = 0): (ms: number) => Promise<void> {
+    let wait = delay;
+    return async ms => {
+        for (let passed = 0; passed < ms; passed += 10) {
+            await rig.h.clock.advance(10);
+            if (rig.avplay.state !== "PLAYING") wait = delay;
+            else if (wait > 0) wait -= 10;
+            else rig.avplay.positionMs += 10;
+            if (rig.avplay.positionMs % 500 === 0 && rig.avplay.state === "PLAYING") rig.avplay.listener?.oncurrentplaytime?.(rig.avplay.positionMs);
+        }
+    };
+}
+
+test("a screen held for others stands on its frame without being paused, and starts when it is told to", async () => {
+    const rig = await controlRig();
+    await startMovie(rig);
+    const pass = run(rig, 100);
+    await pass(2_000);
+    rig.controller.holdRemote();
+    assert.equal(rig.avplay.state, "PAUSED");
+    assert.deepEqual([rig.controller.remoteState()?.paused, rig.controller.remoteState()?.held, rig.views.at(-1)?.phase], [false, true, "playing"]);
+    assert.equal(rig.controller.remoteScreen()?.isReady, false);
+    await pass(340);
+    rig.controller.keepHold();
+    assert.equal(rig.controller.remoteScreen()?.isReady, false, "its frame may still be on its way");
+    await pass(10);
+    const parked = rig.controller.remoteScreen()!;
+    assert.deepEqual([parked.isReady, parked.isRolling, parked.lead], [true, false, 0.38]);
+    rig.controller.parkRemote(600);
+    assert.equal(rig.avplay.calls.at(-1), "seekTo 600000");
+    assert.equal(rig.controller.remoteScreen()?.isReady, false);
+    rig.avplay.positionMs = 600_000;
+    rig.avplay.finishSeek();
+    assert.equal(rig.avplay.state, "PAUSED", "it waits for its start");
+    rig.controller.keepHold();
+    await pass(350);
+    assert.deepEqual([rig.controller.remoteScreen()?.position, rig.controller.remoteScreen()?.isReady], [600, true]);
+    const due = rig.h.clock.now() + 550;
+    rig.controller.startRemote(0.55);
+    await pass(240);
+    assert.equal(rig.avplay.state, "PAUSED");
+    await pass(20);
+    assert.equal(rig.avplay.state, "PLAYING", "0.3 s before the start is due");
+    assert.equal(rig.controller.remoteState()?.held, undefined);
+    await pass(1_000);
+    // It takes 0.1 s to move and 0.3 s to reach the viewer, so the next Play goes a little earlier.
+    const screen = rig.controller.remoteScreen()!;
+    assert.ok(Math.abs(screen.lead - 0.08 - 0.4) < 0.025, `${screen.lead}`);
+    assert.ok(Math.abs(screen.position - 600 - (rig.h.clock.now() - due) / 1000 + 0.1) < 0.025, `${screen.position}`);
+    rig.controller.destroy();
+});
+
+test("what a Play takes here is kept for the next launch, and forgotten once a start is half a second off", async () => {
+    const stored = new Map<string, string>();
+    const publicStorage = { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => { stored.set(key, value); }, removeItem: (key: string) => { stored.delete(key); } };
+    for (const [delay, before, after] of [[300, 0.3, 0.6], [900, 0.6, 0.3], [100, 0.3, 0.4]] as const) {
+        const rig = await controlRig({ publicStorage });
+        await startMovie(rig);
+        const pass = run(rig, delay);
+        await pass(1_000 + delay);
+        rig.controller.holdRemote();
+        await pass(400);
+        assert.ok(Math.abs(rig.controller.remoteScreen()!.lead - 0.08 - before) < 0.03, `${delay}: ${rig.controller.remoteScreen()!.lead}`);
+        rig.controller.startRemote(1.1);
+        for (let turn = 0; turn < 10; turn++) { rig.controller.keepHold(); await pass(200); }
+        assert.ok(Math.abs(rig.controller.remoteScreen()!.lead - 0.08 - after) < 0.03, `${delay}: ${rig.controller.remoteScreen()!.lead}`);
+        rig.controller.destroy();
+    }
+    assert.ok(Math.abs(Number(stored.get("auger.remote.playDelay")) - 0.4) < 0.03);
+});
+
+test("a hold that nobody renews plays on after a second, also in the middle of its seek", async () => {
+    for (const seeks of [false, true]) {
+        const rig = await controlRig();
+        await startMovie(rig);
+        const pass = run(rig);
+        await pass(1_000);
+        if (seeks) rig.controller.parkRemote(600);
+        else rig.controller.holdRemote();
+        await pass(1_000);
+        assert.equal(rig.avplay.state, "PAUSED");
+        await pass(200);
+        if (seeks) {
+            assert.equal(rig.avplay.state, "PAUSED", "AVPlay takes no Play during a seek");
+            rig.avplay.finishSeek();
+        }
+        assert.equal(rig.avplay.state, "PLAYING");
+        assert.equal(rig.controller.remoteState()?.held, undefined);
+        rig.controller.destroy();
+    }
+});
+
+test("a seek that freezes the TV does not end the hold", async () => {
+    const rig = await controlRig();
+    await startMovie(rig);
+    await run(rig)(1_000);
+    rig.controller.parkRemote(600);
+    // No timer runs for three seconds, and then the seek is over.
+    (rig.h.clock as unknown as { time: number }).time += 3_000;
+    rig.avplay.finishSeek();
+    await rig.h.clock.advance(300);
+    assert.deepEqual([rig.avplay.state, rig.controller.remoteState()?.held], ["PAUSED", true]);
+    await rig.h.clock.advance(1_200);
+    assert.equal(rig.avplay.state, "PLAYING", "and without a leader it still plays on");
+    rig.controller.destroy();
+});
+
+test("a pause ends a hold, and the start that was to follow does not undo it", async () => {
+    const rig = await controlRig();
+    await startMovie(rig);
+    const pass = run(rig);
+    await pass(1_000);
+    rig.controller.holdRemote();
+    await pass(400);
+    rig.controller.startRemote(0.5);
+    assert.equal((await rig.controller.remoteControl("pause")).status, "completed");
+    await pass(3_000);
+    assert.deepEqual([rig.avplay.state, rig.controller.remoteState()?.paused, rig.controller.remoteState()?.held], ["PAUSED", true, undefined]);
+    rig.controller.destroy();
+});
+
+test("a TV that is left during a hold comes back playing", async () => {
+    const rig = await controlRig();
+    await startMovie(rig);
+    rig.controller.holdRemote();
+    assert.equal(rig.avplay.state, "PAUSED");
+    rig.controller.suspend();
+    assert.equal(rig.controller.remoteScreen(), undefined);
+    assert.deepEqual([rig.controller.remoteState()?.paused, rig.controller.remoteState()?.held], [false, undefined]);
+    await rig.h.clock.advance(3_000);
+    rig.controller.restore();
+    await rig.h.clock.advance(0);
+    rig.avplay.finishRestore();
+    await rig.h.clock.advance(0);
+    assert.equal(rig.avplay.state, "PLAYING");
+    rig.controller.destroy();
+});
+
+test("a seek queued behind a hold's own plays on when the hold ends meanwhile", async () => {
+    const rig = await controlRig();
+    await startMovie(rig);
+    rig.controller.parkRemote(600);
+    rig.controller.seekToSeconds(700);
+    await rig.h.clock.advance(1_200);
+    rig.avplay.finishSeek();
+    await rig.h.clock.advance(0);
+    assert.equal(rig.avplay.calls.at(-1), "seekTo 700000");
+    rig.avplay.finishSeek();
+    assert.equal(rig.avplay.state, "PLAYING");
+    rig.controller.destroy();
+});
+
+test("a start that joins others opens where they will be and holds its first frame", async () => {
+    const rig = await controlRig();
+    const line = 100 - rig.h.clock.now() / 1000;
+    await startMovie(rig, { ...MOVIE, startSeconds: 100, allowAlternateVersions: false, remotePlaybackAttemptId: "remote-join", remoteStartPaused: false, remoteAim: { line, setup: 2, bitrateKbps: 8_000 } });
+    const start = rig.h.fake.requests.find(request => request.path === "/playback/start");
+    assert.ok(Math.abs(start?.body?.start_position as number - 102.4) < 0.05, `${start?.body?.start_position}`);
+    assert.equal(rig.avplay.state, "PAUSED");
+    assert.deepEqual([rig.controller.remoteState()?.paused, rig.controller.remoteState()?.held], [false, true]);
+    assert.ok(rig.views.every(view => view.phase !== "paused"), "nothing says that it was paused");
     rig.controller.destroy();
 });
 
@@ -1197,4 +1366,808 @@ test("out-of-window remote seek waits for reanchor playback start and rejects wh
     await epochRig.h.clock.advance(0);
     epochControl.stop();
     epochRig.controller.destroy();
+});
+
+const GROUP_OPERATIONS = "/playback/remote/operations";
+
+async function groupRig(leads: boolean, marker?: "intro" | "recap" | "credits" | "end credits" | "manual end credits", nextUp = true, second?: Record<string, unknown>) {
+    const rig = await controlRig();
+    const { h, controller, avplay, views } = rig;
+    const speeds: number[] = [];
+    Object.assign(avplay, { setSpeed: (speed: number) => speeds.push(speed) });
+    h.fake.remoteDevicesEnabled = true;
+    if (marker) {
+        const settings = new FakeSettings(h.fake);
+        settings.remainingRows = settings.recapRows = true;
+        settings.revision = 33;
+        settings.profile().set("playback.next_up_enabled", nextUp);
+        settings.profile().set("playback.intro_skip_mode", "always");
+        settings.profile().set("playback.auto_skip_recap", true);
+        settings.profile().set("playback.auto_skip_credits", marker !== "manual end credits");
+        rig.server.next.push({ durationSeconds: 120 });
+        const toEnd = marker === "end credits" || marker === "manual end credits";
+        h.fake.script("/markers/files/42", { status: 200, body: { file_id: "42", marker_segments: [
+            { kind: toEnd ? "credits" : marker, start_seconds: 20, end_seconds: toEnd ? 120 : 45 },
+            ...(second ? [second] : []),
+        ] } });
+    }
+    const socket = await startMovie(rig);
+    avplay.tick(12_500);
+    const session = controller.remoteState()?.sessionId;
+    assert.ok(session);
+    const room = { session, grouped: true, position: 12.5, plays: undefined as ((now: number) => number) | undefined, paused: false, commands: [] as Record<string, unknown>[], operations: [] as Record<string, unknown>[] };
+    const requests = () => h.fake.requests.filter(r => r.path === GROUP_OPERATIONS);
+    const responses = () => h.fake.requests.filter(r => r.path === "/playback/remote/responses").map(r => r.body?.result);
+    const view = () => {
+        const latest = views.at(-1);
+        assert.ok(latest?.phase === "playing" || latest?.phase === "paused");
+        return latest;
+    };
+    let revision = 1;
+    h.fake.extraRoutes.unshift((method, path, _headers, body) => {
+        if (method !== "POST" || !path.startsWith("/playback/remote/")) return undefined;
+        if (path === GROUP_OPERATIONS) {
+            room.operations = [{ id: body?.id, action: body?.action, status: "pending" }];
+            revision++;
+        }
+        if (path === "/playback/remote/responses") {
+            room.commands = [];
+            revision++;
+        }
+        const shared = { group_id: room.grouped ? "group" : undefined, content_id: MOVIE.contentId, file_id: "42", position: room.plays?.(h.clock.now() / 1000) ?? room.position, paused: room.paused };
+        return { status: 200, body: { self_id: "tv", revision, server_ms: h.clock.now(), commands: room.commands, operations: room.operations, devices: [
+            { ...shared, id: "tv", session_id: room.session, leader: leads },
+            { ...shared, id: "phone", session_id: "phone-session", leader: !leads },
+        ] } };
+    });
+    const remote = new RemoteDevices({ session: h.core.session, name: "TV", clock: h.clock, open: () => assert.fail("unexpected launch") });
+    remote.attachPlayer(controller);
+    const join = async () => {
+        remote.setVisible(true);
+        await h.clock.advance(0);
+    };
+    const refresh = async () => { revision++; await h.clock.advance(250); };
+    const deliver = async (action: string, position?: number) => {
+        room.commands = [{ id: "cmd-" + revision, operation_id: room.operations[0]?.id ?? "phone-op", operation_action: action,
+            action, position, session_id: session, expires_at_ms: h.clock.now() + 15_000 }];
+        await refresh();
+        if (action === "seek") {
+            // A TV that follows a playing phone waits a little further along for it.
+            assert.equal(avplay.calls.at(-1), "seekTo " + (Number(position) + (leads || room.paused ? 0 : 1.5)) * 1000);
+            avplay.finishSeek();
+            await h.clock.advance(0);
+        }
+    };
+    const finish = async (result = "completed") => {
+        room.operations = [{ ...room.operations[0], status: result }];
+        await refresh();
+    };
+    const replan = async () => {
+        const reply = h.fake.hold(`/playback/${session}/replan`);
+        rig.server.next.push({ timeline: { source_start_seconds: 12.5, player_start_seconds: 12.5, timeline_offset_seconds: 0 } });
+        avplay.listener?.onerror("PLAYER_ERROR_NOT_SUPPORTED_FORMAT");
+        await h.clock.advance(0);
+        assert.equal(views.at(-1)?.phase, "loading");
+        return async () => {
+            reply.release();
+            await h.clock.advance(0);
+            assert.equal(avplay.pendingPrepares, 1);
+        };
+    };
+    const startReplacement = async () => {
+        avplay.finishPrepare();
+        assert.equal(avplay.calls.at(-1), "seekTo 12500");
+        avplay.finishSeek();
+        await h.clock.advance(0);
+    };
+    const close = () => { remote.destroy(); controller.destroy(); };
+    return { ...rig, session, socket, requests, responses, speeds, view, room, remote, join, refresh, deliver, finish, replan, startReplacement, close };
+}
+
+for (const leads of [true, false]) {
+    test(`TV remote controls every screen when the TV ${leads ? "leads" : "follows"} (#1407)`, async t => {
+        const r = await groupRig(leads);
+        t.after(r.close);
+        await r.join();
+        const { controller, avplay, h, room } = r;
+        const actions = [
+            { action: "pause", press: () => controller.togglePause() },
+            { action: "play", press: () => controller.setPaused(false) },
+            { action: "seek", position: 62.75, press: () => controller.seekToSeconds(62.75) },
+            { action: "seek", position: leads ? 92.75 : 94.25, press: () => controller.seekBy(30) },
+            { action: "seek", position: 615.125, press: () => controller.skipCredits(615.125) },
+            { action: "seek", position: 0, press: () => controller.seekBy(-700) },
+        ];
+        for (const [i, { press, ...expected }] of actions.entries()) {
+            const before = avplay.calls.length;
+            press();
+            await h.clock.advance(0);
+            assert.equal(r.requests().length, i + 1);
+            const request = r.requests()[i]!;
+            const id = request.body?.id;
+            assert.match(String(id), /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+            assert.equal(request.headers["x-profile-id"], "p-owner");
+            assert.deepEqual(request.body, { id, source_id: "tv", session_id: r.session, ...expected });
+            assert.equal(avplay.calls.length, before, "only the scheduled command may move AVPlay");
+            if (expected.position !== undefined) assert.equal(r.view().positionSeconds, expected.position);
+            await r.deliver(expected.action, expected.position);
+            const holds = expected.action === "seek" && !leads;
+            assert.equal(avplay.state, expected.action === "pause" || holds ? "PAUSED" : "PLAYING");
+            assert.deepEqual([controller.remoteState()?.paused, controller.remoteState()?.held], [expected.action === "pause", holds ? true : undefined]);
+            assert.equal(r.responses().length, i + 1);
+            assert.equal(r.responses()[i], "applied");
+            // The follower answers first. A poll can still show the leader at its old position.
+            await r.refresh();
+            assert.equal(controller.remoteState()?.busy, false);
+            room.position = expected.position ?? room.position;
+            room.paused = expected.action === "pause";
+            await r.finish();
+            assert.equal(r.requests().length, i + 1, "received controls never echo");
+        }
+        assert.equal(new Set(r.requests().map(req => req.body?.id)).size, 6);
+    });
+}
+
+for (const marker of ["intro", "recap", "credits"] as const) {
+    for (const leads of [true, false]) test(`automatic ${marker} skip while the TV ${leads ? "leads" : "follows"} only moves on a group command`, async t => {
+        const r = await groupRig(leads, marker);
+        t.after(r.close);
+        await r.join();
+        const before = r.avplay.calls.length;
+        r.room.position = 21;
+        r.avplay.tick(20_000);
+        r.avplay.tick(21_000);
+        await r.h.clock.advance(0);
+        assert.deepEqual(r.avplay.calls.slice(before).filter(call => call.startsWith("seekTo")), []);
+        assert.deepEqual(r.requests().map(request => [request.body?.action, request.body?.position]), leads ? [["seek", 45]] : []);
+        await r.deliver("seek", 45);
+        assert.equal(r.avplay.positionMs, leads ? 45_000 : 46_500);
+        assert.equal(r.requests().length, leads ? 1 : 0);
+    });
+}
+
+for (const marker of ["intro", "recap", "credits"] as const) test(`a rejected group ${marker} skip offers no undo and retries only on re-entry`, async t => {
+    const r = await groupRig(true, marker);
+    t.after(r.close);
+    await r.join();
+    r.h.fake.script(GROUP_OPERATIONS, problem(409, "conflict", "Refused"));
+    r.avplay.tick(20_000);
+    await r.h.clock.advance(0);
+    assert.equal(r.requests().length, 1);
+    assert.equal(r.view().positionSeconds, 20);
+    assert.equal(r.view().undoSkipSeconds, undefined);
+    r.avplay.tick(21_000);
+    await r.h.clock.advance(0);
+    assert.equal(r.requests().length, 1);
+    assert.equal(r.view().positionSeconds, 21);
+    assert.equal(r.view().undoSkipSeconds, undefined);
+    r.avplay.tick(46_000);
+    r.avplay.tick(20_000);
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.requests().map(request => request.body?.position), [45, 45]);
+    if (marker === "recap") {
+        // A local correction must not settle the group's pending recap.
+        const correction = r.controller.remoteControl("seek", 21);
+        await r.h.clock.advance(0);
+        r.avplay.finishSeek("InvalidStateError");
+        assert.equal((await correction).status, "rejected");
+    }
+    await r.deliver("seek", 45);
+    await r.finish();
+    assert.equal(r.view().undoSkipSeconds, marker === "intro" ? 20 : undefined);
+    r.avplay.tick(20_000);
+    await r.h.clock.advance(0);
+    assert.equal(r.requests().length, 2, "the successful retry claimed only this marker");
+});
+
+test("a failed group intro skip cannot give a newer seek a Watch Intro action", async t => {
+    const r = await groupRig(true, "intro");
+    t.after(r.close);
+    await r.join();
+    r.avplay.tick(20_000);
+    await r.h.clock.advance(0);
+    assert.equal(r.view().undoSkipSeconds, 20);
+    r.controller.seekToSeconds(75);
+    await r.finish("failed");
+    assert.deepEqual(r.requests().map(request => request.body?.position), [45, 75]);
+    assert.equal(r.view().undoSkipSeconds, undefined);
+    await r.deliver("seek", 75);
+    assert.equal(r.view().positionSeconds, 75);
+    assert.equal(r.view().undoSkipSeconds, undefined);
+});
+
+test("a group intro skip the server finishes before this TV keeps Watch Intro", async t => {
+    const r = await groupRig(true, "intro");
+    t.after(r.close);
+    await r.join();
+    r.avplay.tick(20_000);
+    await r.h.clock.advance(0);
+    await r.finish();
+    assert.equal(r.view().undoSkipSeconds, 20);
+    r.avplay.tick(21_000);
+    await r.h.clock.advance(0);
+    assert.equal(r.requests().length, 1, "the finished skip is not asked for again");
+});
+
+test("a second marker waits for a pending group skip and is then claimed once", async t => {
+    const r = await groupRig(true, "intro", true, { kind: "recap", start_seconds: 21, end_seconds: 60 });
+    t.after(r.close);
+    await r.join();
+    r.avplay.tick(20_000);
+    await r.h.clock.advance(0);
+    r.avplay.tick(50_000);
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.requests().map(request => request.body?.position), [45]);
+    assert.equal(r.view().undoSkipSeconds, 20);
+    await r.deliver("seek", 45);
+    await r.finish();
+    r.avplay.tick(46_000);
+    r.avplay.tick(47_000);
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.requests().map(request => request.body?.position), [45, 60]);
+});
+
+test("a group intro skip queued behind a manual seek keeps Watch Intro", async t => {
+    const r = await groupRig(true, "intro");
+    t.after(r.close);
+    await r.join();
+    r.controller.seekToSeconds(19);
+    r.avplay.tick(20_000);
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.requests().map(request => request.body?.position), [19]);
+    assert.equal(r.view().undoSkipSeconds, 20);
+    await r.deliver("seek", 19);
+    await r.finish();
+    assert.deepEqual(r.requests().map(request => request.body?.position), [19, 45]);
+    await r.deliver("seek", 45);
+    await r.finish();
+    assert.equal(r.view().undoSkipSeconds, 20);
+});
+
+test("leaving a group during an unrelated seek releases the pending intro for local playback", async t => {
+    const r = await groupRig(true, "intro");
+    t.after(r.close);
+    await r.join();
+    r.avplay.tick(20_000);
+    await r.h.clock.advance(0);
+    const correction = r.controller.remoteControl("seek", 21);
+    await r.h.clock.advance(0);
+    assert.equal(r.avplay.calls.at(-1), "seekTo 21000");
+    r.room.grouped = false;
+    await r.refresh();
+    r.avplay.finishSeek();
+    assert.equal((await correction).status, "completed");
+    assert.equal(r.view().undoSkipSeconds, undefined);
+    r.avplay.tick(22_000);
+    assert.equal(r.avplay.calls.at(-1), "seekTo 45000");
+    assert.equal(r.requests().length, 1);
+    r.avplay.finishSeek();
+    assert.equal(r.view().undoSkipSeconds, 20);
+});
+
+test("a withdrawn group recap skip is available again after leaving the group", async t => {
+    const r = await groupRig(true, "recap");
+    t.after(r.close);
+    await r.join();
+    r.avplay.tick(20_000);
+    await r.h.clock.advance(0);
+    r.room.operations = [];
+    await r.refresh();
+    assert.equal(r.view().positionSeconds, 20);
+    assert.equal(r.view().remoteNotice, undefined);
+    r.room.grouped = false;
+    await r.refresh();
+    r.avplay.tick(21_000);
+    assert.equal(r.avplay.calls.at(-1), "seekTo 45000");
+    r.avplay.finishSeek();
+    assert.equal(r.requests().length, 1);
+    assert.equal(r.view().undoSkipSeconds, undefined);
+});
+
+for (const leads of [true, false]) for (const nextUp of [true, false]) {
+    test(`manual end credits while the TV ${leads ? "leads" : "follows"} with Up Next ${nextUp ? "on" : "off"} never seek`, async t => {
+        const r = await groupRig(leads, "manual end credits", nextUp);
+        t.after(r.close);
+        await r.join();
+        r.room.position = 20;
+        r.avplay.tick(20_000);
+        await r.h.clock.advance(0);
+        const marker = r.view().skipMarker;
+        assert.equal(marker?.kind, "credits");
+        assert.equal(marker.endSeconds, 120);
+        assert.equal(r.controller.remoteState()?.positionSeconds, 19.7);
+        const before = r.avplay.calls.length;
+        r.controller.skipCredits(marker.endSeconds);
+        await r.h.clock.advance(0);
+        assert.equal(r.requests().length, 0);
+        assert.deepEqual(r.avplay.calls.slice(before).filter(call => call.startsWith("seekTo")), []);
+        if (nextUp) {
+            assert.ok(r.view().upNext);
+            assert.equal(r.controller.remoteState()?.positionSeconds, 19.7, "the group still follows the playing picture");
+        } else assert.deepEqual(r.exits, ["end:completed"]);
+    });
+}
+
+for (const leads of [true, false]) test(`automatic end credits open Up Next without a seek while the TV ${leads ? "leads" : "follows"}`, async t => {
+    const r = await groupRig(leads, "end credits");
+    t.after(r.close);
+    await r.join();
+    const before = r.avplay.calls.length;
+    r.room.position = 120;
+    r.avplay.tick(20_000);
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.avplay.calls.slice(before).filter(call => call.startsWith("seekTo")), []);
+    assert.equal(r.requests().length, 0);
+    assert.ok(r.view().upNext);
+});
+
+test("automatic end credits finish grouped playback with Up Next off instead of seeking to the last frame", async t => {
+    const r = await groupRig(false, "end credits", false);
+    t.after(r.close);
+    await r.join();
+    const before = r.avplay.calls.length;
+    r.avplay.tick(20_000);
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.avplay.calls.slice(before).filter(call => call.startsWith("seekTo")), []);
+    assert.equal(r.requests().length, 0);
+    assert.deepEqual(r.exits, ["end:completed"]);
+});
+
+for (const joined of [true, false]) test(`Catch Up leaves the group playing state alone when joining ${joined ? "before" : "after"} opening`, async t => {
+    const r = await groupRig(true);
+    t.after(r.close);
+    if (joined) await r.join();
+    r.controller.pauseForCompanion();
+    const expected = joined ? "PLAYING" : "PAUSED";
+    assert.equal(r.avplay.state, expected);
+    if (!joined) await r.join();
+    r.controller.resumeAfterCompanion();
+    await r.h.clock.advance(0);
+    assert.equal(r.avplay.state, expected);
+    assert.equal(r.requests().length, 0);
+});
+
+test("joining during warm restore tells AVPlay to return to normal speed", async t => {
+    const r = await groupRig(true);
+    t.after(r.close);
+    r.controller.setVideo("speed", "2");
+    assert.equal(r.speeds.at(-1), 2);
+    r.controller.suspend();
+    r.controller.restore();
+    await r.join();
+    const before = r.speeds.length;
+    r.avplay.finishRestore();
+    await r.h.clock.advance(0);
+    assert.equal(r.view().hud?.speed, 1);
+    assert.deepEqual(r.view().hud?.speeds, []);
+    assert.deepEqual(r.speeds.slice(before), [1]);
+    r.room.grouped = false;
+    await r.refresh();
+    assert.equal(r.view().hud?.speed, 2);
+    assert.deepEqual(r.speeds.slice(before), [1, 2]);
+});
+
+test("rapid TV skips add up from the last request and toggles use pending group intent", async t => {
+    const r = await groupRig(false);
+    t.after(r.close);
+    await r.join();
+    r.controller.seekBy(30);
+    r.controller.seekBy(30);
+    r.controller.seekBy(-10);
+    await r.h.clock.advance(0);
+    assert.equal(r.view().positionSeconds, 62.5);
+    assert.equal(r.requests().length, 1);
+    assert.equal(r.requests()[0]?.body?.position, 42.5);
+    await r.deliver("seek", 42.5);
+    r.room.position = 42.5;
+    await r.finish();
+    assert.deepEqual(r.requests().map(req => req.body?.position), [42.5, 62.5]);
+    await r.deliver("seek", 62.5);
+    r.room.position = 62.5;
+    await r.finish();
+    r.controller.togglePause();
+    r.controller.togglePause();
+    await r.h.clock.advance(0);
+    await r.deliver("pause");
+    r.room.paused = true;
+    await r.finish();
+    assert.deepEqual(r.requests().map(req => req.body?.action), ["seek", "seek", "pause", "play"]);
+});
+
+test("group Pause then Play while loading wait for the replacement stream and apply in order", async t => {
+    const r = await groupRig(true);
+    t.after(r.close);
+    await r.join();
+    const release = await r.replan();
+    r.controller.togglePause();
+    r.controller.togglePause();
+    await release();
+    await r.deliver("pause");
+    assert.deepEqual(r.requests().map(req => req.body?.action), ["pause"]);
+    assert.deepEqual(r.responses(), [], "AVPlay has not finished preparing");
+    await r.startReplacement();
+    assert.equal(r.avplay.state, "PAUSED");
+    assert.deepEqual(r.responses(), ["applied"]);
+    await r.finish();
+    assert.deepEqual(r.requests().map(req => req.body?.action), ["pause", "play"]);
+    await r.deliver("play");
+    assert.equal(r.avplay.state, "PLAYING");
+    assert.deepEqual(r.responses(), ["applied", "applied"]);
+    assert.equal(r.requests().length, 2);
+});
+
+test("hiding detaches the group and a new group Pause waits for restore", async t => {
+    const r = await groupRig(true);
+    t.after(r.close);
+    await r.join();
+    r.remote.setVisible(false);
+    r.controller.suspend();
+    r.controller.setPaused(true);
+    r.controller.setPaused(false);
+    r.controller.restore();
+    await r.join();
+    assert.equal(r.requests().length, 0);
+    r.controller.setPaused(true);
+    await r.h.clock.advance(0);
+    await r.deliver("pause");
+    assert.deepEqual(r.responses(), []);
+    r.avplay.finishRestore();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.requests().map(req => req.body?.action), ["pause"]);
+    assert.deepEqual(r.responses(), ["applied"]);
+    assert.equal(r.avplay.state, "PAUSED");
+});
+
+test("two group skips during a replan leave no local seek when the TV leaves the group", async t => {
+    const r = await groupRig(true);
+    t.after(r.close);
+    await r.join();
+    const release = await r.replan();
+    const before = r.avplay.calls.length;
+    r.controller.seekBy(30);
+    r.controller.seekBy(30);
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.requests().map(req => req.body?.position), [42.5]);
+    await r.finish();
+    assert.deepEqual(r.requests().map(req => req.body?.position), [42.5, 72.5]);
+    r.room.grouped = false;
+    await r.refresh();
+    await release();
+    await r.startReplacement();
+    assert.deepEqual(r.avplay.calls.slice(before).filter(call => call.startsWith("seekTo ")), ["seekTo 12500"]);
+    assert.equal(r.view().positionSeconds, 12.5);
+    assert.equal(r.requests().length, 2);
+});
+
+test("solo Pause then Play and two skips during a replan still resume at the original position", async t => {
+    const r = await groupRig(true);
+    t.after(r.close);
+    const release = await r.replan();
+    const before = r.avplay.calls.length;
+    r.controller.togglePause();
+    assert.equal(r.controller.remoteState()?.paused, true);
+    r.controller.togglePause();
+    assert.equal(r.controller.remoteState()?.paused, false);
+    r.controller.seekBy(30);
+    r.controller.seekBy(30);
+    await release();
+    await r.startReplacement();
+    assert.deepEqual(r.avplay.calls.slice(before).filter(call => call.startsWith("seekTo ")), ["seekTo 12500"]);
+    assert.equal(r.avplay.state, "PLAYING");
+    assert.equal(r.view().positionSeconds, 12.5);
+    assert.equal(r.requests().length, 0);
+});
+
+test("group skips cannot extend a queued solo skip when its preceding seek fails", async t => {
+    const r = await groupRig(true);
+    t.after(r.close);
+    const before = r.avplay.calls.length;
+    r.controller.seekBy(10);
+    r.controller.seekBy(10);
+    await r.join();
+    r.controller.seekBy(30);
+    r.controller.seekBy(30);
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.requests().map(req => req.body?.position), [62.5]);
+    r.room.grouped = false;
+    await r.refresh();
+    r.avplay.finishSeek("UnknownError");
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.avplay.calls.slice(before).filter(call => call.startsWith("seekTo ")), ["seekTo 22500", "seekTo 22500"]);
+    r.avplay.finishSeek();
+    await r.h.clock.advance(0);
+    assert.equal(r.view().positionSeconds, 22.5);
+    assert.equal(r.requests().length, 1);
+});
+
+for (const outcome of ["cancelled", "vanished"]) {
+    test(`a ${outcome} group seek silently releases its preview and sends the queued Pause once`, async t => {
+        const r = await groupRig(false);
+        t.after(r.close);
+        await r.join();
+        r.controller.seekBy(30);
+        r.controller.setPaused(true);
+        await r.h.clock.advance(0);
+        assert.deepEqual(r.requests().map(req => req.body?.action), ["seek"]);
+        assert.equal(r.view().positionSeconds, 42.5);
+        r.room.operations = outcome === "vanished" ? [] : [{ ...r.room.operations[0], status: "failed", reason: "cancelled" }];
+        await r.refresh();
+        assert.equal(r.view().remoteNotice, undefined);
+        assert.equal(r.view().positionSeconds, 12.5);
+        assert.deepEqual(r.requests().map(req => req.body?.action), ["seek", "pause"]);
+        await r.deliver("pause");
+        await r.finish();
+        assert.deepEqual(r.responses(), ["applied"]);
+        assert.equal(r.requests().length, 2);
+        assert.equal(r.view().remoteNotice, undefined);
+    });
+}
+
+test("refusal and failed group operations release the preview, show a local error and leave playback alone", async t => {
+    const r = await groupRig(false);
+    t.after(r.close);
+    await r.join();
+    const before = r.avplay.calls.length;
+    r.h.fake.script(GROUP_OPERATIONS, problem(409, "conflict", "private server detail"));
+    r.controller.seekToSeconds(90);
+    r.controller.seekBy(30);
+    await r.h.clock.advance(0);
+    assert.equal(r.requests().length, 1);
+    assert.equal(r.view().positionSeconds, 12.5);
+    assert.equal(r.view().remoteNotice?.title, "Couldn’t change playback. Try again.");
+    await r.h.clock.advance(6_000);
+    assert.equal(r.view().remoteNotice, undefined);
+    r.controller.setPaused(true);
+    await r.h.clock.advance(0);
+    await r.finish("failed");
+    assert.equal(r.requests().length, 2);
+    assert.equal(r.avplay.calls.length, before);
+    assert.equal(r.view().phase, "playing");
+    assert.equal(r.view().remoteNotice?.title, "Couldn’t change playback. Try again.");
+});
+
+for (const [code, reason] of [[401, "unauthorized"], [403, "forbidden"], [409, "capability_disabled"]] as const) {
+    test(`a group operation refused with ${reason} detaches during sync backoff`, async t => {
+        const r = await groupRig(true);
+        t.after(r.close);
+        await r.join();
+        const sync = "/playback/remote/sync";
+        r.h.fake.script(sync, problem(503, "unavailable", "Wait", { "retry-after": "30" }));
+        await r.refresh();
+        const polls = () => r.h.fake.requests.filter(request => request.path === sync).length;
+        const before = polls();
+        const refusal = problem(code, reason, "No access");
+        r.h.fake.script(GROUP_OPERATIONS, refusal, refusal);
+        r.controller.seekBy(30);
+        r.controller.setPaused(true);
+        await r.h.clock.advance(0);
+        assert.deepEqual(r.view().hud?.speeds, [1, 2]);
+        assert.equal(r.view().positionSeconds, 12.5);
+        assert.equal(r.avplay.state, "PLAYING");
+        r.controller.setPaused(true);
+        assert.equal(r.avplay.state, "PAUSED");
+        await r.h.clock.advance(31_000);
+        assert.equal(polls(), before);
+        assert.deepEqual(r.requests().map(request => request.body?.action), code === 401 ? ["seek", "seek"] : ["seek"]);
+        assert.equal(new Set(r.requests().map(request => request.body?.id)).size, 1);
+    });
+}
+
+test("a late refusal cannot detach a group after sync acknowledged its seek", async t => {
+    const r = await groupRig(true);
+    t.after(r.close);
+    await r.join();
+    const reply = r.h.fake.hold(GROUP_OPERATIONS);
+    r.h.fake.script(GROUP_OPERATIONS, problem(403, "forbidden", "Refused"));
+    r.controller.seekBy(30);
+    await r.h.clock.advance(0);
+    r.room.operations = [{ id: r.requests()[0]?.body?.id, action: "seek", status: "pending" }];
+    await r.refresh();
+    reply.release();
+    await r.h.clock.advance(0);
+    assert.equal(r.view().groupId, "group");
+    assert.equal(r.view().positionSeconds, 42.5);
+    assert.equal(r.view().remoteNotice, undefined);
+    await r.deliver("seek", 42.5);
+    assert.deepEqual(r.responses(), ["applied"]);
+    assert.equal(r.requests().length, 1);
+});
+
+test("a group Retry-After beyond the command lifetime fails without a late replay", async t => {
+    const r = await groupRig(true);
+    t.after(r.close);
+    await r.join();
+    r.h.fake.script(GROUP_OPERATIONS, problem(503, "unavailable", "Wait", { "retry-after": "60" }));
+    r.controller.seekToSeconds(90);
+    await r.h.clock.advance(0);
+    assert.equal(r.view().positionSeconds, 12.5);
+    assert.equal(r.view().remoteNotice?.title, "Couldn’t change playback. Try again.");
+    await r.h.clock.advance(60_000);
+    assert.equal(r.requests().length, 1);
+});
+
+test("a group retry honours a short Retry-After but cannot extend the original deadline", async t => {
+    const r = await groupRig(true);
+    t.after(r.close);
+    await r.join();
+    const busy = problem(503, "unavailable", "Wait", { "retry-after": "8" });
+    r.h.fake.script(GROUP_OPERATIONS, busy, busy);
+    r.controller.seekToSeconds(90);
+    await r.h.clock.advance(7_999);
+    assert.equal(r.requests().length, 1);
+    assert.equal(r.view().positionSeconds, 90);
+    await r.h.clock.advance(1);
+    assert.equal(r.requests().length, 2);
+    assert.deepEqual(r.requests()[0]?.body, r.requests()[1]?.body);
+    assert.equal(r.view().positionSeconds, 12.5);
+    await r.h.clock.advance(8_000);
+    assert.equal(r.requests().length, 2);
+});
+
+test("a lost group reply reuses the operation ID and cannot replay after the Profile leaves", async t => {
+    const r = await groupRig(true);
+    t.after(r.close);
+    await r.join();
+    const poll = r.h.fake.hold("/playback/remote/sync");
+    r.h.fake.dropNextAnswer(GROUP_OPERATIONS);
+    r.controller.seekBy(30);
+    await r.h.clock.advance(250);
+    assert.equal(r.requests().length, 2);
+    assert.deepEqual(r.requests()[1]?.body, r.requests()[0]?.body);
+    r.controller.setPaused(true);
+    r.h.core.profiles.clear();
+    poll.release();
+    await r.h.clock.advance(30_000);
+    assert.equal(r.requests().length, 2);
+});
+
+test("a sync receipt for a lost reply stops retries and waits for the group's command", async t => {
+    const r = await groupRig(false);
+    t.after(r.close);
+    await r.join();
+    r.h.fake.dropNextAnswer(GROUP_OPERATIONS);
+    r.controller.seekBy(30);
+    await r.h.clock.advance(1_000);
+    assert.equal(r.requests().length, 1);
+    assert.equal(r.view().positionSeconds, 42.5);
+    assert.equal(r.controller.remoteState()?.positionSeconds, 12.2, "sync still reports the real picture");
+    await r.deliver("seek", 42.5);
+    assert.deepEqual(r.responses(), ["applied"]);
+    assert.equal(r.requests().length, 1);
+});
+
+test("group corrections and socket seeks stay local, and a group for another session cannot take control", async t => {
+    const r = await groupRig(false);
+    t.after(r.close);
+    r.room.position = 40;
+    await r.join();
+    for (let turn = 0; turn < 8; turn++) {
+        r.room.position += 0.25;
+        await r.refresh();
+    }
+    assert.match(r.avplay.calls.at(-1)!, /^seekTo 4[12]\d\d\d/, "a frame ahead of the phone");
+    r.avplay.finishSeek();
+    await r.h.clock.advance(0);
+    r.socket.frame({ type: "command", command_id: "socket-seek", session_id: r.session, name: "seek", payload: { position: 44.5 } });
+    await r.h.clock.advance(0);
+    assert.equal(r.avplay.calls.at(-1), "seekTo 44500");
+    r.avplay.finishSeek();
+    await r.h.clock.advance(0);
+    r.room.session = "previous-session";
+    await r.refresh();
+    r.controller.togglePause();
+    await r.h.clock.advance(0);
+    assert.equal(r.avplay.state, "PAUSED");
+    assert.equal(r.requests().length, 0);
+});
+
+test("the player and the follower together get in step with a phone, also on a TV that is slow or lands on a later keyframe", async () => {
+    for (const { delay, ahead, stops } of [{ delay: 0, ahead: 0, stops: 1 }, { delay: 0, ahead: 2, stops: 1 }, { delay: 0, ahead: 6, stops: 1 }, { delay: 0, ahead: 8.3, stops: 2 }, { delay: 250, ahead: 2, stops: 2 }]) {
+        const r = await groupRig(false);
+        const pass = run(r, delay);
+        const from = r.h.clock.now() / 1000;
+        r.room.plays = now => 20 + now - from + (Math.round(now * 1000) % 2) / 10_000;
+        await r.join();
+        const seeks = (): number => r.avplay.calls.filter(call => call.startsWith("seekTo")).length;
+        const before = seeks();
+        for (let turn = 0, done = before; turn < 60; turn++) {
+            await pass(330);
+            for (; done < seeks(); done++) {
+                r.avplay.finishSeek();
+                r.avplay.positionMs += ahead * 1000;
+            }
+            assert.equal(r.controller.remoteState()?.paused, false);
+        }
+        const gap = r.avplay.positionMs / 1000 - 0.3 - r.room.plays(r.h.clock.now() / 1000), label = `delay ${delay}, ahead ${ahead}`;
+        assert.ok(Math.abs(gap) <= 0.1, `${label}: ${gap}`);
+        assert.ok(seeks() - before <= stops, `${label}: ${seeks() - before} seeks`);
+        assert.equal(r.avplay.state, "PLAYING", label);
+        r.close();
+    }
+});
+
+test("joining forces normal speed through a reload, leaving brings back the earlier speed and the choices", async t => {
+    const r = await groupRig(true);
+    t.after(r.close);
+    r.controller.setVideo("speed", "2");
+    assert.equal(r.speeds.at(-1), 2);
+    await r.join();
+    assert.equal(r.speeds.at(-1), 1);
+    assert.deepEqual(r.view().hud?.speeds, []);
+    r.controller.setVideo("speed", "2");
+    r.avplay.listener?.onerror("PLAYER_ERROR_NOT_SUPPORTED_FORMAT");
+    await r.h.clock.advance(0);
+    r.avplay.finishPrepare();
+    await r.h.clock.advance(0);
+    if (r.avplay.calls.at(-1)?.startsWith("seekTo")) r.avplay.finishSeek();
+    await r.h.clock.advance(0);
+    assert.equal(r.view().hud?.speed, 1);
+    assert.deepEqual(r.view().hud?.speeds, []);
+    assert.equal(r.speeds.filter(speed => speed === 2).length, 1);
+    r.room.grouped = false;
+    await r.refresh();
+    assert.deepEqual(r.view().hud?.speeds, [1, 2]);
+    assert.equal(r.view().hud?.speed, 2);
+    assert.equal(r.speeds.at(-1), 2);
+    r.controller.setPaused(true);
+    r.controller.seekToSeconds(17.5);
+    await r.h.clock.advance(0);
+    assert.equal(r.avplay.state, "PAUSED");
+    assert.equal(r.avplay.calls.at(-1), "seekTo 17500");
+    assert.equal(r.requests().length, 0);
+});
+
+test("joining at 2x during a reload keeps that speed for when the TV leaves", async t => {
+    const r = await groupRig(true);
+    t.after(r.close);
+    r.controller.setVideo("speed", "2");
+    const release = await r.replan();
+    await r.join();
+    await release();
+    await r.startReplacement();
+    await r.refresh();
+    assert.deepEqual([r.view().groupId, r.view().hud?.speed, r.speeds.at(-1)], ["group", 1, 1]);
+    r.room.grouped = false;
+    await r.refresh();
+    assert.deepEqual([r.view().hud?.speed, r.speeds.at(-1)], [2, 2]);
+});
+
+test("a group operation reply can carry the scheduled command before the next poll", async t => {
+    const r = await groupRig(true);
+    t.after(r.close);
+    await r.join();
+    const now = r.h.clock.now();
+    r.h.fake.extraRoutes.unshift((method, path, _headers, body) => {
+        if (method !== "POST" || path !== GROUP_OPERATIONS) return undefined;
+        r.room.commands = [{ id: "early", operation_id: body?.id, operation_action: "pause", action: "pause",
+            session_id: r.session, execute_at_ms: now + 500, expires_at_ms: now + 15_000 }];
+        return undefined;
+    });
+    const poll = r.h.fake.hold("/playback/remote/sync", true);
+    r.controller.setPaused(true);
+    await r.h.clock.advance(499);
+    assert.equal(r.avplay.state, "PLAYING");
+    await r.h.clock.advance(1);
+    assert.equal(r.avplay.state, "PAUSED");
+    poll.release();
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.responses(), ["applied"]);
+    assert.equal(r.requests().length, 1);
+});
+
+test("a group operation reply without its receipt releases the seek and lets the viewer retry", async t => {
+    const r = await groupRig(true);
+    t.after(r.close);
+    await r.join();
+    r.h.fake.script(GROUP_OPERATIONS, { status: 200, body: {
+        self_id: "tv", revision: 1, server_ms: r.h.clock.now(), commands: [], operations: [{ id: "other", status: "completed" }],
+        devices: [{ id: "tv", session_id: r.session, group_id: "group", leader: true, position: 12.5 }],
+    } });
+    r.controller.seekToSeconds(180);
+    await r.h.clock.advance(0);
+    assert.equal(r.view().positionSeconds, 12.5);
+    assert.equal(r.view().remoteNotice?.title, "Couldn’t change playback. Try again.");
+    r.controller.seekBy(30);
+    await r.h.clock.advance(0);
+    assert.deepEqual(r.requests().map(request => request.body?.position), [180, 42.5]);
 });

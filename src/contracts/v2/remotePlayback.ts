@@ -30,6 +30,8 @@ export interface RemoteCommand {
 /** Another screen, or this one, as far as playing in step needs it. */
 export interface RemoteDevice {
     readonly id: string;
+    readonly name?: string;
+    readonly sessionId?: string;
     readonly groupId: string | undefined;
     readonly leader: boolean;
     readonly contentId: string | undefined;
@@ -45,7 +47,14 @@ export interface RemoteSnapshot {
     readonly revision: number;
     readonly serverMs: number;
     readonly commands: readonly RemoteCommand[];
+    readonly operations: readonly { readonly id: string; readonly status: string; readonly reason: string | undefined }[];
 }
+
+export type RemoteTransportRequest = {
+    readonly id: string;
+    readonly source_id: string;
+    readonly session_id: string;
+} & ({ readonly action: "pause" | "play" } | { readonly action: "seek"; readonly position: number });
 
 export interface RemoteSyncRequest {
     readonly name: string;
@@ -136,17 +145,18 @@ function decodeDevices(value: unknown): readonly RemoteDevice[] {
         if (typeof entry !== "object" || entry === null) return [];
         const device = entry as Record<string, unknown>;
         const id = text(device.id);
+        const sessionId = text(device.session_id), name = text(device.name);
         const position = device.position;
         // A leader at a made-up 0 would send this TV back to the start.
         if (id === undefined || typeof position !== "number" || !Number.isFinite(position) || position < 0) return [];
         return [{
-            id, groupId: text(device.group_id), leader: device.leader === true, contentId: text(device.content_id), fileId: text(device.file_id),
+            id, ...(name === undefined ? {} : { name }), ...(sessionId === undefined ? {} : { sessionId }), groupId: text(device.group_id), leader: device.leader === true, contentId: text(device.content_id), fileId: text(device.file_id),
             position, paused: device.paused === true,
         }];
     });
 }
 
-/** Only what this TV acts on. The groups and operations of the snapshot serve a picker, which Auger does not have. */
+/** Only the live devices, commands and results for this viewer. */
 export function decodeRemoteSnapshot(value: unknown): RemoteSnapshot {
     const path = "remote_snapshot";
     const obj = object(value, path);
@@ -157,5 +167,10 @@ export function decodeRemoteSnapshot(value: unknown): RemoteSnapshot {
         revision: nonnegativeNumber(obj, "revision", path)!,
         serverMs: nonnegativeNumber(obj, "server_ms", path)!,
         commands: obj.commands.map(decodeCommand),
+        operations: Array.isArray(obj.operations) ? obj.operations.map((value: unknown, index: number) => {
+            const at = `${path}.operations[${index}]`;
+            const operation = object(value, at);
+            return { id: nonEmptyString(operation, "id", at), status: nonEmptyString(operation, "status", at), reason: optionalText(operation, "reason", at) };
+        }) : [],
     };
 }

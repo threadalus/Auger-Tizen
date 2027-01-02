@@ -1314,6 +1314,37 @@ for (const origin of ["picture", "timeline"]) test(`a ${origin} hold takes over 
     } finally { await page.close(); }
 });
 
+test("Play during a skip reload keeps the next tap based on the in-flight jump", async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing(TRACKS));
+        await remote(page, BACK);
+        await remote(page, RIGHT);
+        await show(page, { phase: "loading", title: "The Movie", seekTarget: 764 });
+        await remote(page, 415);
+        await remote(page, RIGHT);
+        await page.clock.runFor(350);
+        assert.deepEqual(await commands(page), ["seekToSeconds 764", "setPaused false", "seekToSeconds 774"]);
+    } finally { await page.close(); }
+});
+
+test("a picture hold begun during a skip reload scans from its target until Select", async () => {
+    const { page } = await open();
+    try {
+        await show(page, playing(TRACKS));
+        await remote(page, BACK);
+        await remote(page, RIGHT);
+        await show(page, { phase: "loading", title: "The Movie", seekTarget: 764 });
+        await holdKey(page, RIGHT);
+        await page.clock.runFor(300);
+        await keyEvent(page, "keyup", RIGHT);
+        assert.equal(await page.locator(".player-hold-seek").isVisible(), true);
+        await page.clock.runFor(100);
+        await remote(page, ENTER);
+        assert.deepEqual(await commands(page), ["seekToSeconds 764", "seekToSeconds 768"]);
+    } finally { await page.close(); }
+});
+
 test("loading disarms an arrow before its hold begins even if playback returns before release", async () => {
     const { page } = await open();
     try {
@@ -3976,6 +4007,62 @@ const press = (page: Page, keyCode: number): Promise<void> => page.evaluate((cod
     target.dispatchEvent(new KeyboardEvent("keydown", { keyCode: code, bubbles: true, cancelable: true }));
     target.dispatchEvent(new KeyboardEvent("keyup", { keyCode: code, bubbles: true, cancelable: true }));
 }, keyCode);
+
+for (const mode of ["skip", "timeline", "hold"] as const) test(`a scheduled group seek preserves the viewer's ${mode} on the same plan`, async () => {
+    const { page } = await open();
+    try {
+        const group = { ...playing(TRACKS), groupId: "room", previewKey: "same" };
+        await show(page, group);
+        await remote(page, mode === "timeline" ? UP : BACK);
+        if (mode === "timeline") await remote(page, ENTER);
+        if (mode === "hold") {
+            await holdKey(page, RIGHT);
+            await page.clock.runFor(300);
+            await keyEvent(page, "keyup", RIGHT);
+        } else {
+            await remote(page, RIGHT);
+            if (mode === "skip") {
+                await remote(page, RIGHT);
+                assert.deepEqual(await commands(page), []);
+            }
+        }
+        await show(page, { ...group, previewKey: undefined });
+        await show(page, { ...group, positionSeconds: 204 });
+        if (mode === "skip") await page.clock.runFor(350);
+        else await remote(page, ENTER);
+        assert.deepEqual(await commands(page), mode === "timeline"
+            ? ["setPaused true", "seekToSeconds 764", "setPaused false"]
+            : [mode === "hold" ? "seekToSeconds 756" : "seekToSeconds 774"]);
+    } finally { await page.close(); }
+});
+
+for (const change of ["plan", "group"]) test(`a pending group skip cannot cross a ${change} change`, async () => {
+    const { page } = await open();
+    try {
+        const group = { ...playing(TRACKS), groupId: "room", previewKey: "same" };
+        await show(page, group);
+        await remote(page, BACK);
+        await remote(page, RIGHT);
+        await show(page, { ...group, previewKey: undefined });
+        await show(page, change === "plan" ? { ...group, previewKey: "new" } : { ...playing(TRACKS), previewKey: "same" });
+        await page.clock.runFor(350);
+        assert.deepEqual(await commands(page), []);
+    } finally { await page.close(); }
+});
+
+for (const phase of ["playing", "paused"] as const) test(`a ${phase} group timeline hold sends only the seek`, async () => {
+    const { page } = await open();
+    try {
+        const group = { ...playing(TRACKS), phase, groupId: "room", resumePending: phase === "paused" };
+        await show(page, group);
+        await remote(page, UP);
+        await holdKey(page, RIGHT);
+        await page.clock.runFor(300);
+        await keyEvent(page, "keyup", RIGHT);
+        await remote(page, ENTER);
+        assert.deepEqual(await commands(page), ["seekToSeconds 756"]);
+    } finally { await page.close(); }
+});
 
 test("skip taps accumulate while the previous seek callback is pending", async () => {
     const { page } = await open();

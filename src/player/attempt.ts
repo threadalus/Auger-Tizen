@@ -11,6 +11,7 @@ import type { PlayRequest } from "./controller.ts";
 import type { EpisodeTrackPick } from "./episodeTracks.ts";
 import type { HUDState } from "./hudState.ts";
 import type { PlaybackRecovery } from "./playbackRecovery.ts";
+import type { RemoteAim, RemoteHold } from "./remoteTiming.ts";
 import type { AttemptTrace } from "./playbackTrace.ts";
 import type { SeekThumbnails } from "./seekThumbnails.ts";
 import type { SubtitleSession } from "./subtitleSession.ts";
@@ -97,6 +98,12 @@ export interface Attempt {
         sleepHeld?: true;
     };
     transportCommandCount: number;
+    /** AVPlay stands on a frame until the group's leader gets there. Nobody paused it, so `paused` stays false. */
+    hold?: { readonly limit: RemoteHold; cancel: () => void; cancelStart?: () => void } | undefined;
+    /** Since when AVPlay's clock has stood still, which a start from there needs. */
+    still?: { readonly seconds: number; readonly since: number } | undefined;
+    /** Where a start that joins others aimed, and the film's bitrate it reckoned with. */
+    remoteAim?: { readonly aim: RemoteAim; readonly bitrateKbps: number | undefined };
     autoNext: boolean;
     /** Auto-play toggles advance this so an older settings read cannot overwrite them. */
     settingsEpoch: number;
@@ -108,6 +115,8 @@ export interface Attempt {
     readonly skippedRecaps: Set<string>;
     /** The recap skip currently waiting for AVPlay, so a refused seek can be retried. */
     pendingRecapSkip: string | undefined;
+    groupSkip: { id: string; marker: SkipMarker; recapKey: string | undefined } | undefined;
+    refusedGroupSkip: SkipMarker | undefined;
     /** Where Watch Intro returns to. The player screen's skip timer decides how long it is offered, as Apple's IntroSkipPrompt does. */
     undoSkip: number | undefined;
     pendingSkipUndo: number | undefined;

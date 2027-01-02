@@ -11,6 +11,7 @@ const avplay = new FakeAVPlay();
 let server: ConnectedServer | undefined;
 let login: DeviceLogin | undefined;
 let controller: PlaybackController | undefined;
+let thumbnail: ReturnType<PlaybackController["seekThumbnail"]> | undefined;
 let screen: PlayerScreen | undefined;
 const root = document.getElementById("root");
 if (root === null) throw new Error("Missing root");
@@ -19,6 +20,7 @@ const randomBytes = (bytes: Uint8Array): void => { bytes.set(crypto.getRandomVal
 const harness = {
     avplay,
     get loginPhase() { return login?.current.phase; },
+    get thumbnail() { return thumbnail; },
     async connect() {
         const result = await connect("https://silo.example.test", {
             fetch: (url, init) => window.fetch(url, init), publicStorage: new MemoryPublicStorage(), keyManager: undefined,
@@ -38,6 +40,8 @@ const harness = {
         screen?.destroy();
         controller = new PlaybackController({ session: server.session, avplay, clock: systemClock, randomBytes,
             device: { model: "Synthetic AVPlay", appVersion: "0.0.1" }, exits: { onBack() {}, onEnd() {}, onError() {} } });
+        const load = controller.seekThumbnail.bind(controller);
+        controller.seekThumbnail = (...args) => thumbnail = load(...args);
         screen = mountPlayerScreen(root, controller);
         controller.play({ contentId: "movie-1", fileId, title: episode ? "Going Green" : "Synthetic film", startSeconds: 1225,
             ...(episode ? { episode: true as const, seriesTitle: "Spidey and His Amazing Friends", seasonNumber: 1, episodeNumber: 3 } : {}) });
