@@ -4434,8 +4434,7 @@ for (const loaded of [false, true]) test(`a schedule that ${loaded ? "loaded" : 
         await (loaded ? tv.page.getByText("Early read").first() : retry).waitFor();
         tuning.release();
         await finishProgrammePrepare(tv);
-        await tv.eventually(async () => !tv.pendingReplies && await retry.count() === 0, "the player's schedule");
-        assert.equal(await tv.page.getByText("Early read").count(), 0);
+        await tv.eventually(async () => !tv.pendingReplies && await retry.count() === 0 && await tv.page.getByText("Early read").count() === 0, "the player's schedule");
         assert.equal(await tv.focused(), "schedule:now");
     } finally { tuning.release(); await tv.page.context().close(); }
 });
@@ -4576,10 +4575,10 @@ test("Channels retries unavailable menu data on reopening and follows empty grou
         tv.fake.script(next, browserReply([{ name: "News", channel_count: 1 }]));
         await holdForChannels(tv);
         await tv.remote(37);
-        await tv.eventually(async () => paths(tv).includes(groups) && !tv.pendingReplies, "menu loaded");
+        await tv.eventually(async () => paths(tv).includes(next) && !tv.pendingReplies, "menu loaded");
         await tv.remote(39);
         await tv.remote(37);
-        await tv.eventually(async () => !tv.pendingReplies, "menu reopened");
+        await tv.eventually(async () => await tv.page.locator('[data-focus="browser:collection:x"]').isVisible() && !tv.pendingReplies, "menu reopened");
         assert.deepEqual(paths(tv).filter(p => p === collections || p.startsWith(groups)), [collections, groups, next, collections]);
         for (const id of ["group:News", "collection:x"]) assert.equal(await tv.page.locator('[data-focus="browser:' + id + '"]').isVisible(), true);
     } finally { await tv.page.context().close(); }
