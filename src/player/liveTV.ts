@@ -62,6 +62,8 @@ export class LivePlayer {
     private readonly abort = new AbortController();
     private readonly playerId: string;
     private grant: Grant | undefined;
+    /** AVPlay still holds the paused picture of a session that is over. */
+    private pictureKept = false;
     private pendingEnds: Map<string, string> | undefined;
     private releasing: Promise<void> = Promise.resolve();
     private cancelStep: (() => void) | undefined;
@@ -90,6 +92,13 @@ export class LivePlayer {
         this.playerId = randomHex(platform.randomBytes, 16);
         this.changed = changed;
         this.startupSettings = startupSettings;
+    }
+
+    /** LiveTVStreamPlayer.open: a picture that failed in the pause is found out by Play, which counts the whole pause. */
+    get pausedTooLong(): boolean {
+        const { state, grant } = this;
+        return state.phase === "playing" && (state.mode === "expired"
+            || (state.mode === "interrupted" && !!grant && this.clock.now() - state.since >= grant.value.pauseLimitMs));
     }
 
     get stats() {
@@ -242,7 +251,7 @@ export class LivePlayer {
             value => { if (this.isCurrent(grant, operation)) this.follow(grant, value); },
             error => {
                 if (!this.isCurrent(grant, operation)) return;
-                if (error instanceof ApiError && error.status === 404) return this.ended(grant, endReason("expired"));
+                if (error instanceof ApiError && (error.status === 404 || error.status === 410)) return this.ended(grant, endReason("expired"));
                 const trouble = failure(error);
                 // The stream still opens or plays. The next heartbeat asks again.
                 if (trouble.retry && (grant.loaded || this.state.phase === "playing")) return this.scheduleBeat(grant);
@@ -368,9 +377,10 @@ export class LivePlayer {
         if (this.state.phase !== "playing") return;
         if (this.state.mode === "expired" || this.state.mode === "interrupted") {
             if (!paused) {
-                this.set({ phase: "starting", message: this.state.mode === "expired" ? "tv.live.pausedTooLong" : "tv.live.reconnecting" });
-                if (this.grant) this.read(this.grant);
-                else this.open();
+                this.set({ phase: "starting", message: "tv.live.reconnecting" });
+                if (this.grant) return this.read(this.grant);
+                void this.drop(false);
+                this.open();
             }
             return;
         }
@@ -420,10 +430,11 @@ export class LivePlayer {
     private ended(grant: Grant, trouble: LiveTrouble): void {
         const state = this.state;
         const played = state.phase === "playing";
-        void this.drop(false);
+        // LiveTVStreamPlayer.pictureStands: a paused picture stays when its session ends. Play opens the channel again.
+        void this.drop(false, !!trouble.retry && played && state.mode === "paused");
         if (!trouble.retry) return this.finish(grant.value.refusal ? "refused" : "ended", trouble.message);
         if (played && (state.mode === "paused" || state.mode === "interrupted")) {
-            const expired = grant.value.endReason === "expired" && this.clock.now() - state.since >= grant.value.pauseLimitMs;
+            const expired = (grant.value.endReason ?? "expired") === "expired" && this.clock.now() - state.since >= grant.value.pauseLimitMs;
             return this.set({ phase: "playing", mode: expired ? "expired" : "interrupted", since: this.clock.now() });
         }
         if (played && this.retrySince === undefined && trouble.wait === undefined) {
@@ -433,14 +444,15 @@ export class LivePlayer {
         } else this.retry(trouble, () => this.open());
     }
 
-    private async drop(release = true): Promise<void> {
+    private async drop(release = true, keepsPicture = false): Promise<void> {
         const grant = this.grant;
         this.grant = undefined;
         this.cancelBeat?.();
         this.cancelStep?.();
         this.retryNow = undefined;
+        if (!keepsPicture && (grant || this.pictureKept)) this.transport.close();
+        this.pictureKept = keepsPicture;
         if (!grant) return;
-        this.transport.close();
         if (release) await grant.release().catch(() => {});
     }
 

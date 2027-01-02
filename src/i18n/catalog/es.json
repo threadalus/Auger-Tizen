@@ -1584,6 +1584,7 @@
  "tv.live.refused.unreachable.title": "No se puede conectar con el servidor",
  "tv.live.refused.unsupported.body": "Su transmisión está en un formato que este servidor no puede reproducir. Un administrador puede ver los detalles en Orígenes.",
  "tv.live.refused.unsupported.title": "Este canal no se puede reproducir",
+ "tv.live.restarted": "La transmisión del canal se reinició, así que continúa en directo.",
  "tv.live.switchFailed": "No se pudo cambiar a {channel}",
  "tv.live.unplayable": "No se puede reproducir",
  "tv.menu.addFavorite": "Añadir a favoritos",

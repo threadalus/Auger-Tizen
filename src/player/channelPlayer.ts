@@ -28,7 +28,7 @@ import { mountChannelBrowser } from "./channelBrowser.ts";
 import { ChannelHistory } from "./channelHistory.ts";
 import type { ChannelChoice } from "./channelPages.ts";
 import type { PublicStorage } from "../session/deviceIdentity.ts";
-import { mountStationBanner, mountStationLine, type ChannelPresentation } from "./channelPresentation.ts";
+import { displayName, mountStationBanner, mountStationLine, type ChannelPresentation } from "./channelPresentation.ts";
 import { mountLivePlayer } from "./livePlayer.ts";
 
 export interface ChannelUpdates {
@@ -132,7 +132,7 @@ export function mountChannelPlayer(
     // The two most recent pictures survive a refused switch, unlike the one-shot recovery target.
     let recent: LiveTVChannel[] = [];
     let lastPicture: LiveTVChannel | undefined;
-    let returning = false;
+    let keepsControls = false;
     let refused: { id: string; at: number } | undefined;
     const actions = el("div", "channel-actions");
     const retry = transportButton("retry", () => {
@@ -191,8 +191,23 @@ export function mountChannelPlayer(
 
     function setPaused(paused: boolean): void {
         if (scheduled) return scheduled.setPaused(paused);
-        if (live?.state.phase === "playing") return live.pause(paused);
+        if (live?.state.phase === "playing") {
+            const { mode } = live.state;
+            if (!paused && (mode === "expired" || mode === "interrupted")) say(translate(live.pausedTooLong ? "tv.live.pausedTooLong" : "tv.live.restarted"));
+            return live.pause(paused);
+        }
         visit.pause = paused ? { at: undefined } : undefined;
+        stopForPause();
+    }
+
+    // LiveTVStreamController.rest: nothing is opened or tried again for a viewer who paused before there was a picture.
+    function stopForPause(): boolean {
+        const view = live?.state;
+        if (!visit.pause || view?.phase !== "starting" || view.message === "tv.player.tuning" || live!.stats.playedMs) return false;
+        stopMedia();
+        const result = liveCard(view.message, false);
+        card(result.title, result.detail, result.canRetry);
+        return true;
     }
 
     let guideChanged: ((ready: boolean) => void) | undefined;
@@ -250,7 +265,7 @@ export function mountChannelPlayer(
             browse(scope, anchor) { choice = scope; channels(anchor); },
             onGuideChange(listener) { guideChanged = listener; },
             covered: () => !!drawer, controlsPinned: () => !!vertical || !!drawer,
-            holdVertical, doublePlayPause, channels: () => channels(), returning,
+            holdVertical, doublePlayPause, channels: () => channels(),
             ...(state ? {
                 livePosition: () => scheduled?.livePosition() ?? 0,
                 goLive: () => scheduled?.goLive(),
@@ -309,6 +324,11 @@ export function mountChannelPlayer(
         scheduled?.refreshView();
     }
 
+    function say(title: string, reason?: string): void {
+        clearNotice();
+        notice.replaceChildren(el("p", "channel-heading", title), el("p", "channel-detail", reason ?? ""));
+    }
+
     function clearNotice(): void {
         cancelNotice?.();
         cancelNotice = undefined;
@@ -318,17 +338,18 @@ export function mountChannelPlayer(
     // AVPlay has already released the old session. Rejoin that station at its
     // current position and count the next step from the refused station.
     function returnAfterRefusal(reason: MessageKey): boolean {
-        if (!lastPicture || lastPicture.id === channel.id) return false;
+        if (!lastPicture || lastPicture.id === channel.id || (visit.pause && channel.mode === "live")) return false;
         refused = { id: channel.id, at: clock.now() };
-        notice.replaceChildren(
-            el("p", "channel-heading", translate("tv.live.switchFailed", { channel: isolated(channel.name) })),
-            el("p", "channel-detail", translate(reason)),
-        );
+        // LiveTVMessage.refusedChange: trouble that passes by itself speaks of tries that are not made here.
+        const stopped = liveCard(reason, false);
+        say(translate("tv.live.switchFailed", { channel: isolated(displayName(channel)) }),
+            translate(reason === "tv.live.refused.unavailable.title" ? stopped.title : stopped.detail ?? stopped.title));
         stopWatching();
+        // Controls the viewer opened meanwhile stay, as the live player is the same one on Apple TV.
+        keepsControls = lastPicture.mode === "live" && !!streamControls?.open;
         clearStream();
         channel = lastPicture;
         visit.audio = undefined;
-        returning = true;
         logoVisit = {};
         lastPicture = undefined;
         request.onSelect?.(channel, updates);
@@ -372,7 +393,6 @@ export function mountChannelPlayer(
             logoVisit = {};
         }
         refused = undefined;
-        returning = false;
         clearNotice();
         cancelSwitch?.();
         tuner.stop();
@@ -492,10 +512,11 @@ export function mountChannelPlayer(
         const onAir = channel.mode === "live";
         const layout = title === "tv.player.tuning" || (onAir && busy) ? "waiting" : onAir ? "failed" : "card";
         panel.dataset.layout = layout;
+        // LiveTVStreamPlayer.clearPicture: a pause ends with the channel that stopped.
+        if (layout === "failed") visit.pause = undefined;
         firstPlayPause = undefined;
         if (title !== "tv.player.tuning") {
             lastPicture = undefined;
-            returning = false;
         }
         spinner.hidden = !busy;
         name.hidden = layout !== "card";
@@ -519,8 +540,8 @@ export function mountChannelPlayer(
             if (title !== "tv.player.tuning") watch();
             if (streamControls) streamControls.update();
             else if (onAir) {
-                streamControls = mountLivePlayer(section, presentation(), () => live, setPaused, platform.avplay, clock, visit, leave);
-                returning = false;
+                streamControls = mountLivePlayer(section, presentation(), () => live, setPaused, platform.avplay, clock, visit, leave, keepsControls);
+                keepsControls = false;
             }
             // Something has to hold focus for Back and Play/Pause.
             if (!drawer && !section.contains(document.activeElement)) section.focus();
@@ -582,12 +603,10 @@ export function mountChannelPlayer(
                         if (panel.hidden) card(...cards.tuning);
                         return;
                     }
-                    if (view.mode === "expired") card("tv.live.pausedTooLong");
-                    else {
-                        picture();
-                        streamControls?.update();
-                    }
+                    picture();
+                    streamControls?.update();
                 } else if ("message" in view) {
+                    if (stopForPause()) return;
                     // LiveTVStreamController.refused at 9cf66a72 waits for a
                     // silent source only when there is no other picture to return to.
                     if ((view.phase === "refused" || view.message === "tv.live.refused.unavailable.title")
@@ -666,7 +685,6 @@ export function mountChannelPlayer(
                 picture();
                 if (!player) {
                     player = mountPlayerScreen(frame, controller, clock, request.base, undefined, presentation(state));
-                    returning = false;
                 }
             }
         });
@@ -768,10 +786,8 @@ export function mountChannelPlayer(
             if (actions.isConnected) move(key === "left" ? -1 : 1);
         }
         else if (key === "back" || key === "stop") leave();
-        else if (key === "play_pause" && live?.state.phase === "playing"
-            && (live.state.mode === "expired" || live.state.mode === "interrupted")) live.pause(false);
         // A live channel that stopped has nothing to pause.
-        else if ((panel.dataset.layout !== "failed" || live?.state.phase === "playing") && (key === "play_pause" || key === "play" || key === "pause")) setPaused(key === "play_pause" ? !visit.pause : key === "pause");
+        else if (panel.dataset.layout !== "failed" && (key === "play_pause" || key === "play" || key === "pause")) setPaused(key === "play_pause" ? !visit.pause : key === "pause");
     }
 
     function visibility(): void {
@@ -784,7 +800,6 @@ export function mountChannelPlayer(
             if (live?.state.phase === "playing" && ["paused", "interrupted", "expired"].includes(live.state.mode)) visit.pause = { at: undefined };
             clearNotice();
             lastPicture = refused = undefined;
-            returning = false;
             cancelSwitch?.();
             closeDrawer();
             lineupRead?.abort();

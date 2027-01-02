@@ -25,7 +25,6 @@ export interface ChannelPresentation extends ChannelActions {
     select(target: LiveTVChannel): void;
     browse(scope: ChannelChoice, anchor: string): void;
     onGuideChange(listener: ((ready: boolean) => void) | undefined): void;
-    readonly returning: boolean;
     covered(): boolean;
     controlsPinned(): boolean;
     holdVertical(key: "up" | "down", tap: (release: KeyboardEvent) => void): void;

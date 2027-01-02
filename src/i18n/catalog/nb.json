@@ -1584,6 +1584,7 @@
  "tv.live.refused.unreachable.title": "Får ikke kontakt med serveren",
  "tv.live.refused.unsupported.body": "Strømmen er i et format som denne serveren ikke kan spille av. En administrator kan se detaljene under Kilder.",
  "tv.live.refused.unsupported.title": "Denne kanalen kan ikke spilles av",
+ "tv.live.restarted": "Strømmen til kanalen startet på nytt, så den fortsetter direkte.",
  "tv.live.switchFailed": "Kunne ikke bytte til {channel}",
  "tv.live.unplayable": "Kan ikke spilles av",
  "tv.menu.addFavorite": "Legg til i favoritter",
