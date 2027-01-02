@@ -25,6 +25,7 @@ const PATHS = {
     privacy: "M8 12V4A2 2 0 0 1 12 4V10A2 2 0 0 1 16 9V12A2 2 0 0 1 20 11V17C20 24 10 24 7 19L3 13A2 2 0 0 1 6 11L8 14Z",
     subtitles: "M3 4H21V18H8L3 22ZM6 9H10M14 9H18M6 13H10M14 13H18",
     diagnostics: "M3 12H7L10 4L14 20L17 12H21",
+    "chevron-left": "M15 5 8 12 15 19",
     "chevron-right": "M9 5 16 12 9 19",
     Recommended: "M10 5 12 11 18 13 12 15 10 21 8 15 2 13 8 11ZM19 2 20 5 23 6 20 7 19 10 18 7 15 6 18 5Z",
     Collections: "M2 8 12 3 22 8 12 13ZM2 13 12 18 22 13M2 18 12 23 22 18",
@@ -123,7 +124,7 @@ export function menuIcon(name: string): SVGSVGElement {
 }
 
 /** Apple's `chevron.forward` and `...arrow.forward` symbols point the other way in a right-to-left language; the CSS flips these. */
-const FORWARD_ICONS: ReadonlySet<string> = new Set(["chevron-right", "signout"]);
+const FORWARD_ICONS: ReadonlySet<string> = new Set(["chevron-left", "chevron-right", "signout"]);
 
 /** Original line drawings substitute for platform-owned SF Symbols. */
 export function navigationIcon(name: string): SVGSVGElement {

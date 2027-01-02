@@ -632,12 +632,12 @@ test("settings, audio, calendar, filmography, personal and card actions keep vis
         await tv.page.locator('[data-focus="profiles"]').focus();
         await tv.page.keyboard.press("Enter");
         await tv.page.getByRole("menuitem", { name: "Settings", exact: true }).click();
-        await tv.page.locator('[data-focus="subtitles"]').click();
-        await tv.page.locator('[data-focus="appearance-textOpacity"]').click();
-        for (let step = 0; step < 19; step++) await tv.page.keyboard.press("ArrowUp");
-        for (let step = 0; step < 19; step++) await tv.page.keyboard.press("ArrowDown");
+        await tv.page.locator('[data-focus="playback"]').click();
+        await tv.page.locator('[data-focus="still-watching"]').click();
+        for (let step = 0; step < 20; step++) await tv.page.keyboard.press("ArrowUp");
+        for (let step = 0; step < 20; step++) await tv.page.keyboard.press("ArrowDown");
         await tv.jump(250);
-        assert.equal(await tv.focused(), "choice:100");
+        assert.equal(await tv.focused(), "still-watching:20");
         assert.equal(await visibleFocus(tv), true, "settings selector reveals the focused choice");
         await tv.remote(BACK);
         await tv.remote(BACK);

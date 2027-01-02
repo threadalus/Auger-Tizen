@@ -71,6 +71,7 @@ export class SettingsState {
     private manifestRevision: number | undefined;
     private negotiatedRevision = 0;
     private advisoryRevision = 0;
+    private idleWaiters: (() => void)[] = [];
     private readonly controller = new AbortController();
     private readonly stopAuthority: () => void;
 
@@ -79,6 +80,15 @@ export class SettingsState {
         this.changed = changed;
         this.clock = clock;
         this.stopAuthority = session.onAuthorityChange(() => { this.stop(); this.changed(); });
+    }
+    whenIdle(): Promise<void> {
+        return !this.busy ? Promise.resolve() : new Promise(resolve => { this.idleWaiters.push(resolve); });
+    }
+    private finishBusy(): void {
+        this.busy = false;
+        const waiters = this.idleWaiters;
+        this.idleWaiters = [];
+        for (const resolve of waiters) resolve();
     }
     get canRetry(): boolean { return this.retryEdit !== undefined; }
     get retryingNextEpisode(): boolean { return this.retryEdit?.kind === "next-episode"; }
@@ -168,7 +178,7 @@ export class SettingsState {
         } catch (error) {
             if (this.active) this.fail(error);
         } finally {
-            this.busy = false;
+            this.finishBusy();
             if (this.active) this.changed();
         }
     }
@@ -254,7 +264,7 @@ export class SettingsState {
         } catch (error) {
             if (this.active) this.fail(error);
         } finally {
-            this.busy = false;
+            this.finishBusy();
             if (this.active) this.changed();
         }
     }
@@ -388,7 +398,7 @@ export class SettingsState {
             const retryable = !(error instanceof ApiError) || error.transient || error.status === 404 || error.failure.kind === "invalid_response";
             if (edit.kind === "always-on" || (retryable && !(error instanceof SettingsConflict))) this.retryEdit = edit;
         } finally {
-            this.busy = false;
+            this.finishBusy();
             if (this.active) this.changed();
         }
     }
@@ -546,6 +556,7 @@ export class SettingsState {
 
     stop(): void {
         this.controller.abort();
+        this.finishBusy();
         this.stopAuthority();
         this.explicit.clear();
         this.device.clear();

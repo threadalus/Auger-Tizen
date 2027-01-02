@@ -205,6 +205,8 @@ test("in Arabic Settings, Left from the category list enters the rows that lie t
         assert.equal(await tv.page.evaluate(() => document.activeElement?.closest(".settings-categories") !== null), true);
         await tv.remote(LEFT);
         assert.equal(await tv.page.evaluate(() => document.activeElement?.closest(".settings-pane.settings-controls") !== null), true, "Left enters the rows");
+        // Move to a Select-only row (App Language / Paired Profile) so physical Right returns to the category rail.
+        await tv.remote(DOWN);
         await tv.remote(RIGHT);
         assert.equal(await tv.page.evaluate(() => document.activeElement?.closest(".settings-categories") !== null), true, "Right returns to the categories");
         await tv.remote(DOWN);

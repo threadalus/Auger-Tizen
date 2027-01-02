@@ -3,7 +3,7 @@ import { mountLiveTest } from "../player/liveTVScreen.ts";
 import type { PlayerPlatform } from "../player/startPlayback.ts";
 import type { NativeSession } from "../session/session.ts";
 import { operations } from "../api/operations.ts";
-import { AUDIO_KEY, AUDIOBOOK_SEEK_BACK_KEY, AUDIOBOOK_SEEK_FORWARD_KEY, AUTO_NEXT_KEY, CARD_PRESENTATION_KEY, HDR_KEY, isSkipKey, QUALITY_KEY, BITRATE_KEY, SEEK_BACK_KEY, SEEK_FORWARD_KEY, SHOW_FORCED_KEY, SUBTITLE_PROFILE_KEYS, SUBTITLE_FALLBACK_KEY, SUBTITLE_LANGUAGE_KEY, SUBTITLE_MODE_KEY, TITLE_ART_KEY, type SettingValue, type SettingsKey } from "../contracts/v2/settings.ts";
+import { AUDIO_KEY, AUDIOBOOK_SEEK_BACK_KEY, AUDIOBOOK_SEEK_FORWARD_KEY, AUTO_NEXT_KEY, CARD_PRESENTATION_KEY, HDR_KEY, isOriginalAudioLanguage, isSkipKey, ORIGINAL_AUDIO_LANGUAGE, QUALITY_KEY, BITRATE_KEY, SEEK_BACK_KEY, SEEK_FORWARD_KEY, SHOW_FORCED_KEY, SUBTITLE_PROFILE_KEYS, SUBTITLE_FALLBACK_KEY, SUBTITLE_LANGUAGE_KEY, SUBTITLE_MODE_KEY, TITLE_ART_KEY, type SettingValue, type SettingsKey } from "../contracts/v2/settings.ts";
 import { HELD_CHANGE_MESSAGE, HELD_DISCARD_NEEDS_SERVER_MESSAGE, type PlayerSettingsFlusher } from "../player/playerSettingsFlusher.ts";
 import { STILL_WATCHING_CHOICES, stillWatchingLabel, type StillWatchingPreference } from "../player/stillWatchingGuard.ts";
 import { FocusHost, type FocusItem, type FocusTarget, type Zone } from "./browseFocus.ts";
@@ -12,6 +12,7 @@ import { el } from "./screen.ts";
 import { remoteKey } from "./keys.ts";
 import { performanceMode, setPerformanceMode } from "./performanceMode.ts";
 import { SettingsState, type NextEpisodeMode } from "./settingsState.ts";
+import { atEdge, sameSettingValue, SettingsAdjustment, type AdjustmentControl } from "./settingsAdjustment.ts";
 import type { ProfileLaunch, LaunchBehavior } from "../session/profileLaunch.ts";
 import { acknowledgementsDocument } from "./acknowledgements.ts";
 import type { EpisodeSpoilerPreferences } from "./episodeSpoilers.ts";
@@ -73,6 +74,9 @@ type DialogChoice =
     | { readonly kind: "picker"; readonly picker: Picker }
     | { readonly kind: "always-on"; readonly picker: "subtitle-language" }
     | { readonly kind: "row-picker"; readonly row: SettingsRow }
+    | { readonly kind: "theme-music"; readonly preferences: ThemeMusicPreferences }
+    | { readonly kind: "next-episode" }
+    | { readonly kind: "subtitle-mode" }
     | { readonly kind: "language"; readonly preferences: AppLanguagePreferences }
     | { readonly kind: "still-watching"; readonly preference: StillWatchingPreference }
     | { readonly kind: "leave-watch-party"; readonly party: WatchPartyHub; readonly features: ExperimentalFeatures }
@@ -93,7 +97,25 @@ function settingsChevron(): SVGSVGElement {
     return icon;
 }
 
-function segments(item: FocusItem, title: string, options: readonly Choice[], selected: SettingValue): void {
+/** TVSettingsArrows (silo-apple b4e4855e, TVSettingsComponents.swift:664-685). */
+function stepArrow(direction: "prev" | "next", edge: boolean): SVGSVGElement {
+    const icon = navigationIcon(direction === "prev" ? "chevron-left" : "chevron-right");
+    icon.classList.add("settings-step-arrow", `settings-step-${direction}`);
+    icon.setAttribute("viewBox", "7 3 12 18");
+    icon.setAttribute("stroke-width", "2.5");
+    icon.setAttribute("stroke-linecap", "round");
+    icon.setAttribute("stroke-linejoin", "round");
+    if (edge) icon.setAttribute("data-edge", "true");
+    return icon;
+}
+
+function stepper(content: HTMLElement, atStart: boolean, atEnd: boolean, extraClass?: string): HTMLElement {
+    const wrap = el("span", extraClass === undefined ? "settings-stepper" : `settings-stepper ${extraClass}`);
+    wrap.append(stepArrow("prev", atStart), content, stepArrow("next", atEnd));
+    return wrap;
+}
+
+function segments(item: FocusItem, title: string, options: readonly Choice[], selected: SettingValue): HTMLElement {
     const group = el("span", "settings-segments");
     for (const [value, label] of options) {
         const segment = el("span", "", label);
@@ -103,7 +125,7 @@ function segments(item: FocusItem, title: string, options: readonly Choice[], se
         }
         group.appendChild(segment);
     }
-    item.element.appendChild(group);
+    return group;
 }
 
 function swatch(hex: string): HTMLElement {
@@ -113,12 +135,16 @@ function swatch(hex: string): HTMLElement {
     return dot;
 }
 
-function meter(value: number, minimum: number): HTMLElement {
-    const track = el("span", "settings-meter");
-    track.setAttribute("aria-hidden", "true");
-    const count = value === 0 ? 0 : Math.max(1, Math.round(10 * (value - minimum) / (100 - minimum)));
-    for (let i = 0; i < 10; i++) track.appendChild(el("span", i < count ? "filled" : ""));
-    return track;
+/** TVSettingsPercentLabel (silo-apple b4e4855e, TVSettingsComponents.swift:771-812). */
+function slider(value: number, minimum: number, maximum = 100): HTMLElement {
+    const fraction = Math.max(0, Math.min(1, (value - minimum) / (maximum - minimum)));
+    const root = el("span", "settings-slider");
+    root.style.setProperty("--settings-slider", `${fraction * 100}%`);
+    root.setAttribute("aria-hidden", "true");
+    const track = el("span", "settings-slider-track");
+    track.append(el("span", "settings-slider-fill"), el("span", "settings-slider-thumb"));
+    root.appendChild(track);
+    return root;
 }
 
 export function mountSettings(root: HTMLElement, session: NativeSession, close: (hiddenChanged: boolean, titleArt?: boolean, rowsChanged?: boolean) => void, launch?: ProfileLaunch, actions?: SettingsActions, accounts?: (back: () => void) => void, spoilers?: EpisodeSpoilerPreferences, experimental?: ExperimentalFeatures, themeMusic?: ThemeMusicPreferences, appLanguage?: AppLanguagePreferences, diagnostics?: DiagnosticsCollector, sendDiagnostics?: (collector: DiagnosticsCollector, signal: AbortSignal, category?: DiagnosticsCategory) => Promise<DiagnosticsSendResult>): SettingsScreen {
@@ -132,8 +158,11 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     let offersNotInterested = false;
     const capability = new AbortController();
     let activeDialog: SettingsDialog | undefined;
-    let declinedAlwaysOn = false;
-    let behaviorOpenedAt = -Infinity;
+    let alwaysOnGeneration = 0;
+    let alwaysOnChecking = false;
+    let focusedRowKey: string | undefined;
+    const customSwatches = new Map<string, string>();
+    const customPaletteRows = new Map<string, string>();
     let previewRange: SubtitleRange = "sdr";
     let pendingPlaybackReset: SettingsKey[] = [];
     let dismissChannelQuestion: (() => void) | undefined;
@@ -166,31 +195,44 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     let launchPending = false;
     let launchError = false;
     let launchTarget: LaunchBehavior = "askEveryLaunch";
+    let launchInFlight: Promise<void> | undefined;
     const launchController = new AbortController();
-    const saveLaunch = (launch: ProfileLaunch, behavior: LaunchBehavior, dialog?: SettingsDialog): void => {
-        if (launchPending) return;
+    const saveLaunch = (launch: ProfileLaunch, behavior: LaunchBehavior, dialog?: SettingsDialog): Promise<void> => {
+        if (launchPending) return launchInFlight ?? Promise.resolve();
         launchTarget = behavior;
         launchPending = true;
         launchError = false;
         render();
-        launch.setBehavior(behavior, launchController.signal).then(() => {
+        const run = launch.setBehavior(behavior, launchController.signal).then(() => {
             if (torn) return;
             launchPending = false;
+            launchInFlight = undefined;
             if (dialog === undefined || !dismissDialog(dialog)) render();
         }, () => {
             if (torn) return;
             launchPending = false;
+            launchInFlight = undefined;
             launchError = true;
             render();
         });
+        launchInFlight = run;
+        return run;
     };
     const state = new SettingsState(session, () => { if (rowsEditor === undefined) render(); else rowsEditor.refresh(); });
+    const adjustment = new SettingsAdjustment(() => { if (!torn && rowsEditor === undefined) render(); }, () => state.error !== undefined);
+    const waitStateIdle = (): Promise<void> | undefined => state.busy ? state.whenIdle() : undefined;
+    const onVisibility = (): void => {
+        if (document.hidden) adjustment.cancel();
+        void refreshAppearance();
+    };
+    const onBlur = (): void => { adjustment.cancel(); };
     const refreshAppearance = async (): Promise<void> => {
         if (document.hidden || container.hidden || category !== "appearance") return;
         const checked = await state.refreshAdvisoryAge();
         if (checked !== undefined) paneSnapshot?.querySelector('[data-focus="advisory-age"]')?.setAttribute("aria-checked", String(checked));
     };
-    document.addEventListener("visibilitychange", refreshAppearance);
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("blur", onBlur);
     const liveBufferDefault = (): number | undefined => {
         const live = actions?.liveTV?.();
         return live && supportsLive(live) ? live.liveBufferDefaultSeconds : undefined;
@@ -223,13 +265,16 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     let repaintAfterRelease = false;
     const stopAppLanguage = appLanguage?.subscribe(() => {
         if (torn) return;
+        adjustment.cancel();
         if (heldSelect() !== undefined) { repaintAfterRelease = true; return; }
         // The layout mirrors, or returns, in the repaint that changes the words.
         applyLayoutDirection();
         render(host.focused());
     }) ?? (() => undefined);
     // The release clicks the row after this keyup's handlers, so the repaint runs once they have.
-    const onKeyUp = (): void => {
+    const onKeyUp = (event: KeyboardEvent): void => {
+        const key = remoteKey(event);
+        if (key === "left" || key === "right") adjustment.up(key);
         if (!repaintAfterRelease) return;
         window.setTimeout(() => {
             if (torn || !repaintAfterRelease || heldSelect() !== undefined) return;
@@ -241,6 +286,8 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     const destroy = (): void => {
         if (torn) return;
         torn = true;
+        alwaysOnGeneration++;
+        adjustment.stop();
         dismissChannelQuestion?.();
         closeLiveTest?.();
         rowsEditor?.destroy();
@@ -256,7 +303,8 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         diagnosticsSendController.abort();
         updateController.abort();
         document.removeEventListener("keyup", onKeyUp);
-        document.removeEventListener("visibilitychange", refreshAppearance);
+        document.removeEventListener("visibilitychange", onVisibility);
+        window.removeEventListener("blur", onBlur);
         launchController.abort();
         stopAuthority();
         state.stop();
@@ -272,8 +320,29 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         close(changed, typeof titleArt === "boolean" ? titleArt : undefined, rowsChanged);
     };
     const rowFocus = (key: string): FocusTarget => ({ zone: "settings-rows", key });
+    const setFocusedRow = (key: string | undefined): void => {
+        const previous = focusedRowKey;
+        focusedRowKey = key;
+        adjustment.focus(key);
+        if (previous === "subtitle-mode" && key !== "subtitle-mode") alwaysOnGeneration++;
+        if (previous !== key) {
+            let repaintCustom = false;
+            if (previous !== undefined && customSwatches.has(previous)) {
+                const kept = customSwatches.get(previous);
+                customSwatches.delete(previous);
+                if (kept !== undefined && customPaletteRows.get(previous)?.toLowerCase() !== kept.toLowerCase()) repaintCustom = true;
+            }
+            if (key !== undefined) {
+                const customHex = customPaletteRows.get(key);
+                if (customHex !== undefined) customSwatches.set(key, customHex);
+            }
+            if (repaintCustom && !torn && activeDialog === undefined) render(host.focused());
+        }
+    };
     const openDialog = (choice: DialogChoice, returnFocus: FocusTarget): void => {
         if (activeDialog !== undefined) return;
+        adjustment.cancel();
+        alwaysOnGeneration++;
         const paneTop = paneSnapshot?.querySelector<HTMLElement>(".settings-pane")?.scrollTop ?? 0;
         activeDialog = { ...choice, returnFocus, paneTop };
         render();
@@ -289,21 +358,16 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         return true;
     };
     const back = (): void => {
+        adjustment.cancel();
         if (host.focused()?.zone !== "settings-categories") render({ zone: "settings-categories", key: category });
         else exit();
     };
     const enterPane = (): void => {
         const first = container.querySelector<HTMLElement>('.settings-pane [data-focus]:not([aria-disabled="true"])');
-        behaviorOpenedAt = first?.dataset.focus === "subtitle-mode" ? performance.now() : -Infinity;
         if (first?.dataset.focus !== undefined) render({ zone: "settings-rows", key: first.dataset.focus });
     };
     const onKey = (event: KeyboardEvent): void => {
         const key = remoteKey(event);
-        if (activeDialog === undefined && key === "right" && host.focused()?.zone === "settings-categories") {
-            event.preventDefault();
-            enterPane();
-            return;
-        }
         const credits = container.querySelector<HTMLElement>(".acknowledgements-document");
         if (activeDialog?.kind === "acknowledgements" && credits !== null && host.focused()?.key === "document" && (key === "up" || key === "down")) {
             // The document scrolls until an edge; Up from its top then reaches Done.
@@ -312,9 +376,28 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             if (credits.scrollTop !== before || key === "down") event.preventDefault();
             return;
         }
-        if (activeDialog === undefined && key === "left" && host.focused()?.zone === "settings-rows") {
+        if (activeDialog !== undefined) return;
+        if (key !== "left" && key !== "right") {
+            adjustment.cancel();
+            return;
+        }
+        const focused = host.focused();
+        if (key === "right" && focused?.zone === "settings-categories") {
+            adjustment.down(event, "right", undefined);
             event.preventDefault();
-            render({ zone: "settings-categories", key: category });
+            enterPane();
+            return;
+        }
+        if (focused?.zone === "settings-rows") {
+            const id = adjustment.controls.has(focused.key) ? focused.key : undefined;
+            if (adjustment.down(event, key, id)) {
+                event.preventDefault();
+                return;
+            }
+            if (key === "left") {
+                event.preventDefault();
+                render({ zone: "settings-categories", key: category });
+            }
         }
     };
     container.addEventListener("keydown", onKey, true);
@@ -330,16 +413,20 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     const openPicker = (next: Picker): void => {
         openDialog({ kind: "picker", picker: next }, rowFocus(next));
     };
+    // TVSubtitleSettingsView.chooseAlwaysOn (silo-apple b4e4855e, TVSubtitleSettingsView.swift:127-146):
+    // once the language read starts, leaving Behavior cancels its prompt even if focus returns straight back.
     const chooseAlwaysOn = async (): Promise<void> => {
-        // TVSubtitleSettingsView.chooseAlwaysOn: after Back or a failed read the next press can reach Off.
-        const declined = declinedAlwaysOn;
-        declinedAlwaysOn = false;
+        if (alwaysOnChecking) return;
         if (state.effective.get(SUBTITLE_LANGUAGE_KEY)?.value) return state.save(SUBTITLE_MODE_KEY, "always");
-        if (declined) return state.save(SUBTITLE_MODE_KEY, "off");
-        await state.checkSubtitleLanguage();
-        if (torn || host.focused()?.key !== "subtitle-mode") return;
+        const generation = ++alwaysOnGeneration;
+        alwaysOnChecking = true;
+        try {
+            await state.checkSubtitleLanguage();
+        } finally {
+            alwaysOnChecking = false;
+        }
+        if (torn || generation !== alwaysOnGeneration || activeDialog !== undefined || host.focused()?.key !== "subtitle-mode") return;
         if (state.effective.get(SUBTITLE_LANGUAGE_KEY)?.value) return state.save(SUBTITLE_MODE_KEY, "always");
-        declinedAlwaysOn = true;
         if (!state.error) openDialog({ kind: "always-on", picker: "subtitle-language" }, rowFocus("subtitle-mode"));
     };
     const blocked = (key: string): boolean => state.busy || (state.canRetry && key !== "retry" && key !== state.errorRow);
@@ -356,6 +443,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     const customizeRows = (page: RowsEditorPage, key: string): void => {
         const homeRows = actions?.homeRows;
         if (homeRows === undefined) return;
+        adjustment.cancel();
         host.stop(); container.hidden = true;
         rowsEditor = mountRowsEditor(root, session, {
             page, sections: homeRows.sections(page.scope), baseUrl: session.http.base.baseUrl, spoilers: spoilers?.settings ?? { hidesImages: false, hidesOverviews: false },
@@ -383,6 +471,17 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         if (blocked(key)) item.element.setAttribute("aria-disabled", "true");
         return item;
     };
+    /** Focusable row adjusted directly with Left/Right and no Select picker (TVSettingsPercentRow / TVSettingsSwatchRow). */
+    const adjustableRow = (key: string): FocusItem => {
+        const element = el("div", "browse-button");
+        element.tabIndex = 0;
+        element.dataset.focus = key;
+        if (blocked(key)) element.setAttribute("aria-disabled", "true");
+        return { key, element };
+    };
+    const registerControl = (id: string, control: AdjustmentControl): void => {
+        if (!state.canRetry && control.choices.length > 0) adjustment.controls.set(id, control);
+    };
     const toggle = (item: FocusItem, checked: boolean): void => {
         item.element.setAttribute("role", "switch");
         item.element.setAttribute("aria-label", item.element.textContent ?? "");
@@ -406,33 +505,35 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
     };
     const serializePlayerSetting = <T>(key: SettingsKey, work: () => Promise<T>): Promise<T> =>
         actions?.playerSettings === undefined ? work() : actions.playerSettings.runSerialized(key, work);
-    // TVSettingsSegmentedCycleRow keeps horizontal navigation free for the category rail.
-    const nextEpisodeRow = (): FocusItem | undefined => {
-        const modes = state.availableNextEpisodeModes;
-        if (modes.length === 0) return undefined;
-        const title = translate("settings.playback.nextEpisode");
+    const nextEpisodeChoices = (): readonly Choice[] => {
         const labels: Record<NextEpisodeMode, string> = {
             autoPlay: translate("settings.playback.nextEpisodeAutoPlay"),
             ask: translate("settings.playback.nextEpisodeAsk"),
             off: translate("settings.playback.nextEpisodeOff"),
         };
+        return state.availableNextEpisodeModes.map(mode => [mode, labels[mode]] as const);
+    };
+    const saveNextEpisodeMode = (mode: NextEpisodeMode): Promise<void> => serializePlayerSetting(AUTO_NEXT_KEY, async () => {
+        if (torn || state.canRetry) return;
+        // This choice supersedes even a held player switch. It must not flush over a partial save.
+        actions?.playerSettings?.clearKey(AUTO_NEXT_KEY);
+        await state.setNextEpisodeMode(mode);
+    });
+    const nextEpisodeRow = (): FocusItem | undefined => {
+        const choices = nextEpisodeChoices();
+        if (choices.length === 0) return undefined;
+        const title = translate("settings.playback.nextEpisode");
         const unsettled = actions?.playerSettings?.unsettledValue(AUTO_NEXT_KEY);
-        const selected = state.nextEpisodeMode(unsettled);
-        const item = button("next-episode", title, () => {
-            const next = modes[(modes.indexOf(selected) + 1) % modes.length];
-            if (next === undefined) return;
-            void serializePlayerSetting(AUTO_NEXT_KEY, async () => {
-                if (torn || blocked("next-episode")) return;
-                // This choice supersedes even a held player switch. It must not flush over a partial save.
-                actions?.playerSettings?.clearKey(AUTO_NEXT_KEY);
-                await state.setNextEpisodeMode(next);
-            });
-        });
+        const saved = state.nextEpisodeMode(unsettled);
+        const displayed = adjustment.value("next-episode", saved);
+        const item = button("next-episode", title, () => openDialog({ kind: "next-episode" }, rowFocus("next-episode")));
         item.element.replaceChildren(el("span", "settings-row-title", title));
         if (unsettled !== undefined || state.hasNextEpisodeDeviceOverride) {
             item.element.appendChild(el("span", "settings-custom", translate("settings.playback.customBadge")));
         }
-        segments(item, title, modes.map(mode => [mode, labels[mode]]), selected);
+        const pills = segments(item, title, choices, displayed);
+        item.element.appendChild(stepper(pills, atEdge(choices, displayed, "left"), atEdge(choices, displayed, "right")));
+        registerControl("next-episode", { choices, current: saved, live: false, waitReady: waitStateIdle, save: value => saveNextEpisodeMode(value as NextEpisodeMode) });
         return item;
     };
     const retryLabel = (): string => state.errorRow !== undefined && state.canRetry && textLanguage() !== "en" ? translate("common.retry") : state.canRetry ? "Check and retry" : "Reload settings";
@@ -482,9 +583,29 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
 
     const currentSubtitleAppearance = (): SubtitleAppearance => {
         const stored = state.stored(APPEARANCE_KEY);
-        return decodeAppearance({ profile_id: "preview", effective_value: JSON.stringify(stored?.isSet ? stored.value : {}) }, "preview");
+        const base: Record<string, SettingValue> = stored?.isSet && stored.value !== null && typeof stored.value === "object" && !Array.isArray(stored.value)
+            ? { ...(stored.value as Readonly<Record<string, SettingValue>>) }
+            : {};
+        for (const [id, value] of adjustment.overrides("appearance-")) {
+            const member = id.slice("appearance-".length);
+            base[member] = value;
+            if (member === "backgroundColor" || (member === "backgroundOpacity" && Number(value) > 0)) base.backgroundStyle = "box";
+            if ((member === "backgroundColor" || (member === "backgroundStyle" && value === "box")) && base.backgroundOpacity === 0) base.backgroundOpacity = 75;
+        }
+        return decodeAppearance({ profile_id: "preview", effective_value: JSON.stringify(base) }, "preview");
     };
-    const currentBrightness = (): SubtitleBrightness => state.effective.get(BRIGHTNESS_KEY)?.value as SubtitleBrightness | undefined ?? {};
+    const currentBrightness = (): SubtitleBrightness => {
+        const stored = state.effective.get(BRIGHTNESS_KEY)?.value as SubtitleBrightness | undefined ?? {};
+        const overrides = adjustment.overrides("brightness-");
+        if (overrides.size === 0) return stored;
+        const sdr = overrides.get("brightness-sdr");
+        const hdr = overrides.get("brightness-hdr");
+        return {
+            ...stored,
+            ...(typeof sdr === "number" ? { sdr } : {}),
+            ...(typeof hdr === "number" ? { hdr } : {}),
+        };
+    };
     const subtitleResetMessage = (): string => state.subtitleDeviceOverride
         ? translateTv("settings.subtitles.resetMessageAppleTv")
         : translate("settings.subtitles.resetMessageProfile");
@@ -581,7 +702,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         const finishAlwaysOn = (): void => {
             if (torn || activeDialog !== dialog) return;
             if (state.canRetry) container.querySelector<HTMLElement>('.settings-modal [data-focus="retry"]')?.focus();
-            else if (state.error === undefined && dismissDialog(dialog)) declinedAlwaysOn = false;
+            else if (state.error === undefined) dismissDialog(dialog);
         };
         if (picker === "audio") {
             const current = state.audioSelection;
@@ -872,6 +993,65 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             showModal(dialog, `settings:${row.id}`, row.title, [el("h1", "browse-title", row.title), ...feedback(), ...(pickerPreview === undefined ? [] : [pickerPreview.preview])], controls);
             return;
         }
+        case "theme-music": {
+            const pref = dialog.preferences;
+            const title = translate("settings.themeMusic.title");
+            const modes: readonly (readonly [ThemeMusicMode, string])[] = [
+                ["off", translate("settings.themeMusic.off")],
+                ["once", translate("settings.themeMusic.once")],
+                ["loop", translate("settings.themeMusic.loop")],
+            ];
+            const controls = modes.map(([mode, text]) => {
+                const item = actionButton(`theme-music:${mode}`, text, () => {
+                    if (dismissDialog(dialog)) pref.setMode(mode);
+                });
+                item.element.setAttribute("role", "radio");
+                item.element.setAttribute("aria-checked", String(pref.mode === mode));
+                return item;
+            });
+            showModal(dialog, "settings:theme-music", title, [el("h1", "browse-title", title)], controls, "settings-theme-music");
+            return;
+        }
+        case "next-episode": {
+            const title = translate("settings.playback.nextEpisode");
+            const unsettled = actions?.playerSettings?.unsettledValue(AUTO_NEXT_KEY);
+            const current = state.nextEpisodeMode(unsettled);
+            const finish = (): void => { if (!torn && !state.busy && state.error === undefined) dismissDialog(dialog); };
+            const controls = nextEpisodeChoices().map(([mode, text]) => {
+                const item = button(`next-episode:${String(mode)}`, text, () => {
+                    if (mode === current && unsettled === undefined) { dismissDialog(dialog); return; }
+                    void saveNextEpisodeMode(mode as NextEpisodeMode).then(finish);
+                });
+                item.element.setAttribute("role", "radio");
+                item.element.setAttribute("aria-checked", String(current === mode));
+                return item;
+            });
+            controls.push(...retryButton(finish, AUTO_NEXT_KEY));
+            showModal(dialog, "settings:next-episode", title, [el("h1", "browse-title", title), ...feedback()], controls, "settings-next-episode");
+            return;
+        }
+        case "subtitle-mode": {
+            const title = translate("settings.control.behavior");
+            const current = state.subtitleProfileValue(SUBTITLE_MODE_KEY);
+            const modes: readonly Choice[] = [["off", translate("options.off")], ["auto", translate("options.auto")], ["always", translate("diagnostics.crashReports.always")]];
+            const controls = modes.map(([mode, text]) => {
+                const item = button(`subtitle-mode:${String(mode)}`, text, () => {
+                    if (mode === current) { dismissDialog(dialog); return; }
+                    if (mode === "always") {
+                        if (state.effective.get(SUBTITLE_LANGUAGE_KEY)?.value) void commit(dialog, SUBTITLE_MODE_KEY, "always");
+                        else if (dismissDialog(dialog)) void chooseAlwaysOn();
+                        return;
+                    }
+                    void commit(dialog, SUBTITLE_MODE_KEY, mode);
+                });
+                item.element.setAttribute("role", "radio");
+                item.element.setAttribute("aria-checked", String(current === mode));
+                return item;
+            });
+            controls.push(...retryButton(() => dismissDialog(dialog)));
+            showModal(dialog, "settings:subtitle-mode", title, [el("h1", "browse-title", title), ...feedback()], controls, "settings-subtitle-mode");
+            return;
+        }
         case "language": {
             const appLanguage = dialog.preferences;
             // TVSettingsPickerSheet: picking closes the sheet at once; the save settles behind it.
@@ -910,7 +1090,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             const launch = dialog.launch;
             const controls = LAUNCH_CHOICES.map(([behavior, key]) => {
                 const text = translate(key);
-                const item = actionButton(`launch:${behavior === "automatic" ? "true" : behavior === "askEveryLaunch" ? "false" : behavior}`, text, () => saveLaunch(launch, behavior, dialog));
+                const item = actionButton(`launch:${behavior === "automatic" ? "true" : behavior === "askEveryLaunch" ? "false" : behavior}`, text, () => { void saveLaunch(launch, behavior, dialog); });
                 item.element.setAttribute("role", "radio");
                 item.element.setAttribute("aria-checked", String(launch.behavior === behavior));
                 const detail = el("span", "settings-option-detail", profileSelectionCaption(behavior));
@@ -960,6 +1140,8 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             renderDialog(activeDialog);
             return;
         }
+        adjustment.controls.clear();
+        customPaletteRows.clear();
         const categories = (Object.keys(CATEGORIES) as Category[]).map(id => {
             const { title, subtitle, icon: symbol } = CATEGORIES[id];
             const item = actionButton(id, translate(title), enterPane);
@@ -971,7 +1153,14 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             item.element.replaceChildren(icon, copy);
             item.element.setAttribute("aria-label", `${translate(title)}, ${detail}`);
             item.element.setAttribute("aria-current", id === category ? "page" : "false");
-            item.element.addEventListener("focus", () => { if (category !== id) { category = id; render({ zone: "settings-categories", key: id }); } });
+            item.element.addEventListener("focus", () => {
+                setFocusedRow(undefined);
+                if (category !== id) {
+                    category = id;
+                    alwaysOnGeneration++;
+                    render({ zone: "settings-categories", key: id });
+                }
+            });
             return item;
         });
         if (actions !== undefined) {
@@ -1160,6 +1349,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
 
             if (accounts) {
                 const item = actionButton("accounts", translate("accounts.title"), () => {
+                    adjustment.cancel();
                     host.stop(); container.hidden = true;
                     accounts(() => {
                         if (torn) return;
@@ -1171,6 +1361,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             }
             if (accounts === undefined && actions?.switchServer !== undefined) {
                 const manage = actionButton("manage-servers", translate("servers.manage.title"), () => {
+                    adjustment.cancel();
                     host.stop(); container.hidden = true;
                     actions.switchServer?.(() => {
                         if (torn) return;
@@ -1182,17 +1373,29 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             }
         }
         if (category === "general" && launch !== undefined) {
+            const launchOptions: readonly Choice[] = LAUNCH_CHOICES.map(([value, key]) => [value, translate(key)] as const);
+            const savedLaunch = launch.behavior;
+            const displayedLaunch = adjustment.value("remember-profile", savedLaunch) as LaunchBehavior;
             const item = actionButton("remember-profile", translate("settings.control.profileSelection"), () => openDialog({ kind: "launch", launch }, rowFocus("remember-profile")));
-            item.element.append(el("span", "settings-row-value", translate(LAUNCH_CHOICES.find(([value]) => value === launch.behavior)?.[1] ?? "settings.profileLaunch.askEveryLaunch")), settingsChevron());
+            const displayLabel = launchOptions.find(([value]) => value === displayedLaunch)?.[1] ?? translate("settings.profileLaunch.askEveryLaunch");
+            item.element.append(stepper(el("span", "settings-row-value", displayLabel), atEdge(launchOptions, displayedLaunch, "left"), atEdge(launchOptions, displayedLaunch, "right")));
             item.element.setAttribute("aria-disabled", String(launchPending));
+            adjustment.controls.set("remember-profile", {
+                choices: launchOptions,
+                current: savedLaunch,
+                live: false,
+                failed: () => launchError,
+                waitReady: () => launchInFlight,
+                save: value => saveLaunch(launch, value as LaunchBehavior),
+            });
             rows.push(item);
             body.append(el("h3", "settings-section-header", heading("settings.section.startup")), item.element);
-            captions.set(item.key, profileSelectionCaption(launch.behavior));
+            captions.set(item.key, profileSelectionCaption(displayedLaunch));
             if (launchError) {
                 const error = el("p", "browse-text browse-error settings-warning", "Could not save the launch choice.");
                 error.setAttribute("role", "alert");
                 body.appendChild(error);
-                const retry = actionButton("retry-launch", "Retry launch choice", () => saveLaunch(launch, launchTarget));
+                const retry = actionButton("retry-launch", "Retry launch choice", () => { void saveLaunch(launch, launchTarget); });
                 rows.push(retry); body.appendChild(retry.element);
             }
         }
@@ -1205,7 +1408,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         }
         // As Apple reads when Settings opens, but only once this screen's own load has settled, pass or fail, so the two capability reads never race.
         if (!state.busy && (state.loaded || state.error !== undefined) && !languageRead) { languageRead = true; void appLanguage?.refresh(); }
-        const choices = state.loaded ? settingsRows(category, state) : [];
+        const choices = state.loaded ? settingsRows(category, state, customSwatches) : [];
         if (category === "general" && (appLanguage?.isOffered || choices.length)) body.appendChild(el("h3", "settings-section-header", heading("settings.section.languages")));
         if (category === "general" && appLanguage?.isOffered === true) {
             const item = actionButton("app-language", translate("settings.control.appLanguage"), () => openDialog({ kind: "language", preferences: appLanguage }, rowFocus("app-language")));
@@ -1232,48 +1435,96 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         const addChoice = (row: SettingsRow): void => {
             const unsettled = row.member === undefined ? actions?.playerSettings?.unsettledValue(row.key) : undefined;
             const currentValue = () => unsettled !== undefined ? unsettled : rowValue(row, state);
-            const value = currentValue();
-            const isToggle = row.id === "advisory-age" || row.id === "skip-recaps" || row.id === CHANNEL_LOGOS_ROW_ID || row.member === "textOutline";
-            const cycle = row.id === "poster-size" || row.member === "position";
-            const item = button(row.id, row.title, () => {
-                if (row.id === "poster-size" && state.effective.get(row.key)?.source === "profile_device") return;
-                if (isToggle) { void state.save(row.key, rowEdit(row, currentValue() !== true, state)); return; }
-                if (cycle) {
-                    const next = row.choices[(row.choices.findIndex(([choice]) => choice === value) + 1) % row.choices.length];
-                    if (next) void state.save(row.key, rowEdit(row, next[0], state));
-                    return;
-                }
-                openDialog({ kind: "row-picker", row }, rowFocus(row.id));
-            });
+            const saved = currentValue();
+            const stepCurrent = row.stepValue ?? saved;
+            const value = adjustment.value(row.id, stepCurrent);
+            const isToggle = row.id === "advisory-age" || row.id === "skip-recaps" || row.id === CHANNEL_LOGOS_ROW_ID || row.member === "textOutline" || row.id === "skip-credits";
+            const isColor = row.member?.endsWith("Color") === true;
+            const isPercent = row.key === BRIGHTNESS_KEY || row.member?.endsWith("Opacity") === true;
+            const isSegmented = row.id === "poster-size" || row.member === "position" || row.id === BUFFERING_ROW_ID || row.id === "skip-intros";
+            const posterLocked = row.id === "poster-size" && state.effective.get(row.key)?.source === "profile_device";
+            const item = isColor || isPercent
+                ? adjustableRow(row.id)
+                : button(row.id, row.title, () => {
+                    if (posterLocked) return;
+                    if (isToggle) { void state.save(row.key, rowEdit(row, currentValue() !== true, state)); return; }
+                    openDialog({ kind: "row-picker", row }, rowFocus(row.id));
+                });
             item.element.replaceChildren(el("span", "settings-row-title", row.title));
-            const backgroundOff = (row.member === "backgroundOpacity" || row.member === "backgroundColor") && rowValue({ ...row, member: "backgroundStyle" }, state) !== "box";
-            const text = row.valueLabel ?? row.choices.find(([choice]) => choice === value)?.[1] ?? String(value);
-            if (isToggle || row.id === "skip-credits") {
-                toggle(item, value === true);
-            } else if (cycle) {
-                segments(item, row.title, row.choices, value);
-            } else if (row.id === BUFFERING_ROW_ID || row.id === "skip-intros") {
-                // Keep the per-setting Use Profile Setting action in the picker.
-                const auto = translate("options.auto"), ask = translate("settings.playback.nextEpisodeAsk");
-                const never = translate(row.id === BUFFERING_ROW_ID ? "settings.bufferingQuality.never" : "settings.introSkip.never");
-                segments(item, row.title, row.id === BUFFERING_ROW_ID ? [["always", auto], ["ask", ask], ["never", never]] : [["never", never], ["ask", ask], ["always", auto]], value);
-            } else {
-                if (!backgroundOff && row.member?.endsWith("Color")) {
+            const bgStyle = adjustment.value("appearance-backgroundStyle", rowValue({ ...row, member: "backgroundStyle" }, state));
+            const backgroundOff = (row.member === "backgroundOpacity" || row.member === "backgroundColor") && bgStyle !== "box"
+                && !adjustment.hasOverride("appearance-backgroundColor")
+                && !(adjustment.hasOverride("appearance-backgroundOpacity") && Number(adjustment.value("appearance-backgroundOpacity", 0)) > 0);
+            const matchedChoice = row.choices.find(([choice]) => sameSettingValue(choice, value));
+            const text = !adjustment.hasOverride(row.id) && row.valueLabel !== undefined
+                ? row.valueLabel
+                : matchedChoice?.[1] ?? (isPercent && typeof value === "number" ? percentText(value) : String(value));
+            const order = isPercent || row.id === "live-buffer" ? "ascending" as const : undefined;
+            const saveChoice = async (next: SettingValue): Promise<void> => {
+                await serializePlayerSetting(row.key, async () => {
+                    if (torn || state.canRetry) return;
+                    await state.save(row.key, rowEdit(row, next, state));
+                    if (!torn && state.error === undefined) actions?.playerSettings?.clearKey(row.key);
+                });
+            };
+            if (isColor && typeof saved === "string" && row.choices.length > 0 && row.choices[0]?.[1] === saved.toUpperCase() && sameSettingValue(row.choices[0][0], saved)) {
+                customPaletteRows.set(row.id, saved);
+            }
+            if (isToggle) {
+                toggle(item, saved === true);
+            } else if (isSegmented) {
+                const segmentChoices: readonly Choice[] = row.id === BUFFERING_ROW_ID
+                    ? [["always", translate("options.auto")], ["ask", translate("settings.playback.nextEpisodeAsk")], ["never", translate("settings.bufferingQuality.never")]]
+                    : row.id === "skip-intros"
+                        ? [["never", translate("settings.introSkip.never")], ["ask", translate("settings.playback.nextEpisodeAsk")], ["always", translate("options.auto")]]
+                        : row.choices;
+                const pills = segments(item, row.title, segmentChoices, value);
+                if (posterLocked) {
+                    item.element.appendChild(pills);
+                } else {
+                    item.element.appendChild(stepper(pills, atEdge(segmentChoices, value, "left"), atEdge(segmentChoices, value, "right")));
+                    registerControl(row.id, { choices: segmentChoices, current: stepCurrent, live: false, waitReady: waitStateIdle, save: saveChoice });
+                }
+            } else if (isColor) {
+                const start = atEdge(row.choices, value, "left");
+                const end = atEdge(row.choices, value, "right");
+                if (!backgroundOff) {
                     const palette = el("span", "settings-swatches");
                     for (const [hex] of row.choices) {
                         const dot = swatch(String(hex));
-                        if (hex === value) dot.setAttribute("aria-current", "true");
+                        if (sameSettingValue(hex, value)) dot.setAttribute("aria-current", "true");
                         palette.appendChild(dot);
                     }
-                    item.element.appendChild(palette);
+                    item.element.appendChild(stepper(palette, start, end));
                     item.element.setAttribute("aria-label", `${row.title}, ${text}`);
                 } else {
-                    if (!backgroundOff && typeof value === "number" && (row.key === BRIGHTNESS_KEY || row.member?.endsWith("Opacity"))) {
-                        item.element.appendChild(meter(value, row.key === BRIGHTNESS_KEY ? 10 : row.member === "textOpacity" ? 1 : 0));
-                    }
-                    item.element.appendChild(el("span", "settings-row-value", backgroundOff ? "—" : text));
+                    item.element.appendChild(stepper(el("span", "settings-row-value", "—"), start, end));
+                    item.element.setAttribute("aria-label", `${row.title}, —`);
                 }
-                item.element.appendChild(settingsChevron());
+                registerControl(row.id, { choices: row.choices, current: stepCurrent, live: true, waitReady: waitStateIdle, save: saveChoice });
+            } else if (isPercent) {
+                const min = row.key === BRIGHTNESS_KEY ? 10 : row.member === "textOpacity" ? 5 : 0;
+                const numeric = typeof value === "number" ? value : Number(row.choices[0]?.[0] ?? min);
+                const start = atEdge(row.choices, numeric, "left", "ascending");
+                const end = atEdge(row.choices, numeric, "right", "ascending");
+                if (!backgroundOff) {
+                    item.element.append(stepper(slider(numeric, min), start, end, "settings-meter"), el("span", "settings-row-value", text));
+                    item.element.setAttribute("role", "slider");
+                    item.element.setAttribute("aria-label", row.title);
+                    item.element.setAttribute("aria-valuemin", String(min));
+                    item.element.setAttribute("aria-valuemax", "100");
+                    item.element.setAttribute("aria-valuenow", String(numeric));
+                    item.element.setAttribute("aria-valuetext", text);
+                } else {
+                    item.element.appendChild(stepper(el("span", "settings-row-value", "—"), start, end));
+                    item.element.setAttribute("aria-label", `${row.title}, —`);
+                }
+                registerControl(row.id, { choices: row.choices, current: stepCurrent, live: true, order: "ascending", waitReady: waitStateIdle, save: saveChoice });
+            } else {
+                const start = atEdge(row.choices, value, "left", order);
+                const end = atEdge(row.choices, value, "right", order);
+                item.element.appendChild(stepper(el("span", "settings-row-value", text), start, end));
+                registerControl(row.id, { choices: row.choices, current: stepCurrent, live: false, ...(order === undefined ? {} : { order }), waitReady: waitStateIdle, save: saveChoice });
             }
             if (category === "playback") custom(item, row.key);
             rows.push(item); body.appendChild(item.element);
@@ -1286,7 +1537,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                 rows.push(inherited); body.appendChild(inherited.element);
                 captions.set(inherited.key, translate("settings.general.posterSizeSyncsTv"));
             }
-            if (row.id === "poster-size" && state.effective.get(row.key)?.source === "profile_device") {
+            if (posterLocked) {
                 item.element.setAttribute("aria-disabled", "true");
             }
             if (row.id === "poster-size") captions.set(row.id, translate("settings.general.posterSizeSyncsTv"));
@@ -1345,10 +1596,26 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         }
         if (category === "appearance" && state.loaded && themeMusic?.isOffered === true) {
             const title = translate("settings.themeMusic.title");
-            const modes: readonly ThemeMusicMode[] = ["off", "once", "loop"];
-            const labels = { off: translate("settings.themeMusic.off"), once: translate("settings.themeMusic.once"), loop: translate("settings.themeMusic.loop") };
-            const item = button("theme-music", title, () => themeMusic.setMode(modes[(modes.indexOf(themeMusic.mode) + 1) % modes.length]!));
-            segments(item, title, modes.map(mode => [mode, labels[mode]]), themeMusic.mode);
+            const modes: readonly Choice[] = [
+                ["off", translate("settings.themeMusic.off")],
+                ["once", translate("settings.themeMusic.once")],
+                ["loop", translate("settings.themeMusic.loop")],
+            ];
+            const saved = themeMusic.mode;
+            const displayed = adjustment.value("theme-music", saved);
+            const item = button("theme-music", title, () => openDialog({ kind: "theme-music", preferences: themeMusic }, rowFocus("theme-music")));
+            const pills = segments(item, title, modes, displayed);
+            item.element.appendChild(stepper(pills, atEdge(modes, displayed, "left"), atEdge(modes, displayed, "right")));
+            registerControl("theme-music", {
+                choices: modes,
+                current: saved,
+                live: false,
+                failed: () => themeMusic.error !== undefined,
+                save: async value => {
+                    themeMusic.setMode(value as ThemeMusicMode);
+                    await themeMusic.waitForPendingWrites();
+                },
+            });
             rows.push(item);
             body.appendChild(item.element);
             captions.set(item.key, translate("settings.themeMusic.caption"));
@@ -1408,10 +1675,32 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             if (!state.loaded || !state.definitions.some(def => def.key === key)) return;
             if (id === "quality") body.appendChild(el("h3", "settings-section-header", heading("settings.playback.videoQualitySection")));
             const item = button(id, pickerLabel(id), () => openPicker(id));
-            const value = state.effective.get(key)?.value ?? null;
-            const displayValue = key === BITRATE_KEY ? bitrateLabel(typeof value === "number" ? value : null) : label(value, key);
-            item.element.replaceChildren(el("span", "settings-row-title", pickerLabel(id)), el("span", "settings-row-value", displayValue), settingsChevron());
+            const raw = state.effective.get(key)?.value ?? null;
+            const stepCurrent: SettingValue = id === "audio" && typeof raw === "string" && isOriginalAudioLanguage(raw)
+                ? (state.audioOptions.includes(null) && !state.audioOptions.includes(ORIGINAL_AUDIO_LANGUAGE) ? null : ORIGINAL_AUDIO_LANGUAGE)
+                : id === "quality" && raw === null ? "auto" : raw;
+            const displayed = adjustment.value(id, stepCurrent);
+            const displayValue = key === BITRATE_KEY ? bitrateLabel(typeof displayed === "number" ? displayed : null) : label(displayed, key);
+            const stepChoices: readonly Choice[] = id === "quality"
+                ? ["auto", "2160p", "1080p", "720p", "480p"].flatMap(v => state.qualityOptions.filter(option => option.value === v)).map(option => [option.value, label(option.value, key)] as const)
+                : id === "bitrate"
+                    ? [[null, translate("settings.noLimit")] as const, ...BITRATE_CHOICES.map(cap => [cap, bitrateLabel(cap)] as const)]
+                    : state.audioOptions.map(option => [option, state.audioLabel(option)] as const);
+            const order = id === "bitrate" ? "descending" as const : undefined;
+            const valueNode = el("span", "settings-row-value", displayValue);
+            item.element.replaceChildren(
+                el("span", "settings-row-title", pickerLabel(id)),
+                stepChoices.length > 0 ? stepper(valueNode, atEdge(stepChoices, displayed, "left", order), atEdge(stepChoices, displayed, "right", order)) : valueNode,
+            );
             custom(item, key);
+            registerControl(id, {
+                choices: stepChoices,
+                current: stepCurrent,
+                live: false,
+                ...(order === undefined ? {} : { order }),
+                waitReady: waitStateIdle,
+                save: value => state.save(key, value),
+            });
             rows.push(item);
             body.append(item.element);
         };
@@ -1491,21 +1780,32 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                 const addBehavior = (): void => {
                     const title = translate("settings.control.behavior");
                     const modes: readonly Choice[] = [["off", translate("options.off")], ["auto", translate("options.auto")], ["always", translate("diagnostics.crashReports.always")]];
-                    const value = state.subtitleProfileValue(SUBTITLE_MODE_KEY);
-                    const item = button("subtitle-mode", title, () => {
-                        if (performance.now() - behaviorOpenedAt < 600) return;
-                        const next = modes[(modes.findIndex(([id]) => id === value) + 1) % modes.length]!;
-                        if (next[0] === "always") void chooseAlwaysOn();
-                        else void state.save(SUBTITLE_MODE_KEY, next[0]);
+                    const saved = state.subtitleProfileValue(SUBTITLE_MODE_KEY);
+                    const displayed = adjustment.value("subtitle-mode", saved);
+                    const item = button("subtitle-mode", title, () => openDialog({ kind: "subtitle-mode" }, rowFocus("subtitle-mode")));
+                    const pills = segments(item, title, modes, displayed);
+                    item.element.appendChild(stepper(pills, atEdge(modes, displayed, "left"), atEdge(modes, displayed, "right")));
+                    registerControl("subtitle-mode", {
+                        choices: modes,
+                        current: saved,
+                        live: false,
+                        showPending: value => value !== "always" || Boolean(state.effective.get(SUBTITLE_LANGUAGE_KEY)?.value),
+                        waitReady: waitStateIdle,
+                        save: value => {
+                            if (value === "always") return chooseAlwaysOn();
+                            alwaysOnGeneration++;
+                            return state.save(SUBTITLE_MODE_KEY, value);
+                        },
                     });
-                    segments(item, title, modes, value);
                     rows.push(item);
                     body.appendChild(item.element);
                 };
                 const addLanguage = (picker: "subtitle-language" | "subtitle-fallback-language", disabled: boolean): void => {
                     const key = PICKER_KEYS[picker];
-                    const value = state.subtitleProfileValue(key);
-                    const shown = subtitleLanguageLabel(key)(typeof value === "string" ? value : null);
+                    const saved = state.subtitleProfileValue(key);
+                    const displayed = disabled ? saved : adjustment.value(picker, saved);
+                    const format = subtitleLanguageLabel(key);
+                    const shown = format(typeof displayed === "string" ? displayed : null);
                     const item = button(picker, pickerLabel(picker), () => { if (!disabled) openPicker(picker); });
                     if (disabled) {
                         item.element.setAttribute("aria-disabled", "true");
@@ -1514,7 +1814,20 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                             focus = rowFocus(!state.loaded ? "retry" : language && state.subtitleProfileValue(SUBTITLE_MODE_KEY) !== "off" ? "subtitle-language" : "subtitle-mode");
                         }
                     }
-                    item.element.append(el("span", "settings-row-value", shown), settingsChevron());
+                    const valueNode = el("span", "settings-row-value", shown);
+                    const stepChoices: readonly Choice[] = disabled ? [] : [null, ...state.subtitleOptions(key)].map(value => [value, format(value)] as const);
+                    if (!disabled && stepChoices.length > 0) {
+                        item.element.appendChild(stepper(valueNode, atEdge(stepChoices, displayed, "left"), atEdge(stepChoices, displayed, "right")));
+                        registerControl(picker, {
+                            choices: stepChoices,
+                            current: saved,
+                            live: false,
+                            waitReady: waitStateIdle,
+                            save: value => state.save(key, value),
+                        });
+                    } else {
+                        item.element.appendChild(valueNode);
+                    }
                     rows.push(item);
                     body.appendChild(item.element);
                     if (key === SUBTITLE_LANGUAGE_KEY && state.subtitleProfileValue(SUBTITLE_MODE_KEY) !== "off" && state.effective.get(key)?.value === null) {
@@ -1591,8 +1904,22 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                 const stillWatching = actions?.stillWatching;
                 if (stillWatching !== undefined) {
                     const stillTitle = translate("settingsManifest.player.passout_threshold.label");
+                    const stillChoices: readonly Choice[] = STILL_WATCHING_CHOICES.map(count => [count, stillWatchingLabel(count)] as const);
+                    const savedStill = stillWatching.value;
+                    const displayedStill = Number(adjustment.value("still-watching", savedStill));
                     const stillItem = button("still-watching", stillTitle, () => openDialog({ kind: "still-watching", preference: stillWatching }, rowFocus("still-watching")));
-                    stillItem.element.replaceChildren(el("span", "settings-row-title", stillTitle), el("span", "settings-row-value", stillWatchingLabel(stillWatching.value)), settingsChevron());
+                    stillItem.element.replaceChildren(
+                        el("span", "settings-row-title", stillTitle),
+                        stepper(el("span", "settings-row-value", stillWatchingLabel(displayedStill)), atEdge(stillChoices, displayedStill, "left", "ascending"), atEdge(stillChoices, displayedStill, "right", "ascending")),
+                    );
+                    registerControl("still-watching", {
+                        choices: stillChoices,
+                        current: savedStill,
+                        live: false,
+                        order: "ascending",
+                        failed: () => false,
+                        save: value => { stillWatching.set(Number(value)); render(rowFocus("still-watching")); },
+                    });
                     rows.push(stillItem);
                     body.appendChild(stillItem.element);
                 }
@@ -1608,8 +1935,23 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                     if (skipRows.length === 0) continue;
                     body.appendChild(el("h3", "settings-section-header", group.header));
                     for (const id of skipRows) {
+                        const key = PICKER_KEYS[id];
+                        const saved = state.effective.get(key)?.value ?? (id.endsWith("back") ? 10 : 30);
+                        const displayed = adjustment.value(id, saved);
+                        const skipChoices: readonly Choice[] = (state.definitions.find(def => def.key === key)?.options ?? []).map(option => [option.value, label(option.value, key)] as const);
                         const item = button(id, pickerLabel(id), () => openPicker(id));
-                        item.element.replaceChildren(el("span", "settings-row-title", pickerLabel(id)), el("span", "settings-row-value", label(state.effective.get(PICKER_KEYS[id])?.value ?? (id.endsWith("back") ? 10 : 30), PICKER_KEYS[id])), settingsChevron());
+                        const valueNode = el("span", "settings-row-value", label(displayed, key));
+                        item.element.replaceChildren(
+                            el("span", "settings-row-title", pickerLabel(id)),
+                            skipChoices.length > 0 ? stepper(valueNode, atEdge(skipChoices, displayed, "left"), atEdge(skipChoices, displayed, "right")) : valueNode,
+                        );
+                        registerControl(id, {
+                            choices: skipChoices,
+                            current: saved,
+                            live: false,
+                            waitReady: waitStateIdle,
+                            save: value => state.save(key, value),
+                        });
                         rows.push(item); body.appendChild(item.element);
                     }
                     for (const id of skipRows) captions.set(id, group.footer);
@@ -1724,6 +2066,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         }
         if (category === "general" && offersNotInterested && actions !== undefined) {
             const item = actionButton("not-interested", translate("settings.notInterested.title"), () => {
+                adjustment.cancel();
                 host.stop();
                 container.hidden = true;
                 actions.openNotInterested();
@@ -1770,11 +2113,13 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
         for (const item of rows) {
             if (!item.element.hasAttribute("aria-describedby")) item.element.setAttribute("aria-describedby", description.id);
             item.element.addEventListener("focus", () => {
+                setFocusedRow(item.key);
                 description.textContent = captions.get(item.key) ?? summary;
                 hint.textContent = translate("settings.picker.backToClose");
             });
         }
         for (const item of categories) item.element.addEventListener("focus", () => {
+            setFocusedRow(undefined);
             description.textContent = summary;
             hint.textContent = "";
         });
@@ -1799,6 +2144,8 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
             // Apple's panes are focus sections: Up at the first row and Down at the last stay in the pane, and only Left leaves it.
             { id: "settings-rows", layout: "column", left: "settings-categories", up: "settings-rows", down: "settings-rows", skipDisabled: !state.busy, items: rows },
         ], focus: { zone: "settings-categories", key: category }, back }, nextFocus);
+        const landed = host.focused();
+        setFocusedRow(landed?.zone === "settings-rows" ? landed.key : undefined);
         if (category === "appearance" && body.querySelector(":focus + .settings-warning")) host.revealFocused();
     }
     connection.start();
