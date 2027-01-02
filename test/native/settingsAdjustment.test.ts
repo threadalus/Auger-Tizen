@@ -268,3 +268,81 @@ test("SettingsAdjustment drops queued writes on failure, allows a fresh press af
     await new Promise(resolve => setTimeout(resolve, 0));
     assert.deepEqual([...writes], ["always", "off"], "aborted when external waitReady failed");
 });
+
+test("SettingsAdjustment moves a replaced queued row to the end and runs onSelect immediately", async () => {
+    const clock = new FakeClock();
+    const adj = new SettingsAdjustment(() => undefined, () => false, clock);
+    const first = deferred();
+    const order: string[] = [];
+    const selected: string[] = [];
+    let color: SettingValue = "#000000";
+    let style: SettingValue = "box";
+    const colors: readonly Choice[] = [["#000000", "Black"], ["#374151", "Dark Gray"], ["#1e3a5f", "Navy"]];
+    const styles: readonly Choice[] = [["box", "Box"], ["none", "None"]];
+    const sizes: readonly Choice[] = [["large", "Large"], ["xlarge", "X-Large"]];
+    const register = (): void => {
+        adj.controls.set("appearance-fontSize", {
+            choices: sizes, current: "large", live: false,
+            save: async value => { order.push(`size:${String(value)}`); await first.promise; },
+        });
+        adj.controls.set("appearance-backgroundColor", {
+            choices: colors, current: color, live: true,
+            onSelect: value => { selected.push(`color:${String(value)}`); },
+            save: value => { order.push(`color:${String(value)}`); color = value; register(); },
+        });
+        adj.controls.set("appearance-backgroundStyle", {
+            choices: styles, current: style, live: false,
+            onSelect: value => { selected.push(`style:${String(value)}`); },
+            save: value => { order.push(`style:${String(value)}`); style = value; register(); },
+        });
+    };
+    register();
+
+    // Hold first write in flight, then queue Color -> Style(none) -> Color.
+    adj.down(keyEvent(false), "right", "appearance-fontSize"); adj.up("right");
+    adj.down(keyEvent(false), "right", "appearance-backgroundColor"); adj.up("right");
+    adj.down(keyEvent(false), "right", "appearance-backgroundStyle"); adj.up("right");
+    adj.down(keyEvent(false), "right", "appearance-backgroundColor"); adj.up("right");
+    assert.deepEqual(selected, ["color:#374151", "style:none", "color:#1e3a5f"], "onSelect fires synchronously on queue");
+    assert.deepEqual([...adj.overrides("appearance-").keys()], ["appearance-fontSize", "appearance-backgroundStyle", "appearance-backgroundColor"], "override map follows final edit order");
+    first.resolve();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.deepEqual(order, ["size:xlarge", "style:none", "color:#1e3a5f"], "replaced color runs after intervening style edit");
+});
+
+test("SettingsAdjustment catches rejected save and waitReady promises, drops queued writes and repaints", async () => {
+    const clock = new FakeClock();
+    let renders = 0;
+    const writes: SettingValue[] = [];
+    const choices: readonly Choice[] = [["a", "A"], ["b", "B"], ["c", "C"]];
+    const adj = new SettingsAdjustment(() => { renders++; }, () => false, clock);
+    const gate = deferred();
+
+    adj.controls.set("row", {
+        choices, current: "a", live: false,
+        save: async value => {
+            writes.push(value);
+            await gate.promise;
+            throw new Error("save failed");
+        },
+    });
+    adj.down(keyEvent(false), "right", "row"); adj.up("right");
+    adj.down(keyEvent(false), "right", "row"); adj.up("right");
+    const rendersBefore = renders;
+    gate.resolve();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.deepEqual([...writes], ["b"], "queued write dropped after rejection");
+    assert.equal(adj.saving("row"), false);
+    assert.ok(renders > rendersBefore, "repainted after rejection");
+
+    // Rejected waitReady aborts before calling save and leaves controller idle.
+    adj.controls.set("row", {
+        choices, current: "a", live: false,
+        waitReady: () => Promise.reject(new Error("wait failed")),
+        save: value => { writes.push(value); },
+    });
+    adj.down(keyEvent(false), "right", "row"); adj.up("right");
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.deepEqual([...writes], ["b"], "save skipped after rejected waitReady");
+    assert.equal(adj.saving("row"), false);
+});

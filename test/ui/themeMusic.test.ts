@@ -82,6 +82,13 @@ test("Theme music cycles Off, Once and Loop in one Title Pages row and writes on
         await dialog.waitFor();
         assert.deepEqual(await dialog.getByRole("radio").allTextContents(), ["Off", "Once", "Loop"]);
         assert.equal(await dialog.getByRole("radio", { checked: true }).textContent(), "Off");
+        await dialog.getByRole("radio", { name: "Loop", exact: true }).click();
+        await tv.eventually(async () => device.get(THEME_MUSIC_ENABLED_KEY) === true && device.get(THEME_MUSIC_LOOP_KEY) === true && tv.pendingReplies === 0, "loop saved from picker");
+        assert.equal(await tv.focused(), "theme-music");
+        assert.equal(await row.locator("[aria-current]").textContent(), "Loop");
+        await tv.page.keyboard.press("Enter");
+        await dialog.waitFor();
+        assert.equal(await dialog.getByRole("radio", { checked: true }).textContent(), "Loop");
         await tv.remote(10009);
         assert.equal(await tv.focused(), "theme-music");
     });

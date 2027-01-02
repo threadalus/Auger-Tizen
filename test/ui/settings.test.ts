@@ -3962,6 +3962,22 @@ test("Settings arrows step General, Appearance, Playback and RTL rows while non-
         await tv.remote(37);
         await liveBuf.locator(".settings-row-value").filter({ hasText: "Automatic" }).waitFor();
 
+        // Audio Language steps from Original language (revision 39) to the next choice and back.
+        const audioRow = tv.page.locator('[data-focus="audio"]');
+        await audioRow.focus();
+        assert.equal(await audioRow.locator(".settings-row-value").textContent(), "Original language");
+        await tv.remote(39);
+        await tv.page.locator('[data-focus="audio"]:not([aria-disabled])').waitFor();
+        const steppedAudio = await audioRow.locator(".settings-row-value").textContent();
+        assert.notEqual(steppedAudio, "Original language");
+        const deviceId = tv.fake.requests.find(r => r.headers["x-silo-device-id"])?.headers["x-silo-device-id"];
+        assert.ok(deviceId);
+        assert.equal(settings.device("p-owner", deviceId).get(AUDIO_KEY), steppedAudio);
+        await tv.remote(37);
+        await audioRow.locator(".settings-row-value").filter({ hasText: "Original language" }).waitFor();
+        await tv.page.locator('[data-focus="audio"]:not([aria-disabled])').waitFor();
+        assert.equal(settings.device("p-owner", deviceId).get(AUDIO_KEY), "x-silo-original");
+
         // Still watching steps in place and opens full list on Select.
         await tv.page.locator('[data-focus="still-watching"]').focus();
         await tv.remote(39);
@@ -4021,5 +4037,56 @@ test("Settings serializes rapid cross-row edits single-flight without overlappin
         const saved = settings.profile().get("playback.subtitle_appearance") as { fontSize?: string; fontFamily?: string };
         assert.equal(saved.fontSize, "xlarge");
         assert.equal(saved.fontFamily, "serif");
+    } finally { await tv.page.context().close(); }
+});
+
+test("Settings arrows cancel a pending Always check when Off is queued before it returns", async () => {
+    const { tv, settings } = await setup();
+    settings.profileSubtitles = true;
+    const held = tv.fake.hold(languageCheck);
+    try {
+        await openSubtitleMode(tv);
+        const read = await trackReplyBodies(tv, "/settings/values/effective", 200);
+        await tv.remote(39);
+        await tv.eventually(async () => tv.fake.heldReplies === 1, "language check held");
+        await tv.remote(37);
+        held.release();
+        await tv.eventually(async () => await read() >= 1 && settings.profile().get(SUBTITLE_MODE_KEY) === "off" && tv.pendingReplies === 0, "Off saved after cancelled Always check");
+        await afterPaint(tv);
+        assert.equal(tv.fake.requests.filter(r => r.path === languageCheck).length, 1);
+        assert.equal(await tv.page.getByRole("dialog").count(), 0, "obsolete Always language dialog never opens");
+        assert.equal(await tv.page.locator(modeRow + " [aria-current]").textContent(), "Off");
+        assert.deepEqual(subtitleWrites(tv), [["PUT", "/settings/values/playback.subtitle_mode?scope=profile", { value: "off" }]]);
+    } finally { held.release(); await tv.page.context().close(); }
+});
+
+test("Settings arrows preserve edit order when a queued background color edit follows a background style edit", async () => {
+    const { tv, settings } = await setup();
+    settings.remainingRows = true;
+    const path = "/settings/values/playback.subtitle_appearance?scope=profile";
+    const writes = () => tv.fake.requests.filter(r => r.method === "PUT" && r.path === path);
+    try {
+        await openSettings(tv);
+        await tv.page.locator('[data-focus="subtitles"]').click();
+        const held = tv.fake.hold(path, true);
+        try {
+            await tv.page.locator('[data-focus="appearance-fontSize"]').focus();
+            await tv.remote(39);
+            await tv.eventually(async () => tv.fake.heldReplies === 1, "fontSize write held");
+            await tv.page.locator('[data-focus="appearance-backgroundColor"]').focus();
+            await tv.remote(39);
+            await tv.page.locator('[data-focus="appearance-backgroundStyle"]').focus();
+            await tv.remote(39);
+            await tv.remote(39);
+            await tv.remote(39);
+            await tv.page.locator('[data-focus="appearance-backgroundColor"]').focus();
+            await tv.remote(39);
+            assert.equal(writes().length, 1, "queued edits wait behind held write");
+        } finally { held.release(); }
+        await tv.eventually(async () => writes().length === 3 && tv.pendingReplies === 0, "all ordered edits saved");
+        const saved = settings.profile().get("playback.subtitle_appearance") as { fontSize?: string; backgroundStyle?: string; backgroundColor?: string };
+        assert.equal(saved.fontSize, "xlarge");
+        assert.equal(saved.backgroundStyle, "box");
+        assert.equal(saved.backgroundColor, "#1e3a5f");
     } finally { await tv.page.context().close(); }
 });

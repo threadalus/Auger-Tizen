@@ -205,10 +205,16 @@ test("in Arabic Settings, Left from the category list enters the rows that lie t
         assert.equal(await tv.page.evaluate(() => document.activeElement?.closest(".settings-categories") !== null), true);
         await tv.remote(LEFT);
         assert.equal(await tv.page.evaluate(() => document.activeElement?.closest(".settings-pane.settings-controls") !== null), true, "Left enters the rows");
-        // Move to a Select-only row (App Language / Paired Profile) so physical Right returns to the category rail.
+        const firstRow = await tv.focused();
+        assert.equal(firstRow, "remember-profile");
+        const before = await tv.page.locator('[data-focus="remember-profile"] .settings-row-value').textContent();
+        await tv.remote(RIGHT);
+        assert.equal(await tv.focused(), "remember-profile", "Right on an adjustable row steps in place instead of leaving the pane");
+        await tv.eventually(async () => await tv.page.locator('[data-focus="remember-profile"] .settings-row-value').textContent() !== before, "Right changed Profile Selection in RTL");
+        // Move to a Select-only row (Paired Profile / App Language) so physical Right returns to the category rail.
         await tv.remote(DOWN);
         await tv.remote(RIGHT);
-        assert.equal(await tv.page.evaluate(() => document.activeElement?.closest(".settings-categories") !== null), true, "Right returns to the categories");
+        assert.equal(await tv.page.evaluate(() => document.activeElement?.closest(".settings-categories") !== null), true, "Right from a Select-only row returns to the categories");
         await tv.remote(DOWN);
         await tv.remote(BACK);
     });

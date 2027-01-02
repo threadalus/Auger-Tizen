@@ -18,6 +18,8 @@ export interface AdjustmentControl {
     readonly order?: StepOrder;
     /** False when a pending target should not display as selected before confirmation (e.g. Always-on before choosing a language). */
     readonly showPending?: (value: SettingValue) => boolean;
+    /** Runs synchronously when a choice is accepted, before queuing behind an in-flight write. */
+    readonly onSelect?: (value: SettingValue) => void;
     readonly failed?: () => boolean;
     readonly waitReady?: () => Promise<void> | undefined;
     readonly save: (value: SettingValue) => void | Promise<void>;
@@ -107,10 +109,16 @@ export class SettingsAdjustment {
             map.set(this.active.id, this.active.value);
         }
         for (const [id, entry] of this.queued) {
-            if (id.startsWith(prefix) && (entry.control.showPending?.(entry.value) ?? true)) map.set(id, entry.value);
+            if (id.startsWith(prefix) && (entry.control.showPending?.(entry.value) ?? true)) {
+                map.delete(id);
+                map.set(id, entry.value);
+            }
         }
         const preview = this.press?.preview;
-        if (preview !== undefined && preview.id.startsWith(prefix)) map.set(preview.id, preview.value);
+        if (preview !== undefined && preview.id.startsWith(prefix)) {
+            map.delete(preview.id);
+            map.set(preview.id, preview.value);
+        }
         return map;
     }
 
@@ -180,7 +188,9 @@ export class SettingsAdjustment {
     private async commit(change: Change, control: AdjustmentControl): Promise<void> {
         if (this.stopped) return;
         const currentControl = this.controls.get(change.id) ?? control;
+        currentControl.onSelect?.(change.value);
         if (this.draining) {
+            this.queued.delete(change.id);
             this.queued.set(change.id, { value: change.value, control: currentControl });
             this.render();
             return;
@@ -202,8 +212,8 @@ export class SettingsAdjustment {
                     if (preFailed) { this.queued.clear(); break; }
                 }
                 if (this.stopped || !this.draining) break;
-                const superseded = this.queued.get(next.id);
-                if (superseded !== undefined) {
+                if (this.queued.keys().next().value === next.id) {
+                    const superseded = this.queued.get(next.id)!;
                     this.queued.delete(next.id);
                     next = { id: next.id, value: superseded.value, control: superseded.control };
                     this.active = next;
@@ -224,6 +234,10 @@ export class SettingsAdjustment {
                 if (popped === undefined) break;
                 next = { id: popped[0], value: popped[1].value, control: popped[1].control };
             }
+        } catch {
+            // Swallow unexpected rejections from save/waitReady so fire-and-forget commits never crash the screen;
+            // finally clears remaining queued edits and repaints the confirmed state.
+            this.queued.clear();
         } finally {
             this.active = undefined;
             this.queued.clear();

@@ -1451,10 +1451,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                     openDialog({ kind: "row-picker", row }, rowFocus(row.id));
                 });
             item.element.replaceChildren(el("span", "settings-row-title", row.title));
-            const bgStyle = adjustment.value("appearance-backgroundStyle", rowValue({ ...row, member: "backgroundStyle" }, state));
-            const backgroundOff = (row.member === "backgroundOpacity" || row.member === "backgroundColor") && bgStyle !== "box"
-                && !adjustment.hasOverride("appearance-backgroundColor")
-                && !(adjustment.hasOverride("appearance-backgroundOpacity") && Number(adjustment.value("appearance-backgroundOpacity", 0)) > 0);
+            const backgroundOff = (row.member === "backgroundOpacity" || row.member === "backgroundColor") && currentSubtitleAppearance().backgroundStyle !== "box";
             const matchedChoice = row.choices.find(([choice]) => sameSettingValue(choice, value));
             const text = !adjustment.hasOverride(row.id) && row.valueLabel !== undefined
                 ? row.valueLabel
@@ -1790,6 +1787,7 @@ export function mountSettings(root: HTMLElement, session: NativeSession, close: 
                         current: saved,
                         live: false,
                         showPending: value => value !== "always" || Boolean(state.effective.get(SUBTITLE_LANGUAGE_KEY)?.value),
+                        onSelect: value => { if (value !== "always") alwaysOnGeneration++; },
                         waitReady: waitStateIdle,
                         save: value => {
                             if (value === "always") return chooseAlwaysOn();
