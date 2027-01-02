@@ -543,7 +543,7 @@ for (const join of [0, 36000]) test(`last channel saves the first moving live pi
             av.tick(position);
             av.tick(position);
         }, join);
-        await tv.remote(10252);
+        await tv.remote(19);
         await tv.eventually(async () => await transportState(tv) === "PAUSED" && !tv.pendingReplies, "paused at join");
         assert.equal(channelWrites(tv).length, 0);
         await tv.remote(10252);
@@ -3373,10 +3373,11 @@ test("a live reconnect keeps the open controls and the chosen picture size", asy
             Object.assign(avplay, { setDisplayMethod: (mode: string) => avplay.calls.push("display " + mode) });
         });
         const sizes = () => tv.page.evaluate(() => window.webapis.avplay.calls.filter(call => call.startsWith("display ")));
+        await tv.remote(38);
         await playbackSetting(tv, "aspect");
+        await tv.page.keyboard.press("Enter");
         await tv.remote(40);
         await tv.page.keyboard.press("Enter");
-        await tv.remote(10009);
         assert.equal(await tv.focused(), "playback");
         const stretch = ["display PLAYER_DISPLAY_MODE_FULL_SCREEN"];
         assert.deepEqual(await sizes(), stretch);
